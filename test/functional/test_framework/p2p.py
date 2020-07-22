@@ -87,10 +87,12 @@ from test_framework.messages import (
     msg_verack,
     msg_version,
     msg_witnesses,
+    msg_wtxidrelay,
     msg_wtxids,
     MSG_BLOCK,
     MSG_TX,
     MSG_TYPE_MASK,
+    MSG_WTX,
     NODE_NETWORK,
     MAGIC_BYTES,
     sha256,
@@ -111,8 +113,8 @@ logger = logging.getLogger("TestFramework.p2p")
 # The minimum P2P version that this test framework supports
 MIN_P2P_VERSION_SUPPORTED = 60001
 # The P2P version that this test framework implements and sends in its `version` message
-# Version 70300 introduced transactions with witnesses, asked for with MSG_WITNESS_FLAG, and the witnesses of a
-# block (getwtxids, wtxids, getwitnesses and witnesses);
+# Version 70300 introduced transactions with witnesses, asked for with MSG_WITNESS_FLAG, the witnesses of a
+# block (getwtxids, wtxids, getwitnesses and witnesses), and wtxid relay;
 # 70243 bumped PROTOCOL_VERSION and MIN_MASTERNODE_PROTO_VERSION for v24.1.0;
 # 70242 introduced the MSG_ASSET_UNLOCK inventory type; 70241 introduced CoinJoin
 # rebalance (promotion/demotion) sessions and a version-gated flags field in the dsa message
@@ -127,6 +129,8 @@ P2P_SUBVERSION = "/python-p2p-tester:0.0.3%s/"
 P2P_VERSION_RELAY = 1
 # Delay after receiving a tx inv before requesting transactions from non-preferred peers, in seconds
 NONPREF_PEER_TX_DELAY = 2
+# Delay for requesting transactions via txids if we have wtxid-relaying peers, in seconds
+TXID_RELAY_DELAY = 2
 # Delay for requesting objects if the peer has MAX_PEER_OBJECT_REQUEST_IN_FLIGHT or more requests
 OVERLOADED_PEER_OBJECT_DELAY = 2
 # How long to wait before downloading a transaction from an additional peer
@@ -168,6 +172,7 @@ MESSAGEMAP = {
     b"verack": msg_verack,
     b"version": msg_version,
     b"witnesses": msg_witnesses,
+    b"wtxidrelay": msg_wtxidrelay,
     b"wtxids": msg_wtxids,
     # Dash Specific
     b"clsig": msg_clsig,
@@ -528,7 +533,7 @@ class P2PInterface(P2PConnection):
 
     Individual testcases should subclass this and override the on_* methods
     if they want to alter message handling behaviour."""
-    def __init__(self, support_addrv2=False):
+    def __init__(self, support_addrv2=False, wtxidrelay=True):
         super().__init__()
 
         # Track number of messages of each type received.
@@ -547,6 +552,9 @@ class P2PInterface(P2PConnection):
         self.nServices = 0
 
         self.support_addrv2 = support_addrv2
+
+        # If the peer supports wtxid-relay
+        self.wtxidrelay = wtxidrelay
 
     def peer_connect_send_version(self, services):
         # Send a version msg
@@ -637,6 +645,7 @@ class P2PInterface(P2PConnection):
     def on_sendhdrs32k(self, message): pass
     def on_sendtxrcncl(self, message): pass
     def on_tx(self, message): pass
+    def on_wtxidrelay(self, message): pass
 
     def on_inv(self, message):
         want = msg_getdata()
@@ -669,6 +678,8 @@ class P2PInterface(P2PConnection):
         if not self.p2p_connected_to_node:
             self.send_version()
             self.reconnect = False
+        if message.nVersion >= 70300 and self.wtxidrelay:
+            self.send_message(msg_wtxidrelay())
         if self.support_addrv2:
             self.send_message(msg_sendaddrv2())
         self.send_message(msg_verack())
@@ -1042,15 +1053,15 @@ class P2PDataStore(P2PInterface):
 
 class P2PTxInvStore(P2PInterface):
     """A P2PInterface which stores a count of how many times each txid has been announced."""
-    def __init__(self):
-        super().__init__()
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
         self.tx_invs_received = defaultdict(int)
 
     def on_inv(self, message):
         super().on_inv(message) # Send getdata in response.
         # Store how many times invs have been received for each tx.
         for i in message.inv:
-            if i.type == MSG_TX:
+            if (i.type == MSG_TX) or (i.type == MSG_WTX):
                 # save txid
                 self.tx_invs_received[i.hash] += 1
 

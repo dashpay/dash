@@ -12,6 +12,7 @@ from test_framework.messages import (
     MSG_QUORUM_RECOVERED_SIG,
     MSG_TX,
     MSG_TYPE_MASK,
+    MSG_WTX,
     msg_inv,
     msg_notfound,
 )
@@ -27,8 +28,8 @@ from test_framework.wallet import MiniWallet
 
 
 class TestP2PConn(P2PInterface):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, wtxidrelay=True):
+        super().__init__(wtxidrelay=wtxidrelay)
         self.tx_getdata_count = 0
         self.requested_invs = set()
 
@@ -36,20 +37,21 @@ class TestP2PConn(P2PInterface):
         for i in message.inv:
             inv_type = i.type & MSG_TYPE_MASK
             self.requested_invs.add((inv_type, i.hash))
-            if inv_type == MSG_TX:
+            if inv_type == MSG_TX or inv_type == MSG_WTX:
                 self.tx_getdata_count += 1
 
 
 # Constants from net_processing
 GETDATA_TX_INTERVAL = 60  # seconds
 NONPREF_PEER_TX_DELAY = 2  # seconds
+TXID_RELAY_DELAY = 2  # seconds
 OVERLOADED_PEER_OBJECT_DELAY = 2  # seconds
 MAX_PEER_OBJECT_REQUEST_IN_FLIGHT = 100
 MAX_PEER_LLMQ_REQUEST_IN_FLIGHT = 2 * MAX_PEER_OBJECT_REQUEST_IN_FLIGHT
 
 # Python test constants
 NUM_INBOUND = 10
-MAX_GETDATA_INBOUND_WAIT = GETDATA_TX_INTERVAL + NONPREF_PEER_TX_DELAY
+MAX_GETDATA_INBOUND_WAIT = GETDATA_TX_INTERVAL + NONPREF_PEER_TX_DELAY + TXID_RELAY_DELAY
 
 
 class TxDownloadTest(BitcoinTestFramework):
@@ -62,7 +64,7 @@ class TxDownloadTest(BitcoinTestFramework):
         txid = 0xdeadbeef
 
         self.log.info("Announce the txid from each incoming peer to node 0")
-        msg = msg_inv([CInv(t=MSG_TX, h=txid)])
+        msg = msg_inv([CInv(t=MSG_WTX, h=txid)])
         for p in self.nodes[0].p2ps:
             p.send_and_ping(msg)
 
@@ -89,7 +91,7 @@ class TxDownloadTest(BitcoinTestFramework):
 
         self.log.info(
             "Announce the transaction to all nodes from all {} incoming peers, but never send it".format(NUM_INBOUND))
-        msg = msg_inv([CInv(t=MSG_TX, h=txid)])
+        msg = msg_inv([CInv(t=MSG_WTX, h=txid)])
         for p in self.peers:
             p.send_and_ping(msg)
 
@@ -129,12 +131,12 @@ class TxDownloadTest(BitcoinTestFramework):
             p.tx_getdata_count = 0
 
         for i in range(MAX_PEER_OBJECT_REQUEST_IN_FLIGHT):
-            p.send_message(msg_inv([CInv(t=MSG_TX, h=txids[i])]))
+            p.send_message(msg_inv([CInv(t=MSG_WTX, h=txids[i])]))
         p.sync_with_ping()
         self.bump_mocktime(NONPREF_PEER_TX_DELAY)
         p.wait_until(lambda: p.tx_getdata_count >= MAX_PEER_OBJECT_REQUEST_IN_FLIGHT)
         for i in range(MAX_PEER_OBJECT_REQUEST_IN_FLIGHT, len(txids)):
-            p.send_message(msg_inv([CInv(t=MSG_TX, h=txids[i])]))
+            p.send_message(msg_inv([CInv(t=MSG_WTX, h=txids[i])]))
         llmq_invs = [
             (MSG_CLSIG, 0xdead02),
             (MSG_QUORUM_RECOVERED_SIG, 0xdead03),
@@ -175,11 +177,11 @@ class TxDownloadTest(BitcoinTestFramework):
 
     def test_expiry_fallback(self):
         self.log.info('Check that expiry will select another peer for download')
-        TXID = 0xffaa
+        WTXID = 0xffaa
         peer1 = self.nodes[0].add_p2p_connection(TestP2PConn())
         peer2 = self.nodes[0].add_p2p_connection(TestP2PConn())
         for p in [peer1, peer2]:
-            p.send_and_ping(msg_inv([CInv(t=MSG_TX, h=TXID)]))
+            p.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=WTXID)]))
         self.bump_mocktime(NONPREF_PEER_TX_DELAY)
         # One of the peers is asked for the tx
         peer2.wait_until(lambda: sum(p.tx_getdata_count for p in [peer1, peer2]) == 1)
@@ -191,11 +193,11 @@ class TxDownloadTest(BitcoinTestFramework):
 
     def test_disconnect_fallback(self):
         self.log.info('Check that disconnect will select another peer for download')
-        TXID = 0xffbb
+        WTXID = 0xffbb
         peer1 = self.nodes[0].add_p2p_connection(TestP2PConn())
         peer2 = self.nodes[0].add_p2p_connection(TestP2PConn())
         for p in [peer1, peer2]:
-            p.send_and_ping(msg_inv([CInv(t=MSG_TX, h=TXID)]))
+            p.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=WTXID)]))
         self.bump_mocktime(NONPREF_PEER_TX_DELAY)
         # One of the peers is asked for the tx
         peer2.wait_until(lambda: sum(p.tx_getdata_count for p in [peer1, peer2]) == 1)
@@ -208,25 +210,25 @@ class TxDownloadTest(BitcoinTestFramework):
 
     def test_notfound_fallback(self):
         self.log.info('Check that notfounds will select another peer for download immediately')
-        TXID = 0xffdd
+        WTXID = 0xffdd
         peer1 = self.nodes[0].add_p2p_connection(TestP2PConn())
         peer2 = self.nodes[0].add_p2p_connection(TestP2PConn())
         for p in [peer1, peer2]:
-            p.send_and_ping(msg_inv([CInv(t=MSG_TX, h=TXID)]))
+            p.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=WTXID)]))
         self.bump_mocktime(NONPREF_PEER_TX_DELAY)
         # One of the peers is asked for the tx
         peer2.wait_until(lambda: sum(p.tx_getdata_count for p in [peer1, peer2]) == 1)
         with p2p_lock:
             peer_notfound, peer_fallback = (peer1, peer2) if peer1.tx_getdata_count == 1 else (peer2, peer1)
             assert_equal(peer_fallback.tx_getdata_count, 0)
-        peer_notfound.send_and_ping(msg_notfound(vec=[CInv(MSG_TX, TXID)]))  # Send notfound, so that fallback peer is selected
+        peer_notfound.send_and_ping(msg_notfound(vec=[CInv(MSG_WTX, WTXID)]))  # Send notfound, so that fallback peer is selected
         peer_fallback.wait_until(lambda: peer_fallback.tx_getdata_count >= 1, timeout=1)
 
     def test_preferred_inv(self):
         self.log.info('Check that invs from preferred peers are downloaded immediately')
         self.restart_node(0, extra_args=['-whitelist=noban@127.0.0.1'])
         peer = self.nodes[0].add_p2p_connection(TestP2PConn())
-        peer.send_message(msg_inv([CInv(t=MSG_TX, h=0xff00ff00)]))
+        peer.send_message(msg_inv([CInv(t=MSG_WTX, h=0xff00ff00)]))
         peer.wait_until(lambda: peer.tx_getdata_count >= 1, timeout=1)
 
     def test_spurious_notfound(self):

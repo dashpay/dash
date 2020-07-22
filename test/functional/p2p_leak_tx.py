@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Test transaction upload"""
 
-from test_framework.messages import msg_getdata, CInv, MSG_TX
+from test_framework.messages import msg_getdata, CInv, MSG_WTX
 from test_framework.p2p import p2p_lock, P2PDataStore
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
@@ -58,7 +58,7 @@ class P2PLeakTxTest(BitcoinTestFramework):
             txid = self.miniwallet.send_self_transfer(from_node=self.gen_node)["txid"]
 
             want_tx = msg_getdata()
-            want_tx.inv.append(CInv(t=MSG_TX, h=int(txid, 16)))
+            want_tx.inv.append(CInv(t=MSG_WTX, h=int(txid, 16)))
             with p2p_lock:
                 inbound_peer.last_message.pop('notfound', None)
             inbound_peer.send_and_ping(want_tx)

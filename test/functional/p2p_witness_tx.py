@@ -20,7 +20,7 @@ an input that is not spent through one, which fails its script once pqai is acti
   and nothing is remembered of it: an orphan that spends it is kept and its parent asked for by txid;
 - a witness above the relay limit is refused (bad-witness-nonstandard) and its sender kept, an item above
   the limit of the network (bad-witness-size) costs the connection;
-- a copy of a transaction that is in the mempool is dropped, whatever its witness, and its sender kept;
+- a copy of a transaction that is in the mempool is refused, whatever its witness, and its sender kept;
 - a tx message with more than 1,600,000 bytes of witnesses does not decode;
 - a valid spend of a post-quantum output, connected in a block and disconnected again, returns to the mempool with
   its witness; while its block is the newest, a peer is given it with its witness, and an older peer is not.
@@ -92,8 +92,9 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         copy.rehash()
         return copy
 
-    def refused(self, copy, log, kept=True):
-        """A peer sends the copy unasked: the node refuses it with `log`, and keeps the peer or not"""
+    def refused(self, copy, log, kept=True, held=False):
+        """A peer sends the copy unasked: the node refuses it with `log`, and keeps the peer or not. The mempool has a
+        transaction with its txid only if `held`."""
         peer = self.nodes[0].add_p2p_connection(P2PInterface())
         with self.nodes[0].assert_debug_log([log]):
             peer.send_message(msg_witness_tx(copy))
@@ -101,7 +102,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
                 peer.sync_with_ping()
             else:
                 peer.wait_for_disconnect()
-        assert copy.hash not in self.nodes[0].getrawmempool()
+        assert_equal(copy.hash in self.nodes[0].getrawmempool(), held)
         return peer
 
     def run_test(self):
@@ -113,7 +114,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         self.log.info("A transaction is asked of a peer that reads witnesses with the flag")
         tx = wallet.create_self_transfer()["tx"]
         early = self.with_witness(tx, [b"\x01"])
-        first, second = node.add_p2p_connection(P2PInterface()), node.add_p2p_connection(P2PInterface())
+        first, second = [node.add_p2p_connection(P2PInterface(wtxidrelay=False)) for _ in range(2)]
         first.send_and_ping(msg_inv([CInv(MSG_TX, tx.sha256)]))
         # past the delay of a request to an inbound peer
         self.bump_mocktime(10)
@@ -135,7 +136,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
 
         self.log.info("A notfound for a flagged request answers it: the transaction is asked of the next peer at once")
         tx = wallet.create_self_transfer()["tx"]
-        first, second = node.add_p2p_connection(P2PInterface()), node.add_p2p_connection(P2PInterface())
+        first, second = [node.add_p2p_connection(P2PInterface(wtxidrelay=False)) for _ in range(2)]
         first.send_and_ping(msg_inv([CInv(MSG_TX, tx.sha256)]))
         self.bump_mocktime(10)
         first.wait_for_getdata([tx.sha256])
@@ -197,12 +198,9 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         self.bump_mocktime(10)
         sender.wait_for_getdata([stripped.sha256])
 
-        self.log.info("A copy of a transaction in the mempool is dropped, whatever its witness, and its sender kept")
-        sender = node.add_p2p_connection(P2PInterface())
-        with node.assert_debug_log([], unexpected_msgs=["was not accepted"]):
-            sender.send_and_ping(msg_witness_tx(self.with_witness(tx, [b"\x11" * (ITEM + 1)])))
-            sender.send_and_ping(msg_witness_tx(self.with_witness(tx, [os.urandom(64)])))
-        assert sender.is_connected
+        self.log.info("A copy of a transaction in the mempool is refused, whatever its witness, and its sender kept")
+        self.refused(self.with_witness(tx, [b"\x11" * (ITEM + 1)]), "txn-same-nonwitness-data-in-mempool", held=True)
+        self.refused(self.with_witness(tx, [os.urandom(64)]), "txn-same-nonwitness-data-in-mempool", held=True)
 
         self.log.info("A witness above the relay limit is refused without penalty, an item above the limit of the network with one")
         tx = wallet.create_self_transfer()["tx"]

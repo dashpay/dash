@@ -17,7 +17,7 @@ from test_framework.messages import (
     from_hex,
     msg_inv,
     msg_tx,
-    MSG_TX,
+    MSG_WTX,
 )
 from test_framework.p2p import (
     NONPREF_PEER_TX_DELAY,
@@ -43,7 +43,7 @@ class P2PIBDTxRelayTest(BitcoinTestFramework):
         self.log.info("Check that nodes don't send getdatas for transactions while still in IBD")
         peer_inver = self.nodes[0].add_p2p_connection(P2PDataStore())
         txid = 0xdeadbeef
-        peer_inver.send_and_ping(msg_inv([CInv(t=MSG_TX, h=txid)]))
+        peer_inver.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=txid)]))
         # The node should not send a getdata, but if it did, it would first delay 2 seconds
         self.nodes[0].setmocktime(int(time.time() + NONPREF_PEER_TX_DELAY))
         peer_inver.sync_with_ping()

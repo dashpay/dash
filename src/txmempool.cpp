@@ -902,7 +902,8 @@ void CTxMemPool::ReplaceAssetUnlockInstance(const CTransactionRef& tx)
     assert(it != mapTx.end());
     const uint256 old_instance_hash{it->GetTx().GetWitnessHash()};
     // Sharing a txid implies everything but the quorum signing info is identical, so all cached
-    // entry values (size, fee, ancestry) and multi-index keys remain valid; modify() cannot fail.
+    // entry values (size, fee, ancestry) and the other multi-index keys remain valid. modify() indexes
+    // the entry by its new wtxid, which no other entry can have, so it cannot fail.
     Assume(it->GetTx().GetTotalSize() == tx->GetTotalSize());
     const bool modified{mapTx.modify(it, [&tx](CTxMemPoolEntry& e) { e.ReplaceAssetUnlockTx(tx); })};
     assert(modified);
@@ -1645,6 +1646,13 @@ TxMempoolInfo CTxMemPool::info(const uint256& hash) const
     return GetInfo(i);
 }
 
+TxMempoolInfo CTxMemPool::info(const Wtxid& wtxid) const
+{
+    LOCK(cs);
+    const auto i{GetIter(wtxid)};
+    return i ? GetInfo(*i) : TxMempoolInfo{};
+}
+
 TxMempoolInfo CTxMemPool::info_for_relay(const uint256& hash, uint64_t last_sequence) const
 {
     LOCK(cs);
@@ -1654,6 +1662,13 @@ TxMempoolInfo CTxMemPool::info_for_relay(const uint256& hash, uint64_t last_sequ
     } else {
         return TxMempoolInfo();
     }
+}
+
+TxMempoolInfo CTxMemPool::info_for_relay(const Wtxid& wtxid, uint64_t last_sequence) const
+{
+    LOCK(cs);
+    const auto i{GetIter(wtxid)};
+    return i && (*i)->GetSequence() < last_sequence ? GetInfo(*i) : TxMempoolInfo{};
 }
 
 bool CTxMemPool::existsProviderTxCrossSchemeConflict(const CTransaction& tx) const
@@ -2035,6 +2050,14 @@ std::optional<CTxMemPool::txiter> CTxMemPool::GetIter(const uint256& txid) const
     return std::nullopt;
 }
 
+
+std::optional<CTxMemPool::txiter> CTxMemPool::GetIter(const Wtxid& wtxid) const
+{
+    AssertLockHeld(cs);
+    const auto it{mapTx.project<0>(mapTx.get<index_by_wtxid>().find(wtxid.ToUint256()))};
+    return it != mapTx.end() ? std::make_optional(it) : std::nullopt;
+}
+
 CTxMemPool::setEntries CTxMemPool::GetIterSet(const std::set<uint256>& hashes) const
 {
     CTxMemPool::setEntries ret;
@@ -2107,8 +2130,8 @@ void CCoinsViewMemPool::Reset()
 
 size_t CTxMemPool::DynamicMemoryUsage() const {
     LOCK(cs);
-    // Estimate the overhead of mapTx to be 12 pointers + an allocation, as no exact formula for boost::multi_index_contained is implemented.
-    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(txns_randomized) + cachedInnerUsage;
+    // Estimate the overhead of mapTx to be 15 pointers + an allocation, as no exact formula for boost::multi_index_contained is implemented.
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 15 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(txns_randomized) + cachedInnerUsage;
 }
 
 void CTxMemPool::RemoveUnbroadcastTx(const uint256& txid, const bool unchecked) {
@@ -2131,7 +2154,7 @@ void CTxMemPool::RemoveStaged(setEntries &stage, bool updateDescendants, MemPool
 size_t CTxMemPool::EntryUsage(const CTxMemPoolEntry& entry) const
 {
     AssertLockHeld(cs);
-    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) + entry.DynamicMemoryUsage() +
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 15 * sizeof(void*)) + entry.DynamicMemoryUsage() +
            entry.GetTx().vin.size() * memusage::IncrementalDynamicUsage(mapNextTx) +
            sizeof(decltype(txns_randomized)::value_type);
 }

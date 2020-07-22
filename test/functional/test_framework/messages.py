@@ -66,6 +66,7 @@ NODE_P2P_V2 = (1 << 12)
 MSG_TX = 1
 MSG_BLOCK = 2
 MSG_FILTERED_BLOCK = 3
+MSG_WTX = 5
 MSG_DSTX = 16
 MSG_GOVERNANCE_OBJECT = 17
 MSG_GOVERNANCE_OBJECT_VOTE = 18
@@ -447,6 +448,7 @@ class CInv:
         MSG_TX: "TX",
         MSG_BLOCK: "Block",
         MSG_FILTERED_BLOCK: "filtered Block",
+        MSG_WTX: "WTX",
         MSG_GOVERNANCE_OBJECT: "Governance Object",
         MSG_GOVERNANCE_OBJECT_VOTE: "Governance Vote",
         MSG_CMPCT_BLOCK: "CompactBlock",
@@ -673,6 +675,10 @@ class CTransaction:
         if self.sha256 is None:
             self.sha256 = uint256_from_str(hash256(self.serialize()))
         self.hash = hash256(self.serialize())[::-1].hex()
+
+    @property
+    def wtxid_int(self):
+        return uint256_from_str(hash256(self.serialize_with_witness()))
 
     def is_valid(self):
         self.calc_sha256()
@@ -1967,6 +1973,23 @@ class msg_addrv2:
 
     def __repr__(self):
         return "msg_addrv2(addrs=%s)" % (repr(self.addrs))
+
+
+class msg_wtxidrelay:
+    __slots__ = ()
+    msgtype = b"wtxidrelay"
+
+    def __init__(self):
+        pass
+
+    def deserialize(self, f):
+        pass
+
+    def serialize(self):
+        return b""
+
+    def __repr__(self):
+        return "msg_wtxidrelay()"
 
 
 class msg_sendaddrv2:
