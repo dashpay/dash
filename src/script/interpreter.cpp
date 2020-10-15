@@ -1969,6 +1969,9 @@ static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CS
             }
             // New opcodes will be listed here. May use a different sigversion to modify existing opcodes.
             if (IsLeafOpSuccess(opcode)) {
+                if (flags & SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS) {
+                    return set_error(serror, SCRIPT_ERR_DISCOURAGE_OP_SUCCESS);
+                }
                 return set_success(serror);
             }
         }
@@ -2055,6 +2058,9 @@ static bool VerifyScriptTreeSpend(const CScriptWitness& witness, Span<const unsi
         return ExecuteWitnessScript(stack, CScript(script.begin(), script.end()), flags, SigVersion::LEAF, checker, execdata, serror);
     }
     // Other leaf versions are upgrade hooks
+    if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION) {
+        return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_LEAF_VERSION);
+    }
     return set_success(serror);
 }
 

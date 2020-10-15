@@ -118,11 +118,18 @@ enum : uint32_t {
     //
     SCRIPT_VERIFY_CONST_SCRIPTCODE = (1U << 16),
 
+    // Making unknown OP_SUCCESS non-standard
+    SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS = (1U << 19),
+
     // An output OP_2 <32 bytes> is spent only through the witness of its input, by a leaf script of
     // the tree it commits to (dashpay/dips#202). Unlike the flags above, this one makes scripts
     // valid that are invalid without it: the deployment that sets it is a hard fork.
     //
     SCRIPT_VERIFY_PQ_OUTPUTS = (1U << 21),
+
+    // Making unknown leaf versions of post-quantum outputs non-standard
+    //
+    SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION = (1U << 22),
 
     // Constants to point to the highest flag in use. Add new flags above this line.
     //

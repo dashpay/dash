@@ -7,6 +7,7 @@
 #include <core_io.h>
 #include <key.h>
 #include <mldsa/mldsa65.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
@@ -31,6 +32,7 @@ using valtype = std::vector<unsigned char>;
 using Stack = std::vector<valtype>;
 
 constexpr unsigned int FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_PQ_OUTPUTS};
+constexpr unsigned int POLICY{STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS};
 constexpr CAmount AMOUNT{30 * COIN};
 
 valtype Bytes(const CScript& script) { return {script.begin(), script.end()}; }
@@ -357,6 +359,7 @@ BOOST_AUTO_TEST_CASE(upgrade_hooks)
         const uint256 leaf_hash{ComputeTapleafHash(version, Bytes(failing))};
         const auto [tx, spent]{SpendOf(leaf_hash)};
         CHECK_ERROR(Verify(tx, spent, {Bytes(failing), Control(version)}), SCRIPT_ERR_OK);
+        CHECK_ERROR(Verify(tx, spent, {Bytes(failing), Control(version)}, POLICY), SCRIPT_ERR_DISCOURAGE_UPGRADABLE_LEAF_VERSION);
     }
     CHECK_ERROR(VerifyLeaf(failing, {}), SCRIPT_ERR_OP_RETURN);
 
@@ -364,6 +367,7 @@ BOOST_AUTO_TEST_CASE(upgrade_hooks)
     for (const int opcode : {0xc0, 0xd0, 0xfe}) {
         const auto op{static_cast<opcodetype>(opcode)};
         CHECK_ERROR(VerifyLeaf(CScript{} << OP_RETURN << op, {}), SCRIPT_ERR_OK);
+        CHECK_ERROR(VerifyLeaf(CScript{} << OP_RETURN << op, {}, POLICY), SCRIPT_ERR_DISCOURAGE_OP_SUCCESS);
         CHECK_ERROR(VerifyLeaf(CScript{} << OP_0 << OP_IF << op << OP_ENDIF << OP_RETURN, {}), SCRIPT_ERR_OK);
         CScript truncated_after{CScript{} << op};
         truncated_after.push_back(0x4c);
