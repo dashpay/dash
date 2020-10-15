@@ -23,6 +23,7 @@ enum class TxoutType {
     SCRIPTHASH,
     MULTISIG,
     NULL_DATA, //!< unspendable OP_RETURN script that carries data
+    TAPROOT,
 };
 
 /** Get the name of a TxoutType as a string */
