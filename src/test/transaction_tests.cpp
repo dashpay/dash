@@ -413,7 +413,7 @@ BOOST_AUTO_TEST_CASE(test_Get)
     t1.vout[0].nValue = 90*CENT;
     t1.vout[0].scriptPubKey << OP_1;
 
-    BOOST_CHECK(AreInputsStandard(CTransaction(t1), coins));
+    BOOST_CHECK(AreInputsStandard(CTransaction(t1), coins, false));
 }
 
 BOOST_AUTO_TEST_CASE(test_IsStandard)
@@ -603,7 +603,7 @@ BOOST_AUTO_TEST_CASE(test_IsStandard)
     }
     t.vout[0].scriptPubKey = GetScriptForDestination(PKHash(key.GetPubKey()));
     CheckIsStandard(t);
-    BOOST_CHECK(AreInputsStandard(CTransaction{t}, coins));
+    BOOST_CHECK(AreInputsStandard(CTransaction{t}, coins, false));
     g_bare_multi = DEFAULT_PERMIT_BAREMULTISIG;
 
     // Check P2PKH outputs dust threshold

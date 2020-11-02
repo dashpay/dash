@@ -4,9 +4,8 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Test transactions with witnesses between peers (dashpay/dips#203, Policy and Peer-to-peer).
 
-The scripts of a transaction are not checked with the rule of post-quantum outputs yet: once pqai is active a
-transaction with a witness fails its script, and the mempool takes none. The test sees what a node makes of the
-copies that peers send it:
+The test sees what a node makes of the copies of a transaction that peers send it. Most of them have a witness on
+an input that is not spent through one, which fails its script once pqai is active:
 
 - a transaction is asked of a peer of version 70300 with MSG_WITNESS_FLAG, and of an older peer without; a
   notfound for a flagged request answers it;
@@ -23,10 +22,8 @@ copies that peers send it:
   the limit of the network (bad-witness-size) costs the connection;
 - a copy of a transaction that is in the mempool is dropped, whatever its witness, and its sender kept;
 - a tx message with more than 1,600,000 bytes of witnesses does not decode;
-- a valid spend of a post-quantum output, connected in a block and disconnected again, is offered back to the mempool
-  with its witness (which refuses it for its input until the relay rules of those outputs); while its block is the
-  newest, a peer is given it with its witness, and an older peer is not;
-- a node with -acceptnonstdtxn takes such a spend.
+- a valid spend of a post-quantum output, connected in a block and disconnected again, returns to the mempool with
+  its witness; while its block is the newest, a peer is given it with its witness, and an older peer is not.
 """
 
 import os
@@ -222,7 +219,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
 
     def valid_spend_through_a_witness(self, wallet):
         node = self.nodes[0]
-        self.log.info("A valid spend through a witness, its block disconnected, is offered back to the mempool with the witness")
+        self.log.info("A valid spend through a witness, its block disconnected, returns to the mempool with the witness")
         # the block below is built from a template of an empty mempool
         self.generate(node, 1)
         key = ECKey()
@@ -252,17 +249,9 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         older.send_and_ping(msg_getdata([CInv(MSG_TX, spend.sha256)]))
         assert_equal(older.last_message["notfound"].vec[0].hash, spend.sha256)
 
-        # the mempool takes no spend of a post-quantum output before its relay rules: it refuses the spend for its
-        # input, which it does only to a copy that has the witness (without, it is bad-witness-missing)
-        with node.assert_debug_log([f"AcceptToMemoryPool: {spend.hash} bad-txns-nonstandard-inputs"], unexpected_msgs=["bad-witness-missing"]):
-            node.invalidateblock(block.hash)
-
-        self.log.info("A node that takes transactions that are not standard takes the spend, and keeps its sender")
-        # A node looks at no transaction again that it has in a block: the default -checklevel would connect the
-        # invalidated block once more at the start, and the transaction index still lists its transactions
-        self.restart_node(0, extra_args=COMMON_ARGS + ["-acceptnonstdtxn=1", "-checklevel=2", "-txindex=0"])
-        node.add_p2p_connection(P2PInterface()).send_and_ping(msg_witness_tx(spend))
+        node.invalidateblock(block.hash)
         assert_equal(node.getrawmempool(), [spend.hash])
+        assert_equal(node.getmempoolentry(spend.hash)["vsize"], spend.get_vsize())
 
 
 if __name__ == '__main__':

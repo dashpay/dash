@@ -210,7 +210,7 @@ static void CheckAssetLockCommon(uint8_t version)
 
     BOOST_CHECK(CheckAssetLockTx(CTransaction(tx), tx_state));
 
-    BOOST_CHECK(AreInputsStandard(CTransaction(tx), coins));
+    BOOST_CHECK(AreInputsStandard(CTransaction(tx), coins, false));
 
     // Check version
     {
