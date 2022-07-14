@@ -1115,7 +1115,11 @@ void BuildBack(Fragment nt, std::vector<NodeRef<Key>>& constructed, const bool r
     }
 }
 
-//! Parse a miniscript from its textual descriptor form.
+/**
+ * Parse a miniscript from its textual descriptor form.
+ * This does not check whether the script is valid, let alone sane. The caller is expected to use
+ * the `IsValidTopLevel()` and `IsSaneTopLevel()` to check for these properties on the node.
+ */
 template<typename Key, typename Ctx>
 inline NodeRef<Key> Parse(Span<const char> in, const Ctx& ctx)
 {
@@ -1419,7 +1423,6 @@ inline NodeRef<Key> Parse(Span<const char> in, const Ctx& ctx)
     if (in.size() > 0) return {};
     NodeRef<Key> tl_node = std::move(constructed.front());
     tl_node->DuplicateKeyCheck(ctx);
-    if (!tl_node->IsValidTopLevel()) return {};
     return tl_node;
 }
 
