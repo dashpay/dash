@@ -10,7 +10,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../base58.cpp
   ../batchedlogger.cpp
   ../bech32.cpp
-  ../blockfilter.cpp
   ../bls/bls.cpp
   ../bls/bls_worker.cpp
   ../bls/legacy.cpp
@@ -49,7 +48,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../evo/snapshot.cpp
   ../evo/snapshot_chain.cpp
   ../evo/specialtx.cpp
-  ../evo/specialtx_filter.cpp
   ../evo/specialtxman.cpp
   ../flatfile.cpp
   ../gsl/assert.cpp
@@ -116,7 +114,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../txmempool.cpp
   ../uint256.cpp
   ../util/batchpriority.cpp
-  ../util/bytevectorhash.cpp
   ../util/chaintype.cpp
   ../util/check.cpp
   ../util/exception.cpp
