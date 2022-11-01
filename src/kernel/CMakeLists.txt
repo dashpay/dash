@@ -82,7 +82,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../merkleblock.cpp
   ../messagesigner.cpp
   ../netaddress.cpp
-  ../netbase.cpp
   ../node/blockstorage.cpp
   ../node/chainstate.cpp
   ../node/utxo_snapshot.cpp
@@ -126,12 +125,10 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../util/ranges_set.cpp
   ../util/serfloat.cpp
   ../util/signalinterrupt.cpp
-  ../util/sock.cpp
   ../util/strencodings.cpp
   ../util/string.cpp
   ../util/syserror.cpp
   ../util/thread.cpp
-  ../util/threadinterrupt.cpp
   ../util/threadnames.cpp
   ../util/time.cpp
   ../util/tokenpipe.cpp
