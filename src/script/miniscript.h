@@ -1152,6 +1152,9 @@ public:
         return ops.count + ops.sat.value;
     }
 
+    //! Return the number of ops in the script (not counting the dynamic ones that depend on execution).
+    uint32_t GetStaticOps() const { return ops.count; }
+
     //! Check the ops limit of this script against the consensus limit.
     bool CheckOpsLimit() const {
         if (const auto ops = GetOps()) return *ops <= MAX_OPS_PER_SCRIPT;
