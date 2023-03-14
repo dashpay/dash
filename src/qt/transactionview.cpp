@@ -195,6 +195,13 @@ TransactionView::TransactionView(QWidget* parent) :
     connect(this, &TransactionView::doubleClicked, this, &TransactionView::showDetails);
 }
 
+TransactionView::~TransactionView()
+{
+    // The detail dialogs are children of this view and their destroyed handler updates
+    // m_opened_dialogs: delete them while it exists, the QWidget destructor runs after it is gone
+    qDeleteAll(findChildren<DescriptionDialog*>(QString(), Qt::FindDirectChildrenOnly));
+}
+
 void TransactionView::setModel(WalletModel *_model)
 {
     QSettings settings;
@@ -591,6 +598,7 @@ void TransactionView::showDetails()
             idx.data(TransactionTableModel::LongDescriptionRole).toString(),
             /*parent=*/this);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
+        m_opened_dialogs.append(dlg);
         dlg->show();
     }
 }
@@ -776,6 +784,11 @@ bool TransactionView::eventFilter(QObject *obj, QEvent *event)
             fGotFirstFocus = true;
         }
     }
+    if (event->type() == QEvent::EnabledChange) {
+        if (!isEnabled()) {
+            closeOpenedDialogs();
+        }
+    }
     return QWidget::eventFilter(obj, event);
 }
 
@@ -809,4 +822,13 @@ void TransactionView::updateCoinJoinVisibility()
         typeWidget->setCurrentIndex(idx);
     }
     chooseType(idx);
+}
+
+void TransactionView::closeOpenedDialogs()
+{
+    // close all dialogs opened from this view
+    for (QDialog* dlg : m_opened_dialogs) {
+        dlg->close();
+    }
+    m_opened_dialogs.clear();
 }
