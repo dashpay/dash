@@ -13,6 +13,7 @@
 #include <chainparams.h>
 #include <clientversion.h>
 #include <common/args.h>
+#include <common/settings.h>
 #include <hash.h>
 #include <logging.h>
 #include <logging/timer.h>

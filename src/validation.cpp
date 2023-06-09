@@ -16,7 +16,6 @@
 #include <chainparams.h>
 #include <checkqueue.h>
 #include <clientversion.h>
-#include <common/args.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/merkle.h>

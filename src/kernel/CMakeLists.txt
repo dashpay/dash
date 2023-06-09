@@ -16,13 +16,8 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../chain.cpp
   ../chainlock/chainlock.cpp
   ../chainlock/clsig.cpp
-  ../chainparams.cpp
-  ../chainparamsbase.cpp
   ../coins.cpp
-  ../common/args.cpp
   ../common/bloom.cpp
-  ../common/config.cpp
-  ../common/settings.cpp
   ../compressor.cpp
   ../consensus/blocksize.cpp
   ../consensus/merkle.cpp

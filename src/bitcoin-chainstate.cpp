@@ -18,8 +18,6 @@
 #include <kernel/validation_cache_sizes.h>
 
 #include <chainlock/chainlock.h>
-#include <chainparams.h>
-#include <common/args.h>
 #include <common/system.h>
 #include <consensus/validation.h>
 #include <core_io.h>
@@ -65,10 +63,7 @@ int main(int argc, char* argv[])
     fs::create_directories(abs_datadir);
 
 
-    // SETUP: Misc Globals
-    SelectParams(ChainType::MAIN);
-    auto chainparams = CChainParams::Main();
-
+    // SETUP: Context
     kernel::Context kernel_context{};
     // We can't use a goto here, but we can use an assert since none of the
     // things instantiated so far requires running the epilogue to be torn down
@@ -117,6 +112,7 @@ int main(int argc, char* argv[])
 
 
     // SETUP: Chainstate
+    auto chainparams = CChainParams::Main();
     const ChainstateManager::Options chainman_opts{
         .chainparams = *chainparams,
         .datadir = abs_datadir,
