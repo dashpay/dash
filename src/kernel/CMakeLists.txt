@@ -141,6 +141,5 @@ target_link_libraries(bitcoinkernel
     Boost::headers
     blst
     leveldb
-    univalue
     secp256k1
 )
