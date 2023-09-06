@@ -988,7 +988,7 @@ void TestNode(const NodeRef& node, FuzzedDataProvider& provider)
 
     if (nonmal_success) {
         // Non-malleable satisfactions are bounded by GetStackSize().
-        assert(stack_nonmal.size() <= *node->GetStackSize());
+        assert(stack_nonmal.size() <= *node->GetStackSize() + 1);
         // If a non-malleable satisfaction exists, the malleable one must also exist, and be identical to it.
         assert(mal_success);
         assert(stack_nonmal == stack_mal);

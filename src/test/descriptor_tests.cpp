@@ -112,6 +112,18 @@ void DoCheck(std::string prv, std::string pub, const std::string& norm_pub, int 
     parse_pub = Parse(pub, keys_pub, error);
     BOOST_CHECK_MESSAGE(parse_pub, error);
 
+    // We must be able to estimate the max satisfaction size for any solvable descriptor top descriptor (but combo).
+    const bool is_nontop_or_nonsolvable{!parse_priv->IsSolvable() || !parse_priv->GetOutputType()};
+    const auto max_sat_maxsig{parse_priv->MaxSatisfactionWeight(true)};
+    const auto max_sat_nonmaxsig{parse_priv->MaxSatisfactionWeight(true)};
+    const auto max_elems{parse_priv->MaxSatisfactionElems()};
+    const bool is_input_size_info_set{max_sat_maxsig && max_sat_nonmaxsig && max_elems};
+    BOOST_CHECK_MESSAGE(is_input_size_info_set || is_nontop_or_nonsolvable, prv);
+
+    // The ScriptSize() must match the size of the Script string. (ScriptSize() is set for all descs but 'combo()'.)
+    const bool is_combo{!parse_priv->IsSingleType()};
+    BOOST_CHECK_MESSAGE(is_combo || parse_priv->ScriptSize() == scripts[0][0].size() / 2, "Invalid ScriptSize() for " + prv);
+
     // Check that the correct OutputType is inferred
     BOOST_CHECK(parse_priv->GetOutputType() == type);
     BOOST_CHECK(parse_pub->GetOutputType() == type);
