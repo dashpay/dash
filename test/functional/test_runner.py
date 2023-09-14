@@ -401,6 +401,7 @@ BASE_SCRIPTS = [
     'wallet_sendmany.py --legacy-wallet',
     'wallet_create_tx.py --descriptors',
     'wallet_rescan_unconfirmed.py --descriptors',
+    'wallet_spend_unconfirmed.py',
     'p2p_fingerprint.py',
     'rpc_external_queue.py',
     'rpc_wipewallettxes.py',
