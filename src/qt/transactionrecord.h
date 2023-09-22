@@ -80,8 +80,8 @@ public:
         SendToOther,
         RecvWithAddress,
         RecvFromOther,
-        SendToSelf,
-        RecvWithCoinJoin,
+        // Dash: 6 was SendToSelf; later values keep their numbers, the "transactionTypeFilter" setting stores them as bits
+        RecvWithCoinJoin = RecvFromOther + 2,
         CoinJoinMixing,
         CoinJoinCollateralPayment,
         CoinJoinMakeCollaterals,
