@@ -80,7 +80,7 @@ BOOST_AUTO_TEST_CASE(credit_counts_confirmed_inputs_only)
 
     std::vector<CTxIn> vin;
     const auto add_coin = [&](CAmount value, uint32_t height) {
-        const COutPoint outpoint{InsecureRand256(), 0};
+        const COutPoint outpoint{Txid::FromUint256(InsecureRand256()), 0};
         view.AddCoin(outpoint, Coin{CTxOut{value, CScript{}}, static_cast<int>(height), /*fCoinBaseIn=*/false},
                      /*possible_overwrite=*/false);
         vin.emplace_back(outpoint);
@@ -95,7 +95,7 @@ BOOST_AUTO_TEST_CASE(credit_counts_confirmed_inputs_only)
 
     // Neither a coin still in the mempool nor one the view doesn't have adds anything
     add_coin(1000 * COIN, MEMPOOL_HEIGHT);
-    vin.emplace_back(COutPoint{InsecureRand256(), 0});
+    vin.emplace_back(COutPoint{Txid::FromUint256(InsecureRand256()), 0});
     BOOST_CHECK_EQUAL(GetCoinAgeCredit(vin, view, tip_height), 22'500 + 390);
 
     // Negative tip heights earn nothing
@@ -197,7 +197,7 @@ BOOST_AUTO_TEST_CASE(coinjoin_collateral_shape)
     CCoinsView base;
     CCoinsViewCache view{&base};
     const auto coin = [&](CAmount value) {
-        const COutPoint outpoint{InsecureRand256(), 0};
+        const COutPoint outpoint{Txid::FromUint256(InsecureRand256()), 0};
         view.AddCoin(outpoint, Coin{CTxOut{value, CScript{}}, /*nHeightIn=*/1, /*fCoinBaseIn=*/false},
                      /*possible_overwrite=*/false);
         return CTxIn{outpoint};
@@ -233,7 +233,7 @@ BOOST_AUTO_TEST_CASE(coinjoin_collateral_shape)
     BOOST_CHECK(!is_collateral({coin(max_value)}, {}));
     BOOST_CHECK(!is_collateral({}, {{0, burn}}));
     BOOST_CHECK(!is_collateral({coin(max_value)}, {{max_value - fee, p2pkh}}, TRANSACTION_ASSET_LOCK));
-    BOOST_CHECK(!is_collateral({CTxIn{COutPoint{InsecureRand256(), 0}}}, {{0, burn}}));
+    BOOST_CHECK(!is_collateral({CTxIn{COutPoint{Txid::FromUint256(InsecureRand256()), 0}}}, {{0, burn}}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -245,7 +245,7 @@ bool CBloomFilter::CheckSpecialTransactionMatchesAndUpdate(const CTransaction &t
     return false;
 }
 
-bool CBloomFilter::ProcessTxOut(const CTxOut& txout, const uint256& hash, unsigned int index)
+bool CBloomFilter::ProcessTxOut(const CTxOut& txout, const Txid& hash, unsigned int index)
 {
     // Match if the filter contains any arbitrary script data element in any scriptPubKey in tx
     // If this matches, also add the specific output that was matched.
@@ -275,8 +275,8 @@ bool CBloomFilter::IsRelevantAndUpdate(const CTransaction& tx)
     //  for finding tx when they appear in a block
     if (vData.empty()) // zero-size = "match-all" filter
         return true;
-    const uint256& hash = tx.GetHash();
-    if (contains(hash))
+    const Txid& hash = tx.GetHash();
+    if (contains(hash.ToUint256()))
         fFound = true;
 
     // Check additional matches for special transactions

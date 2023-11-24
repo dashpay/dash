@@ -238,7 +238,7 @@ PreparedRegistration PrepareRegistration(const MnShareSession& session, const CB
     tx.nType = TRANSACTION_PROVIDER_REGISTER;
     tx.vout.emplace_back(GetMnType(MnType::Regular).collat_amount, SharedCollateralScript());
     prepared.collateralIndex = static_cast<int>(tx.vout.size() - 1);
-    payload.collateralOutpoint = COutPoint(uint256(), static_cast<uint32_t>(prepared.collateralIndex));
+    payload.collateralOutpoint = COutPoint(Txid(), static_cast<uint32_t>(prepared.collateralIndex));
     SetTxPayload(tx, payload);
     prepared.consentHash = payload.MakeSharedRegConsentHash(CTransaction(tx));
     prepared.consentHashHex = QString::fromStdString(prepared.consentHash.ToString());

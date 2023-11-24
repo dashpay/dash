@@ -554,7 +554,7 @@ BOOST_AUTO_TEST_CASE(getInstantSendLock)
     auto& isman{*Assert(m_node.isman)};
 
     auto islock{std::make_shared<instantsend::InstantSendLock>()};
-    islock->inputs.emplace_back(uint256::ONE, 0);
+    islock->inputs.emplace_back(Txid::FromUint256(uint256::ONE), 0);
     islock->txid = uint256::TWO;
     islock->cycleHash = InsecureRand256();
     CBLSSecretKey sk;

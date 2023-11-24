@@ -144,7 +144,7 @@ BOOST_AUTO_TEST_CASE(queue_sign_and_verify)
     CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
 
     auto q{MakeQueue(CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination()),
-                     NodeClock::now(), /*fReady=*/false, COutPoint{uint256S("aa"), 1})};
+                     NodeClock::now(), /*fReady=*/false, COutPoint{TxidFromString("aa"), 1})};
 
     // Sign and verify with corresponding pubkey
     q.vchSig = mn_activeman.SignBasic(q.GetSignatureHash());
@@ -167,7 +167,7 @@ BOOST_AUTO_TEST_CASE(queue_denomination_validation)
 BOOST_AUTO_TEST_CASE(queue_timestamp_validation)
 {
     const int denom{CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination())};
-    const COutPoint outpoint{uint256S("cc"), 3};
+    const COutPoint outpoint{TxidFromString("cc"), 3};
     const auto current_time{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now())};
 
     // Test valid timestamp (current time)
@@ -241,9 +241,9 @@ BOOST_AUTO_TEST_CASE(queuemanager_checkqueue_removes_timeouts)
     const int denom = CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination());
     const auto now{NodeClock::now()};
     // Non-expired
-    man.AddQueue(MakeQueue(denom, now, false, COutPoint(uint256S("11"), 0)));
+    man.AddQueue(MakeQueue(denom, now, false, COutPoint(TxidFromString("11"), 0)));
     // Expired (too old)
-    man.AddQueue(MakeQueue(denom, now - std::chrono::seconds{COINJOIN_QUEUE_TIMEOUT + 1}, false, COutPoint(uint256S("12"), 0)));
+    man.AddQueue(MakeQueue(denom, now - std::chrono::seconds{COINJOIN_QUEUE_TIMEOUT + 1}, false, COutPoint(TxidFromString("12"), 0)));
 
     BOOST_CHECK_EQUAL(man.GetQueueSize(), 2);
     man.CheckQueue();
@@ -256,7 +256,7 @@ BOOST_AUTO_TEST_CASE(queuemanager_getqueueitem_marks_tried_once)
     CoinJoinQueueManager man;
     const int denom = CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination());
     const auto now{NodeClock::now()};
-    CCoinJoinQueue dsq = MakeQueue(denom, now, false, COutPoint(uint256S("21"), 0));
+    CCoinJoinQueue dsq = MakeQueue(denom, now, false, COutPoint(TxidFromString("21"), 0));
     man.AddQueue(dsq);
 
     CCoinJoinQueue picked;
@@ -276,8 +276,8 @@ BOOST_AUTO_TEST_CASE(queuemanager_getqueueitem_denom_filter_leaves_others_untrie
     BOOST_REQUIRE(CoinJoin::IsValidDenomination(denom_other));
 
     const auto now{NodeClock::now()};
-    man.AddQueue(MakeQueue(denom_other, now, /*fReady=*/false, COutPoint(uint256S("51"), 0)));
-    man.AddQueue(MakeQueue(denom_small, now, /*fReady=*/false, COutPoint(uint256S("52"), 0)));
+    man.AddQueue(MakeQueue(denom_other, now, /*fReady=*/false, COutPoint(TxidFromString("51"), 0)));
+    man.AddQueue(MakeQueue(denom_small, now, /*fReady=*/false, COutPoint(TxidFromString("52"), 0)));
 
     // A filtered search returns a queue of the requested denomination
     CCoinJoinQueue picked;
@@ -305,7 +305,7 @@ BOOST_AUTO_TEST_CASE(queuemanager_has_queue_from_masternode_readiness)
     CoinJoinQueueManager man;
     const int denom = CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination());
     const auto now{NodeClock::now()};
-    const COutPoint mn(uint256S("31"), 0);
+    const COutPoint mn(TxidFromString("31"), 0);
     // Single queue from `mn` with fReady=false.
     man.AddQueue(MakeQueue(denom, now, /*fReady=*/false, mn));
 
@@ -314,7 +314,7 @@ BOOST_AUTO_TEST_CASE(queuemanager_has_queue_from_masternode_readiness)
     BOOST_CHECK(!man.HasQueueFromMasternode(mn, /*fReady=*/true));
 
     // Unrelated masternode is never matched.
-    const COutPoint other(uint256S("32"), 0);
+    const COutPoint other(TxidFromString("32"), 0);
     BOOST_CHECK(!man.HasQueueFromMasternode(other, /*fReady=*/false));
     BOOST_CHECK(!man.HasQueueFromMasternode(other, /*fReady=*/true));
 
@@ -333,8 +333,8 @@ BOOST_AUTO_TEST_CASE(queuemanager_try_check_duplicate)
     CoinJoinQueueManager man;
     const int denom = CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination());
     const auto now{NodeClock::now()};
-    const COutPoint mn(uint256S("41"), 0);
-    const COutPoint other_mn(uint256S("42"), 0);
+    const COutPoint mn(TxidFromString("41"), 0);
+    const COutPoint other_mn(TxidFromString("42"), 0);
 
     const auto seed = MakeQueue(denom, now, /*fReady=*/false, mn);
     man.AddQueue(seed);

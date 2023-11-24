@@ -151,7 +151,7 @@ CDeterministicMNCPtr MN(uint64_t internal_id, uint8_t hash_suffix, MnType type, 
 
     auto dmn{std::make_shared<CDeterministicMN>(internal_id, type)};
     dmn->proTxHash = CollidingH(hash_suffix);
-    dmn->collateralOutpoint = COutPoint(H(address_tag + 80), internal_id);
+    dmn->collateralOutpoint = COutPoint(Txid::FromUint256(H(address_tag + 80)), internal_id);
     dmn->nOperatorReward = address_tag * 10;
     state->UpdateConfirmedHash(dmn->proTxHash, H(address_tag + 100));
     dmn->pdmnState = std::move(state);
@@ -1580,7 +1580,7 @@ BOOST_FIXTURE_TEST_CASE(base_coinbase_codec_bounds, BasicTestingSetup)
     auto not_coinbase{snapshot};
     {
         CMutableTransaction tx{*snapshot.base_coinbase};
-        tx.vin[0].prevout = COutPoint{H(1), 0};
+        tx.vin[0].prevout = COutPoint{Txid::FromUint256(H(1)), 0};
         not_coinbase.base_coinbase = MakeTransactionRef(std::move(tx));
     }
     CheckInvalid(not_coinbase);
@@ -1751,7 +1751,7 @@ CDeterministicMNCPtr ChainMN(uint64_t id)
                         NetInfoStatus::Success);
     auto dmn{std::make_shared<CDeterministicMN>(id, MnType::Regular)};
     dmn->proTxHash = tagged("protx");
-    dmn->collateralOutpoint = COutPoint(tagged("collateral"), 0);
+    dmn->collateralOutpoint = COutPoint(Txid::FromUint256(tagged("collateral")), 0);
     state->UpdateConfirmedHash(dmn->proTxHash, tagged("confirmed"));
     dmn->pdmnState = std::move(state);
     return dmn;
@@ -2706,7 +2706,7 @@ BOOST_FIXTURE_TEST_CASE(base_coinbase_is_proven_against_the_base_header, CreditW
     for (int i{0}; i < 7; ++i) {
         CMutableTransaction tx;
         tx.vin.resize(1);
-        tx.vin[0].prevout = COutPoint{H(static_cast<uint8_t>(i)), 0};
+        tx.vin[0].prevout = COutPoint{Txid::FromUint256(H(static_cast<uint8_t>(i))), 0};
         block.vtx.push_back(MakeTransactionRef(std::move(tx)));
     }
     for (uint32_t i{0}; i < block.vtx.size(); ++i) {

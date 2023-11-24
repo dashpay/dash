@@ -132,7 +132,7 @@ void CTxMemPool::UpdateTransactionsFromBlock(const std::vector<uint256>& vHashes
         if (it == mapTx.end()) {
             continue;
         }
-        auto iter = mapNextTx.lower_bound(COutPoint(hash, 0));
+        auto iter = mapNextTx.lower_bound(COutPoint(Txid::FromUint256(hash), 0));
         // First calculate the children, and update CTxMemPoolEntry::m_children to
         // include them, and update their CTxMemPoolEntry::m_parents to include this tx.
         // we cache the in-mempool children to avoid duplicate updates
@@ -639,7 +639,7 @@ static CAmount GetAssetUnlockAmount(const CTransaction& tx, const CAssetUnlockPa
 void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, const CTransaction& tx)
 {
     AssertLockHeld(cs);
-    const uint256 tx_hash{tx.GetHash()};
+    const Txid tx_hash{tx.GetHash()};
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
         auto proTx = *Assert(GetTxPayload<CProRegTx>(tx));
         if (!proTx.collateralOutpoint.hash.IsNull()) {
@@ -796,7 +796,7 @@ void CTxMemPool::removeUncheckedProTx(const CTransaction& tx)
         }
     };
 
-    const uint256 tx_hash{tx.GetHash()};
+    const Txid tx_hash{tx.GetHash()};
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
         auto proTx = *Assert(GetTxPayload<CProRegTx>(tx));
         if (!proTx.collateralOutpoint.IsNull()) {
@@ -1257,7 +1257,7 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
 {
     removeProTxSpentCollateralConflicts(tx, prev_mn_list);
 
-    const uint256 tx_hash{tx.GetHash()};
+    const Txid tx_hash{tx.GetHash()};
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
         const auto opt_proTx = GetTxPayload<CProRegTx>(tx);
         if (!opt_proTx) {

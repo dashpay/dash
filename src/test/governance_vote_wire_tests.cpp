@@ -30,7 +30,7 @@ BOOST_FIXTURE_TEST_SUITE(governance_vote_wire_tests, BasicTestingSetup)
 namespace {
 void WriteVoteHeader(DataStream& ss)
 {
-    ss << COutPoint{uint256::ONE, 0} << uint256::ONE
+    ss << COutPoint{Txid::FromUint256(uint256::ONE), 0} << uint256::ONE
        << int{1} /*outcome*/ << int{1} /*signal*/ << int64_t{1'700'000'000};
 }
 

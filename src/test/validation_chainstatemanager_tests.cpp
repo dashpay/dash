@@ -2049,7 +2049,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
     badcoin.out.nValue = InsecureRand32();
     badcoin.nHeight = 1;
     badcoin.out.scriptPubKey.assign(InsecureRandBits(6), 0);
-    uint256 txid = InsecureRand256();
+    Txid txid = Txid::FromUint256(InsecureRand256());
     ibd_coins.AddCoin(COutPoint(txid, 0), std::move(badcoin), false);
 
     fs::path snapshot_chainstate_dir = gArgs.GetDataDirNet() / "chainstate_snapshot";
@@ -2254,7 +2254,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
                 in >> txid;
                 for (uint64_t outputs{ReadCompactSize(in)}; outputs > 0; --outputs) {
                     auto& [outpoint, coin] = coins.emplace_back();
-                    outpoint = COutPoint{txid, static_cast<uint32_t>(ReadCompactSize(in))};
+                    outpoint = COutPoint{Txid::FromUint256(txid), static_cast<uint32_t>(ReadCompactSize(in))};
                     in >> coin;
                 }
             }
@@ -2516,7 +2516,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_block_before_its_parent, 
         block->hashPrevBlock = parent;
         for (int i{0}; i < 22; ++i) {
             CMutableTransaction filler;
-            filler.vin.emplace_back(COutPoint{GetRandHash(), 0});
+            filler.vin.emplace_back(COutPoint{Txid::FromUint256(GetRandHash()), 0});
             filler.vout.emplace_back(0, CScript{} << OP_RETURN << std::vector<unsigned char>(99'000, 0));
             block->vtx.push_back(MakeTransactionRef(std::move(filler)));
         }
@@ -3004,7 +3004,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_refused_when_loaded, EvoS
 
     // The mempool is not empty.
     CMutableTransaction mtx;
-    mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+    mtx.vin.emplace_back(COutPoint{Txid::FromUint256(InsecureRand256()), 0});
     mtx.vout.emplace_back(COIN, CScript{} << OP_TRUE);
     const CTransactionRef tx{MakeTransactionRef(mtx)};
     {

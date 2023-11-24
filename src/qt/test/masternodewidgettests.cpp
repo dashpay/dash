@@ -271,7 +271,7 @@ public:
         m_owner{m_shares.empty() ? TestKeyID(marker) : CKeyID{}},
         m_voting{TestKeyID(static_cast<uint8_t>(marker + 1))},
         m_payout{TestScript(static_cast<uint8_t>(marker + 2))},
-        m_collateral{uint256::ONE, marker}
+        m_collateral{Txid::FromUint256(uint256::ONE), marker}
     {
         m_hash.begin()[0] = marker;
     }
@@ -632,7 +632,7 @@ void MasternodeWidgetTests::feeSourcePickerEligibility()
     }
 
     CMutableTransaction funding;
-    funding.vin.emplace_back(GetRandHash(), 0);
+    funding.vin.emplace_back(Txid::FromUint256(GetRandHash()), 0);
     funding.vout.emplace_back(10 * COIN, GetScriptForDestination(first));
     funding.vout.emplace_back(20 * COIN, GetScriptForDestination(first));
     funding.vout.emplace_back(5 * COIN, GetScriptForDestination(second));
@@ -693,7 +693,7 @@ void MasternodeWidgetTests::registeredCollateralExclusion()
     }
 
     CMutableTransaction funding;
-    funding.vin.emplace_back(GetRandHash(), 0);
+    funding.vin.emplace_back(Txid::FromUint256(GetRandHash()), 0);
     funding.vout.emplace_back(GetMnType(MnType::Regular).collat_amount, GetScriptForDestination(destination));
     const CTransactionRef funding_tx{MakeTransactionRef(funding)};
     QVERIFY(wallet->AddToWallet(funding_tx, wallet::TxStateConfirmed{tip->GetBlockHash(), tip->nHeight, /*index=*/0}) !=
@@ -1349,7 +1349,7 @@ void MasternodeWidgetTests::wizardInteractionLifecycle()
     // lock acquired by this session after explicit confirmation.
     uint256 collateral_txid;
     collateral_txid.SetHex("1");
-    const COutPoint collateral_outpoint{collateral_txid, 0};
+    const COutPoint collateral_outpoint{Txid::FromUint256(collateral_txid), 0};
     QVERIFY(wallet_model.wallet().lockCoin(collateral_outpoint, /*write_to_db=*/false));
     wizard.m_col_external->setChecked(true);
     wizard.m_prepared_tx = MakeTransactionRef(CMutableTransaction{});

@@ -831,7 +831,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     AssertLockHeld(m_pool.cs);
     const CTransactionRef& ptx = ws.m_ptx;
     const CTransaction& tx = *ws.m_ptx;
-    const uint256& hash = ws.m_hash;
+    const Txid& hash = ws.m_hash;
 
     // Copy/alias what we need out of args
     const CChainParams& chainparams = args.m_chainparams;
@@ -2412,7 +2412,7 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
     // undo transactions in reverse order
     for (int i = block.vtx.size() - 1; i >= 0; i--) {
         const CTransaction &tx = *(block.vtx[i]);
-        uint256 hash = tx.GetHash();
+        Txid hash = tx.GetHash();
         bool is_coinbase = tx.IsCoinBase();
         bool is_bip30_exception = (is_coinbase && !fEnforceBIP30);
 
@@ -7217,7 +7217,7 @@ util::Result<void> ChainstateManager::PopulateAndValidateSnapshot(
 
     while (coins_left > 0) {
         try {
-            uint256 txid;
+            Txid txid;
             coins_file >> txid;
             size_t coins_per_txid{0};
             coins_per_txid = ReadCompactSize(coins_file);

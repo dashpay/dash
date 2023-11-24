@@ -225,7 +225,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
     std::set<uint256> trusted_parents;
     for (const auto* pwtx : wallet.GetSpendableTXs()) {
-        const uint256& wtxid = pwtx->GetHash();
+        const uint256& txid = pwtx->GetHash();
         const CWalletTx& wtx = *pwtx;
 
         if (wallet.IsTxImmatureCoinBase(wtx) && !params.include_immature_coinbase)
@@ -252,7 +252,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
         for (unsigned int i = 0; i < wtx.tx->vout.size(); i++) {
             const CTxOut& output = wtx.tx->vout[i];
-            const COutPoint outpoint(wtxid, i);
+            const COutPoint outpoint(Txid::FromUint256(txid), i);
 
             bool found = false;
             switch (nCoinType) {

@@ -226,7 +226,7 @@ CompactSignature OtherApproval(const CKey& key, const uint256& hash)
 //! Coins nobody here holds
 std::array<COutPoint, 2> FakeCoins()
 {
-    return {COutPoint(uint256S(FakeTxid('1').toStdString()), 0), COutPoint(uint256S(FakeTxid('3').toStdString()), 0)};
+    return {COutPoint(TxidFromString(FakeTxid('1').toStdString()), 0), COutPoint(TxidFromString(FakeTxid('3').toStdString()), 0)};
 }
 
 CScript FreshScript()
@@ -274,7 +274,7 @@ ConsoleRegistration MakeConsoleRegistration(const CKey& own_owner, const COutPoi
     tx.vin.emplace_back(other_coins[1]);
     if (own_change > 0) tx.vout.emplace_back(own_change, own_change_script);
     tx.vout.emplace_back(GetMnType(MnType::Regular).collat_amount, SharedCollateralScript());
-    payload.collateralOutpoint = COutPoint(uint256(), static_cast<uint32_t>(tx.vout.size() - 1));
+    payload.collateralOutpoint = COutPoint(Txid(), static_cast<uint32_t>(tx.vout.size() - 1));
     payload.inputsHash = CalcTxInputsHash(CTransaction(tx));
     SetTxPayload(tx, payload);
     registration.consent_hash = payload.MakeSharedRegConsentHash(CTransaction(tx));
@@ -576,13 +576,13 @@ void SharedMnWizardTests::reservingAgainKeepsEarlierReplies()
             WITH_LOCK(test.m_node.chainman->GetMutex(), return test.m_node.chainman->ActiveChain().Tip())};
         wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
         CMutableTransaction funding;
-        funding.vin.emplace_back(GetRandHash(), 0);
+        funding.vin.emplace_back(Txid::FromUint256(GetRandHash()), 0);
         funding.vout.emplace_back(450 * COIN, GetScriptForDestination(owner));
         QVERIFY(wallet->AddToWallet(MakeTransactionRef(funding),
                                     wallet::TxStateConfirmed{tip->GetBlockHash(), tip->nHeight, /*index=*/0}) != nullptr);
         coin = COutPoint{funding.GetHash(), 0};
         CMutableTransaction other_funding;
-        other_funding.vin.emplace_back(GetRandHash(), 0);
+        other_funding.vin.emplace_back(Txid::FromUint256(GetRandHash()), 0);
         other_funding.vout.emplace_back(420 * COIN, GetScriptForDestination(owner));
         QVERIFY(wallet->AddToWallet(MakeTransactionRef(other_funding),
                                     wallet::TxStateConfirmed{tip->GetBlockHash(), tip->nHeight, /*index=*/1}) != nullptr);
@@ -590,7 +590,7 @@ void SharedMnWizardTests::reservingAgainKeepsEarlierReplies()
         // 410 for a contribution listing its coin twice; one with a dust
         // remainder over a share of 400 and the default 0.001 fee
         CMutableTransaction more_funding;
-        more_funding.vin.emplace_back(GetRandHash(), 0);
+        more_funding.vin.emplace_back(Txid::FromUint256(GetRandHash()), 0);
         more_funding.vout.emplace_back(410 * COIN, GetScriptForDestination(owner));
         more_funding.vout.emplace_back(400 * COIN + COIN / 1000 + 100, GetScriptForDestination(owner));
         more_funding.vout.emplace_back(400 * COIN + COIN / 1000 + 100, GetScriptForDestination(owner));
@@ -603,7 +603,7 @@ void SharedMnWizardTests::reservingAgainKeepsEarlierReplies()
         sequence_coin = COutPoint{more_funding.GetHash(), 3};
         // A larger coin a fresh selection would prefer, held back until needed
         CMutableTransaction larger_funding;
-        larger_funding.vin.emplace_back(GetRandHash(), 0);
+        larger_funding.vin.emplace_back(Txid::FromUint256(GetRandHash()), 0);
         larger_funding.vout.emplace_back(600 * COIN, GetScriptForDestination(owner));
         QVERIFY(wallet->AddToWallet(MakeTransactionRef(larger_funding),
                                     wallet::TxStateConfirmed{tip->GetBlockHash(), tip->nHeight, /*index=*/3}) != nullptr);
@@ -843,7 +843,7 @@ void SharedMnWizardTests::signedSessionReservation()
     WalletGuard guard{context, wallet};
     CKey alice_coin_key;
     CMutableTransaction earlier;
-    earlier.vin.emplace_back(COutPoint(uint256::ONE, 0));
+    earlier.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 0));
     earlier.vout.emplace_back(350 * COIN, GetScriptForDestination(PKHash(bob_key.GetPubKey())));
     earlier.vout.emplace_back(400 * COIN, GetScriptForDestination(
                                               DecodeDestination(FreshP2PKHAddress(&alice_coin_key).toStdString())));
@@ -1153,8 +1153,8 @@ void SharedMnWizardTests::unauthorisedSignedInputsAreDetected()
     };
 
     CMutableTransaction before;
-    before.vin.emplace_back(COutPoint(uint256S(FakeTxid('1').toStdString()), 0));
-    before.vin.emplace_back(COutPoint(uint256S(FakeTxid('2').toStdString()), 1));
+    before.vin.emplace_back(COutPoint(TxidFromString(FakeTxid('1').toStdString()), 0));
+    before.vin.emplace_back(COutPoint(TxidFromString(FakeTxid('2').toStdString()), 1));
     before.vout.emplace_back(COIN, CScript() << OP_TRUE);
     const QString before_hex{hex(before)};
 
@@ -1185,14 +1185,14 @@ void SharedMnWizardTests::unauthorisedSignedInputsAreDetected()
 
     // A rewritten prevout spends a coin nobody agreed to, even in our own slot
     CMutableTransaction swapped{before};
-    swapped.vin[0].prevout = COutPoint(uint256S(FakeTxid('3').toStdString()), 0);
+    swapped.vin[0].prevout = COutPoint(TxidFromString(FakeTxid('3').toStdString()), 0);
     QVERIFY(!SharedMnCreateDialog::signedOnlyOwnInputs(before_hex, hex(swapped), &mine, outpoint));
     QCOMPARE(outpoint, FakeTxid('3') + QStringLiteral(":0"));
 
     // A different input count, or a reply that is not a transaction at all, is
     // refused without an outpoint to name
     CMutableTransaction extra{before};
-    extra.vin.emplace_back(COutPoint(uint256S(FakeTxid('4').toStdString()), 0));
+    extra.vin.emplace_back(COutPoint(TxidFromString(FakeTxid('4').toStdString()), 0));
     QVERIFY(!SharedMnCreateDialog::signedOnlyOwnInputs(before_hex, hex(extra), &mine, outpoint));
     QVERIFY(outpoint.isEmpty());
     QVERIFY(!SharedMnCreateDialog::signedOnlyOwnInputs(before_hex, QStringLiteral("nonsense"), &mine, outpoint));
@@ -1214,7 +1214,7 @@ void SharedMnWizardTests::refusesToSignCoinsOutsideOwnContribution()
     WalletGuard guard{context, wallet};
 
     CMutableTransaction known_coin;
-    known_coin.vin.emplace_back(COutPoint(uint256::ONE, 0));
+    known_coin.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 0));
     known_coin.vout.emplace_back(10 * COIN, GetScriptForDestination(PKHash(victim_key.GetPubKey())));
     const QString known_txid{QString::fromStdString(known_coin.GetHash().ToString())};
     QVERIFY(wallet->AddToWallet(MakeTransactionRef(known_coin), wallet::TxStateInactive{}) != nullptr);
@@ -1306,7 +1306,7 @@ void SharedMnWizardTests::refusesToSignShortChangedOwnContribution()
     WalletGuard guard{context, wallet};
 
     CMutableTransaction coin;
-    coin.vin.emplace_back(COutPoint(uint256::ONE, 0));
+    coin.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 0));
     coin.vout.emplace_back(450 * COIN, GetScriptForDestination(PKHash(victim_key.GetPubKey())));
     const QString coin_txid{QString::fromStdString(coin.GetHash().ToString())};
     QVERIFY(wallet->AddToWallet(MakeTransactionRef(coin), wallet::TxStateInactive{}) != nullptr);
@@ -1471,7 +1471,7 @@ void SharedMnWizardTests::newerRevisionKeepsOwnShare()
         // This wallet sent its details for bob's row and reserved one of its
         // coins. The coin it came from is spent, which only this wallet can see.
         CMutableTransaction parent_tx;
-        parent_tx.vin.emplace_back(COutPoint(uint256::ONE, 0));
+        parent_tx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 0));
         parent_tx.vout.emplace_back(401 * COIN, GetScriptForDestination(PKHash(own_key.GetPubKey())));
         QVERIFY(wallet->AddToWallet(MakeTransactionRef(parent_tx), wallet::TxStateInactive{}) != nullptr);
         CMutableTransaction coin_tx;
@@ -2039,7 +2039,7 @@ void SharedMnWizardTests::serviceAddressInUseIsRefused()
     state->keyIDVoting = state->keyIDOwner;
     auto registered{std::make_shared<CDeterministicMN>(/*_internalId=*/0, MnType::Regular)};
     registered->proTxHash = uint256::ONE;
-    registered->collateralOutpoint = COutPoint{uint256::ONE, 0};
+    registered->collateralOutpoint = COutPoint{Txid::FromUint256(uint256::ONE), 0};
     registered->pdmnState = state;
     CDeterministicMNList mn_list{tip->GetBlockHash(), tip->nHeight, /*_totalRegisteredCount=*/0};
     mn_list.AddMN(registered);

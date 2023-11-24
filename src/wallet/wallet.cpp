@@ -778,7 +778,7 @@ std::set<uint256> CWallet::GetConflicts(const uint256& txid) const
 bool CWallet::HasWalletSpend(const CTransactionRef& tx) const
 {
     AssertLockHeld(cs_wallet);
-    const uint256& txid = tx->GetHash();
+    const Txid& txid = tx->GetHash();
     for (unsigned int i = 0; i < tx->vout.size(); ++i) {
         if (IsSpent(COutPoint(txid, i))) {
             return true;
@@ -1313,7 +1313,7 @@ std::set<COutPoint> CWallet::AddWalletUTXOs(CTransactionRef tx, bool ret_dups)
 {
     AssertLockHeld(cs_wallet);
     std::set<COutPoint> ret;
-    uint256 hash{tx->GetHash()};
+    Txid hash{tx->GetHash()};
     for (size_t idx = 0; idx < tx->vout.size(); ++idx) {
         COutPoint outpoint(hash, idx);
         if (IsMine(tx->vout[idx]) && !IsSpent(outpoint)) {
@@ -1560,7 +1560,7 @@ void CWallet::RecursiveUpdateTxState(WalletBatch* batch, const uint256& tx_hash,
             if (batch) batch->WriteTx(wtx);
             // Iterate over all its outputs, and update those tx states as well (if applicable)
             for (unsigned int i = 0; i < wtx.tx->vout.size(); ++i) {
-                std::pair<TxSpends::const_iterator, TxSpends::const_iterator> range = mapTxSpends.equal_range(COutPoint(now, i));
+                std::pair<TxSpends::const_iterator, TxSpends::const_iterator> range = mapTxSpends.equal_range(COutPoint(Txid::FromUint256(now), i));
                 for (TxSpends::const_iterator iter = range.first; iter != range.second; ++iter) {
                     if (!done.count(iter->second)) {
                         todo.insert(iter->second);
@@ -2782,7 +2782,7 @@ DBErrors CWallet::LoadWallet()
             SetLastBlockProcessedInMem(*tip_height, chain().getBlockHash(*tip_height));
             for (auto& pair : mapWallet) {
                 for(unsigned int i = 0; i < pair.second.tx->vout.size(); ++i) {
-                    COutPoint outpoint(pair.first, i);
+                    COutPoint outpoint(Txid::FromUint256(pair.first), i);
                     if (IsMine(pair.second.tx->vout[i]) && !IsSpent(outpoint)) {
                         setWalletUTXO.insert(outpoint);
                     }
@@ -3255,7 +3255,7 @@ void CWallet::CheckAndLockDustOutputs(const uint256& txHash, WalletBatch& batch)
     const CWalletTx& wtx = it->second;
     for (unsigned int i = 0; i < wtx.tx->vout.size(); ++i) {
         if (IsDustProtectionTarget(wtx, i)) {
-            LockCoin(COutPoint(txHash, i), &batch);
+            LockCoin(COutPoint(Txid::FromUint256(txHash), i), &batch);
         }
     }
 }

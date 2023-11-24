@@ -313,7 +313,7 @@ void ProviderTransactionTests::providerTransactionHistory()
                                                               input_amount(4) - asset_lock_fee, external_script)};
     const CAmount received_core_amount{COIN};
     const CTransactionRef received_from_asset_lock{MakeAssetLockTransaction(
-        COutPoint{uint256::TWO, 7}, 2 * COIN, external_script,
+        COutPoint{Txid::FromUint256(uint256::TWO), 7}, 2 * COIN, external_script,
         CTxOut{received_core_amount, GetScriptForDestination(PKHash(test.coinbaseKey.GetPubKey()))})};
     const CTransactionRef shared_update_share{MakeSpecialTransaction(TRANSACTION_PROVIDER_UPDATE_SHARE, make_owned_input(5),
                                                                      input_amount(5) - share_fee, own_script)};
@@ -374,7 +374,7 @@ void ProviderTransactionTests::providerTransactionHistory()
         // logical registration record rather than one record per output.
         const CAmount received_collateral{1000 * COIN};
         const CTransactionRef received_registration{MakeSpecialTransaction(TRANSACTION_PROVIDER_REGISTER,
-                                                                           COutPoint{uint256::ONE, 7},
+                                                                           COutPoint{Txid::FromUint256(uint256::ONE), 7},
                                                                            received_collateral, own_script)};
         QVERIFY(wallet->AddToWallet(received_registration, TxStateInactive{}) != nullptr);
         QTRY_COMPARE_WITH_TIMEOUT(FindTransactionRows(*model, received_registration->GetHash()).size(), size_t{1}, 5000);

@@ -684,7 +684,7 @@ BOOST_AUTO_TEST_CASE(unsigned_and_unknown_masternode_votes_are_rejected)
     // Correctly signed, but the outpoint belongs to no masternode.
     CKey stranger_key;
     stranger_key.MakeNewKey(true);
-    CGovernanceVote stranger{COutPoint{uint256S("42"), 0}, parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
+    CGovernanceVote stranger{COutPoint{TxidFromString("42"), 0}, parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
     stranger.SetTime(NodeClock::now());
     SignWithVotingKey(stranger, stranger_key);
 
@@ -730,7 +730,7 @@ BOOST_AUTO_TEST_CASE(netinfo_entries_cannot_vote_as_collateral)
 
     auto dmn = std::make_shared<CDeterministicMN>(/*_internalId=*/0, MnType::Regular);
     dmn->proTxHash = uint256S("aa");
-    dmn->collateralOutpoint = COutPoint{uint256S("bb"), 0};
+    dmn->collateralOutpoint = COutPoint{TxidFromString("bb"), 0};
     dmn->pdmnState = state;
     CDeterministicMNList mn_list{uint256::ONE, /*_height=*/1, /*_totalRegisteredCount=*/1};
     mn_list.AddMN(dmn);
@@ -766,7 +766,7 @@ BOOST_AUTO_TEST_CASE(netinfo_entries_cannot_vote_as_collateral)
         BOOST_CHECK(!vote_from(alias));
         BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 0);
     }
-    const COutPoint unknown{uint256S("cc"), 0};
+    const COutPoint unknown{TxidFromString("cc"), 0};
     BOOST_CHECK(!mn_list.IsCollateralAlias(unknown));
     BOOST_CHECK(!mn_list.IsCollateralAlias(dmn->collateralOutpoint));
     BOOST_CHECK(!vote_from(unknown));

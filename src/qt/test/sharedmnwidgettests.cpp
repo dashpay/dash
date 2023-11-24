@@ -83,7 +83,7 @@ QString TransactionHex(uint16_t type)
     CMutableTransaction tx;
     tx.nVersion = 3;
     tx.nType = type;
-    tx.vin.emplace_back(COutPoint(uint256::ONE, 0));
+    tx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 0));
     tx.vout.emplace_back(1000 * COIN, CScript() << OP_TRUE);
     return QString::fromStdString(EncodeHexTx(CTransaction(tx)));
 }

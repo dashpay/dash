@@ -233,7 +233,7 @@ BOOST_AUTO_TEST_CASE(shared_proregtx_shape_validation)
 
     {
         auto proTx = base();
-        proTx.collateralOutpoint.hash = GetRandHash();
+        proTx.collateralOutpoint.hash = Txid::FromUint256(GetRandHash());
         check(proTx, "bad-protx-shares-external");
     }
     {
@@ -295,7 +295,7 @@ BOOST_AUTO_TEST_CASE(shared_proregtx_serialization)
         proTx.nVersion = ProTxVersion::ExtAddr;
         proTx.netInfo = NetInfoInterface::MakeNetInfo(proTx.nVersion);
         proTx.keyIDVoting = voting_key.GetPubKey().GetID();
-        proTx.collateralOutpoint = COutPoint(uint256(), 0);
+        proTx.collateralOutpoint = COutPoint(Txid(), 0);
         for (size_t i = 0; i < count; i++) {
             proTx.shares.push_back(NewShare(dmn_types::Regular.collat_amount / count, refund_keys[i], owner_keys[i]));
         }
@@ -425,7 +425,7 @@ BOOST_AUTO_TEST_CASE(shared_reg_consent_hash)
     proTx.nVersion = ProTxVersion::ExtAddr;
     proTx.netInfo = NetInfoInterface::MakeNetInfo(proTx.nVersion);
     proTx.keyIDVoting = voting_key.GetPubKey().GetID();
-    proTx.collateralOutpoint = COutPoint(uint256(), 0);
+    proTx.collateralOutpoint = COutPoint(Txid(), 0);
     proTx.shares.push_back(NewShare(600 * COIN, refund_keys[0], owner_keys[0]));
     proTx.shares.push_back(NewShare(400 * COIN, refund_keys[1], owner_keys[1]));
     proTx.vchJoinSigs = DummyJoinSigs(2);
@@ -435,8 +435,8 @@ BOOST_AUTO_TEST_CASE(shared_reg_consent_hash)
     CMutableTransaction mtx;
     mtx.nVersion = 3;
     mtx.nType = TRANSACTION_PROVIDER_REGISTER;
-    mtx.vin.emplace_back(COutPoint(GetRandHash(), 0));
-    mtx.vin.emplace_back(COutPoint(GetRandHash(), 1));
+    mtx.vin.emplace_back(COutPoint(Txid::FromUint256(GetRandHash()), 0));
+    mtx.vin.emplace_back(COutPoint(Txid::FromUint256(GetRandHash()), 1));
     mtx.vout.emplace_back(dmn_types::Regular.collat_amount, SharedCollateralScript());
     CKey change_key;
     mtx.vout.emplace_back(5 * COIN, NewP2PKHScript(change_key));
@@ -632,7 +632,7 @@ BOOST_AUTO_TEST_CASE(shared_unique_properties)
     CDeterministicMNList list(uint256(), 0, 0);
     auto dmn = std::make_shared<CDeterministicMN>(0, MnType::Regular);
     dmn->proTxHash = GetRandHash();
-    dmn->collateralOutpoint = COutPoint(dmn->proTxHash, 0);
+    dmn->collateralOutpoint = COutPoint(Txid::FromUint256(dmn->proTxHash), 0);
     dmn->pdmnState = std::make_shared<CDeterministicMNState>(proTx);
     list.AddMN(dmn);
 
@@ -673,7 +673,7 @@ struct ProDisTestSetup {
 
         dmn = std::make_shared<CDeterministicMN>(0, MnType::Regular);
         dmn->proTxHash = GetRandHash();
-        dmn->collateralOutpoint = COutPoint(dmn->proTxHash, 0);
+        dmn->collateralOutpoint = COutPoint(Txid::FromUint256(dmn->proTxHash), 0);
         auto state = std::make_shared<CDeterministicMNState>(proTx);
         state->nRegisteredHeight = REGISTERED_HEIGHT;
         dmn->pdmnState = state;
@@ -846,7 +846,7 @@ BOOST_AUTO_TEST_CASE(prodis_validation)
     {
         CProDisTx ptx;
         auto tx = t.BuildTx(0, 0, true, ptx);
-        tx.vin.emplace_back(COutPoint(GetRandHash(), 0));
+        tx.vin.emplace_back(COutPoint(Txid::FromUint256(GetRandHash()), 0));
         t.Sign(tx, ptx, true);
         t.Check(tx, ptx, IN_EARLY, "bad-prodis-input");
     }
@@ -950,7 +950,7 @@ BOOST_AUTO_TEST_CASE(shared_tx_filter_matching)
     proTx.nVersion = ProTxVersion::ExtAddr;
     proTx.netInfo = NetInfoInterface::MakeNetInfo(proTx.nVersion);
     proTx.keyIDVoting = voting_key.GetPubKey().GetID();
-    proTx.collateralOutpoint = COutPoint(uint256(), 0);
+    proTx.collateralOutpoint = COutPoint(Txid(), 0);
     proTx.shares.push_back(NewShare(600 * COIN, refund_keys[0], owner_keys[0]));
     proTx.shares.push_back(NewShare(400 * COIN, refund_keys[1], owner_keys[1]));
     proTx.shares[1].scriptReward = NewP2PKHScript(reward_key);
@@ -959,7 +959,7 @@ BOOST_AUTO_TEST_CASE(shared_tx_filter_matching)
     CMutableTransaction reg_mtx;
     reg_mtx.nVersion = 3;
     reg_mtx.nType = TRANSACTION_PROVIDER_REGISTER;
-    reg_mtx.vin.emplace_back(COutPoint(GetRandHash(), 0));
+    reg_mtx.vin.emplace_back(COutPoint(Txid::FromUint256(GetRandHash()), 0));
     reg_mtx.vout.emplace_back(dmn_types::Regular.collat_amount, SharedCollateralScript());
     SetTxPayload(reg_mtx, proTx);
     const CTransaction reg_tx(reg_mtx);
@@ -993,7 +993,7 @@ BOOST_AUTO_TEST_CASE(shared_tx_filter_matching)
     CMutableTransaction dis_mtx;
     dis_mtx.nVersion = 3;
     dis_mtx.nType = TRANSACTION_PROVIDER_DISSOLVE;
-    dis_mtx.vin.emplace_back(COutPoint(protx_hash, 0));
+    dis_mtx.vin.emplace_back(COutPoint(Txid::FromUint256(protx_hash), 0));
     dis_mtx.vout.emplace_back(400 * COIN, proTx.shares[1].scriptRefund);
     SetTxPayload(dis_mtx, dis);
     const CTransaction dis_tx(dis_mtx);
@@ -1019,7 +1019,7 @@ BOOST_AUTO_TEST_CASE(shared_tx_filter_matching)
     CMutableTransaction upshare_mtx;
     upshare_mtx.nVersion = 3;
     upshare_mtx.nType = TRANSACTION_PROVIDER_UPDATE_SHARE;
-    upshare_mtx.vin.emplace_back(COutPoint(GetRandHash(), 0));
+    upshare_mtx.vin.emplace_back(COutPoint(Txid::FromUint256(GetRandHash()), 0));
     SetTxPayload(upshare_mtx, upshare);
     const CTransaction upshare_tx(upshare_mtx);
 
@@ -1043,7 +1043,7 @@ BOOST_AUTO_TEST_CASE(shared_tx_filter_matching)
     CMutableTransaction upreg_mtx;
     upreg_mtx.nVersion = 3;
     upreg_mtx.nType = TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR;
-    upreg_mtx.vin.emplace_back(COutPoint(GetRandHash(), 0));
+    upreg_mtx.vin.emplace_back(COutPoint(Txid::FromUint256(GetRandHash()), 0));
     SetTxPayload(upreg_mtx, upreg);
     const CTransaction upreg_tx(upreg_mtx);
 

@@ -63,8 +63,8 @@ BOOST_FIXTURE_TEST_CASE(chainlocked_conflict_overrides_confirmed_locks, TestChai
     // overrides such locks must leave neither a conflict nor their transactions reported as locked
     auto& isman = *m_node.isman;
     CMutableTransaction conflict;
-    conflict.vin.emplace_back(COutPoint{GetRandHash(), 0});
-    conflict.vin.emplace_back(COutPoint{GetRandHash(), 1});
+    conflict.vin.emplace_back(COutPoint{Txid::FromUint256(GetRandHash()), 0});
+    conflict.vin.emplace_back(COutPoint{Txid::FromUint256(GetRandHash()), 1});
     conflict.vout.emplace_back(COIN, CScript{});
     const CTransaction conflict_tx{conflict};
 
@@ -197,7 +197,7 @@ BOOST_FIXTURE_TEST_CASE(discarded_lock_is_not_served, TestChain100Setup)
     for (const bool stored : {true, false}) {
         auto islock = std::make_shared<instantsend::InstantSendLock>();
         islock->txid = GetRandHash();
-        islock->inputs = {COutPoint{GetRandHash(), 0}};
+        islock->inputs = {COutPoint{Txid::FromUint256(GetRandHash()), 0}};
         const uint256 hash{::SerializeHash(*islock)};
         if (stored) {
             isman.WriteNewISLock(hash, islock, /*minedHeight=*/std::nullopt);
@@ -241,8 +241,8 @@ BOOST_AUTO_TEST_CASE(getrequestid)
     // Now add two dummy inputs to the lock
     islock.inputs.clear();
     // Construct two dummy outpoints (using uint256S for a dummy hash)
-    COutPoint op1(uint256::ONE, 0);
-    COutPoint op2(uint256::TWO, 1);
+    COutPoint op1(Txid::FromUint256(uint256::ONE), 0);
+    COutPoint op2(Txid::FromUint256(uint256::TWO), 1);
     islock.inputs.push_back(op1);
     islock.inputs.push_back(op2);
 
@@ -309,7 +309,7 @@ BOOST_AUTO_TEST_CASE(geninputlockrequestid_serialization_format)
     const uint256 txHash = uint256S("0x0000000000000000000000000000000000000000000000000000000000000001");
     const uint32_t outputIndex = 0;
 
-    COutPoint outpoint(txHash, outputIndex);
+    COutPoint outpoint(Txid::FromUint256(txHash), outputIndex);
 
     // Calculate the expected hash manually
     const uint256 expectedHash = ::SerializeHash(std::make_pair(std::string_view("inlock"), outpoint));
@@ -321,8 +321,8 @@ BOOST_AUTO_TEST_CASE(geninputlockrequestid_serialization_format)
 
     // A null prevout hash and a null output index still hash as outpoints. Both
     // ids stay non-null, and they stay distinct from each other.
-    const COutPoint null_outpoint{uint256{}, 0};
-    const COutPoint null_index_outpoint{uint256::ONE, COutPoint::NULL_INDEX};
+    const COutPoint null_outpoint{Txid{}, 0};
+    const COutPoint null_index_outpoint{Txid::FromUint256(uint256::ONE), COutPoint::NULL_INDEX};
     const uint256 null_id{instantsend::GenInputLockRequestId(null_outpoint)};
     const uint256 null_index_id{instantsend::GenInputLockRequestId(null_index_outpoint)};
     BOOST_CHECK(!null_id.IsNull());
@@ -339,7 +339,7 @@ BOOST_AUTO_TEST_CASE(trivially_valid_input_cap)
     // A lock with a non-null txid and a few unique inputs is trivially valid.
     instantsend::InstantSendLock islock;
     islock.txid = uint256::ONE;
-    islock.inputs = {COutPoint(uint256::ONE, 0), COutPoint(uint256::ONE, 1)};
+    islock.inputs = {COutPoint(Txid::FromUint256(uint256::ONE), 0), COutPoint(Txid::FromUint256(uint256::ONE), 1)};
     BOOST_CHECK(islock.TriviallyValid());
 
     // A consensus-valid transaction is at most MAX_LEGACY_BLOCK_SIZE bytes and each input is
@@ -352,7 +352,7 @@ BOOST_AUTO_TEST_CASE(trivially_valid_input_cap)
     // hashing/dedup work, so a peer cannot pin an oversized input vector.
     instantsend::InstantSendLock oversized;
     oversized.txid = uint256::ONE;
-    oversized.inputs.assign(instantsend::InstantSendLock::MAX_INPUTS + 1, COutPoint(uint256::ONE, 0));
+    oversized.inputs.assign(instantsend::InstantSendLock::MAX_INPUTS + 1, COutPoint(Txid::FromUint256(uint256::ONE), 0));
     BOOST_CHECK(!oversized.TriviallyValid());
 }
 
@@ -364,7 +364,7 @@ BOOST_FIXTURE_TEST_CASE(pending_lock_queue_is_bounded_in_bytes, TestingSetup)
     const auto enqueue_largest_lock = [&](uint32_t id) {
         auto islock{std::make_shared<instantsend::InstantSendLock>()};
         islock->txid = uint256{static_cast<uint8_t>(id + 1)};
-        islock->inputs.assign(instantsend::InstantSendLock::MAX_INPUTS, COutPoint{islock->txid, 0});
+        islock->inputs.assign(instantsend::InstantSendLock::MAX_INPUTS, COutPoint{Txid::FromUint256(islock->txid), 0});
         const uint256 hash{islock->txid};
         return isman.EnqueueInstantSendLock(/*from=*/0, hash, std::move(islock));
     };
@@ -399,7 +399,7 @@ BOOST_AUTO_TEST_CASE(lock_inputs_of_asset_unlock)
     BOOST_CHECK(instantsend::HasLockInputs(unlock));
     const auto inputs = instantsend::GetLockInputs(unlock);
     BOOST_REQUIRE_EQUAL(inputs.size(), 1U);
-    BOOST_CHECK(inputs[0] == COutPoint(request_id, 0));
+    BOOST_CHECK(inputs[0] == COutPoint(Txid::FromUint256(request_id), 0));
 
     // Every instance of one withdrawal maps to the same outpoint: re-signs (same txid), and
     // version 1 instances (different txid) - so any two claimants of the index conflict
@@ -412,11 +412,11 @@ BOOST_AUTO_TEST_CASE(lock_inputs_of_asset_unlock)
 
     // Ordinary transactions pin their prevouts; input-less non-unlock transactions pin nothing
     CMutableTransaction spend;
-    spend.vin.emplace_back(COutPoint(uint256::TWO, 3));
-    spend.vin.emplace_back(COutPoint(uint256::ONE, 1));
+    spend.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::TWO), 3));
+    spend.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 1));
     BOOST_CHECK(instantsend::HasLockInputs(CTransaction{spend}));
     BOOST_CHECK((instantsend::GetLockInputs(CTransaction{spend}) ==
-                 std::vector<COutPoint>{COutPoint(uint256::TWO, 3), COutPoint(uint256::ONE, 1)}));
+                 std::vector<COutPoint>{COutPoint(Txid::FromUint256(uint256::TWO), 3), COutPoint(Txid::FromUint256(uint256::ONE), 1)}));
     CMutableTransaction commitment;
     commitment.nVersion = 3;
     commitment.nType = TRANSACTION_QUORUM_COMMITMENT;
@@ -515,7 +515,7 @@ BOOST_FIXTURE_TEST_CASE(nonlocked_ordinary_tx_released_on_mempool_removal, TestC
     // Block removals do not emit TransactionRemovedFromMempool. Mined tracking must still
     // retain the transaction and report a conflict until confirmation cleanup removes it.
     CMutableTransaction mined;
-    mined.vin.emplace_back(COutPoint{GetRandHash(), 0});
+    mined.vin.emplace_back(COutPoint{Txid::FromUint256(GetRandHash()), 0});
     mined.vout.emplace_back(COIN, CScript{});
     const auto tx = MakeTransactionRef(mined);
     const auto* tip = WITH_LOCK(cs_main, return m_node.chainman->ActiveTip());

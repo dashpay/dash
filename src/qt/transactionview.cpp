@@ -501,7 +501,7 @@ void TransactionView::unlockDust()
     int outputIdx = idxVar.toInt();
 
     // Create the outpoint and unlock
-    COutPoint outpoint(hash, outputIdx);
+    COutPoint outpoint(Txid::FromUint256(hash), outputIdx);
     model->wallet().unlockCoin(outpoint);
 
     // Refresh the transaction view to update the display

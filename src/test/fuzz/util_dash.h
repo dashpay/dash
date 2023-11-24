@@ -133,7 +133,7 @@ inline CDeterministicMNCPtr MakeMasternode(const uint64_t internal_id, const uin
 
     auto dmn = std::make_shared<CDeterministicMN>(internal_id, mn_type);
     dmn->proTxHash = HashFromTag(unique_tag ^ 0x11111111ULL);
-    dmn->collateralOutpoint = COutPoint(HashFromTag(unique_tag ^ 0x22222222ULL), static_cast<uint32_t>(unique_tag % 8));
+    dmn->collateralOutpoint = COutPoint(Txid::FromUint256(HashFromTag(unique_tag ^ 0x22222222ULL)), static_cast<uint32_t>(unique_tag % 8));
     dmn->nOperatorReward = static_cast<uint16_t>(unique_tag % 10000);
     dmn->pdmnState = state;
     return dmn;

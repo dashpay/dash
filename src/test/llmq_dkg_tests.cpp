@@ -163,7 +163,7 @@ BOOST_AUTO_TEST_CASE(signing_history_registration_and_revival_cutoffs)
         state->nPoSeRevivedHeight = revived;
         auto mn = std::make_shared<CDeterministicMN>(0);
         mn->proTxHash = protx;
-        mn->collateralOutpoint = COutPoint(protx, 0);
+        mn->collateralOutpoint = COutPoint(Txid::FromUint256(protx), 0);
         state->keyIDOwner.begin()[0] = 1;
         mn->pdmnState = state;
         CDeterministicMNList mn_list;
@@ -213,7 +213,7 @@ BOOST_AUTO_TEST_CASE(signing_history_votes_leave_enough_members_for_the_quorum)
         state->keyIDOwner.begin()[0] = static_cast<uint8_t>(i + 1);
         auto mn = std::make_shared<CDeterministicMN>(i);
         mn->proTxHash = protx;
-        mn->collateralOutpoint = COutPoint(protx, 0);
+        mn->collateralOutpoint = COutPoint(Txid::FromUint256(protx), 0);
         mn->pdmnState = state;
         mn_list.AddMN(mn);
         candidates.emplace_back(protx);

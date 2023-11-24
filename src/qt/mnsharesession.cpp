@@ -139,7 +139,7 @@ bool BuildFundingParts(const std::vector<MnShareSession::Contribution>& contribu
                             .arg(contribution.label);
                 return false;
             }
-            vin.emplace_back(COutPoint(uint256S(input.txid.toStdString()), input.vout), CScript(), input.sequence);
+            vin.emplace_back(COutPoint(TxidFromString(input.txid.toStdString()), input.vout), CScript(), input.sequence);
         }
     }
     for (const auto& contribution : contributions) {
