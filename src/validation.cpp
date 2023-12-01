@@ -1259,22 +1259,12 @@ bool MemPoolAccept::Finalize(const ATMPArgs& args, Workspace& ws)
 
     std::unique_ptr<CTxMemPoolEntry>& entry = ws.m_entry;
 
-    // This transaction should only count for fee estimation if:
-    // - it's not being re-added during a reorg which bypasses typical mempool fee limits
-    // - the node is not behind
-    // - the transaction is not dependent on any other transactions in the mempool
-    // - it's not part of a package. Since package relay is not currently supported, this
-    // transaction has not necessarily been accepted to miners' mempools.
-    // - the transaction is not a zero fee transaction
-    bool validForFeeEstimation = (ws.m_base_fees != 0) &&
-                                 !bypass_limits && !args.m_package_submission && IsCurrentForFeeEstimation(m_active_chainstate) && m_pool.HasNoInputsOf(tx);
-
     // PreChecks admits an asset unlock alongside another claimant of its withdrawal index only
     // when this one is fresher; the held claimant and its descendants give way now.
     m_pool.removeAssetUnlockConflicts(tx);
 
     // Store transaction in memory
-    m_pool.addUnchecked(*entry, ws.m_ancestors, validForFeeEstimation);
+    m_pool.addUnchecked(*entry, ws.m_ancestors);
     if (::g_stats_client->active()) {
         const CAmount nValueOut = tx.GetValueOut();
         ::g_stats_client->count("transactions.sizeBytes", entry->GetTxSize(), 1.0f);
@@ -1377,7 +1367,13 @@ bool MemPoolAccept::SubmitPackage(const ATMPArgs& args, std::vector<Workspace>& 
         if (m_pool.exists(ws.m_ptx->GetHash())) {
             results.emplace(ws.m_ptx->GetHash(),
                 MempoolAcceptResult::Success(ws.m_vsize, ws.m_base_fees, effective_feerate, effective_feerate_txids));
-            GetMainSignals().TransactionAddedToMempool(ws.m_ptx, args.m_accept_time, m_pool.GetAndIncrementSequence());
+            const CTransaction& tx = *ws.m_ptx;
+            const auto tx_info = NewMempoolTransactionInfo(ws.m_ptx, ws.m_base_fees,
+                                                           ws.m_vsize, ws.m_entry->GetHeight(),
+                                                           args.m_bypass_limits, args.m_package_submission,
+                                                           IsCurrentForFeeEstimation(m_active_chainstate),
+                                                           m_pool.HasNoInputsOf(tx));
+            GetMainSignals().TransactionAddedToMempool(tx_info, args.m_accept_time, m_pool.GetAndIncrementSequence());
         } else {
             all_submitted = false;
             ws.m_state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "mempool full");
@@ -1435,7 +1431,12 @@ std::optional<MempoolAcceptResult> MemPoolAccept::TryAssetUnlockRefresh(const CT
     const std::vector<Txid> single_txid{ptx->GetHash()};
     if (!args.m_test_accept) {
         m_pool.ReplaceAssetUnlockInstance(ptx);
-        GetMainSignals().TransactionAddedToMempool(ptx, args.m_accept_time, m_pool.GetAndIncrementSequence());
+        const auto tx_info = NewMempoolTransactionInfo(ptx, fee,
+                                                       vsize, (*held_it)->GetHeight(),
+                                                       args.m_bypass_limits, args.m_package_submission,
+                                                       IsCurrentForFeeEstimation(m_active_chainstate),
+                                                       m_pool.HasNoInputsOf(*ptx));
+        GetMainSignals().TransactionAddedToMempool(tx_info, args.m_accept_time, m_pool.GetAndIncrementSequence());
     }
     return MempoolAcceptResult::Success(vsize, fee, effective_feerate, single_txid);
 }
@@ -1478,9 +1479,14 @@ MempoolAcceptResult MemPoolAccept::AcceptSingleTransaction(const CTransactionRef
         return MempoolAcceptResult::FeeFailure(ws.m_state, CFeeRate(ws.m_modified_fees, ws.m_vsize), {ws.m_ptx->GetHash()});
     }
 
-    GetMainSignals().TransactionAddedToMempool(ptx, args.m_accept_time, m_pool.GetAndIncrementSequence());
+    const CTransaction& tx = *ws.m_ptx;
+    const auto tx_info = NewMempoolTransactionInfo(ws.m_ptx, ws.m_base_fees,
+                                                   ws.m_vsize, ws.m_entry->GetHeight(),
+                                                   args.m_bypass_limits, args.m_package_submission,
+                                                   IsCurrentForFeeEstimation(m_active_chainstate),
+                                                   m_pool.HasNoInputsOf(tx));
+    GetMainSignals().TransactionAddedToMempool(tx_info, args.m_accept_time, m_pool.GetAndIncrementSequence());
 
-    const CTransaction& tx = *ptx;
     auto finish = Now<SteadyMilliseconds>();
     auto diff = finish - start;
     ::g_stats_client->timing("AcceptToMemoryPool_ms", count_milliseconds(diff), 1.0f);

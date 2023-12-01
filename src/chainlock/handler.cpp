@@ -342,8 +342,9 @@ void ChainlockHandler::CheckActiveState()
     }
 }
 
-void ChainlockHandler::TransactionAddedToMempool(const CTransactionRef& tx, int64_t nAcceptTime, uint64_t)
+void ChainlockHandler::TransactionAddedToMempool(const NewMempoolTransactionInfo& tx_info, int64_t nAcceptTime, uint64_t)
 {
+    const CTransactionRef& tx = tx_info.info.m_tx;
     if (tx->IsCoinBase() || tx->vin.empty()) {
         return;
     }

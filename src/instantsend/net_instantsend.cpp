@@ -574,8 +574,9 @@ void NetInstantSend::WorkThreadMain()
     }
 }
 
-void NetInstantSend::TransactionAddedToMempool(const CTransactionRef& tx, int64_t, uint64_t mempool_sequence)
+void NetInstantSend::TransactionAddedToMempool(const NewMempoolTransactionInfo& tx_info, int64_t, uint64_t mempool_sequence)
 {
+    const CTransactionRef& tx = tx_info.info.m_tx;
     if (!m_is_manager.IsInstantSendEnabled() || !m_mn_sync.IsBlockchainSynced() || !instantsend::HasLockInputs(*tx)) {
         return;
     }

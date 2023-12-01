@@ -86,7 +86,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../node/chainstate.cpp
   ../node/utxo_snapshot.cpp
   ../policy/feerate.cpp
-  ../policy/fees.cpp
   ../policy/packages.cpp
   ../policy/policy.cpp
   ../policy/settings.cpp

@@ -19,7 +19,6 @@ using node::NodeContext;
 CTxMemPool::Options MemPoolOptionsForTest(const NodeContext& node)
 {
     CTxMemPool::Options mempool_opts{
-        .estimator = node.fee_estimator.get(),
         .dmnman = node.chainman && node.chainman->ActiveEvoIfLoaded() ? node.chainman->ActiveEvo().dmnman.get() : nullptr,
         .isman = node.isman.get(),
         // Default to always checking mempool regardless of
