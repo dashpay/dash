@@ -498,11 +498,12 @@ public:
         CAmount& fee) override
     {
         LOCK(m_wallet->cs_wallet);
-        auto res = CreateTransaction(*m_wallet, recipients, change_pos, coin_control, sign);
+        auto res = CreateTransaction(*m_wallet, recipients, change_pos == -1 ? std::nullopt : std::make_optional(change_pos),
+                                     coin_control, sign);
         if (!res) return util::Error{util::ErrorString(res)};
         const auto& txr = *res;
         fee = txr.fee;
-        change_pos = txr.change_pos;
+        change_pos = txr.change_pos ? *txr.change_pos : -1;
 
         return txr.tx;
     }
@@ -531,7 +532,7 @@ public:
         auto res{CreateTransaction(*m_wallet,
                                    {CRecipient{PKHash{funding_pubkey.value}, credit_amount,
                                                /*fSubtractFeeFromAmount=*/false, /*fPlatformTransfer=*/true}},
-                                   RANDOM_CHANGE_POSITION, version_1_control, /*sign=*/true)};
+                                   std::nullopt, version_1_control, /*sign=*/true)};
         if (!res) return util::Error{util::ErrorString(res)};
         fee = res->fee;
         return res->tx;
@@ -582,7 +583,7 @@ public:
         util::Result<CreatedTransactionResult> result{util::Error{}};
         for (const COutput& coin : address_coins) {
             coin_control.Select(coin.outpoint);
-            result = CreateTransaction(*m_wallet, recipients, RANDOM_CHANGE_POSITION, coin_control,
+            result = CreateTransaction(*m_wallet, recipients, std::nullopt, coin_control,
                                        /*sign=*/true, tx.vExtraPayload.size());
             if (result) break;
         }
