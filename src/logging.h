@@ -70,6 +70,7 @@ namespace BCLog {
         TXRECONCILIATION = (1 << 26),
         SCAN        = (1 << 27),
         TXPACKAGES  = (1 << 28),
+        PRIVBROADCAST = (1 << 30),
 
         //Start Dash
         CHAINLOCKS  = ((uint64_t)1 << 32),
