@@ -173,6 +173,7 @@ static const std::map<std::string, BCLog::LogFlags> LOG_CATEGORIES_BY_STR{
     {"txreconciliation", BCLog::TXRECONCILIATION},
     {"scan", BCLog::SCAN},
     {"txpackages", BCLog::TXPACKAGES},
+    {"privatebroadcast", BCLog::PRIVBROADCAST},
 
     //Start Dash
     {"chainlocks", BCLog::CHAINLOCKS},
