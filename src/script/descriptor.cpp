@@ -1312,13 +1312,13 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
     {
         KeyParser parser(&out, nullptr);
         auto node = miniscript::FromString(std::string(expr.begin(), expr.end()), parser);
+        if (parser.m_key_parsing_error != "") {
+            error = std::move(parser.m_key_parsing_error);
+            return nullptr;
+        }
         if (node) {
             if (ctx != ParseScriptContext::P2SH) {
                 error = "Miniscript expressions can only be used in sh";
-                return nullptr;
-            }
-            if (parser.m_key_parsing_error != "") {
-                error = std::move(parser.m_key_parsing_error);
                 return nullptr;
             }
             if (!node->IsSane() || node->IsNotSatisfiable()) {
