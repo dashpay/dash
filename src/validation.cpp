@@ -6157,6 +6157,8 @@ void ChainstateManager::CheckBlockIndex()
                || (pindex->nChainTx == 0 && pindex->nTx == 0)
                // For testing, allow this nChainTx to be unset if previous is also unset.
                || (pindex->nChainTx == 0 && prev_chain_tx == 0 && pindex->pprev)
+               // Transaction counts prior to snapshot are unknown.
+               || pindex->IsAssumedValid()
                // Counts faked at activation, or derived from them (see above).
                || (snapshot_base && pindex->nHeight <= snapshot_base->nHeight)
                || (pindex->pprev && pindex->pprev->nHeight <= m_blockman.m_faked_tx_height));
