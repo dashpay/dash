@@ -1911,9 +1911,9 @@ std::optional<MigrationData> LegacyScriptPubKeyMan::MigrateToDescriptor()
     // single SQLite transaction. Without this, each key/script insert auto-
     // commits and fsyncs to disk, turning a large-chain migration (e.g. a Dash
     // wallet with a long CoinJoin-driven external counter) into tens of
-    // thousands of tiny commits. SQLiteBatch tracks transaction ownership per
-    // batch, so inner WalletBatches created inside TopUp share this outer
-    // transaction rather than fighting it.
+    // thousands of tiny commits. Every write below must go through
+    // migration_batch: any other batch writing while this transaction is open
+    // blocks on SQLiteDatabase::m_write_semaphore.
     WalletBatch migration_batch(m_storage.GetDatabase());
     if (!migration_batch.TxnBegin()) {
         throw std::runtime_error(std::string(__func__) + ": failed to begin migration transaction");
