@@ -61,6 +61,7 @@ struct ActiveContext final : public llmq::QuorumRole, public CValidationInterfac
 private:
     CBLSWorker& m_bls_worker;
     const bool m_quorums_watch{false};
+    ValidationSignals* const m_signals;
 
 public:
     ActiveContext() = delete;

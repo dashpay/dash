@@ -273,21 +273,23 @@ struct AdaptiveBlockSizeSetup : public TestChainSetup {
 
 //! Remembers why a block was refused when the node tried to connect it
 struct ConnectResult : public CValidationInterface {
-    explicit ConnectResult(const CBlock& block) :
+    explicit ConnectResult(ValidationSignals& signals, const CBlock& block) :
+        m_signals{signals},
         m_hash{block.GetHash()}
     {
-        RegisterValidationInterface(this);
+        m_signals.RegisterValidationInterface(this);
     }
     ~ConnectResult()
     {
-        UnregisterValidationInterface(this);
-        SyncWithValidationInterfaceQueue();
+        m_signals.UnregisterValidationInterface(this);
+        m_signals.SyncWithValidationInterfaceQueue();
     }
     void BlockChecked(const CBlock& block, const uint256& hash, const BlockValidationState& state) override
     {
         if (hash == m_hash) m_reject_reason = state.GetRejectReason();
     }
 
+    ValidationSignals& m_signals;
     const uint256 m_hash;
     std::optional<std::string> m_reject_reason;
 };
@@ -778,7 +780,7 @@ BOOST_FIXTURE_TEST_CASE(block_before_its_parent, SignalledPqaiSetup)
 
     // When it is connected, the child is held to today's limit: the rules are not in force
     {
-        ConnectResult result{child};
+        ConnectResult result{*m_node.validation_signals, child};
         BOOST_CHECK(Process(parent));
         BOOST_REQUIRE(result.m_reject_reason.has_value());
         BOOST_CHECK_EQUAL(*result.m_reject_reason, "bad-blk-length");

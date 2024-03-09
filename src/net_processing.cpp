@@ -1872,8 +1872,8 @@ size_t PeerManagerImpl::GetRequestedObjectCount(NodeId nodeid) const
 void PeerManagerImpl::AddExtraHandler(std::unique_ptr<NetHandler>&& handler)
 {
     assert(handler != nullptr);
-    if (auto i = dynamic_cast<CValidationInterface*>(handler.get()); i != nullptr) {
-        RegisterValidationInterface(i);
+    if (auto i = dynamic_cast<CValidationInterface*>(handler.get()); i != nullptr && m_chainman.m_options.signals) {
+        m_chainman.m_options.signals->RegisterValidationInterface(i);
     }
     m_handlers.emplace_back(std::move(handler));
 }
@@ -1895,8 +1895,8 @@ void PeerManagerImpl::StartHandlers()
 void PeerManagerImpl::StopHandlers()
 {
     for (auto& handler : m_handlers) {
-        if (auto i = dynamic_cast<CValidationInterface*>(handler.get()); i != nullptr) {
-            UnregisterValidationInterface(i);
+        if (auto i = dynamic_cast<CValidationInterface*>(handler.get()); i != nullptr && m_chainman.m_options.signals) {
+            m_chainman.m_options.signals->UnregisterValidationInterface(i);
         }
         handler->Stop();
     }

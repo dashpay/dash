@@ -492,8 +492,8 @@ BOOST_FIXTURE_TEST_CASE(nonlocked_ordinary_tx_released_on_mempool_removal, TestC
     auto& isman = *m_node.isman;
     auto net = std::make_shared<NetInstantSend>(m_node.peerman.get(), isman, nullptr, *m_node.llmq_ctx->sigman,
                                                 *m_node.chainlocks, *m_node.chainman, *m_node.mempool, *m_node.mn_sync);
-    RegisterSharedValidationInterface(net);
-    const auto unregister = interfaces::MakeCleanupHandler([&] { UnregisterSharedValidationInterface(net); });
+    m_node.validation_signals->RegisterSharedValidationInterface(net);
+    const auto unregister = interfaces::MakeCleanupHandler([&] { m_node.validation_signals->UnregisterSharedValidationInterface(net); });
     for (const bool expire : {true, false}) {
         auto mtx = CreateValidMempoolTransaction(m_coinbase_txns.front(), 0, 1, coinbaseKey,
                                                  GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())),
@@ -507,7 +507,7 @@ BOOST_FIXTURE_TEST_CASE(nonlocked_ordinary_tx_released_on_mempool_removal, TestC
         } else {
             WITH_LOCK(m_node.mempool->cs, m_node.mempool->TrimToSize(0));
         }
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         BOOST_CHECK_EQUAL(tx.use_count(), 1);
     }
     unregister->disconnect();

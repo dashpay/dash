@@ -14,6 +14,7 @@
 #include <optional>
 
 class CDeterministicMNManager;
+class ValidationSignals;
 
 namespace llmq {
 class CInstantSendManager;
@@ -70,6 +71,8 @@ struct MemPoolOptions {
     bool address_index_enabled{false};
     bool spent_index_enabled{false};
     MemPoolLimits limits{};
+
+    ValidationSignals* signals{nullptr};
 };
 } // namespace kernel
 

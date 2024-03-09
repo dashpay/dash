@@ -441,8 +441,10 @@ void ChainlockHandler::EnforceBestChainLock()
         lastNotifyChainLockBlockIndex = currentBestChainLockBlockIndex;
     }
 
-    GetMainSignals().NotifyChainLock(currentBestChainLockBlockIndex, std::make_shared<chainlock::ChainLockSig>(clsig),
-                                     clsig.ToString());
+    if (m_chainman.m_options.signals) {
+        m_chainman.m_options.signals->NotifyChainLock(currentBestChainLockBlockIndex, std::make_shared<chainlock::ChainLockSig>(clsig),
+                                                      clsig.ToString());
+    }
     uiInterface.NotifyChainLock(clsig.getBlockHash().ToString(), clsig.getHeight());
     ::g_stats_client->gauge("chainlocks.blockHeight", clsig.getHeight(), 1.0f);
 }

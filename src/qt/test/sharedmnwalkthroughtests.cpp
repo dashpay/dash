@@ -312,7 +312,7 @@ QString MineTo(interfaces::Node& node, const CTxDestination& dest, int blocks)
     params.pushKV("address", EncodeDestination(dest));
     UniValue ignored;
     const QString error{RunRpc(node, "generatetoaddress", params, ignored)};
-    SyncWithValidationInterfaceQueue();
+    node.context()->validation_signals->SyncWithValidationInterfaceQueue();
     if (auto* const evo = node.context()->chainman->ActiveEvoIfLoaded(); evo != nullptr) {
         evo->dmnman->UpdatedBlockTip(WITH_LOCK(node.context()->chainman->GetMutex(),
                                           return node.context()->chainman->ActiveChain().Tip()));

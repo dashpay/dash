@@ -97,7 +97,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../random.cpp
   ../randomenv.cpp
   ../saltedhasher.cpp
-  ../scheduler.cpp
   ../script/interpreter.cpp
   ../script/script.cpp
   ../script/script_error.cpp

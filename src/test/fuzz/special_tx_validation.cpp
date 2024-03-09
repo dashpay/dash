@@ -70,7 +70,7 @@ void initialize_special_tx_validation()
     for (int i = 0; i < 3; ++i) {
         MineBlock(g_setup->m_node, CScript() << OP_TRUE);
     }
-    SyncWithValidationInterfaceQueue();
+    g_setup->m_node.validation_signals->SyncWithValidationInterfaceQueue();
 }
 
 void initialize_protx_trivial() { SelectParams(ChainType::REGTEST); }

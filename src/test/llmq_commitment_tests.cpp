@@ -620,10 +620,10 @@ BOOST_FIXTURE_TEST_CASE(mined_commitment_scheme_follows_the_block, CommitmentSch
         const auto shared = std::make_shared<const CBlock>(block);
         BlockValidationStateCatcher catcher{shared->GetHash()};
         const int tip = tip_height();
-        RegisterValidationInterface(&catcher);
+        m_node.validation_signals->RegisterValidationInterface(&catcher);
         chainman.ProcessNewBlock(shared, /*force_processing=*/true, /*new_block=*/nullptr);
-        UnregisterValidationInterface(&catcher);
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->UnregisterValidationInterface(&catcher);
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         BOOST_CHECK_EQUAL(tip_height(), tip);
         BOOST_REQUIRE(catcher.m_state);
         return catcher.m_state->GetRejectReason();

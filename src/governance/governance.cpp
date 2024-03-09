@@ -481,7 +481,7 @@ void CGovernanceManager::CheckOrphanVotes(const std::shared_ptr<CGovernanceObjec
         CGovernanceException e;
         if (orphan_vote.expiration < now) {
             fRemove = true;
-        } else if (govobj->ProcessVote(m_mn_metaman, fRateChecksEnabled, tip_mn_list, vote, e)) {
+        } else if (govobj->ProcessVote(m_mn_metaman, m_chainman.m_options.signals, fRateChecksEnabled, tip_mn_list, vote, e)) {
             if (cmapVoteToObject.Insert(vote.GetHash(), govobj)) {
                 RelayVote(vote);
             }
@@ -561,7 +561,9 @@ void CGovernanceManager::AddGovernanceObjectInternal(CGovernanceObject& insert_o
     CheckOrphanVotes(govobj);
 
     // SEND NOTIFICATION TO SCRIPT/ZMQ
-    GetMainSignals().NotifyGovernanceObject(std::make_shared<const Governance::Object>(govobj->Object()), nHash.ToString());
+    if (m_chainman.m_options.signals) {
+        m_chainman.m_options.signals->NotifyGovernanceObject(std::make_shared<const Governance::Object>(govobj->Object()), nHash.ToString());
+    }
     uiInterface.NotifyGovernanceChanged();
 }
 
@@ -1044,7 +1046,7 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
         return false;
     }
 
-    bool fOk = govobj.ProcessVote(m_mn_metaman, fRateChecksEnabled, tip_mn_list, vote, exception);
+    bool fOk = govobj.ProcessVote(m_mn_metaman, m_chainman.m_options.signals, fRateChecksEnabled, tip_mn_list, vote, exception);
     if (fOk) {
         fOk = cmapVoteToObject.Insert(nHashVote, it->second);
     }

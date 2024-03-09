@@ -19,11 +19,11 @@
 #include <span.h>
 #include <uint256.h>
 #include <util/check.h>
+#include <validation.h>
 #include <validationinterface.h>
 
 class CBLSSecretKey;
 class CDeterministicMNManager;
-class ChainstateManager;
 namespace llmq {
 class CQuorumSnapshotManager;
 } // namespace llmq
@@ -39,6 +39,7 @@ ActiveContext::ActiveContext(CBLSWorker& bls_worker, ChainstateManager& chainman
     llmq::QuorumRole{qman},
     m_bls_worker{bls_worker},
     m_quorums_watch{quorums_watch},
+    m_signals{chainman.m_options.signals},
     nodeman{std::make_unique<CActiveMasternodeManager>(connman, dmnman, operator_sk)},
     dkgdbgman{std::make_unique<llmq::CDKGDebugManager>(dmnman, qsnapman, chainman)},
     qdkgsman{std::make_unique<llmq::CDKGSessionManager>(dmnman, qsnapman, chainman, sporkman, db_params)},
@@ -61,12 +62,12 @@ void ActiveContext::Start()
     is_signer->RegisterRecoveryInterface();
     shareman->RegisterRecoveryInterface();
 
-    RegisterValidationInterface(cl_signer.get());
+    if (m_signals) m_signals->RegisterValidationInterface(cl_signer.get());
 }
 
 void ActiveContext::Stop()
 {
-    UnregisterValidationInterface(cl_signer.get());
+    if (m_signals) m_signals->UnregisterValidationInterface(cl_signer.get());
 
     shareman->UnregisterRecoveryInterface();
     is_signer->UnregisterRecoveryInterface();
