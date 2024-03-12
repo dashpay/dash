@@ -406,7 +406,6 @@ bool Socks5(const std::string& strDest, uint16_t port, const ProxyCredentials* a
                 LogError("Proxy username or password too long\n");
                 return false;
             }
-
             vAuth.push_back(auth->username.size());
             vAuth.insert(vAuth.end(), auth->username.begin(), auth->username.end());
             vAuth.push_back(auth->password.size());
