@@ -15,6 +15,7 @@
 #include <chainlock/chainlock.h>
 #include <context.h>
 #include <core_io.h>
+#include <flatfile.h>
 #include <httpserver.h>
 #include <index/blockfilterindex.h>
 #include <index/txindex.h>
@@ -37,7 +38,7 @@
 #include <util/strencodings.h>
 #include <validation.h>
 
-#include <string>
+#include <vector>
 
 #include <univalue.h>
 
@@ -323,7 +324,7 @@ static bool rest_block(const CoreContext& context,
         return RESTERR(req, HTTP_BAD_REQUEST, "Invalid hash: " + hashStr);
     }
 
-    CBlock block;
+    FlatFilePos pos{};
     const CBlockIndex* pblockindex = nullptr;
     const CBlockIndex* tip = nullptr;
     ChainstateManager* maybe_chainman = GetChainman(context, req);
@@ -340,25 +341,25 @@ static bool rest_block(const CoreContext& context,
         if (chainman.m_blockman.IsBlockPruned(*pblockindex)) {
             return RESTERR(req, HTTP_NOT_FOUND, hashStr + " not available (pruned data)");
         }
+        pos = pblockindex->GetBlockPos();
     }
 
-    if (!chainman.m_blockman.ReadBlockFromDisk(block, *pblockindex)) {
+    const auto raw_block{chainman.m_blockman.ReadRawBlockFromDisk(pos)};
+    if (!raw_block) {
         return RESTERR(req, HTTP_NOT_FOUND, hashStr + " not found");
     }
+    const std::vector<std::byte>& block_data{*raw_block};
 
     switch (rf) {
     case RESTResponseFormat::BINARY: {
-        DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
+        const std::string binaryBlock{block_data.begin(), block_data.end()};
         req->WriteHeader("Content-Type", "application/octet-stream");
-        req->WriteReply(HTTP_OK, ssBlock);
+        req->WriteReply(HTTP_OK, binaryBlock);
         return true;
     }
 
     case RESTResponseFormat::HEX: {
-        DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
-        std::string strHex = HexStr(ssBlock) + "\n";
+        const std::string strHex{HexStr(block_data) + "\n"};
         req->WriteHeader("Content-Type", "text/plain");
         req->WriteReply(HTTP_OK, strHex);
         return true;
@@ -371,6 +372,9 @@ static bool rest_block(const CoreContext& context,
         const llmq::CInstantSendManager* isman = GetInstantSendManager(context, req);
         if (!isman) return false;
 
+        CBlock block{};
+        DataStream block_stream{block_data};
+        block_stream >> TX_NO_WITNESS(block);
         UniValue objBlock = blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node->chainlocks, *isman, tx_verbosity);
         std::string strJSON = objBlock.write() + "\n";
         req->WriteHeader("Content-Type", "application/json");
