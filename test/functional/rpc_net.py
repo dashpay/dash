@@ -351,10 +351,10 @@ class NetTest(DashTestFramework):
         self.restart_node(1, ["-checkaddrman=1"])
         node = self.nodes[1]
 
-        self.log.debug("Test that addpeerinfo is a hidden RPC")
+        self.log.debug("Test that addpeeraddress is a hidden RPC")
         # It is hidden from general help, but its detailed help may be called directly.
-        assert "addpeerinfo" not in node.help()
-        assert "addpeerinfo" in node.help("addpeerinfo")
+        assert "addpeeraddress" not in node.help()
+        assert "unknown command: addpeeraddress" not in node.help("addpeeraddress")
 
         self.log.debug("Test that adding an empty address fails")
         assert_equal(node.addpeeraddress(address="", port=8333), {"success": False})
@@ -367,26 +367,43 @@ class NetTest(DashTestFramework):
         assert_raises_rpc_error(-1, "JSON integer out of range", self.nodes[0].addpeeraddress, address="1.2.3.4", port=-1)
         assert_raises_rpc_error(-1, "JSON integer out of range", self.nodes[0].addpeeraddress, address="1.2.3.4", port=65536)
 
-        self.log.debug("Test that adding a valid address to the tried table succeeds")
+        self.log.debug("Test that adding a valid address to the new table succeeds")
         self.addr_time = int(time.time())
         node.setmocktime(self.addr_time)
+        assert_equal(node.addpeeraddress(address="1.0.0.0", tried=False, port=8333), {"success": True})
+        addrman = node.getrawaddrman()
+        assert_equal(len(addrman["tried"]), 0)
+        new_table = list(addrman["new"].values())
+        assert_equal(len(new_table), 1)
+        assert_equal(new_table[0]["address"], "1.0.0.0")
+        assert_equal(new_table[0]["port"], 8333)
+
+        self.log.debug("Test that adding an already-present new address to the new and tried tables fails")
+        for value in [True, False]:
+            assert_equal(node.addpeeraddress(address="1.0.0.0", tried=value, port=8333), {"success": False, "error": "failed-adding-to-new"})
+        assert_equal(len(node.getnodeaddresses(count=0)), 1)
+
+        self.log.debug("Test that adding a valid address to the tried table succeeds")
         assert_equal(node.addpeeraddress(address="1.2.3.4", tried=True, port=8333), {"success": True})
-        with node.assert_debug_log(expected_msgs=["CheckAddrman: new 0, tried 1, total 1 started"]):
-            addrs = node.getnodeaddresses(count=0)  # getnodeaddresses re-runs the addrman checks
-            assert_equal(len(addrs), 1)
-            assert_equal(addrs[0]["address"], "1.2.3.4")
-            assert_equal(addrs[0]["port"], 8333)
+        addrman = node.getrawaddrman()
+        assert_equal(len(addrman["new"]), 1)
+        tried_table = list(addrman["tried"].values())
+        assert_equal(len(tried_table), 1)
+        assert_equal(tried_table[0]["address"], "1.2.3.4")
+        assert_equal(tried_table[0]["port"], 8333)
+        node.getnodeaddresses(count=0)  # getnodeaddresses re-runs the addrman checks
 
         self.log.debug("Test that adding an already-present tried address to the new and tried tables fails")
         for value in [True, False]:
-            assert_equal(node.addpeeraddress(address="1.2.3.4", tried=value, port=8333), {"success": False})
-        assert_equal(len(node.getnodeaddresses(count=0)), 1)
+            assert_equal(node.addpeeraddress(address="1.2.3.4", tried=value, port=8333), {"success": False, "error": "failed-adding-to-new"})
+        assert_equal(len(node.getnodeaddresses(count=0)), 2)
 
-        self.log.debug("Test that adding a second address, this time to the new table, succeeds")
+        self.log.debug("Test that adding an another address to the new table succeeds")
         assert_equal(node.addpeeraddress(address="2.0.0.0", port=8333), {"success": True})
-        with node.assert_debug_log(expected_msgs=["CheckAddrman: new 1, tried 1, total 2 started"]):
-            addrs = node.getnodeaddresses(count=0)  # getnodeaddresses re-runs the addrman checks
-            assert_equal(len(addrs), 2)
+        addrman_info = node.getaddrmaninfo()
+        assert_equal(addrman_info["all_networks"]["tried"], 1)
+        assert_equal(addrman_info["all_networks"]["new"], 2)
+        node.getnodeaddresses(count=0)  # getnodeaddresses re-runs the addrman checks
 
     def test_sendmsgtopeer(self):
         node = self.nodes[0]
@@ -426,15 +443,15 @@ class NetTest(DashTestFramework):
         self.log.info("Test getaddrmaninfo")
         node = self.nodes[1]
 
-        # current count of ipv4 addresses in addrman is {'new':1, 'tried':1}
+        # current count of ipv4 addresses in addrman is {'new':2, 'tried':1}
         self.log.info("Test that count of addresses in addrman match expected values")
         res = node.getaddrmaninfo()
-        assert_equal(res["ipv4"]["new"], 1)
+        assert_equal(res["ipv4"]["new"], 2)
         assert_equal(res["ipv4"]["tried"], 1)
-        assert_equal(res["ipv4"]["total"], 2)
-        assert_equal(res["all_networks"]["new"], 1)
+        assert_equal(res["ipv4"]["total"], 3)
+        assert_equal(res["all_networks"]["new"], 2)
         assert_equal(res["all_networks"]["tried"], 1)
-        assert_equal(res["all_networks"]["total"], 2)
+        assert_equal(res["all_networks"]["total"], 3)
         for net in ["ipv6", "onion", "i2p", "cjdns"]:
             assert_equal(res[net]["new"], 0)
             assert_equal(res[net]["tried"], 0)
@@ -447,7 +464,7 @@ class NetTest(DashTestFramework):
         self.log.debug("Test that getrawaddrman is a hidden RPC")
         # It is hidden from general help, but its detailed help may be called directly.
         assert "getrawaddrman" not in node.help()
-        assert "getrawaddrman" in node.help("getrawaddrman")
+        assert "unknown command: getrawaddrman" not in node.help("getrawaddrman")
 
         def check_addr_information(result, expected):
             """Utility to compare a getrawaddrman result entry with an expected entry"""
@@ -480,11 +497,19 @@ class NetTest(DashTestFramework):
                     expected_entry = list(filter(lambda e: e["address"] == entry["address"], table_info["entries"]))[0]
                     check_addr_information(entry, expected_entry)
 
-        # we expect one addrman new and tried table entry, which were added in a previous test
+        # we expect two addrman new and one tried table entries, which were added in a previous test
         expected = {
             "new": {
                 "bucket_count": ADDRMAN_NEW_BUCKET_COUNT,
                 "entries": [
+                    {
+                        "address": "1.0.0.0",
+                        "port": 8333,
+                        "services": 1,
+                        "network": "ipv4",
+                        "source": "1.0.0.0",
+                        "source_network": "ipv4",
+                    },
                     {
                         "address": "2.0.0.0",
                         "port": 8333,
@@ -538,9 +563,9 @@ class NetTest(DashTestFramework):
             # added. Incrementing the port changes the position in the new table bucket (bucket
             # stays the same) and changes both the bucket and the position in the tried table.
             while True:
-                if node.addpeeraddress(address=table_info["entries"][1]["address"], port=port, tried=table_name == "tried")["success"]:
-                    table_info["entries"][1]["port"] = port
-                    self.log.debug(f"Added {table_info['entries'][1]['address']} to {table_name} table")
+                if node.addpeeraddress(address=table_info["entries"][-1]["address"], port=port, tried=table_name == "tried")["success"]:
+                    table_info["entries"][-1]["port"] = port
+                    self.log.debug(f"Added {table_info['entries'][-1]['address']} to {table_name} table")
                     break
                 else:
                     port += 1
