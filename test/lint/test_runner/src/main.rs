@@ -421,7 +421,6 @@ fn get_pathspecs_exclude_whitespace() -> Vec<String> {
             "contrib/verify-commits/gpg.sh",
             "src/univalue/include/univalue_escapes.h",
             "src/univalue/test/object.cpp",
-            "src/script/bitcoinconsensus.cpp",
             "test/lint/git-subtree-check.sh",
         ]
         .iter()

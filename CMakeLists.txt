@@ -156,9 +156,6 @@ option(ENABLE_MINER "Enable the in-wallet miner and its RPCs." ON)
 
 option(ENABLE_BLST_ASM "Use blst's hand-written assembly on x86_64 and aarch64." ON)
 
-# Dash, unlike upstream, still provides the public libdashconsensus API.
-option(BUILD_CONSENSUS_LIB "Build the public dashconsensus shared library." ON)
-
 # Enabled when libbacktrace and its prerequisites are found, otherwise
 # disabled with a warning. See the detection block further down.
 option(ENABLE_STACKTRACES "Gather and print exception stack traces. Requires libbacktrace." ON)
@@ -278,16 +275,12 @@ if(BUILD_FOR_FUZZING)
   set(BUILD_TESTS OFF)
   set(BUILD_GUI_TESTS OFF)
   set(BUILD_BENCH OFF)
-  set(BUILD_CONSENSUS_LIB OFF)
   set(BUILD_FUZZ_BINARY ON)
 
   target_compile_definitions(core_interface INTERFACE
     ABORT_ON_FAILED_ASSUME
   )
 endif()
-
-# Derive this after BUILD_FOR_FUZZING has applied its target overrides.
-set(HAVE_CONSENSUS_LIB ${BUILD_CONSENSUS_LIB})
 
 include(TryAppendCXXFlags)
 include(TryAppendLinkerFlag)
@@ -872,7 +865,6 @@ message("  dash-tx ............................. ${BUILD_TX}")
 message("  dash-util ........................... ${BUILD_UTIL}")
 message("  dash-wallet ......................... ${BUILD_WALLET_TOOL}")
 message("  dash-chainstate (experimental) ...... ${BUILD_UTIL_CHAINSTATE}")
-message("  libdashconsensus .................... ${BUILD_CONSENSUS_LIB}")
 message("Optional features:")
 message("  wallet support ...................... ${ENABLE_WALLET}")
 if(ENABLE_WALLET)

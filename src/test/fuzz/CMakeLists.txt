@@ -111,7 +111,6 @@ add_executable(fuzz
   roundtrip_dash.cpp
   rpc.cpp
   script.cpp
-  script_bitcoin_consensus.cpp
   script_descriptor_cache.cpp
   script_flags.cpp
   script_format.cpp

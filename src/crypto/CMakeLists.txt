@@ -147,10 +147,3 @@ if(HAVE_ARM_NEON)
   target_link_libraries(bitcoin_crypto_x11_arm_neon PRIVATE core_interface)
   target_link_libraries(bitcoin_crypto_sph PRIVATE bitcoin_crypto_x11_arm_neon)
 endif()
-
-# The public dashconsensus library compiles these again with its own
-# definitions, so hand the lists up with absolute paths.
-list(TRANSFORM crypto_base_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-list(TRANSFORM crypto_sph_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-set(crypto_base_sources ${crypto_base_sources} PARENT_SCOPE)
-set(crypto_sph_sources ${crypto_sph_sources} PARENT_SCOPE)
