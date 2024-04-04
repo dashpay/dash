@@ -331,16 +331,13 @@ mkdir -p "$DISTSRC"
         # Prune static and import libraries
         find . -name "lib*.a" -delete
 
-        # Prune pkg-config files
-        rm -rf "${DISTNAME}/lib/pkgconfig"
-
         case "$HOST" in
             *darwin*)
                 # Copy dSYM-s
                 find ../build -name "*.dSYM" -exec cp -ra {} "${DISTNAME}/bin" \;
                 ;;
             *)
-                # Split binaries and libraries from their debug symbols
+                # Split binaries from their debug symbols
                 {
                     find "${DISTNAME}/bin" -type f -executable -print0
                     find "${DISTNAME}/lib" -type f -print0
