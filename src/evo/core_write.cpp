@@ -72,6 +72,7 @@ UniValue ArrFromService(const CService& addr)
     return obj;
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
 UniValue NetInfoInterface::ToJson(std::optional<NetInfoPurpose> purpose_opt) const
 {
     // Report only a subset of all addresses if supplied a purpose code
