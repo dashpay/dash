@@ -102,13 +102,11 @@ struct FuzzedWallet {
     }
     CTxDestination GetDestination(FuzzedDataProvider& fuzzed_data_provider)
     {
-        util::Result<CTxDestination> op_dest{util::Error{}};
         if (fuzzed_data_provider.ConsumeBool()) {
-            op_dest = wallet->GetNewDestination("");
+            return *Assert(wallet->GetNewDestination(""));
         } else {
-            op_dest = wallet->GetNewChangeDestination();
+            return *Assert(wallet->GetNewChangeDestination());
         }
-        return *Assert(op_dest);
     }
     CScript GetScriptPubKey(FuzzedDataProvider& fuzzed_data_provider) { return GetScriptForDestination(GetDestination(fuzzed_data_provider)); }
     void FundTx(FuzzedDataProvider& fuzzed_data_provider, CMutableTransaction tx)
