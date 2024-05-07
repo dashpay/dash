@@ -7,9 +7,7 @@
 #include <common/args.h>
 #include <wallet/wallet.h>
 
-#if defined(HAVE_CONFIG_H)
-#include <config/bitcoin-config.h>
-#endif
+#include <config/bitcoin-config.h> // IWYU pragma: keep
 #include <blockfilter.h>
 #include <bls/bls.h>
 #include <chain.h>

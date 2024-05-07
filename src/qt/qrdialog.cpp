@@ -10,9 +10,7 @@
 #include <qt/guiutil.h>
 #include <qt/qrimagewidget.h>
 
-#if defined(HAVE_CONFIG_H)
-#include <config/bitcoin-config.h> /* for USE_QRCODE */
-#endif
+#include <config/bitcoin-config.h> // IWYU pragma: keep
 
 QRDialog::QRDialog(QWidget *parent) :
     QDialog(parent, GUIUtil::dialog_flags),
