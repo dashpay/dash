@@ -451,6 +451,10 @@ class AssumeutxoTest(BitcoinTestFramework):
         assert_equal(snapshot['snapshot_blockhash'], dump_output['base_hash'])
         assert_equal(snapshot['validated'], False)
 
+        self.log.info("Check that loading the snapshot again will fail because there is already an active snapshot.")
+        msg = "Unable to load UTXO snapshot: Can't activate a snapshot-based chainstate more than once"
+        assert_raises_rpc_error(-32603, msg, n2.loadtxoutset, dump_output['path'])
+
         self.log.info("Masternode sync leaves the blockchain stage at the best header the snapshot is loaded at")
         assert_equal(n2.mnsync("status")["AssetName"], "MASTERNODE_SYNC_BLOCKCHAIN")
         n2.add_p2p_connection(P2PInterface())
