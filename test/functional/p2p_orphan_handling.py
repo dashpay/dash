@@ -189,8 +189,8 @@ class OrphanHandlingTest(BitcoinTestFramework):
         # doesn't give up on the orphan. Once all of the missing parents are received, it should be
         # submitted to mempool.
         peer.send_message(msg_notfound(vec=[CInv(MSG_DSTX, int(txid_conf_old, 16))]))
+        # Sync with ping to ensure orphans are reconsidered
         peer.send_and_ping(msg_tx(missing_tx["tx"]))
-        peer.sync_with_ping()
         assert_equal(node.getmempoolentry(orphan["txid"])["ancestorcount"], 3)
 
     @cleanup
@@ -294,6 +294,7 @@ class OrphanHandlingTest(BitcoinTestFramework):
         peer2.assert_never_requested(child["txid"])
 
         # The child should never be requested, even if announced again.
+        # Sync with ping to ensure orphans are reconsidered
         peer3.send_and_ping(msg_inv([CInv(t=MSG_TX, h=int(child["txid"], 16))]))
         self.bump_mocktime(TXREQUEST_TIME_SKIP)
         peer3.assert_never_requested(child["txid"])
