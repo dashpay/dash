@@ -10,6 +10,7 @@ target_sources(fuzz
     fees.cpp
     $<$<BOOL:${USE_SQLITE}>:${CMAKE_CURRENT_LIST_DIR}/notifications.cpp>
     parse_iso8601.cpp
+    wallet_bdb_parser.cpp
     $<$<BOOL:${USE_SQLITE}>:${CMAKE_CURRENT_LIST_DIR}/scriptpubkeyman.cpp>
 )
 target_link_libraries(fuzz bitcoin_wallet)
