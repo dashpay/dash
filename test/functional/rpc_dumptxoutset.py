@@ -44,7 +44,7 @@ class DumptxoutsetTest(BitcoinTestFramework):
         # UTXO snapshot hash should be deterministic based on mocked time.
         assert_equal(
             sha256sum_file(str(expected_path)).hex(),
-            '4df75dcaea0d067537225913bb7ca3d5a6a4050909d9169b474190b1f445fb05')
+            '4ee6e09c27a5c3941baf38276200f0f4871b89e64f3c0cd7d36c7c16c5156022')
 
         assert_equal(
             out['txoutset_hash'], '3baec1b74f1f02749a2b519655f84326aa903ed00bca049950efffb927ac2b1d')
