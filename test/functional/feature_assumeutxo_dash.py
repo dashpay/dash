@@ -620,7 +620,8 @@ class AssumeutxoDashTest(DashTestFramework):
         contents = Path(dump["path"]).read_bytes()
 
         self.log.info("A mutated coin, a mutated evo section and either pinned hash are each refused")
-        vout_offset = 32 + 8 + 32
+        # Snapshot magic, version, network magic, height, hash, coins count, then the first coin's txid and the size of its group.
+        vout_offset = 5 + 2 + 4 + 4 + 32 + 8 + 32 + 1
         bad_path = self.write_flipped(dump, vout_offset)
         self.assert_refused(importer, bad_path, f"[snapshot] bad snapshot content hash: expected {dump['txoutset_hash']}, got ")
         # The first credit-pool window entry, a fixed-size amount near the end.

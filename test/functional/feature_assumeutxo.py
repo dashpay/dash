@@ -101,39 +101,83 @@ class AssumeutxoTest(BitcoinTestFramework):
             with self.nodes[1].assert_debug_log([log_msg]):
                 assert_raises_rpc_error(-32603, f"Unable to load UTXO snapshot{rpc_details}", self.nodes[1].loadtxoutset, bad_snapshot_path)
 
-        self.log.info("  - snapshot file refering to a block that is not in the assumeutxo parameters")
+        self.log.info("  - snapshot file with invalid file magic")
+        parsing_error_code = -22
+        bad_magic = 0xf00f00f000
+        with open(bad_snapshot_path, 'wb') as f:
+            f.write(bad_magic.to_bytes(5, "big") + valid_snapshot_contents[5:])
+        assert_raises_rpc_error(parsing_error_code, "Unable to parse metadata: Invalid UTXO set snapshot magic bytes. Please check if this is indeed a snapshot file or if you are using an outdated snapshot format.", self.nodes[1].loadtxoutset, bad_snapshot_path)
+
+        self.log.info("  - snapshot file with unsupported version")
+        for version in [0, 2]:
+            with open(bad_snapshot_path, 'wb') as f:
+                f.write(valid_snapshot_contents[:5] + version.to_bytes(2, "little") + valid_snapshot_contents[7:])
+            assert_raises_rpc_error(parsing_error_code, f"Unable to parse metadata: Version of snapshot {version} does not match any of the supported versions.", self.nodes[1].loadtxoutset, bad_snapshot_path)
+
+        self.log.info("  - snapshot file with mismatching network magic")
+        invalid_magics = [
+            # magic, name, real
+            [0xbf0c6bbd, "main", True],
+            [0xcee2caff, "test", True],
+            [0x00000000, "", False],
+            [0xffffffff, "", False],
+        ]
+        for [magic, name, real] in invalid_magics:
+            with open(bad_snapshot_path, 'wb') as f:
+                f.write(valid_snapshot_contents[:7] + magic.to_bytes(4, 'big') + valid_snapshot_contents[11:])
+            if real:
+                assert_raises_rpc_error(parsing_error_code, f"Unable to parse metadata: The network of the snapshot ({name}) does not match the network of this node (regtest).", self.nodes[1].loadtxoutset, bad_snapshot_path)
+            else:
+                assert_raises_rpc_error(parsing_error_code, "Unable to parse metadata: This snapshot has been created for an unrecognized network. This could be a custom signet, a new testnet or possibly caused by data corruption.", self.nodes[1].loadtxoutset, bad_snapshot_path)
+
+        self.log.info("  - snapshot file referring to a block that is not in the assumeutxo parameters")
         prev_block_hash = self.nodes[0].getblockhash(SNAPSHOT_BASE_HEIGHT - 1)
         bogus_block_hash = "0" * 64  # Represents any unknown block hash
+        # The height is not used for anything critical currently, so we just
+        # confirm the manipulation in the error message
+        bogus_height = 1337
         for bad_block_hash in [bogus_block_hash, prev_block_hash]:
             with open(bad_snapshot_path, 'wb') as f:
-                # block hash of the snapshot base is stored right at the start (first 32 bytes)
-                f.write(bytes.fromhex(bad_block_hash)[::-1] + valid_snapshot_contents[32:])
-            error_details = f", assumeutxo block hash in snapshot metadata not recognized ({bad_block_hash})"
+                f.write(valid_snapshot_contents[:11] + bogus_height.to_bytes(4, "little") + bytes.fromhex(bad_block_hash)[::-1] + valid_snapshot_contents[47:])
+            error_details = f", assumeutxo block hash in snapshot metadata not recognized (hash: {bad_block_hash}, height: {bogus_height}). The following snapshot heights are available: 110, 200, {SNAPSHOT_BASE_HEIGHT}"
             expected_error(rpc_details=error_details)
 
         self.log.info("  - snapshot file with wrong number of coins")
-        valid_num_coins = int.from_bytes(valid_snapshot_contents[32:32 + 8], "little")
+        valid_num_coins = int.from_bytes(valid_snapshot_contents[47:47 + 8], "little")
         for off in [-1, +1]:
             with open(bad_snapshot_path, 'wb') as f:
-                f.write(valid_snapshot_contents[:32])
+                f.write(valid_snapshot_contents[:47])
                 f.write((valid_num_coins + off).to_bytes(8, "little"))
-                f.write(valid_snapshot_contents[32 + 8:])
-            # The evo section follows the coins, so one coin too many is read from it.
-            expected_error(log_msg=f"bad snapshot - coins left over after deserializing {valid_num_coins - 1} coins" if off == -1 else f"after deserializing {valid_num_coins} coins")
+                f.write(valid_snapshot_contents[47 + 8:])
+            # The evo section follows the coins. With one coin too many it is read as
+            # one more group of coins, and its bytes decide which check refuses it.
+            expected_error(log_msg=f"bad snapshot - coins left over after deserializing {valid_num_coins - 1} coins" if off == -1 else "")
 
-        self.log.info("  - snapshot file with alternated UTXO data")
+        self.log.info("  - snapshot file with a wrong coins count for a txid")
+        # The coins differ between runs (see authorize_snapshot), so find a txid
+        # with a single coin rather than assuming the first one has one.
+        count_offset = self.find_single_coin_group(valid_snapshot_contents, valid_num_coins)
+        with open(bad_snapshot_path, 'wb') as f:
+            f.write(valid_snapshot_contents[:count_offset] + b"\x02" + valid_snapshot_contents[count_offset + 1:])
+        # Upstream's snapshot is fixed, so it expects one message. Here the extra
+        # coin is read from the next txid's bytes, which differ between runs, and
+        # so does the check that refuses the file; every one of them refuses
+        # the load.
+        assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", self.nodes[1].loadtxoutset, bad_snapshot_path)
+
+        self.log.info("  - snapshot file with alternated but parsable UTXO data results in different hash")
         cases = [
             [b"\xff" * 32, 0], # wrong outpoint hash
-            [(1).to_bytes(4, "little"), 32], # wrong outpoint index
+            [bytes([valid_snapshot_contents[55 + 33] ^ 1]), 33], # wrong outpoint index
         ]
         # The first coin differs between runs (see authorize_snapshot), so its code
         # VARINT((coinbase ? 1 : 0) | (height << 1)) is changed in its last byte,
         # which keeps its length, and only in the coinbase flag and the lowest bit
         # of the height, which keeps the height at or below the base.
-        code_end = 36
-        while valid_snapshot_contents[32 + 8 + code_end] & 0x80:
+        code_end = 34
+        while valid_snapshot_contents[55 + code_end] & 0x80:
             code_end += 1
-        code_last = valid_snapshot_contents[32 + 8 + code_end]
+        code_last = valid_snapshot_contents[55 + code_end]
         cases += [
             [bytes([code_last ^ 1]), code_end], # wrong coin code: coinbase flag
             [bytes([code_last ^ 2]), code_end], # another wrong coin code: height
@@ -141,10 +185,46 @@ class AssumeutxoTest(BitcoinTestFramework):
 
         for content, offset in cases:
             with open(bad_snapshot_path, "wb") as f:
-                f.write(valid_snapshot_contents[:(32 + 8 + offset)])
+                # Prior to offset: Snapshot magic, snapshot version, network magic, height, hash, coins count
+                f.write(valid_snapshot_contents[:(5 + 2 + 4 + 4 + 32 + 8 + offset)])
                 f.write(content)
-                f.write(valid_snapshot_contents[(32 + 8 + offset + len(content)):])
+                f.write(valid_snapshot_contents[(5 + 2 + 4 + 4 + 32 + 8 + offset + len(content)):])
             expected_error(log_msg=f"[snapshot] bad snapshot content hash: expected {self.snapshot_hash}, got ")
+
+    @staticmethod
+    def find_single_coin_group(contents, num_coins):
+        """Offset of the coins count of the first txid with exactly one coin."""
+        def compact_size(pos):
+            n = contents[pos]
+            if n < 253:
+                return n, pos + 1
+            size = {253: 2, 254: 4, 255: 8}[n]
+            return int.from_bytes(contents[pos + 1:pos + 1 + size], "little"), pos + 1 + size
+
+        def varint(pos):
+            n = 0
+            while True:
+                ch = contents[pos]
+                pos += 1
+                n = (n << 7) | (ch & 0x7f)
+                if not ch & 0x80:
+                    return n, pos
+                n += 1
+
+        pos, coins = 55, 0
+        while coins < num_coins:
+            count_offset = pos + 32
+            count, pos = compact_size(count_offset)
+            if count == 1:
+                return count_offset
+            for _ in range(count):
+                _, pos = compact_size(pos)  # output index
+                _, pos = varint(pos)  # height and coinbase flag
+                _, pos = varint(pos)  # compressed amount
+                script_size, pos = varint(pos)
+                pos += ({0: 20, 1: 20}.get(script_size, 32) if script_size < 6 else script_size - 6)
+            coins += count
+        raise AssertionError("no txid with a single coin in the snapshot")
 
     def test_headers_not_synced(self, node, dump_output):
         assert_raises_rpc_error(-32603, f"The base block header ({dump_output['base_hash']}) must appear in the headers chain. Make sure all headers are syncing, and call this RPC again.",
