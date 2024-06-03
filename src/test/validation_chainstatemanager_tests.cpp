@@ -1895,7 +1895,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
             CreateUTXOSnapshot(m_node, m_node.chainman->ActiveChainstate(), out, path, path);
         }
         if (!mutate) return path;
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{m_node.chainman->GetParams().MessageStart()};
         std::vector<std::pair<COutPoint, Coin>> coins;
         std::optional<evo::EvoSnapshot> section;
         {
@@ -1934,7 +1934,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
     bool LoadEvoSnapshot(const fs::path& path)
     {
         AutoFile in{fsbridge::fopen(path, "rb")};
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{m_node.chainman->GetParams().MessageStart()};
         in >> metadata;
         return ActivateWithTipDisconnected(*m_node.chainman, [&] {
             return m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
