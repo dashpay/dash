@@ -154,9 +154,12 @@ class AssumeutxoTest(BitcoinTestFramework):
             expected_error(log_msg=f"bad snapshot - coins left over after deserializing {valid_num_coins - 1} coins" if off == -1 else "")
 
         self.log.info("  - snapshot file with alternated but parsable UTXO data results in different hash")
+        wrong_hash = f"[snapshot] bad snapshot content hash: expected {self.snapshot_hash}, got "
         cases = [
-            [b"\xff" * 32, 0], # wrong outpoint hash
-            [bytes([valid_snapshot_contents[55 + 33] ^ 1]), 33], # wrong outpoint index
+            # (content, offset, log_msg)
+            [b"\xff" * 32, 0, wrong_hash], # wrong outpoint hash
+            [b"\xfd\xff\xff", 32, "[snapshot] mismatch in coins count in snapshot metadata and actual snapshot data"], # txid coins count exceeds coins left
+            [bytes([valid_snapshot_contents[55 + 33] ^ 1]), 33, wrong_hash], # wrong outpoint index
         ]
         # The first coin differs between runs (see authorize_snapshot), so its code
         # VARINT((coinbase ? 1 : 0) | (height << 1)) is changed in its last byte,
@@ -167,17 +170,17 @@ class AssumeutxoTest(BitcoinTestFramework):
             code_end += 1
         code_last = valid_snapshot_contents[55 + code_end]
         cases += [
-            [bytes([code_last ^ 1]), code_end], # wrong coin code: coinbase flag
-            [bytes([code_last ^ 2]), code_end], # another wrong coin code: height
+            [bytes([code_last ^ 1]), code_end, wrong_hash], # wrong coin code: coinbase flag
+            [bytes([code_last ^ 2]), code_end, wrong_hash], # another wrong coin code: height
         ]
 
-        for content, offset in cases:
+        for content, offset, log_msg in cases:
             with open(bad_snapshot_path, "wb") as f:
                 # Prior to offset: Snapshot magic, snapshot version, network magic, height, hash, coins count
                 f.write(valid_snapshot_contents[:(5 + 2 + 4 + 4 + 32 + 8 + offset)])
                 f.write(content)
                 f.write(valid_snapshot_contents[(5 + 2 + 4 + 4 + 32 + 8 + offset + len(content)):])
-            expected_error(log_msg=f"[snapshot] bad snapshot content hash: expected {self.snapshot_hash}, got ")
+            expected_error(log_msg=log_msg)
 
     def test_headers_not_synced(self, node, dump_output):
         assert_raises_rpc_error(-32603, f"The base block header ({dump_output['base_hash']}) must appear in the headers chain. Make sure all headers are syncing, and call this RPC again.",
