@@ -587,7 +587,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_refused_on_bad_base_chain, Sn
     }
     const auto activate{[&] {
         AutoFile in{fsbridge::fopen(snapshot_path, "rb")};
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{chainman.GetParams().MessageStart()};
         in >> metadata;
         return chainman.ActivateSnapshot(in, metadata, /*in_memory=*/false);
     }};
@@ -652,7 +652,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_refused_at_equal_work, Snapsh
     }
 
     AutoFile in{fsbridge::fopen(snapshot_path, "rb")};
-    SnapshotMetadata metadata;
+    SnapshotMetadata metadata{chainman.GetParams().MessageStart()};
     in >> metadata;
     BOOST_CHECK(!chainman.ActivateSnapshot(in, metadata, /*in_memory=*/false));
     BOOST_CHECK(!chainman.SnapshotBlockhash());
@@ -1996,7 +1996,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
             CreateUTXOSnapshot(m_node, m_node.chainman->ActiveChainstate(), out, path, path);
         }
         if (!mutate) return path;
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{m_node.chainman->GetParams().MessageStart()};
         std::vector<std::pair<COutPoint, Coin>> coins;
         std::optional<evo::EvoSnapshot> section;
         {
@@ -2035,7 +2035,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
     bool LoadEvoSnapshot(const fs::path& path)
     {
         AutoFile in{fsbridge::fopen(path, "rb")};
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{m_node.chainman->GetParams().MessageStart()};
         in >> metadata;
         // Disconnect a block so that the snapshot chainstate will be ahead, as
         // CreateAndActivateUTXOSnapshot() does.

@@ -149,6 +149,11 @@ class AssumeutxoTest(BitcoinTestFramework):
         # The second coin is read from the next txid's bytes, and the group after it does not parse.
         expected_error(log_msg="[snapshot] bad snapshot format or truncated snapshot after deserializing 2 coins")
 
+        self.log.info("  - snapshot file with a txid coins count that exceeds the coins left")
+        with open(bad_snapshot_path, 'wb') as f:
+            f.write(valid_snapshot_contents[:55 + 32] + b"\xfd\xff\xff" + valid_snapshot_contents[55 + 32 + 3:])
+        expected_error(log_msg="[snapshot] mismatch in coins count in snapshot metadata and actual snapshot data")
+
         self.log.info("  - snapshot file with alternated but parsable UTXO data results in different hash")
         cases = [
             [b"\xff" * 32, 0, "91dbd69333f61346aa0d711f37f4d1801a9932572c8671d1f2367ba3e62688d0"], # wrong outpoint hash
