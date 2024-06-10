@@ -388,8 +388,8 @@ node::ChainstateLoadOptions ChainTestingSetup::ChainstateLoadOptionsForTest()
     options.block_tree_db_in_memory = m_block_tree_db_in_memory;
     options.coins_db_in_memory = m_coins_db_in_memory;
     options.dash_dbs_in_memory = m_dash_dbs_in_memory;
-    options.reindex = node::fReindex;
-    options.reindex_chainstate = m_args.GetBoolArg("-reindex-chainstate", false);
+    options.wipe_block_tree_db = m_args.GetBoolArg("-reindex", false);
+    options.wipe_chainstate_db = m_args.GetBoolArg("-reindex", false) || m_args.GetBoolArg("-reindex-chainstate", false);
     options.prune = chainman.m_blockman.IsPruneMode();
     options.check_blocks = m_args.GetIntArg("-checkblocks", DEFAULT_CHECKBLOCKS);
     options.check_level = m_args.GetIntArg("-checklevel", DEFAULT_CHECKLEVEL);
@@ -439,7 +439,7 @@ void ChainTestingSetup::LoadVerifyActivateChainstate()
 
     node::ChainstateLoadOptions options{ChainstateLoadOptionsForTest()};
 
-    if (options.reindex || options.reindex_chainstate) {
+    if (options.wipe_chainstate_db) {
         // A reindex wipes the Dash databases at open, which AppInitMain does by
         // recreating them together with the mempool bound to them. Mirror that
         // here, including the chainlock handler that references the mempool.

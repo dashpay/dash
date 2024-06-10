@@ -284,7 +284,7 @@ class TestNode():
         if self.start_perf:
             self._start_perf()
 
-    def wait_for_rpc_connection(self):
+    def wait_for_rpc_connection(self, *, wait_for_import=True):
         """Sets up an RPC connection to the dashd process. Returns False if unable to connect."""
         # Poll at a rate of twenty times per second
         poll_per_s = 20
@@ -307,7 +307,7 @@ class TestNode():
                 )
                 rpc.getblockcount()
                 # If the call to getblockcount() succeeds then the RPC connection is up
-                if self.version_is_at_least(180000):
+                if self.version_is_at_least(180000) and wait_for_import:
                     # getmempoolinfo.loaded is available since commit
                     # 71e38b9ebcb78b3a264a4c25c7c4e373317f2a40 (version 0.18.0)
                     self.wait_until(lambda: rpc.getmempoolinfo()['loaded'])
