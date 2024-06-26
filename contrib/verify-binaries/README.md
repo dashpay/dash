@@ -50,6 +50,7 @@ Get JSON output and don't prompt for user input (no auto key import):
 
 ```sh
 ./contrib/verify-binaries/verify.py --json pub 22.0.0-x86
+./contrib/verify-binaries/verify.py --json pub 22.1.0-rc.1-linux-gnu
 ```
 
 Rely only on local GPG state and manually specified keys, while requiring a
@@ -57,14 +58,15 @@ threshold of at least 2 trusted signatures:
 ```sh
 ./contrib/verify-binaries/verify.py \
     --trusted-keys D7E6BFBF42F2156438576D82B5675DB01F917CFA,15191D05B5CF956FE37C95962176C4A5D01EA524 \
-    --min-good-sigs 2 pub 22.0.0-x86
+    --min-good-sigs 2 pub 22.0.0-linux
 ```
 
-If you only want to download the binaries for a certain platform, add the corresponding suffix, e.g.:
+If you only want to download the binaries for a certain architecture and/or platform, add the corresponding suffix, e.g.:
 
 ```sh
-./contrib/verify-binaries/verify.py pub 22.0.0-darwin
-./contrib/verify-binaries/verify.py pub 22.1.0-rc.1-win64
+./contrib/verify-binaries/verify.py pub 22.0.0-x86_64-linux
+./contrib/verify-binaries/verify.py pub 22.1.0-rc.1-darwin
+./contrib/verify-binaries/verify.py pub 24.0.2-win64-setup.exe
 ```
 
 If you do not want to keep the downloaded binaries, specify the cleanup option.
