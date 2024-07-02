@@ -2044,7 +2044,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         if (tip->pprev) {
             active.m_chain.SetTip(*(tip->pprev));
         }
-        bool res = m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+        bool res = !!m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
         active.m_chain.SetTip(*tip);
         return res;
     }
