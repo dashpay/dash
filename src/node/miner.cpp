@@ -78,7 +78,7 @@ BlockAssembler::BlockAssembler(Chainstate& chainstate, const NodeContext& node, 
       m_chainlocks(*Assert(node.chainlocks)),
       m_clhandler(*Assert(node.clhandler)),
       chainparams(chainstate.m_chainman.GetParams()),
-      m_mempool{mempool},
+      m_mempool{options.use_mempool ? mempool : nullptr},
       m_quorum_block_processor(*chainstate.Evo().quorum_block_processor),
       m_options{ClampOptions(options)}
 {
