@@ -89,9 +89,8 @@ class AssumeutxoTest(BitcoinTestFramework):
         bad_snapshot_path = valid_snapshot_path + '.mod'
         node = self.nodes[1]
 
-        def expected_error(log_msg="", rpc_details=""):
-            with node.assert_debug_log([log_msg]):
-                assert_raises_rpc_error(-32603, f"Unable to load UTXO snapshot{rpc_details}", node.loadtxoutset, bad_snapshot_path)
+        def expected_error(msg):
+            assert_raises_rpc_error(-32603, f"Unable to load UTXO snapshot: Population failed: {msg}", node.loadtxoutset, bad_snapshot_path)
 
         self.log.info("  - snapshot file with invalid file magic")
         parsing_error_code = -22
@@ -144,18 +143,24 @@ class AssumeutxoTest(BitcoinTestFramework):
                 f.write(valid_snapshot_contents[47 + 8:])
             # The evo section follows the coins, so one coin too many is read from it as a
             # group of coins whose count exceeds the coins left.
-            expected_error(log_msg=f"bad snapshot - coins left over after deserializing 298 coins" if off == -1 else "[snapshot] mismatch in coins count in snapshot metadata and actual snapshot data")
+            expected_error(msg="Bad snapshot - coins left over after deserializing 298 coins" if off == -1 else "Mismatch in coins count in snapshot metadata and actual snapshot data")
+
+        self.log.info("  - snapshot file truncated within the coins")
+        with open(bad_snapshot_path, 'wb') as f:
+            # Metadata, then the first txid, its coins count and one byte of its first coin.
+            f.write(valid_snapshot_contents[:55 + 32 + 1 + 1])
+        expected_error(msg="Bad snapshot format or truncated snapshot after deserializing 0 coins")
 
         self.log.info("  - snapshot file with a wrong coins count for a txid")
         with open(bad_snapshot_path, 'wb') as f:
             f.write(valid_snapshot_contents[:55 + 32] + (2).to_bytes(1, "little") + valid_snapshot_contents[55 + 33:])
         # The second coin is read from the next txid's bytes, and the group after it does not parse.
-        expected_error(log_msg="[snapshot] bad snapshot format or truncated snapshot after deserializing 2 coins")
+        expected_error(msg="Bad snapshot format or truncated snapshot after deserializing 2 coins")
 
         self.log.info("  - snapshot file with a txid coins count that exceeds the coins left")
         with open(bad_snapshot_path, 'wb') as f:
             f.write(valid_snapshot_contents[:55 + 32] + b"\xfd\xff\xff" + valid_snapshot_contents[55 + 32 + 3:])
-        expected_error(log_msg="[snapshot] mismatch in coins count in snapshot metadata and actual snapshot data")
+        expected_error(msg="Mismatch in coins count in snapshot metadata and actual snapshot data")
 
         self.log.info("  - snapshot file with alternated but parsable UTXO data results in different hash")
         cases = [
@@ -171,7 +176,7 @@ class AssumeutxoTest(BitcoinTestFramework):
                 f.write(valid_snapshot_contents[:(5 + 2 + 4 + 4 + 32 + 8 + offset)])
                 f.write(content)
                 f.write(valid_snapshot_contents[(5 + 2 + 4 + 4 + 32 + 8 + offset + len(content)):])
-            expected_error(log_msg=f"[snapshot] bad snapshot content hash: expected d7f46f9830ea11f1bfc565b08f63b66f09e1403b54c988ede40461cf0846fcba, got {wrong_hash}")
+            expected_error(msg=f"Bad snapshot content hash: expected d7f46f9830ea11f1bfc565b08f63b66f09e1403b54c988ede40461cf0846fcba, got {wrong_hash}")
 
     def test_headers_not_synced(self, valid_snapshot_path):
         for node in self.nodes[1:]:
@@ -231,8 +236,8 @@ class AssumeutxoTest(BitcoinTestFramework):
         self.log.info("Test dashd should fail when snapshot has less accumulated work than this node.")
         node = self.nodes[0]
         assert_equal(node.getblockcount(), FINAL_HEIGHT)
-        with node.assert_debug_log(expected_msgs=["[snapshot] activation failed - work does not exceed active chainstate"]):
-            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", node.loadtxoutset, dump_output_path)
+        msg = "Unable to load UTXO snapshot: Population failed: Work does not exceed active chainstate"
+        assert_raises_rpc_error(-32603, msg, node.loadtxoutset, dump_output_path)
 
     def test_snapshot_block_invalidated(self, dump_output_path):
         self.log.info("Test snapshot is not loaded when base block is invalid.")

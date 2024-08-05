@@ -2048,9 +2048,10 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         if (tip->pprev) {
             active.m_chain.SetTip(*(tip->pprev));
         }
-        bool res = !!m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+        auto res{m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false)};
+        if (!res) LogPrintf("[snapshot] activation failed: %s\n", util::ErrorString(res).original);
         active.m_chain.SetTip(*tip);
-        return res;
+        return !!res;
     }
 
     //! Roll the chainstate and its Evo state back to genesis, as on a node
@@ -2133,7 +2134,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
         BOOST_CHECK(!LoadEvoSnapshot(path));
     }};
     const auto identity{[](auto&) {}};
-    refused("assumeutxo height in snapshot metadata not recognized", DumpEvoSnapshot());
+    refused("in snapshot metadata not recognized", DumpEvoSnapshot());
     PinTip();
     const AssumeutxoData pinned{*Params().AssumeutxoForHeight(BASE_HEIGHT)};
     const auto repin{[&](const EvoSnapshotHash& evo_hash, const uint256& blockhash) {
@@ -2141,13 +2142,13 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
         m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, evo_hash, pinned.nChainTx, blockhash});
     }};
     repin(EvoSnapshotHash{uint256::ZERO}, pinned.blockhash);
-    refused("a DIP3-active base needs an evo section and a pinned evo hash", DumpEvoSnapshot());
+    refused("A DIP3-active base needs an evo section and a pinned evo hash", DumpEvoSnapshot());
     repin(pinned.evo_hash, uint256::ONE);
-    refused("assumeutxo data at height", DumpEvoSnapshot());
+    refused("in snapshot metadata not recognized", DumpEvoSnapshot());
     repin(pinned.evo_hash, pinned.blockhash);
-    refused("a DIP3-active base needs an evo section and a pinned evo hash",
+    refused("A DIP3-active base needs an evo section and a pinned evo hash",
             DumpEvoSnapshot([](auto& section) { section.reset(); }));
-    refused("bad evo section hash", DumpEvoSnapshot([](auto& section) { section->credit_pool.currentLimit += 1; }));
+    refused("Bad evo section hash", DumpEvoSnapshot([](auto& section) { section->credit_pool.currentLimit += 1; }));
     // A byte after the section, or a partial marker after the coins.
     for (const bool keep_section : {true, false}) {
         const fs::path path{DumpEvoSnapshot([keep_section](auto& section) {
@@ -2199,7 +2200,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
     m_pin.reset();
     m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, unproven_hash, pinned.nChainTx, pinned.blockhash});
     {
-        ASSERT_DEBUG_LOG("bad evo section for the chain");
+        ASSERT_DEBUG_LOG("Bad evo section for the chain");
         BOOST_CHECK(!LoadEvoSnapshot(unproven));
         LOCK(::cs_main);
         const CBlockIndex* base{chainman.m_blockman.LookupBlockIndex(pinned.blockhash)};
