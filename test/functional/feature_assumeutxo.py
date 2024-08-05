@@ -99,9 +99,8 @@ class AssumeutxoTest(BitcoinTestFramework):
         bad_snapshot_path = valid_snapshot_path + '.mod'
         node = self.nodes[1]
 
-        def expected_error(log_msg="", rpc_details=""):
-            with node.assert_debug_log([log_msg]):
-                assert_raises_rpc_error(-32603, f"Unable to load UTXO snapshot{rpc_details}", node.loadtxoutset, bad_snapshot_path)
+        def expected_error(msg):
+            assert_raises_rpc_error(-32603, f"Unable to load UTXO snapshot: Population failed: {msg}", node.loadtxoutset, bad_snapshot_path)
 
         self.log.info("  - snapshot file with invalid file magic")
         parsing_error_code = -22
@@ -154,14 +153,14 @@ class AssumeutxoTest(BitcoinTestFramework):
                 f.write(valid_snapshot_contents[47 + 8:])
             # The evo section follows the coins. With one coin too many it is read as
             # one more group of coins, and its bytes decide which check refuses it.
-            expected_error(log_msg=f"bad snapshot - coins left over after deserializing {valid_num_coins - 1} coins" if off == -1 else "")
+            expected_error(msg=f"Bad snapshot - coins left over after deserializing {valid_num_coins - 1} coins" if off == -1 else "")
 
         self.log.info("  - snapshot file with alternated but parsable UTXO data results in different hash")
-        wrong_hash = f"[snapshot] bad snapshot content hash: expected {self.snapshot_hash}, got "
+        wrong_hash = f"Bad snapshot content hash: expected {self.snapshot_hash}, got "
         cases = [
-            # (content, offset, log_msg)
+            # (content, offset, msg)
             [b"\xff" * 32, 0, wrong_hash], # wrong outpoint hash
-            [b"\xfd\xff\xff", 32, "[snapshot] mismatch in coins count in snapshot metadata and actual snapshot data"], # txid coins count exceeds coins left
+            [b"\xfd\xff\xff", 32, "Mismatch in coins count in snapshot metadata and actual snapshot data"], # txid coins count exceeds coins left
             [bytes([valid_snapshot_contents[55 + 33] ^ 1]), 33, wrong_hash], # wrong outpoint index
         ]
         # The first coin differs between runs (see authorize_snapshot), so its code
@@ -177,13 +176,13 @@ class AssumeutxoTest(BitcoinTestFramework):
             [bytes([code_last ^ 2]), code_end, wrong_hash], # another wrong coin code: height
         ]
 
-        for content, offset, log_msg in cases:
+        for content, offset, msg in cases:
             with open(bad_snapshot_path, "wb") as f:
                 # Prior to offset: Snapshot magic, snapshot version, network magic, height, hash, coins count
                 f.write(valid_snapshot_contents[:(5 + 2 + 4 + 4 + 32 + 8 + offset)])
                 f.write(content)
                 f.write(valid_snapshot_contents[(5 + 2 + 4 + 4 + 32 + 8 + offset + len(content)):])
-            expected_error(log_msg=log_msg)
+            expected_error(msg=msg)
 
     def test_headers_not_synced(self, node, dump_output):
         msg = f"Unable to load UTXO snapshot: The base block header ({dump_output['base_hash']}) must appear in the headers chain. Make sure all headers are syncing, and call loadtxoutset again."
