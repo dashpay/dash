@@ -110,7 +110,7 @@ class AssumeutxoTest(BitcoinTestFramework):
         assert_raises_rpc_error(parsing_error_code, "Unable to parse metadata: Invalid UTXO set snapshot magic bytes. Please check if this is indeed a snapshot file or if you are using an outdated snapshot format.", self.nodes[1].loadtxoutset, bad_snapshot_path)
 
         self.log.info("  - snapshot file with unsupported version")
-        for version in [0, 2]:
+        for version in [0, 1, 3]:
             with open(bad_snapshot_path, 'wb') as f:
                 f.write(valid_snapshot_contents[:5] + version.to_bytes(2, "little") + valid_snapshot_contents[7:])
             assert_raises_rpc_error(parsing_error_code, f"Unable to parse metadata: Version of snapshot {version} does not match any of the supported versions.", self.nodes[1].loadtxoutset, bad_snapshot_path)
@@ -134,23 +134,20 @@ class AssumeutxoTest(BitcoinTestFramework):
         self.log.info("  - snapshot file referring to a block that is not in the assumeutxo parameters")
         prev_block_hash = self.nodes[0].getblockhash(SNAPSHOT_BASE_HEIGHT - 1)
         bogus_block_hash = "0" * 64  # Represents any unknown block hash
-        # The height is not used for anything critical currently, so we just
-        # confirm the manipulation in the error message
-        bogus_height = 1337
         for bad_block_hash in [bogus_block_hash, prev_block_hash]:
             with open(bad_snapshot_path, 'wb') as f:
-                f.write(valid_snapshot_contents[:11] + bogus_height.to_bytes(4, "little") + bytes.fromhex(bad_block_hash)[::-1] + valid_snapshot_contents[47:])
+                f.write(valid_snapshot_contents[:11] + bytes.fromhex(bad_block_hash)[::-1] + valid_snapshot_contents[43:])
 
-            msg = f"Unable to load UTXO snapshot: assumeutxo block hash in snapshot metadata not recognized (hash: {bad_block_hash}, height: {bogus_height}). The following snapshot heights are available: "
+            msg = f"Unable to load UTXO snapshot: assumeutxo block hash in snapshot metadata not recognized (hash: {bad_block_hash}). The following snapshot heights are available: "
             assert_raises_rpc_error(-32603, msg, node.loadtxoutset, bad_snapshot_path)
 
         self.log.info("  - snapshot file with wrong number of coins")
-        valid_num_coins = int.from_bytes(valid_snapshot_contents[47:47 + 8], "little")
+        valid_num_coins = int.from_bytes(valid_snapshot_contents[43:43 + 8], "little")
         for off in [-1, +1]:
             with open(bad_snapshot_path, 'wb') as f:
-                f.write(valid_snapshot_contents[:47])
+                f.write(valid_snapshot_contents[:43])
                 f.write((valid_num_coins + off).to_bytes(8, "little"))
-                f.write(valid_snapshot_contents[47 + 8:])
+                f.write(valid_snapshot_contents[43 + 8:])
             # The evo section follows the coins. With one coin too many it is read as
             # one more group of coins, and its bytes decide which check refuses it.
             expected_error(msg=f"Bad snapshot - coins left over after deserializing {valid_num_coins - 1} coins" if off == -1 else "")
@@ -161,16 +158,16 @@ class AssumeutxoTest(BitcoinTestFramework):
             # (content, offset, msg)
             [b"\xff" * 32, 0, wrong_hash], # wrong outpoint hash
             [b"\xfd\xff\xff", 32, "Mismatch in coins count in snapshot metadata and actual snapshot data"], # txid coins count exceeds coins left
-            [bytes([valid_snapshot_contents[55 + 33] ^ 1]), 33, wrong_hash], # wrong outpoint index
+            [bytes([valid_snapshot_contents[51 + 33] ^ 1]), 33, wrong_hash], # wrong outpoint index
         ]
         # The first coin differs between runs (see authorize_snapshot), so its code
         # VARINT((coinbase ? 1 : 0) | (height << 1)) is changed in its last byte,
         # which keeps its length, and only in the coinbase flag and the lowest bit
         # of the height, which keeps the height at or below the base.
         code_end = 34
-        while valid_snapshot_contents[55 + code_end] & 0x80:
+        while valid_snapshot_contents[51 + code_end] & 0x80:
             code_end += 1
-        code_last = valid_snapshot_contents[55 + code_end]
+        code_last = valid_snapshot_contents[51 + code_end]
         cases += [
             [bytes([code_last ^ 1]), code_end, wrong_hash], # wrong coin code: coinbase flag
             [bytes([code_last ^ 2]), code_end, wrong_hash], # another wrong coin code: height
@@ -178,10 +175,10 @@ class AssumeutxoTest(BitcoinTestFramework):
 
         for content, offset, msg in cases:
             with open(bad_snapshot_path, "wb") as f:
-                # Prior to offset: Snapshot magic, snapshot version, network magic, height, hash, coins count
-                f.write(valid_snapshot_contents[:(5 + 2 + 4 + 4 + 32 + 8 + offset)])
+                # Prior to offset: Snapshot magic, snapshot version, network magic, hash, coins count
+                f.write(valid_snapshot_contents[:(5 + 2 + 4 + 32 + 8 + offset)])
                 f.write(content)
-                f.write(valid_snapshot_contents[(5 + 2 + 4 + 4 + 32 + 8 + offset + len(content)):])
+                f.write(valid_snapshot_contents[(5 + 2 + 4 + 32 + 8 + offset + len(content)):])
             expected_error(msg=msg)
 
     def test_headers_not_synced(self, node, dump_output):
