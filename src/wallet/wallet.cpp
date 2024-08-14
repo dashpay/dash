@@ -3543,7 +3543,7 @@ std::unique_ptr<WalletDatabase> MakeWalletDatabase(const std::string& name, cons
         return nullptr;
     }
 
-    return MakeDatabase(wallet_path, options, status, error_string);
+    return MakeDatabase(*wallet_path, options, status, error_string);
 }
 
 std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::string& name, std::unique_ptr<WalletDatabase> database, uint64_t wallet_creation_flags, bilingual_str& error, std::vector<bilingual_str>& warnings)
