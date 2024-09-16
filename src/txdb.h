@@ -34,8 +34,6 @@ struct IndexMigrationOptions {
     bool timestamp_index{false};
     size_t batch_size{nDefaultDbBatchSize};
 };
-//! max. -dbcache (MiB)
-static const int64_t nMaxDbCache = sizeof(void*) > 4 ? 16384 : 1024;
 //! min. -dbcache (MiB)
 static const int64_t nMinDbCache = 4;
 //! Max memory allocated to block tree DB specific cache, if no -txindex (MiB)
