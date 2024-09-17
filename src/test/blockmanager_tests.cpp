@@ -61,7 +61,7 @@ static uint32_t ReadSizeField(const BlockManager& blockman, const FlatFilePos& p
 static uint32_t ReadUndoSizeField(const fs::path& blocks_dir, const FlatFilePos& pos)
 {
     AutoFile file{fsbridge::fopen(blocks_dir / fs::PathFromString(strprintf("rev%05u.dat", pos.nFile)), "rb")};
-    BOOST_REQUIRE_EQUAL(FileSeek64(file.Get(), pos.nPos - sizeof(uint32_t), SEEK_SET), 0);
+    file.seek(pos.nPos - sizeof(uint32_t), SEEK_SET);
     uint32_t size_field;
     file >> size_field;
     return size_field;
@@ -185,7 +185,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     {
         AutoFile file{plain_blockman.OpenBlockFile(legacy_pos)};
         file << params->MessageStart() << serialized_size;
-        legacy_pos.nPos = FileTell64(file.Get());
+        legacy_pos.nPos = file.tell();
         file << block;
     }
     BOOST_CHECK(plain_blockman.ReadBlockFromDisk(read_block, legacy_pos) == block.GetHash());
@@ -265,12 +265,12 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)
     CBlockIndex trailing_index{params->GenesisBlock()};
     {
         AutoFile file{fsbridge::fopen(blocks_dir / "rev00000.dat", "rb+")};
-        BOOST_REQUIRE_EQUAL(FileSeek64(file.Get(), blockman.GetBlockFileInfo(0)->nUndoSize, SEEK_SET), 0);
+        file.seek(blockman.GetBlockFileInfo(0)->nUndoSize, SEEK_SET);
         file << params->MessageStart() << (static_cast<uint32_t>(payload.size()) | BLOCK_RECORD_COMPRESSED);
         LOCK(::cs_main);
         trailing_index.pprev = &prev;
         trailing_index.nFile = 0;
-        trailing_index.nUndoPos = FileTell64(file.Get());
+        trailing_index.nUndoPos = file.tell();
         trailing_index.nStatus |= BLOCK_HAVE_UNDO;
         file.write(payload);
         file << hasher.GetHash();
@@ -400,7 +400,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     BOOST_REQUIRE(blockman.WriteWitnesses(tip, tip_entries, state));
     {
         AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), 0, SEEK_END), 0);
+        f.seek(0, SEEK_END);
         f << chainman.GetParams().MessageStart() << uint32_t{100} << parent.GetBlockHash() << uint16_t{0};
     }
     BOOST_REQUIRE(blockman.WriteWitnesses(parent, parent_entries, state));
@@ -477,7 +477,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     // A size field that takes the end of the tip's record to the record in its witness: neither is taken
     const auto set_size{[&](uint32_t size) {
         AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), tip_pos - sizeof(size), SEEK_SET), 0);
+        f.seek(tip_pos - sizeof(size), SEEK_SET);
         f << size;
     }};
     std::vector<std::byte> plain(fs::file_size(file));
@@ -505,7 +505,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     // A damaged record, or the record of another block, cannot be read, and the caller drops it
     {
         AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), tip_pos + 40, SEEK_SET), 0);
+        f.seek(tip_pos + 40, SEEK_SET);
         f << uint8_t{0xff};
     }
     {
@@ -534,10 +534,10 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     BOOST_CHECK(Assert(read_up_to(4, 1, two))->empty());
     const auto flip{[&](uint64_t pos) {
         AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), pos, SEEK_SET), 0);
+        f.seek(pos, SEEK_SET);
         uint8_t byte;
         f >> byte;
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), pos, SEEK_SET), 0);
+        f.seek(pos, SEEK_SET);
         f << uint8_t(byte ^ 0xff);
     }};
     const uint64_t grandparent_pos{grandparent.nWitnessPos};
@@ -578,7 +578,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     // Bytes that the block manager did not write are counted once the sizes are read from the files, as on startup
     {
         AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
-        BOOST_REQUIRE_EQUAL(FileSeek64(f.Get(), 0, SEEK_END), 0);
+        f.seek(0, SEEK_END);
         f << uint8_t{0};
     }
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), usage_without_witnesses + fs::file_size(file) - 1);

@@ -22,7 +22,6 @@
 #include <undo.h>
 #include <util/check.h>
 #include <util/fs.h>
-#include <util/fs_helpers.h>
 #include <util/hasher.h>
 #include <validation.h>
 
@@ -207,7 +206,7 @@ bool BlockFilterIndex::CustomCommit(CDBBatch& batch)
         LogError("%s: Failed to open filter file %d\n", __func__, pos.nFile);
         return false;
     }
-    if (!FileCommit(file.Get())) {
+    if (!file.Commit()) {
         LogError("%s: Failed to commit filter file %d\n", __func__, pos.nFile);
         return false;
     }
@@ -262,11 +261,11 @@ size_t BlockFilterIndex::WriteFilterToDisk(FlatFilePos& pos, const BlockFilter& 
             LogPrintf("%s: Failed to open filter file %d\n", __func__, pos.nFile);
             return 0;
         }
-        if (!TruncateFile(last_file.Get(), pos.nPos)) {
+        if (!last_file.Truncate(pos.nPos)) {
             LogPrintf("%s: Failed to truncate filter file %d\n", __func__, pos.nFile);
             return 0;
         }
-        if (!FileCommit(last_file.Get())) {
+        if (!last_file.Commit()) {
             LogPrintf("%s: Failed to commit filter file %d\n", __func__, pos.nFile);
             return 0;
         }
@@ -533,10 +532,14 @@ bool BlockFilterIndex::LookupFilterRange(int start_height, const CBlockIndex* st
         if (!file || entry.pos.nFile != file_num) {
             file = std::make_unique<AutoFile>(m_filter_fileseq->Open(entry.pos, true));
             file_num = entry.pos.nFile;
-        } else if (FileSeek64(file->Get(), entry.pos.nPos, SEEK_SET) != 0) {
-            LogError("%s: unable to seek to position %u in filter file %d\n",
-                     __func__, entry.pos.nPos, entry.pos.nFile);
-            return false;
+        } else {
+            try {
+                file->seek(entry.pos.nPos, SEEK_SET);
+            } catch (const std::ios_base::failure&) {
+                LogError("%s: unable to seek to position %u in filter file %d\n",
+                         __func__, entry.pos.nPos, entry.pos.nFile);
+                return false;
+            }
         }
         if (file->IsNull() || !ReadFilterFromFile(*file, entry.hash, *filter_pos_it)) {
             return false;

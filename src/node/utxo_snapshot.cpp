@@ -40,7 +40,7 @@ bool WriteSnapshotBaseBlockhash(Chainstate& snapshot_chainstate)
     }
     afile << *snapshot_chainstate.m_from_snapshot_blockhash;
 
-    if (!FileCommit(afile.Get())) {
+    if (!afile.Commit()) {
         LogPrintf("[snapshot] failed to sync base blockhash file %s\n",
                   fs::PathToString(write_to));
         return false;
@@ -82,9 +82,11 @@ std::optional<uint256> ReadSnapshotBaseBlockhash(fs::path chaindir)
     }
     afile >> base_blockhash;
 
-    if (std::fgetc(afile.Get()) != EOF) {
+    int64_t position = afile.tell();
+    afile.seek(0, SEEK_END);
+    if (position != afile.tell()) {
         LogPrintf("[snapshot] warning: unexpected trailing data in %s\n", read_from_str);
-    } else if (std::ferror(afile.Get())) {
+    } else if (afile.IsError()) {
         LogPrintf("[snapshot] warning: i/o error reading %s\n", read_from_str);
     }
     return base_blockhash;

@@ -36,7 +36,6 @@
 #include <validation.h>
 #include <walletinitinterface.h>
 
-#include <cstdio>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -1054,7 +1053,7 @@ bool BlockManager::UndoWriteToDisk(const CBlockUndo& blockundo, const std::optio
     fileout << GetParams().MessageStart() << size_field;
 
     // Write undo data
-    const int64_t fileOutPos{FileTell64(fileout.Get())};
+    const int64_t fileOutPos{fileout.tell()};
     if (fileOutPos < 0) {
         LogError("%s: ftell failed\n", __func__);
         return false;
@@ -1098,9 +1097,7 @@ bool BlockManager::UndoReadFromDisk(CBlockUndo& blockundo, const CBlockIndex& in
         verifier << index.pprev->GetBlockHash();
         verifier >> blockundo;
         // the decompressor may stop before the end of the frame, the checksum follows the stored payload
-        if (compressed && FileSeek64(filein.Get(), pos.nPos + payload_size, SEEK_SET) != 0) {
-            throw std::ios_base::failure("fseek to undo checksum failed");
-        }
+        if (compressed) filein.seek(pos.nPos + payload_size, SEEK_SET);
         filein >> hashChecksum;
         computed = verifier.GetHash();
     } catch (const std::exception& e) {
@@ -1372,7 +1369,7 @@ bool BlockManager::WriteBlockToDisk(Span<const std::byte> payload, uint32_t size
     fileout << GetParams().MessageStart() << size_field;
 
     // Write block
-    const int64_t fileOutPos{FileTell64(fileout.Get())};
+    const int64_t fileOutPos{fileout.tell()};
     if (fileOutPos < 0) {
         LogError("%s: ftell failed\n", __func__);
         return false;
@@ -1561,21 +1558,21 @@ bool BlockManager::WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnes
     }
     const FlatFilePos file_pos{block.nFile, 0};
     AutoFile file{m_witness_file_seq.Open(file_pos), m_xor_key};
-    const int64_t record_pos{file.IsNull() || FileSeek64(file.Get(), 0, SEEK_END) != 0 ? -1 : FileTell64(file.Get())};
-    bool written{record_pos >= 0};
-    if (written) {
-        try {
-            file.write(record);
-        } catch (const std::ios_base::failure& e) {
-            LogError("%s: %s\n", __func__, e.what());
-            written = false;
-        }
+    int64_t record_pos{-1};
+    bool written{false};
+    try {
+        file.seek(0, SEEK_END);
+        record_pos = file.tell();
+        file.write(record);
+        written = true;
+    } catch (const std::ios_base::failure& e) {
+        LogError("%s: %s\n", __func__, e.what());
     }
     written = file.fclose() == 0 && written;
     if (!written && record_pos >= 0) {
         // A record cut short would end the search of -reindex in this file: what reached the file goes
         AutoFile cut{m_witness_file_seq.Open(file_pos)};
-        if (cut.IsNull() || !TruncateFile(cut.Get(), record_pos)) LogError("%s: cannot truncate the witness file of block file %05i\n", __func__, block.nFile);
+        if (cut.IsNull() || !cut.Truncate(record_pos)) LogError("%s: cannot truncate the witness file of block file %05i\n", __func__, block.nFile);
     }
     {
         // Whatever is in the file counts toward -prune, and may let it prune
@@ -1710,10 +1707,10 @@ void BlockManager::FindWitnessRecords()
         }
         // The next records are found again only if they follow the last one found. A read that failed, though,
         // says nothing about the records after it.
-        if (file.IsNull() || m_interrupt || pos >= file_size || std::ferror(file.Get())) continue;
+        if (file.IsNull() || m_interrupt || pos >= file_size || file.IsError()) continue;
         LogPrintf("Cutting witness file wit%05i.dat from %u to %u bytes, the end of its last whole record\n", file_num, file_size, pos);
         AutoFile cut{fsbridge::fopen(path, "rb+")};
-        if (cut.IsNull() || !TruncateFile(cut.Get(), pos) || !FileCommit(cut.Get())) {
+        if (cut.IsNull() || !cut.Truncate(pos) || !cut.Commit()) {
             LogError("%s: cannot truncate the witness file of block file %05i\n", __func__, file_num);
         }
     }

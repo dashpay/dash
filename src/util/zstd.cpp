@@ -6,7 +6,6 @@
 #include <config/bitcoin-config.h>
 #endif
 
-#include <util/fs_helpers.h>
 #include <util/zstd.h>
 
 #include <span.h>
@@ -52,7 +51,7 @@ void ZstdFileReader::ignore(size_t n)
 {
     if (!m_compressed) {
         if (n > m_remaining) throw std::ios_base::failure("ZstdFileReader::ignore: end of data");
-        if (FileSeek64(m_file.Get(), n, SEEK_CUR) != 0) throw std::ios_base::failure("ZstdFileReader::ignore: fseek failed");
+        m_file.seek(n, SEEK_CUR);
         m_remaining -= n;
         return;
     }
