@@ -1053,12 +1053,7 @@ bool BlockManager::UndoWriteToDisk(const CBlockUndo& blockundo, const std::optio
     fileout << GetParams().MessageStart() << size_field;
 
     // Write undo data
-    const int64_t fileOutPos{fileout.tell()};
-    if (fileOutPos < 0) {
-        LogError("%s: ftell failed\n", __func__);
-        return false;
-    }
-    pos.nPos = fileOutPos;
+    pos.nPos = fileout.tell();
     if (compressed) {
         fileout.write(*compressed);
     } else {
@@ -1369,12 +1364,7 @@ bool BlockManager::WriteBlockToDisk(Span<const std::byte> payload, uint32_t size
     fileout << GetParams().MessageStart() << size_field;
 
     // Write block
-    const int64_t fileOutPos{fileout.tell()};
-    if (fileOutPos < 0) {
-        LogError("%s: ftell failed\n", __func__);
-        return false;
-    }
-    pos.nPos = fileOutPos;
+    pos.nPos = fileout.tell();
     fileout.write(payload);
 
     return true;
