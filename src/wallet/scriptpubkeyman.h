@@ -547,8 +547,9 @@ public:
     /** Get the DescriptorScriptPubKeyMans (with private keys) that have the same scriptPubKeys as this LegacyScriptPubKeyMan.
      * Does not modify this ScriptPubKeyMan. */
     std::optional<MigrationData> MigrateToDescriptor();
-    /** Delete all the records ofthis LegacyScriptPubKeyMan from disk*/
+    /** Delete all the records of this LegacyScriptPubKeyMan from disk*/
     bool DeleteRecords();
+    bool DeleteRecordsWithDB(WalletBatch& batch);
 };
 
 /** Wraps a LegacyScriptPubKeyMan so that it can be returned in a new unique_ptr. Does not provide privkeys */
@@ -650,7 +651,7 @@ public:
     //! script at `target`. Used by wallet migration to make sure the active
     //! pkh() descriptors don't re-derive addresses the legacy wallet had
     //! already given out. No-op if next_index is already at or beyond target.
-    [[nodiscard]] bool AdvanceNextIndexTo(int32_t target);
+    [[nodiscard]] bool AdvanceNextIndexTo(WalletBatch& batch, int32_t target);
 
     std::vector<WalletDestination> MarkUnusedAddresses(WalletBatch &batch, const CScript& script, const std::optional<int64_t>& block_time) override;
 

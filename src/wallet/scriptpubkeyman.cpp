@@ -2187,8 +2187,14 @@ std::optional<MigrationData> LegacyScriptPubKeyMan::MigrateToDescriptor()
 
 bool LegacyScriptPubKeyMan::DeleteRecords()
 {
+    return RunWithinTxn(m_storage.GetDatabase(), /*process_desc=*/"delete legacy records", [&](WalletBatch& batch){
+        return DeleteRecordsWithDB(batch);
+    });
+}
+
+bool LegacyScriptPubKeyMan::DeleteRecordsWithDB(WalletBatch& batch)
+{
     LOCK(cs_KeyStore);
-    WalletBatch batch(m_storage.GetDatabase());
     return batch.EraseRecords(DBKeys::LEGACY_TYPES);
 }
 
@@ -2427,15 +2433,15 @@ bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int siz
     return true;
 }
 
-bool DescriptorScriptPubKeyMan::AdvanceNextIndexTo(int32_t target)
+bool DescriptorScriptPubKeyMan::AdvanceNextIndexTo(WalletBatch& batch, int32_t target)
 {
     LOCK(cs_desc_man);
     if (target <= m_wallet_descriptor.next_index) return true;
     // TopUp() bases its new_range_end on next_index + size, so request enough
     // to cover the gap from the current next_index up to target.
-    if (!TopUp(target - m_wallet_descriptor.next_index)) return false;
+    if (!TopUpWithDB(batch, target - m_wallet_descriptor.next_index)) return false;
     m_wallet_descriptor.next_index = target;
-    if (!WalletBatch(m_storage.GetDatabase()).WriteDescriptor(GetID(), m_wallet_descriptor)) {
+    if (!batch.WriteDescriptor(GetID(), m_wallet_descriptor)) {
         return false;
     }
     return true;
