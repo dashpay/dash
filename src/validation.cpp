@@ -2061,8 +2061,9 @@ void Chainstate::InvalidChainFound(CBlockIndex* pindexNew)
     if (!m_chainman.m_best_invalid || pindexNew->nChainWork > m_chainman.m_best_invalid->nChainWork) {
         m_chainman.m_best_invalid = pindexNew;
     }
+    SetBlockFailureFlags(pindexNew);
     if (m_chainman.m_best_header != nullptr && m_chainman.m_best_header->GetAncestor(pindexNew->nHeight) == pindexNew) {
-        m_chainman.m_best_header = m_chain.Tip();
+        m_chainman.RecalculateBestHeader();
     }
 
     LogPrintf("%s: invalid block=%s  height=%d  log2_work=%f  date=%s\n", __func__,
@@ -4530,6 +4531,17 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
     return !stalled;
 }
 
+void Chainstate::SetBlockFailureFlags(CBlockIndex* invalid_block)
+{
+    AssertLockHeld(cs_main);
+
+    for (auto& [_, block_index] : m_blockman.m_block_index) {
+        if (block_index.GetAncestor(invalid_block->nHeight) == invalid_block && !(block_index.nStatus & BLOCK_FAILED_MASK)) {
+            block_index.nStatus |= BLOCK_FAILED_CHILD;
+        }
+    }
+}
+
 void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlocks) {
     AssertLockHeld(cs_main);
 
@@ -4609,6 +4621,10 @@ void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlo
             chainstate->TryAddBlockIndexCandidate(reconsidered);
         }
     }
+
+    // Dash: here and not in the reconsiderblock RPC, as InstantSend and
+    // ChainLock enforcement clear failure flags through this function too.
+    m_chainman.RecalculateBestHeader();
 }
 
 void Chainstate::RestoreBlockIndexCandidates()
@@ -7800,6 +7816,27 @@ std::pair<int, int> ChainstateManager::GetPruneRange(const Chainstate& chainstat
     int prune_end = std::min(last_height_can_prune, max_prune);
 
     return {prune_start, prune_end};
+}
+
+void ChainstateManager::RecalculateBestHeader()
+{
+    AssertLockHeld(cs_main);
+    m_best_header = ActiveChain().Tip();
+    // Dash: a ChainLock conflict is marked on the blocks that were connected,
+    // not on every header building on them, so a candidate's ancestors are
+    // checked as well.
+    constexpr auto excluded_flags{BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK};
+    const auto usable = [&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        for (; block && !ActiveChain().Contains(block); block = block->pprev) {
+            if (block->nStatus & excluded_flags) return false;
+        }
+        return true;
+    };
+    for (auto& entry : m_blockman.m_block_index) {
+        if (m_best_header->nChainWork < entry.second.nChainWork && usable(&entry.second)) {
+            m_best_header = &entry.second;
+        }
+    }
 }
 
 bool ChainstateManager::ValidatedSnapshotCleanup()
