@@ -2090,6 +2090,7 @@ static RPCHelpMan reconsiderblock()
         }
 
         active_chainstate.ResetBlockFailureFlags(pblockindex, ignore_chainlocks);
+        chainman.RecalculateBestHeader();
     }
 
     BlockValidationState state;
