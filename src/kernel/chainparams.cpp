@@ -1090,7 +1090,7 @@ public:
             {
                 // For use by fuzz target src/test/fuzz/utxo_snapshot.cpp
                 .height = 200,
-                .hash_serialized = AssumeutxoHash{uint256S("0xeaa975cadf53ad93bafdd04dd8c58e42bea527534594305836c8a684f9cc8c5b")},
+                .hash_serialized = AssumeutxoHash{uint256S("0x2306cbae1e872114c240dfc4a39233aa9e708e36f4edfc2694ca4cb7942cfe8c")},
                 .evo_hash = EvoSnapshotHash{uint256{}},
                 .nChainTx = 201,
                 .blockhash = uint256S("0x2188a7af6c25473f23e766094fd17d982cd116f26c7d256bccc7fcdf23f7e11d"),
