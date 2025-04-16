@@ -200,7 +200,7 @@ BOOST_FIXTURE_TEST_CASE(index_records_transactions_burning_the_proposal_fee, Col
     index->Stop();
     {
         const FlatFilePos pos{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[1]->GetBlockPos())};
-        AutoFile file{m_node.chainman->m_blockman.OpenBlockFile(pos)};
+        AutoFile file{m_node.chainman->m_blockman.OpenBlockFile(pos, /*fReadOnly=*/false)};
         file << uint32_t{0};
     }
     CreateIndex();

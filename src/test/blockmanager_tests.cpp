@@ -42,10 +42,10 @@
 
 using node::BLOCK_RECORD_COMPRESSED;
 using node::BLOCK_RECORD_SIZE_MASK;
-using node::BLOCK_SERIALIZATION_HEADER_SIZE;
 using node::BlockManager;
 using node::KernelNotifications;
 using node::MAX_BLOCKFILE_SIZE;
+using node::STORAGE_HEADER_BYTES;
 using node::SerializeWitnessRecord;
 
 /** Size field of the record whose payload starts at pos */
@@ -81,12 +81,12 @@ BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
     };
     BlockManager blockman{*Assert(m_node.shutdown), blockman_opts};
     // simulate adding a genesis block normally
-    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 0).nPos, BLOCK_SERIALIZATION_HEADER_SIZE);
+    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 0).nPos, STORAGE_HEADER_BYTES);
     // simulate what happens during reindex
     // simulate a well-formed genesis block being found at offset 8 in the blk00000.dat file
     // the block is found at offset 8 because there is an 8 byte serialization header
     // consisting of 4 magic bytes + 4 length bytes before each block in a well-formed blk file.
-    const FlatFilePos pos{0, BLOCK_SERIALIZATION_HEADER_SIZE};
+    const FlatFilePos pos{0, STORAGE_HEADER_BYTES};
     blockman.UpdateBlockInfo(params->GenesisBlock(), 0, pos);
     // now simulate what happens after reindex for the first new block processed
     // the actual block contents don't matter, just that it's a block.
@@ -97,12 +97,12 @@ BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
     const uint32_t stored_genesis_size{ReadSizeField(blockman, pos) & BLOCK_RECORD_SIZE_MASK};
     BOOST_CHECK(stored_genesis_size <= ::GetSerializeSize(TX_NO_WITNESS(params->GenesisBlock())));
     FlatFilePos actual{blockman.SaveBlockToDisk(params->GenesisBlock(), 1)};
-    BOOST_CHECK_EQUAL(actual.nPos, BLOCK_SERIALIZATION_HEADER_SIZE + stored_genesis_size + BLOCK_SERIALIZATION_HEADER_SIZE);
+    BOOST_CHECK_EQUAL(actual.nPos, STORAGE_HEADER_BYTES + stored_genesis_size + STORAGE_HEADER_BYTES);
 
     // reindex can replay a block of an earlier file after one of a later file
     // (e.g. a snapshot chainstate's blocks), which must not move the write
     // position back to the earlier file
-    blockman.UpdateBlockInfo(params->GenesisBlock(), 2, FlatFilePos{1, BLOCK_SERIALIZATION_HEADER_SIZE});
+    blockman.UpdateBlockInfo(params->GenesisBlock(), 2, FlatFilePos{1, STORAGE_HEADER_BYTES});
     blockman.UpdateBlockInfo(params->GenesisBlock(), 3, pos);
     BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 4).nFile, 1);
 }
@@ -183,7 +183,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     // a record written by software without compression support is still readable
     FlatFilePos legacy_pos{0, plain_blockman.GetBlockFileInfo(0)->nSize};
     {
-        AutoFile file{plain_blockman.OpenBlockFile(legacy_pos)};
+        AutoFile file{plain_blockman.OpenBlockFile(legacy_pos, /*fReadOnly=*/false)};
         file << params->MessageStart() << serialized_size;
         legacy_pos.nPos = file.tell();
         file << block;
@@ -471,7 +471,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
         return size;
     }};
     const uint64_t tip_record_size{SerializeWitnessRecord(chainman.GetParams().MessageStart(), tip.GetBlockHash(), tip_entries).size()};
-    BOOST_CHECK_EQUAL(cut_at(), tip_pos - BLOCK_SERIALIZATION_HEADER_SIZE + tip_record_size);
+    BOOST_CHECK_EQUAL(cut_at(), tip_pos - STORAGE_HEADER_BYTES + tip_record_size);
     BOOST_CHECK((tip.nStatus & BLOCK_HAVE_WITNESSES) && tip.nWitnessPos == tip_pos);
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
     // A size field that takes the end of the tip's record to the record in its witness: neither is taken
@@ -492,10 +492,10 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
         BOOST_CHECK(on_disk.find(forged_record) == std::string::npos);
     }
     set_size(forged_pos - tip_pos);
-    BOOST_CHECK_EQUAL(cut_at(), tip_pos - BLOCK_SERIALIZATION_HEADER_SIZE);
+    BOOST_CHECK_EQUAL(cut_at(), tip_pos - STORAGE_HEADER_BYTES);
     BOOST_CHECK(!(tip.nStatus & BLOCK_HAVE_WITNESSES));
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
-    set_size(tip_record_size - BLOCK_SERIALIZATION_HEADER_SIZE);
+    set_size(tip_record_size - STORAGE_HEADER_BYTES);
     tip.nStatus |= BLOCK_HAVE_WITNESSES;
     tip.nWitnessPos = tip_pos;
     parent.nStatus |= BLOCK_HAVE_WITNESSES;
@@ -550,7 +550,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     // nor does damage to a part after the run, also where the run ends at the bytes it may have
     const uint64_t grandparent_end{grandparent_pos +
                                    SerializeWitnessRecord(chainman.GetParams().MessageStart(), grandparent.GetBlockHash(), parts).size() -
-                                   BLOCK_SERIALIZATION_HEADER_SIZE};
+                                   STORAGE_HEADER_BYTES};
     flip(grandparent_end - 10);
     BOOST_CHECK_EQUAL(bytes(*Assert(read(grandparent, 0, 2))), bytes({parts[0], parts[1]}));
     BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(0, 4, two))), bytes({parts[0], parts[1]}));
@@ -637,19 +637,19 @@ BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
     FlatFilePos pos2{blockman.SaveBlockToDisk(block2, /*nHeight=*/2)};
 
     // Two blocks in the file
-    BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + BLOCK_SERIALIZATION_HEADER_SIZE) * 2);
+    BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + STORAGE_HEADER_BYTES) * 2);
 
     // First two blocks are written as expected
     // Errors are expected because block data is junk, thrown AFTER successful read
     CBlock read_block;
     BOOST_CHECK_EQUAL(read_block.nVersion, 0);
     {
-        ASSERT_DEBUG_LOG("ReadBlockFromDisk: Errors in block header");
+        ASSERT_DEBUG_LOG("Errors in block header");
         BOOST_CHECK(!blockman.ReadBlockFromDisk(read_block, pos1));
         BOOST_CHECK_EQUAL(read_block.nVersion, 1);
     }
     {
-        ASSERT_DEBUG_LOG("ReadBlockFromDisk: Errors in block header");
+        ASSERT_DEBUG_LOG("Errors in block header");
         BOOST_CHECK(!blockman.ReadBlockFromDisk(read_block, pos2));
         BOOST_CHECK_EQUAL(read_block.nVersion, 2);
     }
@@ -664,7 +664,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
     // Metadata is updated...
     BOOST_CHECK_EQUAL(block_data->nBlocks, 3);
     // ...but there are still only two blocks in the file
-    BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + BLOCK_SERIALIZATION_HEADER_SIZE) * 2);
+    BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + STORAGE_HEADER_BYTES) * 2);
 
     // Block 2 was not overwritten:
     blockman.ReadBlockFromDisk(read_block, pos2);

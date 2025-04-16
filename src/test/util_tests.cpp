@@ -2074,7 +2074,7 @@ BOOST_AUTO_TEST_CASE(util_zstd_roundtrip)
         BOOST_CHECK_THROW(reader.read(streamed), std::ios_base::failure);
     }
     {
-        // a plain record is passed through
+        // a plain record
         AutoFile file{fsbridge::fopen(path, "rb")};
         util::ZstdFileReader reader{file, compressed.size() + sizeof(uint32_t), /*compressed=*/false};
         reader.ignore(compressed.size());
@@ -2084,6 +2084,24 @@ BOOST_AUTO_TEST_CASE(util_zstd_roundtrip)
         // neither reads nor skips may leave the record
         BOOST_CHECK_THROW(reader >> trailer, std::ios_base::failure);
         BOOST_CHECK_THROW(reader.ignore(1), std::ios_base::failure);
+    }
+    {
+        // a plain record longer than the read buffer, in a file that ends before the recorded size
+        const auto large{g_insecure_rand_ctx.randbytes<std::byte>(200000)};
+        {
+            AutoFile file{fsbridge::fopen(path, "wb")};
+            file.write(large);
+        }
+        AutoFile file{fsbridge::fopen(path, "rb")};
+        util::ZstdFileReader reader{file, large.size() + 1, /*compressed=*/false};
+        std::vector<std::byte> streamed(large.size());
+        for (size_t pos{0}; pos < streamed.size(); pos += 1000) {
+            // alternately read and skip, some of the skips cross the end of the buffer
+            reader.read(Span{streamed}.subspan(pos, 300));
+            reader.ignore(700);
+            BOOST_CHECK(std::ranges::equal(Span{streamed}.subspan(pos, 300), Span{large}.subspan(pos, 300)));
+        }
+        BOOST_CHECK_THROW(reader.read(Span{streamed}.first(1)), std::ios_base::failure);
     }
 }
 

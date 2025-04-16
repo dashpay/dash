@@ -897,7 +897,7 @@ bool BlockManager::LoadBlockIndexDB(const std::optional<uint256>& snapshot_block
     }
     for (std::set<int>::iterator it = setBlkDataFiles.begin(); it != setBlkDataFiles.end(); it++) {
         FlatFilePos pos(*it, 0);
-        if (OpenBlockFile(pos, true).IsNull()) {
+        if (OpenBlockFile(pos, /*fReadOnly=*/true).IsNull()) {
             return false;
         }
     }
@@ -1043,17 +1043,18 @@ CBlockFileInfo* BlockManager::GetBlockFileInfo(size_t n)
 bool BlockManager::UndoWriteToDisk(const CBlockUndo& blockundo, const std::optional<std::vector<std::byte>>& compressed, uint32_t size_field, FlatFilePos& pos, const uint256& hashBlock) const
 {
     // Open history file to append
-    AutoFile fileout{OpenUndoFile(pos)};
-    if (fileout.IsNull()) {
-        LogError("%s: OpenUndoFile failed\n", __func__);
+    AutoFile file{OpenUndoFile(pos)};
+    if (file.IsNull()) {
+        LogError("OpenUndoFile failed for %s while writing block undo\n", pos.ToString());
         return false;
     }
+    BufferedWriter fileout{file};
 
     // Write index header
     fileout << GetParams().MessageStart() << size_field;
 
     // Write undo data
-    pos.nPos = fileout.tell();
+    pos.nPos += STORAGE_HEADER_BYTES;
     if (compressed) {
         fileout.write(*compressed);
     } else {
@@ -1066,6 +1067,8 @@ bool BlockManager::UndoWriteToDisk(const CBlockUndo& blockundo, const std::optio
     hasher << blockundo;
     fileout << hasher.GetHash();
 
+    fileout.flush();
+
     return true;
 }
 
@@ -1076,33 +1079,38 @@ bool BlockManager::UndoReadFromDisk(CBlockUndo& blockundo, const CBlockIndex& in
     // Open history file to read
     AutoFile filein{OpenUndoFile(RecordHeaderPos(pos), true)};
     if (filein.IsNull()) {
-        LogError("%s: OpenUndoFile failed for %s\n", __func__, pos.ToString());
+        LogError("OpenUndoFile failed for %s while reading block undo\n", pos.ToString());
         return false;
     }
 
-    // Read block
-    uint256 hashChecksum;
-    uint256 computed;
     try {
+        // Read block
         const uint32_t size_field{ReadRecordSizeField(filein)};
         const uint32_t payload_size{size_field & BLOCK_RECORD_SIZE_MASK};
         const bool compressed{(size_field & BLOCK_RECORD_COMPRESSED) != 0};
-        util::ZstdFileReader undo_in{filein, payload_size, compressed};
-        HashVerifier verifier{undo_in}; // Use HashVerifier as reserializing may lose data, c.f. commit d342424301013ec47dc146a4beb49d5c9319d80a
+        // the checksum follows the payload; it is outside of a compressed frame, but can be read along with a plain record
+        util::ZstdFileReader undo_in{filein, compressed ? payload_size : size_t{payload_size} + uint256::size(), compressed};
+        HashVerifier verifier{undo_in}; // Use HashVerifier, as reserializing may lose data, c.f. commit d3424243
+
         verifier << index.pprev->GetBlockHash();
         verifier >> blockundo;
-        // the decompressor may stop before the end of the frame, the checksum follows the stored payload
-        if (compressed) filein.seek(pos.nPos + payload_size, SEEK_SET);
-        filein >> hashChecksum;
-        computed = verifier.GetHash();
-    } catch (const std::exception& e) {
-        LogError("%s: Deserialize or I/O error - %s at %s\n", __func__, e.what(), pos.ToString());
-        return false;
-    }
 
-    // Verify checksum
-    if (hashChecksum != computed) {
-        LogError("%s: Checksum mismatch at %s\n", __func__, pos.ToString());
+        uint256 hashChecksum;
+        if (compressed) {
+            // the decompressor may stop before the end of the frame
+            filein.seek(pos.nPos + payload_size, SEEK_SET);
+            filein >> hashChecksum;
+        } else {
+            undo_in >> hashChecksum;
+        }
+
+        // Verify checksum
+        if (hashChecksum != verifier.GetHash()) {
+            LogError("Checksum mismatch at %s while reading block undo\n", pos.ToString());
+            return false;
+        }
+    } catch (const std::exception& e) {
+        LogError("Deserialize or I/O error - %s at %s while reading block undo\n", e.what(), pos.ToString());
         return false;
     }
 
@@ -1351,12 +1359,12 @@ bool BlockManager::FindUndoPos(BlockValidationState& state, int nFile, FlatFileP
     return true;
 }
 
-bool BlockManager::WriteBlockToDisk(Span<const std::byte> payload, uint32_t size_field, FlatFilePos& pos) const
+bool BlockManager::WriteBlockToDisk(Span<std::byte> payload, uint32_t size_field, FlatFilePos& pos) const
 {
     // Open history file to append
-    AutoFile fileout{OpenBlockFile(pos)};
+    AutoFile fileout{OpenBlockFile(pos, /*fReadOnly=*/false)};
     if (fileout.IsNull()) {
-        LogError("%s: OpenBlockFile failed\n", __func__);
+        LogError("OpenBlockFile failed for %s while writing block\n", pos.ToString());
         return false;
     }
 
@@ -1364,8 +1372,8 @@ bool BlockManager::WriteBlockToDisk(Span<const std::byte> payload, uint32_t size
     fileout << GetParams().MessageStart() << size_field;
 
     // Write block
-    pos.nPos = fileout.tell();
-    fileout.write(payload);
+    pos.nPos += STORAGE_HEADER_BYTES;
+    fileout.write_buffer(payload);
 
     return true;
 }
@@ -1416,8 +1424,8 @@ bool BlockManager::WriteUndoDataForBlock(const CBlockUndo& blockundo, BlockValid
         }
         const uint32_t size_field{compressed ? static_cast<uint32_t>(compressed->size()) | BLOCK_RECORD_COMPRESSED : static_cast<uint32_t>(::GetSerializeSize(blockundo))};
         FlatFilePos _pos;
-        if (!FindUndoPos(state, block.nFile, _pos, (size_field & BLOCK_RECORD_SIZE_MASK) + BLOCK_SERIALIZATION_HEADER_SIZE + uint256::size())) {
-            LogError("%s: FindUndoPos failed\n", __func__);
+        if (!FindUndoPos(state, block.nFile, _pos, (size_field & BLOCK_RECORD_SIZE_MASK) + UNDO_DATA_DISK_OVERHEAD)) {
+            LogError("FindUndoPos failed for %s while writing block undo\n", _pos.ToString());
             return false;
         }
         if (compressed) m_have_compressed_records = true;
@@ -1542,7 +1550,7 @@ bool BlockManager::WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnes
     if (block.nStatus & BLOCK_HAVE_WITNESSES) return true;
     if (!(block.nStatus & BLOCK_HAVE_DATA)) return state.Error("block not stored");
     const std::vector<std::byte> record{SerializeWitnessRecord(GetParams().MessageStart(), block.GetBlockHash(), entries)};
-    if (record.size() > BLOCK_SERIALIZATION_HEADER_SIZE + MAX_WITNESS_RECORD_SIZE) return state.Error("witness record too large");
+    if (record.size() > STORAGE_HEADER_BYTES + MAX_WITNESS_RECORD_SIZE) return state.Error("witness record too large");
     if (!CheckDiskSpace(m_opts.blocks_dir, record.size())) {
         return FatalError(m_opts.notifications, state, _("Disk space is too low!"));
     }
@@ -1575,7 +1583,7 @@ bool BlockManager::WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnes
         LogError("%s: cannot write the witness file of block file %05i\n", __func__, block.nFile);
         return FatalError(m_opts.notifications, state, _("Failed to write witness data."));
     }
-    block.nWitnessPos = record_pos + BLOCK_SERIALIZATION_HEADER_SIZE;
+    block.nWitnessPos = record_pos + STORAGE_HEADER_BYTES;
     block.nStatus |= BLOCK_HAVE_WITNESSES;
     m_dirty_blockindex.insert(&block);
     return true;
@@ -1676,7 +1684,7 @@ void BlockManager::FindWitnessRecords()
         try {
             while (!file.IsNull() && !m_interrupt) {
                 const WitnessRecordHeader header{ReadWitnessRecordHeader(file, GetParams().MessageStart())};
-                const uint64_t end{pos + BLOCK_SERIALIZATION_HEADER_SIZE + header.size};
+                const uint64_t end{pos + STORAGE_HEADER_BYTES + header.size};
                 if (end > file_size) break;
                 const bool whole{std::ranges::all_of(header.parts, [&](const WitnessPart& part) {
                     HashVerifier verifier{file};
@@ -1686,7 +1694,7 @@ void BlockManager::FindWitnessRecords()
                 if (!whole) break;
                 LOCK(::cs_main);
                 if (CBlockIndex* index{LookupBlockIndex(header.block_hash)}; index && (index->nStatus & BLOCK_HAVE_DATA) && index->nFile == file_num) {
-                    index->nWitnessPos = pos + BLOCK_SERIALIZATION_HEADER_SIZE;
+                    index->nWitnessPos = pos + STORAGE_HEADER_BYTES;
                     index->nStatus |= BLOCK_HAVE_WITNESSES;
                     m_dirty_blockindex.insert(index);
                     WITH_LOCK(cs_LastBlockFile, m_dirty_witness_files.insert(file_num));
@@ -1708,8 +1716,8 @@ void BlockManager::FindWitnessRecords()
 
 FlatFilePos RecordHeaderPos(const FlatFilePos& pos)
 {
-    if (pos.nPos < BLOCK_SERIALIZATION_HEADER_SIZE) return {};
-    return {pos.nFile, pos.nPos - BLOCK_SERIALIZATION_HEADER_SIZE};
+    if (pos.nPos < STORAGE_HEADER_BYTES) return {};
+    return {pos.nFile, pos.nPos - STORAGE_HEADER_BYTES};
 }
 
 /** Size field of the record the file is positioned at; the file is left at the payload */
@@ -1733,25 +1741,25 @@ std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const Flat
     block.SetNull();
 
     // Open history file to read
-    AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), true)};
+    AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), /*fReadOnly=*/true)};
     if (filein.IsNull()) {
-        LogError("%s: OpenBlockFile failed for %s\n", __func__, pos.ToString());
+        LogError("OpenBlockFile failed for %s while reading block\n", pos.ToString());
         return std::nullopt;
     }
 
-    // Read block
     try {
+        // Read block
         util::ZstdFileReader block_in{OpenRecordPayload(filein)};
         block_in >> TX_NO_WITNESS(block);
     } catch (const std::exception& e) {
-        LogError("ReadBlockFromDisk: Deserialize or I/O error - %s at %s\n", e.what(), pos.ToString());
+        LogError("Deserialize or I/O error - %s at %s while reading block\n", e.what(), pos.ToString());
         return std::nullopt;
     }
 
     // Check the header
     const uint256 hash{block.GetHash()};
     if (!CheckProofOfWork(hash, block.nBits, GetConsensus())) {
-        LogError("%s: Errors in block header at %s\n", __func__, pos.ToString());
+        LogError("Errors in block header at %s while reading block\n", pos.ToString());
         return std::nullopt;
     }
 
@@ -1767,7 +1775,7 @@ bool BlockManager::ReadBlockFromDisk(CBlock& block, const CBlockIndex& index) co
         return false;
     }
     if (*hash != index.GetBlockHash()) {
-        LogError("%s: GetHash() doesn't match index for %s at %s\n", __func__, index.ToString(), block_pos.ToString());
+        LogError("GetHash() doesn't match index for %s at %s while reading block\n", index.ToString(), block_pos.ToString());
         return false;
     }
     return true;
@@ -1776,7 +1784,7 @@ bool BlockManager::ReadBlockFromDisk(CBlock& block, const CBlockIndex& index) co
 std::optional<std::vector<std::byte>> BlockManager::ReadRawBlockFromDisk(const FlatFilePos& pos) const
 {
     constexpr size_t max_size{Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES};
-    AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), true)};
+    AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), /*fReadOnly=*/true)};
     if (filein.IsNull()) return std::nullopt;
     try {
         const uint32_t size_field{ReadRecordSizeField(filein)};
@@ -1793,7 +1801,7 @@ std::optional<std::vector<std::byte>> BlockManager::ReadRawBlockFromDisk(const F
 
 std::optional<uint32_t> BlockManager::StoredBlockSizeField(const FlatFilePos& pos) const
 {
-    AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), true)};
+    AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), /*fReadOnly=*/true)};
     if (filein.IsNull()) return std::nullopt;
     try {
         return ReadRecordSizeField(filein);
@@ -1805,17 +1813,14 @@ std::optional<uint32_t> BlockManager::StoredBlockSizeField(const FlatFilePos& po
 FlatFilePos BlockManager::SaveBlockToDisk(const CBlock& block, int nHeight)
 {
     auto [payload, size_field] = BuildBlockRecordPayload(block, m_opts.block_compression);
-    unsigned int nBlockSize = payload.size();
-    // Account for the 4 magic message start bytes + the 4 length bytes (8 bytes total,
-    // defined as BLOCK_SERIALIZATION_HEADER_SIZE)
-    nBlockSize += static_cast<unsigned int>(BLOCK_SERIALIZATION_HEADER_SIZE);
-    FlatFilePos blockPos{FindNextBlockPos(nBlockSize, nHeight, block.GetBlockTime())};
+    const auto payload_size{static_cast<unsigned int>(payload.size())};
+    FlatFilePos blockPos{FindNextBlockPos(payload_size + STORAGE_HEADER_BYTES, nHeight, block.GetBlockTime())};
     if (blockPos.IsNull()) {
-        LogError("%s: FindNextBlockPos failed\n", __func__);
+        LogError("FindNextBlockPos failed for %s while writing block\n", blockPos.ToString());
         return FlatFilePos();
     }
     if (size_field & BLOCK_RECORD_COMPRESSED) m_have_compressed_records = true;
-    if (!WriteBlockToDisk(MakeByteSpan(payload), size_field, blockPos)) {
+    if (!WriteBlockToDisk(MakeWritableByteSpan(payload), size_field, blockPos)) {
         m_opts.notifications.fatalError(_("Failed to write block."));
         return FlatFilePos();
     }
@@ -1905,7 +1910,7 @@ void ImportBlocks(ChainstateManager& chainman, std::vector<fs::path> vImportFile
             if (!fs::exists(chainman.m_blockman.GetBlockPosFilename(pos))) {
                 break; // No block files left to reindex
             }
-            AutoFile file{chainman.m_blockman.OpenBlockFile(pos, true)};
+            AutoFile file{chainman.m_blockman.OpenBlockFile(pos, /*fReadOnly=*/true)};
             if (file.IsNull()) {
                 break; // This error is logged in OpenBlockFile
             }
