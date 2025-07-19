@@ -42,6 +42,7 @@ add_executable(bench_bitcoin
   merkle_root.cpp
   mldsa.cpp
   net_processing.cpp
+  obfuscation.cpp
   parse_hex.cpp
   peer_eviction.cpp
   poly1305.cpp
@@ -59,7 +60,6 @@ add_executable(bench_bitcoin
   string_cast.cpp
   util_time.cpp
   verify_script.cpp
-  xor.cpp
 )
 set_target_properties(bench_bitcoin PROPERTIES OUTPUT_NAME bench_dash)
 

@@ -14,6 +14,7 @@
 #include <util/fs_helpers.h>
 #include <util/message.h> // For MessageSign(), MessageVerify(), MESSAGE_MAGIC
 #include <util/moneystr.h>
+#include <util/obfuscation.h>
 #include <util/overflow.h>
 #include <util/ranges_set.h>
 #include <util/readwritefile.h>
@@ -2086,21 +2087,26 @@ BOOST_AUTO_TEST_CASE(util_zstd_roundtrip)
         BOOST_CHECK_THROW(reader.ignore(1), std::ios_base::failure);
     }
     {
-        // a plain record longer than the read buffer, in a file that ends before the recorded size
+        // an obfuscated plain record longer than the read buffer, in a file that ends before the recorded size
+        const Obfuscation obfuscation{std::array{std::byte{0x01}, std::byte{0x23}, std::byte{0x45}, std::byte{0x67}, std::byte{0x89}, std::byte{0xab}, std::byte{0xcd}, std::byte{0xef}}};
         const auto large{g_insecure_rand_ctx.randbytes<std::byte>(200000)};
         {
-            AutoFile file{fsbridge::fopen(path, "wb")};
+            AutoFile file{fsbridge::fopen(path, "wb"), obfuscation};
             file.write(large);
         }
-        AutoFile file{fsbridge::fopen(path, "rb")};
+        AutoFile file{fsbridge::fopen(path, "rb"), obfuscation};
         util::ZstdFileReader reader{file, large.size() + 1, /*compressed=*/false};
         std::vector<std::byte> streamed(large.size());
-        for (size_t pos{0}; pos < streamed.size(); pos += 1000) {
-            // alternately read and skip, some of the skips cross the end of the buffer
+        size_t pos{0};
+        while (streamed.size() - pos >= 1001) {
+            // alternately read and skip; some of the skips cross the end of the buffer and change the offset of the key
             reader.read(Span{streamed}.subspan(pos, 300));
-            reader.ignore(700);
             BOOST_CHECK(std::ranges::equal(Span{streamed}.subspan(pos, 300), Span{large}.subspan(pos, 300)));
+            reader.ignore(701);
+            pos += 1001;
         }
+        reader.read(Span{streamed}.subspan(pos));
+        BOOST_CHECK(std::ranges::equal(Span{streamed}.subspan(pos), Span{large}.subspan(pos)));
         BOOST_CHECK_THROW(reader.read(Span{streamed}.first(1)), std::ios_base::failure);
     }
 }

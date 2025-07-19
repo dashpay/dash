@@ -30,6 +30,7 @@
 #include <util/check.h>
 #include <util/fs.h>
 #include <util/fs_helpers.h>
+#include <util/obfuscation.h>
 #include <util/signalinterrupt.h>
 #include <util/translation.h>
 #include <util/zstd.h>
@@ -1206,13 +1207,13 @@ void BlockManager::UnlinkPrunedFiles(const std::set<int>& setFilesToPrune) const
 
 AutoFile BlockManager::OpenBlockFile(const FlatFilePos& pos, bool fReadOnly) const
 {
-    return AutoFile{m_block_file_seq.Open(pos, fReadOnly), m_xor_key};
+    return AutoFile{m_block_file_seq.Open(pos, fReadOnly), m_obfuscation};
 }
 
 /** Open an undo file (rev?????.dat) */
 AutoFile BlockManager::OpenUndoFile(const FlatFilePos& pos, bool fReadOnly) const
 {
-    return AutoFile{m_undo_file_seq.Open(pos, fReadOnly), m_xor_key};
+    return AutoFile{m_undo_file_seq.Open(pos, fReadOnly), m_obfuscation};
 }
 
 fs::path BlockManager::GetBlockPosFilename(const FlatFilePos& pos) const
@@ -1555,7 +1556,7 @@ bool BlockManager::WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnes
         return FatalError(m_opts.notifications, state, _("Disk space is too low!"));
     }
     const FlatFilePos file_pos{block.nFile, 0};
-    AutoFile file{m_witness_file_seq.Open(file_pos), m_xor_key};
+    AutoFile file{m_witness_file_seq.Open(file_pos), m_obfuscation};
     int64_t record_pos{-1};
     bool written{false};
     try {
@@ -1596,7 +1597,7 @@ std::optional<std::vector<TxWitnessEntry>> BlockManager::ReadWitnesses(const Fla
     std::vector<TxWitnessEntry> entries;
     try {
         const FlatFilePos record_pos{RecordHeaderPos(pos)};
-        AutoFile file{m_witness_file_seq.Open(record_pos, true), m_xor_key};
+        AutoFile file{m_witness_file_seq.Open(record_pos, true), m_obfuscation};
         if (file.IsNull()) throw std::ios_base::failure("cannot open the file");
         const WitnessRecordHeader header{ReadWitnessRecordHeader(file, GetParams().MessageStart())};
         if (header.block_hash != block_hash) throw std::ios_base::failure("the record of another block");
@@ -1676,7 +1677,7 @@ void BlockManager::FindWitnessRecords()
         const fs::path path{m_witness_file_seq.FileName(FlatFilePos{file_num, 0})};
         std::error_code ec;
         const uint64_t file_size{fs::file_size(path, ec)};
-        AutoFile file{ec ? nullptr : m_witness_file_seq.Open(FlatFilePos{file_num, 0}, true), m_xor_key};
+        AutoFile file{ec ? nullptr : m_witness_file_seq.Open(FlatFilePos{file_num, 0}, true), m_obfuscation};
         // Records are taken one after another from the start, each whole and with its checksums, so that
         // no position read is inside the bytes of a record. The first position that holds none, such as a
         // record that a crash cut short, ends the search of the file: the witnesses after it are fetched again.
@@ -1831,19 +1832,19 @@ static auto InitBlocksdirXorKey(const BlockManager::Options& opts)
 {
     // Bytes are serialized without length indicator, so this is also the exact
     // size of the XOR-key file.
-    std::array<std::byte, 8> xor_key{};
+    std::array<std::byte, Obfuscation::KEY_SIZE> obfuscation{};
 
     if (opts.use_xor && fs::is_empty(opts.blocks_dir)) {
         // Only use random fresh key when the boolean option is set and on the
         // very first start of the program.
-        FastRandomContext{}.fillrand(xor_key);
+        FastRandomContext{}.fillrand(obfuscation);
     }
 
     const fs::path xor_key_path{opts.blocks_dir / "xor.dat"};
     if (fs::exists(xor_key_path)) {
         // A pre-existing xor key file has priority.
         AutoFile xor_key_file{fsbridge::fopen(xor_key_path, "rb")};
-        xor_key_file >> xor_key;
+        xor_key_file >> obfuscation;
     } else {
         // Create initial or missing xor key file
         AutoFile xor_key_file{fsbridge::fopen(xor_key_path,
@@ -1853,24 +1854,24 @@ static auto InitBlocksdirXorKey(const BlockManager::Options& opts)
             "wbx"
 #endif
         )};
-        xor_key_file << xor_key;
+        xor_key_file << obfuscation;
     }
     // If the user disabled the key, it must be zero.
-    if (!opts.use_xor && xor_key != decltype(xor_key){}) {
+    if (!opts.use_xor && obfuscation != decltype(obfuscation){}) {
         throw std::runtime_error{
             strprintf("The blocksdir XOR-key can not be disabled when a random key was already stored! "
                       "Stored key: '%s', stored path: '%s'.",
-                      HexStr(xor_key), fs::PathToString(xor_key_path)),
+                      HexStr(obfuscation), fs::PathToString(xor_key_path)),
         };
     }
-    LogInfo("Using obfuscation key for blocksdir *.dat files (%s): '%s'\n", fs::PathToString(opts.blocks_dir), HexStr(xor_key));
-    return std::vector<std::byte>{xor_key.begin(), xor_key.end()};
+    LogInfo("Using obfuscation key for blocksdir *.dat files (%s): '%s'\n", fs::PathToString(opts.blocks_dir), HexStr(obfuscation));
+    return Obfuscation{obfuscation};
 }
 
 BlockManager::BlockManager(const util::SignalInterrupt& interrupt, Options opts)
     : m_opts{std::move(opts)},
       m_prune_mode{m_opts.prune_target > 0},
-      m_xor_key{InitBlocksdirXorKey(m_opts)},
+      m_obfuscation{InitBlocksdirXorKey(m_opts)},
       m_block_file_seq{FlatFileSeq{m_opts.blocks_dir, "blk",
                                    m_opts.fast_prune ? 0x4000 /* 16kB */ :
                                     (m_opts.tiny_blk ? 0x10000 /* 64kB */ : BLOCKFILE_CHUNK_SIZE)}},

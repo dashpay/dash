@@ -221,6 +221,15 @@ public:
     template <typename B = unsigned char>
     std::vector<B> randbytes(size_t len);
 
+    /** Generate fixed-size random bytes. */
+    template <size_t N, BasicByte B = std::byte>
+    std::array<B, N> randbytes()
+    {
+        std::array<B, N> ret;
+        fillrand(MakeWritableByteSpan(ret));
+        return ret;
+    }
+
     /** Fill a byte Span with random bytes. */
     void fillrand(Span<std::byte> output);
 

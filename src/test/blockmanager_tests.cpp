@@ -23,6 +23,7 @@
 #include <util/chaintype.h>
 #include <util/fs.h>
 #include <util/fs_helpers.h>
+#include <util/obfuscation.h>
 #include <util/zstd.h>
 #include <validation.h>
 
@@ -378,9 +379,9 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     const std::vector<TxWitnessEntry> parent_entries{entries_of(parent, std::vector<unsigned char>(300, 2))};
     BOOST_CHECK(!read(tip));
     const fs::path file{m_args.GetBlocksDirPath() / fs::PathFromString(strprintf("wit%05u.dat", tip.nFile))};
-    std::array<std::byte, 8> key{};
+    std::array<std::byte, Obfuscation::KEY_SIZE> key{};
     AutoFile{fsbridge::fopen(m_args.GetBlocksDirPath() / "xor.dat", "rb")} >> key;
-    const std::vector<std::byte> xor_key{key.begin(), key.end()};
+    const Obfuscation obfuscation{key};
 
     // A record of two parts at the start of the file: the first three entries come to more than 4,000,000 bytes
     CBlockIndex& grandparent{*Assert(parent.pprev)};
@@ -399,7 +400,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     // one that a crash cut short
     BOOST_REQUIRE(blockman.WriteWitnesses(tip, tip_entries, state));
     {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
         f.seek(0, SEEK_END);
         f << chainman.GetParams().MessageStart() << uint32_t{100} << parent.GetBlockHash() << uint16_t{0};
     }
@@ -476,19 +477,19 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
     // A size field that takes the end of the tip's record to the record in its witness: neither is taken
     const auto set_size{[&](uint32_t size) {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
         f.seek(tip_pos - sizeof(size), SEEK_SET);
         f << size;
     }};
     std::vector<std::byte> plain(fs::file_size(file));
-    AutoFile{fsbridge::fopen(file, "rb"), xor_key} >> Span{plain};
+    AutoFile{fsbridge::fopen(file, "rb"), obfuscation} >> Span{plain};
     const std::string whole{reinterpret_cast<const char*>(plain.data()), plain.size()};
     const size_t forged_pos{whole.find(forged_record)};
     BOOST_REQUIRE(forged_pos != std::string::npos);
     {
         std::ifstream raw{file, std::ios::binary};
         const std::string on_disk{std::istreambuf_iterator<char>{raw}, {}};
-        BOOST_REQUIRE(std::ranges::any_of(xor_key, [](std::byte b) { return b != std::byte{0}; }));
+        BOOST_REQUIRE(obfuscation);
         BOOST_CHECK(on_disk.find(forged_record) == std::string::npos);
     }
     set_size(forged_pos - tip_pos);
@@ -504,7 +505,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
 
     // A damaged record, or the record of another block, cannot be read, and the caller drops it
     {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
         f.seek(tip_pos + 40, SEEK_SET);
         f << uint8_t{0xff};
     }
@@ -533,7 +534,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     BOOST_CHECK_EQUAL(bytes(*Assert(read_up_to(1, 4, ::GetSerializeSize(parts[1]) + ::GetSerializeSize(parts[2])))), bytes({parts[1], parts[2]}));
     BOOST_CHECK(Assert(read_up_to(4, 1, two))->empty());
     const auto flip{[&](uint64_t pos) {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
         f.seek(pos, SEEK_SET);
         uint8_t byte;
         f >> byte;
@@ -577,7 +578,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
 
     // Bytes that the block manager did not write are counted once the sizes are read from the files, as on startup
     {
-        AutoFile f{fsbridge::fopen(file, "rb+"), xor_key};
+        AutoFile f{fsbridge::fopen(file, "rb+"), obfuscation};
         f.seek(0, SEEK_END);
         f << uint8_t{0};
     }
