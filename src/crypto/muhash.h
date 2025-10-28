@@ -6,9 +6,11 @@
 #define BITCOIN_CRYPTO_MUHASH_H
 
 #include <serialize.h>
-#include <uint256.h>
 
+#include <cstddef>
 #include <stdint.h>
+
+class uint256;
 
 class Num3072
 {
