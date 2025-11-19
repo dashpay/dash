@@ -435,6 +435,9 @@ public:
     void seek(int64_t offset, int origin);
     int64_t tell();
 
+    /** Return the size of the file. Will throw if unknown. */
+    int64_t size();
+
     //
     // Stream subset
     //
