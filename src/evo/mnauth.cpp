@@ -18,6 +18,8 @@
 #include <logging.h>
 #include <msg_result.h>
 #include <net.h>
+#include <netaddress.h>
+#include <netbase.h>
 #include <netmessagemaker.h>
 #include <node/protocol_version.h>
 #include <protocol.h>
@@ -39,8 +41,23 @@
 void CMNAuth::PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman)
 {
     CMNAuth mnauth;
-    if (mn_activeman.GetProTxHash().IsNull()) {
+    const uint256 pro_tx_hash{mn_activeman.GetProTxHash()};
+    if (pro_tx_hash.IsNull()) {
         return;
+    }
+    if (peer.IsInboundConn()) {
+        // The bind address is not compared and a port forward may land on the listen port instead of the registered one
+        const uint16_t local_port{peer.addrBind.GetPort()};
+        const uint16_t listen_port{GetListenPort()};
+        const uint16_t service_port{mn_activeman.GetService().GetPort()};
+        if ((local_port != listen_port && local_port != service_port) || peer.IsConnectedThroughPrivacyNet()) {
+            LogPrint(BCLog::NET_NETCONN,
+                     "CMNAuth::%s -- Not sending MNAUTH on unexpected local service, listen port=%d, service port=%d, "
+                     "connected=%s, network=%s, peer=%d\n",
+                     __func__, listen_port, service_port, peer.addrBind.ToStringAddrPort(),
+                     GetNetworkName(peer.ConnectedThroughNetwork()), peer.GetId());
+            return;
+        }
     }
 
     const auto receivedMNAuthChallenge = peer.GetReceivedMNAuthChallenge();
@@ -59,7 +76,7 @@ void CMNAuth::PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternode
     }
     const uint256 signHash{::SerializeHash(std::make_tuple(mn_activeman.GetPubKey(), receivedMNAuthChallenge, peer.IsInboundConn(), nOurNodeVersion))};
 
-    mnauth.proRegTxHash = mn_activeman.GetProTxHash();
+    mnauth.proRegTxHash = pro_tx_hash;
 
     // all clients uses basic BLS
     mnauth.sig = mn_activeman.Sign(signHash);
