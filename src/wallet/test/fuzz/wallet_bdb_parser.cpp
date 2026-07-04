@@ -89,7 +89,9 @@ FUZZ_TARGET(wallet_bdb_parser, .init = initialize_wallet_bdb_parser)
                    error.original == "Last page number could not fit in file" ||
                    error.original == "Subdatabase has an unexpected name" ||
                    error.original == "Unsupported BDB data file version number" ||
-                   error.original == "BDB builtin encryption is not supported") {
+                   error.original == "BDB builtin encryption is not supported" ||
+                   error.original == "BTree page has an unexpected level" ||
+                   error.original == "BTree Leaf page is not at level 1") {
 #ifdef USE_BDB
             bdb_ro_strict_err = true;
 #endif
