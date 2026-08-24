@@ -20,6 +20,7 @@
 #include <util/strencodings.h>
 #include <util/vector.h>
 
+#include <compare>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -165,20 +166,6 @@ public:
     explicit PubkeyProvider(uint32_t exp_index) : m_expr_index(exp_index) {}
 
     virtual ~PubkeyProvider() = default;
-
-    /** Compare two public keys represented by this provider.
-     * Used by the Miniscript descriptors to check for duplicate keys in the script.
-     */
-    bool operator<(PubkeyProvider& other) const {
-        CPubKey a, b;
-        SigningProvider dummy;
-        KeyOriginInfo dummy_info;
-
-        GetPubKey(0, dummy, a, dummy_info);
-        other.GetPubKey(0, dummy, b, dummy_info);
-
-        return a < b;
-    }
 
     /** Derive a public key.
      *  read_cache is the cache to read keys from (if not nullptr)
@@ -1244,7 +1231,20 @@ struct KeyParser {
     KeyParser(FlatSigningProvider* out LIFETIMEBOUND, const SigningProvider* in LIFETIMEBOUND) : m_out(out), m_in(in) {}
 
     bool KeyCompare(const Key& a, const Key& b) const {
-        return *m_keys.at(a) < *m_keys.at(b);
+        // Deriving a hardened step needs the private key, so use the provider that was filled
+        // while parsing, or the one we are inferring from, rather than an empty one.
+        const SigningProvider& provider{m_out ? *m_out : (m_in ? *m_in : DUMMY_SIGNING_PROVIDER)};
+        const PubkeyProvider& key_a{*m_keys.at(a)};
+        const PubkeyProvider& key_b{*m_keys.at(b)};
+        CPubKey pub_a, pub_b;
+        KeyOriginInfo info_a, info_b;
+        const bool has_a{key_a.GetPubKey(0, provider, pub_a, info_a)};
+        const bool has_b{key_b.GetPubKey(0, provider, pub_b, info_b)};
+        if (has_a && has_b) return pub_a < pub_b;
+        // Keys that cannot be derived sort before the ones that can, and are compared by their
+        // expression so that two different keys are not taken for duplicates.
+        if (has_a != has_b) return !has_a;
+        return key_a.ToString() < key_b.ToString();
     }
 
     template<typename I> std::optional<Key> FromString(I begin, I end) const
