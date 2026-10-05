@@ -145,7 +145,10 @@ struct PrecomputedTransactionData
     uint256 m_outputs_single_hash;
     uint256 m_spent_amounts_single_hash;
     uint256 m_spent_scripts_single_hash;
-    //! Whether the 5 fields above are initialized.
+    //! Dash: single-SHA256 of the serialized special transaction payload, so that
+    //! a signature check does not re-hash a payload of up to 10000 bytes.
+    uint256 m_extra_payload_single_hash;
+    //! Whether the 6 fields above are initialized.
     bool m_bip341_taproot_ready = false;
 
     std::vector<CTxOut> m_spent_outputs;
@@ -245,6 +248,9 @@ enum class MissingDataBehavior
     ASSERT_FAIL,  //!< Abort execution through assertion failure (for consensus code)
     FAIL,         //!< Just act as if the signature was invalid
 };
+
+template<typename T>
+bool SignatureHashSchnorr(uint256& hash_out, const ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, SigVersion sigversion, const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
 
 template <class T>
 class GenericTransactionSignatureChecker : public BaseSignatureChecker
