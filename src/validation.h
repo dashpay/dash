@@ -559,6 +559,10 @@ public:
     //! The Evo view this chainstate reads and writes: the one its Evo
     //! transactions resolve to.
     EvoViewToken EvoView() const;
+    //! Whether the calling thread is bound to this chainstate's Evo view.
+    //! Managers taking an explicit Chainstate check it, in release builds
+    //! too, before they touch Evo state.
+    bool IsEvoViewBound() const;
 
     std::string EvoDbInconsistencyMessage();
 
