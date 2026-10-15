@@ -224,15 +224,21 @@ BOOST_AUTO_TEST_CASE(open_transaction_does_not_capture_other_threads)
     // concurrent transaction-less readers must still see the active snapshot's
     // overlay.
     auto tx = db.BeginTransaction(EvoDbIdentity::NORMAL);
+    BOOST_CHECK(db.CurrentView() == db.ViewFor(EvoDbIdentity::NORMAL));
     Payload same_thread;
     BOOST_CHECK(!db.Read(PayloadKey(30), same_thread));
 
     Payload other_thread;
     bool other_thread_read{false};
-    std::thread reader{[&] { other_thread_read = db.Read(PayloadKey(30), other_thread); }};
+    EvoViewToken other_thread_view;
+    std::thread reader{[&] {
+        other_thread_view = db.CurrentView();
+        other_thread_read = db.Read(PayloadKey(30), other_thread);
+    }};
     reader.join();
     tx->Commit();
 
+    BOOST_CHECK(other_thread_view == db.ViewFor(EvoDbIdentity::SNAPSHOT));
     BOOST_REQUIRE(other_thread_read);
     BOOST_CHECK(other_thread == PayloadFor(30));
 }

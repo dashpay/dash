@@ -5,6 +5,7 @@
 #include <evo/evodb.h>
 
 #include <uint256.h>
+#include <util/check.h>
 
 #include <tuple>
 
@@ -58,12 +59,24 @@ const CEvoDB::TransactionContext& CEvoDB::GetContext(EvoDbIdentity identity) con
     return *transaction_contexts.at(identity);
 }
 
-EvoDbIdentity CEvoDB::GetCurrentIdentity() const
+EvoViewToken CEvoDB::MakeView(EvoDbIdentity identity) const { return EvoViewToken{.db = this, .identity = identity}; }
+
+EvoViewToken CEvoDB::ResolveView() const
 {
-    if (active_transaction.has_value() && active_transaction_thread == std::this_thread::get_id()) {
-        return *active_transaction;
-    }
-    return m_default_identity;
+    if (HoldsTransaction()) return MakeView(*active_transaction);
+    return MakeView(m_default_identity);
+}
+
+EvoViewToken CEvoDB::CurrentView() const
+{
+    LOCK(cs);
+    return ResolveView();
+}
+
+EvoViewToken CEvoDB::ViewFor(EvoDbIdentity identity) const
+{
+    LOCK(cs);
+    return MakeView(identity);
 }
 
 std::unique_ptr<CEvoDBScopedCommitter> CEvoDB::BeginTransaction(EvoDbIdentity identity)
