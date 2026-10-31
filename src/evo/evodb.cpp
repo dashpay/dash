@@ -372,7 +372,7 @@ bool IsValid(const EvoPromotionJournal& journal)
 bool CEvoDB::CreateSnapshotGeneration(const uint256& base, int base_height)
 {
     LOCK(cs);
-    if (m_snapshot_generation) return false;
+    if (m_snapshot_generation || m_revoked_generation) return false;
     uint32_t generation{1};
     if (db->Exists(EVODB_GENERATION_NEXT) && !db->Read(EVODB_GENERATION_NEXT, generation)) {
         LogPrintf("ERROR: %s: cannot read the next snapshot EvoDB generation id\n", __func__);
@@ -418,6 +418,7 @@ util::Result<void> CEvoDB::LoadSnapshotGenerations()
     LOCK(cs);
     if (!Assume(TransactionsClean())) return util::Error{_("Evo database transactions are pending at startup.")};
     BindSnapshotGeneration(std::nullopt);
+    m_revoked_generation = false;
     std::vector<EvoGenerationRecord> records;
     {
         std::unique_ptr<CDBIterator> it{db->NewIterator()};
@@ -579,17 +580,32 @@ bool CEvoDB::AbandonSnapshotGeneration()
     AssertLockHeld(::cs_main);
     LOCK(cs);
     if (!Assume(!active_transaction.has_value())) return false;
+    ClearSnapshotTransactions();
+    return DiscardBoundGeneration();
+}
+
+void CEvoDB::RevokeSnapshotGeneration()
+{
+    AssertLockHeld(::cs_main);
+    LOCK(cs);
+    if (m_snapshot_generation) m_revoked_generation = true;
+    ClearSnapshotTransactions();
+    BindSnapshotGeneration(std::nullopt);
+}
+
+void CEvoDB::ClearSnapshotTransactions()
+{
     if (auto it{transaction_contexts.find(EvoDbIdentity::SNAPSHOT)}; it != transaction_contexts.end()) {
         it->second->cur_transaction.Clear();
         it->second->root_transaction.Clear();
         it->second->root_batch.Clear();
     }
-    return DiscardBoundGeneration();
 }
 
 bool CEvoDB::DiscardSnapshotMarkers()
 {
     LOCK(cs);
+    if (m_rejection_failpoint) throw dbwrapper_error("rejection write failed (test failpoint)");
     if (!Assume(TransactionsClean())) return false;
     return DiscardBoundGeneration();
 }
