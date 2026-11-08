@@ -526,6 +526,11 @@ public:
             error = "This node is still building its governance collateral index, so it can't submit proposals yet";
             return std::nullopt;
         }
+        if (!context().gov_collateral_index->IsCollateralSynced()) {
+            error = "This node's governance collateral index follows the background chainstate until assumeutxo "
+                    "snapshot validation completes, so it can't submit proposals yet";
+            return std::nullopt;
+        }
         CGovernanceObject govobj(uint256{}, revision, created_time, uint256{}, data_hex);
         if (govobj.GetObjectType() != GovernanceObject::PROPOSAL) {
             error = "Invalid object type, only proposals can be validated";
@@ -565,6 +570,11 @@ public:
         }
         if (!context().gov_collateral_index->BlockUntilSyncedToCurrentChain()) {
             error = "This node is still building its governance collateral index, so it can't submit proposals yet";
+            return false;
+        }
+        if (!context().gov_collateral_index->IsCollateralSynced()) {
+            error = "This node's governance collateral index follows the background chainstate until assumeutxo "
+                    "snapshot validation completes, so it can't submit proposals yet";
             return false;
         }
         if(!Assert(context().mn_sync)->IsBlockchainSynced()) { error = "Client not synced"; return false; }
