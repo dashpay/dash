@@ -1053,7 +1053,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_init_missing_evo_state, Snaps
     WITH_LOCK(::cs_main, restarted.InitializeChainstate(m_node.mempool.get(), *Assert(m_node.chainlocks), m_node.isman.get()));
 
     bilingual_str error;
-    BOOST_CHECK(!WITH_LOCK(::cs_main, return restarted.DetectSnapshotChainstate(m_node.mempool.get(), error)));
+    BOOST_CHECK(!WITH_LOCK(::cs_main, return restarted.DetectSnapshotChainstate(error)));
     BOOST_CHECK(error.original.find("Snapshot chainstate Evo state is missing") != std::string::npos);
 
     WITH_LOCK(::cs_main, restarted.ResetChainstates());
