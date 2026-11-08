@@ -122,12 +122,12 @@ private:
 
 } // namespace
 
-BOOST_FIXTURE_TEST_SUITE(validation_chainstatemanager_tests, ChainTestingSetup)
+BOOST_FIXTURE_TEST_SUITE(validation_chainstatemanager_tests, TestingSetup)
 
 //! Basic tests for ChainstateManager.
 //!
 //! First create a legacy (IBD) chainstate, then create a snapshot chainstate.
-BOOST_AUTO_TEST_CASE(chainstatemanager)
+BOOST_FIXTURE_TEST_CASE(chainstatemanager, TestChain100Setup)
 {
     ChainstateManager& manager = *m_node.chainman;
     CTxMemPool& mempool = *m_node.mempool;
@@ -137,16 +137,8 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
 
     // Create a legacy (IBD) chainstate.
     //
-    MakeDashChainContexts(/*llmq_dbs_wipe=*/false);
-    Chainstate& c1 = WITH_LOCK(::cs_main, return manager.InitializeChainstate(&mempool, *Assert(m_node.chainlocks), m_node.isman.get()));
+    Chainstate& c1 = manager.ActiveChainstate();
     chainstates.push_back(&c1);
-    c1.InitCoinsDB(
-        /*cache_size_bytes=*/1 << 23, /*in_memory=*/true, /*should_wipe=*/false);
-    WITH_LOCK(::cs_main, c1.InitCoinsCache(1 << 23));
-
-    BOOST_REQUIRE(c1.LoadGenesisBlock());
-    BlockValidationState val_state;
-    BOOST_CHECK(c1.ActivateBestChain(val_state, nullptr));
 
     BOOST_CHECK(!manager.IsSnapshotActive());
     BOOST_CHECK(!manager.IsSnapshotActiveAndUnvalidated());
@@ -158,8 +150,9 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
     auto& active_chain = WITH_LOCK(manager.GetMutex(), return manager.ActiveChain());
     BOOST_CHECK_EQUAL(&active_chain, &c1.m_chain);
 
-    BOOST_CHECK_EQUAL(WITH_LOCK(manager.GetMutex(), return manager.ActiveHeight()), 0);
-
+    // Get to a valid assumeutxo tip (per chainparams);
+    mineBlocks(10);
+    BOOST_CHECK_EQUAL(WITH_LOCK(manager.GetMutex(), return manager.ActiveHeight()), 110);
     auto active_tip = WITH_LOCK(manager.GetMutex(), return manager.ActiveTip());
     auto exp_tip = c1.m_chain.Tip();
     BOOST_CHECK_EQUAL(active_tip, exp_tip);
@@ -169,25 +162,26 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
     // Create a snapshot-based chainstate.
     //
     const uint256 snapshot_blockhash = active_tip->GetBlockHash();
-    Chainstate* c2_ptr = WITH_LOCK(::cs_main, return manager.ActivateExistingSnapshot(
-        &mempool, snapshot_blockhash));
-    BOOST_REQUIRE(c2_ptr);
-    Chainstate& c2 = *c2_ptr;
+    Chainstate& c2 = WITH_LOCK(::cs_main, return manager.ActivateExistingSnapshot(snapshot_blockhash));
     chainstates.push_back(&c2);
 
     // Only the active chainstate keeps the mempool.
     BOOST_CHECK_EQUAL(c2.GetMempool(), &mempool);
     BOOST_CHECK(!c1.GetMempool());
 
-    BOOST_CHECK_EQUAL(manager.SnapshotBlockhash().value(), snapshot_blockhash);
-
     c2.InitCoinsDB(
         /*cache_size_bytes=*/1 << 23, /*in_memory=*/true, /*should_wipe=*/false);
-    WITH_LOCK(::cs_main, c2.InitCoinsCache(1 << 23));
-    c2.m_chain.SetTip(*active_tip);
+    {
+        LOCK(::cs_main);
+        c2.InitCoinsCache(1 << 23);
+        c2.CoinsTip().SetBestBlock(active_tip->GetBlockHash());
+        c2.setBlockIndexCandidates.insert(manager.m_blockman.LookupBlockIndex(active_tip->GetBlockHash()));
+        c2.LoadChainTip();
+    }
     BlockValidationState _;
     BOOST_CHECK(c2.ActivateBestChain(_, nullptr));
 
+    BOOST_CHECK_EQUAL(manager.SnapshotBlockhash().value(), snapshot_blockhash);
     BOOST_CHECK(manager.IsSnapshotActive());
     BOOST_CHECK(WITH_LOCK(::cs_main, return !manager.IsSnapshotValidated()));
     BOOST_CHECK(manager.IsSnapshotActiveAndUnvalidated());
@@ -200,13 +194,15 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
     auto& active_chain2 = WITH_LOCK(manager.GetMutex(), return manager.ActiveChain());
     BOOST_CHECK_EQUAL(&active_chain2, &c2.m_chain);
 
-    BOOST_CHECK_EQUAL(WITH_LOCK(manager.GetMutex(), return manager.ActiveHeight()), 0);
+    BOOST_CHECK_EQUAL(WITH_LOCK(manager.GetMutex(), return manager.ActiveHeight()), 110);
+    mineBlocks(1);
+    BOOST_CHECK_EQUAL(WITH_LOCK(manager.GetMutex(), return manager.ActiveHeight()), 111);
+    BOOST_CHECK_EQUAL(WITH_LOCK(manager.GetMutex(), return c1.m_chain.Height()), 110);
 
     auto active_tip2 = WITH_LOCK(manager.GetMutex(), return manager.ActiveTip());
-    auto exp_tip2 = c2.m_chain.Tip();
-    BOOST_CHECK_EQUAL(active_tip2, exp_tip2);
-
-    BOOST_CHECK_EQUAL(exp_tip, exp_tip2);
+    BOOST_CHECK_EQUAL(active_tip, active_tip2->pprev);
+    BOOST_CHECK_EQUAL(active_tip, c1.m_chain.Tip());
+    BOOST_CHECK_EQUAL(active_tip2, c2.m_chain.Tip());
 
     // Let scheduler events finish running to avoid accessing memory that is going to be unloaded
     SyncWithValidationInterfaceQueue();
@@ -216,7 +212,6 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_rebalance_caches, TestChain100Setup)
 {
     ChainstateManager& manager = *m_node.chainman;
-    CTxMemPool& mempool = *m_node.mempool;
     size_t max_cache = 10000;
     manager.m_total_coinsdb_cache = max_cache;
     manager.m_total_coinstip_cache = max_cache;
@@ -227,9 +222,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_rebalance_caches, TestChain100Setup)
     //
     Chainstate& c1 = manager.ActiveChainstate();
     chainstates.push_back(&c1);
-    c1.InitCoinsDB(
-        /*cache_size_bytes=*/1 << 23, /*in_memory=*/true, /*should_wipe=*/false);
-
     {
         LOCK(::cs_main);
         c1.InitCoinsCache(1 << 23);
@@ -242,9 +234,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_rebalance_caches, TestChain100Setup)
     // Create a snapshot-based chainstate.
     //
     CBlockIndex* snapshot_base{WITH_LOCK(manager.GetMutex(), return manager.ActiveChain()[manager.ActiveChain().Height() / 2])};
-    Chainstate* c2_ptr = WITH_LOCK(cs_main, return manager.ActivateExistingSnapshot(&mempool, snapshot_base->GetBlockHash()));
-    BOOST_REQUIRE(c2_ptr);
-    Chainstate& c2 = *c2_ptr;
+    Chainstate& c2 = WITH_LOCK(cs_main, return manager.ActivateExistingSnapshot(*snapshot_base->phashBlock));
     chainstates.push_back(&c2);
     c2.InitCoinsDB(
         /*cache_size_bytes=*/1 << 23, /*in_memory=*/true, /*should_wipe=*/false);
@@ -406,10 +396,10 @@ struct SnapshotTestSetup : TestChain100Setup {
             BOOST_CHECK(!chainman.ActiveChain().Genesis()->IsAssumedValid());
         }
 
-        const AssumeutxoData& au_data = *ExpectedAssumeutxo(snapshot_height, ::Params());
+        const auto& au_data = ::Params().AssumeutxoForHeight(snapshot_height);
         const CBlockIndex* tip = WITH_LOCK(chainman.GetMutex(), return chainman.ActiveTip());
 
-        BOOST_CHECK_EQUAL(tip->nChainTx, au_data.nChainTx);
+        BOOST_CHECK_EQUAL(tip->nChainTx, au_data->nChainTx);
 
         // Make some assertions about the both chainstates. These checks ensure the
         // legacy chainstate hasn't changed and that the newly created chainstate
@@ -727,18 +717,24 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_reconsider_block_candidates, SnapshotT
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, TestChain100Setup)
 {
     ChainstateManager& chainman = *Assert(m_node.chainman);
-    CTxMemPool& mempool = *m_node.mempool;
     Chainstate& cs1 = chainman.ActiveChainstate();
 
     int num_indexes{0};
     int num_assumed_valid{0};
+    // Blocks in range [assumed_valid_start_idx, last_assumed_valid_idx) will be
+    // marked as assumed-valid and not having data.
     const int expected_assumed_valid{20};
-    const int last_assumed_valid_idx{40};
+    const int last_assumed_valid_idx{111};
     const int assumed_valid_start_idx = last_assumed_valid_idx - expected_assumed_valid;
+
+    // Mine to height 120, past the hardcoded regtest assumeutxo snapshot at
+    // height 110
+    mineBlocks(20);
 
     CBlockIndex* validated_tip{nullptr};
     CBlockIndex* assumed_base{nullptr};
     CBlockIndex* assumed_tip{WITH_LOCK(chainman.GetMutex(), return chainman.ActiveChain().Tip())};
+    BOOST_CHECK_EQUAL(assumed_tip->nHeight, 120);
 
     auto reload_all_block_indexes = [&]() {
         // For completeness, we also reset the block sequence counters to
@@ -764,7 +760,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, TestChain100Setup)
         LOCK(::cs_main);
         auto index = cs1.m_chain[i];
 
-        // Blocks with heights in range [20, 40) are marked ASSUMED_VALID
+        // Blocks with heights in range [91, 110] are marked ASSUMED_VALID
         if (i < last_assumed_valid_idx && i >= assumed_valid_start_idx) {
             index->nStatus = BlockStatus::BLOCK_VALID_TREE | BlockStatus::BLOCK_ASSUMED_VALID;
         }
@@ -788,23 +784,46 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, TestChain100Setup)
 
     BOOST_CHECK_EQUAL(expected_assumed_valid, num_assumed_valid);
 
-    const uint256 snapshot_blockhash = assumed_base->GetBlockHash();
-    Chainstate* cs2_ptr = WITH_LOCK(::cs_main,
-        return chainman.ActivateExistingSnapshot(&mempool, snapshot_blockhash));
-    BOOST_REQUIRE(cs2_ptr);
-    Chainstate& cs2 = *cs2_ptr;
-
     // Note: cs2's tip is not set when ActivateExistingSnapshot is called.
+    Chainstate& cs2 = WITH_LOCK(::cs_main,
+        return chainman.ActivateExistingSnapshot(*assumed_base->phashBlock));
+
     // Set tip of the fully validated chain to be the validated tip
     cs1.m_chain.SetTip(*validated_tip);
 
     // Set tip of the assume-valid-based chain to the assume-valid block
     cs2.m_chain.SetTip(*assumed_base);
 
+    // Sanity check test variables.
+    BOOST_CHECK_EQUAL(num_indexes, 121); // 121 total blocks, including genesis
+    BOOST_CHECK_EQUAL(assumed_tip->nHeight, 120);  // original chain has height 120
+    BOOST_CHECK_EQUAL(validated_tip->nHeight, 90); // current cs1 chain has height 90
+    BOOST_CHECK_EQUAL(assumed_base->nHeight, 110); // current cs2 chain has height 110
+
+    // Regenerate cs1.setBlockIndexCandidates and cs2.setBlockIndexCandidate and
+    // check contents below.
     reload_all_block_indexes();
 
-    // The fully validated chain should have the current validated tip
-    // and the assumed valid base as candidates.
+    // The fully validated chain should only have the current validated tip and
+    // the assumed valid base as candidates, blocks 90 and 110. Specifically:
+    //
+    // - It does not have blocks 0-89 because they contain less work than the
+    //   chain tip.
+    //
+    // - It has block 90 because it has data and equal work to the chain tip,
+    //   (since it is the chain tip).
+    //
+    // - It does not have blocks 91-109 because they do not contain data.
+    //
+    // - It has block 110 even though it does not have data, because
+    //   LoadBlockIndex has a special case to always add the snapshot block as a
+    //   candidate. The special case is only actually intended to apply to the
+    //   snapshot chainstate cs2, not the background chainstate cs1, but it is
+    //   written broadly and applies to both.
+    //
+    // - It does not have any blocks after height 110 because cs1 is a background
+    //   chainstate, and only blocks where are ancestors of the snapshot block
+    //   are added as candidates for the background chainstate.
     BOOST_CHECK_EQUAL(cs1.setBlockIndexCandidates.size(), 2);
     BOOST_CHECK_EQUAL(cs1.setBlockIndexCandidates.count(validated_tip), 1);
     BOOST_CHECK_EQUAL(cs1.setBlockIndexCandidates.count(assumed_base), 1);
@@ -812,8 +831,25 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, TestChain100Setup)
     // The assumed-valid tolerant chain has the assumed valid base as a
     // candidate, but otherwise has none of the assumed-valid (which do not
     // HAVE_DATA) blocks as candidates.
+    //
+    // Specifically:
+    // - All blocks below height 110 are not candidates, because cs2 chain tip
+    //   has height 110 and they have less work than it does.
+    //
+    // - Block 110 is a candidate even though it does not have data, because it
+    //   is the snapshot block, which is assumed valid.
+    //
+    // - Blocks 111-120 are added because they have data.
+
+    // Check that block 90 is absent
     BOOST_CHECK_EQUAL(cs2.setBlockIndexCandidates.count(validated_tip), 0);
+    // Check that block 109 is absent
+    BOOST_CHECK_EQUAL(cs2.setBlockIndexCandidates.count(assumed_base->pprev), 0);
+    // Check that block 110 is present
+    BOOST_CHECK_EQUAL(cs2.setBlockIndexCandidates.count(assumed_base), 1);
+    // Check that block 120 is present
     BOOST_CHECK_EQUAL(cs2.setBlockIndexCandidates.count(assumed_tip), 1);
+    // Check that 11 blocks total are present.
     BOOST_CHECK_EQUAL(cs2.setBlockIndexCandidates.size(), num_indexes - last_assumed_valid_idx + 1);
 }
 
@@ -948,6 +984,12 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evodb_snapshot_only_flush_restart, Sna
     Chainstate* background_chainstate = std::get<0>(chainstates);
     ChainstateManager& chainman = *Assert(m_node.chainman);
 
+    // Mine first: each new block also drives the background chainstate, which
+    // would connect the base again after the disconnect below.
+    mineBlocks(1);
+    const uint256 snapshot_best_block = WITH_LOCK(chainman.GetMutex(), return chainman.ActiveTip()->GetBlockHash());
+    WITH_LOCK(::cs_main, chainman.ActiveChainstate().ForceFlushStateToDisk());
+
     // Keep this M2 marker-independence test below completion height; #25740 now
     // completes and cleans up immediately on restart when background is at base.
     DisconnectedBlockTransactions unused_pool{MAX_DISCONNECTED_TX_POOL_BYTES};
@@ -963,10 +1005,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evodb_snapshot_only_flush_restart, Sna
 
     uint256 background_best_block;
     BOOST_REQUIRE(background_chainstate->Evo().evodb->ReadBestBlock(background_best_block));
-
-    mineBlocks(1);
-    const uint256 snapshot_best_block = WITH_LOCK(chainman.GetMutex(), return chainman.ActiveTip()->GetBlockHash());
-    WITH_LOCK(::cs_main, chainman.ActiveChainstate().ForceFlushStateToDisk());
 
     ChainstateManager& restarted = this->SimulateNodeRestart(/*flush_chainstates=*/false);
     this->LoadVerifyActivateChainstate();
@@ -1364,24 +1402,31 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
 //! Replaces the assumeutxo entry at a height for the lifetime of the guard.
 class ScopedAssumeutxoEntry
 {
-    MapAssumeutxo& m_entries{const_cast<MapAssumeutxo&>(Params().Assumeutxo())};
+    struct ParamsAccess : CChainParams {
+        static std::vector<AssumeutxoData>& Entries()
+        {
+            return const_cast<CChainParams&>(Params()).*&ParamsAccess::m_assumeutxo_data;
+        }
+    };
+    std::vector<AssumeutxoData>& m_entries{ParamsAccess::Entries()};
     const int m_height;
     std::optional<AssumeutxoData> m_saved;
 
+    void Erase() { std::erase_if(m_entries, [&](const auto& entry) { return entry.height == m_height; }); }
+
 public:
-    ScopedAssumeutxoEntry(int height, const AssumeutxoData& data) :
+    ScopedAssumeutxoEntry(int height, AssumeutxoData data) :
         m_height{height}
     {
-        if (const auto it{m_entries.find(height)}; it != m_entries.end()) {
-            m_saved.emplace(it->second);
-            m_entries.erase(it);
-        }
-        m_entries.emplace(height, data);
+        m_saved = Params().AssumeutxoForHeight(height);
+        Erase();
+        data.height = height;
+        m_entries.push_back(data);
     }
     ~ScopedAssumeutxoEntry()
     {
-        m_entries.erase(m_height);
-        if (m_saved) m_entries.emplace(m_height, *m_saved);
+        Erase();
+        if (m_saved) m_entries.push_back(*m_saved);
     }
 };
 
@@ -1459,7 +1504,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         chainstate.ForceFlushStateToDisk();
         const auto stats{*kernel::ComputeUTXOStats(kernel::CoinStatsHashType::HASH_SERIALIZED, &chainstate.CoinsDB(),
                                                    m_node.chainman->m_blockman)};
-        m_pin.emplace(base->nHeight, AssumeutxoData{AssumeutxoHash{stats.hashSerialized},
+        m_pin.emplace(base->nHeight, AssumeutxoData{base->nHeight, AssumeutxoHash{stats.hashSerialized},
                                                     EvoSnapshotHash{evo::GetEvoSnapshotHash(*pinned)},
                                                     static_cast<unsigned int>(base->nChainTx), base->GetBlockHash()});
     }
@@ -1501,7 +1546,16 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         AutoFile in{fsbridge::fopen(path, "rb")};
         SnapshotMetadata metadata;
         in >> metadata;
-        return m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+        // Disconnect a block so that the snapshot chainstate will be ahead, as
+        // CreateAndActivateUTXOSnapshot() does.
+        auto& active = m_node.chainman->ActiveChainstate();
+        auto* tip = active.m_chain.Tip();
+        if (tip->pprev) {
+            active.m_chain.SetTip(*(tip->pprev));
+        }
+        bool res = m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+        active.m_chain.SetTip(*tip);
+        return res;
     }
 
     //! Roll the chainstate and its Evo state back to genesis, as on a node
@@ -1550,17 +1604,13 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         }
     }
 
-    //! Download the forgotten blocks again, up to `height`, and let the
-    //! background chainstate connect them.
+    //! Download the forgotten blocks again, up to `height`.
     void RedownloadBlocks(int height)
     {
-        Chainstate& background{BackgroundChainstate(*m_node.chainman)};
         for (int i{1}; i <= height; ++i) {
             BOOST_REQUIRE(m_node.chainman->ProcessNewBlock(m_blocks[i], /*force_processing=*/true,
                                                            /*new_block=*/nullptr));
         }
-        BlockValidationState state;
-        BOOST_REQUIRE(background.ActivateBestChain(state));
     }
 };
 
@@ -1575,10 +1625,10 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
     const auto identity{[](auto&) {}};
     refused("assumeutxo height in snapshot metadata not recognized", DumpEvoSnapshot());
     PinTip();
-    const AssumeutxoData pinned{*ExpectedAssumeutxo(BASE_HEIGHT, Params())};
+    const AssumeutxoData pinned{*Params().AssumeutxoForHeight(BASE_HEIGHT)};
     const auto repin{[&](const EvoSnapshotHash& evo_hash, const uint256& blockhash) {
         m_pin.reset();
-        m_pin.emplace(BASE_HEIGHT, AssumeutxoData{pinned.hash_serialized, evo_hash, pinned.nChainTx, blockhash});
+        m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, evo_hash, pinned.nChainTx, blockhash});
     }};
     repin(EvoSnapshotHash{uint256::ZERO}, pinned.blockhash);
     refused("a DIP3-active base needs an evo section and a pinned evo hash", DumpEvoSnapshot());
@@ -1618,7 +1668,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
 {
     PinTip();
     const fs::path path{DumpEvoSnapshot()};
-    const AssumeutxoData pinned{*ExpectedAssumeutxo(BASE_HEIGHT, Params())};
+    const AssumeutxoData pinned{*Params().AssumeutxoForHeight(BASE_HEIGHT)};
     EvoSnapshotHash unproven_hash{uint256::ZERO};
     const fs::path unproven{DumpEvoSnapshot([&](auto& section) {
         section->base_coinbase_branch.push_back(uint256::ONE);
@@ -1629,7 +1679,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
 
     // A section refused after its pin matched leaves the block index alone.
     m_pin.reset();
-    m_pin.emplace(BASE_HEIGHT, AssumeutxoData{pinned.hash_serialized, unproven_hash, pinned.nChainTx, pinned.blockhash});
+    m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, unproven_hash, pinned.nChainTx, pinned.blockhash});
     {
         ASSERT_DEBUG_LOG("bad evo section for the chain");
         BOOST_CHECK(!LoadEvoSnapshot(unproven));
