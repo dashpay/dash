@@ -19,6 +19,26 @@
 const auto NoMalleation = [](AutoFile& file, node::SnapshotMetadata& meta){};
 
 /**
+ * Run `activate`, a snapshot activation, with the active chain's tip
+ * disconnected, so that the snapshot of that tip is ahead of the active chain;
+ * otherwise activation refuses it.
+ *
+ * TODO this is a unittest-specific hack, and we should probably rethink how to
+ * better generate/activate snapshots in unittests.
+ */
+template <typename F>
+static bool ActivateWithTipDisconnected(ChainstateManager& chainman, F activate)
+{
+    Chainstate& active{chainman.ActiveChainstate()};
+    CBlockIndex* tip{WITH_LOCK(::cs_main, return active.m_chain.Tip())};
+    if (tip->pprev) WITH_LOCK(::cs_main, active.m_chain.SetTip(*tip->pprev));
+    const bool res{activate()};
+    // Restore the old tip.
+    WITH_LOCK(::cs_main, active.m_chain.SetTip(*tip));
+    return res;
+}
+
+/**
  * Create and activate a UTXO snapshot, optionally providing a function to
  * malleate the snapshot.
  *
@@ -109,7 +129,9 @@ CreateAndActivateUTXOSnapshot(
             0 == WITH_LOCK(node.chainman->GetMutex(), return node.chainman->ActiveHeight()));
     }
 
-    return node.chainman->ActivateSnapshot(auto_infile, metadata, in_memory_chainstate);
+    return ActivateWithTipDisconnected(*node.chainman, [&] {
+        return node.chainman->ActivateSnapshot(auto_infile, metadata, in_memory_chainstate);
+    });
 }
 
 
