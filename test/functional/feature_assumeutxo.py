@@ -97,6 +97,8 @@ class AssumeutxoTest(BitcoinTestFramework):
         cases = [
             [b"\xff" * 32, 0, "91dbd69333f61346aa0d711f37f4d1801a9932572c8671d1f2367ba3e62688d0"], # wrong outpoint hash
             [(1).to_bytes(4, "little"), 32, "fd2cfc6c6acecf6f3e8d2cc22ed853defcc369dea35f02a3472beffa2a5945a9"], # wrong outpoint index
+            [b"\x80", 36, "54fd967417d8142a618d0fb357f89d22d884275d6a8eebd686cf13c4fbefeaa0"], # wrong coin code VARINT((coinbase ? 1 : 0) | (height << 1))
+            [b"\x83", 36, "6f0c228f8ceae88a7bac7c1384897d67f8b6f9d55b12f9f2da50f0446c549986"], # another wrong coin code
         ]
 
         for content, offset, wrong_hash in cases:
