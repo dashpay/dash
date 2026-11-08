@@ -6349,6 +6349,22 @@ bool ChainstateManager::ActivateSnapshot(
             LogPrintf("[snapshot] can't activate a snapshot when mempool not empty\n");
             return false;
         }
+        if (const auto refusal{SnapshotActivationRefusal(m_blockman.LookupBlockIndex(base_blockhash))}) {
+            LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
+            return false;
+        }
+    }
+
+    // A rejection moves the snapshot chainstate to chainstate_snapshot_INVALID
+    // and tells the user it is kept, so a second one would have nowhere to go.
+    fs::path rejected_dir{m_options.datadir / "chainstate"};
+    rejected_dir += node::SNAPSHOT_CHAINSTATE_SUFFIX;
+    rejected_dir += node::SNAPSHOT_INVALID_SUFFIX;
+    if (fs::exists(rejected_dir)) {
+        LogPrintf("[snapshot] refusing to activate snapshot %s: an earlier rejected snapshot "
+                  "chainstate is still at %s; remove it (after reporting) before loading another snapshot\n",
+                  base_blockhash.ToString(), fs::PathToString(rejected_dir));
+        return false;
     }
 
     int64_t current_coinsdb_cache_size{0};
@@ -6428,12 +6444,10 @@ bool ChainstateManager::ActivateSnapshot(
         snapshot_ok = false;
     }
     if (snapshot_ok) {
-        // Do a final check to ensure that the snapshot chainstate is actually a more
-        // work chain than the active chainstate; a user could have loaded a snapshot
-        // very late in the IBD process, and we wouldn't want to load a useless chainstate.
+        // The active chainstate kept running while the snapshot was prepared.
         LOCK(::cs_main);
-        if (!SnapshotHasMoreWork(*Assert(ActiveTip()), *Assert(snapshot_chainstate->SnapshotBase()))) {
-            LogPrintf("[snapshot] activation failed - work does not exceed active chainstate\n");
+        if (const auto refusal{SnapshotActivationRefusal(Assert(snapshot_chainstate->SnapshotBase()))}) {
+            LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
             snapshot_ok = false;
         }
     }
@@ -6514,6 +6528,38 @@ bool ChainstateManager::SnapshotHasMoreWork(const CBlockIndex& active_tip, const
     // refused: at the next startup the background chainstate would load that
     // tip and reject the snapshot at its base before any reorg.
     return active_tip.nChainWork < base.nChainWork;
+}
+
+std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CBlockIndex* base_ptr) const
+{
+    AssertLockHeld(::cs_main);
+    // Neither chainstate can keep the blocks it needs while the node prunes.
+    if (m_blockman.IsPruneMode()) return "pruning is enabled";
+    if (m_options.masternode) return "the node is a masternode";
+    if (m_options.legacy_indexes) return "-addressindex, -spentindex or -timestampindex is enabled";
+    // Also a snapshot chainstate that was rejected in this run.
+    if (m_snapshot_chainstate) return "a snapshot chainstate already exists";
+    const Chainstate& active{*Assert(m_active_chainstate)};
+    if (active.m_mempool && active.m_mempool->size() > 0) return "the mempool is not empty";
+    if (!base_ptr) return std::nullopt;
+    const CBlockIndex& base{*base_ptr};
+    // Do a final check to ensure that the snapshot chainstate is actually a more
+    // work chain than the active chainstate; a user could have loaded a snapshot
+    // very late in the IBD process, and we wouldn't want to load a useless chainstate.
+    if (const CBlockIndex* tip{active.m_chain.Tip()}; tip && !SnapshotHasMoreWork(*tip, base)) {
+        return "work does not exceed active chainstate";
+    }
+    // Invalid and ChainLock-conflicting marks need not reach every descendant.
+    for (const CBlockIndex* index{&base}; index; index = index->pprev) {
+        if (index->nStatus & (BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK)) {
+            return strprintf("block %s in the snapshot base's chain is invalid or conflicts with a ChainLock",
+                             index->GetBlockHash().ToString());
+        }
+    }
+    if (active.m_chainlocks.HasConflictingChainLock(base.nHeight, base.GetBlockHash())) {
+        return "the snapshot base conflicts with a ChainLock";
+    }
+    return std::nullopt;
 }
 
 static void FlushSnapshotToDisk(CCoinsViewCache& coins_cache, bool snapshot_loaded)
