@@ -974,6 +974,8 @@ private:
     //! its header is unknown, and again at the switch, since the active
     //! chainstate kept running while the snapshot was prepared.
     std::optional<std::string> SnapshotActivationRefusal(const CBlockIndex* base) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Set while ActivateSnapshot() runs.
+    std::atomic<bool> m_snapshot_activation_running{false};
     //! Whether a snapshot based on `base` would be ahead of the active chain at `active_tip`.
     static bool SnapshotHasMoreWork(const CBlockIndex& active_tip, const CBlockIndex& base);
 
