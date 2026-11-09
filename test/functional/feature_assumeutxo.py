@@ -23,7 +23,6 @@ Interesting test cases could be loading an assumeutxo snapshot file with:
 Interesting starting states could be loading a snapshot when the current chain tip is:
 
 - TODO: An ancestor of snapshot block
-- TODO: Not an ancestor of the snapshot block but has less work
 - TODO: The snapshot block
 - TODO: A descendant of the snapshot block
 - TODO: Not an ancestor or a descendant of the snapshot block and has more work
@@ -64,19 +63,20 @@ class AssumeutxoTest(BitcoinTestFramework):
 
     def set_test_params(self):
         """Use the pregenerated, deterministic chain up to height 199."""
-        self.num_nodes = 3
+        self.num_nodes = 4
         self.rpc_timeout = 120
         # A snapshot chainstate cannot run in prune mode.
         self.extra_args = [
             [],
             ["-blockfilterindex=1", "-coinstatsindex=1"],
             ["-persistmempool=0", "-txindex=1", "-blockfilterindex=1", "-coinstatsindex=1"],
+            [],
         ]
 
     def setup_network(self):
         """Start with the nodes disconnected so that one can generate a snapshot
         including blocks the other hasn't yet seen."""
-        self.add_nodes(3)
+        self.add_nodes(4)
         if self.is_zmq_compiled():
             self.extra_args[2].append(f"-zmqpubrawblock=tcp://127.0.0.1:{p2p_port(self.num_nodes + 1)}")
         self.start_nodes(extra_args=self.extra_args)
@@ -246,6 +246,29 @@ class AssumeutxoTest(BitcoinTestFramework):
             assert_raises_rpc_error(-32603, msg, node.loadtxoutset, dump_output_path)
             node.reconsiderblock(block_hash)
 
+    def test_snapshot_in_a_divergent_chain(self, dump_output_path):
+        n0 = self.nodes[0]
+        n3 = self.nodes[3]
+        assert_equal(n0.getblockcount(), FINAL_HEIGHT)
+        assert_equal(n3.getblockcount(), START_HEIGHT)
+
+        self.log.info("Check importing a snapshot where current chain-tip is not an ancestor of the snapshot block but has less work")
+        # Generate a divergent chain in n3 up to 298
+        self.generate(n3, nblocks=99, sync_fun=self.no_op)
+        assert_equal(n3.getblockcount(), SNAPSHOT_BASE_HEIGHT - 1)
+
+        # Try importing the snapshot and assert its success
+        loaded = n3.loadtxoutset(dump_output_path)
+        assert_equal(loaded['base_height'], SNAPSHOT_BASE_HEIGHT)
+        normal, snapshot = n3.getchainstates()["chainstates"]
+        assert_equal(normal['blocks'], START_HEIGHT + 99)
+        assert_equal(snapshot['blocks'], SNAPSHOT_BASE_HEIGHT)
+
+        # Now lets sync the nodes and wait for the background validation to finish
+        self.connect_nodes(0, 3)
+        self.sync_blocks(nodes=(n0, n3))
+        self.wait_until(lambda: len(n3.getchainstates()['chainstates']) == 1)
+
     def run_test(self):
         """
         Bring up two (disconnected) nodes, mine some new blocks on the first,
@@ -257,6 +280,7 @@ class AssumeutxoTest(BitcoinTestFramework):
         n0 = self.nodes[0]
         n1 = self.nodes[1]
         n2 = self.nodes[2]
+        n3 = self.nodes[3]
 
         # Mock time for a deterministic chain
         for n in self.nodes:
@@ -301,6 +325,7 @@ class AssumeutxoTest(BitcoinTestFramework):
             # block.
             n1.submitheader(block)
             n2.submitheader(block)
+            n3.submitheader(block)
 
         # Ensure everyone is seeing the same headers.
         for n in self.nodes:
@@ -530,7 +555,7 @@ class AssumeutxoTest(BitcoinTestFramework):
         with n2.assert_debug_log([f"Publish rawblock {n0.getbestblockhash()}"], timeout=10) if zmq else nullcontext():
             self.connect_nodes(0, 2)
             self.wait_until(lambda: n2.getchainstates()['chainstates'][-1]['blocks'] == FINAL_HEIGHT)
-            self.sync_blocks()
+            self.sync_blocks(nodes=(n0, n2))
         if zmq:
             n2.syncwithvalidationinterfacequeue()
             assert_equal([n["type"] for n in n2.getzmqnotifications()], ["pubrawblock"])
@@ -571,17 +596,19 @@ class AssumeutxoTest(BitcoinTestFramework):
         self.connect_nodes(0, 2)
         self.wait_until(lambda: n2.getblockcount() == FINAL_HEIGHT)
 
-        # Node 3: background validation that completes in the startup block import
+        self.test_snapshot_in_a_divergent_chain(dump_output['path'])
+
+        # Node 4: background validation that completes in the startup block import
         # --------------------------------------------------------------------------
 
         self.log.info("-- Testing background validation that completes in the startup block import")
-        initialize_datadir(self.options.tmpdir, 3, self.chain, self.disable_autoconnect)
+        initialize_datadir(self.options.tmpdir, 4, self.chain, self.disable_autoconnect)
         self.add_nodes(1)
-        n3 = self.nodes[3]
-        self.start_node(3)
+        n4 = self.nodes[4]
+        self.start_node(4)
         for height in range(1, SNAPSHOT_BASE_HEIGHT + 1):
-            n3.submitheader(n0.getblock(n0.getblockhash(height), 0))
-        loaded = n3.loadtxoutset(dump_output['path'])
+            n4.submitheader(n0.getblock(n0.getblockhash(height), 0))
+        loaded = n4.loadtxoutset(dump_output['path'])
         assert_equal(loaded['base_height'], SNAPSHOT_BASE_HEIGHT)
         below_base = self.options.tmpdir + "/below_base.dat"
         with open(below_base, 'wb') as f:
@@ -590,10 +617,10 @@ class AssumeutxoTest(BitcoinTestFramework):
                 f.write(MAGIC_BYTES[self.chain] + len(block).to_bytes(4, 'little') + block)
 
         self.log.info("Completion rebinds the default indexes, and startup then starts them once")
-        self.restart_node(3, extra_args=[f"-loadblock={below_base}"])
-        self.wait_until(lambda: len(n3.getchainstates()['chainstates']) == 1)
+        self.restart_node(4, extra_args=[f"-loadblock={below_base}"])
+        self.wait_until(lambda: len(n4.getchainstates()['chainstates']) == 1)
         at_base_idx = {'synced': True, 'best_block_height': SNAPSHOT_BASE_HEIGHT}
-        self.wait_until(lambda: n3.getindexinfo() == {'govcollateralindex': at_base_idx, 'txindex': at_base_idx})
+        self.wait_until(lambda: n4.getindexinfo() == {'govcollateralindex': at_base_idx, 'txindex': at_base_idx})
 
 
 @dataclass
