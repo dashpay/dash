@@ -1856,7 +1856,11 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
     // not move its own there, so no snapshot is loaded until it is removed.
     {
         ASSERT_DEBUG_LOG("an earlier rejected snapshot chainstate is still at");
-        BOOST_CHECK(!CreateAndActivateUTXOSnapshot(this));
+        // The snapshot at the pinned base, so the load gets past the base checks.
+        AutoFile in{fsbridge::fopen(m_path_root / "test_snapshot.110.dat", "rb")};
+        SnapshotMetadata metadata{chainman_restarted.GetParams().MessageStart()};
+        in >> metadata;
+        BOOST_CHECK(!chainman_restarted.ActivateSnapshot(in, metadata, /*in_memory=*/false));
     }
 
     {
@@ -2044,7 +2048,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         if (tip->pprev) {
             active.m_chain.SetTip(*(tip->pprev));
         }
-        bool res = m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+        bool res = !!m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
         active.m_chain.SetTip(*tip);
         return res;
     }
