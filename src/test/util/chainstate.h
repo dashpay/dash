@@ -32,7 +32,7 @@ static bool ActivateWithTipDisconnected(ChainstateManager& chainman, F activate)
     Chainstate& active{chainman.ActiveChainstate()};
     CBlockIndex* tip{WITH_LOCK(::cs_main, return active.m_chain.Tip())};
     if (tip->pprev) WITH_LOCK(::cs_main, active.m_chain.SetTip(*tip->pprev));
-    const bool res{activate()};
+    const bool res{!!activate()};
     // Restore the old tip.
     WITH_LOCK(::cs_main, active.m_chain.SetTip(*tip));
     return res;
