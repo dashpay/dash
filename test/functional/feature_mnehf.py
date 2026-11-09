@@ -4,14 +4,10 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-import struct
 from io import BytesIO
 
 from test_framework.messages import (
     CMnEhf,
-    CTransaction,
-    hash256,
-    ser_string,
 )
 
 from test_framework.test_framework import (
@@ -21,7 +17,6 @@ from test_framework.util import (
     assert_equal,
     get_bip9_details,
 )
-from test_framework.wallet_util import generate_keypair
 
 class MnehfTest(DashTestFramework):
     def add_options(self, parser):
@@ -51,37 +46,6 @@ class MnehfTest(DashTestFramework):
             self.start_masternode(mn)
         for i in range(1, self.num_nodes):
             self.connect_nodes(i, 0)
-
-
-    def create_mnehf(self, versionBit, pubkey=None, quorumHash=None):
-        # request ID = sha256("mnhf", versionBit)
-        request_id_buf = ser_string(b"mnhf") + struct.pack("<Q", versionBit)
-        request_id = hash256(request_id_buf)[::-1].hex()
-
-        if quorumHash is None:
-            quorumHash = self.mninfo[0].get_node(self).quorum("selectquorum", 100, request_id)["quorumHash"]
-        mnehf_payload = CMnEhf(
-            version = 1,
-            versionBit = versionBit,
-            quorumHash = int(quorumHash, 16),
-            quorumSig = b'\00' * 96)
-
-        mnehf_tx = CTransaction()
-        mnehf_tx.vin = []
-        mnehf_tx.vout = []
-        mnehf_tx.nVersion = 3
-        mnehf_tx.nType = 7 # mnehf signal
-        mnehf_tx.vExtraPayload = mnehf_payload.serialize()
-
-        mnehf_tx.calc_sha256()
-        msgHash = format(mnehf_tx.sha256, '064x')
-
-        self.log.info(f"Signing request_id: {request_id} msgHash: {msgHash} quorum: {quorumHash}")
-        recsig = self.get_recovered_sig(request_id, msgHash)
-
-        mnehf_payload.quorumSig = bytearray.fromhex(recsig["sig"])
-        mnehf_tx.vExtraPayload = mnehf_payload.serialize()
-        return mnehf_tx
 
 
     def set_sporks(self):
@@ -141,9 +105,8 @@ class MnehfTest(DashTestFramework):
         self.test_no_signing_outside_window()
         self.check_fork('defined')
 
-        _, pubkey = generate_keypair()
-        ehf_tx = self.create_mnehf(28, pubkey)
-        ehf_unknown_tx = self.create_mnehf(27, pubkey)
+        ehf_tx = self.create_mnehf(28)
+        ehf_unknown_tx = self.create_mnehf(27)
 
         mnehf_payload = CMnEhf()
         mnehf_payload.deserialize(BytesIO(ehf_tx.vExtraPayload))
@@ -223,7 +186,7 @@ class MnehfTest(DashTestFramework):
         self.log.info("Testing duplicate EHF signal with same bit")
         # Same quorum as the original signal: a quorum member never signs the same request id twice,
         # so only an identical payload gets its (already existing) recovered signature
-        ehf_tx_duplicate = self.send_tx(self.create_mnehf(28, pubkey, quorumHash=format(mnehf_payload.quorumHash, '064x')))
+        ehf_tx_duplicate = self.send_tx(self.create_mnehf(28, quorumHash=format(mnehf_payload.quorumHash, '064x')))
         tip_blockhash = self.generate(node, 1, sync_fun=lambda: self.sync_blocks())[0]
         block = node.getblock(tip_blockhash)
         assert ehf_tx_duplicate in node.getrawmempool() and ehf_tx_duplicate not in block['tx']
