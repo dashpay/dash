@@ -62,7 +62,6 @@ unsigned-integer-overflow:CCoinsViewCache::Uncache
 unsigned-integer-overflow:CompressAmount
 unsigned-integer-overflow:DecompressAmount
 unsigned-integer-overflow:crypto/
-unsigned-integer-overflow:getchaintxstats*
 # Vendored immer's RRB tree (flex_vector) counts tree levels in an unsigned
 # shift that ends at BL - B, which wraps when leaves hold fewer bits than inner
 # nodes (the default for larger elements). The wrap is by design.
@@ -88,7 +87,6 @@ implicit-integer-sign-change:CBlockPolicyEstimator::processBlockTx
 implicit-integer-sign-change:GetQuorumQuarterMembersBySnapshot
 implicit-integer-sign-change:compressor.h
 implicit-integer-sign-change:crypto/
-implicit-integer-sign-change:getchaintxstats*
 implicit-integer-sign-change:TxConfirmStats::removeTx
 implicit-integer-sign-change:prevector.h
 implicit-integer-sign-change:verify_flags
