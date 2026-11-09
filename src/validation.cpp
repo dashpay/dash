@@ -6620,7 +6620,7 @@ bool DeleteSnapshotChainstateFromDisk(const fs::path& data_dir)
     return DeleteCoinsDBFromDisk(*snapshot_datadir, /*is_snapshot=*/true);
 }
 
-bool ChainstateManager::ActivateSnapshot(
+util::Result<void> ChainstateManager::ActivateSnapshot(
         AutoFile& coins_file,
         const SnapshotMetadata& metadata,
         bool in_memory)
@@ -6629,7 +6629,7 @@ bool ChainstateManager::ActivateSnapshot(
     // snapshot directories.
     if (m_snapshot_activation_running.exchange(true)) {
         LogPrintf("[snapshot] refusing to activate a snapshot while another activation is in progress\n");
-        return false;
+        return util::Error{Untranslated("Another snapshot activation is in progress")};
     }
     const struct ActivationDone {
         std::atomic<bool>& running;
@@ -6640,19 +6640,35 @@ bool ChainstateManager::ActivateSnapshot(
 
     if (this->SnapshotBlockhash()) {
         LogPrintf("[snapshot] can't activate a snapshot-based chainstate more than once\n");
-        return false;
+        return util::Error{_("Can't activate a snapshot-based chainstate more than once")};
     }
 
     {
         LOCK(::cs_main);
+
+        if (!GetParams().AssumeutxoForBlockhash(base_blockhash).has_value()) {
+            auto available_heights = GetParams().GetAvailableSnapshotHeights();
+            std::string heights_formatted = Join(available_heights, ", ", [&](const auto& i) { return ToString(i); });
+            return util::Error{strprintf(_("assumeutxo block hash in snapshot metadata not recognized (hash: %s, height: %s). The following snapshot heights are available: %s."),
+                base_blockhash.ToString(),
+                metadata.m_base_blockheight,
+                heights_formatted)};
+        }
+
+        CBlockIndex* snapshot_start_block = m_blockman.LookupBlockIndex(base_blockhash);
+        if (!snapshot_start_block) {
+            return util::Error{strprintf(_("The base block header (%s) must appear in the headers chain. Make sure all headers are syncing, and call loadtxoutset again."),
+                          base_blockhash.ToString())};
+        }
+
         auto mempool{m_active_chainstate->GetMempool()};
         if (mempool && mempool->size() > 0) {
             LogPrintf("[snapshot] can't activate a snapshot when mempool not empty\n");
-            return false;
+            return util::Error{_("Can't activate a snapshot when mempool not empty.")};
         }
-        if (const auto refusal{SnapshotActivationRefusal(m_blockman.LookupBlockIndex(base_blockhash))}) {
+        if (const auto refusal{SnapshotActivationRefusal(snapshot_start_block)}) {
             LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
-            return false;
+            return util::Error{Untranslated(*refusal)};
         }
     }
 
@@ -6665,7 +6681,8 @@ bool ChainstateManager::ActivateSnapshot(
         LogPrintf("[snapshot] refusing to activate snapshot %s: an earlier rejected snapshot "
                   "chainstate is still at %s; remove it (after reporting) before loading another snapshot\n",
                   base_blockhash.ToString(), fs::PathToString(rejected_dir));
-        return false;
+        return util::Error{strprintf(Untranslated("An earlier rejected snapshot chainstate is still at %s; remove it (after reporting) before loading another snapshot"),
+                                     fs::PathToString(rejected_dir))};
     }
 
     int64_t current_coinsdb_cache_size{0};
@@ -6718,6 +6735,7 @@ bool ChainstateManager::ActivateSnapshot(
             static_cast<size_t>(current_coinstip_cache_size * SNAPSHOT_CACHE_PERC));
     }
 
+    bilingual_str failure{Untranslated("population failed")};
     bool snapshot_ok{false};
     std::exception_ptr load_exception;
     try {
@@ -6730,6 +6748,10 @@ bool ChainstateManager::ActivateSnapshot(
             RouteEHFSignals(m_ibd_chainstate.get(), snapshot_chainstate.get());
         }
         snapshot_ok = this->PopulateAndValidateSnapshot(*snapshot_chainstate, coins_file, metadata);
+    } catch (const evo::LocalStateError& e) {
+        // Evo state this node lacks, cannot read, or finds disagreeing with
+        // the section refuses the snapshot, as bad input does.
+        LogPrintf("[snapshot] refusing to load on a local Evo state error: %s\n", e.what());
     } catch (...) {
         // An exception leaves the same state behind as a refusal.
         load_exception = std::current_exception();
@@ -6742,12 +6764,14 @@ bool ChainstateManager::ActivateSnapshot(
     if (snapshot_ok) {
         if (const auto refusal{SnapshotActivationRefusal(Assert(snapshot_chainstate->SnapshotBase()))}) {
             LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
+            failure = Untranslated(*refusal);
             snapshot_ok = false;
         } else if (!in_memory) {
             // Persisted for use during subsequent initialization. A write that
             // throws is cleaned up as a refused load.
             try {
                 if (!node::WriteSnapshotBaseBlockhash(*snapshot_chainstate)) {
+                    failure = Untranslated("could not write base blockhash");
                     snapshot_ok = false;
                 }
             } catch (...) {
@@ -6788,7 +6812,7 @@ bool ChainstateManager::ActivateSnapshot(
         }
         if (load_exception) std::rethrow_exception(load_exception);
         if (rebalance_exception) std::rethrow_exception(rebalance_exception);
-        return false;
+        return util::Error{failure};
     }
 
     {
@@ -6846,7 +6870,7 @@ bool ChainstateManager::ActivateSnapshot(
 
         this->MaybeRebalanceCaches();
     }
-    return true;
+    return {};
 }
 
 bool ChainstateManager::SnapshotHasMoreWork(const CBlockIndex& active_tip, const CBlockIndex& base)
