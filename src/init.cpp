@@ -2566,9 +2566,18 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         }
 
         // Load mempool from disk
-        if (auto* pool{chainman.ActiveChainstate().GetMempool()}) {
-            LoadMempool(*pool, ShouldPersistMempool(args) ? MempoolPath(args) : fs::path{}, chainman.ActiveChainstate(), {});
-            pool->SetLoadTried(!ShutdownRequested());
+        Chainstate* chainstate;
+        CTxMemPool* pool;
+        {
+            LOCK(::cs_main);
+            chainstate = &chainman.ActiveChainstate();
+            pool = chainstate->GetMempool();
+        }
+        if (pool) {
+            LoadMempool(*pool, ShouldPersistMempool(args) ? MempoolPath(args) : fs::path{}, *chainstate, {});
+            // A load stopped because the mempool moved to another chainstate did not finish.
+            const bool load_stopped{WITH_LOCK(::cs_main, return chainstate->GetMempool() != pool)};
+            pool->SetLoadTried(!ShutdownRequested() && !load_stopped);
         }
 
         {
