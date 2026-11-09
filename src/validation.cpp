@@ -7024,13 +7024,10 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
         LogPrintf("[snapshot] deleting snapshot, reverting to validated chain, and stopping node\n");
 
         SetActiveChainstate(m_ibd_chainstate.get());
-        // Hand the mempool back so the again-active background chainstate owns
-        // it for the remainder of this (shutting-down) run.
-        m_ibd_chainstate->m_mempool = m_snapshot_chainstate->m_mempool;
+        // The mempool's transactions were accepted against the snapshot tip:
+        // detach it from both chainstates for the rest of this run. Nothing
+        // is removed, so the next startup re-validates what it saves.
         m_snapshot_chainstate->m_mempool = nullptr;
-        if (m_ibd_chainstate->m_mempool) {
-            m_ibd_chainstate->m_mempool->SetDeterministicMNManager(m_ibd_chainstate->Evo().dmnman.get());
-        }
         m_snapshot_chainstate->m_disabled = true;
         assert(!this->IsUsable(m_snapshot_chainstate.get()));
         assert(this->IsUsable(m_ibd_chainstate.get()));
