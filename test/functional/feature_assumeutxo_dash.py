@@ -797,8 +797,15 @@ class AssumeutxoDashTest(DashTestFramework):
         assert_equal(self.invalid_tips(importer), [])
 
         self.log.info("The background chainstate connects blocks before v19, then a basic-scheme ChainLock is accepted")
-        self.submit_blocks(importer, 1, V19_HEIGHT - 2)
+        # An invalid block with more work than the background tip is not a
+        # reason to warn about a fork: the background chainstate checks for
+        # one after each block it connects.
+        importer.invalidateblock(conflicting_block)
+        assert_equal(self.invalid_tips(importer), [conflicting_block])
+        with importer.assert_debug_log(expected_msgs=[], unexpected_msgs=["Found invalid chain which has higher work"]):
+            self.submit_blocks(importer, 1, V19_HEIGHT - 2)
         assert_equal([c["blocks"] for c in self.chainstates(importer)], [V19_HEIGHT - 2, stall_height - 1])
+        assert "We do not appear to fully agree" not in importer.getblockchaininfo()["warnings"]
         # Refused by height, although the background chainstate has validated it.
         assert_raises_rpc_error(-1, UNTIL_VALIDATED, importer.getdeploymentinfo, importer.getblockhash(V19_HEIGHT - 2))
         with importer.assert_debug_log(expected_msgs=[], unexpected_msgs=["Misbehaving"]):
@@ -811,7 +818,7 @@ class AssumeutxoDashTest(DashTestFramework):
         with importer.assert_debug_log([f"stalled at block {stall_hash} (height {stall_height})"]):
             assert_raises_rpc_error(-25, "evo-local-unavailable", importer.submitblock, node.getblock(stall_hash, 0))
         assert_equal(importer.getbestblockhash(), node.getblockhash(stall_height - 1))
-        assert_equal(self.invalid_tips(importer), [])
+        assert_equal(self.invalid_tips(importer), [conflicting_block])
         assert_equal(importer.getblockheader(stall_hash)["chainlock"], False)
         importer.disconnect_p2ps()
 
