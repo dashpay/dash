@@ -6948,6 +6948,9 @@ std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CB
     if (active.m_chainlocks.HasConflictingChainLock(base->nHeight, base->GetBlockHash())) {
         return "the snapshot base conflicts with a ChainLock";
     }
+    if (!m_best_header || m_best_header->GetAncestor(base->nHeight) != base) {
+        return "A forked headers-chain with more work than the chain with the snapshot base block header exists. Please proceed to sync without AssumeUtxo.";
+    }
     return std::nullopt;
 }
 
