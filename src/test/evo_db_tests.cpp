@@ -3,15 +3,25 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <arith_uint256.h>
+#include <chain.h>
+#include <chainparams.h>
+#include <evo/creditpool.h>
+#include <evo/deterministicmns.h>
 #include <evo/evodb.h>
+#include <evo/snapshot_types.h>
+#include <evo/viewcache.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
 #include <util/fs.h>
 #include <util/strencodings.h>
+#include <validation.h>
+#include <versionbits.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -187,6 +197,41 @@ BOOST_AUTO_TEST_CASE(transaction_less_access_uses_default_identity)
         BOOST_REQUIRE(db.Read(key2, value2));
         BOOST_CHECK(value2 == PayloadFor(8));
     }
+}
+
+BOOST_AUTO_TEST_CASE(write_immediate_drops_a_write_decided_under_a_discarded_view)
+{
+    LOCK(::cs_main);
+    CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_write_immediate_view", .memory = true, .wipe = true}};
+    PublishGeneration(db);
+    db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
+    const EvoViewToken snapshot_view{db.CurrentView()};
+    BOOST_REQUIRE(snapshot_view.identity == EvoDbIdentity::SNAPSHOT);
+
+    BOOST_CHECK(db.WriteImmediate(snapshot_view, PayloadKey(1), PayloadFor(1)));
+    Payload value;
+    BOOST_REQUIRE(db.Read(PayloadKey(1), value));
+    BOOST_CHECK(value == PayloadFor(1));
+
+    BOOST_REQUIRE(db.AbandonSnapshotGeneration());
+    BOOST_REQUIRE(db.CurrentView() == db.ViewFor(EvoDbIdentity::NORMAL));
+    BOOST_CHECK(!db.WriteImmediate(snapshot_view, PayloadKey(2), PayloadFor(2)));
+    BOOST_CHECK(!db.Read(PayloadKey(2), value));
+    BOOST_CHECK(!db.Read(PayloadKey(1), value));
+
+    const EvoViewToken normal_view{db.CurrentView()};
+    BOOST_CHECK(db.WriteImmediate(normal_view, PayloadKey(3), PayloadFor(3)));
+    BOOST_REQUIRE(db.Read(PayloadKey(3), value));
+    BOOST_CHECK(value == PayloadFor(3));
+
+    // A transaction-less view is overtaken by a switch of the default
+    // identity, even one that ends where it started.
+    PublishGeneration(db);
+    db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
+    db.SetDefaultIdentity(EvoDbIdentity::NORMAL);
+    BOOST_REQUIRE(db.CurrentView() == normal_view);
+    BOOST_CHECK(!db.WriteImmediate(normal_view, PayloadKey(4), PayloadFor(4)));
+    BOOST_CHECK(!db.Read(PayloadKey(4), value));
 }
 
 BOOST_AUTO_TEST_CASE(write_derived_compares_within_its_own_view)
@@ -380,6 +425,266 @@ BOOST_AUTO_TEST_CASE(open_transaction_does_not_capture_other_threads)
     BOOST_CHECK(other_thread_view == db.ViewFor(EvoDbIdentity::SNAPSHOT));
     BOOST_REQUIRE(other_thread_read);
     BOOST_CHECK(other_thread == PayloadFor(30));
+}
+
+BOOST_AUTO_TEST_CASE(view_cache_serves_live_views_of_its_evodb)
+{
+    LOCK(::cs_main);
+    CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_view_cache", .memory = true, .wipe = true}};
+    PublishGeneration(db);
+    const EvoViewToken normal{db.ViewFor(EvoDbIdentity::NORMAL)};
+    const EvoViewToken snapshot{db.ViewFor(EvoDbIdentity::SNAPSHOT)};
+    CEvoDB other{
+        util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_view_cache_other", .memory = true, .wipe = true}};
+
+    // A cache of state derived from one CEvoDB serves only that CEvoDB's live
+    // views: neither another CEvoDB's view nor a retained token of a retired
+    // generation gets a partition.
+    EvoViewCache<int> cache;
+    cache.SetOwner(db);
+    cache.For(normal) = 1;
+    cache.For(snapshot) = 2;
+    BOOST_CHECK_THROW(cache.For(other.ViewFor(EvoDbIdentity::NORMAL)), EvoViewBindingError);
+    BOOST_REQUIRE(db.AbandonSnapshotGeneration());
+    BOOST_CHECK_THROW(cache.For(snapshot), EvoViewBindingError);
+    // With no generation bound the snapshot identity names no view at all.
+    BOOST_CHECK_THROW(cache.For(db.ViewFor(EvoDbIdentity::SNAPSHOT)), EvoViewBindingError);
+    // Retiring a generation drops its partition and leaves NORMAL's.
+    BOOST_CHECK_EQUAL(cache.For(normal), 1);
+    size_t partitions{0};
+    cache.ForEach([&](int) { ++partitions; });
+    BOOST_CHECK_EQUAL(partitions, 1U);
+}
+
+BOOST_AUTO_TEST_CASE(view_cache_lookup_excludes_retirement)
+{
+    CEvoDB db{
+        util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_cache_retirement", .memory = true, .wipe = true}};
+    PublishGeneration(db);
+    const EvoViewToken snapshot{db.ViewFor(EvoDbIdentity::SNAPSHOT)};
+
+    // A generation cannot retire between a cache's liveness check and its
+    // partition lookup: a retirement started meanwhile waits for the lookup,
+    // and the view is refused once it completes.
+    std::atomic<bool> discarded{false};
+    std::thread discard;
+    EvoViewCache<int> cache{[&] {
+        discard = std::thread{[&] { discarded = db.DiscardSnapshotMarkers(); }};
+        std::this_thread::sleep_for(std::chrono::milliseconds{100});
+        BOOST_CHECK(!discarded);
+        return 1;
+    }};
+    cache.SetOwner(db);
+    BOOST_CHECK_EQUAL(cache.For(snapshot), 1);
+    discard.join();
+    BOOST_CHECK(discarded);
+    BOOST_CHECK_THROW(cache.For(snapshot), EvoViewBindingError);
+}
+
+BOOST_AUTO_TEST_CASE(retiring_a_generation_keeps_the_active_tip_list)
+{
+    CDeterministicMNManager& dmnman{*Assert(m_node.dmnman)};
+    CEvoDB& evodb{*Assert(m_node.evodb)};
+    const uint256 tip_hash{BlockHash(500)};
+    CBlockIndex tip;
+    tip.nHeight = Params().GetConsensus().DIP0003Height;
+    tip.phashBlock = &tip_hash;
+    const auto tip_list_hash{[&] { return dmnman.GetListAtChainTip().GetBlockHash(); }};
+    dmnman.UpdatedBlockTip(&tip);
+    BOOST_CHECK_EQUAL(tip_list_hash(), tip_hash);
+
+    // A snapshot load that fails after creating its generation.
+    {
+        LOCK(::cs_main);
+        BOOST_REQUIRE(evodb.CreateSnapshotGeneration(BlockHash(600), 600));
+        BOOST_REQUIRE(evodb.AbandonSnapshotGeneration());
+    }
+    BOOST_CHECK_EQUAL(tip_list_hash(), tip_hash);
+
+    // So does a published one that is rejected.
+    BOOST_REQUIRE(evodb.CreateSnapshotGeneration(BlockHash(600), 600));
+    BOOST_REQUIRE(evodb.PublishSnapshotGeneration(std::nullopt));
+    BOOST_REQUIRE(evodb.DiscardSnapshotMarkers());
+    BOOST_CHECK_EQUAL(tip_list_hash(), tip_hash);
+}
+
+BOOST_FIXTURE_TEST_CASE(credit_pool_carried_at_the_snapshot_base_is_not_served_to_the_background, ChainTestingSetup)
+{
+    LOCK(::cs_main);
+    CEvoDB& evodb{*Assert(m_node.evodb)};
+    CCreditPoolManager cpoolman{evodb, *Assert(m_node.chainman)};
+    constexpr int period{CCreditPoolManager::DISK_SNAPSHOT_PERIOD};
+    const int base_height{(Params().GetConsensus().V20Height + period - 1) / period * period};
+    const uint256 base_hash{BlockHash(base_height)};
+    CBlockIndex base;
+    base.nHeight = base_height;
+    base.phashBlock = &base_hash;
+    BOOST_REQUIRE(DeploymentActiveAt(base, Params().GetConsensus(), Consensus::DEPLOYMENT_V20));
+
+    // The background chainstate derived the pool at the base itself; the
+    // snapshot carries a different one, which nothing has validated yet.
+    const auto key{std::make_pair(std::string{"cpm_S"}, base_hash)};
+    CCreditPool derived;
+    derived.locked = 5 * COIN;
+    derived.currentLimit = 1 * COIN;
+    CCreditPool carried{derived};
+    carried.currentLimit = 5 * COIN;
+    {
+        auto tx = evodb.BeginTransaction(EvoDbIdentity::NORMAL);
+        evodb.Write(key, derived);
+        tx->Commit();
+    }
+    PublishGeneration(evodb, base_height);
+    const auto background_reads{[&]() EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        auto tx = evodb.BeginTransaction(EvoDbIdentity::NORMAL);
+        BOOST_CHECK_EQUAL(cpoolman.GetCreditPool(&base).currentLimit, derived.currentLimit);
+        tx->Commit();
+    }};
+    // The background chainstate reads, and caches, the pool it derived.
+    background_reads();
+    {
+        auto tx = evodb.BeginTransaction(EvoDbIdentity::SNAPSHOT);
+        evodb.Write(key, carried);
+        // Connecting the block after its base, the snapshot chainstate reads,
+        // and caches, the carried pool, not the background's.
+        BOOST_CHECK_EQUAL(cpoolman.GetCreditPool(&base).currentLimit, carried.currentLimit);
+        tx->Commit();
+    }
+
+    // The background chainstate reaching the same block hash again must still
+    // get the pool it derived, or completion would check the carried pool
+    // against itself.
+    background_reads();
+}
+
+BOOST_AUTO_TEST_CASE(view_cache_drops_values_of_an_overtaken_view)
+{
+    LOCK(::cs_main);
+    CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_cache_overtaken", .memory = true, .wipe = true}};
+    PublishGeneration(db);
+    EvoViewCache<int> cache;
+    cache.SetOwner(db);
+
+    // An operation without a transaction resolves NORMAL, the active
+    // chainstate switches to the snapshot, and what it read since lands in
+    // the scratch partition, not in NORMAL's or the snapshot's.
+    const EvoViewToken normal{db.CurrentView()};
+    BOOST_REQUIRE(normal.identity == EvoDbIdentity::NORMAL);
+    db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
+    cache.For(normal) = 1;
+    BOOST_CHECK_EQUAL(cache.For(db.ViewFor(EvoDbIdentity::NORMAL)), 0);
+    BOOST_CHECK_EQUAL(cache.For(db.CurrentView()), 0);
+
+    // The reverse switch, and one that ends where it started.
+    const EvoViewToken snapshot{db.CurrentView()};
+    db.SetDefaultIdentity(EvoDbIdentity::NORMAL);
+    const EvoViewToken normal_again{db.CurrentView()};
+    db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
+    db.SetDefaultIdentity(EvoDbIdentity::NORMAL);
+    BOOST_REQUIRE(db.CurrentView() == normal_again);
+    cache.For(snapshot) = 2;
+    cache.For(normal_again) = 3;
+    BOOST_CHECK_EQUAL(cache.For(db.ViewFor(EvoDbIdentity::SNAPSHOT)), 0);
+    BOOST_CHECK_EQUAL(cache.For(db.ViewFor(EvoDbIdentity::NORMAL)), 0);
+
+    // A view no switch overtook stores as before.
+    cache.For(db.CurrentView()) = 4;
+    BOOST_CHECK_EQUAL(cache.For(db.ViewFor(EvoDbIdentity::NORMAL)), 4);
+}
+
+BOOST_AUTO_TEST_CASE(versionbits_states_of_an_overtaken_computation_stay_private)
+{
+    LOCK(::cs_main);
+    CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_versionbits", .memory = true, .wipe = true}};
+    PublishGeneration(db);
+    // A plain BIP9 deployment that has started by the tip.
+    Consensus::Params consensus{Params().GetConsensus()};
+    const auto pos{Consensus::DEPLOYMENT_TESTDUMMY};
+    consensus.MinBIP9WarningHeight = 0;
+    consensus.nMinerConfirmationWindow = 144;
+    consensus.nRuleChangeActivationThreshold = 108;
+    consensus.vDeployments[pos].bit = 28;
+    consensus.vDeployments[pos].nStartTime = 0;
+    consensus.vDeployments[pos].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+    consensus.vDeployments[pos].min_activation_height = 0;
+    consensus.vDeployments[pos].nWindowSize = 0;
+    consensus.vDeployments[pos].nThresholdStart = 0;
+    consensus.vDeployments[pos].useEHF = false;
+    std::vector<CBlockIndex> blocks(2 * consensus.nMinerConfirmationWindow);
+    for (size_t i{0}; i < blocks.size(); ++i) {
+        blocks[i].nHeight = static_cast<int>(i);
+        blocks[i].nTime = 1000 + i;
+        blocks[i].pprev = i > 0 ? &blocks[i - 1] : nullptr;
+        blocks[i].BuildSkip();
+    }
+    const CBlockIndex* tip{&blocks.back()};
+    // Inputs that differ from the real ones, standing for what the other view
+    // reads: the deployment has not started by the tip.
+    Consensus::Params other_inputs{consensus};
+    other_inputs.vDeployments[pos].nStartTime = 1'000'000'000;
+    BOOST_REQUIRE(VersionBitsCache{}.State(tip, consensus, pos) == ThresholdState::STARTED);
+    BOOST_REQUIRE(VersionBitsCache{}.State(tip, other_inputs, pos) == ThresholdState::DEFINED);
+
+    // A computation without a transaction fills its partition and the default
+    // identity switches under it before it ends. A reader of the same
+    // partition that comes in afterwards derives its own state.
+    EvoViewVersionBitsCache versionbits;
+    versionbits.SetEvoDb(&db);
+    versionbits.InCurrentView([&](VersionBitsCache& cache, const VersionBitsCache::KeepStates& keep) {
+        BOOST_REQUIRE(keep);
+        return cache.State(tip, other_inputs, pos, [&] {
+            db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
+            return keep();
+        });
+    });
+    {
+        const auto normal{db.BeginTransaction(EvoDbIdentity::NORMAL)};
+        BOOST_CHECK(versionbits.State(tip, consensus, pos) == ThresholdState::STARTED);
+    }
+    db.SetDefaultIdentity(EvoDbIdentity::NORMAL);
+
+    // Nor does a computation that throws before its states are approved
+    // publish them.
+    EvoViewVersionBitsCache thrown;
+    thrown.SetEvoDb(&db);
+    BOOST_CHECK_THROW(thrown.InCurrentView([&](VersionBitsCache& cache, const VersionBitsCache::KeepStates&) {
+        return cache.State(tip, other_inputs, pos, [&]() -> bool { throw std::runtime_error{"test"}; });
+    }), std::runtime_error);
+    BOOST_CHECK(thrown.State(tip, consensus, pos) == ThresholdState::STARTED);
+
+    // A computation no switch overtakes publishes its states.
+    EvoViewVersionBitsCache published;
+    published.SetEvoDb(&db);
+    BOOST_CHECK(published.State(tip, other_inputs, pos) == ThresholdState::DEFINED);
+    BOOST_CHECK(published.State(tip, consensus, pos) == ThresholdState::DEFINED);
+}
+
+BOOST_AUTO_TEST_CASE(list_read_across_a_default_switch_is_not_cached)
+{
+    CDeterministicMNManager& dmnman{*Assert(m_node.dmnman)};
+    CEvoDB& evodb{*Assert(m_node.evodb)};
+    const uint256 block_hash{BlockHash(700)};
+    CBlockIndex block;
+    block.nHeight = Params().GetConsensus().DIP0003Height + 1;
+    block.phashBlock = &block_hash;
+    const auto cached{[&] {
+        const auto heights{dmnman.CachedListHeightsForTesting()};
+        return std::ranges::count(heights, block.nHeight) > 0;
+    }};
+
+    // A list lookup without a transaction starts in NORMAL and the active
+    // chainstate switches to an unpublished snapshot generation after its
+    // first read: none of what it read is cached as NORMAL's.
+    BOOST_REQUIRE(evodb.CreateSnapshotGeneration(BlockHash(600), 600));
+    dmnman.SetListSnapshotMissHookForTesting([&](const CBlockIndex*) { evodb.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT); });
+    dmnman.GetListForBlock(&block);
+    dmnman.SetListSnapshotMissHookForTesting({});
+    evodb.SetDefaultIdentity(EvoDbIdentity::NORMAL);
+    BOOST_CHECK(!cached());
+
+    // Without a switch the same lookup is cached.
+    dmnman.GetListForBlock(&block);
+    BOOST_CHECK(cached());
 }
 
 BOOST_AUTO_TEST_CASE(snapshot_markers_can_be_discarded)

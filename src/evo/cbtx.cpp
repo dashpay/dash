@@ -4,6 +4,8 @@
 
 #include <evo/cbtx.h>
 
+#include <evo/evodb.h>
+#include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
@@ -193,7 +195,9 @@ std::string CCbTx::ToString() const
         creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString());
 }
 
-std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex)
+std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const EvoViewToken& view,
+                                                                               const node::BlockManager& blockman,
+                                                                               const CBlockIndex* pindex)
 {
     if (pindex == nullptr) {
         return std::nullopt;
@@ -205,11 +209,21 @@ std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(co
     }
 
     CBlock block;
-    if (!blockman.ReadBlockFromDisk(block, *pindex)) {
-        return std::nullopt;
-    }
-
+    if (!ReadBlockInView(view, blockman, *pindex, block)) return std::nullopt;
     return GetNonNullCoinbaseChainlock(block, pindex->nHeight);
+}
+
+bool ReadBlockInView(const EvoViewToken& view, const node::BlockManager& blockman, const CBlockIndex& index,
+                     CBlock& block)
+{
+    if (blockman.ReadBlockFromDisk(block, index)) return true;
+    // A snapshot view lacks the bodies at or below its base, where a block that
+    // cannot be read cannot be told from one whose data does not matter.
+    if (view.AtOrBelowSnapshotBase(index.nHeight) && !WITH_LOCK(::cs_main, return index.nStatus & BLOCK_HAVE_DATA)) {
+        throw BlockDataUnavailableError(strprintf("block %s at or below the snapshot base is not available",
+                                                  index.GetBlockHash().ToString()));
+    }
+    return false;
 }
 
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const CBlock& block, int32_t height)

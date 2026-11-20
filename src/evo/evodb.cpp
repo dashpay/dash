@@ -87,6 +87,7 @@ CEvoDB::CEvoDB(const util::DbWrapperParams& db_params) :
     db{util::MakeDbWrapper({db_params.path / "evodb", db_params.memory, db_params.wipe, /*cache_size=*/64 << 20, db_params.options})}
 {
     transaction_contexts.emplace(EvoDbIdentity::NORMAL, std::make_unique<TransactionContext>(*db, DataStream{}));
+    ++g_view_cache_epoch;
 }
 
 CEvoDB::~CEvoDB() = default;
@@ -112,6 +113,13 @@ const CEvoDB::TransactionContext& CEvoDB::GetContext(EvoDbIdentity identity) con
     return *transaction_contexts.at(identity);
 }
 
+bool CEvoDB::IsLiveLocked(const EvoViewToken& view) const
+{
+    if (view.db != this) return false;
+    if (view.identity == EvoDbIdentity::NORMAL) return true;
+    return m_snapshot_generation && MakeView(EvoDbIdentity::SNAPSHOT) == view;
+}
+
 EvoViewToken CEvoDB::MakeView(EvoDbIdentity identity) const
 {
     if (identity == EvoDbIdentity::SNAPSHOT && m_snapshot_generation) {
@@ -127,7 +135,9 @@ EvoViewToken CEvoDB::MakeView(EvoDbIdentity identity) const
 EvoViewToken CEvoDB::ResolveView() const
 {
     if (HoldsTransaction()) return MakeView(*active_transaction);
-    return MakeView(m_default_identity);
+    EvoViewToken view{MakeView(m_default_identity)};
+    view.default_epoch = m_default_epoch;
+    return view;
 }
 
 EvoViewToken CEvoDB::CurrentView() const
@@ -274,7 +284,7 @@ void CEvoDB::BindSnapshotGeneration(std::optional<EvoGenerationRecord> record)
         transaction_contexts.erase(it);
     }
     m_snapshot_generation = std::move(record);
-    if (!m_snapshot_generation) m_default_identity = EvoDbIdentity::NORMAL;
+    SetDefaultIdentityLocked(m_snapshot_generation ? m_default_identity : EvoDbIdentity::NORMAL);
 }
 
 bool CEvoDB::TransactionsClean() const
@@ -641,7 +651,7 @@ bool CEvoDB::PromoteSnapshotMarkers(const uint256& expected_snapshot_tip)
                                       !m_snapshot_generation && !db->Exists(EVODB_DUAL_CHAINSTATE) &&
                                       !db->Exists(EVODB_SNAPSHOT_MNLIST_HASH) &&
                                       !db->Exists(EVODB_BACKGROUND_MNLIST_HASH);
-        if (already_promoted) m_default_identity = EvoDbIdentity::NORMAL;
+        if (already_promoted) SetDefaultIdentityLocked(EvoDbIdentity::NORMAL);
         return already_promoted;
     }
     if (!IsValid(journal) || journal.tip != expected_snapshot_tip) return false;
@@ -670,6 +680,7 @@ bool CEvoDB::PromoteSnapshotMarkers(const uint256& expected_snapshot_tip)
     if (!db->WriteBatch(batch, /*fSync=*/true)) return false;
     // The dual-chainstate run is over: the promoted state is the NORMAL
     // identity, so transaction-less access must resolve there again.
-    m_default_identity = EvoDbIdentity::NORMAL;
+    SetDefaultIdentityLocked(EvoDbIdentity::NORMAL);
+    ++g_view_cache_epoch;
     return true;
 }

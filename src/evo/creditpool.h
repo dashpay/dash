@@ -6,6 +6,7 @@
 #define BITCOIN_EVO_CREDITPOOL_H
 
 #include <consensus/amount.h>
+#include <evo/viewcache.h>
 #include <primitives/transaction.h>
 #include <saltedhasher.h>
 #include <serialize.h>
@@ -121,7 +122,8 @@ class CCreditPoolManager
 private:
     static constexpr size_t CreditPoolCacheSize = 1000;
     Mutex cache_mutex;
-    Uint256LruHashMap<CCreditPool> creditPoolCache GUARDED_BY(cache_mutex){CreditPoolCacheSize};
+    EvoViewCache<Uint256LruHashMap<CCreditPool>> creditPoolCache GUARDED_BY(cache_mutex){
+        [] { return Uint256LruHashMap<CCreditPool>{CreditPoolCacheSize}; }};
 
     CEvoDB& evoDb;
     const ChainstateManager& m_chainman;
@@ -184,13 +186,15 @@ public:
 
 private:
     std::optional<CCreditPool> GetFromCache(const CBlockIndex& block_index) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
-    void AddToCache(const uint256& block_hash, int height, const CCreditPool& pool) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
+    //! Cache a pool derived from reads made after `view` was resolved.
+    void AddToCache(const EvoViewToken& view, const uint256& block_hash, int height, const CCreditPool& pool)
+        EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
     /** Write the disk snapshot of a snapshot-height pool when a block-scoped EvoDB transaction
      *  is open on this thread; a no-op otherwise. */
     void MaybeWriteSnapshot(const uint256& block_hash, int height, const CCreditPool& pool);
 
-    CCreditPool ConstructCreditPool(const gsl::not_null<const CBlockIndex*> block_index, CCreditPool prev)
-        EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
+    CCreditPool ConstructCreditPool(const EvoViewToken& view, const gsl::not_null<const CBlockIndex*> block_index,
+                                    CCreditPool prev) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
 };
 
 std::optional<CCreditPoolDiff> GetCreditPoolDiffForBlock(CCreditPoolManager& cpoolman,

@@ -6186,7 +6186,17 @@ Chainstate& ChainstateManager::InitializeChainstate(CTxMemPool* mempool,
     m_ibd_chainstate = std::make_unique<Chainstate>(
         mempool, m_blockman, *this, evoDb, special_tx, chainlocks, isman);
     m_active_chainstate = m_ibd_chainstate.get();
+    m_versionbitscache.SetEvoDb(&evoDb);
     return *m_active_chainstate;
+}
+
+std::shared_ptr<VersionBitsCache> EvoViewVersionBitsCache::ForCurrentView(EvoViewToken* view_out) const
+{
+    const CEvoDB* evodb{WITH_LOCK(m_mutex, return m_evodb)};
+    const EvoViewToken view{evodb ? evodb->CurrentView() : EvoViewToken{}};
+    if (view_out != nullptr) *view_out = view;
+    LOCK(m_mutex);
+    return m_parts.For(view);
 }
 
 const AssumeutxoData* ExpectedAssumeutxo(
@@ -6920,6 +6930,15 @@ Chainstate& ChainstateManager::ActiveChainstate() const
     LOCK(::cs_main);
     assert(m_active_chainstate);
     return *m_active_chainstate;
+}
+
+const CChain* ChainstateManager::EvoChain(::EvoDbIdentity identity) const
+{
+    AssertLockHeld(::cs_main);
+    for (const Chainstate* chainstate : {m_ibd_chainstate.get(), m_snapshot_chainstate.get()}) {
+        if (IsUsable(chainstate) && chainstate->EvoDbIdentity() == identity) return &chainstate->m_chain;
+    }
+    return nullptr;
 }
 
 bool ChainstateManager::IsSnapshotActive() const

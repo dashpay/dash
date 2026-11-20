@@ -852,7 +852,8 @@ static RPCHelpMan getassetunlockstatuses()
                 return pTipBlockIndex->GetAncestor(best_clsig.getHeight());
             }
             // If no CL info is available, try to use CbTx CL information
-            if (const auto cbtx_best_cl = GetNonNullCoinbaseChainlock(chainman.m_blockman, pTipBlockIndex)) {
+            if (const auto cbtx_best_cl = GetNonNullCoinbaseChainlock(CHECK_NONFATAL(node.evodb)->CurrentView(),
+                                                                      chainman.m_blockman, pTipBlockIndex)) {
                 return pTipBlockIndex->GetAncestor(pTipBlockIndex->nHeight - cbtx_best_cl->second - 1);
             }
             // no CL info, no CbTx CL

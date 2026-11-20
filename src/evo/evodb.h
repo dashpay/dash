@@ -15,11 +15,13 @@
 #include <util/result.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 
 namespace util {
 struct DbWrapperParams;
@@ -83,8 +85,26 @@ struct EvoViewToken {
     uint32_t generation{0};
     uint256 base{};
     int base_height{-1};
+    //! For a view resolved through the default identity, the CEvoDB's default
+    //! epoch at that moment, else 0. It says when the view was resolved, not
+    //! which view it is, so tokens compare equal without it.
+    uint64_t default_epoch{0};
 
-    bool operator==(const EvoViewToken&) const = default;
+    //! Whether a switch of the default identity can overtake this view.
+    bool ResolvedByDefault() const { return default_epoch != 0; }
+
+    //! Whether `height` is at or below the base of this snapshot view, where it
+    //! holds only the state its snapshot carried and none of the block bodies.
+    bool AtOrBelowSnapshotBase(int height) const
+    {
+        return identity == EvoDbIdentity::SNAPSHOT && height <= base_height;
+    }
+
+    bool operator==(const EvoViewToken& other) const
+    {
+        return std::tie(db, identity, generation, base, base_height) ==
+               std::tie(other.db, other.identity, other.generation, other.base, other.base_height);
+    }
 };
 
 enum class EvoGenerationState : uint8_t {
@@ -304,11 +324,22 @@ private:
     // P2P serving) resolve against active-chain state rather than always
     // falling back to NORMAL.
     EvoDbIdentity m_default_identity GUARDED_BY(cs){EvoDbIdentity::NORMAL};
+    //! Grows, under cs, whenever transaction-less accesses may start resolving
+    //! to another view: whenever the default identity is set or a snapshot
+    //! generation is bound or retired, even if that leaves the default view
+    //! as it was.
+    std::atomic<uint64_t> m_default_epoch{1};
 
     TransactionContext& GetContext(EvoDbIdentity identity) EXCLUSIVE_LOCKS_REQUIRED(cs);
     const TransactionContext& GetContext(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(cs);
     EvoDbIdentity GetCurrentIdentity() const EXCLUSIVE_LOCKS_REQUIRED(cs) { return ResolveView().identity; }
     EvoViewToken MakeView(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    bool IsLiveLocked(const EvoViewToken& view) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    void SetDefaultIdentityLocked(EvoDbIdentity identity) EXCLUSIVE_LOCKS_REQUIRED(cs)
+    {
+        m_default_identity = identity;
+        ++m_default_epoch;
+    }
     EvoViewToken ResolveView() const EXCLUSIVE_LOCKS_REQUIRED(cs);
     bool HoldsTransaction() const EXCLUSIVE_LOCKS_REQUIRED(cs)
     {
@@ -333,6 +364,40 @@ public:
     {
         LOCK(cs);
         return HoldsTransaction();
+    }
+
+    //! Changes whenever cached Evo-derived state of every view may have gone
+    //! stale: a CEvoDB was opened, or a snapshot generation was promoted into
+    //! NORMAL. EvoViewCache drops every partition when it changes. Retiring a
+    //! generation any other way leaves NORMAL untouched.
+    static uint64_t ViewCacheEpoch() { return g_view_cache_epoch.load(); }
+    //! Run `f(ViewCacheEpoch(), live_generation, overtaken)` if `view` is a
+    //! live view of this CEvoDB (NORMAL, or the snapshot generation bound now,
+    //! published or not), and return whether it ran. `live_generation` is that
+    //! bound generation, or 0 if there is none; `overtaken` is
+    //! IsOvertaken(view). `f` runs under the lock that retires generations and
+    //! switches the default identity, so neither happens before `f` returns.
+    //! `f` must not call back into this CEvoDB.
+    template <typename F>
+    bool WithLiveView(const EvoViewToken& view, F&& f) const EXCLUSIVE_LOCKS_REQUIRED(!cs)
+    {
+        if (view.db != this) return false;
+        LOCK(cs);
+        if (!IsLiveLocked(view)) return false;
+        f(g_view_cache_epoch.load(), m_snapshot_generation ? m_snapshot_generation->generation : uint32_t{0},
+          IsOvertaken(view));
+        return true;
+    }
+
+    //! Whether `view` was resolved through the default identity and
+    //! transaction-less accesses may have resolved to another view since. A
+    //! value derived from reads made after `view` was resolved then may mix
+    //! views, and must not be stored as `view`'s. Ask after the last such read:
+    //! the default epoch only grows, so a view that is not overtaken then was
+    //! not overtaken during the reads.
+    bool IsOvertaken(const EvoViewToken& view) const
+    {
+        return view.ResolvedByDefault() && view.default_epoch != m_default_epoch.load();
     }
 
     //! The view this thread's Evo accesses resolve to: its open transaction,
@@ -401,6 +466,23 @@ public:
     {
         LOCK(cs);
         const auto& store{GetContext(GetCurrentIdentity()).store};
+        CDBBatch batch{*db};
+        DataStream ssKey{};
+        ssKey << key;
+        batch.Write(store.Key(ssKey), value);
+        return db->WriteBatch(batch);
+    }
+
+    /** WriteImmediate in `view`, which must still be the current view of its
+     *  identity and not overtaken (IsOvertaken): once a snapshot generation has
+     *  been discarded or replaced, or the default identity has moved on, a
+     *  write decided under it is dropped and this returns false. */
+    template <typename K, typename V>
+    bool WriteImmediate(const EvoViewToken& view, const K& key, const V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
+    {
+        LOCK(cs);
+        if (MakeView(view.identity) != view || IsOvertaken(view)) return false;
+        const auto& store{GetContext(view.identity).store};
         CDBBatch batch{*db};
         DataStream ssKey{};
         ssKey << key;
@@ -483,7 +565,7 @@ public:
     void SetDefaultIdentity(EvoDbIdentity identity) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        m_default_identity = identity;
+        SetDefaultIdentityLocked(identity);
     }
 
     bool ReadBestBlock(EvoDbIdentity identity, uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
@@ -593,6 +675,8 @@ private:
     std::optional<std::vector<uint32_t>> RejectedGenerations() const EXCLUSIVE_LOCKS_REQUIRED(cs);
     bool MergeGeneration(EvoPromotionJournal& journal) EXCLUSIVE_LOCKS_REQUIRED(cs);
     bool DiscardBoundGeneration() EXCLUSIVE_LOCKS_REQUIRED(cs);
+
+    static inline std::atomic<uint64_t> g_view_cache_epoch{0};
 
     //! The live generation the SNAPSHOT identity reads and writes.
     std::optional<EvoGenerationRecord> m_snapshot_generation GUARDED_BY(cs);

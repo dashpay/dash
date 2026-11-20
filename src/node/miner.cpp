@@ -104,7 +104,8 @@ void BlockAssembler::resetBlock()
 }
 
 // Helper to calculate best chainlock
-static bool CalcCbTxBestChainlock(const chainlock::Chainlocks& chainlocks, const node::BlockManager& blockman, const CBlockIndex* pindexPrev,
+static bool CalcCbTxBestChainlock(const chainlock::Chainlocks& chainlocks, const EvoViewToken& view,
+                                  const node::BlockManager& blockman, const CBlockIndex* pindexPrev,
                                   uint32_t& bestCLHeightDiff, CBLSSignature& bestCLSignature)
 {
     auto [best_clsig, pindexCL] = chainlocks.GetBestChainlockWithPindex();
@@ -119,7 +120,7 @@ static bool CalcCbTxBestChainlock(const chainlock::Chainlocks& chainlocks, const
         return true;
     }
 
-    auto prevBlockCoinbaseChainlock = GetNonNullCoinbaseChainlock(blockman, pindexPrev);
+    auto prevBlockCoinbaseChainlock = GetNonNullCoinbaseChainlock(view, blockman, pindexPrev);
     if (prevBlockCoinbaseChainlock.has_value()) {
         // Previous block Coinbase contains a non-null CL: We must insert the same sig or a better (newest) one
         if (best_clsig.IsNull()) {
@@ -350,7 +351,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
             }
             if (fV20Active_context) {
                 CBLSSignature best_cl_sig;
-                const bool has_best_cl{CalcCbTxBestChainlock(m_chainlocks, m_chainstate.m_blockman, pindexPrev, cbTx.bestCLHeightDiff, best_cl_sig)};
+                const bool has_best_cl{CalcCbTxBestChainlock(m_chainlocks, m_evoDb.CurrentView(), m_chainstate.m_blockman, pindexPrev, cbTx.bestCLHeightDiff, best_cl_sig)};
                 cbTx.bestCLSignature.Set(best_cl_sig);
                 if (has_best_cl) {
                     LogPrintf("CreateNewBlock() h[%d] CbTx bestCLHeightDiff[%d] CLSig[%s]\n", nHeight, cbTx.bestCLHeightDiff, cbTx.bestCLSignature.ToString());

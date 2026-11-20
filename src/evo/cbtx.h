@@ -19,6 +19,7 @@ class CBlock;
 class CBlockIndex;
 class CDeterministicMNList;
 class TxValidationState;
+struct EvoViewToken;
 struct RPCResult;
 
 namespace node {
@@ -87,7 +88,17 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
                                BlockValidationState& state);
 uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block);
 
-std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex);
+//! The non-null ChainLock in the coinbase of `pindex`, read from its body. In a
+//! snapshot `view` at or below its base, a body this node lacks raises
+//! BlockDataUnavailableError instead of reading as no ChainLock.
+std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const EvoViewToken& view,
+                                                                               const node::BlockManager& blockman,
+                                                                               const CBlockIndex* pindex);
+/** Read the body of `index` for a reader working in `view`. Returns false if it
+ *  cannot be read, and raises BlockDataUnavailableError when the view is a
+ *  snapshot view without that body at or below its base. */
+bool ReadBlockInView(const EvoViewToken& view, const node::BlockManager& blockman, const CBlockIndex& index,
+                     CBlock& block);
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const CBlock& block, int32_t height);
 
 #endif // BITCOIN_EVO_CBTX_H

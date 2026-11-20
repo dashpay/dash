@@ -6,6 +6,7 @@
 #include <util/check.h>
 #include <versionbits.h>
 
+#include <array>
 #include <limits>
 
 static int calculateStartHeight(const CBlockIndex* pindexPrev, ThresholdState state, const int nPeriod, const ThresholdConditionCache& cache) {
@@ -277,22 +278,54 @@ public:
 
 } // namespace
 
-ThresholdState VersionBitsCache::State(const CBlockIndex* pindexPrev, const Consensus::Params& params, Consensus::DeploymentPos pos)
+template <typename F>
+std::invoke_result_t<F> VersionBitsCache::Tentatively(const KeepStates& keep, F&& compute)
 {
-    LOCK(m_mutex);
-    return VersionBitsConditionChecker(pos).GetStateFor(pindexPrev, params, m_caches[pos]);
+    AssertLockHeld(m_mutex);
+    if (!keep) return compute();
+    std::array<size_t, Consensus::MAX_VERSION_BITS_DEPLOYMENTS> sizes;
+    for (unsigned int d = 0; d < Consensus::MAX_VERSION_BITS_DEPLOYMENTS; d++) {
+        sizes[d] = m_caches[d].size();
+    }
+    // A computation only adds states. A deployment's states are dropped all
+    // together: a STARTED state needs those of the periods before it.
+    const auto drop_added = [&]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) {
+        for (unsigned int d = 0; d < Consensus::MAX_VERSION_BITS_DEPLOYMENTS; d++) {
+            if (m_caches[d].size() != sizes[d]) m_caches[d].clear();
+        }
+    };
+    try {
+        auto result{compute()};
+        if (!keep()) drop_added();
+        return result;
+    } catch (...) {
+        drop_added();
+        throw;
+    }
 }
 
-BIP9Stats VersionBitsCache::Statistics(const CBlockIndex* pindex, const Consensus::Params& params, Consensus::DeploymentPos pos, std::vector<bool>* signalling_blocks)
+ThresholdState VersionBitsCache::State(const CBlockIndex* pindexPrev, const Consensus::Params& params, Consensus::DeploymentPos pos, const KeepStates& keep)
 {
     LOCK(m_mutex);
-    return VersionBitsConditionChecker(pos).GetStateStatisticsFor(pindex, params, m_caches[pos], signalling_blocks);
+    return Tentatively(keep, [&]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) {
+        return VersionBitsConditionChecker(pos).GetStateFor(pindexPrev, params, m_caches[pos]);
+    });
 }
 
-int VersionBitsCache::StateSinceHeight(const CBlockIndex* pindexPrev, const Consensus::Params& params, Consensus::DeploymentPos pos)
+BIP9Stats VersionBitsCache::Statistics(const CBlockIndex* pindex, const Consensus::Params& params, Consensus::DeploymentPos pos, std::vector<bool>* signalling_blocks, const KeepStates& keep)
 {
     LOCK(m_mutex);
-    return VersionBitsConditionChecker(pos).GetStateSinceHeightFor(pindexPrev, params, m_caches[pos]);
+    return Tentatively(keep, [&]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) {
+        return VersionBitsConditionChecker(pos).GetStateStatisticsFor(pindex, params, m_caches[pos], signalling_blocks);
+    });
+}
+
+int VersionBitsCache::StateSinceHeight(const CBlockIndex* pindexPrev, const Consensus::Params& params, Consensus::DeploymentPos pos, const KeepStates& keep)
+{
+    LOCK(m_mutex);
+    return Tentatively(keep, [&]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) {
+        return VersionBitsConditionChecker(pos).GetStateSinceHeightFor(pindexPrev, params, m_caches[pos]);
+    });
 }
 
 uint32_t VersionBitsCache::Mask(const Consensus::Params& params, Consensus::DeploymentPos pos)
@@ -300,20 +333,22 @@ uint32_t VersionBitsCache::Mask(const Consensus::Params& params, Consensus::Depl
     return VersionBitsConditionChecker(pos).Mask(params);
 }
 
-int32_t VersionBitsCache::ComputeBlockVersion(const CBlockIndex* pindexPrev, const Consensus::Params& params)
+int32_t VersionBitsCache::ComputeBlockVersion(const CBlockIndex* pindexPrev, const Consensus::Params& params, const KeepStates& keep)
 {
     LOCK(m_mutex);
-    int32_t nVersion = VERSIONBITS_TOP_BITS;
+    return Tentatively(keep, [&]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) {
+        int32_t nVersion = VERSIONBITS_TOP_BITS;
 
-    for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++) {
-        Consensus::DeploymentPos pos = static_cast<Consensus::DeploymentPos>(i);
-        ThresholdState state = VersionBitsConditionChecker(pos).GetStateFor(pindexPrev, params, m_caches[pos]);
-        if (state == ThresholdState::LOCKED_IN || state == ThresholdState::STARTED) {
-            nVersion |= Mask(params, pos);
+        for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++) {
+            Consensus::DeploymentPos pos = static_cast<Consensus::DeploymentPos>(i);
+            ThresholdState state = VersionBitsConditionChecker(pos).GetStateFor(pindexPrev, params, m_caches[pos]);
+            if (state == ThresholdState::LOCKED_IN || state == ThresholdState::STARTED) {
+                nVersion |= Mask(params, pos);
+            }
         }
-    }
 
-    return nVersion;
+        return nVersion;
+    });
 }
 
 void VersionBitsCache::Clear()

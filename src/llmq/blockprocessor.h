@@ -7,6 +7,7 @@
 
 #include <bls/bls.h>
 #include <checkqueue.h>
+#include <evo/viewcache.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <llmq/cache.h>
 #include <llmq/params.h>
@@ -76,7 +77,7 @@ private:
 
     // Cache the block in which a commitment was mined. Membership in a
     // particular chain is checked on every call so reorgs need no cache flush.
-    mutable PerLlmqTypeCache<uint256> mapMinedCommitmentBlockCache GUARDED_BY(minableCommitmentsCs);
+    mutable EvoViewCache<PerLlmqTypeCache<uint256>> mapMinedCommitmentBlockCache GUARDED_BY(minableCommitmentsCs);
 
     // Memoizes GetQcHashes(). The whole-result cache is keyed on the set of active
     // quorum base blocks, the LRU on those base-block hashes; neither key identifies
@@ -85,11 +86,30 @@ private:
     // DropQcHashesCache). Owning them here keeps that invalidation next to the writes it
     // has to follow, and ties their lifetime to the block index whose CBlockIndex* the
     // outer cache stores.
+    //
+    // The active quorum set of a block is its parent's set plus the commitments the block
+    // mined, so the lookup for consecutive blocks derives it from the previous answer instead
+    // of walking the mined-commitment tables (one iterator seek per quorum index for rotation).
+    // The set depends on the EvoDB view it is read through, so it is kept per view with the
+    // rest; only GetQcHashes uses it, history lookups (MN list diffs, quorum proofs) always walk.
+    // What a block mined is a property of the block, so m_recent_mined is shared.
     mutable Mutex m_qc_hashes_cache_mutex;
-    mutable std::map<Consensus::LLMQType, std::vector<const CBlockIndex*>> m_quorums_cached GUARDED_BY(m_qc_hashes_cache_mutex);
-    mutable PerLlmqTypeCache<std::pair<uint256, int>> m_qc_hashes_lru GUARDED_BY(m_qc_hashes_cache_mutex);
-    mutable QcHashMap m_qc_hashes_cached GUARDED_BY(m_qc_hashes_cache_mutex);
-    mutable QcIndexedHashMap m_qc_indexed_hashes_cached GUARDED_BY(m_qc_hashes_cache_mutex);
+    struct MinedCommitmentRef {
+        Consensus::LLMQType type;
+        int quorumIndex;
+        const CBlockIndex* base;
+    };
+    using ActiveQuorums = std::map<Consensus::LLMQType, std::vector<std::pair<int, const CBlockIndex*>>>;
+    struct QcHashesCache {
+        std::map<Consensus::LLMQType, std::vector<const CBlockIndex*>> m_quorums_cached;
+        PerLlmqTypeCache<std::pair<uint256, int>> m_qc_hashes_lru;
+        QcHashMap m_qc_hashes_cached;
+        QcIndexedHashMap m_qc_indexed_hashes_cached;
+        uint256 m_active_quorums_block;
+        ActiveQuorums m_active_quorums;
+    };
+    mutable EvoViewCache<QcHashesCache> m_qc_hashes GUARDED_BY(m_qc_hashes_cache_mutex);
+    mutable std::deque<std::pair<uint256, std::vector<MinedCommitmentRef>>> m_recent_mined GUARDED_BY(m_qc_hashes_cache_mutex);
 
     using ValidMemberSigners = std::vector<std::pair<uint256, bool>>;
     mutable Mutex m_signing_records_mutex;
@@ -104,21 +124,6 @@ private:
     //! ProcessBlock and the CbTx quorum merkle root to avoid duplicated decodes of BLS elements.
     mutable Mutex m_commitment_payload_mutex;
     mutable Uint256LruHashMap<std::shared_ptr<const CFinalCommitmentTxPayload>, 64> m_commitment_payload_cache GUARDED_BY(m_commitment_payload_mutex);
-
-    // The active quorum set of a block is its parent's set plus the commitments the block
-    // mined, so the lookup for consecutive blocks derives it from the previous answer instead
-    // of walking the mined-commitment tables (one iterator seek per quorum index for rotation).
-    // The set depends on the EvoDB view it is read through, which the key does not capture, so
-    // only GetQcHashes uses it; history lookups (MN list diffs, quorum proofs) always walk.
-    struct MinedCommitmentRef {
-        Consensus::LLMQType type;
-        int quorumIndex;
-        const CBlockIndex* base;
-    };
-    using ActiveQuorums = std::map<Consensus::LLMQType, std::vector<std::pair<int, const CBlockIndex*>>>;
-    mutable uint256 m_active_quorums_block GUARDED_BY(m_qc_hashes_cache_mutex);
-    mutable ActiveQuorums m_active_quorums GUARDED_BY(m_qc_hashes_cache_mutex);
-    mutable std::deque<std::pair<uint256, std::vector<MinedCommitmentRef>>> m_recent_mined GUARDED_BY(m_qc_hashes_cache_mutex);
 
 public:
     CQuorumBlockProcessor() = delete;
@@ -212,10 +217,12 @@ private:
     ActiveQuorums WalkActiveQuorums(gsl::not_null<const CBlockIndex*> pindex) const;
     //! GetMinedAndActiveCommitmentsUntilBlock through the rolling cache, for GetQcHashes only.
     std::map<Consensus::LLMQType, std::vector<const CBlockIndex*>> GetActiveCommitmentsCached(
-        gsl::not_null<const CBlockIndex*> pindex) const EXCLUSIVE_LOCKS_REQUIRED(!m_qc_hashes_cache_mutex);
+        const EvoViewToken& view, gsl::not_null<const CBlockIndex*> pindex) const
+        EXCLUSIVE_LOCKS_REQUIRED(!m_qc_hashes_cache_mutex);
     //! The active set of pindex derived from its parent's cached set, if both the parent's set
     //! and pindex's mined commitments are known.
-    std::optional<ActiveQuorums> DeriveActiveQuorums(gsl::not_null<const CBlockIndex*> pindex) const
+    std::optional<ActiveQuorums> DeriveActiveQuorums(const QcHashesCache& cache,
+                                                     gsl::not_null<const CBlockIndex*> pindex) const
         EXCLUSIVE_LOCKS_REQUIRED(m_qc_hashes_cache_mutex);
 
     bool GetCommitmentsFromBlock(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex, std::multimap<Consensus::LLMQType, CFinalCommitment>& ret, BlockValidationState& state) const

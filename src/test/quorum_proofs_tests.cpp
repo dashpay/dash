@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 The Dash Core developers
 // Distributed under the MIT software license, see the accompanying file COPYING.
-#include <boost/test/unit_test.hpp>
 #include <algorithm>
+#include <boost/test/unit_test.hpp>
 #include <chainlock/clsig.h>
 #include <chainparamsbase.h>
 #include <consensus/merkle.h>
@@ -345,6 +345,9 @@ BOOST_FIXTURE_TEST_CASE(generation_retries_retired_checkpoint_signer, QuorumProo
     BOOST_CHECK_THROW(Generate(0), UniValue);
     WITH_LOCK(cs_main, chain.SetTip(*tip));
 
+    const auto normal_set{builder.ActiveCommitments(checkpoint)};
+    BOOST_CHECK(!normal_set.empty());
+
     // Missing history is a hard error, not a reason to skip to another target.
     // A state read once is memoized by block hash, so start from a cold cache.
     llmq::ClearProofStateCacheForTesting();
@@ -352,6 +355,22 @@ BOOST_FIXTURE_TEST_CASE(generation_retries_retired_checkpoint_signer, QuorumProo
     BOOST_CHECK_EXCEPTION(Generate(checkpoint_height + 1), UniValue, [](const UniValue& error) {
         return error["message"].get_str().find("historical block unavailable") != std::string::npos;
     });
+
+    // A set is kept only once it matches the block's own quorum root, so a
+    // snapshot view, which has no quorum history at or below its base, is
+    // served the one NORMAL read.
+    CEvoDB& evodb{*m_node.evodb};
+    {
+        LOCK(cs_main);
+        BOOST_REQUIRE(evodb.CreateSnapshotGeneration(chain.Tip()->GetBlockHash(), chain.Tip()->nHeight));
+        BOOST_REQUIRE(evodb.PublishSnapshotGeneration(std::nullopt));
+    }
+    {
+        LOCK(cs_main);
+        const auto snapshot_reads{evodb.BeginTransaction(EvoDbIdentity::SNAPSHOT)};
+        BOOST_CHECK(::SerializeHash(builder.ActiveCommitments(checkpoint)) == ::SerializeHash(normal_set));
+    }
+    BOOST_REQUIRE(WITH_LOCK(cs_main, return evodb.AbandonSnapshotGeneration()));
 }
 BOOST_FIXTURE_TEST_CASE(rotating_commitment_scan_resumes_below_cached_cycles, QuorumProofGenerationSetup)
 {

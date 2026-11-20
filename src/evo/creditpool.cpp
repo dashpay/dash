@@ -157,8 +157,9 @@ std::optional<CCreditPool> CCreditPoolManager::GetFromCache(const CBlockIndex& b
     if (!DeploymentActiveAt(block_index, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_V20)) return CCreditPool{};
 
     const uint256 block_hash = block_index.GetBlockHash();
+    const EvoViewToken view{evoDb.CurrentView()};
     CCreditPool pool;
-    if (WITH_LOCK(cache_mutex, return creditPoolCache.get(block_hash, pool))) {
+    if (WITH_LOCK(cache_mutex, return creditPoolCache.For(view).get(block_hash, pool))) {
         // The pool may have been constructed, and cached, outside a block-scoped transaction
         // (mempool acceptance, template creation, RPC), where its snapshot cannot be written.
         // Persist it from the first transaction-scoped lookup instead, or the snapshot would be
@@ -169,7 +170,7 @@ std::optional<CCreditPool> CCreditPoolManager::GetFromCache(const CBlockIndex& b
     if (block_index.nHeight % DISK_SNAPSHOT_PERIOD == 0) {
         if (evoDb.Read(std::make_pair(DB_CREDITPOOL_SNAPSHOT, block_hash), pool)) {
             LOCK(cache_mutex);
-            creditPoolCache.insert(block_hash, pool);
+            creditPoolCache.For(view).insert(block_hash, pool);
             return pool;
         }
     }
@@ -196,14 +197,16 @@ void CCreditPoolManager::MaybeWriteSnapshot(const uint256& block_hash, int heigh
     }
 }
 
-void CCreditPoolManager::AddToCache(const uint256& block_hash, int height, const CCreditPool& pool)
+void CCreditPoolManager::AddToCache(const EvoViewToken& view, const uint256& block_hash, int height,
+                                    const CCreditPool& pool)
 {
     MaybeWriteSnapshot(block_hash, height, pool);
     LOCK(cache_mutex);
-    creditPoolCache.insert(block_hash, pool);
+    creditPoolCache.For(view).insert(block_hash, pool);
 }
 
-CCreditPool CCreditPoolManager::ConstructCreditPool(const gsl::not_null<const CBlockIndex*> block_index, CCreditPool prev)
+CCreditPool CCreditPoolManager::ConstructCreditPool(const EvoViewToken& view,
+                                                    const gsl::not_null<const CBlockIndex*> block_index, CCreditPool prev)
 {
     std::optional<CreditPoolDataPerBlock> opt_block_data = GetCreditDataFromBlock(block_index, m_chainman.m_blockman, m_chainman.GetConsensus());
     if (!opt_block_data) {
@@ -217,7 +220,7 @@ CCreditPool CCreditPoolManager::ConstructCreditPool(const gsl::not_null<const CB
                 strprintf("Failed to create CreditPool but asset unlock transactions already mined"));
         }
         CCreditPool emptyPool;
-        AddToCache(block_index->GetBlockHash(), block_index->nHeight, emptyPool);
+        AddToCache(view, block_index->GetBlockHash(), block_index->nHeight, emptyPool);
         return emptyPool;
     }
     const CreditPoolDataPerBlock& blockData{*opt_block_data};
@@ -274,7 +277,7 @@ CCreditPool CCreditPoolManager::ConstructCreditPool(const gsl::not_null<const CB
     }
 
     CCreditPool pool{blockData.credit_pool, currentLimit, latelyUnlocked, indexes};
-    AddToCache(block_index->GetBlockHash(), block_index->nHeight, pool);
+    AddToCache(view, block_index->GetBlockHash(), block_index->nHeight, pool);
     return pool;
 
 }
@@ -290,6 +293,7 @@ CCreditPool CCreditPoolManager::GetCreditPool(const CBlockIndex* block_index)
 {
     std::stack<gsl::not_null<const CBlockIndex*>> to_calculate;
 
+    const EvoViewToken view{evoDb.CurrentView()};
     std::optional<CCreditPool> poolTmp;
     while (block_index != nullptr && !(poolTmp = GetFromCache(*block_index)).has_value()) {
         // Not emplace: gsl::not_null captures the caller's source_location as a
@@ -301,7 +305,7 @@ CCreditPool CCreditPoolManager::GetCreditPool(const CBlockIndex* block_index)
     }
     if (block_index == nullptr) poolTmp = CCreditPool{};
     while (!to_calculate.empty()) {
-        poolTmp = ConstructCreditPool(to_calculate.top(), *poolTmp);
+        poolTmp = ConstructCreditPool(view, to_calculate.top(), *poolTmp);
         to_calculate.pop();
     }
     return *poolTmp;
@@ -311,6 +315,7 @@ CCreditPoolManager::CCreditPoolManager(CEvoDB& _evoDb, const ChainstateManager& 
     evoDb{_evoDb},
     m_chainman{chainman}
 {
+    creditPoolCache.SetOwner(_evoDb);
 }
 
 CCreditPoolManager::~CCreditPoolManager() = default;

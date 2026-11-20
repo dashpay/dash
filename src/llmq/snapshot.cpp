@@ -83,7 +83,7 @@ namespace llmq {
 bool CQuorumSnapshotManager::IsCarriedOnly(const CBlockIndex* pindex) const
 {
     const EvoViewToken view{m_evoDb.CurrentView()};
-    return view.identity == EvoDbIdentity::SNAPSHOT && pindex->nHeight <= view.base_height;
+    return view.AtOrBelowSnapshotBase(pindex->nHeight);
 }
 
 bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotManager& qsnapman,
@@ -304,8 +304,9 @@ std::vector<CycleData*> CQuorumRotationInfo::GetCycles()
 
 CQuorumSnapshotManager::CQuorumSnapshotManager(CEvoDB& evoDb) :
     m_evoDb{evoDb},
-    quorumSnapshotCache{32}
+    quorumSnapshotCache{[] { return Uint256LruHashMap<CQuorumSnapshot>{32}; }}
 {
+    quorumSnapshotCache.SetOwner(evoDb);
 }
 
 CQuorumSnapshotManager::~CQuorumSnapshotManager() = default;
@@ -315,28 +316,31 @@ std::optional<CQuorumSnapshot> CQuorumSnapshotManager::GetSnapshotForBlock(const
     CQuorumSnapshot snapshot = {};
 
     auto snapshotHash = ::SerializeHash(std::make_pair(llmqType, pindex->GetBlockHash()));
+    const EvoViewToken view{m_evoDb.CurrentView()};
 
     LOCK(snapshotCacheCs);
     // try using cache before reading from disk
-    if (quorumSnapshotCache.get(snapshotHash, snapshot)) {
+    if (quorumSnapshotCache.For(view).get(snapshotHash, snapshot)) {
         return snapshot;
     }
     if (m_evoDb.Read(std::make_pair(DB_QUORUM_SNAPSHOT, snapshotHash), snapshot)) {
-        quorumSnapshotCache.insert(snapshotHash, snapshot);
+        quorumSnapshotCache.For(view).insert(snapshotHash, snapshot);
         return snapshot;
     }
 
     return std::nullopt;
 }
 
-void CQuorumSnapshotManager::StoreSnapshotForBlock(const Consensus::LLMQType llmqType, const CBlockIndex* pindex, const CQuorumSnapshot& snapshot)
+void CQuorumSnapshotManager::StoreSnapshotForBlock(const EvoViewToken& view, const Consensus::LLMQType llmqType,
+                                                   const CBlockIndex* pindex, const CQuorumSnapshot& snapshot)
 {
     auto snapshotHash = ::SerializeHash(std::make_pair(llmqType, pindex->GetBlockHash()));
     const auto key{std::make_pair(DB_QUORUM_SNAPSHOT, snapshotHash)};
 
     AssertLockNotHeld(m_evoDb.cs);
-    const EvoViewToken view{m_evoDb.CurrentView()};
-    if (view.identity == EvoDbIdentity::SNAPSHOT && pindex->nHeight <= view.base_height) {
+    // The checks below read in the current view, which is no longer `view`.
+    if (m_evoDb.IsOvertaken(view)) return;
+    if (view.AtOrBelowSnapshotBase(pindex->nHeight)) {
         // At or below the snapshot base the snapshot view holds only carried
         // state. A carried quarter must match the one just computed from
         // complete inputs. An uncarried one is a reconstruction output, never a
@@ -351,7 +355,7 @@ void CQuorumSnapshotManager::StoreSnapshotForBlock(const Consensus::LLMQType llm
     }
 
     LOCK(snapshotCacheCs);
-    m_evoDb.WriteImmediate(key, snapshot);
-    quorumSnapshotCache.insert(snapshotHash, snapshot);
+    if (!m_evoDb.WriteImmediate(view, key, snapshot)) return;
+    quorumSnapshotCache.For(view).insert(snapshotHash, snapshot);
 }
 } // namespace llmq
