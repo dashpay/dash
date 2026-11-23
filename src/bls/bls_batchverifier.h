@@ -31,7 +31,7 @@ class CBLSBatchVerifier
 {
 private:
     struct Message {
-        MessageId msgId;
+        MessageId msgId{};
         uint256 msgHash;
         CBLSSignature sig;
         CBLSPublicKey pubKey;
