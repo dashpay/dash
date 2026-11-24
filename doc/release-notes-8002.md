@@ -6,5 +6,17 @@ Wallet
   mobile wallets derive from the same recovery phrase, so that phrase is the
   only backup an operator needs. Each call issues the next key; `getoperatorkey
   <index>` returns a key issued earlier. A wallet restored from the phrase
-  skips indexes whose key is in the masternode list at the chain tip. Requires
-  an unlocked descriptor wallet with a mnemonic. (#8002)
+  skips indexes whose key is in the masternode list at the chain tip, and a
+  rescan moves past every key it sees assigned by a ProRegTx, ProUpRegTx or
+  ProUpSharedRegTx, so keys rotated away earlier are not issued again. A wallet
+  starts following its operator keys when a recovery phrase is restored into it
+  or at its first `getnewoperatorkey` call; from then on its rescans inspect
+  full blocks instead of block filters. A pruned node cannot rescan the blocks
+  it has discarded, so issuing on a pruned node returns a warning. No key is
+  issued while a rescan is running. After restoring a wallet whose recovery
+  phrase was used before, complete a `rescanblockchain` before the first
+  `getnewoperatorkey` call; if that rescan fails or is aborted, run it again
+  first. A locked wallet recognizes the next 1000 keys only, and the list is
+  refilled at unlock: a recovery phrase with more operator keys than that needs
+  a second rescan after unlocking. Requires an unlocked descriptor wallet with
+  a mnemonic. (#8002)

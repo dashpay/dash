@@ -2518,6 +2518,13 @@ static RPCResult OperatorKeyResult()
                          {RPCResult::Type::STR_HEX, "secret", "BLS secret key"},
                          {RPCResult::Type::STR_HEX, "public", "BLS public key"},
                          {RPCResult::Type::STR, "scheme", "BLS scheme, always basic (use bls fromsecret for legacy)"},
+                         {RPCResult::Type::ARR,
+                          "warnings",
+                          /*optional=*/true,
+                          "Why the key may have been used before",
+                          {
+                              {RPCResult::Type::STR, "", ""},
+                          }},
                      }};
 }
 
@@ -2539,7 +2546,8 @@ static RPCHelpMan getnewoperatorkey()
         "derived from the wallet mnemonic and the wallet records that it was issued.\n"
         "Keys follow m/9'/coin'/3'/3'/index with the BLS HD scheme of the DashPay mobile wallets, so restoring\n"
         "the mnemonic anywhere reproduces the same keys in the same order. Indexes whose key is in the masternode\n"
-        "list at the chain tip are skipped.\n"
+        "list at the chain tip are skipped. A key that was assigned and rotated away is skipped only if a rescan\n"
+        "has seen it: run rescanblockchain first in a wallet restored from a mnemonic that was used before.\n"
         "Use getoperatorkey to read a key issued earlier.\n" +
             HELP_REQUIRING_PASSPHRASE,
         {},
@@ -2560,6 +2568,11 @@ static RPCHelpMan getnewoperatorkey()
             PlatformKeyStatus status;
             {
                 LOCK(wallet->cs_wallet);
+                // A rescan in progress may not have reached the assignment of the key this call would issue.
+                if (wallet->IsScanning()) {
+                    throw JSONRPCError(RPC_WALLET_ERROR,
+                                       "Wallet is currently rescanning. Abort existing rescan or wait.");
+                }
                 status = wallet->IssueOperatorKey(
                     [&mn_list](const CBLSPublicKey& pubkey) {
                         return mn_list.HasOperatorKeyUnderAnyScheme(pubkey, /*self=*/uint256{});
@@ -2568,7 +2581,16 @@ static RPCHelpMan getnewoperatorkey()
             }
             if (status != PlatformKeyStatus::SUCCESS) ThrowOperatorKeyError(status, index);
 
-            return OperatorKeyToJSON(index, secret);
+            UniValue ret{OperatorKeyToJSON(index, secret)};
+            if (wallet->chain().havePruned()) {
+                UniValue warnings(UniValue::VARR);
+                warnings.push_back(
+                    "This node is pruned, so provider transactions in pruned blocks were not scanned: a key "
+                    "rotated away before this wallet was restored may be issued again. Issue the key on a "
+                    "node with full blocks or rotate the operator key after registering.");
+                PushWarnings(warnings, ret);
+            }
+            return ret;
         },
     };
 }
