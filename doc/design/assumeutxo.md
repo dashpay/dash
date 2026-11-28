@@ -20,8 +20,10 @@ until a restart has promoted it.
 
 A pruned node cannot load a snapshot, and a node does not start with `-prune`
 while it has a snapshot chainstate, validated or not, until a restart has
-promoted it. It's possible to delete the snapshot file as soon as
-`loadtxoutset` finishes.
+promoted it. The same holds for `-addressindex`, `-spentindex`, `-timestampindex`
+and `-masternodeblsprivkey`. A `-reindex` or `-reindex-chainstate` discards the
+snapshot chainstate, so it starts with any of these options. It's possible to
+delete the snapshot file as soon as `loadtxoutset` finishes.
 
 As the background sync continues there will be temporarily two chainstate
 directories, each multiple gigabytes in size (likely growing larger than the
