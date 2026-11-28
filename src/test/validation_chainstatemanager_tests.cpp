@@ -13,6 +13,8 @@
 #include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
 #include <evo/mnhftx.h>
+#include <evo/netinfo.h>
+#include <evo/providertx.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
 #include <governance/superblock.h>
@@ -37,6 +39,7 @@
 #include <test/util/net.h>
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
+#include <test/util/txmempool.h>
 #include <test/util/validation.h>
 #include <uint256.h>
 #include <util/time.h>
@@ -821,6 +824,45 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_rejection_after_disconnect, EvoStallTe
     BOOST_CHECK_EQUAL(m_node.exit_status.load(), EXIT_FAILURE);
     BOOST_CHECK_EQUAL(&chainman.ActiveChainstate(), &m_background_cs);
     m_node.kernel->interrupt.reset();
+}
+
+//! A reorg revalidates a provider transaction at the new tip. When the
+//! snapshot view cannot provide the state to check it, the transaction leaves
+//! the mempool and the reorg goes on.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_reorg_removes_unrevalidatable_provider_tx, EvoStallTestSetup)
+{
+    // The tip is above the base and outside every regtest LLMQ mining window.
+    do {
+        mineBlocks(1);
+    } while (WITH_LOCK(::cs_main, return (m_snapshot_cs.m_chain.Height() + 1) % 24) < 22);
+    CBlockIndex* snapshot_tip{SnapshotTip()};
+
+    CMutableTransaction update;
+    update.nVersion = CTransaction::SPECIAL_VERSION;
+    update.nType = TRANSACTION_PROVIDER_UPDATE_SERVICE;
+    CProUpServTx payload;
+    payload.proTxHash = GetRandHash();
+    payload.netInfo = NetInfoInterface::MakeNetInfo(payload.nVersion);
+    BOOST_REQUIRE_EQUAL(payload.netInfo->AddEntry(NetInfoPurpose::CORE_P2P,
+                                                  strprintf("1.1.1.1:%d", Params().GetDefaultPort())),
+                        NetInfoStatus::Success);
+    SetTxPayload(update, payload);
+    update.vin.emplace_back(GetRandHash(), 0);
+    update.vout.emplace_back(COIN, CScript{} << OP_TRUE);
+    const CTransactionRef update_ref{MakeTransactionRef(update)};
+    CTxMemPool& mempool{*Assert(m_snapshot_cs.GetMempool())};
+    {
+        LOCK2(::cs_main, mempool.cs);
+        mempool.addUnchecked(TestMemPoolEntryHelper{}.FromTx(update_ref));
+    }
+
+    // With DIP3 counted from genesis, checking it needs the masternode list at
+    // the base, which the snapshot view does not hold.
+    ScopedDIP3FromGenesis dip3_active;
+    BlockValidationState state;
+    BOOST_CHECK(m_snapshot_cs.InvalidateBlock(state, snapshot_tip));
+    BOOST_CHECK_EQUAL(SnapshotTip(), snapshot_tip->pprev);
+    BOOST_CHECK(!WITH_LOCK(mempool.cs, return mempool.exists(update_ref->GetHash())));
 }
 
 //! A historical block body this node does not have is local state, not

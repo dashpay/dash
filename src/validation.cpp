@@ -423,7 +423,7 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // Predicate to use for filtering transactions in removeForReorg.
     // Checks whether the transaction is still final and, if it spends a coinbase output, mature.
     // A provider transaction must also still pass CheckSpecialTx() at the tip, as the reorg may have
-    // changed the masternode list under it.
+    // changed the masternode list under it; one this node's Evo state cannot check there is removed too.
     // Also updates valid entries' cached LockPoints if needed.
     // If false, the tx is still valid and its lockpoints are updated.
     // If true, the tx would be invalid in the next block; remove this entry and all of its descendants.
@@ -439,8 +439,17 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
             TxValidationState state;
-            if (!m_special_tx.CheckSpecialTx(tx, tip, GetSpecialTxRules(tip, m_chainman), CoinsTip(),
-                                             /*check_sigs=*/true, state)) {
+            try {
+                if (!m_special_tx.CheckSpecialTx(tx, tip, GetSpecialTxRules(tip, m_chainman), CoinsTip(),
+                                                 /*check_sigs=*/true, state)) {
+                    return true;
+                }
+            } catch (const evo::LocalStateError& e) {
+                // This node cannot check it against its own Evo state at the
+                // new tip. It is not kept unchecked, and its sender is not to
+                // blame.
+                LogPrint(BCLog::MEMPOOL, "MaybeUpdateMempoolForReorg: removing provider tx %s it cannot revalidate: %s\n",
+                         tx.GetHash().ToString(), e.what());
                 return true;
             }
         }
