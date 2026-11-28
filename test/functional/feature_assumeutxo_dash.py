@@ -28,12 +28,16 @@ three positions in the rotation cycle, one of them inside the mining window:
   refuses to start as a masternode, and connects that block once a restart
   has promoted the snapshot.
 
+Before the first dump, node 0 restarts after a block that registers and
+removes a masternode, so it numbers masternodes differently from every other
+node: its dumps still match theirs, and node A still completes and promotes.
+
 A masternode, a node watching quorums and a pruned node do not load a
 snapshot, nor start while a snapshot chainstate is in use unless a reindex
-discards it, and -assumeutxodata is regtest-only. A node with the address, spent and timestamp
-indexes loads one and, after background validation, answers as a node that
-synced normally. Its governance waits until its collateral index follows the
-active chainstate.
+discards it, and -assumeutxodata is regtest-only. A node with the address,
+spent and timestamp indexes loads one and, after background validation,
+answers as a node that synced normally. Its governance waits until its
+collateral index follows the active chainstate.
 """
 
 import hashlib
@@ -69,13 +73,14 @@ from test_framework.messages import (
     uint256_from_str,
 )
 from test_framework.p2p import P2PInterface
-from test_framework.test_framework import DashTestFramework, SPORK_KEY
+from test_framework.test_framework import DashTestFramework, MasternodeInfo, SPORK_KEY
 from test_framework.test_node import ErrorMatch
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
     force_finish_mnsync,
     initialize_datadir,
+    p2p_port,
     write_config,
 )
 from test_framework.wallet_util import generate_keypair
@@ -177,6 +182,7 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         # Platform quorums, which sign withdrawals, have only EvoNodes as members.
         for _ in range(2):
             self.dynamically_add_masternode(evo=True)
+        self.diverge_mn_numbering()
 
         first = self.cycle_of(self.mine_cycle_quorum()[0]["height"])
         # Signed now, mined only above node A's base, by when its quorum is
@@ -258,6 +264,32 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         self.test_index_snapshot_node()
 
     # Chain building ---------------------------------------------------------
+
+    def diverge_mn_numbering(self):
+        """Mine a ProRegTx together with the spend of its collateral, then
+        restart node 0. The block advances the registration counter, but no
+        list diff records the masternode, so node 0 rebuilds its tip list from
+        the diffs with a counter one lower than the other nodes keep."""
+        self.log.info("Node 0 numbers masternodes differently from the other nodes")
+        node = self.nodes[0]
+        mn = MasternodeInfo(evo=False, legacy=False)
+        mn.generate_addresses(node)
+        mn.set_params(nodePort=p2p_port(len(self.nodes) + 10))
+        node.sendtoaddress(mn.fundsAddr, mn.get_collateral_value() + 1)
+        self.generate(node, 1)
+        protx = mn.register_fund(node, submit=True)
+        spend = node.createrawtransaction([{"txid": protx, "vout": mn.get_collateral_vout(node, protx)}],
+                                          {node.getnewaddress(): mn.get_collateral_value() - Decimal("0.001")})
+        spend = node.sendrawtransaction(node.signrawtransactionwithwallet(spend)["hex"])
+        count = node.masternode("count")["total"]
+        # With ChainLocks on, a transaction without a lock is mined once it is 10 minutes old.
+        self.bump_mocktime(11 * 60)
+        block = self.generate(node, 1)[0]
+        assert {protx, spend} <= set(node.getblock(block)["tx"])
+        assert_equal(node.masternode("count")["total"], count)
+        self.restart_node(0)
+        for i in range(1, len(self.nodes)):
+            self.connect_nodes(0, i)
 
     def cycle_of(self, height):
         return height - height % CYCLE
@@ -735,6 +767,19 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         self.sync_from_blocks(idx)
         assert_equal(importer.getdeploymentinfo(), node.getdeploymentinfo())
 
+        self.log.info("The promoted masternode lists above the base extend the validated ones below it")
+
+        def listdiff(n, start, end):
+            # Each node orders the updates by its own internal ids.
+            diff = n.protx("listdiff", start, end)
+            diff["updatedMNs"] = {k: v for update in diff["updatedMNs"] for k, v in update.items()}
+            return diff
+
+        tip_height = node.getblockcount()
+        for start, end in [(base - 1, base + 1), (base - 1, tip_height), (base + 1, tip_height)]:
+            assert_equal(listdiff(importer, start, end), listdiff(node, start, end))
+            assert_equal(importer.protx("diff", start, end), node.protx("diff", start, end))
+
 
     # Nodes that refuse a snapshot, and a node with indexes -------------------
 
@@ -950,7 +995,6 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
             match=ErrorMatch.PARTIAL_REGEX)
         rmtree(snapshot_dir)
         self.start_masternode(mn)
-
 
 
 if __name__ == "__main__":
