@@ -112,9 +112,11 @@ static bool RecoverSnapshotCleanup(CEvoDB& evodb, const fs::path& data_dir, bool
         // journaled cleanup may promote; anything else is an interrupted
         // invalid-snapshot cleanup.
         if (journal) {
-            // Only a rejection of the journaled snapshot that could not be
-            // saved sets its directory aside, and it must never be promoted.
-            if (fs::exists(invalid)) {
+            // The swap keeps the background directory until the promotion
+            // completes. Without it, the snapshot directory is gone because
+            // the journaled snapshot was rejected, and it must never be
+            // promoted. An _INVALID directory may be an earlier snapshot's.
+            if (!fs::exists(to_delete)) {
                 error = _("Interrupted snapshot cleanup found a snapshot journaled for promotion that was rejected. "
                           "Restart with -reindex-chainstate.");
                 return false;

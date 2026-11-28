@@ -2772,6 +2772,9 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_completed_sw
     BOOST_REQUIRE(m_node.evodb->PrepareSnapshotPromotion(snapshot_tip));
     fs::rename(data_dir / "chainstate", data_dir / "chainstate_todelete");
     fs::rename(data_dir / "chainstate_snapshot", data_dir / "chainstate");
+    // An earlier snapshot's rejection left its directory behind.
+    const fs::path earlier_invalid{data_dir / "chainstate_snapshot_INVALID"};
+    BOOST_REQUIRE(fs::create_directories(earlier_invalid / "earlier"));
 
     // The swap is not promoted while the generation's height disagrees with
     // its base block.
@@ -2797,6 +2800,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_completed_sw
     this->LoadVerifyActivateChainstate();
     BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::NORMAL, snapshot_tip));
     BOOST_CHECK(!m_node.evodb->HasDualChainstateMarker());
+    BOOST_CHECK(fs::exists(earlier_invalid / "earlier"));
 
     // A restart of the already-promoted state is an idempotent no-op.
     this->SimulateNodeRestart();
