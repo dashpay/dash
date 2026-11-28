@@ -11,9 +11,6 @@
 # loaded. We see the background validation chainstate removed after validation
 # completes.
 #
-# loadtxoutset and getchainstates are available on regtest only, so the client
-# needs a build that allows them on the network the server syncs.
-#
 # The shellcheck rule SC2086 (quoted variables) disablements are necessary
 # since this rule needs to be violated in order to get dashd to pick up on
 # $EARLY_IBD_FLAGS for the script to work.

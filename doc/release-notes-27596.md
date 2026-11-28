@@ -16,6 +16,3 @@ Meanwhile, the original chainstate will complete the initial block download proc
 the background, eventually validating up to the block that the snapshot is based upon.
 
 `getchainstates` has been added to aid in monitoring the assumeutxo sync process.
-
-Both are hidden and available on regtest only, as no other network has an
-assumeutxo snapshot yet.
