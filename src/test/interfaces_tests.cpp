@@ -19,12 +19,10 @@
 #include <llmq/commitment.h>
 #include <llmq/context.h>
 #include <llmq/params.h>
-#include <logging.h>
 #include <node/protocol_version.h>
 #include <script/solver.h>
 #include <spork.h>
 #include <streams.h>
-#include <sync.h>
 #include <test/util/llmq_tests.h>
 #include <test/util/setup_common.h>
 #include <tinyformat.h>
@@ -109,7 +107,6 @@ BOOST_AUTO_TEST_CASE(providerTxCapabilities)
 {
     auto node{interfaces::MakeNode(m_node)};
     const auto capabilities{node->evo().getProviderTxCapabilities().value()};
-    const ActiveEvoViewScope turn{m_node.evodb.get()};
     const uint16_t expected_version{
         WITH_LOCK(::cs_main, return DeploymentToProtxVersion(Assert(m_node.chainman)->ActiveChain().Tip(),
                                                              *Assert(m_node.chainman)))};
@@ -162,7 +159,7 @@ BOOST_AUTO_TEST_CASE(evo_state_unavailable_is_contained)
     auto node{interfaces::MakeNode(m_node)};
     CEvoDB& evodb{*Assert(m_node.evodb)};
     const CBlockIndex* tip{WITH_LOCK(::cs_main, return Assert(m_node.chainman)->ActiveChain().Tip())};
-    NotifyMNListTip(*Assert(m_node.dmnman), tip);
+    Assert(m_node.dmnman)->UpdatedBlockTip(tip);
     auto& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
     // A failed check must not leave DIP3 counted from genesis for later tests.
     struct Dip3HeightRestore {
@@ -261,15 +258,15 @@ BOOST_AUTO_TEST_CASE(evo_state_unavailable_is_contained)
     SetMiscWarning(Untranslated(""));
 }
 
-// Every interfaces call that reads Evo state binds the view it serves: called
-// from a thread that binds nothing, under -checkevobinding, none of them fails
-// with, or reports, an unbound access, with one view or with two.
-BOOST_AUTO_TEST_CASE(evo_reads_bind_from_an_unbound_thread)
+// Every interfaces call that reads Evo state reads the active view from any
+// thread: called from a thread of its own, none of them fails, with one view or
+// with two.
+BOOST_AUTO_TEST_CASE(evo_reads_from_another_thread_do_not_fail)
 {
     auto node{interfaces::MakeNode(m_node)};
     CEvoDB& evodb{*Assert(m_node.evodb)};
     const CBlockIndex* tip{WITH_LOCK(::cs_main, return Assert(m_node.chainman)->ActiveChain().Tip())};
-    NotifyMNListTip(*Assert(m_node.dmnman), tip);
+    Assert(m_node.dmnman)->UpdatedBlockTip(tip);
     m_node.govman = std::make_unique<CGovernanceManager>(m_args.GetDataDirNet(), *m_node.mn_metaman, *m_node.chainman,
                                                          *m_node.sbman, *m_node.dmnman, *m_node.mn_sync,
                                                          /*collateral=*/nullptr);
@@ -286,12 +283,6 @@ BOOST_AUTO_TEST_CASE(evo_reads_bind_from_an_unbound_thread)
                                               /*quorum_height=*/tip->nHeight - 1);
         db_tx->Commit();
     }
-
-    Mutex log_mutex;
-    std::vector<std::string> unbound_logged;
-    const auto log_callback{LogInstance().PushBackCallback([&](const std::string& line) {
-        if (line.find("unbound Evo access") != std::string::npos) WITH_LOCK(log_mutex, unbound_logged.push_back(line));
-    })};
 
     // Returns the calls that threw, and, with `expect_state`, those that
     // reported the Evo state unavailable.
@@ -352,8 +343,6 @@ BOOST_AUTO_TEST_CASE(evo_reads_bind_from_an_unbound_thread)
     // unavailable; none may fail.
     for (const auto& failure : sweep(/*expect_state=*/false)) BOOST_ERROR("dual views: " + failure);
 
-    LogInstance().DeleteCallback(log_callback);
-    for (const auto& line : WITH_LOCK(log_mutex, return unbound_logged)) BOOST_ERROR("unbound access: " + line);
     SetMiscWarning(Untranslated(""));
 }
 

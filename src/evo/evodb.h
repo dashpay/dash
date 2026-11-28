@@ -353,10 +353,7 @@ public:
     CEvoDB() = delete;
     CEvoDB(const CEvoDB&) = delete;
     CEvoDB& operator=(const CEvoDB&) = delete;
-    //! With `check_binding` (-checkevobinding), an access that no transaction
-    //! or scope binds raises EvoViewBindingError even while only one view
-    //! exists, as it always does during dual-chainstate operation.
-    explicit CEvoDB(const util::DbWrapperParams& db_params, bool check_binding = false);
+    explicit CEvoDB(const util::DbWrapperParams& db_params);
     ~CEvoDB();
 
     std::unique_ptr<CEvoDBScopedCommitter> BeginTransaction(EvoDbIdentity identity = EvoDbIdentity::NORMAL)
@@ -409,8 +406,12 @@ public:
     //! The view this thread's Evo accesses resolve to: its open transaction,
     //! else the default identity.
     EvoViewToken CurrentView() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    //! Whether this thread's accesses currently resolve to exactly `view`.
-    bool IsCurrentView(const EvoViewToken& view) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    //! Whether this thread holds a transaction of `identity` open.
+    bool HoldsTransaction(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(!cs)
+    {
+        LOCK(cs);
+        return HoldsTransaction() && *active_transaction == identity;
+    }
     //! The current view of a chainstate with the given identity.
     EvoViewToken ViewFor(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
     //! Whether this thread's accesses resolve to the active chainstate's view.
@@ -706,7 +707,6 @@ private:
 
     static inline std::atomic<uint64_t> g_view_cache_epoch{0};
     std::atomic<bool> m_has_live_generation{false};
-    const bool m_check_binding;
 
     //! The live generation the SNAPSHOT identity reads and writes.
     std::optional<EvoGenerationRecord> m_snapshot_generation GUARDED_BY(cs);

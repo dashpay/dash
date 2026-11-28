@@ -1950,9 +1950,9 @@ Chainstate::Chainstate(CTxMemPool* mempool,
 
 EvoViewToken Chainstate::EvoView() const { return m_evoDb.ViewFor(EvoDbIdentity()); }
 
-bool Chainstate::IsEvoViewBound() const { return m_evoDb.IsCurrentView(EvoView()); }
+bool Chainstate::HoldsEvoTransaction() const { return m_evoDb.HoldsTransaction(EvoDbIdentity()); }
 
-bool IsEvoViewBound(const Chainstate& chainstate) { return chainstate.IsEvoViewBound(); }
+bool HoldsEvoTransaction(const Chainstate& chainstate) { return chainstate.HoldsEvoTransaction(); }
 
 std::string Chainstate::EvoDbInconsistencyMessage()
 {

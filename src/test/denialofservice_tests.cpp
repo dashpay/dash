@@ -68,17 +68,13 @@ BOOST_AUTO_TEST_CASE(outbound_slow_chain_eviction)
                      ConnectionType::OUTBOUND_FULL_RELAY,
                      /*inbound_onion=*/false};
 
-    {
-        // As the message handler binds a peer's turn.
-        const ActiveEvoViewScope turn{m_node.evodb.get()};
-        connman.Handshake(
-            /*node=*/dummyNode1,
-            /*successfully_connected=*/true,
-            /*remote_services=*/ServiceFlags(NODE_NETWORK),
-            /*local_services=*/ServiceFlags(NODE_NETWORK),
-            /*version=*/PROTOCOL_VERSION,
-            /*relay_txs=*/true);
-    }
+    connman.Handshake(
+        /*node=*/dummyNode1,
+        /*successfully_connected=*/true,
+        /*remote_services=*/ServiceFlags(NODE_NETWORK),
+        /*local_services=*/ServiceFlags(NODE_NETWORK),
+        /*version=*/PROTOCOL_VERSION,
+        /*relay_txs=*/true);
 
     // This test requires that we have a chain with non-zero work.
     {

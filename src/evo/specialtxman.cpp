@@ -912,8 +912,8 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 {
     AssertLockHeld(::cs_main);
 
-    if (!IsEvoViewBound(chainstate)) {
-        throw EvoViewBindingError(strprintf("%s: not bound to the chainstate's Evo view", __func__));
+    if (!HoldsEvoTransaction(chainstate)) {
+        throw EvoViewBindingError(strprintf("%s: outside the chainstate's Evo transaction", __func__));
     }
 
     try {
@@ -1117,8 +1117,8 @@ bool CSpecialTxProcessor::UndoSpecialTxsInBlock(const Chainstate& chainstate, co
                                                 const CBlockIndex* pindex, MNListUpdates& updatesRet)
 {
     AssertLockHeld(::cs_main);
-    if (!IsEvoViewBound(chainstate)) {
-        throw EvoViewBindingError(strprintf("%s: not bound to the chainstate's Evo view", __func__));
+    if (!HoldsEvoTransaction(chainstate)) {
+        throw EvoViewBindingError(strprintf("%s: outside the chainstate's Evo transaction", __func__));
     }
 
     try {

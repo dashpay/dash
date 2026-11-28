@@ -798,7 +798,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_evo_state_past_dip3, Snapshot
     CCreditPool snapshot_pool;
     {
         LOCK(::cs_main);
-        EvoViewScope snapshot_view{evodb.ViewFor(EvoDbIdentity::SNAPSHOT)};
         CDeterministicMNListDiff diff;
         CDeterministicMNList list;
         BOOST_CHECK(evodb.Read(diff_key, diff));
@@ -808,7 +807,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_evo_state_past_dip3, Snapshot
     }
     {
         LOCK(::cs_main);
-        EvoViewScope normal_view{evodb.ViewFor(EvoDbIdentity::NORMAL)};
+        const auto normal_view{evodb.BeginTransaction(EvoDbIdentity::NORMAL)};
         CDeterministicMNListDiff diff;
         CDeterministicMNList list;
         CCreditPool pool;
@@ -858,20 +857,19 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_evo_state_past_dip3, Snapshot
             return chainman->m_versionbitscache.State(tip, chainman->GetConsensus(), Consensus::DEPLOYMENT_V24);
         }};
         {
-            EvoViewScope snapshot_view{evodb.ViewFor(EvoDbIdentity::SNAPSHOT)};
             BOOST_CHECK(m_node.dmnman->GetListForBlock(protx_block).HasMN(chain.protx_hash));
             BOOST_CHECK_EQUAL(cpoolman.GetCreditPool(period_block).locked, tampered_pool.locked);
             BOOST_CHECK(v24_state() == ThresholdState::STARTED);
         }
-        EvoViewScope normal_view{evodb.ViewFor(EvoDbIdentity::NORMAL)};
+        const auto normal_view{evodb.BeginTransaction(EvoDbIdentity::NORMAL)};
         // NORMAL has no MN-list history above the base yet: it cannot use the
         // snapshot's and fails as unavailable.
         BOOST_CHECK_THROW(m_node.dmnman->GetListForBlock(protx_block), BlockDataUnavailableError);
         // EHF signals come only from connecting a block, which NORMAL has not
         // done here, so it can derive neither them nor the credit pool that
-        // depends on them: both are missing, never the snapshot's. Whatever it
-        // derives before that is discarded.
-        const auto discard{evodb.BeginTransaction(EvoDbIdentity::NORMAL)};
+        // depends on them: both are missing, never the snapshot's. The
+        // transaction it reads through discards whatever it derives before
+        // that.
         BOOST_CHECK_THROW(cpoolman.GetCreditPool(period_block), EvoDbMissingStateError);
         BOOST_CHECK_THROW(v24_state(), EvoDbMissingStateError);
     }
@@ -892,7 +890,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_evo_state_past_dip3, Snapshot
     {
         LOCK(::cs_main);
         BOOST_REQUIRE_EQUAL(chainman->ActiveTip()->GetBlockHash(), chain.tip);
-        EvoViewScope normal_view{evodb.ViewFor(EvoDbIdentity::NORMAL)};
+        const auto normal_view{evodb.BeginTransaction(EvoDbIdentity::NORMAL)};
         CDeterministicMNListDiff diff;
         CDeterministicMNList list;
         CCreditPool pool;
@@ -2019,7 +2017,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_init, SnapshotTestSetup)
 
     // The startup tail that follows the block import runs on its own thread:
     // it must announce the restarted tip, warm caches and check EvoDB repair
-    // bound to the active view, not abort on unbound Evo reads.
+    // in the active view without failing.
     {
         class StartupTipReader final : public CValidationInterface
         {
@@ -2039,13 +2037,12 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_init, SnapshotTestSetup)
             CDeterministicMNManager& m_dmnman;
         } tip_reader{*m_node.dmnman};
         RegisterValidationInterface(&tip_reader);
-        BOOST_CHECK(!m_node.evodb->IsBound());
         BOOST_CHECK_NO_THROW(FinishImportedStartup(m_node, m_args, /*skip_evodb_repair_on_reindex=*/false));
         UnregisterValidationInterface(&tip_reader);
         BOOST_CHECK_EQUAL(tip_reader.announced, 1);
     }
 
-    // Active-chain reads through the RPC dispatcher bind the active view.
+    // Active-chain reads through the RPC dispatcher read the active view.
     BOOST_CHECK_NO_THROW(this->CallRPC("getblockchaininfo"));
     UniValue count_params{UniValue::VARR};
     count_params.push_back("count");
@@ -2154,8 +2151,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_mined_commitment_is_chain_aware, Snaps
     auto& qman = *Assert(m_node.llmq_ctx)->qman;
     {
         LOCK(::cs_main);
-        // The seeded record lives in the snapshot view.
-        EvoViewScope snapshot_view{snapshot_chainstate->EvoView()};
+        // The seeded record lives in the snapshot view, the active one.
         BOOST_CHECK(qblockman.HasMinedCommitment(llmq_type, quorum_hash));
         BOOST_CHECK(qblockman.HasMinedCommitment(llmq_type, quorum_hash, snapshot_chainstate->m_chain));
         BOOST_CHECK(!qblockman.HasMinedCommitment(llmq_type, quorum_hash, background_chainstate->m_chain));
@@ -2182,7 +2178,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_mined_commitment_is_chain_aware, Snaps
         CBlock block;
         BOOST_REQUIRE(m_node.chainman->m_blockman.ReadBlockFromDisk(block, *snapshot_mined_block));
         BlockValidationState state;
-        EvoViewScope background_view{background_chainstate->EvoView()};
+        const auto background_tx{m_node.evodb->BeginTransaction(EvoDbIdentity::NORMAL)};
         BOOST_CHECK(qblockman.ProcessBlock(*background_chainstate, block, snapshot_mined_block, state,
                                            /*fJustCheck=*/true, /*fBLSChecks=*/false));
     }
@@ -2596,7 +2592,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_incorrect_base_mn_
     BOOST_CHECK_EQUAL(captured_block, base_index->GetBlockHash());
     BOOST_CHECK_NE(captured_hash, incorrect_hash);
     {
-        EvoViewScope background_view{validation_chainstate->EvoView()};
+        LOCK(::cs_main);
+        const auto background_tx{m_node.evodb->BeginTransaction(EvoDbIdentity::NORMAL)};
         m_node.dmnman->SetListForBlockForTesting(incorrect_base_list);
     }
 
@@ -2706,7 +2703,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_unsaved_rejection_stops_reading_the_sn
 
     BOOST_CHECK(evodb.ActiveView().identity == EvoDbIdentity::NORMAL);
     {
-        const ActiveEvoViewScope turn{&evodb};
         uint8_t value;
         BOOST_CHECK(!evodb.Read(snapshot_only_key, value));
     }
@@ -2728,7 +2724,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_unsaved_rejection_stops_reading_the_sn
     BOOST_CHECK(!fs::exists(discarded));
     {
         // The rejected generation was not promoted either.
-        const ActiveEvoViewScope turn{m_node.evodb.get()};
         uint8_t value;
         BOOST_CHECK(!m_node.evodb->Read(snapshot_only_key, value));
     }

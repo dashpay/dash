@@ -87,9 +87,8 @@ void CEvoDBStore::Iterator::SkipForeign()
     m_it->Seek(after_tag);
 }
 
-CEvoDB::CEvoDB(const util::DbWrapperParams& db_params, bool check_binding) :
-    db{util::MakeDbWrapper({db_params.path / "evodb", db_params.memory, db_params.wipe, /*cache_size=*/64 << 20, db_params.options})},
-    m_check_binding{check_binding}
+CEvoDB::CEvoDB(const util::DbWrapperParams& db_params) :
+    db{util::MakeDbWrapper({db_params.path / "evodb", db_params.memory, db_params.wipe, /*cache_size=*/64 << 20, db_params.options})}
 {
     transaction_contexts.emplace(EvoDbIdentity::NORMAL, std::make_unique<TransactionContext>(*db, DataStream{}));
     ++g_view_cache_epoch;

@@ -163,88 +163,39 @@ BOOST_AUTO_TEST_CASE(own_overlay_tombstone)
     }
 }
 
-BOOST_AUTO_TEST_CASE(unbound_access_requires_a_single_view)
+BOOST_AUTO_TEST_CASE(transaction_less_access_uses_default_identity)
 {
     LOCK(::cs_main);
     CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_default_identity", .memory = true, .wipe = true}};
     const auto key = PayloadKey(7);
-
-    // With a single view, transaction-less access uses the default identity.
-    WritePayload(db, EvoDbIdentity::NORMAL, 6);
-    Payload value;
-    BOOST_CHECK(db.Read(PayloadKey(6), value));
-
     PublishGeneration(db);
+
     // Committed to the SNAPSHOT overlay but not yet flushed to disk.
     WritePayload(db, EvoDbIdentity::SNAPSHOT, 7);
 
-    // While two views exist, an unbound read, write, existence check or
-    // iterator fails before touching state, whatever the default identity.
-    for (const auto identity : {EvoDbIdentity::NORMAL, EvoDbIdentity::SNAPSHOT}) {
-        db.SetDefaultIdentity(identity);
-        BOOST_CHECK_THROW(db.Read(key, value), EvoViewBindingError);
-        BOOST_CHECK_THROW(db.Exists(key), EvoViewBindingError);
-        BOOST_CHECK_THROW(db.Write(PayloadKey(8), PayloadFor(8)), EvoViewBindingError);
-        BOOST_CHECK_THROW(WITH_LOCK(db.cs, return db.GetCurTransaction().NewIteratorUniquePtr()), EvoViewBindingError);
-    }
+    // Transaction-less reads default to NORMAL and must not see it.
+    Payload value;
+    BOOST_CHECK(!db.Read(key, value));
+    BOOST_CHECK(!db.Exists(key));
+
+    // Once the snapshot chainstate is active, transaction-less consumers
+    // resolve against the SNAPSHOT overlay.
+    db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
+    BOOST_REQUIRE(db.Read(key, value));
+    BOOST_CHECK(value == PayloadFor(7));
+    BOOST_CHECK(db.Exists(key));
+
+    // Transaction-less writes land in the default identity's overlay and stay
+    // invisible to the other identity.
+    const auto key2 = PayloadKey(8);
+    db.Write(key2, PayloadFor(8));
     db.SetDefaultIdentity(EvoDbIdentity::NORMAL);
-
-    // Bound access resolves to its own view only.
+    Payload value2;
+    BOOST_CHECK(!db.Read(key2, value2));
     {
-        EvoViewScope normal{db.ViewFor(EvoDbIdentity::NORMAL)};
-        BOOST_CHECK(!db.Read(key, value));
-    }
-    {
-        EvoViewScope snapshot{db.ViewFor(EvoDbIdentity::SNAPSHOT)};
-        BOOST_REQUIRE(db.Read(key, value));
-        BOOST_CHECK(value == PayloadFor(7));
-    }
-
-    // A binding to a retired generation is refused like an absent one.
-    EvoViewToken retired{db.ViewFor(EvoDbIdentity::SNAPSHOT)};
-    ++retired.generation;
-    {
-        EvoViewScope stale{retired};
-        BOOST_CHECK_THROW(db.Read(key, value), EvoViewBindingError);
-    }
-
-    // Once the generation is gone, the single remaining view is the default
-    // again.
-    BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::NORMAL));
-    BOOST_REQUIRE(db.AbandonSnapshotGeneration());
-    BOOST_CHECK(db.Read(PayloadKey(6), value));
-
-    // With no generation bound, a snapshot binding names no view.
-    {
-        EvoViewScope gone{db.ViewFor(EvoDbIdentity::SNAPSHOT)};
-        BOOST_CHECK_THROW(db.CurrentView(), EvoViewBindingError);
-        BOOST_CHECK_THROW(db.WriteSeed(PayloadKey(9), PayloadFor(9)),
-                          EvoViewBindingError);
-    }
-}
-
-BOOST_AUTO_TEST_CASE(strict_binding_rejects_unbound_single_view_access)
-{
-    LOCK(::cs_main);
-    // Test fixtures run with -checkevobinding.
-    CDeterministicMNManager& dmnman{*Assert(m_node.dmnman)};
-    BOOST_CHECK_THROW(dmnman.GetListAtChainTip(), EvoViewBindingError);
-    {
-        const ActiveEvoViewScope turn{m_node.evodb.get()};
-        BOOST_CHECK_NO_THROW(dmnman.GetListAtChainTip());
-    }
-
-    // Without it, a single view is the default for unbound access.
-    for (const bool check_binding : {false, true}) {
-        CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_strict", .memory = true, .wipe = true},
-                  check_binding};
-        WritePayload(db, EvoDbIdentity::NORMAL, 1);
-        Payload value;
-        if (check_binding) {
-            BOOST_CHECK_THROW(db.Read(PayloadKey(1), value), EvoViewBindingError);
-        } else {
-            BOOST_CHECK(db.Read(PayloadKey(1), value));
-        }
+        auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
+        BOOST_REQUIRE(db.Read(key2, value2));
+        BOOST_CHECK(value2 == PayloadFor(8));
     }
 }
 
@@ -449,11 +400,13 @@ BOOST_AUTO_TEST_CASE(open_transaction_does_not_capture_other_threads)
     LOCK(::cs_main);
     CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_tx_thread", .memory = true, .wipe = true}};
     PublishGeneration(db);
+    db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
     WritePayload(db, EvoDbIdentity::SNAPSHOT, 30);
 
-    // A transaction binds only the thread that began it: while the background
-    // chainstate holds a NORMAL transaction open, another thread neither
-    // inherits it nor falls back to a default view.
+    // A transaction is one validation execution context, not a process-wide
+    // mode: while the background chainstate holds a NORMAL transaction open,
+    // concurrent transaction-less readers must still see the active snapshot's
+    // overlay.
     auto tx = db.BeginTransaction(EvoDbIdentity::NORMAL);
     BOOST_CHECK(db.CurrentView() == db.ViewFor(EvoDbIdentity::NORMAL));
     Payload same_thread;
@@ -912,7 +865,6 @@ BOOST_AUTO_TEST_CASE(promotion_refuses_conflicting_records)
     // The conflict is in the first merge batch, so nothing was merged:
     // NORMAL keeps its own record and tip. (Batches merged before a later
     // conflict stay merged; startup then keeps failing closed.)
-    EvoViewScope normal{db.ViewFor(EvoDbIdentity::NORMAL)};
     Payload value;
     BOOST_REQUIRE(db.Read(PayloadKey(5), value));
     BOOST_CHECK(value == PayloadFor(5));

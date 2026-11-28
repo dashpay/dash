@@ -36,9 +36,9 @@ class uint256;
 struct EvoViewToken;
 struct MNListUpdates;
 
-//! Whether the calling thread is bound to `chainstate`'s Evo view (defined in
+//! Whether the calling thread holds `chainstate`'s Evo transaction (defined in
 //! validation.cpp, so callers need only this declaration).
-bool IsEvoViewBound(const Chainstate& chainstate);
+bool HoldsEvoTransaction(const Chainstate& chainstate);
 
 namespace chainlock {
 class Chainlocks;
