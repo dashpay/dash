@@ -2687,7 +2687,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_unsaved_rejection_stops_reading_the_sn
             TestDKGHandler& dkg;
             ~StopRound() { dkg.handler.RequestStop(); }
         } stop_round{dkg};
-        bound.get_future().wait();
+        BOOST_REQUIRE(bound.get_future().wait_for(10s) == std::future_status::ready);
 
         evodb.SetRejectionFailpointForTesting(true);
         m_node.notifications->m_shutdown_on_fatal_error = false;
