@@ -852,8 +852,8 @@ public:
 
     /** Apply local metadata updates only after successful active-chain connection. */
     void ResetPlatformBans(const CBlock& block, const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-    /** Drop candidate state whose EvoDB transaction was rolled back. */
-    void DiscardBlock(const uint256& block_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    /** Drop candidate state of `view` whose EvoDB transaction was rolled back. */
+    void DiscardBlock(const EvoViewToken& view, const uint256& block_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     void UpdatedBlockTip(gsl::not_null<const CBlockIndex*> pindex) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 

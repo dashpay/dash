@@ -9,7 +9,6 @@
 #include <evo/mnhftx.h>
 #include <evo/specialtxman.h>
 #include <index/txindex.h>
-#include <init.h>
 #include <node/interface_ui.h>
 #include <random.h>
 #include <rpc/blockchain.h>
@@ -217,36 +216,8 @@ BOOST_FIXTURE_TEST_CASE(chainstate_update_tip, TestChain100Setup)
     // Synchronous notifications of a background connect run under its view.
     BOOST_CHECK(event_counter.block_checked_views == std::vector<EvoDbIdentity>{EvoDbIdentity::NORMAL});
 
-    // A queued event runs under the view it was enqueued with, and is dropped
-    // when that view's snapshot generation was retired in the meantime.
     CEvoDB& evodb{*m_node.evodb};
-    TipEventCounter queued_counter{evodb};
-    RegisterValidationInterface(&queued_counter);
     const EvoViewToken snapshot_view{evodb.ViewFor(EvoDbIdentity::SNAPSHOT)};
-    EvoViewToken retired_view{snapshot_view};
-    ++retired_view.generation;
-    {
-        EvoViewScope live{snapshot_view};
-        GetMainSignals().ChainStateFlushed(CBlockLocator{});
-    }
-    {
-        EvoViewScope stale{retired_view};
-        GetMainSignals().ChainStateFlushed(CBlockLocator{});
-    }
-    SyncWithValidationInterfaceQueue();
-    UnregisterValidationInterface(&queued_counter);
-    BOOST_CHECK_EQUAL(queued_counter.chainstate_flushed, 1);
-
-    // Scheduler tasks start before the block databases load, and a load retry
-    // replaces the Evo database: they bind the active view only once startup
-    // has published the database it keeps.
-    bool scheduler_bound{true};
-    RunSchedulerTask(m_node, [&] { scheduler_bound = evodb.IsBound(); });
-    BOOST_CHECK(!scheduler_bound);
-    m_node.evodb_for_dispatch = &evodb;
-    RunSchedulerTask(m_node, [&] { scheduler_bound = evodb.IsBound(); });
-    BOOST_CHECK(scheduler_bound);
-    m_node.evodb_for_dispatch = nullptr;
 
     // Recomputing the EHF signals at the active snapshot tip runs and flushes
     // only the snapshot view, leaving the background's pending state alone.

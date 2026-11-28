@@ -899,7 +899,10 @@ void CSpecialTxProcessor::ResetPlatformBans(const CBlock& block, const CBlockInd
     m_dmnman.ResetPlatformBans(block, index);
 }
 
-void CSpecialTxProcessor::DiscardDeterministicMNBlock(const uint256& block_hash) { m_dmnman.DiscardBlock(block_hash); }
+void CSpecialTxProcessor::DiscardDeterministicMNBlock(const EvoViewToken& view, const uint256& block_hash)
+{
+    m_dmnman.DiscardBlock(view, block_hash);
+}
 
 bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const CChain& chain, const CBlock& block,
                                                    const CBlockIndex* pindex, SpecialTxRules rules,

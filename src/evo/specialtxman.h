@@ -33,6 +33,7 @@ class Chainstate;
 class CMNHFManager;
 class TxValidationState;
 class uint256;
+struct EvoViewToken;
 struct MNListUpdates;
 
 namespace chainlock {
@@ -128,7 +129,7 @@ public:
     void RebuildMNHFSignals(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     void ResetPlatformBans(const CBlock& block, const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-    void DiscardDeterministicMNBlock(const uint256& block_hash);
+    void DiscardDeterministicMNBlock(const EvoViewToken& view, const uint256& block_hash);
 
 private:
     friend class CMNListBuilder;

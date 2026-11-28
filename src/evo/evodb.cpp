@@ -164,12 +164,6 @@ void LogEvoRoundRecovery(std::string_view what)
     LogPrintf("%s: Evo state available again\n", what);
 }
 
-bool CEvoDB::IsBound() const
-{
-    LOCK(cs);
-    return HoldsTransaction() || EvoViewScope::Innermost(*this) != nullptr;
-}
-
 void CEvoDB::UpdateLiveGeneration()
 {
     m_has_live_generation = m_snapshot_generation && (m_snapshot_generation->state == EvoGenerationState::PUBLISHED ||
@@ -180,12 +174,6 @@ EvoViewToken CEvoDB::ActiveView() const
 {
     LOCK(cs);
     return MakeView(m_default_identity);
-}
-
-bool CEvoDB::IsLive(const EvoViewToken& view) const
-{
-    LOCK(cs);
-    return IsLiveLocked(view);
 }
 
 bool CEvoDB::IsLiveLocked(const EvoViewToken& view) const

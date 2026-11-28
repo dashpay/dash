@@ -354,7 +354,7 @@ void NetSigning::WorkThreadDispatcher()
                 for (auto& work : signs) {
                     if (workInterrupt) break;
 
-                    worker_pool.push(WithCapturedEvoView([this, work = std::move(work)](int) mutable {
+                    worker_pool.push(ContainLocalEvoErrors([this, work = std::move(work)](int) mutable {
                         auto rs = m_shares_manager->SignAndProcessSingleShare(std::move(work));
                         ProcessRecoveredSig(rs, true);
                     }));
@@ -381,7 +381,7 @@ void NetSigning::WorkThreadDispatcher()
                 }
 
                 ++unverified_batches;
-                worker_pool.push(WithCapturedEvoView(
+                worker_pool.push(ContainLocalEvoErrors(
                     [this, sigSharesByNodes = std::move(sigSharesByNodes), quorums = std::move(quorums)](int) mutable {
                         // Ensures unverified_batches is decremented on every exit path, including exceptions.
                         struct UnverifiedBatchGuard {
@@ -389,8 +389,7 @@ void NetSigning::WorkThreadDispatcher()
                             ~UnverifiedBatchGuard() { --count; }
                         } guard{unverified_batches};
                         ProcessPendingSigShares(std::move(sigSharesByNodes), std::move(quorums));
-                    },
-                    [this] { --unverified_batches; }));
+                    }));
 
                 if (!more_work) {
                     break;

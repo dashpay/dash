@@ -183,7 +183,6 @@ std::invoke_result_t<Fn&> WithActiveEvoView(const CEvoDB* evodb, std::string_vie
                                             OnUnavailable&& on_unavailable)
 {
     try {
-        const ActiveEvoViewScope evo_view{evodb};
         return fn();
     } catch (const evo::LocalStateError& e) {
         ReportEvoStateUnavailable(evodb, operation, e);
@@ -867,7 +866,7 @@ public:
     PlatformQuorumResult getPlatformQuorum(uint8_t llmq_type, const uint256& quorum_hash,
                                            uint32_t core_chain_locked_height) override
     {
-        // Unbound, or unable to read its own Evo state, this node cannot tell.
+        // Unable to read its own Evo state, this node cannot tell.
         return WithActiveEvoView(
             context().evodb.get(), __func__,
             [&] { return LookupPlatformQuorum(llmq_type, quorum_hash, core_chain_locked_height); },
@@ -875,7 +874,7 @@ public:
     }
 
 private:
-    //! getPlatformQuorum in the Evo view the calling thread is bound to.
+    //! getPlatformQuorum in the active Evo view.
     PlatformQuorumResult LookupPlatformQuorum(uint8_t llmq_type, const uint256& quorum_hash,
                                               uint32_t core_chain_locked_height)
     {
@@ -902,12 +901,8 @@ private:
             best_cl_height = chainlocks->GetBestChainLockHeight();
         }
 
+        // The active chain and its Evo view change together, under cs_main.
         LOCK(::cs_main);
-        // Only the active chain of the bound view can answer: a snapshot
-        // published since answers the next call.
-        if (context().evodb->ActiveView() != context().evodb->CurrentView()) {
-            return {};
-        }
         const CChain& active{context().chainman->ActiveChain()};
         const CBlockIndex* tip{active.Tip()};
         if (!tip || signed_height > tip->nHeight) {

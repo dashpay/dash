@@ -1006,7 +1006,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         LOCK(::cs_main);
         BOOST_CHECK(m_node.special_tx->m_mnhfman->ForceSignalDBUpdate(snapshot_chainstate->EvoView(), tip));
         BOOST_CHECK(m_node.evodb->CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
-        EvoViewScope snapshot_view{m_node.evodb->ViewFor(EvoDbIdentity::SNAPSHOT)};
         BOOST_CHECK(!m_node.evodb->Exists(std::make_pair(std::string{"mnhf_s2"}, tip->GetBlockHash())));
     }
     // NORMAL lacks block data only when it was pruned: startup fails, as it
@@ -1075,7 +1074,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_peer_turn_is_bound, SnapshotTestSetup)
                                                                        /*shares_manager=*/nullptr, *m_node.sporkman));
     auto& connman{static_cast<ConnmanTestMsg&>(*m_node.connman)};
     PeerManager& peerman{*Assert(m_node.peerman)};
-    const CEvoDB& evodb{*m_node.evodb};
     LOCK(NetEventsInterface::g_msgproc_mutex);
     in_addr peer_in_addr{};
     peer_in_addr.s_addr = htonl(0x01020304);
@@ -1088,12 +1086,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_peer_turn_is_bound, SnapshotTestSetup)
                /*addrNameIn=*/"",
                ConnectionType::OUTBOUND_FULL_RELAY,
                /*inbound_onion=*/false};
-    {
-        // The helper reads messages outside the message handler.
-        const ActiveEvoViewScope evo_view{&evodb};
-        connman.Handshake(peer, /*successfully_connected=*/true, ServiceFlags(NODE_NETWORK), ServiceFlags(NODE_NETWORK),
-                          PROTOCOL_VERSION, /*relay_txs=*/true);
-    }
+    connman.Handshake(peer, /*successfully_connected=*/true, ServiceFlags(NODE_NETWORK), ServiceFlags(NODE_NETWORK),
+                      PROTOCOL_VERSION, /*relay_txs=*/true);
     const auto sent{[&](const std::string& msg_type) {
         LOCK(peer.cs_vSend);
         return std::ranges::count_if(peer.vSendMsg, [&](const auto& msg) { return msg.m_type == msg_type; });
@@ -1137,7 +1131,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_peer_turn_is_bound, SnapshotTestSetup)
     // Resumed, the request is answered from the active view: its quorum is
     // not active there.
     request_while_paused({rec_sig_inv});
-    BOOST_CHECK_NO_THROW(connman.ServicePeer(evodb, peer, /*send=*/true));
+    BOOST_CHECK_NO_THROW(connman.ServicePeer(peer, /*send=*/true));
     BOOST_CHECK(not_found() == std::vector<CInv>{rec_sig_inv});
 
     // When the active view cannot answer, the turn ends with the request
@@ -1150,14 +1144,14 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_peer_turn_is_bound, SnapshotTestSetup)
         const CInv later_tx{MSG_TX, GetRandHash()};
         request_while_paused({missing_tx, rec_sig_inv, later_tx});
         BOOST_CHECK(connman.ReceiveMsgFrom(peer, NetMsg::Make(NetMsgType::PING, uint64_t{1})));
-        BOOST_CHECK_NO_THROW(connman.ServicePeer(evodb, peer, /*send=*/true));
+        BOOST_CHECK_NO_THROW(connman.ServicePeer(peer, /*send=*/true));
         BOOST_CHECK(not_found() == (std::vector<CInv>{rec_sig_inv, missing_tx, rec_sig_inv}));
         BOOST_CHECK_EQUAL(sent(NetMsgType::PONG), 0);
         // Each turn's replies leave the send buffer before the next one.
         for (const std::vector<CInv>& expected : {std::vector<CInv>{later_tx}, std::vector<CInv>{}}) {
             connman.FlushSendBuffer(peer);
             peer.fPauseSend = false;
-            BOOST_CHECK_NO_THROW(connman.ServicePeer(evodb, peer, /*send=*/true));
+            BOOST_CHECK_NO_THROW(connman.ServicePeer(peer, /*send=*/true));
             BOOST_CHECK(not_found() == expected);
         }
         BOOST_CHECK_EQUAL(sent(NetMsgType::PONG), 1);
@@ -1169,7 +1163,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_peer_turn_is_bound, SnapshotTestSetup)
             connman.FlushSendBuffer(peer);
             peer.fPauseSend = false;
             bool more_work{false};
-            BOOST_CHECK_NO_THROW(more_work = connman.ServicePeer(evodb, peer, /*send=*/true));
+            BOOST_CHECK_NO_THROW(more_work = connman.ServicePeer(peer, /*send=*/true));
             return more_work;
         }};
         BOOST_CHECK(connman.ReceiveMsgFrom(peer, NetMsg::Make(NetMsgType::QSIGREC, *rec_sig)));
@@ -1217,17 +1211,14 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_peer_turn_is_bound, SnapshotTestSetup)
                          /*addrNameIn=*/"",
                          ConnectionType::OUTBOUND_FULL_RELAY,
                          /*inbound_onion=*/false};
-        {
-            const ActiveEvoViewScope evo_view{&evodb};
-            connman.Handshake(relay_peer, /*successfully_connected=*/true, ServiceFlags(NODE_NETWORK),
-                              ServiceFlags(NODE_NETWORK), PROTOCOL_VERSION, /*relay_txs=*/true);
-        }
+        connman.Handshake(relay_peer, /*successfully_connected=*/true, ServiceFlags(NODE_NETWORK),
+                          ServiceFlags(NODE_NETWORK), PROTOCOL_VERSION, /*relay_txs=*/true);
         const auto turn{[&](std::optional<CSerializedNetMsg> msg = std::nullopt)
                             EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
             connman.FlushSendBuffer(relay_peer);
             relay_peer.fPauseSend = false;
             if (msg) BOOST_CHECK(connman.ReceiveMsgFrom(relay_peer, std::move(*msg)));
-            BOOST_CHECK_NO_THROW(connman.ServicePeer(evodb, relay_peer, /*send=*/true));
+            BOOST_CHECK_NO_THROW(connman.ServicePeer(relay_peer, /*send=*/true));
         }};
         const auto announce{[&](const CMutableTransaction& tx) {
             return NetMsg::Make(NetMsgType::INV, std::vector<CInv>{CInv{MSG_TX, tx.GetHash()}});
@@ -1344,7 +1335,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_recovered_sig_batch_survives_an_unchec
     const auto unchecked{make_sig(Consensus::LLMQType::LLMQ_TEST_PLATFORM,
                                   add_quorum(Consensus::LLMQType::LLMQ_TEST_PLATFORM, /*cycle=*/2, key), key)};
     {
-        const ActiveEvoViewScope turn{m_node.evodb.get()};
         for (const auto& sig : {checked, unchecked}) {
             BOOST_REQUIRE(llmq::IsQuorumActive(sig->getLlmqType(), *m_node.llmq_ctx->qman, sig->getQuorumHash()));
         }
@@ -1356,7 +1346,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_recovered_sig_batch_survives_an_unchec
     // base that LLMQ_TEST_PLATFORM's scan needs.
     ScopedDIP3FromGenesis dip3_active;
     {
-        const ActiveEvoViewScope turn{m_node.evodb.get()};
         bool more_work{true};
         BOOST_CHECK_NO_THROW(more_work = net_signing.ProcessPendingRecoveredSigs());
         BOOST_CHECK(!more_work);

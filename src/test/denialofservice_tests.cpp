@@ -448,10 +448,7 @@ BOOST_AUTO_TEST_CASE(DoS_bantime)
 BOOST_FIXTURE_TEST_CASE(outbound_round_reads_mn_list_only_for_connected_masternodes, TestChain100Setup)
 {
     CDeterministicMNManager& dmnman{*Assert(m_node.dmnman)};
-    {
-        const ActiveEvoViewScope turn{&dmnman.EvoDb()};
-        dmnman.UpdatedBlockTip(WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()));
-    }
+    dmnman.UpdatedBlockTip(WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()));
     auto& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
     struct Restore {
         CDeterministicMNManager& dmnman;

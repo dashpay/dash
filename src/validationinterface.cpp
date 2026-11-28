@@ -8,7 +8,6 @@
 #include <attributes.h>
 #include <chain.h>
 #include <consensus/validation.h>
-#include <evo/evodb.h>
 #include <evo/snapshot_types.h>
 #include <logging.h>
 #include <primitives/block.h>
@@ -20,14 +19,6 @@
 #include <utility>
 
 std::string RemovalReasonToString(const MemPoolRemovalReason& r) noexcept;
-
-namespace {
-//! Set by a queued event for the Iterate call that delivers it. A queued
-//! event has no caller to report a local Evo error to, so its delivery
-//! contains the error per subscriber. Synchronous signals, including those a
-//! subscriber raises itself, pass it on to their caller.
-thread_local bool g_contain_local_evo_errors{false};
-} // namespace
 
 /**
  * MainSignalsImpl manages a list of shared_ptr<CValidationInterface> callbacks.
@@ -88,9 +79,17 @@ public:
         m_map.clear();
     }
 
-    template<typename F> void Iterate(F&& f) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    //! Deliver a queued event. It has no caller to report a local Evo error
+    //! to, so the error is contained per subscriber. Synchronous signals,
+    //! including those a subscriber raises itself, use Iterate and pass it on
+    //! to their caller.
+    template<typename F> void IterateQueued(F&& f) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
     {
-        const bool contain_local_evo_errors{std::exchange(g_contain_local_evo_errors, false)};
+        Iterate(std::forward<F>(f), /*contain_local_evo_errors=*/true);
+    }
+
+    template<typename F> void Iterate(F&& f, bool contain_local_evo_errors = false) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    {
         WAIT_LOCK(m_mutex, lock);
         for (auto it = m_list.begin(); it != m_list.end();) {
             ++it->count;
@@ -197,18 +196,14 @@ void SyncWithValidationInterfaceQueue()
 // evaluating arguments when logging is not enabled.
 //
 // NOTE: The lambda captures all local variables by value.
-//! Events run under the Evo view binding they were enqueued with.
-#define ENQUEUE_AND_LOG_EVENT(event, fmt, name, ...)                                        \
-    do {                                                                                    \
-        auto local_name = (name);                                                           \
-        LOG_EVENT("Enqueuing " fmt, local_name, __VA_ARGS__);                               \
-        m_internals->m_schedulerClient.AddToProcessQueue([=, evo_view = EvoViewCapture{}] { \
-            evo_view.Run([&] {                                                              \
-                LOG_EVENT(fmt, local_name, __VA_ARGS__);                                    \
-                g_contain_local_evo_errors = true;                                          \
-                event();                                                                    \
-            });                                                                             \
-        });                                                                                 \
+#define ENQUEUE_AND_LOG_EVENT(event, fmt, name, ...)           \
+    do {                                                       \
+        auto local_name = (name);                              \
+        LOG_EVENT("Enqueuing " fmt, local_name, __VA_ARGS__);  \
+        m_internals->m_schedulerClient.AddToProcessQueue([=] { \
+            LOG_EVENT(fmt, local_name, __VA_ARGS__);           \
+            event();                                           \
+        });                                                    \
     } while (0)
 
 #define LOG_EVENT(fmt, ...) \
@@ -220,7 +215,7 @@ void CMainSignals::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockInd
     // in the same critical section where the chain is updated
 
     auto event = [pindexNew, pindexFork, fInitialDownload, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.UpdatedBlockTip(pindexNew, pindexFork, fInitialDownload); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.UpdatedBlockTip(pindexNew, pindexFork, fInitialDownload); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: new block hash=%s fork block hash=%s (in IBD=%s)", __func__,
                           pindexNew->GetBlockHash().ToString(),
@@ -238,7 +233,7 @@ void CMainSignals::SynchronousUpdatedBlockTip(const CBlockIndex *pindexNew, cons
 
 void CMainSignals::TransactionAddedToMempool(const CTransactionRef& tx, int64_t nAcceptTime, uint64_t mempool_sequence) {
     auto event = [tx, nAcceptTime, mempool_sequence, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.TransactionAddedToMempool(tx, nAcceptTime, mempool_sequence); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.TransactionAddedToMempool(tx, nAcceptTime, mempool_sequence); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: txid=%s", __func__,
                           tx->GetHash().ToString());
@@ -246,7 +241,7 @@ void CMainSignals::TransactionAddedToMempool(const CTransactionRef& tx, int64_t 
 
 void CMainSignals::TransactionRemovedFromMempool(const CTransactionRef& tx, MemPoolRemovalReason reason, uint64_t mempool_sequence) {
     auto event = [tx, reason, mempool_sequence, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.TransactionRemovedFromMempool(tx, reason, mempool_sequence); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.TransactionRemovedFromMempool(tx, reason, mempool_sequence); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: txid=%s reason=%s", __func__,
                           tx->GetHash().ToString(),
@@ -255,7 +250,7 @@ void CMainSignals::TransactionRemovedFromMempool(const CTransactionRef& tx, MemP
 
 void CMainSignals::BlockConnected(const std::shared_ptr<const CBlock> &pblock, const CBlockIndex *pindex) {
     auto event = [pblock, pindex, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.BlockConnected(pblock, pindex); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.BlockConnected(pblock, pindex); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: block hash=%s block height=%d", __func__,
                           pblock->GetHash().ToString(),
@@ -264,7 +259,7 @@ void CMainSignals::BlockConnected(const std::shared_ptr<const CBlock> &pblock, c
 
 void CMainSignals::BlockDisconnected(const std::shared_ptr<const CBlock> &pblock, const CBlockIndex* pindex) {
     auto event = [pblock, pindex, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.BlockDisconnected(pblock, pindex); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.BlockDisconnected(pblock, pindex); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: block hash=%s block height=%d", __func__,
                           pblock->GetHash().ToString(),
@@ -273,7 +268,7 @@ void CMainSignals::BlockDisconnected(const std::shared_ptr<const CBlock> &pblock
 
 void CMainSignals::ChainStateFlushed(const CBlockLocator &locator) {
     auto event = [locator, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.ChainStateFlushed(locator); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.ChainStateFlushed(locator); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: block hash=%s", __func__,
                           locator.IsNull() ? "null" : locator.vHave.front().ToString());
@@ -302,7 +297,7 @@ void CMainSignals::NotifyHeaderTip(const CBlockIndex *pindexNew, bool fInitialDo
 
 void CMainSignals::NotifyTransactionLock(const CTransactionRef &tx, const std::shared_ptr<const instantsend::InstantSendLock>& islock) {
     auto event = [tx, islock, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.NotifyTransactionLock(tx, islock); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.NotifyTransactionLock(tx, islock); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: transaction lock txid=%s", __func__,
                           tx->GetHash().ToString());
@@ -310,7 +305,7 @@ void CMainSignals::NotifyTransactionLock(const CTransactionRef &tx, const std::s
 
 void CMainSignals::NotifyChainLock(const CBlockIndex* pindex, const std::shared_ptr<const chainlock::ChainLockSig>& clsig, const std::string& id) {
     auto event = [pindex, clsig, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.NotifyChainLock(pindex, clsig); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.NotifyChainLock(pindex, clsig); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: notify chainlock at block=%s cl=%s", __func__,
             pindex->GetBlockHash().ToString(),
@@ -319,21 +314,21 @@ void CMainSignals::NotifyChainLock(const CBlockIndex* pindex, const std::shared_
 
 void CMainSignals::NotifyGovernanceVote(const std::shared_ptr<CDeterministicMNList>& tip_mn_list, const std::shared_ptr<const CGovernanceVote>& vote, const std::string& id) {
     auto event = [vote, tip_mn_list, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.NotifyGovernanceVote(tip_mn_list, vote); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.NotifyGovernanceVote(tip_mn_list, vote); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: notify governance vote: %s", __func__, id);
 }
 
 void CMainSignals::NotifyGovernanceObject(const std::shared_ptr<const Governance::Object>& object, const std::string& id) {
     auto event = [object, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.NotifyGovernanceObject(object); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.NotifyGovernanceObject(object); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: notify governance object: %s", __func__, id);
 }
 
 void CMainSignals::NotifyInstantSendDoubleSpendAttempt(const CTransactionRef& currentTx, const CTransactionRef& previousTx, const uint256& previous_txid) {
     auto event = [currentTx, previousTx, previous_txid, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.NotifyInstantSendDoubleSpendAttempt(currentTx, previousTx, previous_txid); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.NotifyInstantSendDoubleSpendAttempt(currentTx, previousTx, previous_txid); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: notify instant doublespendattempt currenttxid=%s previoustxid=%s", __func__,
             currentTx->GetHash().ToString(),
@@ -342,7 +337,7 @@ void CMainSignals::NotifyInstantSendDoubleSpendAttempt(const CTransactionRef& cu
 
 void CMainSignals::NotifyRecoveredSig(const std::shared_ptr<const llmq::CRecoveredSig>& sig, const std::string& id, bool proactive_relay) {
     auto event = [sig, proactive_relay, this] {
-        m_internals->Iterate([&](CValidationInterface& callbacks) { callbacks.NotifyRecoveredSig(sig, proactive_relay); });
+        m_internals->IterateQueued([&](CValidationInterface& callbacks) { callbacks.NotifyRecoveredSig(sig, proactive_relay); });
     };
     ENQUEUE_AND_LOG_EVENT(event, "%s: notify recoveredsig=%s", __func__,
             id);

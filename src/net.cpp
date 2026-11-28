@@ -3722,11 +3722,10 @@ void CConnman::OpenMasternodeConnection(const CAddress &addrConnect, bool use_v2
 
 Mutex NetEventsInterface::g_msgproc_mutex;
 
-bool CConnman::ServicePeer(const CEvoDB& evodb, CNode& node, bool send)
+bool CConnman::ServicePeer(CNode& node, bool send)
 {
     bool more_work{false};
     try {
-        const ActiveEvoViewScope evo_view{&evodb};
         more_work = m_msgproc->ProcessMessages(&node, flagInterruptMsgProc);
     } catch (const evo::LocalStateError& e) {
         LogPrint(BCLog::NET, "peer=%d: Evo state unavailable: %s\n", node.GetId(), e.what());
@@ -3735,7 +3734,6 @@ bool CConnman::ServicePeer(const CEvoDB& evodb, CNode& node, bool send)
     // discouragement and ping timeout.
     if (!send || flagInterruptMsgProc) return more_work;
     try {
-        const ActiveEvoViewScope evo_view{&evodb};
         m_msgproc->SendMessages(&node);
     } catch (const evo::LocalStateError& e) {
         LogPrint(BCLog::NET, "peer=%d: Evo state unavailable: %s\n", node.GetId(), e.what());
@@ -3743,7 +3741,7 @@ bool CConnman::ServicePeer(const CEvoDB& evodb, CNode& node, bool send)
     return more_work;
 }
 
-void CConnman::ThreadMessageHandler(const CEvoDB& evodb)
+void CConnman::ThreadMessageHandler()
 {
     LOCK(NetEventsInterface::g_msgproc_mutex);
 
@@ -3770,7 +3768,7 @@ void CConnman::ThreadMessageHandler(const CEvoDB& evodb)
                 continue;
 
             const bool send{!fSkipSendMessagesForMasternodes || !pnode->m_masternode_connection};
-            const bool fMoreNodeWork{ServicePeer(evodb, *pnode, send)};
+            const bool fMoreNodeWork{ServicePeer(*pnode, send)};
             fMoreWork |= (fMoreNodeWork && !pnode->fPauseSend);
             if (flagInterruptMsgProc)
                 return;
@@ -4143,8 +4141,7 @@ bool CConnman::Start(CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_met
     }
 
     // Process messages
-    threadMessageHandler = std::thread(&util::TraceThread, "msghand",
-                                       [this, &evodb = dmnman.EvoDb()] { ThreadMessageHandler(evodb); });
+    threadMessageHandler = std::thread(&util::TraceThread, "msghand", [this] { ThreadMessageHandler(); });
 
     if (m_i2p_sam_session) {
         threadI2PAcceptIncoming =

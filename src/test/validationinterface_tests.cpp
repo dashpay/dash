@@ -138,7 +138,7 @@ BOOST_AUTO_TEST_CASE(local_evo_error_in_subscriber)
 }
 
 // A chainstate load retry releases the Evo database only after the validation
-// events the failed attempt queued, bound to that database, have run.
+// events the failed attempt queued, which can read that database, have run.
 BOOST_AUTO_TEST_CASE(load_retry_runs_queued_events_first)
 {
     node::NodeContext node;
@@ -151,10 +151,7 @@ BOOST_AUTO_TEST_CASE(load_retry_runs_queued_events_first)
     std::promise<void> release_queue;
     const std::shared_future<void> queue_released{release_queue.get_future().share()};
     m_node.scheduler->scheduleFromNow([queue_released] { queue_released.wait(); }, std::chrono::milliseconds{0});
-    {
-        const EvoViewScope bound{node.evodb->ViewFor(EvoDbIdentity::NORMAL)};
-        GetMainSignals().ChainStateFlushed(CBlockLocator{});
-    }
+    GetMainSignals().ChainStateFlushed(CBlockLocator{});
     auto retry{std::async(std::launch::async, [&] { ReleaseChainstateLoadAttempt(node); })};
     retry.wait_for(std::chrono::milliseconds{200});
     release_queue.set_value();

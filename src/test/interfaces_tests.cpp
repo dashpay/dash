@@ -735,13 +735,6 @@ BOOST_AUTO_TEST_CASE(getPlatformQuorum_snapshot_view)
     CheckPlatformQuorum(llmq, "absent, window reaching the base", type, unknown, 75, UNAVAILABLE);
     CheckPlatformQuorum(llmq, "mined below the base", type, hashes.at(40), 55, UNAVAILABLE);
     CheckPlatformQuorum(llmq, "mined below the base, out of the window", type, hashes.at(40), 100, UNAVAILABLE);
-    // A caller bound to a view other than the active chain's gets no answer
-    // about the active chain.
-    {
-        const EvoViewScope normal_view{evodb.ViewFor(EvoDbIdentity::NORMAL)};
-        CheckPlatformQuorum(llmq, "bound to another view", type, hashes.at(90), 100, UNAVAILABLE);
-    }
-
     {
         auto evodb_owner{std::move(m_node.evodb)};
         CheckPlatformQuorum(llmq, "no Evo database", type, hashes.at(90), 100, UNAVAILABLE);

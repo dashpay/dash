@@ -177,11 +177,12 @@ MessageProcessingResult ChainlockHandler::ProcessNewChainLock(const NodeId from,
     if (!m_chainlocks.UpdateBestChainlock(hash, clsig, pindex)) return {};
 
     if (pindex) {
-        scheduler->scheduleFromNow(WithCapturedEvoView([&]() {
-                                       CheckActiveState();
-                                       EnforceBestChainLock();
-                                   }),
-                                   std::chrono::seconds{0});
+        scheduler->scheduleFromNow(
+            [&]() {
+                CheckActiveState();
+                EnforceBestChainLock();
+            },
+            std::chrono::seconds{0});
 
         LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- processed new CLSIG (%s), peer=%d\n", __func__,
                  clsig.ToString(), from);
@@ -203,19 +204,18 @@ void ChainlockHandler::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBloc
     // atomic[If tryLockChainTipScheduled is false, do (set it to true] and schedule signing).
 
     if (bool expected = false; tryLockChainTipScheduled.compare_exchange_strong(expected, true)) {
-        const auto unschedule{[this] { tryLockChainTipScheduled = false; }};
-        scheduler->scheduleFromNow(WithCapturedEvoView(
-                                       [&, unschedule]() {
-                                           const struct Unschedule {
-                                               decltype(unschedule) f;
-                                               ~Unschedule() { f(); }
-                                           } done{unschedule};
-                                           CheckActiveState();
-                                           EnforceBestChainLock();
-                                           Cleanup();
-                                       },
-                                       unschedule),
-                                   std::chrono::seconds{0});
+        scheduler->scheduleFromNow(
+            [&]() {
+                // A failed round must still let the next tip schedule one.
+                const struct Unschedule {
+                    ChainlockHandler& handler;
+                    ~Unschedule() { handler.tryLockChainTipScheduled = false; }
+                } done{*this};
+                CheckActiveState();
+                EnforceBestChainLock();
+                Cleanup();
+            },
+            std::chrono::seconds{0});
     }
 }
 

@@ -646,17 +646,15 @@ void NetQuorum::StartVvecSyncThread(CQuorumCPtr pQuorum) const
     }
 
     const auto release{[pQuorum] { pQuorum->ReleaseRecovery(); }};
-    workerPool.push(WithCapturedEvoView(
-        [pQuorum = std::move(pQuorum), release, this](int threadId) mutable {
-            try {
-                DataRecoveryThread(std::move(pQuorum), CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR,
-                                   /*protx_hash=*/uint256(), /*start_offset=*/0);
-            } catch (const evo::LocalStateError&) {
-                release();
-                throw;
-            }
-        },
-        release));
+    workerPool.push(ContainLocalEvoErrors([pQuorum = std::move(pQuorum), release, this](int threadId) mutable {
+        try {
+            DataRecoveryThread(std::move(pQuorum), CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR,
+                               /*protx_hash=*/uint256(), /*start_offset=*/0);
+        } catch (const evo::LocalStateError&) {
+            release();
+            throw;
+        }
+    }));
 }
 
 void NetQuorum::TryStartVvecSyncThread(gsl::not_null<const CBlockIndex*> block_index, CQuorumCPtr pQuorum,
@@ -688,17 +686,15 @@ void NetQuorum::StartSkShareRecoveryThread(gsl::not_null<const CBlockIndex*> pIn
     }
 
     const auto release{[pQuorum] { pQuorum->ReleaseRecovery(); }};
-    workerPool.push(WithCapturedEvoView(
-        [pQuorum = std::move(pQuorum), pIndex, nDataMaskIn, release, this](int threadId) mutable {
-            try {
-                const size_t size_offset = GetQuorumRecoveryStartOffset(*pQuorum, pIndex);
-                DataRecoveryThread(std::move(pQuorum), nDataMaskIn, m_role->GetProTxHash(), size_offset);
-            } catch (const evo::LocalStateError&) {
-                release();
-                throw;
-            }
-        },
-        release));
+    workerPool.push(ContainLocalEvoErrors([pQuorum = std::move(pQuorum), pIndex, nDataMaskIn, release, this](int threadId) mutable {
+        try {
+            const size_t size_offset = GetQuorumRecoveryStartOffset(*pQuorum, pIndex);
+            DataRecoveryThread(std::move(pQuorum), nDataMaskIn, m_role->GetProTxHash(), size_offset);
+        } catch (const evo::LocalStateError&) {
+            release();
+            throw;
+        }
+    }));
 }
 
 size_t NetQuorum::GetQuorumRecoveryStartOffset(const CQuorum& quorum,
@@ -741,7 +737,7 @@ void NetQuorum::StartCleanupOldQuorumDataThread(gsl::not_null<const CBlockIndex*
     LogPrint(BCLog::LLMQ, "NetQuorum::%s -- start\n", __func__);
 
     // do not block the caller thread
-    workerPool.push(WithCapturedEvoView([pIndex, t, this](int threadId) {
+    workerPool.push(ContainLocalEvoErrors([pIndex, t, this](int threadId) {
         Uint256HashSet dbKeysToSkip;
 
         if (LOCK(cs_cleanup); !cleanupQuorumsCache.IsInitialized()) {

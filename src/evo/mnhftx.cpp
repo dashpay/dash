@@ -412,7 +412,6 @@ void CMNHFManager::AddToCache(const Signals& signals, const CBlockIndex* const p
 
 bool CMNHFManager::ForceSignalDBUpdate(const EvoViewToken& view, const CBlockIndex* tip)
 {
-    const EvoViewScope evo_view{view};
     // force ehf signals db update
     auto dbTx = m_evoDb.BeginTransaction(view.identity);
 

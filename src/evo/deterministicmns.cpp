@@ -812,12 +812,12 @@ void CDeterministicMNManager::ResetPlatformBans(const CBlock& block, const CBloc
     }
 }
 
-void CDeterministicMNManager::DiscardBlock(const uint256& block_hash)
+void CDeterministicMNManager::DiscardBlock(const EvoViewToken& view, const uint256& block_hash)
 {
     LOCK(cs);
-    auto& view{View()};
-    view.mnListsCache.erase(block_hash);
-    view.mnListDiffsCache.erase(block_hash);
+    auto& state{m_views.For(view)};
+    state.mnListsCache.erase(block_hash);
+    state.mnListDiffsCache.erase(block_hash);
 }
 
 bool CDeterministicMNManager::UndoBlock(gsl::not_null<const CBlockIndex*> pindex, MNListUpdates& updatesRet)
@@ -1288,8 +1288,6 @@ bool CDeterministicMNManager::MigrateLegacyDiffs(const CBlockIndex* const tip_in
 CDeterministicMNManager::RecalcDiffsResult CDeterministicMNManager::RecalculateAndRepairDiffs(
     const node::BlockManager& blockman, const CBlockIndex* start_index, const CBlockIndex* stop_index, BuildListFromBlockFunc build_list_func, bool repair)
 {
-    // Verification and repair are NORMAL-only lifecycle operations.
-    const EvoViewScope evo_view{m_evoDb.ViewFor(EvoDbIdentity::NORMAL)};
     RecalcDiffsResult result;
     result.start_height = start_index->nHeight;
     result.stop_height = stop_index->nHeight;
@@ -1336,6 +1334,10 @@ CDeterministicMNManager::RecalcDiffsResult CDeterministicMNManager::RecalculateA
     for (size_t i = 0; i < snapshot_blocks.size() - 1; ++i) {
         const CBlockIndex* from_index = snapshot_blocks[i];
         const CBlockIndex* to_index = snapshot_blocks[i + 1];
+
+        // Verification and repair are NORMAL-only lifecycle operations.
+        LOCK(::cs_main);
+        const auto normal_reads{m_evoDb.BeginTransaction(EvoDbIdentity::NORMAL)};
 
         // Load the snapshots from disk
         CDeterministicMNList from_snapshot;
@@ -1401,7 +1403,8 @@ CDeterministicMNManager::RecalcDiffsResult CDeterministicMNManager::RecalculateA
 bool CDeterministicMNManager::IsRepaired() const
 {
     // Repair is a NORMAL-only lifecycle operation.
-    const EvoViewScope evo_view{m_evoDb.ViewFor(EvoDbIdentity::NORMAL)};
+    LOCK(::cs_main);
+    const auto normal_reads{m_evoDb.BeginTransaction(EvoDbIdentity::NORMAL)};
     return m_evoDb.Exists(DB_LIST_REPAIRED);
 }
 
@@ -1409,8 +1412,7 @@ void CDeterministicMNManager::CompleteRepair()
 {
     AssertLockHeld(::cs_main);
     // Repair is a NORMAL-only lifecycle operation.
-    const EvoViewScope evo_view{m_evoDb.ViewFor(EvoDbIdentity::NORMAL)};
-    auto dbTx = m_evoDb.BeginTransaction();
+    auto dbTx = m_evoDb.BeginTransaction(EvoDbIdentity::NORMAL);
     m_evoDb.Write(DB_LIST_REPAIRED, 1);
     dbTx->Commit();
 }

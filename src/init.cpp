@@ -483,7 +483,6 @@ void PrepareShutdown(NodeContext& node)
         node.llmq_ctx.reset();
         node.isman.reset();
         node.dmnman.reset();
-        node.evodb_for_dispatch = nullptr;
         node.evodb.reset();
     }
     for (const auto& client : node.chain_clients) {
@@ -1527,8 +1526,8 @@ bool AppInitInterfaces(NodeContext& node)
 
 void ReleaseChainstateLoadAttempt(NodeContext& node)
 {
-    // Validation events a failed attempt queued carry Evo view bindings to the
-    // databases released below, so they run first.
+    // Validation events a failed attempt queued can read the databases
+    // released below, so they run first.
     SyncWithValidationInterfaceQueue();
     node.mempool.reset();
     node.special_tx.reset();
@@ -1536,11 +1535,6 @@ void ReleaseChainstateLoadAttempt(NodeContext& node)
     node.isman.reset();
     node.dmnman.reset();
     node.evodb.reset();
-}
-
-void RunSchedulerTask(const NodeContext& node, const std::function<void()>& task)
-{
-    RunActiveEvoRound(node.evodb_for_dispatch.load(), "scheduler", task);
 }
 
 // The repair marker shares the EvoDB root transaction with the blocks connected during the
@@ -1558,12 +1552,8 @@ static void CompleteEvoDbRepair(NodeContext& node)
 
 void FinishImportedStartup(NodeContext& node, const ArgsManager& args, bool skip_evodb_repair_on_reindex)
 {
-    // The startup tail serves the active chain, like any other dispatch.
-    const ActiveEvoViewScope evo_view{node.evodb.get(),
-                                      [&]() EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return node.chainman->ActiveTip(); }};
-
     {
-        const CBlockIndex* tip{evo_view.Tip()};
+        const CBlockIndex* tip{WITH_LOCK(::cs_main, return node.chainman->ActiveTip())};
         const bool ibd = node.chainman->IsInitialBlockDownload();
         if (node.active_ctx) {
             // On masternodes, defer the full broadcast until after
@@ -1704,9 +1694,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     assert(!node.scheduler);
     node.scheduler = std::make_unique<CScheduler>();
-    // Each scheduled round serves the active chain unless the task carries
-    // its own Evo view binding.
-    node.scheduler->SetTaskWrapper([&node](const CScheduler::Function& task) { RunSchedulerTask(node, task); });
+    // A local Evo state error ends a scheduled task, never the scheduler. The
+    // scheduler starts before the block databases load, and a load retry
+    // replaces the Evo database, so its rounds log no view generation.
+    node.scheduler->SetTaskWrapper(
+        [](const CScheduler::Function& task) { RunActiveEvoRound(/*evodb=*/nullptr, "scheduler", task); });
 
     // Start the lightweight task scheduler thread
     node.scheduler->m_service_thread = std::thread(util::TraceThread, "scheduler", [&] { node.scheduler->serviceQueue(); });
@@ -2321,9 +2313,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         }
     }
 
-    // No load retry replaces the Evo database from here on.
-    node.evodb_for_dispatch = node.evodb.get();
-
     // As LoadBlockIndex can take several minutes, it's possible the user
     // requested to kill the GUI during the last operation. If so, exit.
     // As the program has not fully started yet, Shutdown() is possibly overkill.
@@ -2657,30 +2646,28 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         // ImportBlocks can switch fReindex from true to false, fetch its original state here to use later
         bool skip_evodb_repair_on_reindex = fReindex || fReindexChainState;
         try {
-            {
-                const ActiveEvoViewScope evo_view{node.evodb.get()};
-                // Import blocks
-                ImportBlocks(chainman, vImportFiles);
-                if (args.GetBoolArg("-stopafterblockimport", DEFAULT_STOPAFTERBLOCKIMPORT)) {
-                    LogPrintf("Stopping after block import\n");
-                    if (skip_evodb_repair_on_reindex) CompleteEvoDbRepair(node); // Dash: the reindex rebuilt EvoDB
-                    StartShutdown();
-                    return;
-                }
-
-                // Start indexes initial sync
-                if (!StartIndexBackgroundSync(node)) {
-                    bilingual_str err_str = _("Failed to start indexes, shutting down..");
-                    chainman.GetNotifications().fatalError(err_str.original, err_str);
-                    return;
-                }
-
-                // Load mempool from disk
-                if (auto* pool{chainman.ActiveChainstate().GetMempool()}) {
-                    LoadMempool(*pool, ShouldPersistMempool(args) ? MempoolPath(args) : fs::path{}, chainman.ActiveChainstate(), {});
-                    pool->SetLoadTried(!ShutdownRequested());
-                }
+            // Import blocks
+            ImportBlocks(chainman, vImportFiles);
+            if (args.GetBoolArg("-stopafterblockimport", DEFAULT_STOPAFTERBLOCKIMPORT)) {
+                LogPrintf("Stopping after block import\n");
+                if (skip_evodb_repair_on_reindex) CompleteEvoDbRepair(node); // Dash: the reindex rebuilt EvoDB
+                StartShutdown();
+                return;
             }
+
+            // Start indexes initial sync
+            if (!StartIndexBackgroundSync(node)) {
+                bilingual_str err_str = _("Failed to start indexes, shutting down..");
+                chainman.GetNotifications().fatalError(err_str.original, err_str);
+                return;
+            }
+
+            // Load mempool from disk
+            if (auto* pool{chainman.ActiveChainstate().GetMempool()}) {
+                LoadMempool(*pool, ShouldPersistMempool(args) ? MempoolPath(args) : fs::path{}, chainman.ActiveChainstate(), {});
+                pool->SetLoadTried(!ShutdownRequested());
+            }
+
             FinishImportedStartup(node, args, skip_evodb_repair_on_reindex);
         } catch (const evo::LocalStateError& e) {
             LogPrintf("ERROR: Evo state unavailable during startup: %s\n", e.what());

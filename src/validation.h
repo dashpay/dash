@@ -556,8 +556,8 @@ public:
 
     //! Return the stable EvoDB identity corresponding to this chainstate's coins DB.
     ::EvoDbIdentity EvoDbIdentity() const;
-    //! The Evo view this chainstate reads and writes. Every Chainstate method
-    //! that touches Evo state binds it at entry.
+    //! The Evo view this chainstate reads and writes: the one its Evo
+    //! transactions resolve to.
     EvoViewToken EvoView() const;
 
     std::string EvoDbInconsistencyMessage();
