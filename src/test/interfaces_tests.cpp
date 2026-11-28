@@ -161,6 +161,12 @@ BOOST_AUTO_TEST_CASE(evo_state_unavailable_is_contained)
     const CBlockIndex* tip{WITH_LOCK(::cs_main, return Assert(m_node.chainman)->ActiveChain().Tip())};
     Assert(m_node.dmnman)->UpdatedBlockTip(tip);
     auto& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
+    // A failed check must not leave DIP3 counted from genesis for later tests.
+    struct Dip3HeightRestore {
+        Consensus::Params& params;
+        const int height;
+        ~Dip3HeightRestore() { params.DIP0003Height = height; }
+    } dip3_restore{consensus, consensus.DIP0003Height};
     const auto list_unavailable{
         [](const CBlockIndex*) { throw BlockDataUnavailableError("masternode list unavailable"); }};
 
