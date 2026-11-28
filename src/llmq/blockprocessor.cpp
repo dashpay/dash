@@ -672,6 +672,7 @@ uint256 CQuorumBlockProcessor::GetQuorumBlockHash(const Consensus::LLMQParams& l
 
 bool CQuorumBlockProcessor::HasMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorumHash) const
 {
+    Assume(m_evoDb.ReadsActiveView());
     LOCK(::cs_main);
     return HasMinedCommitment(llmqType, quorumHash, m_chainman.ActiveChain());
 }

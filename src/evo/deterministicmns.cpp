@@ -21,6 +21,7 @@
 #include <node/blockstorage.h>
 #include <stats/client.h>
 #include <uint256.h>
+#include <util/check.h>
 #include <util/helpers.h>
 
 #include <immer/algorithm.hpp>
@@ -976,6 +977,7 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
 
 CDeterministicMNList CDeterministicMNManager::GetListAtChainTip()
 {
+    Assume(m_evoDb.ReadsActiveView());
     LOCK(cs);
     if (!tipIndex) {
         return {};

@@ -340,6 +340,13 @@ public:
     EvoViewToken CurrentView() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
     //! The current view of a chainstate with the given identity.
     EvoViewToken ViewFor(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    //! Whether this thread's accesses resolve to the active chainstate's view.
+    //! Reads that take the active tip instead of a block serve only that view.
+    bool ReadsActiveView() const EXCLUSIVE_LOCKS_REQUIRED(!cs)
+    {
+        LOCK(cs);
+        return GetCurrentIdentity() == m_default_identity;
+    }
 
     CurTransaction& GetCurTransaction() EXCLUSIVE_LOCKS_REQUIRED(cs)
     {
