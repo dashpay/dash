@@ -2638,8 +2638,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_incorrect_base_mn_
 }
 
 //! A rejection whose write fails leaves the generation on disk for startup
-//! recovery, but the rest of the run no longer reads it, not even a turn that
-//! bound it before the rejection, and the node still shuts down. An earlier
+//! recovery, but the rest of the run no longer reads it, not even a round that
+//! started reading it before the rejection, and the node still shuts down. An earlier
 //! rejection's invalid directory keeps its place, and the rejected snapshot's
 //! directory is still retired so that startup recovery rejects it.
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_unsaved_rejection_stops_reading_the_snapshot, SnapshotTestSetup)
@@ -2664,15 +2664,15 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_unsaved_rejection_stops_reading_the_sn
     BOOST_REQUIRE(evodb.ActiveView().identity == EvoDbIdentity::SNAPSHOT);
 
     {
-        // A DKG phase thread binds the active view for its round, which then
-        // waits at its start for background validation to complete.
+        // A DKG phase thread's round reads the active view, then waits at its
+        // start for background validation to complete.
         TestDKGHandler dkg{m_node, chainman, m_args.GetDataDirNet()};
         std::optional<EvoDbIdentity> round_view;
         std::optional<bool> round_read;
         std::promise<void> bound;
         auto round = std::async(std::launch::async, [&] {
             return RunActiveEvoRound(&evodb, "test dkg round", [&] {
-                round_view = Assert(EvoViewScope::InnermostAny())->identity;
+                round_view = evodb.CurrentView().identity;
                 bound.set_value();
                 dkg.handler.WaitForNextPhase(std::nullopt, llmq::QuorumPhase::Idle);
                 uint8_t value;
@@ -2693,12 +2693,12 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_unsaved_rejection_stops_reading_the_sn
         evodb.SetRejectionFailpointForTesting(false);
         BOOST_CHECK_EQUAL(m_node.exit_status.load(), EXIT_FAILURE);
 
-        // The round resumes once the snapshot is out of use, and its binding
-        // no longer resolves.
+        // The round resumes once the snapshot is out of use and reads NORMAL,
+        // never the rejected generation.
         BOOST_REQUIRE(round.wait_for(10s) == std::future_status::ready);
-        BOOST_CHECK(!round.get());
+        BOOST_CHECK(round.get());
         BOOST_CHECK(round_view == EvoDbIdentity::SNAPSHOT);
-        BOOST_CHECK(!round_read);
+        BOOST_CHECK(round_read == false);
     }
 
     BOOST_CHECK(evodb.ActiveView().identity == EvoDbIdentity::NORMAL);

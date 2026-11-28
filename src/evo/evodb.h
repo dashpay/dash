@@ -631,8 +631,8 @@ public:
      *  CollectRejectedGenerations(), after the coins directory is invalidated. */
     bool DiscardSnapshotMarkers() EXCLUSIVE_LOCKS_REQUIRED(!cs);
     /** Stop using the bound generation for the rest of this run when its
-     *  rejection could not be saved: views bound to it are retired, as a saved
-     *  rejection retires them, and what it has not written is dropped. Its
+     *  rejection could not be saved: it is retired as a saved rejection retires
+     *  it, so no access reaches it, and what it has not written is dropped. Its
      *  records stay on disk for startup recovery to reject; until then no new
      *  generation can be created. */
     void RevokeSnapshotGeneration() EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
