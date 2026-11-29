@@ -87,6 +87,9 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
                                BlockValidationState& state);
 uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block);
 
+/** Decode a coinbase's CbTx payload; nothing may follow it. The ChainLock
+ *  signature is decoded on first use, as in block validation. */
+std::optional<CCbTx> DecodeCbTxPayload(const CTransaction& tx);
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex);
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const CBlock& block, int32_t height);
 

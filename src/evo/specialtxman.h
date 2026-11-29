@@ -5,6 +5,7 @@
 #ifndef BITCOIN_EVO_SPECIALTXMAN_H
 #define BITCOIN_EVO_SPECIALTXMAN_H
 
+#include <bls/bls.h>
 #include <bls/scheme.h>
 #include <consensus/amount.h>
 #include <evo/deterministicmns.h>
@@ -64,6 +65,21 @@ struct SpecialTxRules {
     BLSScheme bls_scheme{BLSScheme::Basic};
 };
 
+/** The ChainLock a block's coinbase certifies, as far as this node can tell. */
+struct CoinbaseChainlock {
+    enum class Status {
+        //! The coinbase carries a non-null ChainLock.
+        CERTIFIED,
+        //! The coinbase is known to carry none (or there is no CbTx ChainLock yet).
+        NONE,
+        //! This node cannot tell: the block's data is not available to its chainstate.
+        UNAVAILABLE,
+    };
+    Status status{Status::NONE};
+    CBLSSignature signature{};
+    uint32_t height_diff{0};
+};
+
 class CSpecialTxProcessor
 {
 public:
@@ -72,7 +88,21 @@ public:
     const std::unique_ptr<CCreditPoolManager> m_cpoolman;
     const std::unique_ptr<CMNHFManager> m_mnhfman;
 
+    //! The coinbase ChainLock of the block CheckCbTxBestChainlock() last checked on this chain.
+    struct CheckedCbTxChainlock {
+        const CBlockIndex* pindex{nullptr};
+        CBLSSignature sig;
+        uint32_t height_diff{0};
+        //! Passed VerifyChainLock in this process (or was carried over from such a block) rather than
+        //! merely matched the chainlock handler's best lock, whose verification scheme is unknown here
+        bool verified_here{false};
+    };
+    mutable Mutex m_checked_cbtx_chainlock_mutex;
+    mutable std::optional<CheckedCbTxChainlock> m_checked_cbtx_chainlock GUARDED_BY(m_checked_cbtx_chainlock_mutex);
+
 private:
+    CEvoDB& m_evodb;
+    const evo::StateOrigin& m_origin;
     CDeterministicMNManager& m_dmnman;
     llmq::CQuorumBlockProcessor& m_qblockman;
     llmq::CQuorumSnapshotManager& m_qsnapman;
@@ -121,6 +151,15 @@ public:
 
     /** Return a canonical hash of the deterministic MN list derived at a block. */
     uint256 GetDeterministicMNListHash(gsl::not_null<const CBlockIndex*> pindex) const;
+    /** The ChainLock certified by `pindex`'s coinbase. At the base of a snapshot
+     *  chainstate it comes from the carried coinbase. Without the block's data a
+     *  snapshot chainstate answers UNAVAILABLE; one validated from genesis keeps
+     *  the legacy answer NONE. A block this node has but cannot read raises
+     *  BlockDataReadError. */
+    CoinbaseChainlock GetCoinbaseChainlock(const CBlockIndex* pindex) const;
+    /** Store the header-proven coinbase of a snapshot base for a snapshot
+     *  chainstate, inside its open EvoDB transaction. */
+    bool SeedBaseCoinbase(const CBlockIndex* base, const CTransaction& coinbase);
 
     /** Passthrough to CDeterministicMNManager::UpdatedBlockTip */
     void UpdatedMNListTip(gsl::not_null<const CBlockIndex*> pindex);
@@ -198,8 +237,8 @@ std::optional<ProTx> GetValidatedPayload(const CTransaction& tx, gsl::not_null<c
 
 /** Validates the bestCLSignature / bestCLHeightDiff fields embedded in a CbTx payload. */
 bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const Consensus::Params& consensus_params,
-                            const node::BlockManager& blockman, const CChain& chain, const llmq::CQuorumManager& qman,
-                            const chainlock::Chainlocks& chainlocks, BlockValidationState& state);
+                            const CChain& chain, const llmq::CQuorumManager& qman, const chainlock::Chainlocks& chainlocks,
+                            const CSpecialTxProcessor& special_tx, BlockValidationState& state);
 
 bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
                    const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
