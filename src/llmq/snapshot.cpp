@@ -22,6 +22,7 @@ using node::CBlockIndexHeightOnlyComparator;
 
 namespace {
 constexpr std::string_view DB_QUORUM_SNAPSHOT{"llmq_S"};
+constexpr std::string_view DB_QUORUM_MODIFIER{"llmq_M3"};
 
 bool CheckBlockDataAvailable(gsl::not_null<const CBlockIndex*> pindex, std::string& error)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
@@ -58,6 +59,11 @@ std::optional<llmq::CycleData> ConstructCycle(llmq::CQuorumSnapshotManager& qsna
             ret.m_snap = opt_snap.value();
         } else {
             error = "Cannot find quorum snapshot";
+            // Locally missing below a snapshot base, not the requester's fault.
+            if (qsnapman.IsCarriedOnly(ret.m_cycle_index)) {
+                error = strprintf("Quorum snapshot for block %s %s", ret.m_cycle_index->GetBlockHash().ToString(),
+                                  BLOCK_DATA_UNAVAILABLE_SUFFIX);
+            }
             return std::nullopt;
         }
     }
@@ -290,11 +296,14 @@ std::vector<CycleData*> CQuorumRotationInfo::GetCycles()
     return ret;
 }
 
-CQuorumSnapshotManager::CQuorumSnapshotManager(CEvoDB& evoDb) :
+CQuorumSnapshotManager::CQuorumSnapshotManager(CEvoDB& evoDb, const evo::StateOrigin& origin) :
     m_evoDb{evoDb},
+    m_origin{origin},
     quorumSnapshotCache{32}
 {
 }
+
+bool CQuorumSnapshotManager::IsCarriedOnly(const CBlockIndex* pindex) const { return m_origin.IsCarried(pindex->nHeight); }
 
 CQuorumSnapshotManager::~CQuorumSnapshotManager() = default;
 
@@ -323,8 +332,49 @@ void CQuorumSnapshotManager::StoreSnapshotForBlock(const Consensus::LLMQType llm
 
     // LOCK(::cs_main);
     AssertLockNotHeld(m_evoDb.cs);
+    if (IsCarriedOnly(pindex)) {
+        // At or below its base a snapshot chainstate holds only carried state.
+        // A carried quarter must match the one just computed from complete
+        // inputs. An uncarried one is a reconstruction output, never a
+        // required input, so it is neither persisted nor cached.
+        CQuorumSnapshot carried;
+        if (m_evoDb.Read(std::make_pair(DB_QUORUM_SNAPSHOT, snapshotHash), carried) &&
+            ::SerializeHash(carried) != ::SerializeHash(snapshot)) {
+            throw evo::SnapshotStateMismatchError(
+                strprintf("carried quorum snapshot for %s at height %d differs from the computed one",
+                          pindex->GetBlockHash().ToString(), pindex->nHeight));
+        }
+        return;
+    }
     LOCK2(snapshotCacheCs, m_evoDb.cs);
     m_evoDb.GetRawDB().Write(std::make_pair(DB_QUORUM_SNAPSHOT, snapshotHash), snapshot);
     quorumSnapshotCache.insert(snapshotHash, snapshot);
+}
+
+bool CQuorumSnapshotManager::SeedSnapshotForBlock(const Consensus::LLMQType llmqType, const CBlockIndex* pindex,
+                                                  const CQuorumSnapshot& snapshot)
+{
+    if (!Assume(pindex != nullptr) || !Assume(m_evoDb.HasActiveTransaction())) return false;
+    const auto snapshot_hash{::SerializeHash(std::make_pair(llmqType, pindex->GetBlockHash()))};
+    m_evoDb.Write(std::make_pair(DB_QUORUM_SNAPSHOT, snapshot_hash), snapshot);
+    LOCK(snapshotCacheCs);
+    quorumSnapshotCache.erase(snapshot_hash);
+    return true;
+}
+
+bool CQuorumSnapshotManager::SeedQuorumModifier(Consensus::LLMQType llmq_type, const uint256& work_block_hash,
+                                                const uint256& modifier)
+{
+    if (!Assume(m_evoDb.HasActiveTransaction())) return false;
+    m_evoDb.Write(std::make_tuple(DB_QUORUM_MODIFIER, llmq_type, work_block_hash), modifier);
+    return true;
+}
+
+std::optional<uint256> CQuorumSnapshotManager::GetSeededQuorumModifier(Consensus::LLMQType llmq_type,
+                                                                       const uint256& work_block_hash) const
+{
+    uint256 modifier;
+    if (!m_evoDb.Read(std::make_tuple(DB_QUORUM_MODIFIER, llmq_type, work_block_hash), modifier)) return std::nullopt;
+    return modifier;
 }
 } // namespace llmq
