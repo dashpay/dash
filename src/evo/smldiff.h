@@ -68,7 +68,7 @@ public:
 
     SERIALIZE_METHODS(CSimplifiedMNListDiff, obj)
     {
-        const ProtocolSerParams& params = s.GetParams();
+        const ProtocolSerParams& params = s.template GetParams<ProtocolSerParams>();
         const bool network{params.fmt == ProtocolSerParams::Format::Network};
         if (network && params.nVersion >= MNLISTDIFF_VERSION_ORDER) {
             READWRITE(obj.nVersion);

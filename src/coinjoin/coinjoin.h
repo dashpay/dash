@@ -165,7 +165,7 @@ public:
     SERIALIZE_METHODS(CCoinJoinAccept, obj)
     {
         READWRITE(obj.nDenom, obj.txCollateral);
-        const ProtocolSerParams& params = s.GetParams();
+        const ProtocolSerParams& params = s.template GetParams<ProtocolSerParams>();
         if (params.nVersion >= COINJOIN_REBALANCE_VERSION) {
             READWRITE(obj.nFlags);
         }

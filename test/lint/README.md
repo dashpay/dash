@@ -19,8 +19,9 @@ Reproducing the CI lint job
 ---------------------------
 
 The image above is not what CI uses: its default entrypoint runs `ci/lint/06_script.sh`,
-which merge-bases against `master`, and it has no cppcheck. Neither runs the subtree and
-`check-doc.py` checks: they are disabled in the test runner until they pass. The CI lint job
+which lints the commits after the most recent merge commit, and it has no cppcheck. Neither
+runs the subtree and `check-doc.py` checks: they are disabled in the test runner until they
+pass. The CI lint job
 (`.github/workflows/lint.yml`) runs `ci/dash/lint.sh` inside the `ci-slim` image, and a
 separate cppcheck job (`.github/workflows/cppcheck.yml`) runs `test/lint/cppcheck-dash.py`
 in the same image. To reproduce them, build that image and run the same scripts with the

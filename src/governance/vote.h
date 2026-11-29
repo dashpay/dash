@@ -211,7 +211,7 @@ public:
         s >> masternodeOutpoint >> nParentHash >> nVoteOutcome >> nVoteSignal >> nTime;
         // Network reads: cap the signature vector before allocation and require
         // one of the two legitimate encodings. Disk reads keep the unbounded default.
-        const GovernanceSerParams& params = s.GetParams();
+        const GovernanceSerParams& params = s.template GetParams<GovernanceSerParams>();
         if (params.fmt == GovernanceSerParams::Format::Network) {
             s >> LIMITED_VECTOR(vchSig, BLS_SIG_SIZE);
             if (vchSig.size() != COMPACT_SIG_SIZE && vchSig.size() != BLS_SIG_SIZE) {
