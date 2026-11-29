@@ -11,8 +11,10 @@
 #include <evo/evochainstate.h>
 #include <evo/mnhftx.h>
 #include <evo/specialtx.h>
+#include <evo/snapshot.h>
 #include <evo/specialtxman.h>
 #include <governance/superblock.h>
+#include <kernel/coinstats.h>
 #include <kernel/context.h>
 #include <kernel/disconnected_transactions.h>
 #include <node/chainstate.h>
@@ -24,6 +26,7 @@
 #include <sync.h>
 #include <test/util/chainstate.h>
 #include <test/util/logging.h>
+#include <test/util/masternode.h>
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
 #include <test/util/validation.h>
@@ -42,6 +45,8 @@
 
 #include <tinyformat.h>
 
+#include <array>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -272,9 +277,10 @@ struct SnapshotTestSetup : TestChain100Setup {
     // Note that this means the tests run considerably slower than in-memory DB
     // tests, but we can't otherwise test this functionality since it relies on
     // destructive filesystem operations.
-    SnapshotTestSetup() : TestChain100Setup{
+    explicit SnapshotTestSetup(const std::vector<const char*>& extra_args = {}) :
+        TestChain100Setup{
                               ChainType::REGTEST,
-                              {},
+                              extra_args,
                               /*coins_db_in_memory=*/false,
                               /*block_tree_db_in_memory=*/false,
                               /*dash_dbs_in_memory=*/false,
@@ -1352,6 +1358,263 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
         LOCK(::cs_main);
         BOOST_CHECK_EQUAL(chainman_restarted.ActiveHeight(), 220);
     }
+}
+
+//! Replaces the assumeutxo entry at a height for the lifetime of the guard.
+class ScopedAssumeutxoEntry
+{
+    MapAssumeutxo& m_entries{const_cast<MapAssumeutxo&>(Params().Assumeutxo())};
+    const int m_height;
+    std::optional<AssumeutxoData> m_saved;
+
+public:
+    ScopedAssumeutxoEntry(int height, const AssumeutxoData& data) :
+        m_height{height}
+    {
+        if (const auto it{m_entries.find(height)}; it != m_entries.end()) {
+            m_saved.emplace(it->second);
+            m_entries.erase(it);
+        }
+        m_entries.emplace(height, data);
+    }
+    ~ScopedAssumeutxoEntry()
+    {
+        m_entries.erase(m_height);
+        if (m_saved) m_entries.emplace(m_height, *m_saved);
+    }
+};
+
+/**
+ * A chain with DIP3, v20 and MN_RR active from height 130 and four masternodes
+ * registered with fixed keys at height 131, so its blocks, and with them the
+ * pins of the snapshot base at 219, are the same in every run. No DKG runs, so
+ * every quorum type has an empty history; the rotating type stores a quarter
+ * for each cycle from 144 on.
+ */
+struct EvoSnapshotTestSetup : public SnapshotTestSetup {
+    static constexpr int DIP3_HEIGHT{130};
+    static constexpr int BASE_HEIGHT{219};
+    static constexpr int MN_COUNT{4};
+
+    std::optional<ScopedAssumeutxoEntry> m_pin;
+    //! The blocks this node mined, by height, for a node that downloads them
+    //! again after ForgetChainstate().
+    std::vector<std::shared_ptr<const CBlock>> m_blocks;
+    int m_dumps{0};
+
+    EvoSnapshotTestSetup() :
+        SnapshotTestSetup{{"-dip3params=130:130", "-testactivationheight=v20@130", "-testactivationheight=mn_rr@130"}}
+    {
+        MineTo(DIP3_HEIGHT);
+        auto utxos{BuildSimpleUtxoMap(m_coinbase_txns)};
+        std::vector<CMutableTransaction> registrations;
+        for (int i{0}; i < MN_COUNT; ++i) {
+            const auto secret = [i](unsigned char role) {
+                std::array<unsigned char, 32> key{};
+                key[30] = role;
+                key[31] = static_cast<unsigned char>(i + 1);
+                return key;
+            };
+            CKey owner_key;
+            const auto owner_secret{secret(1)};
+            owner_key.Set(owner_secret.begin(), owner_secret.end(), /*fCompressedIn=*/true);
+            CKey payout_key;
+            const auto payout_secret{secret(2)};
+            payout_key.Set(payout_secret.begin(), payout_secret.end(), /*fCompressedIn=*/true);
+            const CBLSSecretKey operator_key{secret(3)};
+            registrations.push_back(CreateProRegTx(*m_node.chainman, utxos, /*port=*/1 + i,
+                                                   GetScriptForDestination(PKHash(payout_key.GetPubKey())), coinbaseKey,
+                                                   owner_key, operator_key));
+        }
+        CreateAndProcessBlock(registrations, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+        MineTo(BASE_HEIGHT);
+    }
+
+    void MineTo(int height)
+    {
+        while (WITH_LOCK(::cs_main, return m_node.chainman->ActiveHeight()) < height)
+            mineBlocks(1);
+    }
+
+    //! Pin the base at the tip from the state of this node, which validated it.
+    void PinTip()
+    {
+        m_pin.reset();
+        LOCK(::cs_main);
+        Chainstate& chainstate{m_node.chainman->ActiveChainstate()};
+        const CBlockIndex* base{chainstate.m_chain.Tip()};
+        auto& special_tx{chainstate.m_special_tx};
+        evo::EvoSnapshot section;
+        std::string error;
+        BOOST_REQUIRE_MESSAGE(evo::BuildEvoSnapshot(Params(), *m_node.chainman, special_tx.DeterministicMNManager(),
+                                                    special_tx.QuorumBlockProcessor(), special_tx.QuorumSnapshotManager(),
+                                                    *special_tx.m_cpoolman, *special_tx.m_mnhfman, base, section, error),
+                              error);
+        chainstate.ForceFlushStateToDisk();
+        const auto stats{*kernel::ComputeUTXOStats(kernel::CoinStatsHashType::HASH_SERIALIZED, &chainstate.CoinsDB(),
+                                                   m_node.chainman->m_blockman)};
+        m_pin.emplace(base->nHeight, AssumeutxoData{AssumeutxoHash{stats.hashSerialized},
+                                                    EvoSnapshotHash{evo::GetEvoSnapshotHash(section)},
+                                                    static_cast<unsigned int>(base->nChainTx), base->GetBlockHash()});
+    }
+
+    //! Dump the active chainstate and apply `mutate` to its evo section
+    //! (absent for a UTXO-only file).
+    fs::path DumpEvoSnapshot(const std::function<void(std::optional<evo::EvoSnapshot>&)>& mutate = nullptr)
+    {
+        const fs::path path{m_path_root / fs::u8path(strprintf("evo_snapshot.%d.dat", m_dumps++))};
+        {
+            AutoFile out{fsbridge::fopen(path, "wb")};
+            CreateUTXOSnapshot(m_node, m_node.chainman->ActiveChainstate(), out, path, path);
+        }
+        if (!mutate) return path;
+        SnapshotMetadata metadata;
+        std::vector<std::pair<COutPoint, Coin>> coins;
+        std::optional<evo::EvoSnapshot> section;
+        {
+            AutoFile in{fsbridge::fopen(path, "rb")};
+            in >> metadata;
+            coins.resize(metadata.m_coins_count);
+            for (auto& [outpoint, coin] : coins)
+                in >> outpoint >> coin;
+            uint64_t marker;
+            in >> marker;
+            in >> section.emplace();
+        }
+        mutate(section);
+        AutoFile out{fsbridge::fopen(path, "wb")};
+        out << metadata;
+        for (const auto& [outpoint, coin] : coins)
+            out << outpoint << coin;
+        if (section) out << evo::EVO_SNAPSHOT_MARKER << *section;
+        return path;
+    }
+
+    bool LoadEvoSnapshot(const fs::path& path)
+    {
+        AutoFile in{fsbridge::fopen(path, "rb")};
+        SnapshotMetadata metadata;
+        in >> metadata;
+        return m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+    }
+
+    //! Roll the chainstate and its Evo state back to genesis, as on a node
+    //! that only has the headers, keeping the bodies in m_blocks.
+    void ForgetChainstate()
+    {
+        LOCK(::cs_main);
+        ChainstateManager& chainman{*m_node.chainman};
+        const CBlockIndex* tip{chainman.ActiveTip()};
+        m_blocks.assign(tip->nHeight + 1, nullptr);
+        for (const CBlockIndex* index{tip}; index; index = index->pprev) {
+            auto block{std::make_shared<CBlock>()};
+            BOOST_REQUIRE(chainman.m_blockman.ReadBlockFromDisk(*block, *index));
+            m_blocks[index->nHeight] = std::move(block);
+        }
+        CBlockIndex* orig_tip{chainman.ActiveTip()};
+        const uint256 genesis{chainman.ActiveChain()[0]->GetBlockHash()};
+        chainman.ResetChainstates();
+        chainman.InitializeChainstate(m_node.mempool.get(), *Assert(m_node.chainlocks), m_node.isman.get(),
+                                      /*wipe_evo=*/true);
+        Chainstate& chainstate{chainman.ActiveChainstate()};
+        BOOST_REQUIRE(chainstate.LoadGenesisBlock());
+        chainstate.InitCoinsDB(1 << 20, /*in_memory=*/false, /*should_wipe=*/true);
+        chainstate.InitCoinsCache(1 << 20);
+        chainstate.CoinsTip().SetBestBlock(genesis);
+        chainstate.setBlockIndexCandidates.insert(chainman.m_blockman.LookupBlockIndex(genesis));
+        chainstate.LoadChainTip();
+        chainman.MaybeRebalanceCaches();
+        {
+            auto tx{chainstate.Evo().evodb->BeginTransaction()};
+            chainstate.Evo().evodb->WriteBestBlock(genesis);
+            tx->Commit();
+        }
+        BOOST_REQUIRE(chainstate.Evo().evodb->CommitRootTransaction(/*sync=*/true));
+        for (CBlockIndex* index{orig_tip}; index && index != chainstate.m_chain.Tip(); index = index->pprev) {
+            index->nStatus = BLOCK_VALID_TREE;
+            index->nTx = 0;
+            index->nChainTx = 0;
+            index->nSequenceId = 0;
+        }
+    }
+
+    //! Download the forgotten blocks again, up to `height`, and let the
+    //! background chainstate connect them.
+    void RedownloadBlocks(int height)
+    {
+        Chainstate& background{BackgroundChainstate(*m_node.chainman)};
+        for (int i{1}; i <= height; ++i) {
+            BOOST_REQUIRE(m_node.chainman->ProcessNewBlock(m_blocks[i], /*force_processing=*/true,
+                                                           /*new_block=*/nullptr));
+        }
+        BlockValidationState state;
+        BOOST_REQUIRE(background.ActivateBestChain(state));
+    }
+};
+
+//! A DIP3-active base needs its section and the pin of exactly that section.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnapshotTestSetup)
+{
+    ChainstateManager& chainman{*m_node.chainman};
+    BOOST_CHECK(!LoadEvoSnapshot(DumpEvoSnapshot()));
+    PinTip();
+    BOOST_CHECK(!LoadEvoSnapshot(DumpEvoSnapshot([](auto& section) { section.reset(); })));
+    BOOST_CHECK(!LoadEvoSnapshot(DumpEvoSnapshot([](auto& section) { section->credit_pool.currentLimit += 1; })));
+    BOOST_CHECK(!chainman.IsSnapshotActive());
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(chainman.m_options.datadir)));
+
+    BOOST_REQUIRE(LoadEvoSnapshot(DumpEvoSnapshot()));
+    BOOST_CHECK(chainman.IsSnapshotActive());
+    LOCK(::cs_main);
+    const CBlockIndex* base{chainman.ActiveTip()};
+    BOOST_CHECK_EQUAL(base->nHeight, BASE_HEIGHT);
+    BOOST_CHECK_EQUAL(chainman.ActiveEvo().dmnman->GetListForBlock(base).GetCounts().total(), MN_COUNT);
+}
+
+//! A node with only the headers loads the snapshot, extends it from the
+//! carried state alone, validates it in the background and promotes it at the
+//! next start.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTestSetup)
+{
+    PinTip();
+    const fs::path path{DumpEvoSnapshot()};
+    ForgetChainstate();
+    ChainstateManager& chainman{*m_node.chainman};
+    BOOST_REQUIRE(LoadEvoSnapshot(path));
+    Chainstate& snapshot_chainstate{chainman.ActiveChainstate()};
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(snapshot_chainstate.Evo().dmnman->GetListForBlock(chainman.ActiveTip()).GetCounts().total(),
+                          MN_COUNT);
+        BOOST_CHECK_EQUAL(BackgroundChainstate(chainman).m_chain.Height(), 0);
+    }
+
+    // Past the next rotation cycle base, from carried state only.
+    MineTo(BASE_HEIGHT + 30);
+    const uint256 snapshot_tip{WITH_LOCK(::cs_main, return chainman.ActiveTip()->GetBlockHash())};
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(chainman.ActiveHeight(), BASE_HEIGHT + 30);
+        BOOST_CHECK_EQUAL(snapshot_chainstate.Evo().dmnman->GetListForBlock(chainman.ActiveTip()).GetCounts().total(),
+                          MN_COUNT);
+    }
+
+    RedownloadBlocks(BASE_HEIGHT);
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK(chainman.IsSnapshotValidated());
+    }
+
+    ChainstateManager& restarted{SimulateNodeRestart()};
+    LoadVerifyActivateChainstate();
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK(!restarted.IsSnapshotActive());
+        BOOST_CHECK_EQUAL(restarted.ActiveTip()->GetBlockHash(), snapshot_tip);
+        BOOST_CHECK_EQUAL(restarted.ActiveEvo().dmnman->GetListForBlock(restarted.ActiveTip()).GetCounts().total(),
+                          MN_COUNT);
+    }
+    MineTo(BASE_HEIGHT + 40);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -6450,6 +6450,9 @@ static void SnapshotUTXOHashBreakpoint(const util::SignalInterrupt& interrupt)
     if (interrupt) throw StopHashingException();
 }
 
+//! The evo section a snapshot chainstate was seeded from, kept in its EvoDB.
+static const std::string EVO_RETAINED_SECTION_KEY{"evo_sec"};
+
 bool ChainstateManager::PopulateAndValidateSnapshot(
     Chainstate& snapshot_chainstate,
     AutoFile& coins_file,
@@ -6677,17 +6680,63 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     index->nChainTx = au_data.nChainTx;
     snapshot_chainstate.setBlockIndexCandidates.insert(snapshot_start_block);
 
-    // The snapshot chainstate's Evo state starts at the base block. The
-    // snapshot carries no Dash payload yet, so there is nothing to seed
-    // beyond the best block.
+    // Only a pinned section is used; an unpinned one before DIP3 carries
+    // nothing the snapshot chainstate needs.
+    if (evo_snapshot && !dip3_base && au_data.evo_hash == EvoSnapshotHash{uint256::ZERO}) evo_snapshot.reset();
+    if (evo_snapshot &&
+        (evo_snapshot->base_block_hash != base_blockhash || evo_snapshot->mn_list.GetBlockHash() != base_blockhash ||
+         evo_snapshot->mn_list.GetHeightForSnapshotCodec() != base_height)) {
+        LogPrintf("[snapshot] bad snapshot - the evo section is not for the snapshot base\n");
+        return false;
+    }
+
+    // The snapshot chainstate's Evo state starts at the base block with what
+    // the section carries. It lives in the chainstate's own EvoDB, which a
+    // rejected snapshot takes with it.
     {
         auto db_tx = snapshot_chainstate.m_evoDb.BeginTransaction();
+        if (evo_snapshot) {
+            std::string evo_error;
+            if (!evo::SeedEvoSnapshotState(*evo_snapshot, snapshot_chainstate.m_special_tx, m_blockman,
+                                           snapshot_start_block, evo_error)) {
+                LogPrintf("[snapshot] failed to seed the evo section: %s\n", evo_error);
+                return false;
+            }
+            // Completion compares the section with the one the background
+            // chainstate rebuilds at the base.
+            snapshot_chainstate.m_evoDb.Write(EVO_RETAINED_SECTION_KEY, *evo_snapshot);
+        }
         snapshot_chainstate.m_evoDb.WriteBestBlock(base_blockhash);
         db_tx->Commit();
     }
     if (!snapshot_chainstate.m_evoDb.CommitRootTransaction(/*sync=*/true)) {
         LogPrintf("[snapshot] failed to commit the snapshot EvoDB\n");
         return false;
+    }
+    // Check the section against the chain as export did, but reading the
+    // seeded state: deployment state at or below the base needs the carried
+    // signal record, not history this node may lack.
+    if (evo_snapshot) {
+        std::string evo_error;
+        try {
+            if (!evo::PreflightEvoSnapshot(*evo_snapshot, *this, snapshot_start_block, evo_error)) {
+                LogPrintf("[snapshot] bad evo section for the chain: %s\n", evo_error);
+                return false;
+            }
+        } catch (const evo::LocalStateError& e) {
+            LogPrintf("[snapshot] the evo section cannot be checked against the chain: %s\n", e.what());
+            return false;
+        }
+    }
+    // Before activation, compute from the seeded state alone every quorum the
+    // snapshot chainstate may need at or right after the base.
+    if (evo_snapshot && dip3_base) {
+        std::string evo_error;
+        if (!evo::DryRunEvoSnapshot(*evo_snapshot, *this, snapshot_chainstate.m_special_tx, snapshot_start_block,
+                                    evo_error)) {
+            LogPrintf("[snapshot] %s\n", evo_error.empty() ? "evo snapshot dry run failed" : evo_error);
+            return false;
+        }
     }
 
     LogPrintf("[snapshot] validated snapshot (%.2f MB)\n",
