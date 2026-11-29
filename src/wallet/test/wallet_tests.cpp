@@ -2152,6 +2152,15 @@ BOOST_FIXTURE_TEST_CASE(MasternodeCollateralWithheldWhileListUnavailable, ListCo
     for (int i{0}; i < 3; ++i) {
         CreateAndProcessBlock({}, wallet_script);
     }
+    // The wallet gets no block notifications here: count the blocks just
+    // mined towards its coins' maturity. It then holds a mature coinbase one
+    // block younger than any the ProRegTx can be funded from.
+    {
+        const CBlockIndex* mined_tip{
+            WITH_LOCK(m_node.chainman->GetMutex(), return m_node.chainman->ActiveChain().Tip())};
+        LOCK(wallet->cs_wallet);
+        wallet->SetLastBlockProcessed(mined_tip->nHeight, mined_tip->GetBlockHash());
+    }
     CKey owner_key;
     CBLSSecretKey operator_key;
     auto utxos{BuildSimpleUtxoMap(m_coinbase_txns)};
