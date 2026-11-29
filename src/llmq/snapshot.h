@@ -7,6 +7,8 @@
 
 #include <evo/smldiff.h>
 #include <evo/snapshot_types.h>
+#include <evo/types.h>
+#include <llmq/cache.h>
 #include <llmq/commitment.h>
 #include <llmq/params.h>
 #include <unordered_lru_cache.h>
@@ -247,6 +249,19 @@ public:
     CQuorumSnapshotManager& operator=(const CQuorumSnapshotManager&) = delete;
     explicit CQuorumSnapshotManager(CEvoDB& evoDb, const evo::StateOrigin& origin = evo::GenesisOrigin());
     ~CQuorumSnapshotManager();
+
+    /** Quorum members computed from this chainstate's state. Each chainstate
+     *  keeps its own: a hit skips the computation that stores a rotation
+     *  cycle's quarters in this chainstate's EvoDB. */
+    struct MembersCache {
+        RecursiveMutex cs_members;
+        PerLlmqTypeCache<std::vector<CDeterministicMNCPtr>> by_quorum GUARDED_BY(cs_members);
+        RecursiveMutex cs_indexed;
+        //! By cycle base block hash and quorum index.
+        PerLlmqTypeCache<std::vector<CDeterministicMNCPtr>, std::pair<uint256, int>> by_cycle_index
+            GUARDED_BY(cs_indexed);
+    };
+    MembersCache m_members_cache;
 
     std::optional<CQuorumSnapshot> GetSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex);
     void StoreSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex, const CQuorumSnapshot& snapshot);
