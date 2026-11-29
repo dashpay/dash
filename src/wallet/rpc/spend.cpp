@@ -24,8 +24,9 @@
 #include <map>
 
 namespace wallet {
-static void ParseRecipients(interfaces::Chain& chain, const UniValue& address_amounts, const UniValue& subtract_fee_outputs, std::vector<CRecipient>& recipients)
+std::vector<CRecipient> CreateRecipients(interfaces::Chain& chain, const UniValue& address_amounts, const UniValue& subtract_fee_outputs)
 {
+    std::vector<CRecipient> recipients;
     // A Platform address and a base58 address can encode the same hash, so recipients
     // are deduplicated by the script they pay rather than by the decoded destination.
     std::set<CScript> scripts;
@@ -73,6 +74,7 @@ static void ParseRecipients(interfaces::Chain& chain, const UniValue& address_am
         CRecipient recipient = {is_platform ? CTxDestination{CNoDestination{script_pub_key}} : dest, amount, subtract_fee, is_platform};
         recipients.push_back(recipient);
     }
+    return recipients;
 }
 
 static void InterpretFeeEstimationInstructions(const UniValue& conf_target, const UniValue& estimate_mode, const UniValue& fee_rate, UniValue& options)
@@ -324,8 +326,7 @@ RPCHelpMan sendtoaddress()
         subtractFeeFromAmount.push_back(address);
     }
 
-    std::vector<CRecipient> recipients;
-    ParseRecipients(pwallet->chain(), address_amounts, subtractFeeFromAmount, recipients);
+    std::vector<CRecipient> recipients = CreateRecipients(pwallet->chain(), address_amounts, subtractFeeFromAmount);
     const bool verbose{request.params[11].isNull() ? false : request.params[11].get_bool()};
 
     return SendMoney(*pwallet, coin_control, recipients, mapValue, verbose);
@@ -424,8 +425,7 @@ RPCHelpMan sendmany()
 
     SetFeeEstimateMode(*pwallet, coin_control, /*conf_target=*/request.params[8], /*estimate_mode=*/request.params[9], /*fee_rate=*/request.params[10], /*override_min_fee=*/false);
 
-    std::vector<CRecipient> recipients;
-    ParseRecipients(pwallet->chain(), sendTo, subtractFeeFromAmount, recipients);
+    std::vector<CRecipient> recipients = CreateRecipients(pwallet->chain(), sendTo, subtractFeeFromAmount);
     const bool verbose{request.params[11].isNull() ? false : request.params[11].get_bool()};
 
     return SendMoney(*pwallet, coin_control, recipients, std::move(mapValue), verbose);
