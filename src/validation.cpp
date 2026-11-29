@@ -6767,6 +6767,36 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
 //      through IsUsable() checks, or
 //
 //  (ii) giving each chainstate its own lock instead of using cs_main for everything.
+bilingual_str SnapshotCompletionStopMessage(SnapshotCompletionResult result, const std::string& reason)
+{
+    if (result == SnapshotCompletionResult::EVO_LOCAL_FAILURE) {
+        return strprintf(_("Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or "
+                           "inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate "
+                           "discards it and rebuilds the chainstate from blocks; restart with -reindex instead if "
+                           "block data is damaged."),
+                         reason);
+    }
+    Assume(result == SnapshotCompletionResult::EVO_INTERNAL_ERROR);
+    return strprintf(_("Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not "
+                       "rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the "
+                       "snapshot."),
+                     reason, PACKAGE_BUGREPORT);
+}
+
+// Currently, this function holds cs_main for its duration, which could be for
+// multiple minutes due to the ComputeUTXOStats call. This hold is necessary
+// because we need to avoid advancing the background validation chainstate
+// farther than the snapshot base block - and this function is also invoked
+// from within ConnectTip, i.e. from within ActivateBestChain, so cs_main is
+// held anyway.
+//
+// Eventually (TODO), we could somehow separate this function's runtime from
+// maintenance of the active chain, but that will either require
+//
+//  (i) setting `m_disabled` immediately and ensuring all chainstate accesses go
+//      through IsUsable() checks, or
+//
+//  (ii) giving each chainstate its own lock instead of using cs_main for everything.
 SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
 {
     AssertLockHeld(cs_main);
@@ -6845,6 +6875,33 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
 
         GetNotifications().fatalError(user_error.original, user_error);
     };
+    // Only a disagreement with validated state rejects the snapshot. Data this
+    // node lacks is retried at the next startup. When its own data or code
+    // fails, the snapshot is kept and the node stops instead of retrying at
+    // every restart.
+    const auto completion_failure = [&](evo::EvoSectionFailure failure, const std::string& reason)
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        switch (failure) {
+        case evo::EvoSectionFailure::DISAGREEMENT:
+            LogPrintf("[snapshot] the evo section differs from the validated state: %s\n", reason);
+            handle_invalid_snapshot();
+            return SnapshotCompletionResult::EVO_STATE_MISMATCH;
+        case evo::EvoSectionFailure::MISSING_INPUT:
+            LogPrintf("[snapshot] cannot rebuild the evo section from validated state yet: %s\n", reason);
+            return SnapshotCompletionResult::EVO_DATA_UNAVAILABLE;
+        case evo::EvoSectionFailure::LOCAL_CORRUPTION:
+        case evo::EvoSectionFailure::INTERNAL_ERROR: {
+            LogPrintf("[snapshot] cannot validate the snapshot (%s): %s\n", evo::EvoSectionFailureName(failure), reason);
+            const auto result{failure == evo::EvoSectionFailure::LOCAL_CORRUPTION
+                                  ? SnapshotCompletionResult::EVO_LOCAL_FAILURE
+                                  : SnapshotCompletionResult::EVO_INTERNAL_ERROR};
+            const bilingual_str stop_message{SnapshotCompletionStopMessage(result, reason)};
+            GetNotifications().fatalError(stop_message.original, stop_message);
+            return result;
+        }
+        } // no default case, so the compiler can warn about missing cases
+        assert(false);
+    };
 
     if (index_new.GetBlockHash() != snapshot_blockhash) {
         LogPrintf("[snapshot] supposed base block %s does not match the "
@@ -6922,19 +6979,43 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
         return SnapshotCompletionResult::HASH_MISMATCH;
     }
 
+    // Each chainstate's Evo best block follows its own coins tip; a difference
+    // is this node's inconsistency, not the snapshot's. Evo state read from
+    // such an inconsistency must not reject the snapshot.
     const uint256 snapshot_tip = m_snapshot_chainstate->CoinsTip().GetBestBlock();
     if (!m_ibd_chainstate->m_evoDb.VerifyBestBlock(snapshot_blockhash) ||
         !m_snapshot_chainstate->m_evoDb.VerifyBestBlock(snapshot_tip)) {
-        LogPrintf("[snapshot] EvoDB best blocks do not match their chainstate tips\n");
-        handle_invalid_snapshot();
-        return SnapshotCompletionResult::EVO_STATE_MISMATCH;
+        return completion_failure(evo::EvoSectionFailure::LOCAL_CORRUPTION,
+                                  "EvoDB best-block markers do not match their chainstate tips");
     }
 
-    // Until the full Evo comparison exists, a DIP3-active snapshot is never
-    // validated: it stays in use, unvalidated, and is never promoted.
-    if (DeploymentActiveAt(index_new, GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
-        LogPrintf("[snapshot] the evo section of the snapshot cannot be validated yet\n");
-        return SnapshotCompletionResult::EVO_DATA_UNAVAILABLE;
+    // Rebuild the whole evo section from the state background validation
+    // derived: it must be the pinned one, which the snapshot chainstate was
+    // seeded from. Promotion relies on this check for every seeded record.
+    const bool dip3_base{DeploymentActiveAt(index_new, GetConsensus(), Consensus::DEPLOYMENT_DIP0003)};
+    const bool pinned{dip3_base || au_data.evo_hash != EvoSnapshotHash{uint256::ZERO}};
+    if (pinned) {
+        evo::EvoSnapshot rebuilt;
+        std::string evo_error;
+        evo::EvoSectionFailure failure{evo::EvoSectionFailure::INTERNAL_ERROR};
+        bool built{false};
+        auto& special_tx{m_ibd_chainstate->m_special_tx};
+        try {
+            built = evo::BuildEvoSnapshot(GetParams(), *this, special_tx.DeterministicMNManager(),
+                                          special_tx.QuorumBlockProcessor(), special_tx.QuorumSnapshotManager(),
+                                          *special_tx.m_cpoolman, *special_tx.m_mnhfman, &index_new, rebuilt, evo_error,
+                                          &failure);
+        } catch (const evo::LocalStateError& e) {
+            evo_error = e.what();
+            failure = evo::ClassifyEvoSectionError(e);
+        } catch (const std::exception& e) {
+            evo_error = e.what();
+            failure = evo::ClassifyEvoSectionError(e);
+        }
+        if (!built) return completion_failure(failure, evo_error);
+        if (EvoSnapshotHash{evo::GetEvoSnapshotHash(rebuilt)} != au_data.evo_hash) {
+            return completion_failure(evo::EvoSectionFailure::DISAGREEMENT, "the rebuilt section's hash differs");
+        }
     }
 
     LogPrintf("[snapshot] snapshot beginning at %s has been fully validated\n",
