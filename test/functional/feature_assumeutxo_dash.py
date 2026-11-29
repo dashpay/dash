@@ -21,8 +21,9 @@ three positions in the rotation cycle, one of them inside the mining window:
   Completion rejects it without blaming a block or a peer, and after the
   restart the node syncs from blocks and refuses another snapshot while the
   rejected one is kept;
-- node A syncs the snapshot chain through InstantSend, asset-unlock and EHF
-  traffic, an InstantSend conflict and a ChainLock while its background
+- node A refuses Evo history at or below its base over RPC until
+  background validation completes, and syncs the snapshot chain through
+  InstantSend, asset-unlock and EHF traffic, an InstantSend conflict and a ChainLock while its background
   chainstate is still before v19, stalls on an EHF signal of a quorum the
   snapshot does not carry, completes background validation in the same run,
   refuses to start as a masternode, and connects that block once a restart
@@ -64,6 +65,8 @@ from test_framework.messages import (
     msg_block,
     msg_clsig,
     msg_getdata,
+    msg_getmnlistd,
+    msg_getqrinfo,
     msg_govobj,
     msg_headers,
     msg_inv,
@@ -99,6 +102,8 @@ CARRIED_QUORUM_EHF_BIT = 25
 WITHDRAWAL_INDEX = 101
 MASTERNODE_REFUSAL = "An assumeutxo snapshot chainstate is in use, which a masternode cannot run on."
 COLLATERAL_REFUSAL = "Can't look up collateral until the governance collateral index has synced"
+UNTIL_VALIDATED = "is unavailable until assumeutxo background validation completes"
+UNAVAILABLE = "is not available (pruned or below an unvalidated snapshot base)"
 COMMON_ARGS = [f"-testactivationheight=v19@{V19_HEIGHT}"]
 
 
@@ -511,6 +516,70 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
 
     # Scenarios ---------------------------------------------------------------
 
+    def test_evo_history_refused(self, importer, base):
+        self.log.info("Before background validation completes, Evo history at or below the base is refused")
+        node = self.nodes[0]
+        tip = importer.getblockcount()
+        tip_hash = importer.getbestblockhash()
+        base_hash = node.getblockhash(base)
+        protx = self.mninfo[0].proTxHash
+
+        def refused(*call):
+            assert_raises_rpc_error(-1, UNTIL_VALIDATED, *call)
+
+        def unavailable(*call):
+            assert_raises_rpc_error(-1, UNAVAILABLE, *call)
+
+        assert_raises_rpc_error(-32600, UNAVAILABLE, importer.quorum, "rotationinfo", tip_hash)
+        unavailable(importer.protx, "diff", base - 1, tip)
+        unavailable(importer.protx, "listdiff", base - 1, tip)
+        refused(importer.getchainlockbyheight, base)
+        refused(importer.dumptxoutset, "refused.dat")
+        assert not (importer.chain_path / "refused.dat.incomplete").exists()
+
+        refused(importer.protx, "list", "registered", False, base)
+        assert_equal(importer.protx("list", "registered", False, tip), importer.protx("list"))
+        refused(importer.protx, "info", protx, base_hash)
+        assert_equal(importer.protx("info", protx, tip_hash)["proTxHash"], protx)
+        assert_equal(importer.protx("info", protx)["proTxHash"], protx)
+
+        active = importer.quorum("list")
+        refused(importer.quorum, "list", 3)
+        refused(importer.quorum, "listextended", base)
+        assert_equal([next(iter(q)) for q in importer.quorum("listextended")["llmq_test"]], active["llmq_test"])
+        refused(importer.quorum, "memberof", protx, 3)
+        importer.quorum("memberof", protx)
+        assert_raises_rpc_error(-1, "at or below the snapshot base is not available", importer.quorum, "info", LLMQ_TEST,
+                                self.old_ehf_quorum)
+        assert_equal(importer.quorum("info", LLMQ_TEST, active["llmq_test"][0])["quorumHash"], active["llmq_test"][0])
+
+        recsig = self.platform_recsig
+        refused(importer.quorum, "verify", LLMQ_TEST_PLATFORM, recsig["id"], recsig["msgHash"], recsig["sig"], "", base)
+        refused(importer.quorum, "verify", LLMQ_TEST_PLATFORM, recsig["id"], recsig["msgHash"], recsig["sig"])
+        refused(importer.quorum, "verify", LLMQ_TEST_PLATFORM, recsig["id"], recsig["msgHash"], recsig["sig"],
+                self.platform_quorum)
+        refused(importer.verifychainlock, base_hash, recsig["sig"], base)
+        refused(importer.verifychainlock, base_hash, recsig["sig"])
+        refused(importer.verifychainlock, tip_hash, recsig["sig"], tip)
+        refused(importer.verifyislock, recsig["id"], self.is_txid, recsig["sig"], base)
+        refused(importer.getassetunlockstatuses, [str(WITHDRAWAL_INDEX)], base)
+        assert_equal(importer.getassetunlockstatuses([str(WITHDRAWAL_INDEX)], tip)[0]["status"], "chainlocked")
+
+        # Winners at height h are paid from the list at h - 1, which for h = base + 1 is the base's own list.
+        unavailable(importer.masternode, "winners", tip - base)
+        assert str(base + 1) in importer.masternode("winners", tip - base - 1)
+
+        self.log.info("Masternode list and quorum rotation requests from peers are dropped without a penalty")
+        peer = importer.add_p2p_connection(P2PInterface())
+        with importer.assert_debug_log(expected_msgs=[], unexpected_msgs=["Misbehaving"]):
+            peer.send_message(msg_getmnlistd(int(base_hash, 16), int(tip_hash, 16)))
+            peer.send_message(msg_getqrinfo([int(base_hash, 16)], int(tip_hash, 16)))
+            peer.sync_with_ping()
+        assert_equal(peer.message_count["mnlistdiff"], 0)
+        assert peer.is_connected
+        peer.peer_disconnect()
+        peer.wait_for_disconnect()
+
     def test_mutated_snapshots_and_reindex(self):
         idx = self.add_cold_node("X")
         importer = self.nodes[idx]
@@ -645,10 +714,11 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         self.restart(idx)
         assert_equal([c["blocks"] for c in self.chainstates(importer)], [0, base])
 
-        self.log.info("Below the base the snapshot chain answers deployment state from the carried signals")
+        self.log.info("Below the base the snapshot chain refuses deployment state of blocks it has not validated")
         for height in (base - 1, base):
-            h = node.getblockhash(height)
-            assert_equal(importer.getdeploymentinfo(h), node.getdeploymentinfo(h))
+            assert_raises_rpc_error(-1, "MNHF signals unavailable for an invalid or unvalidated block",
+                                    importer.getdeploymentinfo, node.getblockhash(height))
+        assert_equal(importer.getdeploymentinfo(), node.getdeploymentinfo(dump["base_hash"]))
 
         self.log.info("A transaction spending snapshot coins enters the mempool, and a carried quorum's lock for it verifies")
         importer.sendrawtransaction(node.getrawtransaction(self.is_txid))
@@ -681,10 +751,7 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         signed = node.signrawtransactionwithwallet(raw)["hex"]
         assert_equal(importer.testmempoolaccept([signed])[0].get("reject-reason"), None)
 
-        self.log.info("The carried platform quorum verifies its signature")
-        assert node.quorum("info", LLMQ_TEST_PLATFORM, self.platform_quorum)["height"] < base
-        assert importer.quorum("verify", LLMQ_TEST_PLATFORM, self.platform_recsig["id"], self.platform_recsig["msgHash"],
-                               self.platform_recsig["sig"], self.platform_quorum)
+        self.test_evo_history_refused(importer, base)
 
         self.log.info("Before background validation completes, an InstantSend lock keeps a block with a conflicting spend")
         conflicting_txid = importer.sendrawtransaction(self.conflicting_spend)
@@ -716,7 +783,9 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         self.log.info("The background chainstate connects blocks before v19, then a basic-scheme ChainLock is accepted")
         self.submit_blocks(importer, 1, V19_HEIGHT - 2)
         assert_equal([c["blocks"] for c in self.chainstates(importer)], [V19_HEIGHT - 2, stall_height - 1])
-        assert not importer.getdeploymentinfo(importer.getblockhash(V19_HEIGHT - 2))["deployments"]["v19"]["active"]
+        # Answered from the background chainstate, which has validated it.
+        validated = importer.getblockhash(V19_HEIGHT - 2)
+        assert_equal(importer.getdeploymentinfo(validated), node.getdeploymentinfo(validated))
         with importer.assert_debug_log(expected_msgs=[], unexpected_msgs=["Misbehaving"]):
             relay.announce(self.chainlock_clsig, 29)
             self.wait_until(lambda: importer.getbestchainlock()["blockhash"] == self.chainlock["blockhash"])
@@ -741,6 +810,9 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         self.wait_until(lambda: len(self.chainstates(importer)) == 1)
         assert_equal(importer.getbestblockhash(), node.getblockhash(stall_height - 1))
         self.disconnect_nodes(idx, 0)
+        for height in (base - 1, base):
+            h = node.getblockhash(height)
+            assert_equal(importer.getdeploymentinfo(h), node.getdeploymentinfo(h))
 
         self.log.info("The indexes follow the snapshot chain, and completion announced no historical block to InstantSend")
         self.wait_until(lambda: importer.getindexinfo("txindex")["txindex"]["best_block_height"] == stall_height - 1)
