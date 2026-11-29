@@ -28,6 +28,9 @@
 
 
 static const std::string DB_CREDITPOOL_SNAPSHOT = "cpm_S";
+// Window entries carried by an assumeutxo snapshot, for blocks at or below its
+// base. Written only into a snapshot chainstate's EvoDB.
+static const std::string DB_CREDITPOOL_HISTORY = "cpm_H";
 
 static bool GetDataFromUnlockTx(const CTransaction& tx, CAmount& toUnlock, uint64_t& index, TxValidationState& state)
 {
@@ -166,7 +169,8 @@ std::optional<CCreditPool> CCreditPoolManager::GetFromCache(const CBlockIndex& b
         MaybeWriteSnapshot(block_hash, block_index.nHeight, pool);
         return pool;
     }
-    if (block_index.nHeight % DISK_SNAPSHOT_PERIOD == 0) {
+    // A snapshot base carries its full pool at whatever height the base has.
+    if (block_index.nHeight % DISK_SNAPSHOT_PERIOD == 0 || block_index.nHeight == m_origin.SnapshotBaseHeight()) {
         if (evoDb.Read(std::make_pair(DB_CREDITPOOL_SNAPSHOT, block_hash), pool)) {
             LOCK(cache_mutex);
             creditPoolCache.insert(block_hash, pool);
@@ -236,11 +240,9 @@ CCreditPool CCreditPoolManager::ConstructCreditPool(const gsl::not_null<const CB
     CAmount distantUnlocked{0};
     CAmount distantBalance{0};
     if (distant_block_index) {
-        if (std::optional<CreditPoolDataPerBlock> distant_block{
-                GetCreditDataFromBlock(distant_block_index, m_chainman.m_blockman, m_chainman.GetConsensus())};
-            distant_block) {
-            distantUnlocked = distant_block->unlocked;
-            distantBalance = distant_block->credit_pool;
+        if (const auto distant{GetDistantEntry(distant_block_index)}) {
+            distantUnlocked = distant->unlocked;
+            distantBalance = distant->credit_pool;
         }
     }
 
@@ -307,10 +309,75 @@ CCreditPool CCreditPoolManager::GetCreditPool(const CBlockIndex* block_index)
     return *poolTmp;
 }
 
-CCreditPoolManager::CCreditPoolManager(CEvoDB& _evoDb, const ChainstateManager& chainman) :
+CCreditPoolManager::CCreditPoolManager(CEvoDB& _evoDb, const ChainstateManager& chainman, const evo::StateOrigin& origin) :
     evoDb{_evoDb},
-    m_chainman{chainman}
+    m_chainman{chainman},
+    m_origin{origin}
 {
+}
+
+bool CCreditPoolManager::SeedSnapshot(const CBlockIndex* block, const CCreditPool& pool)
+{
+    if (!Assume(block != nullptr) || !Assume(evoDb.HasActiveTransaction())) return false;
+    evoDb.Write(std::make_pair(DB_CREDITPOOL_SNAPSHOT, block->GetBlockHash()), pool);
+    LOCK(cache_mutex);
+    creditPoolCache.erase(block->GetBlockHash());
+    return true;
+}
+
+bool CCreditPoolManager::SeedHistory(const CBlockIndex* base, const std::vector<CreditHistoryEntry>& entries)
+{
+    if (!Assume(base != nullptr) || !Assume(evoDb.HasActiveTransaction())) return false;
+    // Seeding may precede the chain checks, which refuse such a window.
+    if (entries.size() > static_cast<size_t>(base->nHeight) + 1) return false;
+    const int first_height{base->nHeight - static_cast<int>(entries.size()) + 1};
+    for (size_t i{0}; i < entries.size(); ++i) {
+        const CBlockIndex* index{base->GetAncestor(first_height + static_cast<int>(i))};
+        evoDb.Write(std::make_pair(DB_CREDITPOOL_HISTORY, index->GetBlockHash()), entries[i]);
+    }
+    return true;
+}
+
+std::optional<CreditHistoryEntry> CCreditPoolManager::ReadHistoryEntry(gsl::not_null<const CBlockIndex*> block_index,
+                                                                       const node::BlockManager& blockman,
+                                                                       const Consensus::Params& consensus_params,
+                                                                       std::string& error)
+{
+    if (!DeploymentActiveAt(*block_index, consensus_params, Consensus::DEPLOYMENT_DIP0003)) return CreditHistoryEntry{};
+    CBlock block;
+    if (!blockman.ReadBlockFromDisk(block, *block_index)) {
+        error = strprintf("credit-pool window block %s is unreadable", block_index->GetBlockHash().ToString());
+        return std::nullopt;
+    }
+    try {
+        if (const auto data{ReadCreditData(block, block_index->nHeight)}) {
+            return CreditHistoryEntry{data->credit_pool, data->unlocked};
+        }
+    } catch (const std::exception& e) {
+        error = e.what();
+        return std::nullopt;
+    }
+    error = strprintf("credit-pool window block %s has no valid CbTx", block_index->GetBlockHash().ToString());
+    return std::nullopt;
+}
+
+std::optional<CreditHistoryEntry> CCreditPoolManager::GetDistantEntry(gsl::not_null<const CBlockIndex*> block_index)
+{
+    const auto& consensus{m_chainman.GetConsensus()};
+    if (!m_origin.IsCarried(block_index->nHeight)) {
+        const auto data{GetCreditDataFromBlock(block_index, m_chainman.m_blockman, consensus)};
+        if (!data) return std::nullopt;
+        return CreditHistoryEntry{data->credit_pool, data->unlocked};
+    }
+    // At or below its base a snapshot chainstate has the window entries the
+    // snapshot carried.
+    if (!DeploymentActiveAt(*block_index, consensus, Consensus::DEPLOYMENT_DIP0003)) return std::nullopt;
+    CreditHistoryEntry carried;
+    if (!evoDb.Read(std::make_pair(DB_CREDITPOOL_HISTORY, block_index->GetBlockHash()), carried)) {
+        throw BlockDataUnavailableError(
+            strprintf("credit-pool window entry for block %s is not carried", block_index->GetBlockHash().ToString()));
+    }
+    return carried;
 }
 
 CCreditPoolManager::~CCreditPoolManager() = default;

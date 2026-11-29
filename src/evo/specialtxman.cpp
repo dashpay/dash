@@ -37,7 +37,7 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
                                          const Consensus::Params& consensus_params, kernel::Notifications& notifications,
                                          const chainlock::Chainlocks& chainlocks, const llmq::CQuorumManager& qman,
                                          const evo::StateOrigin& origin) :
-    m_cpoolman{std::make_unique<CCreditPoolManager>(evodb, chainman)},
+    m_cpoolman{std::make_unique<CCreditPoolManager>(evodb, chainman, origin)},
     m_mnhfman{std::make_unique<CMNHFManager>(evodb, blockman, consensus_params, notifications, origin)},
     m_dmnman{dmnman},
     m_qblockman{qblockman},
