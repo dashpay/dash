@@ -461,11 +461,13 @@ bool CSigningManager::GetRecoveredSigForGetData(const uint256& hash, CRecoveredS
     if (!db.GetRecoveredSigByHash(hash, ret)) {
         return false;
     }
-    if (!IsQuorumActive(ret.getLlmqType(), *m_chainman.ActiveEvo().qman, ret.getQuorumHash())) {
+    try {
         // we don't want to propagate sigs from inactive quorums
+        return IsQuorumActive(ret.getLlmqType(), *m_chainman.ActiveEvo().qman, ret.getQuorumHash());
+    } catch (const evo::LocalStateError&) {
+        // Nor those of quorums a snapshot chainstate cannot scan for.
         return false;
     }
-    return true;
 }
 
 void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<CRecoveredSig> recoveredSig)
@@ -589,14 +591,25 @@ bool CSigningManager::CollectPendingRecoveredSigsToVerify(
             auto llmqType = recSig->getLlmqType();
             auto quorumKey = std::make_pair(recSig->getLlmqType(), recSig->getQuorumHash());
             if (!ret_pubkeys.count(quorumKey)) {
-                auto quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmqType, recSig->getQuorumHash());
+                llmq::CQuorumCPtr quorum;
+                bool active{false};
+                try {
+                    quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmqType, recSig->getQuorumHash());
+                    active = quorum && IsQuorumActive(llmqType, *m_chainman.ActiveEvo().qman, quorum->qc->quorumHash);
+                } catch (const evo::LocalStateError& e) {
+                    // A snapshot chainstate cannot tell: the signature is dropped without a score.
+                    LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s cannot be checked: %s, node=%d\n", __func__,
+                              recSig->getQuorumHash().ToString(), e.what(), nodeId);
+                    it = v.erase(it);
+                    continue;
+                }
                 if (!quorum) {
                     LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not found, node=%d\n", __func__,
                               recSig->getQuorumHash().ToString(), nodeId);
                     it = v.erase(it);
                     continue;
                 }
-                if (!IsQuorumActive(llmqType, *m_chainman.ActiveEvo().qman, quorum->qc->quorumHash)) {
+                if (!active) {
                     LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not active anymore, node=%d\n", __func__,
                               recSig->getQuorumHash().ToString(), nodeId);
                     it = v.erase(it);

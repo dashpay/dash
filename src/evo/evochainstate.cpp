@@ -34,3 +34,5 @@ EvoChainState::EvoChainState(const util::DbWrapperParams& db_params, CMasternode
 }
 
 EvoChainState::~EvoChainState() = default;
+
+void EvoChainState::SetChain(const CChain& chain) { qman->SetChain(&chain); }

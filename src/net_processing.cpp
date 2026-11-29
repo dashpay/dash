@@ -2231,7 +2231,14 @@ void PeerManagerImpl::StartScheduledTasks(CScheduler& scheduler)
  */
 void PeerManagerImpl::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
 {
-    PostProcessMessage(m_clhandler.ProcessCoinbaseChainLock(*pblock, pindex, *m_chainman.ActiveEvo().qman), /*node=*/-1);
+    try {
+        PostProcessMessage(m_clhandler.ProcessCoinbaseChainLock(*pblock, pindex, *m_chainman.ActiveEvo().qman), /*node=*/-1);
+    } catch (const evo::LocalStateError& e) {
+        // A block connected before a snapshot was loaded is notified after it,
+        // and the snapshot chainstate cannot scan for the quorum of its ChainLock.
+        LogPrint(BCLog::CHAINLOCKS, "%s -- coinbase ChainLock of block %s not processed: %s\n", __func__,
+                 pblock->GetHash().ToString(), e.what());
+    }
 
     // Orphans included in or conflicted by the block can never be accepted, so drop them before
     // reconsidering the ones the block may have just made acceptable.
