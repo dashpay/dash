@@ -66,7 +66,9 @@ void CDSNotificationInterface::UpdatedBlockTip(const CBlockIndex *pindexNew, con
     if (pindexNew == pindexFork) // blocks were disconnected without any new ones
         return;
 
-    m_mn_sync.UpdatedBlockTip(WITH_LOCK(::cs_main, return m_chainman.m_best_header), pindexNew, fInitialDownload);
+    // The sync state looks at the best header only outside the initial download, and reading it waits for cs_main
+    m_mn_sync.UpdatedBlockTip(fInitialDownload ? nullptr : WITH_LOCK(::cs_main, return m_chainman.m_best_header),
+                              pindexNew, fInitialDownload);
 
     if (fInitialDownload)
         return;
