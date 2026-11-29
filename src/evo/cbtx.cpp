@@ -193,6 +193,32 @@ std::string CCbTx::ToString() const
         creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString());
 }
 
+std::optional<CCbTx> DecodeCbTxPayload(const CTransaction& tx)
+{
+    if (!tx.IsCoinBase() || tx.nType != TRANSACTION_COINBASE) return std::nullopt;
+    DataStream ds{tx.vExtraPayload};
+    CCbTx cbtx;
+    try {
+        ds >> cbtx.nVersion >> cbtx.nHeight >> cbtx.merkleRootMNList;
+        if (cbtx.nVersion >= CCbTx::Version::MERKLE_ROOT_QUORUMS) {
+            ds >> cbtx.merkleRootQuorums;
+            if (cbtx.nVersion >= CCbTx::Version::CLSIG_AND_BALANCE) {
+                ds >> COMPACTSIZE(cbtx.bestCLHeightDiff);
+                // Decoded eagerly: bytes valid in neither scheme reject the payload.
+                CBLSSignature signature;
+                ds >> signature;
+                cbtx.bestCLSignature.Set(signature);
+                ds >> cbtx.creditPoolBalance;
+                if (cbtx.nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) ds >> cbtx.merkleRootAssetUnlocks;
+            }
+        }
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    if (!ds.empty()) return std::nullopt;
+    return cbtx;
+}
+
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex)
 {
     if (pindex == nullptr) {

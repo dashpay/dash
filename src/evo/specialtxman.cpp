@@ -28,6 +28,7 @@
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <hash.h>
+#include <node/blockstorage.h>
 #include <primitives/block.h>
 #include <util/time.h>
 
@@ -39,6 +40,8 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
                                          const evo::StateOrigin& origin) :
     m_cpoolman{std::make_unique<CCreditPoolManager>(evodb, chainman, origin)},
     m_mnhfman{std::make_unique<CMNHFManager>(evodb, blockman, consensus_params, notifications, origin)},
+    m_evodb{evodb},
+    m_origin{origin},
     m_dmnman{dmnman},
     m_qblockman{qblockman},
     m_qsnapman{qsnapman},
@@ -52,6 +55,51 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
 }
 
 CSpecialTxProcessor::~CSpecialTxProcessor() = default;
+
+// The coinbase of an assumeutxo snapshot base, carried by the snapshot and
+// proven against the base header. Written only into a snapshot chainstate's
+// EvoDB.
+static const std::string DB_BASE_COINBASE{"cb_S"};
+
+CoinbaseChainlock CSpecialTxProcessor::GetCoinbaseChainlock(const CBlockIndex* pindex) const
+{
+    CoinbaseChainlock result;
+    // There's no CL in CbTx before v20 activation
+    if (pindex == nullptr || !DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_V20)) return result;
+    const auto from_coinbase = [&](const CTransaction& coinbase) {
+        const auto cbtx{DecodeCbTxPayload(coinbase)};
+        if (cbtx && cbtx->nVersion >= CCbTx::Version::CLSIG_AND_BALANCE && cbtx->nHeight == pindex->nHeight &&
+            cbtx->bestCLSignature.Get().IsValid() && cbtx->bestCLHeightDiff < static_cast<uint32_t>(pindex->nHeight)) {
+            result = {CoinbaseChainlock::Status::CERTIFIED, cbtx->bestCLSignature.Get(), cbtx->bestCLHeightDiff};
+        }
+        return result;
+    };
+    if (pindex->nHeight == m_origin.SnapshotBaseHeight()) {
+        CMutableTransaction carried;
+        if (m_evodb.Read(std::make_pair(DB_BASE_COINBASE, pindex->GetBlockHash()), carried)) {
+            return from_coinbase(CTransaction{carried});
+        }
+    }
+    const auto [have_data, block_pos]{WITH_LOCK(::cs_main, return std::make_pair(
+        (pindex->nStatus & BLOCK_HAVE_DATA) != 0, pindex->GetBlockPos()))};
+    if (!have_data) {
+        if (m_origin.FromSnapshot()) result.status = CoinbaseChainlock::Status::UNAVAILABLE;
+        return result;
+    }
+    CBlock block;
+    if (m_blockman.ReadBlockFromDisk(block, block_pos) != pindex->GetBlockHash()) {
+        throw BlockDataReadError(strprintf("coinbase of block %s cannot be read", pindex->GetBlockHash().ToString()));
+    }
+    if (block.vtx.empty()) return result;
+    return from_coinbase(*block.vtx[0]);
+}
+
+bool CSpecialTxProcessor::SeedBaseCoinbase(const CBlockIndex* base, const CTransaction& coinbase)
+{
+    if (!Assume(base != nullptr) || !Assume(m_evodb.HasActiveTransaction())) return false;
+    m_evodb.Write(std::make_pair(DB_BASE_COINBASE, base->GetBlockHash()), CMutableTransaction{coinbase});
+    return true;
+}
 
 static bool AddNetInfoEntries(const std::shared_ptr<NetInfoInterface>& net_info, NetInfoPurpose purpose,
                               const NetInfoList& entries, BlockValidationState& state)
@@ -148,41 +196,44 @@ static bool ApplyProUpServTx(CDeterministicMNState& state_mn, const CProUpServTx
 }
 
 bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const Consensus::Params& consensus_params,
-                            const node::BlockManager& blockman, const CChain& chain, const llmq::CQuorumManager& qman,
-                            const chainlock::Chainlocks& chainlocks, BlockValidationState& state)
+                            const CChain& chain, const llmq::CQuorumManager& qman, const chainlock::Chainlocks& chainlocks,
+                            const CSpecialTxProcessor& special_tx, BlockValidationState& state)
 {
     if (cbTx.nVersion < CCbTx::Version::CLSIG_AND_BALANCE) {
         return true;
     }
     const CBLSSignature& cbtx_sig{cbTx.bestCLSignature.Get()};
 
-    struct CachedChainlock {
-        const CBlockIndex* pindex{nullptr};
-        CBLSSignature sig;
-        uint32_t height_diff{0};
-        //! Passed VerifyChainLock in this process (or was carried over from such a block) rather than
-        //! merely matched the chainlock handler's best lock, whose verification scheme is unknown here
-        bool verified_here{false};
+    const auto remember = [&](bool verified_here) {
+        LOCK(special_tx.m_checked_cbtx_chainlock_mutex);
+        special_tx.m_checked_cbtx_chainlock.emplace(pindex, cbtx_sig, cbTx.bestCLHeightDiff, verified_here);
     };
-    static Mutex cached_mutex;
-    static std::optional<CachedChainlock> cached GUARDED_BY(cached_mutex);
 
     auto best_clsig = chainlocks.GetBestChainLock();
     if (best_clsig.getHeight() == pindex->nHeight - 1 && cbTx.bestCLHeightDiff == 0 &&
         cbtx_sig == best_clsig.getSig()) {
         // matches our best clsig which still hold values for the previous block
-        WITH_LOCK(cached_mutex, cached.emplace(pindex, cbtx_sig, cbTx.bestCLHeightDiff, /*verified_here=*/false));
+        remember(/*verified_here=*/false);
         return true;
     }
 
     std::optional<std::pair<CBLSSignature, uint32_t>> prevBlockCoinbaseChainlock{std::nullopt};
     bool prev_verified_here{false};
-    if (LOCK(cached_mutex); cached && cached->pindex == pindex->pprev) {
-        prevBlockCoinbaseChainlock = std::make_pair(cached->sig, cached->height_diff);
-        prev_verified_here = cached->verified_here;
+    if (LOCK(special_tx.m_checked_cbtx_chainlock_mutex);
+        special_tx.m_checked_cbtx_chainlock && special_tx.m_checked_cbtx_chainlock->pindex == pindex->pprev) {
+        const auto& checked{*special_tx.m_checked_cbtx_chainlock};
+        prevBlockCoinbaseChainlock = std::make_pair(checked.sig, checked.height_diff);
+        prev_verified_here = checked.verified_here;
     }
     if (!prevBlockCoinbaseChainlock.has_value()) {
-        prevBlockCoinbaseChainlock = GetNonNullCoinbaseChainlock(blockman, pindex->pprev);
+        const CoinbaseChainlock previous{special_tx.GetCoinbaseChainlock(pindex->pprev)};
+        if (previous.status == CoinbaseChainlock::Status::UNAVAILABLE) {
+            throw BlockDataUnavailableError(
+                strprintf("coinbase ChainLock of block %s is not available", pindex->pprev->GetBlockHash().ToString()));
+        }
+        if (previous.status == CoinbaseChainlock::Status::CERTIFIED) {
+            prevBlockCoinbaseChainlock = std::make_pair(previous.signature, previous.height_diff);
+        }
     }
     // If std::optional prevBlockCoinbaseChainlock is empty, then up to the previous block, coinbase Chainlock is null.
     if (prevBlockCoinbaseChainlock.has_value()) {
@@ -205,7 +256,7 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
         int curBlockCoinbaseCLHeight = pindex->nHeight - static_cast<int>(cbTx.bestCLHeightDiff) - 1;
         if (best_clsig.getHeight() == curBlockCoinbaseCLHeight && best_clsig.getSig() == cbtx_sig) {
             // matches our best (but outdated) clsig, no need to verify it again
-            WITH_LOCK(cached_mutex, cached.emplace(pindex, cbtx_sig, cbTx.bestCLHeightDiff, /*verified_here=*/false));
+            remember(/*verified_here=*/false);
             return true;
         }
         // The previous block's coinbase chainlock was verified by this process; carried into this
@@ -213,7 +264,7 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
         if (prev_verified_here && prevBlockCoinbaseChainlock.has_value() &&
             cbTx.bestCLHeightDiff == prevBlockCoinbaseChainlock->second + 1 &&
             cbtx_sig == prevBlockCoinbaseChainlock->first) {
-            WITH_LOCK(cached_mutex, cached.emplace(pindex, cbtx_sig, cbTx.bestCLHeightDiff, /*verified_here=*/true));
+            remember(/*verified_here=*/true);
             return true;
         }
         const CBlockIndex* pAncestor = pindex->GetAncestor(curBlockCoinbaseCLHeight);
@@ -228,7 +279,7 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
         if (ret != llmq::VerifyRecSigStatus::Valid) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-invalid-clsig");
         }
-        WITH_LOCK(cached_mutex, cached.emplace(pindex, cbtx_sig, cbTx.bestCLHeightDiff, /*verified_here=*/true));
+        remember(/*verified_here=*/true);
     } else if (cbTx.bestCLHeightDiff != 0) {
         // Null bestCLSignature is allowed only with bestCLHeightDiff = 0
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-cldiff");
@@ -1064,7 +1115,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
             LogPrint(BCLog::BENCHMARK, "      - CalcCbTxMerkleRootQuorums: %.2fms [%.2fs]\n",
                      Ticks<MillisecondsDouble>(nTime6_2 - nTime6_1), Ticks<SecondsDouble>(nTimeMerkleQuorums));
 
-            if (!CheckCbTxBestChainlock(*opt_cbTx, pindex, m_consensus_params, m_blockman, chain, m_qman, m_chainlocks, state)) {
+            if (!CheckCbTxBestChainlock(*opt_cbTx, pindex, m_consensus_params, chain, m_qman, m_chainlocks, *this, state)) {
                 // pass the state returned by the function above
                 return false;
             }
