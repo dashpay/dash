@@ -640,7 +640,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
     }
 
     // Checking a child's EHF signals never rebuilds those of the block it
-    // extends, which was never connected: it ends in a local error.
+    // extends, which was never connected: the snapshot chainstate lacks them.
     const auto child{ChildOf(template_block, *block, tip->nHeight + 2, CCbTx::Version::CLSIG_AND_BALANCE)};
     chainman.ProcessNewBlock(child, /*force_processing=*/true, /*new_block=*/nullptr);
     {
@@ -648,8 +648,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         const CBlockIndex* child_index{chainman.m_blockman.LookupBlockIndex(child->GetHash())};
         BOOST_REQUIRE(child_index);
         BlockValidationState mnhf_state;
-        BOOST_CHECK(!m_node.chainman->ActiveEvo().special_tx->m_mnhfman->ProcessBlock(*child, child_index, /*fJustCheck=*/true, mnhf_state));
-        BOOST_CHECK(mnhf_state.IsError());
+        BOOST_CHECK_THROW(snapshot_chainstate->Evo().special_tx->m_mnhfman->ProcessBlock(*child, child_index, /*fJustCheck=*/true, mnhf_state),
+                          BlockDataUnavailableError);
     }
     {
         LOCK(::cs_main);

@@ -88,7 +88,8 @@ public:
                                  llmq::CQuorumBlockProcessor& qblockman, llmq::CQuorumSnapshotManager& qsnapman,
                                  const ChainstateManager& chainman, const node::BlockManager& blockman,
                                  const Consensus::Params& consensus_params, kernel::Notifications& notifications,
-                                 const chainlock::Chainlocks& chainlocks, const llmq::CQuorumManager& qman);
+                                 const chainlock::Chainlocks& chainlocks, const llmq::CQuorumManager& qman,
+                                 const evo::StateOrigin& origin = evo::GenesisOrigin());
     ~CSpecialTxProcessor();
 
     bool CheckSpecialTx(const CTransaction& tx, const CBlockIndex* pindexPrev, SpecialTxRules rules,

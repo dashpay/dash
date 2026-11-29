@@ -12,6 +12,8 @@
 #include <string>
 #include <utility>
 
+class CBlockIndex;
+
 namespace evo {
 
 /** Base of the errors that describe this node's own Evo state rather than the
@@ -42,7 +44,14 @@ public:
     bool FromSnapshot() const { return m_snapshot_base.has_value(); }
     //! The snapshot base block, if the state starts at one.
     const std::optional<uint256>& SnapshotBase() const { return m_snapshot_base; }
-    void SetSnapshotBaseHeight(int height) { m_base_height = height; }
+    void SetSnapshotBaseIndex(const CBlockIndex* index, int height)
+    {
+        m_base_index = index;
+        m_base_height = height;
+    }
+    //! The index of the snapshot base block, or null for state from genesis
+    //! and until the base is in the block index.
+    const CBlockIndex* SnapshotBaseIndex() const { return m_base_index.load(); }
     //! The snapshot base height, or -1 for state from genesis and until the
     //! height is known.
     int SnapshotBaseHeight() const { return m_base_height.load(); }
@@ -55,6 +64,7 @@ public:
 
 private:
     const std::optional<uint256> m_snapshot_base;
+    std::atomic<const CBlockIndex*> m_base_index{nullptr};
     std::atomic<int> m_base_height{-1};
 };
 

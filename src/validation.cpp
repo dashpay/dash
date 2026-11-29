@@ -1956,7 +1956,7 @@ const CBlockIndex* Chainstate::SnapshotBase()
     // that require existence Assert at the call site.
     if (!m_cached_snapshot_base) {
         m_cached_snapshot_base = m_chainman.m_blockman.LookupBlockIndex(*m_from_snapshot_blockhash);
-        if (m_cached_snapshot_base) m_evo->origin.SetSnapshotBaseHeight(m_cached_snapshot_base->nHeight);
+        if (m_cached_snapshot_base) m_evo->origin.SetSnapshotBaseIndex(m_cached_snapshot_base, m_cached_snapshot_base->nHeight);
     }
     return m_cached_snapshot_base;
 }
