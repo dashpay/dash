@@ -322,6 +322,7 @@ static RPCHelpMan masternode_winners()
 
     int nChainTipHeight = pindexTip->nHeight;
     int nStartHeight = std::max(nChainTipHeight - nCount, 1);
+    EnsureEvoHistoryAvailable(chainman, "Masternode winners at or below the snapshot base", nStartHeight);
 
     CDeterministicMNManager& dmnman{*EnsureActiveEvo(node).dmnman};
     const auto tip_mn_list = dmnman.GetListAtChainTip();
@@ -390,6 +391,8 @@ static RPCHelpMan masternode_payments()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const ChainstateManager& chainman = EnsureChainman(node);
+
+    EnsureEvoHistoryAvailable(chainman, "Masternode payments");
 
     const CBlockIndex* pindex{nullptr};
 

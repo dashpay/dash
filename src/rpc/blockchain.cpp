@@ -1726,7 +1726,8 @@ RPCHelpMan getdeploymentinfo()
                 if (!blockindex) {
                     throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Block not found");
                 }
-                // ConnectBlock skips the genesis block, so it never reaches BLOCK_VALID_SCRIPTS
+                EnsureEvoHistoryAvailable(chainman, "Deployment state at or below the snapshot base", blockindex->nHeight);
+                // ConnectBlock skips the genesis block, so it never reaches BLOCK_VALID_SCRIPTS.
                 if (blockindex->pprev && !blockindex->IsValid(BLOCK_VALID_SCRIPTS)) {
                     throw JSONRPCError(RPC_MISC_ERROR, "MNHF signals unavailable for an invalid or unvalidated block");
                 }
@@ -1793,6 +1794,7 @@ static RPCHelpMan getcreditpoolinfo()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     ChainstateManager& chainman = EnsureChainman(node);
+    EnsureEvoHistoryAvailable(chainman, "Credit pool information");
     CCreditPoolManager& cpoolman = *EnsureActiveEvo(node).special_tx->m_cpoolman;
 
     const CBlockIndex* pindex{WITH_LOCK(::cs_main, return request.params[0].isNull()

@@ -843,6 +843,7 @@ static RPCHelpMan getassetunlockstatuses()
             }
             pBlockIndex = chainman.ActiveChain()[nSpecificCoreHeight.value()];
         }
+        EnsureEvoHistoryAvailable(chainman, "Asset unlock statuses at or below the snapshot base", nSpecificCoreHeight);
         CHECK_NONFATAL(pBlockIndex);
         poolCL = std::make_optional(cpoolman.GetCreditPool(pBlockIndex));
     }
