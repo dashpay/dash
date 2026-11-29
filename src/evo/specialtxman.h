@@ -149,8 +149,6 @@ public:
                               BlockValidationState& state, CDeterministicMNList& mnListRet,
                               CDeterministicMNCPtr* payeeRet = nullptr);
 
-    /** Return a canonical hash of the deterministic MN list derived at a block. */
-    uint256 GetDeterministicMNListHash(gsl::not_null<const CBlockIndex*> pindex) const;
     /** The ChainLock certified by `pindex`'s coinbase. At the base of a snapshot
      *  chainstate it comes from the carried coinbase. Without the block's data a
      *  snapshot chainstate answers UNAVAILABLE; one validated from genesis keeps
