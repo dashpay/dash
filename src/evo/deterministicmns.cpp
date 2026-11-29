@@ -440,6 +440,16 @@ void CDeterministicMNList::ApplyDiffForSnapshot(const uint256& block_hash, int h
     nTotalRegisteredCount = total_registered_count;
 }
 
+CDeterministicMNList CDeterministicMNList::Renumbered(const std::function<uint64_t(const CDeterministicMN&)>& new_id,
+                                                     uint32_t total_registered_count) const
+{
+    CDeterministicMNList result{blockHash, nHeight, total_registered_count};
+    ForEachMNShared(/*onlyValid=*/false, [&](const CDeterministicMNCPtr& dmn) {
+        result.AddMN(std::make_shared<CDeterministicMN>(*dmn, new_id(*dmn)), /*fBumpTotalCount=*/false);
+    });
+    return result;
+}
+
 void CDeterministicMNList::AddMN(const CDeterministicMNCPtr& dmn, bool fBumpTotalCount)
 {
     assert(dmn != nullptr);

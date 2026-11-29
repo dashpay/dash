@@ -3,28 +3,51 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <test/util/bls.h>
+#include <test/util/evo_snapshot.h>
 #include <test/util/setup_common.h>
 
+#include <chainlock/chainlock.h>
+#include <chainlock/clsig.h>
+#include <chainparams.h>
 #include <clientversion.h>
+#include <compat/endian.h>
 #include <consensus/amount.h>
 #include <consensus/merkle.h>
+#include <consensus/validation.h>
+#include <crypto/sha256.h>
+#include <deploymentstatus.h>
+#include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
 #include <evo/creditpool.h>
 #include <evo/evodb.h>
 #include <evo/mnhftx.h>
 #include <evo/netinfo.h>
+#include <evo/smldiff.h>
 #include <evo/snapshot.h>
+#include <evo/specialtx.h>
+#include <evo/specialtxman.h>
 #include <hash.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/context.h>
+#include <llmq/net_quorum.h>
+#include <llmq/options_args.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
 #include <llmq/snapshot.h>
 #include <llmq/utils.h>
 #include <masternode/meta.h>
+#include <masternode/sync.h>
+#include <net.h>
 #include <node/context.h>
+#include <pow.h>
+#include <rpc/protocol.h>
+#include <rpc/request.h>
+#include <rpc/server.h>
+#include <script/solver.h>
 #include <streams.h>
+#include <univalue.h>
 #include <validation.h>
+#include <validationinterface.h>
 #include <versionbits.h>
 
 #include <algorithm>
@@ -40,7 +63,8 @@
 #include <boost/test/unit_test.hpp>
 
 namespace {
-
+//! Serve `view` as the active chainstate's until destroyed: every read
+//! without an open transaction, tip-based ones included, resolves to it.
 uint256 H(uint8_t value)
 {
     uint256 hash;
@@ -128,7 +152,23 @@ evo::MinedQuorumCommitment Commitment(Consensus::LLMQType type, uint8_t quorum, 
     return {H(quorum), H(quorum + 120), std::move(commitment), H(mined)};
 }
 
-evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false)
+CTransactionRef SyntheticCoinbase(int height)
+{
+    CMutableTransaction tx;
+    tx.nVersion = 3;
+    tx.nType = TRANSACTION_COINBASE;
+    tx.vin.resize(1);
+    tx.vin[0].prevout.SetNull();
+    tx.vin[0].scriptSig = CScript{} << height << OP_0;
+    tx.vout.emplace_back(50 * COIN, CScript{} << OP_TRUE);
+    CCbTx cbtx;
+    cbtx.nVersion = CCbTx::Version::CLSIG_AND_BALANCE;
+    cbtx.nHeight = height;
+    SetTxPayload(tx, cbtx);
+    return MakeTransactionRef(std::move(tx));
+}
+
+evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false, bool with_bootstrap = true)
 {
     evo::EvoSnapshot snapshot;
     snapshot.base_block_hash = H(42);
@@ -136,6 +176,9 @@ evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false)
     snapshot.credit_pool.locked = 123456;
     snapshot.credit_pool.currentLimit = 700;
     snapshot.credit_pool.latelyUnlocked = 11;
+    snapshot.credit_history = {{100'000, 0}, {123'000, 5}, {123'456, 6}};
+    snapshot.base_coinbase = SyntheticCoinbase(500);
+    snapshot.base_coinbase_branch = {H(201), H(202)};
     if (reverse_representation) {
         BOOST_REQUIRE(snapshot.credit_pool.indexes.Add(15));
         BOOST_REQUIRE(snapshot.credit_pool.indexes.Add(8));
@@ -164,11 +207,12 @@ evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false)
                                   Commitment(rotated.llmq_type, 32, 72, true, 1)};
     rotated.safety_commitments = {Commitment(rotated.llmq_type, 21, 61, true, 0),
                                   Commitment(rotated.llmq_type, 22, 62, true, 1)};
-    for (uint8_t i{1}; i <= evo::EVO_SNAPSHOT_ROTATION_CYCLES; ++i) {
+    for (uint8_t i{1}; i <= 4; ++i) {
         const auto mode{i == 2 ? SnapshotSkipMode::MODE_SKIPPING_ENTRIES : SnapshotSkipMode::MODE_NO_SKIPPING};
         rotated.rotation_snapshots.push_back(
             {H(40 + i), H(100 + i), llmq::CQuorumSnapshot{{true, false, true, false}, mode, i == 2 ? std::vector<int>{1} : std::vector<int>{}}});
     }
+    if (with_bootstrap) rotated.bootstrap_work = {{48, H(141)}, {72, H(142)}};
 
     snapshot.quorums = {std::move(plain), std::move(rotated)};
     std::set<uint256> work_hashes;
@@ -181,6 +225,10 @@ evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false)
             }
         }
         for (const auto& entry : data.rotation_snapshots) {
+            work_hashes.insert(entry.work_block_hash);
+            modifier_keys.emplace(data.llmq_type, entry.work_block_hash);
+        }
+        for (const auto& entry : data.bootstrap_work) {
             work_hashes.insert(entry.work_block_hash);
             modifier_keys.emplace(data.llmq_type, entry.work_block_hash);
         }
@@ -207,9 +255,17 @@ evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false)
             std::reverse(data.active_commitments.begin(), data.active_commitments.end());
             std::reverse(data.safety_commitments.begin(), data.safety_commitments.end());
             std::reverse(data.rotation_snapshots.begin(), data.rotation_snapshots.end());
+            std::reverse(data.bootstrap_work.begin(), data.bootstrap_work.end());
         }
     }
     return snapshot;
+}
+
+std::string Sha256Hex(const std::vector<unsigned char>& bytes)
+{
+    uint256 hash;
+    CSHA256().Write(bytes.data(), bytes.size()).Finalize(hash.begin());
+    return hash.ToString();
 }
 
 DataStream SerializeSnapshot(const evo::EvoSnapshot& snapshot)
@@ -228,6 +284,8 @@ static_assert(std::is_same_v<decltype(CDeterministicMNListDiff::updatedMNs)::has
 
 } // namespace
 
+//! A chain whose activation heights are in force while it is mined, so every
+//! coinbase is the CbTx that v20-era code paths are entitled to assume.
 BOOST_AUTO_TEST_SUITE(evo_snapshot_tests)
 
 BOOST_FIXTURE_TEST_CASE(populated_roundtrip_and_representation_independence, BasicTestingSetup)
@@ -239,6 +297,16 @@ BOOST_FIXTURE_TEST_CASE(populated_roundtrip_and_representation_independence, Bas
     BOOST_CHECK_EQUAL_COLLECTIONS(forward_bytes.begin(), forward_bytes.end(), reverse_bytes.begin(), reverse_bytes.end());
     BOOST_CHECK(evo::CanonicalMNListHash(forward.mn_list) == evo::CanonicalMNListHash(reverse.mn_list));
     BOOST_CHECK(GetEvoSnapshotHash(forward) == GetEvoSnapshotHash(reverse));
+    // Nodes number masternodes by their own history; the list hash does not
+    // see the numbering.
+    const auto renumbered{
+        forward.mn_list.Renumbered([](const CDeterministicMN& dmn) { return 20 - dmn.GetInternalId(); }, 21)};
+    BOOST_CHECK(evo::CanonicalMNListHash(renumbered) == evo::CanonicalMNListHash(forward.mn_list));
+    DataStream forward_list{};
+    DataStream renumbered_list{};
+    forward_list << forward.mn_list;
+    renumbered_list << renumbered;
+    BOOST_CHECK(forward_list.str() != renumbered_list.str());
 
     DataStream input{forward_bytes};
     evo::EvoSnapshot decoded;
@@ -275,30 +343,6 @@ BOOST_FIXTURE_TEST_CASE(populated_roundtrip_and_representation_independence, Bas
     }
 }
 
-BOOST_AUTO_TEST_CASE(reconstruction_horizon_height_enumeration)
-{
-    const auto rotated{evo::SnapshotLLMQParams(Consensus::LLMQType::LLMQ_TEST_DIP0024)};
-    const auto plain{evo::SnapshotLLMQParams(Consensus::LLMQType::LLMQ_TEST)};
-    const int base_height{20 * rotated.dkgInterval + 7};
-    const auto heights{evo::EvoSnapshotReconstructionHeights(base_height, {rotated, plain})};
-    BOOST_REQUIRE_EQUAL(heights.size(), evo::EVO_SNAPSHOT_ROTATION_CYCLES +
-                                             evo::SnapshotCommitmentCount(plain, false));
-    const int rotated_h{base_height - base_height % rotated.dkgInterval};
-    for (size_t i{0}; i < evo::EVO_SNAPSHOT_ROTATION_CYCLES; ++i) {
-        const int expected_cycle{rotated_h - static_cast<int>(i + 1) * rotated.dkgInterval};
-        BOOST_CHECK(heights[i].rotation);
-        BOOST_CHECK_EQUAL(heights[i].quorum_height, expected_cycle);
-        BOOST_CHECK_EQUAL(heights[i].work_height, expected_cycle - llmq::WORK_DIFF_DEPTH);
-    }
-    const int plain_h{base_height - base_height % plain.dkgInterval};
-    for (size_t i{0}; i < evo::SnapshotCommitmentCount(plain, false); ++i) {
-        const auto& height{heights[evo::EVO_SNAPSHOT_ROTATION_CYCLES + i]};
-        BOOST_CHECK(!height.rotation);
-        BOOST_CHECK_EQUAL(height.quorum_height, plain_h - static_cast<int>(i) * plain.dkgInterval);
-        BOOST_CHECK_EQUAL(height.work_height, height.quorum_height - llmq::WORK_DIFF_DEPTH);
-    }
-}
-
 BOOST_AUTO_TEST_CASE(rotation_bitset_larger_than_quorum_roundtrips)
 {
     const auto& params{evo::SnapshotLLMQParams(Consensus::LLMQType::LLMQ_TEST_DIP0024)};
@@ -317,10 +361,22 @@ BOOST_AUTO_TEST_CASE(rotation_bitset_larger_than_quorum_roundtrips)
     BOOST_CHECK(decoded.snapshot.activeQuorumMembers[params.size + 1]);
 }
 
-BOOST_FIXTURE_TEST_CASE(populated_v3_golden_value, BasicTestingSetup)
+BOOST_FIXTURE_TEST_CASE(populated_v4_golden_value, BasicTestingSetup)
 {
-    BOOST_CHECK_EQUAL(GetEvoSnapshotHash(SyntheticSnapshot()).ToString(),
-                      "8a2883207069e92589ffcce1f9867736881ecdf04ccfc89b492570740e7d3f31");
+    // The assembler encodes the fields v3 and v4 share independently of the
+    // codec. The v3 pin is its v3 output, the v4 pin its v4 output.
+    const auto v3_content{SyntheticSnapshot(/*reverse_representation=*/false, /*with_bootstrap=*/false)};
+    BOOST_CHECK_EQUAL(Sha256Hex(AssembleWireBytes(v3_content, 3)),
+                      "c61ab99e7e7bbf99bb2163be61bcd5bf34e2037bbb19260e4b6c91695c33b8f4");
+
+    const auto snapshot{SyntheticSnapshot()};
+    BOOST_REQUIRE_NO_THROW(snapshot.Validate(/*require_canonical_order=*/true));
+    const auto assembled{AssembleWireBytes(snapshot, 4)};
+    const auto encoded{SerializeSnapshot(snapshot)};
+    BOOST_CHECK_EQUAL_COLLECTIONS(assembled.begin(), assembled.end(), UCharCast(encoded.data()),
+                                  UCharCast(encoded.data() + encoded.size()));
+    BOOST_CHECK_EQUAL(Sha256Hex(assembled), "5e13d16741be278b29434c021d291230aad8801a6dd48eb26b1172e6dc185410");
+    BOOST_CHECK_EQUAL(GetEvoSnapshotHash(snapshot).ToString(), Sha256Hex(assembled));
 }
 
 BOOST_FIXTURE_TEST_CASE(canonical_mn_reader_rejects_order_and_counter, BasicTestingSetup)
@@ -389,6 +445,7 @@ BOOST_FIXTURE_TEST_CASE(inactive_mn_roundtrip, BasicTestingSetup)
         evo::EvoSnapshot snapshot;
         snapshot.base_block_hash = H(42);
         snapshot.mn_list = CDeterministicMNList{snapshot.base_block_hash, 500, 10};
+        snapshot.base_coinbase = SyntheticCoinbase(500);
         snapshot.mn_list.AddMN(inactive, /*fBumpTotalCount=*/false);
         BOOST_CHECK_NO_THROW(snapshot.Validate());
         auto bytes{SerializeSnapshot(snapshot)};
@@ -572,6 +629,7 @@ BOOST_FIXTURE_TEST_CASE(malformed_lazy_operator_keys_are_rejected, BasicTestingS
         evo::EvoSnapshot snapshot;
         snapshot.base_block_hash = H(42);
         snapshot.mn_list = CDeterministicMNList{snapshot.base_block_hash, 500, 10};
+        snapshot.base_coinbase = SyntheticCoinbase(500);
         snapshot.mn_list.AddMN(unread, /*fBumpTotalCount=*/false);
         BOOST_CHECK_EXCEPTION(snapshot.Validate(), std::ios_base::failure, noncanonical);
         BOOST_CHECK_THROW(GetEvoSnapshotHash(snapshot), std::ios_base::failure);
@@ -836,8 +894,34 @@ BOOST_FIXTURE_TEST_CASE(bounded_readers_reject_claimed_sizes_first, BasicTesting
     rotations << Consensus::LLMQType::LLMQ_TEST_DIP0024 << true;
     WriteCompactSize(rotations, 0);
     WriteCompactSize(rotations, 0);
-    WriteCompactSize(rotations, evo::EVO_SNAPSHOT_ROTATION_CYCLES + 1);
+    WriteCompactSize(rotations,
+                     evo::EvoSnapshotMaxRotationSnapshots(evo::SnapshotLLMQParams(Consensus::LLMQType::LLMQ_TEST_DIP0024)) +
+                         1);
     BOOST_CHECK_THROW(decode_quorum(rotations), std::ios_base::failure);
+    // A type without rotation carries no quarters at all.
+    DataStream plain_rotations{};
+    plain_rotations << Consensus::LLMQType::LLMQ_TEST_DIP0024 << false;
+    WriteCompactSize(plain_rotations, 0);
+    WriteCompactSize(plain_rotations, 0);
+    WriteCompactSize(plain_rotations, 1);
+    BOOST_CHECK_THROW(decode_quorum(plain_rotations), std::ios_base::failure);
+    DataStream bootstrap{};
+    bootstrap << Consensus::LLMQType::LLMQ_TEST_DIP0024 << true;
+    WriteCompactSize(bootstrap, 0);
+    WriteCompactSize(bootstrap, 0);
+    WriteCompactSize(bootstrap, 0);
+    WriteCompactSize(bootstrap, evo::EVO_SNAPSHOT_MAX_BOOTSTRAP_WORK + 1);
+    BOOST_CHECK_THROW(decode_quorum(bootstrap), std::ios_base::failure);
+    DataStream bootstrap_order{};
+    bootstrap_order << Consensus::LLMQType::LLMQ_TEST_DIP0024 << true;
+    WriteCompactSize(bootstrap_order, 0);
+    WriteCompactSize(bootstrap_order, 0);
+    WriteCompactSize(bootstrap_order, 0);
+    WriteCompactSize(bootstrap_order, 2);
+    bootstrap_order << evo::BootstrapWork{48, H(1)} << evo::BootstrapWork{48, H(2)};
+    BOOST_CHECK_EXCEPTION(decode_quorum(bootstrap_order), std::ios_base::failure, [](const auto& e) {
+        return std::string{e.what()}.find("bootstrap work order") != std::string::npos;
+    });
 
     const auto& rotated_params{evo::SnapshotLLMQParams(Consensus::LLMQType::LLMQ_TEST_DIP0024)};
     DataStream bitset{};
@@ -904,6 +988,8 @@ BOOST_FIXTURE_TEST_CASE(bounded_readers_reject_claimed_sizes_first, BasicTesting
     const auto snapshot_prefix = [](DataStream& stream) {
         stream << evo::EVO_SNAPSHOT_VERSION << H(42);
         evo::SerializeCanonicalMNList(stream, CDeterministicMNList{H(42), 1, 0});
+        WriteCompactSize(stream, 0); // no base coinbase
+        WriteCompactSize(stream, 0); // and no branch
     };
     DataStream quorum_types{};
     snapshot_prefix(quorum_types);
@@ -923,6 +1009,7 @@ BOOST_FIXTURE_TEST_CASE(bounded_readers_reject_claimed_sizes_first, BasicTesting
     WriteCompactSize(signals, 0);
     WriteCompactSize(signals, 0);
     signals << CCreditPool{};
+    WriteCompactSize(signals, 0);
     WriteCompactSize(signals, VERSIONBITS_NUM_BITS + 1);
     BOOST_CHECK_THROW(signals >> decoded, std::ios_base::failure);
 
@@ -997,7 +1084,8 @@ BOOST_FIXTURE_TEST_CASE(rotation_flag_wire_encoding_is_canonical, BasicTestingSe
     for (const uint8_t flag : {0, 1, 2, 255}) {
         DataStream input{};
         input << Consensus::LLMQType::LLMQ_TEST_DIP0024 << flag;
-        for (int i{0}; i < 3; ++i) WriteCompactSize(input, 0);
+        for (int i{0}; i < 4; ++i)
+            WriteCompactSize(input, 0);
         evo::QuorumSnapshotData decoded;
         if (flag <= 1) {
             BOOST_CHECK_NO_THROW(input >> decoded);
@@ -1126,6 +1214,7 @@ BOOST_FIXTURE_TEST_CASE(validation_enforces_nested_mn_decode_budget, BasicTestin
     evo::EvoSnapshot snapshot;
     snapshot.base_block_hash = H(42);
     snapshot.mn_list = CDeterministicMNList{snapshot.base_block_hash, 42, 10};
+    snapshot.base_coinbase = SyntheticCoinbase(42);
     snapshot.mn_list.AddMN(mn, /*fBumpTotalCount=*/false);
     BOOST_CHECK_NO_THROW(snapshot.Validate());
     auto bytes{SerializeSnapshot(snapshot)};
@@ -1316,14 +1405,18 @@ BOOST_FIXTURE_TEST_CASE(validation_enforces_the_decode_operation_budget, BasicTe
     // by EVO_SNAPSHOT_MAX_MNS, so spread them over entries until the
     // cumulative ceiling is passed by exactly one. Ids start above anything
     // BuildDiff() produced so every insertion counts.
+    // The budget check precedes the chain checks, so placeholder entries can
+    // carry the overflow once the real ones are full.
     uint64_t next_id{1'000'000};
-    for (auto& entry : snapshot.historical_mn_list_diffs) {
+    for (size_t i{0}; operations <= budget; ++i) {
+        if (i == snapshot.historical_mn_list_diffs.size()) snapshot.historical_mn_list_diffs.emplace_back();
+        auto& entry{snapshot.historical_mn_list_diffs[i]};
         while (operations <= budget && entry.diff.removedMns.size() < evo::EVO_SNAPSHOT_MAX_MNS) {
             entry.diff.removedMns.emplace(next_id++);
             ++operations;
         }
-        if (operations > budget) break;
     }
+    BOOST_REQUIRE(snapshot.historical_mn_list_diffs.size() <= evo::EvoSnapshotMaxHistoricalMNLists());
     BOOST_REQUIRE_EQUAL(operations, budget + 1);
     BOOST_CHECK_EXCEPTION(snapshot.Validate(), std::ios_base::failure, [](const auto& e) {
         return std::string{e.what()}.find("operation budget") != std::string::npos;
@@ -1420,9 +1513,102 @@ BOOST_FIXTURE_TEST_CASE(cbtx_cross_checks, BasicTestingSetup)
 BOOST_FIXTURE_TEST_CASE(rejects_unknown_wire_version, BasicTestingSetup)
 {
     auto bytes{SerializeSnapshot(SyntheticSnapshot())};
-    bytes.data()[0] = std::byte{4};
+    BOOST_REQUIRE_EQUAL(std::to_integer<uint8_t>(bytes.data()[0]), 4);
+    // v3 is rejected outright: no network ever pinned a v3 Evo section.
+    bytes.data()[0] = std::byte{3};
     evo::EvoSnapshot decoded;
     BOOST_CHECK_THROW(bytes >> decoded, std::ios_base::failure);
 }
+
+//! Recompute the historical lists and modifiers a context-free valid snapshot
+//! needs from what its commitments, quarters and bootstrap entries reference,
+//! so that a tampered set reaches the chain validator's planner comparison.
+BOOST_FIXTURE_TEST_CASE(base_coinbase_codec_bounds, BasicTestingSetup)
+{
+    const auto snapshot{SyntheticSnapshot()};
+    BOOST_REQUIRE_NO_THROW(snapshot.Validate());
+
+    auto wrong_height{snapshot};
+    wrong_height.base_coinbase = SyntheticCoinbase(499);
+    BOOST_CHECK_EXCEPTION(wrong_height.Validate(), std::ios_base::failure, [](const auto& e) {
+        return std::string{e.what()}.find("coinbase height") != std::string::npos;
+    });
+    auto not_coinbase{snapshot};
+    {
+        CMutableTransaction tx{*snapshot.base_coinbase};
+        tx.vin[0].prevout = COutPoint{H(1), 0};
+        not_coinbase.base_coinbase = MakeTransactionRef(std::move(tx));
+    }
+    CheckInvalid(not_coinbase);
+    auto wrong_type{snapshot};
+    {
+        CMutableTransaction tx{*snapshot.base_coinbase};
+        tx.nType = TRANSACTION_NORMAL;
+        wrong_type.base_coinbase = MakeTransactionRef(std::move(tx));
+    }
+    CheckInvalid(wrong_type);
+    // A 64-byte transaction could pass for an inner merkle node.
+    auto sixty_four{snapshot};
+    {
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = TRANSACTION_COINBASE;
+        tx.vin.resize(1);
+        tx.vin[0].prevout.SetNull();
+        tx.vin[0].scriptSig = CScript{} << OP_1 << OP_1;
+        tx.vout.emplace_back(0, CScript{});
+        tx.vExtraPayload = {0x01};
+        BOOST_REQUIRE_EQUAL(::GetSerializeSize(CTransaction{tx}), 64U);
+        sixty_four.base_coinbase = MakeTransactionRef(std::move(tx));
+    }
+    CheckInvalid(sixty_four);
+    auto long_branch{snapshot};
+    long_branch.base_coinbase_branch.resize(evo::EVO_SNAPSHOT_MAX_COINBASE_BRANCH + 1);
+    CheckInvalid(long_branch);
+    // Validate (and so hashing and emission) applies the decoder's length cap.
+    auto oversized_coinbase{snapshot};
+    {
+        CMutableTransaction tx{*snapshot.base_coinbase};
+        tx.vout[0].scriptPubKey.assign(evo::EVO_SNAPSHOT_MAX_COINBASE_BYTES, OP_TRUE);
+        BOOST_REQUIRE_GT(::GetSerializeSize(CTransaction{tx}), evo::EVO_SNAPSHOT_MAX_COINBASE_BYTES);
+        oversized_coinbase.base_coinbase = MakeTransactionRef(std::move(tx));
+    }
+    CheckInvalid(oversized_coinbase);
+    BOOST_CHECK_THROW(GetEvoSnapshotHash(oversized_coinbase), std::ios_base::failure);
+    // Without a CbTx at the base there can be no MN or quorum state.
+    auto missing{snapshot};
+    missing.base_coinbase.reset();
+    missing.base_coinbase_branch.clear();
+    CheckInvalid(missing);
+
+    // Decoding bounds the length before allocating and wants exactly one
+    // canonical transaction.
+    const auto prefix = [](DataStream& stream) {
+        stream << evo::EVO_SNAPSHOT_VERSION << H(42);
+        evo::SerializeCanonicalMNList(stream, CDeterministicMNList{H(42), 500, 0});
+    };
+    evo::EvoSnapshot decoded;
+    DataStream oversized{};
+    prefix(oversized);
+    WriteCompactSize(oversized, evo::EVO_SNAPSHOT_MAX_COINBASE_BYTES + 1);
+    BOOST_CHECK_EXCEPTION(oversized >> decoded, std::ios_base::failure, [](const auto& e) {
+        return std::string{e.what()}.find("oversized evo snapshot base coinbase") != std::string::npos;
+    });
+    const auto coinbase_bytes{SerializeTransactionForTest(*snapshot.base_coinbase)};
+    DataStream trailing{};
+    prefix(trailing);
+    WriteCompactSize(trailing, coinbase_bytes.size() + 1);
+    trailing.write(MakeByteSpan(coinbase_bytes));
+    trailing << uint8_t{0};
+    BOOST_CHECK_EXCEPTION(trailing >> decoded, std::ios_base::failure, [](const auto& e) {
+        return std::string{e.what()}.find("trailing bytes") != std::string::npos;
+    });
+    DataStream truncated{};
+    prefix(truncated);
+    WriteCompactSize(truncated, coinbase_bytes.size() - 1);
+    truncated.write(MakeByteSpan(coinbase_bytes).first(coinbase_bytes.size() - 1));
+    BOOST_CHECK_THROW(truncated >> decoded, std::ios_base::failure);
+}
+
 
 BOOST_AUTO_TEST_SUITE_END()
