@@ -52,7 +52,8 @@ CMNHFManager::CMNHFManager(CEvoDB& evoDb, const node::BlockManager& blockman, co
     m_notifications{notifications},
     m_origin{origin}
 {
-    // Each chainstate has one; ChainstateManager registers the active chainstate's.
+    // Each chainstate has one, and ChainstateManager routes lookups to them;
+    // a manager used without one serves them itself.
     if (globalInstance == nullptr) globalInstance = this;
 }
 

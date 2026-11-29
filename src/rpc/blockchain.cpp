@@ -1730,7 +1730,8 @@ RPCHelpMan getdeploymentinfo()
                 }
             }
 
-            const auto ehf_signals{EnsureActiveEvo(node).special_tx->m_mnhfman->GetSignalsStage(blockindex)};
+            // From the chainstate holding the block, as versionbits reads them.
+            const auto ehf_signals{AbstractEHFManager::getInstance()->GetSignalsStage(blockindex)};
 
             UniValue deploymentinfo(UniValue::VOBJ);
             deploymentinfo.pushKV("hash", blockindex->GetBlockHash().ToString());

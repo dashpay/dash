@@ -142,6 +142,8 @@ public:
     // special transactions were processed can still be in the cache, so a caller that takes a block
     // from outside must check that it is valid first.
     Signals GetSignalsStage(const CBlockIndex* const pindexPrev) override EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
+    //! Whether this manager holds the signal record of `pindex`.
+    bool HasSignals(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(!cs_cache) { return GetFromCache(pindex).has_value(); }
 
     bool ForceSignalDBUpdate(const CBlockIndex* tip) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_cache);
 

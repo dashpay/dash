@@ -50,6 +50,7 @@
 
 class Chainstate;
 class CChainParams;
+class CMNHFManager;
 class CEvoDB;
 class EvoChainState;
 class CTxMemPool;
@@ -924,6 +925,25 @@ private:
     //! The active chainstate's Evo state, readable without ::cs_main.
     std::atomic<EvoChainState*> m_active_evo{nullptr};
 
+    /** Dash: answers the EHF signal lookups of versionbits from the chainstate
+     *  that holds the Evo state of the block asked about, so that each
+     *  chainstate's deployment checks read its own signals. */
+    class EHFSignalRouter final : public AbstractEHFManager
+    {
+    public:
+        Signals GetSignalsStage(const CBlockIndex* const pindexPrev) override;
+        //! Whether a background chainstate has connected `pindex`, a block of the snapshot base's chain.
+        bool BackgroundHolds(const CBlockIndex* pindex) const;
+
+        std::atomic<CMNHFManager*> m_background{nullptr};
+        std::atomic<CMNHFManager*> m_snapshot{nullptr};
+        //! The snapshot chainstate's base, once its block index is loaded.
+        std::atomic<const CBlockIndex*> m_snapshot_base{nullptr};
+    };
+    EHFSignalRouter m_ehf_router;
+    //! Route EHF signal lookups to `background` and `snapshot`.
+    void RouteEHFSignals(Chainstate* background, Chainstate* snapshot) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     void SetActiveChainstate(Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     CBlockIndex* m_best_invalid GUARDED_BY(::cs_main){nullptr};
@@ -1162,6 +1182,15 @@ public:
      * Track versionbit status
      */
     mutable VersionBitsCache m_versionbitscache;
+    /** Dash: the deployment states of the blocks a background chainstate has
+     *  connected. An EHF deployment's state depends on signals mined in
+     *  blocks, which a snapshot chainstate takes from the record it carries:
+     *  kept apart, background validation never reuses a state derived from it. */
+    mutable VersionBitsCache m_background_versionbitscache;
+    VersionBitsCache& VersionBitsCacheFor(const CBlockIndex* pindexPrev) const
+    {
+        return m_ehf_router.BackgroundHolds(pindexPrev) ? m_background_versionbitscache : m_versionbitscache;
+    }
 
     //! @returns true if a snapshot-based chainstate is in use. Also implies
     //!          that a background validation chainstate is also in use.
@@ -1328,13 +1357,13 @@ public:
 template<typename DEP>
 bool DeploymentActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, DEP dep)
 {
-    return DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), dep, chainman.m_versionbitscache);
+    return DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), dep, chainman.VersionBitsCacheFor(pindexPrev));
 }
 
 template<typename DEP>
 bool DeploymentActiveAt(const CBlockIndex& index, const ChainstateManager& chainman, DEP dep)
 {
-    return DeploymentActiveAt(index, chainman.GetConsensus(), dep, chainman.m_versionbitscache);
+    return DeploymentActiveAt(index, chainman.GetConsensus(), dep, chainman.VersionBitsCacheFor(index.pprev));
 }
 
 template<typename DEP>
