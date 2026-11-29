@@ -7,6 +7,9 @@
 
 #include <context.h>
 
+#include <optional>
+#include <string_view>
+
 class AddrMan;
 class ArgsManager;
 class CBlockPolicyEstimator;
@@ -41,6 +44,11 @@ CBlockPolicyEstimator& EnsureAnyFeeEstimator(const CoreContext& context);
 LLMQContext& EnsureLLMQContext(const node::NodeContext& node);
 //! The active chainstate's Evo state.
 EvoChainState& EnsureActiveEvo(const node::NodeContext& node);
+//! Refuse `what` while an unvalidated snapshot chainstate is active, unless
+//! it concerns a `height` above the snapshot base: until background
+//! validation completes, this node has no Evo history at or below the base.
+void EnsureEvoHistoryAvailable(const ChainstateManager& chainman, std::string_view what,
+                               std::optional<int> height = std::nullopt);
 LLMQContext& EnsureAnyLLMQContext(const CoreContext& context);
 llmq::CInstantSendManager& EnsureInstantSendManager(const node::NodeContext& node);
 CConnman& EnsureConnman(const node::NodeContext& node);
