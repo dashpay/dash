@@ -161,6 +161,11 @@ public:
      *  chainstate, inside its open EvoDB transaction. */
     bool SeedBaseCoinbase(const CBlockIndex* base, const CTransaction& coinbase);
 
+    const Consensus::Params& ConsensusParams() const { return m_consensus_params; }
+    CDeterministicMNManager& DeterministicMNManager() { return m_dmnman; }
+    llmq::CQuorumBlockProcessor& QuorumBlockProcessor() { return m_qblockman; }
+    llmq::CQuorumSnapshotManager& QuorumSnapshotManager() { return m_qsnapman; }
+
     /** Passthrough to CDeterministicMNManager::UpdatedBlockTip */
     void UpdatedMNListTip(gsl::not_null<const CBlockIndex*> pindex);
 
