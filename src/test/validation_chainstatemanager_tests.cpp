@@ -1436,8 +1436,11 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
             mineBlocks(1);
     }
 
-    //! Pin the base at the tip from the state of this node, which validated it.
-    void PinTip()
+    using SectionMutation = std::function<void(std::optional<evo::EvoSnapshot>&)>;
+
+    //! Pin the base at the tip from the state of this node, which validated
+    //! it, after applying `mutate` to the section.
+    void PinTip(const SectionMutation& mutate = nullptr)
     {
         m_pin.reset();
         LOCK(::cs_main);
@@ -1450,17 +1453,19 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
                                                     special_tx.QuorumBlockProcessor(), special_tx.QuorumSnapshotManager(),
                                                     *special_tx.m_cpoolman, *special_tx.m_mnhfman, base, section, error),
                               error);
+        std::optional<evo::EvoSnapshot> pinned{std::move(section)};
+        if (mutate) mutate(pinned);
         chainstate.ForceFlushStateToDisk();
         const auto stats{*kernel::ComputeUTXOStats(kernel::CoinStatsHashType::HASH_SERIALIZED, &chainstate.CoinsDB(),
                                                    m_node.chainman->m_blockman)};
         m_pin.emplace(base->nHeight, AssumeutxoData{AssumeutxoHash{stats.hashSerialized},
-                                                    EvoSnapshotHash{evo::GetEvoSnapshotHash(section)},
+                                                    EvoSnapshotHash{evo::GetEvoSnapshotHash(*pinned)},
                                                     static_cast<unsigned int>(base->nChainTx), base->GetBlockHash()});
     }
 
     //! Dump the active chainstate and apply `mutate` to its evo section
     //! (absent for a UTXO-only file).
-    fs::path DumpEvoSnapshot(const std::function<void(std::optional<evo::EvoSnapshot>&)>& mutate = nullptr)
+    fs::path DumpEvoSnapshot(const SectionMutation& mutate = nullptr)
     {
         const fs::path path{m_path_root / fs::u8path(strprintf("evo_snapshot.%d.dat", m_dumps++))};
         {
@@ -1615,6 +1620,28 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
                           MN_COUNT);
     }
     MineTo(BASE_HEIGHT + 40);
+}
+
+//! A pinned section that every load check accepts but that background
+//! validation does not derive is rejected at completion.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_rejects_a_lying_section, EvoSnapshotTestSetup)
+{
+    m_node.notifications->m_shutdown_on_fatal_error = false;
+    const SectionMutation lie{[](auto& section) { section->credit_pool.currentLimit += 1; }};
+    PinTip(lie);
+    const fs::path path{DumpEvoSnapshot(lie)};
+    ForgetChainstate();
+    ChainstateManager& chainman{*m_node.chainman};
+    BOOST_REQUIRE(LoadEvoSnapshot(path));
+    Chainstate* snapshot_chainstate{&chainman.ActiveChainstate()};
+    MineTo(BASE_HEIGHT + 5);
+
+    RedownloadBlocks(BASE_HEIGHT);
+    LOCK(::cs_main);
+    BOOST_CHECK(!chainman.IsSnapshotValidated());
+    BOOST_CHECK(&chainman.ActiveChainstate() != snapshot_chainstate);
+    BOOST_CHECK_EQUAL(chainman.ActiveHeight(), BASE_HEIGHT);
+    BOOST_CHECK(fs::exists(m_args.GetDataDirNet() / "chainstate_snapshot_INVALID"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

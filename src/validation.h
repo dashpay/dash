@@ -854,6 +854,14 @@ enum class SnapshotCompletionResult {
     // Dash's derived Evo state or per-chainstate best-block markers did not
     // converge at the snapshot base block.
     EVO_STATE_MISMATCH,
+
+    // The background chainstate lacks data to rebuild the evo section, which a
+    // later attempt may have: the snapshot stays in use, unvalidated.
+    EVO_DATA_UNAVAILABLE,
+
+    // This node's own state cannot be read or is inconsistent, which says
+    // nothing about the snapshot: the node stops.
+    EVO_LOCAL_FAILURE,
 };
 
 /**

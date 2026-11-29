@@ -16,9 +16,6 @@ Once you've obtained the snapshot, you can use the RPC command `loadtxoutset`
 A pruned node can load a snapshot. To save space, it's possible to delete the
 snapshot file as soon as `loadtxoutset` finishes.
 
-The minimum `-prune` setting is 550 MiB, but this functionality ignores that
-minimum and uses at least 1100 MiB.
-
 As the background sync continues there will be temporarily two chainstate
 directories, each multiple gigabytes in size (likely growing larger than the
 downloaded snapshot).
@@ -147,11 +144,12 @@ Once the tip of the background chainstate hits the base block of the snapshot
 chainstate, we stop use of the background chainstate by setting `m_disabled`, in
 `MaybeCompleteSnapshotValidation()`, which is checked in `ActivateBestChain()`. We hash the
 background chainstate's UTXO set contents and ensure it matches the compiled value in
-`CMainParams::m_assumeutxo_data`. In Dash, completion additionally compares the
-deterministic masternode-list hash the background chainstate derived at the base block
-against the hash recorded at snapshot activation, and the EvoDB best-block markers
-against both chainstates' coins tips; any divergence fails completion with
+`CMainParams::m_assumeutxo_data`. In Dash, completion additionally rebuilds the whole
+evo section from the state the background chainstate derived at the base block and
+compares its hash with the pinned one; a difference fails completion with
 `EVO_STATE_MISMATCH` and quarantines the snapshot exactly like a UTXO hash mismatch.
+An EvoDB whose best block is not its chainstate's coins tip is a local failure
+instead: the node stops and keeps the snapshot.
 
 |    |    |
 | ---------- | ----------- |
