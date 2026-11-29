@@ -1127,11 +1127,6 @@ public:
     //! Otherwise, revert to using the ibd chainstate and shutdown.
     SnapshotCompletionResult MaybeCompleteSnapshotValidation() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
-    /** Reject the active assumeutxo snapshot chainstate, revert to the
-     * background chainstate and shut down. Returns false when no usable
-     * snapshot is active or an EvoDB transaction must unwind first. */
-    bool HandleSnapshotStateMismatch(const std::string& reason);
-
     //! The most-work chain.
     Chainstate& ActiveChainstate() const;
     CChain& ActiveChain() const EXCLUSIVE_LOCKS_REQUIRED(GetMutex()) { return ActiveChainstate().m_chain; }
