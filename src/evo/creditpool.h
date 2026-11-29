@@ -6,6 +6,7 @@
 #define BITCOIN_EVO_CREDITPOOL_H
 
 #include <consensus/amount.h>
+#include <evo/snapshot_types.h>
 #include <primitives/transaction.h>
 #include <saltedhasher.h>
 #include <serialize.h>
@@ -35,6 +36,10 @@ class TxValidationState;
 namespace Consensus {
 struct Params;
 } // namespace Consensus
+namespace util {
+template <class M>
+class Result;
+} // namespace util
 namespace llmq {
 class CQuorumManager;
 } // namespace llmq
@@ -135,6 +140,7 @@ private:
 
     CEvoDB& evoDb;
     const ChainstateManager& m_chainman;
+    const evo::StateOrigin& m_origin;
 
 public:
     static constexpr int DISK_SNAPSHOT_PERIOD = 576; // once per day
@@ -178,7 +184,8 @@ public:
     CCreditPoolManager() = delete;
     CCreditPoolManager(const CCreditPoolManager&) = delete;
     CCreditPoolManager& operator=(const CCreditPoolManager&) = delete;
-    explicit CCreditPoolManager(CEvoDB& _evoDb, const ChainstateManager& chainman);
+    explicit CCreditPoolManager(CEvoDB& _evoDb, const ChainstateManager& chainman,
+                                const evo::StateOrigin& origin = evo::GenesisOrigin());
     ~CCreditPoolManager();
 
     /**
@@ -192,6 +199,19 @@ public:
      *  constructed from it without reading this block back from disk. */
     void CacheBlockData(const CBlock& block, gsl::not_null<const CBlockIndex*> block_index);
 
+    /** Store the full pool at a snapshot base for a snapshot chainstate,
+     *  inside its open EvoDB transaction. */
+    bool SeedSnapshot(const CBlockIndex* block, const CCreditPool& pool) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
+    /** Store the window entries of the blocks ending at `base`, oldest first,
+     *  for a snapshot chainstate, inside its open EvoDB transaction. */
+    bool SeedHistory(const CBlockIndex* base, const std::vector<CreditHistoryEntry>& entries);
+
+    /** A block's window entry from its body: {0, 0} before DIP3. Without a
+     *  readable body, or with a malformed CbTx, nullopt and `error`. */
+    static util::Result<CreditHistoryEntry> ReadHistoryEntry(gsl::not_null<const CBlockIndex*> block_index,
+                                                             const node::BlockManager& blockman,
+                                                             const Consensus::Params& consensus_params);
+
 private:
     std::optional<CCreditPool> GetFromCache(const CBlockIndex& block_index) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
     void AddToCache(const uint256& block_hash, int height, const CCreditPool& pool) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
@@ -201,6 +221,9 @@ private:
 
     CCreditPool ConstructCreditPool(const gsl::not_null<const CBlockIndex*> block_index, CCreditPool prev)
         EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
+    /** The entry of the block leaving the window: the carried record at or
+     *  below a snapshot base, the block body otherwise. */
+    std::optional<CreditHistoryEntry> GetDistantEntry(gsl::not_null<const CBlockIndex*> block_index);
 };
 
 std::optional<CCreditPoolDiff> GetCreditPoolDiffForBlock(CCreditPoolManager& cpoolman,
