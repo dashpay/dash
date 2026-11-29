@@ -32,6 +32,14 @@ private:
     std::string m_message;
 };
 
+/** Evo state carried by an assumeutxo snapshot disagrees with state derived
+ *  independently. The block is not at fault. */
+class SnapshotStateMismatchError : public LocalStateError
+{
+public:
+    using LocalStateError::LocalStateError;
+};
+
 /** Where a chainstate's Evo state begins: at genesis, or at the base of the
  *  snapshot the chainstate was loaded from. At or below that base it holds only
  *  what the snapshot carried. The base height is known once the block index is

@@ -6,6 +6,7 @@
 #define BITCOIN_LLMQ_SNAPSHOT_H
 
 #include <evo/smldiff.h>
+#include <evo/snapshot_types.h>
 #include <llmq/commitment.h>
 #include <llmq/params.h>
 #include <unordered_lru_cache.h>
@@ -236,6 +237,7 @@ private:
     mutable RecursiveMutex snapshotCacheCs;
 
     CEvoDB& m_evoDb;
+    const evo::StateOrigin& m_origin;
 
     Uint256LruHashMap<CQuorumSnapshot> quorumSnapshotCache GUARDED_BY(snapshotCacheCs);
 
@@ -243,11 +245,24 @@ public:
     CQuorumSnapshotManager() = delete;
     CQuorumSnapshotManager(const CQuorumSnapshotManager&) = delete;
     CQuorumSnapshotManager& operator=(const CQuorumSnapshotManager&) = delete;
-    explicit CQuorumSnapshotManager(CEvoDB& evoDb);
+    explicit CQuorumSnapshotManager(CEvoDB& evoDb, const evo::StateOrigin& origin = evo::GenesisOrigin());
     ~CQuorumSnapshotManager();
 
     std::optional<CQuorumSnapshot> GetSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex);
     void StoreSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex, const CQuorumSnapshot& snapshot);
+
+    //! Whether the quarters at `pindex` are only what a snapshot carried.
+    bool IsCarriedOnly(const CBlockIndex* pindex) const;
+    //! Whether this chainstate's state starts at a snapshot base.
+    bool FromSnapshot() const { return m_origin.FromSnapshot(); }
+    /** Store a carried rotation quarter for a snapshot chainstate, inside its
+     *  open EvoDB transaction. */
+    bool SeedSnapshotForBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex, const CQuorumSnapshot& snapshot);
+    /** Store the exact score modifier of a work block for a snapshot
+     *  chainstate, inside its open EvoDB transaction. */
+    bool SeedQuorumModifier(Consensus::LLMQType llmq_type, const uint256& work_block_hash, const uint256& modifier);
+    //! The modifier a snapshot carried for a work block.
+    std::optional<uint256> GetSeededQuorumModifier(Consensus::LLMQType llmq_type, const uint256& work_block_hash) const;
 };
 } // namespace llmq
 
