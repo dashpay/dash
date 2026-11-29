@@ -203,7 +203,7 @@ public:
     template<typename Stream_>
     void Serialize(Stream_& s_) const EXCLUSIVE_LOCKS_REQUIRED(!cs_store)
     {
-        ParamsStream s{GOVERNANCE_DISK, s_};
+        ParamsStream s{s_, GOVERNANCE_DISK};
         LOCK(cs_store);
         s   << SERIALIZATION_VERSION_STRING
             << mapErasedGovernanceObjects
@@ -216,7 +216,7 @@ public:
     template<typename Stream_>
     void Unserialize(Stream_& s_) EXCLUSIVE_LOCKS_REQUIRED(!cs_store)
     {
-        ParamsStream s{GOVERNANCE_DISK, s_};
+        ParamsStream s{s_, GOVERNANCE_DISK};
         Clear();
 
         LOCK(cs_store);

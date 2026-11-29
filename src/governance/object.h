@@ -297,7 +297,7 @@ public:
     {
         // SERIALIZE DATA FOR SAVING/LOADING OR NETWORK FUNCTIONS
         s << m_obj;
-        const GovernanceSerParams& params = s.GetParams();
+        const GovernanceSerParams& params = s.template GetParams<GovernanceSerParams>();
         if (params.fmt == GovernanceSerParams::Format::Disk) {
             // Only include these for the disk file format
             LOCK(cs);
@@ -309,7 +309,7 @@ public:
     void Unserialize(Stream& s) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         s >> m_obj;
-        const GovernanceSerParams& params = s.GetParams();
+        const GovernanceSerParams& params = s.template GetParams<GovernanceSerParams>();
         if (params.fmt == GovernanceSerParams::Format::Disk) {
             // Only include these for the disk file format
             LOCK(cs);
