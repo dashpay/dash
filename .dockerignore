@@ -5,5 +5,6 @@
 !contrib/containers/develop/Dockerfile
 !.python-version
 !ci/lint
+!ci/retry/retry
 !test/lint/test_runner
 test/lint/test_runner/target
