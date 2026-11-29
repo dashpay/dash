@@ -1337,7 +1337,7 @@ CDeterministicMNManager::RecalcDiffsResult CDeterministicMNManager::RecalculateA
 
         // Verification and repair are NORMAL-only lifecycle operations.
         LOCK(::cs_main);
-        const auto normal_reads{m_evoDb.BeginTransaction(EvoDbIdentity::NORMAL)};
+        auto normal_reads = m_evoDb.BeginTransaction(EvoDbIdentity::NORMAL);
 
         // Load the snapshots from disk
         CDeterministicMNList from_snapshot;
@@ -1404,7 +1404,7 @@ bool CDeterministicMNManager::IsRepaired() const
 {
     // Repair is a NORMAL-only lifecycle operation.
     LOCK(::cs_main);
-    const auto normal_reads{m_evoDb.BeginTransaction(EvoDbIdentity::NORMAL)};
+    auto normal_reads = m_evoDb.BeginTransaction(EvoDbIdentity::NORMAL);
     return m_evoDb.Exists(DB_LIST_REPAIRED);
 }
 
