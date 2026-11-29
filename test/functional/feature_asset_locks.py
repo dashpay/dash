@@ -361,6 +361,12 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         self.log.info("Forcibly mine asset_unlock_tx_duplicate_index and ensure block is invalid")
         self.create_and_check_block([asset_unlock_tx_duplicate_index], expected_error = "bad-assetunlock-duplicated-index")
 
+        self.log.info("Forcibly mine an asset unlock with a fresh index and a wrong signature and ensure block is invalid")
+        asset_unlock_tx_bad_sig = self.create_assetunlock(106, COIN, pubkey)
+        asset_unlock_tx_bad_sig.vout[0].nValue += COIN
+        asset_unlock_tx_bad_sig.rehash()
+        self.create_and_check_block([asset_unlock_tx_bad_sig], expected_error = "bad-assetunlock-not-verified")
+
     def test_withdrawal_limits(self, node_wallet, node, pubkey):
         self.log.info("Testing withdrawal limits before v22 'withdrawal fork'...")
         assert not softfork_active(node_wallet, 'withdrawals')
