@@ -39,6 +39,16 @@ namespace llmq {
 class CQuorumManager;
 } // namespace llmq
 
+/** One block's entry in the credit-pool sliding window: the pool balance its
+ *  CbTx records and the amount its asset unlocks withdraw. */
+struct CreditHistoryEntry {
+    CAmount credit_pool{0};
+    CAmount unlocked{0};
+
+    bool operator==(const CreditHistoryEntry&) const = default;
+    SERIALIZE_METHODS(CreditHistoryEntry, obj) { READWRITE(obj.credit_pool, obj.unlocked); }
+};
+
 struct CCreditPool {
     CAmount locked{0};
 

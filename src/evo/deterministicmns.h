@@ -23,6 +23,7 @@
 #include <immer/set.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -68,6 +69,13 @@ public:
         // only non-initial values
         assert(_internalId != std::numeric_limits<uint64_t>::max());
     }
+    //! A copy of `other` under another internal id.
+    CDeterministicMN(const CDeterministicMN& other, uint64_t _internalId) :
+        CDeterministicMN{other}
+    {
+        assert(_internalId != std::numeric_limits<uint64_t>::max());
+        internalId = _internalId;
+    }
     template <typename Stream>
     CDeterministicMN(deserialize_type, Stream& s) { s >> *this; }
 
@@ -79,6 +87,14 @@ public:
         READWRITE(obj.nOperatorReward);
         READWRITE(obj.pdmnState);
         READWRITE(obj.nType);
+    }
+
+    //! Every serialized field but the internal id, which each node assigns
+    //! locally.
+    template <typename Stream>
+    void SerializeWithoutInternalId(Stream& s) const
+    {
+        s << proTxHash << collateralOutpoint << nOperatorReward << pdmnState << nType;
     }
 
     [[nodiscard]] bool HasInternalId() const { return internalId != std::numeric_limits<uint64_t>::max(); }
@@ -469,6 +485,11 @@ public:
     void ApplyDiffForSnapshot(const uint256& block_hash, int height, uint32_t total_registered_count,
                               const CDeterministicMNListDiff& diff)
         EXCLUSIVE_LOCKS_REQUIRED(!m_cached_sml_mutex);
+
+    /** This list with each masternode's internal id replaced by `new_id(dmn)`
+     *  and the registration counter by `total_registered_count`. */
+    [[nodiscard]] CDeterministicMNList Renumbered(const std::function<uint64_t(const CDeterministicMN&)>& new_id,
+                                                  uint32_t total_registered_count) const;
 
     void AddMN(const CDeterministicMNCPtr& dmn, bool fBumpTotalCount = true) EXCLUSIVE_LOCKS_REQUIRED(!m_cached_sml_mutex);
     void UpdateMN(const CDeterministicMN& oldDmn, const std::shared_ptr<const CDeterministicMNState>& pdmnState)
