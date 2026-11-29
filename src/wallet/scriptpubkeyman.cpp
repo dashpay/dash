@@ -1504,6 +1504,7 @@ bool LegacyScriptPubKeyMan::TopUpInner(unsigned int kpSize)
         bool fInternal = false;
         int64_t current_index{0};
         WalletBatch batch(m_storage.GetDatabase());
+        if (!batch.TxnBegin()) return false;
 
         for (current_index = 0; current_index < total_missing; ++current_index) {
             if (current_index == missingExternal) {
@@ -1524,6 +1525,7 @@ bool LegacyScriptPubKeyMan::TopUpInner(unsigned int kpSize)
                 }
             }
         }
+        if (!batch.TxnCommit()) throw std::runtime_error(strprintf("Error during keypool top up. Cannot commit changes for wallet %s", m_storage.GetDisplayName()));
         WalletLogPrintf("Keypool added %d keys, size=%u (%u internal)\n",
                   current_index + 1, setInternalKeyPool.size() + setExternalKeyPool.size(), setInternalKeyPool.size());
         if (should_show_progress) {
@@ -1909,9 +1911,9 @@ std::optional<MigrationData> LegacyScriptPubKeyMan::MigrateToDescriptor()
     // single SQLite transaction. Without this, each key/script insert auto-
     // commits and fsyncs to disk, turning a large-chain migration (e.g. a Dash
     // wallet with a long CoinJoin-driven external counter) into tens of
-    // thousands of tiny commits. SQLiteBatch tracks transaction ownership per
-    // batch, so inner WalletBatches created inside TopUp share this outer
-    // transaction rather than fighting it.
+    // thousands of tiny commits. Every write below must go through
+    // migration_batch: any other batch writing while this transaction is open
+    // blocks on SQLiteDatabase::m_write_semaphore.
     WalletBatch migration_batch(m_storage.GetDatabase());
     if (!migration_batch.TxnBegin()) {
         throw std::runtime_error(std::string(__func__) + ": failed to begin migration transaction");
@@ -1972,8 +1974,8 @@ std::optional<MigrationData> LegacyScriptPubKeyMan::MigrateToDescriptor()
 
         // Make the DescriptorScriptPubKeyMan and get the scriptPubKeys
         auto desc_spk_man = std::unique_ptr<DescriptorScriptPubKeyMan>(new DescriptorScriptPubKeyMan(m_storage, w_desc, m_keypool_size));
-        desc_spk_man->AddDescriptorKey(key, key.GetPubKey());
-        desc_spk_man->TopUp();
+        WITH_LOCK(desc_spk_man->cs_desc_man, desc_spk_man->AddDescriptorKeyWithDB(migration_batch, key, key.GetPubKey(), /*mnemonic=*/"", /*mnemonic_passphrase=*/""));
+        desc_spk_man->TopUpWithDB(migration_batch);
         auto desc_spks = desc_spk_man->GetScriptPubKeys();
 
         // Erase every script form combo just produced from the tracking set.
@@ -2058,8 +2060,8 @@ std::optional<MigrationData> LegacyScriptPubKeyMan::MigrateToDescriptor()
             WalletDescriptor w_desc(std::move(desc), 0, 0, chain_counter, 0);
 
             auto desc_spk_man = std::unique_ptr<DescriptorScriptPubKeyMan>(new DescriptorScriptPubKeyMan(m_storage, w_desc, m_keypool_size));
-            desc_spk_man->AddDescriptorKey(master_key.key, master_key.key.GetPubKey(), out.mnemonic, out.mnemonic_passphrase);
-            desc_spk_man->TopUp();
+            WITH_LOCK(desc_spk_man->cs_desc_man, desc_spk_man->AddDescriptorKeyWithDB(migration_batch, master_key.key, master_key.key.GetPubKey(), out.mnemonic, out.mnemonic_passphrase));
+            desc_spk_man->TopUpWithDB(migration_batch);
             auto desc_spks = desc_spk_man->GetScriptPubKeys();
 
             // Erase every script form combo just produced from the tracking set.
@@ -2117,9 +2119,9 @@ std::optional<MigrationData> LegacyScriptPubKeyMan::MigrateToDescriptor()
                 if (!GetKey(keyid, key)) {
                     continue;
                 }
-                desc_spk_man->AddDescriptorKey(key, key.GetPubKey());
+                WITH_LOCK(desc_spk_man->cs_desc_man, desc_spk_man->AddDescriptorKeyWithDB(migration_batch, key, key.GetPubKey(), /*mnemonic=*/"", /*mnemonic_passphrase=*/""));
             }
-            desc_spk_man->TopUp();
+            desc_spk_man->TopUpWithDB(migration_batch);
             auto desc_spks_set = desc_spk_man->GetScriptPubKeys();
             desc_spks.insert(desc_spks.end(), desc_spks_set.begin(), desc_spks_set.end());
 
@@ -2185,8 +2187,14 @@ std::optional<MigrationData> LegacyScriptPubKeyMan::MigrateToDescriptor()
 
 bool LegacyScriptPubKeyMan::DeleteRecords()
 {
+    return RunWithinTxn(m_storage.GetDatabase(), /*process_desc=*/"delete legacy records", [&](WalletBatch& batch){
+        return DeleteRecordsWithDB(batch);
+    });
+}
+
+bool LegacyScriptPubKeyMan::DeleteRecordsWithDB(WalletBatch& batch)
+{
     LOCK(cs_KeyStore);
-    WalletBatch batch(m_storage.GetDatabase());
     return batch.EraseRecords(DBKeys::LEGACY_TYPES);
 }
 
@@ -2353,6 +2361,15 @@ std::map<CKeyID, CKey> DescriptorScriptPubKeyMan::GetKeys() const
 
 bool DescriptorScriptPubKeyMan::TopUp(unsigned int size)
 {
+    WalletBatch batch(m_storage.GetDatabase());
+    if (!batch.TxnBegin()) return false;
+    bool res = TopUpWithDB(batch, size);
+    if (!batch.TxnCommit()) throw std::runtime_error(strprintf("Error during descriptors keypool top up. Cannot commit changes for wallet %s", m_storage.GetDisplayName()));
+    return res;
+}
+
+bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int size)
+{
     LOCK(cs_desc_man);
     std::set<CScript> new_spks;
     unsigned int target_size;
@@ -2375,7 +2392,6 @@ bool DescriptorScriptPubKeyMan::TopUp(unsigned int size)
     FlatSigningProvider provider;
     provider.keys = GetKeys();
 
-    WalletBatch batch(m_storage.GetDatabase());
     uint256 id = GetID();
     for (int32_t i = m_max_cached_index + 1; i < new_range_end; ++i) {
         FlatSigningProvider out_keys;
@@ -2417,15 +2433,15 @@ bool DescriptorScriptPubKeyMan::TopUp(unsigned int size)
     return true;
 }
 
-bool DescriptorScriptPubKeyMan::AdvanceNextIndexTo(int32_t target)
+bool DescriptorScriptPubKeyMan::AdvanceNextIndexTo(WalletBatch& batch, int32_t target)
 {
     LOCK(cs_desc_man);
     if (target <= m_wallet_descriptor.next_index) return true;
     // TopUp() bases its new_range_end on next_index + size, so request enough
     // to cover the gap from the current next_index up to target.
-    if (!TopUp(target - m_wallet_descriptor.next_index)) return false;
+    if (!TopUpWithDB(batch, target - m_wallet_descriptor.next_index)) return false;
     m_wallet_descriptor.next_index = target;
-    if (!WalletBatch(m_storage.GetDatabase()).WriteDescriptor(GetID(), m_wallet_descriptor)) {
+    if (!batch.WriteDescriptor(GetID(), m_wallet_descriptor)) {
         return false;
     }
     return true;
@@ -2515,7 +2531,7 @@ bool DescriptorScriptPubKeyMan::AddDescriptorKeyWithDB(WalletBatch& batch, const
     }
 }
 
-bool DescriptorScriptPubKeyMan::SetupDescriptorGeneration(const CExtKey& master_key, const SecureString& secure_mnemonic, const SecureString& secure_mnemonic_passphrase, PathDerivationType type)
+bool DescriptorScriptPubKeyMan::SetupDescriptorGeneration(WalletBatch& batch, const CExtKey& master_key, const SecureString& secure_mnemonic, const SecureString& secure_mnemonic_passphrase, PathDerivationType type)
 {
     LOCK(cs_desc_man);
     assert(m_storage.IsWalletFlagSet(WALLET_FLAG_DESCRIPTORS));
@@ -2556,7 +2572,6 @@ bool DescriptorScriptPubKeyMan::SetupDescriptorGeneration(const CExtKey& master_
     m_wallet_descriptor = w_desc;
 
     // Store the master private key, and descriptor
-    WalletBatch batch(m_storage.GetDatabase());
     if (!AddDescriptorKeyWithDB(batch, master_key.key, master_key.key.GetPubKey(), secure_mnemonic, secure_mnemonic_passphrase)) {
         throw std::runtime_error(std::string(__func__) + ": writing descriptor master private key failed");
     }
@@ -2565,7 +2580,7 @@ bool DescriptorScriptPubKeyMan::SetupDescriptorGeneration(const CExtKey& master_
     }
 
     // TopUp
-    TopUp();
+    TopUpWithDB(batch);
 
     m_storage.UnsetBlankWalletFlag(batch);
     return true;
