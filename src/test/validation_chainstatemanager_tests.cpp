@@ -661,8 +661,10 @@ struct SnapshotTestSetup : TestChain100Setup {
     {
         ChainstateManager& chainman{*Assert(m_node.chainman)};
         const auto mine_to{[&](int height) {
-            while (WITH_LOCK(::cs_main, return chainman.ActiveHeight()) < height)
+            for (int tip{WITH_LOCK(::cs_main, return chainman.ActiveHeight())}; tip < height; ++tip) {
                 mineBlocks(1);
+                BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveHeight()), tip + 1);
+            }
         }};
         const int dip3_height{Params().GetConsensus().DIP0003Height};
         mine_to(dip3_height);
