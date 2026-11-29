@@ -1123,13 +1123,12 @@ bool CWallet::IsSpentKey(const CScript& scriptPubKey) const
         return true;
     }
 
-    LegacyScriptPubKeyMan* spk_man = GetLegacyScriptPubKeyMan();
-    if (!spk_man) return false;
-
-    for (const auto& keyid : GetAffectedKeys(scriptPubKey, *spk_man)) {
-        dest.emplace<PKHash>(keyid);
-        if (IsAddressPreviouslySpent(dest)) {
-            return true;
+    if (LegacyScriptPubKeyMan* spk_man = GetLegacyScriptPubKeyMan()) {
+        for (const auto& keyid : GetAffectedKeys(scriptPubKey, *spk_man)) {
+            dest.emplace<PKHash>(keyid);
+            if (IsAddressPreviouslySpent(dest)) {
+                return true;
+            }
         }
     }
     return false;
