@@ -54,6 +54,51 @@ struct SigningRecord {
 };
 using SigningRecords = Uint256HashMap<std::vector<SigningRecord>>;
 
+/** How a scan sequence of mined commitments, as a snapshot chainstate holds
+ *  it, continues past its oldest record. */
+enum class ScanSequenceEnd : uint8_t {
+    //! No older record exists.
+    END = 0,
+    //! Older records may exist; this node does not have them.
+    UNKNOWN = 1,
+};
+
+/** One sequence a commitment scan reads: the whole history of a type without
+ *  rotation, or of one quorum index with it. */
+struct ScanSequence {
+    //! Quorum base blocks of the eligible records, newest mined first.
+    std::vector<const CBlockIndex*> records;
+    ScanSequenceEnd end{ScanSequenceEnd::END};
+};
+
+/** The quorum base blocks a scan of `count` returns from `sequences`, in the
+ *  order the ordinary scan returns them: newest first without rotation, rank
+ *  by rank in ascending quorum index with it. nullopt when an UNKNOWN end is
+ *  reached before the prefix is complete, so the vector cannot be proven. */
+std::optional<std::vector<const CBlockIndex*>> TraverseScanSequences(bool indexed,
+                                                                     const std::vector<ScanSequence>& sequences,
+                                                                     size_t count);
+
+/** Local record of how each scan sequence of a type ends in a snapshot
+ *  chainstate. Never part of the snapshot wire format. */
+struct ScanCoverageRecord {
+    static constexpr uint16_t SCHEMA_VERSION{1};
+    uint16_t schema_version{SCHEMA_VERSION};
+    //! ScanSequenceEnd of each sequence: one per quorum index with rotation,
+    //! one otherwise.
+    std::vector<uint8_t> ends;
+
+    //! An unrecorded or unknown value never proves an end.
+    ScanSequenceEnd End(size_t sequence) const
+    {
+        return sequence < ends.size() && ends[sequence] == static_cast<uint8_t>(ScanSequenceEnd::END)
+                   ? ScanSequenceEnd::END
+                   : ScanSequenceEnd::UNKNOWN;
+    }
+
+    SERIALIZE_METHODS(ScanCoverageRecord, obj) { READWRITE(obj.schema_version, obj.ends); }
+};
+
 class CQuorumBlockProcessor
 {
 private:
@@ -61,6 +106,7 @@ private:
     CDeterministicMNManager& m_dmnman;
     CEvoDB& m_evoDb;
     CQuorumSnapshotManager& m_qsnapman;
+    const evo::StateOrigin& m_origin;
 
     CCheckQueue<utils::BlsCheck>& m_bls_queue;
 
@@ -119,7 +165,8 @@ public:
     CQuorumBlockProcessor(const CQuorumBlockProcessor&) = delete;
     CQuorumBlockProcessor& operator=(const CQuorumBlockProcessor&) = delete;
     explicit CQuorumBlockProcessor(ChainstateManager& chainman, CDeterministicMNManager& dmnman, CEvoDB& evoDb,
-                                   CQuorumSnapshotManager& qsnapman, CCheckQueue<utils::BlsCheck>& bls_queue);
+                                   CQuorumSnapshotManager& qsnapman, CCheckQueue<utils::BlsCheck>& bls_queue,
+                                   const evo::StateOrigin& origin = evo::GenesisOrigin());
     ~CQuorumBlockProcessor();
 
     //! Predicate answering "do we have any record of asking this peer for the inv?", consuming that
@@ -167,6 +214,21 @@ public:
     bool HasMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorumHash, const CChain& chain) const
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !minableCommitmentsCs);
     std::pair<CFinalCommitment, uint256> GetMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorumHash) const;
+    /** Store how the scan sequences of a type end for a snapshot chainstate,
+     *  inside its open EvoDB transaction. */
+    bool SeedScanCoverage(Consensus::LLMQType llmqType, const ScanCoverageRecord& coverage);
+    //! The scan coverage seeded for a type, if any.
+    std::optional<ScanCoverageRecord> GetScanCoverage(Consensus::LLMQType llmqType) const;
+    //! How this chainstate's history of one scan sequence (a quorum index of
+    //! the `indexed` family, or the non-indexed one) ends: END where it holds
+    //! every commitment mined on its chain, UNKNOWN where older ones may exist
+    //! that it lacks.
+    ScanSequenceEnd SequenceEnd(Consensus::LLMQType llmqType, bool indexed, size_t sequence) const;
+    /** Store a carried mined commitment and its height index for a snapshot
+     *  chainstate, inside its open EvoDB transaction. */
+    bool SeedMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorum_hash,
+                             const CFinalCommitment& commitment, const uint256& mined_block_hash)
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !minableCommitmentsCs, !m_qc_hashes_cache_mutex);
 
     /**
      * Serialized hashes of the commitments mined for the quorums active as of pindexPrev.
@@ -177,15 +239,30 @@ public:
     std::optional<std::pair<QcHashMap, QcIndexedHashMap>> GetQcHashes(const CBlockIndex* pindexPrev) const
         EXCLUSIVE_LOCKS_REQUIRED(!m_qc_hashes_cache_mutex);
 
-    std::vector<const CBlockIndex*> GetMinedCommitmentsUntilBlock(Consensus::LLMQType llmqType, gsl::not_null<const CBlockIndex*> pindex, size_t maxCount) const;
+    //! The walks below that take `unreadable` set it, and then return an
+    //! incomplete result, when they stop at an index entry they cannot read or
+    //! on an iterator read error instead of at the end of their range.
+    std::vector<const CBlockIndex*> GetMinedCommitmentsUntilBlock(Consensus::LLMQType llmqType,
+                                                                  gsl::not_null<const CBlockIndex*> pindex,
+                                                                  size_t maxCount, bool* unreadable = nullptr) const;
     std::map<Consensus::LLMQType, std::vector<const CBlockIndex*>> GetMinedAndActiveCommitmentsUntilBlock(
         gsl::not_null<const CBlockIndex*> pindex) const;
 
     std::vector<const CBlockIndex*> GetMinedCommitmentsIndexedUntilBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex, size_t maxCount) const;
     std::vector<const CBlockIndex*> GetLastMinedCommitmentsPerQuorumIndexUntilBlock(Consensus::LLMQType llmqType,
-                                                                                    const CBlockIndex* pindex,
-                                                                                    size_t cycle) const;
-    std::optional<const CBlockIndex*> GetLastMinedCommitmentsByQuorumIndexUntilBlock(Consensus::LLMQType llmqType, const CBlockIndex* pindex, int quorumIndex, size_t cycle) const;
+                                                                                    const CBlockIndex* pindex, size_t cycle,
+                                                                                    bool* unreadable = nullptr) const;
+    std::optional<const CBlockIndex*> GetLastMinedCommitmentsByQuorumIndexUntilBlock(Consensus::LLMQType llmqType,
+                                                                                     const CBlockIndex* pindex,
+                                                                                     int quorumIndex, size_t cycle,
+                                                                                     bool* unreadable = nullptr) const;
+
+    //! The up to `maxCount` most recent commitments of one quorum index mined
+    //! at or below `pindex`, newest first.
+    std::vector<const CBlockIndex*> GetMinedCommitmentsByQuorumIndexUntilBlock(Consensus::LLMQType llmqType,
+                                                                               const CBlockIndex* pindex,
+                                                                               int quorumIndex, size_t maxCount,
+                                                                               bool* unreadable = nullptr) const;
 
     /**
      * Signing records of every masternode that was a valid member of a non-null commitment mined until pindex
@@ -211,6 +288,22 @@ private:
     //! and pindex's mined commitments are known.
     std::optional<ActiveQuorums> DeriveActiveQuorums(gsl::not_null<const CBlockIndex*> pindex) const
         EXCLUSIVE_LOCKS_REQUIRED(m_qc_hashes_cache_mutex);
+    //! Whether this chainstate lacks quorum history: it starts at a snapshot
+    //! base at or above DIP3.
+    bool LacksQuorumHistory() const;
+    //! Whether headers and the carried sequences prove that the quorum at
+    //! `quorum_index`, at or below the snapshot base, was never mined.
+    bool ProvenNeverMined(Consensus::LLMQType llmqType, gsl::not_null<const CBlockIndex*> quorum_index) const
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Whether a scan of one sequence of `llmqType` from `pindex` that came up
+    //! short read everything mined: it started below DIP3, or SequenceEnd()
+    //! says the sequence ends there.
+    bool ShortScanIsComplete(Consensus::LLMQType llmqType, bool indexed, size_t sequence,
+                             const CBlockIndex* pindex) const;
+    //! Raise BlockDataUnavailableError for a short scan unless
+    //! ShortScanIsComplete().
+    void RequireSatisfiedScan(Consensus::LLMQType llmqType, bool indexed, size_t sequence, const CBlockIndex* pindex,
+                              const char* func) const;
 
     bool GetCommitmentsFromBlock(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex, std::multimap<Consensus::LLMQType, CFinalCommitment>& ret, BlockValidationState& state) const
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !m_commitment_payload_mutex);
