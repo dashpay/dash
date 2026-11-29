@@ -146,10 +146,10 @@ int main(int argc, char* argv[])
     const util::DbWrapperParams dash_db_params{.path = abs_datadir, .memory = false, .wipe = false};
     auto llmq_ctx = std::make_unique<LLMQContext>(chainman, dash_db_params, llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT,
                                                   llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
-    chainman.m_make_evo_chainstate = [&](const fs::path& path, bool from_snapshot, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+    chainman.m_make_evo_chainstate = [&](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe}, metaman,
                                                chainman, *llmq_ctx->bls_worker, *llmq_ctx->bls_check_queue, chainlocks,
-                                               from_snapshot);
+                                               snapshot_base);
     };
 
     node::CacheSizes cache_sizes;

@@ -5,6 +5,7 @@
 #ifndef BITCOIN_EVO_EVOCHAINSTATE_H
 #define BITCOIN_EVO_EVOCHAINSTATE_H
 
+#include <evo/snapshot_types.h>
 #include <kernel/cs_main.h>
 #include <threadsafety.h>
 
@@ -43,14 +44,15 @@ struct DbWrapperParams;
 class EvoChainState
 {
 public:
-    //! Opens the EvoDB and the quorum database under `db_params.path`. A
-    //! snapshot chainstate's state has no history below the snapshot base.
+    //! Opens the EvoDB and the quorum database under `db_params.path`. The
+    //! state of a snapshot chainstate starts at `snapshot_base`.
     EvoChainState(const util::DbWrapperParams& db_params, CMasternodeMetaMan& mn_metaman, ChainstateManager& chainman,
                   CBLSWorker& bls_worker, CCheckQueue<llmq::utils::BlsCheck>& bls_check_queue,
                   const chainlock::Chainlocks& chainlocks,
-                  bool from_snapshot) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+                  std::optional<uint256> snapshot_base) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     ~EvoChainState();
 
+    evo::StateOrigin origin;
     const std::unique_ptr<CEvoDB> evodb;
     const std::unique_ptr<CDeterministicMNManager> dmnman;
     const std::unique_ptr<llmq::CQuorumSnapshotManager> qsnapman;

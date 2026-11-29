@@ -2012,6 +2012,10 @@ static UniValue evodb_verify_or_repair_impl(const JSONRPCRequest& request, bool 
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     ChainstateManager& chainman = EnsureChainman(node);
     const EvoChainState& evo{EnsureActiveEvo(node)};
+    if (evo.origin.FromSnapshot()) {
+        // As at startup: the state holds no list below the snapshot base to verify or repair from.
+        throw JSONRPCError(RPC_MISC_ERROR, "Masternode list diffs of a snapshot chainstate cannot be verified or repaired");
+    }
     CDeterministicMNManager& dmnman = *evo.dmnman;
     CSpecialTxProcessor& special_tx = *evo.special_tx;
 

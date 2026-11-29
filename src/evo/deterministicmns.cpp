@@ -705,14 +705,25 @@ void CDeterministicMNList::RemoveMN(const uint256& proTxHash)
     InvalidateSMLCache();
 }
 
-CDeterministicMNManager::CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman, bool from_snapshot) :
+CDeterministicMNManager::CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman,
+                                                 const evo::StateOrigin& origin) :
     m_evoDb{evoDb},
     m_mn_metaman{mn_metaman},
-    m_from_snapshot{from_snapshot}
+    m_origin{origin}
 {
 }
 
 CDeterministicMNManager::~CDeterministicMNManager() = default;
+
+bool CDeterministicMNManager::SeedListForBlock(const CDeterministicMNList& list)
+{
+    if (!Assume(m_evoDb.HasActiveTransaction())) return false;
+    m_evoDb.Write(std::make_pair(DB_LIST_SNAPSHOT, list.GetBlockHash()), list);
+    LOCK(cs);
+    mnListsCache.erase(list.GetBlockHash());
+    mnListDiffsCache.erase(list.GetBlockHash());
+    return true;
+}
 
 bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pindex, BlockValidationState& state,
                                            const CDeterministicMNList& oldList, const CDeterministicMNList& newList,
@@ -893,6 +904,14 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
             mnListsCache.emplace(pindex->GetBlockHash(), snapshot);
             break;
         }
+        // At or below its base a snapshot chainstate holds only the full lists
+        // its snapshot carried: never reconstruct a missing one from diffs it
+        // does not have, and never guess an empty list.
+        if (m_origin.IsCarried(pindex->nHeight)) {
+            throw BlockDataUnavailableError(strprintf("CDeterministicMNManager::%s -- masternode list for block %s %s",
+                                                      __func__, pindex->GetBlockHash().ToString(),
+                                                      BLOCK_DATA_UNAVAILABLE_SUFFIX));
+        }
 
         // no snapshot found yet, check diffs
         auto itDiffs = mnListDiffsCache.find(pindex->GetBlockHash());
@@ -904,16 +923,13 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
 
         CDeterministicMNListDiff diff;
         if (!m_evoDb.Read(std::make_pair(DB_LIST_DIFF, pindex->GetBlockHash()), diff)) {
-            if (m_from_snapshot && DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
-                // A snapshot chainstate has no lists below what its snapshot
-                // carried; fabricating an "initial snapshot" would cache an
-                // empty masternode list. The message carries the sentinel
-                // matched by IsBlockDataUnavailableError so serving paths do
-                // not penalize peers. Other chainstates keep the legacy
-                // fallback below: an EvoDB that predates the current DIP3
-                // activation height (e.g. the functional-test cached chain)
-                // bootstraps an empty list here and rebuilds via ProcessBlock
-                // from that point on.
+            if (m_origin.FromSnapshot() && DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
+                // Only state derived from genesis may bootstrap an empty list
+                // of a DIP3 block here: an EvoDB that predates the current DIP3 activation
+                // height (e.g. the functional-test cached chain) rebuilds via
+                // ProcessBlock from that point on. The message carries the
+                // sentinel matched by IsBlockDataUnavailableError so serving
+                // paths do not penalize peers.
                 throw BlockDataUnavailableError(strprintf(
                     "CDeterministicMNManager::%s -- masternode list diff for block %s %s",
                     __func__, pindex->GetBlockHash().ToString(), BLOCK_DATA_UNAVAILABLE_SUFFIX));

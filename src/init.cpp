@@ -2135,10 +2135,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             std::tie(status, error) = catch_exceptions([&]() -> node::ChainstateLoadResult {
                 node.llmq_ctx = std::make_unique<LLMQContext>(chainman, util::DbWrapperParams{.path = args.GetDataDirNet(), .memory = false, .wipe = node::fReindex || fReindexChainState, .options = dash_db_options},
                                                               bls_threads, llmq::DEFAULT_WORKER_COUNT, max_recsigs_age);
-                chainman.m_make_evo_chainstate = [&node, &chainman, dash_db_options](const fs::path& path, bool from_snapshot, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+                chainman.m_make_evo_chainstate = [&node, &chainman, dash_db_options](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
                     return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe, .options = dash_db_options},
                                                            *node.mn_metaman, chainman, *node.llmq_ctx->bls_worker,
-                                                           *node.llmq_ctx->bls_check_queue, *node.chainlocks, from_snapshot);
+                                                           *node.llmq_ctx->bls_check_queue, *node.chainlocks, snapshot_base);
                 };
                 return LoadChainstate(chainman, cache_sizes, options);
             });
@@ -2511,13 +2511,17 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     }
 
     chainman.m_thread_load = std::thread(&util::TraceThread, "initload", [=, &args, &chainman, &node] {
+        // The chainstate whose masternode list diffs are verified: a snapshot loaded while that runs must not
+        // take its place.
+        Chainstate& repair_chainstate{WITH_LOCK(::cs_main, return chainman.ActiveChainstate())};
+        EvoChainState& repair_evo{repair_chainstate.Evo()};
         // ImportBlocks can switch fReindex from true to false, fetch its original state here to use later
         bool skip_evodb_repair_on_reindex = fReindex || fReindexChainState;
         // The repair marker shares the EvoDB root transaction with the blocks connected during the
         // import, so persist it with a full flush that writes the coins DB first.
         const auto complete_repair = [&] {
             LOCK(::cs_main);
-            chainman.ActiveEvo().dmnman->CompleteRepair();
+            repair_evo.dmnman->CompleteRepair();
             for (Chainstate* chainstate : chainman.GetAll()) {
                 if (chainstate->CanFlushToDisk()) {
                     chainstate->ForceFlushStateToDisk();
@@ -2571,7 +2575,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         if (skip_evodb_repair_on_reindex) {
             LogPrintf("Skipping evodb repair during reindex\n");
             complete_repair(); // Mark as repaired since we're rebuilding fresh
-        } else if (chainman.ActiveEvo().dmnman->IsRepaired() && !args.GetBoolArg("-forceevodbrepair", false)) {
+        } else if (repair_evo.origin.FromSnapshot()) {
+            // Nothing to repair, and nothing to repair it from: the state was seeded at the snapshot base and
+            // holds no list below it, which the repair would report as corruption.
+            LogPrintf("Skipping evodb repair on a snapshot chainstate\n");
+        } else if (repair_evo.dmnman->IsRepaired() && !args.GetBoolArg("-forceevodbrepair", false)) {
             LogPrintf("Masternode list diffs are already repaired\n");
         } else {
             const CBlockIndex* start_index;
@@ -2579,8 +2587,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             {
                 LOCK(cs_main);
                 const auto& consensus_params = Params().GetConsensus();
-                start_index = chainman.ActiveChain()[consensus_params.DIP0003Height];
-                stop_index = chainman.ActiveChain().Tip();
+                start_index = repair_chainstate.m_chain[consensus_params.DIP0003Height];
+                stop_index = repair_chainstate.m_chain.Tip();
             }
 
             if (start_index && stop_index && start_index->nHeight < stop_index->nHeight) {
@@ -2588,14 +2596,14 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                 const auto start{SteadyClock::now()};
                 // Create a callback that wraps CSpecialTxProcessor::BuildNewListFromBlock
                 auto build_list_func =
-                    [&chainman](const CBlock& block, const CBlockIndex* const pindexPrev,
+                    [&chainman, &repair_evo](const CBlock& block, const CBlockIndex* const pindexPrev,
                                        const CDeterministicMNList& prevList, const CCoinsViewCache& view, bool debugLogs,
                                        BlockValidationState& state, CDeterministicMNList& mnListRet) -> bool {
                     const bool is_v24_active{DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24)};
-                    return chainman.ActiveEvo().special_tx->RebuildListFromBlock(block, pindexPrev, is_v24_active, prevList,
+                    return repair_evo.special_tx->RebuildListFromBlock(block, pindexPrev, is_v24_active, prevList,
                                                                                view, debugLogs, state, mnListRet);
                 };
-                auto result = chainman.ActiveEvo().dmnman->RecalculateAndRepairDiffs(chainman.m_blockman, start_index, stop_index, build_list_func, true);
+                auto result = repair_evo.dmnman->RecalculateAndRepairDiffs(chainman.m_blockman, start_index, stop_index, build_list_func, true);
 
                 if (!result.verification_errors.empty()) {
                     LogPrintf("WARNING: Verification errors:\n%s\n", Join(result.verification_errors, "\n"));

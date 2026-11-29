@@ -1103,9 +1103,9 @@ public:
         LIFETIMEBOUND EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     //! Dash: builds the Evo state of a new chainstate, stored under `path`. A
-    //! snapshot chainstate's has no history below its base. Set by whoever
-    //! sets up this manager, before the first chainstate is created.
-    std::function<std::unique_ptr<EvoChainState>(const fs::path& path, bool from_snapshot, bool wipe)>
+    //! snapshot chainstate's starts at `snapshot_base`. Set by whoever sets up
+    //! this manager, before the first chainstate is created.
+    std::function<std::unique_ptr<EvoChainState>(const fs::path& path, std::optional<uint256> snapshot_base, bool wipe)>
         m_make_evo_chainstate;
 
     //! Get all chainstates currently being used.

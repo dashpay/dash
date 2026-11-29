@@ -5,6 +5,10 @@
 #ifndef BITCOIN_EVO_SNAPSHOT_TYPES_H
 #define BITCOIN_EVO_SNAPSHOT_TYPES_H
 
+#include <uint256.h>
+
+#include <atomic>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -25,6 +29,41 @@ public:
 private:
     std::string m_message;
 };
+
+/** Where a chainstate's Evo state begins: at genesis, or at the base of the
+ *  snapshot the chainstate was loaded from. At or below that base it holds only
+ *  what the snapshot carried. The base height is known once the block index is
+ *  loaded. */
+class StateOrigin
+{
+public:
+    explicit StateOrigin(std::optional<uint256> snapshot_base) : m_snapshot_base{std::move(snapshot_base)} {}
+
+    bool FromSnapshot() const { return m_snapshot_base.has_value(); }
+    //! The snapshot base block, if the state starts at one.
+    const std::optional<uint256>& SnapshotBase() const { return m_snapshot_base; }
+    void SetSnapshotBaseHeight(int height) { m_base_height = height; }
+    //! The snapshot base height, or -1 for state from genesis and until the
+    //! height is known.
+    int SnapshotBaseHeight() const { return m_base_height.load(); }
+    //! Whether the state of a block at `height` is what the snapshot carried.
+    bool IsCarried(int height) const
+    {
+        const int base{m_base_height.load()};
+        return base >= 0 && height <= base;
+    }
+
+private:
+    const std::optional<uint256> m_snapshot_base;
+    std::atomic<int> m_base_height{-1};
+};
+
+//! The origin of Evo state derived from genesis.
+inline const StateOrigin& GenesisOrigin()
+{
+    static const StateOrigin origin{std::nullopt};
+    return origin;
+}
 
 } // namespace evo
 

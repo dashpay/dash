@@ -1954,7 +1954,10 @@ const CBlockIndex* Chainstate::SnapshotBase()
     // into the block index, and ChainstateManager::LoadBlockIndex() reports a
     // missing on-disk base as a startup error rather than an abort. Callers
     // that require existence Assert at the call site.
-    if (!m_cached_snapshot_base) m_cached_snapshot_base = m_chainman.m_blockman.LookupBlockIndex(*m_from_snapshot_blockhash);
+    if (!m_cached_snapshot_base) {
+        m_cached_snapshot_base = m_chainman.m_blockman.LookupBlockIndex(*m_from_snapshot_blockhash);
+        if (m_cached_snapshot_base) m_evo->origin.SetSnapshotBaseHeight(m_cached_snapshot_base->nHeight);
+    }
     return m_cached_snapshot_base;
 }
 
@@ -5469,6 +5472,8 @@ bool ChainstateManager::LoadBlockIndex()
                          base_hash->ToString());
                 return false;
             }
+            // Resolves the base height of the snapshot chainstate's Evo state.
+            Assert(m_snapshot_chainstate)->SnapshotBase();
         }
 
         std::vector<CBlockIndex*> vSortedByHeight{m_blockman.GetAllBlockIndices()};
@@ -6139,7 +6144,7 @@ Chainstate& ChainstateManager::InitializeChainstate(CTxMemPool* mempool,
 
     m_ibd_chainstate = std::make_unique<Chainstate>(
         mempool, m_blockman, *this,
-        m_make_evo_chainstate(m_options.datadir, /*from_snapshot=*/false, wipe_evo),
+        m_make_evo_chainstate(m_options.datadir, /*snapshot_base=*/std::nullopt, wipe_evo),
         chainlocks, isman);
     SetActiveChainstate(m_ibd_chainstate.get());
     return *m_active_chainstate;
@@ -6284,7 +6289,7 @@ bool ChainstateManager::ActivateSnapshot(
 
     auto snapshot_chainstate = WITH_LOCK(::cs_main, return std::make_unique<Chainstate>(
             /*mempool=*/ nullptr, m_blockman, *this,
-            m_make_evo_chainstate(node::SnapshotEvoDir(m_options.datadir), /*from_snapshot=*/true, /*wipe=*/true),
+            m_make_evo_chainstate(node::SnapshotEvoDir(m_options.datadir), base_blockhash, /*wipe=*/true),
             this->ActiveChainstate().m_chainlocks,
             this->ActiveChainstate().m_isman,
             base_blockhash
@@ -6293,6 +6298,8 @@ bool ChainstateManager::ActivateSnapshot(
 
     {
         LOCK(::cs_main);
+        // Resolves the base height of the new Evo state.
+        snapshot_chainstate->SnapshotBase();
         snapshot_chainstate->InitCoinsDB(
             static_cast<size_t>(current_coinsdb_cache_size * SNAPSHOT_CACHE_PERC),
             in_memory, false, "chainstate");
@@ -7027,7 +7034,7 @@ Chainstate* ChainstateManager::ActivateExistingSnapshot(CTxMemPool* mempool, uin
     assert(!m_snapshot_chainstate);
     m_snapshot_chainstate = std::make_unique<Chainstate>(
         mempool, m_blockman, *this,
-        m_make_evo_chainstate(node::SnapshotEvoDir(m_options.datadir), /*from_snapshot=*/true, /*wipe=*/false),
+        m_make_evo_chainstate(node::SnapshotEvoDir(m_options.datadir), base_blockhash, /*wipe=*/false),
         this->ActiveChainstate().m_chainlocks,
         this->ActiveChainstate().m_isman,
         base_blockhash);

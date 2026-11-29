@@ -17,9 +17,10 @@ EvoChainState::EvoChainState(const util::DbWrapperParams& db_params, CMasternode
                              ChainstateManager& chainman, CBLSWorker& bls_worker,
                              CCheckQueue<llmq::utils::BlsCheck>& bls_check_queue,
                              const chainlock::Chainlocks& chainlocks,
-                             bool from_snapshot) :
+                             std::optional<uint256> snapshot_base) :
+    origin{std::move(snapshot_base)},
     evodb{std::make_unique<CEvoDB>(db_params)},
-    dmnman{std::make_unique<CDeterministicMNManager>(*evodb, mn_metaman, from_snapshot)},
+    dmnman{std::make_unique<CDeterministicMNManager>(*evodb, mn_metaman, origin)},
     qsnapman{std::make_unique<llmq::CQuorumSnapshotManager>(*evodb)},
     quorum_block_processor{std::make_unique<llmq::CQuorumBlockProcessor>(chainman, *dmnman, *evodb, *qsnapman, bls_check_queue)},
     qman{std::make_unique<llmq::CQuorumManager>(bls_worker, *dmnman, *evodb, *quorum_block_processor, *qsnapman,
