@@ -300,8 +300,11 @@ protected:
     const int m_check_ratio; //!< Value n means that 1 times in n we check.
     std::atomic<unsigned int> nTransactionsUpdated{0}; //!< Used by getblocktemplate to trigger CreateNewBlock() invocation
     CBlockPolicyEstimator* const minerPolicyEstimator;
-    CDeterministicMNManager& m_dmnman;
+    //! The MN manager of the chainstate holding this mempool
+    std::atomic<CDeterministicMNManager*> m_dmnman{nullptr};
     llmq::CInstantSendManager& m_isman;
+
+    CDeterministicMNManager& DMNManager() const { return *Assert(m_dmnman.load()); }
 
     uint64_t totalTxSize GUARDED_BY(cs){0};      //!< sum of all mempool tx' byte sizes
     CAmount m_total_fee GUARDED_BY(cs){0};       //!< sum of all mempool tx's fees (NOT modified fee)
@@ -469,6 +472,9 @@ public:
      * in the pool.
      */
     explicit CTxMemPool(const Options& opts);
+
+    //! Bind the mempool to the MN manager of the chainstate that takes it.
+    void SetDeterministicMNManager(CDeterministicMNManager* dmnman) { m_dmnman = dmnman; }
 
     /**
      * If sanity-checking is turned on, check makes sure the pool is

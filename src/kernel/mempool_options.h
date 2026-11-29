@@ -40,7 +40,7 @@ namespace kernel {
 struct MemPoolOptions {
     /* Used to estimate appropriate transaction fees. */
     CBlockPolicyEstimator* estimator{nullptr};
-    /* Used to validate special transactions; required, must outlive the mempool. */
+    /* Used to validate special transactions until a chainstate takes the mempool and binds its own. */
     CDeterministicMNManager* dmnman{nullptr};
     /* Used to protect InstantSend-locked transactions; required, must outlive the mempool. */
     llmq::CInstantSendManager* isman{nullptr};
