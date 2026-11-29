@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <base58.h>
+#include <evo/evochainstate.h>
 #include <governance/governance.h>
 #include <key.h>
 #include <key_io.h>
@@ -43,7 +44,7 @@ struct RPCFuzzTestingSetup : public TestingSetup {
     RPCFuzzTestingSetup(const ChainType chain_type, const std::vector<const char*>& extra_args) : TestingSetup{chain_type, extra_args}
     {
         m_node.govman = std::make_unique<CGovernanceManager>(m_args.GetDataDirNet(), *m_node.mn_metaman,
-                                                             *m_node.chainman, *m_node.sbman, *m_node.dmnman,
+                                                             *m_node.chainman, *m_node.sbman, *m_node.chainman->ActiveEvo().dmnman,
                                                              *m_node.mn_sync, /*collateral=*/nullptr);
     }
 

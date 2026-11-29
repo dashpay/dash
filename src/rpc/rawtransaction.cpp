@@ -51,6 +51,7 @@
 #include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
 #include <evo/creditpool.h>
+#include <evo/evochainstate.h>
 #include <evo/mnhftx.h>
 #include <evo/specialtxman.h>
 #include <evo/providertx.h>
@@ -811,7 +812,7 @@ static RPCHelpMan getassetunlockstatuses()
     CHECK_NONFATAL(node.chainlocks);
     const ChainstateManager& chainman = EnsureChainman(node);
     const llmq::CInstantSendManager& isman = EnsureInstantSendManager(node);
-    CCreditPoolManager& cpoolman = *CHECK_NONFATAL(node.special_tx)->m_cpoolman;
+    CCreditPoolManager& cpoolman = *EnsureActiveEvo(node).special_tx->m_cpoolman;
     UniValue result_arr(UniValue::VARR);
     const UniValue str_indexes = request.params[0].get_array();
     if (str_indexes.size() > 100) {

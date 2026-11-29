@@ -79,15 +79,15 @@ static bool SerializedEqual(const T& lhs, const T& rhs)
 }
 
 CQuorumBlockProcessor::CQuorumBlockProcessor(ChainstateManager& chainman, CDeterministicMNManager& dmnman, CEvoDB& evoDb,
-                                             CQuorumSnapshotManager& qsnapman, int8_t bls_threads) :
+                                             CQuorumSnapshotManager& qsnapman,
+                                             CCheckQueue<utils::BlsCheck>& bls_queue) :
     m_chainman{chainman},
     m_dmnman{dmnman},
     m_evoDb{evoDb},
     m_qsnapman{qsnapman},
-    m_bls_queue{/*batch_size=*/4, bls_threads}
+    m_bls_queue{bls_queue}
 {
     mapMinedCommitmentBlockCache.Init(m_chainman.GetConsensus());
-    LogPrintf("BLS verification uses %d additional threads\n", bls_threads);
 }
 
 CQuorumBlockProcessor::~CQuorumBlockProcessor() = default;

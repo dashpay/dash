@@ -122,7 +122,6 @@ public:
 enum class LocalEvoStateResult {
     NONE = 0,    //!< not a local Evo state error
     UNAVAILABLE, //!< state the block needs is not available to this chainstate
-    BINDING,     //!< the operation was not bound to this chainstate's Evo view
 };
 
 class TxValidationState : public ValidationState<TxValidationResult> {};

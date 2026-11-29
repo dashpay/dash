@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <evo/evochainstate.h>
 #include <test/util/setup_common.h>
 
 #include <chainparams.h>
@@ -90,7 +91,7 @@ BOOST_FIXTURE_TEST_CASE(genesis_quorum_base_null_pprev_is_safe, RegTestingSetup)
     BOOST_CHECK(!m_node.chainman->IsQuorumTypeEnabled(llmq_type, null_index));
 
     // The GetAllQuorumMembers() path that CFinalCommitment::Verify() takes.
-    const llmq::UtilParameters util_params{*Assert(m_node.dmnman), *Assert(m_node.llmq_ctx)->qsnapman,
+    const llmq::UtilParameters util_params{*m_node.chainman->ActiveEvo().dmnman, *m_node.chainman->ActiveEvo().qsnapman,
                                            *Assert(m_node.chainman), genesis};
     BOOST_CHECK(llmq::utils::GetAllQuorumMembers(llmq_type, util_params).empty());
 }

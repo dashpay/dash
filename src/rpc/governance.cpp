@@ -5,6 +5,7 @@
 #include <active/context.h>
 #include <active/masternode.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <governance/common.h>
 #include <governance/governance.h>
 #include <governance/object.h>
@@ -261,7 +262,7 @@ static RPCHelpMan gobject_prepare()
     {
         LOCK(cs_main);
         std::string strError;
-        if (!govobj.IsValidLocally(CHECK_NONFATAL(node.dmnman)->GetListAtChainTip(), chainman, /*collateral=*/nullptr,
+        if (!govobj.IsValidLocally(EnsureActiveEvo(node).dmnman->GetListAtChainTip(), chainman, /*collateral=*/nullptr,
                                    strError, false))
             throw JSONRPCError(RPC_INTERNAL_ERROR, "Governance object is not valid - " + govobj.GetHash().ToString() + " - " + strError);
     }
@@ -379,7 +380,7 @@ static RPCHelpMan gobject_submit()
         throw JSONRPCError(RPC_CLIENT_IN_INITIAL_DOWNLOAD, "Must wait for client to sync with masternode network. Try again in a minute or so.");
     }
 
-    auto mnList = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip();
+    auto mnList = EnsureActiveEvo(node).dmnman->GetListAtChainTip();
 
     if (node.active_ctx) {
         const auto& mn_activeman{*node.active_ctx->nodeman};
@@ -441,7 +442,7 @@ static RPCHelpMan gobject_submit()
         LOCK2(cs_main, mempool.cs);
 
         std::string strError;
-        if (!govobj.IsValidLocally(node.dmnman->GetListAtChainTip(), chainman, node.gov_collateral_index.get(), strError,
+        if (!govobj.IsValidLocally(EnsureActiveEvo(node).dmnman->GetListAtChainTip(), chainman, node.gov_collateral_index.get(), strError,
                                    fMissingConfirmations, true) &&
             !fMissingConfirmations) {
             LogPrintf("gobject(submit) -- Object submission rejected because object is not valid - hash = %s, strError = %s\n", strHash, strError);
@@ -488,7 +489,7 @@ static UniValue VoteWithMasternodes(const JSONRPCRequest& request, const CWallet
     int nSuccessful = 0;
     int nFailed = 0;
 
-    auto mnList = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip();
+    auto mnList = EnsureActiveEvo(node).dmnman->GetListAtChainTip();
 
     UniValue resultsObj(UniValue::VOBJ);
 
@@ -586,7 +587,7 @@ static RPCHelpMan gobject_vote_many()
 
     std::map<uint256, CKeyID> votingKeys;
 
-    auto mnList = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip();
+    auto mnList = EnsureActiveEvo(node).dmnman->GetListAtChainTip();
     mnList.ForEachMN(/*onlyValid=*/true, [&](const auto& dmn) {
         const bool is_mine = CheckWalletOwnsKey(*wallet, dmn.pdmnState->keyIDVoting);
         if (is_mine) {
@@ -626,7 +627,7 @@ static RPCHelpMan gobject_vote_alias()
     EnsureWalletIsUnlocked(*wallet);
 
     uint256 proTxHash(ParseHashV(request.params[3], "protx-hash"));
-    auto dmn = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip().GetValidMN(proTxHash);
+    auto dmn = EnsureActiveEvo(node).dmnman->GetListAtChainTip().GetValidMN(proTxHash);
     if (!dmn) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid or unknown proTxHash");
     }
@@ -729,7 +730,7 @@ static RPCHelpMan gobject_list_helper(const bool make_a_diff)
     BlockUntilCollateralIndexSynced(node);
 
     const int64_t last_time = make_a_diff ? node.govman->GetLastDiffTime() : 0;
-    return ListObjects(*CHECK_NONFATAL(node.govman), CHECK_NONFATAL(node.dmnman)->GetListAtChainTip(), chainman,
+    return ListObjects(*CHECK_NONFATAL(node.govman), EnsureActiveEvo(node).dmnman->GetListAtChainTip(), chainman,
                        strCachedSignal, strType, last_time);
 },
     };
@@ -778,7 +779,7 @@ static RPCHelpMan gobject_get()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown governance object");
     }
 
-    auto tip_mn_list = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip();
+    auto tip_mn_list = EnsureActiveEvo(node).dmnman->GetListAtChainTip();
     UniValue ret{pGovObj->GetStateJson(chainman, tip_mn_list, /*local_valid_key=*/"fLocalValidity")};
     ret.pushKV("FundingResult", pGovObj->GetVotesJson(tip_mn_list, VOTE_SIGNAL_FUNDING));
     ret.pushKV("ValidResult", pGovObj->GetVotesJson(tip_mn_list, VOTE_SIGNAL_VALID));
@@ -836,7 +837,7 @@ static RPCHelpMan gobject_getcurrentvotes()
     // GET MATCHING VOTES BY HASH, THEN SHOW USERS VOTE INFORMATION
     std::vector<CGovernanceVote> vecVotes = node.govman->GetCurrentVotes(hash, mnCollateralOutpoint);
     for (const auto& vote : vecVotes) {
-        bResult.pushKV(vote.GetHash().ToString(), vote.ToString(CHECK_NONFATAL(node.dmnman)->GetListAtChainTip()));
+        bResult.pushKV(vote.GetHash().ToString(), vote.ToString(EnsureActiveEvo(node).dmnman->GetListAtChainTip()));
     }
 
     return bResult;
@@ -922,7 +923,7 @@ static RPCHelpMan voteraw()
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Malformed base64 encoding");
     }
 
-    const auto tip_mn_list = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip();
+    const auto tip_mn_list = EnsureActiveEvo(node).dmnman->GetListAtChainTip();
     auto dmn = tip_mn_list.GetValidMNByCollateral(outpoint);
 
     if (!dmn) {
@@ -990,7 +991,7 @@ static RPCHelpMan getgovernanceinfo()
     obj.pushKV("superblockmaturitywindow", Params().GetConsensus().nSuperblockMaturityWindow);
     obj.pushKV("lastsuperblock", nLastSuperblock);
     obj.pushKV("nextsuperblock", nNextSuperblock);
-    obj.pushKV("fundingthreshold", CHECK_NONFATAL(node.dmnman)->GetListAtChainTip().GetCounts().m_valid_weighted / 10);
+    obj.pushKV("fundingthreshold", EnsureActiveEvo(node).dmnman->GetListAtChainTip().GetCounts().m_valid_weighted / 10);
     obj.pushKV("governancebudget", ValueFromAmount(CSuperblock::GetPaymentsLimit(nNextSuperblock)));
 
     return obj;

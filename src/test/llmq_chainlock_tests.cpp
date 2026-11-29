@@ -9,6 +9,7 @@
 
 #include <chainparams.h>
 #include <evo/cbtx.h>
+#include <evo/evochainstate.h>
 #include <evo/specialtx.h>
 #include <hash.h>
 #include <masternode/meta.h>
@@ -235,7 +236,7 @@ BOOST_FIXTURE_TEST_CASE(stale_chainlocks_are_remembered_for_duplicate_suppressio
         const auto hash = ::SerializeHash(stale_clsig);
 
         [[maybe_unused]] const auto result =
-            m_node.clhandler->ProcessNewChainLock(/*from=*/0, stale_clsig, *m_node.llmq_ctx->qman, hash);
+            m_node.clhandler->ProcessNewChainLock(/*from=*/0, stale_clsig, *m_node.chainman->ActiveEvo().qman, hash);
 
         BOOST_CHECK(m_node.clhandler->AlreadyHave(CInv{MSG_CLSIG, hash}));
         BOOST_CHECK_EQUAL(m_node.clhandler->SeenChainLockCacheSizeForTesting(), static_cast<size_t>(i) + 1U);
@@ -251,7 +252,7 @@ BOOST_FIXTURE_TEST_CASE(seen_chainlock_cache_is_bounded, TestingSetup)
         auto clsig = CreateChainLock(100, GetTestBlockHash(static_cast<uint32_t>(2000 + i)));
         const auto hash = ::SerializeHash(clsig);
         [[maybe_unused]] const auto result =
-            m_node.clhandler->ProcessNewChainLock(/*from=*/-1, clsig, *m_node.llmq_ctx->qman, hash);
+            m_node.clhandler->ProcessNewChainLock(/*from=*/-1, clsig, *m_node.chainman->ActiveEvo().qman, hash);
         return hash;
     };
 
@@ -283,7 +284,7 @@ BOOST_FIXTURE_TEST_CASE(best_chainlock_is_already_have_after_seen_cache_eviction
     for (size_t i = 0; i <= MAX_SEEN_CHAINLOCKS; ++i) {
         auto clsig = CreateChainLock(static_cast<int32_t>(101 + i), GetTestBlockHash(static_cast<uint32_t>(3000 + i)));
         [[maybe_unused]] const auto result =
-            m_node.clhandler->ProcessNewChainLock(/*from=*/-1, clsig, *m_node.llmq_ctx->qman, ::SerializeHash(clsig));
+            m_node.clhandler->ProcessNewChainLock(/*from=*/-1, clsig, *m_node.chainman->ActiveEvo().qman, ::SerializeHash(clsig));
         BOOST_CHECK_LE(m_node.clhandler->SeenChainLockCacheSizeForTesting(), MAX_SEEN_CHAINLOCKS);
     }
 
@@ -326,7 +327,7 @@ BOOST_FIXTURE_TEST_CASE(coinbase_chainlock_processing, RegTestingSetup)
         block.vtx = {MakeTransactionRef(tx)};
     };
     const auto process = [&](const CBlockIndex* index) {
-        const auto result = m_node.clhandler->ProcessCoinbaseChainLock(block, index, *m_node.llmq_ctx->qman);
+        const auto result = m_node.clhandler->ProcessCoinbaseChainLock(block, index, *m_node.chainman->ActiveEvo().qman);
         BOOST_CHECK(!result.m_error);
         BOOST_CHECK(result.m_inventory.empty());
         // A structurally valid signature still requires quorum verification.

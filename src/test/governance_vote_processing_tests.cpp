@@ -6,6 +6,7 @@
 #include <bls/bls.h>
 #include <consensus/amount.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
 #include <governance/governance.h>
@@ -153,7 +154,7 @@ struct GovernanceVoteSetup : public TestChainSetup {
         BOOST_REQUIRE(m_node.mn_sync->IsSynced());
 
         m_node.govman = std::make_unique<CGovernanceManager>(m_args.GetDataDirNet(), *m_node.mn_metaman,
-                                                             *m_node.chainman, *m_node.sbman, *m_node.dmnman,
+                                                             *m_node.chainman, *m_node.sbman, *m_node.chainman->ActiveEvo().dmnman,
                                                              *m_node.mn_sync, m_node.gov_collateral_index.get());
         BOOST_REQUIRE(m_node.govman->LoadCache(/*load_cache=*/false));
         vote_notifications = std::make_shared<GovernanceVoteNotifications>();
@@ -188,14 +189,14 @@ struct GovernanceVoteSetup : public TestChainSetup {
     //! rejects the raw-pubkey coinbase script, IsCollateralValid() rejects anything else).
     CScript payout_script() const { return GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())); }
 
-    CDeterministicMNList tip_mn_list() const { return m_node.dmnman->GetListAtChainTip(); }
+    CDeterministicMNList tip_mn_list() const { return m_node.chainman->ActiveEvo().dmnman->GetListAtChainTip(); }
 
     void MineBlock(const std::vector<CMutableTransaction>& txns)
     {
         const CBlock block = CreateAndProcessBlock(txns, coinbase_script());
         const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip())};
         BOOST_REQUIRE_EQUAL(tip->GetBlockHash(), block.GetHash());
-        m_node.dmnman->UpdatedBlockTip(tip);
+        m_node.chainman->ActiveEvo().dmnman->UpdatedBlockTip(tip);
         SetMockTime(GetTime() + 1);
         IndexWaitSynced(*m_node.gov_collateral_index);
     }

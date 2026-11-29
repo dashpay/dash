@@ -22,6 +22,7 @@
 #include <evo/assetlocktx.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmn_types.h>
+#include <evo/evochainstate.h>
 #include <evo/specialtx.h>
 #include <index/blockfilterindex.h>
 #include <interfaces/chain.h>
@@ -2158,8 +2159,8 @@ BOOST_FIXTURE_TEST_CASE(AbandonedSpendRestoresActiveMasternodeCollateralLock, Li
     const CBlockIndex* tip{WITH_LOCK(m_node.chainman->GetMutex(), return m_node.chainman->ActiveChain().Tip())};
     {
         LOCK(::cs_main);
-        m_node.dmnman->UpdatedBlockTip(tip);
-        BOOST_REQUIRE(m_node.dmnman->GetListAtChainTip().HasMN(pro_reg_tx->GetHash()));
+        m_node.chainman->ActiveEvo().dmnman->UpdatedBlockTip(tip);
+        BOOST_REQUIRE(m_node.chainman->ActiveEvo().dmnman->GetListAtChainTip().HasMN(pro_reg_tx->GetHash()));
     }
 
     const uint256 block_hash{block.GetHash()};

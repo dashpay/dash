@@ -6,6 +6,7 @@
 #include <active/masternode.h>
 #include <evo/assetlocktx.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <governance/superblock.h>
 #include <masternode/payments.h>
 #include <rpc/json_help.h>
@@ -114,7 +115,7 @@ static RPCHelpMan masternode_count()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
 
-    const auto counts{node.dmnman->GetListAtChainTip().GetCounts()};
+    const auto counts{EnsureActiveEvo(node).dmnman->GetListAtChainTip().GetCounts()};
 
     UniValue obj(UniValue::VOBJ);
     obj.pushKV("total", counts.total());
@@ -204,7 +205,7 @@ static RPCHelpMan masternode_status()
     // keep compatibility with legacy status for now (TODO: get deprecated/removed later)
     mnObj.pushKV("outpoint", mn_activeman.GetOutPoint().ToStringShort());
     mnObj.pushKV("service", mn_activeman.GetService().ToStringAddrPort());
-    auto dmn = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip().GetMN(mn_activeman.GetProTxHash());
+    auto dmn = EnsureActiveEvo(node).dmnman->GetListAtChainTip().GetMN(mn_activeman.GetProTxHash());
     if (dmn) {
         mnObj.pushKV("proTxHash", dmn->proTxHash.ToString());
         mnObj.pushKV("type", std::string(GetMnType(dmn->nType).description));
@@ -322,10 +323,11 @@ static RPCHelpMan masternode_winners()
     int nChainTipHeight = pindexTip->nHeight;
     int nStartHeight = std::max(nChainTipHeight - nCount, 1);
 
-    const auto tip_mn_list = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip();
+    CDeterministicMNManager& dmnman{*EnsureActiveEvo(node).dmnman};
+    const auto tip_mn_list = dmnman.GetListAtChainTip();
     for (int h = nStartHeight; h <= nChainTipHeight; h++) {
         const CBlockIndex* pIndex = pindexTip->GetAncestor(h - 1);
-        auto payee = node.dmnman->GetListForBlock(pIndex).GetMNPayee(pIndex);
+        auto payee = dmnman.GetListForBlock(pIndex).GetMNPayee(pIndex);
         if (payee) {
             std::string strPayments = GetRequiredPaymentsString(*CHECK_NONFATAL(node.sbman),
                                                                 tip_mn_list, h, payee);
@@ -334,7 +336,7 @@ static RPCHelpMan masternode_winners()
         }
     }
 
-    auto projection = node.dmnman->GetListForBlock(pindexTip).GetProjectedMNPayees(pindexTip, /*nCount=*/20);
+    auto projection = dmnman.GetListForBlock(pindexTip).GetProjectedMNPayees(pindexTip, /*nCount=*/20);
     for (size_t i = 0; i < projection.size(); i++) {
         int h = nChainTipHeight + 1 + i;
         std::string strPayments = GetRequiredPaymentsString(*node.sbman, tip_mn_list, h, projection[i]);
@@ -417,7 +419,7 @@ static RPCHelpMan masternode_payments()
     // A temporary vector which is used to sort results properly (there is no "reverse" in/for UniValue)
     std::vector<UniValue> vecPayments;
 
-    CHECK_NONFATAL(node.dmnman);
+    CDeterministicMNManager& dmnman{*EnsureActiveEvo(node).dmnman};
     // Payees are selected from the previous block's list, so the genesis block has none
     while (vecPayments.size() < nAbsCount && pindex != nullptr && pindex->pprev != nullptr) {
         CBlock block;
@@ -459,7 +461,7 @@ static RPCHelpMan masternode_payments()
         std::vector<CTxOut> voutMasternodePayments;
         CAmount blockSubsidy = GetBlockSubsidy(pindex, Params().GetConsensus());
         const MnRewardEra mn_reward_era{GetMnRewardEraAfter(pindex->pprev, chainman)};
-        const CDeterministicMNList mn_list{node.dmnman->GetListForBlock(pindex->pprev)};
+        const CDeterministicMNList mn_list{dmnman.GetListForBlock(pindex->pprev)};
         if (!GetMasternodePayments(mn_list, pindex->pprev, mn_list.GetMNPayee(pindex->pprev), blockSubsidy, nBlockFees,
                                    mn_reward_era, Params().GetConsensus(), voutMasternodePayments)) {
             LogPrint(BCLog::MNPAYMENTS, "%s -- No masternode to pay (MN list probably empty)\n", self.m_name);
@@ -485,7 +487,7 @@ static RPCHelpMan masternode_payments()
         }
 
         // NOTE: we use _previous_ block to find a payee for the current one
-        const auto dmnPayee = node.dmnman->GetListForBlock(pindex->pprev).GetMNPayee(pindex->pprev);
+        const auto dmnPayee = dmnman.GetListForBlock(pindex->pprev).GetMNPayee(pindex->pprev);
         protxObj.pushKV("proTxHash", dmnPayee == nullptr ? "" : dmnPayee->proTxHash.ToString());
         protxObj.pushKV("amount", payedPerMasternode);
         protxObj.pushKV("payees", payeesArr);
@@ -655,7 +657,7 @@ static RPCHelpMan masternodelist_helper(bool is_composite)
 
     UniValue obj(UniValue::VOBJ);
 
-    const auto mnList = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip();
+    const auto mnList = EnsureActiveEvo(node).dmnman->GetListAtChainTip();
     const auto dmnToStatus = [&](const auto& dmn) {
         if (dmn.pdmnState->IsBanned()) {
             return "POSE_BANNED";

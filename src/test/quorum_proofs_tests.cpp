@@ -7,6 +7,7 @@
 #include <consensus/merkle.h>
 #include <context.h>
 #include <evo/cbtx.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
 #include <future>
@@ -142,7 +143,7 @@ struct QuorumProofGenerationSetup : TestingSetup {
     // two quorums are mined. Returns whether there was more than one candidate to choose from.
     bool CheckSelectorsAgree(const Consensus::LLMQParams& params, const CBlockIndex* start)
     {
-        const auto& qman = *m_node.llmq_ctx->qman;
+        const auto& qman = *m_node.chainman->ActiveEvo().qman;
         for (const size_t count : {1, 2, 3}) {
             const auto quorums = qman.ScanQuorums(params.type, start, count);
             const auto scanned = qman.ScanCommitments(params.type, start, count);
@@ -190,7 +191,7 @@ struct QuorumProofGenerationSetup : TestingSetup {
             payload.nHeight = height;
             if (!commitments.empty()) payload.merkleRootQuorums = SerializeHash(commitments.back());
             if (height > checkpoint_height + 1) {
-                const auto signer = llmq::SelectCommitmentForSigning(params, *m_node.llmq_ctx->qman,
+                const auto signer = llmq::SelectCommitmentForSigning(params, *m_node.chainman->ActiveEvo().qman,
                                                                      chainlock::GenSigRequestId(height - 1),
                                                                      chain[height - 1 - llmq::SIGN_HEIGHT_OFFSET]);
                 BOOST_REQUIRE(signer);
@@ -295,9 +296,9 @@ struct QuorumProofGenerationSetup : TestingSetup {
             previous = index;
             if (mining) {
                 const auto& qc = commitments.back();
-                m_node.evodb->Write(std::make_pair(std::string{"q_mc"}, std::make_pair(params.type, qc.quorumHash)),
+                m_node.chainman->ActiveEvo().evodb->Write(std::make_pair(std::string{"q_mc"}, std::make_pair(params.type, qc.quorumHash)),
                                     std::make_pair(qc, block.GetHash()));
-                m_node.evodb->Write(std::make_tuple(std::string{"q_mcih"}, params.type,
+                m_node.chainman->ActiveEvo().evodb->Write(std::make_tuple(std::string{"q_mcih"}, params.type,
                                                     htobe32_internal(UINT32_MAX - height)),
                                     height - params.dkgMiningWindowStart);
             }
@@ -325,7 +326,7 @@ BOOST_FIXTURE_TEST_CASE(generation_retries_retired_checkpoint_signer, QuorumProo
     auto& chain = *WITH_LOCK(cs_main, return &m_node.chainman->ActiveChain());
     const auto* checkpoint = chain[checkpoint_height];
     chainlock::CoinbaseChainLockReader reader(chain.Tip(), m_node.chainman->m_blockman);
-    llmq::QuorumProofBuilder builder(*m_node.llmq_ctx->quorum_block_processor, *m_node.llmq_ctx->qman, chain.Tip(),
+    llmq::QuorumProofBuilder builder(*m_node.chainman->ActiveEvo().quorum_block_processor, *m_node.chainman->ActiveEvo().qman, chain.Tip(),
                                      *m_node.chainman, reader);
     const auto first = reader.Find(checkpoint_height + 1, chain.Height());
     BOOST_REQUIRE(first);
@@ -381,16 +382,16 @@ BOOST_FIXTURE_TEST_CASE(rotating_commitment_scan_resumes_below_cached_cycles, Qu
             qc.quorumIndex = index;
             qc.signers.assign(params.size, true);
             qc.validMembers.assign(params.size, true);
-            m_node.evodb->Write(std::make_pair(std::string{"q_mc"}, std::make_pair(params.type, qc.quorumHash)),
+            m_node.chainman->ActiveEvo().evodb->Write(std::make_pair(std::string{"q_mc"}, std::make_pair(params.type, qc.quorumHash)),
                                 std::make_pair(qc, mined->GetBlockHash()));
-            m_node.evodb->Write(std::make_tuple(std::string{"q_mcihi"}, params.type, index,
+            m_node.chainman->ActiveEvo().evodb->Write(std::make_tuple(std::string{"q_mcihi"}, params.type, index,
                                                 htobe32_internal(UINT32_MAX - mined->nHeight)),
                                 base->nHeight);
             expected.push_back(qc.quorumHash);
         }
     }
 
-    const auto& qman = *m_node.llmq_ctx->qman;
+    const auto& qman = *m_node.chainman->ActiveEvo().qman;
     const auto* start = chain[checkpoint_height];
     const auto hashes = [](const std::vector<llmq::CFinalCommitment>& scanned) {
         std::vector<uint256> result;
@@ -414,7 +415,7 @@ BOOST_FIXTURE_TEST_CASE(scan_from_stale_fork_block_is_rescanned_once_active, Quo
     CreateHistory();
     auto& chain = *WITH_LOCK(cs_main, return &m_node.chainman->ActiveChain());
     const auto params = *Params().GetLLMQ(Params().GetConsensus().llmqTypeChainLocks);
-    const auto& qman = *m_node.llmq_ctx->qman;
+    const auto& qman = *m_node.chainman->ActiveEvo().qman;
     BOOST_REQUIRE_EQUAL(commitments.size(), 2U);
     const auto& newest = commitments.back();
     const auto& previous = commitments.front();
@@ -443,8 +444,8 @@ BOOST_FIXTURE_TEST_CASE(scan_from_stale_fork_block_is_rescanned_once_active, Quo
     commitment_hashes();
 
     // Reorg onto the competing block: the newest commitment is no longer mined.
-    m_node.evodb->Erase(std::make_pair(std::string{"q_mc"}, std::make_pair(params.type, newest.quorumHash)));
-    m_node.evodb->Erase(
+    m_node.chainman->ActiveEvo().evodb->Erase(std::make_pair(std::string{"q_mc"}, std::make_pair(params.type, newest.quorumHash)));
+    m_node.chainman->ActiveEvo().evodb->Erase(
         std::make_tuple(std::string{"q_mcih"}, params.type, htobe32_internal(UINT32_MAX - checkpoint_height)));
     WITH_LOCK(cs_main, chain.SetTip(*fork));
 
@@ -465,7 +466,7 @@ BOOST_FIXTURE_TEST_CASE(consensus_valid_envelopes_are_provable, QuorumProofGener
     auto& chain = *WITH_LOCK(cs_main, return &m_node.chainman->ActiveChain());
     const auto* checkpoint = chain[checkpoint_height];
     chainlock::CoinbaseChainLockReader reader(chain.Tip(), m_node.chainman->m_blockman);
-    llmq::QuorumProofBuilder builder(*m_node.llmq_ctx->quorum_block_processor, *m_node.llmq_ctx->qman, chain.Tip(),
+    llmq::QuorumProofBuilder builder(*m_node.chainman->ActiveEvo().quorum_block_processor, *m_node.chainman->ActiveEvo().qman, chain.Tip(),
                                      *m_node.chainman, reader);
     const auto entry = reader.Find(handoff_height + llmq::SIGN_HEIGHT_OFFSET, chain.Height());
     BOOST_REQUIRE(entry);

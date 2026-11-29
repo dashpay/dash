@@ -1,0 +1,34 @@
+// Copyright (c) 2026 The Dash Core developers
+// Distributed under the MIT/X11 software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include <evo/evochainstate.h>
+
+#include <dbwrapper.h>
+#include <evo/deterministicmns.h>
+#include <evo/evodb.h>
+#include <evo/specialtxman.h>
+#include <llmq/blockprocessor.h>
+#include <llmq/quorumsman.h>
+#include <llmq/snapshot.h>
+#include <validation.h>
+
+EvoChainState::EvoChainState(const util::DbWrapperParams& db_params, CMasternodeMetaMan& mn_metaman,
+                             ChainstateManager& chainman, CBLSWorker& bls_worker,
+                             CCheckQueue<llmq::utils::BlsCheck>& bls_check_queue,
+                             const chainlock::Chainlocks& chainlocks,
+                             bool from_snapshot) :
+    evodb{std::make_unique<CEvoDB>(db_params)},
+    dmnman{std::make_unique<CDeterministicMNManager>(*evodb, mn_metaman, from_snapshot)},
+    qsnapman{std::make_unique<llmq::CQuorumSnapshotManager>(*evodb)},
+    quorum_block_processor{std::make_unique<llmq::CQuorumBlockProcessor>(chainman, *dmnman, *evodb, *qsnapman, bls_check_queue)},
+    qman{std::make_unique<llmq::CQuorumManager>(bls_worker, *dmnman, *evodb, *quorum_block_processor, *qsnapman,
+                                                chainman, db_params)},
+    special_tx{std::make_unique<CSpecialTxProcessor>(*evodb, *dmnman, *quorum_block_processor, *qsnapman, chainman,
+                                                     chainman.m_blockman, chainman.GetConsensus(),
+                                                     chainman.GetNotifications(), chainlocks, *qman)}
+{
+    AssertLockHeld(::cs_main);
+}
+
+EvoChainState::~EvoChainState() = default;

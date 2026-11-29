@@ -51,12 +51,4 @@ public:
     using evo::LocalStateError::LocalStateError;
 };
 
-/** An Evo read, write or cache lookup was not bound to the view of the
- *  chainstate it serves, or was bound to a conflicting or stale view. */
-class EvoViewBindingError : public evo::LocalStateError
-{
-public:
-    using evo::LocalStateError::LocalStateError;
-};
-
 #endif // BITCOIN_EVO_SNAPSHOT_TYPES_H

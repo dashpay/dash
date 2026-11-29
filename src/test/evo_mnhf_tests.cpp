@@ -7,6 +7,7 @@
 #include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/mnhftx.h>
 #include <evo/specialtx.h>
@@ -75,7 +76,7 @@ BOOST_AUTO_TEST_CASE(verify_mnhf_specialtx_tests)
     }
 
     auto& chainman = Assert(m_node.chainman);
-    auto& qman = *Assert(m_node.llmq_ctx)->qman;
+    auto& qman = *m_node.chainman->ActiveEvo().qman;
     const CBlockIndex* pindex = WITH_LOCK(::cs_main, return chainman->ActiveChain().Tip());
     uint256 hash = GetRandHash();
     TxValidationState state;
@@ -155,13 +156,13 @@ BOOST_FIXTURE_TEST_CASE(genesis_has_no_signals_when_v20_is_active_from_genesis, 
     const CBlockIndex* genesis = WITH_LOCK(::cs_main, return chainman.ActiveChain().Genesis());
     BOOST_REQUIRE(genesis);
     BOOST_REQUIRE(DeploymentActiveAt(*genesis, chainman.GetConsensus(), Consensus::DEPLOYMENT_V20));
-    BOOST_CHECK(Assert(m_node.special_tx)->m_mnhfman->GetSignalsStage(genesis).empty());
+    BOOST_CHECK(m_node.chainman->ActiveEvo().special_tx->m_mnhfman->GetSignalsStage(genesis).empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(signals_unavailable_for_unconnected_block, TestChainV19Setup)
 {
     auto& chainman = *Assert(m_node.chainman);
-    auto& mnhfman = *Assert(m_node.special_tx)->m_mnhfman;
+    auto& mnhfman = *m_node.chainman->ActiveEvo().special_tx->m_mnhfman;
 
     const CBlock connected = CreateBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()), chainman.ActiveChainstate());
     const CBlock sibling = CreateBlock({}, CScript() << OP_TRUE, chainman.ActiveChainstate());

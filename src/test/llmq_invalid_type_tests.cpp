@@ -5,9 +5,9 @@
 #include <test/util/setup_common.h>
 
 #include <chainparams.h>
+#include <evo/evochainstate.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/cache.h>
-#include <llmq/context.h>
 #include <llmq/params.h>
 #include <llmq/quorumsman.h>
 #include <uint256.h>
@@ -67,7 +67,7 @@ BOOST_FIXTURE_TEST_CASE(per_llmq_type_cache_ignores_unknown_types, BasicTestingS
 // The crash site itself: an unregistered type must answer false, not abort.
 BOOST_FIXTURE_TEST_CASE(has_mined_commitment_unknown_llmq_type_is_safe, RegTestingSetup)
 {
-    auto& qbp = *Assert(m_node.llmq_ctx)->quorum_block_processor;
+    auto& qbp = *m_node.chainman->ActiveEvo().quorum_block_processor;
     const uint256 hash = WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip()->GetBlockHash());
 
     BOOST_REQUIRE(!Params().GetLLMQ(UNKNOWN_LLMQ_TYPE).has_value());
@@ -85,7 +85,7 @@ BOOST_FIXTURE_TEST_CASE(has_mined_commitment_unknown_llmq_type_is_safe, RegTesti
 // hash, then consults HasQuorum -> HasMinedCommitment. Must return nullptr, not abort.
 BOOST_FIXTURE_TEST_CASE(get_quorum_unknown_llmq_type_is_safe, RegTestingSetup)
 {
-    auto& qman = *Assert(m_node.llmq_ctx)->qman;
+    auto& qman = *m_node.chainman->ActiveEvo().qman;
     const uint256 tip_hash = WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip()->GetBlockHash());
 
     BOOST_REQUIRE(!Params().GetLLMQ(UNKNOWN_LLMQ_TYPE).has_value());

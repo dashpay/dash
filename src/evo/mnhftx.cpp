@@ -51,14 +51,13 @@ CMNHFManager::CMNHFManager(CEvoDB& evoDb, const node::BlockManager& blockman, co
     m_consensus_params{consensus_params},
     m_notifications{notifications}
 {
-    assert(globalInstance == nullptr);
-    globalInstance = this;
+    // Each chainstate has one; ChainstateManager registers the active chainstate's.
+    if (globalInstance == nullptr) globalInstance = this;
 }
 
 CMNHFManager::~CMNHFManager()
 {
-    assert(globalInstance != nullptr);
-    globalInstance = nullptr;
+    if (globalInstance == this) globalInstance = nullptr;
 }
 
 CMNHFManager::Signals CMNHFManager::GetSignalsStage(const CBlockIndex* const pindexPrev)

@@ -12,6 +12,7 @@
 #include <coinjoin/options.h>
 #include <coinjoin/server.h>
 #include <coins.h>
+#include <evo/evochainstate.h>
 #include <key.h>
 #include <llmq/context.h>
 #include <masternode/sync.h>
@@ -260,7 +261,7 @@ BOOST_AUTO_TEST_CASE(server_signing_timeout_charges_each_offender_once)
     BOOST_REQUIRE_LE(GetRand<int>(100), 33);
 
     auto& connman{static_cast<ConnmanTestMsg&>(*Assert(m_node.connman))};
-    CActiveMasternodeManager mn_activeman(connman, *Assert(m_node.dmnman), MakeSecretKey());
+    CActiveMasternodeManager mn_activeman(connman, *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
     CKey key;
     key.MakeNewKey(true);
     FillableSigningProvider provider;
@@ -273,7 +274,7 @@ BOOST_AUTO_TEST_CASE(server_signing_timeout_charges_each_offender_once)
     const std::array<std::pair<int, int>, 4> scenarios{{{1, 1}, {3, 1}, {0, 0}, {3, 3}}};
     for (const auto& [unsigned_inputs, offenders] : scenarios) {
         TestableCoinJoinServer server(m_node.peerman.get(), *Assert(m_node.chainman), connman,
-                                      *Assert(m_node.dmnman), *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
+                                      *m_node.chainman->ActiveEvo().dmnman, *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
                                       *Assert(m_node.mempool), mn_activeman, *Assert(m_node.mn_sync), *Assert(m_node.isman));
         std::vector<uint256> collaterals;
         for (int participant{0}; participant < 3; ++participant) {
@@ -317,9 +318,9 @@ BOOST_AUTO_TEST_CASE(server_signfinaltx_completes_with_legacy_and_full_signature
     m_node.mn_sync->SwitchToNextAsset();
     BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
     auto& connman{static_cast<ConnmanTestMsg&>(*Assert(m_node.connman))};
-    CActiveMasternodeManager mn_activeman(connman, *Assert(m_node.dmnman), MakeSecretKey());
+    CActiveMasternodeManager mn_activeman(connman, *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
     TestableCoinJoinServer server(m_node.peerman.get(), *Assert(m_node.chainman), connman,
-                                  *Assert(m_node.dmnman), *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
+                                  *m_node.chainman->ActiveEvo().dmnman, *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
                                   *Assert(m_node.mempool), mn_activeman, *Assert(m_node.mn_sync), *Assert(m_node.isman));
     struct PeerCleanup {
         ConnmanTestMsg& connman;
@@ -459,9 +460,9 @@ BOOST_AUTO_TEST_CASE(server_signfinaltx_nonparticipant_cannot_abort_session)
     m_node.mn_sync->SwitchToNextAsset();
     BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
 
-    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *Assert(m_node.dmnman), MakeSecretKey());
+    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
     TestableCoinJoinServer server(m_node.peerman.get(), *Assert(m_node.chainman), *Assert(m_node.connman),
-                                  *Assert(m_node.dmnman), *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
+                                  *m_node.chainman->ActiveEvo().dmnman, *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
                                   *Assert(m_node.mempool), mn_activeman, *Assert(m_node.mn_sync),
                                   *Assert(m_node.isman));
 
@@ -497,9 +498,9 @@ BOOST_AUTO_TEST_CASE(server_signfinaltx_participant_oversized_count_is_rejected_
     m_node.mn_sync->SwitchToNextAsset();
     BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
 
-    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *Assert(m_node.dmnman), MakeSecretKey());
+    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
     TestableCoinJoinServer server(m_node.peerman.get(), *Assert(m_node.chainman), *Assert(m_node.connman),
-                                  *Assert(m_node.dmnman), *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
+                                  *m_node.chainman->ActiveEvo().dmnman, *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
                                   *Assert(m_node.mempool), mn_activeman, *Assert(m_node.mn_sync),
                                   *Assert(m_node.isman));
 
@@ -570,9 +571,9 @@ BOOST_AUTO_TEST_CASE(validation_uses_session_denom_snapshot)
 
 BOOST_AUTO_TEST_CASE(server_addentry_binds_entries_to_accepted_collaterals)
 {
-    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *Assert(m_node.dmnman), MakeSecretKey());
+    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
     TestableCoinJoinServer server(m_node.peerman.get(), *Assert(m_node.chainman), *Assert(m_node.connman),
-                                  *Assert(m_node.dmnman), *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
+                                  *m_node.chainman->ActiveEvo().dmnman, *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
                                   *Assert(m_node.mempool), mn_activeman, *Assert(m_node.mn_sync),
                                   *Assert(m_node.isman));
 
@@ -622,9 +623,9 @@ BOOST_AUTO_TEST_CASE(server_addentry_binds_entries_to_accepted_collaterals)
 
 BOOST_AUTO_TEST_CASE(server_addentry_rejects_entries_once_the_session_finalized)
 {
-    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *Assert(m_node.dmnman), MakeSecretKey());
+    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
     TestableCoinJoinServer server(m_node.peerman.get(), *Assert(m_node.chainman), *Assert(m_node.connman),
-                                  *Assert(m_node.dmnman), *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
+                                  *m_node.chainman->ActiveEvo().dmnman, *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
                                   *Assert(m_node.mempool), mn_activeman, *Assert(m_node.mn_sync),
                                   *Assert(m_node.isman));
 
@@ -652,9 +653,9 @@ BOOST_AUTO_TEST_CASE(server_addentry_rejects_entries_once_the_session_finalized)
 
 BOOST_AUTO_TEST_CASE(server_finalization_rechecks_live_side_coverage)
 {
-    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *Assert(m_node.dmnman), MakeSecretKey());
+    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
     TestableCoinJoinServer server(m_node.peerman.get(), *Assert(m_node.chainman), *Assert(m_node.connman),
-                                  *Assert(m_node.dmnman), *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
+                                  *m_node.chainman->ActiveEvo().dmnman, *Assert(m_node.dstxman), *Assert(m_node.mn_metaman),
                                   *Assert(m_node.mempool), mn_activeman, *Assert(m_node.mn_sync),
                                   *Assert(m_node.isman));
 

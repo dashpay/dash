@@ -4,6 +4,7 @@
 //
 #include <chainparams.h>
 #include <consensus/validation.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/deterministicmns.h>
 #include <index/txindex.h>
@@ -52,8 +53,7 @@ BOOST_AUTO_TEST_CASE(validation_chainstate_resize_caches)
     ChainstateManager& manager = *Assert(m_node.chainman);
     CTxMemPool& mempool = *Assert(m_node.mempool);
     MakeDashChainContexts(/*llmq_dbs_wipe=*/false);
-    Chainstate& c1 = WITH_LOCK(cs_main, return manager.InitializeChainstate(&mempool, *m_node.evodb, *Assert(m_node.special_tx),
-                                                                            *Assert(m_node.chainlocks), m_node.isman.get()));
+    Chainstate& c1 = WITH_LOCK(cs_main, return manager.InitializeChainstate(&mempool, *Assert(m_node.chainlocks), m_node.isman.get()));
     c1.InitCoinsDB(
         /*cache_size_bytes=*/1 << 23, /*in_memory=*/true, /*should_wipe=*/false);
     WITH_LOCK(::cs_main, c1.InitCoinsCache(1 << 23));
@@ -113,14 +113,6 @@ BOOST_FIXTURE_TEST_CASE(chainstate_update_tip, TestChain100Setup)
 
     BOOST_REQUIRE(CreateAndActivateUTXOSnapshot(
         this, NoMalleation, /*reset_chainstate=*/ true));
-
-    // The background chainstate was reset to genesis before activation, so
-    // the base MN list was not derivable and no lifecycle marker may have
-    // been captured: deriving one would fabricate an empty list and poison
-    // the shared list cache for the background chainstate's later
-    // re-validation of the base region.
-    uint256 stale_hash;
-    BOOST_CHECK(!m_node.evodb->ReadSnapshotBaseMNListHash(stale_hash));
 
     // Ensure our active chain is the snapshot chainstate.
     BOOST_CHECK(WITH_LOCK(::cs_main, return chainman.IsSnapshotActive()));

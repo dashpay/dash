@@ -54,6 +54,7 @@
 #include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
 #include <evo/creditpool.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/mnhftx.h>
 #include <evo/specialtxman.h>
@@ -1425,7 +1426,7 @@ static RPCHelpMan verifychain()
 
     Chainstate& active_chainstate = chainman.ActiveChainstate();
     return CVerifyDB(chainman.GetNotifications()).VerifyDB(
-               active_chainstate, chainman.GetParams().GetConsensus(), active_chainstate.CoinsTip(), *CHECK_NONFATAL(node.evodb), check_level, check_depth) == VerifyDBResult::SUCCESS;
+               active_chainstate, chainman.GetParams().GetConsensus(), active_chainstate.CoinsTip(), *active_chainstate.Evo().evodb, check_level, check_depth) == VerifyDBResult::SUCCESS;
 },
     };
 }
@@ -1617,7 +1618,7 @@ RPCHelpMan getblockchaininfo()
     }
 
     if (IsDeprecatedRPCEnabled("softforks")) {
-        const auto ehf_signals{CHECK_NONFATAL(node.special_tx)->m_mnhfman->GetSignalsStage(&tip)};
+        const auto ehf_signals{EnsureActiveEvo(node).special_tx->m_mnhfman->GetSignalsStage(&tip)};
         obj.pushKV("softforks", DeploymentInfo(&tip, ehf_signals, chainman));
     }
 
@@ -1729,7 +1730,7 @@ RPCHelpMan getdeploymentinfo()
                 }
             }
 
-            const auto ehf_signals{CHECK_NONFATAL(node.special_tx)->m_mnhfman->GetSignalsStage(blockindex)};
+            const auto ehf_signals{EnsureActiveEvo(node).special_tx->m_mnhfman->GetSignalsStage(blockindex)};
 
             UniValue deploymentinfo(UniValue::VOBJ);
             deploymentinfo.pushKV("hash", blockindex->GetBlockHash().ToString());
@@ -1789,7 +1790,7 @@ static RPCHelpMan getcreditpoolinfo()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     ChainstateManager& chainman = EnsureChainman(node);
-    CCreditPoolManager& cpoolman = *CHECK_NONFATAL(node.special_tx)->m_cpoolman;
+    CCreditPoolManager& cpoolman = *EnsureActiveEvo(node).special_tx->m_cpoolman;
 
     const CBlockIndex* pindex{WITH_LOCK(::cs_main, return request.params[0].isNull()
                                                        ? chainman.ActiveChain().Tip()

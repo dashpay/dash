@@ -10,6 +10,7 @@
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/sharedcollateral.h>
@@ -131,7 +132,7 @@ ChainSnapshot SnapshotChain(node::NodeContext& node, std::optional<uint256> pro_
 
     ChainSnapshot snapshot;
     snapshot.provider_tx_version = DeploymentToProtxVersion(chainman.ActiveChain().Tip(), chainman, basic_override);
-    if (pro_tx_hash) snapshot.dmn = Assert(node.dmnman)->GetListAtChainTip().GetMN(*pro_tx_hash);
+    if (pro_tx_hash) snapshot.dmn = chainman.ActiveEvo().dmnman->GetListAtChainTip().GetMN(*pro_tx_hash);
     if (collateral_outpoint) {
         Coin coin;
         if (chainman.ActiveChainstate().CoinsTip().GetCoin(*collateral_outpoint, coin) && !coin.IsSpent()) {
@@ -382,8 +383,8 @@ std::optional<ProviderTxError> Preflight(node::NodeContext& node, const CTransac
 {
     AssertLockNotHeld(::cs_main);
     auto& chainman{*Assert(node.chainman)};
-    auto& special_tx{*Assert(node.special_tx)};
     LOCK(::cs_main);
+    auto& special_tx{*chainman.ActiveEvo().special_tx};
 
     const CBlockIndex* tip{chainman.ActiveChain().Tip()};
     const auto& consensus{chainman.GetConsensus()};
@@ -645,7 +646,7 @@ ProviderTxError SharedMnNotFound()
 //! The shared masternode registered as `pro_tx_hash` at the chain tip, or null
 CDeterministicMNCPtr GetSharedMn(node::NodeContext& node, const uint256& pro_tx_hash)
 {
-    auto dmn{Assert(node.dmnman)->GetListAtChainTip().GetMN(pro_tx_hash)};
+    auto dmn{Assert(node.chainman)->ActiveEvo().dmnman->GetListAtChainTip().GetMN(pro_tx_hash)};
     if (!dmn || !dmn->pdmnState->IsShared()) return nullptr;
     return dmn;
 }
@@ -862,10 +863,11 @@ std::optional<ProviderTxError> ValidateNetInfo(const ProviderNetInfo& net_info, 
     return ValidateNetworkFields(payload, optional, /*check_platform_node_id=*/false, ipv4_optional);
 }
 
-std::optional<std::string> FindNetInfoInUse(node::NodeContext& node, const ProviderNetInfo& net_info, MnType type,
+std::optional<std::string> FindNetInfoInUse(const node::NodeContext& node, const ProviderNetInfo& net_info, MnType type,
                                             uint16_t version, bool ipv4_optional)
 {
-    if (ValidateNetInfo(net_info, type, version, ipv4_optional, /*optional=*/true) || !node.dmnman) {
+    const auto* evo_state{node.chainman ? node.chainman->ActiveEvoIfLoaded() : nullptr};
+    if (ValidateNetInfo(net_info, type, version, ipv4_optional, /*optional=*/true) || !evo_state) {
         return std::nullopt;
     }
     CProRegTx payload;
@@ -874,7 +876,7 @@ std::optional<std::string> FindNetInfoInUse(node::NodeContext& node, const Provi
     payload.netInfo = NetInfoInterface::MakeNetInfo(version);
     if (ApplyNetInfo(payload, net_info, type == MnType::Evo, /*optional=*/true)) return std::nullopt;
 
-    const auto mn_list{node.dmnman->GetListAtChainTip()};
+    const auto mn_list{evo_state->dmnman->GetListAtChainTip()};
     for (const auto& entry : payload.netInfo->GetEntries()) {
         const auto service{entry.GetAddrPort()};
         const auto domain{entry.GetDomainPort()};

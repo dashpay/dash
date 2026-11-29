@@ -16,6 +16,7 @@
 #include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/providertx.h>
 #include <evo/sharedcollateral.h>
@@ -243,7 +244,7 @@ static bool CheckTransactionSignature(const CMutableTransaction& tx, const Simpl
 void FuncDIP3Activation(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto tip_height   = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Height()); };
     auto tip_hash     = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()->GetBlockHash()); };
@@ -286,7 +287,7 @@ void FuncDIP3Activation(TestChainSetup& setup)
 void FuncV19Activation(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto tip_height   = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Height()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
@@ -420,7 +421,7 @@ void FuncV19Activation(TestChainSetup& setup)
 void FuncProUpRegTxVersionHandlingBeforeV24(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -517,7 +518,7 @@ void FuncProUpRegTxVersionHandlingBeforeV24(TestChainSetup& setup)
 void FuncProUpRegTxV3OnLegacyValid(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -581,7 +582,7 @@ void FuncProUpRegTxV3OnLegacyValid(TestChainSetup& setup)
 void FuncProUpRegTxV2CannotBypassV3PayoutCollateralReuse(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -670,7 +671,7 @@ void FuncProUpRegTxV2CannotBypassV3PayoutCollateralReuse(TestChainSetup& setup)
 void FuncMNPaymentMultiplicityV24Boundary(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto tip_hash     = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()->GetBlockHash()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
@@ -904,7 +905,7 @@ static CTransaction BuildExtNetInfoProRegTx(std::shared_ptr<NetInfoInterface> ne
 void FuncProRegTxRejectsInvalidDeserializedExtNetInfo(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -952,7 +953,7 @@ void FuncProRegTxRejectsInvalidDeserializedExtNetInfo(TestChainSetup& setup)
 void FuncDIP3Protx(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto tip_height   = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Height()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
@@ -1153,7 +1154,7 @@ void FuncDIP3Protx(TestChainSetup& setup)
 void FuncProUpServInvalidNType(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
 
@@ -1327,7 +1328,7 @@ void FuncTestMempoolReorg(TestChainSetup& setup)
 
     auto block = std::make_shared<CBlock>(setup.CreateBlock({tx_collateral}, coinbase_pk, chainman.ActiveChainstate()));
     BOOST_REQUIRE(chainman.ProcessNewBlock(block, true, nullptr));
-    setup.m_node.dmnman->UpdatedBlockTip(tip_index());
+    setup.m_node.chainman->ActiveEvo().dmnman->UpdatedBlockTip(tip_index());
     BOOST_CHECK_EQUAL(tip_height(), nHeight + 1);
     BOOST_CHECK_EQUAL(block->GetHash(), tip_hash());
 
@@ -1623,7 +1624,7 @@ void FuncTestMempoolDualProregtx(TestChainSetup& setup)
 void FuncTestMempoolProRegReplacementUpdateConflict(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto tip_height = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Height()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
@@ -1874,7 +1875,7 @@ static std::map<uint256, size_t> TemplatePositions(TestChainSetup& setup,
 void FuncTestMinerServiceUpdateBeforeKeyChange(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
 
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -1941,7 +1942,7 @@ void FuncTestMinerServiceUpdateBeforeKeyChange(TestChainSetup& setup)
 void FuncTestMempoolRejectsUnorderableServiceUpdate(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto& mempool = *Assert(setup.m_node.mempool.get());
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto submit = [&](const CMutableTransaction& tx) {
@@ -2028,7 +2029,7 @@ void FuncTestMempoolRejectsUnorderableServiceUpdate(TestChainSetup& setup)
 void FuncTestMinerServiceUpdateBeforeReorgedKeyChange(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto& mempool = *Assert(setup.m_node.mempool.get());
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
 
@@ -2083,7 +2084,7 @@ void FuncTestMinerServiceUpdateBeforeReorgedKeyChange(TestChainSetup& setup)
 void FuncTestMinerServiceUpdateBeforeKeyChangeSurvivingReorg(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto& mempool = *Assert(setup.m_node.mempool.get());
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
 
@@ -2135,7 +2136,7 @@ void FuncTestMinerServiceUpdateBeforeKeyChangeSurvivingReorg(TestChainSetup& set
 void FuncTestMinerServiceUpdateNeverAfterKeyChange(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto output_coins = [](const CMutableTransaction& tx) {
         return SimpleUTXOMap{{COutPoint(tx.GetHash(), 0), Coin(tx.vout[0], /*nHeightIn=*/0, /*fCoinBaseIn=*/false)}};
@@ -2184,7 +2185,7 @@ void FuncTestMinerServiceUpdateNeverAfterKeyChange(TestChainSetup& setup)
 void FuncTestMinerKeyChangeNotHeldBackAfterReorg(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto& mempool = *Assert(setup.m_node.mempool.get());
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto submit = [&](const CMutableTransaction& tx) {
@@ -2251,7 +2252,7 @@ void FuncTestMinerKeyChangeNotHeldBackAfterReorg(TestChainSetup& setup)
 void FuncTestMempoolReorgRevalidatesProviderTxs(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto& mempool = *Assert(setup.m_node.mempool.get());
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto submit = [&](const CMutableTransaction& tx) {
@@ -2347,7 +2348,7 @@ void FuncTestMempoolReorgRevalidatesProviderTxs(TestChainSetup& setup)
 void FuncTestMinerServiceUpdateWithParentBeforeKeyChange(TestChainSetup& setup, bool limit_block_size)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
 
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -2410,7 +2411,7 @@ void FuncTestMinerServiceUpdateWithParentBeforeKeyChange(TestChainSetup& setup, 
 void FuncTestMinerKeyChangeNotHeldBackByServiceUpdates(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
 
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -2458,7 +2459,7 @@ void FuncTestMinerKeyChangeNotHeldBackByServiceUpdates(TestChainSetup& setup)
 void FuncTestMinerKeyChangeNotHeldBackByOtherKeyChange(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
 
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -2528,7 +2529,7 @@ void FuncTestMinerKeyChangeNotHeldBackByOtherKeyChange(TestChainSetup& setup)
 void FuncVerifyDB(TestChainSetup& setup, int blocks_after_revoke = 0)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto tip_height   = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Height()); };
     auto tip_hash     = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()->GetBlockHash()); };
@@ -2592,7 +2593,7 @@ void FuncVerifyDB(TestChainSetup& setup, int blocks_after_revoke = 0)
     // Verify db consistency
     LOCK(cs_main);
     BOOST_REQUIRE(CVerifyDB(chainman.GetNotifications()).VerifyDB(chainman.ActiveChainstate(), Params().GetConsensus(),
-                                       chainman.ActiveChainstate().CoinsTip(), *(setup.m_node.evodb), 4, 2 + blocks_after_revoke) == VerifyDBResult::SUCCESS);
+                                       chainman.ActiveChainstate().CoinsTip(), *(setup.m_node.chainman->ActiveEvo().evodb), 4, 2 + blocks_after_revoke) == VerifyDBResult::SUCCESS);
 }
 
 static CDeterministicMNCPtr create_mock_mn(uint64_t internal_id, uint16_t version)
@@ -2623,7 +2624,7 @@ static CDeterministicMNCPtr create_mock_mn(uint64_t internal_id, uint16_t versio
 
 static void SmlCache(TestChainSetup& setup)
 {
-    BOOST_CHECK(setup.m_node.dmnman != nullptr);
+    BOOST_CHECK(setup.m_node.chainman->ActiveEvo().dmnman != nullptr);
 
     // Create empty list and verify SML cache
     CDeterministicMNList emptyList(uint256(), 0, 0);
@@ -2735,7 +2736,7 @@ struct TestMNChainSetup : public TestChainSetup {
         TestChainSetup(num_blocks, ChainType::REGTEST, extra_args,
                        /*coins_db_in_memory=*/true, /*block_tree_db_in_memory=*/true),
         chainman(*Assert(m_node.chainman)),
-        dmnman(*Assert(m_node.dmnman)),
+        dmnman(*m_node.chainman->ActiveEvo().dmnman),
         utxos(BuildSimpleUtxoMap(m_coinbase_txns)),
         coinbase_pk(GetScriptForRawPubKey(coinbaseKey.GetPubKey()))
     {
@@ -3524,7 +3525,7 @@ void FuncSameMnSameBlockVersionCrossingKeyRotation(TestChainV24SignalBeforeV19Se
     std::string thrown;
     {
         LOCK(cs_main);
-        auto& special_tx = *Assert(setup.m_node.special_tx.get());
+        auto& special_tx = *Assert(setup.m_node.chainman->ActiveEvo().special_tx.get());
         try {
             rebuilt = special_tx.RebuildListFromBlock(
                 block, chainman.ActiveChain().Tip(), IsV24Active(chainman), dmnman.GetListAtChainTip(),
@@ -3628,7 +3629,7 @@ void FuncSameMnSameBlockMigrationConsistent(TestChainV24SignalBeforeV19Setup& se
     bool rebuilt{false};
     {
         LOCK(cs_main);
-        auto& special_tx = *Assert(setup.m_node.special_tx.get());
+        auto& special_tx = *Assert(setup.m_node.chainman->ActiveEvo().special_tx.get());
         BOOST_CHECK_NO_THROW(
             rebuilt = special_tx.RebuildListFromBlock(
                 block, chainman.ActiveChain().Tip(), IsV24Active(chainman), dmnman.GetListAtChainTip(),
@@ -3834,7 +3835,7 @@ void FuncSameBlockCrossSchemeKeyPairRejected(TestChainV24SignalBeforeV19Setup& s
     bool rebuilt{true};
     {
         LOCK(cs_main);
-        auto& special_tx = *Assert(setup.m_node.special_tx.get());
+        auto& special_tx = *Assert(setup.m_node.chainman->ActiveEvo().special_tx.get());
         BOOST_CHECK_NO_THROW(
             rebuilt = special_tx.RebuildListFromBlock(
                 block, chainman.ActiveChain().Tip(), IsV24Active(chainman), dmnman.GetListAtChainTip(),
@@ -4123,7 +4124,7 @@ void FuncProRegTxRejectsCrossSchemeKeyReuse(TestChainV24SignalBeforeV19Setup& se
 void FuncHasOperatorKeyUnderAnyScheme(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
 
     auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
@@ -4163,7 +4164,7 @@ void FuncHasOperatorKeyUnderAnyScheme(TestChainSetup& setup)
 void FuncPreV24BehaviourUnchanged(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     auto tip_index    = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
     auto sync_dmn_tip = [&] { dmnman.UpdatedBlockTip(tip_index()); };
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
@@ -4694,7 +4695,7 @@ BOOST_AUTO_TEST_CASE(proupserv_mainnet_pre_v19_verifies_legacy_only)
 void FuncProUpServSignatureFollowsBlockHeight(TestChainV19BeforeActivationSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
-    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
     auto sync_tip = [&] { dmnman.UpdatedBlockTip(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip())); };
     auto v19_next = [&] {
@@ -5061,8 +5062,8 @@ BOOST_AUTO_TEST_CASE(evodb_repair_missing_snapshot_is_repair_error)
 {
     TestChainDIP3Setup setup;
     auto& chainman = *Assert(setup.m_node.chainman);
-    auto& dmnman = *Assert(setup.m_node.dmnman);
-    auto& evodb = *Assert(setup.m_node.evodb);
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
+    auto& evodb = *setup.m_node.chainman->ActiveEvo().evodb;
     const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
 
     // CDeterministicMNManager::DISK_SNAPSHOT_PERIOD
@@ -5285,7 +5286,7 @@ BOOST_AUTO_TEST_CASE(legacy_diff_operator_key_keeps_its_bytes)
     TestChainDIP3BeforeActivationSetup setup;
     const CScript coinbase_pk{GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey())};
     auto& chainman{*Assert(setup.m_node.chainman)};
-    auto& dmnman{*Assert(setup.m_node.dmnman)};
+    auto& dmnman{*setup.m_node.chainman->ActiveEvo().dmnman};
     while (WITH_LOCK(::cs_main, return chainman.ActiveHeight()) < 113) {
         setup.CreateAndProcessBlock({}, coinbase_pk);
     }
@@ -5383,10 +5384,10 @@ BOOST_AUTO_TEST_CASE(legacy_diff_operator_key_keeps_its_bytes)
     // Commit it first so migration's own commit cannot write those diffs back over the converted ones.
     {
         LOCK(::cs_main);
-        BOOST_REQUIRE(setup.m_node.evodb->CommitRootTransaction());
+        BOOST_REQUIRE(setup.m_node.chainman->ActiveEvo().evodb->CommitRootTransaction());
     }
 
-    CDBBatch batch{setup.m_node.evodb->GetRawDB()};
+    CDBBatch batch{setup.m_node.chainman->ActiveEvo().evodb->GetRawDB()};
     for (int height{dip3}; height <= tip->nHeight; ++height) {
         const CBlockIndex* index{tip->GetAncestor(height)};
         LegacyListDiff diff;
@@ -5404,7 +5405,7 @@ BOOST_AUTO_TEST_CASE(legacy_diff_operator_key_keeps_its_bytes)
         }
         batch.Write(std::make_pair(legacy_db_key, index->GetBlockHash()), diff);
     }
-    BOOST_REQUIRE(setup.m_node.evodb->GetRawDB().WriteBatch(batch));
+    BOOST_REQUIRE(setup.m_node.chainman->ActiveEvo().evodb->GetRawDB().WriteBatch(batch));
     {
         LOCK(::cs_main);
         BOOST_REQUIRE(dmnman.MigrateLegacyDiffs(tip));
@@ -5413,8 +5414,8 @@ BOOST_AUTO_TEST_CASE(legacy_diff_operator_key_keeps_its_bytes)
     auto read_diff = [&](int height) {
         CDeterministicMNListDiff stored;
         const uint256 hash{tip->GetAncestor(height)->GetBlockHash()};
-        BOOST_REQUIRE(setup.m_node.evodb->GetRawDB().Read(std::make_pair(diff_db_key, hash), stored));
-        BOOST_REQUIRE(!setup.m_node.evodb->GetRawDB().Exists(std::make_pair(legacy_db_key, hash)));
+        BOOST_REQUIRE(setup.m_node.chainman->ActiveEvo().evodb->GetRawDB().Read(std::make_pair(diff_db_key, hash), stored));
+        BOOST_REQUIRE(!setup.m_node.chainman->ActiveEvo().evodb->GetRawDB().Exists(std::make_pair(legacy_db_key, hash)));
         return stored;
     };
     const auto versioned{read_diff(versioned_height)};
@@ -5536,7 +5537,7 @@ BOOST_AUTO_TEST_CASE(platform_ban_reset_requires_successful_connection)
     const auto rejected_list = dmnman.GetListForBlock(rejected_index);
     const auto rejected_dmn = rejected_list.GetMN(protx_hash);
     BOOST_CHECK(!rejected_dmn || rejected_dmn->pdmnState->netInfo->GetPrimary().GetPort() != 2);
-    CDeterministicMNManager fresh_dmnman{*Assert(setup.m_node.evodb), metaman};
+    CDeterministicMNManager fresh_dmnman{*setup.m_node.chainman->ActiveEvo().evodb, metaman};
     BOOST_CHECK(rejected_list == fresh_dmnman.GetListForBlock(rejected_index));
 
     BOOST_REQUIRE(chainman.ProcessNewBlock(std::make_shared<CBlock>(good), /*force_processing=*/true, nullptr));

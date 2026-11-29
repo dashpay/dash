@@ -23,9 +23,8 @@
 #include <common/system.h>
 #include <consensus/validation.h>
 #include <core_io.h>
-#include <evo/deterministicmns.h>
-#include <evo/evodb.h>
-#include <evo/specialtxman.h>
+#include <dbwrapper.h>
+#include <evo/evochainstate.h>
 #include <init/common.h>
 #include <llmq/context.h>
 #include <llmq/options_args.h>
@@ -141,18 +140,17 @@ int main(int argc, char* argv[])
     ChainstateManager chainman{kernel_context.interrupt, chainman_opts, blockman_opts};
 
     CMasternodeMetaMan metaman{abs_datadir};
-    CEvoDB evodb{util::DbWrapperParams{.path = abs_datadir, .memory = false, .wipe = false}};
-    CDeterministicMNManager dmnman{evodb, metaman};
     CSporkManager sporkman{abs_datadir};
     chainlock::Chainlocks chainlocks(sporkman);
 
-    auto llmq_ctx = WITH_LOCK(::cs_main, return std::make_unique<LLMQContext>(dmnman, evodb, chainman,
-                                                                              util::DbWrapperParams{.path = abs_datadir, .memory = false, .wipe = false},
-                                                                              llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT, llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE));
-    auto special_tx = std::make_unique<CSpecialTxProcessor>(evodb, dmnman,
-                                                            *llmq_ctx->quorum_block_processor, *llmq_ctx->qsnapman,
-                                                            chainman, chainman.m_blockman, chainman.GetConsensus(), chainman.GetNotifications(),
-                                                            chainlocks, *llmq_ctx->qman);
+    const util::DbWrapperParams dash_db_params{.path = abs_datadir, .memory = false, .wipe = false};
+    auto llmq_ctx = std::make_unique<LLMQContext>(chainman, dash_db_params, llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT,
+                                                  llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
+    chainman.m_make_evo_chainstate = [&](const fs::path& path, bool from_snapshot, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe}, metaman,
+                                               chainman, *llmq_ctx->bls_worker, *llmq_ctx->bls_check_queue, chainlocks,
+                                               from_snapshot);
+    };
 
     node::CacheSizes cache_sizes;
     cache_sizes.block_tree_db = 2 << 20;
@@ -163,12 +161,12 @@ int main(int argc, char* argv[])
     options.data_dir = abs_datadir;
     options.check_interrupt = [] { return false; };
     options.coins_error_cb = [] {};
-    auto [status, error] = node::LoadChainstate(chainman, cache_sizes, options, evodb, dmnman, *special_tx);
+    auto [status, error] = node::LoadChainstate(chainman, cache_sizes, options);
     if (status != node::ChainstateLoadStatus::SUCCESS) {
         std::cerr << "Failed to load Chain state from your datadir." << std::endl;
         goto epilogue;
     } else {
-        std::tie(status, error) = node::VerifyLoadedChainstate(chainman, options, evodb);
+        std::tie(status, error) = node::VerifyLoadedChainstate(chainman, options);
         if (status != node::ChainstateLoadStatus::SUCCESS) {
             std::cerr << "Failed to verify loaded Chain state from your datadir." << std::endl;
             goto epilogue;
@@ -322,9 +320,10 @@ epilogue:
                 chainstate->ResetCoinsViews();
             }
         }
+        // The chainstates' Evo state uses the BLS worker.
+        chainman.ResetChainstates();
     }
     GetMainSignals().UnregisterBackgroundSignalScheduler();
     // Tear down Dash kernel objects before kernel::~Context().
-    special_tx.reset();
     llmq_ctx.reset();
 }

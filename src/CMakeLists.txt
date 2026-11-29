@@ -319,6 +319,7 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   evo/creditpool.cpp
   evo/deterministicmns.cpp
   evo/dmnstate.cpp
+  evo/evochainstate.cpp
   evo/evodb.cpp
   evo/mnauth.cpp
   evo/mnhftx.cpp

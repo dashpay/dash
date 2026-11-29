@@ -14,6 +14,7 @@
 #include <core_io.h>
 #include <deploymentstatus.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/specialtx.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
@@ -154,8 +155,8 @@ BOOST_FIXTURE_TEST_CASE(commitment_check_undersized_bitset_debug_log_test, RegTe
     CBlockIndex base_index;
     base_index.nHeight = 0;
 
-    const llmq::UtilParameters util_params{*Assert(m_node.dmnman),
-                                           *Assert(m_node.llmq_ctx)->qsnapman,
+    const llmq::UtilParameters util_params{*m_node.chainman->ActiveEvo().dmnman,
+                                           *m_node.chainman->ActiveEvo().qsnapman,
                                            *Assert(m_node.chainman),
                                            &base_index};
 
@@ -490,7 +491,7 @@ struct CommitmentSchemeSetup : public TestChainSetup {
 BOOST_FIXTURE_TEST_CASE(commitment_signatures_follow_the_given_scheme, CommitmentSchemeSetup)
 {
     ChainstateManager& chainman = *Assert(m_node.chainman);
-    auto& dmnman = *Assert(m_node.dmnman);
+    auto& dmnman = *m_node.chainman->ActiveEvo().dmnman;
     const CScript coinbase_pk = GetScriptForRawPubKey(coinbaseKey.GetPubKey());
 
     mineBlocks(168 - WITH_LOCK(::cs_main, return chainman.ActiveHeight()));
@@ -505,7 +506,7 @@ BOOST_FIXTURE_TEST_CASE(commitment_signatures_follow_the_given_scheme, Commitmen
     // The commitment's version, and with it the encoding of its BLS fields, follows the quorum
     // base. The scheme it is signed under is chosen separately.
     auto verify = [&](const CBlockIndex* base, BLSScheme sign_scheme, BLSScheme verify_scheme) {
-        const UtilParameters util_params{dmnman, *Assert(m_node.llmq_ctx)->qsnapman, chainman, base};
+        const UtilParameters util_params{dmnman, *m_node.chainman->ActiveEvo().qsnapman, chainman, base};
         const CFinalCommitment qc{MakeCommitment(base, sign_scheme, sign_scheme)};
         const bool direct{qc.Verify(util_params, verify_scheme)};
 
@@ -544,8 +545,8 @@ BOOST_FIXTURE_TEST_CASE(commitment_signatures_follow_the_given_scheme, Commitmen
 BOOST_FIXTURE_TEST_CASE(mined_commitment_scheme_follows_the_block, CommitmentSchemeSetup)
 {
     ChainstateManager& chainman = *Assert(m_node.chainman);
-    auto& dmnman = *Assert(m_node.dmnman);
-    auto& qblockman = *Assert(m_node.llmq_ctx->quorum_block_processor);
+    auto& dmnman = *m_node.chainman->ActiveEvo().dmnman;
+    auto& qblockman = *Assert(m_node.chainman->ActiveEvo().quorum_block_processor);
     const CScript coinbase_pk = GetScriptForRawPubKey(coinbaseKey.GetPubKey());
     const auto& consensus = chainman.GetConsensus();
 

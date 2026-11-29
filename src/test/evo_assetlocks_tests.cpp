@@ -13,6 +13,7 @@
 #include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
 #include <evo/creditpool.h>
+#include <evo/evochainstate.h>
 #include <evo/specialtxman.h>
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
@@ -439,7 +440,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
     BOOST_CHECK(tx_state.IsValid());
 
     auto& blockman = Assert(m_node.chainman)->m_blockman;
-    auto& qman = *Assert(m_node.llmq_ctx)->qman;
+    auto& qman = *m_node.chainman->ActiveEvo().qman;
 
     const CBlockIndex *block_index = m_node.chainman->ActiveChain().Tip();
     BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(tx), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
@@ -856,12 +857,12 @@ BOOST_FIXTURE_TEST_CASE(credit_pool_snapshot_persisted_after_transactionless_con
     BOOST_REQUIRE(WITH_LOCK(cs_main, return DeploymentActiveAt(*snapshot_index, m_node.chainman->GetConsensus(),
                                                                Consensus::DEPLOYMENT_V20)));
     const auto snapshot_key = std::make_pair(std::string{"cpm_S"}, snapshot_index->GetBlockHash());
-    BOOST_CHECK(!m_node.evodb->Exists(snapshot_key));
+    BOOST_CHECK(!m_node.chainman->ActiveEvo().evodb->Exists(snapshot_key));
 
     CreateAndProcessBlock({}, coinbase_pk);
     CCreditPool snapshot;
-    BOOST_REQUIRE(m_node.evodb->Read(snapshot_key, snapshot));
-    const CCreditPool pool = m_node.special_tx->m_cpoolman->GetCreditPool(snapshot_index);
+    BOOST_REQUIRE(m_node.chainman->ActiveEvo().evodb->Read(snapshot_key, snapshot));
+    const CCreditPool pool = m_node.chainman->ActiveEvo().special_tx->m_cpoolman->GetCreditPool(snapshot_index);
     BOOST_CHECK_EQUAL(snapshot.locked, pool.locked);
     BOOST_CHECK_EQUAL(snapshot.currentLimit, pool.currentLimit);
 }

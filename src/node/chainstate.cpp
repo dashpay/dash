@@ -25,6 +25,7 @@
 #include <validation.h>
 
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/mnhftx.h>
 #include <evo/specialtxman.h>
@@ -37,21 +38,14 @@
 #include <vector>
 
 namespace node {
-static bool RecoverSnapshotCleanup(CEvoDB& evodb, const fs::path& data_dir, bilingual_str& error)
+//! Recover the coins directories from a crash during ValidatedSnapshotCleanup().
+static bool RecoverSnapshotCleanup(const fs::path& data_dir, bilingual_str& error)
 {
     const fs::path normal{data_dir / "chainstate"};
     fs::path snapshot{normal};
     snapshot += SNAPSHOT_CHAINSTATE_SUFFIX;
     fs::path to_delete{normal};
     to_delete += SNAPSHOT_TODELETE_SUFFIX;
-    fs::path invalid{snapshot};
-    invalid += SNAPSHOT_INVALID_SUFFIX;
-
-    uint256 snapshot_tip;
-    const bool has_snapshot_tip{evodb.ReadBestBlock(EvoDbIdentity::SNAPSHOT, snapshot_tip)};
-    uint256 ignored;
-    const bool has_metadata{has_snapshot_tip || evodb.HasDualChainstateMarker() ||
-                            evodb.ReadSnapshotBaseMNListHash(ignored)};
 
     // The first validated-cleanup rename completed. Roll it back so the normal
     // cleanup path can deterministically retry both renames.
@@ -66,81 +60,48 @@ static bool RecoverSnapshotCleanup(CEvoDB& evodb, const fs::path& data_dir, bili
         return true;
     }
 
-    // Both validated-cleanup renames completed. The NORMAL coins directory now
-    // contains the snapshot tip, while lifecycle markers still describe the dual
-    // state. Match those durable facts before promoting the markers.
-    if (fs::exists(normal) && !fs::exists(snapshot) && has_metadata) {
-        uint256 coins_tip;
-        try {
-            CCoinsViewDB coins_db{DBParams{.path = normal, .cache_bytes = 1 << 20, .obfuscate = true}, CoinsViewOptions{}};
-            coins_tip = coins_db.GetBestBlock();
-        } catch (const std::exception& e) {
-            error = strprintf(_("Failed to inspect interrupted snapshot cleanup: %s"), e.what());
-            return false;
-        }
-        // Caution: this condition can also match a crash between an
-        // invalid-snapshot rename and its marker discard when validation
-        // failed with the background tip AT the base block (HASH_MISMATCH /
-        // EVO_STATE_MISMATCH): the background coins tip and the SNAPSHOT
-        // marker both hold the base hash. Taking the promote branch there is
-        // deliberate and equivalent: PromoteSnapshotMarkers rewrites the
-        // NORMAL best-block with the value it already has and erases the same
-        // marker set DiscardSnapshotMarkers would. Keep the two functions'
-        // side effects equivalent under that overlap, or disambiguate here.
-        if (has_snapshot_tip && coins_tip == snapshot_tip) {
-            LogPrintf("[snapshot] completing interrupted snapshot marker promotion\n");
-            if (!evodb.PromoteSnapshotMarkers(snapshot_tip)) {
-                error = _("Failed to finish interrupted snapshot marker promotion.");
-                return false;
-            }
-            if (fs::exists(to_delete)) {
-                try {
-                    RemoveAllDurably(to_delete);
-                } catch (const fs::filesystem_error& e) {
-                    LogPrintf("[snapshot] unable to remove recovered background chainstate directory: %s\n", e.what());
-                }
-            }
-            return true;
-        }
-
-        // Invalid snapshot rename completed, but the synced marker discard did
-        // not. A stale _INVALID directory cannot mask a completed valid swap:
-        // the coins/snapshot-tip match above always takes precedence.
-        if (fs::exists(invalid)) {
-            LogPrintf("[snapshot] completing interrupted invalid-snapshot marker cleanup\n");
-            if (!evodb.DiscardSnapshotMarkers()) {
-                error = _("Failed to finish interrupted invalid snapshot cleanup.");
-                return false;
-            }
-            return true;
-        }
-
-        error = has_snapshot_tip
-            ? _("Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.")
-            : _("Interrupted snapshot cleanup is missing its snapshot EvoDB marker.");
-        return false;
-    }
-
-    // Marker promotion can become durable before deletion of the old background
-    // directory. Treat that retry as success and finish the nonessential deletion.
-    if (!has_metadata && fs::exists(normal) && !fs::exists(snapshot) && fs::exists(to_delete)) {
+    // Both renames completed before the old background directory was deleted.
+    if (fs::exists(normal) && !fs::exists(snapshot) && fs::exists(to_delete)) {
         try {
             RemoveAllDurably(to_delete);
         } catch (const fs::filesystem_error& e) {
             LogPrintf("[snapshot] unable to remove promoted background chainstate directory: %s\n", e.what());
         }
     }
+    return true;
+}
 
-    // No metadata is otherwise the already-promoted/no-snapshot state and needs no work.
+//! With no snapshot chainstate left, finish a promotion ValidatedSnapshotCleanup()
+//! started and drop the snapshot chainstate's Evo state, which a rejected
+//! snapshot also leaves behind.
+static bool FinishSnapshotEvoCleanup(ChainstateManager& chainman, bilingual_str& error)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+{
+    Chainstate& chainstate{chainman.ActiveChainstate()};
+    CEvoDB& evodb{*chainstate.Evo().evodb};
+    if (const auto snapshot_tip{evodb.ReadPendingPromotion()}) {
+        // The merged records belong to the snapshot chainstate's coins.
+        if (chainstate.CoinsTip().GetBestBlock() != *snapshot_tip) {
+            error = _("The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.");
+            return false;
+        }
+        LogPrintf("[snapshot] finishing the promotion of the snapshot chainstate's Evo state\n");
+        if (!evodb.FinishPromotion(*snapshot_tip)) {
+            error = _("Failed to finish the promotion of the snapshot Evo state.");
+            return false;
+        }
+    }
+    if (!DeleteSnapshotEvoFromDisk(chainman.m_options.datadir)) {
+        error = _("Failed to remove the snapshot Evo state directory. Remove it manually before restarting.");
+        return false;
+    }
     return true;
 }
 
 // Complete initialization of chainstates after the initial call has been made
 // to ChainstateManager::InitializeChainstate().
 static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& chainman, const CacheSizes& cache_sizes,
-                                                             const ChainstateLoadOptions& options, CEvoDB& evodb,
-                                                             CDeterministicMNManager& dmnman,
-                                                             CSpecialTxProcessor& special_tx)
+                                                             const ChainstateLoadOptions& options)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
 {
     auto& pblocktree{chainman.m_blockman.m_block_tree_db};
@@ -255,16 +216,9 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
         chainstate->InitCoinsCache(chainman.m_total_coinstip_cache * init_cache_fraction);
         assert(chainstate->CanFlushToDisk());
 
-        // flush evodb
-        // TODO: CEvoDB instance should probably be a part of Chainstate
-        // (for multiple chainstates to actually work in parallel)
-        // and not a global
-        // Commit every chainstate's own identity: ReplayBlocks processes
-        // special transactions, and its coins repair is flushed to disk
-        // immediately, so leaving a non-active identity's EvoDB writes in the
-        // in-memory overlay would let a crash strand the coins DB ahead of
-        // that identity's best-block marker.
-        if (!evodb.CommitRootTransaction(chainstate->EvoDbIdentity())) {
+        // ReplayBlocks processes special transactions, and its coins repair is
+        // flushed to disk immediately, so flush the EvoDB writes too.
+        if (!chainstate->Evo().evodb->CommitRootTransaction()) {
             return {ChainstateLoadStatus::FAILURE, _("Failed to commit Evo database")};
         }
 
@@ -274,16 +228,29 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
                 return {ChainstateLoadStatus::FAILURE, _("Error initializing block database")};
             }
             assert(chainstate->m_chain.Tip() != nullptr);
+            // The Evo state of a snapshot chainstate has no history to be rebuilt from.
+            const CBlockIndex& tip{*chainstate->m_chain.Tip()};
+            if (chainstate->m_from_snapshot_blockhash &&
+                DeploymentActiveAt(tip, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003) &&
+                !chainstate->Evo().evodb->VerifyBestBlock(tip.GetBlockHash())) {
+                return {ChainstateLoadStatus::FAILURE, _("Snapshot chainstate Evo state does not match its coins. Reindex is required.")};
+            }
         }
     }
 
-    if (!special_tx.m_mnhfman->ForceSignalDBUpdate(chainman.ActiveTip())) {
-        return {ChainstateLoadStatus::FAILURE, _("Error upgrading evo database for EHF")};
-    }
+    // A snapshot chainstate's Evo state starts at its base, in the current
+    // format, and has no history to rebuild from.
+    for (Chainstate* chainstate : chainman.GetAll()) {
+        if (chainstate->m_from_snapshot_blockhash) continue;
+        EvoChainState& evo{chainstate->Evo()};
+        if (!evo.special_tx->m_mnhfman->ForceSignalDBUpdate(chainstate->m_chain.Tip())) {
+            return {ChainstateLoadStatus::FAILURE, _("Error upgrading evo database for EHF")};
+        }
 
-    // Check if nVersion-first migration is needed and perform it
-    if (dmnman.IsMigrationRequired() && !dmnman.MigrateLegacyDiffs(chainman.ActiveChainstate().m_chain.Tip())) {
-        return {ChainstateLoadStatus::FAILURE, _("Failed to upgrade Evo database")};
+        // Check if nVersion-first migration is needed and perform it
+        if (evo.dmnman->IsMigrationRequired() && !evo.dmnman->MigrateLegacyDiffs(chainstate->m_chain.Tip())) {
+            return {ChainstateLoadStatus::FAILURE, _("Failed to upgrade Evo database")};
+        }
     }
 
     // Now that chainstates are loaded and we're able to flush to
@@ -295,8 +262,7 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
 }
 
 ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSizes& cache_sizes,
-                                    const ChainstateLoadOptions& options, CEvoDB& evodb,
-                                    CDeterministicMNManager& dmnman, CSpecialTxProcessor& special_tx)
+                                    const ChainstateLoadOptions& options)
 {
     assert(options.chainlocks);
 
@@ -319,7 +285,7 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
 
     if (!options.dash_dbs_in_memory && !options.reindex && !options.reindex_chainstate) {
         bilingual_str recovery_error;
-        if (!RecoverSnapshotCleanup(evodb, options.data_dir, recovery_error)) {
+        if (!RecoverSnapshotCleanup(options.data_dir, recovery_error)) {
             return {ChainstateLoadStatus::FAILURE, recovery_error};
         }
     }
@@ -327,13 +293,13 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
     chainman.m_total_coinsdb_cache = cache_sizes.coins_db;
 
     // Load the fully validated chainstate.
-    chainman.InitializeChainstate(options.mempool, evodb, special_tx, *options.chainlocks, options.isman);
+    const bool wipe_evo{options.reindex || options.reindex_chainstate};
+    chainman.InitializeChainstate(options.mempool, *options.chainlocks, options.isman, wipe_evo);
 
-    // On a reindex the caller hands us a freshly wiped EvoDB, without the
-    // SNAPSHOT best-block marker that ActivateExistingSnapshot() requires, so a
-    // persisted snapshot chainstate can no longer be revived. Discard it here
-    // rather than letting startup fail with advice ("reindex") the user has
-    // just followed, which would never recover.
+    // A reindex rebuilds the Evo state from genesis, so a persisted snapshot
+    // chainstate can no longer be revived. Discard it here rather than letting
+    // startup fail with advice ("reindex") the user has just followed, which
+    // would never recover.
     if ((options.reindex || options.reindex_chainstate) && !DeleteSnapshotChainstateFromDisk(chainman.m_options.datadir)) {
         return {ChainstateLoadStatus::FAILURE,
                 _("Failed to remove the snapshot chainstate directory. Remove it manually before restarting.")};
@@ -345,10 +311,14 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
         return {ChainstateLoadStatus::FAILURE, snapshot_error};
     }
 
-    auto [init_status, init_error] = CompleteChainstateInitialization(chainman, cache_sizes, options, evodb, dmnman,
-                                                                      special_tx);
+    auto [init_status, init_error] = CompleteChainstateInitialization(chainman, cache_sizes, options);
     if (init_status != ChainstateLoadStatus::SUCCESS) {
         return {init_status, init_error};
+    }
+    // A snapshot chainstate directory that could not be activated keeps its Evo state and its pending promotion.
+    if (!chainman.IsSnapshotActive() && !FindSnapshotChainstateDir(chainman.m_options.datadir) &&
+        !FinishSnapshotEvoCleanup(chainman, snapshot_error)) {
+        return {ChainstateLoadStatus::FAILURE, snapshot_error};
     }
 
     // If a snapshot chainstate was fully validated by a background chainstate during
@@ -376,16 +346,18 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
         assert(!chainman.IsSnapshotActive());
         assert(!chainman.IsSnapshotValidated());
 
-        chainman.InitializeChainstate(options.mempool, evodb, special_tx, *options.chainlocks, options.isman);
+        chainman.InitializeChainstate(options.mempool, *options.chainlocks, options.isman);
 
         // A reload of the block index is required to recompute setBlockIndexCandidates
         // for the fully validated chainstate.
         chainman.ActiveChainstate().ClearBlockIndexCandidates();
 
-        std::tie(init_status, init_error) = CompleteChainstateInitialization(chainman, cache_sizes, options, evodb,
-                                                                             dmnman, special_tx);
+        std::tie(init_status, init_error) = CompleteChainstateInitialization(chainman, cache_sizes, options);
         if (init_status != ChainstateLoadStatus::SUCCESS) {
             return {init_status, init_error};
+        }
+        if (!FinishSnapshotEvoCleanup(chainman, snapshot_error)) {
+            return {ChainstateLoadStatus::FAILURE, snapshot_error};
         }
     } else {
         // The UTXO hashing inside completion takes minutes and aborts with
@@ -403,7 +375,7 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
     return {ChainstateLoadStatus::SUCCESS, {}};
 }
 
-ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const ChainstateLoadOptions& options, CEvoDB& evodb)
+ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const ChainstateLoadOptions& options)
 {
     auto is_coinsview_empty = [&](Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         return options.reindex || options.reindex_chainstate || chainstate->CoinsTip().GetBestBlock().IsNull();
@@ -421,7 +393,7 @@ ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const C
             }
             VerifyDBResult result = CVerifyDB(chainman.GetNotifications()).VerifyDB(
                 *chainstate, chainman.GetConsensus(), chainstate->CoinsDB(),
-                evodb,
+                *chainstate->Evo().evodb,
                 options.check_level,
                 options.check_blocks);
             switch (result) {
@@ -444,10 +416,7 @@ ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const C
             }
 
         } else {
-            // TODO: CEvoDB instance should probably be a part of Chainstate
-            // (for multiple chainstates to actually work in parallel)
-            // and not a global
-            if (&chainman.ActiveChainstate() == chainstate && !evodb.IsEmpty()) {
+            if (&chainman.ActiveChainstate() == chainstate && !chainstate->Evo().evodb->IsEmpty()) {
                 // EvoDB processed some blocks earlier but we have no blocks anymore, something is wrong
                 return {ChainstateLoadStatus::FAILURE, _("Error initializing block database")};
             }

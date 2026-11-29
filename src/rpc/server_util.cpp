@@ -119,6 +119,15 @@ LLMQContext& EnsureLLMQContext(const NodeContext& node)
     return *node.llmq_ctx;
 }
 
+EvoChainState& EnsureActiveEvo(const NodeContext& node)
+{
+    EvoChainState* const evo{EnsureChainman(node).ActiveEvoIfLoaded()};
+    if (!evo) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "Node Evo state not found");
+    }
+    return *evo;
+}
+
 LLMQContext& EnsureAnyLLMQContext(const CoreContext& context)
 {
     return EnsureLLMQContext(EnsureAnyNodeContext(context));

@@ -15,10 +15,7 @@
 #include <string>
 #include <tuple>
 
-class CDeterministicMNManager;
-class CEvoDB;
 class ChainstateManager;
-class CSpecialTxProcessor;
 class CTxMemPool;
 
 namespace chainlock { class Chainlocks; }
@@ -82,10 +79,8 @@ using ChainstateLoadResult = std::tuple<ChainstateLoadStatus, bilingual_str>;
  *  LoadChainstate returns a (status code, error string) tuple.
  */
 ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSizes& cache_sizes,
-                                    const ChainstateLoadOptions& options, CEvoDB& evodb,
-                                    CDeterministicMNManager& dmnman, CSpecialTxProcessor& special_tx);
-ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const ChainstateLoadOptions& options,
-                                            CEvoDB& evodb);
+                                    const ChainstateLoadOptions& options);
+ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const ChainstateLoadOptions& options);
 } // namespace node
 
 #endif // BITCOIN_NODE_CHAINSTATE_H

@@ -26,7 +26,7 @@ interfaces::ProviderTxCapabilities GetCapabilities(node::NodeContext& node,
 std::optional<interfaces::ProviderTxError> ValidateNetInfo(const interfaces::ProviderNetInfo& net_info, MnType type,
                                                            uint16_t version, bool ipv4_optional, bool optional);
 
-std::optional<std::string> FindNetInfoInUse(node::NodeContext& node, const interfaces::ProviderNetInfo& net_info,
+std::optional<std::string> FindNetInfoInUse(const node::NodeContext& node, const interfaces::ProviderNetInfo& net_info,
                                             MnType type, uint16_t version, bool ipv4_optional);
 
 interfaces::ProviderTxResult<interfaces::ProviderTxSubmission> Register(

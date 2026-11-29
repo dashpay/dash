@@ -17,6 +17,7 @@
 #include <deploymentstatus.h>
 #include <evo/creditpool.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/providertx_service.h>
 #include <evo/specialtxman.h>
 #include <external_signer.h>
@@ -137,6 +138,14 @@ using interfaces::WalletLoader;
 using node::BlockAssembler;
 
 namespace node {
+namespace {
+//! The active chainstate's Evo state, or null while no chainstate is loaded.
+EvoChainState* ActiveEvo(const NodeContext& node)
+{
+    return node.chainman ? node.chainman->ActiveEvoIfLoaded() : nullptr;
+}
+} // namespace
+
 // All members of the classes in this namespace are intentionally public, as the
 // classes themselves are private.
 namespace {
@@ -274,8 +283,8 @@ public:
     std::pair<MnListPtr, const CBlockIndex*> getListAtChainTip() override
     {
         const auto *tip = WITH_LOCK(::cs_main, return chainman().ActiveChain().Tip());
-        if (tip && context().dmnman) {
-            MnListImpl mnList = context().dmnman->GetListForBlock(tip);
+        if (const auto* evo{ActiveEvo(context())}; tip && evo) {
+            MnListImpl mnList = evo->dmnman->GetListForBlock(tip);
             if (!mnList.getBlockHash().IsNull()) {
                 mnList.setContext(m_context);
                 return {std::make_shared<MnListImpl>(mnList), tip};
@@ -376,8 +385,8 @@ public:
     Votes getObjVotes(const CGovernanceObject& obj, vote_signal_enum_t vote_signal) override
     {
         Votes ret;
-        if (context().govman != nullptr && context().dmnman != nullptr) {
-            const auto& tip_mn_list{context().dmnman->GetListAtChainTip()};
+        if (const auto* evo{ActiveEvo(context())}; context().govman != nullptr && evo != nullptr) {
+            const auto& tip_mn_list{evo->dmnman->GetListAtChainTip()};
             if (auto govobj{context().govman->FindGovernanceObject(obj.GetHash())}) {
                 ret.m_abs = govobj->GetAbstainCount(tip_mn_list, vote_signal);
                 ret.m_no = govobj->GetNoCount(tip_mn_list, vote_signal);
@@ -392,8 +401,8 @@ public:
     }
     UniqueVoters getObjUniqueVoters(const CGovernanceObject& obj, vote_signal_enum_t vote_signal) override
     {
-        if (context().govman != nullptr && context().dmnman != nullptr) {
-            const auto& tip_mn_list{context().dmnman->GetListAtChainTip()};
+        if (const auto* evo{ActiveEvo(context())}; context().govman != nullptr && evo != nullptr) {
+            const auto& tip_mn_list{evo->dmnman->GetListAtChainTip()};
             if (auto govobj{context().govman->FindGovernanceObject(obj.GetHash())}) {
                 const auto count = govobj->GetUniqueVoterCount(tip_mn_list, vote_signal);
                 return {.m_regular = count.m_regular, .m_evo = count.m_evo};
@@ -446,8 +455,8 @@ public:
             LOCK(::cs_main);
             CSuperblock::GetNearestSuperblocksHeights(context().chainman->ActiveHeight(), info.lastsuperblock, info.nextsuperblock);
             info.governancebudget = CSuperblock::GetPaymentsLimit(info.nextsuperblock);
-            if (context().dmnman) {
-                info.fundingthreshold = static_cast<int>(context().dmnman->GetListAtChainTip().GetCounts().m_valid_weighted / 10);
+            if (const auto* evo{ActiveEvo(context())}) {
+                info.fundingthreshold = static_cast<int>(evo->dmnman->GetListAtChainTip().GetCounts().m_valid_weighted / 10);
             }
             info.superblockcycle = consensusParams.nSuperblockCycle;
             info.superblockmaturitywindow = consensusParams.nSuperblockMaturityWindow;
@@ -476,8 +485,8 @@ public:
     FundableResult getFundableProposalHashes() override
     {
         FundableResult result;
-        if (context().govman != nullptr && context().chainman != nullptr && context().dmnman != nullptr) {
-            const auto tip_mn_list{context().dmnman->GetListAtChainTip()};
+        if (const auto* evo{ActiveEvo(context())}; context().govman != nullptr && evo != nullptr) {
+            const auto tip_mn_list{evo->dmnman->GetListAtChainTip()};
             if (const auto proposals{context().govman->GetApprovedProposals(tip_mn_list)}; !proposals.empty()) {
                 int32_t last_sb{0}, next_sb{0};
                 CAmount budget{0};
@@ -528,10 +537,15 @@ public:
             return std::nullopt;
         }
         const ChainstateManager& chainman = *Assert(context().chainman);
+        const auto* evo{ActiveEvo(context())};
+        if (!evo) {
+            error = "Governance not available";
+            return std::nullopt;
+        }
         {
             LOCK(::cs_main);
             std::string strError;
-            if (!govobj.IsValidLocally(Assert(context().dmnman)->GetListAtChainTip(), chainman, /*collateral=*/nullptr,
+            if (!govobj.IsValidLocally(evo->dmnman->GetListAtChainTip(), chainman, /*collateral=*/nullptr,
                                        strError, false)) {
                 error = "Governance object is not valid - " + govobj.GetHash().ToString() + " - " + strError;
                 return std::nullopt;
@@ -543,7 +557,8 @@ public:
     bool submitProposal(const uint256& parent, int32_t revision, int64_t created_time, const std::string& data_hex,
                         const uint256& fee_txid, std::string& out_object_hash, std::string& error) override
     {
-        if (!context().govman || !context().dmnman || !context().chainman) { error = "Governance not available"; return false; }
+        const auto* evo{ActiveEvo(context())};
+        if (!context().govman || !evo) { error = "Governance not available"; return false; }
         if (!context().govman->IsValid() || !context().gov_collateral_index) {
             error = "Governance is disabled on this node, so it can't submit proposals";
             return false;
@@ -553,7 +568,7 @@ public:
             return false;
         }
         if(!Assert(context().mn_sync)->IsBlockchainSynced()) { error = "Client not synced"; return false; }
-        const auto mnList = Assert(context().dmnman)->GetListAtChainTip();
+        const auto mnList = evo->dmnman->GetListAtChainTip();
         CGovernanceObject govobj(parent, revision, created_time, fee_txid, data_hex);
         if (govobj.GetObjectType() == GovernanceObject::TRIGGER) { error = "Submission of triggers is not available"; return false; }
         if (govobj.GetObjectType() == GovernanceObject::PROPOSAL) {
@@ -600,14 +615,15 @@ public:
     CreditPoolCounts getCreditPoolCounts() override
     {
         CreditPoolCounts ret{};
-        if (!context().chainman || !context().special_tx) {
+        const auto* evo{ActiveEvo(context())};
+        if (!evo) {
             return ret;
         }
         const auto* pindex{WITH_LOCK(::cs_main, return context().chainman->ActiveChain().Tip())};
         if (!pindex || !pindex->pprev) {
             return ret;
         }
-        auto& cpoolman{*context().special_tx->m_cpoolman};
+        auto& cpoolman{*evo->special_tx->m_cpoolman};
         const auto pool{cpoolman.GetCreditPool(pindex)};
         ret.m_locked = pool.locked;
         ret.m_limit = pool.currentLimit;
@@ -655,7 +671,8 @@ public:
     std::vector<QuorumInfo> getQuorumStats() override
     {
         std::vector<QuorumInfo> stats{};
-        if (!context().llmq_ctx || !context().llmq_ctx->qman || !context().chainman) {
+        const auto* evo{ActiveEvo(context())};
+        if (!evo) {
             return stats;
         }
         const auto* pindex{WITH_LOCK(::cs_main, return context().chainman->ActiveChain().Tip())};
@@ -667,7 +684,7 @@ public:
             if (!llmq_params.has_value()) {
                 continue;
             }
-            const auto quorums{context().llmq_ctx->qman->ScanQuorums(type, pindex, llmq_params->signingActiveQuorumCount)};
+            const auto quorums{evo->qman->ScanQuorums(type, pindex, llmq_params->signingActiveQuorumCount)};
             double health{0.0};
             for (const auto& q : quorums) {
                 size_t numMembers = q->members.size();
@@ -705,7 +722,8 @@ public:
             return invalid;
         }
         const int signed_height{static_cast<int>(core_chain_locked_height)};
-        if (!context().llmq_ctx || !context().llmq_ctx->quorum_block_processor || !context().chainman) {
+        const auto* evo{ActiveEvo(context())};
+        if (!evo) {
             return {};
         }
         // Only a ChainLock whose block is known can lock part of the active chain; the best height may
@@ -730,7 +748,7 @@ public:
             return {};
         }
 
-        const auto& qbp{*context().llmq_ctx->quorum_block_processor};
+        const auto& qbp{*evo->quorum_block_processor};
         const CBlockIndex* signed_block{active[signed_height]};
         const auto window{static_cast<size_t>(llmq::PlatformEligibleQuorumCount(*llmq_params))};
         const auto bases{llmq_params->useRotation ? qbp.GetMinedCommitmentsIndexedUntilBlock(type, signed_block, window)
@@ -1513,8 +1531,8 @@ public:
     {
         const CBlockIndex *tip = WITH_LOCK(::cs_main, return chainman().ActiveChain().Tip());
         CDeterministicMNList mnList{};
-        if  (tip != nullptr && m_node.dmnman != nullptr) {
-            mnList = m_node.dmnman->GetListForBlock(tip);
+        if (const auto* evo{ActiveEvo(m_node)}; tip != nullptr && evo != nullptr) {
+            mnList = evo->dmnman->GetListForBlock(tip);
         }
         std::vector<COutPoint> listRet;
         for (const auto& [tx, index]: outputs) {
@@ -1821,7 +1839,7 @@ public:
             return false;
         }
 
-        return TestBlockValidity(state, *Assert(m_node.chainlocks), *Assert(m_node.evodb), chainman().GetParams(), chainman().ActiveChainstate(), block, tip, /*fCheckPOW=*/false, check_merkle_root);
+        return TestBlockValidity(state, *Assert(m_node.chainlocks), *chainman().ActiveChainstate().Evo().evodb, chainman().GetParams(), chainman().ActiveChainstate(), block, tip, /*fCheckPOW=*/false, check_merkle_root);
     }
 
     std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool) override

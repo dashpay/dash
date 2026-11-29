@@ -5,6 +5,7 @@
 #include <test/util/txmempool.h>
 
 #include <chainparams.h>
+#include <evo/evochainstate.h>
 #include <node/context.h>
 #include <node/mempool_args.h>
 #include <txmempool.h>
@@ -19,7 +20,7 @@ CTxMemPool::Options MemPoolOptionsForTest(const NodeContext& node)
 {
     CTxMemPool::Options mempool_opts{
         .estimator = node.fee_estimator.get(),
-        .dmnman = node.dmnman.get(),
+        .dmnman = node.chainman && node.chainman->ActiveEvoIfLoaded() ? node.chainman->ActiveEvo().dmnman.get() : nullptr,
         .isman = node.isman.get(),
         // Default to always checking mempool regardless of
         // chainparams.DefaultConsistencyChecks for tests

@@ -8,6 +8,7 @@
 #include <consensus/validation.h>
 #include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/mnhftx.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
@@ -42,6 +43,7 @@
 #include <tinyformat.h>
 
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -53,13 +55,13 @@ using node::SnapshotMetadata;
 
 namespace {
 
-void SeedSnapshotMarker(CEvoDB& evodb, const uint256& hash)
+//! The chainstate validating the snapshot in the background.
+Chainstate& BackgroundChainstate(ChainstateManager& chainman)
 {
-    LOCK(::cs_main);
-    auto tx = evodb.BeginTransaction(EvoDbIdentity::SNAPSHOT);
-    evodb.WriteBestBlock(EvoDbIdentity::SNAPSHOT, hash);
-    tx->Commit();
-    BOOST_REQUIRE(evodb.CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
+    for (Chainstate* chainstate : chainman.GetAll()) {
+        if (!chainstate->m_from_snapshot_blockhash) return *chainstate;
+    }
+    throw std::logic_error("no background chainstate");
 }
 
 //! The regtest assumeutxo fixture predates DIP3. Activate DIP3 from height 1
@@ -124,7 +126,6 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
 {
     ChainstateManager& manager = *m_node.chainman;
     CTxMemPool& mempool = *m_node.mempool;
-    CEvoDB& evodb = *m_node.evodb;
     std::vector<Chainstate*> chainstates;
 
     BOOST_CHECK(!manager.SnapshotBlockhash().has_value());
@@ -132,8 +133,7 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
     // Create a legacy (IBD) chainstate.
     //
     MakeDashChainContexts(/*llmq_dbs_wipe=*/false);
-    Chainstate& c1 = WITH_LOCK(::cs_main, return manager.InitializeChainstate(&mempool, evodb, *Assert(m_node.special_tx),
-                                                                              *Assert(m_node.chainlocks), m_node.isman.get()));
+    Chainstate& c1 = WITH_LOCK(::cs_main, return manager.InitializeChainstate(&mempool, *Assert(m_node.chainlocks), m_node.isman.get()));
     chainstates.push_back(&c1);
     c1.InitCoinsDB(
         /*cache_size_bytes=*/1 << 23, /*in_memory=*/true, /*should_wipe=*/false);
@@ -164,7 +164,6 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
     // Create a snapshot-based chainstate.
     //
     const uint256 snapshot_blockhash = active_tip->GetBlockHash();
-    SeedSnapshotMarker(evodb, snapshot_blockhash);
     Chainstate* c2_ptr = WITH_LOCK(::cs_main, return manager.ActivateExistingSnapshot(
         &mempool, snapshot_blockhash));
     BOOST_REQUIRE(c2_ptr);
@@ -206,11 +205,6 @@ BOOST_AUTO_TEST_CASE(chainstatemanager)
 
     // Let scheduler events finish running to avoid accessing memory that is going to be unloaded
     SyncWithValidationInterfaceQueue();
-
-    m_node.special_tx.reset();
-    m_node.llmq_ctx.reset();
-    // dmnman holds a reference to m_node.evodb, it mustn't outlive it
-    m_node.dmnman.reset();
 }
 
 //! Test rebalancing the caches associated with each chainstate.
@@ -218,7 +212,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_rebalance_caches, TestChain100Setup)
 {
     ChainstateManager& manager = *m_node.chainman;
     CTxMemPool& mempool = *m_node.mempool;
-    CEvoDB& evodb = *m_node.evodb;
     size_t max_cache = 10000;
     manager.m_total_coinsdb_cache = max_cache;
     manager.m_total_coinstip_cache = max_cache;
@@ -244,7 +237,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_rebalance_caches, TestChain100Setup)
     // Create a snapshot-based chainstate.
     //
     CBlockIndex* snapshot_base{WITH_LOCK(manager.GetMutex(), return manager.ActiveChain()[manager.ActiveChain().Height() / 2])};
-    SeedSnapshotMarker(evodb, snapshot_base->GetBlockHash());
     Chainstate* c2_ptr = WITH_LOCK(cs_main, return manager.ActivateExistingSnapshot(&mempool, snapshot_base->GetBlockHash()));
     BOOST_REQUIRE(c2_ptr);
     Chainstate& c2 = *c2_ptr;
@@ -386,11 +378,13 @@ struct SnapshotTestSetup : TestChain100Setup {
         // To be checked against later when we try loading a subsequent snapshot.
         uint256 loaded_snapshot_blockhash{*chainman.SnapshotBlockhash()};
 
-        BOOST_CHECK(m_node.evodb->VerifyBestBlock(
-            EvoDbIdentity::SNAPSHOT, loaded_snapshot_blockhash));
-        BOOST_CHECK(m_node.evodb->VerifyBestBlock(
-            EvoDbIdentity::NORMAL, loaded_snapshot_blockhash));
-        BOOST_CHECK(m_node.evodb->HasDualChainstateMarker());
+        // Each chainstate keeps its own Evo state, the snapshot chainstate's in
+        // its own directory.
+        BOOST_CHECK(fs::exists(node::SnapshotEvoDir(chainman.m_options.datadir)));
+        BOOST_CHECK(&snapshot_chainstate.Evo() == &chainman.ActiveEvo());
+        BOOST_CHECK(&BackgroundChainstate(chainman).Evo() != &chainman.ActiveEvo());
+        BOOST_CHECK(snapshot_chainstate.Evo().evodb->VerifyBestBlock(loaded_snapshot_blockhash));
+        BOOST_CHECK(BackgroundChainstate(chainman).Evo().evodb->VerifyBestBlock(loaded_snapshot_blockhash));
 
         {
             LOCK(::cs_main);
@@ -446,8 +440,8 @@ struct SnapshotTestSetup : TestChain100Setup {
         mineBlocks(new_coins);  // Defined in TestChain100Setup.
 
         const uint256 snapshot_tip = WITH_LOCK(chainman.GetMutex(), return chainman.ActiveTip()->GetBlockHash());
-        BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::SNAPSHOT, snapshot_tip));
-        BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::NORMAL, loaded_snapshot_blockhash));
+        BOOST_CHECK(snapshot_chainstate.Evo().evodb->VerifyBestBlock(snapshot_tip));
+        BOOST_CHECK(BackgroundChainstate(chainman).Evo().evodb->VerifyBestBlock(loaded_snapshot_blockhash));
 
         {
             LOCK(::cs_main);
@@ -504,9 +498,8 @@ struct SnapshotTestSetup : TestChain100Setup {
             // Process all callbacks referring to the old manager before wiping it.
             SyncWithValidationInterfaceQueue();
             LOCK(::cs_main);
-            m_node.special_tx.reset();
-            m_node.llmq_ctx.reset();
             chainman.ResetChainstates();
+            m_node.llmq_ctx.reset();
             BOOST_CHECK_EQUAL(chainman.GetAll().size(), 0);
             m_node.notifications = std::make_unique<KernelNotifications>(m_node.exit_status);
             const ChainstateManager::Options chainman_opts{
@@ -615,7 +608,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         tip->nStatus = tip_status;
         tip->nFile = 999999;
         BlockValidationState read_state;
-        BOOST_CHECK(!TestBlockValidity(read_state, *m_node.chainlocks, *m_node.evodb, Params(), *snapshot_chainstate,
+        BOOST_CHECK(!TestBlockValidity(read_state, *m_node.chainlocks, *m_node.chainman->ActiveEvo().evodb, Params(), *snapshot_chainstate,
                                        *block, tip, /*fCheckPOW=*/true, /*fCheckMerkleRoot=*/true));
         BOOST_CHECK(read_state.IsError());
         BOOST_CHECK(!IsLocalEvoStateError(read_state));
@@ -655,7 +648,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         const CBlockIndex* child_index{chainman.m_blockman.LookupBlockIndex(child->GetHash())};
         BOOST_REQUIRE(child_index);
         BlockValidationState mnhf_state;
-        BOOST_CHECK(!m_node.special_tx->m_mnhfman->ProcessBlock(*child, child_index, /*fJustCheck=*/true, mnhf_state));
+        BOOST_CHECK(!m_node.chainman->ActiveEvo().special_tx->m_mnhfman->ProcessBlock(*child, child_index, /*fJustCheck=*/true, mnhf_state));
         BOOST_CHECK(mnhf_state.IsError());
     }
     {
@@ -789,7 +782,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, TestChain100Setup)
     BOOST_CHECK_EQUAL(expected_assumed_valid, num_assumed_valid);
 
     const uint256 snapshot_blockhash = assumed_base->GetBlockHash();
-    SeedSnapshotMarker(*m_node.evodb, snapshot_blockhash);
     Chainstate* cs2_ptr = WITH_LOCK(::cs_main,
         return chainman.ActivateExistingSnapshot(&mempool, snapshot_blockhash));
     BOOST_REQUIRE(cs2_ptr);
@@ -892,56 +884,9 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_init, SnapshotTestSetup)
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_evodb_reorg_erase_guard, SnapshotTestSetup)
-{
-    auto [background_chainstate, snapshot_chainstate] = this->SetupSnapshot();
-    const auto llmq_type = Consensus::LLMQType::LLMQ_TEST;
-    const uint256 shared_quorum_hash = GetRandHash();
-    const uint256 snapshot_only_quorum_hash = GetRandHash();
-    const auto shared_key = std::make_pair(std::string{"q_mc"}, std::make_pair(llmq_type, shared_quorum_hash));
-    const auto snapshot_only_key = std::make_pair(std::string{"q_mc"}, std::make_pair(llmq_type, snapshot_only_quorum_hash));
-    const CBlockIndex* shared_block;
-    const CBlockIndex* snapshot_only_block;
-    {
-        LOCK(::cs_main);
-        shared_block = snapshot_chainstate->m_chain[background_chainstate->m_chain.Height()];
-        snapshot_only_block = snapshot_chainstate->m_chain[background_chainstate->m_chain.Height() + 1];
-        BOOST_REQUIRE(background_chainstate->m_chain.Contains(shared_block));
-        BOOST_REQUIRE(!background_chainstate->m_chain.Contains(snapshot_only_block));
-    }
-
-    // Constructing a mined quorum commitment through snapshot activation is
-    // impractical here, so exercise the production erase guard with its real
-    // second Chainstate and synthetic commitment keys written through EvoDB.
-    {
-        LOCK(::cs_main);
-        auto tx = m_node.evodb->BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        m_node.evodb->Write(shared_key, shared_block->GetBlockHash());
-        m_node.evodb->Write(snapshot_only_key, snapshot_only_block->GetBlockHash());
-        tx->Commit();
-    }
-    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.evodb->CommitRootTransaction(EvoDbIdentity::SNAPSHOT)));
-
-    {
-        LOCK(::cs_main);
-        auto tx = m_node.evodb->BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        BOOST_CHECK(!llmq::EraseMinedCommitmentIfUnreferenced(*m_node.evodb, *snapshot_chainstate, shared_block,
-                                                              llmq_type, shared_quorum_hash));
-        BOOST_CHECK(llmq::EraseMinedCommitmentIfUnreferenced(*m_node.evodb, *snapshot_chainstate, snapshot_only_block,
-                                                             llmq_type, snapshot_only_quorum_hash));
-        tx->Commit();
-    }
-
-    {
-        LOCK(::cs_main);
-        auto tx = m_node.evodb->BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        uint256 value;
-        BOOST_CHECK(m_node.evodb->Read(shared_key, value));
-        BOOST_CHECK(!m_node.evodb->Read(snapshot_only_key, value));
-    }
-}
-
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_mined_commitment_is_chain_aware, SnapshotTestSetup)
+//! A record the snapshot chainstate writes to its EvoDB is invisible to the
+//! background chainstate, which has its own EvoDB and managers.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_state_is_per_chainstate, SnapshotTestSetup)
 {
     auto [background_chainstate, snapshot_chainstate] = this->SetupSnapshot();
     const auto llmq_type = Consensus::LLMQType::LLMQ_TEST;
@@ -958,55 +903,36 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_mined_commitment_is_chain_aware, Snaps
         snapshot_mined_block = snapshot_chainstate->m_chain[target_height];
         BOOST_REQUIRE(quorum_base);
         BOOST_REQUIRE(snapshot_mined_block);
-        BOOST_REQUIRE(background_chainstate->m_chain.Contains(quorum_base));
-        BOOST_REQUIRE(!background_chainstate->m_chain.Contains(snapshot_mined_block));
-        BOOST_REQUIRE(snapshot_chainstate->m_chain.Contains(snapshot_mined_block));
     }
+
+    EvoChainState& snapshot_evo{snapshot_chainstate->Evo()};
+    EvoChainState& background_evo{background_chainstate->Evo()};
+    BOOST_CHECK(&snapshot_evo == &m_node.chainman->ActiveEvo());
+    BOOST_CHECK(snapshot_evo.evodb.get() != background_evo.evodb.get());
 
     const uint256 quorum_hash = quorum_base->GetBlockHash();
     const auto key = std::make_pair(std::string{"q_mc"}, std::make_pair(llmq_type, quorum_hash));
     const llmq::CFinalCommitment seeded_commitment{llmq_params, quorum_hash};
     {
         LOCK(::cs_main);
-        auto tx = m_node.evodb->BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        m_node.evodb->Write(key, std::make_pair(seeded_commitment, snapshot_mined_block->GetBlockHash()));
+        auto tx = snapshot_evo.evodb->BeginTransaction();
+        snapshot_evo.evodb->Write(key, std::make_pair(seeded_commitment, snapshot_mined_block->GetBlockHash()));
         tx->Commit();
+        BOOST_REQUIRE(snapshot_evo.evodb->CommitRootTransaction());
     }
-    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.evodb->CommitRootTransaction(EvoDbIdentity::SNAPSHOT)));
 
-    auto& qblockman = *Assert(m_node.llmq_ctx)->quorum_block_processor;
-    auto& qman = *Assert(m_node.llmq_ctx)->qman;
-    {
-        LOCK(::cs_main);
-        BOOST_CHECK(qblockman.HasMinedCommitment(llmq_type, quorum_hash));
-        BOOST_CHECK(qblockman.HasMinedCommitment(llmq_type, quorum_hash, snapshot_chainstate->m_chain));
-        BOOST_CHECK(!qblockman.HasMinedCommitment(llmq_type, quorum_hash, background_chainstate->m_chain));
+    LOCK(::cs_main);
+    BOOST_CHECK(snapshot_evo.quorum_block_processor->HasMinedCommitment(llmq_type, quorum_hash));
+    BOOST_CHECK(!background_evo.quorum_block_processor->HasMinedCommitment(llmq_type, quorum_hash));
+    BOOST_CHECK(snapshot_evo.qman->GetQuorum(llmq_type, quorum_hash) != nullptr);
+    BOOST_CHECK(background_evo.qman->GetQuorum(llmq_type, quorum_hash) == nullptr);
 
-        BOOST_CHECK(llmq::CQuorumManager::HasQuorum(llmq_type, qblockman, quorum_hash));
-        BOOST_CHECK(llmq::CQuorumManager::HasQuorum(llmq_type, qblockman, quorum_hash,
-                                                    snapshot_chainstate->m_chain));
-        BOOST_CHECK(!llmq::CQuorumManager::HasQuorum(llmq_type, qblockman, quorum_hash,
-                                                     background_chainstate->m_chain));
-
-        // Exercise quorum resolution itself, including the cache-order hazard:
-        // a snapshot-only commitment must not resolve for the background
-        // chain, even after the snapshot lookup has populated the quorum cache.
-        BOOST_CHECK(qman.GetQuorum(llmq_type, quorum_hash, background_chainstate->m_chain) == nullptr);
-        BOOST_CHECK(qman.GetQuorum(llmq_type, quorum_hash, snapshot_chainstate->m_chain) != nullptr);
-        BOOST_CHECK(qman.GetQuorum(llmq_type, quorum_hash, background_chainstate->m_chain) == nullptr);
-
-        // ConnectBlock accepts exactly this required count. The record from
-        // snapshot chain A therefore cannot suppress the commitment expected
-        // in chain B's block at the same height.
-        BOOST_CHECK_EQUAL(qblockman.GetNumCommitmentsRequired(llmq_params, snapshot_chainstate->m_chain, target_height), 0);
-        BOOST_CHECK_EQUAL(qblockman.GetNumCommitmentsRequired(llmq_params, background_chainstate->m_chain, target_height), 1);
-
-        CBlock block;
-        BOOST_REQUIRE(m_node.chainman->m_blockman.ReadBlockFromDisk(block, *snapshot_mined_block));
-        BlockValidationState state;
-        BOOST_CHECK(qblockman.ProcessBlock(*background_chainstate, block, snapshot_mined_block, state,
-                                           /*fJustCheck=*/true, /*fBLSChecks=*/false));
-    }
+    // The background chainstate still requires the commitment it has not seen
+    // mined, so the snapshot's record cannot suppress it.
+    BOOST_CHECK_EQUAL(snapshot_evo.quorum_block_processor->GetNumCommitmentsRequired(
+                          llmq_params, snapshot_chainstate->m_chain, target_height), 0);
+    BOOST_CHECK_EQUAL(background_evo.quorum_block_processor->GetNumCommitmentsRequired(
+                          llmq_params, background_chainstate->m_chain, target_height), 1);
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_evodb_snapshot_only_flush_restart, SnapshotTestSetup)
@@ -1028,23 +954,23 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evodb_snapshot_only_flush_restart, Sna
     }
     BOOST_CHECK_EQUAL(background_chainstate->m_chain.Height(), 109);
 
-    uint256 normal_marker;
-    BOOST_REQUIRE(m_node.evodb->ReadBestBlock(EvoDbIdentity::NORMAL, normal_marker));
+    uint256 background_best_block;
+    BOOST_REQUIRE(background_chainstate->Evo().evodb->ReadBestBlock(background_best_block));
 
     mineBlocks(1);
-    const uint256 snapshot_marker = WITH_LOCK(chainman.GetMutex(), return chainman.ActiveTip()->GetBlockHash());
+    const uint256 snapshot_best_block = WITH_LOCK(chainman.GetMutex(), return chainman.ActiveTip()->GetBlockHash());
     WITH_LOCK(::cs_main, chainman.ActiveChainstate().ForceFlushStateToDisk());
 
     ChainstateManager& restarted = this->SimulateNodeRestart(/*flush_chainstates=*/false);
     this->LoadVerifyActivateChainstate();
 
-    BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::SNAPSHOT, snapshot_marker));
-    BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::NORMAL, normal_marker));
+    BOOST_CHECK(restarted.ActiveEvo().evodb->VerifyBestBlock(snapshot_best_block));
+    BOOST_CHECK(BackgroundChainstate(restarted).Evo().evodb->VerifyBestBlock(background_best_block));
     {
         LOCK(::cs_main);
         BOOST_REQUIRE_EQUAL(restarted.GetAll().size(), 2);
         for (Chainstate* chainstate : restarted.GetAll()) {
-            BOOST_CHECK(m_node.evodb->VerifyBestBlock(chainstate->EvoDbIdentity(), chainstate->CoinsTip().GetBestBlock()));
+            BOOST_CHECK(chainstate->Evo().evodb->VerifyBestBlock(chainstate->CoinsTip().GetBestBlock()));
         }
     }
 }
@@ -1056,42 +982,31 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evodb_legacy_pair_after_snapshot, Snap
     WITH_LOCK(::cs_main, snapshot_chainstate->ForceFlushStateToDisk());
 
     uint256 legacy_marker;
-    BOOST_REQUIRE(m_node.evodb->GetRawDB().Read(EVODB_BEST_BLOCK, legacy_marker));
+    BOOST_REQUIRE(background_chainstate->Evo().evodb->GetRawDB().Read(EVODB_BEST_BLOCK, legacy_marker));
     const uint256 background_coins_tip = WITH_LOCK(::cs_main, return background_chainstate->CoinsTip().GetBestBlock());
     BOOST_CHECK_EQUAL(legacy_marker, background_coins_tip);
 }
 
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_init_missing_evodb_marker, SnapshotTestSetup)
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_init_missing_evo_state, SnapshotTestSetup)
 {
     this->SetupSnapshot();
 
-    {
-        LOCK(::cs_main);
-        auto tx = m_node.evodb->BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        m_node.evodb->Erase(std::make_pair(EVODB_BEST_BLOCK, uint8_t{1}));
-        tx->Commit();
-    }
-    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.evodb->CommitRootTransaction(EvoDbIdentity::SNAPSHOT)));
-
     ChainstateManager& restarted = this->SimulateNodeRestart();
+    fs::remove_all(node::SnapshotEvoDir(m_args.GetDataDirNet()));
     MakeDashChainContexts(/*llmq_dbs_wipe=*/false);
-    WITH_LOCK(::cs_main, restarted.InitializeChainstate(
-        m_node.mempool.get(), *m_node.evodb, *Assert(m_node.special_tx),
-        *Assert(m_node.chainlocks), m_node.isman.get()));
+    WITH_LOCK(::cs_main, restarted.InitializeChainstate(m_node.mempool.get(), *Assert(m_node.chainlocks), m_node.isman.get()));
 
     bilingual_str error;
     BOOST_CHECK(!WITH_LOCK(::cs_main, return restarted.DetectSnapshotChainstate(m_node.mempool.get(), error)));
-    BOOST_CHECK(error.original.find("Snapshot chainstate EvoDB marker") != std::string::npos);
+    BOOST_CHECK(error.original.find("Snapshot chainstate Evo state is missing") != std::string::npos);
 
     WITH_LOCK(::cs_main, restarted.ResetChainstates());
     fs::remove_all(gArgs.GetDataDirNet() / "chainstate_snapshot");
-    BOOST_REQUIRE(m_node.evodb->DiscardSnapshotMarkers());
     this->LoadVerifyActivateChainstate();
 }
 
-//! Reindexing wipes the shared EvoDB, taking the SNAPSHOT best-block marker with
-//! it. Startup must discard the persisted snapshot chainstate too, or every
-//! subsequent start would fail on the erased marker and tell the user to reindex.
+//! Reindexing rebuilds the Evo state from genesis, so startup discards the
+//! persisted snapshot chainstate together with its Evo state.
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_discarded_on_reindex, SnapshotTestSetup)
 {
     this->SetupSnapshot();
@@ -1107,8 +1022,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_discarded_on_reindex, Snapsho
     BOOST_CHECK(!node::FindSnapshotChainstateDir(m_args.GetDataDirNet()));
     BOOST_CHECK(!reindexed.IsSnapshotActive());
     BOOST_CHECK_EQUAL(reindexed.GetAll().size(), 1);
-    uint256 stale_marker;
-    BOOST_CHECK(!m_node.evodb->ReadBestBlock(EvoDbIdentity::SNAPSHOT, stale_marker));
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(m_args.GetDataDirNet())));
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion, SnapshotTestSetup)
@@ -1170,11 +1084,11 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion, SnapshotTestSetup
     BOOST_CHECK(!fs::exists(snapshot_invalid_dir));
     // chainstate_snapshot should now *not* exist.
     BOOST_CHECK(!fs::exists(snapshot_chainstate_dir));
-    BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::NORMAL, snapshot_tip_hash));
-    uint256 obsolete_marker;
-    BOOST_CHECK(!m_node.evodb->ReadBestBlock(EvoDbIdentity::SNAPSHOT, obsolete_marker));
-    BOOST_CHECK(!m_node.evodb->ReadSnapshotBaseMNListHash(obsolete_marker));
-    BOOST_CHECK(!m_node.evodb->HasDualChainstateMarker());
+    // The snapshot chainstate's Evo state joined the background chainstate's
+    // EvoDB, which now continues at the snapshot tip.
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(m_args.GetDataDirNet())));
+    BOOST_CHECK(m_node.chainman->ActiveEvo().evodb->VerifyBestBlock(snapshot_tip_hash));
+    BOOST_CHECK(!m_node.chainman->ActiveEvo().evodb->ReadPendingPromotion());
 
     const Chainstate& active_cs2 = chainman_restarted.ActiveChainstate();
 
@@ -1203,57 +1117,40 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_incorrect_base_mn_
 {
     auto [validation_chainstate, snapshot_chainstate] = this->SetupSnapshot();
     ChainstateManager& chainman = *Assert(m_node.chainman);
+    m_node.notifications->m_shutdown_on_fatal_error = false;
 
+    // The snapshot chainstate holds a base list the background chainstate does
+    // not derive.
     const CBlockIndex* base_index = WITH_LOCK(::cs_main, return validation_chainstate->m_chain.Tip());
     BOOST_REQUIRE(base_index);
     const CDeterministicMNList incorrect_base_list{
         base_index->GetBlockHash(), base_index->nHeight, /*totalRegisteredCount=*/1};
-    const uint256 incorrect_hash{SerializeHash(incorrect_base_list)};
-    uint256 captured_block;
-    uint256 captured_hash;
-    BOOST_REQUIRE(m_node.evodb->ReadBackgroundMNListHash(captured_block, captured_hash));
-    BOOST_CHECK_EQUAL(captured_block, base_index->GetBlockHash());
-    BOOST_CHECK_NE(captured_hash, incorrect_hash);
-    m_node.dmnman->SetListForBlockForTesting(incorrect_base_list);
-
-    // The regtest assumeutxo fixture predates DIP3. Temporarily make DIP3 active
-    // so the legacy completion lookup would consume the poisoned shared cache.
-    Consensus::Params& mutable_consensus{
-        const_cast<Consensus::Params&>(Params().GetConsensus())};
-    const int old_dip3_height{mutable_consensus.DIP0003Height};
-    mutable_consensus.DIP0003Height = 1;
-    // Boost's execution monitor longjmps past normal unwinding on fatal
-    // failures, but for ordinary exceptions (BOOST_REQUIRE, deserialization
-    // errors from the poisoned record below) this guard keeps the process-wide
-    // consensus params from leaking into later test cases.
-    struct Dip3HeightRestore {
-        Consensus::Params& params;
-        int height;
-        ~Dip3HeightRestore() { params.DIP0003Height = height; }
-    } dip3_restore{mutable_consensus, old_dip3_height};
-
     {
         LOCK(::cs_main);
-        auto tx = m_node.evodb->BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        // Seed an incorrect full base list, not merely an incorrect comparison
-        // hash. The key mirrors DB_LIST_SNAPSHOT in evo/deterministicmns.cpp
+        CEvoDB& snapshot_evodb{*snapshot_chainstate->Evo().evodb};
+        auto tx = snapshot_evodb.BeginTransaction();
+        // The key mirrors DB_LIST_SNAPSHOT in evo/deterministicmns.cpp
         // (file-local there); keep them in sync.
-        m_node.evodb->Write(
-            std::make_pair(std::string{"dmn_S3"}, base_index->GetBlockHash()),
-            incorrect_base_list);
-        m_node.evodb->WriteSnapshotBaseMNListHash(incorrect_hash);
+        snapshot_evodb.Write(std::make_pair(std::string{"dmn_S3"}, base_index->GetBlockHash()), incorrect_base_list);
         tx->Commit();
     }
-    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.evodb->CommitRootTransaction(EvoDbIdentity::SNAPSHOT, /*sync=*/true)));
+    snapshot_chainstate->Evo().dmnman->SetListForBlockForTesting(incorrect_base_list);
 
-    const auto result = WITH_LOCK(::cs_main,
-        return chainman.MaybeCompleteSnapshotValidation());
+    // The fixture's chain predates DIP3, where every list is empty.
+    const auto result = [&] {
+        const ScopedDIP3FromGenesis dip3;
+        return WITH_LOCK(::cs_main, return chainman.MaybeCompleteSnapshotValidation());
+    }();
     BOOST_CHECK_EQUAL(result, SnapshotCompletionResult::EVO_STATE_MISMATCH);
     BOOST_CHECK_EQUAL(&chainman.ActiveChainstate(), validation_chainstate);
     BOOST_CHECK(snapshot_chainstate != &chainman.ActiveChainstate());
-    BOOST_CHECK(!m_node.evodb->HasDualChainstateMarker());
-    uint256 obsolete_marker;
-    BOOST_CHECK(!m_node.evodb->ReadBestBlock(EvoDbIdentity::SNAPSHOT, obsolete_marker));
+    BOOST_CHECK(fs::exists(m_args.GetDataDirNet() / "chainstate_snapshot_INVALID"));
+
+    // The rejected snapshot's Evo state goes away with the next startup.
+    this->SimulateNodeRestart();
+    this->LoadVerifyActivateChainstate();
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(m_args.GetDataDirNet())));
+    BOOST_CHECK(!WITH_LOCK(::cs_main, return m_node.chainman->IsSnapshotActive()));
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_first_rename, SnapshotTestSetup)
@@ -1274,33 +1171,103 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_first_rename
     BOOST_CHECK(fs::exists(data_dir / "chainstate"));
     BOOST_CHECK(!fs::exists(data_dir / "chainstate_snapshot"));
     BOOST_CHECK(!fs::exists(data_dir / "chainstate_todelete"));
-    BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::NORMAL, snapshot_tip));
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(data_dir)));
+    BOOST_CHECK(m_node.chainman->ActiveEvo().evodb->VerifyBestBlock(snapshot_tip));
 }
 
+//! A crash after both coins directories were swapped leaves the merged Evo
+//! state's promotion pending; the next startup finishes it.
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_completed_swap, SnapshotTestSetup)
 {
-    this->SetupSnapshot();
+    auto [background_chainstate, snapshot_chainstate] = this->SetupSnapshot();
     ChainstateManager& chainman = *Assert(m_node.chainman);
     const uint256 snapshot_tip = WITH_LOCK(::cs_main, return chainman.ActiveChainstate().CoinsTip().GetBestBlock());
     BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main,
         return chainman.MaybeCompleteSnapshotValidation()),
         SnapshotCompletionResult::SUCCESS);
+    {
+        LOCK(::cs_main);
+        background_chainstate->ForceFlushStateToDisk();
+        snapshot_chainstate->ForceFlushStateToDisk();
+        BOOST_REQUIRE(background_chainstate->Evo().evodb->MergeSnapshot(*snapshot_chainstate->Evo().evodb, snapshot_tip));
+    }
 
-    this->SimulateNodeRestart();
+    this->SimulateNodeRestart(/*flush_chainstates=*/false);
     const fs::path data_dir{gArgs.GetDataDirNet()};
     fs::rename(data_dir / "chainstate", data_dir / "chainstate_todelete");
     fs::rename(data_dir / "chainstate_snapshot", data_dir / "chainstate");
 
     this->LoadVerifyActivateChainstate();
-    BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::NORMAL, snapshot_tip));
-    BOOST_CHECK(!m_node.evodb->HasDualChainstateMarker());
+    BOOST_CHECK(!fs::exists(data_dir / "chainstate_todelete"));
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(data_dir)));
+    BOOST_CHECK(m_node.chainman->ActiveEvo().evodb->VerifyBestBlock(snapshot_tip));
+    BOOST_CHECK(!m_node.chainman->ActiveEvo().evodb->ReadPendingPromotion());
 
     // A restart of the already-promoted state is an idempotent no-op.
     this->SimulateNodeRestart();
     this->LoadVerifyActivateChainstate();
-    BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::NORMAL, snapshot_tip));
+    BOOST_CHECK(m_node.chainman->ActiveEvo().evodb->VerifyBestBlock(snapshot_tip));
 }
 
+//! A crash after the Evo state was merged, before the coins directories were
+//! swapped, leaves the promotion to be resumed.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_resumes_merged_promotion, SnapshotTestSetup)
+{
+    auto [background_chainstate, snapshot_chainstate] = this->SetupSnapshot();
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    const uint256 snapshot_tip = WITH_LOCK(::cs_main, return chainman.ActiveChainstate().CoinsTip().GetBestBlock());
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main,
+        return chainman.MaybeCompleteSnapshotValidation()),
+        SnapshotCompletionResult::SUCCESS);
+    {
+        LOCK(::cs_main);
+        background_chainstate->ForceFlushStateToDisk();
+        snapshot_chainstate->ForceFlushStateToDisk();
+        BOOST_REQUIRE(background_chainstate->Evo().evodb->MergeSnapshot(*snapshot_chainstate->Evo().evodb, snapshot_tip));
+    }
+
+    this->SimulateNodeRestart(/*flush_chainstates=*/false);
+    const fs::path data_dir{gArgs.GetDataDirNet()};
+    {
+        // The background EvoDB holds the merged records: the snapshot is not validated against it again.
+        ASSERT_DEBUG_LOG("resuming the promotion of the validated snapshot");
+        this->LoadVerifyActivateChainstate();
+    }
+    BOOST_CHECK(!fs::exists(data_dir / "chainstate_snapshot"));
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(data_dir)));
+    BOOST_CHECK(m_node.chainman->ActiveEvo().evodb->VerifyBestBlock(snapshot_tip));
+    BOOST_CHECK(!m_node.chainman->ActiveEvo().evodb->ReadPendingPromotion());
+}
+
+//! The merged Evo state belongs to the snapshot chainstate's coins: without
+//! them startup does not finish the promotion on the background chainstate's.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_refuses_promotion_without_its_coins, SnapshotTestSetup)
+{
+    auto [background_chainstate, snapshot_chainstate] = this->SetupSnapshot();
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    const uint256 snapshot_tip = WITH_LOCK(::cs_main, return chainman.ActiveChainstate().CoinsTip().GetBestBlock());
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main,
+        return chainman.MaybeCompleteSnapshotValidation()),
+        SnapshotCompletionResult::SUCCESS);
+    {
+        LOCK(::cs_main);
+        background_chainstate->ForceFlushStateToDisk();
+        snapshot_chainstate->ForceFlushStateToDisk();
+        BOOST_REQUIRE(background_chainstate->Evo().evodb->MergeSnapshot(*snapshot_chainstate->Evo().evodb, snapshot_tip));
+    }
+
+    ChainstateManager& restarted = this->SimulateNodeRestart(/*flush_chainstates=*/false);
+    fs::remove_all(gArgs.GetDataDirNet() / "chainstate_snapshot");
+    MakeDashChainContexts(/*llmq_dbs_wipe=*/false);
+    const auto [status, error] = node::LoadChainstate(restarted, m_cache_sizes, ChainstateLoadOptionsForTest());
+    BOOST_CHECK(status == node::ChainstateLoadStatus::FAILURE);
+    BOOST_CHECK(error.original.find("-reindex-chainstate") != std::string::npos);
+    BOOST_CHECK(!restarted.ActiveEvo().evodb->VerifyBestBlock(snapshot_tip));
+    BOOST_CHECK(restarted.ActiveEvo().evodb->ReadPendingPromotion() == snapshot_tip);
+}
+
+//! A crash after a rejected snapshot's coins directory was set aside leaves its
+//! Evo state behind; the next startup removes it.
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_invalid_rename, SnapshotTestSetup)
 {
     this->SetupSnapshot();
@@ -1312,67 +1279,10 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_invalid_rena
 
     BOOST_CHECK(fs::exists(data_dir / "chainstate_snapshot_INVALID"));
     BOOST_CHECK(!fs::exists(data_dir / "chainstate_snapshot"));
-    BOOST_CHECK(!m_node.evodb->HasDualChainstateMarker());
-    uint256 obsolete;
-    BOOST_CHECK(!m_node.evodb->ReadBestBlock(EvoDbIdentity::SNAPSHOT, obsolete));
-    BOOST_CHECK(m_node.evodb->VerifyBestBlock(
-        EvoDbIdentity::NORMAL,
-        WITH_LOCK(::cs_main, return restarted.ActiveChainstate().CoinsTip().GetBestBlock())));
-}
-
-//! Pin the documented promote/discard overlap in RecoverSnapshotCleanup: a
-//! crash between an invalid-snapshot rename and its marker discard while the
-//! SNAPSHOT marker equals the background coins tip (completion failed with the
-//! snapshot chainstate still at its base) makes recovery take the promote
-//! branch. That must produce the same end state a completed discard would.
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_overlap_promote_equals_discard, SnapshotTestSetup)
-{
-    Chainstate* background_chainstate = std::get<0>(this->SetupSnapshot());
-    const uint256 bg_tip = WITH_LOCK(::cs_main, return background_chainstate->CoinsTip().GetBestBlock());
-
-    ChainstateManager& restarted = this->SimulateNodeRestart();
-    const fs::path data_dir{gArgs.GetDataDirNet()};
-    // Rewind the on-disk SNAPSHOT marker to the base block, as if the snapshot
-    // chainstate had never advanced past its base when completion failed, then
-    // simulate the crash after InvalidateCoinsDBOnDisk's rename.
-    SeedSnapshotMarker(*m_node.evodb, bg_tip);
-    fs::rename(data_dir / "chainstate_snapshot", data_dir / "chainstate_snapshot_INVALID");
-
-    this->LoadVerifyActivateChainstate();
-
-    BOOST_CHECK(fs::exists(data_dir / "chainstate_snapshot_INVALID"));
-    BOOST_CHECK(!fs::exists(data_dir / "chainstate_snapshot"));
-    BOOST_CHECK(!m_node.evodb->HasDualChainstateMarker());
-    uint256 obsolete;
-    BOOST_CHECK(!m_node.evodb->ReadBestBlock(EvoDbIdentity::SNAPSHOT, obsolete));
-    BOOST_CHECK(!m_node.evodb->ReadSnapshotBaseMNListHash(obsolete));
-    {
-        LOCK(::cs_main);
-        BOOST_CHECK_EQUAL(restarted.GetAll().size(), 1);
-        BOOST_CHECK(!restarted.IsSnapshotActive());
-        BOOST_CHECK(m_node.evodb->VerifyBestBlock(
-            EvoDbIdentity::NORMAL, restarted.ActiveChainstate().CoinsTip().GetBestBlock()));
-    }
-}
-
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_promoted_swap, SnapshotTestSetup)
-{
-    this->SetupSnapshot();
-    ChainstateManager& chainman = *Assert(m_node.chainman);
-    const uint256 snapshot_tip = WITH_LOCK(::cs_main, return chainman.ActiveChainstate().CoinsTip().GetBestBlock());
-    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main,
-        return chainman.MaybeCompleteSnapshotValidation()),
-        SnapshotCompletionResult::SUCCESS);
-
-    this->SimulateNodeRestart();
-    const fs::path data_dir{gArgs.GetDataDirNet()};
-    fs::rename(data_dir / "chainstate", data_dir / "chainstate_todelete");
-    fs::rename(data_dir / "chainstate_snapshot", data_dir / "chainstate");
-    BOOST_REQUIRE(m_node.evodb->PromoteSnapshotMarkers(snapshot_tip));
-
-    this->LoadVerifyActivateChainstate();
-    BOOST_CHECK(!fs::exists(data_dir / "chainstate_todelete"));
-    BOOST_CHECK(m_node.evodb->VerifyBestBlock(EvoDbIdentity::NORMAL, snapshot_tip));
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(data_dir)));
+    LOCK(::cs_main);
+    BOOST_CHECK(!restarted.IsSnapshotActive());
+    BOOST_CHECK(restarted.ActiveEvo().evodb->VerifyBestBlock(restarted.ActiveChainstate().CoinsTip().GetBestBlock()));
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_base_is_cached, SnapshotTestSetup)
@@ -1406,40 +1316,14 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_missing_base_fails_load, Snap
     fs::remove_all(gArgs.GetDataDirNet() / "blocks" / "index");
 
     ChainstateManager& chainman = *Assert(m_node.chainman);
-    MakeDashChainContexts(/*llmq_dbs_wipe=*/false);
     node::ChainstateLoadStatus status;
     bilingual_str error;
     {
         ASSERT_DEBUG_LOG("missing from the block index");
-        std::tie(status, error) = node::LoadChainstate(chainman, m_cache_sizes, ChainstateLoadOptionsForTest(),
-                                                       *m_node.evodb, *m_node.dmnman,
-                                                       *m_node.special_tx);
+        MakeDashChainContexts(/*llmq_dbs_wipe=*/false);
+        std::tie(status, error) = node::LoadChainstate(chainman, m_cache_sizes, ChainstateLoadOptionsForTest());
     }
     BOOST_CHECK(status == node::ChainstateLoadStatus::FAILURE);
-}
-
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_without_base_list_marker, SnapshotTestSetup)
-{
-    this->SetupSnapshot();
-    ChainstateManager& chainman = *Assert(m_node.chainman);
-
-    // Simulate a cold-start activation, where the base MN list was not
-    // derivable and so no lifecycle hash markers were captured: completion
-    // must fall back to the UTXO-set hash alone instead of quarantining a
-    // valid snapshot.
-    {
-        LOCK(::cs_main);
-        auto tx = m_node.evodb->BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        m_node.evodb->Erase(EVODB_SNAPSHOT_MNLIST_HASH);
-        m_node.evodb->Erase(EVODB_BACKGROUND_MNLIST_HASH);
-        tx->Commit();
-    }
-    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.evodb->CommitRootTransaction(EvoDbIdentity::SNAPSHOT, /*sync=*/true)));
-
-    const auto res = WITH_LOCK(::cs_main,
-        return chainman.MaybeCompleteSnapshotValidation());
-    BOOST_CHECK_EQUAL(res, SnapshotCompletionResult::SUCCESS);
-    WITH_LOCK(::cs_main, BOOST_CHECK(chainman.IsSnapshotValidated()));
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, SnapshotTestSetup)

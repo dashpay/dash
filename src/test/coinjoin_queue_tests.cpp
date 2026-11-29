@@ -13,6 +13,7 @@
 #include <coinjoin/walletman.h>
 #include <consensus/amount.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 #include <net.h>
@@ -55,7 +56,7 @@ struct RegisteredMasternodeSetup : public TestChainSetup {
                                           owner_key, operator_key);
         protx_hash = protx.GetHash();
         MineBlock({protx});
-        BOOST_REQUIRE(m_node.dmnman->GetListAtChainTip().GetValidMN(protx_hash));
+        BOOST_REQUIRE(m_node.chainman->ActiveEvo().dmnman->GetListAtChainTip().GetValidMN(protx_hash));
 
         BOOST_REQUIRE(m_node.mn_metaman->LoadCache(/*load_cache=*/false));
         // The bound is just a loop guard
@@ -68,7 +69,7 @@ struct RegisteredMasternodeSetup : public TestChainSetup {
     void MineBlock(const std::vector<CMutableTransaction>& txns)
     {
         CreateAndProcessBlock(txns, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
-        m_node.dmnman->UpdatedBlockTip(WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()));
+        m_node.chainman->ActiveEvo().dmnman->UpdatedBlockTip(WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()));
     }
 
     CCoinJoinQueue MakeQueue(int denom) const
@@ -121,7 +122,7 @@ static CCoinJoinQueue MakeQueue(int denom, NodeClock::time_point time, bool fRea
 BOOST_AUTO_TEST_CASE(queue_sign_and_verify)
 {
     // Build active MN manager with operator key using node context wiring
-    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *Assert(m_node.dmnman), MakeSecretKey());
+    CActiveMasternodeManager mn_activeman(*Assert(m_node.connman), *m_node.chainman->ActiveEvo().dmnman, MakeSecretKey());
 
     auto q{MakeQueue(CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination()),
                      NodeClock::now(), /*fReady=*/false, COutPoint{uint256S("aa"), 1})};

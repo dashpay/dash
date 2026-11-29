@@ -1,0 +1,62 @@
+// Copyright (c) 2026 The Dash Core developers
+// Distributed under the MIT/X11 software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#ifndef BITCOIN_EVO_EVOCHAINSTATE_H
+#define BITCOIN_EVO_EVOCHAINSTATE_H
+
+#include <kernel/cs_main.h>
+#include <threadsafety.h>
+
+#include <cstdint>
+#include <memory>
+
+class CBLSWorker;
+template <typename T>
+class CCheckQueue;
+class CDeterministicMNManager;
+class CEvoDB;
+class ChainstateManager;
+class CMasternodeMetaMan;
+class CSpecialTxProcessor;
+namespace chainlock {
+class Chainlocks;
+} // namespace chainlock
+namespace llmq {
+namespace utils {
+struct BlsCheck;
+} // namespace utils
+class CQuorumBlockProcessor;
+class CQuorumManager;
+class CQuorumSnapshotManager;
+} // namespace llmq
+namespace util {
+struct DbWrapperParams;
+} // namespace util
+
+/**
+ * The Evo state one chainstate derives from its chain: the EvoDB it is stored
+ * in and every manager whose contents are a function of that chain. Services
+ * that hold network or local state (P2P, signing, DKG, InstantSend, ChainLocks,
+ * governance) stay outside and read the active chainstate's Evo state.
+ */
+class EvoChainState
+{
+public:
+    //! Opens the EvoDB and the quorum database under `db_params.path`. A
+    //! snapshot chainstate's state has no history below the snapshot base.
+    EvoChainState(const util::DbWrapperParams& db_params, CMasternodeMetaMan& mn_metaman, ChainstateManager& chainman,
+                  CBLSWorker& bls_worker, CCheckQueue<llmq::utils::BlsCheck>& bls_check_queue,
+                  const chainlock::Chainlocks& chainlocks,
+                  bool from_snapshot) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    ~EvoChainState();
+
+    const std::unique_ptr<CEvoDB> evodb;
+    const std::unique_ptr<CDeterministicMNManager> dmnman;
+    const std::unique_ptr<llmq::CQuorumSnapshotManager> qsnapman;
+    const std::unique_ptr<llmq::CQuorumBlockProcessor> quorum_block_processor;
+    const std::unique_ptr<llmq::CQuorumManager> qman;
+    const std::unique_ptr<CSpecialTxProcessor> special_tx;
+};
+
+#endif // BITCOIN_EVO_EVOCHAINSTATE_H

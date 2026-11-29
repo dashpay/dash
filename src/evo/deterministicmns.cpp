@@ -705,9 +705,10 @@ void CDeterministicMNList::RemoveMN(const uint256& proTxHash)
     InvalidateSMLCache();
 }
 
-CDeterministicMNManager::CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman) :
+CDeterministicMNManager::CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman, bool from_snapshot) :
     m_evoDb{evoDb},
-    m_mn_metaman{mn_metaman}
+    m_mn_metaman{mn_metaman},
+    m_from_snapshot{from_snapshot}
 {
 }
 
@@ -754,6 +755,11 @@ bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pin
             mnListsCache.insert_or_assign(newList.GetBlockHash(), newList);
             LogPrintf("CDeterministicMNManager::%s -- Wrote snapshot. nHeight=%d, mapCurMNs.allMNsCount=%d\n",
                 __func__, nHeight, newList.GetCounts().total());
+        }
+
+        // A manager that was not told this block's parent as its tip prunes against the block it processes.
+        if (tipIndex != pindex->pprev && mnListsCache.size() > MAX_CACHED_LISTS) {
+            CleanupCache(nHeight);
         }
 
         diff.nHeight = pindex->nHeight;
@@ -898,19 +904,16 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
 
         CDeterministicMNListDiff diff;
         if (!m_evoDb.Read(std::make_pair(DB_LIST_DIFF, pindex->GetBlockHash()), diff)) {
-            if (DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003) &&
-                m_evoDb.HasDualChainstateMarker()) {
-                // In a dual-chainstate run a missing diff for a DIP3-active
-                // block means data pending in the other chainstate's unflushed
-                // overlay or EvoDB inconsistency; fabricating an "initial
-                // snapshot" would cache an empty masternode list and clobber
-                // m_initial_snapshot_index. Fail loudly instead; the message
-                // carries the sentinel matched by IsBlockDataUnavailableError
-                // so serving paths do not penalize peers. Single-chainstate
-                // nodes keep the legacy fallback below: an EvoDB that predates
-                // the current DIP3 activation height (e.g. the functional-test
-                // cached chain) bootstraps an empty list here and rebuilds via
-                // ProcessBlock from that point on.
+            if (m_from_snapshot && DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
+                // A snapshot chainstate has no lists below what its snapshot
+                // carried; fabricating an "initial snapshot" would cache an
+                // empty masternode list. The message carries the sentinel
+                // matched by IsBlockDataUnavailableError so serving paths do
+                // not penalize peers. Other chainstates keep the legacy
+                // fallback below: an EvoDB that predates the current DIP3
+                // activation height (e.g. the functional-test cached chain)
+                // bootstraps an empty list here and rebuilds via ProcessBlock
+                // from that point on.
                 throw BlockDataUnavailableError(strprintf(
                     "CDeterministicMNManager::%s -- masternode list diff for block %s %s",
                     __func__, pindex->GetBlockHash().ToString(), BLOCK_DATA_UNAVAILABLE_SUFFIX));

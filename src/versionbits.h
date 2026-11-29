@@ -127,6 +127,9 @@ public:
         return globalInstance;
     };
 
+    //! Make `instance` the one getInstance() returns: the active chainstate's.
+    static void SetInstance(AbstractEHFManager* instance) { globalInstance = instance; }
+
     /**
      * `GetSignalsStage' prepares signals for new block.
      * The results are diffent with GetFromCache results due to one more

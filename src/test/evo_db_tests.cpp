@@ -35,17 +35,17 @@ Payload PayloadFor(uint32_t height)
     return {static_cast<uint8_t>(height), static_cast<uint8_t>(height >> 8)};
 }
 
-void WritePayload(CEvoDB& db, EvoDbIdentity identity, uint32_t height) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+void WritePayload(CEvoDB& db, uint32_t height) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
 {
-    auto tx = db.BeginTransaction(identity);
+    auto tx = db.BeginTransaction();
     db.Write(PayloadKey(height), PayloadFor(height));
     tx->Commit();
 }
 
-void WriteMarker(CEvoDB& db, EvoDbIdentity identity, const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+void WriteBestBlock(CEvoDB& db, const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
 {
-    auto tx = db.BeginTransaction(identity);
-    db.WriteBestBlock(identity, hash);
+    auto tx = db.BeginTransaction();
+    db.WriteBestBlock(hash);
     tx->Commit();
 }
 
@@ -53,270 +53,72 @@ void WriteMarker(CEvoDB& db, EvoDbIdentity identity, const uint256& hash) EXCLUS
 
 BOOST_FIXTURE_TEST_SUITE(evo_db_tests, BasicTestingSetup)
 
-BOOST_AUTO_TEST_CASE(own_overlay_tombstone)
-{
-    LOCK(::cs_main);
-    CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_tombstone", .memory = true, .wipe = true}};
-    const auto key = PayloadKey(1);
-
-    WritePayload(db, EvoDbIdentity::NORMAL, 1);
-    BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::NORMAL));
-
-    {
-        auto tx = db.BeginTransaction(EvoDbIdentity::NORMAL);
-        db.Erase(key);
-        tx->Commit();
-    }
-    {
-        auto tx = db.BeginTransaction(EvoDbIdentity::NORMAL);
-        Payload value;
-        BOOST_CHECK(!db.Read(key, value));
-    }
-    {
-        auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        Payload value;
-        BOOST_REQUIRE(db.Read(key, value));
-        BOOST_CHECK(value == PayloadFor(1));
-    }
-}
-
-BOOST_AUTO_TEST_CASE(transaction_less_access_uses_default_identity)
-{
-    LOCK(::cs_main);
-    CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_default_identity", .memory = true, .wipe = true}};
-    const auto key = PayloadKey(7);
-
-    // Committed to the SNAPSHOT overlay but not yet flushed to disk.
-    WritePayload(db, EvoDbIdentity::SNAPSHOT, 7);
-
-    // Transaction-less reads default to NORMAL and must not see it.
-    Payload value;
-    BOOST_CHECK(!db.Read(key, value));
-    BOOST_CHECK(!db.Exists(key));
-
-    // Once the snapshot chainstate is active, transaction-less consumers
-    // resolve against the SNAPSHOT overlay.
-    db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
-    BOOST_REQUIRE(db.Read(key, value));
-    BOOST_CHECK(value == PayloadFor(7));
-    BOOST_CHECK(db.Exists(key));
-
-    // Transaction-less writes land in the default identity's overlay and stay
-    // invisible to the other identity.
-    const auto key2 = PayloadKey(8);
-    db.Write(key2, PayloadFor(8));
-    db.SetDefaultIdentity(EvoDbIdentity::NORMAL);
-    Payload value2;
-    BOOST_CHECK(!db.Read(key2, value2));
-    {
-        auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        BOOST_REQUIRE(db.Read(key2, value2));
-        BOOST_CHECK(value2 == PayloadFor(8));
-    }
-}
-
-BOOST_AUTO_TEST_CASE(write_derived_verifies_other_unflushed_overlay)
-{
-    LOCK(::cs_main);
-    const fs::path path = m_args.GetDataDirBase() / "evodb_derived_overlay";
-    const auto key = PayloadKey(2);
-    const auto payload = PayloadFor(2);
-    Payload mismatch = payload;
-    mismatch.push_back(0xff);
-
-    {
-        CEvoDB db{util::DbWrapperParams{.path = path, .memory = false, .wipe = true}};
-        {
-            auto tx = db.BeginTransaction(EvoDbIdentity::NORMAL);
-            BOOST_REQUIRE(db.WriteDerived(key, payload));
-            tx->Commit();
-        }
-        {
-            auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
-            BOOST_CHECK(!db.WriteDerived(key, mismatch));
-            BOOST_REQUIRE(db.WriteDerived(key, payload));
-            tx->Commit();
-        }
-        BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
-        // Destroying db drops NORMAL's unflushed context. The reopened value
-        // therefore proves SNAPSHOT's identical overlap did not suppress its write.
-    }
-
-    CEvoDB reloaded{util::DbWrapperParams{.path = path, .memory = false, .wipe = false}};
-    Payload value;
-    BOOST_REQUIRE(reloaded.Read(key, value));
-    BOOST_CHECK(value == payload);
-}
-
 BOOST_AUTO_TEST_CASE(write_derived_rejects_disk_mismatch)
 {
     LOCK(::cs_main);
     CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_derived_mismatch", .memory = true, .wipe = true}};
     const auto key = PayloadKey(3);
 
-    WritePayload(db, EvoDbIdentity::NORMAL, 3);
-    BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::NORMAL));
+    WritePayload(db, 3);
+    BOOST_REQUIRE(db.CommitRootTransaction());
 
-    auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
+    auto tx = db.BeginTransaction();
+    BOOST_CHECK(db.WriteDerived(key, PayloadFor(3)));
     Payload mismatch = PayloadFor(3);
     mismatch.push_back(0xff);
     BOOST_CHECK(!db.WriteDerived(key, mismatch));
 }
 
-BOOST_AUTO_TEST_CASE(marker_flush_independence)
-{
-    LOCK(::cs_main);
-    const fs::path path = m_args.GetDataDirBase() / "evodb_markers";
-    {
-        CEvoDB db{util::DbWrapperParams{.path = path, .memory = false, .wipe = true}};
-        WriteMarker(db, EvoDbIdentity::NORMAL, BlockHash(10));
-        WriteMarker(db, EvoDbIdentity::SNAPSHOT, BlockHash(100));
-        BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::NORMAL));
-        BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
-
-        WriteMarker(db, EvoDbIdentity::NORMAL, BlockHash(11));
-        WriteMarker(db, EvoDbIdentity::SNAPSHOT, BlockHash(101));
-        BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::NORMAL));
-    }
-    {
-        CEvoDB db{util::DbWrapperParams{.path = path, .memory = false, .wipe = false}};
-        BOOST_CHECK(db.VerifyBestBlock(EvoDbIdentity::NORMAL, BlockHash(11)));
-        BOOST_CHECK(db.VerifyBestBlock(EvoDbIdentity::SNAPSHOT, BlockHash(100)));
-
-        WriteMarker(db, EvoDbIdentity::NORMAL, BlockHash(12));
-        WriteMarker(db, EvoDbIdentity::SNAPSHOT, BlockHash(102));
-        BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
-    }
-    {
-        CEvoDB db{util::DbWrapperParams{.path = path, .memory = false, .wipe = false}};
-        BOOST_CHECK(db.VerifyBestBlock(EvoDbIdentity::NORMAL, BlockHash(11)));
-        BOOST_CHECK(db.VerifyBestBlock(EvoDbIdentity::SNAPSHOT, BlockHash(102)));
-    }
-}
-
-BOOST_AUTO_TEST_CASE(normal_marker_preserves_legacy_key_bytes)
-{
-    LOCK(::cs_main);
-    CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_legacy_key", .memory = true, .wipe = true}};
-    WriteMarker(db, EvoDbIdentity::NORMAL, BlockHash(20));
-    BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::NORMAL));
-
-    DataStream expected{};
-    expected << EVODB_BEST_BLOCK;
-    std::unique_ptr<CDBIterator> it{db.GetRawDB().NewIterator()};
-    it->SeekToFirst();
-    BOOST_REQUIRE(it->Valid());
-    const DataStream actual = it->GetKey();
-    BOOST_CHECK_EQUAL_COLLECTIONS(actual.begin(), actual.end(), expected.begin(), expected.end());
-    it->Next();
-    BOOST_CHECK(!it->Valid());
-}
-
-BOOST_AUTO_TEST_CASE(open_transaction_does_not_capture_other_threads)
+BOOST_AUTO_TEST_CASE(open_transaction_belongs_to_its_thread)
 {
     LOCK(::cs_main);
     CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_tx_thread", .memory = true, .wipe = true}};
-    db.SetDefaultIdentity(EvoDbIdentity::SNAPSHOT);
-    WritePayload(db, EvoDbIdentity::SNAPSHOT, 30);
 
-    // A transaction is one validation execution context, not a process-wide
-    // mode: while the background chainstate holds a NORMAL transaction open,
-    // concurrent transaction-less readers must still see the active snapshot's
-    // overlay.
-    auto tx = db.BeginTransaction(EvoDbIdentity::NORMAL);
-    Payload same_thread;
-    BOOST_CHECK(!db.Read(PayloadKey(30), same_thread));
-
-    Payload other_thread;
-    bool other_thread_read{false};
-    std::thread reader{[&] { other_thread_read = db.Read(PayloadKey(30), other_thread); }};
+    auto tx = db.BeginTransaction();
+    BOOST_CHECK(db.HasActiveTransaction());
+    bool other_thread_has_transaction{true};
+    std::thread reader{[&] { other_thread_has_transaction = db.HasActiveTransaction(); }};
     reader.join();
+    BOOST_CHECK(!other_thread_has_transaction);
     tx->Commit();
-
-    BOOST_REQUIRE(other_thread_read);
-    BOOST_CHECK(other_thread == PayloadFor(30));
+    BOOST_CHECK(!db.HasActiveTransaction());
 }
 
-BOOST_AUTO_TEST_CASE(snapshot_markers_can_be_discarded)
+BOOST_AUTO_TEST_CASE(merge_snapshot_and_finish_promotion)
 {
     LOCK(::cs_main);
-    const fs::path path = m_args.GetDataDirBase() / "evodb_marker_rollback";
-    {
-        CEvoDB db{util::DbWrapperParams{.path = path, .memory = false, .wipe = true}};
-        WriteMarker(db, EvoDbIdentity::SNAPSHOT, BlockHash(40));
-        {
-            auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
-            db.WriteSnapshotBaseMNListHash(BlockHash(4));
-            db.WriteBackgroundMNListHash(BlockHash(40), BlockHash(4));
-            db.WriteDualChainstateMarker();
-            tx->Commit();
-        }
-        BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
-        BOOST_REQUIRE(db.HasDualChainstateMarker());
+    CEvoDB background{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_background", .memory = true, .wipe = true}};
+    CEvoDB snapshot{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_snapshot", .memory = true, .wipe = true}};
 
-        // Abandoning snapshot activation after the markers were committed must
-        // leave no trace: a stale dual-chainstate marker breaks legacy
-        // bootstrapping and a stale best-block marker would revive a future
-        // snapshot directory.
-        {
-            auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
-            db.EraseSnapshotMarkers();
-            tx->Commit();
-        }
-        BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
+    // The background chainstate validated up to the base at height 10, the
+    // snapshot chainstate connected blocks 11 and 12 on top of it.
+    WritePayload(background, 9);
+    WritePayload(background, 10);
+    WriteBestBlock(background, BlockHash(10));
+    BOOST_REQUIRE(background.CommitRootTransaction());
+    WritePayload(snapshot, 10);
+    WritePayload(snapshot, 11);
+    WritePayload(snapshot, 12);
+    WriteBestBlock(snapshot, BlockHash(12));
+    BOOST_REQUIRE(snapshot.CommitRootTransaction());
+
+    BOOST_CHECK(!background.ReadPendingPromotion());
+    // A merge interrupted before the coins directories were swapped runs again.
+    for (int i = 0; i < 2; ++i) {
+        BOOST_REQUIRE(background.MergeSnapshot(snapshot, BlockHash(12)));
+        BOOST_CHECK(background.ReadPendingPromotion() == BlockHash(12));
+        // Until the promotion finishes, the best block is still the base.
+        BOOST_CHECK(background.VerifyBestBlock(BlockHash(10)));
     }
-    CEvoDB reopened{util::DbWrapperParams{.path = path, .memory = false, .wipe = false}};
-    uint256 hash;
-    uint256 hash2;
-    BOOST_CHECK(!reopened.ReadBestBlock(EvoDbIdentity::SNAPSHOT, hash));
-    BOOST_CHECK(!reopened.ReadSnapshotBaseMNListHash(hash));
-    BOOST_CHECK(!reopened.ReadBackgroundMNListHash(hash, hash2));
-    BOOST_CHECK(!reopened.HasDualChainstateMarker());
-}
-
-BOOST_AUTO_TEST_CASE(snapshot_marker_promotion_and_discard)
-{
-    LOCK(::cs_main);
-    CEvoDB db{util::DbWrapperParams{.path = m_args.GetDataDirBase() / "evodb_promotion", .memory = true, .wipe = true}};
-    const uint256 normal_tip = BlockHash(30);
-    const uint256 snapshot_tip = BlockHash(300);
-    const uint256 mn_list_hash = BlockHash(3);
-
-    WriteMarker(db, EvoDbIdentity::NORMAL, normal_tip);
-    {
-        auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        db.WriteBestBlock(EvoDbIdentity::SNAPSHOT, snapshot_tip);
-        db.WriteSnapshotBaseMNListHash(mn_list_hash);
-        db.WriteDualChainstateMarker();
-        tx->Commit();
+    for (const uint32_t height : {9, 10, 11, 12}) {
+        Payload value;
+        BOOST_REQUIRE(background.Read(PayloadKey(height), value));
+        BOOST_CHECK(value == PayloadFor(height));
     }
-    BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::NORMAL));
-    BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
 
-    BOOST_REQUIRE(db.PromoteSnapshotMarkers(snapshot_tip));
-    // Promotion is idempotent across a restart after the synced batch lands.
-    BOOST_REQUIRE(db.PromoteSnapshotMarkers(snapshot_tip));
-    BOOST_CHECK(db.VerifyBestBlock(EvoDbIdentity::NORMAL, snapshot_tip));
-    uint256 value;
-    BOOST_CHECK(!db.ReadBestBlock(EvoDbIdentity::SNAPSHOT, value));
-    BOOST_CHECK(!db.ReadSnapshotBaseMNListHash(value));
-    BOOST_CHECK(!db.HasDualChainstateMarker());
-
-    WriteMarker(db, EvoDbIdentity::SNAPSHOT, BlockHash(301));
-    {
-        auto tx = db.BeginTransaction(EvoDbIdentity::SNAPSHOT);
-        db.WriteSnapshotBaseMNListHash(BlockHash(4));
-        db.WriteDualChainstateMarker();
-        tx->Commit();
-    }
-    BOOST_REQUIRE(db.CommitRootTransaction(EvoDbIdentity::SNAPSHOT));
-    BOOST_REQUIRE(db.DiscardSnapshotMarkers());
-    // Discard is likewise safe to retry.
-    BOOST_REQUIRE(db.DiscardSnapshotMarkers());
-    BOOST_CHECK(db.VerifyBestBlock(EvoDbIdentity::NORMAL, snapshot_tip));
-    BOOST_CHECK(!db.ReadBestBlock(EvoDbIdentity::SNAPSHOT, value));
-    BOOST_CHECK(!db.ReadSnapshotBaseMNListHash(value));
-    BOOST_CHECK(!db.HasDualChainstateMarker());
+    BOOST_REQUIRE(background.FinishPromotion(BlockHash(12)));
+    BOOST_CHECK(!background.ReadPendingPromotion());
+    BOOST_CHECK(background.VerifyBestBlock(BlockHash(12)));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
