@@ -149,10 +149,10 @@ class AssumeutxoTest(BitcoinTestFramework):
             with self.nodes[0].assert_debug_log([log_msg]):
                 self.nodes[0].assert_start_raises_init_error(expected_msg=error_msg, match=ErrorMatch.PARTIAL_REGEX)
 
-        # The node has no EvoDB state for that snapshot either, which startup
+        # The node has no Evo state for that snapshot either, which startup
         # reports first, with the prompt to reindex.
-        expected_error_msg = "Snapshot chainstate EvoDB marker is missing. Reindex is required."
-        error_details = "snapshot EvoDB marker is missing for base block"
+        expected_error_msg = "Snapshot chainstate Evo state is missing. Reindex is required."
+        error_details = "snapshot Evo state is missing for base block"
         expected_error(log_msg=error_details, error_msg=expected_error_msg)
 
         # resurrect node again
