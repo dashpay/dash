@@ -2029,6 +2029,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                                "without -masternodeblsprivkey until the snapshot has been validated and a restart has "
                                "promoted it."));
         }
+        if (args.GetBoolArg("-watchquorums", llmq::DEFAULT_WATCH_QUORUMS)) {
+            return InitError(_("An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run "
+                               "on. Restart without -watchquorums until the snapshot has been validated and a restart "
+                               "has promoted it."));
+        }
     }
 
     node.notifications = std::make_unique<KernelNotifications>(node.exit_status);
@@ -2261,7 +2266,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     assert(!node.govman);
     node.govman = std::make_unique<CGovernanceManager>(args.GetDataDirNet(), *node.mn_metaman, *node.chainman,
-                                                       *node.sbman, *chainman.ActiveEvo().dmnman, *node.mn_sync,
+                                                       *node.sbman, *node.mn_sync,
                                                        node.gov_collateral_index.get());
 
     // ********************************************************* Step 7c: Setup masternode mode or watch-only mode
@@ -2294,7 +2299,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 #ifdef ENABLE_WALLET
     if (!node.active_ctx) {
         // Only constructed in wallet-enabled builds; stays null otherwise, must check before use
-        node.cj_walletman = CJWalletManager::make(chainman, *chainman.ActiveEvo().dmnman, *node.mn_metaman, *node.mempool, *node.mn_sync,
+        node.cj_walletman = CJWalletManager::make(chainman, *node.mn_metaman, *node.mempool, *node.mn_sync,
                                                   *node.isman, !peerman_opts.ignore_incoming_txs);
     }
 #endif
@@ -2308,21 +2313,20 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     RegisterValidationInterface(node.peerman.get());
 
     node.ds_notification_interface = std::make_unique<CDSNotificationInterface>(
-        *node.connman, *node.dstxman, *node.mn_sync, *node.govman, chainman, *chainman.ActiveEvo().dmnman
+        *node.connman, *node.dstxman, *node.mn_sync, *node.govman, chainman
     );
     RegisterValidationInterface(node.ds_notification_interface.get());
 
     // ********************************************************* Step 7d: Setup other Dash services
 
-    node.peerman->AddExtraHandler(std::make_unique<NetInstantSend>(node.peerman.get(), *node.isman, node.active_ctx ? node.active_ctx->is_signer.get() : nullptr, *node.llmq_ctx->sigman, *chainman.ActiveEvo().qman, *node.chainlocks, chainman, *node.mempool, *node.mn_sync));
+    node.peerman->AddExtraHandler(std::make_unique<NetInstantSend>(node.peerman.get(), *node.isman, node.active_ctx ? node.active_ctx->is_signer.get() : nullptr, *node.llmq_ctx->sigman, *node.chainlocks, chainman, *node.mempool, *node.mn_sync));
     node.peerman->AddExtraHandler(std::make_unique<llmq::NetSigning>(node.peerman.get(), *node.llmq_ctx->sigman, node.active_ctx ? node.active_ctx->shareman.get() : nullptr, *node.sporkman));
 
     {
         llmq::QuorumRole* quorum_role = node.active_ctx ? static_cast<llmq::QuorumRole*>(node.active_ctx.get())
                                                         : static_cast<llmq::QuorumRole*>(node.observer_ctx.get());
         auto net_quorum = std::make_unique<llmq::NetQuorum>(
-            node.peerman.get(), *node.llmq_ctx->bls_worker, *node.connman, *chainman.ActiveEvo().dmnman,
-            *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman, chainman,
+            node.peerman.get(), *node.llmq_ctx->bls_worker, *node.connman, chainman,
             *node.mn_sync, *node.sporkman, quorum_role,
             node.active_ctx ? node.active_ctx->nodeman.get() : nullptr,
             llmq::DEFAULT_WORKER_COUNT, sync_map, quorums_recovery);
@@ -2473,7 +2477,9 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     node.clhandler->Start();
 
     node.scheduler->scheduleEvery(std::bind(&CNetFulfilledRequestManager::DoMaintenance, std::ref(*node.netfulfilledman)), std::chrono::minutes{1});
-    node.scheduler->scheduleEvery(std::bind(&CMasternodeUtils::DoMaintenance, std::ref(*node.connman), std::ref(*chainman.ActiveEvo().dmnman), std::ref(*node.mn_sync), node.cj_walletman.get()), std::chrono::minutes{1});
+    node.scheduler->scheduleEvery([&node, &chainman] {
+        CMasternodeUtils::DoMaintenance(*node.connman, *chainman.ActiveEvo().dmnman, *node.mn_sync, node.cj_walletman.get());
+    }, std::chrono::minutes{1});
     node.peerman->ScheduleHandlers(*node.scheduler);
 
     if (node.active_ctx) {
@@ -2913,7 +2919,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     connOptions.m_i2p_accept_incoming = args.GetBoolArg("-i2pacceptincoming", DEFAULT_I2P_ACCEPT_INCOMING);
 
-    if (!node.connman->Start(*chainman.ActiveEvo().dmnman, *node.mn_metaman, *node.mn_sync, *node.scheduler, connOptions)) {
+    if (!node.connman->Start([&chainman] { return chainman.ActiveEvo().dmnman->GetListAtChainTip(); }, *node.mn_metaman, *node.mn_sync, *node.scheduler, connOptions)) {
         return false;
     }
 

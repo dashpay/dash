@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <consensus/params.h>
 #include <cxxtimer.hpp>
+#include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
@@ -147,10 +148,11 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
             pindex_start = llmq::SelectQuorumForSigningStartBlock(active_chain, sign_height, signOffset);
         }
         // For RegTest non-rotating quorum cycleHash has directly quorum hash
+        const llmq::CQuorumManager& qman{*m_chainman.ActiveEvo().qman};
         llmq::CQuorumCPtr quorum;
         try {
-            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, m_qman, id, pindex_start)
-                                             : m_qman.GetQuorum(llmq_params.type, islock->cycleHash);
+            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, qman, id, pindex_start)
+                                             : qman.GetQuorum(llmq_params.type, islock->cycleHash);
         } catch (const evo::LocalStateError& e) {
             // A snapshot chainstate lacks the quorums of a cycle far below its base: that says nothing about
             // the lock or the peer, so the lock is dropped without a score.

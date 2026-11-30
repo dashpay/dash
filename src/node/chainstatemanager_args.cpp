@@ -52,7 +52,7 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& args, Chains
 
     if (auto value{args.GetIntArg("-maxtipage")}) opts.max_tip_age = std::chrono::seconds{*value};
 
-    opts.masternode = args.IsArgSet("-masternodeblsprivkey");
+    opts.masternode = args.IsArgSet("-masternodeblsprivkey") || args.GetBoolArg("-watchquorums", llmq::DEFAULT_WATCH_QUORUMS);
     opts.legacy_indexes = LegacyIndexesEnabled(args);
 
     ReadDatabaseArgs(args, opts.block_tree_db);

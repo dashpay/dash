@@ -544,6 +544,9 @@ class AssumeutxoDashTest(DashTestFramework):
         base = dump["base_height"]
         self.submit_blocks(importer, base + 1, base + 3)
         self.wait_until(lambda: self.chainstates(importer)[-1]["blocks"] == base + 3)
+        self.log.info("Without a restart, the masternode list at the tip follows the snapshot chain")
+        importer.syncwithvalidationinterfacequeue()
+        assert_equal(max(importer.masternodelist("lastpaidblock").values()), base + 3)
         node = self.nodes[0]
         # A child of a transaction mined above the base is valid only on the
         # snapshot chain.

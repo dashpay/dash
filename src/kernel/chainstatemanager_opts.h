@@ -55,7 +55,9 @@ struct ChainstateManagerOpts {
     Notifications& notifications;
     //! Number of script check worker threads. Zero means no parallel verification.
     int worker_threads_num{0};
-    //! Dash: the node runs as a masternode. It does not load UTXO snapshots.
+    //! Dash: the node runs as a masternode or watches quorums. Its masternode
+    //! services stay bound to the Evo state of the chainstate active at
+    //! startup, so it does not load UTXO snapshots.
     bool masternode{false};
     //! Dash: the node keeps the -addressindex, -spentindex or -timestampindex
     //! index, which is not supported with a snapshot chainstate. It does not
