@@ -1632,12 +1632,21 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
 {
     PinTip();
     const fs::path path{DumpEvoSnapshot()};
+    // A chainstate numbers the masternodes as their registrations come, the
+    // snapshot its own way.
+    const auto internal_ids = [](const CDeterministicMNList& list) {
+        std::map<uint256, uint64_t> ids;
+        list.ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) { ids.emplace(dmn.proTxHash, dmn.GetInternalId()); });
+        return ids;
+    };
+    const auto validated_ids{WITH_LOCK(::cs_main, return internal_ids(m_node.chainman->ActiveEvo().dmnman->GetListForBlock(m_node.chainman->ActiveTip())))};
     ForgetChainstate();
     ChainstateManager& chainman{*m_node.chainman};
     BOOST_REQUIRE(LoadEvoSnapshot(path));
     Chainstate& snapshot_chainstate{chainman.ActiveChainstate()};
     {
         LOCK(::cs_main);
+        BOOST_REQUIRE(internal_ids(snapshot_chainstate.Evo().dmnman->GetListForBlock(chainman.ActiveTip())) != validated_ids);
         BOOST_CHECK_EQUAL(snapshot_chainstate.Evo().dmnman->GetListForBlock(chainman.ActiveTip()).GetCounts().total(),
                           MN_COUNT);
         BOOST_CHECK_EQUAL(BackgroundChainstate(chainman).m_chain.Height(), 0);
@@ -1665,8 +1674,10 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
         LOCK(::cs_main);
         BOOST_CHECK(!restarted.IsSnapshotActive());
         BOOST_CHECK_EQUAL(restarted.ActiveTip()->GetBlockHash(), snapshot_tip);
-        BOOST_CHECK_EQUAL(restarted.ActiveEvo().dmnman->GetListForBlock(restarted.ActiveTip()).GetCounts().total(),
-                          MN_COUNT);
+        // Promotion carried the snapshot's lists over into the validated numbering.
+        for (const int height : {BASE_HEIGHT, BASE_HEIGHT + 30}) {
+            BOOST_CHECK(internal_ids(restarted.ActiveEvo().dmnman->GetListForBlock(restarted.ActiveChain()[height])) == validated_ids);
+        }
     }
     MineTo(BASE_HEIGHT + 40);
 }

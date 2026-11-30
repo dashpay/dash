@@ -7728,7 +7728,16 @@ bool ChainstateManager::ValidatedSnapshotCleanup()
     // directory has replaced the background one. The promotion stays pending
     // until LoadChainstate() finds the renames done.
     const uint256 snapshot_tip = m_snapshot_chainstate->CoinsTip().GetBestBlock();
-    if (!m_ibd_chainstate->m_evoDb.MergeSnapshot(m_snapshot_chainstate->m_evoDb, snapshot_tip)) {
+    // The snapshot chainstate numbered its masternodes as the snapshot did.
+    const CBlockIndex* base{Assert(m_snapshot_chainstate->SnapshotBase())};
+    bool merged{false};
+    try {
+        merged = m_snapshot_chainstate->Evo().dmnman->AdoptNumbering(m_blockman, m_ibd_chainstate->Evo().dmnman->GetListForBlock(base)) &&
+                 m_ibd_chainstate->m_evoDb.MergeSnapshot(m_snapshot_chainstate->m_evoDb, snapshot_tip);
+    } catch (const std::exception& e) {
+        LogPrintf("[snapshot] cannot read the masternode list at the snapshot base: %s\n", e.what());
+    }
+    if (!merged) {
         LogPrintf("[snapshot] failed to merge the snapshot chainstate's Evo state\n");
         return false;
     }
