@@ -7,6 +7,7 @@
 
 #include <coinjoin/coinjoin.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/mnauth.h>
 #include <governance/governance.h>
 #include <instantsend/instantsend.h>
@@ -15,14 +16,12 @@
 
 
 CDSNotificationInterface::CDSNotificationInterface(CConnman& connman, CDSTXManager& dstxman, CMasternodeSync& mn_sync,
-                                                   CGovernanceManager& govman, const ChainstateManager& chainman,
-                                                   CDeterministicMNManager& dmnman) :
+                                                   CGovernanceManager& govman, const ChainstateManager& chainman) :
     m_connman{connman},
     m_dstxman{dstxman},
     m_mn_sync{mn_sync},
     m_govman{govman},
-    m_chainman{chainman},
-    m_dmnman{dmnman}
+    m_chainman{chainman}
 {
 }
 
@@ -54,7 +53,7 @@ void CDSNotificationInterface::SynchronousUpdatedBlockTip(const CBlockIndex *pin
     if (pindexNew == pindexFork) // blocks were disconnected without any new ones
         return;
 
-    m_dmnman.UpdatedBlockTip(pindexNew);
+    m_chainman.ActiveEvo().dmnman->UpdatedBlockTip(pindexNew);
 }
 
 void CDSNotificationInterface::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload)

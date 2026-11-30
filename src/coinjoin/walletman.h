@@ -20,7 +20,6 @@ class CCoinJoinClientManager;
 class CCoinJoinQueue;
 class CConnman;
 class DataStream;
-class CDeterministicMNManager;
 class ChainstateManager;
 class CMasternodeMetaMan;
 class CMasternodeSync;
@@ -37,7 +36,7 @@ class CWallet;
 class CJWalletManager : public CValidationInterface
 {
 public:
-    static std::unique_ptr<CJWalletManager> make(ChainstateManager& chainman, CDeterministicMNManager& dmnman,
+    static std::unique_ptr<CJWalletManager> make(ChainstateManager& chainman,
                                                  CMasternodeMetaMan& mn_metaman, CTxMemPool& mempool,
                                                  const CMasternodeSync& mn_sync, const llmq::CInstantSendManager& isman,
                                                  bool relay_txes);

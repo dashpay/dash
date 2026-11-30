@@ -28,6 +28,7 @@ FINAL_HEIGHT = 399
 PRUNE_REFUSAL = "An assumeutxo snapshot chainstate is in use, which pruning would break."
 INDEX_REFUSAL = "An assumeutxo snapshot chainstate is in use, which -addressindex, -spentindex and -timestampindex do not support"
 MASTERNODE_REFUSAL = "An assumeutxo snapshot chainstate is in use, which a masternode cannot run on."
+WATCH_REFUSAL = "An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on."
 
 
 class AssumeutxoRefusalsTest(BitcoinTestFramework):
@@ -72,7 +73,8 @@ class AssumeutxoRefusalsTest(BitcoinTestFramework):
             (["-addressindex"], "-addressindex, -spentindex or -timestampindex is enabled"),
             (["-spentindex"], "-addressindex, -spentindex or -timestampindex is enabled"),
             (["-timestampindex"], "-addressindex, -spentindex or -timestampindex is enabled"),
-            (self.masternode_args, "the node is a masternode"),
+            (self.masternode_args, "the node is a masternode or watches quorums"),
+            (["-watchquorums"], "the node is a masternode or watches quorums"),
         ]:
             self.log.info(f"A node with {' '.join(extra_args)} refuses to load a snapshot")
             self.restart_node(1, extra_args=extra_args + self.pin)
@@ -128,6 +130,7 @@ class AssumeutxoRefusalsTest(BitcoinTestFramework):
             (["-spentindex"], INDEX_REFUSAL),
             (["-timestampindex"], INDEX_REFUSAL),
             (self.masternode_args, MASTERNODE_REFUSAL),
+            (["-watchquorums"], WATCH_REFUSAL),
         ]:
             n1.assert_start_raises_init_error(extra_args=extra_args + self.pin, expected_msg=f"Error: {error}", match=ErrorMatch.PARTIAL_REGEX)
         assert self.snapshot_dir().exists()

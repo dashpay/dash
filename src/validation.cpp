@@ -6557,7 +6557,7 @@ std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CB
     AssertLockHeld(::cs_main);
     // Neither chainstate can keep the blocks it needs while the node prunes.
     if (m_blockman.IsPruneMode()) return "pruning is enabled";
-    if (m_options.masternode) return "the node is a masternode";
+    if (m_options.masternode) return "the node is a masternode or watches quorums";
     if (m_options.legacy_indexes) return "-addressindex, -spentindex or -timestampindex is enabled";
     // Also a snapshot chainstate that was rejected in this run.
     if (m_snapshot_chainstate) return "a snapshot chainstate already exists";

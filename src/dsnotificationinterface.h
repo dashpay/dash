@@ -9,7 +9,6 @@
 
 class CConnman;
 class CDSTXManager;
-class CDeterministicMNManager;
 class CGovernanceManager;
 class ChainstateManager;
 class CMasternodeSync;
@@ -21,8 +20,7 @@ public:
     CDSNotificationInterface(const CDSNotificationInterface&) = delete;
     CDSNotificationInterface& operator=(const CDSNotificationInterface&) = delete;
     explicit CDSNotificationInterface(CConnman& connman, CDSTXManager& dstxman, CMasternodeSync& mn_sync,
-                                      CGovernanceManager& govman, const ChainstateManager& chainman,
-                                      CDeterministicMNManager& dmnman);
+                                      CGovernanceManager& govman, const ChainstateManager& chainman);
     virtual ~CDSNotificationInterface();
 
     // CValidationInterface
@@ -47,7 +45,6 @@ private:
     CMasternodeSync& m_mn_sync;
     CGovernanceManager& m_govman;
     const ChainstateManager& m_chainman;
-    CDeterministicMNManager& m_dmnman;
 };
 
 #endif // BITCOIN_DSNOTIFICATIONINTERFACE_H
