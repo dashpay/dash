@@ -2955,7 +2955,7 @@ bool CConnman::MaybePickPreferredNetwork(std::optional<Network>& network)
     return false;
 }
 
-void CConnman::ThreadOpenConnections(const std::vector<std::string> connect, CDeterministicMNManager& dmnman)
+void CConnman::ThreadOpenConnections(const std::vector<std::string> connect, const std::function<CDeterministicMNList()>& tip_mn_list)
 {
     AssertLockNotHeld(m_unused_i2p_sessions_mutex);
     AssertLockNotHeld(m_reconnections_mutex);
@@ -3190,7 +3190,7 @@ void CConnman::ThreadOpenConnections(const std::vector<std::string> connect, CDe
 
         addrman.ResolveCollisions();
 
-        auto mnList = dmnman.GetListAtChainTip();
+        auto mnList = tip_mn_list();
 
         const auto current_time{NodeClock::now()};
         int nTries = 0;
@@ -3435,7 +3435,7 @@ void CConnman::ThreadOpenAddedConnections()
     }
 }
 
-void CConnman::ThreadOpenMasternodeConnections(CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_metaman,
+void CConnman::ThreadOpenMasternodeConnections(const std::function<CDeterministicMNList()>& tip_mn_list, CMasternodeMetaMan& mn_metaman,
                                                CMasternodeSync& mn_sync)
 {
     // Connecting to specific addresses, no masternode connections available
@@ -3467,7 +3467,7 @@ void CConnman::ThreadOpenMasternodeConnections(CDeterministicMNManager& dmnman, 
             }
         });
 
-        auto mnList = dmnman.GetListAtChainTip();
+        auto mnList = tip_mn_list();
 
         if (interruptNet)
             return;
@@ -4002,7 +4002,7 @@ bool CConnman::InitBinds(const Options& options)
     return true;
 }
 
-bool CConnman::Start(CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_metaman, CMasternodeSync& mn_sync,
+bool CConnman::Start(std::function<CDeterministicMNList()> tip_mn_list, CMasternodeMetaMan& mn_metaman, CMasternodeSync& mn_sync,
                      CScheduler& scheduler, const Options& connOptions)
 {
     AssertLockNotHeld(m_total_bytes_sent_mutex);
@@ -4103,12 +4103,12 @@ bool CConnman::Start(CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_met
     if (connOptions.m_use_addrman_outgoing || !connOptions.m_specified_outgoing.empty()) {
         threadOpenConnections = std::thread(
             &util::TraceThread, "opencon",
-            [this, connect = connOptions.m_specified_outgoing, &dmnman] { ThreadOpenConnections(connect, dmnman); });
+            [this, connect = connOptions.m_specified_outgoing, tip_mn_list] { ThreadOpenConnections(connect, tip_mn_list); });
     }
 
     if (m_masternode_connections) {
-        threadOpenMasternodeConnections = std::thread(&util::TraceThread, "mncon", [this, &dmnman, &mn_metaman, &mn_sync] {
-            ThreadOpenMasternodeConnections(dmnman, mn_metaman, mn_sync);
+        threadOpenMasternodeConnections = std::thread(&util::TraceThread, "mncon", [this, tip_mn_list, &mn_metaman, &mn_sync] {
+            ThreadOpenMasternodeConnections(tip_mn_list, mn_metaman, mn_sync);
         });
     }
 

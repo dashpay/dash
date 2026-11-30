@@ -6592,10 +6592,10 @@ std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CB
     // against the validated chainstate, which reads the base block. A pruned
     // node can have deleted it by then, and the snapshot is never promoted.
     if (m_blockman.IsPruneMode()) return "pruning is enabled";
-    // A masternode's duties run on the masternode list and quorums of the
-    // active chainstate, which an unvalidated snapshot chainstate takes from
-    // the snapshot instead of deriving them.
-    if (m_options.masternode) return "the node is a masternode";
+    // A masternode's duties, and a node watching quorums, run on the masternode
+    // list and quorums of the active chainstate, which an unvalidated snapshot
+    // chainstate takes from the snapshot instead of deriving them.
+    if (m_options.masternode) return "the node is a masternode or watches quorums";
     // A snapshot chainstate rejected in this run stays until the next restart.
     if (m_snapshot_chainstate) return "a snapshot chainstate already exists";
     const Chainstate& active{*Assert(m_active_chainstate)};

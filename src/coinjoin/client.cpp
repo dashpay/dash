@@ -7,6 +7,7 @@
 #include <coinjoin/options.h>
 #include <common/args.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 #include <util/helpers.h>
@@ -47,11 +48,11 @@ using wallet::CWallet;
 using wallet::ReserveDestination;
 
 CCoinJoinClientManager::CCoinJoinClientManager(const std::shared_ptr<wallet::CWallet>& wallet,
-                                               CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_metaman,
+                                               const ChainstateManager& chainman, CMasternodeMetaMan& mn_metaman,
                                                const CMasternodeSync& mn_sync, const llmq::CInstantSendManager& isman,
                                                CoinJoinQueueManager* queueman) :
     m_wallet{wallet},
-    m_dmnman{dmnman},
+    m_chainman{chainman},
     m_mn_metaman{mn_metaman},
     m_mn_sync{mn_sync},
     m_isman{isman},
@@ -85,11 +86,11 @@ void CCoinJoinClientManager::ProcessMessage(CNode& peer, Chainstate& active_chai
 }
 
 CCoinJoinClientSession::CCoinJoinClientSession(const std::shared_ptr<CWallet>& wallet, CCoinJoinClientManager& clientman,
-                                               CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_metaman,
+                                               const ChainstateManager& chainman, CMasternodeMetaMan& mn_metaman,
                                                const CMasternodeSync& mn_sync, const llmq::CInstantSendManager& isman) :
     m_wallet(wallet),
     m_clientman(clientman),
-    m_dmnman(dmnman),
+    m_chainman(chainman),
     m_mn_metaman(mn_metaman),
     m_mn_sync(mn_sync),
     m_isman{isman}
@@ -1018,7 +1019,7 @@ bool CCoinJoinClientSession::DoAutomaticDenominating(ChainstateManager& chainman
             return false;
         }
 
-        if (m_dmnman.GetListAtChainTip().GetCounts().enabled() == 0 &&
+        if (m_chainman.ActiveEvo().dmnman->GetListAtChainTip().GetCounts().enabled() == 0 &&
             Params().GetChainType() != ChainType::REGTEST) {
             strAutoDenomResult = _("No Masternodes detected.");
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- %s\n", strAutoDenomResult.original);
@@ -1226,7 +1227,7 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
         return false;
     }
 
-    int nMnCountEnabled = m_dmnman.GetListAtChainTip().GetCounts().enabled();
+    int nMnCountEnabled = m_chainman.ActiveEvo().dmnman->GetListAtChainTip().GetCounts().enabled();
 
     // If we've used 90% of the Masternode list then drop the oldest first ~30%
     int nThreshold_high = nMnCountEnabled * 0.9;
@@ -1245,7 +1246,7 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
     AssertLockNotHeld(cs_deqsessions);
     LOCK(cs_deqsessions);
     if (static_cast<int>(deqSessions.size()) < CCoinJoinClientOptions::GetSessions()) {
-        deqSessions.emplace_back(m_wallet, *this, m_dmnman, m_mn_metaman, m_mn_sync, m_isman);
+        deqSessions.emplace_back(m_wallet, *this, m_chainman, m_mn_metaman, m_mn_sync, m_isman);
     }
     for (auto& session : deqSessions) {
         if (!CheckAutomaticBackup()) return false;
@@ -1263,7 +1264,7 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
 
 CDeterministicMNCPtr CCoinJoinClientSession::GetRandomNotUsedMasternode()
 {
-    auto mnList = m_dmnman.GetListAtChainTip();
+    auto mnList = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
 
     size_t nCountEnabled = mnList.GetCounts().enabled();
     size_t nCountNotExcluded{nCountEnabled - m_mn_metaman.GetUsedMasternodesCount()};
@@ -1398,7 +1399,7 @@ bool CCoinJoinClientSession::JoinExistingQueue(CAmount nBalanceNeedsAnonymized, 
         return false;
     }
 
-    const auto mnList = m_dmnman.GetListAtChainTip();
+    const auto mnList = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     const int nWeightedMnCount = mnList.GetCounts().m_valid_weighted;
 
     // Look through the queues and see if anything matches
@@ -1478,7 +1479,7 @@ bool CCoinJoinClientSession::StartNewQueue(CAmount nBalanceNeedsAnonymized, CCon
     if (nBalanceNeedsAnonymized <= 0) return false;
 
     int nTries = 0;
-    const auto mnList = m_dmnman.GetListAtChainTip();
+    const auto mnList = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     const auto mnCounts = mnList.GetCounts();
     const int nMnCount = mnCounts.enabled();
     const int nWeightedMnCount = mnCounts.m_valid_weighted;
@@ -1574,7 +1575,7 @@ bool CCoinJoinClientSession::StartNewQueue(CAmount nBalanceNeedsAnonymized, CCon
     }
 
     int nTries = 0;
-    const auto mnList = m_dmnman.GetListAtChainTip();
+    const auto mnList = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     const auto mnCounts = mnList.GetCounts();
     const int nMnCount = mnCounts.enabled();
     const int nWeightedMnCount = mnCounts.m_valid_weighted;
@@ -1648,7 +1649,7 @@ bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
     if (!pendingDsaRequest) return false;
 
     CService mn_addr;
-    if (auto dmn = m_dmnman.GetListAtChainTip().GetMN(pendingDsaRequest.GetProTxHash())) {
+    if (auto dmn = m_chainman.ActiveEvo().dmnman->GetListAtChainTip().GetMN(pendingDsaRequest.GetProTxHash())) {
         mn_addr = Assert(dmn->pdmnState)->netInfo->GetPrimary();
     } else {
         WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- cannot find address to connect, masternode=%s\n", __func__,

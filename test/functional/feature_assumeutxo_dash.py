@@ -79,7 +79,7 @@ class AssumeutxoDashTest(DashTestFramework):
         assert_equal(rotating["bootstrap_work"], [h + CYCLE])
 
         self.test_masternode_refusals()
-        self.test_prune_refusals()
+        self.test_plain_node_refusals()
         self.test_index_snapshot_node()
 
     def cycle_of(self, height):
@@ -153,7 +153,7 @@ class AssumeutxoDashTest(DashTestFramework):
             node.submitheader(source.getblock(source.getblockhash(height), 0))
         return i
 
-    def test_prune_refusals(self):
+    def test_plain_node_refusals(self):
         prune_args = ["-prune=1", "-fastprune", "-txindex=0"]
         i = self.add_headers_node(prune_args)
         node = self.nodes[i]
@@ -170,6 +170,21 @@ class AssumeutxoDashTest(DashTestFramework):
         node.assert_start_raises_init_error(
             extra_args=[*self.extra_args[0], self.snapshot_pin(), *prune_args],
             expected_msg="Error: An assumeutxo snapshot chainstate is in use, which pruning would break.",
+            match=ErrorMatch.PARTIAL_REGEX)
+        rmtree(snapshot_dir)
+
+        self.log.info("A node watching quorums does not load a snapshot")
+        watch_args = [*self.extra_args[0], self.snapshot_pin(), "-watchquorums"]
+        self.start_node(i, extra_args=watch_args)
+        with node.assert_debug_log([f"[snapshot] refusing to activate snapshot {base_hash}: the node is a masternode or watches quorums"]):
+            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", node.loadtxoutset, self.snapshot["path"])
+
+        self.log.info("A node watching quorums does not start while a snapshot chainstate is in use")
+        self.stop_node(i)
+        snapshot_dir = self.fake_snapshot_chainstate(node)
+        node.assert_start_raises_init_error(
+            extra_args=watch_args,
+            expected_msg="Error: An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on.",
             match=ErrorMatch.PARTIAL_REGEX)
         rmtree(snapshot_dir)
 
@@ -232,7 +247,7 @@ class AssumeutxoDashTest(DashTestFramework):
         self.log.info("A masternode does not load a snapshot")
         self.stop_node(mn.nodeIdx)
         self.start_masternode(mn, [self.snapshot_pin()])
-        with node.assert_debug_log([f"[snapshot] refusing to activate snapshot {base_hash}: the node is a masternode"]):
+        with node.assert_debug_log([f"[snapshot] refusing to activate snapshot {base_hash}: the node is a masternode or watches quorums"]):
             assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", node.loadtxoutset, self.snapshot["path"])
         assert_equal(len(node.getchainstates()["chainstates"]), 1)
 

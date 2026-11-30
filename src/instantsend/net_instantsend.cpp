@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <consensus/params.h>
 #include <cxxtimer.hpp>
+#include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
@@ -115,7 +116,10 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
 {
     auto data = std::make_unique<BatchVerificationData>();
 
-    const CChain& active_chain = *WITH_LOCK(::cs_main, return &m_chainman.ActiveChain());
+    // The start block and the quorum manager come from one chainstate, also if a
+    // snapshot activation switches the active one while the batch is built.
+    const Chainstate& chainstate{*WITH_LOCK(::cs_main, return &m_chainman.ActiveChainstate())};
+    const CChain& active_chain{chainstate.m_chain};
 
     for (const auto& pending : pend) {
         const auto& hash = pending.islock_hash;
@@ -130,7 +134,7 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
 
         auto id = islock->GetRequestId();
 
-        auto cycleHeightOpt = GetBlockHeight(m_is_manager, m_chainman.ActiveChainstate(), islock->cycleHash);
+        auto cycleHeightOpt = GetBlockHeight(m_is_manager, chainstate, islock->cycleHash);
         if (!cycleHeightOpt) {
             data->batchVerifier.badSources.emplace(nodeId);
             continue;
@@ -147,10 +151,11 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
             pindex_start = llmq::SelectQuorumForSigningStartBlock(active_chain, sign_height, signOffset);
         }
         // For RegTest non-rotating quorum cycleHash has directly quorum hash
+        const llmq::CQuorumManager& qman{*chainstate.Evo().qman};
         llmq::CQuorumCPtr quorum;
         try {
-            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, m_qman, id, pindex_start)
-                                             : m_qman.GetQuorum(llmq_params.type, islock->cycleHash);
+            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, qman, id, pindex_start)
+                                             : qman.GetQuorum(llmq_params.type, islock->cycleHash);
         } catch (const evo::LocalStateError& e) {
             // A snapshot chainstate lacks the quorums of a cycle far below its base: that says nothing about
             // the lock or the peer, so the lock is dropped without a score.
