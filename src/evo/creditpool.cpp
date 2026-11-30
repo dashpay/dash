@@ -59,6 +59,46 @@ struct CreditPoolDataPerBlock {
 };
 } // anonymous namespace
 
+static GlobalMutex cache_mutex;
+static Uint256LruHashMap<CreditPoolDataPerBlock>& BlockDataCache() EXCLUSIVE_LOCKS_REQUIRED(cache_mutex)
+{
+    static Uint256LruHashMap<CreditPoolDataPerBlock> cache{static_cast<size_t>(Params().CreditPoolPeriodBlocks()) * 2};
+    return cache;
+}
+
+// it throws exception if anything went wrong
+static std::optional<CreditPoolDataPerBlock> ReadCreditData(const CBlock& block, int height)
+{
+    CreditPoolDataPerBlock blockData;
+
+    if (block.vtx.empty() || block.vtx[0]->vExtraPayload.empty() || !block.vtx[0]->IsSpecialTxVersion()) {
+        LogPrintf("%s: ERROR: empty CbTx for CreditPool at height=%d\n", __func__, height);
+        return std::nullopt;
+    }
+
+
+    if (const auto opt_cbTx = GetTxPayload<CCbTx>(block.vtx[0]->vExtraPayload); opt_cbTx) {
+        blockData.credit_pool = opt_cbTx->creditPoolBalance;
+    } else {
+        LogPrintf("%s: WARNING: No valid CbTx at height=%d\n", __func__, height);
+        return std::nullopt;
+    }
+    for (const CTransactionRef& tx : block.vtx) {
+        if (!tx->IsSpecialTxVersion() || tx->nType != TRANSACTION_ASSET_UNLOCK) continue;
+
+        CAmount unlocked{0};
+        TxValidationState tx_state;
+        uint64_t index{0};
+        if (!GetDataFromUnlockTx(*tx, unlocked, index, tx_state)) {
+            throw std::runtime_error(strprintf("%s: GetDataFromUnlockTx failed: %s", __func__, tx_state.ToString()));
+        }
+        blockData.unlocked += unlocked;
+        blockData.indexes.insert(index);
+    }
+
+    return blockData;
+}
+
 // it throws exception if anything went wrong
 static std::optional<CreditPoolDataPerBlock> GetCreditDataFromBlock(const gsl::not_null<const CBlockIndex*> block_index,
                                                                     const node::BlockManager& blockman,
@@ -70,11 +110,7 @@ static std::optional<CreditPoolDataPerBlock> GetCreditDataFromBlock(const gsl::n
     }
 
     CreditPoolDataPerBlock blockData;
-
-    static Mutex cache_mutex;
-    static Uint256LruHashMap<CreditPoolDataPerBlock> block_data_cache GUARDED_BY(cache_mutex){
-        static_cast<size_t>(Params().CreditPoolPeriodBlocks()) * 2};
-    if (LOCK(cache_mutex); block_data_cache.get(block_index->GetBlockHash(), blockData)) {
+    if (LOCK(cache_mutex); BlockDataCache().get(block_index->GetBlockHash(), blockData)) {
         return blockData;
     }
 
@@ -91,34 +127,23 @@ static std::optional<CreditPoolDataPerBlock> GetCreditDataFromBlock(const gsl::n
         throw BlockDataReadError("failed-getcbforblock-read");
     }
 
-    if (block.vtx.empty() || block.vtx[0]->vExtraPayload.empty() || !block.vtx[0]->IsSpecialTxVersion()) {
-        LogPrintf("%s: ERROR: empty CbTx for CreditPool at height=%d\n", __func__, block_index->nHeight);
-        return std::nullopt;
+    const std::optional<CreditPoolDataPerBlock> opt_block_data{ReadCreditData(block, block_index->nHeight)};
+    if (opt_block_data) {
+        LOCK(cache_mutex);
+        BlockDataCache().insert(block_index->GetBlockHash(), *opt_block_data);
     }
+    return opt_block_data;
+}
 
-
-    if (const auto opt_cbTx = GetTxPayload<CCbTx>(block.vtx[0]->vExtraPayload); opt_cbTx) {
-        blockData.credit_pool = opt_cbTx->creditPoolBalance;
-    } else {
-        LogPrintf("%s: WARNING: No valid CbTx at height=%d\n", __func__, block_index->nHeight);
-        return std::nullopt;
+void CCreditPoolManager::CacheBlockData(const CBlock& block, const gsl::not_null<const CBlockIndex*> block_index)
+{
+    if (!DeploymentActiveAt(*block_index, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
+        return;
     }
-    for (const CTransactionRef& tx : block.vtx) {
-        if (!tx->IsSpecialTxVersion() || tx->nType != TRANSACTION_ASSET_UNLOCK) continue;
-
-        CAmount unlocked{0};
-        TxValidationState tx_state;
-        uint64_t index{0};
-        if (!GetDataFromUnlockTx(*tx, unlocked, index, tx_state)) {
-            throw std::runtime_error(strprintf("%s: GetDataFromUnlockTx failed: %s", __func__, tx_state.ToString()));
-        }
-        blockData.unlocked += unlocked;
-        blockData.indexes.insert(index);
+    if (const std::optional<CreditPoolDataPerBlock> opt_block_data{ReadCreditData(block, block_index->nHeight)}) {
+        LOCK(::cache_mutex);
+        BlockDataCache().insert(block_index->GetBlockHash(), *opt_block_data);
     }
-
-    LOCK(cache_mutex);
-    block_data_cache.insert(block_index->GetBlockHash(), blockData);
-    return blockData;
 }
 
 std::string CCreditPool::ToString() const
