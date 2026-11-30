@@ -6586,15 +6586,19 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     // and only a reviewed, non-null pin may authorize it. The pin never comes
     // from the file.
     const bool dip3_base{DeploymentActiveAt(*snapshot_start_block, GetConsensus(), Consensus::DEPLOYMENT_DIP0003)};
-    if (dip3_base && (!evo_snapshot || au_data.evo_hash == EvoSnapshotHash{uint256::ZERO})) {
-        LogPrintf("[snapshot] refusing to load: a DIP3-active base needs an evo section and a pinned evo hash\n");
+    const bool evo_pinned{au_data.evo_hash != EvoSnapshotHash{uint256::ZERO}};
+    if (dip3_base && !evo_pinned) {
+        LogPrintf("[snapshot] refusing to load: a DIP3-active base needs a pinned evo hash\n");
         return false;
     }
-    if (!evo_snapshot && au_data.evo_hash != EvoSnapshotHash{uint256::ZERO}) {
+    if (evo_pinned && !evo_snapshot) {
         LogPrintf("[snapshot] the pinned evo section is missing - refusing to load snapshot\n");
         return false;
     }
-    if (evo_snapshot && (dip3_base || au_data.evo_hash != EvoSnapshotHash{uint256::ZERO})) {
+    // An unpinned section, before DIP3, carries nothing the snapshot
+    // chainstate needs.
+    if (!evo_pinned) evo_snapshot.reset();
+    if (evo_snapshot) {
         if (const EvoSnapshotHash evo_hash{evo::GetEvoSnapshotHash(*evo_snapshot)}; evo_hash != au_data.evo_hash) {
             LogPrintf("[snapshot] bad evo section hash: expected %s, got %s\n", au_data.evo_hash.ToString(),
                       evo_hash.ToString());
@@ -6680,9 +6684,6 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     index->nChainTx = au_data.nChainTx;
     snapshot_chainstate.setBlockIndexCandidates.insert(snapshot_start_block);
 
-    // Only a pinned section is used; an unpinned one before DIP3 carries
-    // nothing the snapshot chainstate needs.
-    if (evo_snapshot && !dip3_base && au_data.evo_hash == EvoSnapshotHash{uint256::ZERO}) evo_snapshot.reset();
     if (evo_snapshot &&
         (evo_snapshot->base_block_hash != base_blockhash || evo_snapshot->mn_list.GetBlockHash() != base_blockhash ||
          evo_snapshot->mn_list.GetHeightForSnapshotCodec() != base_height)) {
