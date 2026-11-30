@@ -13,7 +13,6 @@
 #include <rpc/request.h>
 #include <tinyformat.h>
 #include <txmempool.h>
-#include <tinyformat.h>
 #include <util/any.h>
 #include <util/check.h>
 #include <validation.h>
