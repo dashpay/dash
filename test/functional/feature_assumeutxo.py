@@ -36,6 +36,7 @@ Interesting starting states could be loading a snapshot when the current chain t
 from shutil import rmtree
 
 from test_framework.test_framework import BitcoinTestFramework
+from test_framework.test_node import ErrorMatch
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
@@ -131,9 +132,13 @@ class AssumeutxoTest(BitcoinTestFramework):
         error_details = f"Assumeutxo data not found for the given blockhash"
         expected_error(log_msg=error_details, error_msg=expected_error_msg)
 
+        self.log.info("  - snapshot chainstate without its Evo state")
+        rmtree(snapshot_evo_path)
+        with self.nodes[0].assert_debug_log(["snapshot Evo state is missing for base block"]):
+            self.nodes[0].assert_start_raises_init_error(expected_msg="Snapshot chainstate Evo state is missing. Reindex is required.", match=ErrorMatch.PARTIAL_REGEX)
+
         # resurrect node again
         rmtree(chainstate_snapshot_path)
-        rmtree(snapshot_evo_path)
         self.start_node(0)
 
     def run_test(self):

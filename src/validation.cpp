@@ -7358,6 +7358,7 @@ bool ChainstateManager::DetectSnapshotChainstate(bilingual_str& error)
         fs::PathToString(*path));
 
     if (!fs::exists(node::SnapshotEvoDir(m_options.datadir))) {
+        LogPrintf("[snapshot] snapshot Evo state is missing for base block %s\n", base_blockhash->ToString());
         error = _("Snapshot chainstate Evo state is missing. Reindex is required.");
         return false;
     }
