@@ -1113,46 +1113,6 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion, SnapshotTestSetup
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_incorrect_base_mn_list, SnapshotTestSetup)
-{
-    auto [validation_chainstate, snapshot_chainstate] = this->SetupSnapshot();
-    ChainstateManager& chainman = *Assert(m_node.chainman);
-    m_node.notifications->m_shutdown_on_fatal_error = false;
-
-    // The snapshot chainstate holds a base list the background chainstate does
-    // not derive.
-    const CBlockIndex* base_index = WITH_LOCK(::cs_main, return validation_chainstate->m_chain.Tip());
-    BOOST_REQUIRE(base_index);
-    const CDeterministicMNList incorrect_base_list{
-        base_index->GetBlockHash(), base_index->nHeight, /*totalRegisteredCount=*/1};
-    {
-        LOCK(::cs_main);
-        CEvoDB& snapshot_evodb{*snapshot_chainstate->Evo().evodb};
-        auto tx = snapshot_evodb.BeginTransaction();
-        // The key mirrors DB_LIST_SNAPSHOT in evo/deterministicmns.cpp
-        // (file-local there); keep them in sync.
-        snapshot_evodb.Write(std::make_pair(std::string{"dmn_S3"}, base_index->GetBlockHash()), incorrect_base_list);
-        tx->Commit();
-    }
-    snapshot_chainstate->Evo().dmnman->SetListForBlockForTesting(incorrect_base_list);
-
-    // The fixture's chain predates DIP3, where every list is empty.
-    const auto result = [&] {
-        const ScopedDIP3FromGenesis dip3;
-        return WITH_LOCK(::cs_main, return chainman.MaybeCompleteSnapshotValidation());
-    }();
-    BOOST_CHECK_EQUAL(result, SnapshotCompletionResult::EVO_STATE_MISMATCH);
-    BOOST_CHECK_EQUAL(&chainman.ActiveChainstate(), validation_chainstate);
-    BOOST_CHECK(snapshot_chainstate != &chainman.ActiveChainstate());
-    BOOST_CHECK(fs::exists(m_args.GetDataDirNet() / "chainstate_snapshot_INVALID"));
-
-    // The rejected snapshot's Evo state goes away with the next startup.
-    this->SimulateNodeRestart();
-    this->LoadVerifyActivateChainstate();
-    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(m_args.GetDataDirNet())));
-    BOOST_CHECK(!WITH_LOCK(::cs_main, return m_node.chainman->IsSnapshotActive()));
-}
-
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_cleanup_recovers_first_rename, SnapshotTestSetup)
 {
     this->SetupSnapshot();

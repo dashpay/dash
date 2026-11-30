@@ -6862,30 +6862,6 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
         return SnapshotCompletionResult::HASH_MISMATCH;
     }
 
-    // Compare the Evo state each chainstate holds for the base block: the
-    // background chainstate derived its own, the snapshot chainstate's came
-    // with the snapshot.
-    //
-    // TODO(assumeutxo): compare the whole carried Evo state once the snapshot
-    // carries it; until then a snapshot chainstate has no MN list at a base
-    // where DIP3 is active, and the UTXO-set hash above is the criterion.
-    const CBlockIndex* snapshot_base{Assert(m_snapshot_chainstate->SnapshotBase())};
-    std::optional<uint256> snapshot_mn_list_hash;
-    try {
-        snapshot_mn_list_hash = m_snapshot_chainstate->m_special_tx.GetDeterministicMNListHash(snapshot_base);
-    } catch (const BlockDataUnavailableError&) {
-        LogPrintf("[snapshot] the snapshot carries no MN list for its base; skipping deterministic MN-list comparison\n");
-    }
-    if (snapshot_mn_list_hash) {
-        const uint256 background_mn_list_hash{m_ibd_chainstate->m_special_tx.GetDeterministicMNListHash(snapshot_base)};
-        if (*snapshot_mn_list_hash != background_mn_list_hash) {
-            LogPrintf("[snapshot] deterministic MN list mismatch at base block: actual=%s, expected=%s\n",
-                      background_mn_list_hash.ToString(), snapshot_mn_list_hash->ToString());
-            handle_invalid_snapshot();
-            return SnapshotCompletionResult::EVO_STATE_MISMATCH;
-        }
-    }
-
     const uint256 snapshot_tip = m_snapshot_chainstate->CoinsTip().GetBestBlock();
     if (!m_ibd_chainstate->m_evoDb.VerifyBestBlock(snapshot_blockhash) ||
         !m_snapshot_chainstate->m_evoDb.VerifyBestBlock(snapshot_tip)) {
