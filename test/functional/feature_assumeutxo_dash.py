@@ -85,6 +85,8 @@ EVO_MARKER = b"DASHEVO\x00"
 LLMQ_TEST = 100
 LLMQ_TEST_DIP0024 = 103
 LLMQ_TEST_PLATFORM = 106
+QUORUM_TYPES = {"llmq_test": LLMQ_TEST, "llmq_test_v17": 102, "llmq_test_dip0024": LLMQ_TEST_DIP0024,
+                "llmq_test_instantsend": 104, "llmq_test_platform": LLMQ_TEST_PLATFORM}
 CYCLE = 24
 CREDIT_POOL_PERIOD = 100  # regtest
 V19_HEIGHT = 60
@@ -500,6 +502,17 @@ class AssumeutxoDashTest(DashTestFramework):
         assert_equal(snapshot["snapshot_blockhash"], dump["base_hash"])
         assert_equal(snapshot["validated"], False)
 
+    def assert_evo_state(self, importer):
+        """The importer reports the masternodes and quorums of its tip as node 0 does for that block."""
+        height = importer.getblockcount()
+        for call in (("list", "valid", False, height), ("list", "registered", False, height)):
+            assert_equal(sorted(importer.protx(*call)), sorted(self.nodes[0].protx(*call)))
+        quorums = importer.quorum("listextended", height)
+        assert_equal(quorums, self.nodes[0].quorum("listextended", height))
+        for name, entries in quorums.items():
+            for call in (("info", QUORUM_TYPES[name], h) for entry in entries for h in entry):
+                assert_equal(importer.quorum(*call), self.nodes[0].quorum(*call))
+
     def invalid_tips(self, importer):
         return [tip["hash"] for tip in importer.getchaintips() if tip["status"] == "invalid"]
 
@@ -759,6 +772,7 @@ class AssumeutxoDashTest(DashTestFramework):
         before_conflict = node.getblockhash(self.conflict_height - 1)
         assert_equal(importer.getbestblockhash(), before_conflict)
         assert_equal(importer.getdeploymentinfo(), node.getdeploymentinfo(before_conflict))
+        self.assert_evo_state(importer)
         index = str(WITHDRAWAL_INDEX)
         # Mined below a block whose coinbase carries a ChainLock.
         assert_equal(importer.getassetunlockstatuses([index]), [{"index": WITHDRAWAL_INDEX, "status": "chainlocked"}])
@@ -802,6 +816,7 @@ class AssumeutxoDashTest(DashTestFramework):
         self.log.info("The background chainstate connects blocks before v19, then a basic-scheme ChainLock is accepted")
         self.submit_blocks(importer, 1, V19_HEIGHT - 2)
         assert_equal([c["blocks"] for c in self.chainstates(importer)], [V19_HEIGHT - 2, stall_height - 1])
+        self.assert_evo_state(importer)
         # Refused by height, although the background chainstate has validated it.
         assert_raises_rpc_error(-1, UNTIL_VALIDATED, importer.getdeploymentinfo, importer.getblockhash(V19_HEIGHT - 2))
         with importer.assert_debug_log(expected_msgs=[], unexpected_msgs=["Misbehaving"]):
@@ -831,6 +846,7 @@ class AssumeutxoDashTest(DashTestFramework):
         for height in (base - 1, base):
             h = node.getblockhash(height)
             assert_equal(importer.getdeploymentinfo(h), node.getdeploymentinfo(h))
+        self.assert_evo_state(importer)
 
         self.log.info("The indexes follow the snapshot chain, and completion announced no historical block to InstantSend")
         self.wait_until(lambda: importer.getindexinfo("txindex")["txindex"]["best_block_height"] == stall_height - 1)
@@ -869,6 +885,15 @@ class AssumeutxoDashTest(DashTestFramework):
         for start, end in [(base - 1, base + 1), (base - 1, tip_height), (base + 1, tip_height)]:
             assert_equal(listdiff(importer, start, end), listdiff(node, start, end))
             assert_equal(importer.protx("diff", start, end), node.protx("diff", start, end))
+        self.assert_evo_state(importer)
+
+        self.log.info("The promoted node verifies a lock signed after the load and mines a block the network ChainLocks")
+        self.connect_nodes(idx, 0)
+        txid = node.sendtoaddress(node.getnewaddress(), 1)
+        self.wait_for_instantlock(txid, nodes=[node, importer])
+        block = self.generate(importer, 1, sync_fun=lambda: self.sync_blocks([node, importer]))[0]
+        assert txid in node.getblock(block)["tx"]
+        self.wait_for_chainlocked_block(importer, block)
 
 
 if __name__ == "__main__":
