@@ -57,6 +57,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QToolButton>
 
 #include <chrono>
 #include <future>
@@ -433,10 +434,74 @@ void MasternodeMaintenanceTests::reconcileMutableFields()
     QVERIFY(inactive_entry.coreP2PAddresses().isEmpty());
     QVERIFY(inactive_entry.platformP2PAddresses().isEmpty());
     QVERIFY(inactive_entry.platformHTTPSAddresses().isEmpty());
-    const QString inactive_html{inactive_entry.toHtml()};
-    QVERIFY(!inactive_html.contains("Network Addresses"));
-    QVERIFY(!inactive_html.contains("Platform P2P Addresses"));
-    QVERIFY(!inactive_html.contains("Platform HTTPS Addresses"));
+    for (const auto& section : inactive_entry.details()) {
+        for (const auto& field : section.fields) {
+            QVERIFY(field.label != "Network Addresses");
+            QVERIFY(field.label != "Platform P2P Addresses");
+            QVERIFY(field.label != "Platform HTTPS Addresses");
+        }
+    }
+}
+
+void MasternodeMaintenanceTests::detailsDialogCopiesRawValues()
+{
+    auto source{std::make_shared<TestMnEntry>(MnType::Evo, BLSScheme::Basic, /*operator_reward=*/500)};
+    source->mutate();
+    const MasternodeEntry entry{source, "collateral", 50};
+    const MasternodeDetails details{entry.details()};
+
+    // The operator key is one unbroken word: never the display grouping that
+    // breaks it into blocks
+    const QString key{entry.operatorPubKey()};
+    QCOMPARE(key.size(), 96);
+    QStringList values;
+    bool has_key{false};
+    for (const auto& section : details) {
+        for (const auto& field : section.fields) {
+            values << field.value;
+            if (field.label == "Public Key Operator") has_key = field.value == key;
+        }
+    }
+    QVERIFY(has_key);
+    QVERIFY(values.contains("127.0.0.2:20001"));
+    QVERIFY(values.contains("2222222222222222222222222222222222222222"));
+
+    // A note is context beside its value, never part of what gets copied
+    MasternodeDetails with_note{details};
+    with_note.push_back({"Share 1", {{"Reward Address", "yRewardAddress", "same as refund"}}});
+    values << "yRewardAddress";
+
+    MasternodeDetailsDialog dialog{"Details", with_note};
+    QStringList shown;
+    for (const QLabel* label : dialog.findChildren<QLabel*>()) {
+        shown << label->text();
+    }
+    QVERIFY(shown.contains(key));
+    QVERIFY(shown.contains("yRewardAddress"));
+    QVERIFY(shown.contains("same as refund"));
+
+    // One copy button per value, each copying exactly that value
+    const auto copy_buttons{dialog.findChildren<QToolButton*>()};
+    QCOMPARE(copy_buttons.size(), values.size());
+    for (int i = 0; i < copy_buttons.size(); ++i) {
+        QApplication::clipboard()->clear();
+        copy_buttons[i]->click();
+        QCOMPARE(QApplication::clipboard()->text(), values[i]);
+    }
+
+    QPushButton* copy_all{nullptr};
+    for (QPushButton* button : dialog.findChildren<QPushButton*>()) {
+        if (button->text() == "Copy all details") copy_all = button;
+    }
+    QVERIFY(copy_all != nullptr);
+    QApplication::clipboard()->clear();
+    copy_all->click();
+    const QString all{QApplication::clipboard()->text()};
+    QVERIFY(all.startsWith("Masternode\nMasternode Type: "));
+    QVERIFY(all.contains("\n\nKeys and Addresses\nPublic Key Operator: " + key + "\n"));
+    QVERIFY(all.contains("\nPlatform Node ID: 2222222222222222222222222222222222222222\n"));
+    QVERIFY(all.endsWith("\n\nShare 1\nReward Address: yRewardAddress"));
+    QVERIFY(!all.contains("same as refund"));
 }
 
 void MasternodeMaintenanceTests::serviceRequestConstruction()

@@ -7,6 +7,7 @@
 
 #include <evo/dmn_types.h>
 #include <interfaces/providertx.h>
+#include <qt/masternodemodel.h>
 #include <qt/masternodeoperationrunner.h>
 
 #include <QDialog>
@@ -52,6 +53,20 @@ struct ActionAvailability {
 ActionAvailability actionAvailability(bool can_sign, bool owns_owner_key);
 
 } // namespace MasternodeMaintenance
+
+//! Read-only masternode details, one card per section. Every value is shown and
+//! copied exactly as given, never in a display grouping, and can be copied on
+//! its own or together with all the others.
+class MasternodeDetailsDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    MasternodeDetailsDialog(const QString& title, MasternodeDetails details, QWidget* parent = nullptr);
+
+private:
+    const MasternodeDetails m_details;
+};
 
 //! Manual entry for the registered operator secret. The secret is validated as
 //! a basic-scheme BLS key and matched against the selected masternode before use.

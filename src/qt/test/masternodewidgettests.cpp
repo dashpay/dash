@@ -18,7 +18,9 @@
 #include <interfaces/providertx.h>
 #include <interfaces/wallet.h>
 #include <key_io.h>
+#include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
+#include <qt/masternodedialogs.h>
 #include <qt/masternodelist.h>
 #include <qt/masternodeoperationrunner.h>
 #include <qt/masternodewidgets.h>
@@ -50,7 +52,9 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -286,6 +290,18 @@ private:
 std::shared_ptr<MasternodeEntry> MakeListEntry(const std::shared_ptr<TestListMnEntry>& dmn)
 {
     return std::make_shared<MasternodeEntry>(dmn, TestP2PKHAddress(0xee), /*next_payment_height=*/0);
+}
+
+//! The field `label` of the section titled `title`; empty when there is none
+MasternodeDetailField FindDetail(const MasternodeDetails& details, const QString& title, const QString& label)
+{
+    for (const auto& section : details) {
+        if (section.title != title) continue;
+        for (const auto& field : section.fields) {
+            if (field.label == label) return field;
+        }
+    }
+    return {};
 }
 } // namespace
 
@@ -1180,24 +1196,75 @@ void MasternodeWidgetTests::sharedMasternodeDetails()
 
     const auto* listed{model.getEntryAt(model.index(0, 0))};
     QVERIFY(listed != nullptr);
-    const QString html{listed->toHtml(/*current_height=*/150, /*my_share_indexes=*/{1})};
+    const MasternodeDetails details{listed->details(/*current_height=*/150, /*my_share_indexes=*/{1})};
+    QStringList titles;
+    for (const auto& section : details) {
+        titles << section.title;
+    }
 
     // Shares are numbered from 1 and the wallet's own share is marked
-    QVERIFY(html.contains("Share 1"));
-    QVERIFY(html.contains("Share 2 <b>(you)</b>"));
-    QVERIFY(!html.contains("Share 1 <b>(you)</b>"));
-    QVERIFY(!html.contains("Share 0"));
-    QVERIFY(html.contains("(40.0%)"));
-    QVERIFY(html.contains("(60.0%)"));
+    QVERIFY(titles.contains("Share 1"));
+    QVERIFY(titles.contains("Share 2 (you)"));
+    QVERIFY(!titles.contains("Share 1 (you)"));
+    QVERIFY(!titles.contains("Share 0"));
+    // Amounts copy as plain numbers an amount field accepts; the unit is in the label
+    const QString amount_label{BitcoinUnits::getAmountColumnTitle(BitcoinUnits::Unit::DASH)};
+    QCOMPARE(FindDetail(details, "Share 1", amount_label).value, QString("400.00000000"));
+    QCOMPARE(FindDetail(details, "Share 1", amount_label).note, QString("40.0%"));
+    QCOMPARE(FindDetail(details, "Share 2 (you)", amount_label).value, QString("600.00000000"));
+    QCOMPARE(FindDetail(details, "Share 2 (you)", amount_label).note, QString("60.0%"));
     // A share without its own reward script is paid at its refund address
-    QVERIFY(html.contains("same as refund"));
-    QVERIFY(html.contains("Early-exit penalty"));
-    QVERIFY(html.contains("ends block 200"));
-    QVERIFY(html.contains("Standby dissolution"));
-    QVERIFY(html.contains("not created on this computer"));
+    const auto reward{FindDetail(details, "Share 2 (you)", "Reward Address")};
+    QCOMPARE(reward.note, QString("same as refund"));
+    QCOMPARE(reward.value, FindDetail(details, "Share 2 (you)", "Refund Address").value);
+    QCOMPARE(FindDetail(details, "Share 1", "Reward Address").value,
+             QString::fromStdString(EncodeDestination(PKHash{TestKeyID(0x82)})));
+    QVERIFY(FindDetail(details, "Share 1", "Reward Address").note.isEmpty());
+    QCOMPARE(FindDetail(details, "Shared Masternode Terms",
+                        QString("Early-exit penalty (%1)").arg(BitcoinUnits::name(BitcoinUnits::Unit::DASH)))
+                 .value,
+             QString("5.00000000"));
+    const auto early{FindDetail(details, "Shared Masternode Terms", "Early Period Ends")};
+    QCOMPARE(early.value, QString("200"));
+    QVERIFY2(early.note.startsWith("about "), qPrintable(early.note));
+    QCOMPARE(FindDetail(details, "Shared Masternode Terms", "Standby dissolution").value,
+             QString("not created on this computer"));
+    // A shared masternode has no owner or payout address of its own
+    QVERIFY(FindDetail(details, "Keys and Addresses", "Owner Address").label.isEmpty());
+    QVERIFY(FindDetail(details, "Keys and Addresses", "Payout Address").label.isEmpty());
 
+    // Without a chain height there is nothing to count down from
+    const auto unknown_height{FindDetail(listed->details(), "Shared Masternode Terms", "Early Period Ends")};
+    QCOMPARE(unknown_height.value, QString("200"));
+    QVERIFY(unknown_height.note.isEmpty());
     // Past the early period the details say so instead of counting down
-    QVERIFY(listed->toHtml(/*current_height=*/250).contains("ended (block 200)"));
+    QCOMPARE(FindDetail(listed->details(/*current_height=*/250), "Shared Masternode Terms", "Early Period Ends").note,
+             QString("ended"));
+
+    // However many cards a shared masternode needs, the dialog fits the screen
+    // its parent is on, and scrolls the rest
+    QWidget parent;
+    parent.show();
+    MasternodeDetailsDialog dialog{"Details", details, &parent};
+    dialog.show();
+    QApplication::processEvents();
+    const QSize available{dialog.screen()->availableGeometry().size()};
+    const QString sizes{QString("dialog %1x%2, minimum %3x%4, screen %5x%6")
+                            .arg(dialog.width())
+                            .arg(dialog.height())
+                            .arg(dialog.minimumSizeHint().width())
+                            .arg(dialog.minimumSizeHint().height())
+                            .arg(available.width())
+                            .arg(available.height())};
+    QVERIFY2(dialog.width() <= std::max(available.width(), dialog.minimumSizeHint().width()), qPrintable(sizes));
+    QVERIFY2(dialog.height() <= available.height(), qPrintable(sizes));
+    const auto* const scroll{dialog.findChild<QScrollArea*>()};
+    QVERIFY(scroll != nullptr);
+    const QWidget* const body{scroll->widget()};
+    QVERIFY(body->height() >= body->minimumSizeHint().height());
+    QVERIFY(body->width() >= body->minimumSizeHint().width());
+    QCOMPARE(scroll->verticalScrollBar()->maximum(), std::max(0, body->height() - scroll->viewport()->height()));
+    QCOMPARE(scroll->horizontalScrollBar()->maximum(), std::max(0, body->width() - scroll->viewport()->width()));
 }
 
 void MasternodeWidgetTests::wizardInteractionLifecycle()

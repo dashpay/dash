@@ -16,7 +16,6 @@
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
-#include <qt/masternodewidgets.h>
 
 #include <QHash>
 #include <QObject>
@@ -192,130 +191,132 @@ std::vector<unsigned char> MasternodeEntry::operatorPubKeyBytes() const
     return key.ToByteVector();
 }
 
-QString MasternodeEntry::toHtml(int current_height, const QSet<int>& my_share_indexes,
-                                BitcoinUnits::Unit unit) const
+QString MasternodeDetailsText(const MasternodeDetails& details)
 {
-    QString ret;
-    ret.reserve(4000);
-    ret += "<html>";
+    QStringList blocks;
+    for (const auto& section : details) {
+        QStringList lines{section.title};
+        for (const auto& field : section.fields) {
+            lines << field.label + ": " + field.value;
+        }
+        blocks << lines.join('\n');
+    }
+    return blocks.join("\n\n");
+}
 
-    ret += "<b>" + QObject::tr("ProTx Hash") + ":</b> " + m_protx_hash.toHtmlEscaped() + "<br>";
+MasternodeDetails MasternodeEntry::details(int current_height, const QSet<int>& my_share_indexes, BitcoinUnits::Unit unit) const
+{
+    // Amounts are copied as plain numbers an amount field accepts, so the unit
+    // goes into the label
+    const auto amount = [unit](CAmount value) {
+        return BitcoinUnits::format(unit, value, /*plussign=*/false, BitcoinUnits::SeparatorStyle::NEVER);
+    };
+    const auto address = [](const CScript& script) {
+        CTxDestination dest;
+        return ExtractDestination(script, dest) ? QString::fromStdString(EncodeDestination(dest)) : QObject::tr("UNKNOWN");
+    };
+    MasternodeDetails ret;
+
+    MasternodeDetailSection masternode{QObject::tr("Masternode"), {}};
+    masternode.fields.push_back({QObject::tr("Masternode Type"), m_type_description});
+    masternode.fields.push_back({QObject::tr("ProTx Hash"), m_protx_hash});
+    masternode.fields.push_back({QObject::tr("Registered Height"), QString::number(m_registered_height)});
+    masternode.fields.push_back({QObject::tr("Last Paid Height"), QString::number(m_last_paid_height)});
+    if (m_consecutive_payments) {
+        masternode.fields.push_back({QObject::tr("Consecutive Payments"), QString::number(*m_consecutive_payments)});
+    }
+    masternode.fields.push_back(
+        {QObject::tr("Operator Reward"), QString::number(m_operator_reward_pct / 100.0, 'f', 2) + "%"});
+    ret.push_back(std::move(masternode));
+
+    MasternodeDetailSection keys{QObject::tr("Keys and Addresses"), {}};
     if (m_pub_key_operator) {
-        // 96 hex characters are one unbreakable word that would set the width of
-        // the whole details pane; grouped, the line wraps like everything else
-        ret += "<b>" + QObject::tr("Public Key Operator") + ":</b> " +
-               MasternodeWidgetUtil::chunked(*m_pub_key_operator).toHtmlEscaped() + "<br>";
+        keys.fields.push_back({QObject::tr("Public Key Operator"), *m_pub_key_operator});
     }
     if (!m_shared) {
-        ret += "<b>" + QObject::tr("Owner Address") + ":</b> " + m_owner_address.toHtmlEscaped() + "<br>";
-        ret += "<b>" + QObject::tr("Payout Address") + ":</b> " + m_payout_address.toHtmlEscaped() + "<br>";
+        keys.fields.push_back({QObject::tr("Owner Address"), m_owner_address});
+        keys.fields.push_back({QObject::tr("Payout Address"), m_payout_address});
     }
-    ret += "<b>" + QObject::tr("Voting Address") + ":</b> " + m_voting_address.toHtmlEscaped() + "<br>";
-    ret += "<b>" + QObject::tr("Collateral Address") + ":</b> " + m_collateral_address.toHtmlEscaped() + "<br>";
+    keys.fields.push_back({QObject::tr("Voting Address"), m_voting_address});
+    ret.push_back(std::move(keys));
+
+    MasternodeDetailSection collateral{QObject::tr("Collateral"), {}};
+    collateral.fields.push_back({QObject::tr("Collateral Address"), m_collateral_address});
     if (m_collateral_hash) {
-        ret += "<b>" + QObject::tr("Collateral Hash") + ":</b> " + m_collateral_hash->toHtmlEscaped() + "<br>";
+        collateral.fields.push_back({QObject::tr("Collateral Hash"), *m_collateral_hash});
     }
     if (m_collateral_index) {
-        ret += "<b>" + QObject::tr("Collateral Index") + ":</b> " + QString::number(*m_collateral_index) + "<br>";
+        collateral.fields.push_back({QObject::tr("Collateral Index"), QString::number(*m_collateral_index)});
     }
-    ret += "<br>";
-
-    ret += "<b>" + QObject::tr("Masternode Type") + ":</b> " + m_type_description.toHtmlEscaped() + "<br>";
-    ret += "<b>" + QObject::tr("Registered Height") + ":</b> " + QString::number(m_registered_height) + "<br>";
-    ret += "<b>" + QObject::tr("Last Paid Height") + ":</b> " + QString::number(m_last_paid_height) + "<br>";
-    if (m_consecutive_payments) {
-        ret += "<b>" + QObject::tr("Consecutive Payments") + ":</b> " + QString::number(*m_consecutive_payments) + "<br>";
-    }
-    ret += "<b>" + QObject::tr("Operator Reward") + ":</b> " + QString::number(m_operator_reward_pct / 100.0, 'f', 2) + "%<br>";
+    ret.push_back(std::move(collateral));
 
     if (m_shared) {
         CAmount total{0};
         for (const auto& share : m_shares) {
             total += share.amount;
         }
-        ret += "<br><b>" + QObject::tr("Shares") + "</b>";
-        // Three addresses side by side in their own columns run off the right
-        // edge of any details pane, so they are stacked in one cell instead
-        ret += "<table cellpadding='2'><tr><th align='left'>#</th><th align='left'>" + QObject::tr("Participant") +
-               "</th><th align='left'>" + QObject::tr("Amount") + "</th><th align='left'>" +
-               QObject::tr("Addresses") + "</th></tr>";
         for (size_t i = 0; i < m_shares.size(); ++i) {
             const auto& share{m_shares[i]};
             // Shares are numbered from 1 everywhere the user can see them; the
             // RPC index is one lower
-            const int number{static_cast<int>(i) + 1};
-            QString participant{QObject::tr("Share %1").arg(number)};
-            if (my_share_indexes.contains(static_cast<int>(i))) {
-                participant += " <b>(" + QObject::tr("you") + ")</b>";
-            }
-            QString owner{QString::fromStdString(EncodeDestination(PKHash(share.keyIDOwner))).toHtmlEscaped()};
-            QString refund{QObject::tr("UNKNOWN")}, reward{QObject::tr("UNKNOWN")};
-            if (CTxDestination dest; ExtractDestination(share.scriptRefund, dest)) {
-                refund = QString::fromStdString(EncodeDestination(dest));
-            }
-            if (CTxDestination dest; ExtractDestination(share.rewardScript(), dest)) {
-                reward = QString::fromStdString(EncodeDestination(dest));
-            }
-            reward = share.scriptReward.empty() ? QObject::tr("same as refund") : reward.toHtmlEscaped();
+            const QString title{(my_share_indexes.contains(static_cast<int>(i)) ? QObject::tr("Share %1 (you)")
+                                                                                : QObject::tr("Share %1"))
+                                    .arg(i + 1)};
             const double pct{total > 0 ? 100.0 * share.amount / total : 0.0};
-            ret += "<tr><td valign='top'>" + QString::number(number) + "</td><td valign='top'>" + participant +
-                   "</td><td valign='top'>" +
-                   BitcoinUnits::formatWithUnit(unit, share.amount).toHtmlEscaped() + " (" +
-                   QString::number(pct, 'f', 1) + "%)</td><td>" + QObject::tr("Owner") + ": " + owner + "<br>" +
-                   QObject::tr("Reward") + ": " + reward + "<br>" + QObject::tr("Refund") + ": " +
-                   refund.toHtmlEscaped() + "</td></tr>";
+            MasternodeDetailSection section{title, {}};
+            section.fields.push_back(
+                {BitcoinUnits::getAmountColumnTitle(unit), amount(share.amount), QString::number(pct, 'f', 1) + "%"});
+            section.fields.push_back(
+                {QObject::tr("Owner Address"), QString::fromStdString(EncodeDestination(PKHash(share.keyIDOwner)))});
+            section.fields.push_back({QObject::tr("Reward Address"), address(share.rewardScript()),
+                                      share.scriptReward.empty() ? QObject::tr("same as refund") : QString{}});
+            section.fields.push_back({QObject::tr("Refund Address"), address(share.scriptRefund)});
+            ret.push_back(std::move(section));
         }
-        ret += "</table>";
 
-        const int64_t spacing{Params().GetConsensus().nPowTargetSpacing};
+        MasternodeDetailSection terms{QObject::tr("Shared Masternode Terms"), {}};
         const int64_t early_until{static_cast<int64_t>(m_registered_height) + m_early_period_blocks};
         if (m_early_period_blocks == 0) {
-            ret += "<b>" + QObject::tr("Early period") + ":</b> " + QObject::tr("none") + "<br>";
-        } else if (current_height <= 0) {
-            ret += "<b>" + QObject::tr("Early period") + ":</b> " + QObject::tr("ends block %1").arg(early_until) + "<br>";
-        } else if (current_height < early_until) {
-            ret += "<b>" + QObject::tr("Early period") + ":</b> " +
-                   QObject::tr("ends block %1 (about %2 from now)")
-                       .arg(QString::number(early_until),
-                            GUIUtil::formatBlockDuration(early_until - current_height, spacing)) +
-                   "<br>";
+            terms.fields.push_back({QObject::tr("Early period"), QObject::tr("none")});
         } else {
-            ret += "<b>" + QObject::tr("Early period") + ":</b> " + QObject::tr("ended (block %1)").arg(early_until) + "<br>";
+            QString note;
+            if (current_height >= early_until) {
+                note = QObject::tr("ended");
+            } else if (current_height > 0) {
+                note = QObject::tr("about %1 from now")
+                           .arg(GUIUtil::formatBlockDuration(early_until - current_height,
+                                                             Params().GetConsensus().nPowTargetSpacing));
+            }
+            terms.fields.push_back({QObject::tr("Early Period Ends"), QString::number(early_until), note});
         }
-        ret += "<b>" + QObject::tr("Early-exit penalty") + ":</b> " +
-               BitcoinUnits::formatWithUnit(unit, m_early_penalty).toHtmlEscaped() + "<br>";
-
+        terms.fields.push_back(
+            {QObject::tr("Early-exit penalty") + " (" + BitcoinUnits::name(unit) + ")", amount(m_early_penalty)});
         const auto standby_record{MasternodeStandby::SavedDate(m_protx_hash)};
-        const QString standby{standby_record.saved
-                                  ? QObject::tr("saved on this computer on %1").arg(standby_record.date.toHtmlEscaped())
-                                  : QObject::tr("not created on this computer")};
-        ret += "<b>" + QObject::tr("Standby dissolution") + ":</b> " + standby + "<br>";
+        terms.fields.push_back({QObject::tr("Standby dissolution"),
+                                standby_record.saved ? QObject::tr("saved on this computer on %1").arg(standby_record.date)
+                                                     : QObject::tr("not created on this computer")});
+        ret.push_back(std::move(terms));
     }
 
-    if (m_network_addresses && !m_network_addresses->isEmpty()) {
-        ret += "<b>" + QObject::tr("Network Addresses") + ":</b> " + m_network_addresses->toHtmlEscaped() + "<br>";
+    MasternodeDetailSection network{QObject::tr("Network"), {}};
+    for (const auto& [label, value] : {std::pair{QObject::tr("Network Addresses"), m_network_addresses},
+                                       std::pair{QObject::tr("Platform HTTPS Addresses"), m_platform_https_addresses},
+                                       std::pair{QObject::tr("Platform P2P Addresses"), m_platform_p2p_addresses},
+                                       std::pair{QObject::tr("Platform Node ID"), m_platform_node_id}}) {
+        if (value && !value->isEmpty()) network.fields.push_back({label, *value});
     }
+    if (!network.fields.empty()) ret.push_back(std::move(network));
 
-    if (m_platform_https_addresses && !m_platform_https_addresses->isEmpty()) {
-        ret += "<b>" + QObject::tr("Platform HTTPS Addresses") + ":</b> " + m_platform_https_addresses->toHtmlEscaped() + "<br>";
-    }
-    if (m_platform_p2p_addresses && !m_platform_p2p_addresses->isEmpty()) {
-        ret += "<b>" + QObject::tr("Platform P2P Addresses") + ":</b> " + m_platform_p2p_addresses->toHtmlEscaped() + "<br>";
-    }
-    if (m_platform_node_id) {
-        ret += "<b>" + QObject::tr("Platform Node ID") + ":</b> " + m_platform_node_id->toHtmlEscaped() + "<br>";
-    }
-    ret += "<br>";
-
-    ret += "<b>" + QObject::tr("PoSe Penalty") + ":</b> " + QString::number(m_pose_penalty) + "<br>";
+    MasternodeDetailSection pose{QObject::tr("Proof of Service"), {}};
+    pose.fields.push_back({QObject::tr("PoSe Penalty"), QString::number(m_pose_penalty)});
     if (m_pose_ban_height && *m_pose_ban_height != -1) {
-        ret += "<b>" + QObject::tr("PoSe Ban Height") + ":</b> " + QString::number(*m_pose_ban_height) + "<br>";
+        pose.fields.push_back({QObject::tr("PoSe Ban Height"), QString::number(*m_pose_ban_height)});
     }
     if (m_pose_revived_height && *m_pose_revived_height != -1) {
-        ret += "<b>" + QObject::tr("PoSe Revived Height") + ":</b> " + QString::number(*m_pose_revived_height) + "<br>";
+        pose.fields.push_back({QObject::tr("PoSe Revived Height"), QString::number(*m_pose_revived_height)});
     }
+    ret.push_back(std::move(pose));
 
-    ret += "</html>";
     return ret;
 }
 
