@@ -20,6 +20,7 @@
 #include <key_io.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
+#include <qt/masternodedialogs.h>
 #include <qt/masternodelist.h>
 #include <qt/masternodeoperationrunner.h>
 #include <qt/masternodewidgets.h>
@@ -51,7 +52,9 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -1237,6 +1240,31 @@ void MasternodeWidgetTests::sharedMasternodeDetails()
     // Past the early period the details say so instead of counting down
     QCOMPARE(FindDetail(listed->details(/*current_height=*/250), "Shared Masternode Terms", "Early Period Ends").note,
              QString("ended"));
+
+    // However many cards a shared masternode needs, the dialog fits the screen
+    // its parent is on, and scrolls the rest
+    QWidget parent;
+    parent.show();
+    MasternodeDetailsDialog dialog{"Details", details, &parent};
+    dialog.show();
+    QApplication::processEvents();
+    const QSize available{dialog.screen()->availableGeometry().size()};
+    const QString sizes{QString("dialog %1x%2, minimum %3x%4, screen %5x%6")
+                            .arg(dialog.width())
+                            .arg(dialog.height())
+                            .arg(dialog.minimumSizeHint().width())
+                            .arg(dialog.minimumSizeHint().height())
+                            .arg(available.width())
+                            .arg(available.height())};
+    QVERIFY2(dialog.width() <= std::max(available.width(), dialog.minimumSizeHint().width()), qPrintable(sizes));
+    QVERIFY2(dialog.height() <= available.height(), qPrintable(sizes));
+    const auto* const scroll{dialog.findChild<QScrollArea*>()};
+    QVERIFY(scroll != nullptr);
+    const QWidget* const body{scroll->widget()};
+    QVERIFY(body->height() >= body->minimumSizeHint().height());
+    QVERIFY(body->width() >= body->minimumSizeHint().width());
+    QCOMPARE(scroll->verticalScrollBar()->maximum(), std::max(0, body->height() - scroll->viewport()->height()));
+    QCOMPARE(scroll->horizontalScrollBar()->maximum(), std::max(0, body->width() - scroll->viewport()->width()));
 }
 
 void MasternodeWidgetTests::wizardInteractionLifecycle()

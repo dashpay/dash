@@ -22,6 +22,7 @@
 #include <univalue.h>
 
 #include <QCoreApplication>
+#include <QCursor>
 #include <QDialog>
 #include <QFont>
 #include <QGuiApplication>
@@ -75,6 +76,29 @@ QString Card(const QString& title, const QString& body)
 QString LabelledRow(const QString& label, const QString& value)
 {
     return QStringLiteral("%1 %2").arg(label.toHtmlEscaped(), value);
+}
+
+//! The screen QDialog::adjustPosition() centres `dialog` on: the one its
+//! parent window overlaps most, which for a window straddling two screens
+//! need not be the parent's own screen(), or the one under the cursor
+const QScreen* PlacementScreen(const QDialog& dialog)
+{
+    const QWidget* const parent{dialog.parentWidget()};
+    if (parent == nullptr) {
+        if (const QScreen* const screen{QGuiApplication::screenAt(QCursor::pos())}) return screen;
+        return QGuiApplication::primaryScreen();
+    }
+    const QRect frame{parent->window()->frameGeometry()};
+    const QScreen* placement{QGuiApplication::primaryScreen()};
+    int largest_area{0};
+    for (const QScreen* const screen : parent->screen()->virtualSiblings()) {
+        const QRect overlap{screen->geometry().intersected(frame)};
+        if (const int area{overlap.width() * overlap.height()}; area > largest_area) {
+            placement = screen;
+            largest_area = area;
+        }
+    }
+    return placement;
 }
 } // anonymous namespace
 
@@ -434,17 +458,17 @@ void SharedMnSizeFromContent(QDialog* dialog, int minimum_width)
     }
     QSize size{dialog->sizeHint() + QSize(std::max(extra_width, 0), std::max(extra_height, 0))};
     size.setWidth(std::max(size.width(), minimum_width));
-    if (const QScreen* const screen = QGuiApplication::primaryScreen(); screen != nullptr) {
-        // Headless platforms report no usable geometry at all; only a screen
-        // that could really show a dialog gets to cap one
+    // Fit the screen the dialog is about to open on, however small
+    if (const QScreen* const screen{PlacementScreen(*dialog)}; screen != nullptr) {
         const QSize available{screen->availableGeometry().size()};
-        if (available.width() >= 640 && available.height() >= 480) {
+        if (!available.isEmpty()) {
             size = size.boundedTo(QSize(available.width() * 85 / 100, available.height() * 85 / 100));
         }
     }
     // The minimum must never exceed what the window ends up being, or the
-    // dialog cannot be resized down on a small display
-    dialog->setMinimumWidth(std::min(minimum_width, size.width()));
+    // dialog cannot be resized down on a small display, nor drop below what
+    // the layout needs, or the buttons outside the scroll area get squeezed
+    dialog->setMinimumWidth(std::min(minimum_width, std::max(size.width(), dialog->minimumSizeHint().width())));
     dialog->resize(size);
 }
 
