@@ -3004,4 +3004,26 @@ BOOST_FIXTURE_TEST_CASE(mnhf_blocks_off_the_base_chain_never_borrow_the_base_rec
     BOOST_CHECK_EQUAL(v24_info(peer)["ehf_height"].getInt<int>(), 40);
 }
 
+BOOST_FIXTURE_TEST_CASE(constant_ehf_deployments_never_read_signals, MnhfSnapshotSetup)
+{
+    // A block this node stored but never connected has no signal record.
+    const CBlockIndex* tip{StoreSideBranch(/*fork=*/30, /*count=*/20).back()};
+    LOCK(::cs_main);
+    auto& consensus{m_restorer.Get()};
+    BOOST_REQUIRE_THROW(m_node.chainman->ActiveEvo().special_tx->m_mnhfman->GetSignalsStage(tip), EvoDbMissingStateError);
+    auto& testdummy{consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY]};
+    auto& cache{m_node.chainman->m_versionbitscache};
+    testdummy.nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+    cache.Clear();
+    BOOST_CHECK(cache.State(tip, consensus, Consensus::DEPLOYMENT_TESTDUMMY) == ThresholdState::FAILED);
+    BOOST_CHECK_EQUAL(cache.StateSinceHeight(tip, consensus, Consensus::DEPLOYMENT_TESTDUMMY), 0);
+    testdummy.nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+    cache.Clear();
+    BOOST_CHECK(cache.State(tip, consensus, Consensus::DEPLOYMENT_TESTDUMMY) == ThresholdState::ACTIVE);
+    // Anything else still needs the signal.
+    testdummy.nStartTime = 0;
+    cache.Clear();
+    BOOST_CHECK_THROW(cache.State(tip, consensus, Consensus::DEPLOYMENT_TESTDUMMY), EvoDbMissingStateError);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
