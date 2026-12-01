@@ -14,7 +14,6 @@
 
 #include <qt/clientfeeds.h>
 #include <qt/clientmodel.h>
-#include <qt/descriptiondialog.h>
 #include <qt/guiutil.h>
 #include <qt/masternodedialogs.h>
 #include <qt/masternodewidgets.h>
@@ -727,11 +726,10 @@ void MasternodeList::extraInfoDIP3_clicked()
             if (SharedMnWalletOwnsShare(walletModel, shares[i])) my_share_indexes.insert(static_cast<int>(i));
         }
     }
-    auto* dialog = new DescriptionDialog(tr("Details for Masternode %1").arg(entry->proTxHash()),
-                                         entry->toHtml(m_model->currentHeight(), my_share_indexes,
-                                                       SharedMnDisplayUnit(walletModel)),
-                                         /*parent=*/this);
-    dialog->resize(1000, 500);
+    auto* dialog = new MasternodeDetailsDialog(tr("Details for Masternode %1").arg(entry->proTxHash()),
+                                               entry->details(m_model->currentHeight(), my_share_indexes,
+                                                              SharedMnDisplayUnit(walletModel)),
+                                               /*parent=*/this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();
 }

@@ -20,12 +20,16 @@
 #include <qt/masternodemodel.h>
 #include <qt/masternodewidgets.h>
 #include <qt/qvalidatedlineedit.h>
+#include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFontMetrics>
 #include <QFormLayout>
+#include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -33,8 +37,10 @@
 #include <QSizePolicy>
 #include <QSpinBox>
 #include <QStringList>
+#include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <string>
@@ -106,6 +112,89 @@ ActionAvailability actionAvailability(bool can_sign, bool owns_owner_key)
 }
 
 } // namespace MasternodeMaintenance
+
+namespace {
+constexpr int COPY_ICON_SIZE{16};
+} // anonymous namespace
+
+MasternodeDetailsDialog::MasternodeDetailsDialog(const QString& title, MasternodeDetails details, QWidget* parent) :
+    QDialog{parent, GUIUtil::dialog_flags},
+    m_details{std::move(details)}
+{
+    using namespace MasternodeWidgetUtil;
+    setWindowTitle(title);
+
+    auto* layout{new QVBoxLayout(this)};
+    const auto [body, body_layout]{makeScrollBody(this, layout)};
+
+    std::vector<QGridLayout*> grids;
+    std::vector<QLabel*> labels;
+    for (const auto& section : m_details) {
+        auto* card{makeCard(body)};
+        auto* card_layout{new QVBoxLayout(card)};
+        card_layout->setContentsMargins(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING);
+        card_layout->setSpacing(TITLE_SPACING);
+        card_layout->addWidget(makeBlockTitle(section.title, card));
+        auto* grid{new QGridLayout()};
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setHorizontalSpacing(GROUP_SPACING);
+        grid->setVerticalSpacing(TITLE_SPACING);
+        grid->setColumnStretch(1, 1);
+        grids.push_back(grid);
+        int row{0};
+        for (const auto& field : section.fields) {
+            labels.push_back(makeHint(field.label, card));
+            grid->addWidget(labels.back(), row, 0, Qt::AlignTop);
+            if (field.note.isEmpty()) {
+                grid->addWidget(makeValue(field.value, card), row, 1, Qt::AlignTop);
+            } else {
+                // The note sits beside the value in its own label, so selecting
+                // the value never picks it up
+                auto* cell{new QWidget(card)};
+                auto* cell_layout{new QHBoxLayout(cell)};
+                cell_layout->setContentsMargins(0, 0, 0, 0);
+                cell_layout->setSpacing(TITLE_SPACING);
+                cell_layout->addWidget(makeValue(field.value, cell));
+                cell_layout->addWidget(makeHint(field.note, cell));
+                cell_layout->addStretch(1);
+                grid->addWidget(cell, row, 1, Qt::AlignTop);
+            }
+            auto* copy{new QToolButton(card)};
+            GUIUtil::setIcon(copy, "editcopy", GUIUtil::ThemedColor::BLUE, QSize(COPY_ICON_SIZE, COPY_ICON_SIZE));
+            copy->setAutoRaise(true);
+            copy->setToolTip(tr("Copy %1").arg(field.label));
+            copy->setAccessibleName(copy->toolTip());
+            connect(copy, &QToolButton::clicked, this, [value = field.value] { GUIUtil::setClipboard(value); });
+            grid->addWidget(copy, row, 2, Qt::AlignTop);
+            ++row;
+        }
+        card_layout->addLayout(grid);
+        body_layout->addWidget(card);
+    }
+    body_layout->addStretch(1);
+
+    auto* buttons{new QDialogButtonBox(QDialogButtonBox::Close, this)};
+    auto* copy_all{buttons->addButton(tr("Copy all details"), QDialogButtonBox::ActionRole)};
+    connect(copy_all, &QPushButton::clicked, this, [this] { GUIUtil::setClipboard(MasternodeDetailsText(m_details)); });
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    GUIUtil::updateFonts();
+    GUIUtil::handleCloseWindowShortcut(this);
+
+    // One label column width for every card, so the values line up down the
+    // page. Measured once the labels carry their final font.
+    int label_width{0};
+    for (const QLabel* label : labels) {
+        label_width = std::max(label_width, QFontMetrics{label->font()}.horizontalAdvance(label->text()));
+    }
+    for (QGridLayout* grid : grids) {
+        grid->setColumnMinimumWidth(0, label_width);
+    }
+
+    // Keys and hashes are shown unbroken, so open wide enough for the longest one
+    SharedMnSizeFromContent(this, /*minimum_width=*/1000);
+}
 
 OperatorSecretWidget::OperatorSecretWidget(QWidget* parent) :
     QWidget(parent)

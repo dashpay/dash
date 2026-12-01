@@ -36,6 +36,24 @@ struct StandbyRecord {
 StandbyRecord SavedDate(const QString& pro_tx_hash);
 } // namespace MasternodeStandby
 
+//! One labelled value in a masternode's details. `value` is exactly what a copy
+//! puts on the clipboard; `note` is context shown beside it and never copied.
+struct MasternodeDetailField {
+    QString label;
+    QString value;
+    QString note{};
+};
+
+struct MasternodeDetailSection {
+    QString title;
+    std::vector<MasternodeDetailField> fields;
+};
+
+using MasternodeDetails = std::vector<MasternodeDetailSection>;
+
+//! Every section title followed by its "label: value" lines, notes left out
+QString MasternodeDetailsText(const MasternodeDetails& details);
+
 class MasternodeEntry
 {
 private:
@@ -137,8 +155,8 @@ public:
                         m_voting_address, m_pub_key_operator, m_operator_scheme, m_network_addresses,
                         m_platform_node_id, m_platform_p2p_addresses, m_platform_https_addresses, m_shares_fingerprint);
     }
-    QString toHtml(int current_height = 0, const QSet<int>& my_share_indexes = {},
-                   BitcoinUnits::Unit unit = BitcoinUnits::Unit::DASH) const;
+    MasternodeDetails details(int current_height = 0, const QSet<int>& my_share_indexes = {},
+                              BitcoinUnits::Unit unit = BitcoinUnits::Unit::DASH) const;
 };
 
 using MasternodeEntryList = std::vector<std::shared_ptr<MasternodeEntry>>;

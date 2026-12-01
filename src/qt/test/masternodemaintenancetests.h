@@ -27,6 +27,7 @@ private Q_SLOTS:
     void operatorPublicKeyEncoding();
     void actionRoleGating();
     void reconcileMutableFields();
+    void detailsDialogCopiesRawValues();
     void serviceRequestConstruction();
     void registrarRequestConstruction();
     void revokeRequestConstruction();

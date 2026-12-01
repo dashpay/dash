@@ -23,6 +23,7 @@
 #include <qt/clientfeeds.h>
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
+#include <qt/masternodedialogs.h>
 #include <qt/masternodelist.h>
 #include <qt/masternodemodel.h>
 #include <qt/masternodewidgets.h>
@@ -61,7 +62,6 @@
 #include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
-#include <QScrollArea>
 #include <QSpinBox>
 #include <QTest>
 #include <QTextStream>
@@ -870,7 +870,7 @@ void SharedMnWalkthroughTests::walkthrough()
     QVERIFY2(table->model() != nullptr && table->model()->rowCount() >= 1,
              "the Shared filter must show the registered shared masternode");
 
-    // Details: the tooltip/extra-info HTML, rendered the way the dialog does
+    // Details: the dialog the list's Details action opens
     {
         QSet<int> my_shares;
         for (size_t i = 0; i < shared_entry->shares().size(); ++i) {
@@ -879,18 +879,10 @@ void SharedMnWalkthroughTests::walkthrough()
             }
         }
         QVERIFY2(!my_shares.isEmpty(), "the coordinator wallet holds its own share owner key");
-        QScrollArea details;
-        auto* const rendered{new QLabel(&details)};
-        rendered->setTextFormat(Qt::RichText);
-        rendered->setWordWrap(true);
-        rendered->setMargin(12);
-        rendered->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-        rendered->setText(shared_entry->toHtml(ChainHeight(m_node), my_shares, SharedMnDisplayUnit(&coord_model)));
-        details.setWidget(rendered);
-        details.setWidgetResizable(true);
-        Shots().captureAt(&details, "masternodes", "30-details-html",
-                          "The Details view's HTML for the shared masternode, with the share table",
-                          QSize(760, 900));
+        MasternodeDetailsDialog details{"Details", shared_entry->details(ChainHeight(m_node), my_shares,
+                                                                         SharedMnDisplayUnit(&coord_model))};
+        Shots().captureAt(&details, "masternodes", "30-details",
+                          "The Details dialog for the shared masternode, one card per share", QSize(1000, 900));
     }
 
     // Context menu: opened the way a right click opens it, then grabbed
