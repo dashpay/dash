@@ -197,6 +197,39 @@ bool CheckNextCycleContext(const ChainstateManager& chainman, const CBlockIndex*
 
 } // namespace
 
+llmq::ScanCoverageRecord EvoSnapshotScanCoverage(const EvoSnapshot& snapshot, const Consensus::LLMQParams& params)
+{
+    llmq::ScanCoverageRecord coverage;
+    const auto data{std::ranges::find_if(snapshot.quorums, [&](const auto& q) { return q.llmq_type == params.type; })};
+    const auto end_of = [](size_t carried, size_t selected) {
+        return static_cast<uint8_t>(carried < selected ? llmq::ScanSequenceEnd::END : llmq::ScanSequenceEnd::UNKNOWN);
+    };
+    if (params.useRotation) {
+        // The canonical selection carries the last two of every quorum index;
+        // fewer means none older exists. Without rotation at the base the
+        // indexed family is empty there.
+        std::vector<size_t> counts(static_cast<size_t>(params.signingActiveQuorumCount));
+        if (data != snapshot.quorums.end() && data->rotation_enabled) {
+            for (const auto* commitments : {&data->active_commitments, &data->safety_commitments}) {
+                for (const auto& entry : *commitments) {
+                    if (entry.commitment.quorumIndex >= 0 &&
+                        static_cast<size_t>(entry.commitment.quorumIndex) < counts.size()) {
+                        ++counts[entry.commitment.quorumIndex];
+                    }
+                }
+            }
+        }
+        for (const size_t count : counts)
+            coverage.ends.push_back(end_of(count, 2));
+    } else {
+        const size_t carried{data == snapshot.quorums.end()
+                                 ? size_t{0}
+                                 : data->active_commitments.size() + data->safety_commitments.size()};
+        coverage.ends.push_back(end_of(carried, SnapshotCommitmentCount(params, /*rotation_enabled=*/false)));
+    }
+    return coverage;
+}
+
 int EvoSnapshotWorkHeight(const Consensus::Params& consensus, const Consensus::LLMQParams& params,
                           bool rotation_enabled, int quorum_height)
 {
@@ -808,6 +841,11 @@ bool SeedEvoSnapshotState(const EvoSnapshot& snapshot, CSpecialTxProcessor& spec
     if (!mnhfman.SeedSignals(base_index, snapshot.mnhf_signals)) return fail("failed to seed the MNHF signals");
     if (snapshot.base_coinbase && !special_tx.SeedBaseCoinbase(base_index, *snapshot.base_coinbase)) {
         return fail("failed to seed the base coinbase");
+    }
+    for (const auto& params : special_tx.ConsensusParams().llmqs) {
+        if (!qblockman.SeedScanCoverage(params.type, EvoSnapshotScanCoverage(snapshot, params))) {
+            return fail("failed to seed quorum scan coverage");
+        }
     }
     return true;
 }

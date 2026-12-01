@@ -47,6 +47,7 @@ class CSpecialTxProcessor;
 namespace llmq {
 class CQuorumBlockProcessor;
 class CQuorumSnapshotManager;
+struct ScanCoverageRecord;
 } // namespace llmq
 namespace node {
 class BlockManager;
@@ -929,6 +930,18 @@ bool VerifyEvoSnapshotBaseBlock(const EvoSnapshot& snapshot, const CBlockIndex& 
  *  which the loader takes from the Evo state it seeded the section into. */
 bool PreflightEvoSnapshot(const EvoSnapshot& snapshot, const ChainstateManager& chainman, const CBlockIndex* base_index,
                           std::string& error, EvoSectionFailure* failure = nullptr) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** How the scan sequences of `params`' type end in the section: END where the
+ *  canonical commitment selection carries fewer records than it takes, so no
+ *  older one exists; UNKNOWN otherwise. Local-only, recorded at seeding.
+ *
+ *  END rests on the carried counts alone. The CbTx quorum root binds only the
+ *  active set and headers say nothing about how many older commitments exist,
+ *  so validation bounds the safety commitments from above only: a section
+ *  omitting one would turn UNKNOWN into END and a short scan into a wrong
+ *  answer. Only the mandatory evo-hash pin binds the counts, so no section may
+ *  be seeded without it. */
+llmq::ScanCoverageRecord EvoSnapshotScanCoverage(const EvoSnapshot& snapshot, const Consensus::LLMQParams& params);
 
 /** Seed the decoded snapshot's state into the Evo state of the snapshot
  *  chainstate `special_tx` belongs to, inside its open EvoDB transaction. */

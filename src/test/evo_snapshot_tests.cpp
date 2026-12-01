@@ -2127,6 +2127,15 @@ BOOST_FIXTURE_TEST_CASE(planner_follows_an_isolated_failed_dkg_index, EvoSnapsho
         // nor reported unavailable.
         BOOST_CHECK(!seeded->qsnapman->GetSnapshotForBlock(m_rotated.type, At(60)).has_value());
     }
+
+    auto& rotated{const_cast<evo::QuorumSnapshotData&>(Type(snapshot, m_rotated.type))};
+    std::erase_if(rotated.rotation_snapshots,
+                  [&](const auto& entry) { return entry.cycle_base_block_hash == At(24)->GetBlockHash(); });
+    const auto incomplete{Seed(snapshot, base)};
+    {
+        BOOST_CHECK_THROW(llmq::utils::GetAllQuorumMembers(m_rotated.type, Util(*incomplete, At(61)), /*reset_cache=*/true),
+                          BlockDataUnavailableError);
+    }
 }
 
 BOOST_FIXTURE_TEST_CASE(planner_bootstraps_the_next_cycle_from_the_base_cycle, EvoSnapshotChainSetup)
@@ -3002,6 +3011,60 @@ BOOST_FIXTURE_TEST_CASE(mnhf_blocks_off_the_base_chain_never_borrow_the_base_rec
     BOOST_CHECK(mnhfman.GetSignalsStage(peer) == (CMNHFManager::Signals{{v24_bit, 40}}));
     BOOST_CHECK(v24_state(peer) == ThresholdState::STARTED);
     BOOST_CHECK_EQUAL(v24_info(peer)["ehf_height"].getInt<int>(), 40);
+}
+
+BOOST_FIXTURE_TEST_CASE(work_block_modifiers_are_exact_in_a_snapshot_chainstate, EvoSnapshotChainSetup)
+{
+    SyncNormal();
+    MineCycles(12, 180);
+    const CBlockIndex* base{At(179)};
+    auto snapshot{Build(base)};
+    // Unit-test chains have no ChainLocks, so carry the modifier that a
+    // ChainLock in the coinbase of N's work block (172) would give.
+    std::array<uint8_t, CBLSSecretKey::SerSize> secret{};
+    secret.back() = 9;
+    const CBLSSecretKey key{secret};
+    BOOST_REQUIRE(key.IsValid());
+    const uint256 certified{SerializeHash(std::make_tuple(m_rotated.type, 172, key.Sign(H(9))))};
+    bool carried{false};
+    for (auto& entry : snapshot.quorum_modifiers) {
+        if (entry.llmq_type == m_rotated.type && entry.work_block_hash == At(172)->GetBlockHash()) {
+            entry.modifier = certified;
+            carried = true;
+        }
+    }
+    BOOST_REQUIRE(carried);
+    const auto seeded{Seed(snapshot, base)};
+    const auto modifier_at = [&](EvoChainState& view, int height) {
+        return llmq::utils::GetQuorumModifierForWorkBlock(m_rotated, m_node.chainman->m_blockman, At(height),
+                                                          *view.qsnapman);
+    };
+    // A block this node has decides: without a coinbase ChainLock that is the
+    // block-hash modifier, whatever was carried.
+    const uint256 hash_modifier{SerializeHash(std::make_pair(m_rotated.type, At(172)->GetBlockHash()))};
+    BOOST_CHECK(modifier_at(Normal(), 172) == hash_modifier);
+    BOOST_CHECK(modifier_at(*seeded, 172) == hash_modifier);
+    {
+        // A block this node has but cannot read is a read error for both.
+        auto* work{const_cast<CBlockIndex*>(At(172))};
+        const int file{WITH_LOCK(::cs_main, return std::exchange(work->nFile, 99999))};
+        BOOST_CHECK_THROW(modifier_at(Normal(), 172), BlockDataReadError);
+        BOOST_CHECK_THROW(modifier_at(*seeded, 172), BlockDataReadError);
+        WITH_LOCK(::cs_main, work->nFile = file);
+    }
+    {
+        const AbsentBodies absent{m_node, 160, 172};
+        BOOST_CHECK(modifier_at(*seeded, 172) == certified);
+        // State derived from genesis keeps the block-hash modifier of a block
+        // it does not have.
+        BOOST_CHECK(modifier_at(Normal(), 172) == hash_modifier);
+        // Nothing is carried for block 165, so a snapshot chainstate cannot tell.
+        BOOST_CHECK_THROW(modifier_at(*seeded, 165), llmq::utils::WorkBlockModifierUnavailableError);
+        // The prediction and the member computation of N use the carried modifier.
+        const auto predicted{Predicted(*seeded, m_rotated, 180)};
+        BOOST_REQUIRE(predicted.has_value());
+        BOOST_CHECK(*predicted == Members(*seeded, m_rotated, 180));
+    }
 }
 
 BOOST_FIXTURE_TEST_CASE(constant_ehf_deployments_never_read_signals, MnhfSnapshotSetup)
