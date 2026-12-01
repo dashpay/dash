@@ -347,6 +347,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "verifyislock", 3, "maxHeight" },
     { "submitchainlock", 2, "blockHeight" },
     { "mnauth", 0, "nodeId" },
+    { "getoperatorkey", 0, "index" },
     // Compound RPCs (note: index position is offset by one to account for subcommand)
     { "bls generate", 1, "legacy" },
     { "bls fromsecret", 2, "legacy" },

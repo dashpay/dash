@@ -55,6 +55,7 @@ using wallet::DEFAULT_DISABLE_WALLET;
 using wallet::GetWalletForJSONRPCRequest;
 using wallet::HELP_REQUIRING_PASSPHRASE;
 using wallet::isminetype;
+using wallet::PlatformKeyStatus;
 #endif // ENABLE_WALLET
 
 // Defined here rather than with the other ToJson() in evo/core_write.cpp: dash-tx never prints
@@ -2481,6 +2482,149 @@ static RPCHelpMan bls_fromsecret()
     };
 }
 
+#ifdef ENABLE_WALLET
+[[noreturn]] static void ThrowOperatorKeyError(PlatformKeyStatus status, uint32_t index)
+{
+    switch (status) {
+    case PlatformKeyStatus::WALLET_LOCKED:
+        throw JSONRPCError(RPC_WALLET_UNLOCK_NEEDED,
+                           "Error: Please enter the wallet passphrase with walletpassphrase first.");
+    case PlatformKeyStatus::NOT_SUPPORTED:
+        throw JSONRPCError(RPC_WALLET_ERROR, "Operator keys need a descriptor wallet with private keys and a mnemonic");
+    case PlatformKeyStatus::AMBIGUOUS_SOURCE:
+        throw JSONRPCError(RPC_WALLET_ERROR, "Active descriptors of this wallet come from different root keys");
+    case PlatformKeyStatus::INVALID_SOURCE:
+        throw JSONRPCError(RPC_WALLET_ERROR, "Wallet mnemonic does not match the descriptor root key");
+    case PlatformKeyStatus::INVALID_ARGUMENT:
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("operator key %d has not been issued by this wallet", index));
+    case PlatformKeyStatus::DATABASE_ERROR:
+        throw JSONRPCError(RPC_WALLET_ERROR, "Operator key records could not be read or written");
+    case PlatformKeyStatus::DERIVATION_ERROR:
+        throw JSONRPCError(RPC_WALLET_ERROR, "Operator key derivation failed");
+    case PlatformKeyStatus::SUCCESS:
+    case PlatformKeyStatus::IMPORT_ERROR:
+        break;
+    }
+    NONFATAL_UNREACHABLE();
+}
+
+static RPCResult OperatorKeyResult()
+{
+    return RPCResult{RPCResult::Type::OBJ,
+                     "",
+                     "",
+                     {
+                         {RPCResult::Type::NUM, "index", "Derivation index of the key"},
+                         {RPCResult::Type::STR_HEX, "secret", "BLS secret key"},
+                         {RPCResult::Type::STR_HEX, "public", "BLS public key"},
+                         {RPCResult::Type::STR, "scheme", "BLS scheme, always basic (use bls fromsecret for legacy)"},
+                         {RPCResult::Type::ARR,
+                          "warnings",
+                          /*optional=*/true,
+                          "Why the key may have been used before",
+                          {
+                              {RPCResult::Type::STR, "", ""},
+                          }},
+                     }};
+}
+
+static UniValue OperatorKeyToJSON(uint32_t index, const CBLSSecretKey& secret)
+{
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("index", index);
+    ret.pushKV("secret", secret.ToString());
+    ret.pushKV("public", secret.GetPublicKey().ToString());
+    ret.pushKV("scheme", "basic");
+    return ret;
+}
+
+static RPCHelpMan getnewoperatorkey()
+{
+    return RPCHelpMan{
+        "getnewoperatorkey",
+        "\nIssues the next masternode operator key of this wallet. Unlike bls generate, the key is not random: it is\n"
+        "derived from the wallet mnemonic and the wallet records that it was issued.\n"
+        "Keys follow m/9'/coin'/3'/3'/index with the BLS HD scheme of the DashPay mobile wallets, so restoring\n"
+        "the mnemonic anywhere reproduces the same keys in the same order. Indexes whose key is in the masternode\n"
+        "list at the chain tip are skipped. A key that was assigned and rotated away is skipped only if a rescan\n"
+        "has seen it: run rescanblockchain first in a wallet restored from a mnemonic that was used before.\n"
+        "Use getoperatorkey to read a key issued earlier.\n" +
+            HELP_REQUIRING_PASSPHRASE,
+        {},
+        OperatorKeyResult(),
+        RPCExamples{HelpExampleCli("getnewoperatorkey", "") + HelpExampleRpc("getnewoperatorkey", "")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
+            std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
+            if (!wallet) return UniValue::VNULL;
+            // Make sure the results are valid at least up to the most recent block
+            // the user could have gotten from another RPC command prior to now
+            wallet->BlockUntilSyncedToCurrentChain();
+            EnsureWalletIsUnlocked(*wallet);
+
+            const NodeContext& node{EnsureAnyNodeContext(request.context)};
+            const auto mn_list{CHECK_NONFATAL(node.dmnman)->GetListAtChainTip()};
+            uint32_t index{0};
+            CBLSSecretKey secret;
+            PlatformKeyStatus status;
+            {
+                LOCK(wallet->cs_wallet);
+                // A rescan in progress may not have reached the assignment of the key this call would issue.
+                if (wallet->IsScanning()) {
+                    throw JSONRPCError(RPC_WALLET_ERROR,
+                                       "Wallet is currently rescanning. Abort existing rescan or wait.");
+                }
+                status = wallet->IssueOperatorKey(
+                    [&mn_list](const CBLSPublicKey& pubkey) {
+                        return mn_list.HasOperatorKeyUnderAnyScheme(pubkey, /*self=*/uint256{});
+                    },
+                    index, secret);
+            }
+            if (status != PlatformKeyStatus::SUCCESS) ThrowOperatorKeyError(status, index);
+
+            UniValue ret{OperatorKeyToJSON(index, secret)};
+            if (wallet->chain().havePruned()) {
+                UniValue warnings(UniValue::VARR);
+                warnings.push_back(
+                    "This node is pruned, so provider transactions in pruned blocks were not scanned: a key "
+                    "rotated away before this wallet was restored may be issued again. Issue the key on a "
+                    "node with full blocks or rotate the operator key after registering.");
+                PushWarnings(warnings, ret);
+            }
+            return ret;
+        },
+    };
+}
+
+static RPCHelpMan getoperatorkey()
+{
+    return RPCHelpMan{
+        "getoperatorkey",
+        "\nReturns a masternode operator key that getnewoperatorkey issued from this wallet earlier.\n" +
+            HELP_REQUIRING_PASSPHRASE,
+        {
+            {"index", RPCArg::Type::NUM, RPCArg::Optional::NO, "Derivation index of the key"},
+        },
+        OperatorKeyResult(),
+        RPCExamples{HelpExampleCli("getoperatorkey", "0") + HelpExampleRpc("getoperatorkey", "0")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
+            std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
+            if (!wallet) return UniValue::VNULL;
+            EnsureWalletIsUnlocked(*wallet);
+
+            const int64_t requested{request.params[0].getInt<int64_t>()};
+            if (requested < 0 || requested >> 31) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Operator key index out of range");
+            }
+            const auto index{static_cast<uint32_t>(requested)};
+            CBLSSecretKey secret;
+            const auto status{WITH_LOCK(wallet->cs_wallet, return wallet->GetOperatorKey(index, secret))};
+            if (status != PlatformKeyStatus::SUCCESS) ThrowOperatorKeyError(status, index);
+            return OperatorKeyToJSON(index, secret);
+        },
+    };
+}
+#endif // ENABLE_WALLET
+
 static RPCHelpMan bls_help()
 {
     return RPCHelpMan{"bls",
@@ -2526,6 +2670,8 @@ Span<const CRPCCommand> GetWalletEvoRPCCommands()
         {"evo", &protx_shared_dissolve_prepare},
         {"evo", &protx_shared_update_share},
         {"evo", &protx_shared_update_registrar_prepare},
+        {"wallet", &getnewoperatorkey},
+        {"wallet", &getoperatorkey},
         {"hidden", &protx_register_legacy},
         {"hidden", &protx_register_fund_legacy},
         {"hidden", &protx_register_prepare_legacy},
