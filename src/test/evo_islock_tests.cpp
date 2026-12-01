@@ -5,6 +5,7 @@
 #include <chainparams.h>
 #include <consensus/consensus.h>
 #include <evo/assetlocktx.h>
+#include <evo/evochainstate.h>
 #include <evo/specialtx.h>
 #include <hash.h>
 #include <instantsend/instantsend.h>
@@ -321,7 +322,7 @@ BOOST_FIXTURE_TEST_CASE(nonlocked_ordinary_tx_released_on_mempool_removal, TestC
 {
     auto& isman = *m_node.isman;
     auto net = std::make_shared<NetInstantSend>(m_node.peerman.get(), isman, nullptr, *m_node.llmq_ctx->sigman,
-                                                *m_node.llmq_ctx->qman, *m_node.chainlocks, *m_node.chainman,
+                                                *m_node.chainman->ActiveEvo().qman, *m_node.chainlocks, *m_node.chainman,
                                                 *m_node.mempool, *m_node.mn_sync);
     RegisterSharedValidationInterface(net);
     const auto unregister = interfaces::MakeCleanupHandler([&] { UnregisterSharedValidationInterface(net); });

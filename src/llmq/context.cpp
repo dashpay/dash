@@ -5,23 +5,18 @@
 #include <llmq/context.h>
 
 #include <bls/bls_worker.h>
-#include <llmq/blockprocessor.h>
-#include <llmq/quorumsman.h>
+#include <checkqueue.h>
 #include <llmq/signing.h>
-#include <llmq/snapshot.h>
-#include <validation.h>
+#include <llmq/utils.h>
+#include <logging.h>
 
-LLMQContext::LLMQContext(CDeterministicMNManager& dmnman, CEvoDB& evo_db, ChainstateManager& chainman,
-                         const util::DbWrapperParams& db_params, int8_t bls_threads, int16_t worker_count,
-                         int64_t max_recsigs_age) :
+LLMQContext::LLMQContext(const ChainstateManager& chainman, const util::DbWrapperParams& db_params,
+                         int8_t bls_threads, int16_t worker_count, int64_t max_recsigs_age) :
     bls_worker{std::make_shared<CBLSWorker>()},
-    qsnapman{std::make_unique<llmq::CQuorumSnapshotManager>(evo_db)},
-    quorum_block_processor{
-        std::make_unique<llmq::CQuorumBlockProcessor>(chainman, dmnman, evo_db, *qsnapman, bls_threads)},
-    qman{std::make_unique<llmq::CQuorumManager>(*bls_worker, dmnman, evo_db, *quorum_block_processor, *qsnapman,
-                                                chainman, db_params)},
-    sigman{std::make_unique<llmq::CSigningManager>(*qman, db_params, max_recsigs_age)}
+    bls_check_queue{std::make_unique<CCheckQueue<llmq::utils::BlsCheck>>(/*batch_size=*/4, bls_threads)},
+    sigman{std::make_unique<llmq::CSigningManager>(chainman, db_params, max_recsigs_age)}
 {
+    LogPrintf("BLS verification uses %d additional threads\n", bls_threads);
     // Have to start it early to let VerifyDB check ChainLock signatures in coinbase
     bls_worker->Start(worker_count);
 }

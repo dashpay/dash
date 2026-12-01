@@ -6,6 +6,7 @@
 #include <chainlock/chainlock.h>
 #include <chainparams.h>
 #include <consensus/validation.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/providertx.h>
 #include <instantsend/instantsend.h>
@@ -413,16 +414,16 @@ BOOST_AUTO_TEST_CASE(getPlatformQuorum)
     {
         LOCK(::cs_main);
         const CChain& active{m_node.chainman->ActiveChain()};
-        auto db_tx{m_node.evodb->BeginTransaction()};
+        auto db_tx{m_node.chainman->ActiveEvo().evodb->BeginTransaction()};
         for (const int base : {2, 10, 20, 30, 40, 50}) {
             auto qc{llmq::testutils::CreateValidCommitment(params, active[base]->GetBlockHash())};
-            llmq::testutils::WriteMinedCommitment(*m_node.evodb, qc, active[base + 1]->GetBlockHash(),
+            llmq::testutils::WriteMinedCommitment(*m_node.chainman->ActiveEvo().evodb, qc, active[base + 1]->GetBlockHash(),
                                                   /*mined_height=*/base + 1, /*quorum_height=*/base);
             qcs.emplace(base, qc);
         }
         other_type_qc = llmq::testutils::CreateValidCommitment(llmq::testutils::GetLLMQParams(Consensus::LLMQType::LLMQ_TEST),
                                                                active[60]->GetBlockHash());
-        llmq::testutils::WriteMinedCommitment(*m_node.evodb, other_type_qc, active[61]->GetBlockHash(),
+        llmq::testutils::WriteMinedCommitment(*m_node.chainman->ActiveEvo().evodb, other_type_qc, active[61]->GetBlockHash(),
                                               /*mined_height=*/61, /*quorum_height=*/60);
         db_tx->Commit();
     }
@@ -536,8 +537,8 @@ BOOST_AUTO_TEST_CASE(getPlatformQuorum)
     {
         LOCK(::cs_main);
         block_60 = m_node.chainman->ActiveChain()[60]->GetBlockHash();
-        auto db_tx{m_node.evodb->BeginTransaction()};
-        m_node.evodb->Write(llmq::testutils::BuildInversedHeightKey(platform_type, 61), 60);
+        auto db_tx{m_node.chainman->ActiveEvo().evodb->BeginTransaction()};
+        m_node.chainman->ActiveEvo().evodb->Write(llmq::testutils::BuildInversedHeightKey(platform_type, 61), 60);
         db_tx->Commit();
     }
     check("commitment record missing", type, block_60, tip, UNAVAILABLE);

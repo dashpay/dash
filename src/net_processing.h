@@ -192,7 +192,6 @@ public:
                                              const chainlock::Chainlocks& chainlocks,
                                              chainlock::ChainlockHandler& clhandler,
                                              CActiveMasternodeManager* nodeman,
-                                             CDeterministicMNManager& dmnman,
                                              CJWalletManager* cj_walletman,
                                              llmq::CInstantSendManager& isman,
                                              LLMQContext& llmq_ctx, Options opts);

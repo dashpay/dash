@@ -102,10 +102,14 @@ struct ChainTestingSetup : public BasicTestingSetup {
     // exposed for tests that drive LoadChainstate() to an expected failure.
     node::ChainstateLoadOptions ChainstateLoadOptionsForTest();
 
-    // (Re)creates m_node.llmq_ctx and m_node.special_tx, which must exist
-    // before Chainstate objects can be created; exposed for tests that call
-    // InitializeChainstate() or LoadChainstate() themselves.
+    // (Re)creates m_node.llmq_ctx and the chainstate manager's Evo state
+    // factory, which must exist before Chainstate objects can be created;
+    // exposed for tests that call InitializeChainstate() or LoadChainstate()
+    // themselves.
     void MakeDashChainContexts(bool llmq_dbs_wipe);
+
+private:
+    bool m_dash_dbs_opened{false};
 };
 
 /** Testing setup that configures a complete environment.

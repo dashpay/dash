@@ -9,16 +9,16 @@
 #include <memory>
 
 class CBLSWorker;
+template <typename T>
+class CCheckQueue;
 class ChainstateManager;
-class CDeterministicMNManager;
-class CEvoDB;
 class PeerManager;
 
 namespace llmq {
-class CQuorumBlockProcessor;
-class CQuorumManager;
-class CQuorumSnapshotManager;
 class CSigningManager;
+namespace utils {
+struct BlsCheck;
+} // namespace utils
 } // namespace llmq
 namespace util {
 struct DbWrapperParams;
@@ -29,21 +29,18 @@ public:
     LLMQContext() = delete;
     LLMQContext(const LLMQContext&) = delete;
     LLMQContext& operator=(const LLMQContext&) = delete;
-    explicit LLMQContext(CDeterministicMNManager& dmnman, CEvoDB& evo_db, ChainstateManager& chainman,
-                         const util::DbWrapperParams& db_params, int8_t bls_threads, int16_t worker_count,
-                         int64_t max_recsigs_age);
+    explicit LLMQContext(const ChainstateManager& chainman, const util::DbWrapperParams& db_params,
+                         int8_t bls_threads, int16_t worker_count, int64_t max_recsigs_age);
     ~LLMQContext();
 
     /** Guaranteed if LLMQContext is initialized then all members are valid too
      *
      *  Please note, that members here should not be re-ordered without careful consideration,
      *  because initialization some of them requires other member initialized.
-     *  For example, constructor `qman` requires `bls_worker`.
      */
     const std::shared_ptr<CBLSWorker> bls_worker;
-    const std::unique_ptr<llmq::CQuorumSnapshotManager> qsnapman;
-    const std::unique_ptr<llmq::CQuorumBlockProcessor> quorum_block_processor;
-    const std::unique_ptr<llmq::CQuorumManager> qman;
+    //! Checks the BLS signatures of the quorum commitments every chainstate connects.
+    const std::unique_ptr<CCheckQueue<llmq::utils::BlsCheck>> bls_check_queue;
     const std::unique_ptr<llmq::CSigningManager> sigman;
 };
 

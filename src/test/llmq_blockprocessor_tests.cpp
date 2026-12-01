@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <evo/evochainstate.h>
 #include <test/util/llmq_tests.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
@@ -59,7 +60,7 @@ BOOST_FIXTURE_TEST_CASE(unrequested_qfcommit_is_dropped_and_scored, TestChain100
     // manager. The fixture leaves it unloaded, so initialise an empty cache here.
     BOOST_REQUIRE(m_node.mn_metaman->LoadCache(/*load_cache=*/false));
 
-    auto& blockprocessor = *m_node.llmq_ctx->quorum_block_processor;
+    auto& blockprocessor = *m_node.chainman->ActiveEvo().quorum_block_processor;
     const auto& llmq_params = GetLLMQParams(Consensus::LLMQType::LLMQ_TEST_V17);
     BOOST_REQUIRE(Params().GetLLMQ(llmq_params.type).has_value());
 
@@ -144,7 +145,7 @@ BOOST_FIXTURE_TEST_CASE(qfcommit_with_more_signers_replaces_stored_one, TestChai
     BOOST_REQUIRE(!m_node.chainman->IsInitialBlockDownload());
     BOOST_REQUIRE(m_node.mn_metaman->LoadCache(/*load_cache=*/false));
 
-    auto& blockprocessor = *m_node.llmq_ctx->quorum_block_processor;
+    auto& blockprocessor = *m_node.chainman->ActiveEvo().quorum_block_processor;
     const auto& llmq_params = GetLLMQParams(Consensus::LLMQType::LLMQ_TEST_V17);
     BOOST_REQUIRE(Params().GetLLMQ(llmq_params.type).has_value());
     BOOST_REQUIRE_EQUAL(llmq_params.size, 3);
@@ -225,7 +226,7 @@ BOOST_FIXTURE_TEST_CASE(pre_v19_qfcommit_is_ignored, PreV19Setup)
     BOOST_REQUIRE(!m_node.chainman->IsInitialBlockDownload());
     BOOST_REQUIRE(m_node.mn_metaman->LoadCache(/*load_cache=*/false));
 
-    auto& blockprocessor = *m_node.llmq_ctx->quorum_block_processor;
+    auto& blockprocessor = *m_node.chainman->ActiveEvo().quorum_block_processor;
     const auto& llmq_params = GetLLMQParams(Consensus::LLMQType::LLMQ_TEST_V17);
     BOOST_REQUIRE(Params().GetLLMQ(llmq_params.type).has_value());
 

@@ -80,6 +80,7 @@
 #include <coinjoin/walletman.h>
 #include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/simplifiedmns.h>
 #include <evo/specialtx.h>
@@ -105,6 +106,7 @@
 #include <algorithm>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 using kernel::BlockTreeDB;
 using kernel::ValidationCacheSizes;
@@ -134,7 +136,7 @@ std::unique_ptr<PeerManager> MakePeerManager(CConnman& connman,
                                              PeerManager::Options opts)
 {
     return PeerManager::make(connman, *node.addrman, banman, *node.dstxman, *node.chainman, *node.mempool, *node.mn_metaman,
-                             *node.mn_sync, *node.sporkman, *node.chainlocks, *node.clhandler, /*nodeman=*/nullptr, *node.dmnman, node.cj_walletman.get(),
+                             *node.mn_sync, *node.sporkman, *node.chainlocks, *node.clhandler, /*nodeman=*/nullptr, node.cj_walletman.get(),
                              *node.isman, *node.llmq_ctx, opts);
 }
 
@@ -270,8 +272,6 @@ BasicTestingSetup::BasicTestingSetup(const ChainType chainType, const std::vecto
     m_node.chainlocks = std::make_unique<chainlock::Chainlocks>(*m_node.sporkman);
     m_node.sbman = std::make_unique<governance::SuperblockManager>();
     m_node.mn_sync = std::make_unique<CMasternodeSync>(std::make_unique<NodeSyncNotifierImpl>(*m_node.connman, *m_node.netfulfilledman));
-    m_node.evodb = std::make_unique<CEvoDB>(util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = true});
-    m_node.dmnman = std::make_unique<CDeterministicMNManager>(*m_node.evodb, *m_node.mn_metaman);
     m_node.isman = std::make_unique<llmq::CInstantSendManager>(*m_node.sporkman, util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = true});
 
     static bool noui_connected = false;
@@ -288,8 +288,6 @@ BasicTestingSetup::~BasicTestingSetup()
     LogInstance().DisconnectTestLogger();
     // Close the disk-backed databases before deleting their data directory.
     m_node.isman.reset();
-    m_node.dmnman.reset();
-    m_node.evodb.reset();
     // These flush their caches into the data directory on destruction.
     m_node.sporkman.reset();
     m_node.netfulfilledman.reset();
@@ -361,6 +359,8 @@ ChainTestingSetup::~ChainTestingSetup()
     m_node.mempool.reset();
     m_node.fee_estimator.reset();
     m_node.chainman.reset();
+    // The chainstates' Evo state uses the BLS worker.
+    m_node.llmq_ctx.reset();
     m_node.scheduler.reset();
 }
 
@@ -394,15 +394,18 @@ void ChainTestingSetup::MakeDashChainContexts(const bool llmq_dbs_wipe)
     auto& chainman{*Assert(m_node.chainman)};
 
     LOCK(::cs_main);
-    m_node.special_tx.reset();
     m_node.llmq_ctx.reset();
-    m_node.llmq_ctx = std::make_unique<LLMQContext>(*m_node.dmnman, *m_node.evodb, chainman,
+    m_node.llmq_ctx = std::make_unique<LLMQContext>(chainman,
                                                     util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = llmq_dbs_wipe},
-                                                    llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT, llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
-    m_node.special_tx = std::make_unique<CSpecialTxProcessor>(*m_node.evodb, *m_node.dmnman,
-                                                              *m_node.llmq_ctx->quorum_block_processor, *m_node.llmq_ctx->qsnapman,
-                                                              chainman, chainman.m_blockman, chainman.GetConsensus(), chainman.GetNotifications(),
-                                                              *Assert(m_node.chainlocks), *m_node.llmq_ctx->qman);
+                                                    llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT,
+                                                    llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
+    chainman.m_make_evo_chainstate = [this, &chainman](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        // A fixture's first chainstate starts from empty Dash databases.
+        wipe = !std::exchange(m_dash_dbs_opened, true) || wipe;
+        return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = m_dash_dbs_in_memory, .wipe = wipe},
+                                               *m_node.mn_metaman, chainman, *m_node.llmq_ctx->bls_worker,
+                                               *m_node.llmq_ctx->bls_check_queue, *Assert(m_node.chainlocks), snapshot_base);
+    };
 }
 
 void ChainTestingSetup::LoadVerifyActivateChainstate()
@@ -433,13 +436,8 @@ void ChainTestingSetup::LoadVerifyActivateChainstate()
         // here, including the chainlock handler that references the mempool.
         m_node.clhandler.reset();
         m_node.mempool.reset();
-        m_node.special_tx.reset();
         m_node.llmq_ctx.reset();
         m_node.isman.reset();
-        m_node.dmnman.reset();
-        m_node.evodb.reset();
-        m_node.evodb = std::make_unique<CEvoDB>(util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = true});
-        m_node.dmnman = std::make_unique<CDeterministicMNManager>(*m_node.evodb, *m_node.mn_metaman);
         m_node.isman = std::make_unique<llmq::CInstantSendManager>(*m_node.sporkman, util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = true});
         m_node.mempool = std::make_unique<CTxMemPool>(MemPoolOptionsForTest(m_node));
         m_node.clhandler = std::make_unique<chainlock::ChainlockHandler>(*m_node.chainlocks, chainman, *m_node.mempool, *m_node.mn_sync);
@@ -449,11 +447,10 @@ void ChainTestingSetup::LoadVerifyActivateChainstate()
         MakeDashChainContexts(/*llmq_dbs_wipe=*/false);
     }
 
-    auto [status, error] = LoadChainstate(chainman, m_cache_sizes, options, *m_node.evodb, *m_node.dmnman,
-                                          *m_node.special_tx);
+    auto [status, error] = LoadChainstate(chainman, m_cache_sizes, options);
     assert(status == node::ChainstateLoadStatus::SUCCESS);
 
-    std::tie(status, error) = VerifyLoadedChainstate(chainman, options, *Assert(m_node.evodb));
+    std::tie(status, error) = VerifyLoadedChainstate(chainman, options);
     assert(status == node::ChainstateLoadStatus::SUCCESS);
 
     BlockValidationState state;
@@ -480,7 +477,7 @@ TestingSetup::TestingSetup(
     m_node.dstxman = std::make_unique<CDSTXManager>(*Assert(m_node.chainlocks));
 #ifdef ENABLE_WALLET
     // The test suite doesn't use masternode mode, so we may initialize it
-    m_node.cj_walletman = CJWalletManager::make(*m_node.chainman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mempool,
+    m_node.cj_walletman = CJWalletManager::make(*m_node.chainman, *m_node.chainman->ActiveEvo().dmnman, *m_node.mn_metaman, *m_node.mempool,
                                                 *m_node.mn_sync, *m_node.isman, /*relay_txes=*/true);
     assert(m_node.cj_walletman);
 
@@ -535,9 +532,6 @@ TestingSetup::~TestingSetup()
     // last, but reset it here anyway to match PrepareShutdown ordering in
     // init.cpp for fixtures that construct govman.
     m_node.govman.reset();
-
-    m_node.special_tx.reset();
-    m_node.llmq_ctx.reset();
 }
 
 TestChain100Setup::TestChain100Setup(
@@ -701,7 +695,7 @@ CBlock TestChainSetup::CreateBlock(const std::vector<CMutableTransaction>& txns,
         if (!CalcCbTxMerkleRootMNList(cbTx->merkleRootMNList, mn_list.to_sml(), state)) {
             Assert(false);
         }
-        if (!CalcCbTxMerkleRootQuorums(block, chainstate.m_chain.Tip(), *m_node.llmq_ctx->quorum_block_processor, cbTx->merkleRootQuorums, state)) {
+        if (!CalcCbTxMerkleRootQuorums(block, chainstate.m_chain.Tip(), *chainstate.Evo().quorum_block_processor, cbTx->merkleRootQuorums, state)) {
             Assert(false);
         }
         if (cbTx->nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {

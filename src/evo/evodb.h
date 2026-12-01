@@ -6,21 +6,15 @@
 #define BITCOIN_EVO_EVODB_H
 
 #include <dbwrapper.h>
-#include <evo/snapshot_types.h>
 #include <kernel/cs_main.h>
-#include <serialize.h>
-#include <streams.h>
 #include <sync.h>
-#include <uint256.h>
-#include <util/result.h>
 
 #include <algorithm>
-#include <cstdint>
-#include <map>
 #include <optional>
 #include <stdexcept>
 #include <thread>
 
+class uint256;
 namespace util {
 struct DbWrapperParams;
 } // namespace util
@@ -30,34 +24,15 @@ struct DbWrapperParams;
 // "b_b3" was used after masternode type introduction in evoDB
 // "b_b4" was used after storing protx version for each masternode in evoDB
 static const std::string EVODB_BEST_BLOCK = "b_b4";
-// Released Dash software has no snapshot-chainstate detection, ignores the
-// chainstate_snapshot directory, and loads the chainstate directory together
-// with this legacy marker. That pair is the background chainstate's own coins
-// and marker, so downgrading mid-snapshot safely reverts to background IBD.
-static const std::string EVODB_DUAL_CHAINSTATE = "b_dcs";
-static const std::string EVODB_SNAPSHOT_MNLIST_HASH = "b_dcs_mn";
-static const std::string EVODB_BACKGROUND_MNLIST_HASH = "b_dcs_bg_mn";
-// AssumeUTXO-only state: a snapshot's lifecycle records in the legacy keyspace,
-// and the namespace that holds every key the snapshot identity writes, as
-// (EVODB_GENERATION_NAMESPACE, generation, key). Promotion and rejection erase
-// all of it except the generation counter.
-static const std::string EVODB_GENERATION_RECORD = "assumeutxo_generation";
-static const std::string EVODB_GENERATION_NEXT = "assumeutxo_next_generation";
-static const std::string EVODB_PROMOTION_JOURNAL = "assumeutxo_promotion_journal";
-static const std::string EVODB_GENERATION_NAMESPACE = "assumeutxo_state";
-// A generation's seed manifest: (EVODB_SEED_MANIFEST, key) for every key it was
-// seeded with, stored in the generation's own namespace.
-static const std::string EVODB_SEED_MANIFEST = "assumeutxo_seed_manifest";
-
-enum class EvoDbIdentity {
-    NORMAL,
-    SNAPSHOT,
-};
+//! Present while a validated snapshot chainstate's Evo state is being promoted:
+//! its records are merged, the best block becomes the stored snapshot tip once
+//! the snapshot coins directory has replaced the background one.
+static const std::string EVODB_SNAPSHOT_PROMOTION = "b_sp";
 
 /** Thrown when an independently derived block payload disagrees with the copy
- *  already recorded in EvoDB. This is local state corruption (or a
- *  cross-chainstate divergence bug), never evidence about the block being
- *  processed, so it must abort the node rather than invalidate the block. */
+ *  already recorded in EvoDB. This is local state corruption, never evidence
+ *  about the block being processed, so it must abort the node rather than
+ *  invalidate the block. */
 class EvoDbInconsistencyError : public std::runtime_error
 {
 public:
@@ -75,188 +50,14 @@ public:
 
 class CEvoDB;
 
-/** Names the Evo state one operation reads and writes: the NORMAL view, or
- *  one generation of the SNAPSHOT view, whose snapshot starts at `base`. */
-struct EvoViewToken {
-    const CEvoDB* db{nullptr};
-    EvoDbIdentity identity{EvoDbIdentity::NORMAL};
-    uint32_t generation{0};
-    uint256 base{};
-    int base_height{-1};
-
-    bool operator==(const EvoViewToken&) const = default;
-};
-
-enum class EvoGenerationState : uint8_t {
-    UNPUBLISHED = 0,
-    PUBLISHED = 1,
-    REJECTED = 2,
-    PROMOTING = 3,
-};
-
-/** Lifecycle record of one snapshot-identity generation. */
-struct EvoGenerationRecord {
-    //! Version of a generation's on-disk state: the format of its records,
-    //! journal and namespaced keys, and the consensus rules its state above
-    //! the base was derived under. Bump it when a release changes either, so
-    //! that startup refuses a generation an older release left behind. A
-    //! chainparams change that leaves already-derived state valid, such as a
-    //! new deployment or LLMQ type, needs no bump. It is independent of the
-    //! snapshot wire format.
-    static constexpr uint16_t SCHEMA_VERSION{1};
-
-    uint16_t schema_version{SCHEMA_VERSION};
-    uint32_t generation{0};
-    EvoGenerationState state{EvoGenerationState::UNPUBLISHED};
-    uint256 base;
-    int32_t base_height{-1};
-    uint256 tip;
-
-    SERIALIZE_METHODS(EvoGenerationRecord, obj)
-    {
-        uint8_t state{static_cast<uint8_t>(obj.state)};
-        READWRITE(obj.schema_version, obj.generation, state, obj.base, obj.base_height, obj.tip);
-        SER_READ(obj, obj.state = static_cast<EvoGenerationState>(state));
-    }
-};
-
-enum class EvoPromotionPhase : uint8_t {
-    //! Decided, before the first coins-directory rename.
-    PREPARED = 0,
-    //! Both coins-directory renames are durable; merging into NORMAL keys.
-    MERGING = 1,
-    //! Every record is merged; the generation namespace may be collected.
-    MERGED = 2,
-};
-
-/** Journal of a snapshot-generation promotion, written before the first
- *  coins-directory rename and removed together with the final markers. */
-struct EvoPromotionJournal {
-    uint16_t schema_version{EvoGenerationRecord::SCHEMA_VERSION};
-    uint32_t generation{0};
-    uint256 base;
-    uint256 tip;
-    uint256 base_mn_list_hash;
-    EvoPromotionPhase phase{EvoPromotionPhase::PREPARED};
-    //! Generation-relative key the merge resumes after; empty to start over.
-    std::vector<uint8_t> cursor;
-
-    SERIALIZE_METHODS(EvoPromotionJournal, obj)
-    {
-        uint8_t phase{static_cast<uint8_t>(obj.phase)};
-        READWRITE(obj.schema_version, obj.generation, obj.base, obj.tip, obj.base_mn_list_hash, phase, obj.cursor);
-        SER_READ(obj, obj.phase = static_cast<EvoPromotionPhase>(phase));
-    }
-};
-
-/** Read side of one view of the EvoDB keyspace: every key is stored behind
- *  `prefix`. The NORMAL view has an empty prefix and skips all generation
- *  namespaces, so neither view ever sees the other's records. */
-class CEvoDBStore
-{
-public:
-    class Iterator
-    {
-    public:
-        Iterator(const CEvoDBStore& store, CDBIterator* it) :
-            m_store{store},
-            m_it{it}
-        {
-        }
-        void SeekToFirst()
-        {
-            m_it->Seek(m_store.m_prefix);
-            SkipForeign();
-        }
-        void Seek(const DataStream& key)
-        {
-            m_it->Seek(m_store.Key(key));
-            SkipForeign();
-        }
-        void Next()
-        {
-            m_it->Next();
-            SkipForeign();
-        }
-        bool Valid() { return m_it->Valid() && m_store.Owns(m_it->GetKey()); }
-        bool HasError() const { return m_it->HasError(); }
-        DataStream GetKey()
-        {
-            DataStream key{m_it->GetKey()};
-            key.ignore(m_store.m_prefix.size());
-            return key;
-        }
-        unsigned int GetKeySize() { return m_it->GetKeySize() - m_store.m_prefix.size(); }
-
-    private:
-        void SkipForeign();
-
-        const CEvoDBStore& m_store;
-        std::unique_ptr<CDBIterator> m_it;
-    };
-
-    CEvoDBStore(CDBWrapper& db, DataStream prefix) :
-        m_db{db},
-        m_prefix{std::move(prefix)}
-    {
-    }
-
-    //! Prefix of generation `generation`'s namespace; generation 0 names the
-    //! NORMAL view, whose prefix is empty.
-    static DataStream GenerationPrefix(uint32_t generation);
-
-    DataStream Key(const DataStream& key) const
-    {
-        DataStream out{m_prefix};
-        out.write(Span<const std::byte>{key.data(), key.size()});
-        return out;
-    }
-    bool Owns(const DataStream& raw_key) const;
-
-    template <typename V>
-    bool Read(const DataStream& key, V& value) const
-    {
-        return m_db.Read(Key(key), value);
-    }
-    bool Exists(const DataStream& key) const { return m_db.Exists(Key(key)); }
-    Iterator* NewIterator() const { return new Iterator(*this, m_db.NewIterator()); }
-
-private:
-    CDBWrapper& m_db;
-    const DataStream m_prefix;
-};
-
-/** Write side of one view: a commit target that stores keys behind the view's
- *  prefix. */
-class CEvoDBStoreBatch
-{
-public:
-    CEvoDBStoreBatch(CDBBatch& batch, const CEvoDBStore& store) :
-        m_batch{batch},
-        m_store{store}
-    {
-    }
-    template <typename V>
-    void Write(const DataStream& key, const V& value)
-    {
-        m_batch.Write(m_store.Key(key), value);
-    }
-    void Erase(const DataStream& key) { m_batch.Erase(m_store.Key(key)); }
-
-private:
-    CDBBatch& m_batch;
-    const CEvoDBStore& m_store;
-};
-
 class CEvoDBScopedCommitter
 {
 private:
     CEvoDB& evoDB;
-    const EvoDbIdentity identity;
     bool didCommitOrRollback{false};
 
 public:
-    CEvoDBScopedCommitter(CEvoDB& _evoDB, EvoDbIdentity identity);
+    explicit CEvoDBScopedCommitter(CEvoDB& _evoDB);
     ~CEvoDBScopedCommitter();
 
     void Commit() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -270,50 +71,15 @@ public:
 private:
     std::unique_ptr<CDBWrapper> db;
 
-    using RootTransaction = CDBTransaction<CEvoDBStore, CEvoDBStoreBatch>;
+    using RootTransaction = CDBTransaction<CDBWrapper, CDBBatch>;
     using CurTransaction = CDBTransaction<RootTransaction, RootTransaction>;
 
-    struct TransactionContext {
-        CEvoDBStore store;
-        CDBBatch root_batch;
-        CEvoDBStoreBatch commit_target;
-        RootTransaction root_transaction;
-        CurTransaction cur_transaction;
+    CDBBatch rootBatch;
+    RootTransaction rootDBTransaction;
+    CurTransaction curDBTransaction;
 
-        TransactionContext(CDBWrapper& db, DataStream prefix) :
-            store{db, std::move(prefix)},
-            root_batch{db},
-            commit_target{root_batch, store},
-            root_transaction{store, commit_target},
-            cur_transaction{root_transaction, root_transaction}
-        {
-        }
-    };
-
-    std::map<EvoDbIdentity, std::unique_ptr<TransactionContext>> transaction_contexts GUARDED_BY(cs);
-    // The open transaction belongs to the thread that began it: it is the
-    // identity of one validation execution context, not of the process. Other
-    // threads reading concurrently (RPC, P2P serving, quorum construction after
-    // it has released cs_main) must keep resolving against m_default_identity,
-    // or a background NORMAL transaction would silently redirect them away from
-    // the active snapshot's overlay.
-    std::optional<EvoDbIdentity> active_transaction GUARDED_BY(cs);
-    std::thread::id active_transaction_thread GUARDED_BY(cs);
-    // Identity used by reads and writes outside any transaction. Tracks the
-    // active chainstate so transaction-less consumers (RPC, mempool, miner,
-    // P2P serving) resolve against active-chain state rather than always
-    // falling back to NORMAL.
-    EvoDbIdentity m_default_identity GUARDED_BY(cs){EvoDbIdentity::NORMAL};
-
-    TransactionContext& GetContext(EvoDbIdentity identity) EXCLUSIVE_LOCKS_REQUIRED(cs);
-    const TransactionContext& GetContext(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(cs);
-    EvoDbIdentity GetCurrentIdentity() const EXCLUSIVE_LOCKS_REQUIRED(cs) { return ResolveView().identity; }
-    EvoViewToken MakeView(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(cs);
-    EvoViewToken ResolveView() const EXCLUSIVE_LOCKS_REQUIRED(cs);
-    bool HoldsTransaction() const EXCLUSIVE_LOCKS_REQUIRED(cs)
-    {
-        return active_transaction.has_value() && active_transaction_thread == std::this_thread::get_id();
-    }
+    //! The thread that holds the open block transaction, if any.
+    std::optional<std::thread::id> active_transaction_thread GUARDED_BY(cs);
 
 public:
     CEvoDB() = delete;
@@ -322,121 +88,64 @@ public:
     explicit CEvoDB(const util::DbWrapperParams& db_params);
     ~CEvoDB();
 
-    std::unique_ptr<CEvoDBScopedCommitter> BeginTransaction(EvoDbIdentity identity = EvoDbIdentity::NORMAL)
-        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
+    std::unique_ptr<CEvoDBScopedCommitter> BeginTransaction() EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
 
-    /** Whether a block-scoped transaction is open. Writes performed outside one are never
-     *  committed and trip the clean-transaction assertion at the next root commit, so callers
+    /** Whether this thread holds an open block-scoped transaction. Writes performed outside one are
+     *  never committed and trip the clean-transaction assertion at the next root commit, so callers
      *  reachable from transaction-less contexts (mempool acceptance, mining, RPC) must skip
      *  optional persistence when this is false. */
     bool HasActiveTransaction() const EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        return HoldsTransaction();
-    }
-
-    //! The view this thread's Evo accesses resolve to: its open transaction,
-    //! else the default identity.
-    EvoViewToken CurrentView() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    //! The current view of a chainstate with the given identity.
-    EvoViewToken ViewFor(EvoDbIdentity identity) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    //! Whether this thread's accesses resolve to the active chainstate's view.
-    //! Reads that take the active tip instead of a block serve only that view.
-    bool ReadsActiveView() const EXCLUSIVE_LOCKS_REQUIRED(!cs)
-    {
-        LOCK(cs);
-        return GetCurrentIdentity() == m_default_identity;
+        return active_transaction_thread == std::this_thread::get_id();
     }
 
     CurTransaction& GetCurTransaction() EXCLUSIVE_LOCKS_REQUIRED(cs)
     {
         AssertLockHeld(cs); // lock must be held from outside as long as the DB transaction is used
-        return GetContext(GetCurrentIdentity()).cur_transaction;
+        return curDBTransaction;
     }
 
     template <typename K, typename V>
     bool Read(const K& key, V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        return GetContext(GetCurrentIdentity()).cur_transaction.Read(key, value);
+        return curDBTransaction.Read(key, value);
     }
 
     template <typename K, typename V>
     void Write(const K& key, const V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        GetContext(GetCurrentIdentity()).cur_transaction.Write(key, value);
+        curDBTransaction.Write(key, value);
     }
 
     /**
-     * Write immutable block-derived data, accepting an identical existing value
-     * in the current view. V must have canonical serialization: its bytes must
-     * be a pure function of its logical content. Audited call-site types are
-     * CDeterministicMNListDiff, CDeterministicMNList,
-     * AbstractEHFManager::Signals, the mined-commitment pair, and CCreditPool.
+     * Write immutable block-derived data, accepting an identical existing value.
+     * V must have canonical serialization: its bytes must be a pure function of
+     * its logical content. Audited call-site types are CDeterministicMNListDiff,
+     * CDeterministicMNList, AbstractEHFManager::Signals, the mined-commitment
+     * pair, and CCreditPool.
      */
     template <typename K, typename V>
     bool WriteDerived(const K& key, const V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        auto& transaction = GetContext(GetCurrentIdentity()).cur_transaction;
         V existing;
-        if (transaction.Read(key, existing)) {
-            if (!SameSerialization(existing, value)) {
+        if (curDBTransaction.Read(key, existing)) {
+            DataStream existing_stream{};
+            DataStream value_stream{};
+            existing_stream << existing;
+            value_stream << value;
+            const bool matches = existing_stream.size() == value_stream.size() &&
+                                 std::equal(existing_stream.begin(), existing_stream.end(), value_stream.begin());
+            if (!matches) {
                 LogPrintf("ERROR: CEvoDB::WriteDerived: block-derived payload mismatch in EvoDB\n");
                 return false;
             }
             return true;
         }
-        transaction.Write(key, value);
-        return true;
-    }
-
-    /** Write `value` under `key` in the current view at once, outside any
-     *  transaction and without syncing: like any unsynced write it survives a
-     *  process crash, but an OS crash or power loss before a later synced write
-     *  can lose it. */
-    template <typename K, typename V>
-    bool WriteImmediate(const K& key, const V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
-    {
-        LOCK(cs);
-        const auto& store{GetContext(GetCurrentIdentity()).store};
-        CDBBatch batch{*db};
-        DataStream ssKey{};
-        ssKey << key;
-        batch.Write(store.Key(ssKey), value);
-        return db->WriteBatch(batch);
-    }
-
-    /** Write `value` under `key` as WriteDerived does, as part of a snapshot
-     *  generation's seed. In a SNAPSHOT view, which must be an unpublished
-     *  generation, the key is also recorded in the generation's seed manifest,
-     *  so that promotion never copies it into NORMAL. NORMAL has no manifest:
-     *  there a seed is an ordinary derived write. */
-    template <typename K, typename V>
-    bool WriteSeed(const K& key, const V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)
-    {
-        LOCK(cs);
-        const EvoDbIdentity identity{GetCurrentIdentity()};
-        if (identity == EvoDbIdentity::SNAPSHOT &&
-            (!m_snapshot_generation || m_snapshot_generation->state != EvoGenerationState::UNPUBLISHED)) {
-            throw EvoViewBindingError("EvoDB: only an unpublished snapshot generation can be seeded");
-        }
-        auto& transaction{GetContext(identity).cur_transaction};
-        V existing;
-        if (transaction.Read(key, existing)) {
-            if (!SameSerialization(existing, value)) {
-                LogPrintf("ERROR: CEvoDB::WriteSeed: seeded payload mismatch in EvoDB\n");
-                return false;
-            }
-        } else {
-            transaction.Write(key, value);
-        }
-        if (identity == EvoDbIdentity::SNAPSHOT) {
-            DataStream raw_key{};
-            raw_key << key;
-            transaction.Write(SeedManifestKey(raw_key), uint8_t{1});
-        }
+        curDBTransaction.Write(key, value);
         return true;
     }
 
@@ -444,19 +153,16 @@ public:
     bool Exists(const K& key) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        return GetContext(GetCurrentIdentity()).cur_transaction.Exists(key);
+        return curDBTransaction.Exists(key);
     }
 
     template <typename K>
     void Erase(const K& key) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        GetContext(GetCurrentIdentity()).cur_transaction.Erase(key);
+        curDBTransaction.Erase(key);
     }
 
-    /** The raw database, keyed in the NORMAL view's legacy keyspace. Only
-     *  NORMAL-only lifecycle operations (DMN migration and repair, quorum
-     *  cleanup) may use it: it bypasses view isolation. */
     CDBWrapper& GetRawDB()
     {
         return *db;
@@ -465,139 +171,32 @@ public:
     [[nodiscard]] size_t GetMemoryUsage() const EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
-        size_t result{0};
-        for (const auto& [_, context] : transaction_contexts) {
-            result += context->root_transaction.GetMemoryUsage();
-        }
-        return result;
+        return rootDBTransaction.GetMemoryUsage();
     }
 
-    bool CommitRootTransaction(EvoDbIdentity identity = EvoDbIdentity::NORMAL, bool sync = false)
-        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
+    bool CommitRootTransaction(bool sync = false) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
 
     bool IsEmpty() { return db->IsEmpty(); }
 
-    //! Set the identity used by reads/writes outside any transaction. Must
-    //! track the active chainstate: snapshot activation sets SNAPSHOT;
-    //! PromoteSnapshotMarkers/DiscardSnapshotMarkers reset it to NORMAL.
-    void SetDefaultIdentity(EvoDbIdentity identity) EXCLUSIVE_LOCKS_REQUIRED(!cs)
-    {
-        LOCK(cs);
-        m_default_identity = identity;
-    }
+    bool ReadBestBlock(uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    bool VerifyBestBlock(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    void WriteBestBlock(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
-    bool ReadBestBlock(EvoDbIdentity identity, uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    bool VerifyBestBlock(EvoDbIdentity identity, const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    void WriteBestBlock(EvoDbIdentity identity, const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    bool HasDualChainstateMarker() EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    //! Lifecycle markers are written to the legacy keyspace immediately, never
-    //! into a transaction or a generation namespace.
-    void WriteDualChainstateMarker() EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    void WriteSnapshotBaseMNListHash(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    bool ReadSnapshotBaseMNListHash(uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    void WriteBackgroundMNListHash(const uint256& block_hash, const uint256& mn_list_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    bool ReadBackgroundMNListHash(uint256& block_hash, uint256& mn_list_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-
-    //! The live (published or promoting) snapshot generation, if any.
-    std::optional<EvoGenerationRecord> GetSnapshotGeneration() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
-
-    /** Start a new, unpublished snapshot generation for a snapshot whose base
-     *  block is `base`, and bind the SNAPSHOT identity to it. Fails if a
-     *  generation is already live. */
-    bool CreateSnapshotGeneration(const uint256& base, int base_height) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-
-    /** Publish the bound generation together with the dual-chainstate markers. */
-    bool PublishSnapshotGeneration(const std::optional<uint256>& base_mn_list_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-
-    /** Startup: collect unpublished and rejected generations, then bind the
-     *  live one. Fails closed if a generation has another SCHEMA_VERSION, or
-     *  if dual-chainstate markers predate generation isolation. */
-    util::Result<void> LoadSnapshotGenerations() EXCLUSIVE_LOCKS_REQUIRED(!cs);
-
-    /** Abandon the bound generation of a snapshot whose activation failed. */
-    bool AbandonSnapshotGeneration() EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
-
-    /** Record the decision to promote the bound generation at `snapshot_tip`.
-     *  Must precede the first coins-directory rename. */
-    bool PrepareSnapshotPromotion(const uint256& snapshot_tip) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    std::optional<EvoPromotionJournal> ReadPromotionJournal() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
-
-    /**
-     * Merge the promoted generation into the NORMAL keyspace, then atomically
-     * write the promoted best block and remove the journal and every
-     * dual-chainstate marker. Resumable from any crash after
-     * PrepareSnapshotPromotion. Both identity transaction trees must already be
-     * fully committed by the caller.
-     */
-    bool PromoteSnapshotMarkers(const uint256& expected_snapshot_tip) EXCLUSIVE_LOCKS_REQUIRED(!cs);
-
-    /** Reject the bound generation and remove the dual-chainstate markers in
-     *  one synced batch, preserving NORMAL. The REJECTED record remains until
-     *  CollectRejectedGenerations(), after the coins directory is invalidated. */
-    bool DiscardSnapshotMarkers() EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    //! Whether a rejected generation still awaits its coins invalidation, or
-    //! the generation records cannot be read.
-    bool HasRejectedGeneration() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    //! Remove every rejected generation's records and namespace (idempotent).
-    bool CollectRejectedGenerations() EXCLUSIVE_LOCKS_REQUIRED(!cs);
-
-    enum class PromotionFailpoint {
-        NONE,
-        MID_MERGE,
-        AFTER_MERGE,
-        AFTER_COLLECT,
-    };
-    //! Make PromoteSnapshotMarkers stop with failure at `failpoint`, as if the
-    //! node crashed there.
-    void SetPromotionFailpointForTesting(PromotionFailpoint failpoint) EXCLUSIVE_LOCKS_REQUIRED(!cs)
-    {
-        LOCK(cs);
-        m_promotion_failpoint = failpoint;
-    }
-    //! Records merged per batch, so tests can stop a merge part-way.
-    void SetMergeBatchSizeForTesting(size_t size) EXCLUSIVE_LOCKS_REQUIRED(!cs)
-    {
-        LOCK(cs);
-        m_merge_batch_size = size;
-    }
-
-    bool VerifyBestBlock(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs) { return VerifyBestBlock(EvoDbIdentity::NORMAL, hash); }
-    void WriteBestBlock(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs) { WriteBestBlock(EvoDbIdentity::NORMAL, hash); }
+    /** Copy every record of a validated snapshot chainstate's EvoDB except its
+     *  best block into this one and mark the promotion to `snapshot_tip` as
+     *  pending. Repeating it is harmless. Neither database may hold uncommitted
+     *  writes. */
+    bool MergeSnapshot(CEvoDB& snapshot, const uint256& snapshot_tip) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs, !snapshot.cs);
+    //! The snapshot tip of a pending promotion, if any.
+    std::optional<uint256> ReadPendingPromotion() EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    //! Make the pending promotion's snapshot tip the best block.
+    bool FinishPromotion(const uint256& snapshot_tip) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 private:
     // only CEvoDBScopedCommitter is allowed to invoke these
     friend class CEvoDBScopedCommitter;
-    void CommitCurTransaction(EvoDbIdentity identity) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
-    void RollbackCurTransaction(EvoDbIdentity identity) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
-
-    static std::pair<std::string, std::vector<uint8_t>> SeedManifestKey(const DataStream& key)
-    {
-        return {EVODB_SEED_MANIFEST, {UCharCast(key.data()), UCharCast(key.data() + key.size())}};
-    }
-
-    template <typename V>
-    static bool SameSerialization(const V& a, const V& b)
-    {
-        DataStream a_stream{};
-        DataStream b_stream{};
-        a_stream << a;
-        b_stream << b;
-        return a_stream.size() == b_stream.size() && std::equal(a_stream.begin(), a_stream.end(), b_stream.begin());
-    }
-
-    void BindSnapshotGeneration(std::optional<EvoGenerationRecord> record) EXCLUSIVE_LOCKS_REQUIRED(cs);
-    //! Whether no transaction is open and every transaction tree is committed.
-    bool TransactionsClean() const EXCLUSIVE_LOCKS_REQUIRED(cs);
-    bool CollectGeneration(uint32_t generation, bool erase_record) EXCLUSIVE_LOCKS_REQUIRED(cs);
-    //! The rejected generations, or std::nullopt if their records cannot be read.
-    std::optional<std::vector<uint32_t>> RejectedGenerations() const EXCLUSIVE_LOCKS_REQUIRED(cs);
-    bool MergeGeneration(EvoPromotionJournal& journal) EXCLUSIVE_LOCKS_REQUIRED(cs);
-    bool DiscardBoundGeneration() EXCLUSIVE_LOCKS_REQUIRED(cs);
-
-    //! The live generation the SNAPSHOT identity reads and writes.
-    std::optional<EvoGenerationRecord> m_snapshot_generation GUARDED_BY(cs);
-    PromotionFailpoint m_promotion_failpoint GUARDED_BY(cs){PromotionFailpoint::NONE};
-    size_t m_merge_batch_size GUARDED_BY(cs){10000};
+    void CommitCurTransaction() EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
+    void RollbackCurTransaction() EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
 };
 
 #endif // BITCOIN_EVO_EVODB_H

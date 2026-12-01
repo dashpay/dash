@@ -101,4 +101,9 @@ std::optional<fs::path> FindSnapshotChainstateDir(const fs::path& data_dir)
     return std::nullopt;
 }
 
+fs::path SnapshotEvoDir(const fs::path& data_dir)
+{
+    return data_dir / "evo_snapshot";
+}
+
 } // namespace node

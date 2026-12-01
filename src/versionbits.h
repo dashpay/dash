@@ -127,6 +127,14 @@ public:
         return globalInstance;
     };
 
+    //! Make `instance` the one getInstance() returns.
+    static void SetInstance(AbstractEHFManager* instance) { globalInstance = instance; }
+    //! Stop returning `instance`, if getInstance() returns it.
+    static void ClearInstance(AbstractEHFManager* instance)
+    {
+        if (globalInstance == instance) globalInstance = nullptr;
+    }
+
     /**
      * `GetSignalsStage' prepares signals for new block.
      * The results are diffent with GetFromCache results due to one more

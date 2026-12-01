@@ -51,6 +51,7 @@
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/walletman.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/mnauth.h>
 #include <evo/smldiff.h>
 #include <instantsend/instantsend.h>
@@ -580,7 +581,6 @@ public:
                     CSporkManager& sporkman, const chainlock::Chainlocks& chainlocks,
                     chainlock::ChainlockHandler& clhandler,
                     CActiveMasternodeManager* nodeman,
-                    CDeterministicMNManager& dmnman,
                     CJWalletManager* cj_walletman,
                     llmq::CInstantSendManager& isman,
                     LLMQContext& llmq_ctx, Options opts);
@@ -859,7 +859,6 @@ private:
     CTxMemPool& m_mempool;
     std::unique_ptr<TxReconciliationTracker> m_txreconciliation;
     CActiveMasternodeManager* const m_nodeman; //!< null if non-masternode mode; non-null implies masternode mode
-    CDeterministicMNManager& m_dmnman;
     CJWalletManager* const m_cj_walletman; //!< null in masternode mode and in wallet-disabled builds
     llmq::CInstantSendManager& m_isman;
     LLMQContext& m_llmq_ctx;
@@ -2168,12 +2167,11 @@ std::unique_ptr<PeerManager> PeerManager::make(CConnman& connman, AddrMan& addrm
                                                CSporkManager& sporkman, const chainlock::Chainlocks& chainlocks,
                                                chainlock::ChainlockHandler& clhandler,
                                                CActiveMasternodeManager* nodeman,
-                                               CDeterministicMNManager& dmnman,
                                                CJWalletManager* cj_walletman,
                                                llmq::CInstantSendManager& isman,
                                                LLMQContext& llmq_ctx, Options opts)
 {
-    return std::make_unique<PeerManagerImpl>(connman, addrman, banman, dstxman, chainman, pool, mn_metaman, mn_sync, sporkman, chainlocks, clhandler, nodeman, dmnman, cj_walletman, isman, llmq_ctx, opts);
+    return std::make_unique<PeerManagerImpl>(connman, addrman, banman, dstxman, chainman, pool, mn_metaman, mn_sync, sporkman, chainlocks, clhandler, nodeman, cj_walletman, isman, llmq_ctx, opts);
 }
 
 PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* banman,
@@ -2183,7 +2181,6 @@ PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* ba
                                  const chainlock::Chainlocks& chainlocks,
                                  chainlock::ChainlockHandler& clhandler,
                                  CActiveMasternodeManager* nodeman,
-                                 CDeterministicMNManager& dmnman,
                                  CJWalletManager* cj_walletman,
                                  llmq::CInstantSendManager& isman,
                                  LLMQContext& llmq_ctx, Options opts)
@@ -2196,7 +2193,6 @@ PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* ba
       m_chainman(chainman),
       m_mempool(pool),
       m_nodeman(nodeman),
-      m_dmnman(dmnman),
       m_cj_walletman(cj_walletman),
       m_isman(isman),
       m_llmq_ctx(llmq_ctx),
@@ -2235,7 +2231,7 @@ void PeerManagerImpl::StartScheduledTasks(CScheduler& scheduler)
  */
 void PeerManagerImpl::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
 {
-    PostProcessMessage(m_clhandler.ProcessCoinbaseChainLock(*pblock, pindex, *m_llmq_ctx.qman), /*node=*/-1);
+    PostProcessMessage(m_clhandler.ProcessCoinbaseChainLock(*pblock, pindex, *m_chainman.ActiveEvo().qman), /*node=*/-1);
 
     // Orphans included in or conflicted by the block can never be accepted, so drop them before
     // reconsidering the ones the block may have just made acceptable.
@@ -2514,7 +2510,7 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
         return false;
 
     case MSG_QUORUM_FINAL_COMMITMENT:
-        return m_llmq_ctx.quorum_block_processor->HasMineableCommitment(inv.hash);
+        return m_chainman.ActiveEvo().quorum_block_processor->HasMineableCommitment(inv.hash);
     case MSG_QUORUM_RECOVERED_SIG:
     // TODO: move it to NetSigning
         return m_llmq_ctx.sigman->AlreadyHave(inv);
@@ -3070,7 +3066,7 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
 
         if (!push && (inv.type == MSG_QUORUM_FINAL_COMMITMENT)) {
             llmq::CFinalCommitment o;
-            if (m_llmq_ctx.quorum_block_processor->GetMineableCommitmentByHash(
+            if (m_chainman.ActiveEvo().quorum_block_processor->GetMineableCommitmentByHash(
                     inv.hash, o)) {
                 MakeAndPushMessage(pfrom, NetMsgType::QFCOMMITMENT, o);
                 push = true;
@@ -3907,7 +3903,7 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
     LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s height: %d peer=%d\n", hash.ToString(),
               ban_msg.m_protx_hash.ToString(), ban_msg.m_requested_height, node);
 
-    const auto list = m_dmnman.GetListAtChainTip();
+    const auto list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     auto dmn = list.GetMN(ban_msg.m_protx_hash);
     if (!dmn) {
         // small P2P penalty (1), as the evonode may have very recently been removed
@@ -3935,7 +3931,7 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
     }
 
     Consensus::LLMQType llmq_type = m_chainparams.GetConsensus().llmqTypePlatform;
-    auto quorum = m_llmq_ctx.qman->GetQuorum(llmq_type, ban_msg.m_quorum_hash);
+    auto quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmq_type, ban_msg.m_quorum_hash);
     if (!quorum) {
         LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s missing quorum_hash: %s llmq_type: %d\n", hash.ToString(), ban_msg.m_protx_hash.ToString(), ban_msg.m_quorum_hash.ToString(), std23::to_underlying(llmq_type));
         ret.m_error = MisbehavingError{100};
@@ -4277,8 +4273,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             // Tell our peer that he should send us CoinJoin queue messages
             MakeAndPushMessage(pfrom, NetMsgType::SENDDSQUEUE, true);
             // Tell our peer that he should send us intra-quorum messages
-            const auto tip_mn_list = m_dmnman.GetListAtChainTip();
-            if (m_llmq_ctx.qman->IsWatching() && m_connman.IsMasternodeQuorumNode(&pfrom, tip_mn_list)) {
+            const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
+            if (m_chainman.ActiveEvo().qman->IsWatching() && m_connman.IsMasternodeQuorumNode(&pfrom, tip_mn_list)) {
                 MakeAndPushMessage(pfrom, NetMsgType::QWATCH);
             }
         }
@@ -4971,7 +4967,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // Process custom logic, no matter if tx will be accepted to mempool later or not
         if (is_dstx) {
             uint256 hashTx = tx.GetHash();
-            const auto result = ValidateDSTX(m_dmnman, m_dstxman, m_chainman, m_mn_metaman, m_mempool, dstx, hashTx);
+            const auto result = ValidateDSTX(*m_chainman.ActiveEvo().dmnman, m_dstxman, m_chainman, m_mn_metaman, m_mempool, dstx, hashTx);
             if (result.do_return) {
                 if (result.score != DSTXValidationScore::NONE) {
                     Misbehaving(*peer, static_cast<int>(result.score), "invalid dstx");
@@ -5675,9 +5671,10 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
 
         LOCK(cs_main);
 
+        const EvoChainState& evo{m_chainman.ActiveEvo()};
         CSimplifiedMNListDiff mnListDiff;
         std::string strError;
-        if (BuildSimplifiedMNListDiff(m_dmnman, m_chainman, *m_llmq_ctx.quorum_block_processor, *m_llmq_ctx.qman,
+        if (BuildSimplifiedMNListDiff(*evo.dmnman, m_chainman, *evo.quorum_block_processor, *evo.qman,
                                       cmd.baseBlockHash, cmd.blockHash, mnListDiff, strError))
         {
             MakeAndPushMessage(pfrom, NetMsgType::MNLISTDIFF, ProtocolSerParams::Network(pfrom.GetCommonVersion())(mnListDiff));
@@ -5739,8 +5736,9 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         llmq::CQuorumRotationInfo quorumRotationInfoRet;
         std::string strError;
         bool use_legacy_construction = pfrom.GetCommonVersion() < EFFICIENT_QRINFO_VERSION;;
-        const bool built{BuildQuorumRotationInfo(m_dmnman, *m_llmq_ctx.qsnapman, m_chainman, *m_llmq_ctx.qman,
-                                                 *m_llmq_ctx.quorum_block_processor, cmd, use_legacy_construction,
+        const EvoChainState& evo{m_chainman.ActiveEvo()};
+        const bool built{BuildQuorumRotationInfo(*evo.dmnman, *evo.qsnapman, m_chainman, *evo.qman,
+                                                 *evo.quorum_block_processor, cmd, use_legacy_construction,
                                                  quorumRotationInfoRet, strError)};
         if (!pfrom.HasPermission(NetPermissionFlags::NoBan)) {
             // The token taken above paid for one diff. Charge the rest of the reply (the tip, H, the
@@ -5862,8 +5860,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         if (m_cj_walletman) {
             PostProcessMessage(m_cj_walletman->processMessage(pfrom, m_chainman.ActiveChainstate(), m_connman, m_mempool, msg_type, vRecv), pfrom.GetId());
         }
-        PostProcessMessage(CMNAuth::ProcessMessage(pfrom, peer->m_their_services, m_connman, m_mn_metaman, m_nodeman, m_mn_sync, m_dmnman.GetListAtChainTip(), msg_type, vRecv), pfrom.GetId());
-        PostProcessMessage(m_llmq_ctx.quorum_block_processor->ProcessMessage(
+        PostProcessMessage(CMNAuth::ProcessMessage(pfrom, peer->m_their_services, m_connman, m_mn_metaman, m_nodeman, m_mn_sync, m_chainman.ActiveEvo().dmnman->GetListAtChainTip(), msg_type, vRecv), pfrom.GetId());
+        PostProcessMessage(m_chainman.ActiveEvo().quorum_block_processor->ProcessMessage(
                                pfrom, msg_type, vRecv,
                                [this, &pfrom](const CInv& inv) EXCLUSIVE_LOCKS_REQUIRED(!::cs_main) {
                                    return WITH_LOCK(::cs_main,
@@ -5893,7 +5891,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     Misbehaving(*peer, UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE, "unrequested clsig");
                     return;
                 }
-                PostProcessMessage(m_clhandler.ProcessNewChainLock(pfrom.GetId(), clsig, *m_llmq_ctx.qman,
+                PostProcessMessage(m_clhandler.ProcessNewChainLock(pfrom.GetId(), clsig, *m_chainman.ActiveEvo().qman,
                                                                    clsig_inv.hash),
                                    pfrom.GetId());
             }

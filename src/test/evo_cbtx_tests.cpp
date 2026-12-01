@@ -12,6 +12,7 @@
 #include <consensus/merkle.h>
 #include <consensus/validation.h>
 #include <evo/cbtx.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
@@ -51,7 +52,7 @@ BOOST_FIXTURE_TEST_CASE(check_cbtx_best_chainlock_rejects_excessive_height_diff,
 {
     const auto& consensus_params = Params().GetConsensus();
     const auto& chain = *WITH_LOCK(::cs_main, return &m_node.chainman->ActiveChain());
-    auto& qman = *Assert(m_node.llmq_ctx)->qman;
+    auto& qman = *m_node.chainman->ActiveEvo().qman;
     auto& chainlocks = *Assert(m_node.chainlocks);
 
     // Coinbase ChainLocks exist only from V20, which is after V19, so this signature is basic.
@@ -163,8 +164,8 @@ struct Dip3ActiveSetup : public RegTestingSetup {
 // that keys the caches is unchanged across the swap.
 BOOST_FIXTURE_TEST_CASE(qc_hash_cache_invalidated_by_undoblock, Dip3ActiveSetup)
 {
-    auto& evoDb = *Assert(m_node.evodb);
-    auto& qblockman = *Assert(m_node.llmq_ctx)->quorum_block_processor;
+    auto& evoDb = *m_node.chainman->ActiveEvo().evodb;
+    auto& qblockman = *m_node.chainman->ActiveEvo().quorum_block_processor;
     const auto& params = GetLLMQParams(Consensus::LLMQType::LLMQ_TEST);
 
     const CBlockIndex* pindex_genesis = GenesisIndex(m_node);

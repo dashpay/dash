@@ -21,7 +21,6 @@
 #include <node/blockstorage.h>
 #include <stats/client.h>
 #include <uint256.h>
-#include <util/check.h>
 #include <util/helpers.h>
 
 #include <immer/algorithm.hpp>
@@ -706,13 +705,25 @@ void CDeterministicMNList::RemoveMN(const uint256& proTxHash)
     InvalidateSMLCache();
 }
 
-CDeterministicMNManager::CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman) :
+CDeterministicMNManager::CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman,
+                                                 const evo::StateOrigin& origin) :
     m_evoDb{evoDb},
-    m_mn_metaman{mn_metaman}
+    m_mn_metaman{mn_metaman},
+    m_origin{origin}
 {
 }
 
 CDeterministicMNManager::~CDeterministicMNManager() = default;
+
+bool CDeterministicMNManager::SeedListForBlock(const CDeterministicMNList& list)
+{
+    if (!Assume(m_evoDb.HasActiveTransaction())) return false;
+    m_evoDb.Write(std::make_pair(DB_LIST_SNAPSHOT, list.GetBlockHash()), list);
+    LOCK(cs);
+    mnListsCache.erase(list.GetBlockHash());
+    mnListDiffsCache.erase(list.GetBlockHash());
+    return true;
+}
 
 bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pindex, BlockValidationState& state,
                                            const CDeterministicMNList& oldList, const CDeterministicMNList& newList,
@@ -755,6 +766,11 @@ bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pin
             mnListsCache.insert_or_assign(newList.GetBlockHash(), newList);
             LogPrintf("CDeterministicMNManager::%s -- Wrote snapshot. nHeight=%d, mapCurMNs.allMNsCount=%d\n",
                 __func__, nHeight, newList.GetCounts().total());
+        }
+
+        // A manager that was not told this block's parent as its tip prunes against the block it processes.
+        if (tipIndex != pindex->pprev && mnListsCache.size() > MAX_CACHED_LISTS) {
+            CleanupCache(nHeight);
         }
 
         diff.nHeight = pindex->nHeight;
@@ -888,6 +904,14 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
             mnListsCache.emplace(pindex->GetBlockHash(), snapshot);
             break;
         }
+        // At or below its base a snapshot chainstate holds only the full lists
+        // its snapshot carried: never reconstruct a missing one from diffs it
+        // does not have, and never guess an empty list.
+        if (m_origin.IsCarried(pindex->nHeight)) {
+            throw BlockDataUnavailableError(strprintf("CDeterministicMNManager::%s -- masternode list for block %s %s",
+                                                      __func__, pindex->GetBlockHash().ToString(),
+                                                      BLOCK_DATA_UNAVAILABLE_SUFFIX));
+        }
 
         // no snapshot found yet, check diffs
         auto itDiffs = mnListDiffsCache.find(pindex->GetBlockHash());
@@ -899,19 +923,13 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
 
         CDeterministicMNListDiff diff;
         if (!m_evoDb.Read(std::make_pair(DB_LIST_DIFF, pindex->GetBlockHash()), diff)) {
-            if (DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003) &&
-                m_evoDb.HasDualChainstateMarker()) {
-                // In a dual-chainstate run a missing diff for a DIP3-active
-                // block means data pending in the other chainstate's unflushed
-                // overlay or EvoDB inconsistency; fabricating an "initial
-                // snapshot" would cache an empty masternode list and clobber
-                // m_initial_snapshot_index. Fail loudly instead; the message
-                // carries the sentinel matched by IsBlockDataUnavailableError
-                // so serving paths do not penalize peers. Single-chainstate
-                // nodes keep the legacy fallback below: an EvoDB that predates
-                // the current DIP3 activation height (e.g. the functional-test
-                // cached chain) bootstraps an empty list here and rebuilds via
-                // ProcessBlock from that point on.
+            if (m_origin.FromSnapshot() && DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
+                // Only state derived from genesis may bootstrap an empty list
+                // of a DIP3 block here: an EvoDB that predates the current DIP3 activation
+                // height (e.g. the functional-test cached chain) rebuilds via
+                // ProcessBlock from that point on. The message carries the
+                // sentinel matched by IsBlockDataUnavailableError so serving
+                // paths do not penalize peers.
                 throw BlockDataUnavailableError(strprintf(
                     "CDeterministicMNManager::%s -- masternode list diff for block %s %s",
                     __func__, pindex->GetBlockHash().ToString(), BLOCK_DATA_UNAVAILABLE_SUFFIX));
@@ -977,7 +995,6 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
 
 CDeterministicMNList CDeterministicMNManager::GetListAtChainTip()
 {
-    Assume(m_evoDb.ReadsActiveView());
     LOCK(cs);
     if (!tipIndex) {
         return {};
@@ -1060,8 +1077,6 @@ bool CDeterministicMNManager::IsMigrationRequired() const
 
     AssertLockHeld(::cs_main);
 
-    // NORMAL-only lifecycle operation: it uses the raw legacy keyspace and
-    // never sees snapshot-generation records.
     std::unique_ptr<CDBIterator> pcursor{m_evoDb.GetRawDB().NewIterator()};
     auto start{std::make_tuple(DB_LIST_DIFF_LEGACY, uint256{})};
     pcursor->Seek(start);
@@ -1093,8 +1108,6 @@ static void ReinterpretOperatorKey(CBLSLazyPublicKey& key, const BLSScheme from,
 
 bool CDeterministicMNManager::MigrateLegacyDiffs(const CBlockIndex* const tip_index)
 {
-    // NORMAL-only lifecycle operation: it uses the raw legacy keyspace and
-    // never sees snapshot-generation records.
     // CRITICAL: This migration converts ALL stored CDeterministicMNListDiff entries
     // from legacy database key (DB_LIST_DIFF_LEGACY) to new key (DB_LIST_DIFF) format
 
@@ -1564,8 +1577,6 @@ void CDeterministicMNManager::WriteRepairedDiffs(
         return;
     }
 
-    // NORMAL-only lifecycle operation: it uses the raw legacy keyspace and
-    // never sees snapshot-generation records.
     CDBBatch batch(m_evoDb.GetRawDB());
     const size_t BATCH_SIZE_THRESHOLD = 1 << 24; // 16MB
     size_t diffs_written = 0;

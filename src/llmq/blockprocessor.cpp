@@ -49,24 +49,6 @@ static const std::string DB_MINED_COMMITMENT = "q_mc";
 static const std::string DB_MINED_COMMITMENT_BY_INVERSED_HEIGHT = "q_mcih";
 static const std::string DB_MINED_COMMITMENT_BY_INVERSED_HEIGHT_Q_INDEXED = "q_mcihi";
 
-bool EraseMinedCommitmentIfUnreferenced(CEvoDB& evo_db, const Chainstate& chainstate,
-                                        gsl::not_null<const CBlockIndex*> pindex,
-                                        Consensus::LLMQType llmq_type, const uint256& quorum_hash)
-{
-    AssertLockHeld(::cs_main);
-    const auto chainstates = chainstate.m_chainman.GetAll();
-    const bool block_used_by_other_chainstate = std::any_of(
-        chainstates.begin(), chainstates.end(),
-        [&](const Chainstate* other) {
-            return other != &chainstate && other->m_chain.Contains(pindex);
-        });
-    if (block_used_by_other_chainstate) {
-        return false;
-    }
-    evo_db.Erase(std::make_pair(DB_MINED_COMMITMENT, std::make_pair(llmq_type, quorum_hash)));
-    return true;
-}
-
 template <typename T>
 static bool SerializedEqual(const T& lhs, const T& rhs)
 {
@@ -79,15 +61,15 @@ static bool SerializedEqual(const T& lhs, const T& rhs)
 }
 
 CQuorumBlockProcessor::CQuorumBlockProcessor(ChainstateManager& chainman, CDeterministicMNManager& dmnman, CEvoDB& evoDb,
-                                             CQuorumSnapshotManager& qsnapman, int8_t bls_threads) :
+                                             CQuorumSnapshotManager& qsnapman,
+                                             CCheckQueue<utils::BlsCheck>& bls_queue) :
     m_chainman{chainman},
     m_dmnman{dmnman},
     m_evoDb{evoDb},
     m_qsnapman{qsnapman},
-    m_bls_queue{/*batch_size=*/4, bls_threads}
+    m_bls_queue{bls_queue}
 {
     mapMinedCommitmentBlockCache.Init(m_chainman.GetConsensus());
-    LogPrintf("BLS verification uses %d additional threads\n", bls_threads);
 }
 
 CQuorumBlockProcessor::~CQuorumBlockProcessor() = default;
@@ -393,12 +375,6 @@ bool CQuorumBlockProcessor::ProcessCommitment(Chainstate& chainstate, int nHeigh
         !SerializedEqual(stored_commitment, std::make_pair(qc, blockHash))) {
         // Preserve the existing duplicate-commitment result while allowing an
         // exact block re-derivation to proceed through all validation below.
-        // Note: a commitment retained by UndoBlock for another chainstate's
-        // benefit would hit this path if this chain later re-mined the same
-        // qc in a different block. That needs a disconnect of a block shared
-        // with the other chainstate, which background validation (advancing
-        // only toward the snapshot base along the snapshot chain) never does;
-        // revisit if background reorgs ever become possible.
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-qc-dup");
     }
 
@@ -545,18 +521,15 @@ bool CQuorumBlockProcessor::UndoBlock(const Chainstate& chainstate, const CBlock
             continue;
         }
 
-        if (!EraseMinedCommitmentIfUnreferenced(m_evoDb, chainstate, pindex, qc.llmqType, qc.quorumHash)) {
-            LogPrint(BCLog::LLMQ, "%s -- retaining commitment for block %s used by another chainstate\n",
-                     __func__, pindex->GetBlockHash().ToString());
-        } else {
-            const auto& llmq_params_opt = m_chainman.GetParams().GetLLMQ(qc.llmqType);
-            assert(llmq_params_opt.has_value());
+        m_evoDb.Erase(std::make_pair(DB_MINED_COMMITMENT, std::make_pair(qc.llmqType, qc.quorumHash)));
 
-            if (IsQuorumRotationEnabled(llmq_params_opt.value(), pindex)) {
-                m_evoDb.Erase(BuildInversedHeightKeyIndexed(qc.llmqType, pindex->nHeight, int{qc.quorumIndex}));
-            } else {
-                m_evoDb.Erase(BuildInversedHeightKey(qc.llmqType, pindex->nHeight));
-            }
+        const auto& llmq_params_opt = m_chainman.GetParams().GetLLMQ(qc.llmqType);
+        assert(llmq_params_opt.has_value());
+
+        if (IsQuorumRotationEnabled(llmq_params_opt.value(), pindex)) {
+            m_evoDb.Erase(BuildInversedHeightKeyIndexed(qc.llmqType, pindex->nHeight, int{qc.quorumIndex}));
+        } else {
+            m_evoDb.Erase(BuildInversedHeightKey(qc.llmqType, pindex->nHeight));
         }
 
         // Only once this commitment's state change is complete; see ProcessCommitment.
@@ -689,7 +662,6 @@ uint256 CQuorumBlockProcessor::GetQuorumBlockHash(const Consensus::LLMQParams& l
 
 bool CQuorumBlockProcessor::HasMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorumHash) const
 {
-    Assume(m_evoDb.ReadsActiveView());
     LOCK(::cs_main);
     return HasMinedCommitment(llmqType, quorumHash, m_chainman.ActiveChain());
 }

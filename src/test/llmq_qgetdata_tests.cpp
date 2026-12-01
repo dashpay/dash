@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <arith_uint256.h>
+#include <evo/evochainstate.h>
 #include <llmq/context.h>
 #include <llmq/net_quorum.h>
 #include <llmq/options_args.h>
@@ -46,11 +47,11 @@ struct QGetDataSetup : public TestingSetup {
 
     QGetDataSetup() :
         TestingSetup{ChainType::REGTEST},
-        m_role{*m_node.llmq_ctx->qman}
+        m_role{*m_node.chainman->ActiveEvo().qman}
     {
         BOOST_REQUIRE(m_node.connman);
         BOOST_REQUIRE(m_node.peerman);
-        BOOST_REQUIRE(m_node.dmnman);
+        BOOST_REQUIRE(m_node.chainman->ActiveEvo().dmnman);
         BOOST_REQUIRE(m_node.llmq_ctx);
         BOOST_REQUIRE(m_node.mn_sync);
         BOOST_REQUIRE(m_node.sporkman);
@@ -59,8 +60,8 @@ struct QGetDataSetup : public TestingSetup {
         // Mirror init.cpp: TestingSetup does not register NetQuorum, so install
         // one with a masternode role so the QGETDATA gate opens for qwatch peers.
         m_net_quorum = std::make_unique<NetQuorum>(
-            m_node.peerman.get(), *m_node.llmq_ctx->bls_worker, *m_node.connman, *m_node.dmnman,
-            *m_node.llmq_ctx->qman, *m_node.llmq_ctx->qsnapman, *m_node.chainman, *m_node.mn_sync,
+            m_node.peerman.get(), *m_node.llmq_ctx->bls_worker, *m_node.connman, *m_node.chainman->ActiveEvo().dmnman,
+            *m_node.chainman->ActiveEvo().qman, *m_node.chainman->ActiveEvo().qsnapman, *m_node.chainman, *m_node.mn_sync,
             *m_node.sporkman, &m_role, /*nodeman=*/nullptr, DEFAULT_WORKER_COUNT, QvvecSyncModeMap{},
             /*quorums_recovery=*/false);
     }
@@ -125,7 +126,7 @@ BOOST_AUTO_TEST_CASE(qgetdata_unknown_block_not_scored_not_tracked)
                                          CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR, protx_hash);
         m_net_quorum->ProcessMessage(*peer, NetMsgType::QGETDATA, stream);
         BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), 0);
-        BOOST_CHECK(!m_node.llmq_ctx->qman->IsDataRequestPending(peer->GetVerifiedProRegTxHash(),
+        BOOST_CHECK(!m_node.chainman->ActiveEvo().qman->IsDataRequestPending(peer->GetVerifiedProRegTxHash(),
                                                                  /*we_requested=*/false, quorum_hash,
                                                                  Consensus::LLMQType::LLMQ_TEST));
     }
@@ -159,14 +160,14 @@ BOOST_AUTO_TEST_CASE(qgetdata_active_non_quorum_unscored_once_then_rate_limited)
     // First miss: registered, answered, unscored.
     send_request();
     BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), 0);
-    BOOST_CHECK(m_node.llmq_ctx->qman->IsDataRequestPending(peer->GetVerifiedProRegTxHash(), /*we_requested=*/false,
+    BOOST_CHECK(m_node.chainman->ActiveEvo().qman->IsDataRequestPending(peer->GetVerifiedProRegTxHash(), /*we_requested=*/false,
                                                             quorum_hash, Consensus::LLMQType::LLMQ_TEST));
 
     // Repeats hit the registered entry and score like any other rate-limited request.
     for (int score = 25; score <= 75; score += 25) {
         send_request();
         BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), score);
-        BOOST_CHECK(m_node.llmq_ctx->qman->IsDataRequestPending(peer->GetVerifiedProRegTxHash(),
+        BOOST_CHECK(m_node.chainman->ActiveEvo().qman->IsDataRequestPending(peer->GetVerifiedProRegTxHash(),
                                                                 /*we_requested=*/false, quorum_hash,
                                                                 Consensus::LLMQType::LLMQ_TEST));
     }
@@ -182,7 +183,7 @@ BOOST_AUTO_TEST_CASE(qgetdata_request_tracking_is_bounded)
         const CQuorumDataRequestKey key{requester, /*we_requested=*/false, hash, Consensus::LLMQType::LLMQ_TEST};
         const CQuorumDataRequest request{Consensus::LLMQType::LLMQ_TEST, hash,
                                          CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR};
-        BOOST_CHECK(m_node.llmq_ctx->qman->RegisterDataRequest(key, request, /*add_expiry_bias=*/false) ==
+        BOOST_CHECK(m_node.chainman->ActiveEvo().qman->RegisterDataRequest(key, request, /*add_expiry_bias=*/false) ==
                     DataRequestRegistration::Accepted);
     }
 
@@ -190,15 +191,15 @@ BOOST_AUTO_TEST_CASE(qgetdata_request_tracking_is_bounded)
     const CQuorumDataRequestKey over_key{requester, /*we_requested=*/false, over_hash, Consensus::LLMQType::LLMQ_TEST};
     const CQuorumDataRequest over_request{Consensus::LLMQType::LLMQ_TEST, over_hash,
                                           CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR};
-    BOOST_CHECK(m_node.llmq_ctx->qman->RegisterDataRequest(over_key, over_request, /*add_expiry_bias=*/false) ==
+    BOOST_CHECK(m_node.chainman->ActiveEvo().qman->RegisterDataRequest(over_key, over_request, /*add_expiry_bias=*/false) ==
                 DataRequestRegistration::RequesterLimitExceeded);
-    BOOST_CHECK(!m_node.llmq_ctx->qman->IsDataRequestPending(requester, /*we_requested=*/false, over_hash,
+    BOOST_CHECK(!m_node.chainman->ActiveEvo().qman->IsDataRequestPending(requester, /*we_requested=*/false, over_hash,
                                                              Consensus::LLMQType::LLMQ_TEST));
 
     // Timer-driven cleanup can recover capacity even when no block arrives.
     SetMockTime(100000 + 361);
-    m_node.llmq_ctx->qman->CleanupExpiredDataRequests();
-    BOOST_CHECK(m_node.llmq_ctx->qman->RegisterDataRequest(over_key, over_request, /*add_expiry_bias=*/false) ==
+    m_node.chainman->ActiveEvo().qman->CleanupExpiredDataRequests();
+    BOOST_CHECK(m_node.chainman->ActiveEvo().qman->RegisterDataRequest(over_key, over_request, /*add_expiry_bias=*/false) ==
                 DataRequestRegistration::Accepted);
     SetMockTime(0);
 }
@@ -211,7 +212,7 @@ BOOST_AUTO_TEST_CASE(qgetdata_global_capacity_does_not_limit_outbound_requests)
         const CQuorumDataRequestKey key{requester, /*we_requested=*/false, hash, Consensus::LLMQType::LLMQ_TEST};
         const CQuorumDataRequest request{Consensus::LLMQType::LLMQ_TEST, hash,
                                          CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR};
-        BOOST_REQUIRE(m_node.llmq_ctx->qman->RegisterDataRequest(key, request, /*add_expiry_bias=*/false) ==
+        BOOST_REQUIRE(m_node.chainman->ActiveEvo().qman->RegisterDataRequest(key, request, /*add_expiry_bias=*/false) ==
                       DataRequestRegistration::Accepted);
     }
 
@@ -219,13 +220,13 @@ BOOST_AUTO_TEST_CASE(qgetdata_global_capacity_does_not_limit_outbound_requests)
     const uint256 extra_hash{uint256S("0xfeed")};
     const CQuorumDataRequest extra_request{Consensus::LLMQType::LLMQ_TEST, extra_hash,
                                            CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR};
-    BOOST_CHECK(m_node.llmq_ctx->qman->RegisterDataRequest({extra_requester, /*we_requested=*/false, extra_hash,
+    BOOST_CHECK(m_node.chainman->ActiveEvo().qman->RegisterDataRequest({extra_requester, /*we_requested=*/false, extra_hash,
                                                             Consensus::LLMQType::LLMQ_TEST},
                                                            extra_request, /*add_expiry_bias=*/false) ==
                 DataRequestRegistration::CapacityExhausted);
-    BOOST_CHECK(!m_node.llmq_ctx->qman->IsDataRequestPending(extra_requester, /*we_requested=*/false, extra_hash,
+    BOOST_CHECK(!m_node.chainman->ActiveEvo().qman->IsDataRequestPending(extra_requester, /*we_requested=*/false, extra_hash,
                                                              Consensus::LLMQType::LLMQ_TEST));
-    BOOST_CHECK(m_node.llmq_ctx->qman->RegisterDataRequest({extra_requester, /*we_requested=*/true, extra_hash,
+    BOOST_CHECK(m_node.chainman->ActiveEvo().qman->RegisterDataRequest({extra_requester, /*we_requested=*/true, extra_hash,
                                                             Consensus::LLMQType::LLMQ_TEST},
                                                            extra_request, /*add_expiry_bias=*/false) ==
                 DataRequestRegistration::Accepted);

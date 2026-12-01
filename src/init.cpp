@@ -115,6 +115,7 @@
 #include <coinjoin/walletman.h>
 #include <dsnotificationinterface.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/snapshot_types.h>
 #include <evo/specialtxman.h>
@@ -479,11 +480,10 @@ void PrepareShutdown(NodeContext& node)
         // The mempool holds raw pointers to dmnman and isman, so it must be
         // destroyed before either manager.
         node.mempool.reset();
-        node.special_tx.reset();
-        node.llmq_ctx.reset();
         node.isman.reset();
-        node.dmnman.reset();
-        node.evodb.reset();
+        // A restarted process opens these databases before this one exits.
+        node.chainman->CloseEvoState();
+        node.llmq_ctx.reset();
     }
     for (const auto& client : node.chain_clients) {
         client->stop();
@@ -533,6 +533,8 @@ void Shutdown(NodeContext& node)
     node.mempool.reset();
     node.fee_estimator.reset();
     node.chainman.reset();
+    // The chainstates' Evo state uses the BLS worker.
+    node.llmq_ctx.reset();
     node.scheduler.reset();
     node.kernel.reset();
 
@@ -2068,11 +2070,9 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         // On a retry iteration the previous instances still hold the on-disk
         // database locks, so release them before opening the databases again.
         node.mempool.reset();
-        node.special_tx.reset();
+        node.chainman.reset();
         node.llmq_ctx.reset();
         node.isman.reset();
-        node.dmnman.reset();
-        node.evodb.reset();
         auto catch_exceptions = [](auto&& f) {
             try {
                 return f();
@@ -2085,11 +2085,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             }
         };
         auto [status, error] = catch_exceptions([&]() -> node::ChainstateLoadResult {
-            node.evodb = std::make_unique<CEvoDB>(util::DbWrapperParams{.path = args.GetDataDirNet(), .memory = false, .wipe = node::fReindex || fReindexChainState, .options = dash_db_options});
-            node.dmnman = std::make_unique<CDeterministicMNManager>(*node.evodb, *node.mn_metaman);
             node.isman = std::make_unique<llmq::CInstantSendManager>(*node.sporkman, util::DbWrapperParams{.path = args.GetDataDirNet(), .memory = false, .wipe = node::fReindex || fReindexChainState, .options = dash_db_options});
 
-            mempool_opts.dmnman = node.dmnman.get();
             mempool_opts.isman = node.isman.get();
             node.mempool = std::make_unique<CTxMemPool>(mempool_opts);
             return {node::ChainstateLoadStatus::SUCCESS, {}};
@@ -2136,14 +2133,14 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             options.mempool = Assert(node.mempool.get());
             options.isman = Assert(node.isman.get());
             std::tie(status, error) = catch_exceptions([&]() -> node::ChainstateLoadResult {
-                WITH_LOCK(::cs_main, node.llmq_ctx = std::make_unique<LLMQContext>(*node.dmnman, *node.evodb, chainman,
-                                                                                   util::DbWrapperParams{.path = args.GetDataDirNet(), .memory = false, .wipe = node::fReindex || fReindexChainState, .options = dash_db_options},
-                                                                                   bls_threads, llmq::DEFAULT_WORKER_COUNT, max_recsigs_age));
-                node.special_tx = std::make_unique<CSpecialTxProcessor>(*node.evodb, *node.dmnman,
-                                                                        *node.llmq_ctx->quorum_block_processor, *node.llmq_ctx->qsnapman,
-                                                                        chainman, chainman.m_blockman, chainman.GetConsensus(), chainman.GetNotifications(),
-                                                                        *node.chainlocks, *node.llmq_ctx->qman);
-                return LoadChainstate(chainman, cache_sizes, options, *node.evodb, *node.dmnman, *node.special_tx);
+                node.llmq_ctx = std::make_unique<LLMQContext>(chainman, util::DbWrapperParams{.path = args.GetDataDirNet(), .memory = false, .wipe = node::fReindex || fReindexChainState, .options = dash_db_options},
+                                                              bls_threads, llmq::DEFAULT_WORKER_COUNT, max_recsigs_age);
+                chainman.m_make_evo_chainstate = [&node, &chainman, dash_db_options](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+                    return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe, .options = dash_db_options},
+                                                           *node.mn_metaman, chainman, *node.llmq_ctx->bls_worker,
+                                                           *node.llmq_ctx->bls_check_queue, *node.chainlocks, snapshot_base);
+                };
+                return LoadChainstate(chainman, cache_sizes, options);
             });
         }
         if (status == node::ChainstateLoadStatus::SUCCESS) {
@@ -2153,7 +2150,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                            chainman.GetParams().MinBlocksToKeep());
             }
             std::tie(status, error) = catch_exceptions(
-                [&] { return VerifyLoadedChainstate(chainman, options, *Assert(node.evodb)); });
+                [&] { return VerifyLoadedChainstate(chainman, options); });
             if (status == node::ChainstateLoadStatus::SUCCESS) {
                 fLoaded = true;
                 LogPrintf(" block index %15dms\n", Ticks<std::chrono::milliseconds>(SteadyClock::now() - load_block_index_start_time));
@@ -2216,7 +2213,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     assert(!node.govman);
     node.govman = std::make_unique<CGovernanceManager>(args.GetDataDirNet(), *node.mn_metaman, *node.chainman,
-                                                       *node.sbman, *node.dmnman, *node.mn_sync,
+                                                       *node.sbman, *chainman.ActiveEvo().dmnman, *node.mn_sync,
                                                        node.gov_collateral_index.get());
 
     // ********************************************************* Step 7c: Setup masternode mode or watch-only mode
@@ -2233,14 +2230,14 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             return InitError(_("Invalid masternodeblsprivkey. Please see documentation."));
         }
         // Will init later in the initload thread
-        node.active_ctx = std::make_unique<ActiveContext>(*node.llmq_ctx->bls_worker, chainman, *node.connman, *node.dmnman,
-                                                          *node.govman, *node.special_tx->m_mnhfman, *node.sbman,
+        node.active_ctx = std::make_unique<ActiveContext>(*node.llmq_ctx->bls_worker, chainman, *node.connman, *chainman.ActiveEvo().dmnman,
+                                                          *node.govman, *chainman.ActiveEvo().special_tx->m_mnhfman, *node.sbman,
                                                           *node.sporkman, *node.chainlocks, *node.mempool, *node.clhandler, *node.isman,
-                                                          *node.llmq_ctx->qman, *node.llmq_ctx->qsnapman, *node.llmq_ctx->sigman,
+                                                          *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman, *node.llmq_ctx->sigman,
                                                           *node.mn_sync, operator_sk, dash_db_params, quorums_watch);
         RegisterValidationInterface(node.active_ctx.get());
     } else if (quorums_watch) {
-        node.observer_ctx = std::make_unique<llmq::ObserverContext>(*node.dmnman, *node.llmq_ctx->qman, *node.llmq_ctx->qsnapman,
+        node.observer_ctx = std::make_unique<llmq::ObserverContext>(*chainman.ActiveEvo().dmnman, *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman,
                                                                     chainman, *node.sporkman, dash_db_params);
         RegisterValidationInterface(node.observer_ctx.get());
     }
@@ -2249,7 +2246,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 #ifdef ENABLE_WALLET
     if (!node.active_ctx) {
         // Only constructed in wallet-enabled builds; stays null otherwise, must check before use
-        node.cj_walletman = CJWalletManager::make(chainman, *node.dmnman, *node.mn_metaman, *node.mempool, *node.mn_sync,
+        node.cj_walletman = CJWalletManager::make(chainman, *chainman.ActiveEvo().dmnman, *node.mn_metaman, *node.mempool, *node.mn_sync,
                                                   *node.isman, !peerman_opts.ignore_incoming_txs);
     }
 #endif
@@ -2259,25 +2256,25 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                                      chainman, *node.mempool, *node.mn_metaman, *node.mn_sync,
                                      *node.sporkman, *node.chainlocks, *node.clhandler,
                                      node.active_ctx ? node.active_ctx->nodeman.get() : nullptr,
-                                     *node.dmnman, node.cj_walletman.get(), *node.isman, *node.llmq_ctx, peerman_opts);
+                                     node.cj_walletman.get(), *node.isman, *node.llmq_ctx, peerman_opts);
     RegisterValidationInterface(node.peerman.get());
 
     node.ds_notification_interface = std::make_unique<CDSNotificationInterface>(
-        *node.connman, *node.dstxman, *node.mn_sync, *node.govman, chainman, *node.dmnman
+        *node.connman, *node.dstxman, *node.mn_sync, *node.govman, chainman, *chainman.ActiveEvo().dmnman
     );
     RegisterValidationInterface(node.ds_notification_interface.get());
 
     // ********************************************************* Step 7d: Setup other Dash services
 
-    node.peerman->AddExtraHandler(std::make_unique<NetInstantSend>(node.peerman.get(), *node.isman, node.active_ctx ? node.active_ctx->is_signer.get() : nullptr, *node.llmq_ctx->sigman, *node.llmq_ctx->qman, *node.chainlocks, chainman, *node.mempool, *node.mn_sync));
+    node.peerman->AddExtraHandler(std::make_unique<NetInstantSend>(node.peerman.get(), *node.isman, node.active_ctx ? node.active_ctx->is_signer.get() : nullptr, *node.llmq_ctx->sigman, *chainman.ActiveEvo().qman, *node.chainlocks, chainman, *node.mempool, *node.mn_sync));
     node.peerman->AddExtraHandler(std::make_unique<llmq::NetSigning>(node.peerman.get(), *node.llmq_ctx->sigman, node.active_ctx ? node.active_ctx->shareman.get() : nullptr, *node.sporkman));
 
     {
         llmq::QuorumRole* quorum_role = node.active_ctx ? static_cast<llmq::QuorumRole*>(node.active_ctx.get())
                                                         : static_cast<llmq::QuorumRole*>(node.observer_ctx.get());
         auto net_quorum = std::make_unique<llmq::NetQuorum>(
-            node.peerman.get(), *node.llmq_ctx->bls_worker, *node.connman, *node.dmnman,
-            *node.llmq_ctx->qman, *node.llmq_ctx->qsnapman, chainman,
+            node.peerman.get(), *node.llmq_ctx->bls_worker, *node.connman, *chainman.ActiveEvo().dmnman,
+            *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman, chainman,
             *node.mn_sync, *node.sporkman, quorum_role,
             node.active_ctx ? node.active_ctx->nodeman.get() : nullptr,
             llmq::DEFAULT_WORKER_COUNT, sync_map, quorums_recovery);
@@ -2287,20 +2284,20 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     if (node.active_ctx) {
         node.peerman->AddExtraHandler(std::make_unique<llmq::NetDKG>(
             node.peerman.get(), *node.sporkman, *node.active_ctx->qdkgsman, chainman, quorums_watch,
-            *node.llmq_ctx->qman, *node.active_ctx,
-            *node.llmq_ctx->bls_worker, *node.dmnman, *node.mn_metaman,
-            *node.active_ctx->dkgdbgman, *node.llmq_ctx->quorum_block_processor, *node.llmq_ctx->qsnapman,
+            *chainman.ActiveEvo().qman, *node.active_ctx,
+            *node.llmq_ctx->bls_worker, *chainman.ActiveEvo().dmnman, *node.mn_metaman,
+            *node.active_ctx->dkgdbgman, *chainman.ActiveEvo().quorum_block_processor, *chainman.ActiveEvo().qsnapman,
             *node.active_ctx->nodeman, *node.connman));
     } else if (node.observer_ctx) {
         node.peerman->AddExtraHandler(std::make_unique<llmq::NetDKG>(
             node.peerman.get(), *node.sporkman, *node.observer_ctx->qdkgsman, chainman,
-            *node.llmq_ctx->qman, *node.observer_ctx));
+            *chainman.ActiveEvo().qman, *node.observer_ctx));
     } else {
         node.peerman->AddExtraHandler(std::make_unique<llmq::NetDKGStub>(node.peerman.get()));
     }
 
     if (node.active_ctx) {
-        auto cj_server = std::make_unique<CCoinJoinServer>(node.peerman.get(), chainman, *node.connman, *node.dmnman, *node.dstxman, *node.mn_metaman,
+        auto cj_server = std::make_unique<CCoinJoinServer>(node.peerman.get(), chainman, *node.connman, *chainman.ActiveEvo().dmnman, *node.dstxman, *node.mn_metaman,
                                                            *node.mempool, *node.active_ctx->nodeman, *node.mn_sync, *node.isman);
         node.active_ctx->SetCJServer(cj_server.get());
         node.peerman->AddExtraHandler(std::move(cj_server));
@@ -2428,7 +2425,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     node.clhandler->Start();
 
     node.scheduler->scheduleEvery(std::bind(&CNetFulfilledRequestManager::DoMaintenance, std::ref(*node.netfulfilledman)), std::chrono::minutes{1});
-    node.scheduler->scheduleEvery(std::bind(&CMasternodeUtils::DoMaintenance, std::ref(*node.connman), std::ref(*node.dmnman), std::ref(*node.mn_sync), node.cj_walletman.get()), std::chrono::minutes{1});
+    node.scheduler->scheduleEvery(std::bind(&CMasternodeUtils::DoMaintenance, std::ref(*node.connman), std::ref(*chainman.ActiveEvo().dmnman), std::ref(*node.mn_sync), node.cj_walletman.get()), std::chrono::minutes{1});
     node.peerman->ScheduleHandlers(*node.scheduler);
 
     if (node.active_ctx) {
@@ -2514,13 +2511,17 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     }
 
     chainman.m_thread_load = std::thread(&util::TraceThread, "initload", [=, &args, &chainman, &node] {
+        // The chainstate whose masternode list diffs are verified: a snapshot loaded while that runs must not
+        // take its place.
+        Chainstate& repair_chainstate{WITH_LOCK(::cs_main, return chainman.ActiveChainstate())};
+        EvoChainState& repair_evo{repair_chainstate.Evo()};
         // ImportBlocks can switch fReindex from true to false, fetch its original state here to use later
         bool skip_evodb_repair_on_reindex = fReindex || fReindexChainState;
         // The repair marker shares the EvoDB root transaction with the blocks connected during the
         // import, so persist it with a full flush that writes the coins DB first.
         const auto complete_repair = [&] {
             LOCK(::cs_main);
-            node.dmnman->CompleteRepair();
+            repair_evo.dmnman->CompleteRepair();
             for (Chainstate* chainstate : chainman.GetAll()) {
                 if (chainstate->CanFlushToDisk()) {
                     chainstate->ForceFlushStateToDisk();
@@ -2574,7 +2575,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         if (skip_evodb_repair_on_reindex) {
             LogPrintf("Skipping evodb repair during reindex\n");
             complete_repair(); // Mark as repaired since we're rebuilding fresh
-        } else if (node.dmnman->IsRepaired() && !args.GetBoolArg("-forceevodbrepair", false)) {
+        } else if (repair_evo.origin.FromSnapshot()) {
+            // Nothing to repair, and nothing to repair it from: the state was seeded at the snapshot base and
+            // holds no list below it, which the repair would report as corruption.
+            LogPrintf("Skipping evodb repair on a snapshot chainstate\n");
+        } else if (repair_evo.dmnman->IsRepaired() && !args.GetBoolArg("-forceevodbrepair", false)) {
             LogPrintf("Masternode list diffs are already repaired\n");
         } else {
             const CBlockIndex* start_index;
@@ -2582,8 +2587,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             {
                 LOCK(cs_main);
                 const auto& consensus_params = Params().GetConsensus();
-                start_index = chainman.ActiveChain()[consensus_params.DIP0003Height];
-                stop_index = chainman.ActiveChain().Tip();
+                start_index = repair_chainstate.m_chain[consensus_params.DIP0003Height];
+                stop_index = repair_chainstate.m_chain.Tip();
             }
 
             if (start_index && stop_index && start_index->nHeight < stop_index->nHeight) {
@@ -2591,14 +2596,14 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                 const auto start{SteadyClock::now()};
                 // Create a callback that wraps CSpecialTxProcessor::BuildNewListFromBlock
                 auto build_list_func =
-                    [&node, &chainman](const CBlock& block, const CBlockIndex* const pindexPrev,
+                    [&chainman, &repair_evo](const CBlock& block, const CBlockIndex* const pindexPrev,
                                        const CDeterministicMNList& prevList, const CCoinsViewCache& view, bool debugLogs,
                                        BlockValidationState& state, CDeterministicMNList& mnListRet) -> bool {
                     const bool is_v24_active{DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24)};
-                    return node.special_tx->RebuildListFromBlock(block, pindexPrev, is_v24_active, prevList,
+                    return repair_evo.special_tx->RebuildListFromBlock(block, pindexPrev, is_v24_active, prevList,
                                                                                view, debugLogs, state, mnListRet);
                 };
-                auto result = node.dmnman->RecalculateAndRepairDiffs(chainman.m_blockman, start_index, stop_index, build_list_func, true);
+                auto result = repair_evo.dmnman->RecalculateAndRepairDiffs(chainman.m_blockman, start_index, stop_index, build_list_func, true);
 
                 if (!result.verification_errors.empty()) {
                     LogPrintf("WARNING: Verification errors:\n%s\n", Join(result.verification_errors, "\n"));
@@ -2626,7 +2631,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             LogPrintf("Filling coin cache with masternode UTXOs...\n");
             LOCK(cs_main);
             const auto start{SteadyClock::now()};
-            const auto mnList{node.dmnman->GetListAtChainTip()};
+            const auto mnList{chainman.ActiveEvo().dmnman->GetListAtChainTip()};
             mnList.ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) {
                 Coin coin;
                 GetUTXOCoin(chainman.ActiveChainstate(), dmn.collateralOutpoint, coin);
@@ -2851,7 +2856,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     connOptions.m_i2p_accept_incoming = args.GetBoolArg("-i2pacceptincoming", DEFAULT_I2P_ACCEPT_INCOMING);
 
-    if (!node.connman->Start(*node.dmnman, *node.mn_metaman, *node.mn_sync, *node.scheduler, connOptions)) {
+    if (!node.connman->Start(*chainman.ActiveEvo().dmnman, *node.mn_metaman, *node.mn_sync, *node.scheduler, connOptions)) {
         return false;
     }
 

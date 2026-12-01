@@ -54,12 +54,6 @@ struct SigningRecord {
 };
 using SigningRecords = Uint256HashMap<std::vector<SigningRecord>>;
 
-/** Erase a mined commitment unless another chainstate still contains its block. */
-bool EraseMinedCommitmentIfUnreferenced(CEvoDB& evo_db, const Chainstate& chainstate,
-                                        gsl::not_null<const CBlockIndex*> pindex,
-                                        Consensus::LLMQType llmq_type, const uint256& quorum_hash)
-    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-
 class CQuorumBlockProcessor
 {
 private:
@@ -68,7 +62,7 @@ private:
     CEvoDB& m_evoDb;
     CQuorumSnapshotManager& m_qsnapman;
 
-    CCheckQueue<utils::BlsCheck> m_bls_queue;
+    CCheckQueue<utils::BlsCheck>& m_bls_queue;
 
     mutable Mutex minableCommitmentsCs;
     std::map<std::pair<Consensus::LLMQType, uint256>, uint256> minableCommitmentsByQuorum GUARDED_BY(minableCommitmentsCs);
@@ -125,7 +119,7 @@ public:
     CQuorumBlockProcessor(const CQuorumBlockProcessor&) = delete;
     CQuorumBlockProcessor& operator=(const CQuorumBlockProcessor&) = delete;
     explicit CQuorumBlockProcessor(ChainstateManager& chainman, CDeterministicMNManager& dmnman, CEvoDB& evoDb,
-                                   CQuorumSnapshotManager& qsnapman, int8_t bls_threads);
+                                   CQuorumSnapshotManager& qsnapman, CCheckQueue<utils::BlsCheck>& bls_queue);
     ~CQuorumBlockProcessor();
 
     //! Predicate answering "do we have any record of asking this peer for the inv?", consuming that

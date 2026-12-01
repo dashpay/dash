@@ -14,6 +14,7 @@
 #include <consensus/amount.h>
 #include <core_io.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <interfaces/mining.h>
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
@@ -283,8 +284,8 @@ QString MineTo(interfaces::Node& node, const CTxDestination& dest, int blocks)
     UniValue ignored;
     const QString error{RunRpc(node, "generatetoaddress", params, ignored)};
     SyncWithValidationInterfaceQueue();
-    if (auto* const dmnman = node.context()->dmnman.get(); dmnman != nullptr) {
-        dmnman->UpdatedBlockTip(WITH_LOCK(node.context()->chainman->GetMutex(),
+    if (auto* const evo = node.context()->chainman->ActiveEvoIfLoaded(); evo != nullptr) {
+        evo->dmnman->UpdatedBlockTip(WITH_LOCK(node.context()->chainman->GetMutex(),
                                           return node.context()->chainman->ActiveChain().Tip()));
     }
     return error;

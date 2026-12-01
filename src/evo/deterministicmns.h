@@ -816,6 +816,7 @@ private:
 
     CEvoDB& m_evoDb;
     CMasternodeMetaMan& m_mn_metaman;
+    const evo::StateOrigin& m_origin;
 
     Uint256HashMap<CDeterministicMNList> mnListsCache GUARDED_BY(cs);
     Uint256HashMap<CDeterministicMNListDiff> mnListDiffsCache GUARDED_BY(cs);
@@ -826,7 +827,12 @@ public:
     CDeterministicMNManager() = delete;
     CDeterministicMNManager(const CDeterministicMNManager&) = delete;
     CDeterministicMNManager& operator=(const CDeterministicMNManager&) = delete;
-    explicit CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman);
+    explicit CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman,
+                                     const evo::StateOrigin& origin = evo::GenesisOrigin());
+
+    /** Store a full list for a snapshot chainstate, inside its open EvoDB
+     *  transaction. */
+    bool SeedListForBlock(const CDeterministicMNList& list) EXCLUSIVE_LOCKS_REQUIRED(!cs);
     ~CDeterministicMNManager();
 
     bool ProcessBlock(gsl::not_null<const CBlockIndex*> pindex, BlockValidationState& state,

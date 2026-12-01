@@ -76,6 +76,9 @@ constexpr std::string_view SNAPSHOT_TODELETE_SUFFIX = "_todelete";
 //! Return a path to the snapshot-based chainstate dir, if one exists.
 std::optional<fs::path> FindSnapshotChainstateDir(const fs::path& data_dir);
 
+//! Dash: the directory holding the snapshot chainstate's own Evo databases.
+fs::path SnapshotEvoDir(const fs::path& data_dir);
+
 } // namespace node
 
 #endif // BITCOIN_NODE_UTXO_SNAPSHOT_H

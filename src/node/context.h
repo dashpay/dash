@@ -21,18 +21,15 @@ class BanMan;
 class BaseIndex;
 class CBlockPolicyEstimator;
 class CConnman;
-class CDeterministicMNManager;
 class CDSNotificationInterface;
 class CDSTXManager;
 class ChainstateManager;
-class CEvoDB;
 class CGovernanceManager;
 class CJWalletManager;
 class CMasternodeMetaMan;
 class CMasternodeSync;
 class CNetFulfilledRequestManager;
 class CScheduler;
-class CSpecialTxProcessor;
 class CSporkManager;
 class CTxMemPool;
 class GovCollateralIndex;
@@ -111,9 +108,6 @@ struct NodeContext {
     //! Dash managers
     std::unique_ptr<CJWalletManager> cj_walletman;
     std::unique_ptr<CDSTXManager> dstxman;
-    std::unique_ptr<CEvoDB> evodb;
-    std::unique_ptr<CSpecialTxProcessor> special_tx;
-    std::unique_ptr<CDeterministicMNManager> dmnman;
     std::unique_ptr<llmq::CInstantSendManager> isman;
     std::unique_ptr<CGovernanceManager> govman;
     std::unique_ptr<CMasternodeMetaMan> mn_metaman;

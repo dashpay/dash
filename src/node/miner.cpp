@@ -32,6 +32,7 @@
 #include <evo/mnhftx.h>
 #include <evo/providertx.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/simplifiedmns.h>
 #include <evo/specialtxman.h>
 #include <instantsend/instantsend.h>
@@ -70,13 +71,13 @@ static BlockAssembler::Options ClampOptions(BlockAssembler::Options options)
 
 BlockAssembler::BlockAssembler(Chainstate& chainstate, const NodeContext& node, const CTxMemPool* mempool, const Options& options) :
       m_chainstate{chainstate},
-      m_evoDb(*Assert(node.evodb)),
-      m_dmnman(*Assert(node.dmnman)),
+      m_evoDb(*chainstate.Evo().evodb),
+      m_dmnman(*chainstate.Evo().dmnman),
       m_chainlocks(*Assert(node.chainlocks)),
       m_clhandler(*Assert(node.clhandler)),
       chainparams(chainstate.m_chainman.GetParams()),
       m_mempool{mempool},
-      m_quorum_block_processor(*Assert(Assert(node.llmq_ctx)->quorum_block_processor)),
+      m_quorum_block_processor(*chainstate.Evo().quorum_block_processor),
       m_options{ClampOptions(options)}
 {
 }

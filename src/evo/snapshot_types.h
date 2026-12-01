@@ -5,8 +5,14 @@
 #ifndef BITCOIN_EVO_SNAPSHOT_TYPES_H
 #define BITCOIN_EVO_SNAPSHOT_TYPES_H
 
+#include <uint256.h>
+
+#include <atomic>
+#include <optional>
 #include <string>
 #include <utility>
+
+class CBlockIndex;
 
 namespace evo {
 
@@ -26,13 +32,48 @@ private:
     std::string m_message;
 };
 
-/** Evo state carried by an assumeutxo snapshot disagrees with state derived
- *  independently. The snapshot is rejected; the block is not at fault. */
-class SnapshotStateMismatchError : public LocalStateError
+/** Where a chainstate's Evo state begins: at genesis, or at the base of the
+ *  snapshot the chainstate was loaded from. At or below that base it holds only
+ *  what the snapshot carried. The base height is known once the block index is
+ *  loaded. */
+class StateOrigin
 {
 public:
-    using LocalStateError::LocalStateError;
+    explicit StateOrigin(std::optional<uint256> snapshot_base) : m_snapshot_base{std::move(snapshot_base)} {}
+
+    bool FromSnapshot() const { return m_snapshot_base.has_value(); }
+    //! The snapshot base block, if the state starts at one.
+    const std::optional<uint256>& SnapshotBase() const { return m_snapshot_base; }
+    void SetSnapshotBaseIndex(const CBlockIndex* index, int height)
+    {
+        m_base_index = index;
+        m_base_height = height;
+    }
+    //! The index of the snapshot base block, or null for state from genesis
+    //! and until the base is in the block index.
+    const CBlockIndex* SnapshotBaseIndex() const { return m_base_index.load(); }
+    //! The snapshot base height, or -1 for state from genesis and until the
+    //! height is known.
+    int SnapshotBaseHeight() const { return m_base_height.load(); }
+    //! Whether the state of a block at `height` is what the snapshot carried.
+    bool IsCarried(int height) const
+    {
+        const int base{m_base_height.load()};
+        return base >= 0 && height <= base;
+    }
+
+private:
+    const std::optional<uint256> m_snapshot_base;
+    std::atomic<const CBlockIndex*> m_base_index{nullptr};
+    std::atomic<int> m_base_height{-1};
 };
+
+//! The origin of Evo state derived from genesis.
+inline const StateOrigin& GenesisOrigin()
+{
+    static const StateOrigin origin{std::nullopt};
+    return origin;
+}
 
 } // namespace evo
 
@@ -54,14 +95,6 @@ public:
  *  ConnectTip cannot read, it stops the node; it is never the block's or a
  *  peer's fault. */
 class BlockDataReadError : public evo::LocalStateError
-{
-public:
-    using evo::LocalStateError::LocalStateError;
-};
-
-/** An Evo read, write or cache lookup was not bound to the view of the
- *  chainstate it serves, or was bound to a conflicting or stale view. */
-class EvoViewBindingError : public evo::LocalStateError
 {
 public:
     using evo::LocalStateError::LocalStateError;

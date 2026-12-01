@@ -36,6 +36,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -49,13 +50,14 @@
 
 class Chainstate;
 class CChainParams;
+class CMNHFManager;
 class CEvoDB;
+class EvoChainState;
 class CTxMemPool;
 class TxValidationState;
 class CSpecialTxProcessor;
 class CDeterministicMNList;
 class ChainstateManager;
-enum class EvoDbIdentity;
 struct PrecomputedTransactionData;
 struct ChainTxData;
 class DisconnectedBlockTransactions;
@@ -522,6 +524,9 @@ protected:
     const CBlockIndex* m_cached_snapshot_base GUARDED_BY(::cs_main) {nullptr};
 
 public:
+    //! Evo state derived from this chainstate's chain.
+    std::unique_ptr<EvoChainState> m_evo;
+
     //! Reference to a BlockManager instance which itself is shared across all
     //! Chainstate instances.
     node::BlockManager& m_blockman;
@@ -534,14 +539,14 @@ public:
     explicit Chainstate(CTxMemPool* mempool,
                          node::BlockManager& blockman,
                          ChainstateManager& chainman,
-                         CEvoDB& evoDb,
-                         CSpecialTxProcessor& special_tx,
+                         std::unique_ptr<EvoChainState> evo,
                          const chainlock::Chainlocks& chainlocks,
                          llmq::CInstantSendManager* isman,
                          std::optional<uint256> from_snapshot_blockhash = std::nullopt);
 
-    //! Return the stable EvoDB identity corresponding to this chainstate's coins DB.
-    ::EvoDbIdentity EvoDbIdentity() const;
+    ~Chainstate();
+
+    EvoChainState& Evo() const { return *m_evo; }
 
     std::string EvoDbInconsistencyMessage();
 
@@ -665,11 +670,6 @@ public:
 
     //! Unconditionally flush all changes to disk.
     void ForceFlushStateToDisk();
-
-    /** Persist the hash of the MN list this chainstate derived when connecting
-     *  the snapshot base block. No-op on any other block or chainstate, so
-     *  ordinary block connection never pays for hashing the full list. */
-    void RecordBackgroundMNListHash(const CBlockIndex* pindex, const CDeterministicMNList& mn_list);
 
     //! Prune blockfiles from the disk if necessary and then flush chainstate changes
     //! if we pruned.
@@ -922,6 +922,29 @@ private:
     //! on all chainstates because we are not able to hold ::cs_main going into
     //! that call.
     Chainstate* m_active_chainstate GUARDED_BY(::cs_main) {nullptr};
+    //! The active chainstate's Evo state, readable without ::cs_main.
+    std::atomic<EvoChainState*> m_active_evo{nullptr};
+
+    /** Dash: answers the EHF signal lookups of versionbits from the chainstate
+     *  that holds the Evo state of the block asked about, so that each
+     *  chainstate's deployment checks read its own signals. */
+    class EHFSignalRouter final : public AbstractEHFManager
+    {
+    public:
+        Signals GetSignalsStage(const CBlockIndex* const pindexPrev) override;
+        //! Whether a background chainstate has connected `pindex`, a block of the snapshot base's chain.
+        bool BackgroundHolds(const CBlockIndex* pindex) const;
+
+        std::atomic<CMNHFManager*> m_background{nullptr};
+        std::atomic<CMNHFManager*> m_snapshot{nullptr};
+        //! The snapshot chainstate's base, once its block index is loaded.
+        std::atomic<const CBlockIndex*> m_snapshot_base{nullptr};
+    };
+    EHFSignalRouter m_ehf_router;
+    //! Route EHF signal lookups to `background` and `snapshot`.
+    void RouteEHFSignals(Chainstate* background, Chainstate* snapshot) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+    void SetActiveChainstate(Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     CBlockIndex* m_best_invalid GUARDED_BY(::cs_main){nullptr};
 
@@ -1092,12 +1115,18 @@ public:
     //!
     //! @param[in] mempool              The mempool to pass to the chainstate
     //                                  constructor
+    //! @param[in] wipe_evo             Whether to start its Evo state empty
     Chainstate& InitializeChainstate(CTxMemPool* mempool,
-                                      CEvoDB& evoDb,
-                                      CSpecialTxProcessor& special_tx,
                                       const chainlock::Chainlocks& chainlocks,
-                                      llmq::CInstantSendManager* isman)
+                                      llmq::CInstantSendManager* isman,
+                                      bool wipe_evo = false)
         LIFETIMEBOUND EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+    //! Dash: builds the Evo state of a new chainstate, stored under `path`. A
+    //! snapshot chainstate's starts at `snapshot_base`. Set by whoever sets up
+    //! this manager, before the first chainstate is created.
+    std::function<std::unique_ptr<EvoChainState>(const fs::path& path, std::optional<uint256> snapshot_base, bool wipe)>
+        m_make_evo_chainstate;
 
     //! Get all chainstates currently being used.
     std::vector<Chainstate*> GetAll();
@@ -1127,16 +1156,16 @@ public:
     //! Otherwise, revert to using the ibd chainstate and shutdown.
     SnapshotCompletionResult MaybeCompleteSnapshotValidation() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
-    /** Reject the active assumeutxo snapshot chainstate, revert to the
-     * background chainstate and shut down. Returns false when no usable
-     * snapshot is active or an EvoDB transaction must unwind first. */
-    bool HandleSnapshotStateMismatch(const std::string& reason);
-
     //! The most-work chain.
     Chainstate& ActiveChainstate() const;
     CChain& ActiveChain() const EXCLUSIVE_LOCKS_REQUIRED(GetMutex()) { return ActiveChainstate().m_chain; }
     int ActiveHeight() const EXCLUSIVE_LOCKS_REQUIRED(GetMutex()) { return ActiveChain().Height(); }
     CBlockIndex* ActiveTip() const EXCLUSIVE_LOCKS_REQUIRED(GetMutex()) { return ActiveChain().Tip(); }
+    //! The active chainstate's Evo state. Does not take ::cs_main, so services
+    //! holding their own locks can read it.
+    EvoChainState& ActiveEvo() const { return *Assert(m_active_evo.load()); }
+    //! Like ActiveEvo(), but null while no chainstate is loaded.
+    EvoChainState* ActiveEvoIfLoaded() const { return m_active_evo.load(); }
 
     node::BlockMap& BlockIndex() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
@@ -1153,6 +1182,15 @@ public:
      * Track versionbit status
      */
     mutable VersionBitsCache m_versionbitscache;
+    /** Dash: the deployment states of the blocks a background chainstate has
+     *  connected. An EHF deployment's state depends on signals mined in
+     *  blocks, which a snapshot chainstate takes from the record it carries:
+     *  kept apart, background validation never reuses a state derived from it. */
+    mutable VersionBitsCache m_background_versionbitscache;
+    VersionBitsCache& VersionBitsCacheFor(const CBlockIndex* pindexPrev) const
+    {
+        return m_ehf_router.BackgroundHolds(pindexPrev) ? m_background_versionbitscache : m_versionbitscache;
+    }
 
     //! @returns true if a snapshot-based chainstate is in use. Also implies
     //!          that a background validation chainstate is also in use.
@@ -1290,6 +1328,10 @@ public:
 
     void ResetChainstates() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
+    //! Destroy every chainstate's Evo state, closing its databases and joining
+    //! its threads, while the chainstates and the block index stay.
+    void CloseEvoState() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     //! Switch the active chainstate to one based on a UTXO snapshot that was loaded
     //! previously.
     Chainstate* ActivateExistingSnapshot(CTxMemPool* mempool, uint256 base_blockhash)
@@ -1315,13 +1357,13 @@ public:
 template<typename DEP>
 bool DeploymentActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, DEP dep)
 {
-    return DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), dep, chainman.m_versionbitscache);
+    return DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), dep, chainman.VersionBitsCacheFor(pindexPrev));
 }
 
 template<typename DEP>
 bool DeploymentActiveAt(const CBlockIndex& index, const ChainstateManager& chainman, DEP dep)
 {
-    return DeploymentActiveAt(index, chainman.GetConsensus(), dep, chainman.m_versionbitscache);
+    return DeploymentActiveAt(index, chainman.GetConsensus(), dep, chainman.VersionBitsCacheFor(index.pprev));
 }
 
 template<typename DEP>
@@ -1362,6 +1404,10 @@ const AssumeutxoData* ExpectedAssumeutxo(const int height, const CChainParams& p
  *          removed; true when there was nothing to remove.
  */
 bool DeleteSnapshotChainstateFromDisk(const fs::path& data_dir) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** Remove the snapshot chainstate's Evo databases. Only valid while no snapshot
+ *  Chainstate object holds them open. */
+bool DeleteSnapshotEvoFromDisk(const fs::path& data_dir);
 
 /** Identifies blocks that overwrote an existing coinbase output in the UTXO set (see BIP30) */
 bool IsBIP30Repeat(const CBlockIndex& block_index);

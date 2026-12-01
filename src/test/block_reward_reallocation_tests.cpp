@@ -7,6 +7,7 @@
 
 #include <bls/bls.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <masternode/payments.h>
 #include <util/check.h>
 #include <util/helpers.h>
@@ -48,7 +49,7 @@ BOOST_AUTO_TEST_CASE(simple_utxo_map_skips_unspendable_outputs)
 
 BOOST_FIXTURE_TEST_CASE(block_reward_reallocation, TestChainBRRBeforeActivationSetup)
 {
-    auto& dmnman = *Assert(m_node.dmnman);
+    auto& dmnman = *m_node.chainman->ActiveEvo().dmnman;
     const auto& consensus_params = Params().GetConsensus();
 
     CScript coinbasePubKey = GetScriptForRawPubKey(coinbaseKey.GetPubKey());

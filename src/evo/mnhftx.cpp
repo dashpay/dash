@@ -45,27 +45,28 @@ CMutableTransaction MNHFTxPayload::PrepareTx() const
 }
 
 CMNHFManager::CMNHFManager(CEvoDB& evoDb, const node::BlockManager& blockman, const Consensus::Params& consensus_params,
-                           kernel::Notifications& notifications) :
+                           kernel::Notifications& notifications, const evo::StateOrigin& origin) :
     m_evoDb(evoDb),
     m_blockman{blockman},
     m_consensus_params{consensus_params},
-    m_notifications{notifications}
+    m_notifications{notifications},
+    m_origin{origin}
 {
-    assert(globalInstance == nullptr);
-    globalInstance = this;
+    // Each chainstate has one, and ChainstateManager routes lookups to them;
+    // a manager used without one serves them itself.
+    if (globalInstance == nullptr) globalInstance = this;
 }
 
 CMNHFManager::~CMNHFManager()
 {
-    assert(globalInstance != nullptr);
-    globalInstance = nullptr;
+    if (globalInstance == this) globalInstance = nullptr;
 }
 
 CMNHFManager::Signals CMNHFManager::GetSignalsStage(const CBlockIndex* const pindexPrev)
 {
     if (!DeploymentActiveAfter(pindexPrev, m_consensus_params, Consensus::DEPLOYMENT_V20)) return {};
 
-    Signals signals_tmp = GetForBlock(pindexPrev);
+    Signals signals_tmp = GetRecord(pindexPrev, /*derive_requested=*/true);
 
     if (pindexPrev == nullptr) return {};
     const int height = pindexPrev->nHeight + 1;
@@ -287,8 +288,55 @@ bool CMNHFManager::UndoBlock(const CBlock& block, const CBlockIndex* const pinde
 
 CMNHFManager::Signals CMNHFManager::GetForBlock(const CBlockIndex* pindex)
 {
+    return GetRecord(pindex, /*derive_requested=*/false);
+}
+
+std::optional<std::pair<const CBlockIndex*, CMNHFManager::Signals>> CMNHFManager::SeededBase()
+{
+    // Not looked up under cs_main: versionbits calls this holding its cache mutex.
+    const CBlockIndex* const base{m_origin.SnapshotBaseIndex()};
+    if (base == nullptr) return std::nullopt;
+    auto record{GetFromCache(base)};
+    if (!record) return std::nullopt;
+    return std::make_pair(base, std::move(*record));
+}
+
+CMNHFManager::Signals CMNHFManager::GetRecord(const CBlockIndex* pindex, bool derive_requested)
+{
     if (auto signals = GetFromCache(pindex)) return *signals;
+    // A snapshot chainstate holds only what its snapshot carried and what it
+    // connected: what else it lacks is unavailable to it, never a statement
+    // about the block.
+    if (m_origin.FromSnapshot()) {
+        // A derived record is exact once filtered, so it may only answer a
+        // stage, never stand in for a raw record. Off the base's chain the
+        // base record says nothing.
+        if (derive_requested && m_origin.IsCarried(pindex->nHeight)) {
+            if (const auto base{SeededBase()}; base && base->first->GetAncestor(pindex->nHeight) == pindex) {
+                Signals derived;
+                for (const auto& [bit, height] : base->second) {
+                    if (height <= pindex->nHeight) derived.emplace(bit, height);
+                }
+                return derived;
+            }
+        }
+        throw BlockDataUnavailableError(strprintf("MNHF signals unavailable for block %s in a snapshot chainstate",
+                                                  pindex->GetBlockHash().ToString()));
+    }
     throw EvoDbMissingStateError(strprintf("MNHF signals unavailable for block %s", pindex->GetBlockHash().ToString()));
+}
+
+bool CMNHFManager::SeedSignals(const CBlockIndex* pindex, const Signals& signals)
+{
+    if (!Assume(pindex != nullptr) || !Assume(m_evoDb.HasActiveTransaction())) return false;
+    // Seeding may precede the chain checks, which refuse such a record.
+    if (std::ranges::any_of(signals, [&](const auto& signal) { return signal.second < 0 || signal.second > pindex->nHeight; })) {
+        return false;
+    }
+    m_evoDb.Write(std::make_pair(DB_SIGNALS_v2, pindex->GetBlockHash()), signals);
+    LOCK(cs_cache);
+    mnhfCache.erase(pindex->GetBlockHash());
+    return true;
 }
 
 void CMNHFManager::RebuildSignals(const CBlockIndex* pindex)
@@ -384,7 +432,10 @@ void CMNHFManager::AddToCache(const Signals& signals, const CBlockIndex* const p
 {
     assert(pindex != nullptr);
     const uint256& blockHash = pindex->GetBlockHash();
+    // A snapshot chainstate's only record at or below its base is the carried
+    // one.
     if (DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_V20) && Assume(m_evoDb.HasActiveTransaction()) &&
+        !m_origin.IsCarried(pindex->nHeight) &&
         !m_evoDb.WriteDerived(std::make_pair(DB_SIGNALS_v2, blockHash), signals)) {
         // A mismatch is local EvoDB corruption, not a statement about the
         // block. Abort here: some callers (miner, RPC) never pass through a

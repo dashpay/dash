@@ -12,7 +12,9 @@
 #include <chainparams.h>
 #include <common/system.h>
 #include <dbwrapper.h>
+#include <evo/evochainstate.h>
 #include <streams.h>
+#include <validation.h>
 
 #include <algorithm>
 #include <optional>
@@ -429,10 +431,10 @@ void CRecoveredSigsDb::CleanupOldVotes(int64_t maxAge)
 
 //////////////////
 
-CSigningManager::CSigningManager(const CQuorumManager& _qman, const util::DbWrapperParams& db_params,
+CSigningManager::CSigningManager(const ChainstateManager& chainman, const util::DbWrapperParams& db_params,
                                  int64_t max_recsigs_age) :
     db{db_params},
-    qman{_qman},
+    m_chainman{chainman},
     m_max_recsigs_age{max_recsigs_age}
 {
 }
@@ -459,7 +461,7 @@ bool CSigningManager::GetRecoveredSigForGetData(const uint256& hash, CRecoveredS
     if (!db.GetRecoveredSigByHash(hash, ret)) {
         return false;
     }
-    if (!IsQuorumActive(ret.getLlmqType(), qman, ret.getQuorumHash())) {
+    if (!IsQuorumActive(ret.getLlmqType(), *m_chainman.ActiveEvo().qman, ret.getQuorumHash())) {
         // we don't want to propagate sigs from inactive quorums
         return false;
     }
@@ -473,7 +475,7 @@ void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<
 
     // Cheap gate first: GetQuorum can rebuild an arbitrary historical quorum on a cache miss,
     // so don't let an unsolicited QSIGREC force that work for an inactive hash.
-    if (!IsQuorumActive(llmq_type, qman, quorum_hash)) {
+    if (!IsQuorumActive(llmq_type, *m_chainman.ActiveEvo().qman, quorum_hash)) {
         return;
     }
 
@@ -483,7 +485,7 @@ void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<
         return;
     }
 
-    auto quorum = qman.GetQuorum(llmq_type, quorum_hash);
+    auto quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmq_type, quorum_hash);
     if (!quorum) {
         // Active per ScanQuorums but no longer materializable (e.g. reorg); not peer-controlled, so no score.
         LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not found\n", __func__,
@@ -587,14 +589,14 @@ bool CSigningManager::CollectPendingRecoveredSigsToVerify(
             auto llmqType = recSig->getLlmqType();
             auto quorumKey = std::make_pair(recSig->getLlmqType(), recSig->getQuorumHash());
             if (!ret_pubkeys.count(quorumKey)) {
-                auto quorum = qman.GetQuorum(llmqType, recSig->getQuorumHash());
+                auto quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmqType, recSig->getQuorumHash());
                 if (!quorum) {
                     LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not found, node=%d\n", __func__,
                               recSig->getQuorumHash().ToString(), nodeId);
                     it = v.erase(it);
                     continue;
                 }
-                if (!IsQuorumActive(llmqType, qman, quorum->qc->quorumHash)) {
+                if (!IsQuorumActive(llmqType, *m_chainman.ActiveEvo().qman, quorum->qc->quorumHash)) {
                     LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not active anymore, node=%d\n", __func__,
                               recSig->getQuorumHash().ToString(), nodeId);
                     it = v.erase(it);

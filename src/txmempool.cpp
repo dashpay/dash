@@ -405,7 +405,7 @@ void CTxMemPoolEntry::UpdateAncestorState(int32_t modifySize, CAmount modifyFee,
 CTxMemPool::CTxMemPool(const Options& opts)
     : m_check_ratio{opts.check_ratio},
       minerPolicyEstimator{opts.estimator},
-      m_dmnman{*Assert(opts.dmnman)},
+      m_dmnman{opts.dmnman},
       m_isman{*Assert(opts.isman)},
       m_max_size_bytes{opts.max_size_bytes},
       m_expiry{opts.expiry},
@@ -663,7 +663,7 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
         auto proTx = *Assert(GetTxPayload<CProUpServTx>(tx));
         mapProTxRefs.emplace(proTx.proTxHash, tx_hash);
         // Without a masternode to take the key from, any registrar update evicts it
-        if (auto dmn = m_dmnman.GetListAtChainTip().GetMN(proTx.proTxHash)) {
+        if (auto dmn = DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash)) {
             newit->validForProTxKey = dmn->pdmnState->OperatorKey().GetHash();
         }
         for (const auto& entry : proTx.netInfo->GetEntries()) {
@@ -676,7 +676,7 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
         auto proTx = *Assert(GetTxPayload<CProUpRegTx>(tx));
         mapProTxRefs.emplace(proTx.proTxHash, tx_hash);
         mapProTxBlsPubKeyHashes.emplace(proTx.OperatorKey().GetHash(), tx_hash);
-        auto dmn = Assert(m_dmnman.GetListAtChainTip().GetMN(proTx.proTxHash));
+        auto dmn = Assert(DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash));
         newit->validForProTxKey = dmn->pdmnState->OperatorKey().GetHash();
         if (dmn->pdmnState->pubKeyOperator != proTx.pubKeyOperator) {
             newit->isKeyChangeProTx = true;
@@ -684,7 +684,7 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
         auto proTx = *Assert(GetTxPayload<CProUpRevTx>(tx));
         mapProTxRefs.emplace(proTx.proTxHash, tx_hash);
-        auto dmn = Assert(m_dmnman.GetListAtChainTip().GetMN(proTx.proTxHash));
+        auto dmn = Assert(DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash));
         newit->validForProTxKey = dmn->pdmnState->OperatorKey().GetHash();
         if (dmn->pdmnState->pubKeyOperator.Get() != CBLSPublicKey()) {
             newit->isKeyChangeProTx = true;
@@ -715,7 +715,7 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
         auto proTx = *Assert(GetTxPayload<CProUpSharedRegTx>(tx));
         mapProTxRefs.emplace(proTx.proTxHash, tx_hash);
         mapProTxBlsPubKeyHashes.emplace(proTx.OperatorKey().GetHash(), tx_hash);
-        auto dmn = Assert(m_dmnman.GetListAtChainTip().GetMN(proTx.proTxHash));
+        auto dmn = Assert(DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash));
         if (dmn->pdmnState->pubKeyOperator != proTx.pubKeyOperator) {
             newit->isKeyChangeProTx = true;
         }
@@ -1167,7 +1167,7 @@ std::optional<uint256> CTxMemPool::GetKeyChangeTarget(const CTxMemPoolEntry& ent
     } else {
         return std::nullopt;
     }
-    const auto dmn = m_dmnman.GetListAtChainTip().GetMN(proTxHash);
+    const auto dmn = DMNManager().GetListAtChainTip().GetMN(proTxHash);
     if (!dmn) {
         return std::nullopt;
     }
@@ -1242,7 +1242,7 @@ void CTxMemPool::removeProTxVotingPayeeConflicts(const uint256& proTxHash, const
 
 void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CBlockIndex* pindex_prev)
 {
-    removeProTxConflicts(tx, pindex_prev ? m_dmnman.GetListForBlock(pindex_prev) : CDeterministicMNList{});
+    removeProTxConflicts(tx, pindex_prev ? DMNManager().GetListForBlock(pindex_prev) : CDeterministicMNList{});
 }
 
 void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterministicMNList& prev_mn_list)
@@ -1372,7 +1372,7 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
     if (minerPolicyEstimator) {minerPolicyEstimator->processBlock(nBlockHeight, entries);}
     // The list the block is applied to, not the list at the chain tip: while a reorg is connecting
     // its new branch, the tip list is still the one of the disconnected branch.
-    const CDeterministicMNList prev_mn_list{pindex_prev ? m_dmnman.GetListForBlock(pindex_prev) : CDeterministicMNList{}};
+    const CDeterministicMNList prev_mn_list{pindex_prev ? DMNManager().GetListForBlock(pindex_prev) : CDeterministicMNList{}};
     for (const auto& tx : vtx)
     {
         txiter it = mapTx.find(tx->GetHash());
@@ -1703,7 +1703,7 @@ bool CTxMemPool::existsProviderTxCrossSchemeConflict(const CTransaction& tx) con
         // encoding the masternode already holds in the list fails CheckSpecialTx
         // before reaching the mempool. Probing here would wrongly block updates
         // for one member of a pre-activation cross-scheme pair.
-        if (auto dmn = m_dmnman.GetListAtChainTip().GetMN(opt_proTx->proTxHash);
+        if (auto dmn = DMNManager().GetListAtChainTip().GetMN(opt_proTx->proTxHash);
             dmn && opt_proTx->pubKeyOperator == dmn->pdmnState->pubKeyOperator) {
             return false;
         }
@@ -1714,7 +1714,7 @@ bool CTxMemPool::existsProviderTxCrossSchemeConflict(const CTransaction& tx) con
         if (!opt_proTx) return true;
         // Same-key skip as the ordinary registrar path above: a no-op key carry-over cannot
         // create a new cross-scheme claim.
-        if (auto dmn = m_dmnman.GetListAtChainTip().GetMN(opt_proTx->proTxHash);
+        if (auto dmn = DMNManager().GetListAtChainTip().GetMN(opt_proTx->proTxHash);
             dmn && opt_proTx->pubKeyOperator == dmn->pdmnState->pubKeyOperator) {
             return false;
         }
@@ -1789,7 +1789,7 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
             // A replacement ProRegTx deletes the live MN backed by this collateral. Any
             // in-mempool update that still targets that MN's proTxHash would then fail
             // BuildNewListFromBlock with bad-protx-hash if both were mined in one block.
-            if (auto dmn = m_dmnman.GetListAtChainTip().GetMNByCollateral(proTx.collateralOutpoint)) {
+            if (auto dmn = DMNManager().GetListAtChainTip().GetMNByCollateral(proTx.collateralOutpoint)) {
                 if (mapProTxRefs.find(dmn->proTxHash) != mapProTxRefs.end()) {
                     return true;
                 }
@@ -1818,7 +1818,7 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
             }
         }
         // Conflict with a replacement ProRegTx that reuses this MN's external collateral.
-        if (auto dmn = m_dmnman.GetListAtChainTip().GetMN(opt_proTx->proTxHash)) {
+        if (auto dmn = DMNManager().GetListAtChainTip().GetMN(opt_proTx->proTxHash)) {
             if (mapProTxCollaterals.count(dmn->collateralOutpoint)) {
                 return true;
             }
@@ -1832,7 +1832,7 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
         auto& proTx = *opt_proTx;
 
         // this method should only be called with validated ProTxs
-        auto dmn = m_dmnman.GetListAtChainTip().GetMN(proTx.proTxHash);
+        auto dmn = DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash);
         if (!dmn) {
             LogPrint(BCLog::MEMPOOL, "%s: ERROR: Masternode is not in the list, proTxHash: %s\n", __func__, proTx.proTxHash.ToString());
             return true; // i.e. failed to find validated ProTx == conflict
@@ -1858,7 +1858,7 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
         }
         auto& proTx = *opt_proTx;
         // this method should only be called with validated ProTxs
-        auto dmn = m_dmnman.GetListAtChainTip().GetMN(proTx.proTxHash);
+        auto dmn = DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash);
         if (!dmn) {
             LogPrint(BCLog::MEMPOOL, "%s: ERROR: Masternode is not in the list, proTxHash: %s\n", __func__, proTx.proTxHash.ToString());
             return true; // i.e. failed to find validated ProTx == conflict
@@ -1882,7 +1882,7 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
         auto& proTx = *opt_proTx;
 
         // this method should only be called with validated ProTxs
-        auto dmn = m_dmnman.GetListAtChainTip().GetMN(proTx.proTxHash);
+        auto dmn = DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash);
         if (!dmn) {
             LogPrint(BCLog::MEMPOOL, "%s: ERROR: Masternode is not in the list, proTxHash: %s\n", __func__, proTx.proTxHash.ToString());
             return true; // i.e. failed to find validated ProTx == conflict
@@ -1924,7 +1924,7 @@ bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {
         auto& proTx = *opt_proTx;
 
         // this method should only be called with validated ProTxs
-        auto dmn = m_dmnman.GetListAtChainTip().GetMN(proTx.proTxHash);
+        auto dmn = DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash);
         if (!dmn) {
             LogPrint(BCLog::MEMPOOL, "%s: ERROR: Masternode is not in the list, proTxHash: %s\n", __func__, proTx.proTxHash.ToString());
             return true; // i.e. failed to find validated ProTx == conflict

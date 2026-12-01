@@ -16,8 +16,8 @@
 #include <llmq/dkgsessionhandler.h>
 #include <llmq/observer.h>
 #include <llmq/quorumproofs.h>
+#include <evo/evochainstate.h>
 #include <evo/simplifiedmns.h>
-#include <evo/snapshot_types.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
@@ -86,7 +86,6 @@ static RPCHelpMan quorum_list()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const ChainstateManager& chainman = EnsureChainman(node);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     int count = -1;
     if (!request.params[0].isNull()) {
@@ -105,7 +104,7 @@ static RPCHelpMan quorum_list()
         CHECK_NONFATAL(llmq_params_opt.has_value());
         UniValue v(UniValue::VARR);
 
-        auto quorums = llmq_ctx.qman->ScanQuorums(type, pindexTip, count > -1 ? count : llmq_params_opt->signingActiveQuorumCount);
+        auto quorums = EnsureActiveEvo(node).qman->ScanQuorums(type, pindexTip, count > -1 ? count : llmq_params_opt->signingActiveQuorumCount);
         for (const auto& q : quorums) {
             v.push_back(q->qc->quorumHash.ToString());
         }
@@ -152,7 +151,6 @@ static RPCHelpMan quorum_list_extended()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const ChainstateManager& chainman = EnsureChainman(node);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     int nHeight = -1;
     if (!request.params[0].isNull()) {
@@ -172,7 +170,7 @@ static RPCHelpMan quorum_list_extended()
         const auto& llmq_params = llmq_params_opt.value();
         UniValue v(UniValue::VARR);
 
-        auto quorums = llmq_ctx.qman->ScanQuorums(type, pblockindex, llmq_params.signingActiveQuorumCount);
+        auto quorums = EnsureActiveEvo(node).qman->ScanQuorums(type, pblockindex, llmq_params.signingActiveQuorumCount);
         for (const auto& q : quorums) {
             size_t num_members = q->members.size();
             size_t num_valid_members = std::count_if(q->qc->validMembers.begin(), q->qc->validMembers.begin() + num_members, [](auto val){return val;});
@@ -298,7 +296,6 @@ static RPCHelpMan quorum_info()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
 
@@ -308,12 +305,12 @@ static RPCHelpMan quorum_info()
         includeSkShare = ParseBoolV(request.params[2], "includeSkShare");
     }
 
-    const auto quorum = llmq_ctx.qman->GetQuorum(llmqType, quorumHash);
+    const auto quorum = EnsureActiveEvo(node).qman->GetQuorum(llmqType, quorumHash);
     if (!quorum) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "quorum not found");
     }
 
-    return BuildQuorumInfo(*llmq_ctx.quorum_block_processor, *quorum, true, includeSkShare);
+    return BuildQuorumInfo(*EnsureActiveEvo(node).quorum_block_processor, *quorum, true, includeSkShare);
 },
     };
 }
@@ -378,7 +375,6 @@ static RPCHelpMan quorum_dkgstatus()
     const CConnman& connman = EnsureConnman(node);
     const ChainstateManager& chainman = EnsureChainman(node);
     const CBlockIndex* const pindexTip = WITH_LOCK(cs_main, return chainman.ActiveChain().Tip());
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
     const int tipHeight = pindexTip->nHeight;
     const uint256 proTxHash = node.active_ctx ? node.active_ctx->nodeman->GetProTxHash() : uint256{};
     for (const auto& type : llmq::GetEnabledQuorumTypes(chainman, pindexTip)) {
@@ -402,11 +398,11 @@ static RPCHelpMan quorum_dkgstatus()
                     obj.pushKV("pindexTip", pindexTip->nHeight);
 
                     auto allConnections = llmq::utils::GetQuorumConnections(llmq_params, *CHECK_NONFATAL(node.sporkman),
-                                                                            {*node.dmnman, *llmq_ctx.qsnapman, chainman,
+                                                                            {*EnsureActiveEvo(node).dmnman, *EnsureActiveEvo(node).qsnapman, chainman,
                                                                              pQuorumBaseBlockIndex},
                                                                             proTxHash, /*onlyOutbound=*/false);
                     auto outboundConnections = llmq::utils::GetQuorumConnections(llmq_params, *node.sporkman,
-                                                                                 {*node.dmnman, *llmq_ctx.qsnapman,
+                                                                                 {*EnsureActiveEvo(node).dmnman, *EnsureActiveEvo(node).qsnapman,
                                                                                   chainman, pQuorumBaseBlockIndex},
                                                                                  proTxHash, /*onlyOutbound=*/true);
                     std::map<uint256, CAddress> foundConnections;
@@ -437,7 +433,7 @@ static RPCHelpMan quorum_dkgstatus()
 
         LOCK(cs_main);
         std::optional<std::vector<llmq::CFinalCommitment>> vfqc =
-            llmq_ctx.quorum_block_processor->GetMineableCommitments(llmq_params, chainman.ActiveChain().Height() + 1);
+            EnsureActiveEvo(node).quorum_block_processor->GetMineableCommitments(llmq_params, chainman.ActiveChain().Height() + 1);
         if (vfqc.has_value()) {
             for (const auto& fqc : vfqc.value()) {
                 minableCommitments.push_back(fqc.ToJson());
@@ -478,7 +474,6 @@ static RPCHelpMan quorum_memberof()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const ChainstateManager& chainman = EnsureChainman(node);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     uint256 protxHash(ParseHashV(request.params[0], "proTxHash"));
     int scanQuorumsCount = -1;
@@ -490,7 +485,7 @@ static RPCHelpMan quorum_memberof()
     }
 
     const CBlockIndex* pindexTip = WITH_LOCK(cs_main, return chainman.ActiveChain().Tip());
-    auto mnList = CHECK_NONFATAL(node.dmnman)->GetListForBlock(pindexTip);
+    auto mnList = EnsureActiveEvo(node).dmnman->GetListForBlock(pindexTip);
     auto dmn = mnList.GetMN(protxHash);
     if (!dmn) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "masternode not found");
@@ -504,10 +499,10 @@ static RPCHelpMan quorum_memberof()
         if (scanQuorumsCount != -1) {
             count = static_cast<size_t>(scanQuorumsCount);
         }
-        auto quorums = llmq_ctx.qman->ScanQuorums(llmq_params_opt->type, count);
+        auto quorums = EnsureActiveEvo(node).qman->ScanQuorums(llmq_params_opt->type, count);
         for (auto& quorum : quorums) {
             if (quorum->IsMember(dmn->proTxHash)) {
-                auto json = BuildQuorumInfo(*llmq_ctx.quorum_block_processor, *quorum, false, false);
+                auto json = BuildQuorumInfo(*EnsureActiveEvo(node).quorum_block_processor, *quorum, false, false);
                 json.pushKV("isValidMember", quorum->IsValidMember(dmn->proTxHash));
                 json.pushKV("memberIndex", quorum->GetMemberIndex(dmn->proTxHash));
                 result.push_back(json);
@@ -528,7 +523,6 @@ static UniValue quorum_sign_helper(const JSONRPCRequest& request, Consensus::LLM
     }
 
     const ChainstateManager& chainman = EnsureChainman(node);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     const auto llmq_params_opt = Params().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
@@ -561,9 +555,9 @@ static UniValue quorum_sign_helper(const JSONRPCRequest& request, Consensus::LLM
         const auto pQuorum = [&]() {
             if (quorumHash.IsNull()) {
                 const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
-                return llmq::SelectQuorumForSigning(llmq_params_opt.value(), active_chain, *llmq_ctx.qman, id);
+                return llmq::SelectQuorumForSigning(llmq_params_opt.value(), active_chain, *EnsureActiveEvo(node).qman, id);
             } else {
-                return llmq_ctx.qman->GetQuorum(llmqType, quorumHash);
+                return EnsureActiveEvo(node).qman->GetQuorum(llmqType, quorumHash);
             }
         }();
 
@@ -692,7 +686,6 @@ static RPCHelpMan quorum_verify()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const ChainstateManager& chainman = EnsureChainman(node);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
 
@@ -713,11 +706,11 @@ static RPCHelpMan quorum_verify()
             signHeight = request.params[5].getInt<int>();
         }
         const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
-        return VerifyRecoveredSigLatestQuorums(*llmq_params_opt, active_chain, *llmq_ctx.qman, signHeight, id, msgHash, sig);
+        return VerifyRecoveredSigLatestQuorums(*llmq_params_opt, active_chain, *EnsureActiveEvo(node).qman, signHeight, id, msgHash, sig);
     }
 
     uint256 quorumHash(ParseHashV(request.params[4], "quorumHash"));
-    const auto quorum = llmq_ctx.qman->GetQuorum(llmqType, quorumHash);
+    const auto quorum = EnsureActiveEvo(node).qman->GetQuorum(llmqType, quorumHash);
 
     if (!quorum) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "quorum not found");
@@ -833,7 +826,6 @@ static RPCHelpMan quorum_selectquorum()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const ChainstateManager& chainman = EnsureChainman(node);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
     const auto llmq_params_opt = Params().GetLLMQ(llmqType);
@@ -844,7 +836,7 @@ static RPCHelpMan quorum_selectquorum()
     UniValue ret(UniValue::VOBJ);
 
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
-    const auto quorum = llmq::SelectQuorumForSigning(llmq_params_opt.value(), active_chain, *llmq_ctx.qman, id);
+    const auto quorum = llmq::SelectQuorumForSigning(llmq_params_opt.value(), active_chain, *EnsureActiveEvo(node).qman, id);
     if (!quorum) {
         throw JSONRPCError(RPC_MISC_ERROR, "no quorums active");
     }
@@ -913,7 +905,6 @@ static RPCHelpMan quorum_getdata()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
     CConnman& connman = EnsureConnman(node);
 
     NodeId nodeId = request.params[0].getInt<int64_t>();
@@ -934,7 +925,7 @@ static RPCHelpMan quorum_getdata()
         }
     }
 
-    const auto quorum = llmq_ctx.qman->GetQuorum(llmqType, quorumHash);
+    const auto quorum = EnsureActiveEvo(node).qman->GetQuorum(llmqType, quorumHash);
     if (!quorum) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "quorum not found");
     }
@@ -943,7 +934,7 @@ static RPCHelpMan quorum_getdata()
         if (!quorum->m_quorum_base_block_index) return false;
         const llmq::CQuorumDataRequest request(llmqType, quorum->qc->quorumHash, nDataMask, proTxHash);
         const llmq::CQuorumDataRequestKey key(pNode->GetVerifiedProRegTxHash(), true, quorum->qc->quorumHash, llmqType);
-        if (llmq_ctx.qman->RegisterDataRequest(key, request) != llmq::DataRequestRegistration::Accepted) return false;
+        if (EnsureActiveEvo(node).qman->RegisterDataRequest(key, request) != llmq::DataRequestRegistration::Accepted) return false;
         connman.PushMessage(pNode, NetMsg::Make(NetMsgType::QGETDATA, request));
         return true;
     });
@@ -971,7 +962,6 @@ static RPCHelpMan quorum_rotationinfo()
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const ChainstateManager& chainman = EnsureChainman(node);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     llmq::CGetQuorumRotationInfo cmd;
     llmq::CQuorumRotationInfo quorumRotationInfoRet;
@@ -989,8 +979,8 @@ static RPCHelpMan quorum_rotationinfo()
 
     LOCK(cs_main);
 
-    if (!BuildQuorumRotationInfo(*CHECK_NONFATAL(node.dmnman), *llmq_ctx.qsnapman, chainman, *llmq_ctx.qman,
-                                 *llmq_ctx.quorum_block_processor, cmd, false, quorumRotationInfoRet, strError)) {
+    if (!BuildQuorumRotationInfo(*EnsureActiveEvo(node).dmnman, *EnsureActiveEvo(node).qsnapman, chainman, *EnsureActiveEvo(node).qman,
+                                 *EnsureActiveEvo(node).quorum_block_processor, cmd, false, quorumRotationInfoRet, strError)) {
         throw JSONRPCError(RPC_INVALID_REQUEST, strError);
     }
 
@@ -1115,16 +1105,10 @@ static RPCHelpMan quorum_dkginfo()
             return Participation{pWorkBlockIndex, std::nullopt, "pre-v20 quorum selection needs future quorum base block hash"};
         }
 
-        const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
-        std::optional<std::vector<CDeterministicMNCPtr>> members;
-        try {
-            members = llmq::utils::ComputeQuorumMembersFromWorkBlock(
-                llmq_params.type,
-                {*CHECK_NONFATAL(node.dmnman), *CHECK_NONFATAL(llmq_ctx.qsnapman), chainman, pindexTip},
-                pWorkBlockIndex, quorumHeight);
-        } catch (const BlockDataUnavailableError&) {
-            return Participation{pWorkBlockIndex, std::nullopt, "quorum inputs are not available locally"};
-        }
+        const auto members = llmq::utils::ComputeQuorumMembersFromWorkBlock(
+            llmq_params.type,
+            {*EnsureActiveEvo(node).dmnman, *EnsureActiveEvo(node).qsnapman, chainman, pindexTip},
+            pWorkBlockIndex, quorumHeight);
         if (!members.has_value()) {
             return Participation{pWorkBlockIndex, std::nullopt, "rotated quorum snapshots are not available yet"};
         }
@@ -1279,9 +1263,8 @@ static RPCHelpMan verifychainlock()
         }
     }
 
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
-    return chainlock::VerifyChainLock(Params().GetConsensus(), active_chain, *CHECK_NONFATAL(llmq_ctx.qman),
+    return chainlock::VerifyChainLock(Params().GetConsensus(), active_chain, *EnsureActiveEvo(node).qman,
                                       chainlock::ChainLockSig{nBlockHeight, nBlockHash, sig}) ==
            llmq::VerifyRecSigStatus::Valid;
 },
@@ -1354,13 +1337,12 @@ static RPCHelpMan verifyislock()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid signature format");
     }
 
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
     auto llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
     const auto llmq_params_opt = Params().GetLLMQ(llmqType);
     CHECK_NONFATAL(llmq_params_opt.has_value());
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
-    return VerifyRecoveredSigLatestQuorums(*llmq_params_opt, active_chain, *CHECK_NONFATAL(llmq_ctx.qman),
+    return VerifyRecoveredSigLatestQuorums(*llmq_params_opt, active_chain, *EnsureActiveEvo(node).qman,
                                            signHeight, id, txid, sig);
 },
     };
@@ -1387,7 +1369,6 @@ static RPCHelpMan submitchainlock()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid block height");
     }
     const NodeContext& node = EnsureAnyNodeContext(request.context);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
     CHECK_NONFATAL(node.chainlocks);
     const int32_t bestCLHeight = node.chainlocks->GetBestChainLock().getHeight();
     if (nBlockHeight <= bestCLHeight) return bestCLHeight;
@@ -1402,7 +1383,7 @@ static RPCHelpMan submitchainlock()
     const auto clsig{chainlock::ChainLockSig(nBlockHeight, nBlockHash, sig)};
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
     const llmq::VerifyRecSigStatus ret{
-        chainlock::VerifyChainLock(Params().GetConsensus(), active_chain, *llmq_ctx.qman, clsig)};
+        chainlock::VerifyChainLock(Params().GetConsensus(), active_chain, *EnsureActiveEvo(node).qman, clsig)};
     if (ret == llmq::VerifyRecSigStatus::NoQuorum) {
         LOCK(cs_main);
         const CBlockIndex* pIndex{chainman.ActiveChain().Tip()};
@@ -1414,7 +1395,7 @@ static RPCHelpMan submitchainlock()
 
     PeerManager& peerman = EnsurePeerman(node);
     CHECK_NONFATAL(node.clhandler);
-    peerman.PostProcessMessage(node.clhandler->ProcessNewChainLock(-1, clsig, *llmq_ctx.qman, ::SerializeHash(clsig)));
+    peerman.PostProcessMessage(node.clhandler->ProcessNewChainLock(-1, clsig, *EnsureActiveEvo(node).qman, ::SerializeHash(clsig)));
     return node.chainlocks->GetBestChainLock().getHeight();
 },
     };
@@ -1501,7 +1482,6 @@ static RPCHelpMan getquorumproofchain()
         RPCExamples{HelpExampleCli("getquorumproofchain", "\"checkpoint_hash\"")},
         [&](const RPCHelpMan&, const JSONRPCRequest& request) -> UniValue {
             const auto& node = EnsureAnyNodeContext(request.context);
-            const auto& ctx = EnsureLLMQContext(node);
             const auto& chainman = EnsureChainman(node);
             const auto anchorHash = ParseHashV(request.params[0], "checkpoint_hash");
             const int32_t minimum = request.params[1].isNull() ? 0 : request.params[1].getInt<int32_t>();
@@ -1528,7 +1508,8 @@ static RPCHelpMan getquorumproofchain()
                 const int maximum = static_cast<int>(std::min<int64_t>(tip->nHeight, start + int64_t{llmq::MAX_PROOF_HEADERS}));
                 const CBlockIndex* target_guard{nullptr};
                 const CBlockIndex* target{nullptr};
-                llmq::QuorumProofBuilder builder(*ctx.quorum_block_processor, *ctx.qman, tip, chainman, reader);
+                const EvoChainState& evo{EnsureActiveEvo(node)};
+                llmq::QuorumProofBuilder builder(*evo.quorum_block_processor, *evo.qman, tip, chainman, reader);
                 std::optional<llmq::QuorumProofChain> proof;
                 // At a quorum-mining boundary, the signing offset can select a
                 // retired quorum absent from the checkpoint root. Height is a
@@ -1591,7 +1572,7 @@ static RPCHelpMan getquorumproofchain()
                     if (!found) throw std::runtime_error("Requested quorum is not in the target root");
                 }
                 if (nodeCount > 0) {
-                    const auto [sml, leaves] = llmq::MasternodeLeavesAt(*CHECK_NONFATAL(node.dmnman), chainman.m_blockman, target);
+                    const auto [sml, leaves] = llmq::MasternodeLeavesAt(*EnsureActiveEvo(node).dmnman, chainman.m_blockman, target);
                     int included = 0;
                     for (size_t i = 0; i < sml->mnList.size() && included < nodeCount; ++i) {
                         const auto& entry = *sml->mnList[i];
