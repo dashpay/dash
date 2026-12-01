@@ -854,6 +854,16 @@ public:
     /** Store a full list for a snapshot chainstate, inside its open EvoDB
      *  transaction. */
     bool SeedListForBlock(const CDeterministicMNList& list) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    /** Before a validated snapshot chainstate's records join those of the
+     *  chainstate that validated it, give them that chainstate's numbering.
+     *  Internal ids are local to a node's history and the snapshot numbered
+     *  its masternodes its own way, but list diffs only apply to lists of the
+     *  same numbering. The full lists carried for blocks below the base are
+     *  erased, the validating chainstate has its own; the lists and diffs from
+     *  the base on are rewritten to continue from `validated_base`, the list
+     *  that chainstate derived at the base. Repeating it changes nothing. */
+    bool AdoptNumbering(const node::BlockManager& blockman, const CDeterministicMNList& validated_base)
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
     ~CDeterministicMNManager();
 
     bool ProcessBlock(gsl::not_null<const CBlockIndex*> pindex, BlockValidationState& state,

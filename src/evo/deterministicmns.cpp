@@ -725,6 +725,79 @@ CDeterministicMNManager::CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaM
 
 CDeterministicMNManager::~CDeterministicMNManager() = default;
 
+bool CDeterministicMNManager::AdoptNumbering(const node::BlockManager& blockman, const CDeterministicMNList& validated_base)
+{
+    AssertLockHeld(::cs_main);
+    const int base_height{m_origin.SnapshotBaseHeight()};
+    if (!Assume(base_height >= 0)) return false;
+    CDBWrapper& db{m_evoDb.GetRawDB()};
+    CDeterministicMNList own_base;
+    // A base before DIP3 carries no list, and both chainstates number the
+    // masternodes registered above it from zero. From DIP3 on the snapshot
+    // seeds a list at its base, so one that is missing or unreadable there
+    // is damage.
+    if (!db.Read(std::make_pair(DB_LIST_SNAPSHOT, *m_origin.SnapshotBase()), own_base)) {
+        const CBlockIndex* base_index{blockman.LookupBlockIndex(*m_origin.SnapshotBase())};
+        return base_index != nullptr &&
+               !DeploymentActiveAt(*base_index, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003);
+    }
+
+    std::map<uint64_t, uint64_t> base_ids;
+    bool same_masternodes{own_base.GetCounts().total() == validated_base.GetCounts().total()};
+    own_base.ForEachMN(/*onlyValid=*/false, [&](const CDeterministicMN& dmn) {
+        if (const auto validated{validated_base.GetMN(dmn.proTxHash)}) {
+            base_ids.emplace(dmn.GetInternalId(), validated->GetInternalId());
+        } else {
+            same_masternodes = false;
+        }
+    });
+    if (!same_masternodes) return false;
+    // Registrations above the base continue each numbering's own counter.
+    const uint64_t own_total{own_base.GetTotalRegisteredCount()};
+    const uint64_t validated_total{validated_base.GetTotalRegisteredCount()};
+    const auto new_id = [&](uint64_t id) { return id >= own_total ? id - own_total + validated_total : base_ids.at(id); };
+
+    CDBBatch batch{db};
+    std::unique_ptr<CDBIterator> it{db.NewIterator()};
+    try {
+        for (it->Seek(std::make_pair(DB_LIST_SNAPSHOT, uint256())); it->Valid(); it->Next()) {
+            std::pair<std::string, uint256> key;
+            if (!it->GetKey(key) || key.first != DB_LIST_SNAPSHOT) break;
+            const CBlockIndex* index{blockman.LookupBlockIndex(key.second)};
+            if (index == nullptr || index->nHeight < base_height) {
+                batch.Erase(key);
+                continue;
+            }
+            CDeterministicMNList list;
+            if (!it->GetValue(list)) return false;
+            batch.Write(key, list.Renumbered([&](const CDeterministicMN& dmn) { return new_id(dmn.GetInternalId()); },
+                                             static_cast<uint32_t>(list.GetTotalRegisteredCount() - own_total + validated_total)));
+        }
+        if (it->HasError()) return false;
+        for (it->Seek(std::make_pair(DB_LIST_DIFF, uint256())); it->Valid(); it->Next()) {
+            std::pair<std::string, uint256> key;
+            if (!it->GetKey(key) || key.first != DB_LIST_DIFF) break;
+            CDeterministicMNListDiff diff;
+            if (!it->GetValue(diff)) return false;
+            CDeterministicMNListDiff renumbered;
+            for (const auto& dmn : diff.addedMNs) {
+                renumbered.addedMNs.push_back(std::make_shared<CDeterministicMN>(*dmn, new_id(dmn->GetInternalId())));
+            }
+            for (const auto& [id, state_diff] : diff.updatedMNs) renumbered.updatedMNs.emplace(new_id(id), state_diff);
+            for (const uint64_t id : diff.removedMns) renumbered.removedMns.emplace(new_id(id));
+            batch.Write(key, renumbered);
+        }
+    } catch (const std::out_of_range&) {
+        LogPrintf("ERROR: %s: a masternode record refers to an id the base list does not have\n", __func__);
+        return false;
+    }
+    if (it->HasError() || !db.WriteBatch(batch, /*fSync=*/true)) return false;
+    LOCK(cs);
+    mnListsCache.clear();
+    mnListDiffsCache.clear();
+    return true;
+}
+
 bool CDeterministicMNManager::SeedListForBlock(const CDeterministicMNList& list)
 {
     if (!Assume(m_evoDb.HasActiveTransaction())) return false;
