@@ -214,6 +214,8 @@ public:
     bool HasMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorumHash, const CChain& chain) const
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !minableCommitmentsCs);
     std::pair<CFinalCommitment, uint256> GetMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorumHash) const;
+    //! Whether this chainstate's state was seeded from a snapshot.
+    bool FromSnapshot() const { return m_origin.FromSnapshot(); }
     /** Store how the scan sequences of a type end for a snapshot chainstate,
      *  inside its open EvoDB transaction. */
     bool SeedScanCoverage(Consensus::LLMQType llmqType, const ScanCoverageRecord& coverage);

@@ -195,7 +195,141 @@ bool CheckNextCycleContext(const ChainstateManager& chainman, const CBlockIndex*
     return true;
 }
 
+//! The carried records of `params`' type in the family its scans read, newest
+//! mined first: per quorum index with rotation, one sequence otherwise.
+std::vector<std::vector<std::pair<int, const CBlockIndex*>>> CarriedScanRecords(const EvoSnapshot& snapshot,
+                                                                                const ChainstateManager& chainman,
+                                                                                const Consensus::LLMQParams& params)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+{
+    std::vector<std::vector<std::pair<int, const CBlockIndex*>>> records(
+        params.useRotation ? static_cast<size_t>(params.signingActiveQuorumCount) : 1);
+    const auto data{std::ranges::find_if(snapshot.quorums, [&](const auto& q) { return q.llmq_type == params.type; })};
+    // Scans of a rotating type read the indexed family only. Without rotation
+    // at the base there is no indexed record at or below it.
+    if (data == snapshot.quorums.end() || data->rotation_enabled != params.useRotation) return records;
+    for (const auto* commitments : {&data->active_commitments, &data->safety_commitments}) {
+        for (const auto& entry : *commitments) {
+            const size_t sequence{params.useRotation ? static_cast<size_t>(entry.commitment.quorumIndex) : 0};
+            const CBlockIndex* mined{chainman.m_blockman.LookupBlockIndex(entry.mined_block_hash)};
+            const CBlockIndex* quorum{chainman.m_blockman.LookupBlockIndex(entry.quorum_base_block_hash)};
+            if (sequence < records.size() && mined != nullptr && quorum != nullptr) {
+                records[sequence].emplace_back(mined->nHeight, quorum);
+            }
+        }
+    }
+    for (auto& sequence : records) {
+        std::sort(sequence.begin(), sequence.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    }
+    return records;
+}
+
+//! Prove the scans the snapshot chainstate must answer from carried history
+//! alone: ChainLock verification for every height B + 1 may certify, and the
+//! asset-unlock quorum check of B + 1. With `full_index`, the exporter's
+//! complete commitment index, the proven vectors must also equal it, and
+//! `failure`, if given, says whether that index was unreadable.
+bool CheckScanCoverage(const EvoSnapshot& snapshot, const ChainstateManager& chainman, const CBlockIndex* base_index,
+                       const llmq::CQuorumBlockProcessor* full_index, std::string& error,
+                       EvoSectionFailure* failure = nullptr) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+{
+    const auto& consensus{chainman.GetConsensus()};
+    struct Request {
+        Consensus::LLMQType type{Consensus::LLMQType::LLMQ_NONE};
+        const CBlockIndex* start{nullptr};
+        size_t count{0};
+    };
+    std::vector<Request> requests;
+    // Without v20 at B + 1 its CbTx carries no ChainLock to verify.
+    const auto chainlocks{chainman.GetParams().GetLLMQ(consensus.llmqTypeChainLocks)};
+    if (chainlocks && DeploymentActiveAfter(base_index, consensus, Consensus::DEPLOYMENT_V20)) {
+        // B + 1 may certify any height from the base's certified one on; with
+        // no certificate at the base, any height at all.
+        int first_height{0};
+        if (const auto cbtx{snapshot.base_coinbase ? DecodeCbTxPayload(*snapshot.base_coinbase) : std::nullopt};
+            cbtx && cbtx->nVersion >= CCbTx::Version::CLSIG_AND_BALANCE && cbtx->bestCLSignature.Get().IsValid() &&
+            cbtx->bestCLHeightDiff < static_cast<uint32_t>(base_index->nHeight)) {
+            first_height = base_index->nHeight - static_cast<int>(cbtx->bestCLHeightDiff) - 1;
+        }
+        // With a fixed type and count, coverage only grows with the cutoff,
+        // and the cutoff with the start. So only the first start of each
+        // context (enablement and whether the scan is empty by genesis) needs
+        // proving.
+        std::optional<std::pair<bool, bool>> context;
+        for (int height{std::max(first_height, llmq::SIGN_HEIGHT_OFFSET)}; height <= base_index->nHeight; ++height) {
+            const CBlockIndex* start{base_index->GetAncestor(height - llmq::SIGN_HEIGHT_OFFSET)};
+            const bool enabled{chainman.IsQuorumTypeEnabled(chainlocks->type, start)};
+            const std::pair<bool, bool> current{enabled, enabled && llmq::NormalizeScanStart(*chainlocks, start)};
+            if (context == current) continue;
+            context = current;
+            if (current.second) {
+                requests.push_back({chainlocks->type, start, static_cast<size_t>(chainlocks->signingActiveQuorumCount)});
+            }
+        }
+    }
+    if (const auto platform{chainman.GetParams().GetLLMQ(consensus.llmqTypePlatform)}) {
+        requests.push_back({platform->type, base_index, static_cast<size_t>(platform->signingActiveQuorumCount) + 1});
+    }
+
+    std::map<Consensus::LLMQType, std::vector<std::vector<std::pair<int, const CBlockIndex*>>>> carried;
+    std::set<std::tuple<Consensus::LLMQType, int, size_t>> checked;
+    for (const auto& request : requests) {
+        const auto params{*Assert(chainman.GetParams().GetLLMQ(request.type))};
+        if (!chainman.IsQuorumTypeEnabled(request.type, request.start)) continue;
+        const auto cutoff{llmq::NormalizeScanStart(params, request.start)};
+        if (!cutoff || !checked.emplace(request.type, (*cutoff)->nHeight, request.count).second) continue;
+        auto [it, inserted]{carried.try_emplace(request.type)};
+        if (inserted) it->second = CarriedScanRecords(snapshot, chainman, params);
+        const auto coverage{EvoSnapshotScanCoverage(snapshot, params)};
+        std::vector<llmq::ScanSequence> sequences;
+        for (size_t i{0}; i < it->second.size(); ++i) {
+            llmq::ScanSequence sequence{{}, coverage.End(i)};
+            for (const auto& [mined_height, quorum] : it->second[i]) {
+                if (mined_height <= (*cutoff)->nHeight) sequence.records.push_back(quorum);
+            }
+            sequences.push_back(std::move(sequence));
+        }
+        const auto proven{llmq::TraverseScanSequences(params.useRotation, sequences, request.count)};
+        if (!proven) {
+            error = strprintf("evo snapshot cannot prove the llmqType=%d scan of %d from height %d",
+                              static_cast<int>(request.type), request.count, (*cutoff)->nHeight);
+            return false;
+        }
+        if (full_index == nullptr) continue;
+        std::vector<llmq::ScanSequence> complete;
+        bool unreadable{false};
+        if (params.useRotation) {
+            for (int index{0}; index < params.signingActiveQuorumCount; ++index) {
+                complete.push_back({full_index->GetMinedCommitmentsByQuorumIndexUntilBlock(request.type, *cutoff, index,
+                                                                                           request.count, &unreadable),
+                                    llmq::ScanSequenceEnd::END});
+            }
+        } else {
+            complete.push_back({full_index->GetMinedCommitmentsUntilBlock(request.type, *cutoff, request.count, &unreadable),
+                                llmq::ScanSequenceEnd::END});
+        }
+        if (unreadable) {
+            error = strprintf("the llmqType=%d mined commitment index is unreadable", static_cast<int>(request.type));
+            if (failure) *failure = EvoSectionFailure::LOCAL_CORRUPTION;
+            return false;
+        }
+        if (llmq::TraverseScanSequences(params.useRotation, complete, request.count) != proven) {
+            error = strprintf("evo snapshot llmqType=%d scan from height %d differs from the full index",
+                              static_cast<int>(request.type), (*cutoff)->nHeight);
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
+
+bool CheckEvoSnapshotScanCoverage(const EvoSnapshot& snapshot, const ChainstateManager& chainman,
+                                  const CBlockIndex* base_index, std::string& error)
+{
+    AssertLockHeld(::cs_main);
+    return CheckScanCoverage(snapshot, chainman, base_index, /*full_index=*/nullptr, error);
+}
 
 llmq::ScanCoverageRecord EvoSnapshotScanCoverage(const EvoSnapshot& snapshot, const Consensus::LLMQParams& params)
 {
@@ -568,6 +702,11 @@ bool BuildEvoSnapshot(const CChainParams& chainparams, const ChainstateManager& 
         error = e.what();
         return fail(EvoSectionFailure::INTERNAL_ERROR);
     }
+    // Export and load apply the same coverage gate; the exporter also checks
+    // the proven scans against its complete index.
+    EvoSectionFailure coverage_failure{EvoSectionFailure::INTERNAL_ERROR};
+    if (!CheckScanCoverage(result, chainman, base_index, &qblockman, error, &coverage_failure))
+        return fail(coverage_failure);
     snapshot = std::move(result);
     return true;
 }
@@ -759,7 +898,7 @@ bool ValidateEvoSnapshotAgainstChain(const EvoSnapshot& snapshot, const Chainsta
             return fail("invalid evo MNHF signal bit/height");
         }
     }
-    return true;
+    return CheckEvoSnapshotScanCoverage(snapshot, chainman, base_index, error);
 }
 
 bool VerifyEvoSnapshotBaseBlock(const EvoSnapshot& snapshot, const CBlockIndex& base_index, std::string& error)

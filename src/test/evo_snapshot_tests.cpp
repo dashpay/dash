@@ -1762,6 +1762,7 @@ std::unique_ptr<EvoChainState> EmptyEvoState(node::NodeContext& node, const CBlo
                                              *node.mn_metaman, *node.chainman, *node.llmq_ctx->bls_worker,
                                              *node.llmq_ctx->bls_check_queue, *node.chainlocks, base->GetBlockHash())};
     evo->origin.SetSnapshotBaseIndex(base, base->nHeight);
+    evo->SetChain(node.chainman->ActiveChain());
     return evo;
 }
 
@@ -3067,6 +3068,431 @@ BOOST_FIXTURE_TEST_CASE(work_block_modifiers_are_exact_in_a_snapshot_chainstate,
     }
 }
 
+BOOST_FIXTURE_TEST_CASE(missing_quarters_in_the_snapshot_view, EvoSnapshotChainSetup)
+{
+    // B = 31 (h = 24) carries the quarters of 12 and 24. Cycle 24's members
+    // read the quarters of 12 and of genesis, which no cycle ever has.
+    SyncNormal();
+    MineCycles(12, 180);
+    const CBlockIndex* base{At(31)};
+    auto snapshot{Build(base)};
+    BOOST_REQUIRE(RotationHeights(snapshot) == (std::set<int>{12, 24}));
+    const auto seeded{Seed(snapshot, base)};
+    // An inapplicable quarter keeps the legacy break, as NORMAL does.
+    CheckMembers(*seeded, m_rotated, 24);
+    CheckMembers(*seeded, m_rotated, 25);
+
+    // An applicable one raises unavailable rather than different members.
+    auto& rotated{const_cast<evo::QuorumSnapshotData&>(Type(snapshot, m_rotated.type))};
+    std::erase_if(rotated.rotation_snapshots,
+                  [&](const auto& entry) { return entry.cycle_base_block_hash == At(12)->GetBlockHash(); });
+    const auto incomplete{Seed(snapshot, base)};
+    BOOST_CHECK_THROW(llmq::utils::GetAllQuorumMembers(m_rotated.type, Util(*incomplete, At(24)), /*reset_cache=*/true),
+                      BlockDataUnavailableError);
+}
+
+
+std::vector<uint256> QuorumHashes(const std::vector<llmq::CQuorumCPtr>& quorums)
+{
+    std::vector<uint256> hashes;
+    hashes.reserve(quorums.size());
+    for (const auto& quorum : quorums)
+        hashes.push_back(quorum->qc->quorumHash);
+    return hashes;
+}
+
+BOOST_FIXTURE_TEST_CASE(scan_coverage_gates_export_and_load, EvoSnapshotChainSetup)
+{
+    SyncNormal();
+    MineCycles(12, 180);
+    const CBlockIndex* base{At(179)};
+    const auto snapshot{Build(base)};
+    std::string error;
+    BOOST_REQUIRE_MESSAGE(Valid(snapshot, base, error), error);
+
+    // ChainLocks on a type with retained history. These chains carry no
+    // ChainLock, so B + 1 may certify any height and its verification scans
+    // reach below the three carried commitments: export and load refuse.
+    m_restorer.Get().llmqTypeChainLocks = m_plain.type;
+    evo::EvoSnapshot refused;
+    BOOST_CHECK(!TryBuild(base, refused, error));
+    BOOST_CHECK_MESSAGE(error.find("cannot prove") != std::string::npos, error);
+    BOOST_CHECK(!Valid(snapshot, base, error));
+    BOOST_CHECK_MESSAGE(error.find("cannot prove") != std::string::npos, error);
+
+    // A young chain's short history is complete, so it proves every scan.
+    const CBlockIndex* young{At(31)};
+    const auto young_snapshot{Build(young)};
+    BOOST_CHECK_MESSAGE(Valid(young_snapshot, young, error), error);
+
+    // The asset-unlock check of B + 1 scans the active quorums plus the
+    // previous one, which the three carried commitments cover.
+    m_restorer.Get().llmqTypeChainLocks = Consensus::LLMQType::LLMQ_TEST_INSTANTSEND;
+    m_restorer.Get().llmqTypePlatform = m_plain.type;
+    const auto platform_snapshot{Build(base)};
+    BOOST_CHECK_MESSAGE(Valid(platform_snapshot, base, error), error);
+    const auto seeded{Seed(platform_snapshot, base)};
+    const size_t count{static_cast<size_t>(m_plain.signingActiveQuorumCount) + 1};
+    const auto prove = [&](EvoChainState& view) {
+        return Heights([&] {
+            std::vector<uint256> hashes;
+            for (const auto* index : view.qman->ProveScan(m_plain.type, base, count)) {
+                hashes.push_back(index->GetBlockHash());
+            }
+            return hashes;
+        }());
+    };
+    BOOST_CHECK(prove(*seeded) == (std::set<int>{144, 156, 168}));
+    BOOST_CHECK(prove(*seeded) == prove(Normal()));
+}
+
+BOOST_FIXTURE_TEST_CASE(scans_prove_their_prefix_in_the_snapshot_view, EvoSnapshotChainSetup)
+{
+    // Plain quorums at 144, 156 and 168 (mined at +2) are carried at B = 179;
+    // older ones exist only in NORMAL.
+    SyncNormal();
+    MineCycles(12, 180);
+    const CBlockIndex* base{At(179)};
+    const auto seeded{Seed(Build(base), base)};
+    const auto scan = [&](EvoChainState& view, int start, size_t count) {
+        return QuorumHashes(view.qman->ScanQuorums(m_plain.type, At(start), count));
+    };
+
+    // A covered request near the base selects what NORMAL selects, and a
+    // recovered signature verifies (or fails) identically.
+    BOOST_CHECK(scan(*seeded, 171, 2) == scan(Normal(), 171, 2));
+    const uint256 id{H(1)};
+    const uint256 msg_hash{H(2)};
+    for (const int quorum_height : {144, 156, 168}) {
+        const auto& key{m_quorum_keys.at({m_plain.type, quorum_height})};
+        const llmq::SignHash sign_hash{m_plain.type, At(quorum_height)->GetBlockHash(), id, msg_hash};
+        const CBLSSignature signature{key.Sign(sign_hash.Get())};
+        const auto verify = [&](EvoChainState& view) {
+            return llmq::VerifyRecoveredSig(m_plain.type, *view.qman, At(171), id, msg_hash, signature);
+        };
+        BOOST_CHECK(verify(*seeded) == verify(Normal()));
+    }
+
+    // At start 160 (cutoff 160, in cycle 156's window) two carried quorums are
+    // eligible. A request for them succeeds even though the usual warm-up
+    // scan of keepOldConnections (3) could not be proven; a request for three
+    // must prove three, and cannot.
+    BOOST_CHECK(scan(*seeded, 160, 1) == scan(Normal(), 160, 1));
+    BOOST_CHECK(scan(*seeded, 160, 2) == scan(Normal(), 160, 2));
+    {
+        auto& qman{*seeded->qman};
+        BOOST_CHECK_THROW(qman.ScanQuorums(m_plain.type, At(160), 3), BlockDataUnavailableError);
+        BOOST_CHECK_THROW(qman.ScanCommitments(m_plain.type, At(160), 3), BlockDataUnavailableError);
+    }
+    // A smaller request cached first never truncates a larger one.
+    BOOST_CHECK(scan(*seeded, 175, 1) == scan(Normal(), 175, 1));
+    BOOST_CHECK(scan(*seeded, 175, 3) == scan(Normal(), 175, 3));
+    BOOST_CHECK_EQUAL(scan(*seeded, 175, 3).size(), 3U);
+
+    // Commitment-only scans cache proven prefixes under the same rule.
+    const auto scan_commitments = [&](EvoChainState& view, int start, size_t count) {
+        std::vector<uint256> hashes;
+        for (const auto& qc : view.qman->ScanCommitments(m_plain.type, At(start), count))
+            hashes.push_back(qc.quorumHash);
+        return hashes;
+    };
+    BOOST_CHECK(scan_commitments(*seeded, 175, 1) == scan_commitments(Normal(), 175, 1));
+    BOOST_CHECK(scan_commitments(*seeded, 175, 3) == scan_commitments(Normal(), 175, 3));
+    BOOST_CHECK_EQUAL(scan_commitments(*seeded, 175, 3).size(), 3U);
+
+    // NORMAL's cached scans never satisfy the snapshot view: after NORMAL
+    // caches three quorums from 165, the snapshot view still cannot prove them.
+    BOOST_CHECK_EQUAL(scan(Normal(), 165, 3).size(), 3U);
+    BOOST_CHECK_EQUAL(scan_commitments(Normal(), 165, 3).size(), 3U);
+    {
+        auto& qman{*seeded->qman};
+        BOOST_CHECK_THROW(qman.ScanQuorums(m_plain.type, At(165), 3), BlockDataUnavailableError);
+        BOOST_CHECK_THROW(qman.ScanCommitments(m_plain.type, At(165), 3), BlockDataUnavailableError);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(rotating_scans_never_return_a_short_vector, EvoSnapshotChainSetup)
+{
+    // Quorum index 0 never forms, so index 1 alone carries [169, 157] at
+    // B = 179 and older index-1 quorums exist only in NORMAL. From start 170
+    // the newest (mined at 171) is not yet eligible: rank 0 yields 157, and
+    // rank 1 needs index 1's next record, which is not carried.
+    SyncNormal();
+    for (int cycle{12}; cycle <= 180; cycle += CYCLE_LENGTH) {
+        Mine(m_plain, cycle);
+        Mine(m_rotated, cycle + 1);
+    }
+    const CBlockIndex* base{At(179)};
+    const auto seeded{Seed(Build(base), base)};
+    const auto normal{Heights(QuorumHashes(Normal().qman->ScanQuorums(m_rotated.type, At(170), 2)))};
+    BOOST_REQUIRE(normal == (std::set<int>{145, 157}));
+    auto& qman{*seeded->qman};
+    BOOST_CHECK_THROW(qman.ScanQuorums(m_rotated.type, At(170), 2), BlockDataUnavailableError);
+    BOOST_CHECK_THROW(qman.ScanCommitments(m_rotated.type, At(170), 2), BlockDataUnavailableError);
+    BOOST_CHECK(Heights(QuorumHashes(qman.ScanQuorums(m_rotated.type, At(170), 1))) == std::set<int>{157});
+}
+
+
+BOOST_FIXTURE_TEST_CASE(uncarried_quorums_are_unavailable_not_absent, EvoSnapshotChainSetup)
+{
+    // An MNHF signal may be signed by any historical quorum of its type, which
+    // block validation looks up by hash. At B = 179 the plain quorums 144, 156
+    // and 168 are carried; 120 exists only in NORMAL.
+    SyncNormal();
+    MineCycles(12, 180);
+    m_restorer.Get().llmqTypeMnhf = m_plain.type;
+    const CBlockIndex* base{At(179)};
+    const auto seeded{Seed(Build(base), base)};
+    const auto signal_tx = [&](int quorum_height) {
+        MNHFTxPayload payload;
+        payload.nVersion = 1;
+        payload.signal.versionBit = 5;
+        payload.signal.quorumHash = At(quorum_height)->GetBlockHash();
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = TRANSACTION_MNHF_SIGNAL;
+        SetTxPayload(tx, payload);
+        return CTransaction{tx};
+    };
+    {
+        auto& qman{*seeded->qman};
+        BOOST_CHECK(qman.GetQuorum(m_plain.type, At(156)->GetBlockHash()) != nullptr);
+        // An older quorum is not carried: the snapshot view cannot tell, so the
+        // block must stall rather than be found invalid.
+        BOOST_CHECK_THROW(qman.GetQuorum(m_plain.type, At(120)->GetBlockHash()), BlockDataUnavailableError);
+        TxValidationState state;
+        BOOST_CHECK_THROW(CheckMNHFTx(m_node.chainman->m_blockman, qman, signal_tx(120), At(185), state),
+                          BlockDataUnavailableError);
+        // Headers alone prove there is no quorum at a non-quorum height.
+        BOOST_CHECK(qman.GetQuorum(m_plain.type, At(121)->GetBlockHash()) == nullptr);
+        BOOST_CHECK(!CheckMNHFTx(m_node.chainman->m_blockman, qman, signal_tx(121), At(185), state));
+        BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-mnhf-missing-quorum");
+    }
+    BOOST_CHECK(Normal().qman->GetQuorum(m_plain.type, At(120)->GetBlockHash()) != nullptr);
+}
+
+//! The quorum merkle root the CbTx of the block after `height` must commit
+//! to, as block validation computes it in `view`.
+uint256 QuorumRootAfter(node::NodeContext& node, EvoChainState& view, const CBlockIndex* prev)
+{
+    CBlock block;
+    block.vtx.push_back(SyntheticCoinbase(prev->nHeight + 1));
+    uint256 root;
+    BlockValidationState state;
+    BOOST_REQUIRE(CalcCbTxMerkleRootQuorums(block, prev, *view.quorum_block_processor, root, state));
+    return root;
+}
+
+BOOST_FIXTURE_TEST_CASE(carried_scans_answer_what_the_base_successor_reads, EvoSnapshotChainSetup)
+{
+    // The CbTx of B + 1 commits to the newest commitments of every configured
+    // type, read by scans that may end short. With the carried payload, or with
+    // none below DIP3, every short read is an answer:
+    //  - LLMQ_TEST_V17 is never enabled and has no history;
+    //  - LLMQ_TEST_INSTANTSEND retires at 100 with history (LLMQ_50_60's shape);
+    //  - rotated index 1 never forms a quorum;
+    //  - at B = 31 the plain type has fewer commitments than its selection.
+    // A need deeper than the payload carries still stalls. These views have no
+    // chainstate to connect blocks with; the root is what that check computes.
+    // ChainLocks and Platform move to the type that never forms a quorum.
+    auto& consensus{m_restorer.Get()};
+    consensus.llmqs.push_back(evo::SnapshotLLMQParams(Consensus::LLMQType::LLMQ_TEST_V17));
+    consensus.llmqTypeChainLocks = Consensus::LLMQType::LLMQ_TEST_V17;
+    consensus.llmqTypePlatform = Consensus::LLMQType::LLMQ_TEST_V17;
+    consensus.DIP0024QuorumsHeight = 100;
+    const auto retired{consensus.llmqs[2]};
+    BOOST_REQUIRE(retired.type == Consensus::LLMQType::LLMQ_TEST_INSTANTSEND);
+    SyncNormal();
+    MineCycles(12, 180, /*rotated_index_one=*/false);
+    for (int height{retired.dkgInterval}; height < consensus.DIP0024QuorumsHeight; height += retired.dkgInterval) {
+        Mine(retired, height);
+    }
+    const auto roots_match = [&](EvoChainState& view, int first, int last) {
+        for (int height{first}; height <= last; ++height) {
+            BOOST_CHECK_MESSAGE(QuorumRootAfter(m_node, view, At(height)) == QuorumRootAfter(m_node, Normal(), At(height)),
+                                strprintf("quorum root after block %d", height));
+        }
+    };
+    const auto scan = [&](EvoChainState& view, const Consensus::LLMQParams& params, int start, size_t count) {
+        return view.qman->ProveScan(params.type, At(start), count);
+    };
+    const size_t selection{evo::SnapshotCommitmentCount(m_plain, /*rotation_enabled=*/false)};
+
+    {
+        const CBlockIndex* base{At(179)};
+        const auto seeded{Seed(Build(base), base)};
+        roots_match(*seeded, 179, 181);
+        auto& qblockman{*seeded->quorum_block_processor};
+        BOOST_CHECK(qblockman.GetMinedCommitmentsUntilBlock(Consensus::LLMQType::LLMQ_TEST_V17, base, 3).empty());
+        BOOST_CHECK(!qblockman.GetLastMinedCommitmentsByQuorumIndexUntilBlock(m_rotated.type, base, 1, 0).has_value());
+        BOOST_CHECK_EQUAL(qblockman.GetMinedCommitmentsUntilBlock(m_plain.type, base, selection).size(), selection);
+        BOOST_CHECK_THROW(qblockman.GetMinedCommitmentsUntilBlock(m_plain.type, base, selection + 1),
+                          BlockDataUnavailableError);
+        BOOST_CHECK_THROW(qblockman.GetLastMinedCommitmentsByQuorumIndexUntilBlock(m_rotated.type, base, 0, 2),
+                          BlockDataUnavailableError);
+    }
+    {
+        // Two plain quorums (12, 24) where the selection takes three.
+        const CBlockIndex* base{At(31)};
+        const auto seeded{Seed(Build(base), base)};
+        roots_match(*seeded, 31, 33);
+        BOOST_CHECK(scan(*seeded, m_plain, 32, selection) == scan(Normal(), m_plain, 32, selection));
+        {
+            LOCK(::cs_main);
+            BOOST_CHECK_EQUAL(
+                seeded->quorum_block_processor->GetMinedCommitmentsUntilBlock(m_plain.type, base, selection).size(), 2U);
+            // An index record below the two that cannot be read: the walk
+            // stops there, which is not the end the seeding recorded. The key
+            // mirrors DB_MINED_COMMITMENT_BY_INVERSED_HEIGHT.
+            auto tx{seeded->evodb->BeginTransaction()};
+            seeded->evodb->Write(std::make_tuple(std::string{"q_mcih"}, m_plain.type,
+                                                htobe32_internal(std::numeric_limits<uint32_t>::max() - 1)),
+                                uint8_t{0});
+            tx->Commit();
+            BOOST_REQUIRE(seeded->evodb->CommitRootTransaction());
+        }
+        BOOST_CHECK_THROW(scan(*seeded, m_plain, 32, selection), BlockDataReadError);
+    }
+    {
+        // A base below DIP3 carries no evo section, so nothing is seeded; the
+        // commitments mined above it are this view's own.
+        const CBlockIndex* base{At(1)};
+        LOCK(::cs_main);
+        const auto unseeded_state{EmptyEvoState(m_node, base)};
+        auto& unseeded{*unseeded_state};
+        const std::vector<std::pair<Consensus::LLMQParams, int>> above_base{{m_plain, 12},
+                                                                            {m_plain, 24},
+                                                                            {m_rotated, 12},
+                                                                            {m_rotated, 24},
+                                                                            {retired, 24}};
+        for (const auto& [params, height] : above_base) {
+            const auto [commitment, mined]{
+                Normal().quorum_block_processor->GetMinedCommitment(params.type, At(height)->GetBlockHash())};
+            auto tx{unseeded.evodb->BeginTransaction()};
+            const uint256 quorum_hash{At(height)->GetBlockHash()};
+            BOOST_REQUIRE(unseeded.quorum_block_processor->SeedMinedCommitment(params.type, quorum_hash, commitment, mined));
+            tx->Commit();
+            BOOST_REQUIRE(unseeded.evodb->CommitRootTransaction());
+        }
+        roots_match(unseeded, 30, 32);
+        BOOST_CHECK(scan(unseeded, m_plain, 32, selection) == scan(Normal(), m_plain, 32, selection));
+        BOOST_CHECK(scan(unseeded, m_rotated, 32, 4) == scan(Normal(), m_rotated, 32, 4));
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(rotating_types_enabled_after_the_base_read_empty, EvoSnapshotChainSetup)
+{
+    // A rotating type is enabled exactly when rotation is at its cycle base, so
+    // it never writes the non-indexed family it is read through before then.
+    auto& consensus{m_restorer.Get()};
+    for (int activation{140}; activation <= 160; ++activation) {
+        consensus.DIP0024Height = activation;
+        for (int cycle{132}; cycle <= 168; cycle += CYCLE_LENGTH) {
+            const CBlockIndex* quorum{At(cycle)};
+            const bool enabled{
+                WITH_LOCK(::cs_main, return m_node.chainman->IsQuorumTypeEnabled(m_rotated.type, quorum->pprev))};
+            BOOST_CHECK_EQUAL(enabled, llmq::IsQuorumRotationEnabled(m_rotated, quorum));
+        }
+    }
+    // DIP0024 at 150: the rotated type forms quorums from cycle 156 on, so a base
+    // at 147 has none of it to need. B + 1 reads it non-indexed, 156 indexed.
+    consensus.DIP0024Height = 150;
+    consensus.DIP0024QuorumsHeight = 150;
+    SyncNormal();
+    for (int cycle{CYCLE_LENGTH}; cycle <= 180; cycle += CYCLE_LENGTH) {
+        Mine(m_plain, cycle);
+        if (cycle >= 156) {
+            Mine(m_rotated, cycle);
+            Mine(m_rotated, cycle + 1);
+        }
+    }
+    const CBlockIndex* base{At(147)};
+    const auto seeded{Seed(Build(base), base)};
+    for (int height{147}; height <= 157; ++height) {
+        BOOST_CHECK_MESSAGE(QuorumRootAfter(m_node, *seeded, At(height)) == QuorumRootAfter(m_node, Normal(), At(height)),
+                            strprintf("quorum root after block %d", height));
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(chainlock_coverage_starts_at_the_certified_height, EvoSnapshotChainSetup)
+{
+    // ChainLocks on the plain type, whose carried quorums at B = 179 were
+    // mined at 146, 158 and 170. B + 1 may certify heights from
+    // L = B - diff - 1 on, verified from start L - SIGN_HEIGHT_OFFSET with
+    // a = 2 quorums. Two are eligible from cutoff 158 on, so start 158 is the
+    // first covered one: diff 12 (L = 166) is covered, diff 13 (L = 165) not.
+    SyncNormal();
+    MineCycles(12, 180);
+    const CBlockIndex* base{At(179)};
+    const auto snapshot{Build(base)};
+    m_restorer.Get().llmqTypeChainLocks = m_plain.type;
+    const auto certified = [&](uint32_t diff) {
+        auto carried{snapshot};
+        CCbTx cbtx{*Assert(DecodeCbTxPayload(*carried.base_coinbase))};
+        CBLSSecretKey key;
+        key.MakeNewKey();
+        cbtx.bestCLSignature.Set(key.Sign(H(3)));
+        cbtx.bestCLHeightDiff = diff;
+        CMutableTransaction tx{*carried.base_coinbase};
+        SetTxPayload(tx, cbtx);
+        carried.base_coinbase = MakeTransactionRef(std::move(tx));
+        return carried;
+    };
+    std::string error;
+    BOOST_CHECK_MESSAGE(WITH_LOCK(::cs_main,
+                                  return evo::CheckEvoSnapshotScanCoverage(certified(12), *m_node.chainman, base, error)),
+                        error);
+    BOOST_CHECK(
+        !WITH_LOCK(::cs_main, return evo::CheckEvoSnapshotScanCoverage(certified(13), *m_node.chainman, base, error)));
+    BOOST_CHECK_MESSAGE(error.find("scan of 2 from height 150") != std::string::npos, error);
+}
+
+BOOST_FIXTURE_TEST_CASE(asset_unlocks_signed_by_the_previous_platform_quorum, EvoSnapshotChainSetup)
+{
+    // The asset-unlock check at B + 1 accepts the active Platform quorums plus
+    // the previous one: a + 1 = 3 scanned from B = 179, the carried 168, 156
+    // and 144. A signature by 144 verifies; one by 132 is too old; a forged
+    // one fails. Each outcome matches NORMAL.
+    SyncNormal();
+    MineCycles(12, 180);
+    m_restorer.Get().llmqTypePlatform = m_plain.type;
+    const CBlockIndex* base{At(179)};
+    const auto seeded{Seed(Build(base), base)};
+    const uint256 msg_hash{H(4)};
+    const auto verify = [&](EvoChainState& view, int quorum_height, const CBLSSecretKey& key) {
+        const uint64_t index{7};
+        const uint256 request_id{::SerializeHash(std::make_pair(ASSET_UNLOCK_REQUESTID_PREFIX, index))};
+        const uint256 quorum_hash{At(quorum_height)->GetBlockHash()};
+        const llmq::SignHash sign_hash{m_plain.type, quorum_hash, request_id, msg_hash};
+        const CAssetUnlockPayload payload{CAssetUnlockPayload::CURRENT_VERSION,
+                                          index,
+                                          0,
+                                          175,
+                                          quorum_hash,
+                                          key.Sign(sign_hash.Get())};
+        TxValidationState state;
+        const bool valid{payload.VerifySig(*view.qman, msg_hash, base, state, /*check_sigs=*/true)};
+        return valid ? std::string{"valid"} : state.GetRejectReason();
+    };
+    CBLSSecretKey forged;
+    forged.MakeNewKey();
+    BOOST_CHECK_EQUAL(verify(*seeded, 144, m_quorum_keys.at({m_plain.type, 144})), "valid");
+    BOOST_CHECK_EQUAL(verify(*seeded, 132, m_quorum_keys.at({m_plain.type, 132})), "bad-assetunlock-too-old-quorum");
+    BOOST_CHECK_EQUAL(verify(*seeded, 144, forged), "bad-assetunlock-not-verified");
+    for (const int height : {144, 132}) {
+        const auto& key{m_quorum_keys.at({m_plain.type, height})};
+        BOOST_CHECK_EQUAL(verify(*seeded, height, key), verify(Normal(), height, key));
+    }
+}
+
+
+//! Promotion copies into NORMAL none of the records a section seeds only for
+//! the snapshot view: score modifiers, the credit-pool window, the base
+//! coinbase and the scan coverage. NORMAL's readers then answer from its own
+
+// ---- removed from src/test/evo_snapshot_tests.cpp (FINDING)
+//! A deployment whose state cannot change (always or never active) never
+//! asks for its masternode signal, even when the signals are missing.
 BOOST_FIXTURE_TEST_CASE(constant_ehf_deployments_never_read_signals, MnhfSnapshotSetup)
 {
     // A block this node stored but never connected has no signal record.

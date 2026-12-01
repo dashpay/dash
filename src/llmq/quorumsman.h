@@ -18,6 +18,7 @@
 
 #include <gsl/pointers.h>
 
+#include <atomic>
 #include <deque>
 #include <map>
 #include <memory>
@@ -71,6 +72,9 @@ private:
     CQuorumBlockProcessor& quorumBlockProcessor;
     CQuorumSnapshotManager& m_qsnapman;
     const ChainstateManager& m_chainman;
+    //! The chain this manager's state describes; null until its chainstate is
+    //! constructed.
+    std::atomic<const CChain*> m_chain{nullptr};
     llmq::CDKGSessionManager* m_qdkgsman{nullptr};
     llmq::QuorumRole* m_handler{nullptr};
 
@@ -156,6 +160,16 @@ public:
                                                   size_t nCountRequested) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps);
 
+    /** The quorum base blocks a scan of `count` from `start` returns, proven
+     *  from this chainstate's commitment index, whose carried sequences end as
+     *  recorded when its snapshot was seeded. Throws BlockDataUnavailableError
+     *  when the prefix is not covered. */
+    std::vector<const CBlockIndex*> ProveScan(Consensus::LLMQType llmqType, gsl::not_null<const CBlockIndex*> start,
+                                              size_t count) const;
+
+    //! The chain of the chainstate this manager's state belongs to.
+    void SetChain(const CChain* chain) { m_chain = chain; }
+
     bool IsMasternode() const;
     bool IsWatching() const;
 
@@ -198,6 +212,8 @@ private:
         EXCLUSIVE_LOCKS_REQUIRED(!m_cs_maps);
     template <typename T>
     PerLlmqTypeCache<std::vector<T>>& ScanCache() const EXCLUSIVE_LOCKS_REQUIRED(m_cs_maps);
+    std::vector<const CBlockIndex*> ProveScanFromCutoff(Consensus::LLMQType llmqType,
+                                                        gsl::not_null<const CBlockIndex*> cutoff, size_t count) const;
     bool BuildQuorumContributions(const CFinalCommitmentPtr& fqc, const std::shared_ptr<CQuorum>& quorum) const;
 
     CQuorumPtr BuildQuorumFromCommitment(Consensus::LLMQType llmqType,
@@ -215,6 +231,12 @@ private:
     void CacheWarmingThreadMain() const EXCLUSIVE_LOCKS_REQUIRED(!m_cache_cs);
     void MigrateOldQuorumDB(CEvoDB& evoDb) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db);
 };
+
+/** The block a scan from `start` reads up to: inside a DKG mining window the
+ *  start itself, past it the window's end, before it the previous cycle's
+ *  window end. nullopt when that precedes genesis. */
+std::optional<const CBlockIndex*> NormalizeScanStart(const Consensus::LLMQParams& llmq_params,
+                                                     gsl::not_null<const CBlockIndex*> start);
 
 // when selecting a quorum for signing and verification, we use CQuorumManager::SelectQuorum with this offset as
 // starting height for scanning. This is because otherwise the resulting signatures would not be verifiable by nodes

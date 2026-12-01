@@ -684,7 +684,13 @@ public:
             if (!llmq_params.has_value()) {
                 continue;
             }
-            const auto quorums{evo->qman->ScanQuorums(type, pindex, llmq_params->signingActiveQuorumCount)};
+            std::vector<llmq::CQuorumCPtr> quorums;
+            try {
+                quorums = evo->qman->ScanQuorums(type, pindex, llmq_params->signingActiveQuorumCount);
+            } catch (const evo::LocalStateError&) {
+                // A snapshot chainstate cannot scan every cycle.
+                continue;
+            }
             double health{0.0};
             for (const auto& q : quorums) {
                 size_t numMembers = q->members.size();
@@ -751,8 +757,14 @@ public:
         const auto& qbp{*evo->quorum_block_processor};
         const CBlockIndex* signed_block{active[signed_height]};
         const auto window{static_cast<size_t>(llmq::PlatformEligibleQuorumCount(*llmq_params))};
-        const auto bases{llmq_params->useRotation ? qbp.GetMinedCommitmentsIndexedUntilBlock(type, signed_block, window)
-                                                  : qbp.GetMinedCommitmentsUntilBlock(type, signed_block, window)};
+        std::vector<const CBlockIndex*> bases;
+        try {
+            bases = llmq_params->useRotation ? qbp.GetMinedCommitmentsIndexedUntilBlock(type, signed_block, window)
+                                             : qbp.GetMinedCommitmentsUntilBlock(type, signed_block, window);
+        } catch (const evo::LocalStateError&) {
+            // A snapshot chainstate does not hold every commitment at or below its base.
+            return {};
+        }
         if (std::ranges::none_of(bases, [&](const CBlockIndex* base) { return base->GetBlockHash() == quorum_hash; })) {
             // Platform verifies a block against its last committed validator set, so the block that
             // first carries a height may be signed by a quorum no longer in the window at that height.

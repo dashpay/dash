@@ -931,6 +931,12 @@ bool VerifyEvoSnapshotBaseBlock(const EvoSnapshot& snapshot, const CBlockIndex& 
 bool PreflightEvoSnapshot(const EvoSnapshot& snapshot, const ChainstateManager& chainman, const CBlockIndex* base_index,
                           std::string& error, EvoSectionFailure* failure = nullptr) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
+/** The scan-coverage gate of ValidateEvoSnapshotAgainstChain on its own:
+ *  every ChainLock verification scan B + 1 may make and the asset-unlock scan
+ *  of B + 1 must be proven from the section. */
+bool CheckEvoSnapshotScanCoverage(const EvoSnapshot& snapshot, const ChainstateManager& chainman,
+                                  const CBlockIndex* base_index, std::string& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
 /** How the scan sequences of `params`' type end in the section: END where the
  *  canonical commitment selection carries fewer records than it takes, so no
  *  older one exists; UNKNOWN otherwise. Local-only, recorded at seeding.
