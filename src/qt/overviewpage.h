@@ -17,6 +17,7 @@
 
 class ClientModel;
 class TransactionFilterProxy;
+class TransactionLimitProxy;
 class TxViewDelegate;
 class WalletModel;
 
@@ -68,6 +69,7 @@ private:
 
     TxViewDelegate *txdelegate;
     std::unique_ptr<TransactionFilterProxy> filter;
+    std::unique_ptr<TransactionLimitProxy> m_limit_proxy;
     //! Number of most recent transactions the overview list keeps visible
     int m_num_items{0};
 
@@ -75,7 +77,6 @@ private:
     void DisableCoinJoinCompletely();
 
 private Q_SLOTS:
-    void LimitTransactionRows();
     void toggleCoinJoin();
     void updateDisplayUnit();
     void updateCoinJoinProgress();
