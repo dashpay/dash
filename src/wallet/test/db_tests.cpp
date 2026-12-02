@@ -359,6 +359,47 @@ BOOST_AUTO_TEST_CASE(concurrent_txn_dont_interfere)
     BOOST_CHECK(handler2->Read(key, read_value));
     BOOST_CHECK_EQUAL(read_value, value2);
 }
+
+BOOST_AUTO_TEST_CASE(txn_nests_on_owner_thread)
+{
+    DatabaseOptions options;
+    DatabaseStatus status;
+    bilingual_str error;
+    const auto& database = MakeSQLiteDatabase(m_path_root / "sqlite", options, status, error);
+    std::unique_ptr<DatabaseBatch> outer = Assert(database)->MakeBatch();
+    std::unique_ptr<DatabaseBatch> plain = database->MakeBatch();
+    std::unique_ptr<DatabaseBatch> nested = database->MakeBatch();
+    std::string value;
+
+    // Batches on the thread holding the transaction write within it instead of waiting for it
+    BOOST_CHECK(outer->TxnBegin());
+    BOOST_CHECK(plain->Write(std::string{"plain"}, std::string{"1"}));
+    BOOST_CHECK(nested->TxnBegin());
+    BOOST_CHECK(nested->Write(std::string{"aborted"}, std::string{"1"}));
+    BOOST_CHECK(nested->TxnAbort());
+    BOOST_CHECK(!nested->Exists(std::string{"aborted"}));
+    BOOST_CHECK(nested->TxnBegin());
+    BOOST_CHECK(nested->Write(std::string{"released"}, std::string{"1"}));
+    BOOST_CHECK(nested->TxnCommit());
+    BOOST_CHECK(outer->TxnAbort());
+    BOOST_CHECK(!plain->Read(std::string{"plain"}, value));
+    BOOST_CHECK(!plain->Read(std::string{"released"}, value));
+
+    BOOST_CHECK(outer->TxnBegin());
+    BOOST_CHECK(plain->Write(std::string{"plain"}, std::string{"1"}));
+    BOOST_CHECK(nested->TxnBegin());
+    BOOST_CHECK(nested->Write(std::string{"released"}, std::string{"1"}));
+    BOOST_CHECK(nested->TxnCommit());
+    BOOST_CHECK(outer->TxnCommit());
+    BOOST_CHECK(!database->HasActiveTxn());
+    BOOST_CHECK(plain->Read(std::string{"plain"}, value));
+    BOOST_CHECK(plain->Read(std::string{"released"}, value));
+
+    // With no transaction open, a batch transaction is a top level one again
+    BOOST_CHECK(nested->TxnBegin());
+    BOOST_CHECK(nested->TxnCommit());
+    BOOST_CHECK(!database->HasActiveTxn());
+}
 #endif // USE_SQLITE
 
 BOOST_AUTO_TEST_SUITE_END()
