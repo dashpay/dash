@@ -1705,6 +1705,10 @@ void CWallet::blockConnected(ChainstateRole role, const interfaces::BlockInfo& b
 
     // Scan block
     WalletBatch batch(GetDatabase());
+    // Every SQLite commit syncs to disk, so commit the block's records and best block once; writes made through
+    // other batches on this thread nest in this transaction. BDB commits do not sync, and a BDB transaction would
+    // block those other batches.
+    const bool txn{GetDatabase().Format() == "sqlite" && batch.TxnBegin()};
     bool wallet_updated = false;
     for (size_t index = 0; index < block.data->vtx.size(); index++) {
         wallet_updated |= SyncTransaction(block.data->vtx[index], TxStateConfirmed{block.hash, block.height, static_cast<int>(index)}, batch);
@@ -1712,7 +1716,14 @@ void CWallet::blockConnected(ChainstateRole role, const interfaces::BlockInfo& b
     }
 
     // Update on disk if this block resulted in us updating a tx, or periodically every 144 blocks (~1 day)
-    if (wallet_updated || block.height % 144 == 0) {
+    if (wallet_updated) {
+        WriteBestBlock();
+    }
+    if (txn && !batch.TxnCommit()) {
+        throw std::runtime_error(strprintf("DB error writing wallet changes of block %s, commit failed", block.hash.ToString()));
+    }
+    // A periodic update of a block without wallet changes stays outside the transaction: it may fail as before
+    if (!wallet_updated && block.height % 144 == 0) {
         WriteBestBlock();
     }
 
@@ -2892,6 +2903,8 @@ bool CWallet::SetAddressBook(const CTxDestination& address, const std::string& s
 
 bool CWallet::DelAddressBook(const CTxDestination& address)
 {
+    // Take cs_wallet before the db transaction, in the order blockConnected() takes them
+    LOCK(cs_wallet);
     return RunWithinTxn(GetDatabase(), /*process_desc=*/"address book entry removal", [&](WalletBatch& batch){
         return DelAddressBookWithDB(batch, address);
     });
@@ -4079,6 +4092,13 @@ void CWallet::InitAutoBackup(const ArgsManager& args)
 bool CWallet::BackupWallet(const std::string& strDest) const
 {
     // TODO: bitcoin#30678 added a best block write here that bitcoin#30221 then replaced with this call; drop its hunk when backporting it
+    if (GetDatabase().Format() == "sqlite") {
+        // Hold cs_wallet through the copy: a SQLite backup fails while blockConnected() keeps its write transaction open
+        LOCK(cs_wallet);
+        WriteBestBlock();
+        return GetDatabase().Backup(strDest);
+    }
+    // A BDB backup waits for the batches of other threads to close, and a rescan needs cs_wallet to close its own
     WITH_LOCK(cs_wallet, WriteBestBlock());
     return GetDatabase().Backup(strDest);
 }
