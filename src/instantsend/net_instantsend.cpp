@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <consensus/params.h>
 #include <cxxtimer.hpp>
+#include <evo/snapshot_types.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
 #include <instantsend/signing.h>
@@ -145,8 +146,17 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
             pindex_start = llmq::SelectQuorumForSigningStartBlock(active_chain, sign_height, signOffset);
         }
         // For RegTest non-rotating quorum cycleHash has directly quorum hash
-        auto quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, m_qman, id, pindex_start)
-                                              : m_qman.GetQuorum(llmq_params.type, islock->cycleHash);
+        llmq::CQuorumCPtr quorum;
+        try {
+            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, m_qman, id, pindex_start)
+                                             : m_qman.GetQuorum(llmq_params.type, islock->cycleHash);
+        } catch (const evo::LocalStateError& e) {
+            // A snapshot chainstate lacks the quorums of a cycle far below its base: that says nothing about
+            // the lock or the peer, so the lock is dropped without a score.
+            LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: cannot select a quorum: %s\n",
+                     __func__, islock->txid.ToString(), hash.ToString(), e.what());
+            continue;
+        }
 
         if (!quorum) {
             // Different cycle hashes can select different quorums within the same batch.

@@ -1936,6 +1936,7 @@ Chainstate::Chainstate(CTxMemPool* mempool,
       m_chainlocks{chainlocks},
       m_isman{isman}
 {
+    m_evo->SetChain(m_chain);
     if (m_mempool) m_mempool->SetDeterministicMNManager(m_evo->dmnman.get());
 }
 
