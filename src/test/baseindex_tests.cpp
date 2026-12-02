@@ -170,6 +170,32 @@ BOOST_FIXTURE_TEST_CASE(baseindex_no_commit_ahead_of_flush, TestChain100Setup)
     // state deterministic.
     CreateAndProcessBlock({}, CScript() << OP_TRUE);
     sync_index(false, 101, 100);
+
+    // Part 4: A flush while a block connects is signalled before that block's BlockConnected, so the index is
+    // still one block below the locator when the notification arrives. It must still commit its own best block.
+    {
+        CoinStatsIndex index{interfaces::MakeChain(m_node), /*n_cache_size=*/1 << 20};
+        BOOST_REQUIRE(index.Init());
+        BOOST_REQUIRE(index.StartBackgroundSync());
+        IndexWaitSynced(index);
+        UnregisterValidationInterface(&index);
+        CreateAndProcessBlock({}, CScript() << OP_TRUE);
+        chainstate.ForceFlushStateToDisk();
+        SyncWithValidationInterfaceQueue();
+        RegisterValidationInterface(&index);
+        GetMainSignals().ChainStateFlushed(ChainstateRole::NORMAL,
+                                           GetLocator(WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())));
+        SyncWithValidationInterfaceQueue();
+        BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, 101);
+        index.Stop();
+    }
+    {
+        CoinStatsIndex index{interfaces::MakeChain(m_node), /*n_cache_size=*/1 << 20};
+        BOOST_REQUIRE(index.Init());
+        BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, 101);
+        index.Interrupt();
+        index.Stop();
+    }
 }
 
 // The sync thread can catch up while the notification for the genesis block is still queued, as when
