@@ -118,6 +118,8 @@ void WalletModel::pollBalanceChanged()
         return;
     }
 
+    if (transactionTableModel) transactionTableModel->processPendingUpdates();
+
     // Balances change with almost every block during initial block download, poll them less often then
     const std::chrono::milliseconds delay{m_initial_sync ? MODEL_UPDATE_DELAY_IBD : MODEL_UPDATE_DELAY};
     if (timer->intervalAsDuration() != delay) timer->setInterval(delay);

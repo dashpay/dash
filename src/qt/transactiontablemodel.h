@@ -91,6 +91,8 @@ public:
     bool processingQueuedTransactions() const { return fProcessingQueuedTransactions; }
     void updateChainLockHeight(int chainLockHeight);
     int getChainLockHeight() const;
+    /** Apply the transaction notifications collected during initial block download; WalletModel calls it from its poll timer */
+    void processPendingUpdates();
 
 private:
     WalletModel *walletModel;
@@ -130,7 +132,7 @@ public Q_SLOTS:
     /** Updates the column title to "Amount (DisplayUnit)" and emits headerDataChanged() signal for table headers to react. */
     void updateAmountColumnTitle();
     /* Needed to update fProcessingQueuedTransactions through a QueuedConnection */
-    void setProcessingQueuedTransactions(bool value) { fProcessingQueuedTransactions = value; }
+    void setProcessingQueuedTransactions(bool value) { processPendingUpdates(); fProcessingQueuedTransactions = value; }
 
     friend class TransactionTablePriv;
 };
