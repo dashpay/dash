@@ -21,6 +21,7 @@
 #include <unordered_set>
 #include <vector>
 
+class CBlock;
 class CBlockIndex;
 class CDeterministicMNManager;
 class ChainstateManager;
@@ -54,6 +55,10 @@ std::vector<std::reference_wrapper<const Consensus::LLMQParams>> GetEnabledQuoru
     const ChainstateManager& chainman, gsl::not_null<const CBlockIndex*> pindex);
 
 namespace utils {
+/** The score modifier `block`, a v20 work block whose index is `work_index`,
+ *  gives from its coinbase ChainLock. */
+uint256 GetWorkBlockModifier(const Consensus::LLMQParams& llmq_params, const CBlock& block, const CBlockIndex& work_index);
+
 struct BlsCheck {
     CBLSSignature m_sig;
     std::vector<CBLSPublicKey> m_pubkeys;

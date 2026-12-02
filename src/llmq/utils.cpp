@@ -29,6 +29,7 @@
  * Forward declarations
  */
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex);
+std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const CBlock& block, int32_t height);
 
 namespace {
 using QuorumMembers = std::vector<CDeterministicMNCPtr>;
@@ -613,6 +614,14 @@ std::vector<std::reference_wrapper<const Consensus::LLMQParams>> GetEnabledQuoru
 }
 
 namespace utils {
+uint256 GetWorkBlockModifier(const Consensus::LLMQParams& llmq_params, const CBlock& block, const CBlockIndex& work_index)
+{
+    if (const auto chainlock{GetNonNullCoinbaseChainlock(block, work_index.nHeight)}) {
+        return ::SerializeHash(std::make_tuple(llmq_params.type, work_index.nHeight, chainlock->first));
+    }
+    return ::SerializeHash(std::make_pair(llmq_params.type, work_index.GetBlockHash()));
+}
+
 BlsCheck::BlsCheck() = default;
 
 BlsCheck::BlsCheck(CBLSSignature sig, std::vector<CBLSPublicKey> pubkeys, uint256 msg_hash, std::string id_string,
