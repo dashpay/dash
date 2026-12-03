@@ -12,6 +12,7 @@
 #include <chainparams.h>
 #include <qt/guiutil.h>
 
+#include <QChildEvent>
 #include <QEasingCurve>
 #include <QResizeEvent>
 
@@ -71,7 +72,7 @@ bool ModalOverlay::eventFilter(QObject * obj, QEvent * ev) {
                 m_animation.setEndValue(QPoint(0, height()));
             }
         }
-        else if (ev->type() == QEvent::ChildAdded) {
+        else if (ev->type() == QEvent::ChildAdded && static_cast<QChildEvent*>(ev)->child()->isWidgetType()) {
             raise();
         }
     }
