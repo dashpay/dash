@@ -27,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ios>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -58,6 +59,33 @@ namespace evo {
 static constexpr uint16_t EVO_SNAPSHOT_VERSION{4};
 /** Serialized little-endian bytes are "DASHEVO\0". */
 static constexpr uint64_t EVO_SNAPSHOT_MARKER{0x004f564548534144ULL};
+
+/** Reads the evo section from a file. The section's decoders bound declared
+ *  sizes by the bytes left to read, which AutoFile::size(), the size of the
+ *  whole file, does not tell. */
+class EvoSnapshotFileReader
+{
+    AutoFile& m_file;
+    const int64_t m_file_size;
+
+public:
+    explicit EvoSnapshotFileReader(AutoFile& file) : m_file{file}, m_file_size{file.size()} {}
+
+    //! Bytes left to read.
+    size_t size() const
+    {
+        const uint64_t left{static_cast<uint64_t>(std::max<int64_t>(0, m_file_size - m_file.tell()))};
+        return static_cast<size_t>(std::min<uint64_t>(left, std::numeric_limits<size_t>::max()));
+    }
+    void read(Span<std::byte> dst) { m_file.read(dst); }
+
+    template <typename T>
+    EvoSnapshotFileReader& operator>>(T&& obj)
+    {
+        ::Unserialize(*this, obj);
+        return *this;
+    }
+};
 // A hard allocation bound, not a network population target. 100,000 full MN
 // records is already far beyond today's list while limiting hostile snapshots
 // to a tractable decode. Changes above this require a format-version review.

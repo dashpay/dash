@@ -756,10 +756,11 @@ std::optional<std::vector<CDeterministicMNCPtr>> ComputeQuorumMembersFromWorkBlo
 
 QuorumMembers GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParameters& util_params, bool reset_cache)
 {
-    static RecursiveMutex cs_members;
-    static PerLlmqTypeCache<QuorumMembers> mapQuorumMembers GUARDED_BY(cs_members);
-    static RecursiveMutex cs_indexed_members;
-    static PerLlmqTypeCache<QuorumMembers, std::pair<uint256, int>> mapIndexedQuorumMembers GUARDED_BY(cs_indexed_members);
+    auto& members_cache{util_params.m_qsnapman.m_members_cache};
+    auto& cs_members{members_cache.cs_members};
+    auto& mapQuorumMembers{members_cache.by_quorum};
+    auto& cs_indexed_members{members_cache.cs_indexed};
+    auto& mapIndexedQuorumMembers{members_cache.by_cycle_index};
 
     // A parentless base index (genesis) can never host a quorum. IsQuorumTypeEnabled() handles the
     // null, but say so explicitly here: this is reached with an attacker-supplied quorumHash via
