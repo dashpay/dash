@@ -6379,15 +6379,20 @@ bool ChainstateManager::ActivateSnapshot(
     }
     if (!snapshot_ok) {
         LOCK(::cs_main);
-        this->MaybeRebalanceCaches();
+        RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
+        // Deployment states may have been derived from the rejected section.
+        m_versionbitscache.Clear();
+        std::exception_ptr rebalance_exception;
+        try {
+            this->MaybeRebalanceCaches();
+        } catch (...) {
+            rebalance_exception = std::current_exception();
+        }
 
         // We have to destruct leveldb::DB in order to release the db lock, otherwise
         // DestroyDB() (in DeleteCoinsDBFromDisk()) will fail. See `leveldb::~DBImpl()`.
         // Destructing the chainstate (and so resetting the coinsviews object and
         // its Evo state) does this.
-        RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
-        // Deployment states may have been derived from the rejected section.
-        m_versionbitscache.Clear();
         snapshot_chainstate.reset();
         if (!DeleteSnapshotEvoFromDisk(m_options.datadir)) {
             GetNotifications().fatalError(strprintf("Failed to remove snapshot Evo state dir (%s). "
@@ -6404,6 +6409,7 @@ bool ChainstateManager::ActivateSnapshot(
             }
         }
         if (load_exception) std::rethrow_exception(load_exception);
+        if (rebalance_exception) std::rethrow_exception(rebalance_exception);
         return false;
     }
 
@@ -6983,8 +6989,15 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
     // is this node's inconsistency, not the snapshot's. Evo state read from
     // such an inconsistency must not reject the snapshot.
     const uint256 snapshot_tip = m_snapshot_chainstate->CoinsTip().GetBestBlock();
-    if (!m_ibd_chainstate->m_evoDb.VerifyBestBlock(snapshot_blockhash) ||
-        !m_snapshot_chainstate->m_evoDb.VerifyBestBlock(snapshot_tip)) {
+    bool markers_match{false};
+    try {
+        markers_match = m_ibd_chainstate->m_evoDb.VerifyBestBlock(snapshot_blockhash) &&
+                        m_snapshot_chainstate->m_evoDb.VerifyBestBlock(snapshot_tip);
+    } catch (const std::exception& e) {
+        return completion_failure(evo::EvoSectionFailure::LOCAL_CORRUPTION,
+                                  strprintf("EvoDB best-block markers cannot be read: %s", e.what()));
+    }
+    if (!markers_match) {
         return completion_failure(evo::EvoSectionFailure::LOCAL_CORRUPTION,
                                   "EvoDB best-block markers do not match their chainstate tips");
     }
