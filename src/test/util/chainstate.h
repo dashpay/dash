@@ -19,6 +19,26 @@
 const auto NoMalleation = [](AutoFile& file, node::SnapshotMetadata& meta){};
 
 /**
+ * Run `activate`, a snapshot activation, with the active chain's tip
+ * disconnected, so that the snapshot of that tip is ahead of the active chain;
+ * otherwise activation refuses it.
+ *
+ * TODO this is a unittest-specific hack, and we should probably rethink how to
+ * better generate/activate snapshots in unittests.
+ */
+template <typename F>
+static bool ActivateWithTipDisconnected(ChainstateManager& chainman, F activate)
+{
+    Chainstate& active{chainman.ActiveChainstate()};
+    CBlockIndex* tip{WITH_LOCK(::cs_main, return active.m_chain.Tip())};
+    if (tip->pprev) WITH_LOCK(::cs_main, active.m_chain.SetTip(*tip->pprev));
+    const bool res{!!activate()};
+    // Restore the old tip.
+    WITH_LOCK(::cs_main, active.m_chain.SetTip(*tip));
+    return res;
+}
+
+/**
  * Create and activate a UTXO snapshot, optionally providing a function to
  * malleate the snapshot.
  *
@@ -56,7 +76,7 @@ CreateAndActivateUTXOSnapshot(
     //
     FILE* infile{fsbridge::fopen(snapshot_path, "rb")};
     AutoFile auto_infile{infile};
-    node::SnapshotMetadata metadata;
+    node::SnapshotMetadata metadata{node.chainman->GetParams().MessageStart()};
     auto_infile >> metadata;
 
     malleation(auto_infile, metadata);
@@ -91,13 +111,16 @@ CreateAndActivateUTXOSnapshot(
             // these blocks instead
             CBlockIndex *pindex = orig_tip;
             while (pindex && pindex != chain.m_chain.Tip()) {
-                pindex->nStatus &= ~BLOCK_HAVE_DATA;
-                pindex->nStatus &= ~BLOCK_HAVE_UNDO;
-                // We have to set the ASSUMED_VALID flag, because otherwise it
-                // would not be possible to have a block index entry without HAVE_DATA
-                // and with nTx > 0 (since we aren't setting the pruned flag);
-                // see CheckBlockIndex().
-                pindex->nStatus |= BLOCK_ASSUMED_VALID;
+                // Remove all data and validity flags by just setting
+                // BLOCK_VALID_TREE. Also reset transaction counts and sequence
+                // ids that are set when blocks are received, to make test setup
+                // more realistic and satisfy consistency checks in
+                // CheckBlockIndex().
+                assert(pindex->IsValid(BlockStatus::BLOCK_VALID_TREE));
+                pindex->nStatus = BlockStatus::BLOCK_VALID_TREE;
+                pindex->nTx = 0;
+                pindex->nChainTx = 0;
+                pindex->nSequenceId = 0;
                 pindex = pindex->pprev;
             }
         }
@@ -109,7 +132,9 @@ CreateAndActivateUTXOSnapshot(
             0 == WITH_LOCK(node.chainman->GetMutex(), return node.chainman->ActiveHeight()));
     }
 
-    return node.chainman->ActivateSnapshot(auto_infile, metadata, in_memory_chainstate);
+    return ActivateWithTipDisconnected(*node.chainman, [&] {
+        return node.chainman->ActivateSnapshot(auto_infile, metadata, in_memory_chainstate);
+    });
 }
 
 
