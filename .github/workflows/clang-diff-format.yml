@@ -20,7 +20,18 @@ jobs:
         run: git fetch --no-tags -fu origin develop:develop
       - name: Run Clang-Format-Diff.py
         run: |
-          git diff -U0 origin/develop -- $(git ls-files -- $(cat test/util/data/non-backported.txt)) | ./contrib/devtools/clang-format-diff.py -p1 > diff_output.txt
+          : > diff_output.txt
+          files=$(git diff --name-only origin/develop -- $(git ls-files -- $(cat test/util/data/non-backported.txt)))
+          for file in $files; do
+              status=0
+              git diff -U0 origin/develop -- "$file" | ./contrib/devtools/clang-format-diff.py -p1 > file_diff.txt || status=$?
+              # The script exits 1 after printing a diff; its other failures print nothing
+              if [ "$status" -ne 0 ] && { [ "$status" -ne 1 ] || [ ! -s file_diff.txt ]; }; then
+                  echo "::error::clang-format-diff.py failed on ${file} with exit status ${status}"
+                  exit 1
+              fi
+              cat file_diff.txt >> diff_output.txt
+          done
           if [ -s diff_output.txt ]; then
               echo "Clang format differences found:"
               cat diff_output.txt
