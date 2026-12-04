@@ -636,8 +636,9 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
     // Until a snapshot chainstate is validated in the background, it does not
     // move away from blocks it cannot fully check: the chain wins and the lock
     // is discarded, stored or still waiting for its transaction, so it is
-    // neither applied, announced, relayed nor served. This holds for a
-    // ChainLocked conflict too.
+    // neither applied, announced nor relayed. A peer that asked for it since
+    // it was stored may still have been sent it. This holds for a ChainLocked
+    // conflict too.
     if (m_chainman.IsSnapshotActiveAndUnvalidated()) {
         LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: conflicting blocks are kept before snapshot "
                   "validation completes, discarding the lock\n",
