@@ -526,6 +526,11 @@ public:
             error = "This node is still building its governance collateral index, so it can't submit proposals yet";
             return std::nullopt;
         }
+        if (!context().gov_collateral_index->IsCollateralSynced()) {
+            error = "This node's governance collateral index follows the background chainstate until assumeutxo "
+                    "snapshot validation completes, so it can't submit proposals yet";
+            return std::nullopt;
+        }
         CGovernanceObject govobj(uint256{}, revision, created_time, uint256{}, data_hex);
         if (govobj.GetObjectType() != GovernanceObject::PROPOSAL) {
             error = "Invalid object type, only proposals can be validated";
@@ -565,6 +570,11 @@ public:
         }
         if (!context().gov_collateral_index->BlockUntilSyncedToCurrentChain()) {
             error = "This node is still building its governance collateral index, so it can't submit proposals yet";
+            return false;
+        }
+        if (!context().gov_collateral_index->IsCollateralSynced()) {
+            error = "This node's governance collateral index follows the background chainstate until assumeutxo "
+                    "snapshot validation completes, so it can't submit proposals yet";
             return false;
         }
         if(!Assert(context().mn_sync)->IsBlockchainSynced()) { error = "Client not synced"; return false; }
@@ -1376,9 +1386,9 @@ public:
     {
         m_notifications->transactionRemovedFromMempool(tx, reason);
     }
-    void BlockConnected(const std::shared_ptr<const CBlock>& block, const CBlockIndex* index) override
+    void BlockConnected(ChainstateRole role, const std::shared_ptr<const CBlock>& block, const CBlockIndex* index) override
     {
-        m_notifications->blockConnected(kernel::MakeBlockInfo(index, block.get()));
+        m_notifications->blockConnected(role, kernel::MakeBlockInfo(index, block.get()));
     }
     void BlockDisconnected(const std::shared_ptr<const CBlock>& block, const CBlockIndex* index) override
     {
@@ -1388,7 +1398,9 @@ public:
     {
         m_notifications->updatedBlockTip();
     }
-    void ChainStateFlushed(const CBlockLocator& locator) override { m_notifications->chainStateFlushed(locator); }
+    void ChainStateFlushed(ChainstateRole role, const CBlockLocator& locator) override {
+        m_notifications->chainStateFlushed(role, locator);
+    }
     void NotifyChainLock(const CBlockIndex* pindexChainLock, const std::shared_ptr<const chainlock::ChainLockSig>& clsig) override
     {
         m_notifications->notifyChainLock(pindexChainLock, clsig);

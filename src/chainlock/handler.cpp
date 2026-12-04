@@ -242,8 +242,12 @@ void ChainlockHandler::AcceptedBlockHeader(const CBlockIndex* pindexNew)
     m_chainlocks.AcceptedBlockHeader(pindexNew);
 }
 
-void ChainlockHandler::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
+void ChainlockHandler::BlockConnected(ChainstateRole role, const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
 {
+    // Only the active chainstate's blocks concern this subscriber.
+    if (role == ChainstateRole::BACKGROUND) {
+        return;
+    }
     if (!m_mn_sync.IsBlockchainSynced()) {
         return;
     }
@@ -300,7 +304,7 @@ void ChainlockHandler::EnforceBestChainLock()
     LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- enforcing block %s via CLSIG (%s)\n", __func__,
              currentBestChainLockBlockIndex->GetBlockHash().ToString(), clsig.ToString());
     m_chainman.ActiveChainstate().EnforceBlock(dummy_state, currentBestChainLockBlockIndex);
-
+    if (dummy_state.IsError()) return;
 
     if (/*activateNeeded =*/WITH_LOCK(::cs_main, return m_chainman.ActiveTip()->GetAncestor(
                                                      currentBestChainLockBlockIndex->nHeight)) !=

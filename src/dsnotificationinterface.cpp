@@ -7,6 +7,7 @@
 
 #include <coinjoin/coinjoin.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/mnauth.h>
 #include <governance/governance.h>
 #include <instantsend/instantsend.h>
@@ -15,14 +16,12 @@
 
 
 CDSNotificationInterface::CDSNotificationInterface(CConnman& connman, CDSTXManager& dstxman, CMasternodeSync& mn_sync,
-                                                   CGovernanceManager& govman, const ChainstateManager& chainman,
-                                                   CDeterministicMNManager& dmnman) :
+                                                   CGovernanceManager& govman, const ChainstateManager& chainman) :
     m_connman{connman},
     m_dstxman{dstxman},
     m_mn_sync{mn_sync},
     m_govman{govman},
-    m_chainman{chainman},
-    m_dmnman{dmnman}
+    m_chainman{chainman}
 {
 }
 
@@ -30,7 +29,17 @@ CDSNotificationInterface::~CDSNotificationInterface() = default;
 
 void CDSNotificationInterface::InitializeCurrentBlockTip(const CBlockIndex* tip, bool ibd)
 {
-    SynchronousUpdatedBlockTip(tip, nullptr, ibd);
+    {
+        // A snapshot activated since the caller read the tip has seeded its own
+        // Evo state's tip; only the chainstate whose tip this still is takes it.
+        LOCK(::cs_main);
+        if (m_chainman.ActiveTip() == tip) m_chainman.ActiveEvo().dmnman->UpdatedBlockTip(tip);
+    }
+    UpdatedBlockTip(tip, nullptr, ibd);
+}
+
+void CDSNotificationInterface::InitializeSnapshotTip(const CBlockIndex* tip, bool ibd)
+{
     UpdatedBlockTip(tip, nullptr, ibd);
 }
 
@@ -49,7 +58,7 @@ void CDSNotificationInterface::SynchronousUpdatedBlockTip(const CBlockIndex *pin
     if (pindexNew == pindexFork) // blocks were disconnected without any new ones
         return;
 
-    m_dmnman.UpdatedBlockTip(pindexNew);
+    m_chainman.ActiveEvo().dmnman->UpdatedBlockTip(pindexNew);
 }
 
 void CDSNotificationInterface::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload)
@@ -77,8 +86,12 @@ void CDSNotificationInterface::TransactionAddedToMempool(const CTransactionRef& 
     m_dstxman.TransactionAddedToMempool(ptx);
 }
 
-void CDSNotificationInterface::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
+void CDSNotificationInterface::BlockConnected(ChainstateRole role, const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
 {
+    // Only the active chainstate's blocks concern this subscriber.
+    if (role == ChainstateRole::BACKGROUND) {
+        return;
+    }
     m_dstxman.BlockConnected(pblock, pindex);
 }
 

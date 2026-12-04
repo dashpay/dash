@@ -18,6 +18,9 @@ static constexpr int MAX_SCRIPTCHECK_THREADS{15};
 static constexpr int DEFAULT_SCRIPTCHECK_THREADS{0};
 
 namespace node {
+//! Whether -addressindex, -spentindex or -timestampindex is enabled.
+bool LegacyIndexesEnabled(const ArgsManager& args);
+
 [[nodiscard]] std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& args, ChainstateManager::Options& opts);
 } // namespace node
 

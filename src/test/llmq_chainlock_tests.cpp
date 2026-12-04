@@ -97,7 +97,7 @@ BOOST_FIXTURE_TEST_CASE(historical_coinbase_lookup_from_disk, RegTestingSetup)
         index.nHeight = height;
         index.pprev = height ? &indexes[height - 1] : nullptr;
         index.BuildSkip();
-        const auto pos = m_node.chainman->m_blockman.SaveBlockToDisk(block, height, nullptr);
+        const auto pos = m_node.chainman->m_blockman.SaveBlockToDisk(block, height);
         BOOST_REQUIRE(!pos.IsNull());
         {
             LOCK(cs_main);
