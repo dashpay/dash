@@ -6429,30 +6429,33 @@ bool ChainstateManager::ActivateSnapshot(
             RouteEHFSignals(m_ibd_chainstate.get(), snapshot_chainstate.get());
         }
         snapshot_ok = this->PopulateAndValidateSnapshot(*snapshot_chainstate, coins_file, metadata);
-
-        // If not in-memory, persist the base blockhash for use during subsequent
-        // initialization.
-        if (snapshot_ok && !in_memory) {
-            LOCK(::cs_main);
-            if (!node::WriteSnapshotBaseBlockhash(*snapshot_chainstate)) {
-                snapshot_ok = false;
-            }
-        }
     } catch (...) {
         // An exception leaves the same state behind as a refusal.
         load_exception = std::current_exception();
         snapshot_ok = false;
     }
+    // The active chainstate kept running while the snapshot was prepared. The
+    // final checks, the base marker and the switch run under one hold of
+    // cs_main, so no block or transaction changes what they checked.
+    LOCK(::cs_main);
     if (snapshot_ok) {
-        // The active chainstate kept running while the snapshot was prepared.
-        LOCK(::cs_main);
         if (const auto refusal{SnapshotActivationRefusal(Assert(snapshot_chainstate->SnapshotBase()))}) {
             LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
             snapshot_ok = false;
+        } else if (!in_memory) {
+            // Persisted for use during subsequent initialization. A write that
+            // throws is cleaned up as a refused load.
+            try {
+                if (!node::WriteSnapshotBaseBlockhash(*snapshot_chainstate)) {
+                    snapshot_ok = false;
+                }
+            } catch (...) {
+                load_exception = std::current_exception();
+                snapshot_ok = false;
+            }
         }
     }
     if (!snapshot_ok) {
-        LOCK(::cs_main);
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
         // Deployment states may have been derived from the rejected section.
         m_versionbitscache.Clear();
@@ -6488,21 +6491,20 @@ bool ChainstateManager::ActivateSnapshot(
     }
 
     {
-        LOCK(::cs_main);
         assert(!m_snapshot_chainstate);
         m_snapshot_chainstate.swap(snapshot_chainstate);
         const bool chaintip_loaded = m_snapshot_chainstate->LoadChainTip();
         assert(chaintip_loaded);
 
+        // The snapshot chainstate's Evo state has not been told its tip yet.
+        // Seed it before the switch publishes that state, so readers of the
+        // tip MN list never find an empty one.
+        const CBlockIndex* snapshot_tip{Assert(m_snapshot_chainstate->m_chain.Tip())};
+        m_snapshot_chainstate->m_special_tx.UpdatedMNListTip(snapshot_tip);
+        if (m_snapshot_chainstate->m_isman) m_snapshot_chainstate->m_isman->CacheTipHeight(snapshot_tip);
         SetActiveChainstate(m_snapshot_chainstate.get());
         m_blockman.m_snapshot_height = this->GetSnapshotBaseHeight();
         {
-            // The snapshot chainstate's Evo state has not been told its tip
-            // yet: until its first block connects, readers of the tip MN list
-            // would find none.
-            const CBlockIndex* snapshot_tip{Assert(m_snapshot_chainstate->m_chain.Tip())};
-            m_snapshot_chainstate->m_special_tx.UpdatedMNListTip(snapshot_tip);
-            if (m_snapshot_chainstate->m_isman) m_snapshot_chainstate->m_isman->CacheTipHeight(snapshot_tip);
             // No UpdatedBlockTip: the base may lack block data, which ZMQ and
             // block relay would try to read. Skipped once a later block moved
             // the tip. Re-seeding the InstantSend tip height undoes a
