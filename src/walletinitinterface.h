@@ -30,7 +30,7 @@ public:
     virtual void InitCoinJoinSettings(CCoinJoinClientManager& mgr) const = 0;
     virtual void InitAutoBackup() const = 0;
 
-    virtual ~WalletInitInterface() {}
+    virtual ~WalletInitInterface() = default;
 };
 
 extern const WalletInitInterface& g_wallet_init_interface;
