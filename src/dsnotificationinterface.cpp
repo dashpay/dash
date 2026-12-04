@@ -29,7 +29,12 @@ CDSNotificationInterface::~CDSNotificationInterface() = default;
 
 void CDSNotificationInterface::InitializeCurrentBlockTip(const CBlockIndex* tip, bool ibd)
 {
-    SynchronousUpdatedBlockTip(tip, nullptr, ibd);
+    {
+        // A snapshot activated since the caller read the tip has seeded its own
+        // Evo state's tip; only the chainstate whose tip this still is takes it.
+        LOCK(::cs_main);
+        if (m_chainman.ActiveTip() == tip) m_chainman.ActiveEvo().dmnman->UpdatedBlockTip(tip);
+    }
     UpdatedBlockTip(tip, nullptr, ibd);
 }
 
