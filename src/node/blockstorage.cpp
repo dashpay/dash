@@ -1384,7 +1384,9 @@ bool BlockManager::WriteUndoDataForBlock(const CBlockUndo& blockundo, BlockValid
 {
     AssertLockHeld(::cs_main);
     const BlockfileType type = BlockfileTypeForHeight(block.nHeight);
-    auto& cursor = *Assert(WITH_LOCK(cs_LastBlockFile, return m_blockfile_cursors[type]));
+    // A block stored before a snapshot was loaded at runtime can connect above
+    // the base before FindBlockPos() has created the cursor of its type.
+    auto& cursor = WITH_LOCK(cs_LastBlockFile, return m_blockfile_cursors[type]);
 
     // Write undo information to disk
     if (block.GetUndoPos().IsNull()) {
@@ -1410,7 +1412,7 @@ bool BlockManager::WriteUndoDataForBlock(const CBlockUndo& blockundo, BlockValid
         // in the block file info as below; note that this does not catch the case where the undo writes are keeping up
         // with the block writes (usually when a synced up node is getting newly mined blocks) -- this case is caught in
         // the FindBlockPos function
-        if (_pos.nFile < cursor.file_num && static_cast<uint32_t>(block.nHeight) == m_blockfile_info[_pos.nFile].nHeightLast) {
+        if (cursor && _pos.nFile < cursor->file_num && static_cast<uint32_t>(block.nHeight) == m_blockfile_info[_pos.nFile].nHeightLast) {
             // Do not propagate the return code, a failed flush here should not
             // be an indication for a failed write. If it were propagated here,
             // the caller would assume the undo data not to be written, when in
@@ -1419,8 +1421,15 @@ bool BlockManager::WriteUndoDataForBlock(const CBlockUndo& blockundo, BlockValid
             if (!FlushUndoFile(_pos.nFile, true)) {
                 LogPrintLevel(BCLog::BLOCKSTORAGE, BCLog::Level::Warning, "Failed to flush undo file %05i\n", _pos.nFile);
             }
-        } else if (_pos.nFile == cursor.file_num && block.nHeight > cursor.undo_height) {
-            cursor.undo_height = block.nHeight;
+        } else if (cursor && _pos.nFile == cursor->file_num && block.nHeight > cursor->undo_height) {
+            cursor->undo_height = block.nHeight;
+        } else if (!cursor) {
+            // FlushChainstateBlockFile() flushes the file of a cursor, and there
+            // is none for this block's file yet, so commit the record here,
+            // before the block index can refer to it.
+            if (!FlushUndoFile(_pos.nFile)) {
+                return state.Error(strprintf("Failed to flush undo file %05i", _pos.nFile));
+            }
         }
         // update nUndoPos in block index
         block.nUndoPos = _pos.nPos;

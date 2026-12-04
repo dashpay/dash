@@ -264,6 +264,22 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)
     check_read(plain_blockman, plain_index, undo);
 }
 
+BOOST_FIXTURE_TEST_CASE(blockmanager_undo_without_assumed_cursor, TestChain100Setup)
+{
+    // A snapshot loaded at runtime makes blocks at or above its base use the
+    // assumed blockfile cursor, which FindBlockPos() creates only when it stores
+    // such a block. A block stored before the load can connect first.
+    BlockManager& blockman{m_node.chainman->m_blockman};
+    LOCK(::cs_main);
+    CBlockIndex& block{*Assert(m_node.chainman->ActiveChain().Tip())};
+    blockman.m_snapshot_height = block.nHeight;
+    block.nStatus &= ~BLOCK_HAVE_UNDO;
+    BlockValidationState state;
+    BOOST_CHECK(blockman.WriteUndoDataForBlock(CBlockUndo{}, state, block));
+    BOOST_CHECK(block.nStatus & BLOCK_HAVE_UNDO);
+    blockman.m_snapshot_height.reset();
+}
+
 BOOST_FIXTURE_TEST_CASE(blockmanager_scan_unlink_already_pruned_files, TestChain100Setup)
 {
     // Cap last block file size, and mine new block in a new block file.
