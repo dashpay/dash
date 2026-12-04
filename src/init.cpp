@@ -309,24 +309,8 @@ void Interrupt(NodeContext& node)
     InterruptMapPort();
     if (node.connman)
         node.connman->Interrupt();
-    if (g_txindex) {
-        g_txindex->Interrupt();
-    }
-    if (node.gov_collateral_index) {
-        node.gov_collateral_index->Interrupt();
-    }
-    if (node.address_index) {
-        node.address_index->Interrupt();
-    }
-    if (node.timestamp_index) {
-        node.timestamp_index->Interrupt();
-    }
-    if (node.spent_index) {
-        node.spent_index->Interrupt();
-    }
-    ForEachBlockFilterIndex([](BlockFilterIndex& index) { index.Interrupt(); });
-    if (g_coin_stats_index) {
-        g_coin_stats_index->Interrupt();
+    for (auto* index : node.indexes) {
+        index->Interrupt();
     }
 }
 
@@ -436,32 +420,15 @@ void PrepareShutdown(NodeContext& node)
     node.mn_metaman.reset();
 
     // Stop and delete all indexes only after flushing background callbacks.
-    if (g_txindex) {
-        g_txindex->Stop();
-        g_txindex.reset();
-    }
-    if (node.gov_collateral_index) {
-        node.gov_collateral_index->Stop();
-        node.gov_collateral_index.reset();
-    }
-    if (node.address_index) {
-        node.address_index->Stop();
-        node.address_index.reset();
-    }
-    if (node.timestamp_index) {
-        node.timestamp_index->Stop();
-        node.timestamp_index.reset();
-    }
-    if (node.spent_index) {
-        node.spent_index->Stop();
-        node.spent_index.reset();
-    }
-    if (g_coin_stats_index) {
-        g_coin_stats_index->Stop();
-        g_coin_stats_index.reset();
-    }
-    ForEachBlockFilterIndex([](BlockFilterIndex& index) { index.Stop(); });
+    for (auto* index : node.indexes) index->Stop();
+    if (g_txindex) g_txindex.reset();
+    if (node.gov_collateral_index) node.gov_collateral_index.reset();
+    if (node.address_index) node.address_index.reset();
+    if (node.timestamp_index) node.timestamp_index.reset();
+    if (node.spent_index) node.spent_index.reset();
+    if (g_coin_stats_index) g_coin_stats_index.reset();
     DestroyAllBlockFilterIndexes();
+    node.indexes.clear(); // all instances are nullptr now
 
     // Any future callbacks will be dropped. This should absolutely be safe - if
     // missing a callback results in an unrecoverable situation, unclean shutdown
