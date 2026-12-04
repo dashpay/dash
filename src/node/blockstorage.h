@@ -141,9 +141,6 @@ private:
     [[nodiscard]] bool FindBlockPos(FlatFilePos& pos, unsigned int nAddSize, unsigned int nHeight, uint64_t nTime, bool fKnown);
     bool FindUndoPos(BlockValidationState& state, int nFile, FlatFilePos& pos, unsigned int nAddSize);
 
-    FlatFileSeq BlockFileSeq() const;
-    FlatFileSeq UndoFileSeq() const;
-
     AutoFile OpenUndoFile(const FlatFilePos& pos, bool fReadOnly = false) const;
 
     bool WriteBlockToDisk(Span<const std::byte> payload, uint32_t size_field, FlatFilePos& pos) const;
@@ -209,12 +206,19 @@ private:
      */
     std::unordered_map<std::string, PruneLockInfo> m_prune_locks GUARDED_BY(::cs_main);
 
+    const FlatFileSeq m_block_file_seq;
+    const FlatFileSeq m_undo_file_seq;
+
 public:
     using Options = kernel::BlockManagerOpts;
 
     explicit BlockManager(const util::SignalInterrupt& interrupt, Options opts)
         : m_opts{std::move(opts)},
           m_prune_mode{m_opts.prune_target > 0},
+          m_block_file_seq{FlatFileSeq{m_opts.blocks_dir, "blk",
+                                       m_opts.fast_prune ? 0x4000 /* 16kB */ :
+                                        (m_opts.tiny_blk ? 0x10000 /* 64kB */ : BLOCKFILE_CHUNK_SIZE)}},
+          m_undo_file_seq{FlatFileSeq{m_opts.blocks_dir, "rev", m_opts.tiny_blk ? 0x10000 /* 64kB */ : UNDOFILE_CHUNK_SIZE}},
           m_interrupt{interrupt} {};
 
     const util::SignalInterrupt& m_interrupt;
