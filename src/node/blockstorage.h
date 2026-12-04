@@ -61,7 +61,7 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     /// Migrate old synchronous index data to new async index databases
-    bool MigrateOldIndexData(const fs::path& data_dir, const IndexMigrationOptions& options) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    bool MigrateOldIndexData(const fs::path& data_dir, const IndexMigrationOptions& options, const util::SignalInterrupt& interrupt) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 };
 } // namespace kernel
 

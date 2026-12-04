@@ -9,12 +9,15 @@ class CConnman;
 class CDeterministicMNManager;
 class CMasternodeSync;
 class CJWalletManager;
+namespace util {
+class SignalInterrupt;
+} // namespace util
 
 class CMasternodeUtils
 {
 public:
     static void DoMaintenance(CConnman& connman, CDeterministicMNManager& dmnman, const CMasternodeSync& mn_sync,
-                              CJWalletManager* const cj_walletman);
+                              CJWalletManager* const cj_walletman, const util::SignalInterrupt& shutdown);
 };
 
 #endif // BITCOIN_MASTERNODE_UTILS_H

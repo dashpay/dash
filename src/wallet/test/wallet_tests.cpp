@@ -323,7 +323,7 @@ BOOST_FIXTURE_TEST_CASE(fast_rescan_finds_key_added_mid_scan, TestChain100Setup)
     BlockFilterIndex& filter_index{*Assert(GetBlockFilterIndex(BlockFilterType::BASIC_FILTER))};
     BOOST_REQUIRE(filter_index.Init());
     BOOST_REQUIRE(filter_index.StartBackgroundSync());
-    IndexWaitSynced(filter_index);
+    IndexWaitSynced(filter_index, *Assert(m_node.shutdown));
 
     // The first progress report comes after the rescan has built its block
     // filter, so the key paying the coinbases is added behind the filter.

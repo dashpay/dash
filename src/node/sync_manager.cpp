@@ -16,7 +16,7 @@
 #include <node/interface_ui.h>
 #include <random.h>
 #include <scheduler.h>
-#include <shutdown.h>
+#include <util/signalinterrupt.h>
 
 class CConnman;
 
@@ -24,7 +24,7 @@ void SyncManager::Schedule(CScheduler& scheduler)
 {
     scheduler.scheduleEvery(
         [this]() -> void {
-            if (ShutdownRequested()) return;
+            if (m_shutdown) return;
             ProcessTick();
         },
         std::chrono::seconds{1});

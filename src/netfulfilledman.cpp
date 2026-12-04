@@ -5,7 +5,7 @@
 #include <chainparams.h>
 #include <flat-database.h>
 #include <netfulfilledman.h>
-#include <shutdown.h>
+#include <util/signalinterrupt.h>
 
 CNetFulfilledRequestManager::CNetFulfilledRequestManager(const fs::path& data_dir) :
     m_db{std::make_unique<db_type>(data_dir, "netfulfilled.dat", "magicFulfilledCache")}
@@ -89,9 +89,9 @@ std::string NetFulfilledRequestStore::ToString() const
     return strprintf("Nodes with fulfilled requests: %d", mapFulfilledRequests.size());
 }
 
-void CNetFulfilledRequestManager::DoMaintenance()
+void CNetFulfilledRequestManager::DoMaintenance(const util::SignalInterrupt& shutdown)
 {
-    if (ShutdownRequested()) return;
+    if (shutdown) return;
 
     CheckAndRemove();
 }
