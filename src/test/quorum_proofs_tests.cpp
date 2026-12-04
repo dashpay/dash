@@ -278,7 +278,7 @@ struct QuorumProofGenerationSetup : TestingSetup {
             block.hashMerkleRoot = BlockMerkleRoot(block);
             while (!CheckProofOfWork(block.GetHash(), block.nBits, consensus))
                 ++block.nNonce;
-            const auto pos = chainman.m_blockman.SaveBlockToDisk(block, height, nullptr);
+            const auto pos = chainman.m_blockman.SaveBlockToDisk(block, height);
             BOOST_REQUIRE(!pos.IsNull());
             LOCK(cs_main);
             auto* index = chainman.m_blockman.InsertBlockIndex(block.GetHash());
