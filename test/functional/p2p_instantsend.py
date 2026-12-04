@@ -50,7 +50,8 @@ class InstantSendTest(DashTestFramework):
     def set_test_params(self):
         # One masternode with single-member quorums: this test is about InstantSend on the non-masternode
         # nodes, not about the quorums themselves
-        self.set_dash_test_params(5, 1, [["-llmqtestinstantsenddip0024=llmq_test_instantsend"]] * 5)
+        # -minrelaytxfee is the node's default here, which other tests run below
+        self.set_dash_test_params(5, 1, [["-llmqtestinstantsenddip0024=llmq_test_instantsend", "-minrelaytxfee=0.001"]] * 5)
         self.set_dash_llmq_test_params(1, 1)
         # set sender,  receiver,  isolated nodes
         self.isolated_idx = 1

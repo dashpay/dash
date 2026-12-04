@@ -179,6 +179,9 @@ BasicTestingSetup::BasicTestingSetup(const ChainType chainType, const std::vecto
             "-debug",
             "-debugexclude=libevent",
             "-debugexclude=leveldb",
+            // Tests spend coins as soon as they have them, so they run without the coin age discount
+            // by default: every transaction is relayed at the rate the discount would otherwise lead to.
+            "-minrelaytxfee=0.00001",
         },
         extra_args);
     if (G_TEST_COMMAND_LINE_ARGUMENTS) {

@@ -48,7 +48,7 @@ static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
  * outputs below the new threshold */
 static constexpr unsigned int DUST_RELAY_TX_FEE{3000};
 /** Default for -minrelaytxfee, minimum relay fee for transactions */
-static constexpr unsigned int DEFAULT_MIN_RELAY_TX_FEE{1000};
+static constexpr unsigned int DEFAULT_MIN_RELAY_TX_FEE{100000};
 /** Default for -agedcoinrelayfee, the lowest fee rate coin age discounts -minrelaytxfee to */
 static constexpr unsigned int DEFAULT_COIN_AGE_RELAY_TX_FEE{1000};
 /** A spent coin earns its own value in fee credit over this many confirmations (1000 days of 576 blocks) */
