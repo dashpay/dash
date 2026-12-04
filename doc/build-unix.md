@@ -44,7 +44,7 @@ sudo apt-get install build-essential cmake pkg-config python3
 Now, you can either build from self-compiled [depends](#dependencies) or install the required dependencies:
 
 ```sh
-sudo apt-get install libbacktrace-dev libevent-dev libboost-dev
+sudo apt-get install libbacktrace-dev libevent-dev libboost-dev libzstd-dev
 ```
 
 Note: libbacktrace-dev is available in Debian 13 (Trixie) and Ubuntu 25.04+.
@@ -63,9 +63,9 @@ executables, which are based on BerkeleyDB 4.8. If you do not care about wallet 
 
 To build Dash Core without wallet, see [*Disable-wallet mode*](#disable-wallet-mode)
 
-zstd compresses block and undo files on disk (see: `-DWITH_ZSTD=ON`, package `libzstd-dev`
-on Debian and Ubuntu, `libzstd-devel` on Fedora); a build without it cannot read block files that
-contain compressed records.
+zstd compresses block and undo files on disk (built by default, disable with `-DWITH_ZSTD=OFF`; package
+`libzstd-dev` on Debian and Ubuntu, `libzstd-devel` on Fedora); a build without it cannot read block files
+that contain compressed records.
 
 ZMQ dependencies (enable notifications with `-DWITH_ZMQ=ON`):
 
@@ -119,7 +119,7 @@ sudo dnf install gcc-c++ cmake make pkgconf-pkg-config python3
 Now, you can either build from self-compiled [depends](#dependencies) or install the required dependencies:
 
 ```sh
-sudo dnf install libevent-devel boost-devel
+sudo dnf install libevent-devel boost-devel libzstd-devel
 ```
 
 Note: Fedora repositories do not include libbacktrace. To build Dash Core without stack trace support, configure with `-DENABLE_STACKTRACES=OFF`.
@@ -137,9 +137,9 @@ pass `-DWITH_BDB=ON -DWARN_INCOMPATIBLE_BDB=OFF` to CMake. Otherwise, you can bu
 
 To build Dash Core without wallet, see [*Disable-wallet mode*](#disable-wallet-mode)
 
-zstd compresses block and undo files on disk (see: `-DWITH_ZSTD=ON`, package `libzstd-dev`
-on Debian and Ubuntu, `libzstd-devel` on Fedora); a build without it cannot read block files that
-contain compressed records.
+zstd compresses block and undo files on disk (built by default, disable with `-DWITH_ZSTD=OFF`; package
+`libzstd-dev` on Debian and Ubuntu, `libzstd-devel` on Fedora); a build without it cannot read block files
+that contain compressed records.
 
 ZMQ dependencies (enable notifications with `-DWITH_ZMQ=ON`):
 
