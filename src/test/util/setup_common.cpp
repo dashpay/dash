@@ -89,6 +89,7 @@
 #include <governance/governance.h>
 #include <governance/superblock.h>
 #include <instantsend/instantsend.h>
+#include <instantsend/signing.h>
 #include <llmq/context.h>
 #include <llmq/options_args.h>
 #include <llmq/signing.h>
@@ -333,6 +334,10 @@ ChainTestingSetup::ChainTestingSetup(const ChainType chainType, const std::vecto
         .check_block_index = 1,
         .superblock_status = [&sbman = *m_node.sbman](const CDeterministicMNList& mn_list, int height) { return sbman.GetStatus(mn_list, height); },
         .mn_sync = m_node.mn_sync.get(),
+        .instantsend_evidence = [this, &consensus = chainparams.GetConsensus()](const CTransaction& tx) {
+            return m_node.isman && m_node.llmq_ctx &&
+                   instantsend::HasInstantSendEvidence(*m_node.isman, *m_node.llmq_ctx->sigman, consensus, tx);
+        },
         .notifications = *m_node.notifications,
         .worker_threads_num = 2,
     };

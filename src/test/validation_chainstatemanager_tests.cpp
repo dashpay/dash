@@ -513,6 +513,7 @@ struct SnapshotTestSetup : TestChain100Setup {
                 .datadir = chainman.m_options.datadir,
                 .superblock_status = [&sbman = *m_node.sbman](const CDeterministicMNList& mn_list, int height) { return sbman.GetStatus(mn_list, height); },
                 .mn_sync = m_node.mn_sync.get(),
+                .instantsend_evidence = chainman.m_options.instantsend_evidence,
                 .notifications = *m_node.notifications,
             };
             const BlockManager::Options blockman_opts{
