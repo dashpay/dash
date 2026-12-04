@@ -412,6 +412,8 @@ BASE_SCRIPTS = [
     'mempool_compatibility.py',
     'mempool_dust.py',
     'mempool_coin_age_relayfee.py',
+    'wallet_coin_age_relayfee.py --legacy-wallet',
+    'wallet_coin_age_relayfee.py --descriptors',
     'mempool_sigoplimit.py',
     'rpc_deriveaddresses.py',
     'rpc_deriveaddresses.py --usecli',

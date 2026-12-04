@@ -3735,9 +3735,9 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
                               _("This is the transaction fee you will pay if you send a transaction."));
         }
         walletInstance->m_pay_tx_fee = CFeeRate{pay_tx_fee.value(), 1000};
-        if (chain && walletInstance->m_pay_tx_fee < chain->relayMinFee()) {
+        if (chain && walletInstance->m_pay_tx_fee < chain->relayCoinAgeFee()) {
             error = strprintf(_("Invalid amount for %s=<amount>: '%s' (must be at least %s)"),
-                "-paytxfee", args.GetArg("-paytxfee", ""), chain->relayMinFee().ToString());
+                "-paytxfee", args.GetArg("-paytxfee", ""), chain->relayCoinAgeFee().ToString());
             return nullptr;
         }
     }
@@ -3750,9 +3750,9 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
         } else if (max_fee.value() > HIGH_MAX_TX_FEE) {
             warnings.push_back(strprintf(_("%s is set very high! Fees this large could be paid on a single transaction."), "-maxtxfee"));
         }
-        if (chain && CFeeRate{max_fee.value(), 1000} < chain->relayMinFee()) {
+        if (chain && CFeeRate{max_fee.value(), 1000} < chain->relayCoinAgeFee()) {
             error = strprintf(_("Invalid amount for %s=<amount>: '%s' (must be at least the minrelay fee of %s to prevent stuck transactions)"),
-                "-maxtxfee", args.GetArg("-maxtxfee", ""), chain->relayMinFee().ToString());
+                "-maxtxfee", args.GetArg("-maxtxfee", ""), chain->relayCoinAgeFee().ToString());
             return nullptr;
         }
 

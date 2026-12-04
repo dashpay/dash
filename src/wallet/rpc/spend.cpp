@@ -22,6 +22,7 @@
 #include <univalue.h>
 
 #include <map>
+#include <utility>
 
 namespace wallet {
 std::vector<CRecipient> CreateRecipients(interfaces::Chain& chain, const UniValue& address_amounts, const UniValue& subtract_fee_outputs)
@@ -460,8 +461,8 @@ RPCHelpMan settxfee()
     CFeeRate max_tx_fee_rate(pwallet->m_default_max_tx_fee, 1000);
     if (tx_fee_rate == CFeeRate(0)) {
         // automatic selection
-    } else if (tx_fee_rate < pwallet->chain().relayMinFee()) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("txfee cannot be less than min relay tx fee (%s)", pwallet->chain().relayMinFee().ToString()));
+    } else if (tx_fee_rate < pwallet->chain().relayCoinAgeFee()) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("txfee cannot be less than min relay tx fee (%s)", pwallet->chain().relayCoinAgeFee().ToString()));
     } else if (tx_fee_rate < pwallet->m_min_fee) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("txfee cannot be less than wallet min fee (%s)", pwallet->m_min_fee.ToString()));
     } else if (tx_fee_rate > max_tx_fee_rate) {
@@ -1250,8 +1251,12 @@ RPCHelpMan sendall()
                 coins_params.min_amount = 0;
                 for (const COutput& output : AvailableCoins(*pwallet, &coin_control, fee_rate, coins_params).All()) {
                     CHECK_NONFATAL(output.input_bytes > 0);
-                    if (send_max && fee_rate.GetFee(output.input_bytes) > output.txout.nValue) {
-                        continue;
+                    if (send_max) {
+                        // A coin has to be worth the fee it adds, at the wallet's fee rate and for what its own
+                        // age does not discount of the relay fee
+                        const CAmount relay_fee{GetMinRelayFee(pwallet->chain().relayMinFee(), pwallet->chain().relayCoinAgeFee(), output.input_bytes, {},
+                                                               GetCoinAgeCredit(output.txout.nValue, output.depth - WALLET_COIN_AGE_MARGIN))};
+                        if (std::max(fee_rate.GetFee(output.input_bytes), relay_fee) > output.txout.nValue) continue;
                     }
                     CTxIn input(output.outpoint.hash, output.outpoint.n, CScript(), CTxIn::SEQUENCE_FINAL);
                     rawTx.vin.push_back(input);
@@ -1261,7 +1266,35 @@ RPCHelpMan sendall()
 
             // estimate final size of tx
             const int64_t tx_size{CalculateMaximumSignedTxSize(CTransaction(rawTx), pwallet.get())};
-            const CAmount fee_from_size{fee_rate.GetFee(tx_size)};
+            CAmount fee_from_size{fee_rate.GetFee(tx_size)};
+            {
+                // Coins too young for fee_rate need more, and what the fee leaves for the outputs without an
+                // amount decides the discount
+                CAmount unassigned_value{total_input_value};
+                for (const CTxOut& out : rawTx.vout) unassigned_value -= out.nValue;
+                const auto relay_fee_paying = [&](CAmount fee) {
+                    CMutableTransaction relay_tx{rawTx};
+                    const CAmount remainder{std::max<CAmount>(unassigned_value - fee, 0)};
+                    const CAmount outputs_without_amount{static_cast<CAmount>(addresses_without_amount.size())};
+                    bool first{true};
+                    for (CTxOut& out : relay_tx.vout) {
+                        if (out.nValue != 0 || out.scriptPubKey.IsUnspendable()) continue;
+                        out.nValue = remainder / outputs_without_amount;
+                        if (std::exchange(first, false)) out.nValue += remainder % outputs_without_amount;
+                    }
+                    return pwallet->chain().relayMinFeeForTx(relay_tx, tx_size);
+                };
+                CAmount relay_fee{relay_fee_paying(fee_from_size)};
+                if (relay_fee > fee_from_size) {
+                    if (coin_control.m_feerate) {
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Fee rate (%s) is too low for the age of the selected coins, which need at least %s", coin_control.m_feerate->ToString(FeeEstimateMode::DUFF_B), CFeeRate(relay_fee, tx_size).ToString(FeeEstimateMode::DUFF_B)));
+                    }
+                    // A higher fee leaves less for those outputs, which can take a byte more out of the discount.
+                    // The fee only rises and ends at the undiscounted one at the latest.
+                    for (CAmount quote; (quote = relay_fee_paying(relay_fee)) > relay_fee;) relay_fee = quote;
+                    fee_from_size = relay_fee;
+                }
+            }
             const CAmount effective_value{total_input_value - fee_from_size};
 
             if (fee_from_size > pwallet->m_default_max_tx_fee) {
