@@ -1482,6 +1482,23 @@ static bool PeerHasHeader(CNodeState *state, const CBlockIndex *pindex) EXCLUSIV
     return false;
 }
 
+/**
+ * Whether a block the peer announced should become its best known block. A best known block
+ * on a chain found invalid since it was announced, e.g. by invalidateblock, has nothing left to
+ * download towards, so it gives way even to an announced block with less work. Headers past our
+ * last downloaded block are not marked when an ancestor fails, so their ancestry is checked
+ * against the failed blocks, as AcceptBlockHeader does.
+ */
+static bool ReplacesBestKnownBlock(const ChainstateManager& chainman, const CBlockIndex& announced, const CBlockIndex* best_known) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
+{
+    if (best_known == nullptr || announced.nChainWork >= best_known->nChainWork || !best_known->IsValid(BLOCK_VALID_TREE)) {
+        return true;
+    }
+    return std::ranges::any_of(chainman.m_failed_blocks, [&](const CBlockIndex* failed) {
+        return best_known->GetAncestor(failed->nHeight) == failed;
+    });
+}
+
 void PeerManagerImpl::ProcessBlockAvailability(NodeId nodeid)
 {
     CNodeState *state = State(nodeid);
@@ -1490,7 +1507,7 @@ void PeerManagerImpl::ProcessBlockAvailability(NodeId nodeid)
     if (!state->hashLastUnknownBlock.IsNull()) {
         const CBlockIndex* pindex = m_chainman.m_blockman.LookupBlockIndex(state->hashLastUnknownBlock);
         if (pindex && pindex->nChainWork > 0) {
-            if (state->pindexBestKnownBlock == nullptr || pindex->nChainWork >= state->pindexBestKnownBlock->nChainWork) {
+            if (ReplacesBestKnownBlock(m_chainman, *pindex, state->pindexBestKnownBlock)) {
                 state->pindexBestKnownBlock = pindex;
             }
             state->hashLastUnknownBlock.SetNull();
@@ -1507,8 +1524,7 @@ void PeerManagerImpl::UpdateBlockAvailability(NodeId nodeid, const uint256 &hash
 
     const CBlockIndex* pindex = m_chainman.m_blockman.LookupBlockIndex(hash);
     if (pindex && pindex->nChainWork > 0) {
-        // An actually better block was announced.
-        if (state->pindexBestKnownBlock == nullptr || pindex->nChainWork >= state->pindexBestKnownBlock->nChainWork) {
+        if (ReplacesBestKnownBlock(m_chainman, *pindex, state->pindexBestKnownBlock)) {
             state->pindexBestKnownBlock = pindex;
         }
     } else {

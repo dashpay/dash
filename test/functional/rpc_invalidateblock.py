@@ -6,6 +6,15 @@
 
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE_DESCRIPTOR
+from test_framework.blocktools import (
+    create_block,
+    create_coinbase,
+)
+from test_framework.messages import (
+    CBlockHeader,
+    msg_headers,
+)
+from test_framework.p2p import P2PDataStore
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
@@ -112,6 +121,36 @@ class InvalidateTest(BitcoinTestFramework):
         self.log.info("Verify that invalidating an unknown block throws an error")
         assert_raises_rpc_error(-5, "Block not found", self.nodes[1].invalidateblock, "00" * 32)
         assert_equal(self.nodes[1].getbestblockhash(), blocks[-1])
+
+        self.test_download_after_invalidating_more_work_chain()
+
+    def test_download_after_invalidating_more_work_chain(self):
+        self.log.info("Verify that a peer that announced an invalidated chain serves a replacement with less work")
+        node = self.nodes[0]
+        peer = node.add_p2p_connection(P2PDataStore())
+
+        def build_chain(tip_hash, count):
+            tip = node.getblock(tip_hash)
+            prev_hash, height, block_time = int(tip['hash'], 16), tip['height'] + 1, tip['time'] + 1
+            chain = []
+            for _ in range(count):
+                block = create_block(prev_hash, create_coinbase(height), block_time)
+                block.solve()
+                chain.append(block)
+                prev_hash, height, block_time = block.sha256, height + 1, block_time + 1
+            return chain
+
+        fork_hash = node.getbestblockhash()
+        invalidated = self.generate(node, 20, sync_fun=self.no_op)
+        # The peer's best known block is a header past our last block, which invalidateblock leaves unmarked
+        header_only = build_chain(invalidated[-1], 1)[0]
+        peer.send_and_ping(msg_headers([CBlockHeader(header_only)]))
+        node.invalidateblock(invalidated[0])
+        assert_equal(node.getbestblockhash(), fork_hash)
+        assert_equal(node.getblockheader(header_only.hash)['confirmations'], -1)
+
+        # More headers than a headers message direct-fetches, so only the regular block download can fetch them
+        peer.send_blocks_and_test(build_chain(fork_hash, 18), node)
 
 
 if __name__ == '__main__':
