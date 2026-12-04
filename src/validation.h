@@ -744,6 +744,8 @@ public:
     bool AddGenesisBlock(const CBlock& block, BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     void TryAddBlockIndexCandidate(CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    //! Dash: offer every block that could be a tip as a candidate, as startup does.
+    void RestoreBlockIndexCandidates() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     void PruneBlockIndexCandidates();
 
@@ -853,10 +855,22 @@ enum class SnapshotCompletionResult {
     // converge at the snapshot base block.
     EVO_STATE_MISMATCH,
 
-    // The background chainstate cannot compare the evo section yet, so the
-    // snapshot is neither validated nor rejected.
+    // The background chainstate lacks data it needs to rebuild the evo
+    // section, so the snapshot is neither validated nor rejected yet.
     EVO_DATA_UNAVAILABLE,
+
+    // This node's own data needed to validate the snapshot is unreadable or
+    // inconsistent. The snapshot is not rejected; the node stops.
+    EVO_LOCAL_FAILURE,
+
+    // Validating the snapshot hit an internal error. The snapshot is not
+    // rejected; the node stops.
+    EVO_INTERNAL_ERROR,
 };
+
+//! Why a node whose snapshot completion ended in EVO_LOCAL_FAILURE or
+//! EVO_INTERNAL_ERROR stops, and how it recovers.
+bilingual_str SnapshotCompletionStopMessage(SnapshotCompletionResult result, const std::string& reason);
 
 /**
  * Provides an interface for creating and interacting with one or two

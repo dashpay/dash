@@ -360,6 +360,9 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
         if (!FinishSnapshotEvoCleanup(chainman, snapshot_error)) {
             return {ChainstateLoadStatus::FAILURE, snapshot_error};
         }
+    } else if (snapshot_completion == SnapshotCompletionResult::EVO_LOCAL_FAILURE ||
+               snapshot_completion == SnapshotCompletionResult::EVO_INTERNAL_ERROR) {
+        return {ChainstateLoadStatus::FAILURE, SnapshotCompletionStopMessage(snapshot_completion, "see debug.log")};
     } else {
         // The UTXO hashing inside completion takes minutes and aborts with
         // STATS_FAILED when shutdown is requested mid-way. That says nothing
