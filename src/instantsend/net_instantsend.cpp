@@ -684,6 +684,7 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
     bool hasTxForLock = m_is_manager.HasTxForLock(islockHash);
 
     bool activateBestChain = false;
+    std::optional<BlockValidationState> stalled;
     for (const auto& p : conflicts) {
         const auto* pindex = p.first;
         ClearConflicting(p.second);
@@ -700,12 +701,18 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
             LogPrintf("NetInstantSend::%s -- resetting block %s\n", __func__, pindex2->GetBlockHash().ToString());
             LOCK(::cs_main);
             m_chainman.ActiveChainstate().ResetBlockFailureFlags(pindex2);
+        } else {
+            activateBestChain = true;
         }
         if (!invalidated) {
             LogPrintf("NetInstantSend::%s -- InvalidateBlock failed: %s\n", __func__, state.ToString());
-            return give_up(state);
+            if (!IsLocalEvoStateError(state)) return give_up(state);
+            // A stalled invalidation may still have moved the tip back, as the
+            // ones before it did, and a branch that keeps the stalled block can
+            // still be connected.
+            stalled = state;
+            break;
         }
-        if (hasTxForLock) activateBestChain = true;
     }
 
     if (activateBestChain) {
@@ -715,7 +722,7 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
             return give_up(state);
         }
     }
-    return true;
+    return stalled ? give_up(*stalled) : true;
 }
 
 void NetInstantSend::TruncateRecoveredSigsForInputs(const instantsend::InstantSendLock& islock)
