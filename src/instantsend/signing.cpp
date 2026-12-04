@@ -24,6 +24,7 @@
 #include <util/helpers.h>
 #include <validation.h>
 
+#include <algorithm>
 #include <ranges>
 
 // Forward declaration to break dependency over node/transaction.h
@@ -36,6 +37,19 @@ CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMe
 using node::GetTransaction;
 
 namespace instantsend {
+bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::CSigningManager& sigman,
+                            const Consensus::Params& params, const CTransaction& tx)
+{
+    if (!isman.IsInstantSendEnabled()) return false;
+    const uint256& txid{tx.GetHash()};
+    if (isman.IsLocked(txid) || isman.IsWaitingForTx(txid)) return true;
+    const auto llmq_type{params.llmqTypeDIP0024InstantSend};
+    if (llmq_type == Consensus::LLMQType::LLMQ_NONE || !HasLockInputs(tx)) return false;
+    return std::ranges::any_of(GetLockInputs(tx), [&](const COutPoint& outpoint) {
+        return sigman.HasRecoveredSig(llmq_type, GenInputLockRequestId(outpoint), txid);
+    });
+}
+
 InstantSendSigner::InstantSendSigner(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks,
                                      llmq::CInstantSendManager& isman, llmq::CSigningManager& sigman,
                                      llmq::CSigSharesManager& shareman, llmq::CQuorumManager& qman,
@@ -355,6 +369,77 @@ void InstantSendSigner::HandleNewInstantSendLockRecoveredSig(const llmq::CRecove
     m_isman.TryEmplacePendingLock(/*hash=*/::SerializeHash(*islock), /*id=*/-1, islock);
 }
 
+std::optional<CFeeRate> InstantSendSigner::GetLockFeeFloor() const
+{
+    // A locked transaction is never evicted from the mempool, so no more are locked there once
+    // they take up half of it. The rest are locked when they are mined. A mempool larger than
+    // the default does not raise the limit: the other nodes have to hold these transactions too.
+    const uint64_t max_pinned_usage{
+        static_cast<uint64_t>(std::min<int64_t>(m_mempool.m_max_size_bytes, DEFAULT_MAX_MEMPOOL_SIZE_MB * 1'000'000)) / 2};
+    LOCK(m_mempool.cs);
+    if (m_mempool.GetPinnedUsage() > max_pinned_usage) return std::nullopt;
+    return m_mempool.GetInstantSendMinFee();
+}
+
+static bool MeetsLockFee(const TxMempoolInfo& info, const CFeeRate& lock_fee)
+{
+    // The fee of an asset unlock is set by Platform, and the credit pool limit bounds how many there are
+    if (info.tx->IsPlatformTransfer()) return true;
+    return CFeeRate{info.fee + info.nFeeDelta, static_cast<uint32_t>(info.vsize)} >= lock_fee;
+}
+
+bool InstantSendSigner::PaysLockFee(const CTransaction& tx, const CFeeRate& lock_fee) const
+{
+    const TxMempoolInfo info{m_mempool.info(tx.GetHash())};
+    // A mined transaction takes up none of the mempool. One that already left it unmined, e.g.
+    // evicted before we got to it, must not be locked back into it.
+    if (!info.tx) return m_isman.IsMinedNonLocked(tx.GetHash());
+    return MeetsLockFee(info, lock_fee);
+}
+
+void InstantSendSigner::RecordSkippedLockFee(CAmount lock_fee)
+{
+    CAmount skipped{m_skipped_lock_fee.load()};
+    while (skipped < lock_fee && !m_skipped_lock_fee.compare_exchange_weak(skipped, lock_fee)) {
+    }
+}
+
+bool InstantSendSigner::LockFeeFloorFell()
+{
+    const CAmount lock_fee{GetLockFeeFloor().value_or(CFeeRate{MAX_MONEY}).GetFeePerK()};
+    const CAmount skipped{m_skipped_lock_fee.exchange(0)};
+    if (lock_fee < skipped) return true;
+    RecordSkippedLockFee(skipped);
+    return false;
+}
+
+void InstantSendSigner::RetryTxsPayingLockFee(const std::vector<CTransactionRef>& txs)
+{
+    const auto lock_fee{GetLockFeeFloor()};
+    if (!lock_fee) {
+        RecordSkippedLockFee(MAX_MONEY);
+        return;
+    }
+    std::vector<CTransactionRef> paying;
+    bool left_out{false};
+    {
+        LOCK(m_mempool.cs);
+        for (const auto& tx : txs) {
+            const TxMempoolInfo info{m_mempool.info(tx->GetHash())};
+            if (info.tx && MeetsLockFee(info, *lock_fee)) {
+                paying.push_back(tx);
+            } else {
+                left_out = true;
+            }
+        }
+    }
+    // Those still left out are offered again when the feerate falls further
+    if (left_out) RecordSkippedLockFee(lock_fee->GetFeePerK());
+    for (const auto& tx : paying) {
+        ProcessTx(*tx, false, Params().GetConsensus());
+    }
+}
+
 void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params)
 {
     if (!m_isman.IsInstantSendEnabled() || !m_mn_sync.IsBlockchainSynced()) {
@@ -383,6 +468,29 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
     // sign even if mempool IS signing is disabled. This allows a ChainLock to happen on this
     // block after we retroactively locked all transactions.
     if (!IsInstantSendMempoolSigningEnabled() && !fRetroactive) return;
+
+    // A mined transaction takes up none of the mempool and is always locked. One whose lock had
+    // to wait for its parent's is retried without fRetroactive.
+    const bool mined{!m_mempool.exists(tx.GetHash()) && m_isman.IsMinedNonLocked(tx.GetHash())};
+    if (!fRetroactive && !mined) {
+        const auto lock_fee{GetLockFeeFloor()};
+        // A transaction left out here is offered again once the feerate asked falls (see
+        // LockFeeFloorFell), so it need not be retried until then
+        if (!lock_fee) {
+            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: not signing, locked transactions take up half of the mempool\n",
+                     __func__, tx.GetHash().ToString());
+            RecordSkippedLockFee(MAX_MONEY);
+            m_isman.RemovePendingRetry(tx.GetHash());
+            return;
+        }
+        if (!PaysLockFee(tx, *lock_fee)) {
+            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: not signing, pays less than %s\n", __func__,
+                     tx.GetHash().ToString(), lock_fee->ToString());
+            RecordSkippedLockFee(lock_fee->GetFeePerK());
+            m_isman.RemovePendingRetry(tx.GetHash());
+            return;
+        }
+    }
 
     if (!TrySignInputLocks(tx, fRetroactive, params.llmqTypeDIP0024InstantSend, params)) {
         return;
