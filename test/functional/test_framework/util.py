@@ -426,6 +426,9 @@ def write_config(config_path, *, n, chain, extra_config="", disable_autoconnect=
         f.write("rpcservertimeout=99000\n")
         f.write("rpcdoccheck=1\n")
         f.write("fallbackfee=0.00001\n")
+        # Tests spend coins as soon as they have them, so they run without the coin age discount by
+        # default: every transaction is relayed at the rate the discount would otherwise lead to.
+        f.write("minrelaytxfee=0.00001\n")
         f.write("server=1\n")
         f.write("keypool=1\n")
         f.write("discover=0\n")

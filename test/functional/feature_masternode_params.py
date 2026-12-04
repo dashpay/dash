@@ -69,7 +69,7 @@ class MasternodeParamsTest(BitcoinTestFramework):
         # The stricter-relay-policy check only applies to chains with public masternodes; regtest
         # masternodes may use it to create mempool inconsistencies (feature_llmq_is_retroactive.py).
         self.log.info("Test that a stricter relay policy is allowed on regtest masternodes")
-        self.start_node(1, extra_args=[mn_arg, "-minrelaytxfee=0.001", "-datacarrier=0", "-limitancestorcount=5"])
+        self.start_node(1, extra_args=[mn_arg, "-minrelaytxfee=0.002", "-datacarrier=0", "-limitancestorcount=5"])
 
         self.log.info("Test that masternode parameter interaction is logged")
         # Stop the node first so we can check the startup logs
@@ -82,7 +82,7 @@ class MasternodeParamsTest(BitcoinTestFramework):
             self.stop_node(1)
 
         self.log.info("Test that a regular node may still use these settings")
-        self.start_node(1, extra_args=["-blocksonly", "-peerblockfilters=0", "-maxuploadtarget=500M", "-datacarrier=0", "-minrelaytxfee=0.001"])
+        self.start_node(1, extra_args=["-blocksonly", "-peerblockfilters=0", "-maxuploadtarget=500M", "-datacarrier=0", "-minrelaytxfee=0.002"])
 
 
 if __name__ == '__main__':

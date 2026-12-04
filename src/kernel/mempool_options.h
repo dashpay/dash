@@ -51,6 +51,8 @@ struct MemPoolOptions {
     CFeeRate incremental_relay_feerate{DEFAULT_INCREMENTAL_RELAY_FEE};
     /** A fee rate smaller than this is considered zero fee (for relaying, mining and transaction creation) */
     CFeeRate min_relay_feerate{DEFAULT_MIN_RELAY_TX_FEE};
+    /** The lowest fee rate coin age discounts min_relay_feerate to, see GetMinRelayFee() */
+    CFeeRate coin_age_relay_feerate{DEFAULT_COIN_AGE_RELAY_TX_FEE};
     CFeeRate dust_relay_feerate{DUST_RELAY_TX_FEE};
     /**
      * A data carrying output is an unspendable output containing data. The script

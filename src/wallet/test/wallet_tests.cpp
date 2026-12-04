@@ -68,7 +68,7 @@ extern RPCHelpMan addmultisigaddress();
 
 // Ensure that fee levels defined in the wallet are at least as high
 // as the default levels for node policy.
-static_assert(DEFAULT_TRANSACTION_MINFEE >= DEFAULT_MIN_RELAY_TX_FEE, "wallet minimum fee is smaller than default relay fee");
+static_assert(DEFAULT_TRANSACTION_MINFEE >= DEFAULT_COIN_AGE_RELAY_TX_FEE, "wallet minimum fee is smaller than default relay fee");
 
 BOOST_FIXTURE_TEST_SUITE(wallet_tests, WalletTestingSetup)
 

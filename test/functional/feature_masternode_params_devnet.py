@@ -25,7 +25,8 @@ class MasternodeParamsDevnetTest(BitcoinTestFramework):
                             "which would make it skip InstantSend signing. Remove or restore: ")
         for extra_args, flags in [
             (["-datacarrier=0"], "-datacarrier/-datacarriersize"),
-            (["-minrelaytxfee=0.001"], "-minrelaytxfee"),
+            (["-minrelaytxfee=0.002"], "-minrelaytxfee"),
+            (["-minrelaytxfee=0.001", "-agedcoinrelayfee=0.0001"], "-agedcoinrelayfee"),
             (["-incrementalrelayfee=0.001"], "-incrementalrelayfee"),
             (["-dustrelayfee=0.001", "-permitbaremultisig=0"], "-dustrelayfee, -permitbaremultisig"),
             (["-limitancestorcount=5", "-limitdescendantsize=50"], "-limitancestorcount, -limitdescendantsize"),
