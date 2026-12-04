@@ -186,7 +186,7 @@ struct CompressibleBlockHeader : CBlockHeader {
 
     void Compress(const std::vector<CompressibleBlockHeader>& previous_blocks, std::list<int32_t>& last_unique_versions);
 
-    void Uncompress(const std::vector<CBlockHeader>& previous_blocks, std::list<int32_t>& last_unique_versions);
+    void Uncompress(const std::vector<CBlockHeader>& previous_blocks, const std::vector<uint256>& previous_hashes, std::list<int32_t>& last_unique_versions);
 };
 
 class CBlock : public CBlockHeader

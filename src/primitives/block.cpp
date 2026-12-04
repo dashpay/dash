@@ -10,6 +10,8 @@
 #include <streams.h>
 #include <tinyformat.h>
 
+#include <cassert>
+
 uint256 CBlockHeader::GetHash() const
 {
     std::vector<unsigned char> vch(80);
@@ -92,8 +94,9 @@ void CompressibleBlockHeader::Compress(const std::vector<CompressibleBlockHeader
     }
 }
 
-void CompressibleBlockHeader::Uncompress(const std::vector<CBlockHeader>& previous_blocks, std::list<int32_t>& last_unique_versions)
+void CompressibleBlockHeader::Uncompress(const std::vector<CBlockHeader>& previous_blocks, const std::vector<uint256>& previous_hashes, std::list<int32_t>& last_unique_versions)
 {
+    assert(previous_hashes.size() == previous_blocks.size());
     if (previous_blocks.empty()) {
         // First block in chain is always uncompressed
         SaveVersionAsMostRecent(last_unique_versions, nVersion);
@@ -119,7 +122,7 @@ void CompressibleBlockHeader::Uncompress(const std::vector<CBlockHeader>& previo
 
     // Uncompress prev block hash
     if (bit_field.IsCompressed(CompressedHeaderBitField::Flag::PREV_BLOCK_HASH)) {
-        hashPrevBlock = last_block.GetHash();
+        hashPrevBlock = previous_hashes.back();
     }
 
     // Uncompress timestamp
