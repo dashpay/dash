@@ -143,6 +143,24 @@ static int CompareByLastPaid_GetHeight(const CDeterministicMN& dmn)
     return height;
 }
 
+static CDeterministicMNList::PayeeKey PayeeKeyOf(const CDeterministicMN& dmn)
+{
+    return {CompareByLastPaid_GetHeight(dmn), dmn.proTxHash};
+}
+
+void CDeterministicMNList::PayeeQueueInsert(const PayeeKey& key)
+{
+    const auto it = std::lower_bound(m_payee_queue.begin(), m_payee_queue.end(), key);
+    m_payee_queue = m_payee_queue.insert(it - m_payee_queue.begin(), key);
+}
+
+void CDeterministicMNList::PayeeQueueErase(const PayeeKey& key)
+{
+    const auto it = std::lower_bound(m_payee_queue.begin(), m_payee_queue.end(), key);
+    assert(it != m_payee_queue.end() && !(key < *it));
+    m_payee_queue = m_payee_queue.erase(it - m_payee_queue.begin());
+}
+
 static bool CompareByLastPaid(const CDeterministicMN& _a, const CDeterministicMN& _b)
 {
     int ah = CompareByLastPaid_GetHeight(_a);
@@ -187,13 +205,10 @@ CDeterministicMNCPtr CDeterministicMNList::GetMNPayee(gsl::not_null<const CBlock
         // We can proceed with classic MN payee selection
     }
 
-    ForEachMNShared(/*onlyValid=*/true, [&](const auto& dmn) {
-        if (best == nullptr || CompareByLastPaid(dmn.get(), best.get())) {
-            best = dmn;
-        }
-    });
-
-    return best;
+    if (m_payee_queue.empty()) {
+        return nullptr;
+    }
+    return GetMN(m_payee_queue.front().proTxHash);
 }
 
 std::vector<CDeterministicMNCPtr> CDeterministicMNList::GetProjectedMNPayees(gsl::not_null<const CBlockIndex* const> pindexPrev, int nCount) const
@@ -531,6 +546,9 @@ void CDeterministicMNList::AddMN(const CDeterministicMNCPtr& dmn, bool fBumpTota
     if (dmn->pdmnState->nConsecutivePayments > 0) {
         m_consecutively_paid = m_consecutively_paid.insert(dmn->proTxHash);
     }
+    if (!dmn->pdmnState->IsBanned()) {
+        PayeeQueueInsert(PayeeKeyOf(*dmn));
+    }
     InvalidateSMLCache();
     if (fBumpTotalCount) {
         // nTotalRegisteredCount acts more like a checkpoint, not as a limit,
@@ -608,6 +626,17 @@ void CDeterministicMNList::UpdateMN(const CDeterministicMN& oldDmn, const std::s
     }
 
     dmn->pdmnState = pdmnState;
+    const bool old_in_queue = !oldState->IsBanned();
+    const bool new_in_queue = !pdmnState->IsBanned();
+    if (old_in_queue != new_in_queue ||
+        (old_in_queue && CompareByLastPaid_GetHeight(oldDmn) != CompareByLastPaid_GetHeight(*dmn))) {
+        if (old_in_queue) {
+            PayeeQueueErase(PayeeKeyOf(oldDmn));
+        }
+        if (new_in_queue) {
+            PayeeQueueInsert(PayeeKeyOf(*dmn));
+        }
+    }
     if (oldState->confirmedHash.IsNull() != pdmnState->confirmedHash.IsNull()) {
         m_unconfirmed = pdmnState->confirmedHash.IsNull() ? m_unconfirmed.insert(dmn->proTxHash)
                                                           : m_unconfirmed.erase(dmn->proTxHash);
@@ -712,6 +741,9 @@ void CDeterministicMNList::RemoveMN(const uint256& proTxHash)
     m_unconfirmed = m_unconfirmed.erase(proTxHash);
     m_penalized = m_penalized.erase(proTxHash);
     m_consecutively_paid = m_consecutively_paid.erase(proTxHash);
+    if (!dmn->pdmnState->IsBanned()) {
+        PayeeQueueErase(PayeeKeyOf(*dmn));
+    }
     InvalidateSMLCache();
 }
 
