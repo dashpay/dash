@@ -3717,7 +3717,7 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
         } catch (const evo::LocalStateError& e) {
             rv = LocalEvoStateError(m_chainman, e, state);
         }
-        GetMainSignals().BlockChecked(blockConnecting, state);
+        GetMainSignals().BlockChecked(blockConnecting, pindexNew->GetBlockHash(), state);
         if (!rv) {
             // Other threads read the open transaction, so roll it back before evicting the
             // candidate or a concurrent lookup could cache it again.
@@ -5431,7 +5431,7 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
             ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, new_block, &hash);
         }
         if (!ret) {
-            GetMainSignals().BlockChecked(*block, state);
+            GetMainSignals().BlockChecked(*block, hash, state);
             LogError("%s: AcceptBlock FAILED (%s)\n", __func__, state.ToString());
             return false;
         }
