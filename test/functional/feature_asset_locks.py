@@ -256,6 +256,17 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
                 result_expected={'allowed': False, 'reject-reason' : 'max-fee-exceeded'})
         self.check_mempool_result(tx=asset_unlock_tx_zero_fee,
                 result_expected={'allowed': False, 'reject-reason' : 'bad-txns-assetunlock-fee-outofrange'})
+
+        self.log.info("An asset unlock has no inputs to earn a coin age discount with, and is relayed at the lowest rate anyway")
+        self.restart_node(1, extra_args=self.extra_args[1] + ["-minrelaytxfee=0.001"])
+        unlock_size = asset_unlock_tx.get_vsize()
+        for index, fee, result in ((106, unlock_size, {'allowed': True}),
+                                   (107, unlock_size - 1, {'allowed': False, 'reject-reason': 'min relay fee not met'})):
+            tx = self.create_assetunlock(index, COIN, pubkey, fee=fee)
+            mempool_result = self.nodes[1].testmempoolaccept([tx.serialize().hex()])[0]
+            assert_equal({key: mempool_result[key] for key in result}, result)
+        self.restart_node(1)
+        self.connect_nodes(1, 0)
         # not-verified is a correct error message when adding to mempool because Mempool knows nothing about CreditPool and indexes.
         # but the signature is invalid so far as we changed index without re-signing it by quorum
         self.check_mempool_result(tx=asset_unlock_tx_duplicate_index,

@@ -280,6 +280,13 @@ public:
     //! Relay current minimum fee (from -minrelaytxfee and -incrementalrelayfee settings).
     virtual CFeeRate relayMinFee() = 0;
 
+    //! Lowest fee rate coin age discounts relayMinFee() to.
+    virtual CFeeRate relayCoinAgeFee() = 0;
+
+    //! Lowest fee the transaction is relayed for at the given size, or at the size its signature operations
+    //! count for if that is larger, with the coin age its inputs had WALLET_COIN_AGE_MARGIN blocks ago.
+    virtual CAmount relayMinFeeForTx(const CMutableTransaction& tx, uint32_t tx_size) = 0;
+
     //! Relay incremental fee setting (-incrementalrelayfee), reflecting cost of relay.
     virtual CFeeRate relayIncrementalFee() = 0;
 
