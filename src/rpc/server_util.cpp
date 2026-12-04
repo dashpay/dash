@@ -134,8 +134,7 @@ void EnsureEvoHistoryAvailable(const ChainstateManager& chainman, std::string_vi
 {
     LOCK(::cs_main);
     if (!chainman.IsSnapshotActiveAndUnvalidated()) return;
-    const CBlockIndex* base{CHECK_NONFATAL(chainman.m_blockman.LookupBlockIndex(*CHECK_NONFATAL(chainman.SnapshotBlockhash())))};
-    if (height && *height > base->nHeight) return;
+    if (height && *height > *CHECK_NONFATAL(chainman.GetSnapshotBaseHeight())) return;
     throw JSONRPCError(RPC_MISC_ERROR,
                        strprintf("%s is unavailable until assumeutxo background validation completes", what));
 }

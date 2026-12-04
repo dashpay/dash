@@ -44,7 +44,7 @@ struct RPCFuzzTestingSetup : public TestingSetup {
     RPCFuzzTestingSetup(const ChainType chain_type, const std::vector<const char*>& extra_args) : TestingSetup{chain_type, extra_args}
     {
         m_node.govman = std::make_unique<CGovernanceManager>(m_args.GetDataDirNet(), *m_node.mn_metaman,
-                                                             *m_node.chainman, *m_node.sbman, *m_node.chainman->ActiveEvo().dmnman,
+                                                             *m_node.chainman, *m_node.sbman,
                                                              *m_node.mn_sync, /*collateral=*/nullptr);
     }
 
@@ -98,6 +98,7 @@ const std::vector<std::string> RPC_COMMANDS_NOT_SAFE_FOR_FUZZING{
     "gobject submit", // changes governance state
     "importmempool", // avoid reading from disk
     "importwallet", // avoid reading from disk
+    "loadtxoutset",   // avoid reading from disk
     "loadwallet",   // avoid reading from disk
     "masternode", // may dispatch to masternode connect
     "masternode connect",   // avoid network activity / DNS lookups
@@ -164,6 +165,7 @@ const std::vector<std::string> RPC_COMMANDS_SAFE_FOR_FUZZING{
     "getblocktemplate",
     "getchainlockbyheight",
     "getchaintips",
+    "getchainstates",
     "getchaintxstats",
     "getcoinjoininfo",
     "getconnectioncount",

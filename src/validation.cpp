@@ -26,6 +26,7 @@
 #include <cuckoocache.h>
 #include <flatfile.h>
 #include <hash.h>
+#include <kernel/chain.h>
 #include <kernel/chainparams.h>
 #include <kernel/coinstats.h>
 #include <kernel/disconnected_transactions.h>
@@ -92,6 +93,9 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 using kernel::CCoinsStats;
@@ -1749,6 +1753,13 @@ PackageMempoolAcceptResult ProcessNewPackage(Chainstate& active_chainstate, CTxM
                                              const Package& package, bool test_accept)
 {
     AssertLockHeld(cs_main);
+    // Only the active chainstate holds the mempool, and after a snapshot
+    // rejection none does.
+    if (active_chainstate.GetMempool() != &pool) {
+        PackageValidationState state;
+        state.Invalid(PackageValidationResult::PCKG_MEMPOOL_ERROR, "no-mempool");
+        return PackageMempoolAcceptResult(state, {});
+    }
     assert(!package.empty());
     assert(std::all_of(package.cbegin(), package.cend(), [](const auto& tx){return tx != nullptr;}));
 
@@ -3152,11 +3163,14 @@ bool Chainstate::FlushStateToDisk(
             if (nManualPruneHeight > 0) {
                 LOG_TIME_MILLIS_WITH_CATEGORY("find files to prune (manual)", BCLog::BENCHMARK);
 
-                m_blockman.FindFilesToPruneManual(setFilesToPrune, std::min(last_prune, nManualPruneHeight), m_chain.Height());
+                m_blockman.FindFilesToPruneManual(
+                    setFilesToPrune,
+                    std::min(last_prune, nManualPruneHeight),
+                    *this, m_chainman);
             } else {
                 LOG_TIME_MILLIS_WITH_CATEGORY("find files to prune", BCLog::BENCHMARK);
 
-                m_blockman.FindFilesToPrune(setFilesToPrune, m_chainman.GetParams().PruneAfterHeight(), m_chain.Height(), last_prune, m_chainman.IsInitialBlockDownload(), m_chainman.m_best_header->nHeight);
+                m_blockman.FindFilesToPrune(setFilesToPrune, last_prune, *this, m_chainman);
                 m_blockman.m_check_for_pruning = false;
             }
             if (!setFilesToPrune.empty()) {
@@ -3200,7 +3214,7 @@ bool Chainstate::FlushStateToDisk(
                 // First make sure all block and undo data is flushed to disk.
                 // TODO: Handle return error, or add detailed comment why it is
                 // safe to not return an error upon failure.
-                if (!m_blockman.FlushBlockFile()) {
+                if (!m_blockman.FlushChainstateBlockFile(m_chain.Height())) {
                     LogPrintLevel(BCLog::VALIDATION, BCLog::Level::Warning, "%s: Failed to flush block file.\n", __func__);
                 }
             }
@@ -3258,9 +3272,8 @@ bool Chainstate::FlushStateToDisk(
                    (bool)fFlushForPrune);
         }
     }
-    if (full_flush_completed && this == &m_chainman.ActiveChainstate()) {
-        // TODO(assumeutxo): upstream tags this notification with ChainstateRole instead of suppressing; adopt when backporting index/wallet assumeutxo support.
-        GetMainSignals().ChainStateFlushed(GetLocator(m_last_flushed_block));
+    if (full_flush_completed) {
+        GetMainSignals().ChainStateFlushed(this->GetRole(), GetLocator(m_last_flushed_block));
     }
     } catch (const std::runtime_error& e) {
         return FatalError(m_chainman.GetNotifications(), state, std::string("System error while flushing: ") + e.what());
@@ -3377,6 +3390,51 @@ static bool LocalEvoStateError(ChainstateManager& chainman, const evo::LocalStat
     return state.LocalEvoStateError(LocalEvoStateResult::UNAVAILABLE, "evo-local-unavailable");
 }
 
+const Chainstate::EvoStall* Chainstate::FindEvoStall(const CBlockIndex* pindex) const
+{
+    AssertLockHeld(::cs_main);
+    // A block found invalid, or conflicting with a ChainLock, since is out of
+    // reach whatever the state it waited for.
+    if (pindex->nStatus & (BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK)) return nullptr;
+    const auto it{m_evo_stalls.find(pindex)};
+    return it != m_evo_stalls.end() ? &it->second : nullptr;
+}
+
+void Chainstate::ForgetObsoleteEvoStalls()
+{
+    AssertLockHeld(::cs_main);
+    std::erase_if(m_evo_stalls,
+                  [&](const auto& entry) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return !FindEvoStall(entry.first); });
+}
+
+bool Chainstate::RefuseStalledBlock(const CBlockIndex* pindex, BlockValidationState& state) const
+{
+    AssertLockHeld(::cs_main);
+    const EvoStall* stall{FindEvoStall(pindex)};
+    if (!stall) return false;
+    state.LocalEvoStateError(stall->result, stall->reject_reason);
+    return true;
+}
+
+void Chainstate::RecordEvoStall(const CBlockIndex* pindex, const BlockValidationState& state)
+{
+    AssertLockHeld(::cs_main);
+    if (!IsLocalEvoStateError(state)) return;
+    ++m_evo_stalls_recorded;
+    ForgetObsoleteEvoStalls();
+    m_evo_stalls.insert_or_assign(pindex, EvoStall{state.GetLocalEvoStateResult(), state.GetRejectReason()});
+    if (m_evo_stalls.size() > MANY_EVO_STALLS && !std::exchange(m_many_evo_stalls_warned, true)) {
+        LogPrintf("WARNING: %s has stalled on more than %d blocks\n", ToString(), MANY_EVO_STALLS);
+    }
+    // Without a snapshot, only pruning removes the block data Evo state is
+    // derived from.
+    const bool pruned{m_blockman.m_have_pruned && !m_chainman.IsSnapshotActive() &&
+                      state.GetLocalEvoStateResult() == LocalEvoStateResult::UNAVAILABLE};
+    LogPrintf("ERROR: %s stalled at block %s (height %d), %s; it will not retry this block before restart%s\n",
+              ToString(), pindex->GetBlockHash().ToString(), pindex->nHeight, state.GetRejectReason(),
+              pruned ? " (block data was pruned; restart with -reindex)" : "");
+}
+
 /** Disconnect m_chain's tip.
   * After calling, the mempool will be in an inconsistent state, with
   * transactions from disconnected blocks being added to disconnectpool.  You
@@ -3397,6 +3455,7 @@ bool Chainstate::DisconnectTip(BlockValidationState& state, DisconnectedBlockTra
     CBlockIndex *pindexDelete = m_chain.Tip();
     assert(pindexDelete);
     assert(pindexDelete->pprev);
+    if (RefuseStalledBlock(pindexDelete, state)) return false;
     // Read block from disk.
     std::shared_ptr<CBlock> pblock = std::make_shared<CBlock>();
     CBlock& block = *pblock;
@@ -3419,7 +3478,9 @@ bool Chainstate::DisconnectTip(BlockValidationState& state, DisconnectedBlockTra
         assert(flushed);
         dbTx->Commit();
     } catch (const evo::LocalStateError& e) {
-        return LocalEvoStateError(m_chainman, e, state);
+        LocalEvoStateError(m_chainman, e, state);
+        RecordEvoStall(pindexDelete, state);
+        return false;
     }
     LogPrint(BCLog::BENCHMARK, "- Disconnect block: %.2fms\n",
              Ticks<MillisecondsDouble>(SteadyClock::now() - time_start));
@@ -3524,6 +3585,7 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
     if (m_mempool) AssertLockHeld(m_mempool->cs);
 
     assert(pindexNew->pprev == m_chain.Tip());
+    if (RefuseStalledBlock(pindexNew, state)) return false;
     // Read block from disk.
     const auto time_1{SteadyClock::now()};
     std::shared_ptr<const CBlock> pthisBlock;
@@ -3563,6 +3625,7 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
             m_special_tx.DiscardDeterministicMNBlock(pindexNew->GetBlockHash());
             if (state.IsInvalid())
                 InvalidBlockFound(pindexNew, state);
+            RecordEvoStall(pindexNew, state);
             LogError("%s: ConnectBlock %s failed, %s\n", __func__, pindexNew->GetBlockHash().ToString(), state.ToString());
             return false;
         }
@@ -3647,26 +3710,74 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
  * Return the tip of the chain with the most work in it, that isn't
  * known to be invalid (it's however far from certain to be valid).
  */
-CBlockIndex* Chainstate::FindMostWorkChain()
+Chainstate::MostWorkChain Chainstate::FindMostWorkChain()
 {
     AssertLockHeld(::cs_main);
+    MostWorkChain result;
+    ForgetObsoleteEvoStalls();
+    // A stalled block in the chain could not be disconnected; one outside it
+    // could not be connected.
+    std::vector<const CBlockIndex*> chain_stalls;
+    std::unordered_map<const CBlockIndex*, const CBlockIndex*> stalled_ancestor;
+    for (const auto& [block, _] : m_evo_stalls) {
+        if (m_chain.Contains(block)) {
+            chain_stalls.push_back(block);
+        } else {
+            stalled_ancestor.emplace(block, block);
+        }
+    }
+    const auto stall_obstructing{[&](const CBlockIndex* candidate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        for (const CBlockIndex* stall : chain_stalls) {
+            if (candidate->GetAncestor(stall->nHeight) != stall) return stall;
+        }
+        const CBlockIndex* obstruction{nullptr};
+        if (stalled_ancestor.empty()) return obstruction;
+        std::vector<const CBlockIndex*> path;
+        for (const CBlockIndex* block{candidate}; block && !m_chain.Contains(block); block = block->pprev) {
+            if (const auto it{stalled_ancestor.find(block)}; it != stalled_ancestor.end()) {
+                obstruction = it->second;
+                break;
+            }
+            path.push_back(block);
+        }
+        for (const CBlockIndex* block : path) stalled_ancestor.emplace(block, obstruction);
+        return obstruction;
+    }};
+    std::unordered_set<const CBlockIndex*> reach_usable_blocks;
+    const auto reaches_unusable_block{[&](const CBlockIndex* candidate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        std::vector<const CBlockIndex*> path;
+        for (const CBlockIndex* block{candidate}; block && !m_chain.Contains(block) && !reach_usable_blocks.contains(block);
+             block = block->pprev) {
+            if (block->nStatus & (BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK) || !(block->nStatus & BLOCK_HAVE_DATA)) {
+                return true;
+            }
+            path.push_back(block);
+        }
+        reach_usable_blocks.insert(path.begin(), path.end());
+        return false;
+    }};
     do {
         CBlockIndex *pindexNew = nullptr;
 
-        // Find the best candidate header.
-        {
-            std::set<CBlockIndex*, CBlockIndexWorkComparator>::reverse_iterator it = setBlockIndexCandidates.rbegin();
-            if (it == setBlockIndexCandidates.rend())
-                return nullptr;
-            pindexNew = *it;
+        // Find the best candidate header. Candidates a local Evo stall keeps
+        // out of reach stay candidates for when the stall ends, unless their
+        // chain is unusable anyway: the walk below removes those.
+        for (auto it{setBlockIndexCandidates.rbegin()}; it != setBlockIndexCandidates.rend(); ++it) {
+            const CBlockIndex* obstruction{stall_obstructing(*it)};
+            if (obstruction == nullptr || reaches_unusable_block(*it)) {
+                pindexNew = *it;
+                break;
+            }
+            if (result.stall_obstruction == nullptr) result.stall_obstruction = obstruction;
         }
+        if (pindexNew == nullptr) return result;
 
         // Check whether all blocks on the path between the currently active chain and the candidate are valid.
         // Just going until the active chain is an optimization, as we know all blocks in it are valid already.
         CBlockIndex *pindexTest = pindexNew;
         bool fInvalidAncestor = false;
         while (pindexTest && !m_chain.Contains(pindexTest)) {
-            assert(pindexTest->HaveTxsDownloaded() || pindexTest->nHeight == 0);
+            assert(pindexTest->HaveNumChainTxs() || pindexTest->nHeight == 0);
 
             // Pruned nodes may have entries in setBlockIndexCandidates for
             // which block files have been deleted.  Remove those as candidates
@@ -3694,8 +3805,11 @@ CBlockIndex* Chainstate::FindMostWorkChain()
                         // If we're missing data, then add back to m_blocks_unlinked,
                         // so that if the block arrives in the future we can try adding
                         // to setBlockIndexCandidates again.
-                        m_blockman.m_blocks_unlinked.insert(
-                            std::make_pair(pindexFailed->pprev, pindexFailed));
+                        const auto [first, last]{m_blockman.m_blocks_unlinked.equal_range(pindexFailed->pprev)};
+                        if (std::none_of(first, last, [&](const auto& entry) { return entry.second == pindexFailed; })) {
+                            m_blockman.m_blocks_unlinked.insert(
+                                std::make_pair(pindexFailed->pprev, pindexFailed));
+                        }
                     }
                     setBlockIndexCandidates.erase(pindexFailed);
                     pindexFailed = pindexFailed->pprev;
@@ -3706,8 +3820,10 @@ CBlockIndex* Chainstate::FindMostWorkChain()
             }
             pindexTest = pindexTest->pprev;
         }
-        if (!fInvalidAncestor)
-            return pindexNew;
+        if (!fInvalidAncestor) {
+            result.candidate = pindexNew;
+            return result;
+        }
     } while(true);
 }
 
@@ -3742,14 +3858,19 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
     DisconnectedBlockTransactions disconnectpool{MAX_DISCONNECTED_TX_POOL_BYTES};
     while (m_chain.Tip() && m_chain.Tip() != pindexFork) {
         if (!DisconnectTip(state, &disconnectpool)) {
-            // This is likely a fatal error, but keep the mempool consistent,
-            // just in case. Only remove from the mempool in this case.
-            MaybeUpdateMempoolForReorg(disconnectpool, false);
+            // A local Evo state stall leaves this chainstate running where it
+            // is, so the disconnected transactions go back to the mempool.
+            // Anything else is likely a fatal error, but keep the mempool
+            // consistent, just in case: only remove from it then.
+            MaybeUpdateMempoolForReorg(disconnectpool, IsLocalEvoStateError(state));
 
-            // If we're unable to disconnect a block during normal operation,
-            // then that is a failure of our local system -- we should abort
-            // rather than stay on a less work chain.
-            FatalError(m_chainman.GetNotifications(), state, "Failed to disconnect block; see debug.log for details");
+            // Unless the chainstate stalled, we're unable to disconnect a block
+            // during normal operation, which is a failure of our local system
+            // -- we should abort rather than stay on a less work chain. A stall,
+            // or a block that could not be read, has set its own error.
+            if (!state.IsError()) {
+                FatalError(m_chainman.GetNotifications(), state, "Failed to disconnect block; see debug.log for details");
+            }
             return false;
         }
         fBlocksDisconnected = true;
@@ -3785,10 +3906,13 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
                     fContinue = false;
                     break;
                 } else {
-                    // A system error occurred (disk space, database error, ...).
+                    // A system error occurred (disk space, database error, ...),
+                    // or this chainstate stalled on its own Evo state.
                     // Make the mempool consistent with the current tip, just in case
-                    // any observers try to use it before shutdown.
-                    MaybeUpdateMempoolForReorg(disconnectpool, false);
+                    // any observers try to use it before shutdown. A stalled
+                    // chainstate keeps running, so it takes the disconnected
+                    // transactions back.
+                    MaybeUpdateMempoolForReorg(disconnectpool, IsLocalEvoStateError(state));
                     return false;
                 }
             } else {
@@ -3880,6 +4004,8 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
 
     CBlockIndex *pindexMostWork = nullptr;
     CBlockIndex *pindexNewTip = nullptr;
+    bool exited_ibd{false};
+    bool stalled{false};
     do {
         // Block until the validation queue drains. This should largely
         // never happen in normal operation, however may happen during
@@ -3893,27 +4019,54 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
             LOCK(cs_main);
             // Lock transaction pool for at least as long as it takes for connectTrace to be consumed
             LOCK(MempoolMutex());
+            const bool was_in_ibd = m_chainman.IsInitialBlockDownload();
             CBlockIndex* starting_tip = m_chain.Tip();
             bool blocks_connected = false;
+            const uint64_t stalls_recorded_at_start{m_evo_stalls_recorded};
             do {
                 // We absolutely may not unlock cs_main until we've made forward progress
                 // (with the exception of shutdown due to hardware issues, low disk space, etc).
                 ConnectTrace connectTrace; // Destructed before cs_main is unlocked
 
+                const CBlockIndex* stall_obstruction{nullptr};
                 if (pindexMostWork == nullptr) {
-                    pindexMostWork = FindMostWorkChain();
+                    const MostWorkChain most_work{FindMostWorkChain()};
+                    pindexMostWork = most_work.candidate;
+                    stall_obstruction = most_work.stall_obstruction;
                 }
 
                 // Whether we have anything to do at all.
                 if (pindexMostWork == nullptr || pindexMostWork == m_chain.Tip()) {
+                    // Only a local Evo stall keeps a better candidate out of reach.
+                    stalled = stall_obstruction && RefuseStalledBlock(stall_obstruction, state);
                     break;
                 }
 
                 bool fInvalidFound = false;
                 std::shared_ptr<const CBlock> nullBlockPtr;
+                const uint64_t stalls_recorded_before{m_evo_stalls_recorded};
+                // BlockConnected signals must be sent for the original role;
+                // in case snapshot validation is completed during ActivateBestChainStep, the
+                // result of GetRole() changes from BACKGROUND to NORMAL.
+                const ChainstateRole chainstate_role{this->GetRole()};
                 if (!ActivateBestChainStep(state, pindexMostWork, pblock && pblock->GetHash() == pindexMostWork->GetBlockHash() ? pblock : nullBlockPtr, fInvalidFound, connectTrace)) {
-                    // A system error occurred
-                    return false;
+                    // A system error occurred, or this chainstate stalled on
+                    // its own Evo state. A stall still announces the blocks
+                    // this step connected before it stops.
+                    if (!IsLocalEvoStateError(state)) return false;
+                    // A stall can leave the chain rewound below the candidates
+                    // it passed, which the block index must then list again.
+                    if (starting_tip && CBlockIndexWorkComparator()(m_chain.Tip(), starting_tip)) {
+                        RestoreBlockIndexCandidates();
+                    }
+                    // A newly recorded stall is passed over when selecting
+                    // again: connect the best chain still in reach, normally
+                    // the one this started on, before cs_main is released.
+                    stalled = m_evo_stalls_recorded == stalls_recorded_before;
+                    if (!stalled) {
+                        state = BlockValidationState();
+                        pindexMostWork = nullptr;
+                    }
                 }
                 blocks_connected = true;
 
@@ -3923,11 +4076,9 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
                 }
                 pindexNewTip = m_chain.Tip();
 
-                if (this == &m_chainman.ActiveChainstate()) {
-                    for (const PerBlockConnectTrace& trace : connectTrace.GetBlocksConnected()) {
-                        assert(trace.pblock && trace.pindex);
-                        GetMainSignals().BlockConnected(trace.pblock, trace.pindex);
-                    }
+                for (const PerBlockConnectTrace& trace : connectTrace.GetBlocksConnected()) {
+                    assert(trace.pblock && trace.pindex);
+                    GetMainSignals().BlockConnected(chainstate_role, trace.pblock, trace.pindex);
                 }
 
                 // This will have been toggled in
@@ -3935,36 +4086,72 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
                 // if at all, so we should catch it here.
                 //
                 // Break this do-while to ensure we don't advance past the base snapshot.
-                if (m_disabled) {
+                if (m_disabled || stalled) {
                     break;
                 }
             } while (!m_chain.Tip() || (starting_tip && CBlockIndexWorkComparator()(m_chain.Tip(), starting_tip)));
-            if (!blocks_connected) return true;
+            if (m_evo_stalls_recorded != stalls_recorded_at_start) {
+                // A stall that rewound the chain moved the masternode list tip
+                // back along with the mempool. A chain that returns to where it
+                // started sends no tip notification to move it forward again.
+                if (m_mempool && m_chain.Tip()) m_special_tx.UpdatedMNListTip(m_chain.Tip());
+                // Whether a stall still keeps a better candidate out of reach
+                // is for the next selection to tell.
+                pindexMostWork = nullptr;
+            }
+            if (!blocks_connected) return !stalled;
 
             const CBlockIndex* pindexFork = m_chain.FindFork(starting_tip);
-            bool fInitialDownload = m_chainman.IsInitialBlockDownload();
+            // A stall can leave the chain only rewound. Announce that the way
+            // InvalidateBlock does.
+            if (pindexFork == pindexNewTip && pindexNewTip != starting_tip) pindexFork = nullptr;
+            bool still_in_ibd = m_chainman.IsInitialBlockDownload();
+
+            if (was_in_ibd && !still_in_ibd) {
+                // Active chainstate has exited IBD.
+                exited_ibd = true;
+            }
 
             // Notify external listeners about the new tip.
             // Enqueue while holding cs_main to ensure that UpdatedBlockTip is called in the order in which blocks are connected
             if (this == &m_chainman.ActiveChainstate() && pindexFork != pindexNewTip) {
                 // Notify ValidationInterface subscribers
-                GetMainSignals().SynchronousUpdatedBlockTip(pindexNewTip, pindexFork, fInitialDownload);
-                GetMainSignals().UpdatedBlockTip(pindexNewTip, pindexFork, fInitialDownload);
+                GetMainSignals().SynchronousUpdatedBlockTip(pindexNewTip, pindexFork, still_in_ibd);
+                GetMainSignals().UpdatedBlockTip(pindexNewTip, pindexFork, still_in_ibd);
 
                 // Always notify the UI if a new block tip was connected
-                if (kernel::IsInterrupted(m_chainman.GetNotifications().blockTip(GetSynchronizationState(fInitialDownload), *pindexNewTip))) {
+                if (kernel::IsInterrupted(m_chainman.GetNotifications().blockTip(GetSynchronizationState(still_in_ibd), *pindexNewTip))) {
                     // Just breaking and returning success for now. This could
                     // be changed to bubble up the kernel::Interrupted value to
                     // the caller so the caller could distinguish between
                     // completed and interrupted operations.
+                    if (stalled) return false;
                     break;
                 }
             }
         }
+        if (stalled) return false;
         // When we reach this point, we switched to a new tip (stored in pindexNewTip).
+
+        if (exited_ibd) {
+            // If a background chainstate is in use, we may need to rebalance our
+            // allocation of caches once a chainstate exits initial block download.
+            LOCK(::cs_main);
+            m_chainman.MaybeRebalanceCaches();
+        }
 
         if (WITH_LOCK(::cs_main, return m_disabled)) {
             // Background chainstate has reached the snapshot base block, so exit.
+
+            // Restart indexes to resume indexing for all blocks unique to the snapshot
+            // chain. This resumes indexing "in order" from where the indexing on the
+            // background validation chain left off.
+            //
+            // This cannot be done while holding cs_main (within
+            // MaybeCompleteSnapshotValidation) or a cs_main deadlock will occur.
+            if (m_chainman.restart_indexes) {
+                m_chainman.restart_indexes();
+            }
             break;
         }
 
@@ -4011,7 +4198,7 @@ bool Chainstate::PreciousBlock(BlockValidationState& state, CBlockIndex* pindex)
             // call preciousblock 2**31-1 times on the same set of tips...
             m_chainman.nBlockReverseSequenceId--;
         }
-        if (pindex->IsValid(BLOCK_VALID_TRANSACTIONS) && !(pindex->nStatus & BLOCK_CONFLICT_CHAINLOCK) && pindex->HaveTxsDownloaded()) {
+        if (pindex->IsValid(BLOCK_VALID_TRANSACTIONS) && !(pindex->nStatus & BLOCK_CONFLICT_CHAINLOCK) && pindex->HaveNumChainTxs()) {
             setBlockIndexCandidates.insert(pindex);
             PruneBlockIndexCandidates();
         }
@@ -4031,6 +4218,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
 
     CBlockIndex* to_mark_failed = pindex;
     bool pindex_was_in_chain = false;
+    bool stalled{false};
     int disconnected = 0;
 
     // We do not allow ActivateBestChain() to run while InvalidateBlock() is
@@ -4049,6 +4237,14 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
 
     {
         LOCK(cs_main);
+        // A block this chainstate already failed to disconnect is still in the
+        // way. Refuse before disconnecting the blocks above it once more.
+        for (const auto& [stalled_block, _] : m_evo_stalls) {
+            if (m_chain.Contains(stalled_block) && stalled_block->GetAncestor(pindex->nHeight) == pindex &&
+                RefuseStalledBlock(stalled_block, state)) {
+                return false;
+            }
+        }
         for (auto& entry : m_blockman.m_block_index) {
             CBlockIndex* candidate = &entry.second;
             // We don't need to put anything in our active chain into the
@@ -4060,7 +4256,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
                     !CBlockIndexWorkComparator()(candidate, pindex->pprev) &&
                     candidate->IsValid(BLOCK_VALID_TRANSACTIONS) &&
                     !(candidate->nStatus & BLOCK_CONFLICT_CHAINLOCK) &&
-                    candidate->HaveTxsDownloaded()) {
+                    candidate->HaveNumChainTxs()) {
                 candidate_blocks_by_work.insert(std::make_pair(candidate->nChainWork, candidate));
             }
         }
@@ -4081,6 +4277,8 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         pindex_was_in_chain = true;
         CBlockIndex *invalid_walk_tip = m_chain.Tip();
         const CBlockIndex* pindexOldTip = m_chain.Tip();
+        CBlockIndex* const best_header{m_chainman.m_best_header};
+        CBlockIndex* const best_invalid{m_chainman.m_best_invalid};
 
         if (pindex == m_chainman.m_best_header) {
             m_chainman.m_best_invalid = m_chainman.m_best_header;
@@ -4097,7 +4295,16 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         // and we're not doing a very deep invalidation (in which case
         // keeping the mempool up to date is probably futile anyway).
         MaybeUpdateMempoolForReorg(disconnectpool, /* fAddToMempool = */ (++disconnected <= 10) && ret);
-        if (!ret) return false;
+        if (!ret) {
+            if (!IsLocalEvoStateError(state)) return false;
+            // A stalled chainstate stays where it got to: pindex is still in
+            // the chain, and the blocks already disconnected are finished and
+            // announced below.
+            m_chainman.m_best_header = best_header;
+            m_chainman.m_best_invalid = best_invalid;
+            stalled = true;
+            break;
+        }
         assert(invalid_walk_tip->pprev == m_chain.Tip());
 
         if (pindexOldTip == m_chainman.m_best_header) {
@@ -4160,7 +4367,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         // Loop back over all block index entries and add any missing entries
         // to setBlockIndexCandidates.
         for (auto& [_, block_index] : m_blockman.m_block_index) {
-            if (block_index.IsValid(BLOCK_VALID_TRANSACTIONS) && !(block_index.nStatus & BLOCK_CONFLICT_CHAINLOCK) && block_index.HaveTxsDownloaded() && !setBlockIndexCandidates.value_comp()(&block_index, m_chain.Tip())) {
+            if (block_index.IsValid(BLOCK_VALID_TRANSACTIONS) && !(block_index.nStatus & BLOCK_CONFLICT_CHAINLOCK) && block_index.HaveNumChainTxs() && !setBlockIndexCandidates.value_comp()(&block_index, m_chain.Tip())) {
                 setBlockIndexCandidates.insert(&block_index);
             }
         }
@@ -4183,7 +4390,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         // changes.
         (void)m_chainman.GetNotifications().blockTip(GetSynchronizationState(m_chainman.IsInitialBlockDownload()), *to_mark_failed->pprev);
     }
-    return true;
+    return !stalled;
 }
 
 void Chainstate::EnforceBlock(BlockValidationState& state, const CBlockIndex *pindex)
@@ -4204,6 +4411,10 @@ void Chainstate::EnforceBlock(BlockValidationState& state, const CBlockIndex *pi
             }
             if (!MarkConflictingBlock(state, jt->second)) {
                 LogPrintf("Chainstate::%s -- MarkConflictingBlock failed: %s\n", __func__, state.ToString());
+                // A stall leaves the chainstate where it is; the next ChainLock
+                // enforcement tries again. A node that could not read a block
+                // is shutting down.
+                if (IsLocalEvoStateError(state) || m_chainman.m_interrupt) return;
                 // This should not have happened and we are in a state were it's not safe to continue anymore
                 assert(false);
             }
@@ -4225,7 +4436,9 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
     // We first disconnect backwards and then mark the blocks as conflicting.
 
     bool pindex_was_in_chain = false;
+    bool stalled{false};
     CBlockIndex *conflicting_walk_tip = m_chain.Tip();
+    CBlockIndex* const best_header{m_chainman.m_best_header};
 
     if (pindex == m_chainman.m_best_header) {
         m_chainman.m_best_header = m_chainman.m_best_header->pprev;
@@ -4240,6 +4453,16 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
         // ActivateBestChain considers blocks already in m_chain
         // unconditionally valid already, so force disconnect away from it.
         if (!DisconnectTip(state, &disconnectpool)) {
+            // A stalled chainstate stays where it got to: the blocks already
+            // disconnected are marked and announced below.
+            if (IsLocalEvoStateError(state)) {
+                if (pindexOldTip != conflicting_walk_tip) {
+                    stalled = true;
+                    break;
+                }
+                // Nothing moved: pindex is still the tip.
+                m_chainman.m_best_header = best_header;
+            }
             // It's probably hopeless to try to make the mempool consistent
             // here if DisconnectTip failed, but we can try.
             MaybeUpdateMempoolForReorg(disconnectpool, false);
@@ -4252,15 +4475,17 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
 
     // Now mark the blocks we just disconnected as descendants conflicting
     // (note this may not be all descendants).
-    while (pindex_was_in_chain && conflicting_walk_tip != pindex) {
+    while (pindex_was_in_chain && conflicting_walk_tip != pindex && conflicting_walk_tip != m_chain.Tip()) {
         conflicting_walk_tip->nStatus |= BLOCK_CONFLICT_CHAINLOCK;
         setBlockIndexCandidates.erase(conflicting_walk_tip);
         conflicting_walk_tip = conflicting_walk_tip->pprev;
     }
 
-    // Mark the block itself as conflicting.
-    pindex->nStatus |= BLOCK_CONFLICT_CHAINLOCK;
-    setBlockIndexCandidates.erase(pindex);
+    if (!stalled) {
+        // Mark the block itself as conflicting.
+        pindex->nStatus |= BLOCK_CONFLICT_CHAINLOCK;
+        setBlockIndexCandidates.erase(pindex);
+    }
 
     // DisconnectTip will add transactions to disconnectpool; try to add these
     // back to the mempool.
@@ -4271,13 +4496,13 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
     // add it again.
     BlockMap::iterator it = m_blockman.m_block_index.begin();
     while (it != m_blockman.m_block_index.end()) {
-        if (it->second.IsValid(BLOCK_VALID_TRANSACTIONS) && !(it->second.nStatus & BLOCK_CONFLICT_CHAINLOCK) && it->second.HaveTxsDownloaded() && !setBlockIndexCandidates.value_comp()(&it->second, m_chain.Tip())) {
+        if (it->second.IsValid(BLOCK_VALID_TRANSACTIONS) && !(it->second.nStatus & BLOCK_CONFLICT_CHAINLOCK) && it->second.HaveNumChainTxs() && !setBlockIndexCandidates.value_comp()(&it->second, m_chain.Tip())) {
             setBlockIndexCandidates.insert(&it->second);
         }
         it++;
     }
 
-    ConflictingChainFound(pindex);
+    if (!stalled) ConflictingChainFound(pindex);
     if (this == &m_chainman.ActiveChainstate()) {
         GetMainSignals().SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
         GetMainSignals().UpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
@@ -4285,9 +4510,9 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
 
     // Only notify about a new block tip if the active chain was modified.
     if (pindex_was_in_chain) {
-        (void)m_chainman.GetNotifications().blockTip(GetSynchronizationState(m_chainman.IsInitialBlockDownload()), *pindex->pprev);
+        (void)m_chainman.GetNotifications().blockTip(GetSynchronizationState(m_chainman.IsInitialBlockDownload()), *m_chain.Tip());
     }
-    return true;
+    return !stalled;
 }
 
 void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlocks) {
@@ -4364,7 +4589,7 @@ void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlo
     // candidate admission must be recomputed for all of them as well.
     const auto chainstates{m_chainman.GetAll()};
     for (CBlockIndex* reconsidered : reconsidered_blocks) {
-        if (!reconsidered->IsValid(BLOCK_VALID_TRANSACTIONS) || !reconsidered->HaveTxsDownloaded()) continue;
+        if (!reconsidered->IsValid(BLOCK_VALID_TRANSACTIONS) || !reconsidered->HaveNumChainTxs()) continue;
         for (Chainstate* chainstate : chainstates) {
             chainstate->TryAddBlockIndexCandidate(reconsidered);
         }
@@ -4375,7 +4600,7 @@ void Chainstate::RestoreBlockIndexCandidates()
 {
     AssertLockHeld(::cs_main);
     for (auto& [_, block_index] : m_blockman.m_block_index) {
-        if (block_index.IsValid(BLOCK_VALID_TRANSACTIONS) && block_index.HaveTxsDownloaded()) {
+        if (block_index.IsValid(BLOCK_VALID_TRANSACTIONS) && block_index.HaveNumChainTxs()) {
             TryAddBlockIndexCandidate(&block_index);
         }
     }
@@ -4392,7 +4617,8 @@ void Chainstate::TryAddBlockIndexCandidate(CBlockIndex* pindex)
     if (pindex->nStatus & BLOCK_CONFLICT_CHAINLOCK) {
         return;
     }
-    // The block only is a candidate for the most-work-chain if it has more work than our current tip.
+    // The block only is a candidate for the most-work-chain if it has the same
+    // or more work than our current tip.
     if (m_chain.Tip() != nullptr && setBlockIndexCandidates.value_comp()(pindex, m_chain.Tip())) {
         return;
     }
@@ -4426,7 +4652,7 @@ void ChainstateManager::ReceivedBlockTransactions(const CBlock& block, CBlockInd
     pindexNew->RaiseValidity(BLOCK_VALID_TRANSACTIONS);
     m_blockman.m_dirty_blockindex.insert(pindexNew);
 
-    if (pindexNew->pprev == nullptr || pindexNew->pprev->HaveTxsDownloaded()) {
+    if (pindexNew->pprev == nullptr || pindexNew->pprev->HaveNumChainTxs()) {
         // If pindexNew is the genesis block or all parents are BLOCK_VALID_TRANSACTIONS.
         std::deque<CBlockIndex*> queue;
         queue.push_back(pindexNew);
@@ -4986,10 +5212,16 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
     // Write block to history file
     if (fNewBlock) *fNewBlock = true;
     try {
-        FlatFilePos blockPos{m_blockman.SaveBlockToDisk(block, pindex->nHeight, dbp)};
-        if (blockPos.IsNull()) {
-            state.Error(strprintf("%s: Failed to find position to write new block to disk", __func__));
-            return false;
+        FlatFilePos blockPos{};
+        if (dbp) {
+            blockPos = *dbp;
+            m_blockman.UpdateBlockInfo(block, pindex->nHeight, blockPos);
+        } else {
+            blockPos = m_blockman.SaveBlockToDisk(block, pindex->nHeight);
+            if (blockPos.IsNull()) {
+                state.Error(strprintf("%s: Failed to find position to write new block to disk", __func__));
+                return false;
+            }
         }
         ReceivedBlockTransactions(block, pindex, blockPos);
     } catch (const std::runtime_error& e) {
@@ -5049,10 +5281,21 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
     NotifyHeaderTip(*this);
 
     BlockValidationState state; // Only used to report errors, not invalidity - ignore it
+    bool activation_failure{false};
     if (!ActiveChainstate().ActivateBestChain(state, block)) {
         LogError("%s: ActivateBestChain failed (%s)\n", __func__, state.ToString());
+        // A stalled active chainstate must not stop the background chainstate.
+        if (!IsLocalEvoStateError(state)) return false;
+        activation_failure = true;
+    }
+
+    Chainstate* bg_chain{WITH_LOCK(cs_main, return BackgroundSyncInProgress() ? m_ibd_chainstate.get() : nullptr)};
+    BlockValidationState bg_state;
+    if (bg_chain && !bg_chain->ActivateBestChain(bg_state, block)) {
+        LogError("%s: [background] ActivateBestChain failed (%s)\n", __func__, bg_state.ToString());
         return false;
     }
+    if (activation_failure) return false;
 
     LogPrintf("%s : ACCEPTED\n", __func__);
     return true;
@@ -5468,7 +5711,7 @@ bool ChainstateManager::LoadBlockIndex()
     // Load block index from databases
     bool needs_init = fReindex;
     if (!fReindex) {
-        bool ret{m_blockman.LoadBlockIndexDB()};
+        bool ret{m_blockman.LoadBlockIndexDB(SnapshotBlockhash())};
         if (!ret) return false;
 
         m_blockman.ScanAndUnlinkAlreadyPrunedFiles();
@@ -5502,7 +5745,7 @@ bool ChainstateManager::LoadBlockIndex()
             // here.
             if (pindex == GetSnapshotBaseBlock() ||
                     (pindex->IsValid(BLOCK_VALID_TRANSACTIONS) &&
-                     (pindex->HaveTxsDownloaded() || pindex->pprev == nullptr))) {
+                     (pindex->HaveNumChainTxs() || pindex->pprev == nullptr))) {
 
                 for (Chainstate* chainstate : GetAll()) {
                     chainstate->TryAddBlockIndexCandidate(pindex);
@@ -5532,7 +5775,7 @@ bool ChainstateManager::LoadBlockIndex()
 
 bool Chainstate::AddGenesisBlock(const CBlock& block, BlockValidationState& state)
 {
-    FlatFilePos blockPos{m_blockman.SaveBlockToDisk(block, 0, nullptr)};
+    FlatFilePos blockPos{m_blockman.SaveBlockToDisk(block, 0)};
     if (blockPos.IsNull()) {
         LogError("AddGenesisBlock: writing genesis block to disk failed (%s)\n", state.ToString());
         return false;
@@ -5692,7 +5935,7 @@ void ChainstateManager::LoadExternalBlockFile(
                     bool genesis_activation_failure = false;
                     for (auto c : GetAll()) {
                         BlockValidationState state;
-                        if (!c->ActivateBestChain(state, nullptr)) {
+                        if (!c->ActivateBestChain(state, nullptr) && !IsLocalEvoStateError(state)) {
                             genesis_activation_failure = true;
                             break;
                         }
@@ -5715,6 +5958,8 @@ void ChainstateManager::LoadExternalBlockFile(
                         BlockValidationState state;
                         if (!c->ActivateBestChain(state, pblock)) {
                             LogPrint(BCLog::REINDEX, "failed to activate chain (%s)\n", state.ToString());
+                            // A stalled chainstate must not stop the import for the others.
+                            if (IsLocalEvoStateError(state)) continue;
                             activation_failure = true;
                             break;
                         }
@@ -5838,8 +6083,20 @@ void ChainstateManager::CheckBlockIndex()
     CBlockIndex* pindexFirstNotChainValid = nullptr; // Oldest ancestor of pindex which does not have BLOCK_VALID_CHAIN (regardless of being valid or not).
     CBlockIndex* pindexFirstNotScriptsValid = nullptr; // Oldest ancestor of pindex which does not have BLOCK_VALID_SCRIPTS (regardless of being valid or not).
     CBlockIndex* pindexFirstAssumeValid = nullptr; // Oldest ancestor of pindex which has BLOCK_ASSUMED_VALID
+    // At or below a snapshot base, nTx and nChainTx can still be the values faked
+    // at activation, or derived from them. Receiving a block recomputes its own
+    // nChainTx but not that of a faked child, which falls behind once the
+    // received blocks hold two or more transactions more than were faked. Faked
+    // counts the block index loaded outlive a snapshot chainstate dropped by
+    // -reindex-chainstate or a rejection, so their children are skipped too.
+    const CBlockIndex* snapshot_base{m_snapshot_chainstate ? m_snapshot_chainstate->SnapshotBase() : nullptr};
     while (pindex != nullptr) {
         nNodes++;
+        if (pindex->pprev && pindex->nTx > 0 && !(snapshot_base && pindex->nHeight <= snapshot_base->nHeight) &&
+            pindex->pprev->nHeight > m_blockman.m_faked_tx_height) {
+            // nChainTx should increase monotonically
+            assert(pindex->pprev->nChainTx <= pindex->nChainTx);
+        }
         if (pindexFirstAssumeValid == nullptr && pindex->nStatus & BLOCK_ASSUMED_VALID) pindexFirstAssumeValid = pindex;
         if (pindexFirstInvalid == nullptr && pindex->nStatus & BLOCK_FAILED_VALID) pindexFirstInvalid = pindex;
         if (pindexFirstConflicing == nullptr && pindex->nStatus & BLOCK_CONFLICT_CHAINLOCK) pindexFirstConflicing = pindex;
@@ -5879,7 +6136,7 @@ void ChainstateManager::CheckBlockIndex()
                 }
             }
         }
-        if (!pindex->HaveTxsDownloaded()) assert(pindex->nSequenceId <= 0); // nSequenceId can't be set positive for blocks that aren't linked (negative is used for preciousblock)
+        if (!pindex->HaveNumChainTxs()) assert(pindex->nSequenceId <= 0); // nSequenceId can't be set positive for blocks that aren't linked (negative is used for preciousblock)
         // VALID_TRANSACTIONS is equivalent to nTx > 0 for all nodes (whether or not pruning has occurred).
         // HAVE_DATA is only equivalent to nTx > 0 (or VALID_TRANSACTIONS) if no pruning has occurred.
         // Unless these indexes are assumed valid and pending block download on a
@@ -5909,9 +6166,9 @@ void ChainstateManager::CheckBlockIndex()
             // actually seen a block's transactions.
             assert(((pindex->nStatus & BLOCK_VALID_MASK) >= BLOCK_VALID_TRANSACTIONS) == (pindex->nTx > 0)); // This is pruning-independent.
         }
-        // All parents having had data (at some point) is equivalent to all parents being VALID_TRANSACTIONS, which is equivalent to HaveTxsDownloaded().
-        assert((pindexFirstNeverProcessed == nullptr) == pindex->HaveTxsDownloaded());
-        assert((pindexFirstNotTransactionsValid == nullptr) == pindex->HaveTxsDownloaded());
+        // All parents having had data (at some point) is equivalent to all parents being VALID_TRANSACTIONS, which is equivalent to HaveNumChainTxs().
+        assert((pindexFirstNeverProcessed == nullptr) == pindex->HaveNumChainTxs());
+        assert((pindexFirstNotTransactionsValid == nullptr) == pindex->HaveNumChainTxs());
         assert(pindex->nHeight == nHeight); // nHeight must be consistent.
         assert(pindex->pprev == nullptr || pindex->nChainWork >= pindex->pprev->nChainWork); // For every block except the genesis block, the chainwork must be larger than the parent's.
         assert(nHeight < 2 || (pindex->pskip && (pindex->pskip->nHeight < nHeight))); // The pskip pointer must point back for all but the first 2 blocks.
@@ -6207,19 +6464,7 @@ bool ChainstateManager::EHFSignalRouter::BackgroundHolds(const CBlockIndex* pind
            base->GetAncestor(pindex->nHeight) == pindex && background->HasSignals(pindex);
 }
 
-const AssumeutxoData* ExpectedAssumeutxo(
-    const int height, const CChainParams& chainparams)
-{
-    const MapAssumeutxo& valid_assumeutxos_map = chainparams.Assumeutxo();
-    const auto assumeutxo_found = valid_assumeutxos_map.find(height);
-
-    if (assumeutxo_found != valid_assumeutxos_map.end()) {
-        return &assumeutxo_found->second;
-    }
-    return nullptr;
-}
-
-static bool DeleteCoinsDBFromDisk(const fs::path db_path, bool is_snapshot)
+[[nodiscard]] static bool DeleteCoinsDBFromDisk(const fs::path db_path, bool is_snapshot)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
 {
     AssertLockHeld(::cs_main);
@@ -6293,10 +6538,46 @@ bool ChainstateManager::ActivateSnapshot(
         const SnapshotMetadata& metadata,
         bool in_memory)
 {
+    // One activation at a time: on its way out, a failing one tears down the
+    // snapshot directories.
+    if (m_snapshot_activation_running.exchange(true)) {
+        LogPrintf("[snapshot] refusing to activate a snapshot while another activation is in progress\n");
+        return false;
+    }
+    const struct ActivationDone {
+        std::atomic<bool>& running;
+        ~ActivationDone() { running = false; }
+    } activation_done{m_snapshot_activation_running};
+
     uint256 base_blockhash = metadata.m_base_blockhash;
 
     if (this->SnapshotBlockhash()) {
         LogPrintf("[snapshot] can't activate a snapshot-based chainstate more than once\n");
+        return false;
+    }
+
+    {
+        LOCK(::cs_main);
+        auto mempool{m_active_chainstate->GetMempool()};
+        if (mempool && mempool->size() > 0) {
+            LogPrintf("[snapshot] can't activate a snapshot when mempool not empty\n");
+            return false;
+        }
+        if (const auto refusal{SnapshotActivationRefusal(m_blockman.LookupBlockIndex(base_blockhash))}) {
+            LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
+            return false;
+        }
+    }
+
+    // A rejection moves the snapshot chainstate to chainstate_snapshot_INVALID
+    // and tells the user it is kept, so a second one would have nowhere to go.
+    fs::path rejected_dir{m_options.datadir / "chainstate"};
+    rejected_dir += node::SNAPSHOT_CHAINSTATE_SUFFIX;
+    rejected_dir += node::SNAPSHOT_INVALID_SUFFIX;
+    if (fs::exists(rejected_dir)) {
+        LogPrintf("[snapshot] refusing to activate snapshot %s: an earlier rejected snapshot "
+                  "chainstate is still at %s; remove it (after reporting) before loading another snapshot\n",
+                  base_blockhash.ToString(), fs::PathToString(rejected_dir));
         return false;
     }
 
@@ -6362,22 +6643,33 @@ bool ChainstateManager::ActivateSnapshot(
             RouteEHFSignals(m_ibd_chainstate.get(), snapshot_chainstate.get());
         }
         snapshot_ok = this->PopulateAndValidateSnapshot(*snapshot_chainstate, coins_file, metadata);
-
-        // If not in-memory, persist the base blockhash for use during subsequent
-        // initialization.
-        if (snapshot_ok && !in_memory) {
-            LOCK(::cs_main);
-            if (!node::WriteSnapshotBaseBlockhash(*snapshot_chainstate)) {
-                snapshot_ok = false;
-            }
-        }
     } catch (...) {
         // An exception leaves the same state behind as a refusal.
         load_exception = std::current_exception();
         snapshot_ok = false;
     }
+    // The active chainstate kept running while the snapshot was prepared. The
+    // final checks, the base marker and the switch run under one hold of
+    // cs_main, so no block or transaction changes what they checked.
+    LOCK(::cs_main);
+    if (snapshot_ok) {
+        if (const auto refusal{SnapshotActivationRefusal(Assert(snapshot_chainstate->SnapshotBase()))}) {
+            LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
+            snapshot_ok = false;
+        } else if (!in_memory) {
+            // Persisted for use during subsequent initialization. A write that
+            // throws is cleaned up as a refused load.
+            try {
+                if (!node::WriteSnapshotBaseBlockhash(*snapshot_chainstate)) {
+                    snapshot_ok = false;
+                }
+            } catch (...) {
+                load_exception = std::current_exception();
+                snapshot_ok = false;
+            }
+        }
+    }
     if (!snapshot_ok) {
-        LOCK(::cs_main);
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
         // Deployment states may have been derived from the rejected section.
         m_versionbitscache.Clear();
@@ -6413,13 +6705,35 @@ bool ChainstateManager::ActivateSnapshot(
     }
 
     {
-        LOCK(::cs_main);
         assert(!m_snapshot_chainstate);
         m_snapshot_chainstate.swap(snapshot_chainstate);
         const bool chaintip_loaded = m_snapshot_chainstate->LoadChainTip();
         assert(chaintip_loaded);
 
+        // The snapshot chainstate's Evo state has not been told its tip yet.
+        // Seed it before the switch publishes that state, so readers of the
+        // tip MN list never find an empty one.
+        const CBlockIndex* snapshot_tip{Assert(m_snapshot_chainstate->m_chain.Tip())};
+        m_snapshot_chainstate->m_special_tx.UpdatedMNListTip(snapshot_tip);
+        if (m_snapshot_chainstate->m_isman) m_snapshot_chainstate->m_isman->CacheTipHeight(snapshot_tip);
         SetActiveChainstate(m_snapshot_chainstate.get());
+        m_blockman.m_snapshot_height = this->GetSnapshotBaseHeight();
+        {
+            // No UpdatedBlockTip: the base may lack block data, which ZMQ and
+            // block relay would try to read. Skipped once a later block moved
+            // the tip. Re-seeding the InstantSend tip height undoes a
+            // BlockConnected of the previous chainstate that was still queued
+            // at the switch.
+            CallFunctionInValidationInterfaceQueue([this, snapshot_tip] {
+                {
+                    LOCK(::cs_main);
+                    Chainstate& active{ActiveChainstate()};
+                    if (active.m_chain.Tip() != snapshot_tip) return;
+                    if (active.m_isman) active.m_isman->CacheTipHeight(snapshot_tip);
+                }
+                GetMainSignals().InitializeSnapshotTip(snapshot_tip, IsInitialBlockDownload());
+            });
+        }
 
         // Move the mempool to the snapshot chainstate: only the active
         // chainstate keeps one, so background block connects cannot touch
@@ -6440,6 +6754,59 @@ bool ChainstateManager::ActivateSnapshot(
         this->MaybeRebalanceCaches();
     }
     return true;
+}
+
+bool ChainstateManager::SnapshotHasMoreWork(const CBlockIndex& active_tip, const CBlockIndex& base)
+{
+    // Not CBlockIndexWorkComparator: it breaks work ties by nSequenceId, which is
+    // assigned only when a block's data is received. A headers-only base keeps
+    // its initial value and so ranks ahead of any equal-work block received in
+    // this run, such as a sibling the active chain connected. A snapshot at an
+    // equal-work sibling of the active tip, or at the tip itself, must be
+    // refused: at the next startup the background chainstate would load that
+    // tip and reject the snapshot at its base before any reorg.
+    return active_tip.nChainWork < base.nChainWork;
+}
+
+std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CBlockIndex* base_ptr) const
+{
+    AssertLockHeld(::cs_main);
+    // Neither chainstate can keep the blocks it needs while the node prunes.
+    if (m_blockman.IsPruneMode()) return "pruning is enabled";
+    if (m_options.masternode) return "the node is a masternode or watches quorums";
+    if (m_options.legacy_indexes) return "-addressindex, -spentindex or -timestampindex is enabled";
+    // Also a snapshot chainstate that was rejected in this run.
+    if (m_snapshot_chainstate) return "a snapshot chainstate already exists";
+    const Chainstate& active{*Assert(m_active_chainstate)};
+    if (active.m_mempool && active.m_mempool->size() > 0) return "the mempool is not empty";
+    if (!base_ptr) return std::nullopt;
+    const CBlockIndex& base{*base_ptr};
+    // Do a final check to ensure that the snapshot chainstate is actually a more
+    // work chain than the active chainstate; a user could have loaded a snapshot
+    // very late in the IBD process, and we wouldn't want to load a useless chainstate.
+    if (const CBlockIndex* tip{active.m_chain.Tip()}; tip && !SnapshotHasMoreWork(*tip, base)) {
+        return "work does not exceed active chainstate";
+    }
+    // Invalid and ChainLock-conflicting marks need not reach every descendant.
+    for (const CBlockIndex* index{&base}; index; index = index->pprev) {
+        if (index->nStatus & (BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK)) {
+            return strprintf("block %s in the snapshot base's chain is invalid or conflicts with a ChainLock",
+                             index->GetBlockHash().ToString());
+        }
+    }
+    if (active.m_chainlocks.HasConflictingChainLock(base.nHeight, base.GetBlockHash())) {
+        return "the snapshot base conflicts with a ChainLock";
+    }
+    // A base above the best ChainLocked block this node knows must descend
+    // from it. The lock does not mark a competing branch whose headers
+    // arrived first, so neither check above sees one.
+    if (active.m_chainlocks.IsEnabled()) {
+        if (const CBlockIndex* locked{active.m_chainlocks.GetBestChainlockWithPindex().second};
+            locked && base.nHeight > locked->nHeight && base.GetAncestor(locked->nHeight) != locked) {
+            return "the snapshot base's chain omits a ChainLocked block";
+        }
+    }
+    return std::nullopt;
 }
 
 static void FlushSnapshotToDisk(CCoinsViewCache& coins_cache, bool snapshot_loaded)
@@ -6480,7 +6847,7 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     CBlockIndex* snapshot_start_block = WITH_LOCK(::cs_main, return m_blockman.LookupBlockIndex(base_blockhash));
 
     if (!snapshot_start_block) {
-        // Needed for ComputeUTXOStats and ExpectedAssumeutxo to determine the
+        // Needed for ComputeUTXOStats to determine the
         // height and to avoid a crash when base_blockhash.IsNull()
         LogPrintf("[snapshot] Did not find snapshot start blockheader %s\n",
                   base_blockhash.ToString());
@@ -6488,7 +6855,7 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     }
 
     int base_height = snapshot_start_block->nHeight;
-    auto maybe_au_data = ExpectedAssumeutxo(base_height, GetParams());
+    const auto& maybe_au_data = GetParams().AssumeutxoForHeight(base_height);
 
     if (!maybe_au_data) {
         LogPrintf("[snapshot] assumeutxo height in snapshot metadata not recognized "
@@ -6497,9 +6864,17 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     }
 
     const AssumeutxoData& au_data = *maybe_au_data;
-    if (!au_data.blockhash.IsNull() && au_data.blockhash != base_blockhash) {
+    if (au_data.blockhash != base_blockhash) {
         LogPrintf("[snapshot] assumeutxo data at height %d is for block %s, not %s - refusing to load snapshot\n",
                   base_height, au_data.blockhash.ToString(), base_blockhash.ToString());
+        return false;
+    }
+
+    // This work comparison is a duplicate check with the one performed later in
+    // ActivateSnapshot(), but is done so that we avoid doing the long work of staging
+    // a snapshot that isn't actually usable.
+    if (WITH_LOCK(::cs_main, return !SnapshotHasMoreWork(*Assert(ActiveTip()), *snapshot_start_block))) {
+        LogPrintf("[snapshot] activation failed - work does not exceed active chainstate\n");
         return false;
     }
 
@@ -6855,13 +7230,10 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
         LogPrintf("[snapshot] deleting snapshot, reverting to validated chain, and stopping node\n");
 
         SetActiveChainstate(m_ibd_chainstate.get());
-        // Hand the mempool back so the again-active background chainstate owns
-        // it for the remainder of this (shutting-down) run.
-        m_ibd_chainstate->m_mempool = m_snapshot_chainstate->m_mempool;
+        // The mempool's transactions were accepted against the snapshot tip:
+        // detach it from both chainstates for the rest of this run. Nothing
+        // is removed, so the next startup re-validates what it saves.
         m_snapshot_chainstate->m_mempool = nullptr;
-        if (m_ibd_chainstate->m_mempool) {
-            m_ibd_chainstate->m_mempool->SetDeterministicMNManager(m_ibd_chainstate->Evo().dmnman.get());
-        }
         m_snapshot_chainstate->m_disabled = true;
         assert(!this->IsUsable(m_snapshot_chainstate.get()));
         assert(this->IsUsable(m_ibd_chainstate.get()));
@@ -6937,7 +7309,7 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
     CCoinsViewDB& ibd_coins_db = m_ibd_chainstate->CoinsDB();
     m_ibd_chainstate->ForceFlushStateToDisk();
 
-    auto maybe_au_data = ExpectedAssumeutxo(curr_height, m_options.chainparams);
+    const auto& maybe_au_data = m_options.chainparams.AssumeutxoForHeight(curr_height);
     if (!maybe_au_data) {
         LogPrintf("[snapshot] assumeutxo data not found for height "
             "(%d) - refusing to validate snapshot\n", curr_height);
@@ -7034,6 +7406,14 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
         snapshot_blockhash.ToString());
 
     m_ibd_chainstate->m_disabled = true;
+    // What background validation derived reaches the snapshot chainstate only
+    // when the next startup promotes it: until then a block the snapshot
+    // chainstate stalled on stays out of reach.
+    if (std::ranges::any_of(m_snapshot_chainstate->m_evo_stalls, [&](const auto& stall) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+            return m_snapshot_chainstate->FindEvoStall(stall.first) != nullptr;
+        })) {
+        LogPrintf("WARNING: snapshot validation completed; restart to resume from the validated chain\n");
+    }
     this->MaybeRebalanceCaches();
 
     return SnapshotCompletionResult::SUCCESS;
@@ -7234,7 +7614,7 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
         DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24));
 }
 
-bool ChainstateManager::DetectSnapshotChainstate(CTxMemPool* mempool, bilingual_str& error)
+bool ChainstateManager::DetectSnapshotChainstate(bilingual_str& error)
 {
     assert(!m_snapshot_chainstate);
     std::optional<fs::path> path = node::FindSnapshotChainstateDir(m_options.datadir);
@@ -7248,31 +7628,41 @@ bool ChainstateManager::DetectSnapshotChainstate(CTxMemPool* mempool, bilingual_
     LogPrintf("[snapshot] detected active snapshot chainstate (%s) - loading\n",
         fs::PathToString(*path));
 
-    if (!fs::exists(node::SnapshotEvoDir(m_options.datadir)) || !this->ActivateExistingSnapshot(mempool, *base_blockhash)) {
+    if (!fs::exists(node::SnapshotEvoDir(m_options.datadir))) {
+        LogPrintf("[snapshot] snapshot Evo state is missing for base block %s\n", base_blockhash->ToString());
         error = _("Snapshot chainstate Evo state is missing. Reindex is required.");
         return false;
     }
+    this->ActivateExistingSnapshot(*base_blockhash);
     return true;
 }
 
-Chainstate* ChainstateManager::ActivateExistingSnapshot(CTxMemPool* mempool, uint256 base_blockhash)
+Chainstate& ChainstateManager::ActivateExistingSnapshot(uint256 base_blockhash)
 {
     assert(!m_snapshot_chainstate);
     m_snapshot_chainstate = std::make_unique<Chainstate>(
-        mempool, m_blockman, *this,
+        nullptr, m_blockman, *this,
         m_make_evo_chainstate(node::SnapshotEvoDir(m_options.datadir), base_blockhash, /*wipe=*/false),
         this->ActiveChainstate().m_chainlocks,
         this->ActiveChainstate().m_isman,
         base_blockhash);
     LogPrintf("[snapshot] switching active chainstate to %s\n", m_snapshot_chainstate->ToString());
-    SetActiveChainstate(m_snapshot_chainstate.get());
+
     // Only the active chainstate keeps the mempool: the background chainstate
     // connects historical blocks and must not touch mempool state built on the
     // snapshot tip (e.g. removeExpiredAssetUnlock with a lower height).
-    if (m_ibd_chainstate) {
-        m_ibd_chainstate->m_mempool = nullptr;
+    // Mempool is empty at this point because we're still in IBD.
+    if (m_active_chainstate->m_mempool) {
+        Assert(m_active_chainstate->m_mempool->size() == 0);
     }
-    return m_snapshot_chainstate.get();
+    Assert(!m_snapshot_chainstate->m_mempool);
+    m_snapshot_chainstate->m_mempool = m_active_chainstate->m_mempool;
+    m_active_chainstate->m_mempool = nullptr;
+    if (m_snapshot_chainstate->m_mempool) {
+        m_snapshot_chainstate->m_mempool->SetDeterministicMNManager(m_snapshot_chainstate->Evo().dmnman.get());
+    }
+    SetActiveChainstate(m_snapshot_chainstate.get());
+    return *m_snapshot_chainstate;
 }
 util::Result<void> Chainstate::InvalidateCoinsDBOnDisk()
 {
@@ -7323,6 +7713,51 @@ std::optional<int> ChainstateManager::GetSnapshotBaseHeight() const
 {
     const CBlockIndex* base = this->GetSnapshotBaseBlock();
     return base ? std::make_optional(base->nHeight) : std::nullopt;
+}
+
+ChainstateRole Chainstate::GetRole() const
+{
+    if (m_chainman.GetAll().size() <= 1) {
+        return ChainstateRole::NORMAL;
+    }
+    return (this != &m_chainman.ActiveChainstate()) ?
+               ChainstateRole::BACKGROUND :
+               ChainstateRole::ASSUMEDVALID;
+}
+
+Chainstate& ChainstateManager::GetChainstateForIndexing()
+{
+    // We can't always return `m_ibd_chainstate` because after background validation
+    // has completed, `m_snapshot_chainstate == m_active_chainstate`, but it can be
+    // indexed.
+    return (this->GetAll().size() > 1) ? *m_ibd_chainstate : *m_active_chainstate;
+}
+
+std::pair<int, int> ChainstateManager::GetPruneRange(const Chainstate& chainstate, int last_height_can_prune)
+{
+    if (chainstate.m_chain.Height() <= 0) {
+        return {0, 0};
+    }
+    int prune_start{0};
+
+    if (this->GetAll().size() > 1 && m_snapshot_chainstate.get() == &chainstate) {
+        // Leave the blocks in the background IBD chain alone if we're pruning
+        // the snapshot chain.
+        prune_start = *Assert(GetSnapshotBaseHeight()) + 1;
+    }
+
+    int max_prune = std::max<int>(
+        0, chainstate.m_chain.Height() - GetParams().MinBlocksToKeep());
+
+    // last block to prune is the lesser of (caller-specified height, MinBlocksToKeep() from the tip)
+    //
+    // While you might be tempted to prune the background chainstate more
+    // aggressively (i.e. fewer MinBlocksToKeep()), this won't work with index
+    // building - specifically blockfilterindex requires undo data, and if
+    // we don't maintain this trailing window, we hit indexing failures.
+    int prune_end = std::min(last_height_can_prune, max_prune);
+
+    return {prune_start, prune_end};
 }
 
 bool ChainstateManager::ValidatedSnapshotCleanup()
@@ -7400,6 +7835,20 @@ bool ChainstateManager::ValidatedSnapshotCleanup()
             "Cannot clean up the background chainstate leveldb directory.",
             fs::PathToString(p_old), fs::PathToString(p_new)));
     };
+
+    // A background chainstate directory an earlier promotion could not delete
+    // is of no use, and would stop the rename.
+    try {
+        if (fs::exists(tmp_old)) {
+            LogPrintf("[snapshot] removing %s, left behind by an earlier cleanup\n", fs::PathToString(tmp_old));
+            RemoveAllDurably(tmp_old);
+        }
+    } catch (const fs::filesystem_error& e) {
+        LogPrintf("Error removing path (%s): %s\n", fs::PathToString(tmp_old), e.what());
+        GetNotifications().fatalError(strprintf("Removal of '%s' failed. Cannot clean up the background chainstate leveldb directory.",
+                                                fs::PathToString(tmp_old)));
+        throw;
+    }
 
     try {
         RenameDurably(ibd_chainstate_path, tmp_old);

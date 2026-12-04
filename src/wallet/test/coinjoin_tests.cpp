@@ -250,8 +250,8 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_maintenance_runs_for_every_wallet, CTransaction
 
     auto other_wallet{std::make_shared<CWallet>(m_node.chain.get(), "other", CreateMockableWalletDatabase())};
     other_wallet->SetupLegacyScriptPubKeyMan();
-    CCoinJoinClientManager first(wallet, *m_node.chainman->ActiveEvo().dmnman, *m_node.mn_metaman, *m_node.mn_sync, *m_node.isman, nullptr);
-    CCoinJoinClientManager second(other_wallet, *m_node.chainman->ActiveEvo().dmnman, *m_node.mn_metaman, *m_node.mn_sync, *m_node.isman, nullptr);
+    CCoinJoinClientManager first(wallet, *m_node.chainman, *m_node.mn_metaman, *m_node.mn_sync, *m_node.isman, nullptr);
+    CCoinJoinClientManager second(other_wallet, *m_node.chainman, *m_node.mn_metaman, *m_node.mn_sync, *m_node.isman, nullptr);
     BOOST_REQUIRE(first.startMixing());
     BOOST_REQUIRE(second.startMixing());
     for (int tick{0}; tick < COINJOIN_AUTO_TIMEOUT_MIN; ++tick) {

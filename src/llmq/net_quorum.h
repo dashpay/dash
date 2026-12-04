@@ -22,7 +22,6 @@ class CActiveMasternodeManager;
 class CBlockIndex;
 class CBLSWorker;
 class CConnman;
-class CDeterministicMNManager;
 class CMasternodeSync;
 class CSporkManager;
 namespace Consensus {
@@ -50,8 +49,7 @@ class NetQuorum final : public NetHandler, public CValidationInterface
 {
 public:
     NetQuorum(PeerManagerInternal* peer_manager, CBLSWorker& bls_worker,
-              CConnman& connman, CDeterministicMNManager& dmnman, CQuorumManager& qman,
-              CQuorumSnapshotManager& qsnapman, const ChainstateManager& chainman,
+              CConnman& connman, const ChainstateManager& chainman,
               const CMasternodeSync& mn_sync, const CSporkManager& sporkman,
               QuorumRole* quorum_role, CActiveMasternodeManager* nodeman,
               int16_t worker_count, const QvvecSyncModeMap& sync_map, bool quorums_recovery);
@@ -101,9 +99,6 @@ private:
 private:
     CBLSWorker& m_bls_worker;
     CConnman& m_connman;
-    CDeterministicMNManager& m_dmnman;
-    CQuorumManager& m_qman;
-    CQuorumSnapshotManager& m_qsnapman;
     const ChainstateManager& m_chainman;
     const CMasternodeSync& m_mn_sync;
     const CSporkManager& m_sporkman;
