@@ -260,6 +260,9 @@ public:
         //! By cycle base block hash and quorum index.
         PerLlmqTypeCache<std::vector<CDeterministicMNCPtr>, std::pair<uint256, int>> by_cycle_index
             GUARDED_BY(cs_indexed);
+        RecursiveMutex cs_quarters;
+        //! The quarter a cycle added, by cycle base block hash.
+        PerLlmqTypeCache<std::vector<std::vector<CDeterministicMNCPtr>>> quarters_by_cycle GUARDED_BY(cs_quarters);
     };
     MembersCache m_members_cache;
 

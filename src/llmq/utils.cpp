@@ -489,6 +489,39 @@ std::vector<QuorumMembers> BuildNewQuorumQuarterMembers(const Consensus::LLMQPar
     return quarterQuorumMembers;
 }
 
+// The quarter a past cycle added is rebuilt from that cycle's snapshot by each of the next three
+// cycles; the result depends only on the cycle base block, so it is kept per block hash. A
+// read_only lookup (prediction) uses the cache but never fills it, so a prediction never
+// decides what validation later reads.
+std::vector<QuorumMembers> GetQuorumQuarterMembersBySnapshotCached(const Consensus::LLMQParams& llmqParams,
+                                                                   const llmq::UtilParameters& util_params,
+                                                                   const CBlockIndex* pCycleQuorumBaseBlockIndex,
+                                                                   const llmq::CQuorumSnapshot& snapshot, int nHeight,
+                                                                   bool read_only)
+{
+    auto& cs_quarters{util_params.m_qsnapman.m_members_cache.cs_quarters};
+    auto& mapQuarterMembers{util_params.m_qsnapman.m_members_cache.quarters_by_cycle};
+    {
+        LOCK(cs_quarters);
+        if (!mapQuarterMembers.IsInitialized()) {
+            mapQuarterMembers.Init(util_params.m_chainman.GetConsensus());
+        }
+        std::vector<QuorumMembers> members;
+        if (mapQuarterMembers.get(llmqParams.type, pCycleQuorumBaseBlockIndex->GetBlockHash(), members)) {
+            return members;
+        }
+    }
+    auto members = GetQuorumQuarterMembersBySnapshot(llmqParams, util_params.m_dmnman, util_params.m_qsnapman,
+                                                     util_params.m_chainman.GetConsensus(),
+                                                     util_params.m_chainman.m_blockman, pCycleQuorumBaseBlockIndex,
+                                                     snapshot, nHeight);
+    if (!read_only) {
+        LOCK(cs_quarters);
+        mapQuarterMembers.insert(llmqParams.type, pCycleQuorumBaseBlockIndex->GetBlockHash(), members);
+    }
+    return members;
+}
+
 // Computes the members of all quorum indexes of the cycle starting at cycleBaseHeight, which
 // is not required to be mined yet: everything is derived from the cycle's work block. Pass
 // storeSnapshot=false when predicting a future cycle.
@@ -538,13 +571,10 @@ std::vector<QuorumMembers> ComputeQuorumMembersByQuarterRotation(const Consensus
             // assert(false);
             break;
         }
-        prev_cycles[idx]->m_members = GetQuorumQuarterMembersBySnapshot(llmqParams, util_params.m_dmnman,
-                                                                        util_params.m_qsnapman,
-                                                                        util_params.m_chainman.GetConsensus(),
-                                                                        util_params.m_chainman.m_blockman,
-                                                                        prev_cycles[idx]->m_cycle_index,
-                                                                        prev_cycles[idx]->m_snap,
-                                                                        cycleBaseHeight);
+        prev_cycles[idx]->m_members = GetQuorumQuarterMembersBySnapshotCached(llmqParams, util_params,
+                                                                              prev_cycles[idx]->m_cycle_index,
+                                                                              prev_cycles[idx]->m_snap, cycleBaseHeight,
+                                                                              /*read_only=*/predicting);
     }
 
     auto newQuarterMembers = BuildNewQuorumQuarterMembers(llmqParams, util_params, allMns, previousQuarters, modifier,
@@ -761,6 +791,8 @@ QuorumMembers GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParame
     auto& mapQuorumMembers{members_cache.by_quorum};
     auto& cs_indexed_members{members_cache.cs_indexed};
     auto& mapIndexedQuorumMembers{members_cache.by_cycle_index};
+    auto& cs_quarters{members_cache.cs_quarters};
+    auto& mapQuarterMembers{members_cache.quarters_by_cycle};
 
     // A parentless base index (genesis) can never host a quorum. IsQuorumTypeEnabled() handles the
     // null, but say so explicitly here: this is reached with an attacker-supplied quorumHash via
@@ -813,8 +845,9 @@ QuorumMembers GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParame
          * mapIndexedQuorumMembers which stores them by {CycleQuorumBaseBlockHash, quorumIndex}
          */
         if (reset_cache) {
-            LOCK(cs_indexed_members);
+            LOCK2(cs_indexed_members, cs_quarters);
             mapIndexedQuorumMembers.clear(llmqType);
+            mapQuarterMembers.clear(llmqType);
         } else if (LOCK(cs_indexed_members); mapIndexedQuorumMembers.get(
                        llmqType, std::pair(pCycleQuorumBaseBlockIndex->GetBlockHash(), quorumIndex), quorumMembers)) {
             LOCK(cs_members);
