@@ -3,10 +3,13 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <addresstype.h>
+#include <chainparams.h>
+#include <flat-database.h>
 #include <key.h>
 #include <key_io.h>
 #include <protocol.h>
 #include <spork.h>
+#include <util/fs.h>
 #include <util/time.h>
 
 #include <test/util/setup_common.h>
@@ -136,6 +139,27 @@ BOOST_AUTO_TEST_CASE(rapid_updates_are_accepted_by_peers)
     SetMockTime(now - 3 * 60 * 60);
     BOOST_CHECK(!signer.UpdateSpork(SPORK_2_INSTANTSEND_ENABLED, value + 1).has_value());
     BOOST_CHECK_EQUAL(signer.GetSporkValue(SPORK_2_INSTANTSEND_ENABLED), value);
+}
+
+BOOST_FIXTURE_TEST_CASE(mainnet_neither_loads_nor_stores_sporks, BasicTestingSetup)
+{
+    BOOST_REQUIRE(!Params().IsTestChain());
+    const CSporkMessage spork{SPORK_2_INSTANTSEND_ENABLED, 1, NodeClock::now()};
+    const fs::path cache{m_args.GetDataDirNet() / "sporks.dat"};
+    {
+        CSporkManager sporkman{m_args.GetDataDirNet()};
+        BOOST_REQUIRE(sporkman.LoadCache());
+        BOOST_REQUIRE(sporkman.ProcessSpork(spork));
+        BOOST_REQUIRE((CFlatDB<SporkStore>{m_args.GetDataDirNet(), "other.dat", "magicSporkCache"}.Store(sporkman)));
+    }
+    BOOST_CHECK(!fs::exists(cache));
+
+    // A cache left by an older version
+    fs::rename(m_args.GetDataDirNet() / "other.dat", cache);
+    CSporkManager reloaded{m_args.GetDataDirNet()};
+    BOOST_REQUIRE(reloaded.LoadCache());
+    BOOST_CHECK(!reloaded.GetSporkByHash(spork.GetHash()).has_value());
+    BOOST_CHECK(reloaded.ActiveSporks().empty());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
