@@ -65,13 +65,14 @@ static RPCHelpMan verifymessage()
 static RPCHelpMan signmessagewithprivkey()
 {
     return RPCHelpMan{"signmessagewithprivkey",
-        "\nSign a message with the private key of an address\n",
+        "\nSign a message with the private key of an address.\n"
+        "The signature reveals the public key of the address to everyone who sees it, so the coins at the address are then protected by that elliptic-curve key alone, not also by its hash.\n",
         {
             {"privkey", RPCArg::Type::STR, RPCArg::Optional::NO, "The private key to sign the message with."},
             {"message", RPCArg::Type::STR, RPCArg::Optional::NO, "The message to create a signature of."},
         },
         RPCResult{
-            RPCResult::Type::STR, "signature", "The signature of the message encoded in base 64"
+            RPCResult::Type::STR, "signature", "The signature of the message encoded in base 64. The address's public key can be recovered from it"
         },
         RPCExamples{
             "\nCreate the signature\n"
