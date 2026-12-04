@@ -13,7 +13,9 @@
 #include <script/solver.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 class CCoinsViewCache;
 class CFeeRate;
@@ -47,6 +49,18 @@ static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
 static constexpr unsigned int DUST_RELAY_TX_FEE{3000};
 /** Default for -minrelaytxfee, minimum relay fee for transactions */
 static constexpr unsigned int DEFAULT_MIN_RELAY_TX_FEE{1000};
+/** Default for -agedcoinrelayfee, the lowest fee rate coin age discounts -minrelaytxfee to */
+static constexpr unsigned int DEFAULT_COIN_AGE_RELAY_TX_FEE{1000};
+/** A spent coin earns its own value in fee credit over this many confirmations (1000 days of 576 blocks) */
+static constexpr int64_t COIN_AGE_CREDIT_BLOCKS{576000};
+/** The bytes of an output worth less than this are discounted only in proportion to its value */
+static constexpr CAmount COIN_AGE_FULL_OUTPUT_VALUE{COIN / 1000};
+/** Blocks of coin age the wallet leaves unused, so that nodes this far behind its tip relay what it sends */
+static constexpr int WALLET_COIN_AGE_MARGIN{2};
+/** The fee a CoinJoin collateral pays, CoinJoin::GetCollateralAmount() */
+static constexpr CAmount COINJOIN_COLLATERAL_FEE{10000};
+/** The most the input of a CoinJoin collateral is worth, CoinJoin::GetMaxCollateralAmount() */
+static constexpr CAmount MAX_COINJOIN_COLLATERAL_VALUE{4 * COINJOIN_COLLATERAL_FEE};
 /** Default for -limitancestorcount, max number of in-mempool ancestors */
 static constexpr unsigned int DEFAULT_ANCESTOR_LIMIT{25};
 /** Default for -limitancestorsize, maximum kilobytes of tx + all in-mempool ancestors */
@@ -110,6 +124,29 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFee);
 bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFee);
 
 bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType);
+
+/** Fee credit a spent coin has earned: value * confirmations / COIN_AGE_CREDIT_BLOCKS, at most MAX_MONEY. */
+CAmount GetCoinAgeCredit(CAmount value, int confirmations);
+
+/** Sum of GetCoinAgeCredit() over the coins vin spends. Coins that are missing or still in the mempool earn nothing. */
+CAmount GetCoinAgeCredit(const std::vector<CTxIn>& vin, const CCoinsViewCache& inputs, int tip_height);
+
+/**
+ * Lowest fee a transaction of tx_size bytes is relayed for.
+ *
+ * The fee at min_relay_feerate is reduced by the coin age credit of the inputs, but not below
+ * the fee at coin_age_feerate. The bytes of outputs worth less than COIN_AGE_FULL_OUTPUT_VALUE
+ * stay at min_relay_feerate in proportion to how far below it they are.
+ */
+CAmount GetMinRelayFee(const CFeeRate& min_relay_feerate, const CFeeRate& coin_age_feerate, uint32_t tx_size,
+                       const std::vector<CTxOut>& vout, CAmount coin_age_credit);
+
+/**
+ * Whether tx is what CCoinJoinClientSession::CreateCollateralTransaction() builds: one input of at most
+ * MAX_COINJOIN_COLLATERAL_VALUE, one output, a fee of COINJOIN_COLLATERAL_FEE or more. Such a transaction
+ * is relayed at -agedcoinrelayfee whatever the age of its input.
+ */
+bool IsCoinJoinCollateral(const CTransaction& tx, const CCoinsViewCache& inputs);
 
 
 // Changing the default transaction version requires a two step process: first
