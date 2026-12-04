@@ -205,7 +205,7 @@ public:
         for (CAmount nAmount : vecAmounts) {
             CTransactionRef tx;
             {
-                auto res = CreateTransaction(*wallet, {{GetScriptForDestination(tallyItem.txdest), nAmount, false}}, nChangePosRet, coinControl);
+                auto res = CreateTransaction(*wallet, {{tallyItem.txdest, nAmount, false}}, nChangePosRet, coinControl);
                 // Report why it failed, a bare "critical check res has failed" says nothing
                 BOOST_REQUIRE_MESSAGE(res, strprintf("CreateTransaction(%d) failed: %s", nAmount,
                                                      util::ErrorString(res).original));
