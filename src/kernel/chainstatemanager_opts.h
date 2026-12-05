@@ -59,6 +59,8 @@ struct ChainstateManagerOpts {
     Notifications& notifications;
     //! Number of script check worker threads. Zero means no parallel verification.
     int worker_threads_num{0};
+    //! Dash: the node runs as a masternode, which does not load UTXO snapshots.
+    bool masternode{false};
 };
 
 } // namespace kernel

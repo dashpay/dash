@@ -70,6 +70,7 @@
 #include <node/peerman_args.h>
 #include <node/transaction.h>
 #include <node/sync_manager.h>
+#include <node/utxo_snapshot.h>
 #include <node/validation_cache_args.h>
 #include <policy/feerate.h>
 #include <policy/fees.h>
@@ -1972,6 +1973,18 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     }
 
     // ********************************************************* Step 7b: load block chain
+
+    // A snapshot chainstate, validated or not, stays in use until a restart
+    // promotes it. A directory without its base block hash is what a load that
+    // never finished left behind: startup does not activate it.
+    const auto snapshot_dir{node::FindSnapshotChainstateDir(args.GetDataDirNet())};
+    if (snapshot_dir && WITH_LOCK(::cs_main, return node::ReadSnapshotBaseBlockhash(*snapshot_dir))) {
+        if (args.IsArgSet("-masternodeblsprivkey")) {
+            return InitError(_("An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart "
+                               "without -masternodeblsprivkey until the snapshot has been validated and a restart has "
+                               "promoted it."));
+        }
+    }
 
     node.notifications = std::make_unique<KernelNotifications>(node.exit_status);
     ReadNotificationArgs(args, *node.notifications);

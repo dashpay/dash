@@ -11,6 +11,10 @@ will be checked against a hash that's been hardcoded in source code.
 Once you've obtained the snapshot, you can use the RPC command `loadtxoutset`
 to load it.
 
+A masternode does not load snapshots, and a node does not start with
+`-masternodeblsprivkey` while it has a snapshot chainstate, validated or not,
+until a restart has promoted it.
+
 ### Pruning
 
 A pruned node can load a snapshot. To save space, it's possible to delete the

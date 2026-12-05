@@ -6372,6 +6372,10 @@ bool ChainstateManager::ActivateSnapshot(
             LogPrintf("[snapshot] can't activate a snapshot when mempool not empty\n");
             return false;
         }
+        if (const auto refusal{SnapshotActivationRefusal(m_blockman.LookupBlockIndex(base_blockhash))}) {
+            LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
+            return false;
+        }
     }
 
     int64_t current_coinsdb_cache_size{0};
@@ -6541,6 +6545,16 @@ bool ChainstateManager::SnapshotHasMoreWork(const CBlockIndex& active_tip, const
     // refused: at the next startup the background chainstate would load that
     // tip and reject the snapshot at its base before any reorg.
     return active_tip.nChainWork < base.nChainWork;
+}
+
+std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CBlockIndex* base) const
+{
+    AssertLockHeld(::cs_main);
+    // A masternode's duties run on the masternode list and quorums of the
+    // active chainstate, which an unvalidated snapshot chainstate takes from
+    // the snapshot instead of deriving them.
+    if (m_options.masternode) return "the node is a masternode";
+    return std::nullopt;
 }
 
 static void FlushSnapshotToDisk(CCoinsViewCache& coins_cache, bool snapshot_loaded)

@@ -24,3 +24,5 @@ document (<https://github.com/dashpay/dash/blob/master/doc/design/assumeutxo.md>
 
 Both are hidden and available on regtest only, as no other network has an
 assumeutxo snapshot yet.
+
+A masternode cannot load a snapshot.

@@ -3,7 +3,8 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-"""Check the Dash evo section dumptxoutset appends to a UTXO snapshot.
+"""Check the Dash evo section dumptxoutset appends to a UTXO snapshot, and the
+nodes that do not load a snapshot.
 
 On a chain with rotating quorums, the section carries the rotation quarters
 the planner derives from the carried commitments and the base's cycle, the
@@ -13,9 +14,14 @@ the section bytes in the file.
 """
 
 import hashlib
+from shutil import rmtree
 
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import assert_equal
+from test_framework.test_node import ErrorMatch
+from test_framework.util import (
+    assert_equal,
+    assert_raises_rpc_error,
+)
 
 EVO_MARKER = b"DASHEVO\x00"
 LLMQ_TEST_DIP0024 = 103
@@ -70,6 +76,8 @@ class AssumeutxoDashTest(DashTestFramework):
         # N's work block is mined but no quarter or commitment references it.
         assert_equal(rotating["bootstrap_work"], [h + CYCLE])
 
+        self.test_masternode_refusals()
+
     def cycle_of(self, height):
         return height - height % CYCLE
 
@@ -115,7 +123,41 @@ class AssumeutxoDashTest(DashTestFramework):
         # the same section.
         self.sync_blocks()
         assert_equal(self.nodes[1].dumptxoutset(filename)["evo"]["hash"], evo["hash"])
+        self.snapshot = result
         return evo
+
+    def snapshot_pin(self):
+        s = self.snapshot
+        return f"-assumeutxodata={s['base_height']}:{s['txoutset_hash']}:{s['evo']['hash']}:{s['nchaintx']}:{s['base_hash']}"
+
+    def fake_snapshot_chainstate(self, node):
+        """A snapshot chainstate directory as a load leaves it, for the startup checks."""
+        snapshot_dir = node.chain_path / "chainstate_snapshot"
+        snapshot_dir.mkdir()
+        (snapshot_dir / "base_blockhash").write_bytes(bytes.fromhex(self.snapshot["base_hash"])[::-1])
+        return snapshot_dir
+
+    def test_masternode_refusals(self):
+        mn = self.mninfo[0]
+        node = mn.get_node(self)
+        base_hash = self.snapshot["base_hash"]
+
+        self.log.info("A masternode does not load a snapshot")
+        self.stop_node(mn.nodeIdx)
+        self.start_masternode(mn, [self.snapshot_pin()])
+        with node.assert_debug_log([f"[snapshot] refusing to activate snapshot {base_hash}: the node is a masternode"]):
+            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", node.loadtxoutset, self.snapshot["path"])
+        assert_equal(len(node.getchainstates()["chainstates"]), 1)
+
+        self.log.info("A masternode does not start while a snapshot chainstate is in use")
+        self.stop_node(mn.nodeIdx)
+        snapshot_dir = self.fake_snapshot_chainstate(node)
+        node.assert_start_raises_init_error(
+            extra_args=self._masternode_start_args(mn),
+            expected_msg="Error: An assumeutxo snapshot chainstate is in use, which a masternode cannot run on.",
+            match=ErrorMatch.PARTIAL_REGEX)
+        rmtree(snapshot_dir)
+        self.start_masternode(mn)
 
 
 if __name__ == "__main__":
