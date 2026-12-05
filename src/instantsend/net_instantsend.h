@@ -6,6 +6,7 @@
 #define BITCOIN_INSTANTSEND_NET_INSTANTSEND_H
 
 #include <net_processing.h>
+#include <sync.h>
 #include <util/threadinterrupt.h>
 #include <validationinterface.h>
 
@@ -14,6 +15,8 @@
 #include <thread>
 #include <vector>
 
+class CBlockIndex;
+class Chainstate;
 class ChainstateManager;
 
 namespace Consensus {
@@ -37,6 +40,7 @@ namespace llmq {
 class CSigningManager;
 class CInstantSendManager;
 class CQuorumManager;
+struct QuorumPosition;
 } // namespace llmq
 
 class NetInstantSend final : public NetHandler, public CValidationInterface
@@ -63,7 +67,7 @@ public:
     void Stop() override;
     void Interrupt() override { workInterrupt(); };
 
-    void WorkThreadMain();
+    void WorkThreadMain() EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
 
 protected:
     // -- CValidationInterface
@@ -83,22 +87,31 @@ private:
     bool ValidateIncomingISLock(const instantsend::InstantSendLock& islock, NodeId node_id);
     std::optional<int> ResolveCycleHeight(const uint256& cycle_hash);
     bool ValidateDeterministicCycleHeight(int cycle_height, const Consensus::LLMQParams& llmq_params, NodeId node_id);
+    const CBlockIndex* ChainLockedFloor(const Chainstate& chainstate) EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
+    //! The quorums that llmq::IsQuorumReplaced() judges a lock's quorum against: those mined at or below the
+    //! ChainLocked floor. No honest member signs with a quorum they replaced, and no block the node can still
+    //! connect is at or below the floor. Empty while the node cannot tell.
+    std::vector<llmq::QuorumPosition> QuorumsAtChainLockedFloor(const Chainstate& chainstate,
+                                                                const Consensus::LLMQParams& llmq_params)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
 
     std::unique_ptr<BatchVerificationData> BuildVerificationBatch(const Consensus::LLMQParams& llmq_params,
                                                                   int signOffset, bool ban,
-                                                                  const std::vector<instantsend::PendingISLockEntry>& pend);
+                                                                  const std::vector<instantsend::PendingISLockEntry>& pend)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
     Uint256HashSet ApplyVerificationResults(
         const Consensus::LLMQParams& llmq_params, bool ban,
         BatchVerificationData& data,
         const std::vector<instantsend::PendingISLockEntry>& pend);
 
-    void ProcessPendingISLocks(std::vector<instantsend::PendingISLockEntry>&& locks_to_process);
+    void ProcessPendingISLocks(std::vector<instantsend::PendingISLockEntry>&& locks_to_process)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
     void ProcessInstantSendLock(NodeId from, const uint256& hash, const instantsend::InstantSendLockPtr& islock);
     void RemoveMempoolConflictsForLock(const uint256& hash, const instantsend::InstantSendLock& islock);
 
-    Uint256HashSet ProcessPendingInstantSendLocks(
-        const Consensus::LLMQParams& llmq_params, int signOffset, bool ban,
-        const std::vector<instantsend::PendingISLockEntry>& pend);
+    Uint256HashSet ProcessPendingInstantSendLocks(const Consensus::LLMQParams& llmq_params, int signOffset, bool ban,
+                                                  const std::vector<instantsend::PendingISLockEntry>& pend)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
 
     //! Returns false if the caller must not go on with the lock: it was
     //! discarded, or the node is shutting down.
@@ -116,6 +129,14 @@ private:
     const ChainstateManager& m_chainman;
     CTxMemPool& m_mempool;
     const CMasternodeSync& m_mn_sync;
+
+    //! The highest block of the active chain known to be final by a ChainLock: it never moves back while the active
+    //! chain contains it, and it is raised by each tip's coinbase ChainLock and by the best ChainLock
+    Mutex m_cl_floor_mutex;
+    const CBlockIndex* m_cl_floor GUARDED_BY(m_cl_floor_mutex){nullptr};
+    //! The tip whose coinbase ChainLock was last read: it is read once per tip (before v20, or at a snapshot base
+    //! whose block is not on disk, there is none to read)
+    const CBlockIndex* m_cl_coinbase_read GUARDED_BY(m_cl_floor_mutex){nullptr};
 
     std::thread workThread;
     CThreadInterrupt workInterrupt;
