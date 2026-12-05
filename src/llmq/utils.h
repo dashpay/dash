@@ -20,6 +20,7 @@
 #include <functional>
 #include <optional>
 #include <stddef.h>
+#include <stdint.h>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -60,6 +61,16 @@ bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const CSpo
 bool IsQuorumDKGEnabled(const CSporkManager& sporkman);
 bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);
 bool IsQuorumRotationEnabled(const Consensus::LLMQParams& llmqParams, gsl::not_null<const CBlockIndex*> pindex);
+
+struct QuorumPosition {
+    int16_t quorum_index;
+    int base_height;
+};
+//! Whether enough newer quorums took this one's place, among those ScanQuorums returns for keepOldConnections, that
+//! masternodes no longer keep its connections. With rotation only quorums of its own index count: an index whose
+//! DKGs fail keeps signing with its last quorum.
+bool IsQuorumReplaced(const Consensus::LLMQParams& llmq_params, const QuorumPosition& quorum,
+                      const std::vector<QuorumPosition>& newest);
 
 std::vector<Consensus::LLMQType> GetEnabledQuorumTypes(const ChainstateManager& chainman,
                                                        gsl::not_null<const CBlockIndex*> pindex);

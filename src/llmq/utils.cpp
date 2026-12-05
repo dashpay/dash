@@ -42,7 +42,6 @@
 #include <validation.h>
 
 #include <algorithm>
-#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -618,6 +617,15 @@ bool IsQuorumRotationEnabled(const Consensus::LLMQParams& llmqParams, gsl::not_n
     // It should activate at least 1 block prior to the cycle start
     return DeploymentActiveAfter(pindex->GetAncestor(cycleQuorumBaseHeight - 1), Params().GetConsensus(),
                                  Consensus::DEPLOYMENT_DIP0024);
+}
+
+bool IsQuorumReplaced(const Consensus::LLMQParams& llmq_params, const QuorumPosition& quorum,
+                      const std::vector<QuorumPosition>& newest)
+{
+    const auto newer = std::ranges::count_if(newest, [&quorum](const QuorumPosition& other) {
+        return other.quorum_index == quorum.quorum_index && other.base_height > quorum.base_height;
+    });
+    return newer >= llmq_params.max_cycles(llmq_params.keepOldConnections);
 }
 
 std::vector<Consensus::LLMQType> GetEnabledQuorumTypes(const ChainstateManager& chainman,
