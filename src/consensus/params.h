@@ -37,12 +37,12 @@ enum BuriedDeployment : int16_t {
     DEPLOYMENT_MN_RR,
     DEPLOYMENT_WITHDRAWALS,
     DEPLOYMENT_IPV4_OPTIONAL, // Masternodes may operate without IPv4
+    DEPLOYMENT_V24,
 };
-constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_IPV4_OPTIONAL; }
+constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_V24; }
 
 enum DeploymentPos : uint16_t {
     DEPLOYMENT_TESTDUMMY,
-    DEPLOYMENT_V24,         // Deployment of doubling withdrawal limit, extended addresses
     DEPLOYMENT_EVO_SHARES,  // Deployment of EvoNode shared collateral and multiple owner payouts
     // NOTE: Also add new deployments to VersionBitsDeploymentInfo in deploymentinfo.cpp
     MAX_VERSION_BITS_DEPLOYMENTS
@@ -158,6 +158,9 @@ struct Params {
      *  don't depend on it, so a first entry that can't use the standard port (such as I2P, which uses port 0)
      *  stays invalid there. */
     int IPv4OptionalHeight;
+    /** Block height at which V24 (shared masternodes, extended addresses, asset lock/unlock v2 and net
+     *  credit pool unlock limit) becomes active */
+    int V24Height;
     /** Don't warn about unknown BIP 9 activations below this height.
      * This prevents us from warning about the CSV and DIP activations. */
     int MinBIP9WarningHeight;
@@ -241,6 +244,8 @@ struct Params {
             return WithdrawalsHeight;
         case DEPLOYMENT_IPV4_OPTIONAL:
             return IPv4OptionalHeight;
+        case DEPLOYMENT_V24:
+            return V24Height;
         } // no default case, so the compiler can warn about missing cases
         return std::numeric_limits<int>::max();
     }

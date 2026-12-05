@@ -2788,15 +2788,15 @@ struct TestChainV24SignalBeforeV19Setup : public TestMNChainSetup {
     TestChainV24SignalBeforeV19Setup() :
         TestMNChainSetup(124,
                          {"-dip3params=109:120", "-testactivationheight=v19@130", "-testactivationheight=v20@130",
-                          "-testactivationheight=mn_rr@141", "-vbparams=v24:0:9999999999:140:1:1:1:5:0"})
+                          "-testactivationheight=mn_rr@141", "-testactivationheight=v24@140"})
     {
         assert(!IsV19Active());
         assert(!IsV24Active());
     }
 };
 
-// Advance the shared v24 chain just far enough that v19/v20 are active while v24 remains held in
-// LOCKED_IN by its minimum activation height. Delaying mn_rr until the block after v24 keeps the
+// Advance the shared v24 chain just far enough that v19/v20 are active while v24 (height 140) is still
+// pending. Delaying mn_rr until the block after v24 keeps the
 // subsidy-only masternode reward even on both sides of the boundary, so the duplicate-payment
 // helper does not need to mine to the next subsidy epoch.
 struct TestChainV24PendingSetup : public TestChainV24SignalBeforeV19Setup {
@@ -4077,7 +4077,7 @@ void FuncProRegTxRejectsCrossSchemeKeyReuse(TestChainV24SignalBeforeV19Setup& se
     setup.MineToV19();
     BOOST_REQUIRE(!DeploymentActiveAfter(setup.Tip(), chainman, Consensus::DEPLOYMENT_V24));
 
-    // Non-retroactivity: before v24 the squat is still accepted, exactly as on develop today.
+    // Non-retroactivity: before v24 the squat is still accepted, as it was in historical blocks.
     {
         auto tx = build_proreg(operator_key.GetPublicKey(), ProTxVersion::BasicBLS);
         TxValidationState st;
@@ -4156,11 +4156,11 @@ void FuncHasOperatorKeyUnderAnyScheme(TestChainSetup& setup)
     BOOST_CHECK(!list.HasOperatorKeyUnderAnyScheme(other.GetPublicKey(), uint256()));
 };
 
-// Non-retroactivity. Every consensus rule added here is gated on v24, which is NEVER_ACTIVE on
-// mainnet and testnet, so before activation both transactions the new rules reject must still be
-// accepted exactly as they are on develop today. If this test ever fails, a rule has leaked past its
-// gate and is changing a live chain — that is the one failure mode here that reaches real users, so
-// fix the gating rather than this test.
+// Non-retroactivity. Every consensus rule added here is gated on v24, so below its activation height
+// both transactions the new rules reject must still be accepted, as they were in the historical mainnet
+// and testnet blocks. If this test ever fails, a rule has leaked past its gate and would reject blocks
+// already in the chain — that is the one failure mode here that reaches real users, so fix the gating
+// rather than this test.
 void FuncPreV24BehaviourUnchanged(TestChainSetup& setup)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
@@ -4184,7 +4184,7 @@ void FuncPreV24BehaviourUnchanged(TestChainSetup& setup)
         setup.CreateAndProcessBlock({}, coinbase_pk);
         sync_dmn_tip();
     }
-    // v19 active, v24 inactive: this is mainnet's configuration today.
+    // v19 active, v24 inactive: the configuration of mainnet blocks below the v24 height.
     BOOST_REQUIRE(!DeploymentActiveAfter(tip_index(), chainman, Consensus::DEPLOYMENT_V24));
 
     // A BasicBLS service update on a legacy masternode: rejected post-v24 by Component 1.

@@ -1630,6 +1630,7 @@ class DashTestFramework(BitcoinTestFramework):
             "dip3params=2:2",
             f"testactivationheight=v20@{self.v20_height}",
             f"testactivationheight=mn_rr@{self.mn_rr_height}",
+            f"testactivationheight=v24@{self.v24_height}",
         ])
 
     def set_dash_test_params(self, num_nodes, masterodes_count, extra_args=None, evo_count=0):
@@ -1645,6 +1646,8 @@ class DashTestFramework(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.v20_height = 100
         self.mn_rr_height = 100
+        # v24 stays inactive unless a test sets the height it needs
+        self.v24_height = 1000000
         # additional args
         if extra_args is None:
             extra_args = [[]] * num_nodes

@@ -10,10 +10,6 @@ from test_framework.script import CScript
 from test_framework.test_framework import DashTestFramework, MasternodeInfo, p2p_port
 from test_framework.util import assert_equal
 
-# setup_nodes mines through coinbase maturity (height ~109) before run_test.
-# The deployment has to still be pending so activate_by_name can bring v24 in.
-V24_ACTIVATION_THRESHOLD = 200
-
 
 def payout_address_rewards(payouts):
     return [{"address": p["address"], "reward": p["reward"]} for p in payouts]
@@ -24,15 +20,11 @@ class MasternodePayoutSharesTest(DashTestFramework):
         self.add_wallet_options(parser)
 
     def set_test_params(self):
-        self.set_dash_test_params(1, 0, extra_args=[[
-            f"-vbparams=v24:{self.mocktime}:999999999999:{V24_ACTIVATION_THRESHOLD}:10:8:6:5:0",
-        ]])
+        self.set_dash_test_params(1, 0)
+        self.v24_height = 100
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
-
-    def activate_v24(self):
-        self.activate_by_name("v24")
 
     def build_block(self, node, tamper=None):
         """Build a block extending the tip whose coinbase pays exactly the template's
@@ -73,7 +65,6 @@ class MasternodePayoutSharesTest(DashTestFramework):
 
     def run_test(self):
         node = self.nodes[0]
-        self.activate_v24()
 
         mn = MasternodeInfo(evo=False, legacy=False)
         mn.generate_addresses(node)
