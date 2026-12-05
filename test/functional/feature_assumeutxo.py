@@ -122,8 +122,14 @@ class AssumeutxoTest(BitcoinTestFramework):
         # Startup first requires the snapshot's Evo state directory.
         snapshot_evo_path = self.nodes[0].chain_path / "evo_snapshot"
         snapshot_evo_path.mkdir()
-        expected_error = f"Error: A fatal internal error occurred, see debug.log for details"
-        self.nodes[0].assert_start_raises_init_error(expected_msg=expected_error)
+
+        def expected_error(log_msg="", error_msg=""):
+            with self.nodes[0].assert_debug_log([log_msg]):
+                self.nodes[0].assert_start_raises_init_error(expected_msg=error_msg)
+
+        expected_error_msg = f"Error: A fatal internal error occurred, see debug.log for details"
+        error_details = f"Assumeutxo data not found for the given blockhash"
+        expected_error(log_msg=error_details, error_msg=expected_error_msg)
 
         # resurrect node again
         rmtree(chainstate_snapshot_path)
