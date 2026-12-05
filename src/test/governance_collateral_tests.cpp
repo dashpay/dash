@@ -284,4 +284,31 @@ BOOST_FIXTURE_TEST_CASE(sync_check_needs_only_blocks_above_the_resume_point, Tes
     BOOST_CHECK(!can_sync_without_data_at(50));
 }
 
+// Pruning follows the index's best block, while the locator only moves when the chainstate is flushed. After an
+// unclean stop the index must resume from the blocks it read, not from a locator below blocks already pruned.
+BOOST_FIXTURE_TEST_CASE(sync_check_after_unclean_stop_needs_no_blocks_the_index_read, TestChain100Setup)
+{
+    Chainstate& chainstate{Assert(m_node.chainman)->ActiveChainstate()};
+    chainstate.ForceFlushStateToDisk();
+    {
+        GovCollateralIndex index{interfaces::MakeChain(m_node), /*n_cache_size=*/1 << 20};
+        BOOST_REQUIRE(index.Init());
+        BOOST_REQUIRE(index.StartBackgroundSync());
+        IndexWaitSynced(index);
+        for (int i = 0; i < 3; ++i) {
+            CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+        }
+        SyncWithValidationInterfaceQueue();
+        BOOST_REQUIRE_EQUAL(index.GetSummary().best_block_height, 103);
+        // Stopping without a flush leaves the locator at 100, as an unclean stop would
+        index.Stop();
+    }
+    GovCollateralIndex index{interfaces::MakeChain(m_node), /*n_cache_size=*/1 << 20};
+    LOCK(::cs_main);
+    CBlockIndex* pruned{chainstate.m_chain[102]};
+    pruned->nStatus &= ~BLOCK_HAVE_DATA;
+    BOOST_CHECK(index.CanSync(chainstate));
+    pruned->nStatus |= BLOCK_HAVE_DATA;
+}
+
 BOOST_AUTO_TEST_SUITE_END()

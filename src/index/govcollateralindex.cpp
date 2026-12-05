@@ -40,7 +40,7 @@ public:
 
     bool ReadCollateral(const uint256& txid, governance::CollateralInfo& info) const;
 
-    [[nodiscard]] bool WriteCollaterals(const std::vector<std::pair<uint256, governance::CollateralInfo>>& collaterals);
+    void WriteCollaterals(CDBBatch& batch, const std::vector<std::pair<uint256, governance::CollateralInfo>>& collaterals);
 
     void EraseCollateral(CDBBatch& batch, const uint256& txid);
 };
@@ -55,13 +55,11 @@ bool GovCollateralIndex::DB::ReadCollateral(const uint256& txid, governance::Col
     return Read(std::make_pair(DB_GOVCOLLATERAL, txid), info);
 }
 
-bool GovCollateralIndex::DB::WriteCollaterals(const std::vector<std::pair<uint256, governance::CollateralInfo>>& collaterals)
+void GovCollateralIndex::DB::WriteCollaterals(CDBBatch& batch, const std::vector<std::pair<uint256, governance::CollateralInfo>>& collaterals)
 {
-    CDBBatch batch(*this);
     for (const auto& [txid, info] : collaterals) {
         batch.Write(std::make_pair(DB_GOVCOLLATERAL, txid), info);
     }
-    return WriteBatch(batch);
 }
 
 void GovCollateralIndex::DB::EraseCollateral(CDBBatch& batch, const uint256& txid)
@@ -94,8 +92,13 @@ bool GovCollateralIndex::CustomAppend(const interfaces::BlockInfo& block)
     if (block.height == 0) return true;
 
     assert(block.data);
-    const auto collaterals{GetCollaterals(*block.data, block.hash)};
-    return collaterals.empty() || m_db->WriteCollaterals(collaterals);
+    // Pruning follows the index's best block, which reaches the locator only after the next chainstate flush. Record
+    // it with the block's entries, so after an unclean stop the index resumes from it rather than from a locator below
+    // blocks that are already pruned.
+    CDBBatch batch(*m_db);
+    m_db->WriteCollaterals(batch, GetCollaterals(*block.data, block.hash));
+    m_db->WriteUncommittedTip(batch, block.hash);
+    return m_db->WriteBatch(batch);
 }
 
 bool GovCollateralIndex::CustomRewind(const interfaces::BlockKey& current_tip, const interfaces::BlockKey& new_tip)
