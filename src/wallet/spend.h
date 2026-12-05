@@ -178,6 +178,12 @@ struct PreSelectedInputs
     }
 };
 
+/** Fee an input adds to the minimum relay fee of a transaction if the age of its own coin is all that discounts it */
+CAmount GetInputRelayFee(const CWallet& wallet, CAmount value, int depth, int input_bytes);
+
+/** fee / size rounded up to a whole duff per kB, so that a caller paying the rate it is told pays at least fee */
+CFeeRate FeeRateCovering(CAmount fee, int64_t size);
+
 /**
  * Fetch and validate coin control selected inputs.
  * Coins could be internal (from the wallet) or external.
