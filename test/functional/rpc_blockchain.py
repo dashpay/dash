@@ -220,19 +220,7 @@ class BlockchainTest(BitcoinTestFramework):
             'v20': { 'type': 'buried', 'active': False, 'height': 412},
             'mn_rr': { 'type': 'buried', 'active': False, 'height': 413},
             'withdrawals': { 'type': 'buried', 'active': False, 'height': 600},
-            'v24': {
-                'type': 'bip9',
-                'bip9': {
-                    'start_time': 0,
-                    'timeout': 9223372036854775807,  # "v24" does not have a timeout so is set to the max int64 value
-                    'min_activation_height': 0,
-                    'since': 0,
-                    'status': 'defined',
-                    'status_next': 'defined',
-                    'ehf': True,
-                },
-                'active': False
-            },
+            'v24': { 'type': 'buried', 'active': False, 'height': 414},
             'evo_shares': {
                 'type': 'bip9',
                 'bip9': {
@@ -304,6 +292,7 @@ class BlockchainTest(BitcoinTestFramework):
             '-testactivationheight=v19@15',
             '-testactivationheight=v20@412', # no earlier than DIP0003
             '-testactivationheight=mn_rr@413',
+            '-testactivationheight=v24@414',
         ])
 
         gbci207 = self.nodes[0].getblockchaininfo()

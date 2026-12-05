@@ -15,7 +15,6 @@ from test_framework.util import assert_equal, get_bip9_details, softfork_active
 
 EVO_SHARES_BIT = 14
 TESTDUMMY_BIT = 28
-V24_MIN_ACTIVATION_HEIGHT = 200
 
 
 def payout_address_rewards(payouts):
@@ -28,13 +27,13 @@ class EvoSharesActivationTest(DashTestFramework):
 
     def set_test_params(self):
         extra_args = [[
-            f"-vbparams=v24:{self.mocktime}:999999999999:{V24_MIN_ACTIVATION_HEIGHT}:10:8:6:5:0",
             # A deployment masternodes do sign, to show that the evo_shares check below is not vacuous
             "-vbparams=testdummy:0:999999999999:0:4:4:4:5:1",
             "-persistmempool=0",
         ] for _ in range(2)]
         # One masternode is enough: an MNHF signal only needs a recovered signature of any quorum
         self.set_dash_test_params(2, 1, extra_args=extra_args)
+        self.v24_height = 100
         self.set_dash_llmq_test_params(1, 1)
 
     def skip_test_if_missing_module(self):
@@ -82,8 +81,7 @@ class EvoSharesActivationTest(DashTestFramework):
     def test_single_payout(self):
         self.log.info("An EvoNode keeps a single owner payout until evo_shares is active")
         node = self.nodes[0]
-        while not softfork_active(node, "v24"):
-            self.generate(node, 10, sync_fun=self.sync_blocks)
+        assert softfork_active(node, "v24")
         assert not softfork_active(node, "evo_shares")
         evo = self.fund_evonode(node, p2p_port(10))
         platform = self.evonode_platform_args(evo)

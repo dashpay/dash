@@ -51,6 +51,7 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
     def set_test_params(self):
         self.set_asset_locks_test_params()
         self.mn_rr_height = 560
+        self.v24_height = 750
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()

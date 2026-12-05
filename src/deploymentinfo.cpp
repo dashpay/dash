@@ -14,10 +14,6 @@ const struct VBDeploymentInfo VersionBitsDeploymentInfo[Consensus::MAX_VERSION_B
         /*.gbt_force =*/ true,
     },
     {
-        /*.name =*/"v24",
-        /*.gbt_force =*/true,
-    },
-    {
         /*.name =*/"evo_shares",
         /*.gbt_force =*/true,
     },
@@ -67,6 +63,8 @@ std::string DeploymentName(Consensus::BuriedDeployment dep)
         return "withdrawals";
     case Consensus::DEPLOYMENT_IPV4_OPTIONAL:
         return "ipv4_optional";
+    case Consensus::DEPLOYMENT_V24:
+        return "v24";
     } // no default case, so the compiler can warn about missing cases
     return "";
 }
@@ -99,6 +97,8 @@ std::optional<Consensus::BuriedDeployment> GetBuriedDeployment(const std::string
         return Consensus::BuriedDeployment::DEPLOYMENT_MN_RR;
     } else if (name == "ipv4_optional") {
         return Consensus::BuriedDeployment::DEPLOYMENT_IPV4_OPTIONAL;
+    } else if (name == "v24") {
+        return Consensus::BuriedDeployment::DEPLOYMENT_V24;
     }
     return std::nullopt;
 }

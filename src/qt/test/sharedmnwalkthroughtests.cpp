@@ -326,10 +326,7 @@ void SharedMnWalkthroughTests::initTestCase()
 
 void SharedMnWalkthroughTests::walkthrough()
 {
-    // A ten-block window with an eight-block threshold and no EHF: the blocks
-    // mined below signal the started deployment, so v24 locks in and activates
-    // around height 30, well before the wallets are funded.
-    RegTestingSetup test{{"-vbparams=v24:0:999999999999:0:10:8:6:5:0"}};
+    RegTestingSetup test{{"-testactivationheight=v24@432"}};
     m_node.setContext(&test.m_node);
     WalletContext& context{*m_node.walletLoader().context()};
     ModalPilot pilot;

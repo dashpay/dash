@@ -476,7 +476,7 @@ class RESTTest (BitcoinTestFramework):
                 protxes.append(tx)
         block = create_block(
             tmpl=node.getblocktemplate(),
-            coinbase=create_coinbase(node.getblockcount() + 1, dip4_activated=True, v20_activated=True),
+            coinbase=create_coinbase(node.getblockcount() + 1, dip4_activated=True, v20_activated=True, v24_activated=True),
             txlist=protxes,
         )
         block.solve()
