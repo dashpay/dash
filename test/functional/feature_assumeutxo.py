@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2021 The Bitcoin Core developers
+# Copyright (c) 2021-present The Bitcoin Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Test for assumeutxo, a means of quickly bootstrapping a node using
@@ -17,8 +17,7 @@ The assumeutxo value generated and used here is committed to in
 
 Interesting test cases could be loading an assumeutxo snapshot file with:
 
-- TODO: An invalid hash
-- TODO: Valid hash but invalid snapshot file (bad coin height or truncated file or
+- TODO: Valid hash but invalid snapshot file (bad coin height or
       bad other serialization)
 - TODO: Valid snapshot file, but referencing an unknown block
 - TODO: Valid snapshot file, but referencing a snapshot block that turns out to be
@@ -40,7 +39,6 @@ from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
 )
-import struct
 
 START_HEIGHT = 199
 SNAPSHOT_BASE_HEIGHT = 299
@@ -81,17 +79,25 @@ class AssumeutxoTest(BitcoinTestFramework):
         assert_raises_rpc_error(-32603, f"Unable to load UTXO snapshot, {error_details}", self.nodes[1].loadtxoutset, bad_snapshot_path)
 
         self.log.info("  - snapshot file with wrong number of coins")
-        valid_num_coins = struct.unpack("<I", valid_snapshot_contents[32:32 + 4])[0]
+        valid_num_coins = int.from_bytes(valid_snapshot_contents[32:32 + 8], "little")
         for off in [-1, +1]:
             with open(bad_snapshot_path, 'wb') as f:
                 f.write(valid_snapshot_contents[:32])
-                f.write(struct.pack("<I", valid_num_coins + off))
-                f.write(valid_snapshot_contents[32 + 4:])
-
+                f.write((valid_num_coins + off).to_bytes(8, "little"))
+                f.write(valid_snapshot_contents[32 + 8:])
             # The evo section follows the coins, so one coin too many is read from it.
             expected_log = f"bad snapshot - coins left over after deserializing 298 coins" if off == -1 else f"after deserializing 299 coins"
             with self.nodes[1].assert_debug_log([expected_log]):
                 assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", self.nodes[1].loadtxoutset, bad_snapshot_path)
+
+        self.log.info("  - snapshot file with wrong outpoint hash")
+        with open(bad_snapshot_path, "wb") as f:
+            f.write(valid_snapshot_contents[:(32 + 8)])
+            f.write(b"\xff" * 32)
+            f.write(valid_snapshot_contents[(32 + 8 + 32):])
+        expected_log = "[snapshot] bad snapshot content hash: expected d7f46f9830ea11f1bfc565b08f63b66f09e1403b54c988ede40461cf0846fcba, got 91dbd69333f61346aa0d711f37f4d1801a9932572c8671d1f2367ba3e62688d0"
+        with self.nodes[1].assert_debug_log([expected_log]):
+            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", self.nodes[1].loadtxoutset, bad_snapshot_path)
 
     def run_test(self):
         """
