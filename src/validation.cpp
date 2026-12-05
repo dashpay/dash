@@ -6528,15 +6528,15 @@ bool ChainstateManager::ActivateSnapshot(
     const bool chaintip_loaded = m_snapshot_chainstate->LoadChainTip();
     assert(chaintip_loaded);
 
+    // The snapshot chainstate's Evo state has not been told its tip yet.
+    // Seed it before the switch publishes that state, so readers of the
+    // tip MN list never find an empty one.
+    const CBlockIndex* snapshot_tip{Assert(m_snapshot_chainstate->m_chain.Tip())};
+    m_snapshot_chainstate->m_special_tx.UpdatedMNListTip(snapshot_tip);
+    if (m_snapshot_chainstate->m_isman) m_snapshot_chainstate->m_isman->CacheTipHeight(snapshot_tip);
     SetActiveChainstate(m_snapshot_chainstate.get());
     m_blockman.m_snapshot_height = this->GetSnapshotBaseHeight();
     {
-        // The snapshot chainstate's Evo state has not been told its tip
-        // yet: until its first block connects, readers of the tip MN list
-        // would find none.
-        const CBlockIndex* snapshot_tip{Assert(m_snapshot_chainstate->m_chain.Tip())};
-        m_snapshot_chainstate->m_special_tx.UpdatedMNListTip(snapshot_tip);
-        if (m_snapshot_chainstate->m_isman) m_snapshot_chainstate->m_isman->CacheTipHeight(snapshot_tip);
         // No UpdatedBlockTip: the base may lack block data, which ZMQ and
         // block relay would try to read. Skipped once a later block moved
         // the tip. Re-seeding the InstantSend tip height undoes a
