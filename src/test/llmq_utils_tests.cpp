@@ -1271,6 +1271,17 @@ BOOST_FIXTURE_TEST_CASE(rotation_malformed_snapshot_stops_node, RotationChainSet
     expect_stopped();
     qsnapman.StoreSnapshotForBlock(llmq_params.type, Tip()->GetAncestor(prev_cycle), original);
 
+    // A bitmap shorter than the work block's candidate list can't be read either
+    auto short_bitmap{original};
+    BOOST_REQUIRE(!short_bitmap.activeQuorumMembers.empty());
+    short_bitmap.activeQuorumMembers.pop_back();
+    qsnapman.StoreSnapshotForBlock(llmq_params.type, Tip()->GetAncestor(prev_cycle), short_bitmap);
+    BOOST_CHECK(llmq::utils::GetAllQuorumMembers(llmq_params.type, {dmnman, qsnapman, chainman, cycle_base},
+                                                 /*reset_cache=*/true)
+                    .empty());
+    expect_stopped();
+    qsnapman.StoreSnapshotForBlock(llmq_params.type, Tip()->GetAncestor(prev_cycle), original);
+
     // The next cycle's base block meeting it: precomputing that cycle's members uses this cycle's snapshot.
     // Cycle 192 has short quarters (see rotation_builder_matches_rebuild), so it is stored in MODE_SHORT_QUARTERS.
     BOOST_REQUIRE(qsnapman.GetSnapshotForBlock(llmq_params.type, cycle_base)->mnSkipListMode ==

@@ -211,7 +211,7 @@ QuorumMembers CalculateQuorum(List&& mn_list, const uint256& modifier, size_t ma
     return result;
 }
 
-// nullopt if the snapshot's skip list is malformed
+// nullopt if the snapshot's bitmap or skip list is malformed
 std::optional<std::vector<QuorumMembers>> GetQuorumQuarterMembersBySnapshot(const Consensus::LLMQParams& llmqParams,
                                                                             CDeterministicMNManager& dmnman,
                                                                             const llmq::CQuorumSnapshotManager& qsnapman,
@@ -234,6 +234,11 @@ std::optional<std::vector<QuorumMembers>> GetQuorumQuarterMembersBySnapshot(cons
         const auto modifier = GetHashModifier(llmqParams, consensus_params, blockman, pCycleQuorumBaseBlockIndex, qsnapman);
         auto sortedAllMns = CalculateQuorum(mn_list, modifier);
 
+        if (snapshot.activeQuorumMembers.size() < sortedAllMns.size()) {
+            LogPrintf("%s -- snapshot bitmap too short, llmqType[%d] h[%d] from[%d]\n", __func__,
+                      std23::to_underlying(llmqParams.type), pCycleQuorumBaseBlockIndex->nHeight, nHeight);
+            return std::nullopt;
+        }
         std::vector<CDeterministicMNCPtr> usedMNs;
         size_t i{0};
         for (const auto& dmn : sortedAllMns) {
@@ -896,7 +901,7 @@ std::vector<std::array<QuorumMembers, 4>> ComputeRotationQuarters(const Consensu
                                                                /*read_only=*/predicting);
         if (!members) {
             if (predicting) return {};
-            // Only a corrupted MODE_SHORT_QUARTERS snapshot fails to replay. Stop before anything built on it is
+            // Only a corrupted snapshot fails to replay. Stop before anything built on it is
             // stored or cached; the block being validated isn't at fault.
             const std::string msg{strprintf("%s -- EvoDB quorum snapshot for llmqType[%d] at block %s can't be "
                                             "replayed, please restart with -reindex-chainstate",
