@@ -5906,11 +5906,14 @@ void ChainstateManager::CheckBlockIndex()
     // At or below a snapshot base, nTx and nChainTx can still be the values faked
     // at activation, or derived from them. Receiving a block recomputes its own
     // nChainTx but not that of a faked child, which falls behind once the
-    // received blocks hold two or more transactions more than were faked.
+    // received blocks hold two or more transactions more than were faked. Faked
+    // counts the block index loaded outlive a snapshot chainstate dropped by
+    // -reindex-chainstate or a rejection, so their children are skipped too.
     const CBlockIndex* snapshot_base{m_snapshot_chainstate ? m_snapshot_chainstate->SnapshotBase() : nullptr};
     while (pindex != nullptr) {
         nNodes++;
-        if (pindex->pprev && pindex->nTx > 0 && !(snapshot_base && pindex->nHeight <= snapshot_base->nHeight)) {
+        if (pindex->pprev && pindex->nTx > 0 && !(snapshot_base && pindex->nHeight <= snapshot_base->nHeight) &&
+            pindex->pprev->nHeight > m_blockman.m_faked_tx_height) {
             // nChainTx should increase monotonically
             assert(pindex->pprev->nChainTx <= pindex->nChainTx);
         }
