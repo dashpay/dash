@@ -17,7 +17,7 @@ from test_framework.blocktools import create_block_with_mnpayments
 from test_framework.messages import CInv, hash256, msg_clsig, msg_getdata, msg_inv, msg_isdlock, ser_string, tx_from_hex, uint256_from_str
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import assert_equal, assert_raises_rpc_error
+from test_framework.util import assert_equal, assert_raises_rpc_error, softfork_active
 
 
 DKG_INTERVAL = 24  # llmq_test_dip0024
@@ -80,6 +80,7 @@ class LLMQ_IS_CL_Conflicts(DashTestFramework):
         self.wait_for_chainlocked_block_all_nodes(self.nodes[0].getbestblockhash())
 
         self.test_isdlock_encoding()
+        self.test_retired_quorum_islock_before_pqai()
 
         self.test_chainlock_overrides_islock(False)
         self.test_chainlock_overrides_islock(True, False)
@@ -219,6 +220,43 @@ class LLMQ_IS_CL_Conflicts(DashTestFramework):
         for i in range(1, self.num_nodes):
             self.connect_nodes(0, i)
         self.sync_all()
+        self.test_node = node.add_p2p_connection(TestP2PConn())
+
+    def test_retired_quorum_islock_before_pqai(self):
+        node = self.nodes[0]
+
+        def unsent_lock():
+            rawtx = self.create_raw_tx(node, node, 1, 1, 100)['hex']
+            tx = tx_from_hex(rawtx)
+            node.lockunspent(False, [{"txid": f"{txin.prevout.hash:064x}", "vout": txin.prevout.n} for txin in tx.vin])
+            return rawtx, tx.rehash(), self.create_isdlock(rawtx)
+
+        old_rawtx, old_txid, old_lock = unsent_lock()
+        self.mine_cycle_quorum()
+        self.mine_cycle_quorum()
+        self.generate(node, 1)
+        self.wait_for_chainlocked_block_all_nodes(node.getbestblockhash())
+
+        self.isolate_node(0)
+        node.disconnect_p2ps()
+        node.setnetworkactive(True)
+        peer = node.add_p2p_connection(P2PInterface())
+
+        self.log.info("Before pqai is active, a lock by a quorum two cycles older than the ChainLocked tip is taken")
+        assert not softfork_active(node, 'pqai')
+        with node.assert_debug_log([f"ProcessInstantSendLock -- txid={old_txid}"],
+                                   unexpected_msgs=["quorum retired", "Misbehaving"]):
+            node.sendrawtransaction(old_rawtx)
+            peer.send_and_ping(old_lock)
+            self.wait_for_instantlock(old_txid, nodes=[node], skip_sync=True)
+
+        node.disconnect_p2ps()
+        for i in range(1, self.num_nodes):
+            self.connect_nodes(0, i)
+        self.sync_blocks()
+        block = self.generate(node, 1)[0]
+        assert old_txid in node.getblock(block)['tx']
+        self.wait_for_chainlocked_block_all_nodes(node.getbestblockhash())
         self.test_node = node.add_p2p_connection(TestP2PConn())
 
     def test_chainlock_overrides_islock(self, test_block_conflict, mine_confllicting=False):
