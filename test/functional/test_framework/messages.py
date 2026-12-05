@@ -1385,6 +1385,40 @@ class CMnEhf:
             .format(self.version, self.versionBit, self.quorumHash, self.quorumSig.hex())
 
 
+class ExtNetInfo:
+    """The encoding of an ExtNetInfo (src/evo/netinfo.h), kept as is"""
+    __slots__ = ("raw",)
+
+    def __init__(self):
+        self.raw = b"\x01\x00"
+
+    def deserialize(self, f):
+        r = f.read(1)
+        if r[0] == 1:  # ExtNetInfo::CURRENT_VERSION; other versions carry no data
+            n_purposes = deser_compact_size(f)
+            r += ser_compact_size(n_purposes)
+            for _ in range(n_purposes):
+                r += f.read(1)
+                n_entries = deser_compact_size(f)
+                r += ser_compact_size(n_entries)
+                for _ in range(n_entries):
+                    entry_type = f.read(1)
+                    r += entry_type
+                    if entry_type[0] == 0x01:  # BIP155 address, then the port
+                        network = f.read(1)
+                        addr_len = deser_compact_size(f)
+                        r += network + ser_compact_size(addr_len) + f.read(addr_len) + f.read(2)
+                    elif entry_type[0] == 0x02:  # domain, then the port
+                        r += ser_string(deser_string(f)) + f.read(2)
+        self.raw = r
+
+    def serialize(self):
+        return self.raw
+
+    def __repr__(self):
+        return "ExtNetInfo(raw=%s)" % self.raw.hex()
+
+
 class CSimplifiedMNListEntry:
     __slots__ = ("proRegTxHash", "confirmedHash", "service", "pubKeyOperator", "keyIDVoting", "isValid", "nVersion", "type", "platformHTTPPort", "platformNodeID")
 
@@ -1407,14 +1441,16 @@ class CSimplifiedMNListEntry:
         self.nVersion = int.from_bytes(f.read(2), "little")
         self.proRegTxHash = deser_uint256(f)
         self.confirmedHash = deser_uint256(f)
+        self.service = ExtNetInfo() if self.nVersion >= 3 else CService()
         self.service.deserialize(f)
         self.pubKeyOperator = f.read(48)
         self.keyIDVoting = f.read(20)
         self.isValid = bool(int.from_bytes(f.read(1), "little"))
-        if self.nVersion == 2:
+        if self.nVersion >= 2:
             self.type = int.from_bytes(f.read(2), "little")
             if self.type == 1:
-                self.platformHTTPPort = int.from_bytes(f.read(2), "little")
+                if self.nVersion < 3:
+                    self.platformHTTPPort = int.from_bytes(f.read(2), "little")
                 self.platformNodeID = f.read(20)
 
     def serialize(self, with_version = True):
@@ -1427,10 +1463,11 @@ class CSimplifiedMNListEntry:
         r += self.pubKeyOperator
         r += self.keyIDVoting
         r += int(self.isValid).to_bytes(1, "little")
-        if self.nVersion == 2:
+        if self.nVersion >= 2:
             r += self.type.to_bytes(2, "little")
             if self.type == 1:
-                r += self.platformHTTPPort.to_bytes(2, "little")
+                if self.nVersion < 3:
+                    r += self.platformHTTPPort.to_bytes(2, "little")
                 r += self.platformNodeID
         return r
 

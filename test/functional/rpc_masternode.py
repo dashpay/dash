@@ -91,14 +91,15 @@ class RPCMasternodeTest(DashTestFramework):
         while not checked_0_operator_reward or not checked_non_0_operator_reward:
             payments_masternode = self.nodes[0].masternode("payments")[0]["masternodes"][0]
             protx_info = self.nodes[0].protx("info", payments_masternode["proTxHash"])
+            payout_address = protx_info["state"]["payouts"][0]["address"]
             if len(payments_masternode["payees"]) == 2:
-                assert_equal(protx_info["state"]["payoutAddress"], payments_masternode["payees"][1]["address"])
+                assert_equal(payout_address, payments_masternode["payees"][1]["address"])
                 checked_0_operator_reward = True
             else:
                 assert_equal(len(payments_masternode["payees"]), 3)
-                option1 = protx_info["state"]["payoutAddress"] == payments_masternode["payees"][1]["address"] and \
+                option1 = payout_address == payments_masternode["payees"][1]["address"] and \
                     protx_info["state"]["operatorPayoutAddress"] == payments_masternode["payees"][2]["address"]
-                option2 = protx_info["state"]["payoutAddress"] == payments_masternode["payees"][2]["address"] and \
+                option2 = payout_address == payments_masternode["payees"][2]["address"] and \
                     protx_info["state"]["operatorPayoutAddress"] == payments_masternode["payees"][1]["address"]
                 assert option1 or option2
                 checked_non_0_operator_reward = True

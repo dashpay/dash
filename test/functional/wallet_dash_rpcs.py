@@ -237,7 +237,7 @@ class WalletDashRPCsTest(DashTestFramework):
         self.confirm_tx(txid)
         new_state = node.protx("info", mn.proTxHash)["state"]
         assert_equal(new_state["votingAddress"], new_voting_address)
-        assert_equal(new_state["payoutAddress"], old_state["payoutAddress"])
+        assert_equal(new_state["payouts"], old_state["payouts"])
 
 
 if __name__ == '__main__':

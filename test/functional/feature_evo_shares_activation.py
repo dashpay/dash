@@ -33,7 +33,6 @@ class EvoSharesActivationTest(DashTestFramework):
         ] for _ in range(2)]
         # One masternode is enough: an MNHF signal only needs a recovered signature of any quorum
         self.set_dash_test_params(2, 1, extra_args=extra_args)
-        self.v24_height = 100
         self.set_dash_llmq_test_params(1, 1)
 
     def skip_test_if_missing_module(self):
