@@ -36,7 +36,9 @@
 #include <random.h>
 #include <shutdown.h>
 #include <streams.h>
+#include <util/helpers.h>
 #include <util/strencodings.h>
+#include <util/vector.h>
 #include <validation.h>
 #include <warnings.h>
 
@@ -905,12 +907,12 @@ BOOST_AUTO_TEST_CASE(quarter_walk_legacy_skip_list)
 }
 
 namespace {
-// Regtest chain with v19/v20 active from height 109
+// Regtest chain with v19/v20 active from height 109 unless other activation heights are given
 struct RotationChainSetup : public TestChainSetup {
-    RotationChainSetup() :
-        TestChainSetup(103, ChainType::REGTEST,
-                       {"-dip3params=100:500", "-testactivationheight=v19@109", "-testactivationheight=v20@109",
-                        "-testactivationheight=mn_rr@109"}),
+    explicit RotationChainSetup(const std::vector<const char*>& activation = {"-testactivationheight=v19@109",
+                                                                              "-testactivationheight=v20@109",
+                                                                              "-testactivationheight=mn_rr@109"}) :
+        TestChainSetup(103, ChainType::REGTEST, Cat(std::vector<const char*>{"-dip3params=100:500"}, activation)),
         chainman(*Assert(m_node.chainman)),
         dmnman(*Assert(m_node.chainman)->ActiveEvo().dmnman),
         qsnapman(*Assert(m_node.chainman)->ActiveEvo().qsnapman),
@@ -1107,6 +1109,85 @@ BOOST_FIXTURE_TEST_CASE(rotation_candidate_conflicting_with_previous_member_is_s
     BOOST_REQUIRE_EQUAL(built[168][0][3].size(), 1U);
     BOOST_CHECK(built[168][0][3][0]->proTxHash != newcomer);
     BuildAndCheckCycle(*this, built, 192);
+}
+
+namespace {
+// Before V19, a previous member removed from the masternode list stays a rotation candidate
+struct PreV19RotationChainSetup : public RotationChainSetup {
+    PreV19RotationChainSetup() :
+        RotationChainSetup({"-testactivationheight=v19@1000", "-testactivationheight=v20@1000",
+                            "-testactivationheight=mn_rr@1000"})
+    {
+    }
+
+    std::vector<uint256> Members(int cycle, bool reset_cache = false)
+    {
+        return ProTxHashes(llmq::utils::GetAllQuorumMembers(llmq_params.type,
+                                                            {dmnman, qsnapman, chainman, Tip()->GetAncestor(cycle)},
+                                                            reset_cache));
+    }
+
+    // Registers mn_count masternodes, which all join cycle 144, then spends their collaterals before cycle 168's
+    // work block. Cycle 168 still visits them as previous members, but its snapshot only describes the work
+    // block's masternodes, none, so its quarters must stay empty for the next cycle to rebuild them as built.
+    void CheckCycleAfterPreviousMembersLeave(size_t mn_count)
+    {
+        const CScript payout{GetScriptForDestination(PKHash(coinbaseKey.GetPubKey()))};
+        std::vector<CMutableTransaction> regs;
+        for (const size_t port : util::irange(mn_count)) {
+            CKey owner_key;
+            CBLSSecretKey operator_key;
+            regs.push_back(CreateProRegTx(chainman, utxos, static_cast<int>(port) + 1, payout, coinbaseKey, owner_key,
+                                          operator_key));
+        }
+        Mine(regs);
+        const int registered{Tip()->nHeight};
+
+        MineTo(144);
+        const auto members_144{Members(144)};
+        BOOST_REQUIRE_EQUAL(members_144.size(), 1U);
+
+        CMutableTransaction spend;
+        SimpleUTXOMap collaterals;
+        CAmount total{0};
+        for (const auto& reg : regs) {
+            spend.vin.emplace_back(COutPoint{reg.GetHash(), 0});
+            collaterals.emplace(spend.vin.back().prevout, Coin{reg.vout[0], registered, false});
+            total += reg.vout[0].nValue;
+        }
+        spend.vout.emplace_back(total - 1000, coinbase_pk);
+        SignTransaction(spend, collaterals, coinbaseKey);
+        Mine({spend});
+        BOOST_REQUIRE_EQUAL(dmnman.GetListAtChainTip().GetCounts().total(), 0U);
+
+        const int cycle{168};
+        MineTo(cycle);
+        const auto snapshot{qsnapman.GetSnapshotForBlock(llmq_params.type, Tip()->GetAncestor(cycle))};
+        BOOST_REQUIRE(snapshot.has_value());
+        BOOST_CHECK(snapshot->mnSkipListMode == SnapshotSkipMode::MODE_SHORT_QUARTERS);
+        BOOST_CHECK(snapshot->mnSkipList.empty());
+        BOOST_CHECK(Members(cycle) == members_144);
+
+        const int next{cycle + llmq_params.dkgInterval};
+        MineTo(next);
+        BOOST_REQUIRE_EQUAL(Tip()->nHeight, next);
+        BOOST_CHECK(!ShutdownRequested());
+        BOOST_CHECK(Members(next, /*reset_cache=*/true) == members_144);
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(rotation_short_cycle_skips_removed_previous_member, PreV19RotationChainSetup)
+{
+    // The only masternode is a previous member of both indexes, so neither can add it and the quarters are short
+    CheckCycleAfterPreviousMembersLeave(1);
+}
+
+BOOST_FIXTURE_TEST_CASE(rotation_cycle_without_enabled_masternodes_skips_removed_previous_members,
+                        PreV19RotationChainSetup)
+{
+    // Each index can add the other index's previous member, which would fill both quarters with removed members
+    CheckCycleAfterPreviousMembersLeave(2);
 }
 
 BOOST_FIXTURE_TEST_CASE(rotation_malformed_snapshot_stops_node, RotationChainSetup)

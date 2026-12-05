@@ -443,8 +443,25 @@ std::optional<std::vector<QuorumMembers>> BuildNewQuorumQuarterMembers(const Con
         }
     };
     std::optional<llmq::utils::QuarterWalkResult> walk;
+    bool short_quarters{false};
     if (step_walk) {
+        // Before V19 outside testnet, a previous member removed from the list since stays a candidate, but a
+        // snapshot only describes the work block's masternodes. A cycle a legacy snapshot can't represent (a
+        // short quarter, or too few enabled masternodes) is therefore selected among those and stored in
+        // MODE_SHORT_QUARTERS, even if this second walk fills every quarter.
+        const auto removed = [&](const CDeterministicMNCPtr& dmn) { return !allMns.HasMN(dmn->proTxHash); };
+        std::optional<std::vector<CDeterministicMNList>> used_before_walk;
+        if (std::ranges::any_of(sortedCombinedMnsList, removed)) used_before_walk = MnsUsedAtHIndexed;
         walk = llmq::utils::WalkNewQuarters(sortedCombinedMnsList.size(), nQuorums, quarterSize, can_add);
+        short_quarters = walk &&
+                         std::ranges::any_of(walk->quarters, [&](const auto& q) { return q.size() < quarterSize; });
+        const bool too_few_enabled{allMns.GetCounts().enabled() < quarterSize};
+        if ((short_quarters || too_few_enabled) && used_before_walk) {
+            std::erase_if(sortedCombinedMnsList, removed);
+            MnsUsedAtHIndexed = std::move(*used_before_walk);
+            walk = llmq::utils::WalkNewQuarters(sortedCombinedMnsList.size(), nQuorums, quarterSize, can_add);
+            short_quarters = true;
+        }
         if (!walk) {
             LogPrintf("%s -- skip list overflow, llmqType[%d] h[%d]\n", __func__, std23::to_underlying(llmqParams.type),
                       cycleBaseHeight);
@@ -466,12 +483,8 @@ std::optional<std::vector<QuorumMembers>> BuildNewQuorumQuarterMembers(const Con
         llmq::CQuorumSnapshot quorumSnapshot{};
         // With every quarter full, the step walk selected what the legacy walk would have, so store what it would
         // have stored and the cycle is rebuilt exactly as before
-        bool short_quarters{false};
-        if (step_walk) {
-            short_quarters = std::ranges::any_of(walk->quarters, [&](const auto& q) { return q.size() < quarterSize; });
-            if (!short_quarters) {
-                walk->skip_list = llmq::utils::LegacySkipListForWalk(sortedCombinedMnsList.size(), *walk);
-            }
+        if (step_walk && !short_quarters) {
+            walk->skip_list = llmq::utils::LegacySkipListForWalk(sortedCombinedMnsList.size(), *walk);
         }
         // Index the bitset in member-selection order, including when the
         // modifier came from a seeded value.
