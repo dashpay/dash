@@ -63,9 +63,9 @@ executables, which are based on BerkeleyDB 4.8. If you do not care about wallet 
 
 To build Dash Core without wallet, see [*Disable-wallet mode*](#disable-wallet-mode)
 
-zstd compresses block and undo files on disk (see: `-DWITH_ZSTD=ON`, package `libzstd-dev`
-on Debian and Ubuntu, `libzstd-devel` on Fedora); a build without it cannot read block files that
-contain compressed records.
+zstd compresses block and undo files on disk (built by default, disable with `-DWITH_ZSTD=OFF`; package
+`libzstd-dev` on Debian and Ubuntu, `libzstd-devel` on Fedora); a build without it cannot read block files
+that contain compressed records.
 
 ZMQ dependencies (enable notifications with `-DWITH_ZMQ=ON`):
 
@@ -137,9 +137,9 @@ pass `-DWITH_BDB=ON -DWARN_INCOMPATIBLE_BDB=OFF` to CMake. Otherwise, you can bu
 
 To build Dash Core without wallet, see [*Disable-wallet mode*](#disable-wallet-mode)
 
-zstd compresses block and undo files on disk (see: `-DWITH_ZSTD=ON`, package `libzstd-dev`
-on Debian and Ubuntu, `libzstd-devel` on Fedora); a build without it cannot read block files that
-contain compressed records.
+zstd compresses block and undo files on disk (built by default, disable with `-DWITH_ZSTD=OFF`; package
+`libzstd-dev` on Debian and Ubuntu, `libzstd-devel` on Fedora); a build without it cannot read block files
+that contain compressed records.
 
 ZMQ dependencies (enable notifications with `-DWITH_ZMQ=ON`):
 
