@@ -249,6 +249,15 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].nFalloffCoeff = 5;
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].useEHF = true;
 
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nWindowSize = 4032;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nThresholdStart = 3226;     // 80% of 4032
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nThresholdMin = 2420;       // 60% of 4032
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;          // this corresponds to 10 periods
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
+
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000c15981a81af44a6abe1a"); // 2563000
         consensus.defaultAssumeValid = uint256S("0x000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f"); // 2563000
 
@@ -469,6 +478,15 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].nFalloffCoeff = 5;
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].useEHF = true;
 
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nWindowSize = 100;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nThresholdStart = 80;       // 80% of 100
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nThresholdMin = 60;         // 60% of 100
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;          // this corresponds to 10 periods
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
+
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000000003ed573a939487fc"); // 1550000
         consensus.defaultAssumeValid = uint256S("0x000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c"); // 1550000
 
@@ -661,6 +679,15 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].nThresholdMin = 72;         // 60% of 120
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].nFalloffCoeff = 5;
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].useEHF = true;
+
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nWindowSize = 120;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nThresholdStart = 96;       // 80% of 120
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nThresholdMin = 72;         // 60% of 120
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;          // this corresponds to 10 periods
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
@@ -966,6 +993,15 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].nThresholdMin = 250 / 5 * 3;       // 60% of window size
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].nFalloffCoeff = 5;
         consensus.vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].useEHF = true;
+
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nWindowSize = 250;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nThresholdStart = 250 / 5 * 4;     // 80% of window size
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nThresholdMin = 250 / 5 * 3;       // 60% of window size
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;                 // this corresponds to 10 periods
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
