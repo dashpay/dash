@@ -46,9 +46,6 @@ BitcoinUnits::Unit SharedMnDisplayUnit(const WalletModel* wallet_model);
 //! holds keys too; anything that signs must also check canSign().
 bool SharedMnWalletOwnsShare(const WalletModel* wallet_model, const interfaces::MnShare& share);
 
-//! The one wording for the v24 activation gate
-QString SharedMnV24InactiveMessage();
-
 //! Broadcast a fully signed transaction under the same fee cap "sendrawtransaction"
 //! applies. Returns why it was rejected, ready to show to the user, or an empty
 //! string once it is in the mempool.

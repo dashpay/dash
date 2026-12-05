@@ -42,7 +42,6 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDateTime>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -961,28 +960,10 @@ void MasternodeWidgetTests::masternodeListRegistrationAvailability()
     QVERIFY(owned_checkbox->isChecked());
     owned_checkbox->setChecked(false);
 
-    // A new tip re-evaluates the gate: the shared masternode button depends on
-    // v24 activation, which a wallet opened before the fork would otherwise
-    // never see happen.
     auto* const shared_button{list.findChild<QPushButton*>("btnSharedMasternode")};
     QVERIFY(shared_button != nullptr);
-    const bool v24_active{m_node.isV24Active()};
-    const QString shared_tooltip{shared_button->toolTip()};
-    QCOMPARE(shared_button->isEnabled(), v24_active);
-    QVERIFY(shared_tooltip.contains(v24_active ? "Create or continue" : "v24 hard fork", Qt::CaseInsensitive));
-
-    for (const bool via_blocks : {true, false}) {
-        shared_button->setEnabled(!v24_active);
-        shared_button->setToolTip(QStringLiteral("stale"));
-        if (via_blocks) {
-            Q_EMIT models.client.numBlocksChanged(101, QDateTime::currentDateTime(), QString{}, 1.0, SyncType::BLOCK_SYNC,
-                                                 SynchronizationState::POST_INIT);
-        } else {
-            Q_EMIT models.client.masternodeListChanged();
-        }
-        QCOMPARE(shared_button->isEnabled(), v24_active);
-        QCOMPARE(shared_button->toolTip(), shared_tooltip);
-    }
+    QVERIFY(shared_button->isEnabled());
+    QVERIFY(shared_button->toolTip().contains("Create or continue", Qt::CaseInsensitive));
 
     list.setClientModel(nullptr);
     QVERIFY(!register_button->isEnabled());

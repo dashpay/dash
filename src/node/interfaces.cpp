@@ -1202,11 +1202,6 @@ public:
         return m_context->active_ctx != nullptr;
     }
     bool isLoadingBlocks() override { return chainman().m_blockman.LoadingBlocks(); }
-    bool isV24Active() override
-    {
-        LOCK(::cs_main);
-        return DeploymentActiveAfter(chainman().ActiveChain().Tip(), chainman(), Consensus::DEPLOYMENT_V24);
-    }
     void setNetworkActive(bool active) override
     {
         if (m_context->connman) {
@@ -1705,11 +1700,6 @@ public:
     {
         if (!m_node.mempool || !m_node.mempool->m_require_standard) return false;
         return !IsStandardSpecialTx(*tx, reason);
-    }
-    bool isV24Active() override
-    {
-        LOCK(::cs_main);
-        return DeploymentActiveAfter(chainman().ActiveChain().Tip(), chainman(), Consensus::DEPLOYMENT_V24);
     }
     bool havePruned() override
     {

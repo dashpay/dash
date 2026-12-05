@@ -495,9 +495,6 @@ public:
     //! Is loading blocks.
     virtual bool isLoadingBlocks() = 0;
 
-    //! Whether the v24 hard fork rules are active at the chain tip.
-    virtual bool isV24Active() = 0;
-
     //! Set network active.
     virtual void setNetworkActive(bool active) = 0;
 

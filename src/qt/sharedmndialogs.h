@@ -63,7 +63,6 @@ private:
     //! Fill the reward field with a fresh address of this wallet
     void useNewAddress();
 
-    const bool m_v24_active;
     const QString m_voting_address;
     const std::vector<interfaces::MnShare> m_shares;
 
@@ -184,8 +183,7 @@ protected:
     //! True when a wallet able to sign transactions is available
     bool canSign() const;
     //! Disable `button` with an explanatory tooltip when no signing wallet is
-    //! available or the v24 hard fork is not active yet; returns true when the
-    //! button stays usable
+    //! available; returns true when the button stays usable
     bool gateButton(QPushButton* button) const;
     //! Unlock the wallet and start `operation` on the runner. The dialog stays
     //! disabled and the wallet unlocked until the result reaches `done`, which
@@ -242,7 +240,6 @@ protected:
     const CAmount m_early_penalty;
     const uint32_t m_early_period_blocks;
     const int m_registered_height;
-    const bool m_v24_active;
     //! Null without a wallet, in which case every action button is gated off
     MasternodeOperationRunner* const m_runner;
 
