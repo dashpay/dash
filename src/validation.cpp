@@ -6505,6 +6505,10 @@ bool ChainstateManager::ActivateSnapshot(
     if (!SnapshotHasMoreWork(*Assert(ActiveTip()), *Assert(snapshot_chainstate->m_chain.Tip()))) {
         return cleanup_bad_snapshot("work does not exceed active chainstate");
     }
+    // The active chainstate kept running while the snapshot was prepared.
+    if (const auto refusal{SnapshotActivationRefusal(snapshot_chainstate->m_chain.Tip())}) {
+        return cleanup_bad_snapshot(refusal->c_str());
+    }
     // If not in-memory, persist the base blockhash for use during subsequent
     // initialization.
     if (!in_memory) {
@@ -6572,6 +6576,19 @@ std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CB
     if (m_options.masternode) return "the node is a masternode";
     // A snapshot chainstate rejected in this run stays until the next restart.
     if (m_snapshot_chainstate) return "a snapshot chainstate already exists";
+    const Chainstate& active{*Assert(m_active_chainstate)};
+    if (active.m_mempool && active.m_mempool->size() > 0) return "the mempool is not empty";
+    if (!base) return std::nullopt;
+    // Invalid and ChainLock-conflicting marks need not reach every descendant.
+    for (const CBlockIndex* index{base}; index; index = index->pprev) {
+        if (index->nStatus & (BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK)) {
+            return strprintf("block %s in the snapshot base's chain is invalid or conflicts with a ChainLock",
+                             index->GetBlockHash().ToString());
+        }
+    }
+    if (active.m_chainlocks.HasConflictingChainLock(base->nHeight, base->GetBlockHash())) {
+        return "the snapshot base conflicts with a ChainLock";
+    }
     return std::nullopt;
 }
 

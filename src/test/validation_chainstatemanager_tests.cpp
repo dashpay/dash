@@ -526,6 +526,51 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_activate_snapshot, SnapshotTestSetup)
     this->SetupSnapshot();
 }
 
+//! A snapshot whose base's chain has an invalid block, or a block that conflicts
+//! with a ChainLock, is refused.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_refused_on_bad_base_chain, SnapshotTestSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    mineBlocks(10);
+    CBlockIndex* base{WITH_LOCK(::cs_main, return chainman.ActiveTip())};
+    BOOST_REQUIRE_EQUAL(base->nHeight, 110);
+
+    const fs::path snapshot_path{m_path_root / "bad_base_chain_snapshot.dat"};
+    {
+        AutoFile out{fsbridge::fopen(snapshot_path, "wb")};
+        CreateUTXOSnapshot(m_node, chainman.ActiveChainstate(), out, snapshot_path, snapshot_path);
+    }
+    const auto activate{[&] {
+        AutoFile in{fsbridge::fopen(snapshot_path, "rb")};
+        SnapshotMetadata metadata;
+        in >> metadata;
+        return chainman.ActivateSnapshot(in, metadata, /*in_memory=*/false);
+    }};
+
+    // The base's parent is invalid; the active tip falls behind the base.
+    {
+        BlockValidationState state;
+        BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, base->pprev));
+    }
+    {
+        ASSERT_DEBUG_LOG("in the snapshot base's chain is invalid or conflicts with a ChainLock");
+        BOOST_CHECK(!activate());
+    }
+
+    // The parent is valid again but conflicts with a ChainLock.
+    {
+        LOCK(::cs_main);
+        chainman.ActiveChainstate().ResetBlockFailureFlags(base->pprev);
+        base->pprev->nStatus |= BLOCK_CONFLICT_CHAINLOCK;
+    }
+    {
+        ASSERT_DEBUG_LOG("in the snapshot base's chain is invalid or conflicts with a ChainLock");
+        BOOST_CHECK(!activate());
+    }
+    BOOST_CHECK(!chainman.SnapshotBlockhash());
+    BOOST_CHECK(!node::FindSnapshotChainstateDir(chainman.m_options.datadir));
+}
+
 //! A snapshot needs strictly more work than the active chain. Its base must not
 //! get through when the active tip is another block with the same work, even
 //! though CBlockIndexWorkComparator ranks the base ahead because it was received
