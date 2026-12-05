@@ -761,9 +761,9 @@ private:
         }
 
         // Every transaction has already been checked against its own minimum, see MinRelayFee()
-        if (package_fee < m_pool.m_coin_age_relay_feerate.GetFee(package_size)) {
+        if (package_fee < m_pool.CoinAgeRelayFeeRate().GetFee(package_size)) {
             return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met",
-                                 strprintf("%d < %d", package_fee, m_pool.m_coin_age_relay_feerate.GetFee(package_size)));
+                                 strprintf("%d < %d", package_fee, m_pool.CoinAgeRelayFeeRate().GetFee(package_size)));
         }
         return true;
     }
@@ -780,9 +780,9 @@ private:
         // Asset unlocks have no inputs to earn coin age with and pay the fee Platform has fixed for them.
         // Collaterals pay the fee the mixing protocol has fixed, which masternodes must be able to claim.
         if (tx.IsPlatformTransfer() || IsCoinJoinCollateral(tx, m_view)) {
-            return m_pool.m_coin_age_relay_feerate.GetFee(ws.m_vsize);
+            return m_pool.CoinAgeRelayFeeRate().GetFee(ws.m_vsize);
         }
-        return GetMinRelayFee(m_pool.m_min_relay_feerate, m_pool.m_coin_age_relay_feerate, ws.m_vsize, tx.vout,
+        return GetMinRelayFee(m_pool.MinRelayFeeRate(), m_pool.CoinAgeRelayFeeRate(), ws.m_vsize, tx.vout,
                               GetCoinAgeCredit(tx.vin, m_view, m_active_chainstate.m_chain.Height()));
     }
 
@@ -3357,6 +3357,15 @@ static void UpdateTipLog(
         !warning_messages.empty() ? strprintf(" warning='%s'", warning_messages) : "");
 }
 
+void Chainstate::UpdateRelayFeeSignalled()
+{
+    AssertLockHeld(::cs_main);
+    if (!m_mempool || !m_chain.Tip()) return;
+    const auto signals{AbstractEHFManager::getInstance()->GetSignalsStage(m_chain.Tip())};
+    const auto bit{m_chainman.GetConsensus().vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].bit};
+    m_mempool->SetRelayFeeSignalled(signals.count(bit) > 0);
+}
+
 void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
 {
     AssertLockHeld(::cs_main);
@@ -3379,6 +3388,7 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
     if (m_mempool) {
         m_mempool->AddTransactionsUpdated(1);
     }
+    UpdateRelayFeeSignalled();
 
     {
         LOCK(g_best_block_mutex);
@@ -6584,6 +6594,7 @@ bool ChainstateManager::ActivateSnapshot(
         m_snapshot_chainstate->m_mempool = m_ibd_chainstate->m_mempool;
         m_ibd_chainstate->m_mempool = nullptr;
         m_snapshot_chainstate->m_mempool->SetDeterministicMNManager(m_snapshot_chainstate->Evo().dmnman.get());
+        m_snapshot_chainstate->UpdateRelayFeeSignalled();
     }
 
     LogPrintf("[snapshot] successfully activated snapshot %s\n", base_blockhash.ToString());

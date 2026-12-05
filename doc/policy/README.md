@@ -11,4 +11,5 @@ This documentation is not an exhaustive list of all policy rules.
 
 - [Mempool Limits](mempool-limits.md)
 - [Packages](packages.md)
+- [Minimum Relay Fee and Coin Age](relay-fee.md)
 

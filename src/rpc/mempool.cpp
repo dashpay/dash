@@ -681,9 +681,9 @@ UniValue MempoolInfoToJSON(const CTxMemPool& pool, const llmq::CInstantSendManag
     ret.pushKV("usage", (int64_t)pool.DynamicMemoryUsage());
     ret.pushKV("total_fee", ValueFromAmount(pool.GetTotalFee()));
     ret.pushKV("maxmempool", pool.m_max_size_bytes);
-    ret.pushKV("mempoolminfee", ValueFromAmount(std::max(pool.GetMinFee(), pool.m_min_relay_feerate).GetFeePerK()));
-    ret.pushKV("minrelaytxfee", ValueFromAmount(pool.m_min_relay_feerate.GetFeePerK()));
-    ret.pushKV("agedcoinrelayfee", ValueFromAmount(pool.m_coin_age_relay_feerate.GetFeePerK()));
+    ret.pushKV("mempoolminfee", ValueFromAmount(std::max(pool.GetMinFee(), pool.MinRelayFeeRate()).GetFeePerK()));
+    ret.pushKV("minrelaytxfee", ValueFromAmount(pool.MinRelayFeeRate().GetFeePerK()));
+    ret.pushKV("agedcoinrelayfee", ValueFromAmount(pool.CoinAgeRelayFeeRate().GetFeePerK()));
     ret.pushKV("incrementalrelayfee", ValueFromAmount(pool.m_incremental_relay_feerate.GetFeePerK()));
     ret.pushKV("instantsendminfee", ValueFromAmount(pool.GetInstantSendMinFee().GetFeePerK()));
     ret.pushKV("instantsendlocks", isman.GetInstantSendLockCount());

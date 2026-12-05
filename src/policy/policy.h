@@ -47,8 +47,10 @@ static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
  * only increase the dust limit after prior releases were already not creating
  * outputs below the new threshold */
 static constexpr unsigned int DUST_RELAY_TX_FEE{3000};
-/** Default for -minrelaytxfee, minimum relay fee for transactions */
+/** Default for -minrelaytxfee, minimum relay fee for transactions, until the EHF signal of relay_fee is mined */
 static constexpr unsigned int DEFAULT_MIN_RELAY_TX_FEE{1000};
+/** Default for -minrelaytxfee from the block on that has the EHF signal of relay_fee */
+static constexpr unsigned int DEFAULT_SIGNALLED_MIN_RELAY_TX_FEE{100000};
 /** A masternode signs InstantSend locks for mempool transactions paying -agedcoinrelayfee until
  *  locked transactions take up this many bytes of its mempool's memory (for a small payment almost
  *  five times its serialized size, for a large transaction a little more than it)... */

@@ -835,8 +835,8 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
                    ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
     argsman.AddArg("-permitbaremultisig", strprintf("Relay transactions creating non-P2SH multisig outputs (default: %u)", DEFAULT_PERMIT_BAREMULTISIG), ArgsManager::ALLOW_ANY,
                    OptionsCategory::NODE_RELAY);
-    argsman.AddArg("-minrelaytxfee=<amt>", strprintf("Fee rate (in %s/kB) a transaction must pay to be relayed, before the discount its inputs earn from coin age (default: %s)",
-        CURRENCY_UNIT, FormatMoney(DEFAULT_MIN_RELAY_TX_FEE)), ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
+    argsman.AddArg("-minrelaytxfee=<amt>", strprintf("Fee rate (in %s/kB) a transaction must pay to be relayed, before the discount its inputs earn from coin age (default: %s, and %s once masternodes have signalled it on chain, see doc/policy/relay-fee.md)",
+        CURRENCY_UNIT, FormatMoney(DEFAULT_MIN_RELAY_TX_FEE), FormatMoney(DEFAULT_SIGNALLED_MIN_RELAY_TX_FEE)), ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
     argsman.AddArg("-agedcoinrelayfee=<amt>", strprintf("Lowest fee rate (in %s/kB) the coin age of a transaction's inputs can discount -minrelaytxfee to. Fees smaller than this are considered zero fee for relaying and transaction creation (default: %s)",
         CURRENCY_UNIT, FormatMoney(DEFAULT_COIN_AGE_RELAY_TX_FEE)), ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
     argsman.AddArg("-whitelistforcerelay", strprintf("Add 'forcerelay' permission to whitelisted peers with default permissions. This will relay transactions even if the transactions were already in the mempool. (default: %d)", DEFAULT_WHITELISTFORCERELAY), ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
