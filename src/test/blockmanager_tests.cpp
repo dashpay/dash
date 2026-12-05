@@ -86,6 +86,13 @@ BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
     BOOST_CHECK(stored_genesis_size <= ::GetSerializeSize(TX_NO_WITNESS(params->GenesisBlock())));
     FlatFilePos actual{blockman.SaveBlockToDisk(params->GenesisBlock(), 1)};
     BOOST_CHECK_EQUAL(actual.nPos, BLOCK_SERIALIZATION_HEADER_SIZE + stored_genesis_size + BLOCK_SERIALIZATION_HEADER_SIZE);
+
+    // reindex can replay a block of an earlier file after one of a later file
+    // (e.g. a snapshot chainstate's blocks), which must not move the write
+    // position back to the earlier file
+    blockman.UpdateBlockInfo(params->GenesisBlock(), 2, FlatFilePos{1, BLOCK_SERIALIZATION_HEADER_SIZE});
+    blockman.UpdateBlockInfo(params->GenesisBlock(), 3, pos);
+    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 4).nFile, 1);
 }
 
 BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
