@@ -214,7 +214,7 @@ class GovernanceTriggerVotingTest(DashTestFramework):
         assert_equal(governance_info["governanceminquorum"], 1)
 
         protx_info = {mn.proTxHash: node.protx("info", mn.proTxHash) for mn in self.mninfo}
-        self.payout_address = {h: info["state"]["payoutAddress"] for h, info in protx_info.items()}
+        self.payout_address = {h: info["state"]["payouts"][0]["address"] for h, info in protx_info.items()}
         self.collateral = {h: (info["collateralHash"], info["collateralIndex"]) for h, info in protx_info.items()}
         self.proposal_address = {}
         self.proposal_voters = {}

@@ -21,7 +21,6 @@ class MasternodePayoutSharesTest(DashTestFramework):
 
     def set_test_params(self):
         self.set_dash_test_params(1, 0)
-        self.v24_height = 100
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
