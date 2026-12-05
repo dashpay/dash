@@ -80,6 +80,7 @@ class AssumeutxoDashTest(DashTestFramework):
 
         self.test_masternode_refusals()
         self.test_prune_refusals()
+        self.test_index_snapshot_node()
 
     def cycle_of(self, height):
         return height - height % CYCLE
@@ -183,6 +184,45 @@ class AssumeutxoDashTest(DashTestFramework):
         for path in set(node.datadir_path.iterdir()) - existing_paths:
             if path.is_dir():
                 rmtree(path)
+
+    def test_index_snapshot_node(self):
+        node0 = self.nodes[0]
+        indexes = ["-addressindex=1", "-spentindex=1", "-timestampindex=1"]
+
+        self.log.info("A node with the address, spent and timestamp indexes loads the snapshot")
+        i = self.add_headers_node(indexes)
+        node = self.nodes[i]
+        loaded = node.loadtxoutset(self.snapshot["path"])
+        assert_equal(loaded["base_height"], self.snapshot["base_height"])
+        # A node with the same indexes that syncs normally, to compare with.
+        ref_i = len(self.nodes)
+        initialize_datadir(self.options.tmpdir, ref_i, self.chain, self.disable_autoconnect)
+        self.add_nodes(1)
+        self.start_node(ref_i, extra_args=[*self.extra_args[0], *indexes])
+        ref = self.nodes[ref_i]
+        self.connect_nodes(i, 0)
+        self.connect_nodes(ref_i, 0)
+        self.wait_until(lambda: len(node.getchainstates()["chainstates"]) == 1)
+        self.sync_blocks([node0, node, ref])
+        for n in (node, ref):
+            self.wait_until(lambda: all(v["synced"] for v in n.getindexinfo().values()))
+
+        self.log.info("After background validation they answer as on a node that synced normally")
+        tip = node0.getblockcount()
+        blocks = [node0.getblock(node0.getblockhash(height), 2) for height in range(1, tip + 1)]
+        addresses = sorted({out["scriptPubKey"]["address"] for block in blocks for tx in block["tx"]
+                            for out in tx["vout"] if "address" in out["scriptPubKey"]})
+        spent = [{"txid": vin["txid"], "index": vin["vout"]} for block in blocks for tx in block["tx"]
+                 for vin in tx["vin"] if "txid" in vin]
+        assert len(spent) > 0
+        query = {"addresses": addresses}
+        for rpc in ("getaddressbalance", "getaddresstxids", "getaddressdeltas", "getaddressutxos"):
+            assert_equal(getattr(node, rpc)(query), getattr(ref, rpc)(query))
+        for key in spent:
+            assert_equal(node.getspentinfo(key), ref.getspentinfo(key))
+        first = blocks[0]["time"]
+        last = blocks[-1]["time"]
+        assert_equal(node.getblockhashes(last + 1, first), ref.getblockhashes(last + 1, first))
 
     def test_masternode_refusals(self):
         mn = self.mninfo[0]
