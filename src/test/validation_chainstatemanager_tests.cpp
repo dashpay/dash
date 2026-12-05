@@ -526,6 +526,49 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_activate_snapshot, SnapshotTestSetup)
     this->SetupSnapshot();
 }
 
+//! A snapshot needs strictly more work than the active chain. Its base must not
+//! get through when the active tip is another block with the same work, even
+//! though CBlockIndexWorkComparator ranks the base ahead because it was received
+//! first: the background chainstate would stay on the active tip, and the next
+//! startup would reject the snapshot at its base.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_refused_at_equal_work, SnapshotTestSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    mineBlocks(10);
+    CBlockIndex* base{WITH_LOCK(::cs_main, return chainman.ActiveTip())};
+    BOOST_REQUIRE_EQUAL(base->nHeight, 110);
+
+    const fs::path snapshot_path{m_path_root / "equal_work_snapshot.dat"};
+    {
+        AutoFile out{fsbridge::fopen(snapshot_path, "wb")};
+        CreateUTXOSnapshot(m_node, chainman.ActiveChainstate(), out, snapshot_path, snapshot_path);
+    }
+
+    // Replace the base by a sibling with the same work, then clear the base's
+    // failure flags without activating it again.
+    {
+        BlockValidationState state;
+        BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, base));
+    }
+    CreateAndProcessBlock({}, CScript() << OP_TRUE);
+    {
+        LOCK(::cs_main);
+        const CBlockIndex* tip{chainman.ActiveTip()};
+        BOOST_REQUIRE(tip != base);
+        BOOST_REQUIRE_EQUAL(tip->nHeight, base->nHeight);
+        chainman.ActiveChainstate().ResetBlockFailureFlags(base);
+        BOOST_CHECK(tip->nChainWork == base->nChainWork);
+        BOOST_CHECK(node::CBlockIndexWorkComparator()(tip, base));
+    }
+
+    AutoFile in{fsbridge::fopen(snapshot_path, "rb")};
+    SnapshotMetadata metadata;
+    in >> metadata;
+    BOOST_CHECK(!chainman.ActivateSnapshot(in, metadata, /*in_memory=*/false));
+    BOOST_CHECK(!chainman.SnapshotBlockhash());
+    BOOST_CHECK(!node::FindSnapshotChainstateDir(chainman.m_options.datadir));
+}
+
 //! A snapshot chainstate on a cold EvoDB, which never derived the MN lists
 //! below the snapshot base. While a test holds a ScopedDIP3FromGenesis, DIP3
 //! is active at the base, so a block that needs one of those lists stalls the
