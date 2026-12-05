@@ -1411,6 +1411,13 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
     fs::path snapshot_invalid_dir = gArgs.GetDataDirNet() / "chainstate_snapshot_INVALID";
     BOOST_CHECK(fs::exists(snapshot_invalid_dir));
 
+    // The rejected snapshot chainstate stays until a restart, so another
+    // snapshot is refused instead of reaching the switch.
+    {
+        ASSERT_DEBUG_LOG("a snapshot chainstate already exists");
+        BOOST_CHECK(!CreateAndActivateUTXOSnapshot(this));
+    }
+
     // Test that simulating a shutdown (resetting ChainstateManager) and then performing
     // chainstate reinitializing successfully loads only the fully-validated
     // chainstate data, and we end up with a single chainstate that is at tip.
@@ -1424,6 +1431,13 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
 
     BOOST_CHECK(fs::exists(snapshot_invalid_dir));
     BOOST_CHECK(!fs::exists(snapshot_chainstate_dir));
+
+    // The rejected chainstate is kept for reporting, and a new rejection could
+    // not move its own there, so no snapshot is loaded until it is removed.
+    {
+        ASSERT_DEBUG_LOG("an earlier rejected snapshot chainstate is still at");
+        BOOST_CHECK(!CreateAndActivateUTXOSnapshot(this));
+    }
 
     {
         LOCK(::cs_main);

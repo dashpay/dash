@@ -6378,6 +6378,18 @@ bool ChainstateManager::ActivateSnapshot(
         }
     }
 
+    // A rejection moves the snapshot chainstate to chainstate_snapshot_INVALID
+    // and tells the user it is kept, so a second one would have nowhere to go.
+    fs::path rejected_dir{m_options.datadir / "chainstate"};
+    rejected_dir += node::SNAPSHOT_CHAINSTATE_SUFFIX;
+    rejected_dir += node::SNAPSHOT_INVALID_SUFFIX;
+    if (fs::exists(rejected_dir)) {
+        LogPrintf("[snapshot] refusing to activate snapshot %s: an earlier rejected snapshot "
+                  "chainstate is still at %s; remove it (after reporting) before loading another snapshot\n",
+                  base_blockhash.ToString(), fs::PathToString(rejected_dir));
+        return false;
+    }
+
     int64_t current_coinsdb_cache_size{0};
     int64_t current_coinstip_cache_size{0};
 
@@ -6558,6 +6570,8 @@ std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CB
     // active chainstate, which an unvalidated snapshot chainstate takes from
     // the snapshot instead of deriving them.
     if (m_options.masternode) return "the node is a masternode";
+    // A snapshot chainstate rejected in this run stays until the next restart.
+    if (m_snapshot_chainstate) return "a snapshot chainstate already exists";
     return std::nullopt;
 }
 
