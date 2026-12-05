@@ -314,7 +314,7 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
     // detection only reports errors and its result is not checked against
     // the reindex options.
     bilingual_str snapshot_error;
-    if (!chainman.DetectSnapshotChainstate(options.mempool, snapshot_error)) {
+    if (!chainman.DetectSnapshotChainstate(snapshot_error)) {
         return {ChainstateLoadStatus::FAILURE, snapshot_error};
     }
 

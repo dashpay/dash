@@ -985,7 +985,7 @@ public:
                 .height = 110,
                 .hash_serialized = AssumeutxoHash{uint256S("0xffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f")},
                 .evo_hash = EvoSnapshotHash{uint256{}},
-                .nChainTx = 110,
+                .nChainTx = 111,
                 .blockhash = uint256S("0x729bcb1479ff9f4968439f0276bd76bcb2de0f0720b7a16f383321f6a41cb238")
             },
             {
