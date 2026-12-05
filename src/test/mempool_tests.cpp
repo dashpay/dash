@@ -11,6 +11,7 @@
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
+#include <limits>
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(mempool_tests, TestingSetup)
@@ -577,6 +578,32 @@ BOOST_AUTO_TEST_CASE(MempoolSizeLimitTest)
     SetMockTime(42 + 8*CTxMemPool::ROLLING_FEE_HALFLIFE + CTxMemPool::ROLLING_FEE_HALFLIFE/2 + CTxMemPool::ROLLING_FEE_HALFLIFE/4);
     BOOST_CHECK_EQUAL(pool.GetMinFee(1).GetFeePerK(), 0);
     // ... unless it has gone all the way to 0 (after getting past 1000/2)
+
+    // A transaction pinned by an InstantSend lock stays, and so do the transactions it depends on
+    pool.PinInstantSendLocked(tx5.GetHash());
+    BOOST_CHECK_EQUAL(pool.Expire(std::chrono::seconds{1}), 2);
+    BOOST_CHECK(pool.exists(tx4.GetHash()));
+    BOOST_CHECK(pool.exists(tx5.GetHash()));
+    BOOST_CHECK(!pool.exists(tx6.GetHash()));
+    BOOST_CHECK(!pool.exists(tx7.GetHash()));
+
+    // ... however little room there is, which does not raise the min fee
+    pool.TrimToSize(1);
+    BOOST_CHECK(pool.exists(tx4.GetHash()));
+    BOOST_CHECK(pool.exists(tx5.GetHash()));
+    BOOST_CHECK_EQUAL(pool.GetMinFee(1).GetFeePerK(), 0);
+    // ... and counts towards the usage that is compared to the limit
+    BOOST_CHECK_GT(pool.GetPinnedUsage(), pool.mapTx.find(tx4.GetHash())->DynamicMemoryUsage() +
+                                              pool.mapTx.find(tx5.GetHash())->DynamicMemoryUsage());
+    BOOST_CHECK_LE(pool.GetPinnedUsage(), pool.DynamicMemoryUsage());
+
+    // ... while everything else still makes room
+    pool.addUnchecked(entry.Fee(1100LL).FromTx(tx6));
+    pool.TrimToSize(1);
+    BOOST_CHECK(pool.exists(tx4.GetHash()));
+    BOOST_CHECK(pool.exists(tx5.GetHash()));
+    BOOST_CHECK(!pool.exists(tx6.GetHash()));
+    BOOST_CHECK_GT(pool.GetMinFee(1).GetFeePerK(), 0);
 }
 
 inline CTransactionRef make_tx(std::vector<CAmount>&& output_values, std::vector<CTransactionRef>&& inputs=std::vector<CTransactionRef>(), std::vector<uint32_t>&& input_indices=std::vector<uint32_t>())
@@ -595,6 +622,54 @@ inline CTransactionRef make_tx(std::vector<CAmount>&& output_values, std::vector
     return MakeTransactionRef(tx);
 }
 
+
+BOOST_AUTO_TEST_CASE(LockFeeMultiplierTest)
+{
+    // The feerate asked for a lock doubles once locked transactions take up 24 MB, and every 24 MB after that,
+    // up to 1024 times the minimum relay fee
+    const std::vector<std::pair<uint64_t, uint64_t>> pinned_multiplier{
+        {0, 1},
+        {23'999'999, 1},
+        {24'000'000, 2},
+        {24'000'001, 2},
+        {47'999'999, 2},
+        {48'000'000, 4},
+        {48'000'001, 4},
+        {71'999'999, 4},
+        {72'000'000, 8},
+        {72'000'001, 8},
+        {95'999'999, 8},
+        {96'000'000, 16},
+        {96'000'001, 16},
+        {119'999'999, 16},
+        {120'000'000, 32},
+        {120'000'001, 32},
+        {143'999'999, 32},
+        {144'000'000, 64},
+        {144'000'001, 64},
+        {167'999'999, 64},
+        {168'000'000, 128},
+        {168'000'001, 128},
+        {191'999'999, 128},
+        {192'000'000, 256},
+        {192'000'001, 256},
+        {215'999'999, 256},
+        {216'000'000, 512},
+        {216'000'001, 512},
+        {239'999'999, 512},
+        {240'000'000, 1024},
+        {240'000'001, 1024},
+        {500'000'000, 1024},
+        {std::numeric_limits<uint64_t>::max(), 1024},
+    };
+    for (const auto& [pinned, multiplier] : pinned_multiplier) {
+        BOOST_TEST_CONTEXT("pinned usage " << pinned)
+        {
+            BOOST_CHECK_EQUAL(GetLockFeeMultiplier(pinned, MEMPOOL_LOCK_FEE_START_BYTES, MEMPOOL_LOCK_FEE_STEP_BYTES), multiplier);
+        }
+    }
+    BOOST_CHECK_EQUAL(GetLockFeeMultiplier(std::numeric_limits<uint64_t>::max(), 0, 1), 1024);
+}
 
 BOOST_AUTO_TEST_CASE(MempoolAncestryTests)
 {

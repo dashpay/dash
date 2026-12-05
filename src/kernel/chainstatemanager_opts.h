@@ -20,6 +20,7 @@
 class CChainParams;
 class CDeterministicMNList;
 class CMasternodeSync;
+class CTransaction;
 struct SuperblockStatus;
 
 static constexpr bool DEFAULT_CHECKPOINTS_ENABLED{true};
@@ -49,6 +50,9 @@ struct ChainstateManagerOpts {
     //! Dash: sync state gating superblock enforcement; must stay valid while
     //! blocks are connected. Unset counts as not synced, so nothing is enforced.
     const CMasternodeSync* mn_sync{nullptr};
+    //! Dash: whether an InstantSend quorum has committed to a transaction, which exempts it
+    //! from the mempool's rolling minimum feerate. Unset means no transaction is exempt.
+    std::function<bool(const CTransaction& tx)> instantsend_evidence{};
     DBOptions block_tree_db{};
     DBOptions coins_db{};
     CoinsViewOptions coins_view{};
