@@ -1197,6 +1197,11 @@ bool AppInitParameterInteraction(const ArgsManager& args)
     const CChainParams& chainparams = Params();
     // ********************************************************* Step 2: parameter interactions
 
+    // Snapshot authorizations are reviewed chain parameters on every other network.
+    if (args.IsArgSet("-assumeutxodata") && chainparams.GetChainType() != ChainType::REGTEST) {
+        return InitError(_("-assumeutxodata is only available on regtest."));
+    }
+
     // also see: InitParameterInteraction()
 
     // Error if network-specific options (-addnode, -connect, etc) are

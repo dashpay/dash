@@ -22,6 +22,7 @@ from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
     initialize_datadir,
+    write_config,
 )
 
 EVO_MARKER = b"DASHEVO\x00"
@@ -170,6 +171,18 @@ class AssumeutxoDashTest(DashTestFramework):
             expected_msg="Error: An assumeutxo snapshot chainstate is in use, which pruning would break.",
             match=ErrorMatch.PARTIAL_REGEX)
         rmtree(snapshot_dir)
+
+        self.log.info("-assumeutxodata is regtest-only")
+        conf_file = node.datadir_path / "dash.conf"
+        existing_paths = set(node.datadir_path.iterdir())
+        pin = self.snapshot_pin().removeprefix("-")
+        for chain_name in ["", "testnet3", "devnet"]:
+            write_config(conf_file, n=i, chain=chain_name, extra_config=f"{pin}\n")
+            node.assert_start_raises_init_error(expected_msg="Error: -assumeutxodata is only available on regtest.")
+        # Remove the chain dirs the failed starts created, as feature_config_args.py does.
+        for path in set(node.datadir_path.iterdir()) - existing_paths:
+            if path.is_dir():
+                rmtree(path)
 
     def test_masternode_refusals(self):
         mn = self.mninfo[0]
