@@ -627,4 +627,33 @@ BOOST_AUTO_TEST_CASE(deterministic_outbound_connection_edge_cases_test)
     BOOST_CHECK(!connSame.IsNull());
 }
 
+BOOST_AUTO_TEST_CASE(a_quorum_is_replaced_by_newer_quorums_of_its_own_index)
+{
+    const auto& rotated = GetLLMQParams(Consensus::LLMQType::LLMQ_TEST_DIP0024);
+    BOOST_REQUIRE(rotated.useRotation);
+    BOOST_REQUIRE_EQUAL(rotated.max_cycles(rotated.keepOldConnections), 2);
+
+    const std::vector<QuorumPosition> two_cycles{{0, 200}, {1, 201}, {0, 176}, {1, 177}};
+    BOOST_CHECK(IsQuorumReplaced(rotated, {1, 153}, two_cycles));
+    BOOST_CHECK(IsQuorumReplaced(rotated, {0, 152}, two_cycles));
+    BOOST_CHECK(!IsQuorumReplaced(rotated, {1, 177}, two_cycles));
+    BOOST_CHECK(!IsQuorumReplaced(rotated, {0, 176}, two_cycles));
+    BOOST_CHECK(!IsQuorumReplaced(rotated, {1, 201}, two_cycles));
+
+    // Index 0 stopped forming quorums: its last ones fill the scan, and it keeps signing with base 72.
+    const std::vector<QuorumPosition> index_0_stalled{{0, 72}, {1, 193}, {0, 48}, {1, 169}};
+    BOOST_CHECK(IsQuorumReplaced(rotated, {1, 97}, index_0_stalled));
+    BOOST_CHECK(!IsQuorumReplaced(rotated, {1, 169}, index_0_stalled));
+    BOOST_CHECK(!IsQuorumReplaced(rotated, {0, 72}, index_0_stalled));
+    BOOST_CHECK(!IsQuorumReplaced(rotated, {0, 48}, index_0_stalled));
+    BOOST_CHECK(IsQuorumReplaced(rotated, {0, 24}, index_0_stalled));
+
+    const auto& plain = GetLLMQParams(Consensus::LLMQType::LLMQ_TEST);
+    BOOST_REQUIRE(!plain.useRotation);
+    BOOST_REQUIRE_EQUAL(plain.keepOldConnections, 3);
+    BOOST_CHECK(IsQuorumReplaced(plain, {0, 0}, {{0, 72}, {0, 48}, {0, 24}}));
+    BOOST_CHECK(!IsQuorumReplaced(plain, {0, 24}, {{0, 72}, {0, 48}, {0, 24}}));
+    BOOST_CHECK(!IsQuorumReplaced(plain, {0, 0}, {{0, 48}, {0, 24}}));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
