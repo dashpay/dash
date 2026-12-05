@@ -35,11 +35,13 @@ Interesting starting states could be loading a snapshot when the current chain t
 """
 from shutil import rmtree
 
+from test_framework.messages import MAGIC_BYTES
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.test_node import ErrorMatch
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
+    initialize_datadir,
 )
 
 START_HEIGHT = 199
@@ -332,6 +334,30 @@ class AssumeutxoTest(BitcoinTestFramework):
         self.restart_node(2, extra_args=['-reindex=1', *self.extra_args[2]])
         self.connect_nodes(0, 2)
         self.wait_until(lambda: n2.getblockcount() == FINAL_HEIGHT)
+
+        # Node 3: background validation that completes in the startup block import
+        # --------------------------------------------------------------------------
+
+        self.log.info("-- Testing background validation that completes in the startup block import")
+        initialize_datadir(self.options.tmpdir, 3, self.chain, self.disable_autoconnect)
+        self.add_nodes(1)
+        n3 = self.nodes[3]
+        self.start_node(3)
+        for height in range(1, SNAPSHOT_BASE_HEIGHT + 1):
+            n3.submitheader(n0.getblock(n0.getblockhash(height), 0))
+        loaded = n3.loadtxoutset(dump_output['path'])
+        assert_equal(loaded['base_height'], SNAPSHOT_BASE_HEIGHT)
+        below_base = self.options.tmpdir + "/below_base.dat"
+        with open(below_base, 'wb') as f:
+            for height in range(1, SNAPSHOT_BASE_HEIGHT + 1):
+                block = bytes.fromhex(n0.getblock(n0.getblockhash(height), 0))
+                f.write(MAGIC_BYTES[self.chain] + len(block).to_bytes(4, 'little') + block)
+
+        self.log.info("Completion rebinds the default indexes, and startup then starts them once")
+        self.restart_node(3, extra_args=[f"-loadblock={below_base}"])
+        self.wait_until(lambda: len(n3.getchainstates()['chainstates']) == 1)
+        at_base_idx = {'synced': True, 'best_block_height': SNAPSHOT_BASE_HEIGHT}
+        self.wait_until(lambda: n3.getindexinfo() == {'govcollateralindex': at_base_idx, 'txindex': at_base_idx})
 
 
 if __name__ == '__main__':
