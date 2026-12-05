@@ -1211,9 +1211,9 @@ class CProRegTx:
 
 
 class CCbTx:
-    __slots__ = ("nVersion", "nHeight", "merkleRootMNList", "merkleRootQuorums", "bestCLHeightDiff", "bestCLSignature", "assetLockedAmount")
+    __slots__ = ("nVersion", "nHeight", "merkleRootMNList", "merkleRootQuorums", "bestCLHeightDiff", "bestCLSignature", "assetLockedAmount", "merkleRootAssetUnlocks")
 
-    def __init__(self, version=None, height=None, merkleRootMNList=None, merkleRootQuorums=None, bestCLHeightDiff=None, bestCLSignature=None, assetLockedAmount=None):
+    def __init__(self, version=None, height=None, merkleRootMNList=None, merkleRootQuorums=None, bestCLHeightDiff=None, bestCLSignature=None, assetLockedAmount=None, merkleRootAssetUnlocks=None):
         self.set_null()
         if version is not None:
             self.nVersion = version
@@ -1229,6 +1229,8 @@ class CCbTx:
             self.bestCLSignature = bestCLSignature
         if assetLockedAmount is not None:
             self.assetLockedAmount = assetLockedAmount
+        if merkleRootAssetUnlocks is not None:
+            self.merkleRootAssetUnlocks = merkleRootAssetUnlocks
 
     def set_null(self):
         self.nVersion = 0
@@ -1238,6 +1240,7 @@ class CCbTx:
         self.bestCLHeightDiff = 0
         self.bestCLSignature = b'\x00' * 96
         self.assetLockedAmount = 0
+        self.merkleRootAssetUnlocks = 0
 
     def deserialize(self, f):
         self.nVersion = int.from_bytes(f.read(2), "little")
@@ -1249,6 +1252,8 @@ class CCbTx:
                 self.bestCLHeightDiff = deser_compact_size(f)
                 self.bestCLSignature = f.read(96)
                 self.assetLockedAmount = int.from_bytes(f.read(8), "little", signed=True)
+                if self.nVersion >= 4:
+                    self.merkleRootAssetUnlocks = deser_uint256(f)
 
     def serialize(self):
         r = b""
@@ -1261,11 +1266,13 @@ class CCbTx:
                 r += ser_compact_size(self.bestCLHeightDiff)
                 r += self.bestCLSignature
                 r += self.assetLockedAmount.to_bytes(8, "little", signed=True)
+                if self.nVersion >= 4:
+                    r += ser_uint256(self.merkleRootAssetUnlocks)
         return r
 
     def __repr__(self):
-        return "CCbTx(nVersion=%i nHeight=%i merkleRootMNList=%s merkleRootQuorums=%s bestCLHeightDiff=%i bestCLSignature=%s assetLockedAmount=%i)" \
-               % (self.nVersion, self.nHeight, self.merkleRootMNList.hex(), self.merkleRootQuorums.hex(), self.bestCLHeightDiff, self.bestCLSignature.hex(), self.assetLockedAmount)
+        return "CCbTx(nVersion=%i nHeight=%i merkleRootMNList=%s merkleRootQuorums=%s bestCLHeightDiff=%i bestCLSignature=%s assetLockedAmount=%i merkleRootAssetUnlocks=%064x)" \
+               % (self.nVersion, self.nHeight, self.merkleRootMNList.hex(), self.merkleRootQuorums.hex(), self.bestCLHeightDiff, self.bestCLSignature.hex(), self.assetLockedAmount, self.merkleRootAssetUnlocks)
 
 
 class CAssetLockTx:
