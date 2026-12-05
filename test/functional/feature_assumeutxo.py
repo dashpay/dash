@@ -54,9 +54,10 @@ class AssumeutxoTest(BitcoinTestFramework):
         """Use the pregenerated, deterministic chain up to height 199."""
         self.num_nodes = 3
         self.rpc_timeout = 120
+        # A snapshot chainstate cannot run in prune mode.
         self.extra_args = [
             [],
-            ["-fastprune", "-prune=1", "-blockfilterindex=1", "-coinstatsindex=1"],
+            ["-blockfilterindex=1", "-coinstatsindex=1"],
             ["-txindex=1", "-blockfilterindex=1", "-coinstatsindex=1"],
         ]
 
@@ -176,7 +177,7 @@ class AssumeutxoTest(BitcoinTestFramework):
         for n in self.nodes:
             assert_equal(n.getblockchaininfo()["headers"], SNAPSHOT_BASE_HEIGHT)
 
-        self.log.info("-- Testing assumeutxo + some indexes + pruning")
+        self.log.info("-- Testing assumeutxo + some indexes")
 
         assert_equal(n0.getblockcount(), SNAPSHOT_BASE_HEIGHT)
         assert_equal(n1.getblockcount(), START_HEIGHT)
@@ -247,12 +248,13 @@ class AssumeutxoTest(BitcoinTestFramework):
         self.log.info("Ensuring background validation completes")
         self.wait_until(lambda: len(n1.getchainstates()['chainstates']) == 1)
 
-        # Ensure indexes have synced. Dash nodes keep the governance collateral
-        # index by default.
+        # Ensure indexes have synced. Dash nodes keep txindex and the governance
+        # collateral index by default.
         completed_idx_state = {
             'basic block filter index': COMPLETE_IDX,
             'coinstatsindex': COMPLETE_IDX,
             'govcollateralindex': COMPLETE_IDX,
+            'txindex': COMPLETE_IDX,
         }
         self.wait_until(lambda: n1.getindexinfo() == completed_idx_state)
 

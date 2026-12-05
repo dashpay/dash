@@ -21,6 +21,7 @@ from test_framework.test_node import ErrorMatch
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
+    initialize_datadir,
 )
 
 EVO_MARKER = b"DASHEVO\x00"
@@ -77,6 +78,7 @@ class AssumeutxoDashTest(DashTestFramework):
         assert_equal(rotating["bootstrap_work"], [h + CYCLE])
 
         self.test_masternode_refusals()
+        self.test_prune_refusals()
 
     def cycle_of(self, height):
         return height - height % CYCLE
@@ -136,6 +138,38 @@ class AssumeutxoDashTest(DashTestFramework):
         snapshot_dir.mkdir()
         (snapshot_dir / "base_blockhash").write_bytes(bytes.fromhex(self.snapshot["base_hash"])[::-1])
         return snapshot_dir
+
+    def add_headers_node(self, extra_args):
+        """A node that has the headers up to the snapshot base but no blocks."""
+        i = len(self.nodes)
+        initialize_datadir(self.options.tmpdir, i, self.chain, self.disable_autoconnect)
+        self.add_nodes(1)
+        self.start_node(i, extra_args=[*self.extra_args[0], self.snapshot_pin(), *extra_args])
+        node = self.nodes[i]
+        source = self.nodes[0]
+        for height in range(1, self.snapshot["base_height"] + 1):
+            node.submitheader(source.getblock(source.getblockhash(height), 0))
+        return i
+
+    def test_prune_refusals(self):
+        prune_args = ["-prune=1", "-fastprune", "-txindex=0"]
+        i = self.add_headers_node(prune_args)
+        node = self.nodes[i]
+        base_hash = self.snapshot["base_hash"]
+
+        self.log.info("A pruned node does not load a snapshot")
+        with node.assert_debug_log([f"[snapshot] refusing to activate snapshot {base_hash}: pruning is enabled"]):
+            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", node.loadtxoutset, self.snapshot["path"])
+        assert_equal(len(node.getchainstates()["chainstates"]), 1)
+
+        self.log.info("A node does not start with -prune while a snapshot chainstate is in use")
+        self.stop_node(i)
+        snapshot_dir = self.fake_snapshot_chainstate(node)
+        node.assert_start_raises_init_error(
+            extra_args=[*self.extra_args[0], self.snapshot_pin(), *prune_args],
+            expected_msg="Error: An assumeutxo snapshot chainstate is in use, which pruning would break.",
+            match=ErrorMatch.PARTIAL_REGEX)
+        rmtree(snapshot_dir)
 
     def test_masternode_refusals(self):
         mn = self.mninfo[0]

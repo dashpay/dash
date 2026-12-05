@@ -6550,6 +6550,10 @@ bool ChainstateManager::SnapshotHasMoreWork(const CBlockIndex& active_tip, const
 std::optional<std::string> ChainstateManager::SnapshotActivationRefusal(const CBlockIndex* base) const
 {
     AssertLockHeld(::cs_main);
+    // Promoting a validated snapshot at the next startup checks its Evo section
+    // against the validated chainstate, which reads the base block. A pruned
+    // node can have deleted it by then, and the snapshot is never promoted.
+    if (m_blockman.IsPruneMode()) return "pruning is enabled";
     // A masternode's duties run on the masternode list and quorums of the
     // active chainstate, which an unvalidated snapshot chainstate takes from
     // the snapshot instead of deriving them.

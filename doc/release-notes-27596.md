@@ -1,11 +1,3 @@
-Pruning
--------
-
-When using assumeutxo with `-prune`, the prune budget may be exceeded if it is set
-lower than 1890MB (i.e. `MIN_DISK_SPACE_FOR_BLOCK_FILES * 2`). Prune budget is normally
-split evenly across each chainstate, unless the resulting prune budget per chainstate
-is beneath `MIN_DISK_SPACE_FOR_BLOCK_FILES` in which case that value will be used.
-
 RPC
 ---
 
@@ -25,4 +17,4 @@ document (<https://github.com/dashpay/dash/blob/master/doc/design/assumeutxo.md>
 Both are hidden and available on regtest only, as no other network has an
 assumeutxo snapshot yet.
 
-A masternode cannot load a snapshot.
+A pruned node and a masternode cannot load a snapshot.

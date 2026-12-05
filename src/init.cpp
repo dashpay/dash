@@ -1979,6 +1979,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     // never finished left behind: startup does not activate it.
     const auto snapshot_dir{node::FindSnapshotChainstateDir(args.GetDataDirNet())};
     if (snapshot_dir && WITH_LOCK(::cs_main, return node::ReadSnapshotBaseBlockhash(*snapshot_dir))) {
+        if (args.GetIntArg("-prune", 0)) {
+            return InitError(_("An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without "
+                               "-prune until the snapshot has been validated and a restart has promoted it."));
+        }
         if (args.IsArgSet("-masternodeblsprivkey")) {
             return InitError(_("An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart "
                                "without -masternodeblsprivkey until the snapshot has been validated and a restart has "

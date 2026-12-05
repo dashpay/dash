@@ -17,11 +17,11 @@ until a restart has promoted it.
 
 ### Pruning
 
-A pruned node can load a snapshot. To save space, it's possible to delete the
+A pruned node cannot load a snapshot, and a node does not start with `-prune`
+while it has a snapshot chainstate, validated or not, until a restart has
+promoted it: the promotion checks the snapshot's Evo section against the
+validated chainstate, which reads the base block. It's possible to delete the
 snapshot file as soon as `loadtxoutset` finishes.
-
-The minimum `-prune` setting is 550 MiB, but this functionality ignores that
-minimum and uses at least 1100 MiB.
 
 As the background sync continues there will be temporarily two chainstate
 directories, each multiple gigabytes in size (likely growing larger than the
