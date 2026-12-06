@@ -141,7 +141,7 @@ std::vector<MasternodeScore> CalculateScoresForQuorum(QuorumMembers&& dmns, cons
     scores.reserve(dmns.size());
 
     for (auto& dmn : dmns) {
-        if (dmn->pdmnState->IsBanned()) continue;
+        if (!dmn->pdmnState->IsQuorumSelectable()) continue;
         if (dmn->pdmnState->confirmedHash.IsNull()) {
             // we only take confirmed MNs into account to avoid hash grinding on the ProRegTxHash to sneak MNs into a
             // future quorums
@@ -162,6 +162,7 @@ std::vector<MasternodeScore> CalculateScoresForQuorum(const CDeterministicMNList
     scores.reserve(mn_list.GetCounts().total());
 
     mn_list.ForEachMNShared(/*onlyValid=*/true, [&](const auto& dmn) {
+        if (dmn->pdmnState->pq.quorumExcluded) return;
         if (dmn->pdmnState->confirmedHash.IsNull()) {
             // we only take confirmed MNs into account to avoid hash grinding on the ProRegTxHash to sneak MNs into a
             // future quorums
@@ -233,7 +234,7 @@ std::vector<QuorumMembers> GetQuorumQuarterMembersBySnapshot(const Consensus::LL
             if (snapshot.activeQuorumMembers[i]) {
                 usedMNs.push_back(dmn);
             } else {
-                if (!dmn->pdmnState->IsBanned()) {
+                if (dmn->pdmnState->IsQuorumSelectable()) {
                     // the list begins with all the unused MNs
                     sortedCombinedMns.push_back(dmn);
                 }
@@ -404,6 +405,11 @@ std::vector<QuorumMembers> BuildNewQuorumQuarterMembers(const Consensus::LLMQPar
                 if (allMns.IsMNPoSeBanned(mn->proTxHash)) {
                     continue;
                 }
+                // (pqmn) A masternode that may no longer be selected counts as used no more than
+                // a banned one does: it takes no new seat, and the quarter is filled without it
+                if (const auto current{allMns.GetMN(mn->proTxHash)}; current && current->pdmnState->pq.quorumExcluded) {
+                    continue;
+                }
                 try {
                     MnsUsedAtH.AddMN(mn);
                 } catch (const std::runtime_error& e) {
@@ -419,7 +425,7 @@ std::vector<QuorumMembers> BuildNewQuorumQuarterMembers(const Consensus::LLMQPar
     std::vector<CDeterministicMNCPtr> MnsNotUsedAtH;
     allMns.ForEachMNShared(/*onlyValid=*/false, [&MnsUsedAtH, &MnsNotUsedAtH](const auto& dmn) {
         if (!MnsUsedAtH.HasMN(dmn->proTxHash)) {
-            if (!dmn->pdmnState->IsBanned()) {
+            if (dmn->pdmnState->IsQuorumSelectable()) {
                 MnsNotUsedAtH.push_back(dmn);
             }
         }

@@ -6,8 +6,10 @@
 
 #include <bls/bls.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
+#include <pqmn/keys.h>
 
 #include <chainparams.h>
 #include <key_io.h>
@@ -373,7 +375,7 @@ CGovernanceObject::CGovernanceObject(const CGovernanceObject& other) :
 
 bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateChecksEnabled,
                                     const CDeterministicMNList& tip_mn_list, const CGovernanceVote& vote,
-                                    CGovernanceException& exception)
+                                    CGovernanceException& exception, CDeterministicMNManager* pq_keys)
 {
     assert(mn_metaman.IsValid());
 
@@ -457,12 +459,14 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     bool onlyVotingKeyAllowed = m_obj.type == GovernanceObject::PROPOSAL && vote.GetSignal() == VOTE_SIGNAL_FUNDING;
 
     // Finally check that the vote is actually valid (done last because of cost of signature verification)
-    if (!vote.IsValid(tip_mn_list, onlyVotingKeyAllowed)) {
+    if (!vote.IsValid(tip_mn_list, onlyVotingKeyAllowed, pq_keys)) {
         std::string msg{strprintf("CGovernanceObject::%s -- Invalid vote, MN outpoint = %s, governance object hash = %s, "
                                   "vote hash = %s",
             __func__, vote.GetMasternodeOutpoint().ToStringShort(), GetHash().ToString(), vote.GetHash().ToString())};
         LogPrint(BCLog::GOBJECT, "%s\n", msg);
-        exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_PERMANENT_ERROR, 20);
+        // Without the key a vote cannot be judged, and its sender is not to blame
+        exception = vote.LacksLatticeKey(tip_mn_list, pq_keys) ? CGovernanceException(msg, GOVERNANCE_EXCEPTION_WARNING)
+                                                               : CGovernanceException(msg, GOVERNANCE_EXCEPTION_PERMANENT_ERROR, 20);
         return false;
     }
 
@@ -479,7 +483,8 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     return true;
 }
 
-std::set<uint256> CGovernanceObject::RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint)
+std::set<uint256> CGovernanceObject::RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint,
+                                                        CDeterministicMNManager* pq_keys)
 {
     LOCK(cs);
 
@@ -489,7 +494,7 @@ std::set<uint256> CGovernanceObject::RemoveInvalidVotes(const CDeterministicMNLi
         return {};
     }
 
-    auto removedVotes = fileVotes.RemoveInvalidVotes(tip_mn_list, mnOutpoint, m_obj.type == GovernanceObject::PROPOSAL);
+    auto removedVotes = fileVotes.RemoveInvalidVotes(tip_mn_list, mnOutpoint, m_obj.type == GovernanceObject::PROPOSAL, pq_keys);
     if (removedVotes.empty()) {
         return {};
     }
@@ -544,6 +549,32 @@ void CGovernanceObject::SetMasternodeOutpoint(const COutPoint& outpoint)
 void CGovernanceObject::SetSignature(Span<const uint8_t> sig)
 {
     m_obj.vchSig.assign(sig.begin(), sig.end());
+}
+
+bool CGovernanceObject::LacksLatticeKey(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager& pq_keys) const
+{
+    if (m_obj.type != GovernanceObject::TRIGGER) return false;
+    const auto dmn{tip_mn_list.GetMNByCollateral(m_obj.masternodeOutpoint)};
+    return dmn && dmn->pdmnState->pq.HasOperatorKey() && pq_keys.GetPqKey(dmn->pdmnState->pq.operatorKeyId) == nullptr;
+}
+
+bool CGovernanceObject::CheckLatticeSignature(const CDeterministicMN& dmn, CDeterministicMNManager& pq_keys) const
+{
+    const Span<const uint8_t> sig{m_obj.vchSig};
+    if (sig.size() != Governance::Object::MAX_LATTICE_SIGNATURE_SIZE) return false;
+    const uint256& key_id{dmn.pdmnState->pq.operatorKeyId};
+    const auto key{pq_keys.GetPqKey(key_id)};
+    if (key == nullptr) {
+        LogPrintf("CGovernanceObject::%s -- lattice key %s not known\n", __func__, key_id.ToString());
+        return false;
+    }
+    const uint256 sig_hash{GetSignatureHash()};
+    CBLSSignature bls_sig;
+    bls_sig.SetBytes(sig.first(Governance::Object::MAX_SIGNATURE_SIZE));
+    return bls_sig.VerifyInsecure(dmn.pdmnState->pubKeyOperator.Get(), sig_hash) &&
+           pqmn::Verify(pqmn::Role::OPERATOR, *key,
+                        pqmn::GovernanceObjectMessage(pqmn::ChainId(Params().GetConsensus()), dmn.proTxHash, sig_hash),
+                        sig.subspan(Governance::Object::MAX_SIGNATURE_SIZE));
 }
 
 bool CGovernanceObject::CheckSignature(const CBLSPublicKey& pubKey) const
@@ -745,7 +776,13 @@ bool CGovernanceObject::IsValidLocally(const CDeterministicMNList& tip_mn_list, 
         }
 
         // Check that we have a valid MN signature
-        if (!CheckSignature(dmn->pdmnState->pubKeyOperator.Get())) {
+        if (dmn->pdmnState->pq.HasOperatorKey()) {
+            if (!CheckLatticeSignature(*dmn, *chainman.ActiveEvo().dmnman)) {
+                strError = "Invalid masternode signatures for: " + strOutpoint +
+                           ", lattice operator key = " + dmn->pdmnState->pq.operatorKeyId.ToString();
+                return false;
+            }
+        } else if (!CheckSignature(dmn->pdmnState->pubKeyOperator.Get())) {
             strError = "Invalid masternode signature for: " + strOutpoint +
                        ", pubkey = " + dmn->pdmnState->OperatorKey().ToString();
             return false;

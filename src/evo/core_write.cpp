@@ -202,6 +202,9 @@ UniValue CDeterministicMNState::ToJson(MnType nType) const
     if (ExtractDestination(scriptOperatorPayout, dest)) {
         obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
     }
+    if (!pq.IsNull()) {
+        obj.pushKV("pq", pq.ToJson());
+    }
     return obj;
 }
 
@@ -324,7 +327,27 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
             obj.pushKV("addresses", netInfoObj);
         }
     }
+    if (fields & Field_pq) {
+        obj.pushKV("pq", state.pq.ToJson());
+    }
     return obj;
+}
+
+//! The keys a payload registers: for each its role and its identifier. The key itself is in
+//! the payload's bytes and in the node's key table.
+static UniValue PqKeyEntriesToJson(const std::vector<pqmn::CKeyEntry>& keys)
+{
+    UniValue arr(UniValue::VARR);
+    for (const auto& key : keys) {
+        UniValue obj(UniValue::VOBJ);
+        obj.pushKV("role", pqmn::IsValidRole(key.role) ? std::string{pqmn::RoleName(key.GetRole())} : "unknown");
+        if (key.IsWellFormed()) {
+            obj.pushKV("keyId", key.GetKeyId().ToString());
+            obj.pushKV("publicKey", HexStr(key.pubKey));
+        }
+        arr.push_back(obj);
+    }
+    return arr;
 }
 
 UniValue CProRegTx::ToJson() const
@@ -358,6 +381,30 @@ UniValue CProRegTx::ToJson() const
         if (IsServiceDeprecatedRPCEnabled()) {
             ret.pushKV("platformP2PPort", GetPlatformPort</*is_p2p=*/true>(*this));
             ret.pushKV("platformHTTPPort", GetPlatformPort</*is_p2p=*/false>(*this));
+        }
+    }
+    ret.pushKV("inputsHash", inputsHash.ToString());
+    if (!pqKeys.empty()) {
+        ret.pushKV("pqKeys", PqKeyEntriesToJson(pqKeys));
+    }
+    if (!pqMoveAuth.IsNull()) {
+        ret.pushKV("pqMoveAuthKeyId", pqmn::KeyId(pqmn::Role::OWNER, pqMoveAuth.pubKey)->ToString());
+    }
+    return ret;
+}
+
+UniValue CProUpPqTx::ToJson() const
+{
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("version", nVersion);
+    ret.pushKV("proTxHash", proTxHash.ToString());
+    ret.pushKV("auth", nAuth);
+    ret.pushKV("pqKeys", PqKeyEntriesToJson(keys));
+    ret.pushKV("withdrawalOp", lockOp);
+    if (lockOp == static_cast<uint8_t>(pqmn::LockOp::SET)) {
+        ret.pushKV("withdrawalScript", HexStr(scriptLock));
+        if (CTxDestination dest; ExtractDestination(scriptLock, dest)) {
+            ret.pushKV("withdrawalAddress", EncodeDestination(dest));
         }
     }
     ret.pushKV("inputsHash", inputsHash.ToString());

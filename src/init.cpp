@@ -76,6 +76,7 @@
 #include <policy/fees_args.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
+#include <pqmn/keys.h>
 #include <rpc/blockchain.h>
 #include <rpc/register.h>
 #include <rpc/server.h>
@@ -117,23 +118,24 @@
 #include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
 #include <evo/evodb.h>
+#include <evo/mnauth.h>
 #include <evo/snapshot_types.h>
 #include <evo/specialtxman.h>
 #include <flat-database.h>
 #include <governance/governance.h>
-#include <governance/superblock.h>
 #include <governance/net_governance.h>
+#include <governance/superblock.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/net_instantsend.h>
 #include <instantsend/signing.h>
 #include <llmq/context.h>
 #include <llmq/dkgsessionmgr.h>
-#include <llmq/signing.h>
 #include <llmq/net_dkg.h>
 #include <llmq/net_quorum.h>
 #include <llmq/net_signing.h>
 #include <llmq/observer.h>
 #include <llmq/options_args.h>
+#include <llmq/signing.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 #include <masternode/utils.h>
@@ -820,6 +822,10 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     argsman.AddArg("-llmq-data-recovery=<n>", strprintf("Enable automated quorum data recovery (default: %u)", llmq::DEFAULT_ENABLE_QUORUM_DATA_RECOVERY), ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
     argsman.AddArg("-llmq-qvvec-sync=<quorum_name>:<mode>", strprintf("Defines from which LLMQ type the masternode should sync quorum verification vectors. Can be used multiple times with different LLMQ types. <mode>: %d (sync always from all quorums of the type defined by <quorum_name>), %d (sync from all quorums of the type defined by <quorum_name> if a member of any of the quorums)", (int32_t)llmq::QvvecSyncMode::Always, (int32_t)llmq::QvvecSyncMode::OnlyIfTypeMember), ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
     argsman.AddArg("-masternodeblsprivkey=<hex>", "Set the masternode BLS private key and enable the client to act as a masternode", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
+    argsman.AddArg("-masternodepqkey=<hex>",
+                   "Set the 32-byte seed (in hex) of the masternode operator's lattice (ML-DSA-65) key, see \"protx "
+                   "pq_keygen operator\". Used once the masternode's entry names the key; needs -masternodeblsprivkey",
+                   ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
     argsman.AddArg("-deprecated-platform-user=<user>", "Set the username for the \"platform user\", a restricted user intended to be used by Dash Platform, to the specified username.", ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
 
     argsman.AddArg("-acceptnonstdtxn", strprintf("Relay and mine \"non-standard\" transactions (test networks only; default: %u)", DEFAULT_ACCEPT_NON_STD_TXN), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
@@ -2212,6 +2218,13 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                                                           *node.sporkman, *node.chainlocks, *node.mempool, *node.clhandler, *node.isman,
                                                           *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman, *node.llmq_ctx->sigman,
                                                           *node.mn_sync, operator_sk, dash_db_params, quorums_watch);
+        if (const auto pq_seed_str{args.GetArg("-masternodepqkey", "")}; !pq_seed_str.empty()) {
+            auto pq_key{pqmn::SecretKeyFromHex(pqmn::Role::OPERATOR, pq_seed_str)};
+            if (!pq_key) {
+                return InitError(Untranslated("Invalid masternodepqkey: a 32-byte seed in hex is expected"));
+            }
+            node.active_ctx->nodeman->SetPqOperatorKey(std::move(*pq_key));
+        }
         RegisterValidationInterface(node.active_ctx.get());
     } else if (quorums_watch) {
         node.observer_ctx = std::make_unique<llmq::ObserverContext>(*chainman.ActiveEvo().dmnman, *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman,
@@ -2403,6 +2416,13 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     node.scheduler->scheduleEvery(std::bind(&CNetFulfilledRequestManager::DoMaintenance, std::ref(*node.netfulfilledman)), std::chrono::minutes{1});
     node.scheduler->scheduleEvery(std::bind(&CMasternodeUtils::DoMaintenance, std::ref(*node.connman), std::ref(*chainman.ActiveEvo().dmnman), std::ref(*node.mn_sync), node.cj_walletman.get()), std::chrono::minutes{1});
+    if (chainparams.GetConsensus().PqmnCanActivate()) {
+        node.scheduler->scheduleEvery(
+            [&connman = *node.connman, &dmnman = *chainman.ActiveEvo().dmnman, &mn_sync = *node.mn_sync] {
+                if (mn_sync.IsBlockchainSynced()) CMNAuth::DropBlsOnlyPeers(connman, dmnman.GetListAtChainTip());
+            },
+            std::chrono::seconds{5});
+    }
     node.peerman->ScheduleHandlers(*node.scheduler);
 
     if (node.active_ctx) {
@@ -2618,6 +2638,9 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
         if (node.active_ctx) {
             node.active_ctx->nodeman->Init(WITH_LOCK(::cs_main, return chainman.ActiveTip()));
+            if (const auto pq_status{node.active_ctx->nodeman->GetPqKeyStatus()}; pq_status.Missing()) {
+                LogPrintf("WARNING: operator lattice key %s\n", pq_status.ToString());
+            }
             // Now that nodeman->Init has set proTxHash, fan out the
             // startup tip to all CValidationInterface subscribers.
             // The earlier call only kicked CDSNotificationInterface

@@ -8,6 +8,7 @@
 #include <chainparams.h>
 #include <deploymentstatus.h>
 #include <evo/deterministicmns.h>
+#include <pqmn/keys.h>
 #include <logging.h>
 #include <net.h>
 #include <netbase.h>
@@ -177,6 +178,10 @@ void CActiveMasternodeManager::UpdatedBlockTip(const CBlockIndex* pindexNew, con
 {
     if (!DeploymentDIP0003Enforced(pindexNew->nHeight, Params().GetConsensus())) return;
 
+    if (const PqKeyStatus pq_status{GetPqKeyStatus()}; !fInitialDownload && pq_status.Missing()) {
+        LogPrintf("WARNING: operator lattice key %s\n", pq_status.ToString());
+    }
+
     const auto [cur_state, cur_protx_hash] = WITH_READ_LOCK(cs, return std::make_pair(m_state, m_protx_hash));
     if (cur_state == MasternodeState::READY) {
         CDeterministicMNList oldMNList;
@@ -291,6 +296,50 @@ template bool CActiveMasternodeManager::Decrypt(const CBLSIESMultiRecipientObjec
 {
     AssertLockNotHeld(cs);
     return WITH_READ_LOCK(cs, return m_operator_sk.Sign(hash));
+}
+
+void CActiveMasternodeManager::SetPqOperatorKey(pqmn::CSecretKey key)
+{
+    LogPrintf("MASTERNODE:\n  lattice operator key id: %s\n", key.GetKeyId().ToString());
+    m_pq_operator_key = std::make_shared<const pqmn::CSecretKey>(std::move(key));
+}
+
+CActiveMasternodeManager::PqKeyStatus CActiveMasternodeManager::GetPqKeyStatus() const
+{
+    AssertLockNotHeld(cs);
+    PqKeyStatus status;
+    if (m_pq_operator_key) status.configured = m_pq_operator_key->GetKeyId();
+    const uint256 pro_tx_hash{GetProTxHash()};
+    if (pro_tx_hash.IsNull()) return status;
+    if (const auto dmn{m_dmnman.GetListAtChainTip().GetMN(pro_tx_hash)}; dmn && dmn->pdmnState->pq.HasOperatorKey()) {
+        status.registered = dmn->pdmnState->pq.operatorKeyId;
+        status.required_height = pqmn::MnAuthRequiredHeight(dmn->pdmnState->pq.operatorKeyHeight,
+                                                            Params().GetConsensus().pqmn.mnauthGraceBlocks);
+    }
+    return status;
+}
+
+std::string CActiveMasternodeManager::PqKeyStatus::ToString() const
+{
+    if (registered.IsNull()) return configured.IsNull() ? "none" : "configured, not registered";
+    if (registered == configured) return "ok";
+    return strprintf("%s: this masternode is registered with the operator lattice key %s; start the node with that "
+                     "key's seed (-masternodepqkey) before block %d, from which its peers do not authenticate it "
+                     "without, and it takes part in no quorum",
+                     configured.IsNull() ? "MISSING" : "MISMATCH", registered.ToString(), required_height);
+}
+
+std::vector<uint8_t> CActiveMasternodeManager::SignPq(const uint256& message) const
+{
+    AssertLockNotHeld(cs);
+    if (!m_pq_operator_key) return {};
+    const uint256 pro_tx_hash{GetProTxHash()};
+    if (pro_tx_hash.IsNull()) return {};
+    const auto dmn{m_dmnman.GetListAtChainTip().GetMN(pro_tx_hash)};
+    if (!dmn || dmn->pdmnState->pq.operatorKeyId != m_pq_operator_key->GetKeyId()) return {};
+    std::vector<uint8_t> sig;
+    if (!m_pq_operator_key->Sign(message, sig)) return {};
+    return sig;
 }
 
 [[nodiscard]] std::vector<uint8_t> CActiveMasternodeManager::SignBasic(const uint256& hash) const

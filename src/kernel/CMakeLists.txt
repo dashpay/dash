@@ -95,6 +95,8 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../policy/policy.cpp
   ../policy/settings.cpp
   ../pow.cpp
+  ../pqmn/bls24_seam.cpp
+  ../pqmn/keys.cpp
   ../primitives/block.cpp
   ../primitives/transaction.cpp
   ../protocol.cpp
@@ -159,6 +161,7 @@ target_link_libraries(bitcoinkernel
     Boost::headers
     bls24
     blst
+    dash_pqmn
     leveldb
     univalue
     secp256k1

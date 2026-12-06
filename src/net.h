@@ -274,6 +274,8 @@ public:
     // Network the peer connected through
     Network m_network;
     uint32_t m_mapped_as;
+    // Authenticated as a masternode with its operator's lattice key as well
+    bool m_mnauth_pq_verified{false};
     // In case this is a verified MN, this value is the proTx of the MN
     uint256 verifiedProRegTxHash;
     // In case this is a verified MN, this value is the hashed operator pubkey of the MN
@@ -835,6 +837,13 @@ public:
      * after PROBE_WAIT_INTERVAL seconds since m_connected
      */
     std::atomic<bool> m_masternode_probe_connection{false};
+    // A MNAUTH of this peer was read that left it unauthenticated and unscored: no second one is read
+    std::atomic<bool> m_mnauth_unscored{false};
+    // The peer authenticated as a masternode with its operator's lattice key as well
+    std::atomic<bool> m_mnauth_pq_verified{false};
+    // Unix time at which a peer that authenticated with the BLS key alone, for a masternode
+    // whose entry names an operator lattice key, is dropped; 0: not set
+    std::atomic<int64_t> m_mnauth_bls_only_deadline{0};
     // If 'true', we identified it as an intra-quorum relay connection
     std::atomic<bool> m_masternode_iqr_connection{false};
     // Whether the peer asked for transaction relay in its VERSION message (fRelay)

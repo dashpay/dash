@@ -634,10 +634,48 @@ static CAmount GetAssetUnlockAmount(const CTransaction& tx, const CAssetUnlockPa
     return tx.GetValueOut() + payload.getFee();
 }
 
+/** The identifiers of the keys that a transaction gives to a masternode and that are one
+ *  masternode's: the operator's lattice key and its key on BLS24-509 */
+static std::vector<uint256> PqOperatorKeysOf(const CTransaction& tx)
+{
+    const auto operator_keys_in = [](const std::vector<pqmn::CKeyEntry>& keys) {
+        std::vector<uint256> key_ids;
+        for (const pqmn::Role role : {pqmn::Role::OPERATOR, pqmn::Role::BLS24_OPERATOR}) {
+            if (const pqmn::CKeyEntry* entry{pqmn::FindKeyEntry(keys, role)}) key_ids.push_back(entry->GetKeyId());
+        }
+        return key_ids;
+    };
+    if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
+        if (const auto registration{GetTxPayload<CProRegTx>(tx)}) return operator_keys_in(registration->pqKeys);
+    } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+        if (const auto update{GetTxPayload<CProUpPqTx>(tx)}) return operator_keys_in(update->keys);
+    }
+    return {};
+}
+
+bool CTxMemPool::IsLatticeProviderTx(const CTransaction& tx)
+{
+    if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) return true;
+    if (tx.nType != TRANSACTION_PROVIDER_REGISTER) return false;
+    const auto registration{GetTxPayload<CProRegTx>(tx)};
+    return registration && registration->HasPqSection();
+}
+
+bool CTxMemPool::HasPqOperatorKeyConflict(const CTransaction& tx, const std::vector<CTransactionRef>& leaving) const
+{
+    AssertLockHeld(cs);
+    return std::ranges::any_of(PqOperatorKeysOf(tx), [&](const uint256& key_id) {
+        const auto it{mapProTxPqOperatorKeys.find(key_id)};
+        if (it == mapProTxPqOperatorKeys.end() || it->second == tx.GetHash()) return false;
+        return std::ranges::none_of(leaving, [&](const CTransactionRef& gone) { return gone->GetHash() == it->second; });
+    });
+}
+
 void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, const CTransaction& tx)
 {
     AssertLockHeld(cs);
     const uint256 tx_hash{tx.GetHash()};
+    for (const uint256& key_id : PqOperatorKeysOf(tx)) mapProTxPqOperatorKeys.insert_or_assign(key_id, tx_hash);
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
         auto proTx = *Assert(GetTxPayload<CProRegTx>(tx));
         if (!proTx.collateralOutpoint.hash.IsNull()) {
@@ -724,6 +762,9 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
         if (dmn->pdmnState->pubKeyOperator != proTx.pubKeyOperator) {
             newit->isKeyChangeProTx = true;
         }
+    } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+        auto proTx = *Assert(GetTxPayload<CProUpPqTx>(tx));
+        mapProTxRefs.emplace(proTx.proTxHash, tx_hash);
     }
 }
 
@@ -783,6 +824,13 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
 void CTxMemPool::removeUncheckedProTx(const CTransaction& tx)
 {
     AssertLockHeld(cs);
+    for (const uint256& key_id : PqOperatorKeysOf(tx)) {
+        // (a transaction that replaced this one for the key has the entry already)
+        if (const auto it{mapProTxPqOperatorKeys.find(key_id)};
+            it != mapProTxPqOperatorKeys.end() && it->second == tx.GetHash()) {
+            mapProTxPqOperatorKeys.erase(it);
+        }
+    }
     auto eraseProTxRef = [&](const uint256& proTxHash, const uint256& txHash) {
         auto its = mapProTxRefs.equal_range(proTxHash);
         for (auto it = its.first; it != its.second;) {
@@ -856,6 +904,9 @@ void CTxMemPool::removeUncheckedProTx(const CTransaction& tx)
         auto proTx = *Assert(GetTxPayload<CProUpSharedRegTx>(tx));
         eraseProTxRef(proTx.proTxHash, tx_hash);
         mapProTxBlsPubKeyHashes.erase(proTx.OperatorKey().GetHash());
+    } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+        auto proTx = *Assert(GetTxPayload<CProUpPqTx>(tx));
+        eraseProTxRef(proTx.proTxHash, tx_hash);
     }
 }
 
@@ -1255,6 +1306,16 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
 {
     removeProTxSpentCollateralConflicts(tx, prev_mn_list);
 
+    // A block gave an operator lattice key to a masternode: what waits to give it to another goes
+    for (const uint256& key_id : PqOperatorKeysOf(tx)) {
+        if (const auto it{mapProTxPqOperatorKeys.find(key_id)};
+            it != mapProTxPqOperatorKeys.end() && it->second != tx.GetHash()) {
+            if (const auto conflict{mapTx.find(it->second)}; conflict != mapTx.end()) {
+                removeRecursive(conflict->GetTx(), MemPoolRemovalReason::CONFLICT);
+            }
+        }
+    }
+
     const uint256 tx_hash{tx.GetHash()};
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
         const auto opt_proTx = GetTxPayload<CProRegTx>(tx);
@@ -1356,6 +1417,51 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
                                                 TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR);
             }
         }
+    } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+        const auto opt_proTx = GetTxPayload<CProUpPqTx>(tx);
+        if (!opt_proTx) {
+            LogPrint(BCLog::MEMPOOL, "%s: ERROR: Invalid transaction payload, tx: %s\n", __func__, tx_hash.ToString());
+            return;
+        }
+        // Which keys sign for the masternode may have changed with this transaction: what was
+        // pending for it was signed for the masternode as it was, and is sent again by whoever
+        // still can
+        removeProTxReferences(opt_proTx->proTxHash);
+    }
+}
+
+void CTxMemPool::removeLockedCollateralSpends(const CDeterministicMNList& tip_list)
+{
+    AssertLockHeld(cs);
+    if (mapNextTx.empty()) return;
+    std::vector<CTransactionRef> stale;
+    std::vector<std::pair<COutPoint, pqmn::CMnState>> owned;
+    tip_list.ForEachMN(/*onlyValid=*/false, [&](const CDeterministicMN& dmn) {
+        if (dmn.pdmnState->pq.HasOwnerKey()) owned.emplace_back(dmn.collateralOutpoint, dmn.pdmnState->pq);
+    });
+    for (const auto& [outpoint, pq] : owned) {
+        const auto it{mapNextTx.find(outpoint)};
+        if (it == mapNextTx.end()) continue;
+        const CTransaction& spender{*it->second};
+        TxValidationState state;
+        bool valid{CheckCollateralLockSpends(spender, tip_list, state)};
+        if (valid && spender.IsSpecialTxVersion() && spender.nType == TRANSACTION_PROVIDER_REGISTER) {
+            // A registration that takes the collateral over was signed for by the lattice owner
+            // key the masternode had then; one on a locked collateral needs that signature
+            const auto opt_proTx{GetTxPayload<CProRegTx>(spender)};
+            if (!opt_proTx) {
+                valid = false;
+            } else if (!opt_proTx->pqMoveAuth.IsNull()) {
+                valid = opt_proTx->pqMoveAuth.pubKey.size() == pqmn::RolePubKeySize(pqmn::Role::OWNER) &&
+                        pqmn::KeyId(pqmn::Role::OWNER, opt_proTx->pqMoveAuth.pubKey) == pq.ownerKeyId;
+            } else {
+                valid = !SpendsLockedCollateral(spender, tip_list);
+            }
+        }
+        if (!valid) stale.push_back(get(spender.GetHash()));
+    }
+    for (const auto& tx : stale) {
+        if (tx) removeRecursive(*tx, MemPoolRemovalReason::CONFLICT);
     }
 }
 
@@ -1745,6 +1851,114 @@ bool CTxMemPool::existsProviderTxCrossSchemeConflict(const CTransaction& tx) con
         return probe(opt_proTx->pubKeyOperator, opt_proTx->proTxHash);
     }
     return false;
+}
+
+template <typename Payload>
+static std::optional<uint256> ProTxHashOf(const CTransaction& tx)
+{
+    const auto payload{GetTxPayload<Payload>(tx)};
+    if (!payload) return std::nullopt;
+    return payload->proTxHash;
+}
+
+/** The registered masternode a provider transaction is about, for the types that name one. */
+static std::optional<uint256> ProviderUpdateTarget(const CTransaction& tx)
+{
+    switch (tx.nType) {
+    case TRANSACTION_PROVIDER_UPDATE_SERVICE: return ProTxHashOf<CProUpServTx>(tx);
+    case TRANSACTION_PROVIDER_UPDATE_REGISTRAR: return ProTxHashOf<CProUpRegTx>(tx);
+    case TRANSACTION_PROVIDER_UPDATE_REVOKE: return ProTxHashOf<CProUpRevTx>(tx);
+    case TRANSACTION_PROVIDER_UPDATE_SHARE: return ProTxHashOf<CProUpShareTx>(tx);
+    case TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR: return ProTxHashOf<CProUpSharedRegTx>(tx);
+    case TRANSACTION_PROVIDER_DISSOLVE: return ProTxHashOf<CProDisTx>(tx);
+    case TRANSACTION_PROVIDER_UPDATE_PQ: return ProTxHashOf<CProUpPqTx>(tx);
+    default: return std::nullopt;
+    }
+}
+
+static bool IsCollateralMove(const CTransaction& tx)
+{
+    if (tx.nType != TRANSACTION_PROVIDER_REGISTER) return false;
+    const auto payload{GetTxPayload<CProRegTx>(tx)};
+    return payload && !payload->pqMoveAuth.IsNull();
+}
+
+//! Whose key signs a provider transaction, as far as the mempool orders them: 2 for a key of
+//! the masternode's owner (its ECDSA or lattice owner key, its share owners, the move of its
+//! collateral), 1 for its operator. The operator serves at the owner's pleasure, so what the
+//! owner sends takes the place of what the operator sent and not the other way round.
+static int ProviderAuthority(const CTransaction& tx)
+{
+    switch (tx.nType) {
+    case TRANSACTION_PROVIDER_UPDATE_SERVICE:
+    case TRANSACTION_PROVIDER_UPDATE_REVOKE:
+        return 1;
+    case TRANSACTION_PROVIDER_UPDATE_PQ: {
+        const auto payload{GetTxPayload<CProUpPqTx>(tx)};
+        return payload && payload->nAuth != CProUpPqTx::AUTH_OPERATOR ? 2 : 1;
+    }
+    default:
+        return 2;
+    }
+}
+
+CTxMemPool::PqmnConflicts CTxMemPool::GetPqmnConflicts(const CTransaction& tx) const
+{
+    AssertLockHeld(cs);
+    PqmnConflicts result;
+    const int authority{ProviderAuthority(tx)};
+    bool fixed{false}; // a conflict that does not give way
+    const auto conflict_with = [&](const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs) {
+        const auto txit{mapTx.find(txid)};
+        if (txit == mapTx.end() || txid == tx.GetHash()) return;
+        if (ProviderAuthority(txit->GetTx()) >= authority) fixed = true;
+        result.entries.insert(txit);
+    };
+    if (IsCollateralMove(tx)) {
+        // The masternode a registration takes the collateral from leaves the list with it: what
+        // waits for that masternode would follow it in a block and find none
+        const auto tip_list{DMNManager().GetListAtChainTip()};
+        for (const auto& in : tx.vin) {
+            const auto dmn{tip_list.GetMNByCollateral(in.prevout)};
+            if (!dmn) continue;
+            for (auto its = mapProTxRefs.equal_range(dmn->proTxHash); its.first != its.second; ++its.first) {
+                conflict_with(its.first->second);
+            }
+        }
+    } else if (const auto target{ProviderUpdateTarget(tx)}) {
+        // A ProUpPqTx changes which keys sign for a masternode. It is alone in the mempool for
+        // its masternode, so that a block built from the mempool never has a transaction behind
+        // it that was signed for the masternode as it was.
+        const bool is_pq_update{tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ};
+        for (auto its = mapProTxRefs.equal_range(*target); its.first != its.second; ++its.first) {
+            const auto txit{mapTx.find(its.first->second)};
+            if (txit == mapTx.end()) continue;
+            if (is_pq_update || txit->GetTx().nType == TRANSACTION_PROVIDER_UPDATE_PQ) conflict_with(its.first->second);
+        }
+        if (is_pq_update || !mapNextTx.empty()) {
+            const auto dmn{DMNManager().GetListAtChainTip().GetMN(*target)};
+            if (!dmn) {
+                fixed = is_pq_update; // no validated ProTx to update
+            } else {
+                // A registration that replaces the masternode on its collateral, or takes the collateral
+                if (is_pq_update && mapProTxCollaterals.count(dmn->collateralOutpoint)) fixed = true;
+                const auto spender{mapNextTx.find(dmn->collateralOutpoint)};
+                if (spender != mapNextTx.end() && IsCollateralMove(*spender->second)) fixed = true;
+            }
+        }
+    }
+    result.conflict = fixed || !result.entries.empty();
+    result.evictable = !fixed && !result.entries.empty();
+    if (result.evictable) {
+        // what gives way takes what was built on it with it
+        setEntries with_descendants;
+        for (const txiter it : result.entries)
+            CalculateDescendants(it, with_descendants);
+        result.entries = std::move(with_descendants);
+        for (const txiter it : result.entries)
+            result.fees += it->GetModifiedFee();
+    }
+    return result;
 }
 
 bool CTxMemPool::existsProviderTxConflict(const CTransaction &tx) const {

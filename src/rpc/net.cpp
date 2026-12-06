@@ -134,6 +134,8 @@ static RPCHelpMan getpeerinfo()
                     {RPCResult::Type::STR_HEX, "verified_proregtx_hash", /*optional=*/true, "Only present when the peer is a masternode and successfully "
                                                                         "authenticated via MNAUTH. In this case, this field contains the "
                                                                         "protx hash of the masternode"},
+                    {RPCResult::Type::BOOL, "verified_pq_operator_key", /*optional=*/true, "Only present, and true, when the peer authenticated as a masternode "
+                                                                        "with its operator's lattice key as well as its BLS key"},
                     {RPCResult::Type::STR_HEX, "verified_pubkey_hash", /*optional=*/true, "Only present when the peer is a masternode and successfully "
                                                                         "authenticated via MNAUTH. In this case, this field contains the "
                                                                         "hash of the masternode's operator public key"},
@@ -237,6 +239,9 @@ static RPCHelpMan getpeerinfo()
         }
         if (!stats.verifiedProRegTxHash.IsNull()) {
             obj.pushKV("verified_proregtx_hash", stats.verifiedProRegTxHash.ToString());
+        }
+        if (stats.m_mnauth_pq_verified) {
+            obj.pushKV("verified_pq_operator_key", true);
         }
         if (!stats.verifiedPubKeyHash.IsNull()) {
             obj.pushKV("verified_pubkey_hash", stats.verifiedPubKeyHash.ToString());

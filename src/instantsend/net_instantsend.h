@@ -10,6 +10,7 @@
 #include <util/threadinterrupt.h>
 #include <validationinterface.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -107,6 +108,8 @@ private:
         EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
     void ProcessInstantSendLock(NodeId from, const uint256& hash, const instantsend::InstantSendLockPtr& islock);
     void RemoveMempoolConflictsForLock(const uint256& hash, const instantsend::InstantSendLock& islock);
+    //! Which outpoints are collaterals whose address binds the block after the tip; empty if none can be
+    [[nodiscard]] std::function<bool(const COutPoint&)> LockedCollateralFilter() const;
 
     Uint256HashSet ProcessPendingInstantSendLocks(const Consensus::LLMQParams& llmq_params, int signOffset, bool ban,
                                                   const std::vector<instantsend::PendingISLockEntry>& pend)
