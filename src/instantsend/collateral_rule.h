@@ -25,14 +25,17 @@ namespace instantsend {
  * that is a masternode collateral whose address is in force at a block, or whose address a block
  * of the same chain ended while in force, binds nothing in that block.
  *
- * A transaction that spends the collateral of a listed masternode is signed under the epoch of
- * that collateral (CollateralEpoch()), every other one in epoch 0: once the collateral's locks
- * bind nothing after the final block, its epoch is forgotten and the masternodes' votes in it no
- * longer keep another spend of those locks' other inputs from being signed.
+ * Where pqai is active, a transaction that spends the collateral of one listed masternode is
+ * signed under the epoch of that collateral (CollateralEpoch()), one that spends more than one
+ * under none; the rule has no say for the others. Once a collateral's locks bind nothing after the
+ * final block, its epoch is no longer live and the masternodes' votes in it no longer keep
+ * another spend of those locks' other inputs from being signed. Its kept lock of a mined
+ * withdrawal settles that transaction for the ChainLock of its block, and for nothing else.
  */
-//! The epoch a spend of this collateral is signed under: 0x80000000 | the first 31 bits of
-//! SHA256d(collateral), read as a little-endian 32-bit number
-[[nodiscard]] uint32_t CollateralEpoch(const COutPoint& collateral);
+//! The epoch a spend of this collateral is signed under in an era: the event epoch of rule
+//! EVENT_RULE_COLLATERAL whose value is the low 28 bits of SHA256d(collateral), read as a
+//! little-endian 32-bit number
+[[nodiscard]] uint32_t CollateralEpoch(const COutPoint& collateral, bool era);
 
 //! Registers the rule where pqai can activate; elsewhere every lock stays develop's
 void RegisterCollateralLockRule(llmq::CInstantSendManager& isman, const ChainstateManager& chainman,

@@ -100,7 +100,7 @@ BOOST_FIXTURE_TEST_CASE(locked_tx_keeps_its_lock_and_its_place_in_the_mempool, T
     // The fee floor of a full mempool keeps the transaction out until its lock is known
     MockMempoolMinFee(CFeeRate{100000});
     BOOST_CHECK(!accept());
-    isman.AddPendingISLock(islock_hash, islock, /*from=*/1);
+    BOOST_REQUIRE(isman.AddPendingISLock(islock_hash, islock, /*from=*/1));
     BOOST_REQUIRE(isman.IsWaitingForTx(tx->GetHash()));
     BOOST_REQUIRE(accept());
 

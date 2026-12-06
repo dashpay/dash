@@ -18,6 +18,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <set>
 #include <string_view>
 
 using instantsend::EpochCandidate;
@@ -42,9 +44,9 @@ struct TestRule final : instantsend::LockEpochRule, instantsend::ForgetRule {
     {
         return lock.epoch != instantsend::EPOCH_DEVELOP || pindexPrev->nHeight + 1 < height;
     }
-    std::vector<EpochCandidate> SignEpochs(const CTransaction&, const CBlockIndex*) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    std::optional<std::vector<EpochCandidate>> SignEpochs(const CTransaction&, const CBlockIndex*) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
-        return {EpochCandidate{TEST_EPOCH, {}}};
+        return std::vector{EpochCandidate{TEST_EPOCH, {}}};
     }
 
     struct View final : ForgetView {
@@ -73,11 +75,13 @@ struct NoEpochsChain100Setup : TestChain100Setup {
 };
 
 constexpr uint32_t LIVE_EPOCHS{10000};
+constexpr uint8_t MANY_EPOCHS_RULE{2};
+constexpr uint32_t Event(uint32_t value) { return instantsend::EventEpoch(MANY_EPOCHS_RULE, 0, value); }
 
 // A rule with ten thousand epochs whose votes count, one per event, none of which a view lists
 struct ManyEpochs final : instantsend::LockEpochRule, instantsend::ForgetRule {
     bool CanGiveEpochs() const override { return true; }
-    bool Admits(uint32_t epoch) const override { return instantsend::IsEventEpoch(epoch); }
+    bool Admits(uint32_t epoch) const override { return instantsend::IsEventEpoch(epoch) && instantsend::EventEpochRule(epoch) == MANY_EPOCHS_RULE; }
     bool Binds(const InstantSendLock&, const CBlockIndex*) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return true; }
     struct View final : ForgetView {
         bool Forgotten(const InstantSendLock&) const override { return false; }
@@ -86,13 +90,89 @@ struct ManyEpochs final : instantsend::LockEpochRule, instantsend::ForgetRule {
         std::vector<uint32_t> LiveEpochs() const override { return {}; }
         bool EpochLive(uint32_t epoch) const override
         {
-            return instantsend::IsEventEpoch(epoch) && (epoch & ~instantsend::EPOCH_EVENT_FLAG) < LIVE_EPOCHS;
+            return instantsend::IsEventEpoch(epoch) && (epoch & instantsend::EPOCH_EVENT_VALUE_MASK) < LIVE_EPOCHS;
         }
     };
     std::unique_ptr<const ForgetView> MakeView(const CBlockIndex*, const CBlockIndex*) const override
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
         return std::make_unique<View>();
+    }
+};
+
+/**
+ * An event rule (rule id 1) and a fixed-epoch rule (epoch 9) of these tests. The event rule signs a
+ * spend of a marked outpoint under that outpoint's epoch, in the era the registry gives, and no
+ * spend of two. The fixed rule abstains below `from`; from there it signs every transaction under
+ * epoch 9, else epoch 0, and makes the era 1. Its view keeps the locks of `settled` for a ChainLock
+ * without letting them bind, and forgets nothing, saying it may where `can_forget`.
+ */
+struct MarkedOutpoints final : instantsend::LockEpochRule, instantsend::ForgetRule {
+    const instantsend::LockRules& registry;
+    std::set<COutPoint> marked;
+    explicit MarkedOutpoints(const instantsend::LockRules& r) : registry{r} {}
+    bool CanGiveEpochs() const override { return true; }
+    bool Admits(uint32_t epoch) const override { return instantsend::IsEventEpoch(epoch) && instantsend::EventEpochRule(epoch) == instantsend::EVENT_RULE_COLLATERAL; }
+    bool Binds(const InstantSendLock&, const CBlockIndex*) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return true; }
+    std::optional<std::vector<EpochCandidate>> SignEpochs(const CTransaction& tx, const CBlockIndex* tip) const override
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        std::vector<EpochCandidate> own;
+        for (const auto& in : tx.vin) {
+            if (marked.contains(in.prevout)) own.push_back({instantsend::EventEpoch(instantsend::EVENT_RULE_COLLATERAL, registry.Era(tip), in.prevout.n), {}});
+        }
+        if (own.empty()) return std::nullopt;
+        if (own.size() > 1) return std::vector<EpochCandidate>{};
+        return own;
+    }
+    struct View final : ForgetView {
+        bool Forgotten(const InstantSendLock&) const override { return false; }
+        bool BindsNext(const InstantSendLock&) const override { return true; }
+        bool EpochForgotten(uint32_t) const override { return false; }
+        std::vector<uint32_t> LiveEpochs() const override { return {}; }
+    };
+    std::unique_ptr<const ForgetView> MakeView(const CBlockIndex*, const CBlockIndex*) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        return std::make_unique<View>();
+    }
+};
+
+constexpr uint32_t FIXED_EPOCH{9};
+
+struct FromHeight final : instantsend::LockEpochRule, instantsend::ForgetRule {
+    int from;
+    std::set<uint256> settled;
+    bool can_forget{false};
+    std::optional<uint256> forget_state;
+    std::shared_ptr<std::atomic<int>> asked{std::make_shared<std::atomic<int>>(0)};
+    explicit FromHeight(int f) : from{f} {}
+    bool CanGiveEpochs() const override { return true; }
+    bool Admits(uint32_t epoch) const override { return epoch == FIXED_EPOCH; }
+    bool Binds(const InstantSendLock& lock, const CBlockIndex*) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return !settled.contains(lock.txid); }
+    std::optional<std::vector<EpochCandidate>> SignEpochs(const CTransaction&, const CBlockIndex* tip) const override
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        if (Era(tip) == 0) return std::nullopt;
+        return std::vector{EpochCandidate{instantsend::EPOCH_DEVELOP, {}}, EpochCandidate{FIXED_EPOCH, {}}};
+    }
+    uint8_t Era(const CBlockIndex* tip) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return tip->nHeight + 1 >= from ? 1 : 0; }
+    struct View final : ForgetView {
+        std::set<uint256> settled;
+        std::shared_ptr<std::atomic<int>> asked;
+        bool can_forget;
+        std::optional<uint256> forget_state;
+        View(const FromHeight& rule) : settled{rule.settled}, asked{rule.asked}, can_forget{rule.can_forget}, forget_state{rule.forget_state} {}
+        bool Forgotten(const InstantSendLock&) const override { ++*asked; return false; }
+        bool BindsNext(const InstantSendLock& lock) const override { return !settled.contains(lock.txid); }
+        bool EpochForgotten(uint32_t) const override { return false; }
+        std::vector<uint32_t> LiveEpochs() const override { return {FIXED_EPOCH}; }
+        bool SettlesForChainLock(const InstantSendLock&) const override { return true; }
+        bool CanForgetAnything() const override { return can_forget; }
+        std::optional<uint256> ForgetState() const override { return forget_state; }
+    };
+    std::unique_ptr<const ForgetView> MakeView(const CBlockIndex*, const CBlockIndex*) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        return std::make_unique<View>(*this);
     }
 };
 
@@ -157,13 +237,14 @@ BOOST_FIXTURE_TEST_CASE(lock_format_and_request_ids_by_epoch, BasicTestingSetup)
     BOOST_CHECK(instantsend::GenInputLockRequestId(inputs[0], TEST_EPOCH) != instantsend::GenInputLockRequestId(inputs[0]));
     BOOST_CHECK(instantsend::GenInputLockRequestId(inputs[0], TEST_EPOCH) != instantsend::GenInputLockRequestId(inputs[0], TEST_EPOCH + 1));
 
-    // The vectors of the DIP: input 0x…01:3, under epoch 0, a fixed epoch and a per-event epoch
+    // The vectors of the DIP: input 0x…01:3, under epoch 0, a fixed epoch and a per-event epoch (a raw
+    // number, of the reserved rule id 0: the ids do not read the layout)
     for (const auto& [epoch, input_id, lock_id] : {
              std::tuple{instantsend::EPOCH_DEVELOP, "b9c1baac5a326be96416bfa2221345d4207e501efad9fb4a4527ae82af9a4724",
                         "15b1a05f1a90e68d3c16960b739e2709e9926d994622de290705a14ff07fb2ee"},
              std::tuple{instantsend::EPOCH_ECDSA_RETIREMENT, "730812752de9bf9db6b3907735370ec376b96c2ee2c08835f765e85ff1d6436a",
                         "cbc3400f7180d5d7b1af92026f14eec2e98d386d07c3435c1551892e3111ae46"},
-             std::tuple{instantsend::EventEpoch(5), "09302e6ed2c23f85ee7890068e4267617f29773b4426774a1445a217a82ca57c",
+             std::tuple{uint32_t{0x80000005}, "09302e6ed2c23f85ee7890068e4267617f29773b4426774a1445a217a82ca57c",
                         "389098131b1826b7d8864da258425e2c02bf311e23cf717777b7dcc84a7a6b51"}}) {
         BOOST_CHECK_EQUAL(instantsend::GenInputLockRequestId(inputs[0], epoch).ToString(), input_id);
         BOOST_CHECK_EQUAL(MakeLock(uint256::ONE, inputs, epoch)->GetRequestId().ToString(), lock_id);
@@ -216,11 +297,22 @@ BOOST_FIXTURE_TEST_CASE(lock_format_and_request_ids_by_epoch, BasicTestingSetup)
         BOOST_CHECK_EQUAL(lock.HasKnownVersion(), known);
     }
 
-    // The partition of the numbers
-    BOOST_CHECK_EQUAL(instantsend::EventEpoch(5), 0x80000005U);
-    BOOST_CHECK(instantsend::IsEventEpoch(instantsend::EventEpoch(5)));
+    // The partition of the numbers: bit 31 an event, bits 30-29 its rule, bit 28 its era, the rest the rule's
+    using instantsend::EventEpoch;
+    BOOST_CHECK_EQUAL(EventEpoch(instantsend::EVENT_RULE_COLLATERAL, 0, 5), 0xa0000005U);
+    BOOST_CHECK_EQUAL(EventEpoch(instantsend::EVENT_RULE_COLLATERAL, 1, 5), 0xb0000005U);
+    BOOST_CHECK_EQUAL(EventEpoch(3, 1, 0x0fffffff), 0xffffffffU);
+    BOOST_CHECK_EQUAL(EventEpoch(2, 0, 0x0fffffff), 0xcfffffffU);
+    for (const uint32_t epoch : {EventEpoch(1, 0, 5), EventEpoch(1, 1, 0x0fffffff), EventEpoch(3, 1, 0)}) {
+        BOOST_CHECK(instantsend::IsEventEpoch(epoch));
+    }
+    BOOST_CHECK_EQUAL(int{instantsend::EventEpochRule(EventEpoch(2, 1, 7))}, 2);
+    BOOST_CHECK(instantsend::EventEpochEra(EventEpoch(2, 1, 7)));
+    BOOST_CHECK(!instantsend::EventEpochEra(EventEpoch(2, 0, 7)));
+    BOOST_CHECK_EQUAL(EventEpoch(2, 1, 7) & instantsend::EPOCH_EVENT_VALUE_MASK, 7U);
     BOOST_CHECK(!instantsend::IsEventEpoch(instantsend::EPOCH_ECDSA_RETIREMENT));
     BOOST_CHECK(!instantsend::IsEventEpoch(instantsend::EPOCH_DEVELOP));
+    BOOST_CHECK(!instantsend::IsEventEpoch(0x7fffffff));
 }
 
 BOOST_FIXTURE_TEST_CASE(without_a_rule_every_answer_is_develops, NoEpochsChain100Setup)
@@ -232,7 +324,8 @@ BOOST_FIXTURE_TEST_CASE(without_a_rule_every_answer_is_develops, NoEpochsChain10
     BOOST_CHECK(!rules.EpochsPossible());
     BOOST_CHECK(rules.Admits(instantsend::EPOCH_DEVELOP));
     BOOST_CHECK(!rules.Admits(instantsend::EPOCH_ECDSA_RETIREMENT));
-    BOOST_CHECK(!rules.Admits(instantsend::EventEpoch(1)));
+    BOOST_CHECK(!rules.Admits(instantsend::EventEpoch(instantsend::EVENT_RULE_COLLATERAL, 0, 1)));
+    BOOST_CHECK_EQUAL(WITH_LOCK(cs_main, return rules.Era(tip)), 0);
     BOOST_CHECK(!WITH_LOCK(cs_main, return bool{rules.BindsNothingAfter(tip)}));
     const auto candidates{WITH_LOCK(cs_main, return rules.SignEpochs(Spending(COutPoint{uint256::ONE, 0}), tip))};
     BOOST_REQUIRE_EQUAL(candidates.size(), 1U);
@@ -246,6 +339,7 @@ BOOST_FIXTURE_TEST_CASE(without_a_rule_every_answer_is_develops, NoEpochsChain10
     BOOST_CHECK(!isman.PreVerifyIsLock(::SerializeHash(*second), second, /*from=*/1));
     BOOST_CHECK(isman.IsLocked(first->txid));
     BOOST_CHECK(isman.CountsAsLocked(first->txid));
+    BOOST_CHECK(isman.SettlesForChainLock(first->txid));
     BOOST_CHECK(isman.GetConflictingLock(Spending(input)) == first);
     BOOST_CHECK(isman.RemoveForgottenLocks(tip->nHeight).empty());
     BOOST_CHECK(rules.LiveEpochs() == std::vector<uint32_t>{instantsend::EPOCH_DEVELOP});
@@ -310,6 +404,58 @@ BOOST_FIXTURE_TEST_CASE(locks_of_two_epochs_are_stored_side_by_side_whatever_cam
     }
     BOOST_CHECK(isman.GetConflictingLock(tx_a) == lock_b);
     BOOST_CHECK(isman.GetConflictingLock(tx_b) == lock_a);
+    // A node holds both whether or not the transaction of the second reached it: the one whose
+    // transaction it lacks is held beside one it holds, whether it came first (and waited) or second
+    for (const bool waiting_first : {true, false}) {
+        const COutPoint spent{GetRandHash(), 0};
+        const CTransaction tx_held{Spending(spent, 1)}, tx_unknown{Spending(spent, 2)};
+        const auto held{MakeLock(tx_held.GetHash(), {spent}, TEST_EPOCH)};
+        const auto unknown{MakeLock(tx_unknown.GetHash(), {spent}, instantsend::EPOCH_DEVELOP)};
+        const auto same_epoch{MakeLock(GetRandHash(), {spent}, TEST_EPOCH)};
+        if (waiting_first) {
+            BOOST_CHECK(!isman.ConflictsWithStoredLock(*unknown));
+            BOOST_CHECK(isman.AddPendingISLock(::SerializeHash(*unknown), unknown, /*from=*/1));
+            BOOST_CHECK(isman.AddPendingISLock(::SerializeHash(*same_epoch), same_epoch, /*from=*/1));
+        }
+        isman.WriteNewISLock(::SerializeHash(*held), held, std::nullopt);
+        const auto stored{isman.StoreWaitingConflictsOf(*held)};
+        if (waiting_first) {
+            // (not one of the held lock's own epoch, which would not be taken if it came now,
+            // even for the sake of the one of epoch 0 that it conflicts with too)
+            BOOST_REQUIRE_EQUAL(stored.size(), 1U);
+            BOOST_CHECK(stored[0].second == unknown);
+        } else {
+            BOOST_CHECK(stored.empty());
+            BOOST_CHECK(isman.ConflictsWithStoredLock(*unknown));
+            BOOST_CHECK(!isman.ConflictsWithStoredLock(*same_epoch));
+            isman.HoldWithoutTx(::SerializeHash(*unknown), unknown);
+        }
+        BOOST_CHECK(isman.GetConflictingLock(tx_held) == unknown);
+        BOOST_CHECK(isman.GetConflictingLock(tx_unknown) == held);
+        BOOST_CHECK(isman.IsWaitingForTx(same_epoch->txid) == waiting_first);
+        BOOST_CHECK(isman.GetConflictingLock(Spending(spent, 3)) != nullptr);
+        // The held lock waits for its transaction, which may then take the place of what conflicts
+        // with it in the mempool, and is told of once it arrives; the other was told of when stored
+        BOOST_CHECK(isman.IsWaitingForTx(tx_unknown.GetHash()));
+        BOOST_CHECK(isman.TakeHeldWithoutTx(::SerializeHash(*unknown)));
+        BOOST_CHECK(!isman.TakeHeldWithoutTx(::SerializeHash(*unknown)));
+        BOOST_CHECK(!isman.TakeHeldWithoutTx(::SerializeHash(*held)));
+    }
+    // Of two waiting locks of one epoch that conflict with a lock being stored, one is held, the
+    // first a node would have taken: they are checked one at a time
+    {
+        const COutPoint spent{GetRandHash(), 0};
+        const auto held{MakeLock(GetRandHash(), {spent}, TEST_EPOCH)};
+        const auto first{MakeLock(GetRandHash(), {spent}, instantsend::EPOCH_DEVELOP)};
+        const auto second{MakeLock(GetRandHash(), {spent}, instantsend::EPOCH_DEVELOP)};
+        for (const auto& lock : {first, second}) {
+            BOOST_CHECK(isman.AddPendingISLock(::SerializeHash(*lock), lock, /*from=*/1));
+        }
+        isman.WriteNewISLock(::SerializeHash(*held), held, std::nullopt);
+        const auto stored{isman.StoreWaitingConflictsOf(*held)};
+        BOOST_REQUIRE_EQUAL(stored.size(), 1U);
+        BOOST_CHECK(isman.IsWaitingForTx(stored[0].second == first ? second->txid : first->txid));
+    }
     {
         // Above the height only epoch 7 binds: the spend it locked may be mined
         LOCK(cs_main);
@@ -375,9 +521,10 @@ BOOST_FIXTURE_TEST_CASE(locks_of_two_epochs_are_stored_side_by_side_whatever_cam
     BOOST_CHECK(!isman.PreVerifyIsLock(::SerializeHash(*another_new), another_new, 1));
     BOOST_CHECK(isman.PreVerifyIsLock(::SerializeHash(*another_old), another_old, 1));
     BOOST_CHECK(isman.Rules().LiveEpochs() == std::vector<uint32_t>{TEST_EPOCH});
-    // (both orders' locks of epoch 0, lock_a and old_parent)
+    // (both orders' locks of epoch 0, lock_a, the three held without their transactions, the one
+    // left waiting and old_parent)
     const auto removed{isman.RemoveForgottenLocks(tip->nHeight)};
-    BOOST_REQUIRE_EQUAL(removed.size(), 4U);
+    BOOST_REQUIRE_EQUAL(removed.size(), 8U);
     BOOST_CHECK(std::ranges::all_of(removed, [](const auto& lock) { return lock->epoch == instantsend::EPOCH_DEVELOP; }));
     BOOST_CHECK(std::ranges::any_of(removed, [&](const auto& lock) { return ::SerializeHash(*lock) == ::SerializeHash(*old_lock); }));
     BOOST_CHECK(isman.AlreadyHave(CInv{MSG_ISDLOCK, ::SerializeHash(*old_lock)}));
@@ -408,7 +555,7 @@ BOOST_FIXTURE_TEST_CASE(every_path_that_acts_on_a_lock_asks_the_rules, NoEpochsC
     const auto lock{MakeLock(paid.GetHash(), {input}, instantsend::EPOCH_DEVELOP)};
     const auto waiting{MakeLock(GetRandHash(), {COutPoint{GetRandHash(), 0}}, instantsend::EPOCH_DEVELOP)};
     isman.WriteNewISLock(::SerializeHash(*lock), lock, std::nullopt);
-    isman.AddPendingISLock(::SerializeHash(*waiting), waiting, /*from=*/1);
+    BOOST_CHECK(isman.AddPendingISLock(::SerializeHash(*waiting), waiting, /*from=*/1));
 
     {
         LOCK(cs_main);
@@ -423,9 +570,10 @@ BOOST_FIXTURE_TEST_CASE(every_path_that_acts_on_a_lock_asks_the_rules, NoEpochsC
     // NetInstantSend's purge of mempool conflicts when a lock is stored or its transaction
     // arrives, and its notifications
     BOOST_CHECK(!isman.Rules().BindsNext(*lock));
-    // The RPCs, the wallet, the miner, the ChainLock signer, the signer's retries and parent
-    // check, and CoinJoin
+    // The RPCs, the wallet, the miner, the signer's retries and parent check, and CoinJoin
     BOOST_CHECK(!isman.CountsAsLocked(paid.GetHash()));
+    // The ChainLock signer
+    BOOST_CHECK(!isman.SettlesForChainLock(paid.GetHash()));
 
     // Once forgotten, the lock is absent to every other question as well: the signer's conflict
     // check, getislocks and getdata, and storage
@@ -436,13 +584,122 @@ BOOST_FIXTURE_TEST_CASE(every_path_that_acts_on_a_lock_asks_the_rules, NoEpochsC
     BOOST_CHECK(isman.GetConflictingLock(other) == nullptr);
     BOOST_CHECK(!isman.IsWaitingForTx(waiting->txid));
     BOOST_CHECK(isman.GetInstantSendLockByTxid(paid.GetHash()) == nullptr);
+    BOOST_CHECK(!isman.IsLocked(paid.GetHash()));
     instantsend::InstantSendLock served;
     BOOST_CHECK(!isman.GetInstantSendLockByHash(::SerializeHash(*lock), served));
+    BOOST_CHECK(!isman.GetInstantSendLockByHash(::SerializeHash(*waiting), served));
     BOOST_CHECK(isman.PreVerifyIsLock(::SerializeHash(*MakeLock(other.GetHash(), {input}, instantsend::EPOCH_DEVELOP)),
                                       MakeLock(other.GetHash(), {input}, instantsend::EPOCH_DEVELOP), /*from=*/1));
     BOOST_CHECK_EQUAL(isman.RemoveForgottenLocks(tip->nHeight).size(), 2U);
     BOOST_CHECK(!isman.IsLocked(paid.GetHash()));
     BOOST_CHECK(isman.AlreadyHave(CInv{MSG_ISDLOCK, ::SerializeHash(*lock)}));
+}
+
+BOOST_FIXTURE_TEST_CASE(two_rules_compose_whatever_order_they_were_registered_in, NoEpochsChain100Setup)
+{
+    EnableInstantSend(m_node);
+    const CBlockIndex* tip{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    CBlockIndex later;
+    later.nHeight = tip->nHeight + 1;
+    const COutPoint plain{GetRandHash(), 0}, marked_a{GetRandHash(), 5}, marked_b{GetRandHash(), 6};
+    CMutableTransaction both;
+    both.vin = {CTxIn{marked_a}, CTxIn{marked_b}};
+    both.vout.emplace_back(COIN, CScript{});
+    CMutableTransaction mixed;
+    mixed.vin = {CTxIn{plain}, CTxIn{marked_a}};
+    mixed.vout.emplace_back(COIN, CScript{});
+
+    using instantsend::EventEpoch;
+    using instantsend::EVENT_RULE_COLLATERAL;
+    const auto epochs_of = [](const std::vector<EpochCandidate>& candidates) {
+        std::vector<uint32_t> epochs;
+        for (const auto& candidate : candidates) epochs.push_back(candidate.epoch);
+        return epochs;
+    };
+    std::vector<std::vector<uint32_t>> answers[2];
+    for (const bool event_rule_first : {true, false}) {
+        llmq::CInstantSendManager isman{*m_node.sporkman, util::DbWrapperParams{.path = m_args.GetDataDirNet(), .memory = true, .wipe = true}};
+        const auto event_rule{std::make_shared<MarkedOutpoints>(isman.Rules())};
+        event_rule->marked = {marked_a, marked_b};
+        const auto fixed_rule{std::make_shared<FromHeight>(later.nHeight + 1)};
+        if (event_rule_first) isman.Rules().Register(event_rule, event_rule);
+        isman.Rules().Register(fixed_rule, fixed_rule);
+        if (!event_rule_first) isman.Rules().Register(event_rule, event_rule);
+        isman.EpochRulesChanged();
+        const auto& rules{isman.Rules()};
+
+        // Each admits its own epochs only
+        BOOST_CHECK(rules.Admits(EventEpoch(EVENT_RULE_COLLATERAL, 0, 5)));
+        BOOST_CHECK(rules.Admits(EventEpoch(EVENT_RULE_COLLATERAL, 1, 5)));
+        BOOST_CHECK(!rules.Admits(EventEpoch(2, 0, 5)));
+        BOOST_CHECK(rules.Admits(FIXED_EPOCH));
+        BOOST_CHECK(!rules.Admits(FIXED_EPOCH + 1));
+
+        auto& answer{answers[event_rule_first]};
+        LOCK(cs_main);
+        for (const CBlockIndex* at : {tip, static_cast<const CBlockIndex*>(&later)}) {
+            // Era 0 until the fixed rule has a say, 1 from then on
+            BOOST_CHECK_EQUAL(rules.Era(at), at == tip ? 0 : 1);
+            for (const CTransaction& tx : {Spending(plain), Spending(marked_a), CTransaction{both}, CTransaction{mixed}}) {
+                answer.push_back(epochs_of(rules.SignEpochs(tx, at)));
+            }
+        }
+    }
+    // Registration order does not matter
+    BOOST_CHECK(answers[0] == answers[1]);
+    const std::vector<std::vector<uint32_t>> expected{
+        // No rule has a say on a plain spend: epoch 0. The event rule's epoch, in era 0, for a marked
+        // one, alone or with a plain input; nothing for a spend of two, which the event rule vetoes
+        {instantsend::EPOCH_DEVELOP}, {EventEpoch(EVENT_RULE_COLLATERAL, 0, 5)}, {}, {EventEpoch(EVENT_RULE_COLLATERAL, 0, 5)},
+        // Once the fixed rule has its say: its epochs for a plain spend, epoch 0 last; the event epoch
+        // (now of era 1) alone for a marked one, which does not fall back to the fixed rule's; and
+        // still nothing for a spend of two
+        {FIXED_EPOCH, instantsend::EPOCH_DEVELOP},
+        {EventEpoch(EVENT_RULE_COLLATERAL, 1, 5)},
+        {},
+        {EventEpoch(EVENT_RULE_COLLATERAL, 1, 5)}};
+    BOOST_CHECK(answers[1] == expected);
+
+    // A rule may keep a lock that binds nothing for the ChainLock signer, and only for it; a view
+    // that can forget nothing spares the scan of the stored locks
+    llmq::CInstantSendManager isman{*m_node.sporkman, util::DbWrapperParams{.path = m_args.GetDataDirNet(), .memory = true, .wipe = true}};
+    const auto fixed_rule{std::make_shared<FromHeight>(later.nHeight + 1)};
+    const auto kept{MakeLock(GetRandHash(), {COutPoint{GetRandHash(), 0}}, FIXED_EPOCH)};
+    fixed_rule->settled = {kept->txid};
+    isman.Rules().Register(fixed_rule, fixed_rule);
+    isman.EpochRulesChanged();
+    WITH_LOCK(cs_main, isman.Rules().Refresh(&later, nullptr));
+    isman.WriteNewISLock(::SerializeHash(*kept), kept, std::nullopt);
+    BOOST_CHECK(!WITH_LOCK(cs_main, return isman.Rules().Binds(*kept, &later)));
+    BOOST_CHECK(!isman.CountsAsLocked(kept->txid));
+    BOOST_CHECK(isman.SettlesForChainLock(kept->txid));
+    const auto scanned = [&] {
+        const int asked_before{*fixed_rule->asked};
+        BOOST_CHECK(isman.RemoveForgottenLocks(later.nHeight).empty());
+        return *fixed_rule->asked != asked_before;
+    };
+    BOOST_CHECK(!scanned());
+    // Where it may, the stored locks are scanned at the first view, then only when what it may
+    // forget changes, not at every view
+    const auto refresh = [&](bool can_forget, std::optional<uint256> forget_state) {
+        fixed_rule->can_forget = can_forget;
+        fixed_rule->forget_state = forget_state;
+        WITH_LOCK(cs_main, isman.Rules().Refresh(&later, nullptr));
+    };
+    refresh(true, uint256::ONE);
+    BOOST_CHECK(scanned());
+    BOOST_CHECK(!scanned());
+    refresh(true, uint256::ONE);
+    BOOST_CHECK(!scanned());
+    refresh(true, uint256::TWO);
+    BOOST_CHECK(scanned());
+    refresh(false, uint256::TWO);
+    BOOST_CHECK(!scanned());
+    // A view that does not say, at every one
+    refresh(true, std::nullopt);
+    BOOST_CHECK(scanned());
+    BOOST_CHECK(scanned());
+    BOOST_CHECK(isman.IsLocked(kept->txid));
 }
 
 BOOST_FIXTURE_TEST_CASE(one_read_tells_a_masternode_its_vote_on_an_input, NoEpochsChain100Setup)
@@ -453,7 +710,6 @@ BOOST_FIXTURE_TEST_CASE(one_read_tells_a_masternode_its_vote_on_an_input, NoEpoc
     isman.EpochRulesChanged();
     WITH_LOCK(cs_main, isman.Rules().Refresh(m_node.chainman->ActiveChain().Tip(), nullptr));
     const auto& rules{isman.Rules()};
-    using instantsend::EventEpoch;
     using instantsend::OwnVoteBarring;
 
     const COutPoint input{GetRandHash(), 0};
@@ -462,37 +718,38 @@ BOOST_FIXTURE_TEST_CASE(one_read_tells_a_masternode_its_vote_on_an_input, NoEpoc
         return OwnVoteBarring(isman.GetOwnInputVotes(outpoint), txid, epoch, rules) != nullptr;
     };
     BOOST_CHECK(isman.GetOwnInputVotes(input).empty());
-    BOOST_CHECK(!bars(input, b, EventEpoch(1)));
+    BOOST_CHECK(!bars(input, b, Event(1)));
 
     // One vote, for a, in one of the epochs: whether it bars another vote takes one read
-    isman.WriteOwnInputVote(input, {EventEpoch(5000), a, 1000});
+    isman.WriteOwnInputVote(input, {Event(5000), a, 1000});
     const auto own{isman.GetOwnInputVotes(input)};
     BOOST_REQUIRE_EQUAL(own.size(), 1U);
-    BOOST_CHECK_EQUAL(own[0].epoch, EventEpoch(5000));
+    BOOST_CHECK_EQUAL(own[0].epoch, Event(5000));
     BOOST_CHECK(own[0].txid == a);
     // It bars a vote for another transaction in any other epoch, that of develop's locks included
-    for (const uint32_t epoch : {EventEpoch(0), EventEpoch(9999), instantsend::EPOCH_DEVELOP, instantsend::EPOCH_ECDSA_RETIREMENT}) {
+    for (const uint32_t epoch : {Event(0), Event(9999), instantsend::EPOCH_DEVELOP, instantsend::EPOCH_ECDSA_RETIREMENT}) {
         BOOST_CHECK(bars(input, b, epoch));
     }
     // not one in its own epoch (that is the vote on the same request id), nor one for a itself
-    BOOST_CHECK(!bars(input, b, EventEpoch(5000)));
-    BOOST_CHECK(!bars(input, a, EventEpoch(7)));
+    BOOST_CHECK(!bars(input, b, Event(5000)));
+    BOOST_CHECK(!bars(input, a, Event(7)));
     // A later vote for a in an epoch whose votes no longer count keeps the earlier one, which still bars
-    isman.WriteOwnInputVote(input, {EventEpoch(LIVE_EPOCHS), a, 2000});
+    isman.WriteOwnInputVote(input, {Event(LIVE_EPOCHS), a, 2000});
     BOOST_CHECK_EQUAL(isman.GetOwnInputVotes(input).size(), 2U);
-    BOOST_CHECK(bars(input, b, EventEpoch(7)));
+    BOOST_CHECK(bars(input, b, Event(7)));
     // A vote only in such an epoch bars nothing
     const COutPoint other_input{GetRandHash(), 0};
-    isman.WriteOwnInputVote(other_input, {EventEpoch(LIVE_EPOCHS + 1), a, 2000});
-    BOOST_CHECK(!bars(other_input, b, EventEpoch(7)));
+    const instantsend::OwnInputVote uncast{Event(LIVE_EPOCHS + 1), a, 2000};
+    isman.WriteOwnInputVote(other_input, uncast);
+    BOOST_CHECK(!bars(other_input, b, Event(7)));
     // A vote that was recorded but not cast goes
-    isman.EraseOwnInputVote(other_input, EventEpoch(LIVE_EPOCHS + 1));
+    isman.EraseOwnInputVote(other_input, uncast);
     BOOST_CHECK(isman.GetOwnInputVotes(other_input).empty());
 
     // The votes go as the masternode's votes do, by when they were cast, each by itself
     isman.CleanupOwnInputVotes(1500);
     BOOST_REQUIRE_EQUAL(isman.GetOwnInputVotes(input).size(), 1U);
-    BOOST_CHECK(!bars(input, b, EventEpoch(7)));
+    BOOST_CHECK(!bars(input, b, Event(7)));
     isman.CleanupOwnInputVotes(2500);
     BOOST_CHECK(isman.GetOwnInputVotes(input).empty());
 }

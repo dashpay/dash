@@ -2481,6 +2481,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     // ********************************************************* Step 10a: schedule Dash-specific tasks
 
+    // Where locks have epochs, what is forgotten depends on the best ChainLock: InstantSend starts with it
+    if (node.isman->Rules().EpochsPossible()) node.clhandler->RestoreBestChainLock(*chainman.ActiveEvo().qman);
     node.peerman->StartHandlers();
     node.clhandler->Start();
 

@@ -108,6 +108,23 @@ void ChainlockHandler::UpdateTxFirstSeenMap(const Uint256HashSet& tx, const int6
     }
 }
 
+void ChainlockHandler::RestoreBestChainLock(const llmq::CQuorumManager& qman)
+{
+    if (!m_chainlocks.IsEnabled()) return;
+    const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Tip())};
+    if (tip == nullptr) return;
+    std::optional<chainlock::ChainLockSig> clsig;
+    try {
+        chainlock::CoinbaseChainLockReader reader{tip, m_chainman.m_blockman};
+        if (const auto carried{reader.Read(tip->nHeight)}) clsig = carried->Signed();
+    } catch (const std::runtime_error& e) {
+        LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- cannot read the tip's ChainLock: %s\n", __func__, e.what());
+    }
+    if (!clsig) return;
+    LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- restoring %s\n", __func__, clsig->ToString());
+    (void)ProcessNewChainLock(/*from=*/-1, *clsig, qman, ::SerializeHash(*clsig));
+}
+
 MessageProcessingResult ChainlockHandler::ProcessCoinbaseChainLock(const CBlock& block, const CBlockIndex* pindex,
                                                                    const llmq::CQuorumManager& qman)
 {
