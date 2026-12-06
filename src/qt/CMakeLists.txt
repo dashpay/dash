@@ -156,6 +156,7 @@ target_link_libraries(bitcoinqt
     bitcoin_cli
     bitcoin_common
     bitcoin_util
+    bls24
     blst
     leveldb
     univalue
@@ -292,6 +293,7 @@ target_link_libraries(bitcoin-qt
   core_interface
   bitcoinqt
   bitcoin_node
+  bls24
   blst
 )
 
@@ -311,6 +313,7 @@ if(ENABLE_IPC)
     bitcoinqt
     bitcoin_node
     bitcoin_ipc
+    bls24
     blst
   )
   set_target_properties(bitcoin-gui PROPERTIES OUTPUT_NAME dash-gui)

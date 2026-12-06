@@ -20,6 +20,7 @@ target_link_libraries(bitcoin_zmq
     # zmqpublishnotifier.cpp reaches dbwrapper.h through node/blockstorage.h
     # and bls.h through chainlock/chainlock.h.
     leveldb
+    bls24
     blst
     zeromq
 )

@@ -75,14 +75,15 @@ void CBLSWorker::Stop()
 }
 
 #ifndef BUILD_BITCOIN_INTERNAL
-bool CBLSWorker::GenerateContributions(int quorumThreshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet, std::vector<CBLSSecretKey>& skSharesRet)
+bool CBLSWorker::GenerateContributions(int quorumThreshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet,
+                                       std::vector<CBLSSecretKey>& skSharesRet, const BLSCurve curve)
 {
     auto svec = std::vector<CBLSSecretKey>(static_cast<size_t>(quorumThreshold));
     vvecRet = std::make_shared<std::vector<CBLSPublicKey>>(static_cast<size_t>(quorumThreshold));
     skSharesRet.resize(ids.size());
 
     for (int i = 0; i < quorumThreshold; i++) {
-        svec[i].MakeNewKey();
+        svec[i].MakeNewKey(curve);
     }
     size_t batchSize = 8;
     std::vector<std::future<bool>> futures;
@@ -685,6 +686,15 @@ CBLSPublicKey CBLSWorker::BuildPubKeyShare(const BLSVerificationVectorPtr& vvec,
     return pkShare;
 }
 
+std::future<CBLSPublicKey> CBLSWorker::AsyncBuildPubKeyShare(const BLSVerificationVectorPtr& vvec, const CBLSId& id,
+                                                             std::shared_ptr<const std::atomic<bool>> abandoned)
+{
+    return workerPool.push([vvec, id, abandoned = std::move(abandoned)](int) {
+        if (abandoned != nullptr && abandoned->load()) return CBLSPublicKey{};
+        return BuildPubKeyShare(vvec, id);
+    });
+}
+
 void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
                                                bool parallel, bool aggregated, std::function<void(const std::vector<bool>&)> doneCallback)
 {
@@ -747,6 +757,38 @@ std::vector<bool> CBLSWorker::VerifyContributionShares(const CBLSId& forId, Span
                                                        bool parallel, bool aggregated)
 {
     return AsyncVerifyContributionShares(forId, vvecs, skShares, parallel, aggregated).get();
+}
+
+bool CBLSWorker::VerifyRevealedShares(Span<const CBLSId> forIds, const BLSVerificationVectorPtr& vvec,
+                                      Span<const CBLSSecretKey> skShares)
+{
+    if (vvec == nullptr || !VerifyVerificationVector(*vvec)) return false;
+    // A random factor for each share, which nobody else knows; one share needs none
+    std::vector<CBLSRevealedShares::Weight> weights(forIds.size());
+    if (weights.size() == 1) {
+        weights[0].back() = 1;
+    } else {
+        for (CBLSRevealedShares::Weight& weight : weights) {
+            GetRandBytes(weight);
+        }
+    }
+    const auto check{CBLSRevealedShares::Make(*vvec, forIds, skShares, weights)};
+    if (!check) return false;
+
+    const size_t points{check->Points()};
+    const size_t parts{std::clamp<size_t>(points / REVEALED_SHARES_MIN_PART, 1, std::max(workerPool.size(), 1))};
+    std::vector<std::future<CBLSRevealedShares::Sum>> futures;
+    futures.reserve(parts);
+    for (size_t part{0}; part < parts; part++) {
+        futures.emplace_back(workerPool.push([check = *check, begin = points * part / parts,
+                                              end = points * (part + 1) / parts](int) { return check.SumOf(begin, end); }));
+    }
+    std::vector<CBLSRevealedShares::Sum> sums;
+    sums.reserve(parts);
+    for (auto& future : futures) {
+        sums.push_back(future.get());
+    }
+    return CBLSRevealedShares::Holds(sums);
 }
 
 std::future<bool> CBLSWorker::AsyncVerifyContributionShare(const CBLSId& forId,

@@ -96,9 +96,20 @@ public:
 
     void Verify()
     {
+        // Signatures of the two curves cannot be summed: the messages of each curve are a batch of
+        // their own, so that a source whose messages are of both is judged for each on its merits
+        for (const bool bls24 : {false, true}) {
+            VerifyCurve(bls24);
+        }
+    }
+
+private:
+    void VerifyCurve(const bool bls24)
+    {
         std::map<uint256, std::vector<MessageMapIterator>> byMessageHash;
 
         for (auto it = messages.begin(); it != messages.end(); ++it) {
+            if (it->second.sig.IsBls24() != bls24) continue;
             byMessageHash[it->second.msgHash].emplace_back(it);
         }
 
@@ -107,12 +118,19 @@ public:
             return;
         }
 
+        std::map<SourceId, std::vector<MessageMapIterator>> sources;
+        for (const auto& [from, source_messages] : messagesBySource) {
+            for (const auto& msgIt : source_messages) {
+                if (msgIt->second.sig.IsBls24() == bls24) sources[from].emplace_back(msgIt);
+            }
+        }
+
         // revert to per-source verification
-        for (const auto& [from, message_map] : messagesBySource) {
+        for (const auto& [from, message_map] : sources) {
             bool batchValid = false;
 
             // no need to verify it again if there was just one source
-            if (messagesBySource.size() != 1) {
+            if (sources.size() != 1) {
                 byMessageHash.clear();
                 for (auto it = message_map.begin(); it != message_map.end(); ++it) {
                     byMessageHash[(*it)->second.msgHash].emplace_back(*it);
@@ -145,7 +163,6 @@ public:
         }
     }
 
-private:
     // All Verify methods take ownership of the passed byMessageHash map and thus might modify the map. This is to avoid
     // unnecessary copies
 

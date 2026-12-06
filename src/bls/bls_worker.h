@@ -9,7 +9,9 @@
 
 #include <ctpl_stl.h>
 
+#include <atomic>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <utility>
@@ -59,7 +61,8 @@ public:
     void Stop();
 
 #ifndef BUILD_BITCOIN_INTERNAL
-    bool GenerateContributions(int threshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet, std::vector<CBLSSecretKey>& skSharesRet);
+    bool GenerateContributions(int threshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet,
+                               std::vector<CBLSSecretKey>& skSharesRet, BLSCurve curve = BLSCurve::Bls12_381);
 #endif
 
     // The following functions are all used to aggregate verification (public key) vectors
@@ -100,6 +103,11 @@ public:
 
     // Calculate public key share from public key vector and id. Not parallelized
     static CBLSPublicKey BuildPubKeyShare(const BLSVerificationVectorPtr& vvec, const CBLSId& id);
+    // The same on the worker pool
+    //! `abandoned`: set once nobody will ask for the share any more. A job that has not started by then does
+    //! nothing: the pool is one queue, and what waits behind it waits for every job before it.
+    std::future<CBLSPublicKey> AsyncBuildPubKeyShare(const BLSVerificationVectorPtr& vvec, const CBLSId& id,
+                                                     std::shared_ptr<const std::atomic<bool>> abandoned = nullptr);
 
     // Number of contributions aggregated into one batch by AsyncVerifyContributionShares
     static constexpr size_t CONTRIBUTION_VERIFY_BATCH_SIZE{8};
@@ -120,6 +128,17 @@ public:
                                                bool parallel = true, bool aggregated = true);
 
     std::future<bool> AsyncVerifyContributionShare(const CBLSId& forId, const BLSVerificationVectorPtr& vvec, const CBLSSecretKey& skContribution);
+
+    //! Points that one job of VerifyRevealedShares sums at the least. A sum in two parts costs a fifth more than in
+    //! one at 46 points and a seventh more at 241 (bench_dash, DkgVerifyJustification10InTwoParts), and takes half
+    //! the time.
+    static constexpr size_t REVEALED_SHARES_MIN_PART{16};
+    /** Whether each of the shares that a dealer has revealed is the value, at the id it is for, of the polynomial
+     *  the dealer's verification vector commits to: what a justification claims. One equation for all of them
+     *  (CBLSRevealedShares), summed in as many parts as there are workers and the vector has points for. The
+     *  caller waits. Only for a quorum on BLS24-509. */
+    bool VerifyRevealedShares(Span<const CBLSId> forIds, const BLSVerificationVectorPtr& vvec,
+                              Span<const CBLSSecretKey> skShares);
 
     // Simple verification of vectors. Checks x.IsValid() for every entry and checks for duplicate entries
     static bool VerifyVerificationVector(Span<CBLSPublicKey> vvec);
@@ -146,6 +165,7 @@ class CBLSWorkerCache
 {
 private:
     CBLSWorker& worker;
+    const std::shared_ptr<std::atomic<bool>> m_abandoned{std::make_shared<std::atomic<bool>>(false)};
 
     std::mutex cacheCs;
     std::map<uint256, std::shared_future<BLSVerificationVectorPtr> > vvecCache;
@@ -174,6 +194,18 @@ public:
             return CBLSWorker::BuildPubKeyShare(vvec, id);
         });
     }
+    //! Starts a public key share on the worker pool, where BuildPubKeyShare finds it under the same key and waits
+    //! for it. A share costs a sum over the threshold: one for each member whose commitment is checked, and
+    //! computed where it is asked for they all run on the thread that asks.
+    void PrecomputePubKeyShare(const uint256& cacheKey, const BLSVerificationVectorPtr& vvec, const CBLSId& id)
+    {
+        std::lock_guard lock{cacheCs};
+        if (publicKeyShareCache.count(cacheKey) != 0) return;
+        publicKeyShareCache.emplace(cacheKey, worker.AsyncBuildPubKeyShare(vvec, id, m_abandoned).share());
+    }
+    //! The shares that were started and have not begun are of no use to anyone once the cache is gone: a DKG
+    //! session that ended or was replaced leaves none of its work in the queue of the next
+    ~CBLSWorkerCache() { m_abandoned->store(true); }
 
 private:
     template <typename T, typename Builder>

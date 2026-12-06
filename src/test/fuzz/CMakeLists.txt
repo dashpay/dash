@@ -127,6 +127,7 @@ target_link_libraries(fuzz
   bitcoin_cli
   bitcoin_node
   bitcoin_common
+  bls24
   blst
   minisketch
   leveldb
