@@ -2893,22 +2893,20 @@ BOOST_FIXTURE_TEST_CASE(mnhf_raw_signal_record_is_exported, MnhfSnapshotSetup)
 BOOST_FIXTURE_TEST_CASE(mnhf_stage_below_the_base_is_derived_from_the_base_record, MnhfSnapshotSetup)
 {
     auto& consensus{m_restorer.Get()};
-    auto& v24{consensus.vDeployments[Consensus::DEPLOYMENT_V24]};
-    v24.nWindowSize = 10;
-    v24.nThresholdStart = 8;
-    v24.nThresholdMin = 6;
-    const auto v24_bit{static_cast<uint8_t>(v24.bit)};
+    auto& started{consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES]};
+    started.nWindowSize = 10;
+    started.nThresholdStart = 8;
+    started.nThresholdMin = 6;
+    const auto started_bit{static_cast<uint8_t>(started.bit)};
     const auto reused_bit{static_cast<uint8_t>(m_bit)};
-    consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = 0;
-    auto& reuse{consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES]};
-    reuse.bit = reused_bit;
+    auto& reuse{consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY]};
     reuse.nStartTime = Ancestor(m_node, 60)->GetMedianTimePast();
     BOOST_REQUIRE(Ancestor(m_node, 40)->GetMedianTimePast() < reuse.nStartTime);
-    ReplaySignals({{20, v24_bit}, {40, reused_bit}, {70, reused_bit}});
+    ReplaySignals({{20, started_bit}, {40, reused_bit}, {70, reused_bit}});
 
     const CBlockIndex* base{Ancestor(m_node, 100)};
     const auto snapshot{BuildEvoSnapshotAt(m_node, base)};
-    const CMNHFManager::Signals raw{{v24_bit, 20}, {reused_bit, 70}};
+    const CMNHFManager::Signals raw{{started_bit, 20}, {reused_bit, 70}};
     BOOST_REQUIRE(snapshot.mnhf_signals == raw);
     const auto seeded{SeedEvoState(m_node, snapshot, base)};
 
@@ -2920,7 +2918,7 @@ BOOST_FIXTURE_TEST_CASE(mnhf_stage_below_the_base_is_derived_from_the_base_recor
         for (int height{1}; height <= base->nHeight; ++height) {
             const CBlockIndex* index{base->GetAncestor(height)};
             std::vector<int> states;
-            for (const auto pos : {Consensus::DEPLOYMENT_V24, Consensus::DEPLOYMENT_EVO_SHARES}) {
+            for (const auto pos : {Consensus::DEPLOYMENT_EVO_SHARES, Consensus::DEPLOYMENT_TESTDUMMY}) {
                 auto& cache{m_node.chainman->m_versionbitscache};
                 states.push_back(static_cast<int>(cache.State(index, consensus, pos)));
                 states.push_back(cache.StateSinceHeight(index, consensus, pos));
@@ -2931,8 +2929,8 @@ BOOST_FIXTURE_TEST_CASE(mnhf_stage_below_the_base_is_derived_from_the_base_recor
     };
     LOCK(::cs_main);
     const auto normal{stages(m_node.chainman->ActiveEvo())};
-    BOOST_CHECK(normal[39 - 1].first == (CMNHFManager::Signals{{v24_bit, 20}}));
-    BOOST_CHECK(normal[40 - 1].first == (CMNHFManager::Signals{{v24_bit, 20}}));
+    BOOST_CHECK(normal[39 - 1].first == (CMNHFManager::Signals{{started_bit, 20}}));
+    BOOST_CHECK(normal[40 - 1].first == (CMNHFManager::Signals{{started_bit, 20}}));
     BOOST_CHECK(normal[70 - 1].first == raw);
     BOOST_CHECK(normal[19 - 1].first.empty());
     BOOST_CHECK(normal[30 - 1].second[0] == static_cast<int>(ThresholdState::STARTED));
@@ -2960,33 +2958,33 @@ BOOST_FIXTURE_TEST_CASE(mnhf_stage_below_the_base_is_derived_from_the_base_recor
 //! record. The snapshot view holds no record for it and never rebuilds one,
 //! bodies or not, so it is unavailable there; NORMAL never connected the
 //! branch and holds none either. Here the branch forks before the base chain
-//! signals V24; a height-only rule would report the signal for it and start
-//! the deployment.
+//! signals evo_shares; a height-only rule would report the signal for it and
+//! start the deployment.
 BOOST_FIXTURE_TEST_CASE(mnhf_blocks_off_the_base_chain_never_borrow_the_base_record, MnhfSnapshotSetup)
 {
     auto& consensus{m_restorer.Get()};
-    auto& v24{consensus.vDeployments[Consensus::DEPLOYMENT_V24]};
-    v24.nWindowSize = 10;
-    v24.nThresholdStart = 8;
-    v24.nThresholdMin = 6;
-    const auto v24_bit{static_cast<uint8_t>(v24.bit)};
+    auto& evo_shares{consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES]};
+    evo_shares.nWindowSize = 10;
+    evo_shares.nThresholdStart = 8;
+    evo_shares.nThresholdMin = 6;
+    const auto evo_shares_bit{static_cast<uint8_t>(evo_shares.bit)};
     const auto branch{StoreSideBranch(/*fork=*/30, /*count=*/20)};
-    ReplaySignals({{40, v24_bit}});
+    ReplaySignals({{40, evo_shares_bit}});
     auto& mnhfman{*m_node.chainman->ActiveEvo().special_tx->m_mnhfman};
 
     const CBlockIndex* base{Ancestor(m_node, 100)};
     const auto snapshot{BuildEvoSnapshotAt(m_node, base)};
-    BOOST_REQUIRE(snapshot.mnhf_signals == (CMNHFManager::Signals{{v24_bit, 40}}));
+    BOOST_REQUIRE(snapshot.mnhf_signals == (CMNHFManager::Signals{{evo_shares_bit, 40}}));
     const auto seeded{SeedEvoState(m_node, snapshot, base)};
     const CBlockIndex* side{branch.back()};
     const CBlockIndex* peer{Ancestor(m_node, side->nHeight)};
-    const auto v24_info = [&](const CBlockIndex* index) {
+    const auto evo_shares_info = [&](const CBlockIndex* index) {
         UniValue params{UniValue::VARR};
         params.push_back(index->GetBlockHash().GetHex());
-        return CallRPC("getdeploymentinfo", params)["deployments"]["v24"]["bip9"];
+        return CallRPC("getdeploymentinfo", params)["deployments"]["evo_shares"]["bip9"];
     };
-    const auto v24_state = [&](const CBlockIndex* index) {
-        return m_node.chainman->m_versionbitscache.State(index, consensus, Consensus::DEPLOYMENT_V24);
+    const auto evo_shares_state = [&](const CBlockIndex* index) {
+        return m_node.chainman->m_versionbitscache.State(index, consensus, Consensus::DEPLOYMENT_EVO_SHARES);
     };
 
     {
@@ -2997,21 +2995,21 @@ BOOST_FIXTURE_TEST_CASE(mnhf_blocks_off_the_base_chain_never_borrow_the_base_rec
         auto& carried{*seeded->special_tx->m_mnhfman};
         BOOST_CHECK_THROW(carried.GetSignalsStage(side), BlockDataUnavailableError);
         // The base chain at the same height has the signal.
-        BOOST_CHECK(carried.GetSignalsStage(peer) == (CMNHFManager::Signals{{v24_bit, 40}}));
+        BOOST_CHECK(carried.GetSignalsStage(peer) == (CMNHFManager::Signals{{evo_shares_bit, 40}}));
         BOOST_CHECK(WITH_LOCK(seeded->evodb->cs, return seeded->evodb->GetCurTransaction().IsClean()));
         tx->Commit();
     }
     DropCaches();
     LOCK(::cs_main);
     BOOST_CHECK_THROW(mnhfman.GetSignalsStage(side), EvoDbMissingStateError);
-    BOOST_CHECK_THROW(v24_state(side), EvoDbMissingStateError);
+    BOOST_CHECK_THROW(evo_shares_state(side), EvoDbMissingStateError);
     // getdeploymentinfo refuses a block that was never validated up front.
-    BOOST_CHECK_EXCEPTION(v24_info(side), UniValue, [](const UniValue& error) {
+    BOOST_CHECK_EXCEPTION(evo_shares_info(side), UniValue, [](const UniValue& error) {
         return error["code"].getInt<int>() == RPC_MISC_ERROR;
     });
-    BOOST_CHECK(mnhfman.GetSignalsStage(peer) == (CMNHFManager::Signals{{v24_bit, 40}}));
-    BOOST_CHECK(v24_state(peer) == ThresholdState::STARTED);
-    BOOST_CHECK_EQUAL(v24_info(peer)["ehf_height"].getInt<int>(), 40);
+    BOOST_CHECK(mnhfman.GetSignalsStage(peer) == (CMNHFManager::Signals{{evo_shares_bit, 40}}));
+    BOOST_CHECK(evo_shares_state(peer) == ThresholdState::STARTED);
+    BOOST_CHECK_EQUAL(evo_shares_info(peer)["ehf_height"].getInt<int>(), 40);
 }
 
 BOOST_FIXTURE_TEST_CASE(work_block_modifiers_are_exact_in_a_snapshot_chainstate, EvoSnapshotChainSetup)

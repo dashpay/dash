@@ -1630,6 +1630,7 @@ class DashTestFramework(BitcoinTestFramework):
             "dip3params=2:2",
             f"testactivationheight=v20@{self.v20_height}",
             f"testactivationheight=mn_rr@{self.mn_rr_height}",
+            f"testactivationheight=v24@{self.v24_height}",
         ])
 
     def set_dash_test_params(self, num_nodes, masterodes_count, extra_args=None, evo_count=0):
@@ -1645,6 +1646,7 @@ class DashTestFramework(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.v20_height = 100
         self.mn_rr_height = 100
+        self.v24_height = 100
         # additional args
         if extra_args is None:
             extra_args = [[]] * num_nodes
@@ -1670,6 +1672,7 @@ class DashTestFramework(BitcoinTestFramework):
     def delay_v20_and_mn_rr(self, height=None):
         self.v20_height = height
         self.mn_rr_height = height
+        self.v24_height = height
 
     def activate_by_name(self, name, expected_activation_height=None, slow_mode=True):
         assert not softfork_active(self.nodes[0], name)
@@ -1780,8 +1783,9 @@ class DashTestFramework(BitcoinTestFramework):
 
         node_p2p_port = p2p_port(idx)
         platform_node_id = hash160(b'%d' % rnd).hex() if rnd is not None else hash160(b'%d' % node_p2p_port).hex()
-        addrs_platform_p2p = node_p2p_port + 101
-        addrs_platform_https = node_p2p_port + 102
+        # Platform addresses are unique per IP:port, so offsets must not overlap between nodes
+        addrs_platform_p2p = node_p2p_port + 1000
+        addrs_platform_https = node_p2p_port + 2000
 
         if not self._requires_wallet:
             mn.generate_keys(self.nodes[0], self.wallet.get_address())

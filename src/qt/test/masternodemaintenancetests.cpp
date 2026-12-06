@@ -1190,8 +1190,8 @@ void MasternodeMaintenanceTests::dissolveRequestMustReturnPrincipal()
 
     // A refused message blocks approving, even with a valid request loaded
     // before it: approving would sign that earlier request, not the refused
-    // one. v24 is not active here, so the button is disabled regardless; what
-    // this checks is the status and that nothing reaching the slot signs.
+    // one. What this checks is the status and that nothing reaching the slot
+    // signs.
     const QString loaded_tx{dialog.m_un_collector->txHex()};
     CMutableTransaction underpaying{MakeDissolveTemplate(protx, /*actor_index=*/0, shares, TEST_DISSOLVE_FEE)};
     underpaying.vout[1].nValue -= COIN;

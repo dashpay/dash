@@ -55,9 +55,7 @@ class P2PDSTXTest(BitcoinTestFramework):
         self.extra_args = [[
             "-debug=net",
             "-debug=coinjoin",
-            # Window 10, threshold 8/6, no EHF signal required: v24 becomes active at the
-            # first window boundary at or above V24_ACTIVATION_HEIGHT once locked in.
-            f"-vbparams=v24:0:999999999999:{V24_ACTIVATION_HEIGHT}:10:8:6:5:0",
+            f"-testactivationheight=v24@{V24_ACTIVATION_HEIGHT}",
         ]]
 
     def make_dstx(self, nonce=0, promotion=False):

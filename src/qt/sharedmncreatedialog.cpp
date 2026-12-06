@@ -214,7 +214,6 @@ SharedMnCreateDialog::SharedMnCreateDialog(interfaces::Node& node, WalletModel* 
     QDialog(parent),
     m_node{node},
     m_wallet_model{wallet_model},
-    m_v24_active{node.isV24Active()},
     m_runner{wallet_model ? new MasternodeOperationRunner(node.evo(), wallet_model->wallet(), this) : nullptr}
 {
     setObjectName(QStringLiteral("SharedMnCreateDialog"));
@@ -1271,8 +1270,6 @@ void SharedMnCreateDialog::enterPage(Page page)
         QString gate;
         if (m_wallet_model == nullptr) {
             gate = tr("No wallet is available.");
-        } else if (!m_v24_active) {
-            gate = SharedMnV24InactiveMessage();
         } else if (!canSign()) {
             gate = tr("This wallet cannot sign. You can view, but not take part.");
         }
@@ -2353,10 +2350,6 @@ void SharedMnCreateDialog::pushSessionToWidgets()
 
 void SharedMnCreateDialog::startSession()
 {
-    if (!m_v24_active) {
-        showError(SharedMnV24InactiveMessage());
-        return;
-    }
     if (m_wallet_model == nullptr) {
         showError(tr("No wallet is available."));
         return;

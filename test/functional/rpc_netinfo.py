@@ -23,8 +23,8 @@ from _decimal import Decimal
 from random import randint
 from typing import List, Optional
 
-# Height at which BIP9 deployment DEPLOYMENT_V24 is activated
-V24_ACTIVATION_THRESHOLD = 100
+# Height at which DEPLOYMENT_V24 is activated
+V24_ACTIVATION_HEIGHT = 300
 # Height from which masternodes may operate without IPv4, see DEPLOYMENT_IPV4_OPTIONAL in src/consensus/params.h
 IPV4_OPTIONAL_HEIGHT = 500
 # See CMainParams in src/chainparams.cpp
@@ -163,7 +163,7 @@ class NetInfoTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 3
         self.extra_args = [[
-            "-dip3params=2:2", f"-vbparams=v24:{self.mocktime}:999999999999:{V24_ACTIVATION_THRESHOLD}:10:8:6:5:0",
+            "-dip3params=2:2", f"-testactivationheight=v24@{V24_ACTIVATION_HEIGHT}",
             f"-testactivationheight=ipv4_optional@{IPV4_OPTIONAL_HEIGHT}"
         ] for _ in range(self.num_nodes)]
         self.extra_args[2] += ["-deprecatedrpc=service"]

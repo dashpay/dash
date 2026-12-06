@@ -315,7 +315,6 @@ bool ComputeSharedSignHash(SharedSigCollector::Kind kind, const QString& pro_tx_
 
 UpdateShareDialog::UpdateShareDialog(interfaces::Node& node, WalletModel* wallet_model, const MasternodeEntry& entry, QWidget* parent) :
     MasternodeActionDialog(node, wallet_model, entry, parent),
-    m_v24_active{node.isV24Active()},
     m_voting_address{entry.votingAddress()},
     m_shares{entry.shares()}
 {
@@ -404,8 +403,6 @@ void UpdateShareDialog::validate()
 
     if (!m_is_shared) {
         showError(tr("This masternode is not shared and has no share table."));
-    } else if (!m_v24_active) {
-        showError(SharedMnV24InactiveMessage());
     } else if (m_share_combo->count() == 0) {
         showError(NoShareKeysMessage());
     } else if (!m_reward_edit->text().trimmed().isEmpty() && !problem.isEmpty()) {
@@ -416,7 +413,7 @@ void UpdateShareDialog::validate()
         clearError();
     }
 
-    setOkValid(m_v24_active && m_is_shared && has_share && problem.isEmpty() &&
+    setOkValid(m_is_shared && has_share && problem.isEmpty() &&
                !m_fee_source->selectedAddress().isEmpty());
 }
 
@@ -853,7 +850,6 @@ SharedMnDialog::SharedMnDialog(interfaces::Node& node, WalletModel* wallet_model
     m_early_penalty{entry.earlyPenalty()},
     m_early_period_blocks{entry.earlyPeriodBlocks()},
     m_registered_height{entry.registeredHeight()},
-    m_v24_active{node.isV24Active()},
     m_runner{wallet_model ? new MasternodeOperationRunner(node.evo(), wallet_model->wallet(), this) : nullptr}
 {
 }
@@ -890,11 +886,6 @@ bool SharedMnDialog::gateButton(QPushButton* button) const
     if (m_wallet_model->wallet().privateKeysDisabled()) {
         button->setEnabled(false);
         button->setToolTip(tr("This wallet is watch-only and cannot sign."));
-        return false;
-    }
-    if (!m_v24_active) {
-        button->setEnabled(false);
-        button->setToolTip(SharedMnV24InactiveMessage());
         return false;
     }
     return true;
