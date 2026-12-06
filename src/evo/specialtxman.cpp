@@ -523,7 +523,7 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
 }
 
 bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransaction& tx,
-                                              const CBlockIndex* pindexPrev, SpecialTxRules rules,
+                                              const CBlockIndex* pindexPrev, const SpecialTxRules& rules,
                                               const CCoinsViewCache& view, const std::optional<CRangesSet>& indexes,
                                               bool check_sigs, TxValidationState& state, bool check_pops)
 {
@@ -619,7 +619,7 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
     return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-tx-type-check");
 }
 
-bool CSpecialTxProcessor::CheckSpecialTx(const CTransaction& tx, const CBlockIndex* pindexPrev, SpecialTxRules rules,
+bool CSpecialTxProcessor::CheckSpecialTx(const CTransaction& tx, const CBlockIndex* pindexPrev, const SpecialTxRules& rules,
                                          const CCoinsViewCache& view, bool check_sigs, TxValidationState& state,
                                          bool check_pops)
 {
@@ -1436,7 +1436,7 @@ void CSpecialTxProcessor::ResetPlatformBans(const CBlock& block, const CBlockInd
 void CSpecialTxProcessor::DiscardDeterministicMNBlock(const uint256& block_hash) { m_dmnman.DiscardBlock(block_hash); }
 
 bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const CChain& chain, const CBlock& block,
-                                                   const CBlockIndex* pindex, SpecialTxRules rules,
+                                                   const CBlockIndex* pindex, const SpecialTxRules& rules,
                                                    const CCoinsViewCache& view, CAmount blockSubsidy, bool fJustCheck,
                                                    bool fCheckCbTxMerkleRoots, BlockValidationState& state,
                                                    MNListUpdates& updatesRet)
@@ -2054,7 +2054,7 @@ bool CheckPqProofs(const CTransaction& tx, const Consensus::Params& consensus_pa
 }
 
 bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
-                   const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
+                   const CCoinsViewCache& view, const Consensus::Params& consensus_params, const SpecialTxRules& rules,
                    TxValidationState& state, bool check_sigs, bool check_pops)
 {
     const auto opt_ptx = GetValidatedPayload<CProRegTx>(tx, pindexPrev, consensus_params, rules.v24, state, rules.pqmn);
@@ -2335,7 +2335,7 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
 }
 
 bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
-                      CDeterministicMNManager& dmnman, const Consensus::Params& consensus_params, SpecialTxRules rules,
+                      CDeterministicMNManager& dmnman, const Consensus::Params& consensus_params, const SpecialTxRules& rules,
                       TxValidationState& state, bool check_sigs)
 {
     const auto opt_ptx = GetValidatedPayload<CProUpServTx>(tx, pindexPrev, consensus_params, rules.v24, state, rules.pqmn);
@@ -2450,7 +2450,7 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
 }
 
 bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
-                     const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
+                     const CCoinsViewCache& view, const Consensus::Params& consensus_params, const SpecialTxRules& rules,
                      TxValidationState& state, bool check_sigs)
 {
     const auto opt_ptx = GetValidatedPayload<CProUpRegTx>(tx, pindexPrev, consensus_params, rules.v24, state, rules.pqmn);
@@ -2587,7 +2587,7 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
 }
 
 bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
-                     CDeterministicMNManager& dmnman, const Consensus::Params& consensus_params, SpecialTxRules rules,
+                     CDeterministicMNManager& dmnman, const Consensus::Params& consensus_params, const SpecialTxRules& rules,
                      TxValidationState& state, bool check_sigs)
 {
     const auto opt_ptx = GetValidatedPayload<CProUpRevTx>(tx, pindexPrev, consensus_params, rules.v24, state, rules.pqmn);
@@ -2628,7 +2628,7 @@ bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
 }
 
 bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
-                    const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
+                    const CCoinsViewCache& view, const Consensus::Params& consensus_params, const SpecialTxRules& rules,
                     TxValidationState& state, bool check_sigs, bool check_pops)
 {
     const auto opt_ptx = GetValidatedPayload<CProUpPqTx>(tx, pindexPrev, consensus_params, rules.v24, state, rules.pqmn);

@@ -180,7 +180,7 @@ public:
         if (!std::is_same_v<Stream, SigHashWriter>) {
             // The size of the signature says which curve the quorum is on
             bool bls24_sig{obj.m_signature.IsBls24()};
-            SER_READ(obj, bls24_sig = BLSTailIsBls24(s));
+            if constexpr (decltype(ser_action)::ForRead()) bls24_sig = BLSTailIsBls24(s);
             if (bls24_sig) {
                 READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.m_signature), BLSScheme::Bls24));
             } else {

@@ -75,6 +75,7 @@ void HkdfSha256(Span<const unsigned char> ikm, std::string_view info, Span<unsig
     memory_cleanse(block, sizeof(block));
 }
 
+// cppcheck-suppress constParameterReference ; HkdfSha256 writes out through a Span
 void LeafKey(const Node& node, std::string_view tag, std::array<unsigned char, 32>& out)
 {
     HkdfSha256(node.Secret(), tag, out);

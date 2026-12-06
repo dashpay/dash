@@ -165,10 +165,10 @@ public:
 
     [[nodiscard]] bool IsValid() const { return !m_pubkey.empty(); }
     [[nodiscard]] Role GetRole() const { return m_role; }
-    [[nodiscard]] Span<const uint8_t> Seed() const { return m_seed; }
+    [[nodiscard]] const std::vector<uint8_t, secure_allocator<uint8_t>>& Seed() const { return m_seed; }
     [[nodiscard]] const std::vector<uint8_t>& PubKey() const { return m_pubkey; }
     [[nodiscard]] const uint256& GetKeyId() const { return m_key_id; }
-    [[nodiscard]] Span<const uint8_t> SecretKey() const { return m_seckey; }
+    [[nodiscard]] const SecureVector& SecretKey() const { return m_seckey; }
     /** Hedged signature over a 32-byte message (lattice keys only). */
     [[nodiscard]] bool Sign(const uint256& message, std::vector<uint8_t>& sig) const;
 };

@@ -768,8 +768,8 @@ bool CBLSWorker::VerifyRevealedShares(Span<const CBLSId> forIds, const BLSVerifi
     if (weights.size() == 1) {
         weights[0].back() = 1;
     } else {
-        for (CBLSRevealedShares::Weight& weight : weights) {
-            GetRandBytes(weight);
+        for (size_t i = 0; i < weights.size(); ++i) {
+            GetRandBytes(weights[i]);
         }
     }
     const auto check{CBLSRevealedShares::Make(*vvec, forIds, skShares, weights)};

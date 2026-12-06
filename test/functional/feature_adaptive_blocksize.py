@@ -443,6 +443,7 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         assert_greater_than(CEILING, limit + 1)
         self.refused_on_arrival(node, peers, block, "bad-blk-length")
         self.return_coins(txs)
+
         def version_6(cbtx):
             # The fields of version 5 and then those of the quorums on BLS24-509: a version of pqai2
             cbtx.nVersion, cbtx.has_block_size_fields, cbtx.clsig_scheme_tail = 6, True, bytes(1 + 1 + 4)

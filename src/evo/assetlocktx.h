@@ -122,7 +122,7 @@ private:
 
 public:
     CAssetUnlockPayload(uint8_t nVersion, uint64_t index, uint32_t fee, uint32_t requestedHeight,
-            uint256 quorumHash, CBLSSignature quorumSig) :
+            uint256 quorumHash, const CBLSSignature& quorumSig) :
         nVersion(nVersion),
         index(index),
         fee(fee),

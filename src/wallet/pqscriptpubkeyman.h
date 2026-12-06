@@ -231,10 +231,10 @@ public:
     void SetAvoidMlDsa(bool avoid);
 
     struct AddressInfo {
-        PQAddressType type;
-        uint32_t index;
+        PQAddressType type{};
+        uint32_t index{0};
         CScript script;
-        bool handed_out;
+        bool handed_out{false};
     };
     std::vector<AddressInfo> ListAddresses() const;
     bool IsInUse() const;
@@ -257,7 +257,7 @@ private:
     std::optional<hardened::Node> OwnMaster() const;
     //! What CannotSignReason() found last: nullopt if it has not been asked since the sources changed
     struct CannotSign {
-        bool locked;
+        bool locked{false};
         std::optional<std::string> reason;
     };
     mutable std::optional<CannotSign> m_cannot_sign;
@@ -285,7 +285,7 @@ private:
     /** Tell the user once in a session if this wallet makes no addresses. */
     void RecordScheme();
     bool GenerateKey(WalletBatch& batch, PQAddressType type, uint32_t index, bilingual_str& error);
-    bool BuildEntry(Entry& entry, PQAddressType type) const;
+    static bool BuildEntry(Entry& entry, PQAddressType type);
     void IndexEntry(const KeyId& id, const Entry& entry);
     uint32_t ReadyCount(PQAddressType type) const;
 

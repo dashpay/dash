@@ -65,7 +65,7 @@ public:
  *  disk, and votes received from the network are size-checked. */
 struct GovernanceSerParams {
     enum class Format { Disk, Network };
-    const Format fmt;
+    const Format fmt{Format::Disk};
     //! Network only: whether the signatures of masternodes with lattice keys have a valid size.
     //! False where no masternode can have such a key, so that everything is read as it always was.
     const bool lattice{false};

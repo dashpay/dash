@@ -537,8 +537,8 @@ public:
                                                   Span<const CBLSSecretKey> shares, Span<const Weight> weights);
 
     [[nodiscard]] size_t Points() const;
-    //! The sum of the points from begin up to end, each times its factor
-    [[nodiscard]] Sum SumOf(size_t begin, size_t end) const;
+    //! The sum of the points from first up to last, each times its factor
+    [[nodiscard]] Sum SumOf(size_t first, size_t last) const;
     //! Whether sums that cover every point once add up to nothing
     [[nodiscard]] static bool Holds(Span<const Sum> sums);
 

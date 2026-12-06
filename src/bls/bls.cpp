@@ -69,8 +69,8 @@ class PairingProduct
 {
     //! As many pairs as blst itself runs through one Miller loop
     static constexpr size_t BATCH_SIZE{16};
-    std::array<blst_p1_affine, BATCH_SIZE> m_g1;
-    std::array<blst_p2_affine, BATCH_SIZE> m_g2;
+    std::array<blst_p1_affine, BATCH_SIZE> m_g1{};
+    std::array<blst_p2_affine, BATCH_SIZE> m_g2{};
     size_t m_pending{0};
     blst_fp12 m_product{*blst_fp12_one()};
 
@@ -694,15 +694,15 @@ std::optional<CBLSRevealedShares> CBLSRevealedShares::Make(Span<const CBLSPublic
 
 size_t CBLSRevealedShares::Points() const { return m_data->points.size(); }
 
-CBLSRevealedShares::Sum CBLSRevealedShares::SumOf(size_t begin, size_t end) const
+CBLSRevealedShares::Sum CBLSRevealedShares::SumOf(size_t first, size_t last) const
 {
-    assert(begin <= end && end <= m_data->points.size());
+    assert(first <= last && last <= m_data->points.size());
     std::vector<const bls24::G2*> points;
-    points.reserve(end - begin);
-    for (size_t i{begin}; i < end; i++) {
+    points.reserve(last - first);
+    for (size_t i{first}; i < last; i++) {
         points.push_back(m_data->points[i].get());
     }
-    return std::make_shared<const bls24::G2>(bls24::WeightedSum(points, Span{m_data->factors}.subspan(begin, end - begin)));
+    return std::make_shared<const bls24::G2>(bls24::WeightedSum(points, Span{m_data->factors}.subspan(first, last - first)));
 }
 
 bool CBLSRevealedShares::Holds(Span<const Sum> sums)
@@ -971,7 +971,7 @@ bool CBLSSignature::Recover(Span<CBLSSignature> sigs, Span<CBLSId> ids)
 
     // Lagrange interpolation at zero. The share of x_i is weighted by
     //   prod_{j != i} x_j / (x_j - x_i) = (prod_j x_j) / (x_i * prod_{j != i} (x_j - x_i))
-    blst_scalar numerator{xs[0]};
+    blst_scalar numerator = xs[0];
     for (size_t i = 1; i < xs.size(); i++) {
         blst_sk_mul_n_check(&numerator, &numerator, &xs[i]);
     }
@@ -981,7 +981,7 @@ bool CBLSSignature::Recover(Span<CBLSSignature> sigs, Span<CBLSId> ids)
 
     std::vector<blst_scalar> weights(xs.size());
     for (size_t i = 0; i < xs.size(); i++) {
-        blst_scalar denominator{xs[i]};
+        blst_scalar denominator = xs[i];
         for (size_t j = 0; j < xs.size(); j++) {
             if (j == i) continue;
             blst_scalar difference;
