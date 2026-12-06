@@ -419,52 +419,10 @@ pqsig::RetirementState GetPQRetirementState(const CBlockIndex* pindexPrev, const
 
 WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
-    AssertLockHeld(::cs_main);
-    if (!IsTxWitnessKnown() || pindexPrev == nullptr) return WitnessRule::INACTIVE;
-    const Consensus::Params& params{chainman.GetConsensus()};
-    const Consensus::BIP9Deployment& deployment{params.vDeployments[Consensus::DEPLOYMENT_PQAI2]};
-    // Of this deployment alone: the state of the retirement of ECDSA has no part in it
-    const auto state_after = [&](const CBlockIndex* prev) {
-        return chainman.VersionBitsCacheFor(prev).State(prev, params, Consensus::DEPLOYMENT_PQAI2);
-    };
-    // Without a signal of masternodes the state follows from headers alone
-    if (!deployment.useEHF) return state_after(pindexPrev) == ThresholdState::ACTIVE ? WitnessRule::ACTIVE : WitnessRule::INACTIVE;
-
-    const auto known_state_after = [&](const CBlockIndex* prev) -> std::optional<ThresholdState> {
-        try {
-            return state_after(prev);
-        } catch (const EvoDbMissingStateError&) {
-        } catch (const BlockDataUnavailableError&) {
-        }
-        return std::nullopt;
-    };
-    if (const auto state{known_state_after(pindexPrev)}) return *state == ThresholdState::ACTIVE ? WitnessRule::ACTIVE : WitnessRule::INACTIVE;
-
-    // What headers do show: no deployment starts before its start time, or is active before
-    // the height it may be active from
-    if (pindexPrev->GetMedianTimePast() < deployment.nStartTime || pindexPrev->nHeight + 1 < deployment.min_activation_height) {
-        return WitnessRule::INACTIVE;
-    }
-    // and what follows from the state after a block that the node has connected, below this
-    // one. The state changes at the end of a window and by one step: started, locked in, active.
-    const CBlockIndex* const connected{chainman.ActiveChain().FindFork(pindexPrev)};
-    const auto connected_state{connected ? known_state_after(connected) : std::nullopt};
-    if (!connected_state) return WitnessRule::UNKNOWN;
-    const int period{deployment.nWindowSize ? static_cast<int>(deployment.nWindowSize) : static_cast<int>(params.nMinerConfirmationWindow)};
-    const auto window_end = [period](const CBlockIndex* prev) { return prev->nHeight - ((prev->nHeight + 1) % period); };
-    const int steps{(window_end(pindexPrev) - window_end(connected)) / period};
-    switch (*connected_state) {
-    case ThresholdState::ACTIVE:
-        return WitnessRule::ACTIVE;
-    case ThresholdState::FAILED:
-        return WitnessRule::INACTIVE;
-    case ThresholdState::LOCKED_IN:
-        // From here on headers decide: active from the first window that ends at the height it may be active from
-        return steps >= 1 && window_end(pindexPrev) + 1 >= deployment.min_activation_height ? WitnessRule::ACTIVE : WitnessRule::INACTIVE;
-    case ThresholdState::STARTED:
-        return steps < 2 ? WitnessRule::INACTIVE : WitnessRule::UNKNOWN;
-    case ThresholdState::DEFINED:
-        return steps < 3 ? WitnessRule::INACTIVE : WitnessRule::UNKNOWN;
+    switch (GetPQOutputsState(pindexPrev, chainman)) {
+    case PQOutputsState::INACTIVE: return WitnessRule::INACTIVE;
+    case PQOutputsState::ACTIVE: return WitnessRule::ACTIVE;
+    case PQOutputsState::UNKNOWN: return WitnessRule::UNKNOWN;
     }
     return WitnessRule::UNKNOWN;
 }
@@ -2039,6 +1997,54 @@ static bool ISLockBindsUnder(const instantsend::InstantSendLock& islock, const C
     const CBlockIndex* const cycle{chainman.m_blockman.LookupBlockIndex(islock.cycleHash)};
     const bool in_chain{cycle != nullptr && pindexPrev->GetAncestor(cycle->nHeight) == cycle};
     return pqsig::LockBinds(state, islock.epoch, in_chain ? std::optional{cycle->nHeight} : std::nullopt, chainman.GetConsensus().nPQRetirementGrace);
+}
+
+PQOutputsState GetPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    if (!ArePQOutputsKnown() || pindexPrev == nullptr) return PQOutputsState::INACTIVE;
+    const Consensus::Params& params{chainman.GetConsensus()};
+    const Consensus::BIP9Deployment& deployment{params.vDeployments[Consensus::DEPLOYMENT_PQAI2]};
+    const auto known_state_after = [&](const CBlockIndex* prev) -> std::optional<ThresholdState> {
+        try {
+            return chainman.VersionBitsCacheFor(prev).State(prev, params, Consensus::DEPLOYMENT_PQAI2);
+        } catch (const BlockDataUnavailableError&) {
+            // (what a snapshot chain state lacks: no std::exception; a block that cannot be read
+            // from disk is no reason to guess)
+        } catch (const EvoDbMissingStateError&) {
+        }
+        return std::nullopt;
+    };
+    const auto answer = [](ThresholdState state) { return state == ThresholdState::ACTIVE ? PQOutputsState::ACTIVE : PQOutputsState::INACTIVE; };
+    if (const auto state{known_state_after(pindexPrev)}) return answer(*state);
+
+    // What headers show: no deployment starts before its start time, or is active below the
+    // height it may be active from
+    if (pindexPrev->GetMedianTimePast() < deployment.nStartTime || pindexPrev->nHeight + 1 < deployment.min_activation_height) {
+        return PQOutputsState::INACTIVE;
+    }
+    // and what follows from the state after a block the node has connected, below this one: the
+    // state changes at the end of a window and by one step (started, locked in, active)
+    const CBlockIndex* const connected{chainman.ActiveChain().FindFork(pindexPrev)};
+    const auto connected_state{connected ? known_state_after(connected) : std::nullopt};
+    if (!connected_state) return PQOutputsState::UNKNOWN;
+    const int period{deployment.nWindowSize ? static_cast<int>(deployment.nWindowSize) : static_cast<int>(params.nMinerConfirmationWindow)};
+    const auto window_end = [period](const CBlockIndex* prev) { return prev->nHeight - ((prev->nHeight + 1) % period); };
+    const int steps{(window_end(pindexPrev) - window_end(connected)) / period};
+    switch (*connected_state) {
+    case ThresholdState::ACTIVE:
+        return PQOutputsState::ACTIVE;
+    case ThresholdState::FAILED:
+        return PQOutputsState::INACTIVE;
+    case ThresholdState::LOCKED_IN:
+        // From here on headers decide: active from the first window that ends at the height it may be active from
+        return steps >= 1 && window_end(pindexPrev) + 1 >= deployment.min_activation_height ? PQOutputsState::ACTIVE : PQOutputsState::INACTIVE;
+    case ThresholdState::STARTED:
+        return steps < 2 ? PQOutputsState::INACTIVE : PQOutputsState::UNKNOWN;
+    case ThresholdState::DEFINED:
+        return steps < 3 ? PQOutputsState::INACTIVE : PQOutputsState::UNKNOWN;
+    }
+    return PQOutputsState::UNKNOWN;
 }
 
 bool ISLockBindsBlockAfter(const instantsend::InstantSendLock& islock, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
