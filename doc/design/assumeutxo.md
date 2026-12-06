@@ -41,6 +41,10 @@ the snapshot and the tip, until the background sync has completed - after which
 everything is pruned. Depending on how old the snapshot is, this may temporarily
 use a significant amount of disk space.
 
+Governance waits until the governance collateral index covers the active chain,
+after background validation has completed: until then the node holds back
+governance objects instead of looking up their collateral.
+
 ## Generating a snapshot
 
 The RPC command `dumptxoutset` can be used to generate a snapshot. This can be used

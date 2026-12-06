@@ -11,11 +11,28 @@ the planner derives from the carried commitments and the base's cycle, the
 work blocks of the next cycle when they are already mined, the credit-pool
 window and the header-proven base coinbase. Its hash is the single SHA256 of
 the section bytes in the file.
+
+A snapshot node's governance waits until its collateral index follows the
+active chainstate.
 """
 
 import hashlib
 from shutil import rmtree
 
+from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
+from test_framework.governance import prepare_object
+from test_framework.messages import (
+    CGovernanceObject,
+    CInv,
+    MSG_GOVERNANCE_OBJECT,
+    hash256,
+    msg_govobj,
+    msg_inv,
+    ser_string,
+    ser_uint256,
+    uint256_from_str,
+)
+from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
 from test_framework.test_node import ErrorMatch
 from test_framework.util import (
@@ -29,6 +46,33 @@ EVO_MARKER = b"DASHEVO\x00"
 LLMQ_TEST_DIP0024 = 103
 CYCLE = 24
 CREDIT_POOL_PERIOD = 100  # regtest
+COLLATERAL_REFUSAL = "Can't look up collateral until the governance collateral index has synced"
+
+
+def governance_object_hash(obj):
+    """CGovernanceObject::GetHash(), which hashes these fields rather than the serialization."""
+    data = ser_uint256(obj.nHashParent)
+    data += obj.nRevision.to_bytes(4, "little", signed=True)
+    data += obj.nTime.to_bytes(8, "little", signed=True)
+    data += ser_string(obj.vchData.hex().encode())
+    data += obj.masternodeOutpoint.serialize() + b"\x00" + b"\xff" * 4
+    data += ser_string(obj.vchSig)
+    return uint256_from_str(hash256(data))
+
+
+class ProposalPeer(P2PInterface):
+    """Serves one governance object on request, and no blocks."""
+    def __init__(self, obj):
+        super().__init__()
+        self.obj = obj
+        self.hash = governance_object_hash(obj)
+        self.requests = 0
+
+    def on_getdata(self, message):
+        for inv in message.inv:
+            if inv.type == MSG_GOVERNANCE_OBJECT and inv.hash == self.hash:
+                self.requests += 1
+                self.send_message(msg_govobj(self.obj))
 
 
 class AssumeutxoDashTest(DashTestFramework):
@@ -72,6 +116,8 @@ class AssumeutxoDashTest(DashTestFramework):
         assert_equal(rotating["bootstrap_work"], [])
 
         self.log.info("Dump at the block before the next cycle")
+        # The snapshot covers a proposal's collateral.
+        self.prepare_proposal()
         self.advance_to(h + CYCLE - 1)
         evo = self.dump("before-next-cycle.dat")
         rotating = self.quorum_type(evo, LLMQ_TEST_DIP0024)
@@ -153,6 +199,52 @@ class AssumeutxoDashTest(DashTestFramework):
             node.submitheader(source.getblock(source.getblockhash(height), 0))
         return i
 
+    def prepare_proposal(self):
+        """Mine the collateral of a valid proposal that node 0 does not submit."""
+        node = self.nodes[0]
+        created_at = node.getblockheader(node.getbestblockhash())["time"]
+        prepared = prepare_object(node, 1, "0", created_at, 1, "snapshot_proposal", 1, ADDRESS_BCRT1_UNSPENDABLE)
+        self.proposal = CGovernanceObject()
+        self.proposal.nRevision = prepared["revision"]
+        self.proposal.nTime = prepared["createdAt"]
+        self.proposal.vchData = bytes.fromhex(prepared["hex"])
+        self.proposal.nObjectType = 1
+        self.proposal.nCollateralHash = int(prepared["collateralHash"], 16)
+        # Node 0 mines it once it is locked.
+        self.wait_for_instantlock(prepared["collateralHash"])
+
+    def proposal_known(self, node):
+        try:
+            node.gobject("get", f"{governance_object_hash(self.proposal):064x}")
+            return True
+        except Exception:
+            return False
+
+    def test_governance_waits(self, n1):
+        """The node's collateral index follows its background chainstate, which
+        lacks the proposal's collateral."""
+        proposal_hash = governance_object_hash(self.proposal)
+        peer = n1.add_p2p_connection(ProposalPeer(self.proposal))
+        peer_id = n1.getpeerinfo()[-1]['id']
+        n1.mnsync("next")
+        status = n1.mnsync("status")
+        assert status['IsBlockchainSynced']
+        assert_equal(status['AssetName'], "MASTERNODE_SYNC_GOVERNANCE")
+
+        self.log.info("A peer's announcement of the proposal is held, with no penalty")
+        with n1.assert_debug_log(expected_msgs=[f"got inv: govobj {proposal_hash:064x}  deferred peer={peer_id}"],
+                                 unexpected_msgs=[f"Misbehaving: peer={peer_id} ", "Can't find collateral tx", "Can't look up collateral"]):
+            peer.send_and_ping(msg_inv([CInv(MSG_GOVERNANCE_OBJECT, proposal_hash)]))
+            peer.sync_with_ping()
+        assert_equal(peer.requests, 0)
+        assert peer.is_connected
+        assert not self.proposal_known(n1)
+
+        self.log.info("gobject submit refuses the proposal")
+        assert_raises_rpc_error(-32603, COLLATERAL_REFUSAL, n1.gobject, "submit", "0", self.proposal.nRevision,
+                                self.proposal.nTime, self.proposal.vchData.hex(), f"{self.proposal.nCollateralHash:064x}")
+        return peer
+
     def test_plain_node_refusals(self):
         prune_args = ["-prune=1", "-fastprune", "-txindex=0"]
         i = self.add_headers_node(prune_args)
@@ -221,6 +313,7 @@ class AssumeutxoDashTest(DashTestFramework):
         assert_raises_rpc_error(-1, "Timestamp index is unavailable until assumeutxo background validation completes",
                                 node.getblockhashes, 2**31 - 1, 0)
 
+        peer = self.test_governance_waits(node)
         # A node with the same indexes that syncs normally, to compare with.
         ref_i = len(self.nodes)
         initialize_datadir(self.options.tmpdir, ref_i, self.chain, self.disable_autoconnect)
@@ -233,6 +326,16 @@ class AssumeutxoDashTest(DashTestFramework):
         self.sync_blocks([node0, node, ref])
         for n in (node, ref):
             self.wait_until(lambda: all(v["synced"] for v in n.getindexinfo().values()))
+
+        self.log.info("Once the collateral index has caught up, the held proposal is requested and accepted")
+        self.wait_until(lambda: node.getindexinfo()['govcollateralindex'] == {'synced': True, 'best_block_height': node.getblockcount()})
+        # Node 0's headers restarted mnsync, which mock time does not move on.
+        node.mnsync("next")
+        assert node.mnsync("status")['IsBlockchainSynced']
+        self.wait_until(lambda: self.proposal_known(node))
+        assert_equal(peer.requests, 1)
+        assert peer.is_connected
+        node.disconnect_p2ps()
 
         self.log.info("After background validation they answer as on a node that synced normally")
         tip = node0.getblockcount()
