@@ -965,10 +965,6 @@ bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pin
     return true;
 }
 
-//! The blocks (height and hash) that ended the address of a collateral in force, on any chain:
-//! a reorganisation leaves an entry whose block is on no chain anymore, which no lookup matches
-using LockEnds = std::vector<std::pair<int32_t, uint256>>;
-
 void CDeterministicMNManager::RecordLocksEndedInForce(gsl::not_null<const CBlockIndex*> pindex,
                                                       const CDeterministicMNList& oldList,
                                                       const CDeterministicMNListDiff& diff)
@@ -985,13 +981,40 @@ void CDeterministicMNManager::RecordLocksEndedInForce(gsl::not_null<const CBlock
         if (std::ranges::find(ends, end) != ends.end()) return;
         ends.push_back(end);
         m_evoDb.Write(key, ends);
+        LOCK(m_lock_ends_mutex);
+        LoadLockEnds();
+        (*m_lock_ends)[dmn->collateralOutpoint] = ends;
     };
     for (const uint64_t internal_id : diff.removedMns) record(internal_id);
 }
 
-bool CDeterministicMNManager::CheckPqmnDataDirMark(bool pqai_active_at_tip)
+CDeterministicMNManager::PqmnDataDirMarks CDeterministicMNManager::ReadPqmnDataDirMarks()
 {
-    return !m_evoDb.Exists(DB_PQ_EARLIER) && (!pqai_active_at_tip || m_evoDb.Exists(DB_PQ_RECORDS));
+    uint256 best_block;
+    return {.earlier = m_evoDb.Exists(DB_PQ_EARLIER),
+            .records = m_evoDb.Exists(DB_PQ_RECORDS),
+            .fresh = !m_evoDb.ReadBestBlock(best_block) || best_block.IsNull()};
+}
+
+void CDeterministicMNManager::LoadLockEnds()
+{
+    AssertLockHeld(m_lock_ends_mutex);
+    if (m_lock_ends) return;
+    // What was written before this session; what this session writes goes into the map as well
+    m_lock_ends.emplace();
+    std::unique_ptr<CDBIterator> it{m_evoDb.GetRawDB().NewIterator()};
+    auto key{std::make_pair(DB_PQ_LOCK_END, COutPoint{})};
+    for (it->Seek(key); it->Valid(); it->Next()) {
+        if (!it->GetKey(key) || key.first != DB_PQ_LOCK_END) break;
+        if (LockEnds ends; it->GetValue(ends)) (*m_lock_ends)[key.second] = std::move(ends);
+    }
+}
+
+std::map<COutPoint, CDeterministicMNManager::LockEnds> CDeterministicMNManager::GetLockEnds()
+{
+    LOCK(m_lock_ends_mutex);
+    LoadLockEnds();
+    return *m_lock_ends;
 }
 
 bool CDeterministicMNManager::LockEndedInForce(const COutPoint& collateral, gsl::not_null<const CBlockIndex*> pindex)

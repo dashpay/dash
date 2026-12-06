@@ -3713,7 +3713,6 @@ BOOST_FIXTURE_TEST_CASE(lattice_keys_of_the_base_list_travel_with_the_section, B
     CheckInvalid(wrong_size);
 
     // on the wire: the lattice version without keys, and the old version with trailing keys
-    DataStream truncated{plain_bytes};
     std::vector<std::byte> as_lattice{plain_bytes.begin(), plain_bytes.end()};
     as_lattice[0] = std::byte{static_cast<uint8_t>(evo::EVO_SNAPSHOT_VERSION_LATTICE)};
     DataStream lattice_without_keys{as_lattice};

@@ -36,6 +36,7 @@
 #include <atomic>
 #include <cassert>
 #include <limits>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -199,8 +200,13 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
     // At this point we're either in reindex or we've loaded a useful
     // block tree into BlockIndex()!
 
+    // (read before any block is replayed: a replayed block marks the EvoDB as this build's)
+    std::map<const Chainstate*, CDeterministicMNManager::PqmnDataDirMarks> pqmn_marks;
     for (Chainstate* chainstate : chainman.GetAll()) {
         LogPrintf("Initializing chainstate %s\n", chainstate->ToString());
+        if (chainman.GetConsensus().PqmnCanActivate()) {
+            pqmn_marks.emplace(chainstate, chainstate->Evo().dmnman->ReadPqmnDataDirMarks());
+        }
 
         chainstate->InitCoinsDB(
             /*cache_size_bytes=*/chainman.m_total_coinsdb_cache * init_cache_fraction,
@@ -269,7 +275,7 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
         }
         if (chainman.GetConsensus().PqmnCanActivate()) {
             const CBlockIndex* const tip{chainstate->m_chain.Tip()};
-            if (!evo.dmnman->CheckPqmnDataDirMark(tip != nullptr && tip->pprev != nullptr && IsPqmnActiveAfter(tip->pprev, chainman))) {
+            if (!pqmn_marks.at(chainstate).Usable(tip != nullptr && tip->pprev != nullptr && IsPqmnActiveAfter(tip->pprev, chainman))) {
                 return {ChainstateLoadStatus::FAILURE, _("The Evo database was made by an earlier build of the post-quantum branch: restart with -reindex")};
             }
         }

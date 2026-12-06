@@ -1409,15 +1409,6 @@ std::function<bool(const COutPoint&)> CSpecialTxProcessor::LockBindsNothingFilte
     };
 }
 
-std::function<bool(const COutPoint&)> CSpecialTxProcessor::AddressedCollateralFilter(const CBlockIndex* pindex) const
-{
-    if (pindex == nullptr || !IsPqmnActiveAfter(pindex, m_chainman)) return {};
-    return [list = m_dmnman.GetListForBlock(pindex)](const COutPoint& outpoint) {
-        const auto dmn{list.GetMNByCollateral(outpoint)};
-        return dmn != nullptr && dmn->pdmnState->pq.IsLocked();
-    };
-}
-
 bool CSpecialTxProcessor::SpendsLockedCollateral(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev) const
 {
     return ::SpendsLockedCollateral(tx, m_dmnman.GetListForBlock(pindexPrev));

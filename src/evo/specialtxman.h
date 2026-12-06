@@ -186,9 +186,6 @@ public:
      *  that chain again. Empty where DEPLOYMENT_PQAI is not active. Ask it only of the inputs of
      *  a lock: it reads the EvoDB. */
     [[nodiscard]] std::function<bool(const COutPoint&)> LockBindsNothingFilter(const CBlockIndex* pindexPrev) const;
-    /** Which outpoints are collaterals that have a withdrawal address in the list of pindex, in
-     *  force or not yet. Empty where DEPLOYMENT_PQAI is not active. */
-    [[nodiscard]] std::function<bool(const COutPoint&)> AddressedCollateralFilter(const CBlockIndex* pindex) const;
     /** Whether the deadline for lattice masternode keys applies to the block after pindexPrev. */
     bool PqmnDeadlinePassed(gsl::not_null<const CBlockIndex*> pindexPrev) const;
     /** The ChainLock certified by `pindex`'s coinbase. At the base of a snapshot

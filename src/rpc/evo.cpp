@@ -2645,11 +2645,11 @@ static RPCResult PqKeyResult(bool with_seed)
         {RPCResult::Type::STR, "algorithm", "The ML-DSA parameter set of the role, or BLS24-509"},
     };
     if (with_seed) {
-        fields.push_back({RPCResult::Type::STR_HEX, "seed", /*optional=*/true,
-                          "The 32-byte secret a new key is made from. Back it up. Absent for a seed that was given."});
+        fields.emplace_back(RPCResult::Type::STR_HEX, "seed", /*optional=*/true,
+                            "The 32-byte secret a new key is made from. Back it up. Absent for a seed that was given.");
     }
-    fields.push_back({RPCResult::Type::STR_HEX, "publicKey", "The public key"});
-    fields.push_back({RPCResult::Type::STR_HEX, "keyId", "The identifier the masternode list names the key by"});
+    fields.emplace_back(RPCResult::Type::STR_HEX, "publicKey", "The public key");
+    fields.emplace_back(RPCResult::Type::STR_HEX, "keyId", "The identifier the masternode list names the key by");
     return {RPCResult::Type::OBJ, "", "", fields};
 }
 

@@ -9,6 +9,7 @@
 #include <instantsend/db.h>
 #include <instantsend/epochs.h>
 #include <instantsend/lock.h>
+#include <kernel/cs_main.h>
 #include <llmq/signing.h>
 #include <llmq/types.h>
 #include <policy/feerate.h>
@@ -18,7 +19,11 @@
 
 #include <atomic>
 #include <optional>
+#include <utility>
 
+class CBlockIndex;
+class CChain;
+class Chainstate;
 class CMasternodeSync;
 class ChainstateManager;
 class CSporkManager;
@@ -132,14 +137,16 @@ private:
     [[nodiscard]] bool IsLostToEcdsaRetirement(const CTransaction& tx) const;
     /** Whether the lock of a parent still binds once the foreseen retirement of ECDSA comes. */
     [[nodiscard]] bool ParentLockBindsOnceRetired(const uint256& parent) const;
-    mutable Mutex cs_waiting_for_chainlock;
-    Uint256HashSet m_waiting_for_chainlock GUARDED_BY(cs_waiting_for_chainlock);
-
-    /** The stored lock that keeps `tx` from being locked, if any. One that binds nothing keeps it
-     *  back until a ChainLock (TakeTxsWaitingForChainLock()), so that no lock for `tx` exists
-     *  before the ChainLock that ends the other. */
-    [[nodiscard]] InstantSendLockPtr FindConflictingLock(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_waiting_for_chainlock);
     [[nodiscard]] bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const;
+    //! A transaction of a block of `chain` above `final_height`, and that block
+    [[nodiscard]] std::pair<CTransactionRef, const CBlockIndex*> FindInBlocksAbove(const uint256& txid, const CChain& chain,
+                                                                                 int final_height) const
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Whether an ancestor of `tx` in the mempool, or in a block above `final_height`, spends the
+    //! collateral of a masternode listed before it
+    [[nodiscard]] bool SpendsCollateralThroughUnsettledAncestor(const CTransaction& tx, Chainstate& chainstate,
+                                                                int final_height) const
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     [[nodiscard]] bool CheckCanLock(const COutPoint& outpoint, bool printDebug, const uint256& txHash,
                                     const Consensus::Params& params) const;
     /** Whether an asset unlock may be locked: a version 2 instance that is minable in the next

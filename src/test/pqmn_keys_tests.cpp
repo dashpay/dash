@@ -18,6 +18,7 @@
 #include <evo/specialtxman.h>
 #include <governance/vote.h>
 #include <hash.h>
+#include <instantsend/collateral_rule.h>
 #include <key.h>
 #include <key_io.h>
 #include <messagesigner.h>
@@ -922,6 +923,19 @@ BOOST_AUTO_TEST_CASE(votes_with_lattice_signatures_are_read_only_where_masternod
         const bool lattice{size == 2420 || size == 3405};
         BOOST_CHECK_EQUAL(reads(GOVERNANCE_NETWORK), classical);
         BOOST_CHECK_EQUAL(reads(GOVERNANCE_NETWORK_LATTICE), classical || lattice);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_collateral_spend_is_locked_in_the_epoch_of_its_collateral)
+{
+    // The vectors of the specification: 0x80000000 | the first 31 bits of SHA256d(outpoint), little-endian
+    BOOST_CHECK_EQUAL(instantsend::CollateralEpoch(COutPoint{uint256S("01"), 0}), 0xff5ba4d5U);
+    BOOST_CHECK_EQUAL(instantsend::CollateralEpoch(COutPoint{uint256S("1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100"), 7}),
+                      0xbfbf0c19U);
+    for (const auto& collateral : {COutPoint{uint256S("01"), 0}, COutPoint{uint256S("01"), 1}, COutPoint{uint256S("02"), 0}}) {
+        const uint32_t epoch{instantsend::CollateralEpoch(collateral)};
+        BOOST_CHECK(instantsend::IsEventEpoch(epoch));
+        BOOST_CHECK_NE(epoch, instantsend::EPOCH_DEVELOP);
     }
 }
 

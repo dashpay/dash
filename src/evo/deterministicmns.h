@@ -26,7 +26,9 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <map>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
@@ -912,7 +914,7 @@ public:
     bool ProcessBlock(gsl::not_null<const CBlockIndex*> pindex, BlockValidationState& state,
                       const CDeterministicMNList& oldList, const CDeterministicMNList& newList, MNListUpdates& updatesRet,
                       kernel::Notifications& notifications)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs, ::cs_main);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs, !m_lock_ends_mutex, ::cs_main);
     bool UndoBlock(gsl::not_null<const CBlockIndex*> pindex, MNListUpdates& updatesRet) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     /** Apply local metadata updates only after successful active-chain connection. */
@@ -948,12 +950,28 @@ public:
      *  collateral (no transaction clears an address, and a replacement keeps its height). Recorded
      *  as a node connects the block, whatever InstantSend locks it has, so that what a lock binds
      *  is a matter of the chain alone; a data directory that connected blocks with pqai active
-     *  before the record existed is refused at start (see CheckPqmnDataDirMark()). */
+     *  before the record existed is refused at start (see PqmnDataDirMarks). */
     [[nodiscard]] bool LockEndedInForce(const COutPoint& collateral, gsl::not_null<const CBlockIndex*> pindex);
-    /** Whether this build kept the post-quantum records of the EvoDB from before pqai was active,
-     *  as LockEndedInForce() needs: false for a database an earlier build of the post-quantum
-     *  branch wrote. A build that connects a block marks the database. */
-    [[nodiscard]] bool CheckPqmnDataDirMark(bool pqai_active_at_tip);
+    //! The blocks (height and hash) that ended the address of a collateral in force, on any chain:
+    //! a reorganisation leaves an entry whose block is on no chain anymore, which no lookup matches
+    using LockEnds = std::vector<std::pair<int32_t, uint256>>;
+    //! Every record of LockEndedInForce(), by collateral (and perhaps that of a block whose connection failed)
+    [[nodiscard]] std::map<COutPoint, LockEnds> GetLockEnds() EXCLUSIVE_LOCKS_REQUIRED(!m_lock_ends_mutex);
+    /** The marks of the EvoDB that say which build kept its post-quantum records: one of an
+     *  earlier build of the post-quantum branch, and this build's, which it writes as it connects
+     *  a block. Read before any block is replayed at start, which would write this build's. */
+    struct PqmnDataDirMarks {
+        bool earlier{false};
+        bool records{false};
+        //! The EvoDB had no block yet: whatever replaying blocks wrote, this build wrote
+        bool fresh{false};
+        //! Whether the records are what LockEndedInForce() needs, with pqai active at the tip or not
+        [[nodiscard]] bool Usable(bool pqai_active_at_tip) const
+        {
+            return !earlier && (!pqai_active_at_tip || records || fresh);
+        }
+    };
+    [[nodiscard]] PqmnDataDirMarks ReadPqmnDataDirMarks();
 
     void SetListForBlockForTesting(const CDeterministicMNList& list) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
@@ -998,9 +1016,13 @@ public:
 
 private:
     void CleanupCache(int nHeight) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    Mutex m_lock_ends_mutex;
+    std::optional<std::map<COutPoint, LockEnds>> m_lock_ends GUARDED_BY(m_lock_ends_mutex);
+    void LoadLockEnds() EXCLUSIVE_LOCKS_REQUIRED(m_lock_ends_mutex);
     //! For LockEndedInForce(): inside the EvoDB transaction of the block
     void RecordLocksEndedInForce(gsl::not_null<const CBlockIndex*> pindex, const CDeterministicMNList& oldList,
-                                 const CDeterministicMNListDiff& diff);
+                                 const CDeterministicMNListDiff& diff)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_lock_ends_mutex);
     CDeterministicMNList GetListForBlockInternal(gsl::not_null<const CBlockIndex*> pindex) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     // Helper methods for RecalculateAndRepairDiffs
