@@ -28,6 +28,7 @@
 #include <cmath>
 
 #include <QAbstractItemDelegate>
+#include <QAbstractProxyModel>
 #include <QApplication>
 #include <QMessageBox>
 #include <QPainter>
@@ -41,6 +42,49 @@
 #define NUM_ITEMS_ENABLED_ADVANCED 8
 
 Q_DECLARE_METATYPE(interfaces::WalletBalances)
+
+/** Exposes only the first rows of a flat source model. Any structural change of the source resets this model, which is cheap for a handful of rows. QListView::setRowHidden is not used for this because it keeps a persistent index for every hidden row, and the source then has to update all of them on each insert. */
+class TransactionLimitProxy final : public QAbstractProxyModel
+{
+public:
+    explicit TransactionLimitProxy(QAbstractItemModel* source)
+    {
+        setSourceModel(source);
+        connect(source, &QAbstractItemModel::rowsAboutToBeInserted, this, [this] { beginResetModel(); });
+        connect(source, &QAbstractItemModel::rowsInserted, this, [this] { endResetModel(); });
+        connect(source, &QAbstractItemModel::rowsAboutToBeRemoved, this, [this] { beginResetModel(); });
+        connect(source, &QAbstractItemModel::rowsRemoved, this, [this] { endResetModel(); });
+        connect(source, &QAbstractItemModel::rowsAboutToBeMoved, this, [this] { beginResetModel(); });
+        connect(source, &QAbstractItemModel::rowsMoved, this, [this] { endResetModel(); });
+        connect(source, &QAbstractItemModel::layoutAboutToBeChanged, this, [this] { beginResetModel(); });
+        connect(source, &QAbstractItemModel::layoutChanged, this, [this] { endResetModel(); });
+        connect(source, &QAbstractItemModel::modelAboutToBeReset, this, [this] { beginResetModel(); });
+        connect(source, &QAbstractItemModel::modelReset, this, [this] { endResetModel(); });
+        connect(source, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex& top_left, const QModelIndex& bottom_right, const QVector<int>& roles) {
+            const int last_row{std::min(bottom_right.row(), rowCount() - 1)};
+            if (top_left.isValid() && top_left.row() <= last_row) {
+                Q_EMIT dataChanged(index(top_left.row(), top_left.column()), index(last_row, bottom_right.column()), roles);
+            }
+        });
+    }
+
+    void setLimit(int limit)
+    {
+        beginResetModel();
+        m_limit = limit;
+        endResetModel();
+    }
+
+    int rowCount(const QModelIndex& parent = QModelIndex()) const override { return parent.isValid() ? 0 : std::min(sourceModel()->rowCount(), m_limit); }
+    int columnCount(const QModelIndex& parent = QModelIndex()) const override { return parent.isValid() ? 0 : sourceModel()->columnCount(); }
+    QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override { return hasIndex(row, column, parent) ? createIndex(row, column) : QModelIndex(); }
+    QModelIndex parent(const QModelIndex&) const override { return QModelIndex(); }
+    QModelIndex mapToSource(const QModelIndex& proxy_index) const override { return proxy_index.isValid() ? sourceModel()->index(proxy_index.row(), proxy_index.column()) : QModelIndex(); }
+    QModelIndex mapFromSource(const QModelIndex& source_index) const override { return source_index.isValid() ? index(source_index.row(), source_index.column()) : QModelIndex(); }
+
+private:
+    int m_limit{0};
+};
 
 class TxViewDelegate : public QAbstractItemDelegate
 {
@@ -195,7 +239,7 @@ OverviewPage::OverviewPage(QWidget* parent) :
 void OverviewPage::handleTransactionClicked(const QModelIndex &index)
 {
     if(filter)
-        Q_EMIT transactionClicked(filter->mapToSource(index));
+        Q_EMIT transactionClicked(filter->mapToSource(m_limit_proxy->mapToSource(index)));
 }
 
 void OverviewPage::setPrivacy(bool privacy)
@@ -341,16 +385,6 @@ void OverviewPage::setWalletModel(WalletModel *model)
 
         // coinjoin buttons will not react to spacebar must be clicked on
         ui->toggleCoinJoin->setFocusPolicy(Qt::NoFocus);
-    }
-}
-
-// Only show the most recent m_num_items rows
-void OverviewPage::LimitTransactionRows()
-{
-    if (filter && ui->listTransactions && ui->listTransactions->model() && filter.get() == ui->listTransactions->model()) {
-        for (int i = 0; i < filter->rowCount(); ++i) {
-            ui->listTransactions->setRowHidden(i, i >= m_num_items);
-        }
     }
 }
 
@@ -767,19 +801,15 @@ void OverviewPage::SetupTransactionList(int nNumItems)
         filter->setSortRole(Qt::EditRole);
         filter->setShowInactive(false);
         filter->sort(TransactionTableModel::Date, Qt::DescendingOrder);
-        ui->listTransactions->setModel(filter.get());
-
-        connect(filter.get(), &TransactionFilterProxy::rowsInserted, this, &OverviewPage::LimitTransactionRows);
-        connect(filter.get(), &TransactionFilterProxy::rowsRemoved, this, &OverviewPage::LimitTransactionRows);
-        connect(filter.get(), &TransactionFilterProxy::rowsMoved, this, &OverviewPage::LimitTransactionRows);
-        connect(filter.get(), &TransactionFilterProxy::modelReset, this, &OverviewPage::LimitTransactionRows);
+        m_limit_proxy = std::make_unique<TransactionLimitProxy>(filter.get());
+        ui->listTransactions->setModel(m_limit_proxy.get());
     }
 
     if (m_num_items == nNumItems) {
         return;
     }
     m_num_items = nNumItems;
-    LimitTransactionRows();
+    m_limit_proxy->setLimit(m_num_items);
 
     ui->listTransactions->setMinimumHeight(nNumItems * ITEM_HEIGHT);
 }

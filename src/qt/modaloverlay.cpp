@@ -12,6 +12,7 @@
 #include <chainparams.h>
 #include <qt/guiutil.h>
 
+#include <QChildEvent>
 #include <QEasingCurve>
 #include <QResizeEvent>
 
@@ -71,7 +72,7 @@ bool ModalOverlay::eventFilter(QObject * obj, QEvent * ev) {
                 m_animation.setEndValue(QPoint(0, height()));
             }
         }
-        else if (ev->type() == QEvent::ChildAdded) {
+        else if (ev->type() == QEvent::ChildAdded && static_cast<QChildEvent*>(ev)->child()->isWidgetType()) {
             raise();
         }
     }
@@ -120,11 +121,12 @@ void ModalOverlay::tipUpdate(int count, const QDateTime& blockDate, double nVeri
         qint64 timeDelta = 0;
         qint64 remainingMSecs = 0;
         double remainingProgress = 1.0 - nVerificationProgress;
+        const qint64 cutoff{currentDate.toMSecsSinceEpoch() - 500 * 1000};
         for (int i = 1; i < blockProcessTime.size(); i++) {
             QPair<qint64, double> sample = blockProcessTime[i];
 
             // take first sample after 500 seconds or last available one
-            if (sample.first < (currentDate.toMSecsSinceEpoch() - 500 * 1000) || i == blockProcessTime.size() - 1) {
+            if (sample.first < cutoff || i == blockProcessTime.size() - 1) {
                 progressDelta = blockProcessTime[0].second - sample.second;
                 timeDelta = blockProcessTime[0].first - sample.first;
                 progressPerHour = (progressDelta > 0) ? progressDelta / (double)timeDelta * 1000 * 3600 : 0;

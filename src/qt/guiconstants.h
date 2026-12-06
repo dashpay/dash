@@ -14,6 +14,9 @@ using namespace std::chrono_literals;
 /* A delay between model updates */
 static constexpr auto MODEL_UPDATE_DELAY{250ms};
 
+/* A delay between wallet model updates during initial block download */
+static constexpr auto MODEL_UPDATE_DELAY_IBD{2s};
+
 /* A delay between shutdown pollings */
 static constexpr auto SHUTDOWN_POLLING_DELAY{200ms};
 
