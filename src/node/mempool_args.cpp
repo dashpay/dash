@@ -61,12 +61,15 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& argsman, con
         if (std::optional<CAmount> min_relay_feerate = ParseMoney(argsman.GetArg("-minrelaytxfee", ""))) {
             // High fee check is done afterward in CWallet::Create()
             mempool_opts.min_relay_feerate = CFeeRate{min_relay_feerate.value()};
+            // A fee rate that is set applies whether or not the EHF signal of relay_fee has been mined
+            mempool_opts.signalled_min_relay_feerate = mempool_opts.min_relay_feerate;
         } else {
             return AmountErrMsg("minrelaytxfee", argsman.GetArg("-minrelaytxfee", ""));
         }
     } else if (mempool_opts.incremental_relay_feerate > mempool_opts.min_relay_feerate) {
         // Allow only setting incremental fee to control both
         mempool_opts.min_relay_feerate = mempool_opts.incremental_relay_feerate;
+        mempool_opts.signalled_min_relay_feerate = std::max(mempool_opts.signalled_min_relay_feerate, mempool_opts.min_relay_feerate);
         LogPrintf("Increasing minrelaytxfee to %s to match incrementalrelayfee\n", mempool_opts.min_relay_feerate.ToString());
     }
 
@@ -80,8 +83,9 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& argsman, con
         mempool_opts.coin_age_relay_feerate = mempool_opts.incremental_relay_feerate;
         LogPrintf("Increasing agedcoinrelayfee to %s to match incrementalrelayfee\n", mempool_opts.coin_age_relay_feerate.ToString());
     }
-    if (mempool_opts.coin_age_relay_feerate > mempool_opts.min_relay_feerate) {
-        mempool_opts.coin_age_relay_feerate = mempool_opts.min_relay_feerate;
+    // Until the EHF signal of relay_fee is mined the mempool holds it to the lower min_relay_feerate
+    if (mempool_opts.coin_age_relay_feerate > mempool_opts.signalled_min_relay_feerate) {
+        mempool_opts.coin_age_relay_feerate = mempool_opts.signalled_min_relay_feerate;
         LogPrintf("Lowering agedcoinrelayfee to %s to match minrelaytxfee\n", mempool_opts.coin_age_relay_feerate.ToString());
     }
 

@@ -2,16 +2,22 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
+#include <common/args.h>
 #include <common/system.h>
+#include <node/mempool_args.h>
 #include <policy/policy.h>
 #include <test/util/txmempool.h>
 #include <txmempool.h>
+#include <util/check.h>
+#include <util/moneystr.h>
 #include <util/time.h>
 
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
 #include <limits>
+#include <utility>
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(mempool_tests, TestingSetup)
@@ -669,6 +675,41 @@ BOOST_AUTO_TEST_CASE(LockFeeMultiplierTest)
         }
     }
     BOOST_CHECK_EQUAL(GetLockFeeMultiplier(std::numeric_limits<uint64_t>::max(), 0, 1), 1024);
+}
+
+BOOST_AUTO_TEST_CASE(relay_fee_signal_raises_the_default_minimum_relay_fee)
+{
+    const CFeeRate before{DEFAULT_MIN_RELAY_TX_FEE};
+    const CFeeRate signalled{DEFAULT_SIGNALLED_MIN_RELAY_TX_FEE};
+    BOOST_REQUIRE(before < signalled);
+    {
+        CTxMemPool pool{MemPoolOptionsForTest(m_node)};
+        BOOST_CHECK(pool.MinRelayFeeRate() == before);
+        // Nothing to discount as long as both rates are the same
+        BOOST_CHECK(pool.CoinAgeRelayFeeRate() == before);
+        pool.SetRelayFeeSignalled(true);
+        BOOST_CHECK(pool.MinRelayFeeRate() == signalled);
+        BOOST_CHECK(pool.CoinAgeRelayFeeRate() == CFeeRate{DEFAULT_COIN_AGE_RELAY_TX_FEE});
+        BOOST_CHECK(WITH_LOCK(pool.cs, return pool.GetInstantSendMinFee()) == CFeeRate{DEFAULT_COIN_AGE_RELAY_TX_FEE});
+        // A reorganisation to a chain without the signal
+        pool.SetRelayFeeSignalled(false);
+        BOOST_CHECK(pool.MinRelayFeeRate() == before);
+    }
+    for (const auto& [set_to, coin_age] : {std::pair{"0.0005", CFeeRate{DEFAULT_COIN_AGE_RELAY_TX_FEE}},
+                                           std::pair{"0.000005", CFeeRate{500}}}) {
+        // A fee rate that is set applies with and without the signal, and the discount never ends above it
+        ArgsManager args;
+        args.ForceSetArg("-minrelaytxfee", set_to);
+        CTxMemPool::Options opts{MemPoolOptionsForTest(m_node)};
+        BOOST_REQUIRE(!ApplyArgsManOptions(args, Params(), opts));
+        CTxMemPool pool{opts};
+        const CFeeRate expected{*Assert(ParseMoney(set_to))};
+        for (const bool is_signalled : {false, true}) {
+            pool.SetRelayFeeSignalled(is_signalled);
+            BOOST_CHECK(pool.MinRelayFeeRate() == expected);
+            BOOST_CHECK(pool.CoinAgeRelayFeeRate() == coin_age);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(MempoolAncestryTests)
