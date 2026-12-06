@@ -951,7 +951,7 @@ bool CCoinJoinServer::AddScriptSig(const CTxIn& txinNew, const CService& sender)
 
     const auto index = static_cast<unsigned int>(std::distance(finalMutableTransaction.vin.begin(), final_input));
     // Dash's legacy signature hash does not use the input amount.
-    if (!VerifyScript(txinNew.scriptSig, admitted_input->prevPubKey,
+    if (!VerifyScript(txinNew.scriptSig, admitted_input->prevPubKey, &txinNew.scriptWitness,
                       STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_SIGPUSHONLY,
                       MutableTransactionSignatureChecker(&finalMutableTransaction, index, 0, MissingDataBehavior::ASSERT_FAIL))) {
         LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- Invalid scriptSig\n");

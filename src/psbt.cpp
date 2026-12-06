@@ -59,6 +59,7 @@ bool PartiallySignedTransaction::AddInput(const CTxIn& txin, PSBTInput& psbtin)
     tx->vin.push_back(txin);
     psbtin.partial_sigs.clear();
     psbtin.final_script_sig.clear();
+    psbtin.final_script_witness.SetNull();
     inputs.push_back(psbtin);
     return true;
 }
@@ -99,6 +100,10 @@ void PSBTInput::FillSignatureData(SignatureData& sigdata) const
         sigdata.scriptSig = final_script_sig;
         sigdata.complete = true;
     }
+    if (!final_script_witness.IsNull()) {
+        sigdata.scriptWitness = final_script_witness;
+        sigdata.complete = true;
+    }
     if (sigdata.complete) {
         return;
     }
@@ -121,6 +126,9 @@ void PSBTInput::FromSignatureData(const SignatureData& sigdata)
 
         if (!sigdata.scriptSig.empty()) {
             final_script_sig = sigdata.scriptSig;
+        }
+        if (!sigdata.scriptWitness.IsNull()) {
+            final_script_witness = sigdata.scriptWitness;
         }
         return;
     }
@@ -148,6 +156,7 @@ void PSBTInput::Merge(const PSBTInput& input)
 
     if (redeem_script.empty() && !input.redeem_script.empty()) redeem_script = input.redeem_script;
     if (final_script_sig.empty() && !input.final_script_sig.empty()) final_script_sig = input.final_script_sig;
+    if (final_script_witness.IsNull() && !input.final_script_witness.IsNull()) final_script_witness = input.final_script_witness;
 }
 
 void PSBTOutput::FillSignatureData(SignatureData& sigdata) const
@@ -205,9 +214,9 @@ bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned
 
     const unsigned int flags{utxo.scriptPubKey.IsPayToMerkleRoot() && ArePQOutputsKnown() ? STANDARD_PQ_SCRIPT_VERIFY_FLAGS : STANDARD_SCRIPT_VERIFY_FLAGS};
     if (txdata) {
-        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, flags, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, *txdata, MissingDataBehavior::FAIL});
+        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, flags, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, *txdata, MissingDataBehavior::FAIL});
     } else {
-        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, flags, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, MissingDataBehavior::FAIL});
+        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, flags, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, MissingDataBehavior::FAIL});
     }
 }
 
@@ -244,7 +253,7 @@ void UpdatePSBTOutput(const SigningProvider& provider, PartiallySignedTransactio
 
 bool PSBTInputSigned(const PSBTInput& input)
 {
-    return !input.final_script_sig.empty();
+    return !input.final_script_sig.empty() || !input.final_script_witness.IsNull();
 }
 
 PrecomputedTransactionData PrecomputePSBTData(const PartiallySignedTransaction& psbt)
@@ -350,6 +359,7 @@ bool FinalizeAndExtractPSBT(PartiallySignedTransaction& psbtx, CMutableTransacti
     result = *psbtx.tx;
     for (unsigned int i = 0; i < result.vin.size(); ++i) {
         result.vin[i].scriptSig = psbtx.inputs[i].final_script_sig;
+        result.vin[i].scriptWitness = psbtx.inputs[i].final_script_witness;
     }
     return true;
 }

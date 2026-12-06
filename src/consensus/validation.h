@@ -6,6 +6,11 @@
 #ifndef BITCOIN_CONSENSUS_VALIDATION_H
 #define BITCOIN_CONSENSUS_VALIDATION_H
 
+#include <consensus/consensus.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <serialize.h>
+
 #include <string>
 
 /** A "reason" why a transaction was invalid, suitable for determining whether the
@@ -32,6 +37,16 @@ enum class TxValidationResult {
     TX_CONFLICT_LOCK,         //!< conflicts with InstantSend lock
     TX_MEMPOOL_POLICY,        //!< violated mempool's fee/size/descendant/etc limits
     TX_NO_MEMPOOL,            //!< this node does not have a mempool so can't validate the transaction
+    /**
+     * A witness of the transaction does not match the commitment in its input, or stands where
+     * there is no commitment. The same txid may be valid with other witnesses.
+     */
+    TX_WITNESS_MUTATED,
+    /**
+     * The transaction commits to a witness that is not there. The same txid may be valid with
+     * its witnesses.
+     */
+    TX_WITNESS_STRIPPED,
 };
 
 /** A "reason" why a block was invalid, suitable for determining whether the
@@ -137,5 +152,28 @@ public:
     }
     LocalEvoStateResult GetLocalEvoStateResult() const { return m_local_evo_result; }
 };
+
+// These implement the weight = (stripped_size * 4) + witness_size formula,
+// using only serialization with and without witness data. As witness_size
+// is equal to total_size - stripped_size, this formula is identical to:
+// weight = (stripped_size * 3) + total_size.
+static inline int32_t GetTransactionWeight(const CTransaction& tx)
+{
+    return ::GetSerializeSize(TX_NO_WITNESS(tx)) * (WITNESS_SCALE_FACTOR - 1) + ::GetSerializeSize(TX_WITH_WITNESS(tx));
+}
+static inline int64_t GetBlockWeight(const CBlock& block)
+{
+    return ::GetSerializeSize(TX_NO_WITNESS(block)) * (WITNESS_SCALE_FACTOR - 1) + ::GetSerializeSize(TX_WITH_WITNESS(block));
+}
+static inline int64_t GetTransactionInputWeight(const CTxIn& txin)
+{
+    // scriptWitness size is added here because witnesses and txins are split up in segwit serialization.
+    return ::GetSerializeSize(TX_NO_WITNESS(txin)) * (WITNESS_SCALE_FACTOR - 1) + ::GetSerializeSize(TX_WITH_WITNESS(txin)) + ::GetSerializeSize(txin.scriptWitness.stack);
+}
+/** The bytes that the witnesses of a block take in its serialization. */
+static inline int64_t GetBlockWitnessSize(const CBlock& block)
+{
+    return static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(block))) - static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(block)));
+}
 
 #endif // BITCOIN_CONSENSUS_VALIDATION_H

@@ -33,6 +33,10 @@ struct ValidSignatures {
     std::vector<uint8_t> shrincs_stateless;
     pqsig::SlhDsaPubKey slhdsa_pubkey;
     std::vector<uint8_t> slhdsa;
+    pqsig::MlDsa44PubKey mldsa_pubkey;
+    std::vector<uint8_t> mldsa;
+    pqsig::MlDsa65PubKey mldsa65_pubkey;
+    std::vector<uint8_t> mldsa65;
 };
 
 const ValidSignatures& Valid()
@@ -51,6 +55,16 @@ const ValidSignatures& Valid()
         ok = pqsig::SlhDsaKeyGen(seed, slh_sk, v.slhdsa_pubkey);
         assert(ok);
         ok = pqsig::SlhDsaSign(v.message, slh_sk, {}, v.slhdsa);
+        assert(ok);
+        pqsig::MlDsa44SecKey mldsa_sk;
+        ok = pqsig::MlDsa44KeyGen(Span{seed}.first(pqsig::MLDSA44_SEED_SIZE), mldsa_sk, v.mldsa_pubkey);
+        assert(ok);
+        ok = pqsig::MlDsa44Sign(v.message, mldsa_sk, std::vector<uint8_t>(pqsig::MLDSA44_RND_SIZE, 0), v.mldsa);
+        assert(ok);
+        pqsig::MlDsa65SecKey mldsa65_sk;
+        ok = pqsig::MlDsa65KeyGen(Span{seed}.first(pqsig::MLDSA65_SEED_SIZE), mldsa65_sk, v.mldsa65_pubkey);
+        assert(ok);
+        ok = pqsig::MlDsa65Sign(v.message, mldsa65_sk, std::vector<uint8_t>(pqsig::MLDSA65_RND_SIZE, 0), v.mldsa65);
         assert(ok);
         return v;
     }();
@@ -141,6 +155,48 @@ FUZZ_TARGET(pq_slhdsa_verify, .init = initialize_pq)
     }
 }
 
+template <typename PubKey, typename VerifyFn>
+void FuzzMlDsaVerify(FuzzedDataProvider& provider, const std::vector<uint8_t>& valid_message, const PubKey& valid_pubkey,
+                     const std::vector<uint8_t>& valid_sig, VerifyFn verify)
+{
+    if (provider.ConsumeBool()) {
+        std::vector<uint8_t> sig{valid_sig};
+        std::vector<uint8_t> message{valid_message};
+        if (provider.ConsumeBool()) message[provider.ConsumeIntegralInRange<size_t>(0, message.size() - 1)] ^= 1;
+        const bool changed{Mutate(provider, sig) || message != valid_message};
+        // The scheme is strongly unforgeable and a signature has one encoding
+        assert(verify(message, sig, valid_pubkey, {}) == !changed);
+    } else {
+        const std::vector<uint8_t> message{provider.ConsumeBytes<uint8_t>(provider.ConsumeIntegralInRange<size_t>(0, 64))};
+        const std::vector<uint8_t> context{provider.ConsumeBytes<uint8_t>(provider.ConsumeIntegralInRange<size_t>(0, 300))};
+        // A key of the right size, so that the signature is parsed, or of any size
+        std::vector<uint8_t> pubkey{valid_pubkey.begin(), valid_pubkey.end()};
+        if (provider.ConsumeBool()) {
+            (void)Mutate(provider, pubkey);
+        } else {
+            pubkey = provider.ConsumeBytes<uint8_t>(provider.ConsumeIntegralInRange<size_t>(0, 2 * valid_pubkey.size()));
+        }
+        std::vector<uint8_t> sig{provider.ConsumeRemainingBytes<uint8_t>()};
+        if (!sig.empty() && sig[0] & 1) sig.resize(valid_sig.size());
+        const bool verified{verify(message, sig, pubkey, context)};
+        assert(verified == verify(message, sig, pubkey, context));
+    }
+}
+
+FUZZ_TARGET(pq_mldsa_verify, .init = initialize_pq)
+{
+    FuzzedDataProvider provider(buffer.data(), buffer.size());
+    const ValidSignatures& valid{Valid()};
+    FuzzMlDsaVerify(provider, valid.message, valid.mldsa_pubkey, valid.mldsa, pqsig::MlDsa44Verify);
+}
+
+FUZZ_TARGET(pq_mldsa65_verify, .init = initialize_pq)
+{
+    FuzzedDataProvider provider(buffer.data(), buffer.size());
+    const ValidSignatures& valid{Valid()};
+    FuzzMlDsaVerify(provider, valid.message, valid.mldsa65_pubkey, valid.mldsa65, pqsig::MlDsa65Verify);
+}
+
 FUZZ_TARGET(pq_leaf_script, .init = initialize_pq_scripts)
 {
     FuzzedDataProvider provider(buffer.data(), buffer.size());
@@ -185,8 +241,10 @@ FUZZ_TARGET(pq_script_spend, .init = initialize_pq)
     const std::vector<uint8_t> leaf_bytes{provider.ConsumeBytes<uint8_t>(provider.ConsumeIntegralInRange<size_t>(0, 600))};
     CScript leaf{leaf_bytes.begin(), leaf_bytes.end()};
     if (provider.ConsumeBool()) {
-        leaf = pqsig::AllOfLeafScript({provider.ConsumeBool() ? pqsig::TypedShrincsPubKey(valid.shrincs_pubkey)
-                                                                : pqsig::TypedSlhDsaPubKey(valid.slhdsa_pubkey)});
+        leaf = pqsig::AllOfLeafScript({provider.PickValueInArray<pqsig::TypedPubKey>({pqsig::TypedShrincsPubKey(valid.shrincs_pubkey),
+                                                                                    pqsig::TypedSlhDsaPubKey(valid.slhdsa_pubkey),
+                                                                                    pqsig::TypedMlDsa44PubKey(valid.mldsa_pubkey),
+                                                                                    pqsig::TypedMlDsa65PubKey(valid.mldsa65_pubkey)})});
     }
     std::vector<unsigned char> control{static_cast<unsigned char>(provider.ConsumeBool() ? (PQ_LEAF_VERSION | 1) : provider.ConsumeIntegral<uint8_t>())};
     const std::vector<uint8_t> path{provider.ConsumeBytes<uint8_t>(provider.ConsumeIntegralInRange<size_t>(0, 4) * 32 + provider.ConsumeIntegralInRange<size_t>(0, 1))};
@@ -212,21 +270,27 @@ FUZZ_TARGET(pq_script_spend, .init = initialize_pq)
     const size_t outputs{provider.ConsumeIntegralInRange<size_t>(0, 2)};
     for (size_t i = 0; i < outputs; ++i) tx.vout.emplace_back(ConsumeMoney(provider), CScript{} << OP_TRUE);
 
-    CScript script_sig;
+    CScriptWitness witness;
     LIMITED_WHILE(provider.ConsumeBool(), 8)
     {
         CallOneOf(
             provider,
-            [&] { script_sig << provider.ConsumeBytes<uint8_t>(provider.ConsumeIntegralInRange<size_t>(0, 80)); },
+            [&] { witness.stack.push_back(provider.ConsumeBytes<uint8_t>(provider.ConsumeIntegralInRange<size_t>(0, 80))); },
             [&] {
-                std::vector<uint8_t> sig{provider.ConsumeBool() ? valid.shrincs_stateful : valid.slhdsa};
+                std::vector<uint8_t> sig{provider.PickValueInArray<std::vector<uint8_t>>({valid.shrincs_stateful, valid.slhdsa, valid.mldsa, valid.mldsa65})};
                 sig.push_back(provider.ConsumeIntegral<uint8_t>());
-                script_sig << sig;
-            },
-            [&] { script_sig << static_cast<opcodetype>(provider.ConsumeIntegral<uint8_t>()); });
+                witness.stack.push_back(std::move(sig));
+            });
     }
-    if (provider.ConsumeBool()) script_sig << std::vector<unsigned char>{leaf.begin(), leaf.end()} << control;
+    if (provider.ConsumeBool()) {
+        witness.stack.emplace_back(leaf.begin(), leaf.end());
+        witness.stack.push_back(control);
+    }
+    // The scriptSig that commits to the witness, or something else
+    const CScript script_sig{provider.ConsumeBool() ? WitnessCommitmentScript(witness) : ConsumeScript(provider)};
+    if (provider.ConsumeBool()) witness.stack.push_back(provider.ConsumeBytes<uint8_t>(provider.ConsumeIntegralInRange<size_t>(0, 80)));
     tx.vin[in].scriptSig = script_sig;
+    tx.vin[in].scriptWitness = witness;
 
     unsigned int flags{provider.ConsumeIntegral<unsigned int>() | SCRIPT_VERIFY_PQ};
     // Callers never ask for a clean stack without P2SH, and the interpreter relies on it
@@ -236,19 +300,21 @@ FUZZ_TARGET(pq_script_spend, .init = initialize_pq)
     txdata.Init(tx, with_spent ? std::vector<CTxOut>{spent} : std::vector<CTxOut>{}, /*force=*/provider.ConsumeBool());
     const MutableTransactionSignatureChecker checker{&tx, static_cast<unsigned int>(in), spent[in].nValue, txdata, MissingDataBehavior::FAIL};
     ScriptError err;
-    const bool ok{VerifyScript(script_sig, spent[in].scriptPubKey, flags, checker, &err)};
+    const bool ok{VerifyScript(script_sig, spent[in].scriptPubKey, &witness, flags, checker, &err)};
     assert(ok == (err == SCRIPT_ERR_OK));
+    // Nothing is spent but through the scriptSig that commits to the witness it is spent with
+    if (ok) assert(script_sig == WitnessCommitmentScript(witness));
     ScriptError err_again;
-    assert(VerifyScript(script_sig, spent[in].scriptPubKey, flags, checker, &err_again) == ok);
+    assert(VerifyScript(script_sig, spent[in].scriptPubKey, &witness, flags, checker, &err_again) == ok);
     assert(err == err_again);
     // Whatever passes with more rules passes with fewer of the rules that only restrict
     if (ok) {
         const unsigned int relaxed{flags & ~(SCRIPT_VERIFY_ECDSA_RETIRED | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ)};
-        assert(VerifyScript(script_sig, spent[in].scriptPubKey, relaxed, checker));
+        assert(VerifyScript(script_sig, spent[in].scriptPubKey, &witness, relaxed, checker));
     }
     // Without the post-quantum rules the output is what it was before them: no witness-like
     // program, so its spend does not run the leaf at all.
-    (void)VerifyScript(script_sig, spent[in].scriptPubKey, flags & ~SCRIPT_VERIFY_PQ, checker);
+    (void)VerifyScript(script_sig, spent[in].scriptPubKey, &witness, flags & ~SCRIPT_VERIFY_PQ, checker);
 
     // The policy and standardness helpers take the same untrusted scripts
     std::vector<std::vector<unsigned char>> solutions;

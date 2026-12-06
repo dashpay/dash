@@ -9,10 +9,12 @@ This file is modified from python-bitcoinlib.
 import unittest
 from typing import List, Dict
 
+from .key import TaggedHash
 from .messages import (
     CTransaction,
     CTxOut,
     hash256,
+    ser_string,
     sha256,
 )
 
@@ -664,6 +666,35 @@ def LegacySignatureHash(script, txTo, inIdx, hashtype):
     hash = hash256(s)
 
     return (hash, None)
+
+PQ_LEAF_VERSION = 0xd0
+
+
+def pq_leaf_hash(leaf_script):
+    """The hash of a leaf of the tree of a post-quantum output."""
+    return TaggedHash("DashPQ/leaf", bytes([PQ_LEAF_VERSION]) + ser_string(leaf_script))
+
+
+def pq_output_script(leaf_script):
+    """The script of a post-quantum output whose tree is this one leaf: its control block is the one byte 0xd1."""
+    return bytes([OP_2, 32]) + pq_leaf_hash(leaf_script)
+
+
+def PQSignatureHash(tx, in_pos, spent_outputs, leaf_script, key_type):
+    """What a key of the given type signs to spend input in_pos of tx through a leaf of a
+    post-quantum output, with SIGHASH_ALL. spent_outputs are the outputs the inputs spend."""
+    assert len(spent_outputs) == len(tx.vin)
+    msg = bytes([0, SIGHASH_ALL])
+    msg += ((tx.nVersion & 0xffff) | (tx.nType << 16)).to_bytes(4, "little") + tx.nLockTime.to_bytes(4, "little")
+    msg += sha256(b"".join(txin.prevout.serialize() for txin in tx.vin))
+    msg += sha256(b"".join(out.nValue.to_bytes(8, "little", signed=True) for out in spent_outputs))
+    msg += sha256(b"".join(ser_string(out.scriptPubKey) for out in spent_outputs))
+    msg += sha256(b"".join(txin.nSequence.to_bytes(4, "little") for txin in tx.vin))
+    msg += sha256(b"".join(out.serialize() for out in tx.vout))
+    msg += sha256(ser_string(tx.vExtraPayload or b""))
+    msg += in_pos.to_bytes(4, "little") + pq_leaf_hash(leaf_script) + bytes([key_type])
+    return TaggedHash("DashPQ/sighash", msg)
+
 
 def sign_input(tx, input_index, input_scriptpubkey, privkey, sighash_type=SIGHASH_ALL):
     """Add legacy ECDSA signature for a given transaction input. Note that the signature

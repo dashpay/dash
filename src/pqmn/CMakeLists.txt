@@ -18,6 +18,9 @@ if(NOT TARGET dash_mldsa65)
 endif()
 
 foreach(level 44 87)
+  if(TARGET dash_mldsa${level})
+    continue()
+  endif()
   add_library(dash_mldsa${level} STATIC EXCLUDE_FROM_ALL
     ../pqattest/mldsa-native/mldsa/mldsa_native.c
   )

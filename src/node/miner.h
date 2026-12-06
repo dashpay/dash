@@ -154,6 +154,9 @@ private:
 
     // Information on the current status of the block
     uint64_t nBlockSize;
+    //! The bytes of the witnesses of the transactions in the block, and what they may add up to
+    uint64_t nBlockWitnessSize;
+    uint64_t m_max_witness_size{0};
     uint64_t nBlockTx;
     unsigned int nBlockSigOps;
     CAmount nFees;
@@ -184,6 +187,9 @@ public:
         // Whether to call TestBlockValidity() at the end of CreateNewBlock().
         bool test_block_validity{true};
         bool print_modified_fee{DEFAULT_PRINT_MODIFIED_FEE};
+        // Whether transactions with witnesses go into the block. They do not for a
+        // getblocktemplate client that has not said that it knows them.
+        bool include_witness_txs{true};
     };
 
     explicit BlockAssembler(Chainstate& chainstate, const node::NodeContext& node, const CTxMemPool* mempool, const Options& options);

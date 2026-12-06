@@ -97,6 +97,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../pow.cpp
   ../pqmn/bls24_seam.cpp
   ../pqmn/keys.cpp
+  ../pqsig/mldsa65.cpp
   ../pqsig/pqscript.cpp
   ../pqsig/pqsig.cpp
   ../pqsig/retirement.cpp
@@ -170,4 +171,6 @@ target_link_libraries(bitcoinkernel
     univalue
     secp256k1
     slhdsa_c
+    dash_mldsa44
+    dash_mldsa65
 )

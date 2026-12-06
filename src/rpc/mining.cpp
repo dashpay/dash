@@ -427,7 +427,7 @@ static RPCHelpMan generateblock()
     obj.pushKV("hash", block_out->GetHash().GetHex());
     if (!process_new_block) {
         DataStream block_ser;
-        block_ser << TX_NO_WITNESS(*block_out);
+        block_ser << TX_WITH_WITNESS(*block_out);
         obj.pushKV("hex", HexStr(block_ser));
     }
     return obj;
@@ -679,6 +679,7 @@ static RPCHelpMan getblocktemplate()
                         }},
                         {RPCResult::Type::NUM, "fee", "difference in value between transaction inputs and outputs (in duffs); for coinbase transactions, this is a negative Number of the total collected block fees (ie, not including the block subsidy); if key is not present, fee is unknown and clients MUST NOT assume there isn't one"},
                         {RPCResult::Type::NUM, "sigops", "total number of SigOps, as counted for purposes of block limits; if key is not present, sigop count is unknown and clients MUST NOT assume there aren't any"},
+                        {RPCResult::Type::NUM, "weight", /*optional=*/true, "total transaction weight, as counted for purposes of block limits; present once transactions may have witnesses, which \"data\" then includes while \"hash\" stays the transaction id"},
                     }},
                 }},
                 {RPCResult::Type::OBJ_DYN, "coinbaseaux", "data that should be included in the coinbase's scriptSig content",
@@ -696,6 +697,8 @@ static RPCHelpMan getblocktemplate()
                 {RPCResult::Type::STR_HEX, "noncerange", "A range of valid nonces"},
                 {RPCResult::Type::NUM, "sigoplimit", "limit of sigops in blocks"},
                 {RPCResult::Type::NUM, "sizelimit", "limit of block size"},
+                {RPCResult::Type::NUM, "weightlimit", /*optional=*/true, "limit of block weight, once transactions may have witnesses; sizelimit then bounds the block without them"},
+                {RPCResult::Type::NUM, "witnesslimit", /*optional=*/true, "limit of the bytes of the witnesses of a block, once transactions may have witnesses"},
                 {RPCResult::Type::NUM_TIME, "curtime", "current timestamp in " + UNIX_EPOCH_TIME},
                 {RPCResult::Type::STR, "bits", "compressed target of next block"},
                 {RPCResult::Type::STR, "previousbits", "compressed target of current highest block"},
@@ -879,7 +882,13 @@ static RPCHelpMan getblocktemplate()
     static CBlockIndex* pindexPrev;
     static int64_t time_start;
     static std::unique_ptr<CBlockTemplate> pblocktemplate;
+    // A transaction with a witness is in the template only for a client that names the rule
+    // "pqai2": its "data" is then not what its "hash" is the hash of, and software that does
+    // not know that would build a block with another Merkle root. Others get the rest.
+    static bool template_has_witness_txs;
+    const bool client_knows_witnesses{setClientRules.count(VersionBitsDeploymentInfo[Consensus::DEPLOYMENT_PQAI2].name) > 0};
     if (!pindexPrev || pindexPrev->GetBlockHash() != tip ||
+        template_has_witness_txs != client_knows_witnesses ||
         (miner.getTransactionsUpdated() != nTransactionsUpdatedLast && GetTime() - time_start > 5))
     {
         // Clear pindexPrev so future calls make a new block, despite any failures from here on
@@ -893,13 +902,14 @@ static RPCHelpMan getblocktemplate()
         // Create new block
         CScript scriptDummy = CScript() << OP_TRUE;
         EnsureLLMQContext(node);
-        pblocktemplate = miner.createNewBlock(scriptDummy);
+        pblocktemplate = miner.createNewBlock(scriptDummy, /*use_mempool=*/true, /*include_witness_txs=*/client_knows_witnesses);
         if (!pblocktemplate) {
             throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");
         }
 
         // Need to update only after we know createNewBlock succeeded
         pindexPrev = pindexPrevNew;
+        template_has_witness_txs = client_knows_witnesses;
     }
     CHECK_NONFATAL(pindexPrev);
     CBlock* pblock = &pblocktemplate->block; // pointer for convenience
@@ -912,6 +922,7 @@ static RPCHelpMan getblocktemplate()
 
     UniValue transactions(UniValue::VARR);
     std::map<uint256, int64_t> setTxIndex;
+    const bool witness_active{GetPQRetirementState(pindexPrev, chainman).pq_active};
     int i = 0;
     for (const auto& it : pblock->vtx) {
         const CTransaction& tx = *it;
@@ -938,6 +949,9 @@ static RPCHelpMan getblocktemplate()
         int index_in_template = i - 1;
         entry.pushKV("fee", pblocktemplate->vTxFees[index_in_template]);
         entry.pushKV("sigops", pblocktemplate->vTxSigOps[index_in_template]);
+        if (witness_active) {
+            entry.pushKV("weight", GetTransactionWeight(tx));
+        }
 
         transactions.push_back(std::move(entry));
     }
@@ -1013,6 +1027,11 @@ static RPCHelpMan getblocktemplate()
     const uint64_t block_size_limit{GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate())};
     result.pushKV("sigoplimit", int64_t(Consensus::BlockSigOpsLimit(block_size_limit)));
     result.pushKV("sizelimit", int64_t(block_size_limit));
+    if (witness_active) {
+        const BlockCostLimits cost_limits{GetBlockCostLimits(pindexPrev, chainman)};
+        result.pushKV("weightlimit", (int64_t)cost_limits.max_weight);
+        result.pushKV("witnesslimit", (int64_t)cost_limits.max_witness_size);
+    }
     result.pushKV("curtime", pblock->GetBlockTime());
     result.pushKV("bits", strprintf("%08x", pblock->nBits));
     result.pushKV("previousbits", strprintf("%08x", pblocktemplate->nPrevBits));

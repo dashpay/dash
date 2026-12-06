@@ -42,6 +42,9 @@ static RPCHelpMan validateaddress()
                 {RPCResult::Type::BOOL, "isscript", /*optional=*/true, "If the key is a script"},
                 {RPCResult::Type::BOOL, "ispostquantum", /*optional=*/true, "If the address is a post-quantum output"},
                 {RPCResult::Type::STR_HEX, "merkle_root", /*optional=*/true, "The Merkle root of the scripts of a post-quantum output"},
+                {RPCResult::Type::BOOL, "iswitness", /*optional=*/true, "If the address is a witness address: a post-quantum output is one"},
+                {RPCResult::Type::NUM, "witness_version", /*optional=*/true, "The version number of the witness program"},
+                {RPCResult::Type::STR_HEX, "witness_program", /*optional=*/true, "The hex value of the witness program"},
                 {RPCResult::Type::STR, "error", /*optional=*/true, "Error message, if any"},
                 {RPCResult::Type::ARR, "error_locations", /*optional=*/true, "Indices of likely error locations in address, if known (e.g. Bech32 errors)",
                     {

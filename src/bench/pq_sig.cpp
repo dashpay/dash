@@ -58,6 +58,24 @@ BenchKey BenchSlhDsaKey(uint8_t tweak = 1)
     return {pqsig::KEY_TYPE_SLHDSA_SHA2_128S, {sk.begin(), sk.end()}, pqsig::TypedSlhDsaPubKey(pk)};
 }
 
+BenchKey BenchMlDsaKey(uint8_t tweak = 1)
+{
+    pqsig::MlDsa44SecKey sk;
+    pqsig::MlDsa44PubKey pk;
+    const bool ok{pqsig::MlDsa44KeyGen(Span{BenchSeed(tweak)}.first(pqsig::MLDSA44_SEED_SIZE), sk, pk)};
+    assert(ok);
+    return {pqsig::KEY_TYPE_MLDSA44, {sk.begin(), sk.end()}, pqsig::TypedMlDsa44PubKey(pk)};
+}
+
+BenchKey BenchMlDsa65Key(uint8_t tweak = 1)
+{
+    pqsig::MlDsa65SecKey sk;
+    pqsig::MlDsa65PubKey pk;
+    const bool ok{pqsig::MlDsa65KeyGen(Span{BenchSeed(tweak)}.first(pqsig::MLDSA65_SEED_SIZE), sk, pk)};
+    assert(ok);
+    return {pqsig::KEY_TYPE_MLDSA65, {sk.begin(), sk.end()}, pqsig::TypedMlDsa65PubKey(pk)};
+}
+
 struct EccGuard {
     EccGuard() { ECC_Start(); }
     ~EccGuard() { ECC_Stop(); }
@@ -73,15 +91,18 @@ CKey BenchEcdsaKey()
     return key;
 }
 
-/** A transaction whose every input spends a post-quantum output with one leaf and one key. */
+/** A transaction whose every input spends a post-quantum output with one leaf: one that checks one key, unless another is given. */
 struct BenchSpend {
     std::vector<CTxOut> spent;
     CMutableTransaction tx;
     PrecomputedTransactionData txdata;
+    //! What each witness has below the signature
+    std::vector<std::vector<unsigned char>> below_signature;
 
-    BenchSpend(const pqsig::TypedPubKey& typed, size_t inputs, uint32_t salt = 0)
+    BenchSpend(const pqsig::TypedPubKey& typed, size_t inputs, uint32_t salt = 0) : BenchSpend{pqsig::AllOfLeafScript({typed}), inputs, salt} {}
+
+    BenchSpend(const CScript& leaf, size_t inputs, uint32_t salt = 0)
     {
-        const CScript leaf{pqsig::AllOfLeafScript({typed})};
         const auto tree{pqsig::BuildScriptTree({leaf})};
         assert(tree);
         tx.nVersion = 2;
@@ -107,7 +128,9 @@ struct BenchSpend {
             assert(hashed);
             std::vector<unsigned char> sig{sign(sighash, i)};
             sig.push_back(SIGHASH_ALL);
-            tx.vin[i].scriptSig = CScript{} << sig << std::vector<unsigned char>{m_leaf.script.begin(), m_leaf.script.end()} << m_leaf.control;
+            tx.vin[i].scriptWitness.stack = below_signature;
+            tx.vin[i].scriptWitness.stack.insert(tx.vin[i].scriptWitness.stack.end(), {sig, std::vector<unsigned char>{m_leaf.script.begin(), m_leaf.script.end()}, m_leaf.control});
+            tx.vin[i].scriptSig = WitnessCommitmentScript(tx.vin[i].scriptWitness);
         }
     }
 
@@ -115,7 +138,7 @@ struct BenchSpend {
     {
         SignInputs(key.type, [&](const uint256& sighash, size_t) {
             std::vector<unsigned char> sig;
-            const std::array<unsigned char, 16> random{};
+            const std::array<unsigned char, pqsig::SIGN_RANDOM_SIZE> random{};
             const bool ok{pqsig::SignTyped(key.type, key.seckey, shrincs_state, random, sighash, sig)};
             assert(ok);
             return sig;
@@ -125,7 +148,7 @@ struct BenchSpend {
     bool Verify(size_t in) const
     {
         const MutableTransactionSignatureChecker checker{&tx, static_cast<unsigned int>(in), spent[in].nValue, txdata, MissingDataBehavior::ASSERT_FAIL};
-        return VerifyScript(tx.vin[in].scriptSig, spent[in].scriptPubKey, PQ_BENCH_FLAGS, checker);
+        return VerifyScript(tx.vin[in].scriptSig, spent[in].scriptPubKey, &tx.vin[in].scriptWitness, PQ_BENCH_FLAGS, checker);
     }
 
     size_t InputSize(size_t in) const { return ::GetSerializeSize(tx.vin[in]); }
@@ -215,6 +238,61 @@ void SlhDsaVerify(benchmark::Bench& bench)
     });
 }
 
+const std::vector<uint8_t> BENCH_MLDSA_RND(pqsig::MLDSA44_RND_SIZE, 0);
+
+void MlDsaKeyGen(benchmark::Bench& bench)
+{
+    const shrincs::Seed seed{BenchSeed(5)};
+    bench.run([&] {
+        pqsig::MlDsa44SecKey sk;
+        pqsig::MlDsa44PubKey pk;
+        const bool ok{pqsig::MlDsa44KeyGen(Span{seed}.first(pqsig::MLDSA44_SEED_SIZE), sk, pk)};
+        assert(ok);
+    });
+}
+
+void MlDsaSign(benchmark::Bench& bench)
+{
+    const BenchKey key{BenchMlDsaKey()};
+    pqsig::MlDsa44SecKey sk;
+    std::copy(key.seckey.begin(), key.seckey.end(), sk.begin());
+    bench.run([&] {
+        std::vector<uint8_t> sig;
+        const bool ok{pqsig::MlDsa44Sign(BENCH_MESSAGE, sk, BENCH_MLDSA_RND, sig)};
+        assert(ok);
+    });
+}
+
+void MlDsaVerify(benchmark::Bench& bench)
+{
+    const BenchKey key{BenchMlDsaKey()};
+    pqsig::MlDsa44SecKey sk;
+    std::copy(key.seckey.begin(), key.seckey.end(), sk.begin());
+    std::vector<uint8_t> sig;
+    const bool signed_ok{pqsig::MlDsa44Sign(BENCH_MESSAGE, sk, BENCH_MLDSA_RND, sig)};
+    assert(signed_ok);
+    const Span<const unsigned char> pubkey{Span{key.typed}.subspan(1)};
+    bench.run([&] {
+        const bool ok{pqsig::MlDsa44Verify(BENCH_MESSAGE, sig, pubkey)};
+        assert(ok);
+    });
+}
+
+void MlDsa65Verify(benchmark::Bench& bench)
+{
+    const BenchKey key{BenchMlDsa65Key()};
+    pqsig::MlDsa65SecKey sk;
+    std::copy(key.seckey.begin(), key.seckey.end(), sk.begin());
+    std::vector<uint8_t> sig;
+    const bool signed_ok{pqsig::MlDsa65Sign(BENCH_MESSAGE, sk, BENCH_MLDSA_RND, sig)};
+    assert(signed_ok);
+    const Span<const unsigned char> pubkey{Span{key.typed}.subspan(1)};
+    bench.run([&] {
+        const bool ok{pqsig::MlDsa65Verify(BENCH_MESSAGE, sig, pubkey)};
+        assert(ok);
+    });
+}
+
 /** ECDSA over secp256k1, the scheme the others are compared with. */
 void EcdsaVerifyBaseline(benchmark::Bench& bench)
 {
@@ -255,6 +333,8 @@ void VerifyInput(benchmark::Bench& bench, const BenchKey& key, std::optional<uin
 void PQVerifyInputShrincsStateful(benchmark::Bench& bench) { VerifyInput(bench, BenchShrincsKey(), 0); }
 void PQVerifyInputShrincsStateless(benchmark::Bench& bench) { VerifyInput(bench, BenchShrincsKey(), std::nullopt); }
 void PQVerifyInputSlhDsa(benchmark::Bench& bench) { VerifyInput(bench, BenchSlhDsaKey(), std::nullopt); }
+void PQVerifyInputMlDsa(benchmark::Bench& bench) { VerifyInput(bench, BenchMlDsaKey(), std::nullopt); }
+void PQVerifyInputMlDsa65(benchmark::Bench& bench) { VerifyInput(bench, BenchMlDsa65Key(), std::nullopt); }
 
 void PQVerifyInputEcdsaLeaf(benchmark::Bench& bench)
 {
@@ -267,6 +347,37 @@ void PQVerifyInputEcdsaLeaf(benchmark::Bench& bench)
         assert(ok);
         return sig;
     });
+    bench.unit("input").run([&] {
+        const bool ok{spend.Verify(0)};
+        assert(ok);
+    });
+}
+
+/**
+ * One input whose leaf verifies one ECDSA signature a hundred times: the spend that asks for
+ * the most verifications for its bytes. A check takes two bytes of leaf, and the validation
+ * budget asks for fifty bytes of witness for each, which the first item of the witness is
+ * for. It counts for 112 of the signature operations of a block (a hundred checks, and one
+ * for each 400 bytes), so a block has room for 357 of it.
+ */
+void PQVerifyInputEcdsaRepeated(benchmark::Bench& bench)
+{
+    const EccGuard ecc;
+    const CKey key{BenchEcdsaKey()};
+    CScript leaf;
+    leaf << OP_SWAP << OP_DROP << pqsig::TypedEcdsaPubKey(key.GetPubKey());
+    for (int i = 0; i < 99; ++i) leaf << OP_2DUP << OP_CHECKSIGVERIFY;
+    leaf << OP_CHECKSIG;
+    BenchSpend spend{leaf, 1};
+    spend.below_signature = {std::vector<unsigned char>(4700)};
+    spend.SignInputs(pqsig::KEY_TYPE_ECDSA_EVEN | (key.GetPubKey()[0] & 1), [&](const uint256& sighash, size_t) {
+        std::vector<unsigned char> sig;
+        const bool ok{key.Sign(sighash, sig)};
+        assert(ok);
+        return sig;
+    });
+    assert(CountPQLeafSigChecks(spend.tx.vin[0].scriptWitness) == 100);
+    assert(GetPQWitnessSigOpCount(spend.tx.vin[0].scriptWitness) == 112);
     bench.unit("input").run([&] {
         const bool ok{spend.Verify(0)};
         assert(ok);
@@ -302,7 +413,7 @@ void PQVerifyBlockOfShrincsSpends(benchmark::Bench& bench)
             txdata.Init(spend.tx, std::vector<CTxOut>{spend.spent}, /*force=*/false);
             for (size_t in = 0; in < spend.tx.vin.size(); ++in) {
                 const MutableTransactionSignatureChecker checker{&spend.tx, static_cast<unsigned int>(in), spend.spent[in].nValue, txdata, MissingDataBehavior::ASSERT_FAIL};
-                const bool ok{VerifyScript(spend.tx.vin[in].scriptSig, spend.spent[in].scriptPubKey, PQ_BENCH_FLAGS, checker)};
+                const bool ok{VerifyScript(spend.tx.vin[in].scriptSig, spend.spent[in].scriptPubKey, &spend.tx.vin[in].scriptWitness, PQ_BENCH_FLAGS, checker)};
                 assert(ok);
             }
         }
@@ -321,10 +432,17 @@ BENCHMARK(ShrincsVerifyStateless, benchmark::PriorityLevel::HIGH);
 BENCHMARK(SlhDsaKeyGen, benchmark::PriorityLevel::HIGH);
 BENCHMARK(SlhDsaSign, benchmark::PriorityLevel::HIGH);
 BENCHMARK(SlhDsaVerify, benchmark::PriorityLevel::HIGH);
+BENCHMARK(MlDsaKeyGen, benchmark::PriorityLevel::HIGH);
+BENCHMARK(MlDsaSign, benchmark::PriorityLevel::HIGH);
+BENCHMARK(MlDsaVerify, benchmark::PriorityLevel::HIGH);
+BENCHMARK(MlDsa65Verify, benchmark::PriorityLevel::HIGH);
 BENCHMARK(EcdsaSignBaseline, benchmark::PriorityLevel::HIGH);
 BENCHMARK(EcdsaVerifyBaseline, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PQVerifyInputShrincsStateful, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PQVerifyInputShrincsStateless, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PQVerifyInputSlhDsa, benchmark::PriorityLevel::HIGH);
+BENCHMARK(PQVerifyInputMlDsa, benchmark::PriorityLevel::HIGH);
+BENCHMARK(PQVerifyInputMlDsa65, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PQVerifyInputEcdsaLeaf, benchmark::PriorityLevel::HIGH);
+BENCHMARK(PQVerifyInputEcdsaRepeated, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PQVerifyBlockOfShrincsSpends, benchmark::PriorityLevel::LOW);

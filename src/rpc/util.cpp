@@ -314,6 +314,10 @@ public:
         obj.pushKV("isscript", true);
         obj.pushKV("ispostquantum", true);
         obj.pushKV("merkle_root", HexStr(root));
+        // The output is a witness program of version 2 (OP_2), and the root is the program
+        obj.pushKV("iswitness", true);
+        obj.pushKV("witness_version", 2);
+        obj.pushKV("witness_program", HexStr(root));
         return obj;
     }
 };

@@ -112,8 +112,20 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Post-quantum leaf version reserved for upgrades";
         case SCRIPT_ERR_DISCOURAGE_UPGRADABLE_PQ_KEY_TYPE:
             return "Public key type reserved for upgrades";
+        case SCRIPT_ERR_DISCOURAGE_DENSE_PQ_CHECKS:
+            return "More ECDSA signature checks than a standard post-quantum spend of its size makes";
         case SCRIPT_ERR_ECDSA_RETIRED:
             return "Spend relies on ECDSA alone after ECDSA was retired";
+        case SCRIPT_ERR_WITNESS_UNEXPECTED:
+            return "Witness provided for non-witness script";
+        case SCRIPT_ERR_WITNESS_COMMITMENT:
+            return "The scriptSig of a witness program spend is not a commitment to its witness";
+        case SCRIPT_ERR_WITNESS_MISSING:
+            return "Witness missing";
+        case SCRIPT_ERR_WITNESS_MISMATCH:
+            return "Witness does not match the commitment in the scriptSig";
+        case SCRIPT_ERR_WITNESS_SIZE:
+            return "Witness size limit exceeded";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

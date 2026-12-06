@@ -9,6 +9,9 @@
 #include <consensus/amount.h>
 #include <primitives/transaction.h>
 #include <consensus/validation.h>
+#include <script/interpreter.h>
+#include <span.h>
+#include <uint256.h>
 
 bool CheckTransaction(const CTransaction& tx, TxValidationState& state, bool pqmn_payload)
 {
@@ -71,7 +74,37 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state, bool pqm
         for (const auto& txin : tx.vin)
             if (txin.prevout.IsNull())
                 return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-prevout-null");
+        if (IsTxWitnessKnown()) {
+            // No witness is a witness left out, so a commitment to a witness without items
+            // can never be met. Such an input spends nothing under any rule (its scriptSig
+            // fails when it is executed); said here, a block with one is invalid, and not a
+            // block whose witnesses never arrive.
+            static const CScript EMPTY_WITNESS_COMMITMENT{WitnessCommitmentScript(CScriptWitness{})};
+            for (const auto& txin : tx.vin)
+                if (txin.scriptSig == EMPTY_WITNESS_COMMITMENT)
+                    return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-witness-commitment-empty");
+        }
     }
 
     return true;
+}
+
+WitnessForm GetWitnessForm(const CTransaction& tx)
+{
+    if (tx.IsCoinBase()) return tx.HasWitness() ? WitnessForm::MALFORMED : WitnessForm::COMPLETE;
+    bool stripped{false};
+    for (const CTxIn& txin : tx.vin) {
+        const bool has_witness{!txin.scriptWitness.IsNull()};
+        if (!txin.scriptSig.IsWitnessCommitment()) {
+            if (has_witness) return WitnessForm::MALFORMED;
+            continue;
+        }
+        if (!has_witness) {
+            stripped = true;
+            continue;
+        }
+        const uint256 committed{Span{txin.scriptSig}.subspan(WITNESS_COMMITMENT_SIZE - WITNESS_HASH_SIZE)};
+        if (ComputeWitnessHash(txin.scriptWitness) != committed) return WitnessForm::MALFORMED;
+    }
+    return stripped ? WitnessForm::STRIPPED : WitnessForm::COMPLETE;
 }

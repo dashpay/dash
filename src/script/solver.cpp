@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
 #include <script/script.h>
@@ -19,7 +20,12 @@ typedef std::vector<unsigned char> valtype;
 static std::atomic<bool> g_pq_outputs_known{false};
 static std::atomic<bool> g_pq_outputs_described{false};
 
-void SetPQOutputsKnown(bool known) { g_pq_outputs_known = known; }
+void SetPQOutputsKnown(bool known)
+{
+    g_pq_outputs_known = known;
+    // The outputs are spent through witnesses, and nothing else has one
+    SetTxWitnessKnown(known);
+}
 bool ArePQOutputsKnown() { return g_pq_outputs_known; }
 void SetPQOutputsDescribed(bool described) { g_pq_outputs_described = described; }
 bool ArePQOutputsDescribed() { return g_pq_outputs_described; }

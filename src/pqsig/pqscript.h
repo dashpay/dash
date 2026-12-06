@@ -22,6 +22,8 @@ using TypedPubKey = std::vector<unsigned char>;
 
 TypedPubKey TypedShrincsPubKey(const shrincs::PubKey& pubkey);
 TypedPubKey TypedSlhDsaPubKey(const SlhDsaPubKey& pubkey);
+TypedPubKey TypedMlDsa44PubKey(const MlDsa44PubKey& pubkey);
+TypedPubKey TypedMlDsa65PubKey(const MlDsa65PubKey& pubkey);
 /** A compressed secp256k1 key is already typed by its parity byte. */
 TypedPubKey TypedEcdsaPubKey(const CPubKey& pubkey);
 
@@ -34,7 +36,7 @@ CScript AllOfLeafScript(const std::vector<TypedPubKey>& keys);
 /** The keys of a script AllOfLeafScript() can produce, in script order. */
 std::optional<std::vector<TypedPubKey>> ParseAllOfLeafScript(const CScript& script);
 
-/** What a scriptSig needs, after the signatures, to spend a post-quantum output through one leaf. */
+/** What a witness needs, after the signatures, to spend a post-quantum output through one leaf. */
 struct LeafSpend {
     CScript script;
     //! Control block: the leaf version byte and the Merkle path to the root.

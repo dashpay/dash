@@ -563,6 +563,74 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_no_snapshot_with_post_quantum_outputs,
     BOOST_CHECK(!chainman.IsSnapshotActive());
 }
 
+//! Where a signal of the masternodes starts the deployment, whether post-quantum outputs are
+//! active after a block is on record only once the block is connected, and a snapshot is
+//! loaded by a node that has the headers of its base alone. Such a node says what headers
+//! show: nothing can be active before the start time. From then on it does not know, and
+//! refuses.
+struct PQSignalSnapshotTestSetup : TestChain100Setup {
+    explicit PQSignalSnapshotTestSetup(const char* schedule)
+        : TestChain100Setup{
+              ChainType::REGTEST,
+              {schedule},
+              /*coins_db_in_memory=*/false,
+              /*block_tree_db_in_memory=*/false,
+              /*dash_dbs_in_memory=*/false,
+          }
+    {
+        mineBlocks(10);
+    }
+
+    //! The snapshot of this chain, given to a node that has the headers alone and on whose
+    //! chain signals of the masternodes are read from the first block on.
+    bool LoadWithHeadersAlone()
+    {
+        Consensus::Params& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
+        struct V20HeightRestore {
+            Consensus::Params& params;
+            const int height;
+            ~V20HeightRestore() { params.V20Height = height; }
+        } v20_restore{consensus, consensus.V20Height};
+        return CreateAndActivateUTXOSnapshot(
+            this, [&](AutoFile&, SnapshotMetadata&) { consensus.V20Height = 1; }, /*reset_chainstate=*/true);
+    }
+};
+struct PQStartedBySignalSetup : PQSignalSnapshotTestSetup {
+    PQStartedBySignalSetup() : PQSignalSnapshotTestSetup{"-vbparams=pqai2:0:9999999999:0:10:8:8:5:1"} {}
+};
+struct PQNotYetStartedBySignalSetup : PQSignalSnapshotTestSetup {
+    PQNotYetStartedBySignalSetup() : PQSignalSnapshotTestSetup{"-vbparams=pqai2:9999999990:9999999999:0:10:8:8:5:1"} {}
+};
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_where_a_signal_starts_post_quantum_outputs, PQStartedBySignalSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    // A node that has connected the base knows that nothing is active. (No signal was mined,
+    // and signals are not read on this chain yet: what this shows is that the plain path
+    // loads a snapshot where the deployment waits for one.)
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return GetWitnessRule(chainman.ActiveChain().Tip(), chainman)) == WitnessRule::INACTIVE);
+    BOOST_CHECK(CreateAndActivateUTXOSnapshot(this));
+    BOOST_CHECK(chainman.IsSnapshotActive());
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_no_snapshot_while_a_signal_is_not_known, PQStartedBySignalSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    {
+        ASSERT_DEBUG_LOG("whether post-quantum outputs are active at its base cannot be read");
+        BOOST_CHECK(!LoadWithHeadersAlone());
+    }
+    BOOST_CHECK(!chainman.SnapshotBlockhash());
+    BOOST_CHECK(!chainman.IsSnapshotActive());
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_before_a_signal_can_count, PQNotYetStartedBySignalSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    BOOST_CHECK(LoadWithHeadersAlone());
+    BOOST_CHECK(chainman.IsSnapshotActive());
+}
+
 //! A snapshot chainstate on a cold EvoDB, which never derived the MN lists
 //! below the snapshot base. While a test holds a ScopedDIP3FromGenesis, DIP3
 //! is active at the base, so a block that needs one of those lists stalls the

@@ -101,6 +101,7 @@ void BlockAssembler::resetBlock()
 
     // Reserve space for coinbase tx
     nBlockSize = 1000;
+    nBlockWitnessSize = 0;
     nBlockSigOps = 100;
 
     // These counters do not include coinbase tx
@@ -263,6 +264,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     m_options.nBlockMaxSize = std::max<uint64_t>(1000, std::min<uint64_t>(max_block_size - 1000, own_max_block_size));
     m_options.nBlockMaxSigOps = block_size_state ? Consensus::BlockSigOpsLimit(max_block_size)
                                                  : MaxBlockSigOps(fDIP0001Active_context);
+    // The size that is counted is the virtual size, so a block within -blockmaxsize is within
+    // the weight limit. The witnesses have a limit of their own.
+    m_max_witness_size = GetBlockCostLimits(pindexPrev, m_chainstate.m_chainman).max_witness_size;
 
     pblock->nVersion = m_chainstate.m_chainman.m_versionbitscache.ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
     // Non-mainnet only: allow overriding block.nVersion with
@@ -457,9 +461,20 @@ bool BlockAssembler::TestPackage(uint64_t packageSize, unsigned int packageSigOp
 // - safe TXs in regard to ChainLocks
 bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& package) const
 {
+    uint64_t package_witness_size{0};
+    for (CTxMemPool::txiter it : package) {
+        package_witness_size += it->GetWitnessSize();
+    }
+    if (nBlockWitnessSize + package_witness_size > m_max_witness_size) {
+        return false;
+    }
+
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(m_chainstate.m_chain.Tip(), m_chainstate.m_chainman)};
     for (CTxMemPool::txiter it : package) {
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
+            return false;
+        }
+        if (!m_options.include_witness_txs && it->GetTx().HasWitness()) {
             return false;
         }
 
@@ -521,6 +536,7 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     pblocktemplate->vTxFees.push_back(iter->GetFee());
     pblocktemplate->vTxSigOps.push_back(iter->GetSigOpCount());
     nBlockSize += iter->GetTxSize();
+    nBlockWitnessSize += iter->GetWitnessSize();
     ++nBlockTx;
     nBlockSigOps += iter->GetSigOpCount();
     nFees += iter->GetFee();

@@ -377,8 +377,12 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
                 bool pqmn_payload = false);
 
 /** Check if a block has been mutated (with respect to its merkle root and,
- *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation). */
+ *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation), or lacks a witness
+ *  that an input of it commits to. */
 bool IsBlockMutated(const CBlock& block);
+/** The same without the look at witnesses: whether a block that IsBlockMutated() turns away
+ *  is the block as a peer that does not send witnesses has it. */
+bool IsBlockMutatedBesidesWitnesses(const CBlock& block);
 
 /** Check a block is completely valid from start to finish (only works on top of our current best block) */
 bool TestBlockValidity(BlockValidationState& state,
@@ -1416,6 +1420,16 @@ public:
 bool PQRulesRefuse(const CTransaction& tx, const PQFacts& facts, const pqsig::RetirementState& state);
 
 /** Deployment* info via ChainstateManager */
+/** Whether no transaction of the block commits to a witness that is not there, or has one that is not its own. */
+bool HasAllWitnesses(const CBlock& block);
+
+/**
+ * What the block built on pindexPrev may cost when transactions have witnesses: its weight
+ * and the bytes of its witnesses. Both follow from the block size limit, so a limit that
+ * changes with the chain changes them here.
+ */
+BlockCostLimits GetBlockCostLimits(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
 /** The state of post-quantum outputs and of the retirement of ECDSA for the block built on pindexPrev. */
 pqsig::RetirementState GetPQRetirementState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -1425,6 +1439,23 @@ enum class PQOutputsState { INACTIVE, ACTIVE, UNKNOWN };
  * node's Evo state lacks what the deployment is read from (below the base of a snapshot).
  */
 PQOutputsState GetPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** Whether witnesses are active for a block, as far as a node can tell before it has connected the block's parent. */
+enum class WitnessRule {
+    INACTIVE,
+    ACTIVE,
+    //! The deployment is started by a signal that masternodes sign and a block carries. Whether
+    //! it has come is in a record the node makes when it connects a block, and headers do not show it.
+    UNKNOWN,
+};
+
+/**
+ * Whether witnesses are active for the block built on pindexPrev, which need not be connected.
+ * Where the answer is UNKNOWN the caller asks for the block with its witnesses, holds it to what
+ * a block must keep under either answer, and marks nothing invalid: ConnectBlock decides.
+ */
+WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
 /** Whether an InstantSend lock binds the block built on pindexPrev (pqsig::LockBinds), by the block that begins the cycle of its quorum. */

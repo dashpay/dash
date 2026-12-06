@@ -38,7 +38,7 @@ public:
      */
     virtual bool GetPQLeafSpends(const uint256& merkle_root, std::vector<pqsig::LeafSpend>& leaves) const { return false; }
     /**
-     * Sign sighash with the secret key of a SHRINCS or SLH-DSA typed public
+     * Sign sighash with the secret key of a SHRINCS, SLH-DSA or ML-DSA typed public
      * key. The signature has no hash type byte.
      */
     virtual bool SignPQ(Span<const unsigned char> typed_pubkey, const uint256& sighash, std::vector<unsigned char>& sig) const { return false; }
@@ -76,7 +76,7 @@ struct FlatSigningProvider final : public SigningProvider
     std::map<CKeyID, CKey> keys;
     //! Post-quantum outputs this provider can spend, by Merkle root.
     std::map<uint256, std::vector<pqsig::LeafSpend>> pq_leaves;
-    //! SHRINCS and SLH-DSA secret keys by typed public key. This provider keeps no state, so
+    //! SHRINCS, SLH-DSA and ML-DSA secret keys by typed public key. This provider keeps no state, so
     //! a SHRINCS key signs on its stateless path.
     std::map<pqsig::TypedPubKey, PQSecret> pq_keys;
 

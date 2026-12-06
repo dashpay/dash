@@ -45,7 +45,29 @@ int CalculateMaximumSignedInputSize(const CTxOut& txout, const COutPoint outpoin
     if (!provider || !DummySignInput(*provider, txn.vin[0], txout, can_grind_r, coin_control)) {
         return -1;
     }
-    return ::GetSerializeSize(txn.vin[0]);
+    const CTxIn& signed_input{txn.vin[0]};
+    if (signed_input.scriptWitness.IsNull() && !(coin_control && coin_control->m_witness_possible)) {
+        return ::GetSerializeSize(signed_input);
+    }
+    return GetVirtualTransactionInputSize(signed_input);
+}
+
+/** Whether the coins that a transaction may be made of include one that is spent with a witness. */
+static bool MayGetWitnessInput(const CWallet& wallet, const CCoinControl& coin_control) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    if (!wallet.GetPQChainState().active) return false;
+    if (coin_control.m_allow_other_inputs && coin_control.nCoinType == CoinType::ALL_COINS && wallet.PeekPQScriptPubKeyMan() != nullptr) return true;
+    for (const COutPoint& outpoint : coin_control.ListSelected()) {
+        std::optional<CTxOut> txout;
+        if (const CWalletTx* wtx{wallet.GetWalletTx(outpoint.hash)}) {
+            if (outpoint.n < wtx->tx->vout.size()) txout = wtx->tx->vout[outpoint.n];
+        } else {
+            txout = coin_control.GetExternalOutput(outpoint);
+        }
+        if (txout && txout->scriptPubKey.IsPayToMerkleRoot()) return true;
+    }
+    return false;
 }
 
 int CalculateMaximumSignedInputSize(const CTxOut& txout, const CWallet* wallet, const CCoinControl* coin_control)
@@ -61,7 +83,7 @@ int64_t CalculateMaximumSignedTxSize(const CTransaction &tx, const CWallet *wall
     if (!wallet->DummySignTx(txNew, txouts, coin_control)) {
         return -1;
     }
-    return ::GetSerializeSize(txNew);
+    return GetVirtualTransactionSize(CTransaction(txNew));
 }
 
 int64_t CalculateMaximumSignedTxSize(const CTransaction &tx, const CWallet *wallet, const CCoinControl* coin_control)
@@ -191,7 +213,7 @@ util::Result<PreSelectedInputs> FetchSelectedInputs(const CWallet& wallet, const
         }
         // If available, override calculated size with coin control specified size
         if (coin_control.HasInputWeight(outpoint)) {
-            input_bytes = GetVirtualTransactionSize(coin_control.GetInputWeight(outpoint), 0, 0);
+            input_bytes = coin_control.GetInputWeight(outpoint);
         }
 
         if (input_bytes == -1) {
@@ -878,11 +900,14 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         CWallet& wallet,
         const std::vector<CRecipient>& vecSend_in,
         int change_pos,
-        const CCoinControl& coin_control,
+        const CCoinControl& coin_control_in,
         bool sign,
         int nExtraPayloadSize) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
 {
     AssertLockHeld(wallet.cs_wallet);
+
+    CCoinControl coin_control{coin_control_in};
+    coin_control.m_witness_possible = MayGetWitnessInput(wallet, coin_control);
 
     // Before activation such an output can be spent by anyone, or is not relayed at all
     if (!wallet.GetPQChainState().active &&
@@ -1046,6 +1071,8 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
 
     // Static vsize overhead + outputs vsize. 4 nVersion, 4 nLocktime (input count is added once the coins are known)
     coin_selection_params.tx_noinputs_size = 8 + GetSizeOfCompactSize(vecSend.size()) + extra_payload_bytes; // bytes for output count
+    // The marker and the flag of a transaction with witnesses weigh half a virtual byte
+    if (coin_control.m_witness_possible) coin_selection_params.tx_noinputs_size += 1;
 
     // vouts to the payees
     for (const auto& recipient : vecSend)
@@ -1256,7 +1283,7 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     CTransactionRef tx = MakeTransactionRef(std::move(txNew));
 
     // Limit size
-    if ((sign && ::GetSerializeSize(*tx) > MAX_STANDARD_TX_SIZE) ||
+    if ((sign && GetVirtualTransactionSize(*tx) > MAX_STANDARD_TX_SIZE) ||
         (!sign && static_cast<size_t>(nBytes) > MAX_STANDARD_TX_SIZE)) {
         return util::Error{_("Transaction too large")};
     }

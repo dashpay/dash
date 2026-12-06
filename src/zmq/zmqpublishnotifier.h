@@ -22,6 +22,11 @@ namespace Governance
     class Object;
 } //namespace Governance
 
+/** Default of -zmqserialversion: transactions and blocks without their witnesses */
+static constexpr int DEFAULT_ZMQ_SERIALIZE_VERSION{0};
+/** Whether the raw topics give transactions and blocks with their witnesses (-zmqserialversion=1). */
+bool ZmqSerializationWithWitness();
+
 class CZMQAbstractPublishNotifier : public CZMQAbstractNotifier
 {
 private:

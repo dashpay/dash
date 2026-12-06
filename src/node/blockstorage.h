@@ -53,6 +53,8 @@ public:
     bool WriteBatchSync(const std::vector<std::pair<int, const CBlockFileInfo*>>& fileInfo, int nLastFile, const std::vector<const CBlockIndex*>& blockinfo);
     bool ReadBlockFileInfo(int nFile, CBlockFileInfo& info);
     bool ReadLastBlockFile(int& nFile);
+    //! Whether a test version wrote this database, which kept the witnesses of blocks in files of their own
+    bool HasSeparateWitnessFiles();
     bool WriteReindexing(bool fReindexing);
     void ReadReindexing(bool& fReindexing);
     bool WriteFlag(const std::string& name, bool fValue);
@@ -326,6 +328,16 @@ public:
     std::optional<uint256> ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const;
     bool ReadBlockFromDisk(CBlock& block, const CBlockIndex& index) const;
 
+    /** Whether the data of a block was ever given up to have it fetched again. Kept in the block tree database. */
+    bool m_have_forgotten_block_data = false;
+    /**
+     * Have a block fetched again: what is stored of it is not enough to connect it. The block
+     * is then in the index as one whose block file was pruned.
+     */
+    void ForgetBlockData(CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Whether a block that was received may be without its data: block files were pruned, or a block was given up. */
+    [[nodiscard]] bool MayLackReceivedBlockData() const { return m_have_pruned || m_have_forgotten_block_data; }
+
     bool UndoReadFromDisk(CBlockUndo& blockundo, const CBlockIndex& index) const;
 
     void CleanupBlockRevFiles() const;
@@ -333,7 +345,9 @@ public:
 
 /** Position of the 8-byte header of the record whose payload starts at pos, null when pos leaves no room for one */
 FlatFilePos RecordHeaderPos(const FlatFilePos& pos);
-/** Read the header of the block record the file is positioned at and return a reader for its payload; a compressed payload is decompressed to at most max_block_size bytes */
+/** The largest payload of a block record on a chain whose blocks can be max_block_size bytes: with their witnesses where the chain has them */
+unsigned int MaxBlockRecordSize(uint64_t max_block_size);
+/** Read the header of the block record the file is positioned at and return a reader for its payload; a compressed payload is decompressed to at most MaxBlockRecordSize(max_block_size) bytes */
 util::ZstdFileReader OpenRecordPayload(AutoFile& filein, uint64_t max_block_size);
 
 void ImportBlocks(ChainstateManager& chainman, std::vector<fs::path> vImportFiles);

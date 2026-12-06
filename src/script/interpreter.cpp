@@ -382,6 +382,16 @@ static bool EvalChecksigPQLeaf(const valtype& vchSig, const valtype& vchPubKey, 
         cost = PQ_VALIDATION_COST_SLHDSA;
         sig_size_ok = sig_size == pqsig::SLHDSA_SIG_SIZE;
         break;
+    case pqsig::KEY_TYPE_MLDSA44:
+        pubkey_size = 1 + pqsig::MLDSA44_PUBKEY_SIZE;
+        cost = PQ_VALIDATION_COST_MLDSA44;
+        sig_size_ok = sig_size == pqsig::MLDSA44_SIG_SIZE;
+        break;
+    case pqsig::KEY_TYPE_MLDSA65:
+        pubkey_size = 1 + pqsig::MLDSA65_PUBKEY_SIZE;
+        cost = PQ_VALIDATION_COST_MLDSA65;
+        sig_size_ok = sig_size == pqsig::MLDSA65_SIG_SIZE;
+        break;
     case 0x00:
     case 0x04:
     case 0x06:
@@ -463,7 +473,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
     const bool pq_leaf{sigversion == SigVersion::PQ_LEAF};
     bool fRequireMinimal = pq_leaf || (flags & SCRIPT_VERIFY_MINIMALDATA) != 0;
     // A post-quantum leaf starts with stack elements of up to MAX_PQ_SCRIPT_ELEMENT_SIZE
-    // bytes, each paid for in scriptSig bytes. An opcode may move or consume such an
+    // bytes, each paid for in witness bytes. An opcode may move or consume such an
     // element, but not copy it.
     const auto can_copy = [pq_leaf](const valtype& vch) {
         return !pq_leaf || vch.size() <= MAX_SCRIPT_ELEMENT_SIZE;
@@ -480,7 +490,11 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
             //
             if (!script.GetOp(pc, opcode, vchPushValue))
                 return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
-            if (vchPushValue.size() > MAX_SCRIPT_ELEMENT_SIZE)
+            // A leaf may push what a witness item may be: its keys are in it, and a key of a
+            // lattice scheme is larger than any element was. The leaf is itself a witness
+            // item, so what it pushes is paid for like the rest; and what is larger than an
+            // element was cannot be copied, here as there.
+            if (vchPushValue.size() > (pq_leaf ? MAX_PQ_SCRIPT_ELEMENT_SIZE : MAX_SCRIPT_ELEMENT_SIZE))
                 return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
 
             // Note how OP_RESERVED does not count towards the opcode limit.
@@ -1703,6 +1717,22 @@ template uint256 SignatureHash<CTransaction>(const CScript& scriptCode, const CT
 const HashWriter HASHER_PQ_LEAF{TaggedHash("DashPQ/leaf")};
 const HashWriter HASHER_PQ_BRANCH{TaggedHash("DashPQ/branch")};
 const HashWriter HASHER_PQ_SIGHASH{TaggedHash("DashPQ/sighash")};
+const HashWriter HASHER_WITNESS{TaggedHash("Dash/witness")};
+
+uint256 ComputeWitnessHash(const CScriptWitness& witness)
+{
+    return (HashWriter{HASHER_WITNESS} << witness.stack).GetSHA256();
+}
+
+CScript WitnessCommitmentScript(const uint256& witness_hash)
+{
+    return CScript{} << OP_RETURN << ToByteVector(witness_hash);
+}
+
+CScript WitnessCommitmentScript(const CScriptWitness& witness)
+{
+    return WitnessCommitmentScript(ComputeWitnessHash(witness));
+}
 
 uint256 ComputePQLeafHash(uint8_t leaf_version, const CScript& script)
 {
@@ -1815,6 +1845,10 @@ bool GenericTransactionSignatureChecker<T>::VerifyPQSignature(uint8_t key_type, 
         return pqsig::ShrincsVerify(sighash, sig, pubkey);
     case pqsig::KEY_TYPE_SLHDSA_SHA2_128S:
         return pqsig::SlhDsaVerify(sighash, sig, pubkey);
+    case pqsig::KEY_TYPE_MLDSA44:
+        return pqsig::MlDsa44Verify(sighash, sig, pubkey);
+    case pqsig::KEY_TYPE_MLDSA65:
+        return pqsig::MlDsa65Verify(sighash, sig, pubkey);
     }
     return false;
 }
@@ -1963,33 +1997,21 @@ bool GenericTransactionSignatureChecker<T>::CheckSequence(const CScriptNum& nSeq
 template class GenericTransactionSignatureChecker<CTransaction>;
 template class GenericTransactionSignatureChecker<CMutableTransaction>;
 
-/** Read the scriptSig of a post-quantum spend, which is a list of minimally encoded pushes, into a stack. */
-static bool ParsePQScriptSig(const CScript& scriptSig, std::vector<valtype>& stack, ScriptError* serror)
+static bool VerifyPQMerkleRootSpend(const CScript& scriptSig, const CScriptWitness& witness, Span<const unsigned char> program, unsigned int flags, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
 {
-    if (scriptSig.size() > MAX_PQ_SCRIPTSIG_SIZE) return set_error(serror, SCRIPT_ERR_SCRIPT_SIZE);
-    CScript::const_iterator pc{scriptSig.begin()};
-    while (pc < scriptSig.end()) {
-        opcodetype opcode;
-        valtype push;
-        if (!scriptSig.GetOp(pc, opcode, push)) return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
-        if (opcode > OP_16 || opcode == OP_RESERVED) return set_error(serror, SCRIPT_ERR_SIG_PUSHONLY);
-        if (push.size() > MAX_PQ_SCRIPT_ELEMENT_SIZE) return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
-        if (opcode <= OP_PUSHDATA4) {
-            if (!CheckMinimalPush(push, opcode)) return set_error(serror, SCRIPT_ERR_MINIMALDATA);
-        } else {
-            // OP_1NEGATE and OP_1 to OP_16
-            push = CScriptNum(static_cast<int>(opcode) - static_cast<int>(OP_1 - 1)).getvch();
-        }
-        stack.push_back(std::move(push));
-        if (stack.size() > MAX_STACK_SIZE) return set_error(serror, SCRIPT_ERR_STACK_SIZE);
+    // The spending data is the witness, and the scriptSig is the hash of it that the txid covers.
+    if (!scriptSig.IsWitnessCommitment()) return set_error(serror, SCRIPT_ERR_WITNESS_COMMITMENT);
+    if (witness.IsNull()) return set_error(serror, SCRIPT_ERR_WITNESS_MISSING);
+    const size_t witness_size{GetSerializeSize(witness.stack)};
+    if (witness_size > MAX_PQ_WITNESS_SIZE) return set_error(serror, SCRIPT_ERR_WITNESS_SIZE);
+    if (witness.stack.size() > MAX_STACK_SIZE) return set_error(serror, SCRIPT_ERR_STACK_SIZE);
+    for (const valtype& item : witness.stack) {
+        if (item.size() > MAX_PQ_SCRIPT_ELEMENT_SIZE) return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
     }
-    return true;
-}
-
-static bool VerifyPQMerkleRootSpend(const CScript& scriptSig, Span<const unsigned char> program, unsigned int flags, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
-{
-    std::vector<valtype> stack;
-    if (!ParsePQScriptSig(scriptSig, stack, serror)) return false;
+    if (ComputeWitnessHash(witness) != uint256{Span{scriptSig}.subspan(WITNESS_COMMITMENT_SIZE - WITNESS_HASH_SIZE)}) {
+        return set_error(serror, SCRIPT_ERR_WITNESS_MISMATCH);
+    }
+    std::vector<valtype> stack{witness.stack};
 
     // The last two elements are the leaf script and its control block.
     if (stack.size() < 2) return set_error(serror, SCRIPT_ERR_PQ_SPEND_STACK);
@@ -2021,12 +2043,16 @@ static bool VerifyPQMerkleRootSpend(const CScript& scriptSig, Span<const unsigne
 
     execdata.m_leaf_hash = leaf_hash;
     execdata.m_leaf_hash_init = true;
-    execdata.m_validation_budget = PQ_VALIDATION_BUDGET_OFFSET + static_cast<int64_t>(scriptSig.size());
+    execdata.m_validation_budget = PQ_VALIDATION_BUDGET_OFFSET + static_cast<int64_t>(witness_size);
     execdata.m_validation_budget_init = true;
 
     if (!EvalScript(stack, script, flags, checker, SigVersion::PQ_LEAF, execdata, serror)) return false;
     if (stack.size() != 1) return set_error(serror, SCRIPT_ERR_CLEANSTACK);
     if (!CastToBool(stack.back())) return set_error(serror, SCRIPT_ERR_EVAL_FALSE);
+    if ((flags & SCRIPT_VERIFY_DISCOURAGE_DENSE_PQ_CHECKS) &&
+        int64_t{execdata.m_ecdsa_sig_checks} * PQ_STANDARD_WEIGHT_PER_ECDSA_CHECK > PQ_INPUT_BASE_WEIGHT + static_cast<int64_t>(witness_size)) {
+        return set_error(serror, SCRIPT_ERR_DISCOURAGE_DENSE_PQ_CHECKS);
+    }
     return set_success(serror);
 }
 
@@ -2039,14 +2065,24 @@ static bool CheckEcdsaRetirement(unsigned int flags, const ScriptExecutionData& 
     return set_success(serror);
 }
 
-static bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
+static bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
 {
+    static const CScriptWitness emptyWitness;
+    if (witness == nullptr) {
+        witness = &emptyWitness;
+    }
+
     set_error(serror, SCRIPT_ERR_UNKNOWN_ERROR);
 
     if ((flags & SCRIPT_VERIFY_PQ) && scriptPubKey.IsPayToMerkleRoot()) {
         const Span<const unsigned char> program{Span{scriptPubKey}.subspan(2)};
-        if (!VerifyPQMerkleRootSpend(scriptSig, program, flags, checker, execdata, serror)) return false;
+        if (!VerifyPQMerkleRootSpend(scriptSig, *witness, program, flags, checker, execdata, serror)) return false;
         return CheckEcdsaRetirement(flags, execdata, serror);
+    }
+
+    // Only a witness program has a witness
+    if (!witness->IsNull()) {
+        return set_error(serror, SCRIPT_ERR_WITNESS_UNEXPECTED);
     }
 
     if ((flags & SCRIPT_VERIFY_SIGPUSHONLY) != 0 && !scriptSig.IsPushOnly()) {
@@ -2112,10 +2148,10 @@ static bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, 
     return CheckEcdsaRetirement(flags, execdata, serror);
 }
 
-bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror, bool* rests_on_ecdsa_alone)
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror, bool* rests_on_ecdsa_alone)
 {
     ScriptExecutionData execdata;
-    const bool ok{VerifyScript(scriptSig, scriptPubKey, flags, checker, execdata, serror)};
+    const bool ok{VerifyScript(scriptSig, scriptPubKey, witness, flags, checker, execdata, serror)};
     if (rests_on_ecdsa_alone) *rests_on_ecdsa_alone = execdata.m_ecdsa_sig_checks > 0 && execdata.m_pq_sig_checks == 0;
     return ok;
 }

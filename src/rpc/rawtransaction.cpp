@@ -139,7 +139,7 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, const  CTxMemPool
     // Blockchain contextual information (confirmations and blocktime) is not
     // available to code in bitcoin-common, so we query them here and push the
     // data into the returned UniValue.
-    TxToUniv(tx, /*block_hash=*/uint256(), entry, /*include_hex=*/true, /*serialize_flags=*/0, /*txundo=*/txundo, verbosity, txSpentInfoPtr);
+    TxToUniv(tx, /*block_hash=*/uint256(), entry, /*include_hex=*/true, /*hex_without_witness=*/RPCSerializationWithoutWitness(), /*txundo=*/txundo, verbosity, txSpentInfoPtr);
 
     bool chainLock = false;
     if (!hashBlock.IsNull()) {
@@ -181,6 +181,8 @@ static std::vector<RPCResult> DecodeTxDoc(const std::string& txid_field_doc)
     return {
         {RPCResult::Type::STR_HEX, "txid", txid_field_doc},
         {RPCResult::Type::NUM, "size", "The serialized transaction size"},
+        {RPCResult::Type::NUM, "vsize", /*optional=*/true, "The virtual transaction size (differs from size for transactions with witnesses; only on a chain that has witnesses)"},
+        {RPCResult::Type::NUM, "weight", /*optional=*/true, "The transaction's weight (between vsize*4-3 and vsize*4; only on a chain that has witnesses)"},
         {RPCResult::Type::NUM, "version", "The version"},
         {RPCResult::Type::NUM, "type", "The type"},
         {RPCResult::Type::NUM_TIME, "locktime", "The lock time"},
@@ -196,6 +198,11 @@ static std::vector<RPCResult> DecodeTxDoc(const std::string& txid_field_doc)
                     {RPCResult::Type::STR, "asm", "Disassembly of the signature script"},
                     {RPCResult::Type::STR_HEX, "hex", "The raw signature script bytes, hex-encoded"},
                 }},
+                {RPCResult::Type::ARR, "txinwitness", /*optional=*/true, "The witness of the input, if it has one. An input whose scriptSig is OP_RETURN and 32 bytes commits to a witness",
+                {
+                    {RPCResult::Type::STR_HEX, "hex", "hex-encoded witness data (if any)"},
+                }},
+                {RPCResult::Type::BOOL, "witness_missing", /*optional=*/true, "true if the input commits to a witness that this copy of the transaction does not have: it was decoded from the form without witnesses. Such a copy is not the whole transaction (only present if true)"},
                 {RPCResult::Type::STR_AMOUNT, "value", /*optional=*/true, "The value of the spent output in " + CURRENCY_UNIT + " (only if spentindex is enabled)"},
                 {RPCResult::Type::NUM, "valueSat", /*optional=*/true, "The value of the spent output in duffs (only if spentindex is enabled)"},
                 {RPCResult::Type::STR, "address", /*optional=*/true, "The Dash address of the spent output (only if spentindex is enabled and a well-defined address exists)"},
@@ -466,7 +473,7 @@ static RPCHelpMan getrawtransaction()
     }
 
     if (verbosity <= 0) {
-        return EncodeHexTx(*tx);
+        return EncodeHexTx(*tx, /*without_witness=*/RPCSerializationWithoutWitness());
     }
 
     const llmq::CInstantSendManager& isman = EnsureInstantSendManager(node);
@@ -601,7 +608,7 @@ static RPCHelpMan getrawtransactionmulti() {
                 TxToJSON(*tx, hash_block, mempool, chainman.ActiveChainstate(), *node.chainlocks, isman, node.spent_index.get(), tx_data);
                 result.pushKV(txid_str, tx_data);
             } else {
-                result.pushKV(txid_str, EncodeHexTx(*tx));
+                result.pushKV(txid_str, EncodeHexTx(*tx, /*without_witness=*/RPCSerializationWithoutWitness()));
             }
         }
     }
@@ -1008,6 +1015,16 @@ static RPCHelpMan decodescript()
     };
 }
 
+/** What two copies of one transaction have in common: its hash without what its inputs are signed with. */
+static uint256 WithoutSignatures(CMutableTransaction tx)
+{
+    for (CTxIn& txin : tx.vin) {
+        txin.scriptSig.clear();
+        txin.scriptWitness.SetNull();
+    }
+    return tx.GetHash();
+}
+
 static RPCHelpMan combinerawtransaction()
 {
     return RPCHelpMan{"combinerawtransaction",
@@ -1069,22 +1086,57 @@ static RPCHelpMan combinerawtransaction()
     // Use CTransaction for the constant parts of the
     // transaction to avoid rehashing.
     const CTransaction txConst(mergedTx);
-    // Sign what we can:
-    for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {
-        CTxIn& txin = mergedTx.vin[i];
+    std::vector<CTxOut> spent_outputs;
+    spent_outputs.reserve(mergedTx.vin.size());
+    for (const CTxIn& txin : mergedTx.vin) {
         const Coin& coin = view.AccessCoin(txin.prevout);
         if (coin.IsSpent()) {
             throw JSONRPCError(RPC_VERIFY_ERROR, "Input not found or already spent");
         }
+        spent_outputs.push_back(coin.out);
+    }
+    // The signature of a post-quantum input covers every output that the transaction spends:
+    // without them no copy's witness can be told to be complete
+    std::vector<PrecomputedTransactionData> txdata(txVariants.size());
+    for (size_t v = 0; v < txVariants.size(); ++v) {
+        if (txVariants[v].vin.size() == spent_outputs.size()) {
+            txdata[v].Init(txVariants[v], std::vector<CTxOut>{spent_outputs}, true);
+        }
+    }
+    // A copy of another transaction has nothing to give to a post-quantum input of this one
+    const uint256 unsigned_tx{WithoutSignatures(mergedTx)};
+    std::vector<bool> same_tx(txVariants.size());
+    for (size_t v = 0; v < txVariants.size(); ++v) same_tx[v] = WithoutSignatures(txVariants[v]) == unsigned_tx;
+    // Sign what we can:
+    for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {
+        CTxIn& txin = mergedTx.vin[i];
+        const CTxOut& spent{spent_outputs[i]};
+        const bool pq_input{IsTxWitnessKnown() && spent.scriptPubKey.IsPayToMerkleRoot()};
         SignatureData sigdata;
 
         // ... and merge in other signatures:
-        for (const CMutableTransaction& txv : txVariants) {
-            if (txv.vin.size() > i) {
-                sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out));
+        for (size_t v = 0; v < txVariants.size(); ++v) {
+            const CMutableTransaction& txv{txVariants[v]};
+            if (txv.vin.size() > i && (same_tx[v] || !pq_input)) {
+                sigdata.MergeSignatureData(DataFromTransaction(txv, i, spent, txv.vin.size() == spent_outputs.size() ? &txdata[v] : nullptr));
             }
         }
-        ProduceSignature(DUMMY_SIGNING_PROVIDER, MutableTransactionSignatureCreator(mergedTx, i, coin.out.nValue, 1), coin.out.scriptPubKey, sigdata);
+        if (pq_input && !sigdata.complete) {
+            // Nothing of a post-quantum spend can be merged: it is whole in one copy or in
+            // none. The first copy that has anything of it keeps it, so that a copy whose
+            // witness was stripped is still known as signed
+            for (size_t v = 0; v < txVariants.size(); ++v) {
+                if (!same_tx[v]) continue;
+                const CTxIn& copy{txVariants[v].vin[i]};
+                if (!copy.scriptSig.empty() || !copy.scriptWitness.IsNull()) {
+                    txin.scriptSig = copy.scriptSig;
+                    txin.scriptWitness = copy.scriptWitness;
+                    break;
+                }
+            }
+            continue;
+        }
+        ProduceSignature(DUMMY_SIGNING_PROVIDER, MutableTransactionSignatureCreator(mergedTx, i, spent.nValue, 1), spent.scriptPubKey, sigdata);
 
         UpdateInput(txin, sigdata);
     }
@@ -1143,6 +1195,10 @@ static RPCHelpMan signrawtransactionwithkey()
                                 {RPCResult::Type::STR_HEX, "txid", "The hash of the referenced, previous transaction"},
                                 {RPCResult::Type::NUM, "vout", "The index of the output to spent and used as input"},
                                 {RPCResult::Type::STR_HEX, "scriptSig", "The hex-encoded signature script"},
+                                {RPCResult::Type::ARR, "witness", /*optional=*/true, "The witness of the input, if it has one",
+                                {
+                                    {RPCResult::Type::STR_HEX, "", "An item of the witness"},
+                                }},
                                 {RPCResult::Type::NUM, "sequence", "Script sequence number"},
                                 {RPCResult::Type::STR, "error", "Verification or signing error related to the input"},
                             }},
@@ -1222,6 +1278,10 @@ const RPCResult decodepsbt_inputs{
             {
                 {RPCResult::Type::STR, "asm", "Disassembly of the final signature script"},
                 {RPCResult::Type::STR_HEX, "hex", "The raw final signature script bytes, hex-encoded"},
+            }},
+            {RPCResult::Type::ARR, "final_scriptwitness", /*optional=*/true, "",
+            {
+                {RPCResult::Type::STR_HEX, "", "hex-encoded witness data (if any)"},
             }},
             {RPCResult::Type::OBJ_DYN, "ripemd160_preimages", /*optional=*/true, "",
             {
@@ -1469,6 +1529,13 @@ static RPCHelpMan decodepsbt()
             scriptsig.pushKV("hex", HexStr(input.final_script_sig));
             in.pushKV("final_scriptSig", std::move(scriptsig));
         }
+        if (!input.final_script_witness.IsNull()) {
+            UniValue txinwitness(UniValue::VARR);
+            for (const auto& item : input.final_script_witness.stack) {
+                txinwitness.push_back(HexStr(item));
+            }
+            in.pushKV("final_scriptwitness", txinwitness);
+        }
 
         // Ripemd160 hash preimages
         if (!input.ripemd160_preimages.empty()) {
@@ -1692,7 +1759,7 @@ static RPCHelpMan finalizepsbt()
     std::string result_str;
 
     if (complete && extract) {
-        ssTx << TX_NO_WITNESS(mtx);
+        ssTx << TX_WITH_WITNESS(mtx);
         result_str = HexStr(ssTx);
         result.pushKV("hex", result_str);
     } else {
@@ -1773,10 +1840,11 @@ static RPCHelpMan converttopsbt()
 
     // Remove all scriptSigs from inputs
     for (CTxIn& input : tx.vin) {
-        if (!input.scriptSig.empty() && !permitsigdata) {
-            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Inputs must not have scriptSigs");
+        if ((!input.scriptSig.empty() || !input.scriptWitness.IsNull()) && !permitsigdata) {
+            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Inputs must not have scriptSigs and scriptWitnesses");
         }
         input.scriptSig.clear();
+        input.scriptWitness.SetNull();
     }
 
     // Make a blank psbt
@@ -2103,7 +2171,7 @@ RPCHelpMan descriptorprocesspsbt()
         PartiallySignedTransaction psbtx_copy = psbtx;
         CHECK_NONFATAL(FinalizeAndExtractPSBT(psbtx_copy, mtx));
         DataStream ssTx_final;
-        ssTx_final << TX_NO_WITNESS(mtx);
+        ssTx_final << TX_WITH_WITNESS(mtx);
         result.pushKV("hex", HexStr(ssTx_final));
     }
     return result;

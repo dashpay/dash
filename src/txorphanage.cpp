@@ -31,10 +31,11 @@ bool TxOrphanage::AddTx(const CTransactionRef& tx, NodeId peer)
     // large transaction with a missing parent then we assume
     // it will rebroadcast it later, after the parent transaction(s)
     // have been mined or received.
-    // 100 orphans, each of which is at most 99,999 bytes big is
-    // at most 10 megabytes of orphans and somewhat more byprev index (in the worst case):
+    // The bound is the one of standardness, so that no transaction that would be relayed is lost
+    // here: a weight, which for a transaction without witnesses is 100,000 bytes as before. What
+    // the pool holds is counted in bytes, witnesses included, and LimitOrphans() bounds that.
     unsigned int sz = GetSerializeSize(*tx);
-    if (sz > MAX_STANDARD_TX_SIZE)
+    if (GetTransactionWeight(*tx) > MAX_STANDARD_TX_WEIGHT)
     {
         LogPrint(BCLog::TXPACKAGES, "ignoring large orphan tx (size: %u, txid: %s)\n", sz, hash.ToString());
         return false;

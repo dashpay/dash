@@ -36,6 +36,9 @@ MAX_BASE_BLOCK_HASHES = 4096
 MAX_MNLIST_REQUEST_TOKEN_BUCKET = 100  # Burst of mnlistdiffs built per peer for getmnlistd/getqrinfo
 MAX_MNLIST_REQUEST_RATE_PER_SECOND = 0.1  # Refill rate of that burst
 MAX_BLOCK_SIZE = 2000000
+WITNESS_SCALE_FACTOR = 4
+MAX_BLOCK_WEIGHT = MAX_BLOCK_SIZE * WITNESS_SCALE_FACTOR
+MAX_BLOCK_WITNESS_SIZE = min(MAX_BLOCK_SIZE * 2, 4000000)
 MAX_BLOOM_FILTER_SIZE = 36000
 MAX_BLOOM_HASH_FUNCS = 50
 
@@ -66,7 +69,10 @@ MSG_GOVERNANCE_OBJECT = 17
 MSG_GOVERNANCE_OBJECT_VOTE = 18
 MSG_CMPCT_BLOCK = 20
 MSG_ASSET_UNLOCK = 34
+MSG_WITNESS_FLAG = 1 << 30
 MSG_TYPE_MASK = 0xffffffff >> 2
+MSG_WITNESS_TX = MSG_TX | MSG_WITNESS_FLAG
+MSG_WITNESS_BLOCK = MSG_BLOCK | MSG_WITNESS_FLAG
 
 FILTER_TYPE_BASIC = 0
 
@@ -178,6 +184,22 @@ def ser_vector(l, ser_function_name=None):
             r += getattr(i, ser_function_name)()
         else:
             r += i.serialize()
+    return r
+
+
+def deser_string_vector(f):
+    nit = deser_compact_size(f)
+    r = []
+    for _ in range(nit):
+        t = deser_string(f)
+        r.append(t)
+    return r
+
+
+def ser_string_vector(l):
+    r = ser_compact_size(len(l))
+    for sv in l:
+        r += ser_string(sv)
     return r
 
 
@@ -479,8 +501,42 @@ class COutPoint:
         return "COutPoint(hash=%064x n=%i)" % (self.hash, self.n)
 
 
+class CScriptWitness:
+    __slots__ = ("stack",)
+
+    def __init__(self, stack=None):
+        # stack is a vector of strings
+        self.stack = list(stack) if stack is not None else []
+
+    def __repr__(self):
+        return "CScriptWitness(%s)" % \
+               (",".join([x.hex() for x in self.stack]))
+
+    def is_null(self):
+        if self.stack:
+            return False
+        return True
+
+    def serialize(self):
+        return ser_string_vector(self.stack)
+
+    def deserialize(self, f):
+        self.stack = deser_string_vector(f)
+
+
+def witness_hash(stack):
+    """The hash of an input's witness that its scriptSig commits to."""
+    tag = sha256(b"Dash/witness")
+    return sha256(tag + tag + ser_string_vector(stack))
+
+
+def witness_commitment_script(stack):
+    """The scriptSig of an input with the given witness: OP_RETURN <hash of the witness>."""
+    return b"\x6a\x20" + witness_hash(stack)
+
+
 class CTxIn:
-    __slots__ = ("nSequence", "prevout", "scriptSig")
+    __slots__ = ("nSequence", "prevout", "scriptSig", "scriptWitness")
 
     def __init__(self, outpoint=None, scriptSig=b"", nSequence=0):
         if outpoint is None:
@@ -489,12 +545,20 @@ class CTxIn:
             self.prevout = outpoint
         self.scriptSig = scriptSig
         self.nSequence = nSequence
+        # Only serialized through CTransaction
+        self.scriptWitness = CScriptWitness()
+
+    def set_witness(self, stack):
+        """Give the input a witness and the scriptSig that commits to it."""
+        self.scriptWitness = CScriptWitness(stack)
+        self.scriptSig = witness_commitment_script(self.scriptWitness.stack)
 
     def deserialize(self, f):
         self.prevout = COutPoint()
         self.prevout.deserialize(f)
         self.scriptSig = deser_string(f)
         self.nSequence = int.from_bytes(f.read(4), "little")
+        self.scriptWitness = CScriptWitness()
 
     def serialize(self):
         r = b""
@@ -556,38 +620,92 @@ class CTransaction:
             self.sha256 = tx.sha256
             self.hash = tx.hash
 
+    def has_witness(self):
+        return any(not txin.scriptWitness.is_null() for txin in self.vin)
+
+    def _deserialize_body(self, f, extended):
+        if extended:
+            # The marker and the flag of BIP 144
+            f.read(2)
+        self.vin = deser_vector(f, CTxIn)
+        self.vout = deser_vector(f, CTxOut)
+        if extended:
+            for txin in self.vin:
+                txin.scriptWitness.deserialize(f)
+            if not self.has_witness():
+                raise ValueError("Superfluous witness record")
+        self.nLockTime = int.from_bytes(f.read(4), "little")
+        if self.nVersion >= 3 and self.nType != 0:
+            self.vExtraPayload = deser_string(f)
+
     def deserialize(self, f):
         ver32bit = int.from_bytes(f.read(4), "little", signed=True)
         self.nVersion = ver32bit & 0xffff
         self.nType = (ver32bit >> 16) & 0xffff
-        self.vin = deser_vector(f, CTxIn)
-        self.vout = deser_vector(f, CTxOut)
-        self.nLockTime = int.from_bytes(f.read(4), "little")
-        if self.nType != 0:
-            self.vExtraPayload = deser_string(f)
+        # A zero where the number of inputs stands, followed by a one, marks the extended
+        # serialization (BIP 144). A transaction of a type that cannot have a witness is never
+        # in it, and a transaction without inputs and with one output begins with the same two
+        # bytes: that one is read as what it is if it is not read as the other.
+        start = f.tell()
+        marker = f.read(2)
+        f.seek(start)
+        extended = marker == b"\x00\x01" and self.may_have_witness()
+        if extended:
+            try:
+                self._deserialize_body(f, True)
+            except Exception:
+                f.seek(start)
+                self._deserialize_body(f, False)
+        else:
+            self._deserialize_body(f, False)
         self.sha256 = None
         self.hash = None
 
-    def serialize(self):
+    def may_have_witness(self):
+        """A coinbase, a quorum commitment, an EHF signal and an asset unlock are never in the extended serialization."""
+        return self.nType not in (5, 6, 7, 9)
+
+    def serialize_without_witness(self):
         r = b""
         ver32bit = int(self.nVersion | (self.nType << 16))
         r += ver32bit.to_bytes(4, "little", signed=True)
         r += ser_vector(self.vin)
         r += ser_vector(self.vout)
         r += self.nLockTime.to_bytes(4, "little")
-        if self.nType != 0:
+        if self.nVersion >= 3 and self.nType != 0:
             r += ser_string(self.vExtraPayload)
         return r
+
+    def serialize_with_witness(self):
+        if not self.has_witness() or not self.may_have_witness():
+            return self.serialize_without_witness()
+        r = b""
+        ver32bit = int(self.nVersion | (self.nType << 16))
+        r += ver32bit.to_bytes(4, "little", signed=True)
+        r += b"\x00\x01"
+        r += ser_vector(self.vin)
+        r += ser_vector(self.vout)
+        for txin in self.vin:
+            r += txin.scriptWitness.serialize()
+        r += self.nLockTime.to_bytes(4, "little")
+        if self.nVersion >= 3 and self.nType != 0:
+            r += ser_string(self.vExtraPayload)
+        return r
+
+    # A transaction is sent and stored with its witnesses
+    def serialize(self):
+        return self.serialize_with_witness()
 
     def rehash(self):
         self.sha256 = None
         self.calc_sha256()
         return self.hash
 
+    # The id of a transaction is the hash of it without its witnesses. Its inputs commit to them.
     def calc_sha256(self):
         if self.sha256 is None:
-            self.sha256 = uint256_from_str(hash256(self.serialize()))
-        self.hash = hash256(self.serialize())[::-1].hex()
+            self.sha256 = uint256_from_str(hash256(self.serialize_without_witness()))
+        self.hash = hash256(self.serialize_without_witness())[::-1].hex()
 
     def is_valid(self):
         self.calc_sha256()
@@ -596,10 +714,18 @@ class CTransaction:
                 return False
         return True
 
-    # Calculate the virtual transaction size using
+    # Calculate the transaction weight using witness and non-witness
     # serialization size (does NOT use sigops).
+    def get_weight_units(self):
+        """The weight of the transaction as a block counts it: three times its size without witnesses, plus its size."""
+        with_witness_size = len(self.serialize_with_witness())
+        without_witness_size = len(self.serialize_without_witness())
+        return (WITNESS_SCALE_FACTOR - 1) * without_witness_size + with_witness_size
+
+    # The virtual size of the transaction (does NOT use sigops): a quarter of its weight units,
+    # which is its size if it has no witness.
     def get_vsize(self):
-        return len(self.serialize())
+        return (self.get_weight_units() + WITNESS_SCALE_FACTOR - 1) // WITNESS_SCALE_FACTOR
 
     # it's just a helper that return vsize to reduce conflicts during backporting
     def get_weight(self):
@@ -694,10 +820,13 @@ class CBlock(CBlockHeader):
         super().deserialize(f)
         self.vtx = deser_vector(f, CTransaction)
 
-    def serialize(self):
+    def serialize(self, with_witness=True):
         r = b""
         r += super().serialize()
-        r += ser_vector(self.vtx)
+        if with_witness:
+            r += ser_vector(self.vtx, "serialize_with_witness")
+        else:
+            r += ser_vector(self.vtx, "serialize_without_witness")
         return r
 
     # Calculate the merkle root given a vector of transaction hashes

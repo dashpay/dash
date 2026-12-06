@@ -175,6 +175,10 @@ class PQAddressRPCTest(BitcoinTestFramework):
         self.log.info("With a schedule the address is one before activation, and the wallet does not pay it yet")
         assert_equal(active.getpqinfo()["active"], False)
         assert_equal(active.validateaddress(PQ_ADDRESS)["isvalid"], True)
+        # It is a witness program of version 2, and no other address is described as one
+        described = active.validateaddress(PQ_ADDRESS)
+        assert_equal((described["iswitness"], described["witness_version"], described["witness_program"]), (True, 2, PQ_SCRIPT[4:]))
+        assert "iswitness" not in active.validateaddress(active.getnewaddress())
         # A script of that form can be spent by anyone until the outputs are active. Asked about
         # one, the node says what a node without a schedule says: no type and no address.
         paying = CTransaction()
@@ -182,7 +186,10 @@ class PQAddressRPCTest(BitcoinTestFramework):
         paying.vout = [CTxOut(COIN, bytes.fromhex(PQ_SCRIPT))]
         assert_equal(active.decodescript(PQ_SCRIPT), dormant.decodescript(PQ_SCRIPT))
         assert_equal(active.decodescript(PQ_SCRIPT)["type"], "nonstandard")
-        assert_equal(active.decoderawtransaction(paying.serialize().hex()), dormant.decoderawtransaction(paying.serialize().hex()))
+        # (a node with a schedule knows of witnesses, and gives every transaction a weight)
+        decoded = active.decoderawtransaction(paying.serialize().hex())
+        assert_equal((decoded.pop("vsize"), decoded.pop("weight")), (decoded["size"], 4 * decoded["size"]))
+        assert_equal(decoded, dormant.decoderawtransaction(paying.serialize().hex()))
         assert "address" not in active.decoderawtransaction(paying.serialize().hex())["vout"][0]["scriptPubKey"]
         assert_raises_rpc_error(-6, "Post-quantum outputs are not active on this chain", active.sendtoaddress, PQ_ADDRESS, 1)
         assert_raises_rpc_error(-5, "Post-quantum outputs are not active on this chain", active.generatetoaddress, 1, PQ_ADDRESS, invalid_call=False)

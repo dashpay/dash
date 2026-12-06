@@ -32,11 +32,13 @@ namespace {
 constexpr uint8_t ROLE_SHRINCS{1};
 constexpr uint8_t ROLE_SLHDSA{2};
 constexpr uint8_t ROLE_ECDSA{3};
+constexpr uint8_t ROLE_MLDSA{4};
 
 const std::string SEED_ID_TAG{"DashPQ/seedid"};
 
-bool HasShrincs(PQAddressType type) { return type != PQAddressType::SLHDSA; }
-bool HasSlhDsa(PQAddressType type) { return type == PQAddressType::SLHDSA || type == PQAddressType::SHRINCS_SLHDSA; }
+bool HasMlDsa(PQAddressType type) { return type == PQAddressType::MLDSA || type == PQAddressType::MLDSA_SLHDSA; }
+bool HasShrincs(PQAddressType type) { return type != PQAddressType::SLHDSA && !HasMlDsa(type); }
+bool HasSlhDsa(PQAddressType type) { return type == PQAddressType::SLHDSA || type == PQAddressType::SHRINCS_SLHDSA || type == PQAddressType::MLDSA_SLHDSA; }
 bool HasEcdsa(PQAddressType type) { return type == PQAddressType::HYBRID || type == PQAddressType::FALLBACK; }
 
 } // namespace
@@ -57,6 +59,8 @@ std::string FormatPQAddressType(PQAddressType type)
     case PQAddressType::HYBRID: return "hybrid";
     case PQAddressType::FALLBACK: return "fallback";
     case PQAddressType::SHRINCS_SLHDSA: return "shrincs-slhdsa";
+    case PQAddressType::MLDSA: return "mldsa";
+    case PQAddressType::MLDSA_SLHDSA: return "mldsa-slhdsa";
     }
     return "unknown";
 }
@@ -133,6 +137,8 @@ LeafDerivation LeafDerivationOf(uint8_t role)
     switch (role) {
     case ROLE_SHRINCS: return {10, "Dash hardened SHRINCS", "SHRINCS", shrincs::SEED_SIZE};
     case ROLE_SLHDSA: return {8, "Dash hardened SLH_DSA_SHA2_128S", "SLH-DSA-SHA2-128s", pqsig::SLHDSA_SEED_SIZE};
+    // key-wallet's HardenedKeyType::MlDsa65 (key-wallet/src/dip9.rs): the 32 bytes are the seed
+    case ROLE_MLDSA: return {5, "Dash hardened ML_DSA_65", "", pqsig::MLDSA65_SEED_SIZE};
     default: return {0, "Dash hardened ECDSA_SECP256K1", "", 32};
     }
 }
@@ -330,9 +336,21 @@ bool PQScriptPubKeyMan::BuildEntry(Entry& entry, PQAddressType type) const
     case PQAddressType::SHRINCS_SLHDSA:
         leaf_scripts = {pqsig::AllOfLeafScript({r.shrincs}), pqsig::AllOfLeafScript({r.slhdsa})};
         break;
+    case PQAddressType::MLDSA:
+        leaf_scripts = {pqsig::AllOfLeafScript({r.mldsa})};
+        break;
+    case PQAddressType::MLDSA_SLHDSA:
+        leaf_scripts = {pqsig::AllOfLeafScript({r.mldsa}), pqsig::AllOfLeafScript({r.slhdsa})};
+        break;
     }
-    if ((HasShrincs(type) && !pqsig::IsValidTypedPubKey(r.shrincs)) || (HasSlhDsa(type) && !pqsig::IsValidTypedPubKey(r.slhdsa)) ||
-        (HasEcdsa(type) && !pqsig::IsValidTypedPubKey(r.ecdsa))) {
+    // Each key the address type has is a key of its scheme, and a record has an ML-DSA key
+    // only if its address type has one
+    const auto is_key{[](const pqsig::TypedPubKey& key, std::initializer_list<uint8_t> schemes) {
+        return pqsig::IsValidTypedPubKey(key) && std::find(schemes.begin(), schemes.end(), key[0]) != schemes.end();
+    }};
+    if ((HasShrincs(type) && !is_key(r.shrincs, {pqsig::KEY_TYPE_SHRINCS})) || (HasSlhDsa(type) && !is_key(r.slhdsa, {pqsig::KEY_TYPE_SLHDSA_SHA2_128S})) ||
+        (HasEcdsa(type) && !is_key(r.ecdsa, {pqsig::KEY_TYPE_ECDSA_EVEN, pqsig::KEY_TYPE_ECDSA_ODD})) ||
+        (HasMlDsa(type) ? !is_key(r.mldsa, {pqsig::KEY_TYPE_MLDSA65}) : !r.mldsa.empty())) {
         return false;
     }
     const auto tree = pqsig::BuildScriptTree(leaf_scripts);
@@ -355,6 +373,7 @@ void PQScriptPubKeyMan::IndexEntry(const KeyId& id, const Entry& entry)
     lowest_has(m_scripts, entry.script);
     if (!entry.record.shrincs.empty()) lowest_has(m_typed_keys, entry.record.shrincs);
     if (!entry.record.slhdsa.empty()) lowest_has(m_typed_keys, entry.record.slhdsa);
+    if (!entry.record.mldsa.empty()) lowest_has(m_typed_keys, entry.record.mldsa);
     if (!entry.record.ecdsa.empty()) lowest_has(m_ecdsa_keys, CPubKey{entry.record.ecdsa}.GetID());
 }
 
@@ -445,6 +464,17 @@ bool PQScriptPubKeyMan::GenerateKey(WalletBatch& batch, PQAddressType type, uint
         memory_cleanse(sk.data(), sk.size());
         if (!ok) return false;
         entry.record.slhdsa = pqsig::TypedSlhDsaPubKey(pk);
+    }
+    if (HasMlDsa(type)) {
+        auto secret = DeriveSecret(type, index, ROLE_MLDSA);
+        if (!secret) return false;
+        pqsig::MlDsa65SecKey sk;
+        pqsig::MlDsa65PubKey pk;
+        const bool ok{pqsig::MlDsa65KeyGen(Span{*secret}.first(pqsig::MLDSA65_SEED_SIZE), sk, pk)};
+        memory_cleanse(secret->data(), secret->size());
+        memory_cleanse(sk.data(), sk.size());
+        if (!ok) return false;
+        entry.record.mldsa = pqsig::TypedMlDsa65PubKey(pk);
     }
     if (HasEcdsa(type)) {
         auto secret = DeriveSecret(type, index, ROLE_ECDSA);
@@ -631,6 +661,10 @@ std::vector<pqsig::LeafSpend> PQScriptPubKeyMan::SpendableLeaves(const KeyId& id
         // through it now may not confirm before then.
         return {it->second.leaves[1]};
     }
+    if (id.first == PQAddressType::MLDSA_SLHDSA && m_avoid_mldsa) {
+        // The hash-based leaf is why the address has two
+        return {it->second.leaves[1]};
+    }
     return it->second.leaves;
 }
 
@@ -640,6 +674,7 @@ size_t PQScriptPubKeyMan::SignatureSize(Span<const unsigned char> typed_pubkey) 
     const auto it = m_typed_keys.find(pqsig::TypedPubKey{typed_pubkey.begin(), typed_pubkey.end()});
     if (it == m_typed_keys.end()) return 0;
     if (typed_pubkey[0] == pqsig::KEY_TYPE_SLHDSA_SHA2_128S) return pqsig::SLHDSA_SIG_SIZE;
+    if (typed_pubkey[0] == pqsig::KEY_TYPE_MLDSA65) return pqsig::MLDSA65_SIG_SIZE;
     return shrincs::SignatureSize(shrincs::SHAPE_UNBALANCED, PQ_WALLET_SHRINCS_DEPTH, /*state=*/std::nullopt);
 }
 
@@ -652,7 +687,8 @@ bool PQScriptPubKeyMan::SignPQ(Span<const unsigned char> typed_pubkey, const uin
     const KeyId id{it->second};
     const uint8_t key_type{typed[0]};
 
-    auto secret = DeriveSecret(id.first, id.second, key_type == pqsig::KEY_TYPE_SHRINCS ? ROLE_SHRINCS : ROLE_SLHDSA);
+    const uint8_t role{key_type == pqsig::KEY_TYPE_SHRINCS ? ROLE_SHRINCS : key_type == pqsig::KEY_TYPE_MLDSA65 ? ROLE_MLDSA : ROLE_SLHDSA};
+    auto secret = DeriveSecret(id.first, id.second, role);
     if (!secret) return false;
     std::vector<unsigned char, secure_allocator<unsigned char>> seckey;
     bool matches{false};
@@ -661,6 +697,12 @@ bool PQScriptPubKeyMan::SignPQ(Span<const unsigned char> typed_pubkey, const uin
         shrincs::PubKey pk;
         matches = shrincs::KeyGen(Span{*secret}.first(shrincs::SEED_SIZE), shrincs::SHAPE_UNBALANCED, PQ_WALLET_SHRINCS_DEPTH, sk, pk) &&
                   pqsig::TypedShrincsPubKey(pk) == typed;
+        seckey.assign(sk.begin(), sk.end());
+        memory_cleanse(sk.data(), sk.size());
+    } else if (key_type == pqsig::KEY_TYPE_MLDSA65) {
+        pqsig::MlDsa65SecKey sk;
+        pqsig::MlDsa65PubKey pk;
+        matches = pqsig::MlDsa65KeyGen(Span{*secret}.first(pqsig::MLDSA65_SEED_SIZE), sk, pk) && pqsig::TypedMlDsa65PubKey(pk) == typed;
         seckey.assign(sk.begin(), sk.end());
         memory_cleanse(sk.data(), sk.size());
     } else {
@@ -676,9 +718,11 @@ bool PQScriptPubKeyMan::SignPQ(Span<const unsigned char> typed_pubkey, const uin
         return false;
     }
 
-    unsigned char random[16];
+    unsigned char random[pqsig::SIGN_RANDOM_SIZE];
     GetStrongRandBytes(random);
-    return pqsig::SignTyped(key_type, seckey, /*state=*/std::nullopt, random, sighash, sig);
+    const bool ok{pqsig::SignTyped(key_type, seckey, /*state=*/std::nullopt, random, sighash, sig)};
+    memory_cleanse(random, sizeof(random));
+    return ok;
 }
 
 bool PQScriptPubKeyMan::GetEcdsaPubKey(const CKeyID& keyid, CPubKey& pubkey) const
@@ -767,6 +811,12 @@ PQChainState PQScriptPubKeyMan::GetChainState() const
 {
     LOCK(m_wallet_mutex);
     return m_chain_state;
+}
+
+void PQScriptPubKeyMan::SetAvoidMlDsa(bool avoid)
+{
+    LOCK(m_wallet_mutex);
+    m_avoid_mldsa = avoid;
 }
 
 bool PQScriptPubKeyMan::IsInUse() const

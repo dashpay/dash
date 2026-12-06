@@ -354,10 +354,21 @@ bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreato
     if (P2SH) {
         result.emplace_back(subscript.begin(), subscript.end());
     }
-    sigdata.scriptSig = PushAll(result);
+    if (whichType == TxoutType::PQ_MERKLEROOT && !P2SH) {
+        // A post-quantum spend is whole or it is nothing. What the input came with stays where
+        // this provider cannot make one: a witness that could not be checked here, or the
+        // commitment of one that was stripped, which says that the input is signed.
+        if (!solved) return false;
+        // The solution is the witness, and the scriptSig is the hash of it that the txid covers.
+        sigdata.scriptWitness.stack = result;
+        sigdata.scriptSig = WitnessCommitmentScript(sigdata.scriptWitness);
+    } else {
+        sigdata.scriptWitness.SetNull();
+        sigdata.scriptSig = PushAll(result);
+    }
 
     // Test solution
-    sigdata.complete = solved && VerifyScript(sigdata.scriptSig, fromPubKey, SignatureVerifyFlags(), creator.Checker());
+    sigdata.complete = solved && VerifyScript(sigdata.scriptSig, fromPubKey, &sigdata.scriptWitness, SignatureVerifyFlags(), creator.Checker());
     return sigdata.complete;
 }
 
@@ -399,16 +410,17 @@ SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nI
     SignatureData data;
     assert(tx.vin.size() > nIn);
     data.scriptSig = tx.vin[nIn].scriptSig;
+    data.scriptWitness = tx.vin[nIn].scriptWitness;
     // Get signatures
     MutableTransactionSignatureChecker tx_checker{txdata ? MutableTransactionSignatureChecker{&tx, nIn, txout.nValue, *txdata, MissingDataBehavior::FAIL} :
                                                            MutableTransactionSignatureChecker{&tx, nIn, txout.nValue, MissingDataBehavior::FAIL}};
     SignatureExtractorChecker extractor_checker(data, tx_checker);
-    if (VerifyScript(data.scriptSig, txout.scriptPubKey, SignatureVerifyFlags(), extractor_checker)) {
+    if (VerifyScript(data.scriptSig, txout.scriptPubKey, &data.scriptWitness, SignatureVerifyFlags(), extractor_checker)) {
         data.complete = true;
         return data;
     }
-    // A post-quantum spend is complete or it is nothing: its scriptSig holds no partial
-    // signatures to carry over, and its elements are too large for the parsing below.
+    // A post-quantum spend is complete or it is nothing: its witness holds no partial
+    // signatures to carry over.
     if (txout.scriptPubKey.IsPayToMerkleRoot()) return data;
 
     Stacks stack(data);
@@ -453,6 +465,7 @@ SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nI
 void UpdateInput(CTxIn& input, const SignatureData& data)
 {
     input.scriptSig = data.scriptSig;
+    input.scriptWitness = data.scriptWitness;
 }
 
 void SignatureData::MergeSignatureData(SignatureData sigdata)
@@ -553,7 +566,7 @@ bool IsSolvable(const SigningProvider& provider, const CScript& script)
     SignatureData sigs;
     if (ProduceSignature(provider, DUMMY_SIGNATURE_CREATOR, script, sigs)) {
         // VerifyScript check is just defensive, and should never fail.
-        bool verified = VerifyScript(sigs.scriptSig, script, SignatureVerifyFlags(), DUMMY_CHECKER);
+        bool verified = VerifyScript(sigs.scriptSig, script, &sigs.scriptWitness, SignatureVerifyFlags(), DUMMY_CHECKER);
         assert(verified);
         return true;
     }
@@ -596,13 +609,29 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
         const CScript& prevPubKey = coin->second.out.scriptPubKey;
         const CAmount& amount = coin->second.out.nValue;
 
+        if (IsTxWitnessKnown() && prevPubKey.IsPayToMerkleRoot()) {
+            if (!TxMayHaveWitness(mtx.nType)) {
+                // The signature would be made, with a state of a key that has states, and
+                // left out of the transaction when it is written
+                input_errors[i] = Untranslated("A transaction of this type has no witnesses: it cannot spend a post-quantum output");
+                continue;
+            }
+            if (txin.scriptSig.IsWitnessCommitment() && txin.scriptWitness.IsNull()) {
+                // The input is signed, and this is a copy without the signature. To sign it
+                // again would make another transaction with another txid, and use up another
+                // state of a key that has states.
+                input_errors[i] = Untranslated("The input is already signed and its witness was stripped from this copy: use the original, with its witnesses (to sign anew, clear the scriptSig)");
+                continue;
+            }
+        }
+
         SignatureData sigdata = DataFromTransaction(mtx, i, coin->second.out, &txdata);
         ProduceSignature(*keystore, MutableTransactionSignatureCreator(mtx, i, amount, &txdata, nHashType), prevPubKey, sigdata);
 
         UpdateInput(txin, sigdata);
 
         ScriptError serror = SCRIPT_ERR_OK;
-        if (!VerifyScript(txin.scriptSig, prevPubKey, SignatureVerifyFlags(), TransactionSignatureChecker(&txConst, i, amount, txdata, MissingDataBehavior::FAIL), &serror)) {
+        if (!VerifyScript(txin.scriptSig, prevPubKey, &txin.scriptWitness, SignatureVerifyFlags(), TransactionSignatureChecker(&txConst, i, amount, txdata, MissingDataBehavior::FAIL), &serror)) {
             if (serror == SCRIPT_ERR_INVALID_STACK_OPERATION) {
                 // Unable to sign input and verification failed (possible attempt to partially sign).
                 input_errors[i] = Untranslated("Unable to sign input, invalid stack size (possibly missing key)");

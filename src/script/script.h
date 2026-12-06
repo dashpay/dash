@@ -37,16 +37,21 @@ static const int MAX_SCRIPT_SIZE = 10000;
 // Maximum number of values on script interpreter stack
 static const int MAX_STACK_SIZE = 1000;
 
-// Maximum size of a stack element supplied by the scriptSig of a post-quantum
+// Maximum size of an item of the witness of a post-quantum
 // (pay-to-Merkle-root) spend. An SLH-DSA-SHA2-128s signature with its hash
 // type byte is 7857 bytes.
 static const unsigned int MAX_PQ_SCRIPT_ELEMENT_SIZE = 8000;
 
-// Maximum size of the scriptSig of a post-quantum spend
-static const unsigned int MAX_PQ_SCRIPTSIG_SIZE = 100000;
-
 // Size of the Merkle root a post-quantum output commits to
 static const size_t PQ_MERKLE_ROOT_SIZE = 32;
+
+// Size of the scriptSig of an input that has a witness: OP_RETURN, a push opcode and the hash of the witness
+static const size_t WITNESS_COMMITMENT_SIZE = 34;
+static const size_t WITNESS_HASH_SIZE = 32;
+
+// Maximum serialized size of the witness of a post-quantum spend, whose items are the
+// stack of the leaf script, the leaf script and the control block
+static const unsigned int MAX_PQ_WITNESS_SIZE = 100000;
 
 // The leaf version whose scripts are Dash scripts with typed signature checks
 static const uint8_t PQ_LEAF_VERSION = 0xd0;
@@ -58,13 +63,31 @@ static const size_t PQ_CONTROL_NODE_SIZE = 32;
 static const size_t PQ_CONTROL_MAX_NODE_COUNT = 128;
 
 // Signature checks in a post-quantum leaf draw on a budget of this many units
-// plus one unit per scriptSig byte
+// plus one unit per byte of the serialized witness
 static const int64_t PQ_VALIDATION_BUDGET_OFFSET = 50;
 static const int64_t PQ_VALIDATION_COST_ECDSA = 50;
 static const int64_t PQ_VALIDATION_COST_SHRINCS = 500;
 static const int64_t PQ_VALIDATION_COST_SLHDSA = 1000;
+static const int64_t PQ_VALIDATION_COST_MLDSA44 = 250;
+static const int64_t PQ_VALIDATION_COST_MLDSA65 = 400;
 // A check against a key type that is not defined yet. Types defined later cost at least this.
 static const int64_t PQ_VALIDATION_COST_UNKNOWN = 50;
+
+// The witness of a post-quantum spend counts against the signature operations of its block:
+// one for each signature check its leaf can make, and one for each this many bytes. A check
+// that is not an ECDSA check needs a signature that cannot be copied, and no scheme takes more
+// work to verify a byte of signature than SLH-DSA, where an ECDSA verification's worth of work
+// comes with every 443 bytes.
+static const unsigned int PQ_WITNESS_BYTES_PER_SIGOP = 400;
+
+// Relay policy: the weight a post-quantum input has for each ECDSA signature its leaf verified,
+// at least. It is what the input of the rules before witnesses has that verifies the most
+// signatures for its size and is standard: one of fifteen keys behind a script hash, up to
+// fifteen verifications in 632 bytes, 42 bytes each. A witness byte weighs a quarter, and a
+// small signature can be checked again and again in a leaf.
+static const int64_t PQ_STANDARD_WEIGHT_PER_ECDSA_CHECK = 168;
+// The weight of a post-quantum input outside its witness: outpoint, the commitment to the witness, sequence
+static const int64_t PQ_INPUT_BASE_WEIGHT = 4 * (36 + 1 + WITNESS_COMMITMENT_SIZE + 4);
 
 // Threshold for nLockTime: below this value it is interpreted as block number,
 // otherwise as UNIX timestamp.
@@ -553,6 +576,13 @@ public:
     /** OP_2 followed by a 32-byte push: a post-quantum output committing to a Merkle root of scripts. */
     bool IsPayToMerkleRoot() const;
 
+    /**
+     * OP_RETURN followed by a 32-byte push and nothing else: the scriptSig of an input whose
+     * spending data is in its witness. The 32 bytes are the hash of that witness. No input
+     * spends anything through such a scriptSig when it is executed.
+     */
+    bool IsWitnessCommitment() const;
+
     /** Used for obsolete pay-to-pubkey addresses indexing. */
     bool IsPayToPublicKey() const;
 
@@ -580,6 +610,32 @@ public:
         shrink_to_fit();
     }
 };
+
+struct CScriptWitness
+{
+    // Note that this encodes the data elements being pushed, rather than
+    // encoding them as a CScript that pushes them.
+    std::vector<std::vector<unsigned char> > stack;
+
+    // Some compilers complain without a default constructor
+    CScriptWitness() { }
+
+    bool IsNull() const { return stack.empty(); }
+
+    void SetNull() { stack.clear(); stack.shrink_to_fit(); }
+
+    std::string ToString() const;
+};
+
+/**
+ * The signature checks the leaf of a post-quantum spend can make: the OP_CHECKSIG and
+ * OP_CHECKSIGVERIFY in the item before the last of its witness. A leaf has no loop and no
+ * multi-signature opcode, so no execution of it makes more.
+ */
+unsigned int CountPQLeafSigChecks(const CScriptWitness& witness);
+
+/** What the witness of a post-quantum spend counts for against the signature operations of a block. */
+unsigned int GetPQWitnessSigOpCount(const CScriptWitness& witness);
 
 /** A reference to a CScript: the Hash160 of its serialization */
 class CScriptID : public BaseHash<uint160>

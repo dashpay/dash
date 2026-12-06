@@ -49,6 +49,7 @@
 #include <memory>
 #include <optional>
 #include <queue>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
@@ -82,6 +83,16 @@ static const unsigned int MAX_INV_SZ = 50000;
 static constexpr auto EXTRA_BLOCK_RELAY_ONLY_PEER_INTERVAL = 5min;
 /** Maximum length of incoming protocol messages (no message over 3 MiB is currently acceptable). */
 static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 3 * 1024 * 1024;
+/**
+ * Maximum length of an incoming protocol message of the given type on this chain. On a chain whose
+ * rules schedule witnesses a block with its witnesses can be larger than
+ * MAX_PROTOCOL_MESSAGE_LENGTH, and a node is sent such blocks long before its own tip reaches the
+ * rule that allows them. Only the messages that carry a block or its transactions may be that
+ * large, and only from a peer that has completed the handshake.
+ */
+unsigned int MaxProtocolMessageLength(std::string_view msg_type);
+/** The largest that MaxProtocolMessageLength() is for any type. */
+unsigned int MaxProtocolMessageLength();
 /** Room in a message beyond the largest block: what else a block message or the transactions of a
  *  block sent after a compact block carry. */
 static const unsigned int PROTOCOL_MESSAGE_MARGIN = 1024 * 1024;
@@ -317,6 +328,20 @@ public:
 class Transport {
 public:
     virtual ~Transport() {}
+
+    /** The peer has completed the handshake: from here it may send the messages that are as large as a block. */
+    virtual void HandshakeCompleted() noexcept { m_handshake_completed = true; }
+
+protected:
+    /** The largest message of this type (of any type, if none is given) that the peer may send now. */
+    unsigned int MaxMessageLength(std::optional<std::string_view> msg_type) const noexcept
+    {
+        if (!m_handshake_completed) return MAX_PROTOCOL_MESSAGE_LENGTH;
+        return msg_type ? MaxProtocolMessageLength(*msg_type) : MaxProtocolMessageLength();
+    }
+    std::atomic<bool> m_handshake_completed{false};
+
+public:
 
     struct Info
     {
@@ -731,6 +756,11 @@ public:
     V2Transport(NodeId nodeid, bool initiating, const CKey& key, Span<const std::byte> ent32, std::vector<uint8_t> garbage) noexcept;
 
     // Receive side functions.
+    void HandshakeCompleted() noexcept override
+    {
+        Transport::HandshakeCompleted();
+        m_v1_fallback.HandshakeCompleted();
+    }
     bool ReceivedMessageComplete() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
     bool ReceivedBytes(Span<const uint8_t>& msg_bytes) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex, !m_send_mutex);
     CNetMessage GetReceivedMessage(std::chrono::microseconds time, bool& reject_message) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);

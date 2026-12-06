@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <ios>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -23,6 +24,7 @@
 #include <string>
 #include <utility>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 /** Transaction types */
@@ -104,6 +106,7 @@ public:
     COutPoint prevout;
     CScript scriptSig;
     uint32_t nSequence;
+    CScriptWitness scriptWitness; //!< Only serialized through CTransaction
 
     /**
      * Setting nSequence to this value for every input in a transaction
@@ -228,9 +231,51 @@ public:
 struct CMutableTransaction;
 
 struct TransactionSerParams {
+    const bool allow_witness;
+    //! Read the extended serialization whatever chain the process is on (see IsTxWitnessKnown)
+    const bool any_chain{false};
     SER_PARAMS_OPFUNC
 };
-static constexpr TransactionSerParams TX_NO_WITNESS{};
+static constexpr TransactionSerParams TX_WITH_WITNESS{.allow_witness = true};
+static constexpr TransactionSerParams TX_NO_WITNESS{.allow_witness = false};
+/**
+ * For transactions that this software stored itself, in a file that says nothing of the chain
+ * it was written on: a wallet. A transaction is in such a file with witnesses only if it was
+ * valid with them, and the file is read by tools that are not told the chain's schedule.
+ */
+static constexpr TransactionSerParams TX_WITH_WITNESS_STORED{.allow_witness = true, .any_chain = true};
+
+/**
+ * Whether the extended transaction serialization is read. It is on a chain whose rules
+ * schedule witnesses, and on no other: there a zero where the number of inputs stands is the
+ * number of inputs, as it always was. Set when the chain is selected.
+ */
+void SetTxWitnessKnown(bool known);
+bool IsTxWitnessKnown();
+
+namespace tx_ser_detail {
+template <typename T>
+struct FindParams {
+    static constexpr bool found{false};
+};
+template <typename SubStream, typename Params>
+struct FindParams<ParamsStream<SubStream, Params>> {
+    static constexpr bool found{std::is_convertible_v<Params, TransactionSerParams> ||
+                                FindParams<std::remove_cv_t<std::remove_reference_t<SubStream>>>::found};
+};
+} // namespace tx_ser_detail
+
+/** The parameters a stream carries for transactions. A stream that carries none serializes
+ *  a transaction whole, with its witnesses. */
+template <typename Stream>
+TransactionSerParams GetTxSerParams(const Stream& s)
+{
+    if constexpr (tx_ser_detail::FindParams<Stream>::found) {
+        return s.template GetParams<TransactionSerParams>();
+    } else {
+        return TX_WITH_WITNESS;
+    }
+}
 
 template<typename TxType>
 inline CAmount CalculateOutputValue(const TxType& tx)
@@ -244,6 +289,143 @@ inline CAmount CalculateOutputValue(const TxType& tx)
 constexpr int32_t PackVersionAndType(int16_t nVersion, uint16_t nType)
 {
     return static_cast<int32_t>(static_cast<uint16_t>(nVersion) | (static_cast<uint32_t>(nType) << 16));
+}
+
+/** Whether a transaction of this version and type carries an extra payload after its lock time. */
+constexpr bool TxHasExtraPayloadField(int16_t nVersion, uint16_t nType)
+{
+    return nVersion >= 3 && nType != TRANSACTION_NORMAL;
+}
+
+/**
+ * Whether a transaction of this type can be in the extended serialization. A coinbase, a
+ * quorum commitment, an EHF signal and an asset unlock cannot: none of them has an input that
+ * spends anything, so none has a witness, and an asset unlock with one output begins in its
+ * basic serialization with the two bytes that mark the extended one.
+ *
+ * By the type field alone, whatever the version, as CheckTransaction allows a transaction
+ * without inputs by the type field alone: below DIP0003 nothing asks the version of such a
+ * transaction to be 3, and a block with one must be read as every version read it.
+ */
+constexpr bool TxMayHaveWitness(uint16_t nType)
+{
+    return nType != TRANSACTION_COINBASE && nType != TRANSACTION_QUORUM_COMMITMENT &&
+           nType != TRANSACTION_MNHF_SIGNAL && nType != TRANSACTION_ASSET_UNLOCK;
+}
+
+/**
+ * Read the witness of one input. A witness of more items than a script may have on its stack
+ * is in no valid transaction (VerifyPQMerkleRootSpend refuses it whatever the leaf), so it is
+ * refused here, before memory is taken for it: an empty item is one byte in a message and a
+ * vector in memory.
+ */
+template <typename Stream>
+void UnserializeWitnessStack(Stream& s, std::vector<std::vector<unsigned char>>& stack)
+{
+    const uint64_t count{ReadCompactSize(s)};
+    if (count > MAX_STACK_SIZE) throw std::ios_base::failure("Witness has more items than a script stack may");
+    stack.clear();
+    stack.resize(count);
+    for (std::vector<unsigned char>& item : stack) s >> item;
+}
+
+/**
+ * Basic transaction serialization format:
+ * - int32_t nVersion | nType << 16
+ * - std::vector<CTxIn> vin
+ * - std::vector<CTxOut> vout
+ * - uint32_t nLockTime
+ * - if (nVersion >= 3 && nType != 0): std::vector<uint8_t> vExtraPayload
+ *
+ * Extended transaction serialization format (BIP 144, with Dash's payload behind it):
+ * - int32_t nVersion | nType << 16
+ * - unsigned char dummy = 0x00
+ * - unsigned char flags (!= 0)
+ * - std::vector<CTxIn> vin
+ * - std::vector<CTxOut> vout
+ * - if (flags & 1):
+ *   - CScriptWitness scriptWitness; (deserialized into CTxIn)
+ * - uint32_t nLockTime
+ * - if (nVersion >= 3 && nType != 0): std::vector<uint8_t> vExtraPayload
+ */
+template<typename Stream, typename TxType>
+void UnserializeTransaction(TxType& tx, Stream& s, const TransactionSerParams& params)
+{
+    int32_t n32bitVersion;
+    s >> n32bitVersion;
+    tx.nVersion = static_cast<int16_t>(n32bitVersion & 0xffff);
+    tx.nType = static_cast<uint16_t>((n32bitVersion >> 16) & 0xffff);
+    const bool fAllowWitness = params.allow_witness && TxMayHaveWitness(tx.nType) && (params.any_chain || IsTxWitnessKnown());
+
+    unsigned char flags = 0;
+    tx.vin.clear();
+    tx.vout.clear();
+    /* Try to read the vin. In case the dummy is there, this will be read as an empty vector. */
+    s >> tx.vin;
+    if (tx.vin.size() == 0 && fAllowWitness) {
+        /* We read a dummy or an empty vin. */
+        s >> flags;
+        if (flags != 0) {
+            s >> tx.vin;
+            s >> tx.vout;
+        }
+    } else {
+        /* We read a non-empty vin. Assume a normal vout follows. */
+        s >> tx.vout;
+    }
+    if ((flags & 1) && fAllowWitness) {
+        /* The witness flag is present, and we support witnesses. */
+        flags ^= 1;
+        for (size_t i = 0; i < tx.vin.size(); i++) {
+            UnserializeWitnessStack(s, tx.vin[i].scriptWitness.stack);
+        }
+        if (!tx.HasWitness()) {
+            /* It's illegal to encode witnesses when all witness stacks are empty. */
+            throw std::ios_base::failure("Superfluous witness record");
+        }
+    }
+    if (flags) {
+        /* Unknown flag in the serialization */
+        throw std::ios_base::failure("Unknown transaction optional data");
+    }
+    s >> tx.nLockTime;
+    tx.vExtraPayload.clear();
+    if (TxHasExtraPayloadField(tx.nVersion, tx.nType)) {
+        s >> tx.vExtraPayload;
+    }
+}
+
+template<typename Stream, typename TxType>
+void SerializeTransaction(const TxType& tx, Stream& s, const TransactionSerParams& params)
+{
+    const bool fAllowWitness = params.allow_witness && TxMayHaveWitness(tx.nType);
+
+    s << PackVersionAndType(tx.nVersion, tx.nType);
+    unsigned char flags = 0;
+    // Consistency check
+    if (fAllowWitness) {
+        /* Check whether witnesses need to be serialized. */
+        if (tx.HasWitness()) {
+            flags |= 1;
+        }
+    }
+    if (flags) {
+        /* Use extended format in case witnesses are to be serialized. */
+        std::vector<CTxIn> vinDummy;
+        s << vinDummy;
+        s << flags;
+    }
+    s << tx.vin;
+    s << tx.vout;
+    if (flags & 1) {
+        for (size_t i = 0; i < tx.vin.size(); i++) {
+            s << tx.vin[i].scriptWitness.stack;
+        }
+    }
+    s << tx.nLockTime;
+    if (TxHasExtraPayloadField(tx.nVersion, tx.nType)) {
+        s << tx.vExtraPayload;
+    }
 }
 
 /** The basic transaction that is broadcasted on the network and contained in
@@ -271,9 +453,12 @@ public:
 
 private:
     /** Memory only. */
+    const bool m_has_witness;
     const Txid hash;
 
     Txid ComputeHash() const;
+
+    bool ComputeHasWitness() const;
 
 public:
     /** Convert a CMutableTransaction into a CTransaction. */
@@ -282,13 +467,7 @@ public:
 
     template <typename Stream>
     inline void Serialize(Stream& s) const {
-        int32_t n32bitVersion = PackVersionAndType(this->nVersion, this->nType);
-        s << n32bitVersion;
-        s << vin;
-        s << vout;
-        s << nLockTime;
-        if (this->HasExtraPayloadField())
-            s << vExtraPayload;
+        SerializeTransaction(*this, s, GetTxSerParams(s));
     }
 
     /** This deserializing constructor is provided instead of an Unserialize method.
@@ -321,6 +500,9 @@ public:
      */
     unsigned int GetTotalSize() const;
 
+    /** The size of the transaction without its witnesses, which is what its hash covers. */
+    unsigned int GetBaseSize() const;
+
     bool IsCoinBase() const
     {
         return (vin.size() == 1 && vin[0].prevout.IsNull());
@@ -352,6 +534,8 @@ public:
     {
         return IsSpecialTxVersion() && nType != TRANSACTION_NORMAL;
     }
+
+    bool HasWitness() const { return m_has_witness; }
 };
 
 /** A mutable version of CTransaction. */
@@ -367,17 +551,14 @@ struct CMutableTransaction
     explicit CMutableTransaction();
     explicit CMutableTransaction(const CTransaction& tx);
 
-    SERIALIZE_METHODS(CMutableTransaction, obj)
-    {
-        int32_t n32bitVersion;
-        SER_WRITE(obj, n32bitVersion = PackVersionAndType(obj.nVersion, obj.nType));
-        READWRITE(n32bitVersion);
-        SER_READ(obj, obj.nVersion = (int16_t) (n32bitVersion & 0xffff));
-        SER_READ(obj, obj.nType = (uint16_t) ((n32bitVersion >> 16) & 0xffff));
-        READWRITE(obj.vin, obj.vout, obj.nLockTime);
-        if (obj.nVersion >= CTransaction::SPECIAL_VERSION && obj.nType != TRANSACTION_NORMAL) {
-            READWRITE(obj.vExtraPayload);
-        }
+    template <typename Stream>
+    inline void Serialize(Stream& s) const {
+        SerializeTransaction(*this, s, GetTxSerParams(s));
+    }
+
+    template <typename Stream>
+    inline void Unserialize(Stream& s) {
+        UnserializeTransaction(*this, s, GetTxSerParams(s));
     }
 
     template <typename Stream>
@@ -387,13 +568,23 @@ struct CMutableTransaction
 
     template <typename Stream>
     CMutableTransaction(deserialize_type, const TransactionSerParams& params, Stream& s) {
-        Unserialize(s);
+        UnserializeTransaction(*this, s, params);
     }
 
     /** Compute the hash of this CMutableTransaction. This is computed on the
      * fly, as opposed to GetHash() in CTransaction, which uses a cached result.
      */
     Txid GetHash() const;
+
+    bool HasWitness() const
+    {
+        for (size_t i = 0; i < vin.size(); i++) {
+            if (!vin[i].scriptWitness.IsNull()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     std::string ToString() const;
 };

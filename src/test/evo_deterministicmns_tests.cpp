@@ -234,7 +234,7 @@ static bool CheckTransactionSignature(const CMutableTransaction& tx, const Simpl
     for (unsigned int i = 0; i < tx.vin.size(); i++) {
         const auto& txin = tx.vin[i];
         const CTxOut& from = coins.at(txin.prevout).out;
-        if (!VerifyScript(txin.scriptSig, from.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker(&tx, i, from.nValue, MissingDataBehavior::ASSERT_FAIL))) {
+        if (!VerifyScript(txin.scriptSig, from.scriptPubKey, &txin.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker(&tx, i, from.nValue, MissingDataBehavior::ASSERT_FAIL))) {
             return false;
         }
     }
