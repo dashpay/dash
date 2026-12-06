@@ -412,6 +412,10 @@ std::optional<ProviderTxError> Preflight(node::NodeContext& node, const CTransac
 ProviderTxResult<ProviderTxSubmission> Broadcast(node::NodeContext& node, const CTransactionRef& tx)
 {
     AssertLockNotHeld(::cs_main);
+    if (const auto refusal{node::GetSubmitRefusal(node, *tx)}) {
+        return Error(ProviderTxErrorCode::BROADCAST_ERROR, node::SubmitRefusalMessage(*tx, *refusal), {},
+                     TransactionError::MEMPOOL_REJECTED);
+    }
     const CAmount max_fee{node::DEFAULT_MAX_RAW_TX_FEE_RATE.GetFee(GetVirtualTransactionSize(*tx))};
     bilingual_str message;
     const TransactionError transaction_error{

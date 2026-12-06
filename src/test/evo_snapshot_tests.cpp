@@ -3261,11 +3261,11 @@ BOOST_FIXTURE_TEST_CASE(uncarried_quorums_are_unavailable_not_absent, EvoSnapsho
         // block must stall rather than be found invalid.
         BOOST_CHECK_THROW(qman.GetQuorum(m_plain.type, At(120)->GetBlockHash()), BlockDataUnavailableError);
         TxValidationState state;
-        BOOST_CHECK_THROW(CheckMNHFTx(m_node.chainman->m_blockman, qman, signal_tx(120), At(185), state),
+        BOOST_CHECK_THROW(CheckMNHFTx(m_node.chainman->m_blockman, qman, signal_tx(120), At(185), /*recent_quorum_only=*/false, state),
                           BlockDataUnavailableError);
         // Headers alone prove there is no quorum at a non-quorum height.
         BOOST_CHECK(qman.GetQuorum(m_plain.type, At(121)->GetBlockHash()) == nullptr);
-        BOOST_CHECK(!CheckMNHFTx(m_node.chainman->m_blockman, qman, signal_tx(121), At(185), state));
+        BOOST_CHECK(!CheckMNHFTx(m_node.chainman->m_blockman, qman, signal_tx(121), At(185), /*recent_quorum_only=*/false, state));
         BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-mnhf-missing-quorum");
     }
     BOOST_CHECK(Normal().qman->GetQuorum(m_plain.type, At(120)->GetBlockHash()) != nullptr);

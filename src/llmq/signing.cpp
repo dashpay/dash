@@ -712,6 +712,11 @@ bool CSigningManager::HasRecoveredSigForId(Consensus::LLMQType llmqType, const u
     return db.HasRecoveredSigForId(llmqType, id);
 }
 
+bool CSigningManager::GetRecoveredSigById(Consensus::LLMQType llmqType, const uint256& id, CRecoveredSig& ret) const
+{
+    return db.GetRecoveredSigById(llmqType, id, ret);
+}
+
 bool CSigningManager::HasRecoveredSigForSession(const uint256& signHash) const
 {
     return db.HasRecoveredSigForSession(signHash);

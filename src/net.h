@@ -985,7 +985,7 @@ public:
     // If true, we will send him CoinJoin queue messages
     std::atomic<bool> fSendDSQueue{false};
 
-    // If true, we will send him all quorum related messages, even if he is not a member of our quorums
+    // Set when the peer sent QWATCH; it only counts through IsQuorumWatcher()
     std::atomic<bool> qwatch{false};
 
     bool IsBlockRelayOnly() const;
@@ -1084,6 +1084,12 @@ public:
     uint256 GetVerifiedProRegTxHash() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
         LOCK(cs_mnauth);
         return verifiedProRegTxHash;
+    }
+
+    //! A peer that asked to watch our quorums and is a verified masternode or was given the qwatch permission:
+    //! we send it all quorum related messages, even if it is not a member of our quorums
+    bool IsQuorumWatcher() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
+        return qwatch && (HasPermission(NetPermissionFlags::QuorumWatch) || !GetVerifiedProRegTxHash().IsNull());
     }
 
     uint256 GetVerifiedPubKeyHash() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {

@@ -1237,6 +1237,10 @@ public:
     }
     TransactionError broadcastTransaction(CTransactionRef tx, CAmount max_tx_fee, bilingual_str& err_string) override
     {
+        if (const auto refusal{GetSubmitRefusal(*m_context, *tx)}) {
+            err_string = Untranslated(SubmitRefusalMessage(*tx, *refusal));
+            return TransactionError::MEMPOOL_REJECTED;
+        }
         return BroadcastTransaction(*m_context, std::move(tx), err_string, max_tx_fee, /*relay=*/ true, /*wait_callback=*/ false);
     }
     WalletLoader& walletLoader() override

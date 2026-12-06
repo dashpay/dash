@@ -107,9 +107,10 @@ bool MNHFTxPayload::IsTriviallyValid(TxValidationState& state) const
     return true;
 }
 
-template <typename GetQuorum>
-static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_quorum,
-                            const CTransaction& tx, const CBlockIndex* pindexPrev, TxValidationState& state)
+template <typename GetQuorum, typename ScanQuorums>
+static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_quorum, ScanQuorums&& scan_quorums,
+                            const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only,
+                            TxValidationState& state)
 {
     if (!tx.IsSpecialTxVersion() || tx.nType != TRANSACTION_MNHF_SIGNAL) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-type");
@@ -152,6 +153,15 @@ static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-missing-quorum");
     }
 
+    if (recent_quorum_only) {
+        const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+        assert(llmq_params_opt.has_value());
+        const auto recent = scan_quorums(llmqType, pindexPrev, llmq_params_opt->keepOldConnections);
+        if (std::ranges::none_of(recent, [&](const auto& q) { return q->qc->quorumHash == quorum->qc->quorumHash; })) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-inactive-quorum");
+        }
+    }
+
     const llmq::SignHash signHash{llmqType, quorum->qc->quorumHash, mnhfTx.GetRequestId(), msgHash};
     if (!mnhfTx.signal.sig.VerifyInsecure(quorum->qc->quorumPublicKey, signHash.Get())) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-invalid");
@@ -161,20 +171,24 @@ static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_
 }
 
 bool CheckMNHFTx(const node::BlockManager& blockman, const llmq::CQuorumManager& qman,
-                 const CTransaction& tx, const CBlockIndex* pindexPrev, TxValidationState& state)
+                 const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state)
 {
     return CheckMNHFTxImpl(blockman, [&](Consensus::LLMQType llmq_type, const uint256& quorum_hash) {
         return qman.GetQuorum(llmq_type, quorum_hash);
-    }, tx, pindexPrev, state);
+    }, [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) {
+        return qman.ScanQuorums(llmq_type, pindex, count);
+    }, tx, pindexPrev, recent_quorum_only, state);
 }
 
 bool CheckMNHFTx(const node::BlockManager& blockman, const llmq::CQuorumManager& qman, const CChain& chain,
-                 const CTransaction& tx, const CBlockIndex* pindexPrev, TxValidationState& state)
+                 const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state)
 {
     AssertLockHeld(::cs_main);
     return CheckMNHFTxImpl(blockman, [&](Consensus::LLMQType llmq_type, const uint256& quorum_hash) NO_THREAD_SAFETY_ANALYSIS {
         return qman.GetQuorum(llmq_type, quorum_hash, chain);
-    }, tx, pindexPrev, state);
+    }, [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) NO_THREAD_SAFETY_ANALYSIS {
+        return qman.ScanQuorums(llmq_type, pindex, count, chain);
+    }, tx, pindexPrev, recent_quorum_only, state);
 }
 
 std::optional<uint8_t> extractEHFSignal(const CTransaction& tx)

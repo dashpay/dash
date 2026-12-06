@@ -336,8 +336,8 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             return llmq::CheckLLMQCommitment({m_dmnman, m_qsnapman, m_chainman, pindexPrev}, *opt_qc, state);
         }
         case TRANSACTION_MNHF_SIGNAL:
-            return chain ? CheckMNHFTx(m_blockman, m_qman, *chain, tx, pindexPrev, state) :
-                           CheckMNHFTx(m_blockman, m_qman, tx, pindexPrev, state);
+            return chain ? CheckMNHFTx(m_blockman, m_qman, *chain, tx, pindexPrev, rules.ehf_recent_quorum, state) :
+                           CheckMNHFTx(m_blockman, m_qman, tx, pindexPrev, rules.ehf_recent_quorum, state);
         case TRANSACTION_ASSET_LOCK:
             return CheckAssetLockTx(tx, state, rules.v24);
         case TRANSACTION_ASSET_UNLOCK:

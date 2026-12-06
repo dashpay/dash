@@ -6,7 +6,9 @@
 import copy
 
 from test_framework.messages import (
+    CInv,
     CSigSharesInv,
+    msg_getdata,
     msg_qdata,
     msg_qgetdata,
     msg_qsigsinv,
@@ -188,7 +190,9 @@ class QuorumDataMessagesTest(DashTestFramework):
         self.add_wallet_options(parser)
 
     def set_test_params(self):
-        extra_args = [["-llmq-data-recovery=0", "-deprecatedrpc=banscore"]] * 4
+        extra_args = [["-llmq-data-recovery=0", "-deprecatedrpc=banscore"] for _ in range(4)]
+        # Only the third masternode lets the test's connections watch its quorums
+        extra_args[3].append("-whitelist=qwatch@127.0.0.1")
         self.set_dash_test_params(4, 3, extra_args=extra_args)
 
     def skip_test_if_missing_module(self):
@@ -459,6 +463,17 @@ class QuorumDataMessagesTest(DashTestFramework):
         # Test that QWATCH connections are also allowed to query data but all
         # QWATCH connections share one request limit slot
         def test_qwatch_connections():
+            self.log.info("Test that QWATCH from a peer without the qwatch permission is ignored")
+            force_request_expire()
+            p2p_mn2 = p2p_connection(mn2.get_node(self))
+            id_p2p_mn2 = get_p2p_id(mn2.get_node(self))
+            p2p_mn2.send_message(msg_qwatch())
+            # Refused, but not scored: before the permission existed such an observer could ask
+            with mn2.get_node(self).assert_debug_log([f"QGETDATA refused: peer={id_p2p_mn2} may not watch quorums"]):
+                p2p_mn2.test_qgetdata(qgetdata_all, response_expected=False)
+            wait_for_banscore(mn2.get_node(self), id_p2p_mn2, 0)
+            mn2.get_node(self).disconnect_p2ps()
+
             self.log.info("Test QWATCH connections")
             force_request_expire()
             p2p_mn3_1 = p2p_connection(mn3.get_node(self), uacomment_m3_1)
@@ -467,6 +482,7 @@ class QuorumDataMessagesTest(DashTestFramework):
             id_p2p_mn3_2 = get_p2p_id(mn3.get_node(self), uacomment_m3_2)
             assert id_p2p_mn3_1 != id_p2p_mn3_2
 
+            assert "qwatch" in next(p for p in mn3.get_node(self).getpeerinfo() if p["id"] == id_p2p_mn3_1)["permissions"]
             # Send QWATCH for both connections
             p2p_mn3_1.send_message(msg_qwatch())
             p2p_mn3_2.send_message(msg_qwatch())
@@ -558,6 +574,44 @@ class QuorumDataMessagesTest(DashTestFramework):
         test_rpc_quorum_getdata_protx_hash()
         test_qgetdata_rejects_requester_error()
         test_qsigshares_inv_oom()
+        self.test_dkg_getdata_gate(mn2, mn3)
+
+    def test_dkg_getdata_gate(self, mn2, mn3):
+        self.log.info("DKG messages are served to quorum watchers, and not to a peer that is neither one nor a masternode")
+
+        class DKGPeer(P2PInterface):
+            def __init__(self, plain=None):
+                super().__init__()
+                self.plain = plain
+                self.requested = []
+                self.not_found = []
+
+            def on_inv(self, message):
+                # Contributions are served only during the contribution phase, so ask both masternodes at once. The
+                # second one holds at least its own contribution by then, which the first one relayed to us.
+                wanted = [inv for inv in message.inv if inv.type == 23]
+                if self.plain is not None and wanted:
+                    self.requested += [inv.hash for inv in wanted]
+                    self.send_message(msg_getdata(wanted))
+                    self.plain.send_message(msg_getdata(wanted))
+
+            def on_notfound(self, message):
+                self.not_found += [inv.hash for inv in message.vec]
+
+        plain = mn2.get_node(self).add_p2p_connection(DKGPeer())
+        watcher = mn3.get_node(self).add_p2p_connection(DKGPeer(plain))
+        watcher.send_and_ping(msg_qwatch())
+        self.mine_quorum()
+        watcher.sync_with_ping()
+        plain.sync_with_ping()
+        with p2p_lock:
+            hashes = list(watcher.requested)
+            assert hashes
+            # Both masternodes are members and hold the same contributions; only the watcher is served
+            assert_equal(watcher.not_found, [])
+            assert_equal(sorted(plain.not_found), sorted(hashes))
+        mn2.get_node(self).disconnect_p2ps()
+        mn3.get_node(self).disconnect_p2ps()
 
 
 if __name__ == '__main__':

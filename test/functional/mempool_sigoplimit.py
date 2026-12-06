@@ -48,7 +48,7 @@ class BytesPerSigOpTest(BitcoinTestFramework):
         # allow large datacarrier output to pad transactions
         # Dash has no segwit, so P2SH is used instead of P2WSH; allow non-standard
         # txs to bypass the MAX_P2SH_SIGOPS (15) standardness limit
-        self.extra_args = [['-datacarriersize=100000', '-acceptnonstdtxn=1']]
+        self.extra_args = [['-datacarriersize=100000', '-acceptnonstdtxn=1', '-allowcreatepubkeyoutputs=1']]
 
     def create_p2sh_spending_tx(self, redeem_script, output_script):
         """Create a 1-input-1-output P2SH spending transaction with only the

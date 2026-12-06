@@ -73,6 +73,23 @@ bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_
     return true;
 }
 
+std::optional<std::string> GetPubKeyOutputType(const CScript& script)
+{
+    std::vector<std::vector<unsigned char>> solutions;
+    const TxoutType type{Solver(script, solutions)};
+    if (type == TxoutType::PUBKEY) return "p2pk";
+    if (type == TxoutType::MULTISIG) return "bare-multisig";
+    return std::nullopt;
+}
+
+std::optional<std::string> GetPubKeyOutputType(const CTransaction& tx)
+{
+    for (const CTxOut& txout : tx.vout) {
+        if (auto type{GetPubKeyOutputType(txout.scriptPubKey)}) return type;
+    }
+    return std::nullopt;
+}
+
 bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason)
 {
     if (tx.nVersion > TX_MAX_STANDARD_VERSION || tx.nVersion < 1) {
