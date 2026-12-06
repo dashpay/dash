@@ -186,7 +186,7 @@ std::optional<uint64_t> CSpecialTxProcessor::CheckBlockSize(const CBlock& block,
         return std::nullopt;
     }
     const uint64_t size_limit{Consensus::BlockSizeLimit(*expected)};
-    if (::GetSerializeSize(block) > size_limit) {
+    if (static_cast<uint64_t>(GetBlockVirtualSize(block)) > size_limit) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length",
                       strprintf("size limits failed: limit %d", size_limit));
         return std::nullopt;

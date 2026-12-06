@@ -1779,7 +1779,7 @@ static RPCHelpMan getblocksizeinfo()
                 {RPCResult::Type::STR_HEX, "hash", "requested block hash (or tip)"},
                 {RPCResult::Type::NUM, "height", "requested block height (or tip)"},
                 {RPCResult::Type::BOOL, "active", "whether the adaptive block size rules are in force for the next block"},
-                {RPCResult::Type::NUM, "sizelimit", "largest serialized size of the next block, in bytes"},
+                {RPCResult::Type::NUM, "sizelimit", "largest size of the next block, in bytes: its virtual size (weight / 4) once transactions may have witnesses"},
                 {RPCResult::Type::NUM, "sigoplimit", "most signature operations in the next block"},
                 {RPCResult::Type::NUM, "control", /*optional=*/true, "control state of the next block, in 1/256 byte (only if active)"},
                 {RPCResult::Type::NUM, "buffer", /*optional=*/true, "buffer state of the next block, in 1/256 byte (only if active)"},
@@ -1839,7 +1839,7 @@ static RPCHelpMan getblocksizeinfo()
                 result.pushKV("floor", consensus.adaptive_blocksize.FloorBytes());
                 result.pushKV("ceiling", consensus.adaptive_blocksize.CeilingBytes());
             }
-            result.pushKV("maxmessagelength", MaxProtocolMessageLength(consensus.MaxBlockSizeCeiling()));
+            result.pushKV("maxmessagelength", MaxProtocolMessageLength(node::MaxBlockRecordSize(consensus.MaxBlockSizeCeiling())));
             return result;
         },
     };

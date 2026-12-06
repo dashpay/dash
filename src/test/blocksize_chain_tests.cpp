@@ -190,6 +190,10 @@ struct AdaptiveBlockSizeSetup : public TestChainSetup {
             BOOST_REQUIRE(Chainman().m_blockman.ReadBlockFromDisk(block, **it));
             uint64_t counted{0};
             for (size_t i{1}; i < block.vtx.size(); ++i) counted += ::GetSerializeSize(*block.vtx[i]);
+            // Without witnesses the virtual size that the rules count is the serialized size: with
+            // pqai alone the blocks are counted and limited as they were before witnesses existed
+            BOOST_REQUIRE_EQUAL(CalcBlockSizeCounted(block), counted);
+            BOOST_REQUIRE_EQUAL(static_cast<size_t>(GetBlockVirtualSize(block)), ::GetSerializeSize(block));
             const auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
             BOOST_REQUIRE(cbtx && cbtx->nVersion == CCbTx::Version::BLOCK_SIZE_STATE);
             BOOST_REQUIRE(state == (BlockSizeState{cbtx->blockSizeControl, cbtx->blockSizeBuffer}));

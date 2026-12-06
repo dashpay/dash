@@ -114,6 +114,7 @@ BASE_SCRIPTS = [
     'feature_pq_outputs.py --descriptors',
     'feature_pq_witness.py --descriptors',
     'feature_pq_witness_ehf.py --descriptors',
+    'feature_pq_witness_adaptive.py --descriptors',
     'p2p_pq_witness.py --descriptors',
     'p2p_pq_witness_roll.py --descriptors',
     'feature_pq_retirement.py --descriptors',

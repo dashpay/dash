@@ -4493,7 +4493,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
 
         // No block is asked of a peer before this point, so nothing it sends before needs more
         // room than any message of today
-        if (const unsigned int max_length{MaxProtocolMessageLength(m_chainparams.GetConsensus().MaxBlockSizeCeiling())};
+        if (const unsigned int max_length{MaxProtocolMessageLength(node::MaxBlockRecordSize(m_chainparams.GetConsensus().MaxBlockSizeCeiling()))};
             max_length > MAX_PROTOCOL_MESSAGE_LENGTH) {
             pfrom.m_transport->SetMaxMessageLength(max_length);
         }

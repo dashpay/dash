@@ -111,6 +111,14 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
 
     # --- helpers ---
 
+    def max_message_length(self, node):
+        """The largest block of the chain and a mebibyte: with witnesses where they are scheduled
+        (they are on regtest), weight 4 * CEILING of which min(2 * CEILING, 4,000,000) bytes are
+        witnesses."""
+        witness_room = min(2 * CEILING, 4000000)
+        largest = (4 * CEILING - witness_room) // 4 + witness_room if "pqai2" in node.getdeploymentinfo()["deployments"] else CEILING
+        return largest + 1024 * 1024
+
     def adaptive_nodes(self):
         return [node for node in self.nodes[:3] if node.running]
 
@@ -194,7 +202,7 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         assert_equal(info["active"], active)
         assert_equal(info["floor"], FLOOR)
         assert_equal(info["ceiling"], CEILING)
-        assert_equal(info["maxmessagelength"], CEILING + 1024 * 1024)
+        assert_equal(info["maxmessagelength"], self.max_message_length(node))
         if active:
             assert_equal((info["control"], info["buffer"]), self.state)
             assert_equal(info["sizelimit"], self.model.limit(self.state))
@@ -299,7 +307,7 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         with node.assert_debug_log(["Header error: Size too large (lane9, 3145729 bytes)"]):
             late.send_raw_message(oversized[:24])
             late.wait_for_disconnect()
-        assert_equal(node.getblocksizeinfo()["maxmessagelength"], CEILING + 1024 * 1024)
+        assert_equal(node.getblocksizeinfo()["maxmessagelength"], self.max_message_length(node))
 
         self.log.info("Before activation: a block that carries the state is refused")
         block, txs, _ = self.block_of_size(node, FLOOR + 1)
