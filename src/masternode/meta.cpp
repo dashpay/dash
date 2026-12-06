@@ -188,6 +188,14 @@ bool CMasternodeMetaMan::ResetPlatformBan(const uint256& protx_hash, int height)
     return it->second.SetPlatformBan(false, height);
 }
 
+void CMasternodeMetaMan::ResetAllPlatformBans(int height)
+{
+    LOCK(cs);
+    for (auto& [_, info] : metaInfos) {
+        if (info.m_platform_ban) info.SetPlatformBan(false, height);
+    }
+}
+
 bool CMasternodeMetaMan::SetPlatformBan(const uint256& inv_hash, PlatformBanMessage&& ban_msg)
 {
     LOCK(cs);

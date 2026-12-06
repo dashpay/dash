@@ -13,12 +13,14 @@
 #include <util/helpers.h>
 #include <util/std23.h>
 
+#include <bls/bls24_enabled.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <checkqueue.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <hash.h>
 #include <net.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
@@ -86,102 +88,192 @@ MessageProcessingResult CQuorumBlockProcessor::ProcessMessage(const CNode& peer,
     if (msg_type != NetMsgType::QFCOMMITMENT) {
         return {};
     }
+    //! For the log lines of the lambdas below, in which __func__ names the lambda
+    const auto& func{__func__};
 
-    CFinalCommitment qc;
-    vRecv >> qc;
-
-    // A QFCOMMITMENT is only ever sent in reply to a GETDATA (see ProcessGetData), so one we never
-    // asked this peer for was pushed at us. Drop it up front: most of the checks below reject
-    // without scoring the peer -- deliberately, since we may just be lagging behind -- so an
-    // unsolicited peer could otherwise repeat the block lookups and map probes indefinitely. A bare
-    // announcement deliberately does not qualify: it would let the peer authorise its own payload by
-    // sending INV first.
-    if (!consume_request(CInv{MSG_QUORUM_FINAL_COMMITMENT, ::SerializeHash(qc)})) {
-        LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- unrequested commitment from peer=%d\n", __func__,
+    // A commitment of a quorum type on BLS24-509 costs 36 M instructions to decode, against 1.5 M on BLS12-381,
+    // and a peer is not scored for one that is merely of no use (an unknown block, a quorum that is mined or too
+    // old). So for such a type nothing is decoded before every check that needs no key has passed. What follows
+    // is what follows on BLS12-381: the two signatures are verified, at a cost that hardly grows with the number
+    // of signers (utils::VerifyMembersSig), and a commitment that fails ends the connection it came on
+    // (PeerManagerImpl::MaybeDiscourageAndDisconnect).
+    // Only where the deployment is active. Until then a node does with a message that names such a type what a
+    // node of a network without the curve does (below).
+    const bool bls24_type{
+        bls24::Enabled() && vRecv.size() > 2 &&
+        Consensus::IsBls24LLMQ(static_cast<Consensus::LLMQType>(std::to_integer<uint8_t>(vRecv.data()[2])))};
+    const bool bls24_message{bls24_type &&
+                             GetBls24State(m_chainman, WITH_LOCK(::cs_main, return m_chainman.ActiveTip())).enabled};
+    const auto unrequested = [&] {
+        LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- unrequested commitment from peer=%d\n", func,
                  peer.GetId());
-        return MisbehavingError{UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE, "unrequested quorum commitment"};
-    }
+        return MessageProcessingResult{
+            MisbehavingError{UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE, "unrequested quorum commitment"}};
+    };
 
-    // Note: no m_to_erase, the request was already consumed by the solicitation check above.
+    // Note: no m_to_erase, the request is consumed by the solicitation check.
     MessageProcessingResult ret;
-
-    if (qc.IsNull()) {
-        LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- null commitment from peer=%d\n", __func__, peer.GetId());
-        ret.m_error = MisbehavingError{100};
-        return ret;
-    }
-
-    const auto& llmq_params_opt = m_chainman.GetParams().GetLLMQ(qc.llmqType);
-    if (!llmq_params_opt.has_value()) {
+    if (bls24_type && !bls24_message) {
+        // Without the curve the type is not known and the two versions of its commitments are unknown ones, whose
+        // key and signatures are read as those of BLS12-381. The message is read so, which throws where it throws
+        // there; the hash that is asked for is that of what was read; and what was asked for is of a type that
+        // does not exist. Nothing of it reaches the curve.
+        const bls24::WithoutCurve as_without_the_curve;
+        CFinalCommitment unknown;
+        vRecv >> unknown;
+        if (!consume_request(CInv{MSG_QUORUM_FINAL_COMMITMENT, ::SerializeHash(unknown)})) return unrequested();
         LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- invalid commitment type %d from peer=%d\n", __func__,
-                 std23::to_underlying(qc.llmqType), peer.GetId());
+                 std23::to_underlying(unknown.llmqType), peer.GetId());
         ret.m_error = MisbehavingError{100};
         return ret;
     }
-    auto type = qc.llmqType;
-
-    // Verify that quorumHash is part of the active chain and that it's the first block in the DKG interval
-    const CBlockIndex* pQuorumBaseBlockIndex;
-    {
-        LOCK(::cs_main);
-        const auto& active_chainstate = m_chainman.ActiveChainstate();
-        pQuorumBaseBlockIndex = active_chainstate.m_blockman.LookupBlockIndex(qc.quorumHash);
-        if (pQuorumBaseBlockIndex == nullptr) {
-            LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- unknown block %s in commitment, peer=%d\n", __func__,
-                     qc.quorumHash.ToString(), peer.GetId());
-            // can't really punish the node here, as we might simply be the one that is on the wrong chain or not
-            // fully synced
-            return ret;
-        }
-        if (active_chainstate.m_chain.Tip()->GetAncestor(pQuorumBaseBlockIndex->nHeight) != pQuorumBaseBlockIndex) {
-            LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- block %s not in active chain, peer=%d\n", __func__,
-                     qc.quorumHash.ToString(), peer.GetId());
-            // same, can't punish
-            return ret;
-        }
-        if (int quorumHeight = pQuorumBaseBlockIndex->nHeight - (pQuorumBaseBlockIndex->nHeight % llmq_params_opt->dkgInterval) + int{qc.quorumIndex};
-                quorumHeight != pQuorumBaseBlockIndex->nHeight) {
-            LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- block %s is not the first block in the DKG interval, peer=%d\n", __func__,
-                     qc.quorumHash.ToString(), peer.GetId());
+    const CBlockIndex* pQuorumBaseBlockIndex{nullptr};
+    //! Everything that asks for no key and no signature of the commitment. With `shallow` the
+    //! commitment has only what stands before its keys. True if the message is dealt with.
+    const auto checked_without_keys = [&](const CFinalCommitment& c, bool shallow) {
+        if (!shallow && c.IsNull()) {
+            LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- null commitment from peer=%d\n", func, peer.GetId());
             ret.m_error = MisbehavingError{100};
-            return ret;
+            return true;
         }
-        if (pQuorumBaseBlockIndex->nHeight < (active_chainstate.m_chain.Height() - llmq_params_opt->dkgInterval)) {
-            LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- block %s is too old, peer=%d\n", __func__,
-                     qc.quorumHash.ToString(), peer.GetId());
-            // NOTE: do not punish here, a peer that is still catching up relays commitments that are
-            // recent at its own tip
-            return ret;
-        }
-        if (!DeploymentActiveAfter(pQuorumBaseBlockIndex, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_V19)) {
-            return ret;
-        }
-        if (HasMinedCommitment(type, qc.quorumHash)) {
-            LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- commitment for quorum hash[%s], type[%d], quorumIndex[%d] is already mined, peer=%d\n",
-                     __func__, qc.quorumHash.ToString(), std23::to_underlying(type), qc.quorumIndex, peer.GetId());
-            // NOTE: do not punish here
-            return ret;
-        }
-    }
 
-    {
-        // Check if we already got a better one locally
-        // We do this before verifying the commitment to avoid DoS
-        LOCK(minableCommitmentsCs);
-        auto k = std::make_pair(type, qc.quorumHash);
-        auto it = minableCommitmentsByQuorum.find(k);
-        if (it != minableCommitmentsByQuorum.end()) {
-            auto jt = minableCommitments.find(it->second);
-            if (jt != minableCommitments.end() && jt->second.CountSigners() >= qc.CountSigners()) {
-                return ret;
+        const auto& llmq_params_opt = m_chainman.GetParams().GetLLMQ(c.llmqType);
+        if (!llmq_params_opt.has_value()) {
+            LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- invalid commitment type %d from peer=%d\n", func,
+                     std23::to_underlying(c.llmqType), peer.GetId());
+            ret.m_error = MisbehavingError{100};
+            return true;
+        }
+        const auto type = c.llmqType;
+
+        // Verify that quorumHash is part of the active chain and that it's the first block in the DKG interval
+        {
+            LOCK(::cs_main);
+            const auto& active_chainstate = m_chainman.ActiveChainstate();
+            pQuorumBaseBlockIndex = active_chainstate.m_blockman.LookupBlockIndex(c.quorumHash);
+            if (pQuorumBaseBlockIndex == nullptr) {
+                LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- unknown block %s in commitment, peer=%d\n",
+                         func, c.quorumHash.ToString(), peer.GetId());
+                // can't really punish the node here, as we might simply be the one that is on the wrong chain or not
+                // fully synced
+                return true;
+            }
+            if (active_chainstate.m_chain.Tip()->GetAncestor(pQuorumBaseBlockIndex->nHeight) != pQuorumBaseBlockIndex) {
+                LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- block %s not in active chain, peer=%d\n", func,
+                         c.quorumHash.ToString(), peer.GetId());
+                // same, can't punish
+                return true;
+            }
+            if (int quorumHeight = pQuorumBaseBlockIndex->nHeight -
+                                   (pQuorumBaseBlockIndex->nHeight % llmq_params_opt->dkgInterval) + int{c.quorumIndex};
+                quorumHeight != pQuorumBaseBlockIndex->nHeight) {
+                LogPrint(BCLog::LLMQ,
+                         "CQuorumBlockProcessor::%s -- block %s is not the first block in the DKG interval, peer=%d\n",
+                         func, c.quorumHash.ToString(), peer.GetId());
+                ret.m_error = MisbehavingError{100};
+                return true;
+            }
+            if (pQuorumBaseBlockIndex->nHeight < (active_chainstate.m_chain.Height() - llmq_params_opt->dkgInterval)) {
+                LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- block %s is too old, peer=%d\n", func,
+                         c.quorumHash.ToString(), peer.GetId());
+                // NOTE: do not punish here, a peer that is still catching up relays commitments that are
+                // recent at its own tip
+                return true;
+            }
+            if (!DeploymentActiveAfter(pQuorumBaseBlockIndex, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_V19)) {
+                return true;
+            }
+            // No block takes a commitment of a type that is not enabled, so none is worth its verification. Without
+            // a score, as for a quorum that is too old.
+            // Where the deployment is active: until then every type is dealt with as without the curve.
+            if (m_chainman.GetConsensus().HasBls24Quorums() &&
+                GetBls24State(m_chainman, active_chainstate.m_chain.Tip()).enabled &&
+                !m_chainman.IsQuorumTypeEnabled(type, active_chainstate.m_chain.Tip())) {
+                LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- commitment of type %d, which is not enabled, peer=%d\n",
+                         func, std23::to_underlying(type), peer.GetId());
+                return true;
+            }
+            if (HasMinedCommitment(type, c.quorumHash)) {
+                LogPrint(BCLog::LLMQ,
+                         "CQuorumBlockProcessor::%s -- commitment for quorum hash[%s], type[%d], quorumIndex[%d] is "
+                         "already mined, peer=%d\n",
+                         func, c.quorumHash.ToString(), std23::to_underlying(type), c.quorumIndex, peer.GetId());
+                // NOTE: do not punish here
+                return true;
             }
         }
+
+        {
+            // Check if we already got a better one locally
+            // We do this before verifying the commitment to avoid DoS
+            LOCK(minableCommitmentsCs);
+            auto k = std::make_pair(type, c.quorumHash);
+            auto it = minableCommitmentsByQuorum.find(k);
+            if (it != minableCommitmentsByQuorum.end()) {
+                auto jt = minableCommitments.find(it->second);
+                if (jt != minableCommitments.end() && jt->second.CountSigners() >= c.CountSigners()) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    };
+
+    CFinalCommitment qc;
+    uint256 raw_hash;
+    if (bls24_message) {
+        // The hash that was announced is that of the bytes: asked before anything is decoded
+        raw_hash = Hash(MakeUCharSpan(vRecv));
+        if (!consume_request(CInv{MSG_QUORUM_FINAL_COMMITMENT, raw_hash})) return unrequested();
+        CFinalCommitment before_keys;
+        bool read_before_keys{false};
+        size_t keys_size{0};
+        try {
+            SpanReader reader{MakeUCharSpan(vRecv)};
+            reader >> before_keys.nVersion >> before_keys.llmqType >> before_keys.quorumHash;
+            if (before_keys.IsIndexed()) reader >> before_keys.quorumIndex;
+            reader >> DYNBITSET(before_keys.signers) >> DYNBITSET(before_keys.validMembers);
+            keys_size = reader.size();
+            read_before_keys = true;
+        } catch (const std::ios_base::failure&) {
+            // Read in full below, which fails the same way
+        }
+        if (read_before_keys && checked_without_keys(before_keys, /*shallow=*/true)) return ret;
+        // What is left is the quorum's key, the hash of its verification vector and the two signatures, to the
+        // byte. A message that ends inside them would be decoded up to there and end in an exception that scores
+        // nothing, as often as a peer sends one.
+        if (const BLSScheme scheme{before_keys.GetBLSScheme()};
+            read_before_keys &&
+            keys_size != CBLSPublicKey::SizeFor(scheme) + uint256::size() + 2 * CBLSSignature::SizeFor(scheme)) {
+            LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- commitment of %d bytes after its members, peer=%d\n",
+                     __func__, keys_size, peer.GetId());
+            ret.m_error = MisbehavingError{100, "malformed quorum commitment"};
+            return ret;
+        }
     }
+
+    vRecv >> qc;
+
+    if (bls24_message) {
+        if (::SerializeHash(qc) != raw_hash) return unrequested();
+    } else if (!consume_request(CInv{MSG_QUORUM_FINAL_COMMITMENT, ::SerializeHash(qc)})) {
+        // A QFCOMMITMENT is only ever sent in reply to a GETDATA (see ProcessGetData), so one we never
+        // asked this peer for was pushed at us. Drop it up front: most of the checks below reject
+        // without scoring the peer -- deliberately, since we may just be lagging behind -- so an
+        // unsolicited peer could otherwise repeat the block lookups and map probes indefinitely. A bare
+        // announcement deliberately does not qualify: it would let the peer authorise its own payload by
+        // sending INV first.
+        return unrequested();
+    }
+
+    if (checked_without_keys(qc, /*shallow=*/false)) return ret;
 
     if (!qc.Verify({m_dmnman, m_qsnapman, m_chainman, pQuorumBaseBlockIndex}, BLSScheme::Basic)) {
         LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- commitment for quorum %s:%d is not valid quorumIndex[%d] nversion[%d], peer=%d\n",
                  __func__, qc.quorumHash.ToString(),
                  std23::to_underlying(qc.llmqType), qc.quorumIndex, qc.nVersion, peer.GetId());
+        if (bls24_message) RememberRefusedCommitment(raw_hash);
         ret.m_error = MisbehavingError{100};
         return ret;
     }
@@ -1285,6 +1377,23 @@ bool CQuorumBlockProcessor::HasMineableCommitment(const uint256& hash) const
     return minableCommitments.count(hash) != 0;
 }
 
+bool CQuorumBlockProcessor::IsRefusedCommitment(const uint256& hash) const
+{
+    LOCK(minableCommitmentsCs);
+    return m_refused_commitments.count(hash) != 0;
+}
+
+void CQuorumBlockProcessor::RememberRefusedCommitment(const uint256& hash)
+{
+    LOCK(minableCommitmentsCs);
+    if (!m_refused_commitments.insert(hash).second) return;
+    m_refused_commitments_order.push_back(hash);
+    if (m_refused_commitments_order.size() > MAX_REFUSED_COMMITMENTS) {
+        m_refused_commitments.erase(m_refused_commitments_order.front());
+        m_refused_commitments_order.pop_front();
+    }
+}
+
 std::optional<CInv> CQuorumBlockProcessor::AddMineableCommitment(const CFinalCommitment& fqc)
 {
     const uint256 commitmentHash = ::SerializeHash(fqc);
@@ -1365,7 +1474,7 @@ std::optional<std::vector<CFinalCommitment>> CQuorumBlockProcessor::GetMineableC
             // null commitment required
             cf = CFinalCommitment(llmqParams, quorumHash);
             cf.quorumIndex = static_cast<int16_t>(quorumIndex);
-            cf.nVersion = CFinalCommitment::GetVersion(rotation_enabled, basic_bls_enabled);
+            cf.nVersion = CFinalCommitment::GetVersion(llmqParams, rotation_enabled, basic_bls_enabled);
             ss << "{ created nversion[" << cf.nVersion << "] quorumIndex[" << cf.quorumIndex << "] }";
         } else {
             cf = minableCommitments.at(it->second);

@@ -14,6 +14,7 @@
 #include <addrdb.h>
 #include <addrman.h>
 #include <banman.h>
+#include <bls/bls24_enabled.h>
 #include <clientversion.h>
 #include <common/args.h>
 #include <common/netif.h>
@@ -2296,6 +2297,7 @@ void CConnman::CalculateNumConnectionsChangedStats()
     mapMsgTypeSize mapRecvBytesMsgStats;
     mapMsgTypeSize mapSentBytesMsgStats;
     for (const auto& msg : ALL_NET_MESSAGE_TYPES) {
+        if (!bls24::Enabled() && NetMessageNeedsBls24(msg)) continue;
         mapRecvBytesMsgStats[msg] = 0;
         mapSentBytesMsgStats[msg] = 0;
     }
@@ -2325,6 +2327,7 @@ void CConnman::CalculateNumConnectionsChangedStats()
             ::g_stats_client->timing("peers.ping_us", last_ping_time, 1.0f);
     }
     for (const auto& msg : ALL_NET_MESSAGE_TYPES) {
+        if (!bls24::Enabled() && NetMessageNeedsBls24(msg)) continue;
         ::g_stats_client->gauge("bandwidth.message." + msg + ".totalBytesReceived", mapRecvBytesMsgStats[msg], 1.0f);
         ::g_stats_client->gauge("bandwidth.message." + msg + ".totalBytesSent", mapSentBytesMsgStats[msg], 1.0f);
     }
@@ -4803,6 +4806,7 @@ CNode::CNode(NodeId idIn,
     if (inbound_onion) assert(conn_type_in == ConnectionType::INBOUND);
 
     for (const auto& msg : ALL_NET_MESSAGE_TYPES) {
+        if (!bls24::Enabled() && NetMessageNeedsBls24(msg)) continue;
         mapRecvBytesPerMsgType[msg] = 0;
     }
     mapRecvBytesPerMsgType[NET_MESSAGE_TYPE_OTHER] = 0;

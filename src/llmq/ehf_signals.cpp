@@ -13,6 +13,7 @@
 #include <llmq/quorumsman.h>
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
+#include <llmq/utils.h>
 #include <primitives/transaction.h>
 #include <validation.h>
 #include <versionbits.h>
@@ -68,11 +69,13 @@ void CEHFSignalsHandler::UpdatedBlockTip(const CBlockIndex* const pindexNew)
 
 void CEHFSignalsHandler::trySignEHFSignal(int bit, const CBlockIndex* const pindex)
 {
+    // The signal is for the block after this tip, which decides the quorum type that signs it
+    const Consensus::LLMQType llmqType{GetMnhfType(m_chainman, pindex)};
     MNHFTxPayload mnhfPayload;
+    if (Consensus::IsBls24LLMQ(llmqType)) mnhfPayload.nVersion = MNHFTxPayload::BLS24_VERSION;
     mnhfPayload.signal.versionBit = bit;
     const uint256 requestId = mnhfPayload.GetRequestId();
 
-    const Consensus::LLMQType& llmqType = Params().GetConsensus().llmqTypeMnhf;
     const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
         return;
@@ -125,6 +128,7 @@ RecoveredSigResult CEHFSignalsHandler::HandleNewRecoveredSig(const CRecoveredSig
 
     const auto ehfSignals = m_mnhfman.GetSignalsStage(WITH_LOCK(::cs_main, return m_chainman.ActiveTip()));
     MNHFTxPayload mnhfPayload;
+    if (Consensus::IsBls24LLMQ(recoveredSig.getLlmqType())) mnhfPayload.nVersion = MNHFTxPayload::BLS24_VERSION;
     for (const auto& deployment : Params().GetConsensus().vDeployments) {
         // skip deployments that do not use dip0023 or that have already been mined
         if (!deployment.useEHF || ehfSignals.find(deployment.bit) != ehfSignals.end()) continue;

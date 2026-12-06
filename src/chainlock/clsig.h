@@ -7,6 +7,7 @@
 
 #include <bls/bls.h>
 #include <chainlock/chainlock.h>
+#include <llmq/params.h>
 #include <uint256.h>
 
 #include <array>
@@ -69,9 +70,12 @@ void ClearCoinbaseChainLockCacheForTesting();
 //! Generate clsig request ID with block height
 uint256 GenSigRequestId(const int32_t nHeight);
 
-llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const CChain& chain,
+/** Whether a ChainLock is signed by a quorum of the type given, which is the type that locks its
+ *  height (llmq::GetChainLockQuorumType). One signed under the scheme of another type is invalid
+ *  whatever its signature: after the switch a signature of BLS12-381 locks nothing. */
+llmq::VerifyRecSigStatus VerifyChainLock(Consensus::LLMQType llmq_type, const CChain& chain,
                                          const llmq::CQuorumManager& qman, const ChainLockSig& clsig);
-llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const llmq::CQuorumManager& qman,
+llmq::VerifyRecSigStatus VerifyChainLock(Consensus::LLMQType llmq_type, const llmq::CQuorumManager& qman,
                                          const ChainLockSig& clsig, const CBlockIndex* pindexStart);
 } // namespace chainlock
 

@@ -6,6 +6,7 @@
 
 #include <active/dkgsession.h>
 #include <active/masternode.h>
+#include <evo/deterministicmns.h>
 #include <llmq/debug.h>
 #include <llmq/dkgsession.h>
 #include <llmq/net_quorum.h>
@@ -16,6 +17,8 @@
 #include <logging.h>
 #include <util/time.h>
 #include <validation.h>
+
+#include <algorithm>
 
 namespace llmq {
 ActiveDKGSessionHandler::ActiveDKGSessionHandler(
@@ -100,7 +103,27 @@ bool ActiveDKGSessionHandler::InitNewQuorum(gsl::not_null<const CBlockIndex*> pQ
         WITH_LOCK(cs_session, previous_session.swap(curSession));
     }
 
-    if (!next_session->Init(m_mn_activeman.GetProTxHash(), quorumIndex)) {
+    // The DKG of a quorum on BLS24-509 is signed by and encrypted to the operator key on that curve.
+    // A masternode that does not hold the secret of its registered key follows the session without
+    // being a member, as its messages would not verify and it could not read its shares.
+    uint256 my_pro_tx_hash{m_mn_activeman.GetProTxHash()};
+    if (params.bls24 && !my_pro_tx_hash.IsNull()) {
+        // The key the other members hold this masternode to is the one of its entry in the member
+        // list, which is of an earlier block than the quorum's and can differ from the one
+        // registered by now
+        const auto members{utils::GetAllQuorumMembers(params.type, {m_dmnman, m_qsnapman, m_chainman, pQuorumBaseBlockIndex})};
+        const auto me{std::ranges::find_if(members, [&](const auto& dmn) { return dmn->proTxHash == my_pro_tx_hash; })};
+        if (me != members.end() &&
+            (!m_mn_activeman.HasBls24OperatorKey() ||
+             m_mn_activeman.GetPubKey(/*bls24=*/true) != (*me)->pdmnState->QuorumOperatorKey(/*bls24=*/true))) {
+            LogPrintf("ActiveDKGSessionHandler::%s -- height[%d] %s: -masternodebls24privkey is not set or is not the "
+                      "registered operator key on BLS24-509, not taking part\n",
+                      __func__, pQuorumBaseBlockIndex->nHeight, params.name);
+            my_pro_tx_hash.SetNull();
+        }
+    }
+
+    if (!next_session->Init(my_pro_tx_hash, quorumIndex)) {
         LogPrintf("ActiveDKGSessionHandler::%s -- height[%d] quorum initialization failed for %s qi[%d]\n", __func__,
                   pQuorumBaseBlockIndex->nHeight, params.name, quorumIndex);
         return false;

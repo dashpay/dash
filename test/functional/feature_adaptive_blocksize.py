@@ -443,9 +443,15 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         assert_greater_than(CEILING, limit + 1)
         self.refused_on_arrival(node, peers, block, "bad-blk-length")
         self.return_coins(txs)
-        for field, delta, reason in (("blockSizeControl", 1, "bad-cbtx-blocksize-state"), ("blockSizeBuffer", -1, "bad-cbtx-blocksize-state"),
-                                     ("blockSizeCounted", 1, "bad-cbtx-blocksize-counted"), ("nVersion", 1, "bad-cbtx-version")):
-            block = block_from_template(node, [], change_cbtx=lambda cbtx: setattr(cbtx, field, getattr(cbtx, field) + delta))
+        def version_6(cbtx):
+            # The fields of version 5 and then those of the quorums on BLS24-509: a version of pqai2
+            cbtx.nVersion, cbtx.has_block_size_fields, cbtx.clsig_scheme_tail = 6, True, bytes(1 + 1 + 4)
+
+        for change_cbtx, reason in [(lambda cbtx, field=field, delta=delta: setattr(cbtx, field, getattr(cbtx, field) + delta), reason)
+                                    for field, delta, reason in (("blockSizeControl", 1, "bad-cbtx-blocksize-state"),
+                                                                 ("blockSizeBuffer", -1, "bad-cbtx-blocksize-state"),
+                                                                 ("blockSizeCounted", 1, "bad-cbtx-blocksize-counted"))] + [(version_6, "bad-cbtx-version")]:
+            block = block_from_template(node, [], change_cbtx=change_cbtx)
             assert_equal(node.submitblock(block.serialize().hex()), reason)
         # The 20 bytes of the state end the payload: neither fewer nor more
         for change_payload in (lambda payload: payload[:-1], lambda payload: payload + b"\x00"):

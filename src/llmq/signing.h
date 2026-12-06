@@ -14,10 +14,12 @@
 #include <sync.h>
 #include <unordered_lru_cache.h>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 
 class Chainstate;
@@ -103,7 +105,9 @@ public:
     SERIALIZE_METHODS(CRecoveredSig, obj)
     {
         READWRITE(const_cast<Consensus::LLMQType&>(obj.llmqType), const_cast<uint256&>(obj.quorumHash), const_cast<uint256&>(obj.id),
-                  const_cast<uint256&>(obj.msgHash), const_cast<CBLSLazySignature&>(obj.sig));
+                  const_cast<uint256&>(obj.msgHash));
+        // In a statement of its own: the scheme is that of the type read above
+        READWRITE(BLSEncoded(const_cast<CBLSLazySignature&>(obj.sig), GetBLSScheme(obj.llmqType)));
         SER_READ(obj, obj.UpdateHash());
     }
 
@@ -181,6 +185,11 @@ public:
 // can legitimately relay recovered sigs faster than we drain them during a burst.
 static constexpr size_t MAX_PENDING_RECSIGS_PER_NODE{1000};
 static constexpr size_t MAX_PENDING_RECSIGS_TOTAL{10000};
+//! A batch of recovered signatures is verified together and a bad one fails it for its peer. On
+//! BLS24-509 each costs 54 M instructions in the batch and again when the batch is split by peer,
+//! against 12 M on BLS12-381: a peer that proved no masternode key has two in a batch, which is
+//! what 32 of BLS12-381 cost. Its others wait for the batches that follow: none is dropped for it.
+static constexpr size_t MAX_BLS24_RECSIGS_OF_OUTSIDER_IN_BATCH{2};
 
 class CSigningManager
 {
@@ -195,6 +204,15 @@ private:
     // Running total of entries across all of pendingRecoveredSigs, kept in sync with it so the
     // MAX_PENDING_RECSIGS_TOTAL check doesn't need to rescan the map on every incoming message.
     size_t pendingRecoveredSigsCount GUARDED_BY(cs_pending){0};
+    //! The peers of which a batch takes MAX_BLS24_RECSIGS_OF_OUTSIDER_IN_BATCH, while they have any pending
+    std::unordered_set<NodeId> m_paced_nodes GUARDED_BY(cs_pending);
+    //! The valid masternode that a peer with pending recovered signatures on BLS24-509 proved to be
+    std::unordered_map<NodeId, uint256> m_masternode_of GUARDED_BY(cs_pending);
+    //! Masternodes of which a recovered signature on BLS24-509 was refused, and until when they are dealt with as
+    //! a peer that proved no key: what a masternode can have verified is counted for it on whatever connection
+    //! it comes back
+    static constexpr int64_t BLS24_DISCREDIT_SECONDS{60};
+    std::map<uint256, int64_t> m_discredited_until GUARDED_BY(cs_pending);
     Uint256HashMap<std::shared_ptr<const CRecoveredSig>> pendingReconstructedRecoveredSigs GUARDED_BY(cs_pending);
 
     FastRandomContext rnd GUARDED_BY(cs_pending);
@@ -206,6 +224,8 @@ public:
     CSigningManager() = delete;
     CSigningManager(const CSigningManager&) = delete;
     CSigningManager& operator=(const CSigningManager&) = delete;
+    //! Whether pqai2 is active for the block after the tip
+    [[nodiscard]] bool IsBls24Active() const;
     explicit CSigningManager(const ChainstateManager& chainman, const util::DbWrapperParams& db_params,
                              int64_t max_recsigs_age);
     ~CSigningManager();
@@ -213,8 +233,16 @@ public:
     bool AlreadyHave(const CInv& inv) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
     bool GetRecoveredSigForGetData(const uint256& hash, CRecoveredSig& ret) const;
 
-    void VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<CRecoveredSig> recovered_sig)
+    //! `limited`: from a peer that proved no key of a valid masternode, for a quorum type on BLS24-509. A batch
+    //! takes MAX_BLS24_RECSIGS_OF_OUTSIDER_IN_BATCH of such a peer. `masternode`: the one the peer proved to be.
+    void VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<CRecoveredSig> recovered_sig, bool limited = false,
+                                      const uint256& masternode = {}) EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
+    //! The valid masternode with this hash, if the peer proved its key and none of its recovered signatures on
+    //! BLS24-509 was refused in the last BLS24_DISCREDIT_SECONDS; null otherwise
+    [[nodiscard]] uint256 Bls24MasternodeOf(const uint256& verified_pro_tx_hash) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
+    //! A recovered signature of this peer was refused: if the peer is a masternode, see m_discredited_until
+    void DiscreditSourceOf(NodeId node_id) EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
 
     // This is called when a recovered signature was was reconstructed from another P2P message and is known to be valid
     // This is the case for example when a signature appears as part of InstantSend or ChainLocks

@@ -5,7 +5,9 @@
 #ifndef BITCOIN_GOVERNANCE_VOTE_H
 #define BITCOIN_GOVERNANCE_VOTE_H
 
+#include <bls/bls24_enabled.h>
 #include <hash.h>
+#include <evo/types.h>
 #include <primitives/transaction.h>
 #include <serialize.h>
 #include <uint256.h>
@@ -87,10 +89,13 @@ public:
     // against CPubKey::COMPACT_SIGNATURE_SIZE / CBLSSignature::SerSize in vote.cpp.
     static constexpr size_t COMPACT_SIG_SIZE = 65;
     static constexpr size_t BLS_SIG_SIZE = 96;
+    //! Of an operator that signs with its key on BLS24-509, on a network that has the curve
+    static constexpr size_t BLS24_SIG_SIZE = 64;
     // For a masternode whose entry names lattice keys: its ML-DSA-44 voting key (FUNDING on a
     // proposal), or its BLS operator key followed by its ML-DSA-65 operator key (other signals)
     static constexpr size_t LATTICE_VOTING_SIG_SIZE = 2420;
     static constexpr size_t LATTICE_OPERATOR_SIG_SIZE = BLS_SIG_SIZE + 3309;
+    static constexpr size_t LATTICE_BLS24_OPERATOR_SIG_SIZE = BLS24_SIG_SIZE + 3309;
 
 private:
     COutPoint masternodeOutpoint;
@@ -171,12 +176,16 @@ public:
     bool CheckSignature(const CKeyID& keyID) const;
     bool CheckSignature(const CBLSPublicKey& pubKey) const;
     /** For a masternode with a lattice key of `role` (voting, operator): the signature of that
-     *  key, behind the one of the BLS operator key for the operator. The key comes from
-     *  `pq_keys`; a vote whose key the node does not have is not valid for it. */
-    bool CheckLatticeSignature(const CDeterministicMN& dmn, pqmn::Role role, CDeterministicMNManager* pq_keys) const;
-    /** `pq_keys`: where the lattice keys of masternodes are; without it the vote of a
-     *  masternode that votes with one is not valid. */
-    bool IsValid(const CDeterministicMNList& tip_mn_list, bool useVotingKey, CDeterministicMNManager* pq_keys = nullptr) const;
+     *  key, behind the one of the operator's BLS key (CDeterministicMNState::OperatorSigningKey) for the
+     *  operator. The key comes from `pq_keys`; a vote whose key the node does not have is not valid for it. */
+    bool CheckLatticeSignature(const CDeterministicMN& dmn, pqmn::Role role, OperatorKeyRules key_rules,
+                               CDeterministicMNManager* pq_keys) const;
+    //! key_rules: of the block after tip_mn_list's (pqai2 active, the quorums on BLS24-509 signing): a vote by an operator key
+    //! is then valid only from a masternode with a key on that curve (CDeterministicMNState::OperatorSigningKey).
+    //! `pq_keys`: where the lattice keys of masternodes are; without it the vote of a masternode that votes with
+    //! one is not valid.
+    bool IsValid(const CDeterministicMNList& tip_mn_list, bool useVotingKey, OperatorKeyRules key_rules,
+                 CDeterministicMNManager* pq_keys = nullptr) const;
     /**
      * Validation for a vote whose parent object is unknown, so the exact key
      * requirement cannot be derived yet. Only a funding vote can ever be
@@ -185,7 +194,8 @@ public:
      * key for every object type, and a funding vote on a non-proposal will be
      * re-checked against the operator-key requirement when its parent arrives.
      */
-    bool IsValidForUnknownParent(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager* pq_keys = nullptr) const;
+    bool IsValidForUnknownParent(const CDeterministicMNList& tip_mn_list, OperatorKeyRules key_rules,
+                                 CDeterministicMNManager* pq_keys = nullptr) const;
     /** Whether the masternode of this vote has a lattice key that this node does not have (its
      *  chainstate came from a snapshot and the block with the key is not read yet). Such a vote
      *  cannot be judged here: it is dropped, and whoever sent it did nothing wrong. */
@@ -242,8 +252,10 @@ public:
                 s >> LIMITED_VECTOR(vchSig, BLS_SIG_SIZE);
             }
             const bool lattice_size{params.lattice &&
-                                    (vchSig.size() == LATTICE_VOTING_SIG_SIZE || vchSig.size() == LATTICE_OPERATOR_SIG_SIZE)};
-            if (vchSig.size() != COMPACT_SIG_SIZE && vchSig.size() != BLS_SIG_SIZE && !lattice_size) {
+                                    (vchSig.size() == LATTICE_VOTING_SIG_SIZE || vchSig.size() == LATTICE_OPERATOR_SIG_SIZE ||
+                                     (bls24::Enabled() && vchSig.size() == LATTICE_BLS24_OPERATOR_SIG_SIZE))};
+            if (vchSig.size() != COMPACT_SIG_SIZE && vchSig.size() != BLS_SIG_SIZE &&
+                !(bls24::Enabled() && vchSig.size() == BLS24_SIG_SIZE) && !lattice_size) {
                 throw std::ios_base::failure("bad governance vote signature size");
             }
         } else {

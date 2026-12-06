@@ -1335,7 +1335,8 @@ class CProRegTx:
 
 class CCbTx:
     __slots__ = ("nVersion", "nHeight", "merkleRootMNList", "merkleRootQuorums", "bestCLHeightDiff", "bestCLSignature", "assetLockedAmount",
-                 "merkleRootAssetUnlocks", "blockSizeControl", "blockSizeBuffer", "blockSizeCounted")
+                 "merkleRootAssetUnlocks", "blockSizeControl", "blockSizeBuffer", "blockSizeCounted",
+                 "has_block_size_fields", "clsig_scheme_tail", "bls24SwitchHeight")
 
     def __init__(self, version=None, height=None, merkleRootMNList=None, merkleRootQuorums=None, bestCLHeightDiff=None, bestCLSignature=None, assetLockedAmount=None):
         self.set_null()
@@ -1366,6 +1367,9 @@ class CCbTx:
         self.blockSizeControl = 0
         self.blockSizeBuffer = 0
         self.blockSizeCounted = 0
+        self.has_block_size_fields = False
+        self.clsig_scheme_tail = b""
+        self.bls24SwitchHeight = 0
 
     def deserialize(self, f):
         self.nVersion = int.from_bytes(f.read(2), "little")
@@ -1379,10 +1383,32 @@ class CCbTx:
                 self.assetLockedAmount = int.from_bytes(f.read(8), "little", signed=True)
                 if self.nVersion >= 4:
                     self.merkleRootAssetUnlocks = deser_uint256(f)
-                    if self.nVersion >= 5:
-                        self.blockSizeControl = int.from_bytes(f.read(8), "little")
-                        self.blockSizeBuffer = int.from_bytes(f.read(8), "little")
-                        self.blockSizeCounted = int.from_bytes(f.read(4), "little")
+                    if self.nVersion == 5:
+                        self.read_block_size_fields(f)
+                    elif self.nVersion >= 6:
+                        # Version 6 has the fields of version 5 where pqai can activate: the
+                        # lengths of what follows tell (BLS24_CL_TAIL_SIZES)
+                        rest = f.read()
+                        self.has_block_size_fields = len(rest) not in self.BLS24_CL_TAIL_SIZES
+                        if self.has_block_size_fields:
+                            self.read_block_size_fields(BytesIO(rest[:20]))
+                            rest = rest[20:]
+                        assert len(rest) in self.BLS24_CL_TAIL_SIZES, rest.hex()
+                        self.clsig_scheme_tail = rest
+                        self.bls24SwitchHeight = int.from_bytes(rest[-4:], "little")
+
+    # Scheme, proof length and switch height, with no proof or with one of 64 bytes
+    BLS24_CL_TAIL_SIZES = (1 + 1 + 4, 1 + 1 + 64 + 4)
+
+    def read_block_size_fields(self, f):
+        self.blockSizeControl = int.from_bytes(f.read(8), "little")
+        self.blockSizeBuffer = int.from_bytes(f.read(8), "little")
+        self.blockSizeCounted = int.from_bytes(f.read(4), "little")
+
+    @property
+    def carries_block_size_state(self):
+        """Whether the payload holds a block-size state: version 5, or version 6 under the adaptive rules"""
+        return self.nVersion == 5 or (self.nVersion >= 6 and self.has_block_size_fields and self.blockSizeControl != 0)
 
     def serialize(self):
         r = b""
@@ -1397,10 +1423,12 @@ class CCbTx:
                 r += self.assetLockedAmount.to_bytes(8, "little", signed=True)
                 if self.nVersion >= 4:
                     r += ser_uint256(self.merkleRootAssetUnlocks)
-                    if self.nVersion >= 5:
+                    if self.nVersion == 5 or (self.nVersion >= 6 and self.has_block_size_fields):
                         r += self.blockSizeControl.to_bytes(8, "little")
                         r += self.blockSizeBuffer.to_bytes(8, "little")
                         r += self.blockSizeCounted.to_bytes(4, "little")
+                    if self.nVersion >= 6:
+                        r += self.clsig_scheme_tail
         return r
 
     def __repr__(self):
@@ -1437,7 +1465,7 @@ class CAssetLockTx:
 
 
 class CAssetUnlockTx:
-    __slots__ = ("version", "index", "fee", "requestedHeight", "quorumHash", "quorumSig")
+    __slots__ = ("version", "index", "fee", "requestedHeight", "quorumHash", "quorumSig", "scheme")
 
     def __init__(self, version=None, index=None, fee=None, requestedHeight=None, quorumHash = 0, quorumSig = None):
         self.set_null()
@@ -1461,6 +1489,7 @@ class CAssetUnlockTx:
         self.requestedHeight = 0
         self.quorumHash = 0
         self.quorumSig = b'\x00' * 96
+        self.scheme = 1  # BLS24-509, the one scheme of version 3
 
     def deserialize(self, f):
         self.version = int.from_bytes(f.read(1), "little")
@@ -1468,7 +1497,12 @@ class CAssetUnlockTx:
         self.fee = int.from_bytes(f.read(4), "little")
         self.requestedHeight = int.from_bytes(f.read(4), "little")
         self.quorumHash = deser_uint256(f)
-        self.quorumSig = f.read(96)
+        if self.version >= 3:
+            # the scheme of the quorum and its signature as a byte string, which may be empty
+            self.scheme = int.from_bytes(f.read(1), "little")
+            self.quorumSig = deser_string(f)
+        else:
+            self.quorumSig = f.read(96)
 
     def serialize(self):
         r = b""
@@ -1477,7 +1511,11 @@ class CAssetUnlockTx:
         r += self.fee.to_bytes(4, "little")
         r += self.requestedHeight.to_bytes(4, "little")
         r += ser_uint256(self.quorumHash)
-        r += self.quorumSig
+        if self.version >= 3:
+            r += self.scheme.to_bytes(1, "little")
+            r += ser_string(bytes(self.quorumSig))
+        else:
+            r += self.quorumSig
         return r
 
     def __repr__(self):
@@ -1509,7 +1547,8 @@ class CMnEhf:
         self.version = int.from_bytes(f.read(1), "little")
         self.versionBit = int.from_bytes(f.read(1), "little")
         self.quorumHash = deser_uint256(f)
-        self.quorumSig = f.read(96)
+        # version 2 is signed by a quorum on BLS24-509
+        self.quorumSig = f.read(64 if self.version >= 2 else 96)
 
     def serialize(self):
         r = b""
@@ -1597,21 +1636,23 @@ class CFinalCommitment:
         self.nVersion = int.from_bytes(f.read(2), "little")
         self.llmqType = int.from_bytes(f.read(1), "little")
         self.quorumHash = deser_uint256(f)
-        if self.nVersion == 2 or self.nVersion == 4:
+        if self.nVersion in (2, 4, 6):
             self.quorumIndex = int.from_bytes(f.read(2), "little")
         self.signers = deser_dyn_bitset(f, False)
         self.validMembers = deser_dyn_bitset(f, False)
-        self.quorumPublicKey = f.read(48)
+        # versions 5 and 6 are of a quorum on BLS24-509: a 256-byte key and 64-byte signatures
+        pubkey_size, sig_size = (256, 64) if self.nVersion in (5, 6) else (48, 96)
+        self.quorumPublicKey = f.read(pubkey_size)
         self.quorumVvecHash = deser_uint256(f)
-        self.quorumSig = f.read(96)
-        self.membersSig = f.read(96)
+        self.quorumSig = f.read(sig_size)
+        self.membersSig = f.read(sig_size)
 
     def serialize(self):
         r = b""
         r += self.nVersion.to_bytes(2, "little")
         r += self.llmqType.to_bytes(1, "little")
         r += ser_uint256(self.quorumHash)
-        if self.nVersion == 2 or self.nVersion == 4:
+        if self.nVersion in (2, 4, 6):
             r += self.quorumIndex.to_bytes(2, "little")
         r += ser_dyn_bitset(self.signers, False)
         r += ser_dyn_bitset(self.validMembers, False)
@@ -2605,7 +2646,13 @@ class msg_mnlistdiff:
             self.newQuorums.append(qc)
         self.quorumsCLSigs = {}
         for _ in range(deser_compact_size(f)):
-            signature = f.read(96)
+            if self.nVersion >= 2:
+                # a scheme id (0: BLS12-381, 1: BLS24-509) and the signature as a byte string
+                scheme = int.from_bytes(f.read(1), "little")
+                signature = deser_string(f)
+                assert len(signature) == (64 if scheme == 1 else 96)
+            else:
+                signature = f.read(96)
             idx_set = set()
             for _ in range(deser_compact_size(f)):
                 set_element = int.from_bytes(f.read(2), "little")
@@ -2641,6 +2688,35 @@ class msg_clsig:
         return "msg_clsig(height=%d, blockHash=%064x)" % (self.height, self.blockHash)
 
 
+class msg_clsigbls24:
+    """A ChainLock that names its scheme: 1 is BLS24-509, with a 64-byte signature as its proof."""
+    __slots__ = ("height", "blockHash", "scheme", "sig",)
+    msgtype = b"clsigbls24"
+
+    def __init__(self, height=0, blockHash=0, sig=b'\x00' * 64, scheme=1):
+        self.height = height
+        self.blockHash = blockHash
+        self.scheme = scheme
+        self.sig = sig
+
+    def deserialize(self, f):
+        self.height = int.from_bytes(f.read(4), "little", signed=True)
+        self.blockHash = deser_uint256(f)
+        self.scheme = int.from_bytes(f.read(1), "little")
+        self.sig = deser_string(f)
+
+    def serialize(self):
+        r = b""
+        r += self.height.to_bytes(4, "little", signed=True)
+        r += ser_uint256(self.blockHash)
+        r += self.scheme.to_bytes(1, "little")
+        r += ser_string(self.sig)
+        return r
+
+    def __repr__(self):
+        return "msg_clsigbls24(height=%d, blockHash=%064x, scheme=%d)" % (self.height, self.blockHash, self.scheme)
+
+
 class msg_isdlock:
     __slots__ = ("nVersion", "inputs", "txid", "cycleHash", "sig")
     msgtype = b"isdlock"
@@ -2657,7 +2733,8 @@ class msg_isdlock:
         self.inputs = deser_vector(f, COutPoint)
         self.txid = deser_uint256(f)
         self.cycleHash = deser_uint256(f)
-        self.sig = f.read(96)
+        # version 2 is signed by a quorum on BLS24-509
+        self.sig = f.read(64 if self.nVersion == 2 else 96)
 
     def serialize(self):
         r = b""

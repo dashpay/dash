@@ -65,6 +65,52 @@ bool IsQuorumReplaced(const Consensus::LLMQParams& llmq_params, const QuorumPosi
 
 std::vector<Consensus::LLMQType> GetEnabledQuorumTypes(const ChainstateManager& chainman,
                                                        gsl::not_null<const CBlockIndex*> pindex);
+
+/** How far pqai2 has come for the block after pindexPrev. */
+struct Bls24State {
+    //! The deployment is active: quorums on BLS24-509 run their DKGs and operators register keys
+    bool enabled{false};
+    //! It has been active for the switch delay: those quorums sign, and BLS12-381 is not relied on
+    bool signing{false};
+};
+Bls24State GetBls24State(const ChainstateManager& chainman, const CBlockIndex* pindexPrev);
+//! Whether the members that a mined commitment of a type leaves out of its valid members are PoSe-penalised, in a
+//! block at this height. One curve penalises at a time. A commitment of BLS12-381 does until the quorums on
+//! BLS24-509 sign, and not after: who can forge that curve can make a commitment name any member as failed. A
+//! commitment of BLS24-509 does from that same block, the switch that the block's own chain decided, where the
+//! type says so itself or the network does from a height (Consensus::Params::Bls24CommitmentPenalises), and
+//! never before it: until the switch the DKGs of both curves run side by side, and a member that misses one round
+//! would be penalised by each.
+[[nodiscard]] inline bool CommitmentPenalisesMembers(const Consensus::Params& consensus,
+                                                     const Consensus::LLMQParams& params, bool bls24_signing, int height,
+                                                     int switch_height)
+{
+    return params.bls24 ? bls24_signing && consensus.Bls24CommitmentPenalises(params, height, switch_height)
+                        : !bls24_signing;
+}
+//! The height from which the deployment is active, which it has to be for the block after pindexPrev
+int GetBls24ActiveSince(const ChainstateManager& chainman, const CBlockIndex* pindexPrev);
+//! Whether Platform's withdrawals can pass to a quorum on BLS24-509 with the block after
+//! pindexPrev: their payload for it is one of the v24 deployment
+bool CanSwitchPlatformToBls24(const ChainstateManager& chainman, const CBlockIndex* pindexPrev);
+//! ChainstateManager::Bls24SwitchHeight and RecordBls24Decision, for code that does not see the class
+int GetBls24SwitchHeight(const ChainstateManager& chainman, const CBlockIndex* known);
+[[nodiscard]] bool RecordBls24Decision(const ChainstateManager& chainman, const CBlockIndex& index, int switch_height);
+
+/** The quorum type whose ChainLock locks a block at the given height: the type that signs when
+ *  that block is the tip, so the one on BLS24-509 from the block before the height from which
+ *  those quorums sign. `known` is a block of the chain in question, at or past the height or not. */
+Consensus::LLMQType GetChainLockQuorumType(const ChainstateManager& chainman, const CBlockIndex* known, int height);
+
+//! Consensus::Params::InstantSendSigningType for the block after the tip, on the switch the tip's chain decided
+Consensus::LLMQType GetInstantSendType(const ChainstateManager& chainman, const CBlockIndex* tip);
+//! Consensus::Params::TakesInstantSendLock for a node at this tip
+bool TakesInstantSendLock(const ChainstateManager& chainman, const CBlockIndex* tip, bool bls24_lock);
+
+/** The quorum type that has a role in the block after pindexPrev. */
+Consensus::LLMQType GetChainLocksType(const ChainstateManager& chainman, const CBlockIndex* pindexPrev);
+Consensus::LLMQType GetPlatformType(const ChainstateManager& chainman, const CBlockIndex* pindexPrev);
+Consensus::LLMQType GetMnhfType(const ChainstateManager& chainman, const CBlockIndex* pindexPrev);
 std::vector<std::reference_wrapper<const Consensus::LLMQParams>> GetEnabledQuorumParams(
     const ChainstateManager& chainman, gsl::not_null<const CBlockIndex*> pindex);
 
@@ -87,6 +133,23 @@ uint256 GetQuorumModifierForWorkBlock(const Consensus::LLMQParams& llmq_params, 
  *  gives from its coinbase ChainLock. */
 uint256 GetWorkBlockModifier(const Consensus::LLMQParams& llmq_params, const CBlock& block, const CBlockIndex& work_index);
 
+/** The members' signature of a final commitment: one signature of the commitment's hash for all its signers.
+ *
+ *  Of a quorum on BLS12-381 it is the aggregate with factors (CBLSSignature::AggregateSecure): an operator key
+ *  of that curve is registered without a proof that its owner has the secret, and the factors keep a key that
+ *  was chosen to cancel others from doing so.
+ *
+ *  Of a quorum on BLS24-509 it is the sum of the signers' signatures, verified against the sum of their
+ *  operator keys with one check whatever their number (CBLSSignature::VerifyAggregatedOfPossessedKeys). That
+ *  is sound because every operator key of the curve entered the masternode list with a proof of possession
+ *  that names the masternode and the chain (role 4 of a key entry, in a ProUpPqTx or a ProRegTx). */
+[[nodiscard]] CBLSSignature AggregateMembersSig(Span<CBLSSignature> sigs, Span<CBLSPublicKey> pks,
+                                                const uint256& commitment_hash, BLSScheme scheme);
+[[nodiscard]] bool VerifyMembersSig(const CBLSSignature& sig, Span<CBLSPublicKey> pks, const uint256& commitment_hash,
+                                    BLSScheme scheme);
+
+//! A signature of a final commitment for the queue of checks: the quorum's under one key, or the members' under
+//! the keys of its signers (VerifyMembersSig)
 struct BlsCheck {
     CBLSSignature m_sig;
     std::vector<CBLSPublicKey> m_pubkeys;

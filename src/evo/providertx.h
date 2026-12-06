@@ -316,6 +316,9 @@ public:
     CScript scriptOperatorPayout;
     uint256 inputsHash; // replay protection
     CBLSSignature sig;
+    //! The operator's signature when it signs with its key on BLS24-509, in place of sig
+    bool fSigBls24{false};
+    CBLSLazySignature sigBls24;
     //! Signature of the operator's lattice key, required next to `sig` once the masternode
     //! has one (DEPLOYMENT_PQAI); absent from the encoding otherwise
     pqmn::CAuth pqAuth;
@@ -351,8 +354,26 @@ public:
             }
         }
         if (!std::is_same_v<Stream, SigHashWriter>) {
-            READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            // The size of the signature says which key signed: the operator key on BLS24-509 of a
+            // masternode that registered one, which is then operated with that key alone. The
+            // operator's lattice authorisation may follow it.
+            SER_READ(obj, obj.fSigBls24 = BLSTailIsBls24(s, pqmn::AuthSerSizes(pqmn::Role::OPERATOR)));
+            if (obj.fSigBls24) {
+                READWRITE(BLSEncoded(const_cast<CBLSLazySignature&>(obj.sigBls24), BLSScheme::Bls24));
+            } else {
+                READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            }
             pqmn::SerTrailingSection(s, obj.pqAuth, ser_action, [](const pqmn::CAuth& v) { return v.IsNull(); });
+        }
+    }
+
+    void SetOperatorSig(const CBLSSignature& signature)
+    {
+        fSigBls24 = signature.IsBls24();
+        if (fSigBls24) {
+            sigBls24.Set(signature);
+        } else {
+            sig = signature;
         }
     }
 
@@ -457,6 +478,9 @@ public:
     uint16_t nReason{REASON_NOT_SPECIFIED};
     uint256 inputsHash; // replay protection
     CBLSSignature sig;
+    //! The operator's signature when it signs with its key on BLS24-509, in place of sig
+    bool fSigBls24{false};
+    CBLSLazySignature sigBls24;
     //! Signature of the operator's lattice key, required next to `sig` once the masternode
     //! has one (DEPLOYMENT_PQAI); absent from the encoding otherwise
     pqmn::CAuth pqAuth;
@@ -477,8 +501,26 @@ public:
                 obj.inputsHash
         );
         if (!std::is_same_v<Stream, SigHashWriter>) {
-            READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            // The size of the signature says which key signed: the operator key on BLS24-509 of a
+            // masternode that registered one, which is then operated with that key alone. The
+            // operator's lattice authorisation may follow it.
+            SER_READ(obj, obj.fSigBls24 = BLSTailIsBls24(s, pqmn::AuthSerSizes(pqmn::Role::OPERATOR)));
+            if (obj.fSigBls24) {
+                READWRITE(BLSEncoded(const_cast<CBLSLazySignature&>(obj.sigBls24), BLSScheme::Bls24));
+            } else {
+                READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            }
             pqmn::SerTrailingSection(s, obj.pqAuth, ser_action, [](const pqmn::CAuth& v) { return v.IsNull(); });
+        }
+    }
+
+    void SetOperatorSig(const CBLSSignature& signature)
+    {
+        fSigBls24 = signature.IsBls24();
+        if (fSigBls24) {
+            sigBls24.Set(signature);
+        } else {
+            sig = signature;
         }
     }
 

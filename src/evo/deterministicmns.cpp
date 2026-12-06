@@ -1003,6 +1003,7 @@ bool CDeterministicMNManager::LockEndedInForce(const COutPoint& collateral, gsl:
         return ancestor != nullptr && ancestor->GetBlockHash() == end.second;
     });
 }
+void CDeterministicMNManager::ResetAllPlatformBans(int height) { m_mn_metaman.ResetAllPlatformBans(height); }
 
 void CDeterministicMNManager::ResetPlatformBans(const CBlock& block, const CBlockIndex& index)
 {

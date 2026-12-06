@@ -246,6 +246,25 @@ public:
     };
 
     /**
+     * Startup parameters of the quorums on BLS24-509, for the chains that can turn them on.
+     */
+    //! Regtest only, for tests that cannot run without them (no Platform or InstantSend quorum of the curve, the
+    //! share of keys, the PoSe height of a type): every other network has the values of its own parameters
+    struct Bls24Options {
+        //! -testactivationheight=pqai2@<height>: active from that height, with no signal
+        std::optional<int> pqai2_activation_height{};
+        //! Share of the valid masternodes, in percent, that must hold a key on BLS24-509
+        std::optional<int> min_key_percent{};
+        //! Names of the BLS24-509 quorums that take over InstantSend and Platform, or "none" to leave the role
+        //! with its BLS12-381 quorum
+        std::optional<std::string> llmq_dip0024_instantsend{};
+        std::optional<std::string> llmq_platform{};
+        //! "<quorum name>:<height>" for each quorum type on BLS24-509 whose mined commitments penalise
+        //! the members they leave out from that height, or not at all if the height is negative
+        std::vector<std::string> dkg_pose{};
+    };
+
+    /**
      * DevNetOptions holds configurations for creating a devnet CChainParams.
      */
     struct DevNetOptions {
@@ -280,6 +299,9 @@ public:
         //! Name of the LLMQ to use for InstantSend (DIP0024)
         std::optional<std::string> llmq_dip0024_instantsend{};
         std::optional<AdaptiveBlockSizeOptions> adaptive_blocksize{};
+        Bls24Options bls24{};
+        //! A checkpoint above the genesis block, for the rules that read the last checkpoint of a release
+        std::optional<std::pair<int, uint256>> checkpoint{};
         //! Extra exact snapshot authorizations, keyed by base height
         std::vector<std::pair<int, AssumeutxoData>> assumeutxo_data{};
     };
@@ -335,6 +357,8 @@ protected:
     int nCreditPoolPeriodBlocks;
 
     void AddLLMQ(Consensus::LLMQType llmqType);
+    //! Applies the test parameters of regtest
+    void ApplyBls24Options(const Bls24Options& opts);
 };
 
 #endif // BITCOIN_KERNEL_CHAINPARAMS_H

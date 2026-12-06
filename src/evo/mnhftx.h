@@ -47,12 +47,6 @@ public:
 
     MNHFTx() = default;
 
-    SERIALIZE_METHODS(MNHFTx, obj)
-    {
-        READWRITE(obj.versionBit, obj.quorumHash);
-        READWRITE(obj.sig);
-    }
-
     std::string ToString() const;
 
     [[nodiscard]] static RPCResult GetJsonHelp(const std::string& key, bool optional);
@@ -64,6 +58,9 @@ class MNHFTxPayload
 public:
     static constexpr auto SPECIALTX_TYPE = TRANSACTION_MNHF_SIGNAL;
     static constexpr uint16_t CURRENT_VERSION = 1;
+    //! The signal is signed by a quorum on BLS24-509 and its signature is 64 bytes long. This is
+    //! the version of every signal once the quorums on BLS24-509 sign.
+    static constexpr uint16_t BLS24_VERSION = 2;
 
     uint8_t nVersion{CURRENT_VERSION};
     MNHFTx signal;
@@ -85,9 +82,17 @@ public:
      */
     bool IsTriviallyValid(TxValidationState& state) const;
 
+    [[nodiscard]] BLSScheme GetBLSScheme() const
+    {
+        // On a network without BLS24-509 a version above the first is read as it always was
+        return bls24::Enabled() && nVersion >= BLS24_VERSION ? BLSScheme::Bls24 : BLSScheme::Basic;
+    }
+
     SERIALIZE_METHODS(MNHFTxPayload, obj)
     {
-        READWRITE(obj.nVersion, obj.signal);
+        READWRITE(obj.nVersion, obj.signal.versionBit, obj.signal.quorumHash);
+        // In a statement of its own: the scheme is that of the version read above
+        READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.signal.sig), obj.GetBLSScheme()));
     }
 
     std::string ToString() const;
@@ -193,11 +198,15 @@ private:
 
 std::optional<uint8_t> extractEHFSignal(const CTransaction& tx);
 //! With recent_quorum_only (DEPLOYMENT_PQAI active after pindexPrev) the signal's quorum must be one of the
-//! keepOldConnections newest quorums of llmqTypeMnhf mined at or below pindexPrev
+//! keepOldConnections newest quorums mined at or below pindexPrev of the type that signs the block's signals.
+//! bls24_signing says whether the quorums on BLS24-509 sign in the block the signal is checked for,
+//! which decides the quorum type that must have signed it and with it the version of the payload.
 bool CheckMNHFTx(const node::BlockManager& blockman, const llmq::CQuorumManager& qman, const CTransaction& tx,
-                 const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state);
+                 const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state,
+                 bool bls24_signing = false);
 bool CheckMNHFTx(const node::BlockManager& blockman, const llmq::CQuorumManager& qman, const CChain& chain,
-                 const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state)
+                 const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state,
+                 bool bls24_signing = false)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
 #endif // BITCOIN_EVO_MNHFTX_H

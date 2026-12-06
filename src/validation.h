@@ -832,6 +832,15 @@ private:
         DisconnectedBlockTransactions& disconnectpool,
         bool fAddToMempool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
 
+    /** Removes from the mempool what a rule of pqai2 no longer admits for the
+     *  block after `tip`: EHF signals and asset unlocks of the other curve than the one that
+     *  signs for their role, and with `operator_txs` the transactions of an operator and about
+     *  its keys, checked without their signatures. Those rules change with the chain (the
+     *  switch, a reorganisation across it) and not with another transaction, so no conflict
+     *  between transactions removes what they make invalid; left alone it is never mined and
+     *  keeps its place in the mempool. */
+    void RemoveStaleBls24Txs(const CBlockIndex& tip, bool operator_txs) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
+
     /** Check warning conditions and do some notifications on new chain tip set. */
     void UpdateTip(const CBlockIndex* pindexNew)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -1228,6 +1237,45 @@ public:
     //! The size limit of the next block of the active chain, for those who scale by it without
     //! holding cs_main. MAX_DIP0001_BLOCK_SIZE until the adaptive block size rules are in force.
     std::atomic<uint64_t> m_next_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
+    //! Dash: the blocks that decided the switch to the quorums on BLS24-509 and the heights
+    //! they decided, one per chain this node has followed across its decision. Kept in the
+    //! block tree database as well. A block's coinbase is the authority; this is where it is
+    //! looked up without reading a block.
+    class Bls24Decisions
+    {
+        mutable Mutex m_mutex;
+        std::vector<std::pair<const CBlockIndex*, int>> m_decisions GUARDED_BY(m_mutex);
+
+    public:
+        //! The height decided by the block of them that `known` is built on or is, 0 if none
+        int SwitchHeight(const CBlockIndex& known) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+        {
+            LOCK(m_mutex);
+            for (const auto& [decision, switch_height] : m_decisions) {
+                if (known.GetAncestor(decision->nHeight) == decision) return switch_height;
+            }
+            return 0;
+        }
+        bool Has(const CBlockIndex* decision) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+        {
+            LOCK(m_mutex);
+            return std::ranges::any_of(m_decisions, [&](const auto& known) { return known.first == decision; });
+        }
+        //! False if the block was known as one already
+        bool Add(const CBlockIndex* decision, int switch_height) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+        {
+            LOCK(m_mutex);
+            if (std::ranges::any_of(m_decisions, [&](const auto& known) { return known.first == decision; })) return false;
+            m_decisions.emplace_back(decision, switch_height);
+            return true;
+        }
+    };
+    mutable Bls24Decisions m_bls24_decisions;
+    mutable std::atomic<bool> m_bls24_signing_at_tip{false};
+    mutable std::atomic<bool> m_bls24_active_at_tip{false};
+    //! False if a record is there and cannot be read. That is a fault of this node's disk and
+    //! not an answer: read as "no switch", it would make the node refuse the chain.
+    [[nodiscard]] bool LoadBls24Decisions() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     VersionBitsCache& VersionBitsCacheFor(const CBlockIndex* pindexPrev) const
     {
@@ -1354,6 +1402,40 @@ public:
     //! Check to see if caches are out of balance and if so, call
     //! ResizeCoinsCaches() as needed.
     void MaybeRebalanceCaches() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+    //! Whether the quorums on BLS24-509 sign in the block after pindexPrev: the chain of
+    //! pindexPrev has decided the switch and the block is at or above the height it decided.
+    //! Before that they exist but have no role.
+    bool IsBls24SigningActive(const CBlockIndex* pindexPrev) const;
+    //! Which of an operator's keys signs in the block after the active chain's tip (whether pqai2 is active for it,
+    //! and whether the quorums on BLS24-509 sign), as of the last change of the tip: for code that checks or makes
+    //! what an operator signs (CDeterministicMNState::OperatorSigningKey) and does not hold cs_main
+    [[nodiscard]] OperatorKeyRules OperatorKeyRulesAtTip() const
+    {
+        return {.bls24_active = m_bls24_active_at_tip.load(), .bls24_signing = m_bls24_signing_at_tip.load()};
+    }
+    void NoteBls24SigningAtTip(const CBlockIndex* tip) const;
+    //! The same for a block at the given height on the chain of `known`, which may be an ancestor of
+    //! that block or a descendant. A chain decides the switch nBls24SwitchWindow blocks ahead, so
+    //! the answer is exact for a height up to that many blocks above `known`.
+    bool IsBls24SigningActiveAtHeight(const CBlockIndex* known, int height) const;
+    //! The switch height that the chain of `known` has decided at or below `known`, 0 if it has
+    //! not. Known for every chain whose deciding block this node has connected or holds a
+    //! snapshot above.
+    int Bls24SwitchHeight(const CBlockIndex* known) const;
+    //! The same as InstantSend sees it: 0 too on a network where InstantSend has no quorums on
+    //! BLS24-509 (llmq::GetInstantSendType, llmq::TakesInstantSendLock).
+    int InstantSendSwitchHeight(const CBlockIndex* known) const;
+    //! Remembers that the coinbase of a block names a switch height, if the block is the one
+    //! that decided it: every block built on it has that switch height.
+    //! Both are false only if the record could not be written, which is a fault of this node
+    [[nodiscard]] bool RecordBls24Decision(const CBlockIndex& index, int switch_height) const;
+    [[nodiscard]] bool RecordBls24Decision(const CBlockIndex& index, const CBlock& block) const;
+    /** Whether the switch height that the coinbase of the chainstate's tip names is the one the
+     *  records give for it. A node that has lost a record would take the chain for one that has
+     *  not decided and refuse its next block. False with what to tell the operator. */
+    [[nodiscard]] bool CheckBls24Decisions(const Chainstate& chainstate, bilingual_str& error) const
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     //! pindexPrev may be nullptr -- genesis has no parent, and a block index with no parent can
     //! never be a valid quorum base -- in which case no LLMQ type is enabled and this returns

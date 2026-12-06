@@ -8,6 +8,7 @@
 #include <bls/bls.h>
 #include <gsl/pointers.h>
 #include <serialize.h>
+#include <streams.h>
 #include <sync.h>
 #include <uint256.h>
 
@@ -38,10 +39,57 @@ public:
     [[nodiscard]] bool IsNull() const { return nHeight == -1 && blockHash == uint256(); }
     [[nodiscard]] std::string ToString() const;
 
-    SERIALIZE_METHODS(ChainLockSig, obj)
+    //! What signed a ChainLock, as named on the wire and in RPC next to the proof
+    static constexpr uint8_t SCHEME_BLS12_381{0};
+    static constexpr uint8_t SCHEME_BLS24_509{1};
+    [[nodiscard]] uint8_t GetScheme() const { return sig.IsBls24() ? SCHEME_BLS24_509 : SCHEME_BLS12_381; }
+
+    //! Whether a node of a network with quorums on BLS24-509 leaves this ChainLock aside: one of BLS12-381 for a
+    //! height at or below the last checkpoint of the release. There the chain is given by the release, and such a
+    //! ChainLock is one that a forger of that curve can make for a block of another chain.
+    [[nodiscard]] bool IsSupersededByCheckpoint(int checkpoint_height) const
     {
-        READWRITE(obj.nHeight, obj.blockHash, obj.sig);
+        return !sig.IsBls24() && nHeight <= checkpoint_height;
     }
+
+    /**
+     * A ChainLock of BLS12-381 is written as it always was: height, block hash and the 96 bytes of
+     * the signature, which is what the "clsig" message carries. One of another scheme is written
+     * with the scheme named: height, block hash, a scheme id and the proof as a byte string, which
+     * is what the "clsigbls24" message carries. The hash of a ChainLock is over what is written.
+     */
+    template <typename Stream>
+    void Serialize(Stream& s) const
+    {
+        s << nHeight << blockHash;
+        if (sig.IsBls24()) {
+            s << SCHEME_BLS24_509 << sig.ToByteVector();
+        } else {
+            s << sig;
+        }
+    }
+    //! Reads the form of BLS12-381
+    template <typename Stream>
+    void Unserialize(Stream& s)
+    {
+        s >> nHeight >> blockHash >> sig;
+    }
+    //! Reads the form that names its scheme. Fails on a scheme or a proof that is not known here.
+    template <typename Stream>
+    void UnserializeWithScheme(Stream& s)
+    {
+        uint8_t scheme;
+        std::vector<uint8_t> proof;
+        s >> nHeight >> blockHash >> scheme >> LIMITED_VECTOR(proof, MAX_PROOF_SIZE);
+        if (scheme != SCHEME_BLS24_509 || proof.size() != CBLSSignature::SizeFor(BLSScheme::Bls24)) {
+            throw std::ios_base::failure("unknown ChainLock scheme or proof size");
+        }
+        SpanReader reader{proof};
+        sig.Unserialize(reader, BLSScheme::Bls24);
+        if (!sig.IsValid()) throw std::ios_base::failure("invalid ChainLock proof");
+    }
+    //! No scheme known here has a proof longer than a signature of BLS12-381
+    static constexpr size_t MAX_PROOF_SIZE{96};
 };
 
 class Chainlocks

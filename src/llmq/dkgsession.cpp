@@ -12,6 +12,7 @@
 #include <llmq/dkgsessionmgr.h>
 #include <llmq/utils.h>
 #include <masternode/meta.h>
+#include <util/check.h>
 #include <util/helpers.h>
 #include <util/std23.h>
 
@@ -54,9 +55,12 @@ double GetSimulatedErrorRate(DKGError::type type)
 
 bool CDKGSession::ShouldSimulateError(DKGError::type type) const
 {
-    // Simulated errors act on LLMQ_TEST only, except the one that makes a member omit its commitments in every DKG.
-    const bool allowed{type == DKGError::type::COMMIT_OMIT_ALL_TYPES ? m_chainman.GetParams().IsMockableChain()
-                                                                     : params.type == Consensus::LLMQType::LLMQ_TEST};
+    // Simulated errors act on LLMQ_TEST and on the type of its shape on BLS24-509 only, except the one that makes a
+    // member omit its commitments in every DKG.
+    const bool allowed{type == DKGError::type::COMMIT_OMIT_ALL_TYPES
+                           ? m_chainman.GetParams().IsMockableChain()
+                           : params.type == Consensus::LLMQType::LLMQ_TEST ||
+                                 params.type == Consensus::LLMQType::LLMQ_TEST_BLS24};
     if (!allowed) {
         return false;
     }
@@ -157,6 +161,71 @@ bool CDKGSession::Init(const uint256& _myProTxHash, int _quorumIndex)
 }
 
 // only performs cheap verifications, but not the signature of the message. this is checked with batched verification
+uint256 CDKGSession::ContributionSignHash(Span<const std::byte> raw, size_t sig_size)
+{
+    // CDKGContribution::GetSignHash() without the message: its bytes with the signature blanked
+    HashWriter hw{};
+    hw.write(raw.first(raw.size() - sig_size));
+    const std::vector<std::byte> no_signature(sig_size);
+    hw.write(no_signature);
+    return hw.GetHash();
+}
+
+bool CDKGSession::PreAuthenticateContribution(Span<const std::byte> raw, bool& retBan) const
+{
+    CDKGLogger logger(*this, __func__, __LINE__);
+    retBan = false;
+
+    const size_t key_size{CBLSPublicKey::SizeFor(BLSScheme::Bls24)};
+    const size_t sig_size{CBLSSignature::SizeFor(BLSScheme::Bls24)};
+    const auto threshold{static_cast<size_t>(params.threshold)};
+    // type, quorum, member, then the count of the verification vector
+    const size_t header{1 + 32 + 32};
+    const size_t count_size{GetSizeOfCompactSize(threshold)};
+    if (raw.size() < header + count_size + threshold * key_size + sig_size) {
+        logger.Batch("contribution too short for this quorum");
+        retBan = true;
+        return false;
+    }
+    SpanReader reader{UCharSpanCast(raw)};
+    uint8_t type;
+    uint256 quorum_hash, pro_tx_hash;
+    reader >> type >> quorum_hash >> pro_tx_hash;
+    if (type != std23::to_underlying(params.type)) {
+        retBan = true;
+        return false;
+    }
+    if (quorum_hash != m_quorum_base_block_index->GetBlockHash()) {
+        logger.Batch("contribution for wrong quorum, rejecting");
+        return false;
+    }
+    const auto* member{GetMember(pro_tx_hash)};
+    if (member == nullptr) {
+        logger.Batch("contributor not a member of this quorum, rejecting contribution");
+        retBan = true;
+        return false;
+    }
+    if (ReadCompactSize(reader) != threshold) {
+        logger.Batch("invalid verification vector length");
+        retBan = true;
+        return false;
+    }
+    if (member->contributions.size() >= 2) {
+        logger.Batch("dropping contribution from %s as we already got %d contributions", member->dmn->proTxHash.ToString(),
+                     member->contributions.size());
+        return false;
+    }
+    CBLSSignature sig;
+    sig.SetBytes(UCharSpanCast(raw.last(sig_size)), BLSScheme::Bls24);
+    if (!sig.IsValid() ||
+        !sig.VerifyInsecure(member->dmn->pdmnState->QuorumOperatorKey(/*bls24=*/true), ContributionSignHash(raw, sig_size))) {
+        logger.Batch("contribution without the signature of the member it names");
+        retBan = true;
+        return false;
+    }
+    return true;
+}
+
 bool CDKGSession::PreVerifyMessage(const CDKGContribution& qc, bool& retBan) const
 {
     CDKGLogger logger(*this, __func__, __LINE__);
@@ -312,6 +381,14 @@ bool CDKGSession::PreVerifyMessage(const CDKGComplaint& qc, bool& retBan) const
         return false;
     }
 
+    // (A member that is made to lie for a test takes its own complaint, or the others would never see it.)
+    if (params.bls24 && static_cast<size_t>(std::ranges::count(qc.complainForMembers, true)) > MaxComplaintsOfMember() &&
+        !(qc.proTxHash == myProTxHash && ShouldSimulateError(DKGError::type::COMPLAIN_LIE))) {
+        logger.Batch("complaint about more members than the quorum has above its threshold, rejecting");
+        retBan = true;
+        return false;
+    }
+
     if (member->complaints.size() >= 2) {
         // don't do any further processing if we got more than 1 valid complaints already
         // this is a DoS protection against members sending multiple complaints with valid signatures to us
@@ -459,8 +536,30 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGJustification& qj)
 
     cxxtimer::Timer t1(true);
 
+    // On BLS24-509 a share costs ninety times what it costs on BLS12-381 to check against a verification vector,
+    // and members that complain falsely decide how many there are. So the shares of a justification are checked
+    // in one equation, at the price of one share. If it does not hold, one of them is wrong, whichever: its
+    // sender is bad for that, as it is for a share that fails by itself.
+    if (params.bls24) {
+        std::vector<CBLSId> ids;
+        std::vector<CBLSSecretKey> shares;
+        ids.reserve(qj.contributions.size());
+        shares.reserve(qj.contributions.size());
+        for (const auto& [index, skContribution] : qj.contributions) {
+            ids.emplace_back(Assert(GetMemberAtIndex(index))->id);
+            shares.emplace_back(skContribution);
+        }
+        if (!blsWorker.VerifyRevealedShares(ids, receivedVvecs[member->idx], shares)) {
+            logger.Batch("  %s did send an invalid justification: of its %d shares one or more are wrong",
+                         member->dmn->proTxHash.ToString(), qj.contributions.size());
+            MarkBadMember(member->idx);
+            return inv;
+        }
+    }
+
     std::list<std::future<bool>> futures;
     for (const auto& [index, skContribution] : qj.contributions) {
+        if (params.bls24) break;
         const auto* member2 = GetMemberAtIndex(index);
         assert(member2);
 
@@ -472,7 +571,7 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGJustification& qj)
         const auto* member2 = GetMemberAtIndex(index);
         assert(member2);
 
-        bool result = (resultIt++)->get();
+        bool result = params.bls24 || (resultIt++)->get();
         if (!result) {
             logger.Batch("  %s did send an invalid justification for %s", member->dmn->proTxHash.ToString(), member2->dmn->proTxHash.ToString());
             MarkBadMember(member->idx);

@@ -17,6 +17,7 @@
 #include <instantsend/lock.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signing_shares.h>
+#include <llmq/utils.h>
 #include <logging.h>
 #include <masternode/sync.h>
 #include <pqmn/deployment.h>
@@ -176,7 +177,9 @@ void InstantSendSigner::HandleNewInputLockRecoveredSig(const llmq::CRecoveredSig
         }
     }
 
-    TrySignInstantSendLock(*tx);
+    const Consensus::LLMQType llmqType{
+        llmq::GetInstantSendType(m_chainman, WITH_LOCK(::cs_main, return m_chainman.ActiveTip()))};
+    if (llmqType != Consensus::LLMQType::LLMQ_NONE) TrySignInstantSendLock(*tx, llmqType);
 }
 
 void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactionRef>& retryTxs)
@@ -445,7 +448,9 @@ void InstantSendSigner::HandleNewInstantSendLockRecoveredSig(const llmq::CRecove
     {
         LOCK(cs_creating);
         auto it = creatingInstantSendLocks.find(recoveredSig.getId());
-        if (it == creatingInstantSendLocks.end()) {
+        // A lock that was begun on one curve is made of a signature of that curve alone
+        if (it == creatingInstantSendLocks.end() ||
+            it->second.nVersion != InstantSendLock::VersionFor(recoveredSig.getLlmqType())) {
             return;
         }
 
@@ -572,6 +577,14 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
     // block after we retroactively locked all transactions.
     if (!IsInstantSendMempoolSigningEnabled() && !fRetroactive) return;
 
+    const Consensus::LLMQType llmqType{
+        llmq::GetInstantSendType(m_chainman, WITH_LOCK(::cs_main, return m_chainman.ActiveTip()))};
+    if (llmqType == Consensus::LLMQType::LLMQ_NONE) {
+        LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: no lock is signed in the blocks before the switch to BLS24-509\n",
+                 __func__, tx.GetHash().ToString());
+        return;
+    }
+
     // A mined transaction takes up none of the mempool and is always locked. One whose lock had
     // to wait for its parent's is retried without fRetroactive.
     const bool mined{!m_mempool.exists(tx.GetHash()) && m_isman.IsMinedNonLocked(tx.GetHash())};
@@ -595,13 +608,13 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
         }
     }
 
-    if (!TrySignInputLocks(tx, fRetroactive, params.llmqTypeDIP0024InstantSend, params)) {
+    if (!TrySignInputLocks(tx, fRetroactive, llmqType, params)) {
         return;
     }
 
     // We might have received all input locks before we got the corresponding TX. In this case, we have to sign the
     // islock now instead of waiting for the input locks.
-    TrySignInstantSendLock(tx);
+    TrySignInstantSendLock(tx, llmqType);
 }
 
 bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroactive, Consensus::LLMQType llmqType,
@@ -617,7 +630,7 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
         ids.emplace_back(id);
 
         uint256 otherTxHash;
-        if (m_sigman.GetVoteForId(params.llmqTypeDIP0024InstantSend, id, otherTxHash)) {
+        if (m_sigman.GetVoteForId(llmqType, id, otherTxHash)) {
             if (otherTxHash != tx.GetHash()) {
                 LogPrintf("%s -- txid=%s: input %s is conflicting with previous vote for tx %s\n", __func__,
                           tx.GetHash().ToString(), outpoint.ToStringShort(), otherTxHash.ToString());
@@ -627,10 +640,21 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
         }
 
         // don't even try the actual signing if any input is conflicting
-        if (m_sigman.IsConflicting(params.llmqTypeDIP0024InstantSend, id, tx.GetHash())) {
+        if (m_sigman.IsConflicting(llmqType, id, tx.GetHash())) {
             LogPrintf("%s -- txid=%s: m_sigman.IsConflicting returned true. id=%s\n", __func__, tx.GetHash().ToString(),
                       id.ToString());
             return false;
+        }
+
+        // An input that the quorums of BLS12-381 voted or locked for another transaction is not voted for again
+        // by those of BLS24-509: one lock per input, across the switch
+        if (const Consensus::LLMQType before{params.llmqTypeDIP0024InstantSend}; before != llmqType) {
+            if ((m_sigman.GetVoteForId(before, id, otherTxHash) && otherTxHash != tx.GetHash()) ||
+                m_sigman.IsConflicting(before, id, tx.GetHash())) {
+                LogPrintf("%s -- txid=%s: input %s is conflicting with a vote or lock of the quorum type that signed before\n",
+                          __func__, tx.GetHash().ToString(), outpoint.ToStringShort());
+                return false;
+            }
         }
     }
     if (!fRetroactive && alreadyVotedCount == ids.size()) {
@@ -657,13 +681,12 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
     return true;
 }
 
-void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
+void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx, Consensus::LLMQType llmqType)
 {
     if (IsProviderTx(tx)) return;
 
-    const auto llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
-
     InstantSendLock islock;
+    islock.nVersion = InstantSendLock::VersionFor(llmqType);
     islock.txid = tx.GetHash();
     islock.inputs = GetLockInputs(tx);
 
@@ -696,11 +719,14 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
 
     {
         LOCK(cs_creating);
-        auto e = creatingInstantSendLocks.emplace(id, std::move(islock));
-        if (!e.second) {
-            return;
+        auto [it, inserted] = creatingInstantSendLocks.try_emplace(id, islock);
+        if (!inserted) {
+            if (it->second.nVersion == islock.nVersion) return;
+            // Begun on the curve that signed before the switch, whose quorums sign no more
+            txToCreatingInstantSendLocks.erase(it->second.txid);
+            it->second = std::move(islock);
         }
-        txToCreatingInstantSendLocks.emplace(tx.GetHash(), &e.first->second);
+        txToCreatingInstantSendLocks.insert_or_assign(tx.GetHash(), &it->second);
     }
 
     if (llmq::CRecoveredSig recovered_sig; m_sigman.GetRecoveredSigForId(llmqType, id, recovered_sig)) {

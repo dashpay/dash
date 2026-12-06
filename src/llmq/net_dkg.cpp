@@ -40,13 +40,28 @@ namespace {
 // below the 3 MiB transport cap). Generous slack is added and the result is
 // clamped to a hard ceiling so a future params change can never silently re-open
 // the full transport window.
+namespace {
+//! The sizes of the keys and signatures of a quorum's DKG messages, which are those of its curve
+struct WireSizes {
+    size_t pubkey;
+    size_t sig;
+    size_t seckey;
+};
+
+constexpr WireSizes WireSizesOf(const Consensus::LLMQParams& params)
+{
+    return params.bls24 ? WireSizes{BLS24_PUBKEY_SIZE, BLS24_SIG_SIZE, BLS24_SECKEY_SIZE}                   // 256, 64, 52
+                        : WireSizes{BLS_CURVE_PUBKEY_SIZE, BLS_CURVE_SIG_SIZE, BLS_CURVE_SECKEY_SIZE};      // 48, 96, 32
+}
+} // namespace
+
 size_t MaxDKGMessageSize(std::string_view msg_type, const Consensus::LLMQParams& params)
 {
     constexpr size_t COMPACT = 5;          // max CompactSize for any realistic count
     constexpr size_t PREFIX = 1 + 32 + 32; // llmqType + quorumHash + proTxHash
-    constexpr size_t PUBKEY = BLS_CURVE_PUBKEY_SIZE; // 48
-    constexpr size_t SIG = BLS_CURVE_SIG_SIZE;       // 96
-    constexpr size_t SECKEY = BLS_CURVE_SECKEY_SIZE; // 32
+    const size_t PUBKEY = WireSizesOf(params).pubkey;
+    const size_t SIG = WireSizesOf(params).sig;
+    const size_t SECKEY = WireSizesOf(params).seckey;
     constexpr size_t BLOB = COMPACT + 128; // encrypted seckey blob, generous
     constexpr size_t SLACK = 1024;
     constexpr size_t HARD_CEILING = size_t{1} << 20; // 1 MiB
@@ -106,8 +121,8 @@ bool CheckContributionWireStructure(DataStream& ds, const Consensus::LLMQParams&
     if (ReadCompactSize(ds) != threshold) { // vvec
         return false;
     }
-    ds.ignore(threshold * CBLSPublicKey::SerSize);
-    ds.ignore(CBLSPublicKey::SerSize + 32); // IES ephemeralPubKey + ivSeed
+    ds.ignore(threshold * WireSizesOf(params).pubkey);
+    ds.ignore(WireSizesOf(params).pubkey + 32); // IES ephemeralPubKey + ivSeed
     const uint64_t blob_count = ReadCompactSize(ds);
     if (blob_count < min_size || blob_count > size) {
         return false;
@@ -115,7 +130,7 @@ bool CheckContributionWireStructure(DataStream& ds, const Consensus::LLMQParams&
     for (uint64_t i = 0; i < blob_count; ++i) {
         ds.ignore(ReadCompactSize(ds)); // encrypted contribution blob
     }
-    ds.ignore(CBLSSignature::SerSize);
+    ds.ignore(WireSizesOf(params).sig);
     return ds.empty();
 }
 
@@ -129,7 +144,7 @@ bool CheckComplaintWireStructure(DataStream& ds, const Consensus::LLMQParams& pa
     if (bad_members != complain_for_members) {
         return false;
     }
-    ds.ignore(CBLSSignature::SerSize);
+    ds.ignore(WireSizesOf(params).sig);
     return ds.empty();
 }
 
@@ -142,8 +157,8 @@ bool CheckJustificationWireStructure(DataStream& ds, const Consensus::LLMQParams
     if (contribution_count > size) {
         return false;
     }
-    ds.ignore(contribution_count * (4 + CBLSSecretKey::SerSize)); // {u32 index, encrypted key share}
-    ds.ignore(CBLSSignature::SerSize);
+    ds.ignore(contribution_count * (4 + WireSizesOf(params).seckey)); // {u32 index, key share}
+    ds.ignore(WireSizesOf(params).sig);
     return ds.empty();
 }
 
@@ -154,7 +169,7 @@ bool CheckPrematureCommitmentWireStructure(DataStream& ds, const Consensus::LLMQ
     ds.ignore(DKG_MSG_PREFIX_SIZE);
     ReadBoundedDynBitset(ds, size); // validMembers
     // quorumPublicKey + quorumVvecHash + quorumSig + sig
-    ds.ignore(CBLSPublicKey::SerSize + 32 + 2 * CBLSSignature::SerSize);
+    ds.ignore(WireSizesOf(params).pubkey + 32 + 2 * WireSizesOf(params).sig);
     return ds.empty();
 }
 
@@ -251,7 +266,7 @@ std::unordered_set<NodeId> BatchVerifyMessageSigs(CDKGSession& session,
             ret.emplace(nodeId);
             continue;
         }
-        CBLSPublicKey pubKey{member->dmn->pdmnState->pubKeyOperator.Get()};
+        CBLSPublicKey pubKey{member->dmn->pdmnState->QuorumOperatorKey(Consensus::IsBls24LLMQ(session.GetType()))};
         if (!pubKey.IsValid()) {
             // should not happen as operator keys are validated on registration
             ret.emplace(nodeId);
@@ -324,7 +339,8 @@ std::unordered_set<NodeId> BatchVerifyMessageSigs(CDKGSession& session,
             ret.emplace(nodeId);
             continue;
         }
-        bool valid = msg->sig.VerifyInsecure(member->dmn->pdmnState->pubKeyOperator.Get(), msg->GetSignHash());
+        bool valid = msg->sig.VerifyInsecure(member->dmn->pdmnState->QuorumOperatorKey(Consensus::IsBls24LLMQ(session.GetType())),
+                                             msg->GetSignHash());
         if (!valid) {
             ret.emplace(nodeId);
         }
@@ -414,6 +430,16 @@ bool ProcessPendingMessageBatch(const CConnman& connman, CDKGSession& session, c
 
     for (const auto& p : msgs) {
         const NodeId& nodeId = p.first;
+        if constexpr (std::is_same_v<Message, CDKGContribution>) {
+            // A verification vector on BLS24-509 is by far the most expensive thing to decode:
+            // not before the bytes are known to come from a member
+            if (bool pre_ban{false};
+                params.bls24 && !session.PreAuthenticateContribution(MakeByteSpan(*p.second), pre_ban)) {
+                LogPrint(BCLog::LLMQ_DKG, "%s -- contribution failed authentication before decoding, peer=%d\n", __func__, nodeId);
+                if (pre_ban) peerman.PeerMisbehaving(nodeId, 100);
+                continue;
+            }
+        }
         auto msg = DeserializeCheckedDKGMessage<Message>(*p.second, params, nodeId);
         if (!msg) {
             peerman.PeerMisbehaving(nodeId, 100);

@@ -9,6 +9,9 @@
 #include <node/blockstorage.h>
 #include <spork.h>
 #include <stats/client.h>
+#include <util/time.h>
+
+#include <algorithm>
 
 #include <algorithm>
 
@@ -26,8 +29,9 @@ CInstantSendManager::~CInstantSendManager() = default;
 
 bool ShouldReportISLockTiming() { return g_stats_client->active() || LogAcceptDebug(BCLog::INSTANTSEND); }
 
-void CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& hash,
-                                                 std::shared_ptr<instantsend::InstantSendLock> islock)
+bool CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& hash,
+                                                 std::shared_ptr<instantsend::InstantSendLock> islock, bool limited,
+                                                 const uint256& masternode)
 {
     if (ShouldReportISLockTiming()) {
         auto time_diff = [&]() -> int64_t {
@@ -52,9 +56,46 @@ void CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& has
         // unbounded memory with unverified islocks; honest islocks are re-relayed.
         LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full (%d), dropping islock=%s peer=%d\n",
                  __func__, pendingInstantSendLocks.size(), hash.ToString(), from);
-        return;
+        return false;
     }
-    pendingInstantSendLocks.emplace(hash, instantsend::PendingISLockFromPeer{from, std::move(islock)});
+    instantsend::PendingISLockFromPeer pending{.node_id = from,
+                                               .islock = std::move(islock),
+                                               .limited = limited,
+                                               .masternode = masternode};
+    if (pending.islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION && from != -1) {
+        const Source source{SourceOf(pending)};
+        const size_t of_source{static_cast<size_t>(std::ranges::count_if(pendingInstantSendLocks, [&](const auto& entry) {
+            return !entry.second.verified && SourceOf(entry.second) == source;
+        }))};
+        if (of_source >= MAX_PENDING_BLS24_LOCKS_OF_SOURCE) {
+            LogPrint(BCLog::INSTANTSEND,
+                     "CInstantSendManager::%s -- %d locks of the peer wait already, not taking islock=%s peer=%d\n",
+                     __func__, of_source, hash.ToString(), from);
+            return false;
+        }
+    }
+    pendingInstantSendLocks.emplace(hash, std::move(pending));
+    return true;
+}
+
+void CInstantSendManager::DiscreditSource(const instantsend::PendingISLockFromPeer& of)
+{
+    const Source source{SourceOf(of)};
+    LOCK(cs_pendingLocks);
+    const int64_t now{GetTime<std::chrono::seconds>().count()};
+    std::erase_if(m_discredited_until, [&](const auto& entry) { return entry.second <= now; });
+    m_discredited_until[source] = now + BLS24_DISCREDIT_SECONDS;
+    std::erase_if(pendingInstantSendLocks, [&](const auto& entry) {
+        return !entry.second.verified && entry.second.islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION &&
+               SourceOf(entry.second) == source;
+    });
+}
+
+bool CInstantSendManager::IsDiscredited(NodeId from, const uint256& masternode) const
+{
+    LOCK(cs_pendingLocks);
+    const auto it{m_discredited_until.find(masternode.IsNull() ? Source{uint256{}, from} : Source{masternode, -1})};
+    return it != m_discredited_until.end() && GetTime<std::chrono::seconds>().count() < it->second;
 }
 
 void CInstantSendManager::SetFetchPendingActive(bool active)
@@ -76,11 +117,20 @@ instantsend::PendingState CInstantSendManager::FetchPendingLocks()
     std::vector<uint256> removed;
     removed.reserve(std::min(maxCount, pendingInstantSendLocks.size()));
 
+    std::map<Source, size_t> of_source;
     for (auto& [islockHash, pending] : pendingInstantSendLocks) {
         // Check if we've reached max count
         if (ret.m_pending_is.size() >= maxCount) {
             ret.m_pending_work = true;
             break;
+        }
+        if (pending.islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION && !pending.verified &&
+            pending.node_id != -1 &&
+            ++of_source[SourceOf(pending)] >
+                (pending.limited ? MAX_BLS24_LOCKS_OF_OUTSIDER_IN_BATCH : MAX_BLS24_LOCKS_OF_MASTERNODE_IN_BATCH)) {
+            // With the next batch, when it is known whether this source's locks verify
+            ret.m_pending_work = true;
+            continue;
         }
         ret.m_pending_is.push_back(instantsend::PendingISLockEntry{std::move(pending), islockHash});
         removed.emplace_back(islockHash);

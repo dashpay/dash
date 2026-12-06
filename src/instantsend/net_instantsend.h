@@ -5,6 +5,7 @@
 #ifndef BITCOIN_INSTANTSEND_NET_INSTANTSEND_H
 #define BITCOIN_INSTANTSEND_NET_INSTANTSEND_H
 
+#include <llmq/params.h>
 #include <net_processing.h>
 #include <sync.h>
 #include <util/threadinterrupt.h>
@@ -110,6 +111,9 @@ private:
         const std::vector<instantsend::PendingISLockEntry>& pend) EXCLUSIVE_LOCKS_REQUIRED(!m_held_mutex);
 
     void ProcessPendingISLocks(std::vector<instantsend::PendingISLockEntry>&& locks_to_process)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex, !m_held_mutex);
+    //! The locks signed by one quorum type
+    void ProcessPendingISLocks(Consensus::LLMQType llmqType, std::vector<instantsend::PendingISLockEntry>&& locks_to_process)
         EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex, !m_held_mutex);
     void ProcessInstantSendLock(NodeId from, const uint256& hash, const instantsend::InstantSendLockPtr& islock)
         EXCLUSIVE_LOCKS_REQUIRED(!m_held_mutex);

@@ -76,11 +76,13 @@ static_assert(std::ranges::all_of(std::array{
     NetMsgType::QSIGSHARESINV,
     NetMsgType::QGETSIGSHARES,
     NetMsgType::QBSIGSHARES,
+    NetMsgType::QBSIGSHARESBLS24,
     NetMsgType::QSIGREC,
     NetMsgType::QSIGSHARE,
     NetMsgType::QGETDATA,
     NetMsgType::QDATA,
     NetMsgType::CLSIG,
+    NetMsgType::CLSIGBLS24,
     NetMsgType::ISDLOCK,
     NetMsgType::MNAUTH,
     NetMsgType::GETHEADERS2,
@@ -110,6 +112,7 @@ const static std::string netMessageTypesViolateBlocksOnly[] = {
     NetMsgType::GETQUORUMROTATIONINFO,
     NetMsgType::PLATFORMBAN,
     NetMsgType::QBSIGSHARES,
+    NetMsgType::QBSIGSHARESBLS24,
     NetMsgType::QCOMPLAINT,
     NetMsgType::QCONTRIB,
     NetMsgType::QDATA,
@@ -228,6 +231,11 @@ std::string CInv::ToString() const
     } else {
         return strprintf("%s %s", cmd, hash.ToString());
     }
+}
+
+bool NetMessageNeedsBls24(const std::string& msg_type)
+{
+    return msg_type == NetMsgType::CLSIGBLS24 || msg_type == NetMsgType::QBSIGSHARESBLS24;
 }
 
 bool NetMessageViolatesBlocksOnly(const std::string& msg_type)

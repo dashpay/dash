@@ -631,6 +631,37 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_before_a_signal_can_count, PQ
     BOOST_CHECK(chainman.IsSnapshotActive());
 }
 
+//! The chain of SnapshotTestSetup with the bls24 deployment active from a height
+struct Bls24SnapshotTestSetup : TestChain100Setup {
+    explicit Bls24SnapshotTestSetup(const char* activation) : TestChain100Setup{ChainType::REGTEST, {activation}}
+    {
+        mineBlocks(10);
+    }
+    bool LoadSnapshot()
+    {
+        return CreateAndActivateUTXOSnapshot(this, NoMalleation, /*reset_chainstate=*/false, /*in_memory_chainstate=*/true);
+    }
+};
+struct Bls24AboveSnapshotBaseSetup : Bls24SnapshotTestSetup {
+    Bls24AboveSnapshotBaseSetup() : Bls24SnapshotTestSetup{"-testactivationheight=pqai2@112"} {}
+};
+struct Bls24AtSnapshotBaseSetup : Bls24SnapshotTestSetup {
+    Bls24AtSnapshotBaseSetup() : Bls24SnapshotTestSetup{"-testactivationheight=pqai2@111"} {}
+};
+
+//! A snapshot carries nothing of the switch to BLS24-509: none is loaded whose base is followed
+//! by a block of the deployment
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_base_before_bls24, Bls24AboveSnapshotBaseSetup)
+{
+    BOOST_CHECK(LoadSnapshot());
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_base_with_bls24_active, Bls24AtSnapshotBaseSetup)
+{
+    BOOST_CHECK(!LoadSnapshot());
+    BOOST_CHECK(!Assert(m_node.chainman)->SnapshotBlockhash());
+}
+
 //! A snapshot chainstate on a cold EvoDB, which never derived the MN lists
 //! below the snapshot base. While a test holds a ScopedDIP3FromGenesis, DIP3
 //! is active at the base, so a block that needs one of those lists stalls the

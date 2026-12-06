@@ -265,6 +265,7 @@ static RPCHelpMan getbestchainlock()
                 {RPCResult::Type::STR_HEX, "blockhash", "The block hash hex-encoded"},
                 {RPCResult::Type::NUM, "height", "The block height or index"},
                 {RPCResult::Type::STR_HEX, "signature", "The ChainLock's BLS signature"},
+                {RPCResult::Type::NUM, "scheme", /*optional=*/true, "What signed the ChainLock: 0 for a quorum on BLS12-381 (a 96-byte signature), 1 for a quorum on BLS24-509 (a 64-byte signature). Only with pqai2 active"},
                 {RPCResult::Type::BOOL, "known_block", "True if the block is known by our node"},
                 {RPCResult::Type::STR_HEX, "hex", "The serialized, hex-encoded data for best ChainLock"},
             }},
@@ -287,6 +288,15 @@ static RPCHelpMan getbestchainlock()
     result.pushKV("blockhash", clsig.getBlockHash().GetHex());
     result.pushKV("height", clsig.getHeight());
     result.pushKV("signature", clsig.getSig().ToString());
+    {
+        // Named once there can be more than one: with pqai2 active
+        const ChainstateManager& chainman = EnsureChainman(node);
+        LOCK(cs_main);
+        if (DeploymentEnabled(chainman.GetConsensus(), Consensus::DEPLOYMENT_PQAI2) &&
+            DeploymentActiveAfter(chainman.ActiveChain().Tip(), chainman, Consensus::DEPLOYMENT_PQAI2)) {
+            result.pushKV("scheme", clsig.GetScheme());
+        }
+    }
 
     {
         const ChainstateManager& chainman = EnsureChainman(node);
@@ -1455,6 +1465,38 @@ static void SoftForkDescPushBack(const CBlockIndex* blockindex, UniValue& softfo
     softforks.pushKV(DeploymentName(dep), std::move(rv));
 }
 
+//! What the switch to the quorums on BLS24-509 waits for
+static UniValue Bls24SwitchToJson(const CSpecialTxProcessor::Bls24SwitchStatus& status)
+{
+    UniValue sw(UniValue::VOBJ);
+    if (status.switch_height == 0) sw.pushKV("next_decision_height", status.next_decision_height);
+    sw.pushKV("masternodes_valid", status.valid);
+    sw.pushKV("masternodes_registered", status.registered);
+    sw.pushKV("masternodes_taking_part",
+              CSpecialTxProcessor::Bls24SwitchStatus::TakingPart(status.registered, status.seats, status.valid_seats));
+    sw.pushKV("masternodes_required", status.required);
+    if (status.required_evo != 0) {
+        sw.pushKV("evonodes_valid", status.valid_evo);
+        sw.pushKV("evonodes_registered", status.registered_evo);
+        sw.pushKV("evonodes_taking_part", CSpecialTxProcessor::Bls24SwitchStatus::TakingPart(
+                                              status.registered_evo, status.seats_evo, status.valid_seats_evo));
+        sw.pushKV("evonodes_required", status.required_evo);
+    }
+    UniValue quorums(UniValue::VOBJ);
+    for (const auto& q : status.quorums) {
+        UniValue entry(UniValue::VOBJ);
+        entry.pushKV("mined", q.mined);
+        entry.pushKV("needed", q.needed);
+        entry.pushKV("members", q.seats);
+        entry.pushKV("members_valid", q.valid_seats);
+        quorums.pushKV(std::string{CHECK_NONFATAL(Params().GetLLMQ(q.type))->name}, entry);
+    }
+    sw.pushKV("quorums", quorums);
+    if (status.required_evo != 0) sw.pushKV("v24_active", status.withdrawals_ready);
+    sw.pushKV("ready", status.Ready());
+    return sw;
+}
+
 static void SoftForkDescPushBack(const CBlockIndex* blockindex, const AbstractEHFManager::Signals& signals, UniValue& softforks, const ChainstateManager& chainman, Consensus::DeploymentPos id)
 {
     // For BIP9 deployments.
@@ -1529,6 +1571,30 @@ static void SoftForkDescPushBack(const CBlockIndex* blockindex, const AbstractEH
         rv.pushKV("height", chainman.m_versionbitscache.StateSinceHeight(blockindex, chainman.GetConsensus(), id));
     }
     rv.pushKV("active", ThresholdState::ACTIVE == next_state);
+    if (id == Consensus::DEPLOYMENT_PQAI2 && ThresholdState::ACTIVE == next_state) {
+        if (const int switch_height{chainman.Bls24SwitchHeight(blockindex)}; switch_height != 0) {
+            rv.pushKV("signing_height", switch_height);
+        }
+        try {
+            rv.pushKV("bls24_switch",
+                      Bls24SwitchToJson(chainman.ActiveChainstate().m_special_tx.GetBls24SwitchStatus(blockindex)));
+        } catch (const evo::LocalStateError&) {
+            // Below the base of a snapshot there is no masternode list to count from
+        }
+    }
+    if (id == Consensus::DEPLOYMENT_PQAI2 && ThresholdState::ACTIVE == next_state) {
+        UniValue dkg_pose(UniValue::VOBJ);
+        for (const auto& llmq : chainman.GetConsensus().llmqs) {
+            if (llmq.bls24) dkg_pose.pushKV(std::string{llmq.name}, chainman.GetConsensus().Bls24DkgPoSeHeight(llmq));
+        }
+        rv.pushKV("dkg_pose", dkg_pose);
+        UniValue after_switch(UniValue::VOBJ);
+        for (const auto& llmq : chainman.GetConsensus().llmqs) {
+            const auto& blocks{chainman.GetConsensus().bls24DkgPoSeAfterSwitch};
+            if (const auto it{blocks.find(llmq.type)}; it != blocks.end()) after_switch.pushKV(std::string{llmq.name}, it->second);
+        }
+        if (!after_switch.empty()) rv.pushKV("dkg_pose_after_switch", after_switch);
+    }
     rv.pushKV("bip9", std::move(bip9));
 
     softforks.pushKV(DeploymentName(id), std::move(rv));
@@ -1642,6 +1708,39 @@ const std::vector<RPCResult> RPCHelpForDeployment{
     {RPCResult::Type::STR, "type", "one of \"buried\", \"bip9\""},
     {RPCResult::Type::NUM, "height", /*optional=*/true, "height of the first block which the rules are or will be enforced (only for \"buried\" type, or \"bip9\" type with \"active\" status)"},
     {RPCResult::Type::BOOL, "active", "true if the rules are enforced for the mempool and the next block"},
+    {RPCResult::Type::NUM, "signing_height", /*optional=*/true, "only for \"pqai2\" with \"active\" status, once the chain has decided it: height of the first block for which ChainLocks, InstantSend locks, EHF signals and asset unlocks are signed by the quorums on BLS24-509"},
+    {RPCResult::Type::OBJ_DYN, "dkg_pose", /*optional=*/true, "only for \"pqai2\" with \"active\" status: the chain parameter this node was started with for each quorum type on BLS24-509, which every node of the network must share",
+    {
+        {RPCResult::Type::NUM, "name", "the height from which a mined commitment of the quorum type PoSe-penalises the members it leaves out, or -1 for never; no such commitment penalises below \"signing_height\""},
+    }},
+    {RPCResult::Type::OBJ_DYN, "dkg_pose_after_switch", /*optional=*/true, "only for \"pqai2\", if the network counts that height from the switch for a quorum type (such a type has -1 in \"dkg_pose\")",
+    {
+        {RPCResult::Type::NUM, "name", "the number of blocks after \"signing_height\" from which a mined commitment of the quorum type PoSe-penalises the members it leaves out"},
+    }},
+    {RPCResult::Type::OBJ, "bls24_switch", /*optional=*/true, "only for \"pqai2\" with \"active\" status: what the switch to the quorums on BLS24-509 waits for",
+    {
+        {RPCResult::Type::NUM, "next_decision_height", /*optional=*/true, "the next height at which a block decides the switch if the conditions hold for its parent (only while it is not decided)"},
+        {RPCResult::Type::NUM, "masternodes_valid", "valid masternodes"},
+        {RPCResult::Type::NUM, "masternodes_registered", "valid masternodes with an operator key on BLS24-509"},
+        {RPCResult::Type::NUM, "masternodes_taking_part", "as many of those as there are valid members among the members of the quorums below"},
+        {RPCResult::Type::NUM, "masternodes_required", "the number of masternodes taking part that the switch asks for"},
+        {RPCResult::Type::NUM, "evonodes_valid", /*optional=*/true, "valid evo masternodes (only if Platform passes to a quorum on BLS24-509)"},
+        {RPCResult::Type::NUM, "evonodes_registered", /*optional=*/true, "valid evo masternodes with an operator key on BLS24-509"},
+        {RPCResult::Type::NUM, "evonodes_taking_part", /*optional=*/true, "as many of those as there are valid members among the members of the quorums that Platform passes to"},
+        {RPCResult::Type::NUM, "evonodes_required", /*optional=*/true, "the number of evo masternodes taking part that the switch asks for"},
+        {RPCResult::Type::OBJ_DYN, "quorums", "the quorum types on BLS24-509 that take over a role",
+        {
+            {RPCResult::Type::OBJ, "name", "a quorum type",
+            {
+                {RPCResult::Type::NUM, "mined", "quorums of the type with a mined commitment"},
+                {RPCResult::Type::NUM, "needed", "the number of quorums the type signs with"},
+                {RPCResult::Type::NUM, "members", "the members of those quorums"},
+                {RPCResult::Type::NUM, "members_valid", "those of them that the quorums' commitments name as valid"},
+            }},
+        }},
+        {RPCResult::Type::BOOL, "v24_active", /*optional=*/true, "whether v24 is active, which the asset unlocks of a Platform quorum on BLS24-509 need (only if Platform passes to one)"},
+        {RPCResult::Type::BOOL, "ready", "whether the conditions of the switch hold"},
+    }},
     {RPCResult::Type::OBJ, "bip9", /*optional=*/true, "status of bip9 softforks (only for \"bip9\" type)",
     {
         {RPCResult::Type::NUM, "bit", /*optional=*/true, "the bit (0-28) in the block version field used to signal this softfork (only for \"started\" and \"locked_in\" status)"},

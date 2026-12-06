@@ -111,7 +111,7 @@ def block_from_template(node, txs, *, change_cbtx=None, change_payload=None):
     coinbase.nVersion = 3
     coinbase.nType = 5
     cbtx = from_hex(CCbTx(), tmpl["coinbase_payload"])
-    if cbtx.nVersion >= 5:
+    if cbtx.carries_block_size_state:
         assert cbtx.blockSizeCounted == sum(len(tx.serialize()) for tx in tmpl_txs)
         cbtx.blockSizeCounted += sum(len(tx.serialize()) for tx in txs)
     if change_cbtx:

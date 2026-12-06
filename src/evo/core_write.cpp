@@ -133,6 +133,9 @@ UniValue CAssetUnlockPayload::ToJson() const
     ret.pushKV("requestedHeight", requestedHeight);
     ret.pushKV("quorumHash", quorumHash.ToString());
     ret.pushKV("quorumSig", quorumSig.ToString());
+    if (nVersion >= SCHEME_VERSION) {
+        ret.pushKV("scheme", scheme);
+    }
     return ret;
 }
 
@@ -146,7 +149,9 @@ UniValue CCbTx::ToJson() const
         ret.pushKV("merkleRootQuorums", merkleRootQuorums.ToString());
         if (nVersion >= CCbTx::Version::CLSIG_AND_BALANCE) {
             ret.pushKV("bestCLHeightDiff", bestCLHeightDiff);
-            ret.pushKV("bestCLSignature", bestCLSignature.ToString());
+            // The field of BLS12-381 as it is in the payload: zeros next to a ChainLock of another scheme
+            const CBLSSignature& best_sig{bestCLSignature.Get()};
+            ret.pushKV("bestCLSignature", (best_sig.IsValid() && best_sig.IsBls24() ? CBLSSignature{} : best_sig).ToString(BLSScheme::Basic));
             ret.pushKV("creditPoolBalance", ValueFromAmount(creditPoolBalance));
             if (nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {
                 ret.pushKV("merkleRootAssetUnlocks", merkleRootAssetUnlocks.ToString());
@@ -155,6 +160,14 @@ UniValue CCbTx::ToJson() const
                     ret.pushKV("blockSizeBuffer", blockSizeBuffer);
                     ret.pushKV("blockSizeCounted", blockSizeCounted);
                 }
+            }
+            if (nVersion >= CCbTx::Version::CLSIG_SCHEME) {
+                uint8_t scheme;
+                std::vector<uint8_t> proof;
+                GetChainLockProof(scheme, proof);
+                ret.pushKV("bestCLScheme", scheme);
+                ret.pushKV("bestCLProof", HexStr(proof));
+                ret.pushKV("bls24SwitchHeight", bls24SwitchHeight);
             }
         }
     }

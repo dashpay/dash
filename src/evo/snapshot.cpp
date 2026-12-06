@@ -41,9 +41,10 @@ void ValidateCommitments(const QuorumSnapshotData& data, const std::vector<Mined
             entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_NON_INDEXED_QUORUM_VERSION ||
             entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_INDEXED_QUORUM_VERSION ||
             entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_NON_INDEXED_QUORUM_VERSION ||
-            entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION};
-        const bool indexed{entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_INDEXED_QUORUM_VERSION ||
-                           entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION};
+            entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION ||
+            entry.commitment.nVersion == llmq::CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION ||
+            entry.commitment.nVersion == llmq::CFinalCommitment::BLS24_INDEXED_QUORUM_VERSION};
+        const bool indexed{entry.commitment.IsIndexed()};
         // The effective quorum size is runtime-configurable, so this layer
         // enforces only internal consistency and the format ceiling; the
         // chain-aware validation checks exact sizes against effective params.

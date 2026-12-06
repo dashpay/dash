@@ -48,6 +48,27 @@ bool BLSTailIsBls24(Stream& s)
     }
 }
 
+/**
+ * The same where one more section may follow the signature: `sections` are the sizes such a
+ * section can have. None of them is 32 bytes longer than another, so that what is left of the
+ * stream still says which of the two signatures comes first.
+ */
+template <typename Stream, typename Sizes>
+bool BLSTailIsBls24(Stream& s, const Sizes& sections)
+{
+    if constexpr (requires { s.size(); }) {
+        if (!bls24::Enabled()) return false;
+        const size_t left{s.size()};
+        if (left == 64) return true;
+        for (const size_t section : sections) {
+            if (left == 64 + section) return true;
+        }
+        return false;
+    } else {
+        return false;
+    }
+}
+
 //! The number a secret key is, in locked memory that is wiped when it is released.
 //! A key that was never set, or was moved from, holds none.
 using CBLSSecretScalar = std::vector<blst_scalar, secure_allocator<blst_scalar>>;

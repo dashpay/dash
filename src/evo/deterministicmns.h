@@ -191,9 +191,12 @@ public:
         size_t m_valid_evo{0};
         size_t m_valid_mn{0};
         size_t m_valid_weighted{0};
+        //! Those that quorums may draw (CDeterministicMNState::IsQuorumSelectable)
+        size_t m_selectable{0};
 
         [[nodiscard]] size_t total() const { return m_total_mn + m_total_evo; }
         [[nodiscard]] size_t enabled() const { return m_valid_mn + m_valid_evo; }
+        [[nodiscard]] size_t selectable() const { return m_selectable; }
     };
 
 private:
@@ -355,6 +358,7 @@ public:
             if (is_valid) {
                 ret.m_valid_weighted += weight;
             }
+            if (dmn->pdmnState->IsQuorumSelectable()) ret.m_selectable++;
             ret.m_total_weighted += weight;
         }
         return ret;
@@ -913,6 +917,9 @@ public:
 
     /** Apply local metadata updates only after successful active-chain connection. */
     void ResetPlatformBans(const CBlock& block, const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Lifts every Platform ban older than the height: at the switch to the quorums on BLS24-509,
+    //! those that a quorum of BLS12-381 signed
+    void ResetAllPlatformBans(int height);
     /** Drop candidate state whose EvoDB transaction was rolled back. */
     void DiscardBlock(const uint256& block_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 

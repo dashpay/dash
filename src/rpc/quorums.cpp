@@ -547,7 +547,7 @@ static UniValue quorum_sign_helper(const JSONRPCRequest& request, Consensus::LLM
     if (fSubmit) {
         // Platform re-signs expired withdrawals under the same request id with a new message
         // hash, so platform-type sessions must not refuse a changed message
-        const bool allow_diff_msghash{llmqType == Params().GetConsensus().llmqTypePlatform};
+        const bool allow_diff_msghash{Params().GetConsensus().IsPlatformType(llmqType)};
         return CHECK_NONFATAL(node.active_ctx)
             ->shareman->AsyncSignIfMember(llmqType, id, msgHash, quorumHash, /*allowReSign=*/false,
                                           /*allowDiffMsgHashSigning=*/allow_diff_msghash);
@@ -646,7 +646,10 @@ static RPCHelpMan quorum_platformsign()
         RPCExamples{""},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    const Consensus::LLMQType llmqType{Params().GetConsensus().llmqTypePlatform};
+    // The Platform quorum type that signs at the tip: the one on BLS24-509 once those sign
+    const ChainstateManager& chainman{EnsureChainman(EnsureAnyNodeContext(request.context))};
+    const Consensus::LLMQType llmqType{
+        llmq::GetPlatformType(chainman, WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()))};
     return quorum_sign_helper(request, llmqType);
 },
     };
@@ -696,7 +699,7 @@ static RPCHelpMan quorum_verify()
     const uint256 msgHash(ParseHashV(request.params[2], "msgHash"));
 
     CBLSSignature sig;
-    if (!sig.SetHexStr(request.params[3].get_str())) {
+    if (!sig.SetHexStr(request.params[3].get_str(), llmq::GetBLSScheme(llmqType))) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid signature format");
     }
 
@@ -1252,19 +1255,24 @@ static RPCHelpMan verifychainlock()
 
     CBLSSignature sig;
     if (pIndex) {
+        // A signature of BLS24-509 has a size of its own, so that its hex says what it is
         const BLSScheme scheme{BLSSchemeAfter(pIndex, chainman.GetConsensus())};
-        if (!sig.SetHexStr(request.params[1].get_str(), scheme)) {
+        if (!sig.SetHexStr(request.params[1].get_str(), scheme) &&
+            !sig.SetHexStr(request.params[1].get_str(), BLSScheme::Bls24)) {
             throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid signature format");
         }
     } else {
         if (!sig.SetHexStr(request.params[1].get_str(), BLSScheme::Basic) &&
-            !sig.SetHexStr(request.params[1].get_str(), BLSScheme::Legacy)) { // NOLINT(bls-legacy-scheme)
+            !sig.SetHexStr(request.params[1].get_str(), BLSScheme::Legacy) && // NOLINT(bls-legacy-scheme)
+            !sig.SetHexStr(request.params[1].get_str(), BLSScheme::Bls24)) {
             throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid signature format");
         }
     }
 
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
-    return chainlock::VerifyChainLock(Params().GetConsensus(), active_chain, *EnsureActiveEvo(node).qman,
+    const auto llmq_type{
+        llmq::GetChainLockQuorumType(chainman, WITH_LOCK(::cs_main, return active_chain.Tip()), nBlockHeight)};
+    return chainlock::VerifyChainLock(llmq_type, active_chain, *EnsureActiveEvo(node).qman,
                                       chainlock::ChainLockSig{nBlockHeight, nBlockHash, sig}) ==
            llmq::VerifyRecSigStatus::Valid;
 },
@@ -1331,14 +1339,16 @@ static RPCHelpMan verifyislock()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Block height out of range");
     }
 
+    // A signature of 64 bytes is one of a quorum on BLS24-509, which a lock of version 2 carries
+    const std::string sig_hex{request.params[2].get_str()};
+    const bool is_bls24{sig_hex.size() == 2 * CBLSSignature::SizeFor(BLSScheme::Bls24)};
+    const auto llmqType{Params().GetConsensus().InstantSendType(is_bls24)};
     CBLSSignature sig;
-    const BLSScheme scheme{BLSSchemeAfter(pBlockIndex, chainman.GetConsensus())};
-    if (!sig.SetHexStr(request.params[2].get_str(), scheme)) {
+    const BLSScheme scheme{is_bls24 ? BLSScheme::Bls24 : BLSSchemeAfter(pBlockIndex, chainman.GetConsensus())};
+    if (is_bls24 != Consensus::IsBls24LLMQ(llmqType) || !sig.SetHexStr(sig_hex, scheme)) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid signature format");
     }
 
-
-    auto llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
     const auto llmq_params_opt = Params().GetLLMQ(llmqType);
     CHECK_NONFATAL(llmq_params_opt.has_value());
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
@@ -1375,15 +1385,17 @@ static RPCHelpMan submitchainlock()
 
     CBLSSignature sig;
     if (!sig.SetHexStr(request.params[1].get_str(), BLSScheme::Basic) &&
-        !sig.SetHexStr(request.params[1].get_str(), BLSScheme::Legacy)) { // NOLINT(bls-legacy-scheme)
+        !sig.SetHexStr(request.params[1].get_str(), BLSScheme::Legacy) && // NOLINT(bls-legacy-scheme)
+        !sig.SetHexStr(request.params[1].get_str(), BLSScheme::Bls24)) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid signature format");
     }
 
     const ChainstateManager& chainman = EnsureChainman(node);
     const auto clsig{chainlock::ChainLockSig(nBlockHeight, nBlockHash, sig)};
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &chainman.ActiveChain());
-    const llmq::VerifyRecSigStatus ret{
-        chainlock::VerifyChainLock(Params().GetConsensus(), active_chain, *EnsureActiveEvo(node).qman, clsig)};
+    const auto llmq_type{
+        llmq::GetChainLockQuorumType(chainman, WITH_LOCK(::cs_main, return active_chain.Tip()), nBlockHeight)};
+    const llmq::VerifyRecSigStatus ret{chainlock::VerifyChainLock(llmq_type, active_chain, *EnsureActiveEvo(node).qman, clsig)};
     if (ret == llmq::VerifyRecSigStatus::NoQuorum) {
         LOCK(cs_main);
         const CBlockIndex* pIndex{chainman.ActiveChain().Tip()};

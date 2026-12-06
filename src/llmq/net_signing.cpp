@@ -25,7 +25,7 @@
 #include <unordered_map>
 
 namespace llmq {
-std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv)
+std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv, const BLSScheme scheme)
 {
     std::vector<CBatchedSigShares> msgs;
     const uint64_t msgs_size{ReadCompactSize(vRecv, /*range_check=*/false)};
@@ -36,6 +36,7 @@ std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv)
     size_t total_sigs_count{0};
     while (msgs.size() < msgs_size) {
         msgs.emplace_back();
+        msgs.back().scheme = scheme;
         vRecv >> msgs.back();
         total_sigs_count += msgs.back().sigShares.size();
         if (total_sigs_count > MAX_MSGS_TOTAL_BATCHED_SIGS) {
@@ -51,15 +52,47 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
         auto recoveredSig = std::make_shared<CRecoveredSig>();
         vRecv >> *recoveredSig;
 
-        WITH_LOCK(cs_main, m_peer_manager->PeerEraseObjectRequest(pfrom.GetId(), CInv{MSG_QUORUM_RECOVERED_SIG,
-                                                                                      recoveredSig->GetHash()}));
+        const bool bls24_sig{Consensus::IsBls24LLMQ(recoveredSig->getLlmqType())};
+        const CInv recsig_inv{MSG_QUORUM_RECOVERED_SIG, recoveredSig->GetHash()};
+        // For a quorum type on BLS24-509, whether this node asked the peer for it is asked below
+        const bool requested{
+            bls24_sig ? WITH_LOCK(cs_main, return m_peer_manager->PeerConsumeGetDataResponse(pfrom.GetId(), recsig_inv)) !=
+                            GetDataResponse::UNREQUESTED
+                      : true};
+        if (!bls24_sig) WITH_LOCK(cs_main, m_peer_manager->PeerEraseObjectRequest(pfrom.GetId(), recsig_inv));
 
         if (!Params().GetLLMQ(recoveredSig->getLlmqType()).has_value()) {
             BanNode(pfrom.GetId(), /*mark_shares_banned=*/false);
             return;
         }
+        if (Consensus::IsBls24LLMQ(recoveredSig->getLlmqType()) && !m_sig_manager.IsBls24Active()) {
+            // Until the deployment is active a quorum type of BLS24-509 is the unknown type it is
+            // without the curve, where its message is read with a signature of BLS12-381: too
+            // short a message ends there, any other names a type that does not exist
+            if (vRecv.size() < BLS_CURVE_SIG_SIZE - BLS24_SIG_SIZE) {
+                throw std::ios_base::failure("DataStream::read(): end of data");
+            }
+            BanNode(pfrom.GetId(), /*mark_shares_banned=*/false);
+            return;
+        }
 
-        m_sig_manager.VerifyAndProcessRecoveredSig(pfrom.GetId(), std::move(recoveredSig));
+        // A recovered signature on BLS24-509 costs fifteen times one on BLS12-381 to refuse, and a
+        // batch of them is refused together. Members send theirs unasked, over connections that
+        // proved a masternode key. From a peer that proved none it is taken only if this node
+        // asked the peer for it, and a batch takes two of that peer: its others wait, none is dropped.
+        // A masternode that is banned is such a peer too, and so is one of which a recovered signature on this
+        // curve was just refused, on whatever connection it has come back.
+        const uint256 masternode{bls24_sig ? m_sig_manager.Bls24MasternodeOf(pfrom.GetVerifiedProRegTxHash()) : uint256{}};
+        const bool outsider{bls24_sig && masternode.IsNull()};
+        if (outsider && !requested) {
+            LogPrint(BCLog::LLMQ,
+                     "NetSigning::%s -- recovered signature on BLS24-509 that was not asked for, from a peer without "
+                     "MNAUTH, peer=%d\n",
+                     __func__, pfrom.GetId());
+            return;
+        }
+        m_sig_manager.VerifyAndProcessRecoveredSig(pfrom.GetId(), std::move(recoveredSig), /*limited=*/outsider,
+                                                   masternode);
     }
 
     if (m_shares_manager == nullptr) return;
@@ -131,10 +164,13 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
             BanNode(pfrom.GetId());
             return;
         }
-    } else if (msg_type == NetMsgType::QBSIGSHARES) {
+    } else if (msg_type == NetMsgType::QBSIGSHARES || msg_type == NetMsgType::QBSIGSHARESBLS24) {
         std::vector<CBatchedSigShares> msgs;
         try {
-            msgs = UnserializeBatchedSigShares(vRecv);
+            // The message says which curve the shares are on. A batch for a session of the other
+            // curve is refused when the session is looked up.
+            msgs = UnserializeBatchedSigShares(vRecv, msg_type == NetMsgType::QBSIGSHARESBLS24 ? BLSScheme::Bls24
+                                                                                                : BLSScheme::Basic);
         } catch (const std::ios_base::failure& e) {
             LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
                      __func__, msg_type, pfrom.GetId(), e.what());
@@ -212,9 +248,7 @@ void NetSigning::ProcessRecoveredSig(std::shared_ptr<const CRecoveredSig> recove
     }
 
     // TODO refactor to use a better abstraction analogous to IsAllMembersConnectedEnabled
-    auto proactive_relay = consider_proactive_relay && recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_100_67 &&
-                           recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_400_60 &&
-                           recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_400_85;
+    auto proactive_relay = consider_proactive_relay && !Consensus::IsMainnetSizedLLMQ(recovered_sig->getLlmqType());
     GetMainSignals().NotifyRecoveredSig(recovered_sig, recovered_sig->GetHash().ToString(), proactive_relay);
 }
 
@@ -309,6 +343,7 @@ void NetSigning::BanNode(NodeId nodeId, bool mark_shares_banned)
     if (nodeId == -1) return;
 
     m_peer_manager->PeerMisbehaving(nodeId, 100);
+    m_sig_manager.DiscreditSourceOf(nodeId);
     // Drop any not-yet-verified recovered sigs still queued for this peer so a flood's backlog
     // does not keep burning the single recsig worker after we have already decided to ban. A
     // QSIGREC processed concurrently with a ban issued from a worker thread can still re-queue

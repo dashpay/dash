@@ -17,6 +17,7 @@
 #include <scheduler.h>
 #include <shutdown.h>
 #include <streams.h>
+#include <validation.h>
 
 #ifdef ENABLE_WALLET
 #include <coinjoin/client.h>
@@ -263,7 +264,7 @@ MessageProcessingResult CJWalletManagerImpl::ProcessDSQueue(NodeId from, CConnma
     {
         LOCK(cs_ProcessDSQueue);
 
-        const auto validation = CoinJoin::ValidateDSQueue(dsq, tip_mn_list, [this, from](const CCoinJoinQueue& q) {
+        const auto validation = CoinJoin::ValidateDSQueue(dsq, tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), [this, from](const CCoinJoinQueue& q) {
             if (m_queueman->HasQueue(q.GetHash())) return true;
             if (m_queueman->HasQueueFromMasternode(q.masternodeOutpoint, q.fReady)) {
                 // no way the same mn can send another dsq with the same readiness this soon

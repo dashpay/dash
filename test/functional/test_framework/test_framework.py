@@ -1627,8 +1627,10 @@ class DashTestFramework(BitcoinTestFramework):
 
     def append_dip3_config(self, datadir):
         # (in dash.conf only where the test has not opted in: a -vbparams in the config file comes after one on
-        # the command line, and the last one for a deployment holds)
+        # the command line, and the last one for a deployment holds; it also comes after -testactivationheight)
         scheduled = {arg.split("=", 1)[1].split(":", 1)[0] for args in self.extra_args for arg in args if arg.startswith("-vbparams=")}
+        scheduled |= {arg.split("=", 1)[1].split("@", 1)[0] for args in self.extra_args for arg in args
+                      if arg.startswith("-testactivationheight=")}
         append_config(datadir, [
             "dip3params=2:2",
             f"testactivationheight=v20@{self.v20_height}",
@@ -1651,7 +1653,7 @@ class DashTestFramework(BitcoinTestFramework):
         self.mn_rr_height = 100
         # The masternodes of every test would sign the EHF signals of pqai and pqai2, which a long
         # test then activates. A test that is about them sets these to True after this call, or schedules
-        # them with -vbparams in its extra_args.
+        # them with -vbparams or -testactivationheight in its extra_args.
         self.allow_pqai = False
         self.allow_pqai2 = False
         # additional args
@@ -1675,10 +1677,67 @@ class DashTestFramework(BitcoinTestFramework):
 
         # used by helper mine_cycle_quorum
         self.cycle_quorum_is_ready = False
+        self.cycle_quorums_ready = set()
 
     def delay_v20_and_mn_rr(self, height=None):
         self.v20_height = height
         self.mn_rr_height = height
+
+    @staticmethod
+    def bls24_operator_key(node, pro_tx_hash):
+        """The masternode's operator key on BLS24-509 (role 4 of its key entries), or None"""
+        return node.protx("info", pro_tx_hash)["state"].get("pq", {}).get("pubKeyOperatorBls24")
+
+    @staticmethod
+    def register_bls24_key(node, mn, fee_source, submit=True):
+        """The operator of the masternode gives it an operator key on BLS24-509 (role 4 of its key entries) with its
+        key of BLS12-381, as it can while the masternode has no other operator key. Returns the key (seed, secret,
+        public) and the transaction (its id, or its hex if not submitted)."""
+        key = node.bls24("generate")
+        result = node.protx("pq_register_operator", mn.proTxHash, mn.keyOperator, "", key["seed"], fee_source, submit)
+        return key, result if isinstance(result, str) else result["txid"]
+
+    def mine_bls24_key_changes(self, changed, miner=None, nodes=None):
+        """Mines the mempool, in which the given masternodes set, replace or lose their operator
+        key on BLS24-509. A node drops a masternode whose key changed, for it to authenticate
+        with the key it has now: here that cuts it off the controller, which this undoes.
+        `nodes` are the nodes that take part, all of them if not given."""
+        controller = self.nodes[0]
+        miner = miner or controller
+        # Those the controller knows as masternodes: one that does not hold the secret of its
+        # registered key is none to its peers
+        verified = {peer.get("verified_proregtx_hash") for peer in controller.getpeerinfo()}
+        dropped = [mn for mn in changed if mn.proTxHash in verified]
+        self.sync_mempools(nodes)
+        self.bump_mocktime(10 * 60 + 1)
+        with controller.assert_debug_log([f"Disconnecting MN {mn.proTxHash}" for mn in dropped], timeout=30):
+            block_hash = self.generate(miner, 1, sync_fun=self.no_op)[0]
+        address = f"127.0.0.1:{p2p_port(0)}"
+        for mn in dropped:
+            # Both ends have let go of the connection before it is made anew
+            self.wait_until(lambda: not any(peer.get("verified_proregtx_hash") == mn.proTxHash for peer in controller.getpeerinfo()))
+            self.wait_until(lambda: not any(peer["addr"] == address for peer in mn.get_node(self).getpeerinfo()))
+            self.connect_nodes(mn.nodeIdx, 0)
+        self.sync_blocks(nodes)
+        return block_hash
+
+    def decide_bls24_switch(self, node=None):
+        """Mines to the block that decides the switch to the quorums on BLS24-509 and returns the
+        height it decides. The conditions of the switch have to hold at the next decision height."""
+        node = node or self.nodes[0]
+        info = node.getdeploymentinfo()["deployments"]["pqai2"]
+        if "signing_height" not in info:
+            decision_height = info["bls24_switch"]["next_decision_height"]
+            while node.getblockcount() < decision_height - 1:
+                self.bump_mocktime(1)
+                self.generate(node, min(10, decision_height - 1 - node.getblockcount()), sync_fun=self.sync_blocks)
+            info = node.getdeploymentinfo()["deployments"]["pqai2"]
+            assert info["bls24_switch"]["ready"], info["bls24_switch"]
+            self.generate(node, 1, sync_fun=self.sync_blocks)
+            info = node.getdeploymentinfo()["deployments"]["pqai2"]
+            assert_equal(info["signing_height"], decision_height + 24)
+            assert_equal(node.getblock(node.getbestblockhash())["cbTx"]["bls24SwitchHeight"], decision_height + 24)
+        return info["signing_height"]
 
     def activate_by_name(self, name, expected_activation_height=None, slow_mode=True):
         assert not softfork_active(self.nodes[0], name)
@@ -2375,7 +2434,8 @@ class DashTestFramework(BitcoinTestFramework):
                 # one that enters late has missed the messages sent so far, so every member has to be
                 # in before the DKG moves on. A DKG with fewer members than the type's minimum size
                 # never starts.
-                min_size = {"llmq_test_dip0024": self.llmq_size_dip0024, "llmq_test_v17": 2}.get(llmq_type, self.llmq_threshold)
+                min_size = {"llmq_test_dip0024": self.llmq_size_dip0024, "llmq_test_dip0024_bls24": self.llmq_size_dip0024,
+                            "llmq_test_v17": 2}.get(llmq_type, self.llmq_threshold)
                 if len(type_members) >= min_size and len(statuses.get(llmq_type, [])) < len(type_members & online):
                     return False
             if check_received_messages is not None:
@@ -2408,11 +2468,12 @@ class DashTestFramework(BitcoinTestFramework):
         check_received = received.get(phase - 1) if messages else None
         self.wait_for_quorum_phase(offset_hash, phase - 1, 0, check_received, None, mninfos, all_types=True)
         if phase == 2 and messages:
-            # Only the rotating llmq_test_dip0024 has a session based on the offset block
-            has_offset_session = any(qs["status"]["quorumHash"] == offset_hash
-                                     for mn in mninfos for qs in mn.get_node(self).quorum("dkgstatus")["session"])
-            if has_offset_session:
-                self.wait_for_quorum_connections(offset_hash, 0, mninfos, llmq_type_name="llmq_test_dip0024",
+            # Only the rotating types (llmq_test_dip0024 and its counterpart on BLS24-509) have a session
+            # based on the offset block
+            offset_types = sorted({qs["llmqType"] for mn in mninfos for qs in mn.get_node(self).quorum("dkgstatus")["session"]
+                                   if qs["status"]["quorumHash"] == offset_hash})
+            for offset_type in offset_types:
+                self.wait_for_quorum_connections(offset_hash, 0, mninfos, llmq_type_name=offset_type,
                                                  wait_proc=lambda: self.bump_mocktime(1), all_types=True)
 
     def wait_for_offset_quorum_commitments(self, quorum_hash, mninfos, timeout=15):
@@ -2436,8 +2497,9 @@ class DashTestFramework(BitcoinTestFramework):
 
     def node_quorum_commitment_types(self, node, quorum_hash):
         s = node.quorum("dkgstatus")
+        # A null commitment has a key of zeros, whose size is that of the curve of its quorum type
         return {c["llmqType"] for c in s.get("minableCommitments", [])
-                if c["quorumHash"] == quorum_hash and c["quorumPublicKey"] != '0' * 96}
+                if c["quorumHash"] == quorum_hash and c["quorumPublicKey"].strip('0') != ''}
 
     def node_has_quorum_commitment(self, node, quorum_hash, llmq_type):
         return llmq_type in self.node_quorum_commitment_types(node, quorum_hash)
@@ -2672,12 +2734,10 @@ class DashTestFramework(BitcoinTestFramework):
 
         return (set(new_quorums_list) - set(quorums)).pop()
 
-    def mine_cycle_quorum(self):
+    def mine_cycle_quorum(self, llmq_type_name="llmq_test_dip0024", llmq_type=103):
         spork21_active = self.nodes[0].spork('show')['SPORK_21_QUORUM_ALL_CONNECTED'] <= 1
         spork23_active = self.nodes[0].spork('show')['SPORK_23_QUORUM_POSE'] <= 1
 
-        llmq_type_name="llmq_test_dip0024"
-        llmq_type=103
         llmq_cycle_len = 24
         expected_connections = (self.llmq_size_dip0024 - 1) if spork21_active else 2
         expected_members = self.llmq_size_dip0024
@@ -2695,7 +2755,9 @@ class DashTestFramework(BitcoinTestFramework):
 
         skip_count = llmq_cycle_len - (cur_block % llmq_cycle_len)
         # move forward to next 3 DKG rounds for the first quorum
-        extra_blocks = 0 if self.cycle_quorum_is_ready else llmq_cycle_len * 3
+        # a rotating type other than llmq_test_dip0024 is tracked apart from it
+        is_ready = self.cycle_quorum_is_ready if llmq_type == 103 else llmq_type in self.cycle_quorums_ready
+        extra_blocks = 0 if is_ready else llmq_cycle_len * 3
         # a tip already within the work-diff window of the cycle base means both quorums of
         # the cycle are predictable via 'quorum dkginfo'; capture and verify once they form
         predictions = None
@@ -2705,7 +2767,10 @@ class DashTestFramework(BitcoinTestFramework):
         self.move_blocks(nodes, extra_blocks + skip_count)
         self.log.info('Moved from block %d to %d' % (cur_block, self.nodes[0].getblockcount()))
 
-        self.cycle_quorum_is_ready = True
+        if llmq_type == 103:
+            self.cycle_quorum_is_ready = True
+        else:
+            self.cycle_quorums_ready.add(llmq_type)
 
         q_0 = self.nodes[0].getbestblockhash()
         self.log.info("Expected quorum_0 at:" + str(self.nodes[0].getblockcount()))

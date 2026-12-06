@@ -83,10 +83,12 @@ public:
                                                                    const llmq::CQuorumManager& qman)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
+    //! @param[out] signature_refused Set if the signature was verified against a quorum and refused: not
+    //!             where this node has no quorum for the height, which a node that is behind has not
     [[nodiscard]] MessageProcessingResult ProcessNewChainLock(NodeId from, const chainlock::ChainLockSig& clsig,
-                                                              const llmq::CQuorumManager& qman,
-
-                                                              const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+                                                              const llmq::CQuorumManager& qman, const uint256& hash,
+                                                              bool* signature_refused = nullptr)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 public:
     void CheckActiveState() EXCLUSIVE_LOCKS_REQUIRED(!cs);
