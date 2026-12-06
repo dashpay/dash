@@ -823,7 +823,7 @@ BOOST_AUTO_TEST_CASE(instantsend_lock_version_3)
     const CBLSSignature sig{NewKey().Sign(lock.txid)};
     lock.sig.Set(sig);
     std::vector<uint8_t> v3_bytes;
-    for (const uint32_t epoch : {instantsend::EPOCH_DEVELOP, instantsend::EPOCH_ECDSA_RETIREMENT, instantsend::EventEpoch(1234)}) {
+    for (const uint32_t epoch : {instantsend::EPOCH_DEVELOP, instantsend::EPOCH_ECDSA_RETIREMENT, instantsend::EventEpoch(instantsend::EVENT_RULE_COLLATERAL, false, 1234)}) {
         lock.epoch = epoch;
         const auto bytes{RoundTrip(lock, without_sig + sizeof(uint32_t) + SIG)};
         BOOST_CHECK_EQUAL(bytes[0], 3);
@@ -839,7 +839,7 @@ BOOST_AUTO_TEST_CASE(instantsend_lock_version_3)
 
     // The version of a lock: of BLS24-509 whatever its epoch, else develop's for epoch 0 and the epochs' for another
     BOOST_CHECK_EQUAL(InstantSendLock::VersionFor(BLS24_ROTATED_TYPE, instantsend::EPOCH_DEVELOP), 3);
-    BOOST_CHECK_EQUAL(InstantSendLock::VersionFor(BLS24_ROTATED_TYPE, instantsend::EventEpoch(7)), 3);
+    BOOST_CHECK_EQUAL(InstantSendLock::VersionFor(BLS24_ROTATED_TYPE, instantsend::EventEpoch(instantsend::EVENT_RULE_COLLATERAL, false, 7)), 3);
     BOOST_CHECK_EQUAL(InstantSendLock::VersionFor(Consensus::LLMQType::LLMQ_TEST_DIP0024, instantsend::EPOCH_DEVELOP), 1);
     BOOST_CHECK_EQUAL(InstantSendLock::VersionFor(Consensus::LLMQType::LLMQ_TEST_DIP0024, instantsend::EPOCH_ECDSA_RETIREMENT), 2);
 

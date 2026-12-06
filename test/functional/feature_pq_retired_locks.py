@@ -379,6 +379,31 @@ class PQRetiredLocksTest(DashTestFramework):
         self.mine()
         assert_equal(node.gettransaction(bound)["confirmations"], 1)
 
+        self.log.info("A payment mined before any masternode saw it is locked after the fact, under the retirement epoch: every block not ChainLocked is past the retirement")
+        node.setnetworkactive(False)
+        self.wait_until(lambda: node.getconnectioncount() == 0)
+        out = node.getrawtransaction(bound, True)["vout"][0]
+        unseen_raw = node.createrawtransaction([{"txid": bound, "vout": 0}], {node.pqgetnewaddress(): out["value"] - Decimal("0.001")})
+        unseen = node.sendrawtransaction(node.signrawtransactionwithwallet(unseen_raw)["hex"])
+        # (a miner takes a payment that has no lock once it has waited a while)
+        self.bump_mocktime(10 * 60 + 1)
+        mined_unseen = self.generate(node, 1, sync_fun=self.no_op)[0]
+        assert unseen in node.getblock(mined_unseen)["tx"]
+        node.setnetworkactive(True)
+        for i in range(1, len(self.nodes)):
+            if i != LATE:
+                self.connect_nodes(0, i)
+        self.sync_blocks(self.others())
+        self.wait_until(lambda: all(self.epoch_of(n, unseen) == RETIREMENT_EPOCH for n in self.others()), timeout=60)
+        self.wait_for_chainlocked_block_all_nodes(mined_unseen, timeout=60)
+
+        self.log.info("A node starts with the best ChainLock that the coinbase of its tip carries: before any peer tells it of one, an older lock is dropped as it comes")
+        self.wait_for_chainlocked_block_all_nodes(node.getbestblockhash(), timeout=60)
+        self.mine()
+        self.restart_node(1)
+        self.send_lock(self.nodes[1], late_lock, late_paid, text=DROPPED)
+        assert_equal(self.epoch_of(self.nodes[1], late_paid), RETIREMENT_EPOCH)
+
 
 if __name__ == '__main__':
     PQRetiredLocksTest().main()

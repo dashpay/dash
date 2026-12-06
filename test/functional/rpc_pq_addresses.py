@@ -188,9 +188,10 @@ class PQAddressRPCTest(BitcoinTestFramework):
         assert_raises_rpc_error(-1, "Address index is not enabled", dormant.getaddressbalance, dormant.getnewaddress())
         assert_equal(dormant.getblockcount(), 200)
 
-        self.log.info("An InstantSend lock of an epoch other than 0 is ignored without a schedule, and taken up with one")
-        # Such a lock exists only where post-quantum outputs can activate (the retirement epoch).
-        # Its signature is checked only after this: either node takes up the lock of epoch 0.
+        self.log.info("An InstantSend lock of an epoch other than 0 is ignored, unscored, until a retirement is foreseen")
+        # Such a lock exists only once the tripwire proof is in the chain (the retirement epoch), as
+        # on develop, which knows no version 2. Either node takes up the lock of epoch 0 the peer
+        # sends after it, so the peer is still connected.
         genesis = int(dormant.getblockhash(0), 16)
         inputs = [COutPoint(int("22" * 32, 16), 0)]
         of_epoch_0 = msg_isdlock(1, inputs, int("33" * 32, 16), genesis, b"\x01" * 96)
@@ -199,16 +200,16 @@ class PQAddressRPCTest(BitcoinTestFramework):
         def lock_hash(lock):
             return hash256(lock.serialize())[::-1].hex()
 
-        for node, takes_epoch_1 in ((dormant, False), (active, True)):
+        for node in (dormant, active):
             node.sporkupdate("SPORK_2_INSTANTSEND_ENABLED", 0)
             self.wait_until(lambda: node.spork("show")["SPORK_2_INSTANTSEND_ENABLED"] == 0)
             taken = [f"islock={lock_hash(of_epoch_0)}: received islock"]
-            ignored = []
-            (taken if takes_epoch_1 else ignored).append(f"islock={lock_hash(of_epoch_1)}: received islock")
+            ignored = [f"islock={lock_hash(of_epoch_1)}: received islock", "Misbehaving"]
             with node.assert_debug_log(taken, unexpected_msgs=ignored, timeout=10):
                 peer = node.add_p2p_connection(P2PInterface())
                 peer.send_message(of_epoch_1)
                 peer.send_and_ping(of_epoch_0)
+            assert peer.is_connected
             node.disconnect_p2ps()
             # (off again: with no masternodes to lock them, payments would wait to be mined)
             node.sporkupdate("SPORK_2_INSTANTSEND_ENABLED", 4070908800)

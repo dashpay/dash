@@ -173,7 +173,7 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
         # The coin for the asset lock is set aside before the payments below pick their inputs
         lock_coin = node.listunspent(query_options={"minimumAmount": 20})[0]
         node.lockunspent(False, [{"txid": lock_coin["txid"], "vout": lock_coin["vout"]}])
-        pq_txids = [node.sendtoaddress(pq_address, 3) for _ in range(6)]
+        pq_txids = [node.sendtoaddress(pq_address, 3) for _ in range(7)]
         legacy_txids = [node.sendtoaddress(legacy_address, 3) for _ in range(5)]
         away_txids = [node.sendtoaddress(away_legacy, 1) for _ in range(2)] + [node.sendtoaddress(away_pq, 2) for _ in range(3)]
         self.send_tx(self.create_assetlock(lock_coin, 15 * COIN, withdrawal_pubkey))
@@ -186,7 +186,7 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
             return [{"txid": u["txid"], "vout": u["vout"]} for u in wallet.listunspent(1, 9999999, [address]) if u["txid"] in txids]
         pq_coins = coins_of(node, pq_txids, pq_address)
         legacy_coins = coins_of(node, legacy_txids, legacy_address)
-        assert_equal((len(pq_coins), len(legacy_coins)), (6, 5))
+        assert_equal((len(pq_coins), len(legacy_coins)), (7, 5))
         away_legacy_coins, away_pq_coins = coins_of(away, away_txids, away_legacy), coins_of(away, away_txids, away_pq)
         assert_equal((len(away_legacy_coins), len(away_pq_coins)), (2, 3))
         pool = self.credit_pool()
@@ -230,7 +230,10 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
         self.wait_for_instantlock(away_locked)
         locked_before = (early, mixed, early_child)
         raw = {txid: node.gettransaction(txid)["hex"] for txid in locked_before}
-        self.keep_out_of_blocks(early, mixed, early_child, withdrawal_txid, away_locked)
+        # A post-quantum payment to itself, locked now, which no block takes until the retirement
+        early_pq = self.pay([pq_coins.pop()], node.pqgetnewaddress(), 1)
+        self.wait_for_instantlock(early_pq)
+        self.keep_out_of_blocks(early, mixed, early_child, withdrawal_txid, away_locked, early_pq)
 
         self.log.info("The tripwire is spent: the retirement has its height, and no block has taken those payments")
         claim = CTransaction()
@@ -272,19 +275,21 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
         for n in self.nodes:
             assert all(txid in n.getrawmempool() for txid in locked_before)
 
-        self.log.info("Masternodes lock no further payment with an input that rests on ECDSA, and go on locking post-quantum ones")
+        self.log.info("Masternodes lock no further payment with an input that rests on ECDSA, and a post-quantum one only once a quorum formed after the proof")
+        # (no quorum forms within this grace period: every quorum is of a cycle that began before
+        # the proof, and none signs under epoch 0 any more)
         signer = self.mninfo[0].get_node(self)
         with signer.assert_debug_log(expected_msgs=[NOT_LOCKED]):
             late = self.pay([legacy_coins.pop()], receiver_address, 1)
             late_mixed_pq_coin = pq_coins.pop()
             late_mixed = self.pay([legacy_coins.pop(), late_mixed_pq_coin], receiver_address, 4)
             late_pq = self.pay([pq_coins.pop()], receiver_address, 1)
-            self.wait_for_instantlock(late_pq)
+            self.wait_until(lambda: any(self.logged(mn, late_pq, NO_QUORUM) for mn in self.masternodes()), timeout=30)
         # Nor a payment from a post-quantum output that only exists if a payment of that kind is mined
         with signer.assert_debug_log(expected_msgs=[NOT_LOCKED]):
             child = self.pay([self.change_of(node, late, receiver_address)], receiver_address, 1)
             later_pq = self.pay([pq_coins.pop()], receiver_address, 1)
-            self.wait_for_instantlock(later_pq)
+            self.wait_until(lambda: any(self.logged(mn, later_pq, NO_QUORUM) for mn in self.masternodes()), timeout=30)
         # A wallet that is not there when the retirement comes: a payment of that kind, and one
         # that spends the change of its locked payment together with another coin
         away_tx = self.pay([away_legacy_coins.pop(), away_pq_coins.pop()], receiver_address, 2, wallet=away)
@@ -297,15 +302,12 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
         time.sleep(3)
         not_locked = (late, late_mixed, child, away_tx, away_child)
         for n in self.nodes:
-            for txid in not_locked:
+            for txid in not_locked + (late_pq, later_pq):
                 assert_equal(n.getrawtransaction(txid, True)["instantlock"], False)
-        for txid in not_locked:
+        for txid in not_locked + (late_pq, later_pq):
             assert_equal(self.view(receiver, txid), {"confirmations": 0, "instantlock": False, "trusted": False})
         for txid in (late, late_mixed, child):
             assert_equal(self.view(node, txid)["trusted"], False)
-        for txid in (late_pq, later_pq):
-            assert_equal(self.view(receiver, txid), {"confirmations": 0, "instantlock": True, "trusted": True})
-            assert_equal(self.view(node, txid)["trusted"], True)
         # Until the retirement they are as valid as ever, and a miner that takes them settles the matter
         assert_equal(node.testmempoolaccept([node.gettransaction(late)["hex"]])[0]["reject-reason"], "txn-already-in-mempool")
         self.nodes[1].unloadwallet("away")
@@ -339,19 +341,24 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
             n.syncwithvalidationinterfacequeue()
         # Every lock here is of a quorum from before the retirement was set: from the retirement on it
         # binds no block, and a node forgets it once a ChainLock covers the retirement
-        # (feature_pq_retired_locks.py; this test runs without ChainLocks). The two post-quantum
-        # payments stay valid and wait for a block, without a lock that counts.
+        # (feature_pq_retired_locks.py; this test runs without ChainLocks). The post-quantum
+        # payments stay valid and wait for a block: the two made in the grace period have no
+        # lock, the one made before the proof has one that does not count.
         holders = [self.nodes[0], self.nodes[1], signer]
         for txid in (late_pq, later_pq):
             assert_equal(self.view(receiver, txid), {"confirmations": 0, "instantlock": False, "trusted": False})
         for txid in (late, late_mixed):
             assert_equal(node.testmempoolaccept([node.gettransaction(txid)["hex"]])[0]["reject-reason"], RETIRED)
 
-        self.log.info("A node restarted here, before any ChainLock, holds the locks of the payments and counts none of them, from its start on")
+        self.log.info("A node restarted here, before any ChainLock, holds the lock of a payment from before the proof and does not count it, from its start on")
+        assert early_pq in node.getrawmempool()
+        # (its fee as it is: a mempool loaded at start takes a transaction by its modified fee)
+        self.let_into_blocks(early_pq)
         self.restart_node(0)
         for i in range(1, len(self.nodes)):
             self.connect_nodes(0, i)
-        for txid in (late_pq, later_pq):
+        self.keep_out_of_blocks(early_pq)
+        for txid in (early_pq,):
             assert node.getislocks([txid])[0] != "None"
             assert_equal(node.getmempoolentry(txid)["instantlock"], "false")
             assert_equal(node.getrawtransaction(txid, True)["instantlock"], False)

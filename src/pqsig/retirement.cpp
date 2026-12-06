@@ -95,14 +95,18 @@ RetirementState GetRetirementState(const CBlockIndex* pindexPrev, const Consensu
 bool LockBinds(const RetirementState& state, uint32_t epoch, std::optional<int> cycle_height, int retirement_grace)
 {
     if (!state.ecdsa_retired) return true;
-    return epoch != instantsend::EPOCH_DEVELOP && cycle_height.has_value() && state.retirement_height.has_value() &&
+    const bool old_era_epoch{epoch == instantsend::EPOCH_DEVELOP || (instantsend::IsEventEpoch(epoch) && !instantsend::EventEpochEra(epoch))};
+    return !old_era_epoch && cycle_height.has_value() && state.retirement_height.has_value() &&
            *cycle_height >= *state.retirement_height - retirement_grace;
 }
 
-bool LockForgotten(const RetirementState& state, uint32_t epoch, std::optional<int> chainlocked_height)
+bool LockForgotten(const RetirementState& state, uint32_t epoch, std::optional<int> cycle_height, std::optional<int> chainlocked_height)
 {
-    return epoch == instantsend::EPOCH_DEVELOP && state.retirement_height.has_value() && chainlocked_height.has_value() &&
-           *chainlocked_height >= *state.retirement_height;
+    if (!state.tripwire_height || !state.retirement_height || !chainlocked_height || *chainlocked_height < *state.retirement_height) {
+        return false;
+    }
+    return epoch == instantsend::EPOCH_DEVELOP || (instantsend::IsEventEpoch(epoch) && !instantsend::EventEpochEra(epoch)) ||
+           (cycle_height && *cycle_height < *state.tripwire_height);
 }
 
 bool MasternodePayoutsAllowed(const RetirementState& state, int height, const Consensus::Params& params)
