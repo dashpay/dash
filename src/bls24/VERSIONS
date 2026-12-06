@@ -15,10 +15,12 @@ relic_patch 63e357276c9f4cdcfe08b5f22ca2330e6ea35693 core: no default context wh
 relic_patch 57f44dba6929e275d284753e007fa378b9c8a02a label: prefix the hash code of src/md
 
 vectors_suite bls24-509 format 1
-vectors_manifest_sha256 50e649de0074570beb10adaf43130c5689c65aab1d835359999851aab4fefebd
+vectors_manifest_sha256 4c06839c1b42e7cd38cc648b123ecf4946ac84214c97737a27ac07a23e03cdc6
 # SHA-256 of vectors/MANIFEST.json, which has the SHA-256 of every vector file.
-vectors_frozen 50e649de0074570beb10adaf43130c5689c65aab1d835359999851aab4fefebd
-# The suite is frozen at this manifest: no byte under vectors/ changes in format 1.
+vectors_frozen 4c06839c1b42e7cd38cc648b123ecf4946ac84214c97737a27ac07a23e03cdc6
+# The suite is frozen at this manifest: no byte under vectors/ changes in format 1 except by a dated
+# amendment in the README (2026-12-06: the InstantSend lock is version 3, with epochs; it replaced
+# 50e649de0074570beb10adaf43130c5689c65aab1d835359999851aab4fefebd).
 
 kat_transcript_sha256 d19bbbe146fce7341b23d40334118611a8bf89a4afd427d12f0bf34a28b0e9d6
 # SHA-256 of what `kat --transcript` prints, the same on every host (kat/transcript.sha256).
