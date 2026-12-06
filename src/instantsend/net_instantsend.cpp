@@ -736,8 +736,9 @@ void NetInstantSend::TransactionAddedToMempool(const CTransactionRef& tx, int64_
 
     instantsend::InstantSendLockPtr islock = m_is_manager.AttachISLockToTx(tx);
     const bool epochs{m_is_manager.Rules().EpochsPossible()};
-    if (islock == nullptr && epochs) {
-        // A lock held while its transaction was unknown (ProcessInstantSendLock) does not come back through there
+    if (epochs && (islock == nullptr || !m_is_manager.Rules().BindsNext(*islock))) {
+        // A lock held while its transaction was unknown (ProcessInstantSendLock) does not come back
+        // through there, nor is it what was attached, which binds nothing here
         if (auto stored{m_is_manager.GetInstantSendLockByTxid(tx->GetHash())}; stored && m_is_manager.Rules().BindsNext(*stored)) {
             TakeHeldLock(tx, ::SerializeHash(*stored), stored);
             return;

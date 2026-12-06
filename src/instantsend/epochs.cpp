@@ -147,7 +147,11 @@ bool LockRules::SettlesForChainLock(const InstantSendLock& lock) const
 bool LockRules::TakeForgetScan()
 {
     const auto views{GetViews()};
-    if (std::ranges::none_of(views, [](const auto& view) { return view->CanForgetAnything(); })) return false;
+    if (std::ranges::none_of(views, [](const auto& view) { return view->CanForgetAnything(); })) {
+        // (a view may forget again in a state it scanned in before: that is a change too)
+        WITH_LOCK(m_mutex, m_scanned_forget_states.reset());
+        return false;
+    }
     std::vector<std::optional<uint256>> states;
     for (const auto& view : views) states.push_back(view->ForgetState());
     const bool known{std::ranges::all_of(states, [](const auto& state) { return state.has_value(); })};

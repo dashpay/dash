@@ -695,6 +695,9 @@ BOOST_FIXTURE_TEST_CASE(two_rules_compose_whatever_order_they_were_registered_in
     BOOST_CHECK(scanned());
     refresh(false, uint256::TWO);
     BOOST_CHECK(!scanned());
+    // and again when it may forget once more, in the state it was scanned in before
+    refresh(true, uint256::TWO);
+    BOOST_CHECK(scanned());
     // A view that does not say, at every one
     refresh(true, std::nullopt);
     BOOST_CHECK(scanned());

@@ -114,7 +114,7 @@ class PQMixedQuorumsTest(DashTestFramework):
 
         while not node.getpqinfo()["active"]:
             self.bump_mocktime(1)
-            self.generate(node, 1)
+            self.generate(node, 1, sync_fun=self.sync_blocks)
 
         # Create tripwire bounty output + 32 PQ UTXOs (0.5 DASH each) BEFORE tripwire
         bounty_script = key_to_p2pkh_script(self.tripwire_key.get_pubkey().get_bytes())
@@ -141,13 +141,13 @@ class PQMixedQuorumsTest(DashTestFramework):
         assert_equal(len(pq_coins), 32)
 
         self.bump_mocktime(10 * 60 + 1)
-        self.generate(node, 1)
+        self.generate(node, 1, sync_fun=self.sync_blocks)
 
         # Mine pre-tripwire DIP0024 cycle (both slots hold Q_old with cycle < tripwire)
         self.mine_cycle_quorum()
         for _ in range(9):
             self.bump_mocktime(1)
-            self.generate(node, 1)
+            self.generate(node, 1, sync_fun=self.sync_blocks)
         old_quorums = self.get_active_dip0024_quorums(node)
         assert_equal(len(old_quorums), 2)
         self.log.info(f"Pre-tripwire active DIP0024 quorums: {[(k, v['qhash'][:10], v['height']) for k, v in old_quorums.items()]}")
@@ -163,7 +163,7 @@ class PQMixedQuorumsTest(DashTestFramework):
         claim_txid = node.sendrawtransaction(claim.serialize().hex())
         self.wait_until(lambda: all(self.epoch_of(n, claim_txid) is not None for n in [node] + mns), timeout=60)
         self.bump_mocktime(1)
-        self.generate(node, 1)
+        self.generate(node, 1, sync_fun=self.sync_blocks)
         tripwire_height = node.getblockcount()
         retirement = node.getpqinfo()["retirement_height"]
         self.log.info(f"Tripwire at {tripwire_height}, retirement R={retirement}")
@@ -177,7 +177,7 @@ class PQMixedQuorumsTest(DashTestFramework):
             # Advance to next dkgInterval (cycle base h % 24 == 0) + 1 so both DKG sessions exist
             while node.getblockcount() % 24 != 0:
                 self.bump_mocktime(1)
-                self.generate(node, 1)
+                self.generate(node, 1, sync_fun=self.sync_blocks)
             cycle_base = node.getblockcount()
             self.bump_mocktime(1)
             self.generate(node, 1)  # cycle_base + 1 (quorumIndex=1 init)
@@ -232,7 +232,7 @@ class PQMixedQuorumsTest(DashTestFramework):
                 self.sync_blocks()
                 for _ in range(9):
                     self.bump_mocktime(1)
-                    self.generate(node, 1)
+                    self.generate(node, 1, sync_fun=self.sync_blocks)
                 break
             else:
                 # Fail BOTH slots (stop 1 from each) so old_quorums stay intact, then retry next cycle
