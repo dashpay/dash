@@ -65,7 +65,7 @@ public:
         if (!m_filter_index->Init() || !m_filter_index->StartBackgroundSync()) {
             throw std::runtime_error("failed to start block filter benchmark index");
         }
-        IndexWaitSynced(*m_filter_index);
+        IndexWaitSynced(*m_filter_index, *Assert(m_testing_setup->m_node.shutdown));
 
         LOCK(cs_main);
         m_stop_index = m_testing_setup->m_node.chainman->ActiveChain().Tip();

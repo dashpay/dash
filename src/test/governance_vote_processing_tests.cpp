@@ -132,7 +132,7 @@ struct GovernanceVoteSetup : public TestChainSetup {
                                                                            /*n_cache_size=*/0, /*f_memory=*/true);
         BOOST_REQUIRE(m_node.gov_collateral_index->Init());
         BOOST_REQUIRE(m_node.gov_collateral_index->StartBackgroundSync());
-        IndexWaitSynced(*m_node.gov_collateral_index);
+        IndexWaitSynced(*m_node.gov_collateral_index, *Assert(m_node.shutdown));
 
         utxos = BuildSimpleUtxoMap(m_coinbase_txns);
 
@@ -198,7 +198,7 @@ struct GovernanceVoteSetup : public TestChainSetup {
         BOOST_REQUIRE_EQUAL(tip->GetBlockHash(), block.GetHash());
         m_node.chainman->ActiveEvo().dmnman->UpdatedBlockTip(tip);
         SetMockTime(GetTime() + 1);
-        IndexWaitSynced(*m_node.gov_collateral_index);
+        IndexWaitSynced(*m_node.gov_collateral_index, *Assert(m_node.shutdown));
     }
 
     void MineBlocks(int num_blocks)
