@@ -21,11 +21,11 @@
 #include <net.h>
 #include <netmessagemaker.h>
 #include <node/protocol_version.h>
-#include <shutdown.h>
 #include <txmempool.h>
 #include <util/check.h>
 #include <util/fs_helpers.h>
 #include <util/moneystr.h>
+#include <util/signalinterrupt.h>
 #include <util/translation.h>
 #include <validation.h>
 #include <wallet/coincontrol.h>
@@ -2441,7 +2441,7 @@ void CCoinJoinClientManager::DoMaintenance(ChainstateManager& chainman, CConnman
 {
     if (!CCoinJoinClientOptions::IsEnabled()) return;
 
-    if (!m_mn_sync.IsBlockchainSynced() || ShutdownRequested()) return;
+    if (!m_mn_sync.IsBlockchainSynced() || chainman.m_interrupt) return;
 
     m_tick++;
     CheckTimeout();

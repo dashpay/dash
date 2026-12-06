@@ -542,7 +542,7 @@ struct SnapshotTestSetup : TestChain100Setup {
             chainman.ResetChainstates();
             m_node.llmq_ctx.reset();
             BOOST_CHECK_EQUAL(chainman.GetAll().size(), 0);
-            m_node.notifications = std::make_unique<KernelNotifications>(m_node.exit_status);
+            m_node.notifications = std::make_unique<KernelNotifications>(*Assert(m_node.shutdown), m_node.exit_status);
             const ChainstateManager::Options chainman_opts{
                 .chainparams = ::Params(),
                 .datadir = chainman.m_options.datadir,
@@ -559,7 +559,7 @@ struct SnapshotTestSetup : TestChain100Setup {
             // For robustness, ensure the old manager is destroyed before creating a
             // new one.
             m_node.chainman.reset();
-            m_node.chainman = std::make_unique<ChainstateManager>(m_node.kernel->interrupt, chainman_opts, blockman_opts);
+            m_node.chainman = std::make_unique<ChainstateManager>(*Assert(m_node.shutdown), chainman_opts, blockman_opts);
         }
         return *Assert(m_node.chainman);
     }
@@ -751,7 +751,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         BOOST_CHECK_EQUAL(index->nStatus & BLOCK_FAILED_MASK, 0U);
         BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), tip);
     }
-    BOOST_CHECK(!m_node.kernel->interrupt);
+    BOOST_CHECK(!*Assert(m_node.shutdown));
 
     // A tip body this node has but cannot read is not the block's fault
     // either: checking the block stops the node, as a block ConnectTip cannot
@@ -768,8 +768,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         BOOST_CHECK(read_state.IsError());
         BOOST_CHECK(!IsLocalEvoStateError(read_state));
         BOOST_CHECK_EQUAL(tip->nStatus & BLOCK_FAILED_MASK, 0U);
-        BOOST_CHECK(m_node.kernel->interrupt);
-        m_node.kernel->interrupt.reset();
+        BOOST_CHECK(*Assert(m_node.shutdown));
+        BOOST_CHECK(Assert(m_node.shutdown)->reset());
         tip->nFile = tip_file;
         tip->nStatus = pruned_status;
     }
@@ -788,8 +788,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         BOOST_REQUIRE(sibling_index);
         BOOST_CHECK_EQUAL(sibling_index->nStatus & BLOCK_FAILED_MASK, 0U);
         BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), tip);
-        BOOST_CHECK(m_node.kernel->interrupt);
-        m_node.kernel->interrupt.reset();
+        BOOST_CHECK(*Assert(m_node.shutdown));
+        BOOST_CHECK(Assert(m_node.shutdown)->reset());
         tip->nFile = tip_file;
         tip->nStatus = pruned_status;
     }

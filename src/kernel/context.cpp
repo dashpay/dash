@@ -15,12 +15,8 @@
 #include <string>
 
 namespace kernel {
-Context* g_context;
-
 Context::Context()
 {
-    assert(!g_context);
-    g_context = this;
     static std::once_flag globals_initialized{};
     std::call_once(globals_initialized, []() {
         SapphireAutoDetect();
@@ -34,8 +30,6 @@ Context::Context()
 Context::~Context()
 {
     ECC_Stop();
-    assert(g_context);
-    g_context = nullptr;
 }
 
 } // namespace kernel

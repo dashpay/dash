@@ -16,8 +16,8 @@
 #include <net.h>
 #include <protocol.h>
 #include <scheduler.h>
-#include <shutdown.h>
 #include <streams.h>
+#include <util/signalinterrupt.h>
 #include <validation.h>
 
 #ifdef ENABLE_WALLET
@@ -209,7 +209,7 @@ void CJWalletManagerImpl::removeWallet(const std::string& name)
 
 void CJWalletManagerImpl::DoMaintenance(CConnman& connman)
 {
-    if (m_queueman && m_mn_sync.IsBlockchainSynced() && !ShutdownRequested()) {
+    if (m_queueman && m_mn_sync.IsBlockchainSynced() && !m_chainman.m_interrupt) {
         m_queueman->CheckQueue();
     }
     LOCK(cs_wallet_manager_map);
@@ -220,7 +220,7 @@ void CJWalletManagerImpl::DoMaintenance(CConnman& connman)
 
 void CJWalletManagerImpl::CheckPendingObservations()
 {
-    if (ShutdownRequested()) return;
+    if (m_chainman.m_interrupt) return;
     LOCK(cs_wallet_manager_map);
     for (auto& [_, clientman] : m_wallet_manager_map) {
         clientman->CheckPendingObservations(m_mempool);

@@ -14,10 +14,10 @@
 #include <llmq/quorumsman.h>
 #include <node/blockstorage.h>
 #include <saltedhasher.h>
-#include <shutdown.h>
 #include <streams.h>
 #include <sync.h>
 #include <unordered_lru_cache.h>
+#include <util/signalinterrupt.h>
 
 #include <algorithm>
 #include <stdexcept>
@@ -175,7 +175,7 @@ std::optional<CoinbaseChainLock> CoinbaseChainLockReader::Read(int carrier_heigh
     const auto* carrier = m_tip ? m_tip->GetAncestor(carrier_height) : nullptr;
     if (!carrier || carrier_height < Params().GetConsensus().V20Height) return std::nullopt;
     if (const auto it = m_cache.find(carrier_height); it != m_cache.end()) return it->second;
-    if (ShutdownRequested()) throw std::runtime_error("ChainLock lookup interrupted");
+    if (m_blockman.m_interrupt) throw std::runtime_error("ChainLock lookup interrupted");
     if (m_cache.size() >= MAX_HISTORICAL_CARRIER_LOOKUPS) throw std::runtime_error("ChainLock lookup budget exhausted");
     const uint256 carrier_hash = carrier->GetBlockHash();
     CarrierEntry entry;
