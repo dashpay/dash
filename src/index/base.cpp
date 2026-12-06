@@ -5,6 +5,8 @@
 #include <chainparams.h>
 #include <common/args.h>
 #include <common/system.h>
+#include <evo/evodb.h>
+#include <evo/snapshot_types.h>
 #include <index/base.h>
 #include <interfaces/chain.h>
 #include <kernel/chain.h>
@@ -14,6 +16,7 @@
 #include <node/context.h>
 #include <node/database_args.h>
 #include <node/interface_ui.h>
+#include <script/solver.h>
 #include <tinyformat.h>
 #include <util/thread.h>
 #include <util/translation.h>
@@ -27,6 +30,7 @@ using node::PruneLockInfo;
 
 constexpr uint8_t DB_BEST_BLOCK{'B'};
 constexpr uint8_t DB_UNCOMMITTED_TIP{'U'};
+constexpr uint8_t DB_PQ_TIP{'Q'};
 
 constexpr auto SYNC_LOG_INTERVAL{30s};
 constexpr auto SYNC_LOCATOR_WRITE_INTERVAL{30s};
@@ -91,6 +95,18 @@ void BaseIndex::DB::EraseUncommittedTip(CDBBatch& batch)
     batch.Erase(DB_UNCOMMITTED_TIP);
 }
 
+std::optional<BaseIndex::PQTip> BaseIndex::DB::ReadPQTip() const
+{
+    PQTip tip;
+    if (!Read(DB_PQ_TIP, tip)) return std::nullopt;
+    return tip;
+}
+
+void BaseIndex::DB::WritePQTip(CDBBatch& batch, const PQTip& tip)
+{
+    batch.Write(DB_PQ_TIP, tip);
+}
+
 BaseIndex::BaseIndex(std::unique_ptr<interfaces::Chain> chain, std::string name)
     : m_chain{std::move(chain)}, m_name{std::move(name)} {}
 
@@ -138,6 +154,8 @@ bool BaseIndex::Init()
     }
     SetBestBlockIndex(resume_block);
 
+    if (TracksPQTip() && !CheckPQTip(resume_block)) return false;
+
     // Child init
     const CBlockIndex* start_block = m_best_block_index.load();
     if (!CustomInit(start_block ? std::make_optional(interfaces::BlockKey{start_block->GetBlockHash(), start_block->nHeight}) : std::nullopt)) {
@@ -150,6 +168,107 @@ bool BaseIndex::Init()
     m_synced = start_block == active_chain.Tip();
     m_init = true;
     return true;
+}
+
+//! PQOutputsActiveSince() for block, or false where the node lacks the EHF signals that decide it
+static bool ReadPQActiveSince(const CBlockIndex* block, const ChainstateManager& chainman, std::optional<int>& active_since)
+{
+    try {
+        active_since = PQOutputsActiveSince(block->pprev, chainman);
+        return true;
+    } catch (const EvoDbMissingStateError&) {
+    } catch (const BlockDataUnavailableError&) {
+    }
+    return false;
+}
+
+bool BaseIndex::PQActiveSinceFor(const CBlockIndex* block, std::optional<int>& active_since) const
+{
+    if (ReadPQActiveSince(block, m_chainstate->m_chainman, active_since)) return true;
+    const auto recorded{GetDB().ReadPQTip()};
+    const CBlockIndex* const end{
+        recorded ? WITH_LOCK(::cs_main, return m_chainstate->m_blockman.LookupBlockIndex(recorded->hash)) : nullptr};
+    if (!end || end->GetAncestor(block->nHeight) != block) return false;
+    // Along one chain the outputs are active from one height on
+    active_since = recorded->active_since >= 0 && block->nHeight >= recorded->active_since
+                       ? std::optional{recorded->active_since}
+                       : std::nullopt;
+    return true;
+}
+
+std::optional<BaseIndex::PQTip> BaseIndex::PQTipAt(const CBlockIndex* block, std::optional<int> active_since) const
+{
+    if (!ArePQOutputsKnown()) return std::nullopt;
+    // No index holds anything of the genesis block
+    if (block->nHeight == 0) active_since.reset();
+    return PQTip{block->GetBlockHash(), block->nHeight, active_since.value_or(-1),
+                 PQOutputsSchedule(m_chainstate->m_chainman)};
+}
+
+bool BaseIndex::CheckPQTip(const CBlockIndex* resume)
+{
+    AssertLockHeld(::cs_main);
+    if (!ArePQOutputsKnown() || !resume) return true;
+
+    const auto rebuild{[&](const std::string& why) {
+        return InitError(
+            strprintf(Untranslated("%s: %s Rebuild it: delete the directory %s and start again."), GetName(), why,
+                      fs::quoted(fs::PathToString(gArgs.GetDataDirNet() / "indexes" / fs::u8path(GetName())))));
+    }};
+    const auto refuse{[&] {
+        return rebuild(
+            "this index was written, for blocks in which post-quantum outputs are active, by a version that does "
+            "not index them, or on a start without their schedule or with another. What it holds for post-quantum "
+            "addresses is not right.");
+    }};
+    const auto recorded{GetDB().ReadPQTip()};
+    const CBlockIndex* const tip{recorded ? m_chainstate->m_blockman.LookupBlockIndex(recorded->hash) : nullptr};
+    // The height the outputs are active from at a block, -1, or nothing where the node lacks what decides it
+    const auto read_active_since{[&](const CBlockIndex* block) -> std::optional<int> {
+        std::optional<int> active_since;
+        if (!ReadPQActiveSince(block, m_chainstate->m_chainman, active_since)) return std::nullopt;
+        return block->nHeight > 0 ? active_since.value_or(-1) : -1;
+    }};
+    // What cannot be told counts as active: it refuses only an index that something else is wrong with
+    const auto active_at{[&](const CBlockIndex* block) { return block && read_active_since(block).value_or(0) >= 0; }};
+    const bool held_active{recorded && recorded->active_since >= 0};
+
+    // Nothing that files the outputs wrote to the index
+    if (!recorded) return active_at(resume) ? refuse() : true;
+    // Along one chain the outputs stay active once they are, so the same activation height at the recorded block means
+    // the same filing of every block up to it. Without the block, or what decides the activation there, only the
+    // schedule can say so.
+    const auto at_tip{tip ? read_active_since(tip) : std::nullopt};
+    const bool same_schedule{recorded->schedule == PQOutputsSchedule(m_chainstate->m_chainman)};
+    if (tip && !at_tip && !same_schedule) return refuse();
+    const bool same_filing{at_tip ? *at_tip == recorded->active_since : same_schedule};
+    // Under the same schedule the record says what the block says
+    const bool active_at_tip{at_tip ? *at_tip >= 0 : held_active};
+    if (!same_filing && (held_active || active_at(resume) || active_at_tip)) return refuse();
+    if (tip && tip->GetAncestor(resume->nHeight) == resume) {
+        for (const CBlockIndex* block{tip}; block != resume; block = block->pprev) {
+            if ((block->nStatus & BLOCK_HAVE_DATA) && (block->nStatus & BLOCK_HAVE_UNDO)) continue;
+            if (m_chainstate->m_blockman.IsBlockPruned(*block)) {
+                return rebuild(
+                    strprintf("the blocks above height %d that it holds entries for are pruned.", resume->nHeight));
+            }
+            // Connected after the block index was last written, and lost with it in a kill: no start that took the
+            // block back can have run, since that reads its undo data. As when the recorded block itself is lost.
+            return true;
+        }
+        if (tip == resume) return true;
+        LogPrintf("%s: takes back the %d blocks above height %d that it holds entries for\n", GetName(),
+                  tip->nHeight - resume->nHeight, resume->nHeight);
+        if (!Rewind(tip, resume)) {
+            return rebuild(strprintf("the blocks above height %d could not be taken back.", resume->nHeight));
+        }
+        return true;
+    }
+    // A recorded block that the block index lost in a kill was never flushed, and is above everything that was.
+    // Whatever replaces it is connected again.
+    if (!tip && resume->nHeight < recorded->height) return true;
+    // Something that does not file the outputs added blocks
+    return held_active || active_at(resume) || active_at_tip ? refuse() : true;
 }
 
 static const CBlockIndex* NextSyncBlock(const CBlockIndex* pindex_prev, CChain& chain) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
@@ -326,6 +445,11 @@ bool BaseIndex::RewindBlockByBlock(const CBlockIndex* current_tip, const CBlockI
     for (const CBlockIndex* pindex = current_tip; pindex != new_tip; pindex = pindex->pprev) {
         CDBBatch batch(GetDB());
         if (!rewind_block(pindex, batch)) return false;
+        // Where nothing can tell, the higher record stays (and the next block taken back fails on the same question)
+        std::optional<int> active_since;
+        if (TracksPQTip() && PQActiveSinceFor(pindex->pprev, active_since)) {
+            if (const auto pq_tip{PQTipAt(pindex->pprev, active_since)}) GetDB().WritePQTip(batch, *pq_tip);
+        }
         WriteRewindLocator(batch, pindex->pprev);
         if (!GetDB().WriteBatch(batch)) return false;
     }

@@ -330,36 +330,51 @@ static RPCHelpMan mnauth()
     };
 }
 
-static bool getAddressFromIndex(const AddressType& type, const uint160 &hash, std::string &address)
+static bool getAddressFromIndex(const AddressType& type, const uint256& bytes, std::string &address)
 {
     if (type == AddressType::P2SH) {
-        address = EncodeDestination(ScriptHash(hash));
+        address = EncodeDestination(ScriptHash(AddressHash160(bytes)));
     } else if (type == AddressType::P2PK_OR_P2PKH) {
-        address = EncodeDestination(PKHash(hash));
+        address = EncodeDestination(PKHash(AddressHash160(bytes)));
+    } else if (type == AddressType::PQ_MERKLE_ROOT) {
+        address = EncodeDestination(PQMerkleRoot(bytes));
     } else {
         return false;
     }
     return true;
 }
 
-static bool getIndexKey(const std::string& str, uint160& hashBytes, AddressType& type)
+static bool getIndexKey(const std::string& str, uint256& hashBytes, AddressType& type)
 {
     CTxDestination dest = DecodeDestination(str);
     if (!IsValidDestination(dest)) {
         type = AddressType::UNKNOWN;
         return false;
     }
-    const PKHash *pkhash = std::get_if<PKHash>(&dest);
-    const ScriptHash *scriptID = std::get_if<ScriptHash>(&dest);
-    type = pkhash ? AddressType::P2PK_OR_P2PKH : AddressType::P2SH;
-    hashBytes = pkhash ? uint160(*pkhash) : uint160(*scriptID);
-    return true;
+    if (const PKHash* pkhash = std::get_if<PKHash>(&dest)) {
+        type = AddressType::P2PK_OR_P2PKH;
+        hashBytes = AddressBytes(uint160(*pkhash));
+        return true;
+    }
+    if (const ScriptHash* scriptID = std::get_if<ScriptHash>(&dest)) {
+        type = AddressType::P2SH;
+        hashBytes = AddressBytes(uint160(*scriptID));
+        return true;
+    }
+    // A string is decoded to this only on a chain whose rules schedule post-quantum outputs
+    if (const PQMerkleRoot* root = std::get_if<PQMerkleRoot>(&dest)) {
+        type = AddressType::PQ_MERKLE_ROOT;
+        hashBytes = uint256(*root);
+        return true;
+    }
+    type = AddressType::UNKNOWN;
+    return false;
 }
 
-static bool getAddressesFromParams(const UniValue& params, std::vector<std::pair<uint160, AddressType> > &addresses)
+static bool getAddressesFromParams(const UniValue& params, std::vector<std::pair<uint256, AddressType> > &addresses)
 {
     if (params[0].isStr()) {
-        uint160 hashBytes;
+        uint256 hashBytes;
         AddressType type{AddressType::UNKNOWN};
         if (!getIndexKey(params[0].get_str(), hashBytes, type)) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
@@ -373,7 +388,7 @@ static bool getAddressesFromParams(const UniValue& params, std::vector<std::pair
         }
 
         for (const auto& address : addressValues.getValues()) {
-            uint160 hashBytes;
+            uint256 hashBytes;
             AddressType type{AddressType::UNKNOWN};
             if (!getIndexKey(address.get_str(), hashBytes, type)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
@@ -425,7 +440,7 @@ static RPCHelpMan getaddressmempool()
 
     CTxMemPool& mempool = EnsureAnyMemPool(request.context);
 
-    std::vector<std::pair<uint160, AddressType>> addresses;
+    std::vector<std::pair<uint256, AddressType>> addresses;
     if (!getAddressesFromParams(request.params, addresses)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
     }
@@ -500,7 +515,7 @@ static RPCHelpMan getaddressutxos()
         },
     [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    std::vector<std::pair<uint160, AddressType> > addresses;
+    std::vector<std::pair<uint256, AddressType> > addresses;
     if (!getAddressesFromParams(request.params, addresses)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
     }
@@ -591,7 +606,7 @@ static RPCHelpMan getaddressdeltas()
         }
     }
 
-    std::vector<std::pair<uint160, AddressType> > addresses;
+    std::vector<std::pair<uint256, AddressType> > addresses;
 
     if (!getAddressesFromParams(request.params, addresses)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
@@ -664,7 +679,7 @@ static RPCHelpMan getaddressbalance()
         },
     [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    std::vector<std::pair<uint160, AddressType> > addresses;
+    std::vector<std::pair<uint256, AddressType> > addresses;
 
     if (!getAddressesFromParams(request.params, addresses)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
@@ -744,7 +759,7 @@ static RPCHelpMan getaddresstxids()
         },
     [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    std::vector<std::pair<uint160, AddressType> > addresses;
+    std::vector<std::pair<uint256, AddressType> > addresses;
 
     if (!getAddressesFromParams(request.params, addresses)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");

@@ -2,9 +2,15 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or https://www.opensource.org/licenses/mit-license.php.
 
+#include <base58.h>
+#include <key_io.h>
+#include <script/descriptor.h>
+#include <script/solver.h>
 #include <wallet/test/util.h>
 #include <wallet/wallet.h>
+#include <wallet/walletdb.h>
 #include <test/util/setup_common.h>
+#include <util/chaintype.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -176,6 +182,90 @@ BOOST_FIXTURE_TEST_CASE(wallet_load_ckey, TestingSetup)
         std::shared_ptr<CWallet> wallet(new CWallet(m_node.chain.get(), "", CreateMockableWalletDatabase(records)));
         BOOST_CHECK_EQUAL(wallet->LoadWallet(), DBErrors::CORRUPT);
     }
+}
+
+struct PQRegTestingSetup : TestingSetup {
+    PQRegTestingSetup() : TestingSetup{ChainType::REGTEST} { SetPQOutputsKnown(true); }
+    ~PQRegTestingSetup() { SetPQOutputsKnown(false); }
+};
+
+// Experimental builds before the Bech32m form wrote a post-quantum address in a Base58 form, which
+// is no address any more. A wallet that names one is not loaded, and not written.
+BOOST_FIXTURE_TEST_CASE(wallet_load_pq_address_in_base58_form, PQRegTestingSetup)
+{
+    const std::string base58_form{"Tq12EN9xqstnGC1yERpToDnNVamYYA1maGDR9RdcNHb5EyHrR88U"};
+    const std::string address{"dsrt1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sc02u38"};
+    // Base58Check of 34 bytes under another prefix, and a string one character from the form
+    const std::string other_prefix{"Xq2RrfSBvQJw4eQ6vSrQHQs7jPSvyc5fbr4iSNdjV99N7LVahLSd"};
+    const std::string damaged{"Tq12EN9xqstnGC1yERpToDnNVamYYA1maGDR9RdcNHb5EyHrR88V"};
+    const auto under_the_prefix = [](size_t size) {
+        std::vector<unsigned char> data(2 + size, 7);
+        data[0] = 181;
+        data[1] = 91;
+        return EncodeBase58Check(data);
+    };
+    BOOST_REQUIRE(std::holds_alternative<PQMerkleRoot>(DecodeDestination(address)));
+    BOOST_CHECK(!IsValidDestination(DecodeDestination(base58_form)));
+
+    const auto with_checksum = [](const std::string& descriptor) { return descriptor + "#" + GetDescriptorChecksum(descriptor); };
+    const auto load = [&](const std::function<void(DatabaseBatch&)>& write) {
+        MockableData records;
+        {
+            std::unique_ptr<WalletDatabase> database{CreateMockableWalletDatabase()};
+            std::unique_ptr<DatabaseBatch> batch{database->MakeBatch(false)};
+            BOOST_REQUIRE(batch->Write(DBKeys::FLAGS, uint64_t{WALLET_FLAG_DESCRIPTORS}));
+            write(*batch);
+            records = static_cast<MockableDatabase&>(*database).m_records;
+        }
+        std::shared_ptr<CWallet> wallet(new CWallet(m_node.chain.get(), "", CreateMockableWalletDatabase(records)));
+        const DBErrors result{wallet->LoadWallet()};
+        // A wallet that is not loaded is as it was
+        if (result != DBErrors::LOAD_OK) BOOST_CHECK(GetMockableDatabase(*wallet).m_records == records);
+        return result;
+    };
+    const auto descriptor_record = [&](DatabaseBatch& batch, const std::string& text) {
+        // creation_time, next_index, range_start, range_end
+        const auto parsed{[&] { FlatSigningProvider keys; std::string error; return Parse(text, keys, error, /*require_checksum=*/false); }()};
+        const uint256 id{parsed ? DescriptorID(*parsed) : uint256::ONE};
+        BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::WALLETDESCRIPTOR, id),
+                                  std::make_pair(text, std::make_pair(uint64_t{1700000000}, std::make_pair(int32_t{0}, std::make_pair(int32_t{0}, int32_t{1}))))));
+    };
+
+    // Each kind of record that holds an address as text
+    const std::function<void(DatabaseBatch&)> old_form[]{
+        [&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, base58_form), std::string{"label"})); },
+        [&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::PURPOSE, base58_form), std::string{"receive"})); },
+        [&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::DESTDATA, std::make_pair(base58_form, std::string{"used"})), std::string{"1"})); },
+        [&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::DESTDATA, std::make_pair(base58_form, std::string{"rr7"})), std::string{"request"})); },
+        [&](DatabaseBatch& batch) { descriptor_record(batch, with_checksum("addr(" + base58_form + ")")); },
+        [&](DatabaseBatch& batch) { descriptor_record(batch, "addr(" + base58_form + ")"); },
+    };
+    for (const auto& write : old_form) {
+        BOOST_CHECK(load(write) == DBErrors::PQ_ADDRESS_IN_BASE58_FORM);
+    }
+    BOOST_CHECK(load([&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, under_the_prefix(32)), std::string{"label"})); }) == DBErrors::PQ_ADDRESS_IN_BASE58_FORM);
+
+    // What is not of that form loads as it always did: an address of today's form, a label
+    // under a string that is no address of any form (the prefix on 31 and on 33 bytes
+    // included), a descriptor of another kind
+    BOOST_CHECK(load([&](DatabaseBatch& batch) {
+        BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, address), std::string{"label"}));
+        BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, other_prefix), std::string{"nothing"}));
+        BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, damaged), std::string{"nothing"}));
+        BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, under_the_prefix(31)), std::string{"nothing"}));
+        BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, under_the_prefix(33)), std::string{"nothing"}));
+        BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, std::string{"label"}), base58_form));
+        descriptor_record(batch, with_checksum("addr(" + address + ")"));
+    }) == DBErrors::LOAD_OK);
+    BOOST_CHECK(load([&](DatabaseBatch& batch) { descriptor_record(batch, with_checksum("addr(" + other_prefix + ")")); }) == DBErrors::UNKNOWN_DESCRIPTOR);
+
+    // On a chain whose rules do not schedule post-quantum outputs nothing is looked for: the
+    // label lands where every label under a string that is no address lands, and the
+    // descriptor is one that is not recognized
+    SetPQOutputsKnown(false);
+    BOOST_CHECK(load(old_form[0]) == DBErrors::LOAD_OK);
+    BOOST_CHECK(load(old_form[4]) == DBErrors::UNKNOWN_DESCRIPTOR);
+    SetPQOutputsKnown(true);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

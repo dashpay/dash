@@ -3,6 +3,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <governance/object.h>
+#include <pqsig/retirement.h>
+#include <script/solver.h>
 #include <util/strencodings.h>
 
 #include <test/data/proposals_invalid.json.h>
@@ -13,6 +15,8 @@
 
 #include <limits>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <boost/test/unit_test.hpp>
 
@@ -107,6 +111,55 @@ BOOST_AUTO_TEST_CASE(extreme_end_epoch_is_not_expired)
     BOOST_CHECK_MESSAGE(governance::ValidateProposal(HexStr(proposal.write()), error,
                                                      /*fCheckExpiration=*/true, /*fAllowScript=*/false),
                         error);
+}
+
+// The hash of a proposal covers the text of its address, and a Bech32m address reads the same
+// in upper case
+BOOST_AUTO_TEST_CASE(post_quantum_payment_address_has_one_spelling)
+{
+    const std::string address{"ds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sk4e462"};
+    const auto validate = [](const std::string& payment_address) {
+        UniValue proposal{UniValue::VOBJ};
+        proposal.pushKV("end_epoch", 1491368400);
+        proposal.pushKV("name", "post-quantum");
+        proposal.pushKV("payment_address", payment_address);
+        proposal.pushKV("payment_amount", 1.0);
+        proposal.pushKV("start_epoch", 1474261086);
+        proposal.pushKV("type", 1);
+        proposal.pushKV("url", "https://example.com");
+        std::string error;
+        const bool valid{governance::ValidateProposal(HexStr(proposal.write()), error, /*fCheckExpiration=*/false, /*fAllowScript=*/false)};
+        return std::make_pair(valid, error);
+    };
+    const std::string invalid{"payment_address is invalid;Invalid payment address;"};
+
+    // On a chain whose rules do not schedule post-quantum outputs it is no address in either case
+    BOOST_CHECK_EQUAL(governance::CanonicalPaymentAddress(ToUpper(address)), ToUpper(address));
+    BOOST_CHECK(validate(address) == std::make_pair(false, invalid));
+    BOOST_CHECK(validate(ToUpper(address)) == std::make_pair(false, invalid));
+
+    struct PQOutputsActive {
+        PQOutputsActive()
+        {
+            SetPQOutputsKnown(true);
+            pqsig::SetOutputsActiveAtTip(true);
+        }
+        ~PQOutputsActive()
+        {
+            pqsig::SetOutputsActiveAtTip(false);
+            SetPQOutputsKnown(false);
+        }
+    } active;
+    BOOST_CHECK(validate(address) == std::make_pair(true, std::string{}));
+    BOOST_CHECK(validate(ToUpper(address)) == std::make_pair(false, std::string{"post-quantum payment_address must be in lower case;Invalid payment address;"}));
+    BOOST_CHECK(validate("XpG61qAVhdyN7AqVZQsHfJL7AEk4dPVinc") == std::make_pair(true, std::string{}));
+
+    // What a dialog makes of an address that was typed or read from a QR code
+    BOOST_CHECK_EQUAL(governance::CanonicalPaymentAddress(ToUpper(address)), address);
+    BOOST_CHECK_EQUAL(governance::CanonicalPaymentAddress(address), address);
+    for (const std::string& other : std::vector<std::string>{"XpG61qAVhdyN7AqVZQsHfJL7AEk4dPVinc", "XPG61QAVHDYN7AQVZQSHFJL7AEK4DPVINC", " " + address, "Ds" + address.substr(2), "not an address", ""}) {
+        BOOST_CHECK_EQUAL(governance::CanonicalPaymentAddress(other), other);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

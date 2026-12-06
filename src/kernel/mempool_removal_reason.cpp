@@ -16,6 +16,7 @@ std::string RemovalReasonToString(const MemPoolRemovalReason& r) noexcept
         case MemPoolRemovalReason::BLOCK: return "block";
         case MemPoolRemovalReason::CONFLICT: return "conflict";
         case MemPoolRemovalReason::MANUAL: return "manual";
+        case MemPoolRemovalReason::PQ_RULES: return "pq-rules";
     }
     assert(false);
 }

@@ -503,12 +503,14 @@ public:
     void addUnchecked(const CTxMemPoolEntry& entry, bool validFeeEstimate = true) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
     void addUnchecked(const CTxMemPoolEntry& entry, setEntries& setAncestors, bool validFeeEstimate = true) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
 
-    void addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view);
+    //! pq_height: PQOutputsActiveSince() for the block after the tip. A coin of the mempool (MEMPOOL_HEIGHT)
+    //! counts as indexed whenever it is set.
+    void addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height);
     void getAddressIndex(const std::vector<CMempoolAddressDeltaKey>& addresses,
                          std::vector<CMempoolAddressDeltaEntry>& results) const;
     void removeAddressIndex(const uint256 txhash);
 
-    void addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view);
+    void addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height);
     bool getSpentIndex(const CSpentIndexKey& key, CSpentIndexValue& value) const;
     void removeSpentIndex(const uint256 txhash);
 
@@ -620,6 +622,13 @@ public:
 
     /** Returns an iterator to the given hash, if found */
     std::optional<txiter> GetIter(const uint256& txid) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+
+    /**
+     * Whether the transaction is in the mempool and leaves it when ECDSA is retired: it, or a
+     * transaction in the mempool that it spends from, has an input that rests on ECDSA alone
+     * or is an asset unlock.
+     */
+    bool LeavesAtEcdsaRetirement(const uint256& txid) const EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     /** Translate a set of hashes into a set of pool iterators to avoid repeated lookups */
     setEntries GetIterSet(const std::set<uint256>& hashes) const EXCLUSIVE_LOCKS_REQUIRED(cs);

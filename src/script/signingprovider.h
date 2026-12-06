@@ -9,10 +9,16 @@
 #include <addresstype.h>
 #include <attributes.h>
 #include <key.h>
+#include <pqsig/pqscript.h>
 #include <pubkey.h>
 #include <script/keyorigin.h>
 #include <script/script.h>
+#include <support/allocators/secure.h>
 #include <sync.h>
+#include <uint256.h>
+
+#include <map>
+#include <vector>
 
 /** An interface to be implemented by keystores that support signing. */
 class SigningProvider
@@ -25,6 +31,19 @@ public:
     virtual bool GetKey(const CKeyID &address, CKey& key) const { return false; }
     virtual bool HaveKey(const CKeyID &address) const { return false; }
     virtual bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const { return false; }
+
+    /**
+     * The leaves through which the post-quantum output with this Merkle root
+     * may be spent, the preferred one first.
+     */
+    virtual bool GetPQLeafSpends(const uint256& merkle_root, std::vector<pqsig::LeafSpend>& leaves) const { return false; }
+    /**
+     * Sign sighash with the secret key of a SHRINCS or SLH-DSA typed public
+     * key. The signature has no hash type byte.
+     */
+    virtual bool SignPQ(Span<const unsigned char> typed_pubkey, const uint256& sighash, std::vector<unsigned char>& sig) const { return false; }
+    /** Size of the signature SignPQ() produces for this key, or 0 if the key is unknown. */
+    virtual size_t GetPQSignatureSize(Span<const unsigned char> typed_pubkey) const { return 0; }
 };
 
 extern const SigningProvider& DUMMY_SIGNING_PROVIDER;
@@ -42,14 +61,28 @@ public:
     bool GetPubKey(const CKeyID& keyid, CPubKey& pubkey) const override;
     bool GetKey(const CKeyID& keyid, CKey& key) const override;
     bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const override;
+    bool GetPQLeafSpends(const uint256& merkle_root, std::vector<pqsig::LeafSpend>& leaves) const override;
+    bool SignPQ(Span<const unsigned char> typed_pubkey, const uint256& sighash, std::vector<unsigned char>& sig) const override;
+    size_t GetPQSignatureSize(Span<const unsigned char> typed_pubkey) const override;
 };
 
 struct FlatSigningProvider final : public SigningProvider
 {
+    using PQSecret = std::vector<unsigned char, secure_allocator<unsigned char>>;
+
     std::map<CScriptID, CScript> scripts;
     std::map<CKeyID, CPubKey> pubkeys;
     std::map<CKeyID, std::pair<CPubKey, KeyOriginInfo>> origins;
     std::map<CKeyID, CKey> keys;
+    //! Post-quantum outputs this provider can spend, by Merkle root.
+    std::map<uint256, std::vector<pqsig::LeafSpend>> pq_leaves;
+    //! SHRINCS and SLH-DSA secret keys by typed public key. This provider keeps no state, so
+    //! a SHRINCS key signs on its stateless path.
+    std::map<pqsig::TypedPubKey, PQSecret> pq_keys;
+
+    bool GetPQLeafSpends(const uint256& merkle_root, std::vector<pqsig::LeafSpend>& leaves) const override;
+    bool SignPQ(Span<const unsigned char> typed_pubkey, const uint256& sighash, std::vector<unsigned char>& sig) const override;
+    size_t GetPQSignatureSize(Span<const unsigned char> typed_pubkey) const override;
 
     bool GetCScript(const CScriptID& scriptid, CScript& script) const override;
     bool GetPubKey(const CKeyID& keyid, CPubKey& pubkey) const override;

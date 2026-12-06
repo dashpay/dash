@@ -8,6 +8,7 @@
 #include <script/signingprovider.h>
 
 #include <logging.h>
+#include <random.h>
 
 const SigningProvider& DUMMY_SIGNING_PROVIDER = SigningProvider();
 
@@ -55,12 +56,50 @@ bool FlatSigningProvider::GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info)
 }
 bool FlatSigningProvider::GetKey(const CKeyID& keyid, CKey& key) const { return LookupHelper(keys, keyid, key); }
 
+bool HidingSigningProvider::GetPQLeafSpends(const uint256& merkle_root, std::vector<pqsig::LeafSpend>& leaves) const
+{
+    return m_provider->GetPQLeafSpends(merkle_root, leaves);
+}
+
+bool HidingSigningProvider::SignPQ(Span<const unsigned char> typed_pubkey, const uint256& sighash, std::vector<unsigned char>& sig) const
+{
+    if (m_hide_secret) return false;
+    return m_provider->SignPQ(typed_pubkey, sighash, sig);
+}
+
+size_t HidingSigningProvider::GetPQSignatureSize(Span<const unsigned char> typed_pubkey) const
+{
+    return m_provider->GetPQSignatureSize(typed_pubkey);
+}
+
+bool FlatSigningProvider::GetPQLeafSpends(const uint256& merkle_root, std::vector<pqsig::LeafSpend>& leaves) const
+{
+    return LookupHelper(pq_leaves, merkle_root, leaves);
+}
+
+bool FlatSigningProvider::SignPQ(Span<const unsigned char> typed_pubkey, const uint256& sighash, std::vector<unsigned char>& sig) const
+{
+    const auto it = pq_keys.find(pqsig::TypedPubKey{typed_pubkey.begin(), typed_pubkey.end()});
+    if (it == pq_keys.end()) return false;
+    unsigned char random[16];
+    GetStrongRandBytes(random);
+    return pqsig::SignTyped(typed_pubkey[0], it->second, /*shrincs_state=*/std::nullopt, random, sighash, sig);
+}
+
+size_t FlatSigningProvider::GetPQSignatureSize(Span<const unsigned char> typed_pubkey) const
+{
+    if (!pq_keys.count(pqsig::TypedPubKey{typed_pubkey.begin(), typed_pubkey.end()})) return 0;
+    return typed_pubkey[0] == pqsig::KEY_TYPE_SHRINCS ? shrincs::STATELESS_SIG_SIZE : pqsig::SLHDSA_SIG_SIZE;
+}
+
 FlatSigningProvider& FlatSigningProvider::Merge(FlatSigningProvider&& b)
 {
     scripts.merge(b.scripts);
     pubkeys.merge(b.pubkeys);
     keys.merge(b.keys);
     origins.merge(b.origins);
+    pq_leaves.merge(b.pq_leaves);
+    pq_keys.merge(b.pq_keys);
     return *this;
 }
 

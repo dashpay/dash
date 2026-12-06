@@ -405,6 +405,23 @@ public:
         }
         return obj;
     }
+
+    UniValue operator()(const PQMerkleRoot& root) const
+    {
+        UniValue obj(UniValue::VOBJ);
+        std::vector<pqsig::LeafSpend> leaves;
+        if (provider && provider->GetPQLeafSpends(uint256{root}, leaves)) {
+            UniValue arr(UniValue::VARR);
+            for (const pqsig::LeafSpend& leaf : leaves) {
+                UniValue entry(UniValue::VOBJ);
+                entry.pushKV("script", HexStr(leaf.script));
+                entry.pushKV("control", HexStr(leaf.control));
+                arr.push_back(entry);
+            }
+            obj.pushKV("leaves", arr);
+        }
+        return obj;
+    }
 };
 
 static UniValue DescribeWalletAddress(const CWallet& wallet, const CTxDestination& dest)
@@ -442,6 +459,16 @@ RPCHelpMan getaddressinfo()
                         {RPCResult::Type::STR, "desc", /*optional=*/true, "A descriptor for spending coins sent to this address (only when solvable)."},
                         {RPCResult::Type::STR, "parent_desc", /*optional=*/true, "The descriptor used to derive this address if this is a descriptor wallet"},
                         {RPCResult::Type::BOOL, "isscript", /*optional=*/true, "If the key is a script."},
+                        {RPCResult::Type::BOOL, "ispostquantum", /*optional=*/true, "If the address is a post-quantum output."},
+                        {RPCResult::Type::STR_HEX, "merkle_root", /*optional=*/true, "The Merkle root of the scripts of a post-quantum output."},
+                        {RPCResult::Type::ARR, "leaves", /*optional=*/true, "The leaf scripts of a post-quantum output the wallet knows.",
+                        {
+                            {RPCResult::Type::OBJ, "", "",
+                            {
+                                {RPCResult::Type::STR_HEX, "script", "The leaf script."},
+                                {RPCResult::Type::STR_HEX, "control", "The control block that proves the script is under the Merkle root."},
+                            }},
+                        }},
                         {RPCResult::Type::BOOL, "ischange", "If the address was used for change output."},
                         {RPCResult::Type::STR, "script", /*optional=*/true, "The output script type. Only if isscript is true and the redeemscript is known. Possible types: nonstandard, pubkey, pubkeyhash, scripthash, multisig, nulldata"},
                         {RPCResult::Type::STR_HEX, "hex", /*optional=*/true, "The redeemscript for the p2sh address."},

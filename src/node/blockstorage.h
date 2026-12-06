@@ -225,6 +225,13 @@ public:
     std::atomic<bool> m_importing{false};
 
     BlockMap m_block_index GUARDED_BY(cs_main);
+
+    /** Blocks with BLOCK_PQ_TRIPWIRE set, on any chain. */
+    std::set<const CBlockIndex*> m_pq_tripwire_blocks GUARDED_BY(cs_main);
+    /** Forget every mark and that any block was looked at: the parameters they were made under no longer hold. */
+    void ClearPQTripwireMarks() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    /** Record that the block was looked at for a spend of a tripwire output, and what was found. */
+    void SetPQTripwireMark(CBlockIndex& block_index, bool spends_tripwire) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     PrevBlockMap m_prev_block_index GUARDED_BY(cs_main);
 
     std::vector<CBlockIndex*> GetAllBlockIndices() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

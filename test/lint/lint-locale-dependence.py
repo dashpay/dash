@@ -61,6 +61,7 @@ REGEXP_EXTERNAL_DEPENDENCIES_EXCLUSIONS = [
     "src/tinyformat.h",
     "src/blst/",
     "src/bls24/",
+    "src/pqsig/slhdsa-c/",
     "src/immer/"
 ]
 

@@ -11,6 +11,7 @@
 #include <validationinterface.h>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -68,7 +69,7 @@ public:
     void Stop() override;
     void Interrupt() override { workInterrupt(); };
 
-    void WorkThreadMain() EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
+    void WorkThreadMain() EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex, !m_retirement_mutex);
 
 protected:
     // -- CValidationInterface
@@ -80,7 +81,8 @@ protected:
                                        uint64_t mempool_sequence) override;
     void BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex) override;
     void BlockDisconnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindexDisconnected) override;
-    void NotifyChainLock(const CBlockIndex* pindex, const std::shared_ptr<const chainlock::ChainLockSig>& clsig) override;
+    void NotifyChainLock(const CBlockIndex* pindex, const std::shared_ptr<const chainlock::ChainLockSig>& clsig) override
+        EXCLUSIVE_LOCKS_REQUIRED(!m_retirement_mutex);
 
 private:
     struct BatchVerificationData;
@@ -102,22 +104,38 @@ private:
     Uint256HashSet ApplyVerificationResults(
         const Consensus::LLMQParams& llmq_params, bool ban,
         BatchVerificationData& data,
-        const std::vector<instantsend::PendingISLockEntry>& pend);
+        const std::vector<instantsend::PendingISLockEntry>& pend) EXCLUSIVE_LOCKS_REQUIRED(!m_retirement_mutex);
 
     void ProcessPendingISLocks(std::vector<instantsend::PendingISLockEntry>&& locks_to_process)
-        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
-    void ProcessInstantSendLock(NodeId from, const uint256& hash, const instantsend::InstantSendLockPtr& islock);
+        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex, !m_retirement_mutex);
+    void ProcessInstantSendLock(NodeId from, const uint256& hash, const instantsend::InstantSendLockPtr& islock)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_retirement_mutex);
     void RemoveMempoolConflictsForLock(const uint256& hash, const instantsend::InstantSendLock& islock);
     //! Which outpoints are collaterals whose address binds the block after the tip; empty if none can be
     [[nodiscard]] std::function<bool(const COutPoint&)> LockedCollateralFilter() const;
 
     Uint256HashSet ProcessPendingInstantSendLocks(const Consensus::LLMQParams& llmq_params, int signOffset, bool ban,
                                                   const std::vector<instantsend::PendingISLockEntry>& pend)
-        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
+        EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex, !m_retirement_mutex);
 
     void ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock);
+    /**
+     * Whether the lock binds nothing after the tip (ISLockBindsBlockAfter) and a ChainLock
+     * covers the first block for which ECDSA is retired: then it can bind no block that this
+     * node will connect, and is dropped when it comes.
+     */
+    bool IsDroppedOnArrival(const instantsend::InstantSendLock& islock) const;
+    /**
+     * Once a ChainLock covers the retirement of ECDSA, forgets the locks that came before and
+     * bind nothing, and queues again the locks held back for them; once. Whether it did.
+     */
+    bool RemoveLocksThatBindNothing(const CBlockIndex* chainlocked) EXCLUSIVE_LOCKS_REQUIRED(!m_retirement_mutex);
+    /** Tells the manager which transactions in no block have a lock that binds nothing after the tip (CountsAsLocked). */
+    void RefreshLocksThatBindNothing();
 
     void TruncateRecoveredSigsForInputs(const instantsend::InstantSendLock& islock);
+    /** Of locks that were forgotten: the masternodes may lock what else spends their inputs. */
+    void ReleaseInputs(const std::vector<instantsend::InstantSendLockPtr>& forgotten);
 
     void HandleFullyConfirmedBlock(const CBlockIndex* pindex);
     void ClearConflicting(const Uint256HashMap<CTransactionRef>& to_delete);
@@ -130,6 +148,14 @@ private:
     const ChainstateManager& m_chainman;
     CTxMemPool& m_mempool;
     const CMasternodeSync& m_mn_sync;
+    /**
+     * The check and writing of a lock that arrives, and the sweep at the ChainLock over the
+     * retirement, run one at a time: no lock that binds nothing is written after the sweep.
+     */
+    Mutex m_retirement_mutex;
+    bool m_locks_that_bind_nothing_removed GUARDED_BY(m_retirement_mutex){false};
+    //! Locks that bind once ECDSA is retired, held back while a stored lock that binds nothing then names one of their inputs
+    std::map<uint256, std::pair<NodeId, instantsend::InstantSendLockPtr>> m_held_for_sweep GUARDED_BY(m_retirement_mutex);
 
     //! The highest block of the active chain known to be final by a ChainLock: it never moves back while the active
     //! chain contains it, and until it exists it is seeded from the tip's coinbase ChainLock

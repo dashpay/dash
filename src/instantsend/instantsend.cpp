@@ -93,8 +93,10 @@ instantsend::PendingState CInstantSendManager::FetchPendingLocks()
     return ret;
 }
 
-bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from) const
+bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from,
+                                          const DisregardLock& pass_over, bool* passed_over) const
 {
+    if (passed_over) *passed_over = false;
     if (db.KnownInstantSendLock(hash)) {
         return false;
     }
@@ -105,6 +107,10 @@ bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend
     }
     for (const auto& in : islock->inputs) {
         const auto sameOutpointIsLock = db.GetInstantSendLockByInput(in);
+        if (sameOutpointIsLock != nullptr && pass_over && pass_over(*sameOutpointIsLock)) {
+            if (passed_over) *passed_over = true;
+            continue;
+        }
         if (sameOutpointIsLock != nullptr) {
             // The lock we hold stays until a ChainLock decides between the two
             LogPrintf("CInstantSendManager::%s -- txid=%s, islock=%s: conflicting outpoint in islock. input=%s, other islock=%s, peer=%d\n", __func__,
@@ -113,6 +119,12 @@ bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend
         }
     }
     return true;
+}
+
+void CInstantSendManager::RequeueISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
+{
+    LOCK(cs_pendingLocks);
+    pendingInstantSendLocks.try_emplace(hash, instantsend::PendingISLockFromPeer{from, islock});
 }
 
 void CInstantSendManager::WriteNewISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock,
@@ -436,7 +448,24 @@ bool CInstantSendManager::IsLocked(const uint256& txHash) const
     return db.KnownInstantSendLock(db.GetInstantSendLockHashByTxid(txHash));
 }
 
-bool CInstantSendManager::IsWaitingForTx(const uint256& txHash) const
+bool CInstantSendManager::CountsAsLocked(const uint256& txHash) const
+{
+    return IsLocked(txHash) && WITH_LOCK(cs_bind_nothing, return m_locks_that_bind_nothing.count(txHash) == 0);
+}
+
+void CInstantSendManager::SetLocksThatBindNothing(Uint256HashSet txids)
+{
+    LOCK(cs_bind_nothing);
+    m_locks_that_bind_nothing = std::move(txids);
+}
+
+void CInstantSendManager::AddLockThatBindsNothing(const uint256& txid)
+{
+    LOCK(cs_bind_nothing);
+    m_locks_that_bind_nothing.insert(txid);
+}
+
+bool CInstantSendManager::IsWaitingForTx(const uint256& txHash, const DisregardLock& disregard) const
 {
     if (!IsInstantSendEnabled()) {
         return false;
@@ -445,7 +474,7 @@ bool CInstantSendManager::IsWaitingForTx(const uint256& txHash) const
     LOCK(cs_pendingLocks);
     auto it = pendingNoTxInstantSendLocks.begin();
     while (it != pendingNoTxInstantSendLocks.end()) {
-        if (it->second.islock->txid == txHash) {
+        if (it->second.islock->txid == txHash && !(disregard && disregard(*it->second.islock))) {
             LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__, txHash.ToString(),
                      it->first.ToString());
             return true;
@@ -455,8 +484,7 @@ bool CInstantSendManager::IsWaitingForTx(const uint256& txHash) const
     return false;
 }
 
-instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(
-    const CTransaction& tx, const std::function<bool(const COutPoint&)>& exempt) const
+instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(const CTransaction& tx, const DisregardLock& disregard) const
 {
     if (!IsInstantSendEnabled()) {
         return nullptr;
@@ -468,7 +496,7 @@ instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(
             continue;
         }
 
-        if (otherIsLock->txid != tx.GetHash() && !(exempt && std::ranges::any_of(otherIsLock->inputs, exempt))) {
+        if (otherIsLock->txid != tx.GetHash() && !(disregard && disregard(*otherIsLock))) {
             return otherIsLock;
         }
     }
@@ -476,11 +504,31 @@ instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(
 }
 
 std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> CInstantSendManager::ConflictingISLockIfAny(
-    const CTransaction& tx, const std::function<bool(const COutPoint&)>& exempt) const
+    const CTransaction& tx, const DisregardLock& disregard) const
 {
-    const auto islock = GetConflictingLock(tx, exempt);
+    const auto islock = GetConflictingLock(tx, disregard);
     if (!islock) return std::nullopt;
     return std::make_pair(::SerializeHash(*islock), islock->txid);
+}
+
+std::vector<instantsend::InstantSendLockPtr> CInstantSendManager::RemoveUnminedLocks(const DisregardLock& binds_nothing)
+{
+    std::vector<instantsend::InstantSendLockPtr> removed;
+    for (const auto& islock : db.UnminedLocks()) {
+        if (!binds_nothing(*islock)) continue;
+        // It may have gone with a lock that was removed before it in this loop
+        const uint256 hash{db.GetInstantSendLockHashByTxid(islock->txid)};
+        if (hash.IsNull()) continue;
+        RemoveConflictingLock(hash, *islock);
+        removed.push_back(islock);
+    }
+    LOCK(cs_pendingLocks);
+    std::erase_if(pendingNoTxInstantSendLocks, [&](const auto& waiting) {
+        if (!binds_nothing(*waiting.second.islock)) return false;
+        removed.push_back(waiting.second.islock);
+        return true;
+    });
+    return removed;
 }
 
 void CInstantSendManager::RemoveConflictingISLocksByTx(const CTransaction& tx,

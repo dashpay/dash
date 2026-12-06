@@ -23,7 +23,26 @@ enum class TxoutType {
     SCRIPTHASH,
     MULTISIG,
     NULL_DATA, //!< unspendable OP_RETURN script that carries data
+    PQ_MERKLEROOT, //!< post-quantum output committing to a Merkle root of scripts
 };
+
+/**
+ * Whether Solver() knows post-quantum outputs. It does on a chain whose rules schedule them.
+ * On any other chain such a script is what it was before: one of the many that mean nothing.
+ * Set when the chain is selected.
+ */
+void SetPQOutputsKnown(bool known);
+bool ArePQOutputsKnown();
+
+/**
+ * Whether a post-quantum output is described as one to whoever asks about a script. Until the
+ * outputs are active on the node's chain, a script of that form in the chain can be spent by
+ * anyone, and is described as it is by a version without this code: with no type and no
+ * address. What a script is to the node itself does not change with the chain's tip: that is
+ * ArePQOutputsKnown(). Follows the tip (pqsig::SetOutputsActiveAtTip).
+ */
+void SetPQOutputsDescribed(bool described);
+bool ArePQOutputsDescribed();
 
 /** Get the name of a TxoutType as a string */
 std::string GetTxnOutputType(TxoutType t);

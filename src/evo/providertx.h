@@ -97,6 +97,8 @@ template<class T>
     return protx.nVersion >= ProTxVersion::ExtAddr ? protx.payouts : LegacyPayoutAsList(protx.scriptPayout);
 }
 
+/** Whether any payout is a post-quantum output, which is only valid from Consensus::Params::PQMasternodePayoutHeight. */
+[[nodiscard]] bool HasPostQuantumPayout(const MasternodePayoutShares& payouts);
 [[nodiscard]] bool IsPayoutListTriviallyValid(const MasternodePayoutShares& payouts, const CKeyID& keyIDOwner,
                                               const CKeyID& keyIDVoting, TxValidationState& state);
 [[nodiscard]] bool IsPayoutListKeySafe(const MasternodePayoutShares& payouts, const CTxDestination& collateral_dest,

@@ -189,7 +189,7 @@ UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIn
                 const CTxUndo* txundo = (have_undo && i > 0) ? &blockUndo.vtxundo.at(i - 1) : nullptr;
                 UniValue objTx(UniValue::VOBJ);
                 TxToUniv(*tx, /*block_hash=*/uint256(), /*entry=*/objTx, /*include_hex=*/true, /*serialize_flags=*/0, txundo, verbosity);
-                bool fLocked = isman.IsLocked(tx->GetHash());
+                bool fLocked = isman.CountsAsLocked(tx->GetHash());
                 objTx.pushKV("instantlock", fLocked || result["chainlock"].get_bool());
                 objTx.pushKV("instantlock_internal", fLocked);
                 txs.push_back(std::move(objTx));
@@ -1707,6 +1707,13 @@ RPCHelpMan getdeploymentinfo()
                 {RPCResult::Type::OBJ_DYN, "deployments", "", {
                     {RPCResult::Type::OBJ, "xxxx", "name of the deployment", RPCHelpForDeployment}
                 }},
+                {RPCResult::Type::OBJ, "pq_retirement", /*optional=*/true, "state of the retirement of ECDSA-only spending for the next block, once post-quantum outputs are active (see getpqinfo)", {
+                    {RPCResult::Type::BOOL, "active", "whether post-quantum outputs are active"},
+                    {RPCResult::Type::NUM, "grace", "blocks between the start of the retirement and its effect"},
+                    {RPCResult::Type::NUM, "tripwire_height", /*optional=*/true, "height of the first block holding a tripwire proof"},
+                    {RPCResult::Type::NUM, "retirement_height", /*optional=*/true, "first height at which a spend resting on ECDSA alone is invalid"},
+                    {RPCResult::Type::BOOL, "ecdsa_retired", "whether a spend resting on ECDSA alone is invalid in the next block"},
+                }},
             }
         },
         RPCExamples{ HelpExampleCli("getdeploymentinfo", "") + HelpExampleRpc("getdeploymentinfo", "") },
@@ -1741,6 +1748,12 @@ RPCHelpMan getdeploymentinfo()
             deploymentinfo.pushKV("hash", blockindex->GetBlockHash().ToString());
             deploymentinfo.pushKV("height", blockindex->nHeight);
             deploymentinfo.pushKV("deployments", DeploymentInfo(blockindex, ehf_signals, chainman));
+            // The retirement of ECDSA-only spending is no deployment of its own: a tripwire proof
+            // can start it, which no version bit shows. Reported once post-quantum outputs are
+            // active (pqai2).
+            if (UniValue pq_retirement{PQRetirementToJSON(blockindex, chainman)}; pq_retirement["active"].get_bool()) {
+                deploymentinfo.pushKV("pq_retirement", std::move(pq_retirement));
+            }
             return deploymentinfo;
         },
     };

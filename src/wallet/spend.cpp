@@ -211,6 +211,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                            const CoinFilterParams& params)
 {
     AssertLockHeld(wallet.cs_wallet);
+    const bool ecdsa_retired{wallet.GetPQChainState().ecdsa_retired};
 
     CoinType nCoinType = coinControl ? coinControl->nCoinType : CoinType::ALL_COINS;
 
@@ -256,14 +257,15 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
             bool found = false;
             switch (nCoinType) {
+                // CoinJoin mixes pay-to-pubkey-hash coins and nothing else
                 case CoinType::ONLY_FULLY_MIXED: {
                     found = CoinJoin::IsDenominatedAmount(output.nValue) &&
-                            wallet.IsFullyMixed(outpoint);
+                            wallet.IsFullyMixed(outpoint) && !output.scriptPubKey.IsPayToMerkleRoot();
                     break;
                 }
                 case CoinType::ONLY_READY_TO_MIX: {
                     found = CoinJoin::IsDenominatedAmount(output.nValue) &&
-                            !wallet.IsFullyMixed(outpoint);
+                            !wallet.IsFullyMixed(outpoint) && !output.scriptPubKey.IsPayToMerkleRoot();
                     break;
                 }
                 case CoinType::ONLY_NONDENOMINATED: {
@@ -277,7 +279,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                     break;
                 }
                 case CoinType::ONLY_COINJOIN_COLLATERAL: {
-                    found = CoinJoin::IsCollateralAmount(output.nValue);
+                    found = CoinJoin::IsCollateralAmount(output.nValue) && !output.scriptPubKey.IsPayToMerkleRoot();
                     break;
                 }
                 case CoinType::ALL_COINS: {
@@ -306,6 +308,10 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                 continue;
             }
 
+            // With ECDSA retired, an output of this wallet that is not a post-quantum one is frozen.
+            const bool frozen{ecdsa_retired && !output.scriptPubKey.IsPayToMerkleRoot()};
+            if (frozen && params.only_spendable) continue;
+
             if (!allow_used_addresses && wallet.IsSpentKey(output.scriptPubKey)) {
                 continue;
             }
@@ -314,7 +320,11 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
             int input_bytes = CalculateMaximumSignedInputSize(output, COutPoint(), provider.get(), can_grind_r, coinControl);
             bool solvable = provider ? InferDescriptor(output.scriptPubKey, *provider)->IsSolvable() : false;
-            bool spendable = ((mine & ISMINE_SPENDABLE) != ISMINE_NO) || (((mine & ISMINE_WATCH_ONLY) != ISMINE_NO) && (coinControl && coinControl->fAllowWatchOnly && solvable));
+            bool spendable = !frozen && (((mine & ISMINE_SPENDABLE) != ISMINE_NO) || (((mine & ISMINE_WATCH_ONLY) != ISMINE_NO) && (coinControl && coinControl->fAllowWatchOnly && solvable)));
+            // A coin at a post-quantum address that this version cannot sign for (a derivation of
+            // a later version, a seed the wallet does not hold) is not offered for a payment:
+            // one that chose it would fail, also when other coins could have paid.
+            if (spendable && wallet.PQCannotSignReason(output.scriptPubKey)) spendable = false;
 
             // Filter by spendable outputs only
             if (!spendable && params.only_spendable) continue;
@@ -874,6 +884,12 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
 {
     AssertLockHeld(wallet.cs_wallet);
 
+    // Before activation such an output can be spent by anyone, or is not relayed at all
+    if (!wallet.GetPQChainState().active &&
+        std::any_of(vecSend_in.cbegin(), vecSend_in.cend(), [](const CRecipient& r) { return std::holds_alternative<PQMerkleRoot>(r.dest); })) {
+        return util::Error{_("Post-quantum outputs are not active on this chain")};
+    }
+
     // DIP-27 v2: when platform recipients are present, build asset-lock payload
     // and replace platform recipients with an OP_RETURN output.
     std::optional<CAssetLockPayload> opt_assetLockPayload;
@@ -950,6 +966,7 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // Create change script that will be used if we need change
     CScript scriptChange;
     bilingual_str error; // possible error str
+    PQScriptPubKeyMan* pq_change_man{nullptr};
 
     // coin control: send change to custom address
     if (!std::get_if<CNoDestination>(&coin_control.destChange)) {
@@ -965,7 +982,9 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         // Reserve a new key pair from key pool. If it fails, provide a dummy
         // destination in case we don't need change.
         CTxDestination dest;
-        auto op_dest = reservedest.GetReservedDestination(true);
+        pq_change_man = wallet.WantsPQChange() ? wallet.GetPQScriptPubKeyMan() : nullptr;
+        auto op_dest = pq_change_man ? pq_change_man->PeekPQDestination(PQAddressType::SHRINCS)
+                                     : reservedest.GetReservedDestination(true);
         if (!op_dest) {
             error = _("Transaction needs a change address, but we can't generate it.") + Untranslated(" ") + util::ErrorString(op_dest);
         } else {
@@ -1270,6 +1289,11 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // Before we return success, we assume any change key will be used to prevent
     // accidental reuse.
     reservedest.KeepDestination();
+    if (pq_change_man && nChangePosInOut != -1) {
+        if (CTxDestination change_dest; ExtractDestination(scriptChange, change_dest)) {
+            pq_change_man->KeepPQDestination(PQAddressType::SHRINCS, change_dest);
+        }
+    }
 
     wallet.WalletLogPrintf("Coin Selection: Algorithm:%s, Waste Metric Score:%d\n", GetAlgorithmName(result.GetAlgo()), result.GetWaste());
     wallet.WalletLogPrintf("Fee Calculation: Fee:%d Bytes:%u Tgt:%d (requested %d) Reason:\"%s\" Decay %.5f: Estimation: (%g - %g) %.2f%% %.1f/(%.1f %d mem %.1f out) Fail: (%g - %g) %.2f%% %.1f/(%.1f %d mem %.1f out)\n",

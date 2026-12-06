@@ -37,6 +37,35 @@ static const int MAX_SCRIPT_SIZE = 10000;
 // Maximum number of values on script interpreter stack
 static const int MAX_STACK_SIZE = 1000;
 
+// Maximum size of a stack element supplied by the scriptSig of a post-quantum
+// (pay-to-Merkle-root) spend. An SLH-DSA-SHA2-128s signature with its hash
+// type byte is 7857 bytes.
+static const unsigned int MAX_PQ_SCRIPT_ELEMENT_SIZE = 8000;
+
+// Maximum size of the scriptSig of a post-quantum spend
+static const unsigned int MAX_PQ_SCRIPTSIG_SIZE = 100000;
+
+// Size of the Merkle root a post-quantum output commits to
+static const size_t PQ_MERKLE_ROOT_SIZE = 32;
+
+// The leaf version whose scripts are Dash scripts with typed signature checks
+static const uint8_t PQ_LEAF_VERSION = 0xd0;
+static const uint8_t PQ_LEAF_VERSION_MASK = 0xfe;
+
+// A control block is one byte followed by up to this many 32-byte nodes
+static const size_t PQ_CONTROL_BASE_SIZE = 1;
+static const size_t PQ_CONTROL_NODE_SIZE = 32;
+static const size_t PQ_CONTROL_MAX_NODE_COUNT = 128;
+
+// Signature checks in a post-quantum leaf draw on a budget of this many units
+// plus one unit per scriptSig byte
+static const int64_t PQ_VALIDATION_BUDGET_OFFSET = 50;
+static const int64_t PQ_VALIDATION_COST_ECDSA = 50;
+static const int64_t PQ_VALIDATION_COST_SHRINCS = 500;
+static const int64_t PQ_VALIDATION_COST_SLHDSA = 1000;
+// A check against a key type that is not defined yet. Types defined later cost at least this.
+static const int64_t PQ_VALIDATION_COST_UNKNOWN = 50;
+
 // Threshold for nLockTime: below this value it is interpreted as block number,
 // otherwise as UNIX timestamp.
 static const unsigned int LOCKTIME_THRESHOLD = 500000000; // Tue Nov  5 00:53:20 1985 UTC
@@ -520,6 +549,9 @@ public:
     bool IsPayToPublicKeyHash() const;
 
     bool IsPayToScriptHash() const;
+
+    /** OP_2 followed by a 32-byte push: a post-quantum output committing to a Merkle root of scripts. */
+    bool IsPayToMerkleRoot() const;
 
     /** Used for obsolete pay-to-pubkey addresses indexing. */
     bool IsPayToPublicKey() const;

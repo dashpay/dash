@@ -31,6 +31,9 @@ public:
 
     /** Create a singular (non-script) signature. */
     virtual bool CreateSig(const SigningProvider& provider, std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const =0;
+
+    /** Create the signature a typed public key in a post-quantum leaf checks, hash type byte included. */
+    virtual bool CreatePQLeafSig(const SigningProvider& provider, std::vector<unsigned char>& sig, Span<const unsigned char> typed_pubkey, const uint256& leaf_hash) const { return false; }
 };
 
 /** A signature creator for transactions. */
@@ -48,6 +51,7 @@ public:
     MutableTransactionSignatureCreator(const CMutableTransaction& tx LIFETIMEBOUND, unsigned int input_idx, const CAmount& amountIn, const PrecomputedTransactionData* txdata, int nHashTypeIn = SIGHASH_ALL);
     const BaseSignatureChecker& Checker() const override { return checker; }
     bool CreateSig(const SigningProvider& provider, std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const override;
+    bool CreatePQLeafSig(const SigningProvider& provider, std::vector<unsigned char>& sig, Span<const unsigned char> typed_pubkey, const uint256& leaf_hash) const override;
 };
 
 /** A signature checker that accepts all signatures */
@@ -104,7 +108,7 @@ bool SignSignature(const SigningProvider &provider, const CTransaction& txFrom, 
                    unsigned int nIn, int nHashType, SignatureData& sig_data);
 
 /** Extract signature data from a transaction input, and insert it. */
-SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nIn, const CTxOut& txout);
+SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nIn, const CTxOut& txout, const PrecomputedTransactionData* txdata = nullptr);
 void UpdateInput(CTxIn& input, const SignatureData& data);
 
 /* Check whether we know how to sign for an output like this, assuming we

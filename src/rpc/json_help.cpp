@@ -62,13 +62,17 @@ const std::map<std::string, RPCResult> RPCRESULT_MAP{{
     {
         {RPCResult::Type::OBJ, "", "",
         {
-            {RPCResult::Type::STR, "address", "Dash address used for this owner payout"},
+            {RPCResult::Type::STR, "address", /*optional=*/true, "Dash address used for this owner payout"},
+            {RPCResult::Type::STR, "pqAddress", /*optional=*/true, "Post-quantum Dash address used for this owner payout, given instead of address"},
             {RPCResult::Type::STR_HEX, "script", "Owner payout scriptPubKey"},
             {RPCResult::Type::NUM, "reward", "Owner payout share in basis points"},
         }},
     }}},
     RESULT_MAP_ENTRY("platformHTTPPort", RPCResult::Type::NUM, "TCP port of Platform HTTP API (DEPRECATED, returned only if config option -deprecatedrpc=service is passed)"),
     RESULT_MAP_ENTRY("platformNodeID", RPCResult::Type::STR_HEX, "Node ID derived from P2P public key for Platform P2P"),
+    RESULT_MAP_ENTRY("pqCollateralAddress", RPCResult::Type::STR, "Post-quantum Dash address used for collateral, given instead of collateralAddress"),
+    RESULT_MAP_ENTRY("pqOperatorPayoutAddress", RPCResult::Type::STR, "Post-quantum Dash address used for operator reward payments, given instead of operatorPayoutAddress"),
+    RESULT_MAP_ENTRY("pqPayoutAddress", RPCResult::Type::STR, "Post-quantum Dash address used for masternode reward payments, given instead of payoutAddress"),
     RESULT_MAP_ENTRY("platformP2PPort", RPCResult::Type::NUM, "TCP port of Platform P2P (DEPRECATED, returned only if config option -deprecatedrpc=service is passed)"),
     RESULT_MAP_ENTRY("PoSeBanHeight", RPCResult::Type::NUM, "Height masternode was banned for Proof of Service violations"),
     RESULT_MAP_ENTRY("PoSePenalty", RPCResult::Type::NUM, "Proof of Service penalty score"),
@@ -220,6 +224,7 @@ RPCResult CDeterministicMN::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("collateralHash"),
         GetRpcResult("collateralIndex"),
         GetRpcResult("collateralAddress", /*optional=*/true),
+        GetRpcResult("pqCollateralAddress", /*optional=*/true),
         GetRpcResult("operatorReward"),
         CDeterministicMNState::GetJsonHelp(/*key=*/"state", /*optional=*/false),
     }};
@@ -245,6 +250,7 @@ RPCResult CDeterministicMNState::GetJsonHelp(const std::string& key, bool option
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("shares", /*optional=*/true),
         GetRpcResult("earlyPeriodBlocks", /*optional=*/true),
@@ -252,6 +258,7 @@ RPCResult CDeterministicMNState::GetJsonHelp(const std::string& key, bool option
         GetRpcResult("pubKeyOperator"),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
         PqStateHelp(),
+        GetRpcResult("pqOperatorPayoutAddress", /*optional=*/true),
     }};
 }
 
@@ -273,11 +280,13 @@ RPCResult CDeterministicMNStateDiff::GetJsonHelp(const std::string& key, bool op
         GetRpcResult("ownerAddress", /*optional=*/true),
         GetRpcResult("votingAddress", /*optional=*/true),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("shares", /*optional=*/true),
         GetRpcResult("earlyPeriodBlocks", /*optional=*/true),
         GetRpcResult("earlyPenalty", /*optional=*/true),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        GetRpcResult("pqOperatorPayoutAddress", /*optional=*/true),
         GetRpcResult("pubKeyOperator", /*optional=*/true),
         GetRpcResult("platformNodeID", /*optional=*/true),
         GetRpcResult("platformP2PPort", /*optional=*/true),
@@ -300,6 +309,7 @@ RPCResult CProRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("ownerAddress", /*optional=*/true),
         GetRpcResult("votingAddress"),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("shares", /*optional=*/true),
         GetRpcResult("earlyPeriodBlocks", /*optional=*/true),
@@ -344,6 +354,7 @@ RPCResult CProUpRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("proTxHash"),
         GetRpcResult("votingAddress"),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("pubKeyOperator"),
         GetRpcResult("inputsHash"),
@@ -407,6 +418,7 @@ RPCResult CProUpServTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("service", /*optional=*/true),
         GetRpcResult("addresses"),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        GetRpcResult("pqOperatorPayoutAddress", /*optional=*/true),
         GetRpcResult("platformNodeID", /*optional=*/true),
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
@@ -460,9 +472,11 @@ RPCResult CSimplifiedMNListEntry::GetJsonHelp(const std::string& key, bool optio
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("platformNodeID", /*optional=*/true),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("shares", /*optional=*/true),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        GetRpcResult("pqOperatorPayoutAddress", /*optional=*/true),
     }};
 }
 

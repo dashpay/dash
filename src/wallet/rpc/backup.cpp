@@ -1161,6 +1161,8 @@ static std::string RecurseImportData(const CScript& script, ImportData& import_d
         }
         return "";
     }
+    case TxoutType::PQ_MERKLEROOT:
+        return "post-quantum outputs cannot be imported";
     case TxoutType::NULL_DATA:
         return "unspendable script";
     case TxoutType::NONSTANDARD:

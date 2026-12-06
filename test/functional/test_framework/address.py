@@ -16,6 +16,7 @@ from test_framework.script_util import (
     keyhash_to_p2pkh_script,
     scripthash_to_p2sh_script,
 )
+from test_framework.segwit_addr import encode_segwit_address
 
 # Note unlike in bitcoin, this address isn't bech32 since we don't (at this time) support bech32.
 ADDRESS_BCRT1_UNSPENDABLE = 'yVg3NBUHNEhgDceqwVUjsZHreC5PBHnUo9'
@@ -87,6 +88,14 @@ def key_to_p2pkh(key, main=False):
 def script_to_p2sh(script, main=False):
     script = check_script(script)
     return scripthash_to_p2sh(hash160(script), main)
+
+def program_to_witness(version, program, main=False):
+    if (type(program) is str):
+        program = bytes.fromhex(program)
+    assert 0 <= version <= 16
+    assert 2 <= len(program) <= 40
+    assert version > 0 or len(program) in [20, 32]
+    return encode_segwit_address("ds" if main else "dsrt", version, program)
 
 def check_key(key):
     if (type(key) is str):

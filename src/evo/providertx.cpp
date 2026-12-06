@@ -13,14 +13,29 @@
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <hash.h>
+#include <script/solver.h>
 #include <tinyformat.h>
 
 #include <algorithm>
 #include <set>
 
-static bool IsValidPayoutScript(const CScript& script)
+static bool IsValidLegacyPayoutScript(const CScript& script)
 {
     return script.IsPayToPublicKeyHash() || script.IsPayToScriptHash();
+}
+
+/** An owner payout may also be a post-quantum output on a chain that knows them. Whether the chain
+ *  allows one yet depends on its height, which the callers that know it check with
+ *  HasPostQuantumPayout(). */
+static bool IsValidPayoutScript(const CScript& script)
+{
+    return IsValidLegacyPayoutScript(script) || (script.IsPayToMerkleRoot() && ArePQOutputsKnown());
+}
+
+bool HasPostQuantumPayout(const MasternodePayoutShares& payouts)
+{
+    return std::any_of(payouts.begin(), payouts.end(),
+                       [](const auto& payout) { return payout.scriptPayout.IsPayToMerkleRoot(); });
 }
 
 bool IsPayoutListTriviallyValid(const MasternodePayoutShares& payouts, const CKeyID& keyIDOwner,
@@ -128,7 +143,7 @@ bool IsShareListTriviallyValid(const CollateralShares& shares, uint32_t early_pe
                 // An empty reward script means "use the refund script"
                 continue;
             }
-            if (!IsValidPayoutScript(*script)) {
+            if (!IsValidLegacyPayoutScript(*script)) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-shares-payee");
             }
             CTxDestination dest;
@@ -667,7 +682,7 @@ bool CProUpShareTx::IsTriviallyValid(TxValidationState& state) const
     if (vchSig.size() != CPubKey::COMPACT_SIGNATURE_SIZE) {
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-proupshare-sig-size");
     }
-    if (!IsValidPayoutScript(scriptReward)) {
+    if (!IsValidLegacyPayoutScript(scriptReward)) {
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-proupshare-payee");
     }
     return true;

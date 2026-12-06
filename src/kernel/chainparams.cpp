@@ -166,6 +166,29 @@ bool CChainParams::IsValidMNActivation(int nBit, int64_t timePast) const
     return true;
 }
 
+void CChainParams::ApplyPQOptions(const PQOptions& opts)
+{
+    if (opts.retirement_grace) consensus.nPQRetirementGrace = *opts.retirement_grace;
+    if (opts.masternode_payout_height) consensus.PQMasternodePayoutHeight = *opts.masternode_payout_height;
+    if (opts.masternode_payouts_with_retirement) consensus.fPQMasternodePayoutsWithRetirement = *opts.masternode_payouts_with_retirement;
+    if (opts.test_tripwire_key) consensus.pqTestTripwirePubKey = *opts.test_tripwire_key;
+}
+
+int CChainParams::MinPQRetirementGrace() const
+{
+    const auto llmq{GetLLMQ(consensus.llmqTypeDIP0024InstantSend)};
+    assert(llmq.has_value());
+    return 2 * llmq->dkgInterval + llmq->dkgMiningWindowEnd + PQ_SIGN_HEIGHT_OFFSET;
+}
+
+void CChainParams::CheckPQRetirementGrace() const
+{
+    if (consensus.nPQRetirementGrace >= MinPQRetirementGrace()) return;
+    throw std::runtime_error(strprintf("The grace period before ECDSA is retired (%d blocks) is shorter than two DKG cycles of the InstantSend quorums, "
+                                       "their mining window and the signing offset (%d blocks)",
+                                       consensus.nPQRetirementGrace, MinPQRetirementGrace()));
+}
+
 void CChainParams::AddLLMQ(Consensus::LLMQType llmqType)
 {
     assert(!GetLLMQ(llmqType).has_value());
@@ -350,6 +373,8 @@ public:
 
         // DIP-18 Dash Platform address HRP (bech32m)
         bech32_platform_hrp = "dash";
+        // BIP 350 address HRP of Dash Core outputs (bech32m)
+        bech32_hrp = "ds";
 
         // Dash BIP44 coin type is '5'
         nExtCoinType = 5;
@@ -438,6 +463,7 @@ public:
                             //   (the tx=... number in the ChainStateFlushed debug.log lines)
                 0.1306891420721072,      // * estimated number of transactions per second after that timestamp
         };
+        CheckPQRetirementGrace();
     }
 };
 
@@ -545,6 +571,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdMin = 60;         // 60% of 100
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].useEHF = true;
+        consensus.nPQRetirementGrace = 864;
 
 
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000000003ed573a939487fc"); // 1550000
@@ -587,6 +614,8 @@ public:
 
         // DIP-18 Dash Platform address HRP (bech32m)
         bech32_platform_hrp = "tdash";
+        // BIP 350 address HRP of Dash Core outputs (bech32m)
+        bech32_hrp = "tds";
 
         // Testnet Dash BIP44 coin type is '1' (All coin's testnet default)
         nExtCoinType = 1;
@@ -654,6 +683,7 @@ public:
                             //   (the tx=... number in the ChainStateFlushed debug.log lines)
                 0.0139463532250889,       // * estimated number of transactions per second after that timestamp
         };
+        CheckPQRetirementGrace();
     }
 };
 
@@ -763,6 +793,8 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdMin = 72;         // 60% of 120
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].useEHF = true;
+        consensus.nPQRetirementGrace = 864;
+        consensus.fPQMasternodePayoutsWithRetirement = true;
 
 
         consensus.nMinimumChainWork = uint256{};
@@ -806,6 +838,8 @@ public:
 
         // DIP-18 Dash Platform address HRP (bech32m)
         bech32_platform_hrp = "tdash";
+        // BIP 350 address HRP of Dash Core outputs (bech32m): devnets share testnet's
+        bech32_hrp = "tds";
 
         // Testnet Dash BIP44 coin type is '1' (All coin's testnet default)
         nExtCoinType = 1;
@@ -830,6 +864,8 @@ public:
         UpdateDevnetLLMQMnhf(opts);
         UpdateLLMQDevnetParameters(opts);
         UpdateDevnetPowTargetSpacing(opts);
+        ApplyPQOptions(opts.pq);
+        CheckPQRetirementGrace();
         CheckPQMNDeadlineDelay(consensus);
 
         fDefaultConsistencyChecks = false;
@@ -1093,6 +1129,8 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdMin = 250 / 5 * 3;       // 60% of window size
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nFalloffCoeff = 5;                 // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].useEHF = true;
+        consensus.nPQRetirementGrace = 100;
+        consensus.fPQMasternodePayoutsWithRetirement = true;
 
 
         consensus.nMinimumChainWork = uint256{};
@@ -1111,6 +1149,7 @@ public:
         m_assumed_chain_state_size = 0;
 
         UpdateActivationParameters(opts);
+        ApplyPQOptions(opts.pq);
         UpdateDIP3Parameters(opts);
         UpdateBudgetParameters(opts);
         UpdateAdaptiveBlockSize(opts.adaptive_blocksize);
@@ -1184,6 +1223,8 @@ public:
 
         // DIP-18 Dash Platform address HRP (bech32m)
         bech32_platform_hrp = "tdash";
+        // BIP 350 address HRP of Dash Core outputs (bech32m)
+        bech32_hrp = "dsrt";
 
         // Regtest Dash BIP44 coin type is '1' (All coin's testnet default)
         nExtCoinType = 1;
