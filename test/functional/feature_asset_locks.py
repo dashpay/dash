@@ -164,6 +164,31 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         self.test_withdrawals_fork(node_wallet, node, pubkey)
         self.test_asset_locks_v2_pre_v24(node_wallet, node, pubkey)
         self.test_v24_fork(node_wallet, node, pubkey)
+        self.test_platform_send_from_young_coins(node_wallet, node, pubkey)
+
+    def test_platform_send_from_young_coins(self, node_wallet, node, pubkey):
+        self.log.info("A Platform send from coins too young for the lowest fee rate, with no change to take the "
+                      "difference from, makes the wallet select coins a second time")
+        young_wallet = self.nodes[1]
+        young_txids = [node_wallet.sendtoaddress(young_wallet.getnewaddress(), 1) for _ in range(2)]
+        self.sync_mempools()
+        self.bump_mocktime(10 * 60 + 1)
+        self.generate(node, 1)
+        self.restart_node(1, extra_args=self.extra_args[1] + ["-minrelaytxfee=0.001"])
+        coins = [{"txid": coin["txid"], "vout": coin["vout"]} for coin in young_wallet.listunspent()]
+        young_coins = [coin for coin in coins if coin["txid"] in young_txids]
+        assert_equal(len(young_coins), 2)
+        platform_address = encode_platform_p2pkh('tdash', hash160(pubkey))
+        # Fee estimates are well above the minimum relay fee by now, so pin the wallet to the lowest rate.
+        # One coin covers this amount at that rate, but not at the rate its age asks for.
+        young_wallet.settxfee(Decimal("0.00001"))
+        amount = Decimal("0.99999")
+        young_wallet.lockunspent(False, [coin for coin in coins if coin != young_coins[0]])
+        assert_raises_rpc_error(-6, "Insufficient funds", young_wallet.sendtoaddress, platform_address, amount)
+        young_wallet.lockunspent(True, [young_coins[1]])
+        txid = young_wallet.sendtoaddress(platform_address, amount)
+        assert_equal(len(young_wallet.gettransaction(txid=txid, verbose=True)["decoded"]["vin"]), 2)
+        assert txid in young_wallet.getrawmempool()
 
     def test_asset_locks(self, node_wallet, node, pubkey):
         self.log.info("Testing asset lock...")
@@ -256,6 +281,17 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
                 result_expected={'allowed': False, 'reject-reason' : 'max-fee-exceeded'})
         self.check_mempool_result(tx=asset_unlock_tx_zero_fee,
                 result_expected={'allowed': False, 'reject-reason' : 'bad-txns-assetunlock-fee-outofrange'})
+
+        self.log.info("An asset unlock has no inputs to earn a coin age discount with, and is relayed at the lowest rate anyway")
+        self.restart_node(1, extra_args=self.extra_args[1] + ["-minrelaytxfee=0.001"])
+        unlock_size = asset_unlock_tx.get_vsize()
+        for index, fee, result in ((106, unlock_size, {'allowed': True}),
+                                   (107, unlock_size - 1, {'allowed': False, 'reject-reason': 'min relay fee not met'})):
+            tx = self.create_assetunlock(index, COIN, pubkey, fee=fee)
+            mempool_result = self.nodes[1].testmempoolaccept([tx.serialize().hex()])[0]
+            assert_equal({key: mempool_result[key] for key in result}, result)
+        self.restart_node(1)
+        self.connect_nodes(1, 0)
         # not-verified is a correct error message when adding to mempool because Mempool knows nothing about CreditPool and indexes.
         # but the signature is invalid so far as we changed index without re-signing it by quorum
         self.check_mempool_result(tx=asset_unlock_tx_duplicate_index,

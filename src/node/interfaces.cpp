@@ -13,6 +13,7 @@
 #include <chainparams.h>
 #include <coinjoin/common.h>
 #include <common/system.h>
+#include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <evo/creditpool.h>
@@ -1686,7 +1687,26 @@ public:
     CFeeRate relayMinFee() override
     {
         if (!m_node.mempool) return CFeeRate{DEFAULT_MIN_RELAY_TX_FEE};
-        return m_node.mempool->m_min_relay_feerate;
+        return m_node.mempool->MinRelayFeeRate();
+    }
+    CFeeRate relayCoinAgeFee() override
+    {
+        if (!m_node.mempool) return CFeeRate{DEFAULT_COIN_AGE_RELAY_TX_FEE};
+        return m_node.mempool->CoinAgeRelayFeeRate();
+    }
+    CAmount relayMinFeeForTx(const CMutableTransaction& tx, uint32_t tx_size) override
+    {
+        // Signature operations in redeem scripts are unknown before signing. A multisig script counts for fewer
+        // bytes than it takes, so they are left out.
+        tx_size = GetVirtualTransactionSize(tx_size, GetLegacySigOpCount(CTransaction{tx}), ::nBytesPerSigOp);
+        if (!m_node.mempool) return relayMinFee().GetFee(tx_size);
+        const CTxMemPool& mempool{*m_node.mempool};
+        LOCK2(::cs_main, mempool.cs);
+        Chainstate& chainstate{chainman().ActiveChainstate()};
+        CCoinsViewMemPool mempool_view{&chainstate.CoinsTip(), mempool};
+        const CCoinsViewCache view{&mempool_view};
+        return GetMinRelayFee(mempool.MinRelayFeeRate(), mempool.CoinAgeRelayFeeRate(), tx_size, tx.vout,
+                              GetCoinAgeCredit(tx.vin, view, chainstate.m_chain.Height() - WALLET_COIN_AGE_MARGIN));
     }
     CFeeRate relayIncrementalFee() override
     {

@@ -32,6 +32,7 @@
 #include <wallet/wallet.h>
 
 #include <cmath>
+#include <utility>
 
 using interfaces::FoundBlock;
 
@@ -152,6 +153,18 @@ static OutputType GetOutputType(TxoutType type, bool is_from_p2sh)
         default:
             return OutputType::UNKNOWN;
     }
+}
+
+CAmount GetInputRelayFee(const CWallet& wallet, CAmount value, int depth, int input_bytes)
+{
+    return GetMinRelayFee(wallet.chain().relayMinFee(), wallet.chain().relayCoinAgeFee(), input_bytes, {},
+                          GetCoinAgeCredit(value, depth - WALLET_COIN_AGE_MARGIN));
+}
+
+CFeeRate FeeRateCovering(CAmount fee, int64_t size)
+{
+    if (size <= 0) return CFeeRate{fee};
+    return CFeeRate{(fee * 1000 + size - 1) / size};
 }
 
 // Fetch and validate the coin control selected inputs.
@@ -870,7 +883,8 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         int change_pos,
         const CCoinControl& coin_control,
         bool sign,
-        int nExtraPayloadSize) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+        int nExtraPayloadSize,
+        bool select_at_relay_min_fee = false) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
 {
     AssertLockHeld(wallet.cs_wallet);
 
@@ -1007,6 +1021,14 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         // eventually allow a fallback fee
         return util::Error{strprintf(_("Fee estimation failed. Fallbackfee is disabled. Wait a few blocks or enable %s."), "-fallbackfee")};
     }
+    // The fee rate to pay as long as the node relays the transaction for it. Whether it does depends on the age
+    // of the coins selected, so coins are first selected at this rate and, if they turn out to be too young and
+    // the change can't cover the difference, selected again with what is not an input at the undiscounted rate
+    // and every coin at the fee its own age leaves to pay for its input.
+    const CFeeRate wallet_feerate{coin_selection_params.m_effective_feerate};
+    if (select_at_relay_min_fee) {
+        coin_selection_params.m_effective_feerate = std::max(wallet_feerate, wallet.chain().relayMinFee());
+    }
 
     // Calculate the cost of change
     // Cost of change is the cost of creating the change output + cost of spending the change output in the future.
@@ -1055,6 +1077,32 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     CoinsResult available_coins;
     if (coin_control.m_allow_other_inputs) {
         available_coins = AvailableCoins(wallet, &coin_control, coin_selection_params.m_effective_feerate);
+    }
+
+    if (select_at_relay_min_fee) {
+        // The credit a coin has to spare for the rest of the transaction is left out, so the coins selected
+        // cover at least the fee the node asks for
+        const auto by_own_age = [&](const COutput& coin, int depth) {
+            if (coin.input_bytes <= 0) return coin;
+            const CAmount fee{std::max(wallet_feerate.GetFee(coin.input_bytes),
+                                       GetInputRelayFee(wallet, coin.txout.nValue, depth, coin.input_bytes))};
+            return COutput{coin.outpoint, coin.txout, coin.depth, coin.input_bytes, coin.spendable,
+                           coin.solvable, coin.safe, coin.time, coin.from_me, fee};
+        };
+        PreSelectedInputs preset_by_own_age;
+        for (const auto& coin : preset_inputs.coins) {
+            const CWalletTx* wtx{wallet.GetWalletTx(coin->outpoint.hash)};
+            preset_by_own_age.Insert(by_own_age(*coin, wtx ? wallet.GetTxDepthInMainChain(*wtx) : 0),
+                                     coin_selection_params.m_subtract_fee_outputs);
+        }
+        preset_inputs = std::move(preset_by_own_age);
+        CoinsResult available_by_own_age;
+        for (const auto& [type, coins] : available_coins.coins) {
+            for (const COutput& coin : coins) {
+                available_by_own_age.Add(type, by_own_age(coin, coin.depth));
+            }
+        }
+        available_coins = std::move(available_by_own_age);
     }
 
     // Coin selection can't know in advance how many inputs it will pick, so size the input count for every coin
@@ -1149,7 +1197,6 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
 
     nBytes += extra_payload_bytes;
 
-    CAmount fee_needed = coin_selection_params.m_effective_feerate.GetFee(nBytes);
     const CAmount output_value = CalculateOutputValue(txNew);
     Assume(recipients_sum + change_amount == output_value);
     CAmount current_fee = result.GetSelectedValue() - output_value;
@@ -1159,6 +1206,47 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         return util::Error{Untranslated(STR_INTERNAL_BUG("Fee paid < 0"))};
     }
 
+    CAmount fee_needed = wallet_feerate.GetFee(nBytes);
+    bool raised_to_relay_fee{false};
+    if (!coin_control.fOverrideFeeRate) {
+        // What the fee leaves of the change, or of the outputs it is subtracted from, decides the discount. The
+        // amounts are settled below in the same way: change takes what is overpaid, and the fee still owed
+        // unless recipients pay it.
+        const auto relay_fee_paying = [&](CAmount fee) {
+            CMutableTransaction relay_tx{txNew};
+            const CAmount to_reduce{fee - current_fee};
+            const bool from_change{nChangePosInOut != -1 && (to_reduce < 0 || !coin_selection_params.m_subtract_fee_outputs)};
+            bool first{true};
+            for (size_t i{0}, recipient{0}; i < relay_tx.vout.size(); ++i) {
+                CAmount reduced{0};
+                if (static_cast<int>(i) == nChangePosInOut) {
+                    if (from_change) reduced = to_reduce;
+                } else if (sortedVecSend.at(recipient++).fSubtractFeeFromAmount && !from_change) {
+                    reduced = to_reduce / outputs_to_subtract_fee_from;
+                    if (std::exchange(first, false)) reduced += to_reduce % outputs_to_subtract_fee_from;
+                }
+                relay_tx.vout[i].nValue = std::max<CAmount>(relay_tx.vout[i].nValue - reduced, 0);
+            }
+            return wallet.chain().relayMinFeeForTx(relay_tx, nBytes);
+        };
+        CAmount relay_fee{relay_fee_paying(fee_needed)};
+        if (relay_fee > fee_needed) {
+            // A higher fee leaves less in those outputs, which can take a byte more out of the discount. The fee
+            // only rises and ends at the undiscounted one at the latest.
+            for (CAmount quote; (quote = relay_fee_paying(relay_fee)) > relay_fee;) relay_fee = quote;
+            if (coin_control.m_feerate) {
+                return util::Error{strprintf(_("Fee rate (%s) is too low for the age of the selected coins, which need at least %s"),
+                                             coin_control.m_feerate->ToString(FeeEstimateMode::DUFF_B),
+                                             FeeRateCovering(relay_fee, nBytes).ToString(FeeEstimateMode::DUFF_B))};
+            }
+            fee_needed = relay_fee;
+            feeCalc.reason = FeeReason::REQUIRED;
+            raised_to_relay_fee = true;
+        }
+    }
+
+    const CAmount change_before_fee{nChangePosInOut == -1 ? 0 : txNew.vout.at(nChangePosInOut).nValue};
+
     // If there is a change output and we overpay the fees then increase the change to match the fee needed
     if (nChangePosInOut != -1 && fee_needed < current_fee) {
         auto& change = txNew.vout.at(nChangePosInOut);
@@ -1167,6 +1255,34 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         if (fee_needed != current_fee) {
             return util::Error{Untranslated(STR_INTERNAL_BUG("Change adjustment: Fee needed != fee paid"))};
         }
+    } else if (nChangePosInOut != -1 && fee_needed > current_fee && !coin_selection_params.m_subtract_fee_outputs) {
+        // Coins too young for wallet_feerate: take the difference out of the change if enough is left of it
+        auto& change = txNew.vout.at(nChangePosInOut);
+        if (change.nValue - (fee_needed - current_fee) >= coin_selection_params.min_viable_change) {
+            change.nValue -= fee_needed - current_fee;
+            current_fee = fee_needed;
+        } else {
+            // Otherwise the change may still pay for the smaller transaction that has no change output
+            CMutableTransaction no_change_tx{txNew};
+            no_change_tx.vout.erase(no_change_tx.vout.begin() + nChangePosInOut);
+            const int no_change_bytes{nBytes - static_cast<int>(GetSerializeSize(change))};
+            const CAmount no_change_fee{std::max(wallet_feerate.GetFee(no_change_bytes),
+                                                 wallet.chain().relayMinFeeForTx(no_change_tx, no_change_bytes))};
+            if (no_change_fee <= current_fee + change.nValue) {
+                current_fee += change.nValue;
+                fee_needed = no_change_fee;
+                nBytes = no_change_bytes;
+                txNew = std::move(no_change_tx);
+                nChangePosInOut = -1;
+            }
+        }
+    }
+
+    if (sort_bip69 && nChangePosInOut != -1 && txNew.vout.at(nChangePosInOut).nValue != change_before_fee) {
+        // The change was sorted by the value it had before the fee was settled
+        const CTxOut change{txNew.vout.at(nChangePosInOut)};
+        std::sort(txNew.vout.begin(), txNew.vout.end(), CompareOutputBIP69());
+        nChangePosInOut = std::distance(txNew.vout.begin(), std::find(txNew.vout.begin(), txNew.vout.end(), change));
     }
 
     // Reduce output values for subtractFeeFromAmount
@@ -1207,10 +1323,21 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         }
     }
 
-    // fee_needed should now always be less than or equal to the current fees that we pay.
-    // If it is not, it is a bug.
     if (fee_needed > current_fee) {
-        return util::Error{Untranslated(STR_INTERNAL_BUG("Fee needed > fee paid"))};
+        // Coins selected at the fee rate that is paid always cover it, so only the relay fee can get here
+        if (!raised_to_relay_fee) {
+            return util::Error{Untranslated(STR_INTERNAL_BUG("Fee needed > fee paid"))};
+        }
+        // The second selection covers the relay fee of every byte, but not that of signature operations that
+        // count for more than the bytes
+        if (select_at_relay_min_fee) {
+            return util::Error{_("The selected coins do not cover the minimum relay fee of this transaction")};
+        }
+        // Platform recipients had their payload size worked out above; the caller passed none for them.
+        // The change key goes back first, so that the second selection gets the same one.
+        reservedest.ReturnDestination();
+        return CreateTransactionInternal(wallet, vecSend_in, change_pos, coin_control, sign,
+                                         has_platform ? 0 : nExtraPayloadSize, /*select_at_relay_min_fee=*/true);
     }
 
     // Give up if change keypool ran out and change is required

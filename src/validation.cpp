@@ -760,9 +760,10 @@ private:
             return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "mempool min fee not met", strprintf("%d < %d", package_fee, mempoolRejectFee));
         }
 
-        if (package_fee < m_pool.m_min_relay_feerate.GetFee(package_size)) {
+        // Every transaction has already been checked against its own minimum, see MinRelayFee()
+        if (package_fee < m_pool.CoinAgeRelayFeeRate().GetFee(package_size)) {
             return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met",
-                                 strprintf("%d < %d", package_fee, m_pool.m_min_relay_feerate.GetFee(package_size)));
+                                 strprintf("%d < %d", package_fee, m_pool.CoinAgeRelayFeeRate().GetFee(package_size)));
         }
         return true;
     }
@@ -771,6 +772,18 @@ private:
     {
         const auto& evidence{m_active_chainstate.m_chainman.m_options.instantsend_evidence};
         return evidence && evidence(tx);
+    }
+
+    // Lowest fee the transaction is relayed for. Needs the inputs of tx in m_view.
+    CAmount MinRelayFee(const CTransaction& tx, const Workspace& ws) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main, m_pool.cs)
+    {
+        // Asset unlocks have no inputs to earn coin age with and pay the fee Platform has fixed for them.
+        // Collaterals pay the fee the mixing protocol has fixed, which masternodes must be able to claim.
+        if (tx.IsPlatformTransfer() || IsCoinJoinCollateral(tx, m_view)) {
+            return m_pool.CoinAgeRelayFeeRate().GetFee(ws.m_vsize);
+        }
+        return GetMinRelayFee(m_pool.MinRelayFeeRate(), m_pool.CoinAgeRelayFeeRate(), ws.m_vsize, tx.vout,
+                              GetCoinAgeCredit(tx.vin, m_view, m_active_chainstate.m_chain.Height()));
     }
 
 private:
@@ -1040,9 +1053,11 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     // Checking of fee for MNHF_SIGNAL should be skipped: mnhf does not have
     // inputs, outputs, or fee
     if (!tx.IsSpecialTxVersion() || tx.nType != TRANSACTION_MNHF_SIGNAL) {
-        if (!bypass_limits && ws.m_modified_fees < m_pool.m_min_relay_feerate.GetFee(ws.m_vsize)) {
-            return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met",
-                                 strprintf("%d < %d", ws.m_modified_fees, m_pool.m_min_relay_feerate.GetFee(ws.m_vsize)));
+        if (!bypass_limits) {
+            if (const CAmount min_relay_fee{MinRelayFee(tx, ws)}; ws.m_modified_fees < min_relay_fee) {
+                return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met",
+                                     strprintf("%d < %d", ws.m_modified_fees, min_relay_fee));
+            }
         }
         // No individual transactions are allowed below the mempool min feerate except from disconnected
         // blocks and transactions in a package. Package transactions will be checked using package
@@ -3342,6 +3357,15 @@ static void UpdateTipLog(
         !warning_messages.empty() ? strprintf(" warning='%s'", warning_messages) : "");
 }
 
+void Chainstate::UpdateRelayFeeSignalled()
+{
+    AssertLockHeld(::cs_main);
+    if (!m_mempool || !m_chain.Tip()) return;
+    const auto signals{AbstractEHFManager::getInstance()->GetSignalsStage(m_chain.Tip())};
+    const auto bit{m_chainman.GetConsensus().vDeployments[Consensus::DEPLOYMENT_RELAY_FEE].bit};
+    m_mempool->SetRelayFeeSignalled(signals.count(bit) > 0);
+}
+
 void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
 {
     AssertLockHeld(::cs_main);
@@ -3364,6 +3388,7 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
     if (m_mempool) {
         m_mempool->AddTransactionsUpdated(1);
     }
+    UpdateRelayFeeSignalled();
 
     {
         LOCK(g_best_block_mutex);
@@ -6569,6 +6594,7 @@ bool ChainstateManager::ActivateSnapshot(
         m_snapshot_chainstate->m_mempool = m_ibd_chainstate->m_mempool;
         m_ibd_chainstate->m_mempool = nullptr;
         m_snapshot_chainstate->m_mempool->SetDeterministicMNManager(m_snapshot_chainstate->Evo().dmnman.get());
+        m_snapshot_chainstate->UpdateRelayFeeSignalled();
     }
 
     LogPrintf("[snapshot] successfully activated snapshot %s\n", base_blockhash.ToString());

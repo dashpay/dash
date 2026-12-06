@@ -26,6 +26,7 @@ class MasternodeParamsDevnetTest(BitcoinTestFramework):
         for extra_args, flags in [
             (["-datacarrier=0"], "-datacarrier/-datacarriersize"),
             (["-minrelaytxfee=0.001"], "-minrelaytxfee"),
+            (["-agedcoinrelayfee=0.0001"], "-agedcoinrelayfee"),
             (["-incrementalrelayfee=0.001"], "-incrementalrelayfee"),
             (["-dustrelayfee=0.001", "-permitbaremultisig=0"], "-dustrelayfee, -permitbaremultisig"),
             (["-limitancestorcount=5", "-limitdescendantsize=50"], "-limitancestorcount, -limitdescendantsize"),

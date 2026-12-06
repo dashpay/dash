@@ -125,7 +125,8 @@ CTransactionBuilder::CTransactionBuilder(CWallet& wallet, const CompactTallyItem
     // Generate a feerate which will be used to consider if the remainder is dust and will go into fees or not
     coinControl.m_discard_feerate = ::GetDiscardRate(m_wallet);
     // Generate a feerate which will be used by calculations of this class and also by CWallet::CreateTransaction
-    coinControl.m_feerate = std::max(GetRequiredFeeRate(m_wallet), m_wallet.m_pay_tx_fee);
+    // The fee is fixed before the transaction exists, so it can't count on a coin age discount
+    coinControl.m_feerate = std::max({GetRequiredFeeRate(m_wallet), m_wallet.m_pay_tx_fee, m_wallet.chain().relayMinFee()});
     // If wallet does not have the avoid-reuse feature enabled, keep legacy
     // behavior: force change to go back to the origin address. When
     // WALLET_FLAG_AVOID_REUSE is enabled, let the wallet select a fresh

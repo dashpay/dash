@@ -151,5 +151,21 @@ BOOST_FIXTURE_TEST_CASE(wallet_duplicated_preset_inputs_test, TestChain100Setup)
     BOOST_CHECK(!res_tx.has_value());
 }
 
+BOOST_AUTO_TEST_CASE(fee_rate_covering_pays_the_fee)
+{
+    // The case from review: 1,749 duffs for 1,551 bytes, where the truncated rate pays 1,748
+    BOOST_CHECK_EQUAL(CFeeRate(1'749, 1'551).GetFee(1'551), 1'748);
+    BOOST_CHECK_GE(FeeRateCovering(1'749, 1'551).GetFee(1'551), 1'749);
+    BOOST_CHECK(FeeRateCovering(22'600, 226) == CFeeRate{100'000});
+    for (int64_t size{1}; size < 3'000; size += 7) {
+        for (const CAmount fee : {CAmount{1}, CAmount{226}, CAmount{1'749}, CAmount{22'600}, CAmount{9'999'999}}) {
+            const CFeeRate rate{FeeRateCovering(fee, size)};
+            BOOST_CHECK_GE(rate.GetFee(size), fee);
+            // At most a duff per kB above the exact rate
+            BOOST_CHECK_LE(rate.GetFeePerK() * size, fee * 1000 + size - 1);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 } // namespace wallet

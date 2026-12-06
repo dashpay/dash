@@ -51,6 +51,10 @@ struct MemPoolOptions {
     CFeeRate incremental_relay_feerate{DEFAULT_INCREMENTAL_RELAY_FEE};
     /** A fee rate smaller than this is considered zero fee (for relaying, mining and transaction creation) */
     CFeeRate min_relay_feerate{DEFAULT_MIN_RELAY_TX_FEE};
+    /** What replaces min_relay_feerate once the EHF signal of relay_fee is mined. -minrelaytxfee sets both. */
+    CFeeRate signalled_min_relay_feerate{DEFAULT_SIGNALLED_MIN_RELAY_TX_FEE};
+    /** The lowest fee rate coin age discounts min_relay_feerate to, see GetMinRelayFee() */
+    CFeeRate coin_age_relay_feerate{DEFAULT_COIN_AGE_RELAY_TX_FEE};
     CFeeRate dust_relay_feerate{DUST_RELAY_TX_FEE};
     /** Usage of locked transactions at which the feerate asked for a lock starts doubling, and every how
      *  many more bytes it doubles again, see GetLockFeeMultiplier(). Only tests change them. */
