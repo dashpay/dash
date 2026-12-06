@@ -247,7 +247,7 @@ class PQProviderTxsTest(BitcoinTestFramework):
         pq_waiting = node.protx("update_service", pq_mn, ["127.0.0.1:20006"], pq_mn_bls["secret"], "", pq_operator_fees, True, pq_operator)
         # The last block before the retirement takes an ECDSA owner's bootstrap of lattice keys
         early_owner = node.protx("pq_keygen", "owner")["seed"]
-        bootstrap = node.protx("pq_register", early_mn, {"owner": early_owner}, "", "", bootstrap_fees)
+        bootstrap = node.protx("pq_register", early_mn, {"owner": early_owner}, "", "", bootstrap_fees)["txid"]
         self.sync_mempools()
         assert_equal(node.getpqinfo()["ecdsa_retired"], False)
         self.generateblock(node, node.getnewaddress(), [bootstrap])
