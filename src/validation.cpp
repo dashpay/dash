@@ -1107,17 +1107,9 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_CONFLICT, "txn-already-in-mempool");
     }
 
-    // An InstantSend lock with an input that is a masternode collateral whose withdrawal address
-    // binds the next block, or whose address a block of this chain ended in force, binds nothing;
-    // so does a lock that binds nothing in the next block once ECDSA is retired
-    // (ISLockBindsBlockAfter). Both are passed over.
-    const auto binds_nothing{m_special_tx.LockBindsNothingFilter(m_active_chainstate.m_chain.Tip())};
-    const auto disregard_lock{[&](const instantsend::InstantSendLock& islock) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-        return !ISLockBindsBlockAfter(islock.cycleHash, m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman) ||
-               (binds_nothing && std::ranges::any_of(islock.inputs, binds_nothing));
-    }};
-    if (auto conflictLockOpt = m_isman ? m_isman->ConflictingISLockIfAny(tx, disregard_lock) : std::nullopt;
-        conflictLockOpt.has_value()) {
+    // A lock that binds nothing in the next block is passed over (instantsend/epochs.h)
+    const auto disregard_lock{m_isman ? m_isman->Rules().BindsNothingAfter(m_active_chainstate.m_chain.Tip()) : nullptr};
+    if (auto conflictLockOpt = m_isman ? m_isman->ConflictingISLockIfAny(tx, disregard_lock) : std::nullopt; conflictLockOpt.has_value()) {
         auto& [_, conflict_txid] = conflictLockOpt.value();
 
         GetMainSignals().NotifyInstantSendDoubleSpendAttempt(ptx, m_pool.get(conflict_txid), conflict_txid);
@@ -1125,10 +1117,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_CONFLICT_LOCK, "tx-txlock-conflict");
     }
 
-    // ... and a lock that waits for this transaction takes nothing out of the mempool for it if
-    // it binds nothing: which spend of such a collateral is valid is the block's to say
-    if (m_isman && m_isman->IsWaitingForTx(hash, disregard_lock) &&
-        !(binds_nothing && std::ranges::any_of(tx.vin, [&](const CTxIn& in) { return binds_nothing(in.prevout); }))) {
+    if (m_isman && m_isman->IsWaitingForTx(hash, disregard_lock)) {
         m_pool.removeConflicts(tx);
         m_pool.removeProTxConflicts(tx, m_active_chainstate.m_chain.Tip());
         m_pool.removeAssetUnlockConflicts(tx);
@@ -3454,12 +3443,8 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         const auto lock_exempt{m_special_tx.LockBindsNothingFilter(pindex->pprev)};
         // Require other nodes to comply, send them some data in case they are missing it.
         const bool has_chainlock = m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash());
-        // A lock that binds nothing in this block, or that has an input exempt above, is passed
-        // over (ISLockBindsBlockAfter)
-        const auto disregard_lock{[&](const instantsend::InstantSendLock& islock) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-            return !ISLockBindsBlockAfter(islock.cycleHash, pindex->pprev, m_chainman) ||
-                   (lock_exempt && std::ranges::any_of(islock.inputs, lock_exempt));
-        }};
+        // A lock that binds nothing in this block is passed over (instantsend/epochs.h)
+        const auto disregard_lock{m_isman->Rules().BindsNothingAfter(pindex->pprev)};
         for (const auto& tx : block.vtx) {
             if (!instantsend::HasLockInputs(*tx)) continue;
             if (auto conflictLockOpt = m_isman->ConflictingISLockIfAny(*tx, disregard_lock)) {

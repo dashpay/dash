@@ -20,11 +20,30 @@ class COutPoint;
 class CTransaction;
 
 namespace instantsend {
+/**
+ * Lock epochs. A lock of epoch 0 is develop's (ISDLOCK version 1). A lock of any other epoch is
+ * version 2 and carries its epoch; a lock signed on BLS24-509 is version 3 and carries its epoch,
+ * whichever it is. Every request id of a lock (its inputs' and its own) includes the epoch: votes, recovered signatures, signing sessions and the lock indexes of one epoch never
+ * meet those of another. The numbers are consensus-visible and partitioned:
+ *  - 0: develop's locks;
+ *  - 1 to 0x7fffffff: fixed epochs, each owned by one rule (EPOCH_ECDSA_RETIREMENT);
+ *  - 0x80000000 | h: per-event epochs, h (< 2^31) the height of the block whose event opened it.
+ * Whether a lock of an epoch other than 0 is accepted, and whether it binds a block, is decided
+ * by the rules registered with the InstantSend manager (instantsend/epochs.h).
+ */
+constexpr uint32_t EPOCH_DEVELOP{0};
+constexpr uint32_t EPOCH_ECDSA_RETIREMENT{1};
+constexpr uint32_t EPOCH_EVENT_FLAG{0x80000000};
+constexpr uint32_t EventEpoch(uint32_t height) { return EPOCH_EVENT_FLAG | height; }
+constexpr bool IsEventEpoch(uint32_t epoch) { return (epoch & EPOCH_EVENT_FLAG) != 0; }
+
 struct InstantSendLock {
     static constexpr uint8_t CURRENT_VERSION{1};
-    //! The lock is signed by a quorum on BLS24-509 and its signature is 64 bytes long. This is the
-    //! version of every lock once the quorums on BLS24-509 sign.
-    static constexpr uint8_t BLS24_VERSION{2};
+    //! The version of a lock of an epoch other than 0
+    static constexpr uint8_t EPOCH_VERSION{2};
+    //! A lock signed by a quorum on BLS24-509: its epoch, which may be 0, and a signature of 64 bytes. The
+    //! version of every lock once the quorums on BLS24-509 sign; known only on a network that has the curve.
+    static constexpr uint8_t BLS24_VERSION{3};
     // An islock pins the same outpoints as the locked transaction's inputs, so it can
     // never carry more inputs than a consensus-valid transaction. Such a transaction must
     // fit in a block (MaxBlockSize()) and each transaction input (CTxIn) serializes to at
@@ -40,6 +59,8 @@ struct InstantSendLock {
     uint256 txid;
     uint256 cycleHash;
     CBLSLazySignature sig;
+    //! Serialized in versions 2 and 3 (after the cycleHash); 0 in any other
+    uint32_t epoch{EPOCH_DEVELOP};
 
     InstantSendLock() = default;
 
@@ -49,6 +70,11 @@ struct InstantSendLock {
         READWRITE(obj.inputs);
         READWRITE(obj.txid);
         READWRITE(obj.cycleHash);
+        if (obj.nVersion == EPOCH_VERSION || obj.nVersion == BLS24_VERSION) {
+            READWRITE(obj.epoch);
+        } else {
+            SER_READ(obj, obj.epoch = EPOCH_DEVELOP);
+        }
         READWRITE(BLSEncoded(const_cast<CBLSLazySignature&>(obj.sig), obj.GetBLSScheme()));
     }
 
@@ -57,17 +83,27 @@ struct InstantSendLock {
         // On a network without BLS24-509 a version other than the first is read as it always was
         return bls24::Enabled() && nVersion == BLS24_VERSION ? BLSScheme::Bls24 : BLSScheme::Basic;
     }
-    //! The version of a lock signed by a quorum of this type
-    [[nodiscard]] static uint8_t VersionFor(Consensus::LLMQType type)
+    //! The version of a lock of this epoch signed by a quorum of this type
+    [[nodiscard]] static uint8_t VersionFor(Consensus::LLMQType type, uint32_t epoch)
     {
-        return Consensus::IsBls24LLMQ(type) ? BLS24_VERSION : CURRENT_VERSION;
+        if (Consensus::IsBls24LLMQ(type)) return BLS24_VERSION;
+        return epoch == EPOCH_DEVELOP ? CURRENT_VERSION : EPOCH_VERSION;
+    }
+
+    //! Version 1 with epoch 0, version 2 with another epoch, or version 3 with any epoch on a network
+    //! that has BLS24-509
+    bool HasKnownVersion() const
+    {
+        return (nVersion == CURRENT_VERSION && epoch == EPOCH_DEVELOP) || (nVersion == EPOCH_VERSION && epoch != EPOCH_DEVELOP) ||
+               (nVersion == BLS24_VERSION && bls24::Enabled());
     }
 
     uint256 GetRequestId() const;
     bool TriviallyValid() const;
 };
 
-uint256 GenInputLockRequestId(const COutPoint& outpoint);
+/** The request id of an input in a lock of this epoch */
+uint256 GenInputLockRequestId(const COutPoint& outpoint, uint32_t epoch = EPOCH_DEVELOP);
 
 /** The cycleHash of a lock signed by the quorum with this base block: the hash of the first block of its DKG cycle. */
 uint256 GetCycleHash(const CBlockIndex& quorum_base, int dkg_interval);

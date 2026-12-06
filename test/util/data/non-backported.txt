@@ -118,6 +118,7 @@ src/test/util/bls.h
 src/test/util/bls.cpp
 src/test/governance*.cpp
 src/test/index_migration_tests.cpp
+src/test/instantsend_epochs_tests.cpp
 src/test/pqmn_*.cpp
 src/unordered_lru_cache.h
 src/util/edge.*

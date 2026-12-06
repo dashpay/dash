@@ -21,6 +21,7 @@ uint256 InstantSendLock::GetRequestId() const
     HashWriter hw{};
     hw << ISLOCK_REQUESTID_PREFIX;
     hw << inputs;
+    if (epoch != EPOCH_DEVELOP) hw << epoch;
     return hw.GetHash();
 }
 
@@ -39,9 +40,10 @@ bool InstantSendLock::TriviallyValid() const
     return inputs_set.size() == inputs.size();
 }
 
-uint256 GenInputLockRequestId(const COutPoint& outpoint)
+uint256 GenInputLockRequestId(const COutPoint& outpoint, uint32_t epoch)
 {
-    return ::SerializeHash(std::make_pair(INPUTLOCK_REQUESTID_PREFIX, outpoint));
+    if (epoch == EPOCH_DEVELOP) return ::SerializeHash(std::make_pair(INPUTLOCK_REQUESTID_PREFIX, outpoint));
+    return ::SerializeHash(std::make_tuple(INPUTLOCK_REQUESTID_PREFIX, outpoint, epoch));
 }
 
 uint256 GetCycleHash(const CBlockIndex& quorum_base, int dkg_interval)

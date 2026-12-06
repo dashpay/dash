@@ -644,6 +644,7 @@ static RPCHelpMan getislocks()
                     }},
                     {RPCResult::Type::STR_HEX, "id", "Request ID"},
                     {RPCResult::Type::STR_HEX, "cycleHash", "The Cycle Hash"},
+                    {RPCResult::Type::NUM, "epoch", /*optional=*/true, "The lock's epoch, if it is not 0 (a version 2 lock)"},
                     {RPCResult::Type::STR_HEX, "signature", "The InstantSend's BLS signature"},
                     {RPCResult::Type::STR_HEX, "hex", "The serialized, hex-encoded data for 'txid'"},
                 },
@@ -682,6 +683,7 @@ static RPCHelpMan getislocks()
             objIS.pushKV("inputs", inputs);
             objIS.pushKV("id", islock->GetRequestId().ToString());
             objIS.pushKV("cycleHash", islock->cycleHash.ToString());
+            if (islock->epoch != instantsend::EPOCH_DEVELOP) objIS.pushKV("epoch", static_cast<int64_t>(islock->epoch));
             objIS.pushKV("signature", islock->sig.ToString());
             {
                 DataStream ssTx{};

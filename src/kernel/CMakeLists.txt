@@ -57,6 +57,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../hash.cpp
   ../index/addressindex_util.cpp
   ../instantsend/db.cpp
+  ../instantsend/epochs.cpp
   ../instantsend/instantsend.cpp
   ../instantsend/lock.cpp
   chain.cpp
