@@ -17,6 +17,7 @@
 
 class CBlockIndex;
 class COutPoint;
+class DataStream;
 class CTransaction;
 
 namespace instantsend {
@@ -101,6 +102,15 @@ struct InstantSendLock {
     uint256 GetRequestId() const;
     bool TriviallyValid() const;
 };
+
+/**
+ * Reads a lock that a peer sent. Where no rule can give locks epochs (`epochs` false) every
+ * version is read as develop reads it, with version 1's layout, and one other than 1 is then
+ * dropped as an unknown version. Where one can, a version 2 lock carries its epoch, and one too
+ * short or otherwise unreadable is no lock (false) rather than a parse error; a version 1 lock
+ * that cannot be read fails as on develop.
+ */
+bool UnserializeNetworkLock(DataStream& s, InstantSendLock& lock, bool epochs);
 
 /** The request id of an input in a lock of this epoch */
 uint256 GenInputLockRequestId(const COutPoint& outpoint, uint32_t epoch = EPOCH_DEVELOP);

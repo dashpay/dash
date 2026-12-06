@@ -378,7 +378,10 @@ void NetInstantSend::ProcessMessage(CNode& pfrom, const std::string& msg_type, D
     if (!m_is_manager.IsInstantSendEnabled()) return;
 
     auto islock = std::make_shared<instantsend::InstantSendLock>();
-    vRecv >> *islock;
+    // (read as develop reads it where no rule gives locks epochs; where one does, a version 2 lock
+    // that cannot be read is dropped, as a lock of an unknown version is: not scored)
+    const bool epochs{m_is_manager.Rules().EpochsPossible()};
+    if (!instantsend::UnserializeNetworkLock(vRecv, *islock, epochs)) return;
 
     const NodeId from = pfrom.GetId();
 
@@ -403,10 +406,11 @@ void NetInstantSend::ProcessMessage(CNode& pfrom, const std::string& msg_type, D
     const bool bls24_lock{islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION && tip != nullptr &&
                           llmq::GetBls24State(m_chainman, tip).enabled};
     if (islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION && !bls24_lock) {
-        if (bls24::Enabled() && islock->GetBLSScheme() == BLSScheme::Bls24 &&
+        if (epochs && bls24::Enabled() && islock->GetBLSScheme() == BLSScheme::Bls24 &&
             vRecv.size() < BLS_CURVE_SIG_SIZE - BLS24_SIG_SIZE) {
             // Read with the signature of BLS24-509 where a node without the curve reads one of
-            // BLS12-381 and finds the message too short: it ends here as it ends there
+            // BLS12-381 and finds the message too short: it ends here as it ends there. (Where no
+            // rule gives epochs, every node reads the lock as develop does.)
             throw std::ios_base::failure("DataStream::read(): end of data");
         }
         return;

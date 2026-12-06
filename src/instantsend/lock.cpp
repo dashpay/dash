@@ -7,8 +7,10 @@
 #include <chain.h>
 #include <hash.h>
 #include <primitives/transaction.h>
+#include <streams.h>
 #include <util/hasher.h>
 
+#include <ios>
 #include <string_view>
 #include <unordered_set>
 
@@ -38,6 +40,22 @@ bool InstantSendLock::TriviallyValid() const
     // Check that each input is unique
     const std::unordered_set<COutPoint, SaltedOutpointHasher> inputs_set{inputs.begin(), inputs.end()};
     return inputs_set.size() == inputs.size();
+}
+
+bool UnserializeNetworkLock(DataStream& s, InstantSendLock& lock, bool epochs)
+{
+    if (!epochs) {
+        s >> lock.nVersion >> lock.inputs >> lock.txid >> lock.cycleHash >> lock.sig;
+        lock.epoch = EPOCH_DEVELOP;
+        return true;
+    }
+    try {
+        s >> lock;
+    } catch (const std::ios_base::failure&) {
+        if (lock.nVersion != InstantSendLock::EPOCH_VERSION) throw;
+        return false;
+    }
+    return true;
 }
 
 uint256 GenInputLockRequestId(const COutPoint& outpoint, uint32_t epoch)

@@ -52,6 +52,16 @@ class RecSigsObserver(P2PInterface):
         super().on_inv(message)
 
 
+class RawMessage:
+    """A message of the given type with the given payload, as it is"""
+    def __init__(self, msgtype, payload):
+        self.msgtype = msgtype
+        self.payload = payload
+
+    def serialize(self):
+        return self.payload
+
+
 class InstantSendTest(DashTestFramework):
     def add_options(self, parser):
         self.add_wallet_options(parser)
@@ -289,8 +299,13 @@ class InstantSendTest(DashTestFramework):
         of_an_epoch = msg_isdlock(2, genuine.inputs, genuine.txid, genuine.cycleHash, genuine.sig, epoch=1)
         of_an_epoch_hash = hash256(of_an_epoch.serialize())[::-1].hex()
         genuine_hash = hash256(genuine.serialize())[::-1].hex()
-        with target.assert_debug_log([f"islock={genuine_hash}: received islock"], unexpected_msgs=[of_an_epoch_hash], timeout=20):
+        # and so is one of version 2 in version 1's layout, as develop reads it: no parse error
+        v2_in_v1_layout = RawMessage(b"isdlock", bytes([2]) + genuine.serialize()[1:])
+        v2_in_v1_layout_hash = hash256(v2_in_v1_layout.serialize())[::-1].hex()
+        with target.assert_debug_log([f"islock={genuine_hash}: received islock"],
+                                     unexpected_msgs=[of_an_epoch_hash, v2_in_v1_layout_hash, "Exception"], timeout=20):
             honest.send_message(of_an_epoch)
+            honest.send_message(v2_in_v1_layout)
             honest.send_message(genuine)
             self.wait_until(lambda: target.getrawtransaction(txid, True)["instantlock"], timeout=20)
         assert_equal(target.getislocks([txid])[0]["hex"], genuine.serialize().hex())
