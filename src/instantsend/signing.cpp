@@ -13,7 +13,6 @@
 #include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
-#include <evo/evodb.h>
 #include <index/txindex.h>
 #include <instantsend/collateral_rule.h>
 #include <instantsend/instantsend.h>
