@@ -576,6 +576,9 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         refused(importer.verifyislock, recsig["id"], self.is_txid, recsig["sig"], base)
         refused(importer.getassetunlockstatuses, [str(WITHDRAWAL_INDEX)], base)
         assert_equal(importer.getassetunlockstatuses([str(WITHDRAWAL_INDEX)], tip)[0]["status"], "chainlocked")
+        # With the block that starts the base's window on disk, the carried pool would be answered.
+        self.submit_blocks(importer, base - CREDIT_POOL_PERIOD, base - CREDIT_POOL_PERIOD)
+        refused(importer.getcreditpoolinfo, base)
 
         # Winners at height h are paid from the list at h - 1, which for h = base + 1 is the base's own list.
         unavailable(importer.masternode, "winners", tip - base)

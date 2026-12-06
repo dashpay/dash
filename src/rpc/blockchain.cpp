@@ -1805,6 +1805,7 @@ static RPCHelpMan getcreditpoolinfo()
     if (!pindex) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Block height out of range");
     }
+    EnsureEvoHistoryAvailable(chainman, "Credit pool information at or below the snapshot base", pindex->nHeight);
 
     const int window_blocks{chainman.GetParams().CreditPoolPeriodBlocks()};
     // nullptr when the chain is shorter than the window
