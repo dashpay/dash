@@ -120,7 +120,8 @@ static RPCArg GetRpcArg(const std::string& strParamName)
         {"pqOperatorSeed",
             {"pqOperatorSeed", RPCArg::Type::STR_HEX, RPCArg::Default{""},
                 "The seed of the operator's lattice key. Needed for a masternode that has one:\n"
-                "its operator then signs with that key as well as with the BLS key."}
+                "its operator then signs with that key as well as with the BLS key, and from the switch\n"
+                "to BLS24-509 with that key alone."}
         },
         {"feeSourceAddress",
             {"feeSourceAddress", RPCArg::Type::STR, RPCArg::Default{""},

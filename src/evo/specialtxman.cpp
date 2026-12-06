@@ -34,8 +34,11 @@
 #include <hash.h>
 #include <node/blockstorage.h>
 #include <primitives/block.h>
+#include <streams.h>
 #include <util/time.h>
 #include <validation.h>
+
+#include <algorithm>
 
 CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,
                                          llmq::CQuorumBlockProcessor& qblockman, llmq::CQuorumSnapshotManager& qsnapman,
@@ -539,8 +542,8 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             return CheckProRegTx(tx, pindexPrev, m_dmnman, view, m_consensus_params, rules, state, check_sigs, check_pops);
         case TRANSACTION_PROVIDER_UPDATE_SERVICE:
         case TRANSACTION_PROVIDER_UPDATE_REVOKE:
-            // With ECDSA retired, only an operator with a post-quantum key authorises these
-            // (AuthorisesAfterRetirement)
+            // With ECDSA retired or from the switch to BLS24-509, only an operator with a
+            // post-quantum key authorises these (AuthorisesAfterRetirement)
             if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
                 return CheckProUpRevTx(tx, pindexPrev, m_dmnman, m_consensus_params, rules, state, check_sigs);
             }
@@ -1779,15 +1782,34 @@ static bool CheckHashSig(const ProTx& proTx, const CBLSPublicKey& pubKey, const 
     return true;
 }
 
-//! The operator's BLS signature on a provider transaction, by OperatorBlsKeyFor(). Without such a
-//! key no signature is the operator's, whether or not signatures are checked.
+//! Whether a payload is encoded exactly as it reads back, an empty BLS signature as its zero bytes
+//! and not as an encoding of the other scheme that also reads as empty
 template <typename ProTx>
-static bool CheckOperatorSig(const ProTx& proTx, const CDeterministicMNState& mn_state, const SpecialTxRules& rules,
-                             TxValidationState& state, bool check_sigs)
+static bool IsEncodedAsRead(const CTransaction& tx, const ProTx& proTx)
 {
+    DataStream ds{};
+    ds << proTx;
+    return std::ranges::equal(MakeUCharSpan(ds), tx.vExtraPayload);
+}
+
+//! The operator's BLS signature on a provider transaction, by OperatorBlsKeyFor(). From the switch
+//! there is no such key: the operator's lattice key alone authorises (AuthorisesAfterRetirement,
+//! CheckOperatorPqAuth) and the BLS signature is empty. Which of the two a transaction needs is a
+//! matter of the tip, which a peer one block away may see otherwise.
+template <typename ProTx>
+static bool CheckOperatorSig(const CTransaction& tx, const ProTx& proTx, const CDeterministicMNState& mn_state,
+                             const SpecialTxRules& rules, TxValidationState& state, bool check_sigs)
+{
+    if (rules.bls24_signing) {
+        if (proTx.sig.IsValid()) return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-bls-sig-retired");
+        if (!IsEncodedAsRead(tx, proTx)) return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-sig");
+        return true;
+    }
+    if (rules.bls24 && !proTx.sig.IsValid()) {
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-sig-before-switch");
+    }
     const CBLSPublicKey& key{OperatorBlsKeyFor(mn_state, rules.bls24_signing)};
     if (!key.IsValid()) {
-        // A matter of the tip, which a peer one block behind may see otherwise
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-no-operator-key");
     }
     return !check_sigs || CheckHashSig(proTx, key, rules.bls_scheme, state);
@@ -1885,7 +1907,8 @@ static bool CheckPqAuth(const pqmn::CAuth& auth, const ProTx& ptx, const uint256
 
 /**
  * From the retirement of ECDSA on, an authorising signature on a provider transaction must be
- * post-quantum: ECDSA keys and BLS keys on BLS12-381 are taken as broken. Whether the masternode
+ * post-quantum: ECDSA keys and BLS keys on BLS12-381 are taken as broken, the BLS keys from the
+ * switch to BLS24-509 on if that comes first. Whether the masternode
  * has the lattice key of `role` that its check then requires to sign: the operator key (role 3)
  * for what the operator authorises, the owner key (role 1) for what the owner authorises. A
  * masternode without it has no authorisation that survives the retirement: its BLS12-381
@@ -1896,19 +1919,20 @@ static bool CheckPqAuth(const pqmn::CAuth& auth, const ProTx& ptx, const uint256
 static bool AuthorisesAfterRetirement(const CDeterministicMN& dmn, pqmn::Role role, const SpecialTxRules& rules,
                                       TxValidationState& state)
 {
-    if (!rules.ecdsa_retired) return true;
     const pqmn::CMnState& pq{dmn.pdmnState->pq};
     switch (role) {
     case pqmn::Role::OPERATOR:
-        // Role 3 only: the operator's key on BLS24-509 (role 4) is a quorum key and signs no
-        // provider transaction. The full set the deadline asks for, which comes before any
-        // retirement, has the role 3 key.
-        if (pq.HasOperatorKey()) return true;
+        // From the switch to BLS24-509 as well, whichever comes first: no BLS12-381 key authorises
+        // a provider transaction from then on (OperatorBlsKeyFor). Role 3 only: the operator's key
+        // on BLS24-509 (role 4) is a quorum key and signs no provider transaction. The full set
+        // the deadline asks for, which comes before any retirement, has the role 3 key.
+        if (!(rules.ecdsa_retired || rules.bls24_signing) || pq.HasOperatorKey()) return true;
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-bls-retired");
     case pqmn::Role::OWNER:
-        if (pq.HasOwnerKey()) return true;
+        if (!rules.ecdsa_retired || pq.HasOwnerKey()) return true;
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-ecdsa-retired");
     default:
+        if (!rules.ecdsa_retired) return true;
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-ecdsa-retired");
     }
 }
@@ -2413,7 +2437,7 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
         // pass the state returned by the function above
         return false;
     }
-    if (!CheckOperatorSig(*opt_ptx, *dmn->pdmnState, rules, state, check_sigs)) {
+    if (!CheckOperatorSig(tx, *opt_ptx, *dmn->pdmnState, rules, state, check_sigs)) {
         // pass the state returned by the function above
         return false;
     }
@@ -2591,7 +2615,7 @@ bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
         // pass the state returned by the function above
         return false;
     }
-    if (!CheckOperatorSig(*opt_ptx, *dmn->pdmnState, rules, state, check_sigs)) {
+    if (!CheckOperatorSig(tx, *opt_ptx, *dmn->pdmnState, rules, state, check_sigs)) {
         // pass the state returned by the function above
         return false;
     }

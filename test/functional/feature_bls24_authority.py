@@ -12,8 +12,11 @@ signed by the quorum that used to hold the role. A forger of those curves could 
   - a masternode with an operator key on BLS24-509 (role 4 of its key entries) is operated with it
     alone, before the switch and after: service updates and revocations signed with the key of
     BLS12-381 are refused, and that key registers no other operator key;
-  - from the switch a masternode without such a key has no operator that can act for it, and its
-    key of BLS12-381 cannot register one (ProUpPqTx);
+  - from the switch a masternode without a lattice operator key has no operator that can act for
+    it, and its key of BLS12-381 cannot register a key on BLS24-509 (ProUpPqTx);
+  - from the switch the operator's lattice key alone authorises a service update or a revocation:
+    one that carries a signature of BLS12-381 is refused, even for a masternode with a lattice key,
+    and before the switch one without that signature is;
   - from the switch the owner, whose key is of secp256k1, does not take the masternode from its
     operator;
   - a Platform ban signed by the quorum of BLS12-381 bans no one from the switch on, one of the
@@ -140,6 +143,10 @@ class Bls24AuthorityTest(Bls24RolesTest):
         held["revoke_outsider"] = self.hold(node_wallet, node_wallet.protx(
             "revoke", outsider.proTxHash, outsider.keyOperator, 1, fees[3], False))
         held["key_outsider_by_bls12"] = self.hold(node_wallet, self.register_bls24_key(node_wallet, outsider, fees[4], submit=False)[1])
+        # By the operator key of BLS12-381 of a masternode that gets a lattice operator key after the switch
+        held["service_b"] = self.hold(node_wallet, node_wallet.protx(
+            "update_service_evo", evo_b.proTxHash, [f"127.0.0.1:{evo_b.nodePort}"], evo_b.keyOperator, "%040x" % (evo_b.nodePort + 2),
+            [f"127.0.0.1:{evo_b.nodePort + 3000}"], [f"127.0.0.1:{evo_b.nodePort + 4000}"], "", fees[19], False))
         # By the owner: another operator for a masternode that is about to register a key on BLS24-509
         held["operator_a_by_owner"] = self.hold(node_wallet, node_wallet.protx(
             "update_registrar", evo_a.proTxHash, node_wallet.bls("generate")["public"], "", "", fees[8], False))
@@ -178,7 +185,8 @@ class Bls24AuthorityTest(Bls24RolesTest):
         ban_sig = self.test_platform_ban_after_switch(node, evo_a, evo_b, early_ban, new_platform_quorum)
         self.test_mnauth(node, evo_b, early_ban.sig, ban_sig)
         self.test_operator_after_switch(node_wallet, node, evo_a, outsider, fees)
-        self.test_owner_bootstrap_after_switch(node_wallet, node, evo_b, fees)
+        owner_seed = self.test_owner_bootstrap_after_switch(node_wallet, node, evo_b, fees)
+        self.test_lattice_operator_after_switch(node_wallet, node, evo_b, owner_seed, held, fees)
 
     def send_what_the_switch_refuses(self, node_wallet, evo_a, evo_b, held, fees):
         """Valid until the switch, and left out of the blocks until then. By the operator key of
@@ -246,6 +254,10 @@ class Bls24AuthorityTest(Bls24RolesTest):
         assert_raises_rpc_error(-8, "operatorKey must be a valid BLS secret key", node_wallet.protx,
                                 *update_service, self.bls24_keys[evo_b.proTxHash]["secret"], *service_fields)
         service = node_wallet.protx(*update_service, evo_b.keyOperator, *service_fields)
+        # Before the switch the signature of BLS12-381 is not left out
+        unsigned = tx_from_hex(service)
+        unsigned.vExtraPayload = unsigned.vExtraPayload[:-SIG_SIZE_BLS12_381] + bytes(SIG_SIZE_BLS12_381)
+        self.refused(node, unsigned, "bad-protx-sig-before-switch")
         # A signature of 64 bytes in its place is no payload
         short = tx_from_hex(service)
         short.vExtraPayload = short.vExtraPayload[:-SIG_SIZE_BLS12_381] + b"\x01" * SIG_SIZE_BLS24_509
@@ -273,11 +285,11 @@ class Bls24AuthorityTest(Bls24RolesTest):
     def test_operator_keys_after_switch(self, node_wallet, node, evo_a, outsider, held, fees):
         self.log.info("From the switch: an operator key of BLS12-381 authorises nothing")
         assert_equal(node.getblockcount(), self.switch_height)
-        self.refused(node, held["revoke_a"], "bad-protx-no-operator-key")
+        self.refused(node, held["revoke_a"], "bad-protx-bls-retired")
         self.refused(node, held["key_a_by_bls12"], "bad-protx-pq-auth")
         # Not for a masternode without a key on BLS24-509 either: it has no operator that can act
-        self.refused(node, held["service_outsider"], "bad-protx-no-operator-key")
-        self.refused(node, held["revoke_outsider"], "bad-protx-no-operator-key")
+        self.refused(node, held["service_outsider"], "bad-protx-bls-retired")
+        self.refused(node, held["revoke_outsider"], "bad-protx-bls-retired")
         self.refused(node, held["key_outsider_by_bls12"], "bad-protx-pq-auth")
         for mn in (evo_a, outsider):
             assert_equal(self.state(node, mn)["PoSeBanHeight"], -1)
@@ -381,7 +393,8 @@ class Bls24AuthorityTest(Bls24RolesTest):
         for i in range(1, len(self.nodes)):
             if not any(peer["addr"].endswith(f":{p2p_port(0)}") for peer in self.nodes[i].getpeerinfo()):
                 self.connect_nodes(i, 0)
-        assert_raises_rpc_error(-8, "the quorums on BLS24-509 sign: no BLS key authorises a provider transaction",
+        assert_raises_rpc_error(-8, "the quorums on BLS24-509 sign: only the operator's lattice key authorises a provider "
+                                "transaction, and the masternode has none",
                                 node_wallet.protx, "revoke", evo_a.proTxHash, evo_a.keyOperator, 1, fees[14])
         assert_raises_rpc_error(-8, "operatorKey must be a valid BLS secret key", node_wallet.protx, "revoke",
                                 evo_a.proTxHash, self.bls24_keys[evo_a.proTxHash]["secret"], 1, fees[14])
@@ -408,6 +421,41 @@ class Bls24AuthorityTest(Bls24RolesTest):
         state = self.state(node, evo_b)
         assert "ownerKeyId" in state["pq"]
         assert_equal(self.key_of(node, evo_b), self.bls24_keys[evo_b.proTxHash]["public"])
+        return owner_seed
+
+    def test_lattice_operator_after_switch(self, node_wallet, node, evo_b, owner_seed, held, fees):
+        self.log.info("From the switch the operator's lattice key alone authorises its service updates and revocations")
+        operator_seed = node_wallet.protx("pq_keygen", "operator", "")["seed"]
+        node_wallet.protx("pq_register", evo_b.proTxHash,
+                          {"operator": operator_seed, "operatorBls24": self.bls24_keys[evo_b.proTxHash]["seed"]},
+                          "", owner_seed, fees[10])
+        self.mine(node)
+        assert_equal(self.state(node, evo_b)["pq"]["operatorKeyId"], node_wallet.protx("pq_keygen", "operator", operator_seed)["keyId"])
+        # Signed with the key of BLS12-381 alone, by a masternode that now has a lattice key
+        self.refused(node, held["service_b"], "bad-protx-bls-sig-retired")
+        service_args = ["update_service_evo", evo_b.proTxHash, [f"127.0.0.1:{evo_b.nodePort}"], evo_b.keyOperator,
+                        "%040x" % (evo_b.nodePort + 5), [f"127.0.0.1:{evo_b.nodePort + 3000}"],
+                        [f"127.0.0.1:{evo_b.nodePort + 4000}"], "", fees[11], False]
+        assert_raises_rpc_error(-8, "the masternode has a lattice operator key: its seed is needed to sign",
+                                node_wallet.protx, *service_args)
+        service = node_wallet.protx(*service_args, operator_seed)
+        # The field of the BLS signature is empty: its zero bytes
+        assert bytes(SIG_SIZE_BLS12_381) in tx_from_hex(service).vExtraPayload
+        node.sendrawtransaction(service)
+        self.mine(node)
+        assert_equal(self.state(node, evo_b)["platformNodeID"], "%040x" % (evo_b.nodePort + 5))
+        node_wallet.protx("revoke", evo_b.proTxHash, evo_b.keyOperator, 1, fees[13], True, operator_seed)
+        # The revocation clears its operator keys, the one on BLS24-509 with them: the controller drops it, or it
+        # lets go of the controller first
+        self.sync_mempools()
+        self.bump_mocktime(10 * 60 + 1)
+        self.generate(node, 1, sync_fun=self.no_op)
+        controller_addr = f"127.0.0.1:{p2p_port(0)}"
+        self.wait_until(lambda: not any(peer.get("verified_proregtx_hash") == evo_b.proTxHash for peer in self.nodes[0].getpeerinfo()))
+        self.wait_until(lambda: not any(peer["addr"] == controller_addr for peer in evo_b.get_node(self).getpeerinfo()))
+        self.connect_nodes(evo_b.nodeIdx, 0)
+        self.sync_blocks()
+        assert_equal(self.state(node, evo_b)["revocationReason"], 1)
 
 
 if __name__ == '__main__':
