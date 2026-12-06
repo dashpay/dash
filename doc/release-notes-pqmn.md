@@ -145,8 +145,8 @@ For operators:
   list eight blocks before its first block, so the first quorums without such masternodes are
   those that begin eight blocks after the selection height. At the deadline the masternode is
   banned. Register before the selection height.
-- A devnet data directory written by an earlier build of this code with lattice keys in it
-  needs `-reindex` (the stored masternode state has grown).
+- A devnet data directory written by an earlier build of this code with lattice keys in it, or
+  with `pqai` active, needs `-reindex`: the node refuses to start on it and says so.
   A devnet on which an earlier build set a withdrawal address, removed one, or let two
   masternodes share an operator lattice key has blocks that these rules refuse: it is started
   anew.
@@ -172,11 +172,16 @@ alone.
 
 InstantSend: no lock overrides the block that sets a withdrawal address. A lock made before
 that block on a spend of the collateral binds as any lock does until the address is in force;
-from then on a lock that has the collateral among its inputs decides nothing about a block, for
-any of its inputs, and a block that conflicts with it removes it, as a ChainLock does. A node
-that learns such a lock after such a block drops it the same way. Masternodes make no lock for
-a spend of a collateral that has an address: such a spend is confirmed by a block. A removed
-lock is not restored when a reorganisation disconnects the block that removed it.
+from then on a lock that has the collateral among its inputs binds nothing in a block, for any
+of its inputs, and neither does it after a block of that chain spent the collateral. No block
+removes the lock. Once a ChainLock covers a block after which it binds nothing (with ChainLocks
+off, once that block is as deep as InstantSend keeps the locks of mined transactions), it counts
+for nothing on any node: a node forgets it then if a block spent one of its inputs, and
+otherwise when it stands in the way of another transaction or lock. Until then a later lock on
+one of its inputs is held back, and masternodes make none; afterwards they make it. A node that
+learns such a lock after that ChainLock drops it.
+After a reorganisation the mempool drops spends that a lock binds again. Masternodes make no
+lock for a spend of a collateral that has an address: such a spend is confirmed by a block.
 
 New RPCs: `protx pq_keygen`, `pq_sign`, `pq_pop`, `pq_pop_registration`, `pq_key`,
 `pq_status`, `pq_register`, `pq_register_operator`, `pq_withdrawal_consent`,

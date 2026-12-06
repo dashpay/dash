@@ -5,7 +5,9 @@
 """pqai activated as on a network: a masternode signs its hard-fork signal, miners take it,
 and the heights of the lattice key rules follow from the block from which pqai is active."""
 
-from test_framework.pqmn import PqKey, ROLE_OWNER
+from test_framework.messages import CBlock, from_hex, msg_block, tx_from_hex
+from test_framework.p2p import P2PInterface
+from test_framework.pqmn import PqKey, ROLE_OPERATOR, ROLE_OWNER, ROLE_VOTING, registration_with_keys
 from test_framework.test_framework import DashTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, get_bip9_details
 
@@ -90,6 +92,26 @@ class PqmnEhfActivationTest(DashTestFramework):
         status = self.nodes[1].protx("pq_status")
         assert_equal({key: status[key] for key in expected}, expected)
         assert_equal(self.nodes[1].protx("info", mn.proTxHash)["state"]["pq"]["ownerKeyId"], owner_key.key_id_hex)
+
+        self.log.info("A block of pqai's payload sizes whose parent a node does not know yet is refused for that, as "
+                      "develop refuses any such block, and not as invalid")
+        late = self.nodes[1]
+        self.disconnect_nodes(0, 1)
+        self.generate(node, 1, sync_fun=self.no_op)
+        raw = registration_with_keys(node, node, [PqKey(node, role) for role in (ROLE_OWNER, ROLE_VOTING, ROLE_OPERATOR)])
+        assert len(tx_from_hex(raw).vExtraPayload) > 10000
+        node.sendrawtransaction(raw)
+        self.bump_mocktime(10 * 60 + 1)
+        child = node.getblock(self.generate(node, 1, sync_fun=self.no_op)[0], 0)
+        peer = late.add_p2p_connection(P2PInterface())
+        with late.assert_debug_log(["state=prev-blk-not-found", "(0 -> 10)"],
+                                   unexpected_msgs=["bad-txns-payload-oversize"]):
+            peer.send_message(msg_block(from_hex(CBlock(), child)))
+            peer.sync_with_ping()
+        assert peer.is_connected
+        assert late.submitblock(child) in ("inconclusive", "prev-blk-not-found")
+        self.connect_nodes(0, 1)
+        self.sync_blocks()
 
 
 if __name__ == '__main__':

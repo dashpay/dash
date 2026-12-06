@@ -1294,10 +1294,22 @@ bool CSpecialTxProcessor::CheckCollateralLockSpends(const CTransaction& tx, gsl:
     return ::CheckCollateralLockSpends(tx, m_dmnman.GetListForBlock(pindexPrev), state);
 }
 
-std::function<bool(const COutPoint&)> CSpecialTxProcessor::LockedCollateralFilter(const CBlockIndex* pindexPrev) const
+std::function<bool(const COutPoint&)> CSpecialTxProcessor::LockBindsNothingFilter(const CBlockIndex* pindexPrev) const
 {
     if (pindexPrev == nullptr || !IsPqmnActiveAfter(pindexPrev, m_chainman)) return {};
-    return LockedCollateralFilterFor(m_dmnman.GetListForBlock(pindexPrev));
+    return [in_force = LockedCollateralFilterFor(m_dmnman.GetListForBlock(pindexPrev)), &dmnman = m_dmnman,
+            pindexPrev](const COutPoint& outpoint) {
+        return in_force(outpoint) || dmnman.LockEndedInForce(outpoint, pindexPrev);
+    };
+}
+
+std::function<bool(const COutPoint&)> CSpecialTxProcessor::AddressedCollateralFilter(const CBlockIndex* pindex) const
+{
+    if (pindex == nullptr || !IsPqmnActiveAfter(pindex, m_chainman)) return {};
+    return [list = m_dmnman.GetListForBlock(pindex)](const COutPoint& outpoint) {
+        const auto dmn{list.GetMNByCollateral(outpoint)};
+        return dmn != nullptr && dmn->pdmnState->pq.IsLocked();
+    };
 }
 
 bool CSpecialTxProcessor::SpendsLockedCollateral(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev) const

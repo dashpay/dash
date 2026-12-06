@@ -616,6 +616,25 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // input of a mempool transaction can be found again. With ECDSA retired a lock may bind again
     // where the rules stay: the cycle of its quorum may be in one branch only.
     if (m_pq_rules_changed || GetPQRetirementState(m_chain.Tip(), m_chainman).ecdsa_retired) UpdateMempoolForPQRules();
+    // A lock that bound nothing at the old tip may bind the next block again (below S + K, or
+    // where the block that ended an address in force is gone): what spends one of its inputs
+    // otherwise leaves, as on a lock's arrival. A lock that binds nothing once ECDSA is retired is
+    // passed over here too (UpdateMempoolForPQRules has judged by it).
+    if (m_isman && m_chainman.GetConsensus().PqmnCanActivate()) {
+        const CBlockIndex* const tip{m_chain.Tip()};
+        const auto binds_nothing{m_special_tx.LockBindsNothingFilter(tip)};
+        const auto disregard_lock{[&](const instantsend::InstantSendLock& islock) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+            return !ISLockBindsBlockAfter(islock.cycleHash, tip, m_chainman) ||
+                   (binds_nothing && std::ranges::any_of(islock.inputs, binds_nothing));
+        }};
+        std::vector<CTransactionRef> conflicting;
+        for (const CTxMemPoolEntry& entry : m_mempool->mapTx) {
+            if (m_isman->ConflictingISLockIfAny(entry.GetTx(), disregard_lock)) conflicting.push_back(entry.GetSharedTx());
+        }
+        for (const CTransactionRef& tx : conflicting) {
+            m_mempool->removeRecursive(*tx, MemPoolRemovalReason::CONFLICT);
+        }
+    }
     // Re-limit mempool size, in case we added any transactions
     LimitMempoolSize(*m_mempool, this->CoinsTip());
 }
@@ -1031,17 +1050,17 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_CONFLICT, "txn-already-in-mempool");
     }
 
-    // An InstantSend lock decides nothing about an input that is a masternode collateral whose
-    // withdrawal address binds the next block: a lock with such an input is passed over, as is a
-    // lock that binds nothing in the next block (ISLockBindsBlockAfter)
-    const auto locked_collateral{m_special_tx.LockedCollateralFilter(m_active_chainstate.m_chain.Tip())};
-    const bool spends_locked_collateral{
-        locked_collateral && std::any_of(tx.vin.begin(), tx.vin.end(), [&](const CTxIn& in) { return locked_collateral(in.prevout); })};
+    // An InstantSend lock with an input that is a masternode collateral whose withdrawal address
+    // binds the next block, or whose address a block of this chain ended in force, binds nothing;
+    // so does a lock that binds nothing in the next block once ECDSA is retired
+    // (ISLockBindsBlockAfter). Both are passed over.
+    const auto binds_nothing{m_special_tx.LockBindsNothingFilter(m_active_chainstate.m_chain.Tip())};
     const auto disregard_lock{[&](const instantsend::InstantSendLock& islock) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         return !ISLockBindsBlockAfter(islock.cycleHash, m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman) ||
-               (locked_collateral && std::ranges::any_of(islock.inputs, locked_collateral));
+               (binds_nothing && std::ranges::any_of(islock.inputs, binds_nothing));
     }};
-    if (auto conflictLockOpt = m_isman ? m_isman->ConflictingISLockIfAny(tx, disregard_lock) : std::nullopt; conflictLockOpt.has_value()) {
+    if (auto conflictLockOpt = m_isman ? m_isman->ConflictingISLockIfAny(tx, disregard_lock) : std::nullopt;
+        conflictLockOpt.has_value()) {
         auto& [_, conflict_txid] = conflictLockOpt.value();
 
         GetMainSignals().NotifyInstantSendDoubleSpendAttempt(ptx, m_pool.get(conflict_txid), conflict_txid);
@@ -1049,9 +1068,10 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_CONFLICT_LOCK, "tx-txlock-conflict");
     }
 
-    // ... and a lock that waits for this transaction takes nothing out of the mempool for it
-    // if it spends one: which spend of such a collateral is valid is the block's to say
-    if (m_isman && m_isman->IsWaitingForTx(hash, disregard_lock) && !spends_locked_collateral) {
+    // ... and a lock that waits for this transaction takes nothing out of the mempool for it if
+    // it binds nothing: which spend of such a collateral is valid is the block's to say
+    if (m_isman && m_isman->IsWaitingForTx(hash, disregard_lock) &&
+        !(binds_nothing && std::ranges::any_of(tx.vin, [&](const CTxIn& in) { return binds_nothing(in.prevout); }))) {
         m_pool.removeConflicts(tx);
         m_pool.removeProTxConflicts(tx, m_active_chainstate.m_chain.Tip());
         m_pool.removeAssetUnlockConflicts(tx);
@@ -3343,17 +3363,11 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // DASH : CHECK TRANSACTIONS FOR INSTANTSEND
 
     // An InstantSend lock with an input that is a masternode collateral whose withdrawal address
-    // binds this block decides nothing about the block, and the block overrides it where they
-    // conflict, as a ChainLock does, once the block is connected (also in the initial download, so
-    // that a node that catches up drops what the others dropped)
-    const auto lock_exempt{special_tx_rules.pqmn ? LockedCollateralFilterFor(mnlist_updates.old_list)
-                                                 : std::function<bool(const COutPoint&)>{}};
-    std::vector<CTransactionRef> lock_overriding;
-    if (m_isman != nullptr && lock_exempt) {
-        std::ranges::copy_if(block.vtx, std::back_inserter(lock_overriding),
-                             [](const auto& tx) { return instantsend::HasLockInputs(*tx); });
-    }
+    // binds this block, or whose address a block of this chain ended while in force, binds nothing
+    // in this block. Such a lock is passed over here, and no block removes it: below the block
+    // from which it binds nothing a chain can still go until a ChainLock covers that block.
     if (m_isman != nullptr && !m_chainman.IsInitialBlockDownload()) {
+        const auto lock_exempt{m_special_tx.LockBindsNothingFilter(pindex->pprev)};
         // Require other nodes to comply, send them some data in case they are missing it.
         const bool has_chainlock = m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash());
         // A lock that binds nothing in this block, or that has an input exempt above, is passed
@@ -3436,10 +3450,6 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     if (fJustCheck)
         return true;
-
-    for (const auto& tx : lock_overriding) {
-        m_isman->RemoveConflictingISLocksByTx(*tx, lock_exempt);
-    }
 
     const auto time_6{SteadyClock::now()};
 
@@ -4092,12 +4102,12 @@ void Chainstate::UpdateMempoolForPQRules()
     const pqsig::RetirementState pq_state{GetPQRetirementState(tip, m_chainman)};
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(tip, m_chainman)};
 
-    // As MemPoolAccept::PreChecks passes over a lock with an input that is a collateral whose
-    // withdrawal address binds the next block
-    const auto locked_collateral{m_special_tx.LockedCollateralFilter(tip)};
+    // As MemPoolAccept::PreChecks passes over a lock that binds nothing under the lattice-key
+    // rules (LockBindsNothingFilter)
+    const auto binds_nothing{m_special_tx.LockBindsNothingFilter(tip)};
     const auto disregard_lock{[&](const instantsend::InstantSendLock& islock) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         return !ISLockBindsUnder(islock.cycleHash, tip, m_chainman, pq_state) ||
-               (locked_collateral && std::ranges::any_of(islock.inputs, locked_collateral));
+               (binds_nothing && std::ranges::any_of(islock.inputs, binds_nothing));
     }};
 
     std::vector<CTransactionRef> rejected;
@@ -5793,8 +5803,10 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
         // https://lists.linuxfoundation.org/pipermail/bitcoin-dev/2019-February/016697.html.  Because CheckBlock() is
         // not very expensive, the anti-DoS benefits of caching failure (of a definitely-invalid block) are not substantial.
         const CBlockIndex* prev_index{m_blockman.LookupBlockIndex(block->hashPrevBlock)};
+        // A block whose parent is not known is refused for that further on, without a score
         bool ret = CheckBlock(*block, state, GetConsensus(), true, true, nullptr,
-                              PqmnMayBeActiveAfter(prev_index, *this));
+                              prev_index != nullptr ? PqmnMayBeActiveAfter(prev_index, *this)
+                                                    : !block->hashPrevBlock.IsNull() && GetConsensus().PqmnCanActivate());
         if (ret) {
             // Store to disk
             ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, new_block);

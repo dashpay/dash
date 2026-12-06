@@ -36,6 +36,20 @@ class CQuorumManager;
 
 namespace instantsend {
 
+/** What a stored InstantSend lock binds under the lattice-key rules (DEPLOYMENT_PQAI): a lock
+ *  with an input that is a collateral whose withdrawal address binds a block, or whose address a
+ *  block of the chain ended while in force, binds nothing in that block, nor after it on that
+ *  chain. */
+enum class LockStanding : uint8_t {
+    BINDS,                   //!< as any lock does, and will on this chain
+    ENDS_AHEAD,              //!< binds, and an input is a collateral whose address will make it bind nothing
+    NOTHING_AT_TIP,          //!< nothing in the block after the tip; until a ChainLock covers that, a chain may still go where it binds
+    NOTHING_UNDER_CHAINLOCK, //!< nothing in the block after the best ChainLocked one (with ChainLocks off, or the one
+                             //!< nInstantSendKeepLock deep if higher): on no chain a node can take. It goes.
+};
+[[nodiscard]] LockStanding GetLockStanding(const InstantSendLock& islock, const ChainstateManager& chainman,
+                                           const chainlock::Chainlocks& chainlocks);
+
 /** Whether this node has seen an InstantSend quorum commit to the transaction: a lock for it, or a
  *  recovered signature locking one of its inputs to it */
 bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::CSigningManager& sigman,
@@ -99,15 +113,18 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
 
     void ProcessPendingRetryLockTxs(const std::vector<CTransactionRef>& retryTxs)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests, !cs_waiting_for_chainlock);
     void ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests, !cs_waiting_for_chainlock);
     /** Whether the feerate asked for a lock fell below one that left out a transaction, or signing resumed
      *  after leaving one out */
     [[nodiscard]] bool LockFeeFloorFell();
     /** Try to lock those of the unconfirmed transactions that pay the feerate asked for a lock */
     void RetryTxsPayingLockFee(const std::vector<CTransactionRef>& txs)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests, !cs_waiting_for_chainlock);
+    /** The transactions a lock that binds nothing at the tip kept from being locked (see
+     *  LockStanding): after a ChainLock that lock may be gone */
+    [[nodiscard]] Uint256HashSet TakeTxsWaitingForChainLock() EXCLUSIVE_LOCKS_REQUIRED(!cs_waiting_for_chainlock);
 
 private:
     /**
@@ -118,6 +135,13 @@ private:
     [[nodiscard]] bool IsLostToEcdsaRetirement(const CTransaction& tx) const;
     /** Whether the lock of a parent still binds once the foreseen retirement of ECDSA comes. */
     [[nodiscard]] bool ParentLockBindsOnceRetired(const uint256& parent) const;
+    mutable Mutex cs_waiting_for_chainlock;
+    Uint256HashSet m_waiting_for_chainlock GUARDED_BY(cs_waiting_for_chainlock);
+
+    /** The stored lock that keeps `tx` from being locked, if any. One that binds nothing keeps it
+     *  back until a ChainLock (TakeTxsWaitingForChainLock()), so that no lock for `tx` exists
+     *  before the ChainLock that ends the other. */
+    [[nodiscard]] InstantSendLockPtr FindConflictingLock(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_waiting_for_chainlock);
     [[nodiscard]] bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const;
     [[nodiscard]] bool CheckCanLock(const COutPoint& outpoint, bool printDebug, const uint256& txHash,
                                     const Consensus::Params& params) const;
