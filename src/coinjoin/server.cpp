@@ -20,10 +20,10 @@
 #include <scheduler.h>
 #include <script/interpreter.h>
 #include <serialize.h>
-#include <shutdown.h>
 #include <streams.h>
 #include <txmempool.h>
 #include <util/moneystr.h>
+#include <util/signalinterrupt.h>
 #include <validation.h>
 
 #include <univalue.h>
@@ -1359,7 +1359,7 @@ void CCoinJoinServer::Schedule(CScheduler& scheduler)
     scheduler.scheduleEvery(
         [this]() -> void {
             if (!m_mn_sync.IsBlockchainSynced()) return;
-            if (ShutdownRequested()) return;
+            if (m_chainman.m_interrupt) return;
 
             CheckForCompleteQueue();
             CheckPool();

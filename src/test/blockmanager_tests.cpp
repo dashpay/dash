@@ -61,13 +61,13 @@ BOOST_FIXTURE_TEST_SUITE(blockmanager_tests, BasicTestingSetup)
 BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
 {
     const auto params {CreateChainParams(ArgsManager{}, ChainType::MAIN)};
-    KernelNotifications notifications{m_node.exit_status};
+    KernelNotifications notifications{*Assert(m_node.shutdown), m_node.exit_status};
     const BlockManager::Options blockman_opts{
         .chainparams = *params,
         .blocks_dir = m_args.GetBlocksDirPath(),
         .notifications = notifications,
     };
-    BlockManager blockman{m_node.kernel->interrupt, blockman_opts};
+    BlockManager blockman{*Assert(m_node.shutdown), blockman_opts};
     // simulate adding a genesis block normally
     BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 0).nPos, BLOCK_SERIALIZATION_HEADER_SIZE);
     // simulate what happens during reindex
@@ -99,14 +99,14 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
 {
     if (!util::ZstdAvailable()) return;
     const auto params{CreateChainParams(ArgsManager{}, ChainType::REGTEST)};
-    KernelNotifications notifications{m_node.exit_status};
+    KernelNotifications notifications{*Assert(m_node.shutdown), m_node.exit_status};
     const BlockManager::Options blockman_opts{
         .chainparams = *params,
         .block_compression = 3,
         .blocks_dir = m_args.GetBlocksDirPath(),
         .notifications = notifications,
     };
-    BlockManager blockman{m_node.kernel->interrupt, blockman_opts};
+    BlockManager blockman{*Assert(m_node.shutdown), blockman_opts};
 
     // a block whose coinbase carries 20 KB of repeated bytes, so that it compresses
     CBlock block{params->GenesisBlock()};
@@ -132,7 +132,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     // reindex accounts for the stored record, not the serialized block
     const uint64_t size_after_write{blockman.GetBlockFileInfo(0)->nSize};
     BOOST_CHECK_EQUAL(size_after_write, pos.nPos + (size_field & BLOCK_RECORD_SIZE_MASK));
-    BlockManager replay{m_node.kernel->interrupt, blockman_opts};
+    BlockManager replay{*Assert(m_node.shutdown), blockman_opts};
     replay.UpdateBlockInfo(block, 1, pos);
     BOOST_CHECK_EQUAL(replay.GetBlockFileInfo(0)->nSize, size_after_write);
     BOOST_CHECK(replay.m_have_compressed_records);
@@ -155,7 +155,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
         .blocks_dir = m_args.GetBlocksDirPath(),
         .notifications = notifications,
     };
-    BlockManager plain_blockman{m_node.kernel->interrupt, plain_opts};
+    BlockManager plain_blockman{*Assert(m_node.shutdown), plain_opts};
     const FlatFilePos plain_pos{plain_blockman.SaveBlockToDisk(block, 2)};
     BOOST_CHECK_EQUAL(ReadSizeField(plain_blockman, plain_pos), serialized_size);
     BOOST_CHECK(plain_blockman.ReadBlockFromDisk(read_block, plain_pos) == block.GetHash());
@@ -176,14 +176,14 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)
     if (!util::ZstdAvailable()) return;
     const auto params{CreateChainParams(ArgsManager{}, ChainType::REGTEST)};
     const fs::path blocks_dir{m_args.GetBlocksDirPath()};
-    KernelNotifications notifications{m_node.exit_status};
+    KernelNotifications notifications{*Assert(m_node.shutdown), m_node.exit_status};
     const BlockManager::Options blockman_opts{
         .chainparams = *params,
         .block_compression = 3,
         .blocks_dir = blocks_dir,
         .notifications = notifications,
     };
-    BlockManager blockman{m_node.kernel->interrupt, blockman_opts};
+    BlockManager blockman{*Assert(m_node.shutdown), blockman_opts};
     // undo data goes next to the block file, so block file 0 has to exist
     BOOST_REQUIRE(!blockman.SaveBlockToDisk(params->GenesisBlock(), 0).IsNull());
 
@@ -263,7 +263,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)
         .blocks_dir = blocks_dir,
         .notifications = notifications,
     };
-    BlockManager plain_blockman{m_node.kernel->interrupt, plain_opts};
+    BlockManager plain_blockman{*Assert(m_node.shutdown), plain_opts};
     BOOST_REQUIRE(!plain_blockman.SaveBlockToDisk(params->GenesisBlock(), 0).IsNull());
     CBlockIndex plain_index{params->GenesisBlock()};
     BOOST_CHECK_EQUAL(ReadUndoSizeField(blocks_dir, write_undo(plain_blockman, plain_index, undo)), serialized_size);
@@ -329,13 +329,13 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_scan_unlink_already_pruned_files, TestChain
 
 BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
 {
-    KernelNotifications notifications{m_node.exit_status};
+    KernelNotifications notifications{*Assert(m_node.shutdown), m_node.exit_status};
     node::BlockManager::Options blockman_opts{
         .chainparams = Params(),
         .blocks_dir = m_args.GetBlocksDirPath(),
         .notifications = notifications,
     };
-    BlockManager blockman{m_node.kernel->interrupt, blockman_opts};
+    BlockManager blockman{*Assert(m_node.shutdown), blockman_opts};
 
     // Test blocks with no transactions, not even a coinbase
     CBlock block1;

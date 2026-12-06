@@ -149,11 +149,14 @@ void CheckATMPInvariants(const MempoolAcceptResult& res, bool txid_in_mempool)
         // It may be already in the mempool since in ATMP cases we don't set MEMPOOL_ENTRY
         Assert(!res.m_state.IsValid());
         Assert(res.m_state.IsInvalid());
+
+        const bool is_reconsiderable{res.m_state.GetResult() == TxValidationResult::TX_RECONSIDERABLE};
         Assert(!res.m_vsize);
         Assert(!res.m_base_fees);
-        // Unable or unwilling to calculate fees
-        Assert(!res.m_effective_feerate);
-        Assert(!res.m_txids_fee_calculations);
+        // Fee information is provided if the failure is TX_RECONSIDERABLE.
+        // In other cases, validation may be unable or unwilling to calculate the fees.
+        Assert(res.m_effective_feerate.has_value() == is_reconsiderable);
+        Assert(res.m_txids_fee_calculations.has_value() == is_reconsiderable);
         break;
     }
     case MempoolAcceptResult::ResultType::MEMPOOL_ENTRY:

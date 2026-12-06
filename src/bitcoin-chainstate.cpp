@@ -137,7 +137,8 @@ int main(int argc, char* argv[])
         .blocks_dir = abs_datadir / "blocks",
         .notifications = chainman_opts.notifications,
     };
-    ChainstateManager chainman{kernel_context.interrupt, chainman_opts, blockman_opts};
+    util::SignalInterrupt interrupt;
+    ChainstateManager chainman{interrupt, chainman_opts, blockman_opts};
 
     CMasternodeMetaMan metaman{abs_datadir};
     CSporkManager sporkman{abs_datadir};
@@ -159,7 +160,6 @@ int main(int argc, char* argv[])
     node::ChainstateLoadOptions options;
     options.chainlocks = &chainlocks;
     options.data_dir = abs_datadir;
-    options.check_interrupt = [] { return false; };
     options.coins_error_cb = [] {};
     auto [status, error] = node::LoadChainstate(chainman, cache_sizes, options);
     if (status != node::ChainstateLoadStatus::SUCCESS) {
