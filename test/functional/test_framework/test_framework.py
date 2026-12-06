@@ -1628,11 +1628,13 @@ class DashTestFramework(BitcoinTestFramework):
     def append_dip3_config(self, datadir):
         # (in dash.conf only where the test has not opted in: a -vbparams in the config file comes after one on
         # the command line, and the last one for a deployment holds)
+        scheduled = {arg.split("=", 1)[1].split(":", 1)[0] for args in self.extra_args for arg in args if arg.startswith("-vbparams=")}
         append_config(datadir, [
             "dip3params=2:2",
             f"testactivationheight=v20@{self.v20_height}",
             f"testactivationheight=mn_rr@{self.mn_rr_height}",
-        ] + [f"vbparams={name}:-2:0" for name, allowed in (("pqai", self.allow_pqai), ("pqai2", self.allow_pqai2)) if not allowed])
+        ] + [f"vbparams={name}:-2:0" for name, allowed in (("pqai", self.allow_pqai), ("pqai2", self.allow_pqai2))
+             if not allowed and name not in scheduled])
 
     def set_dash_test_params(self, num_nodes, masterodes_count, extra_args=None, evo_count=0):
         # A test that doesn't require the wallet (see skip_if_no_wallet) gets its masternodes
@@ -1648,7 +1650,8 @@ class DashTestFramework(BitcoinTestFramework):
         self.v20_height = 100
         self.mn_rr_height = 100
         # The masternodes of every test would sign the EHF signals of pqai and pqai2, which a long
-        # test then activates. A test that is about them sets these to True after this call.
+        # test then activates. A test that is about them sets these to True after this call, or schedules
+        # them with -vbparams in its extra_args.
         self.allow_pqai = False
         self.allow_pqai2 = False
         # additional args
