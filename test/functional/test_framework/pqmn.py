@@ -13,7 +13,7 @@ from hashlib import sha256
 
 from .address import address_to_scriptpubkey
 from .blocktools import create_block, create_coinbase
-from .messages import COIN, CBlock, CProRegTx, CTxOut, from_hex, hash256, ser_string, tx_from_hex
+from .messages import COIN, CBlock, CCbTx, CProRegTx, CTxOut, from_hex, hash256, ser_string, tx_from_hex
 from .script import OP_TRUE, CScript, hash160
 
 ROLE_OWNER = 1
@@ -428,6 +428,11 @@ def block_with(node, *raw_txs, time_offset=0, parent=None):
         if tx.nType == 6:
             block.vtx.append(tx)
     block.vtx.extend(tx_from_hex(raw_tx) for raw_tx in raw_txs)
+    cbtx = from_hex(CCbTx(), bt["coinbase_payload"])
+    if cbtx.nVersion >= 5:
+        cbtx.blockSizeCounted = sum(len(tx.serialize()) for tx in block.vtx[1:])
+        coinbase.vExtraPayload = cbtx.serialize()
+        coinbase.rehash()
     block.hashMerkleRoot = block.calc_merkle_root()
     block.solve()
     return block.serialize().hex()
