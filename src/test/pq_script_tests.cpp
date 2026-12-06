@@ -576,7 +576,7 @@ BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_from_a_connected_block_below, P
     // Where neither tells, the state after a connected block below does, for as many windows as
     // the deployment needs to become active from it: three, from one waiting for its start
     ChainstateManager& chainman{*m_node.chainman};
-    const CBlockIndex* const far{WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip())};
+    const CBlockIndex* const far_tip{WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip())};
     for (const auto& [connected, expected] : {std::pair{89, WitnessRule::INACTIVE}, std::pair{69, WitnessRule::UNKNOWN}}) {
         BlockValidationState state;
         BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, WITH_LOCK(::cs_main, return chainman.ActiveChain()[connected + 1])));
@@ -587,8 +587,8 @@ BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_from_a_connected_block_below, P
         const auto restore{[node_manager = AbstractEHFManager::getInstance().get()](void*) { AbstractEHFManager::SetInstance(node_manager); }};
         AbstractEHFManager::SetInstance(&signals);
         const std::unique_ptr<void, decltype(restore)> restored{&signals, restore};
-        BOOST_CHECK_THROW(GetPQRetirementState(far, chainman), BlockDataUnavailableError);
-        BOOST_CHECK(GetWitnessRule(far, chainman) == expected);
+        BOOST_CHECK_THROW(GetPQRetirementState(far_tip, chainman), BlockDataUnavailableError);
+        BOOST_CHECK(GetWitnessRule(far_tip, chainman) == expected);
     }
 }
 
