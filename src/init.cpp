@@ -54,6 +54,7 @@
 #include <net_processing.h>
 #include <netbase.h>
 #include <netgroup.h>
+#include <node/abort.h>
 #include <node/blockmanager_args.h>
 #include <node/blockstorage.h>
 #include <node/caches.h>
@@ -77,6 +78,9 @@
 #include <policy/fees_args.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
+#include <pqmn/keys.h>
+#include <pqsig/lockrule.h>
+#include <pqsig/retirement.h>
 #include <rpc/blockchain.h>
 #include <rpc/register.h>
 #include <rpc/server.h>
@@ -118,23 +122,25 @@
 #include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
 #include <evo/evodb.h>
+#include <evo/mnauth.h>
 #include <evo/snapshot_types.h>
 #include <evo/specialtxman.h>
 #include <flat-database.h>
 #include <governance/governance.h>
-#include <governance/superblock.h>
 #include <governance/net_governance.h>
+#include <governance/superblock.h>
+#include <instantsend/collateral_rule.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/net_instantsend.h>
 #include <instantsend/signing.h>
 #include <llmq/context.h>
 #include <llmq/dkgsessionmgr.h>
-#include <llmq/signing.h>
 #include <llmq/net_dkg.h>
 #include <llmq/net_quorum.h>
 #include <llmq/net_signing.h>
 #include <llmq/observer.h>
 #include <llmq/options_args.h>
+#include <llmq/signing.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 #include <masternode/utils.h>
@@ -172,6 +178,7 @@
 #ifdef ENABLE_ZMQ
 #include <zmq/zmqabstractnotifier.h>
 #include <zmq/zmqnotificationinterface.h>
+#include <zmq/zmqpublishnotifier.h>
 #include <zmq/zmqrpc.h>
 #endif
 
@@ -588,6 +595,9 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
 #if HAVE_SYSTEM
     argsman.AddArg("-alertnotify=<cmd>", "Execute command when an alert is raised (%s in cmd is replaced by message)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
 #endif
+    argsman.AddArg("-allowcreatepubkeyoutputs", strprintf("Allow transactions with P2PK or bare multisig outputs, which show their public keys before they are spent, to be created by the wallet and submitted through sendrawtransaction, submitpackage, testmempoolaccept, the GUI or ProTx RPCs. "
+                                                          "This does not change which transactions the node accepts from peers, relays, mines or locks (default: %u)", DEFAULT_ALLOW_CREATE_PUBKEY_OUTPUTS),
+                   ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-assumevalid=<hex>", strprintf("If this block is in the chain assume that it and its ancestors are valid and potentially skip their script verification (0 to verify all, default: %s, testnet: %s, devnet: %s)", defaultChainParams->GetConsensus().defaultAssumeValid.GetHex(), testnetChainParams->GetConsensus().defaultAssumeValid.GetHex(), devnetChainParams->GetConsensus().defaultAssumeValid.GetHex()), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-blockcompression=<level>", strprintf("zstd compression level for newly written block and undo files, 0 to store them uncompressed; builds without zstd support accept 0 only (default: %d)", util::DefaultZstdLevel()), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-blocksdir=<dir>", "Specify directory to hold blocks subdirectory for *.dat files (default: <datadir>)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
@@ -724,6 +734,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     argsman.AddArg("-zmqpubrawtxlock=<address>", "Enable publish raw transaction (locked via InstantSend) in <address>", ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
     argsman.AddArg("-zmqpubrawtxlocksig=<address>", "Enable publish raw transaction (locked via InstantSend) and ISLOCK in <address>", ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
     argsman.AddArg("-zmqpubsequence=<address>", "Enable publish hash block and tx sequence in <address>", ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
+    argsman.AddArg("-zmqserialversion", strprintf("Sets the serialization of the transactions and blocks that the raw topics publish, on a chain whose transactions can have witnesses: without them (0), which is what software from before reads, or with them (1) (default: %d)", DEFAULT_ZMQ_SERIALIZE_VERSION), ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
     argsman.AddArg("-zmqpubhashblockhwm=<n>", strprintf("Set publish hash block outbound message high water mark (default: %d)", CZMQAbstractNotifier::DEFAULT_ZMQ_SNDHWM), ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
     argsman.AddArg("-zmqpubhashchainlockhwm=<n>", strprintf("Set publish hash chain lock outbound message high water mark (default: %d)", CZMQAbstractNotifier::DEFAULT_ZMQ_SNDHWM), ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
     argsman.AddArg("-zmqpubhashgovernanceobjecthwm=<n>", strprintf("Set publish hash governance object outbound message high water mark (default: %d)", CZMQAbstractNotifier::DEFAULT_ZMQ_SNDHWM), ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
@@ -763,6 +774,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     hidden_args.emplace_back("-zmqpubrawtxlock=<address>");
     hidden_args.emplace_back("-zmqpubrawtxlocksig=<address>");
     hidden_args.emplace_back("-zmqpubsequence=<n>");
+    hidden_args.emplace_back("-zmqserialversion");
     hidden_args.emplace_back("-zmqpubhashblockhwm=<n>");
     hidden_args.emplace_back("-zmqpubhashchainlockhwm=<n>");
     hidden_args.emplace_back("-zmqpubhashgovernanceobjecthwm=<n>");
@@ -785,6 +797,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
 #endif
 
     argsman.AddArg("-checkblockindex", strprintf("Do a consistency check for the block tree, chainstate, and other validation data structures every <n> operations. Use 0 to disable. (default: %u, regtest: %u)", defaultChainParams->DefaultConsistencyChecks(), regtestChainParams->DefaultConsistencyChecks()), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+    argsman.AddArg("-bls24testfault=<write|lost|unreadable>", "Make the record of the block that decided the switch to BLS24-509 fail to be written, be lost or be unreadable when the node starts (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
     argsman.AddArg("-checkblocks=<n>", strprintf("How many blocks to check at startup (default: %u, 0 = all)", DEFAULT_CHECKBLOCKS), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
     argsman.AddArg("-checklevel=<n>", strprintf("How thorough the block verification of -checkblocks is: %s (0-4, default: %u)", Join(CHECKLEVEL_DOC, ", "), DEFAULT_CHECKLEVEL), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
     argsman.AddArg("-checkaddrman=<n>", strprintf("Run addrman consistency checks every <n> operations. Use 0 to disable. (default: %u)", DEFAULT_ADDRMAN_CONSISTENCY_CHECKS), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
@@ -817,7 +830,12 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
 
     argsman.AddArg("-llmq-data-recovery=<n>", strprintf("Enable automated quorum data recovery (default: %u)", llmq::DEFAULT_ENABLE_QUORUM_DATA_RECOVERY), ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
     argsman.AddArg("-llmq-qvvec-sync=<quorum_name>:<mode>", strprintf("Defines from which LLMQ type the masternode should sync quorum verification vectors. Can be used multiple times with different LLMQ types. <mode>: %d (sync always from all quorums of the type defined by <quorum_name>), %d (sync from all quorums of the type defined by <quorum_name> if a member of any of the quorums)", (int32_t)llmq::QvvecSyncMode::Always, (int32_t)llmq::QvvecSyncMode::OnlyIfTypeMember), ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
+    argsman.AddArg("-masternodebls24privkey=<hex>", "Set the masternode's operator private key on BLS24-509, registered as role 4 of its key entries (\"protx pq_register_operator\", \"protx pq_register\"). Without it the masternode takes no part in the quorums on BLS24-509. Needs -masternodeblsprivkey.", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
     argsman.AddArg("-masternodeblsprivkey=<hex>", "Set the masternode BLS private key and enable the client to act as a masternode", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
+    argsman.AddArg("-masternodepqkey=<hex>",
+                   "Set the 32-byte seed (in hex) of the masternode operator's lattice (ML-DSA-65) key, see \"protx "
+                   "pq_keygen operator\". Used once the masternode's entry names the key; needs -masternodeblsprivkey",
+                   ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
     argsman.AddArg("-deprecated-platform-user=<user>", "Set the username for the \"platform user\", a restricted user intended to be used by Dash Platform, to the specified username.", ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
 
     argsman.AddArg("-acceptnonstdtxn", strprintf("Relay and mine \"non-standard\" transactions (test networks only; default: %u)", DEFAULT_ACCEPT_NON_STD_TXN), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
@@ -842,6 +860,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
 
     argsman.AddArg("-blockmaxsize=<n>", strprintf("Set maximum block size in bytes (default: %d)", DEFAULT_BLOCK_MAX_SIZE), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
     argsman.AddArg("-blockmintxfee=<amt>", strprintf("Set lowest fee rate (in %s/kB) for transactions to be included in block creation. (default: %s)", CURRENCY_UNIT, FormatMoney(DEFAULT_BLOCK_MIN_TX_FEE)), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
+    argsman.AddArg("-pqtestuntracked", "Do not record which blocks hold a post-quantum tripwire proof, as a version without that code does not (regtest only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
     argsman.AddArg("-blockversion=<n>", "Override block version to test forking scenarios", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::BLOCK_CREATION);
 
     argsman.AddArg("-rest", strprintf("Accept public REST requests (default: %u)", DEFAULT_REST_ENABLE), ArgsManager::ALLOW_ANY, OptionsCategory::RPC);
@@ -855,6 +874,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     argsman.AddArg("-rpcexternalworkqueue=<n>", strprintf("Set the depth of the work queue to service external RPC calls (default: %d)", DEFAULT_HTTP_WORKQUEUE), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::RPC);
     argsman.AddArg("-rpcpassword=<pw>", "Password for JSON-RPC connections", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::RPC);
     argsman.AddArg("-rpcport=<port>", strprintf("Listen for JSON-RPC connections on <port> (default: %u, testnet: %u, devnet: %u, regtest: %u)", defaultBaseParams->RPCPort(), testnetBaseParams->RPCPort(), devnetBaseParams->RPCPort(), regtestBaseParams->RPCPort()), ArgsManager::ALLOW_ANY | ArgsManager::NETWORK_ONLY, OptionsCategory::RPC);
+    argsman.AddArg("-rpcserialversion", strprintf("Sets the serialization of the raw transaction or block hex that RPC and REST calls return for transactions and blocks of the chain and the mempool: without witnesses (0), as every parser written before witnesses reads it, or with witnesses (1) (default: %d)", DEFAULT_RPC_SERIALIZE_VERSION), ArgsManager::ALLOW_ANY, OptionsCategory::RPC);
     argsman.AddArg("-rpcservertimeout=<n>", strprintf("Timeout during HTTP requests (default: %d)", DEFAULT_HTTP_SERVER_TIMEOUT), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::RPC);
     argsman.AddArg("-rpcthreads=<n>", strprintf("Set the number of threads to service RPC calls (default: %d)", DEFAULT_HTTP_THREADS), ArgsManager::ALLOW_ANY, OptionsCategory::RPC);
     argsman.AddArg("-rpcuser=<user>", "Username for JSON-RPC connections", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::RPC);
@@ -1347,6 +1367,13 @@ bool AppInitParameterInteraction(const ArgsManager& args)
         nConnectTimeout = DEFAULT_CONNECT_TIMEOUT;
     }
 
+    if (const int64_t version{args.GetIntArg("-rpcserialversion", DEFAULT_RPC_SERIALIZE_VERSION)}; version < 0 || version > 1) {
+        return InitError(Untranslated("Unknown rpcserialversion requested: it is 0 (without witnesses) or 1 (with witnesses)."));
+    }
+    if (const int64_t version{args.GetIntArg("-zmqserialversion", 0)}; version < 0 || version > 1) {
+        return InitError(Untranslated("Unknown zmqserialversion requested: it is 0 (without witnesses) or 1 (with witnesses)."));
+    }
+
     peer_connect_timeout = args.GetIntArg("-peertimeout", DEFAULT_PEER_CONNECT_TIMEOUT);
     if (peer_connect_timeout <= 0) {
         return InitError(Untranslated("peertimeout must be a positive integer."));
@@ -1424,6 +1451,14 @@ bool AppInitParameterInteraction(const ArgsManager& args)
                 strprintf(Untranslated("Masternode must not use a stricter transaction relay policy than the default, "
                                        "which would make it skip InstantSend signing. Remove or restore: %s"),
                           Join(stricter, ", ")));
+        }
+    }
+
+    // The post-quantum chain parameters that a test or a rehearsal on a devnet sets; a network
+    // that others use takes them from its chain parameters alone
+    if (chainparams.GetChainType() != ChainType::REGTEST && chainparams.GetChainType() != ChainType::DEVNET) {
+        for (const char* arg : {"-pqretirementgrace", "-pqtesttripwirekey", "-pqmnpayoutheight", "-pqmnpayoutswithretirement"}) {
+            if (args.IsArgSet(arg)) return InitError(Untranslated(strprintf("%s is for devnet and regtest only", arg)));
         }
     }
 
@@ -1535,6 +1570,13 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     ValidationCacheSizes validation_cache_sizes{};
     ApplyArgsManOptions(args, validation_cache_sizes);
+    if (args.GetBoolArg("-pqtestuntracked", false)) {
+        if (chainparams.GetChainType() != ChainType::REGTEST) {
+            return InitError(Untranslated("-pqtestuntracked is for regtest only"));
+        }
+        pqsig::SetTracksTripwire(false);
+    }
+
     if (!InitSignatureCache(validation_cache_sizes.signature_cache_bytes)
         || !InitScriptExecutionCache(validation_cache_sizes.script_execution_cache_bytes))
     {
@@ -1562,7 +1604,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     }, std::chrono::minutes{5});
 
     GetMainSignals().RegisterBackgroundSignalScheduler(*node.scheduler);
-
     // Create client interfaces for wallets that are supposed to be loaded
     // according to -wallet and -disablewallet options. This only constructs
     // the interfaces, it doesn't load wallet data. Wallets actually get loaded
@@ -2095,6 +2136,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
         node.chainman = std::make_unique<ChainstateManager>(node.kernel->interrupt, chainman_opts, blockman_opts);
         ChainstateManager& chainman = *node.chainman;
+        if (node.isman) {
+            pqsig::RegisterLockRule(*node.isman, node.chainman);
+            instantsend::RegisterCollateralLockRule(*node.isman, chainman, *node.chainlocks);
+        }
 
         // This is defined and set here instead of inline in validation.h to avoid a hard
         // dependency between validation and index/base, since the latter is not in
@@ -2163,6 +2208,12 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                 };
                 return LoadChainstate(chainman, cache_sizes, options);
             });
+        }
+        if (status == node::ChainstateLoadStatus::SUCCESS) {
+            // Before anything reads a tripwire mark, the check of the loaded blocks included
+            if (bilingual_str marks_error; !WITH_LOCK(::cs_main, return chainman.DropStalePQTripwireMarks(marks_error))) {
+                return InitError(marks_error);
+            }
         }
         if (status == node::ChainstateLoadStatus::SUCCESS) {
             uiInterface.InitMessage(_("Verifying blocks…").translated);
@@ -2256,11 +2307,29 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                                                           *node.sporkman, *node.chainlocks, *node.mempool, *node.clhandler, *node.isman,
                                                           *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman, *node.llmq_ctx->sigman,
                                                           *node.mn_sync, operator_sk, dash_db_params, quorums_watch);
+        if (const auto pq_seed_str{args.GetArg("-masternodepqkey", "")}; !pq_seed_str.empty()) {
+            auto pq_key{pqmn::SecretKeyFromHex(pqmn::Role::OPERATOR, pq_seed_str)};
+            if (!pq_key) {
+                return InitError(Untranslated("Invalid masternodepqkey: a 32-byte seed in hex is expected"));
+            }
+            node.active_ctx->nodeman->SetPqOperatorKey(std::move(*pq_key));
+        }
         RegisterValidationInterface(node.active_ctx.get());
+        if (const auto bls24_sk_str = args.GetArg("-masternodebls24privkey", ""); !bls24_sk_str.empty()) {
+            CBLSSecretKey bls24_sk;
+            if (!bls24_sk.SetHexStr(bls24_sk_str, BLSCurve::Bls24_509)) {
+                return InitError(Untranslated("Invalid masternodebls24privkey: not a secret key of BLS24-509."));
+            }
+            node.active_ctx->nodeman->SetBls24OperatorKey(bls24_sk);
+        }
     } else if (quorums_watch) {
         node.observer_ctx = std::make_unique<llmq::ObserverContext>(*chainman.ActiveEvo().dmnman, *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman,
                                                                     chainman, *node.sporkman, dash_db_params);
         RegisterValidationInterface(node.observer_ctx.get());
+    }
+
+    if (!node.active_ctx && args.IsArgSet("-masternodebls24privkey")) {
+        return InitError(Untranslated("-masternodebls24privkey needs -masternodeblsprivkey."));
     }
 
     assert(!node.cj_walletman);
@@ -2325,6 +2394,23 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     if (node.cj_walletman) {
         RegisterValidationInterface(node.cj_walletman.get());
+    }
+
+    {
+        // Which blocks hold a tripwire proof is recorded block by block, by versions that track
+        // the tripwire. Blocks of the active chain that another version connected, or that
+        // were connected under another tripwire key or deployment schedule, are disconnected
+        // now. They are connected again with the blocks that arrive.
+        LOCK(::cs_main);
+        if (const CBlockIndex* tip{chainman.ActiveChain().Tip()}) {
+            pqsig::SetOutputsActiveAtTip(GetPQRetirementState(tip, chainman).pq_active);
+        }
+        if (bilingual_str error; !chainman.DisconnectPQUntrackedBlocks(error)) {
+            return InitError(error);
+        }
+        if (const CBlockIndex* tip{chainman.ActiveChain().Tip()}) {
+            pqsig::SetStateAtTip(GetPQRetirementState(tip, chainman));
+        }
     }
 
     bool fLoadCacheFiles = !(fReindex || fReindexChainState) && WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip() != nullptr);
@@ -2441,6 +2527,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     // ********************************************************* Step 10a: schedule Dash-specific tasks
 
+    // Where locks have epochs, what is forgotten depends on the best ChainLock: InstantSend starts with it
+    if (node.isman->Rules().EpochsPossible()) node.clhandler->RestoreBestChainLock(*chainman.ActiveEvo().qman);
     node.peerman->StartHandlers();
     node.clhandler->Start();
 
@@ -2448,6 +2536,15 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     node.scheduler->scheduleEvery([&node, &chainman] {
         CMasternodeUtils::DoMaintenance(*node.connman, *chainman.ActiveEvo().dmnman, *node.mn_sync, node.cj_walletman.get());
     }, std::chrono::minutes{1});
+    if (chainparams.GetConsensus().PqmnCanActivate()) {
+        node.scheduler->scheduleEvery(
+            [&node, &chainman] {
+                if (node.mn_sync->IsBlockchainSynced()) {
+                    CMNAuth::DropBlsOnlyPeers(*node.connman, chainman.ActiveEvo().dmnman->GetListAtChainTip());
+                }
+            },
+            std::chrono::seconds{5});
+    }
     node.peerman->ScheduleHandlers(*node.scheduler);
 
     if (node.active_ctx) {
@@ -2667,6 +2764,9 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
         if (node.active_ctx) {
             node.active_ctx->nodeman->Init(WITH_LOCK(::cs_main, return chainman.ActiveTip()));
+            if (const auto pq_status{node.active_ctx->nodeman->GetPqKeyStatus()}; pq_status.Missing()) {
+                LogPrintf("WARNING: operator lattice key %s\n", pq_status.ToString());
+            }
             // Now that nodeman->Init has set proTxHash, fan out the
             // startup tip to all CValidationInterface subscribers.
             // The earlier call only kicked CDSNotificationInterface

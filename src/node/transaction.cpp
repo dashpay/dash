@@ -3,12 +3,16 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <common/args.h>
 #include <consensus/validation.h>
 #include <index/txindex.h>
 #include <net.h>
 #include <net_processing.h>
 #include <node/blockstorage.h>
+#include <policy/policy.h>
+#include <tinyformat.h>
 #include <txmempool.h>
+#include <util/check.h>
 #include <validation.h>
 #include <validationinterface.h>
 #include <node/context.h>
@@ -28,6 +32,30 @@ static TransactionError HandleATMPError(const TxValidationState& state, std::str
     } else {
         return TransactionError::MEMPOOL_ERROR;
     }
+}
+
+std::optional<std::string> GetSubmitRefusal(const NodeContext& node, const CTransaction& tx)
+{
+    AssertLockNotHeld(cs_main);
+    // A Platform withdrawal is made by a quorum, not by the user who submits it
+    if (tx.IsPlatformTransfer()) return std::nullopt;
+    if (Assert(node.args)->GetBoolArg("-allowcreatepubkeyoutputs", DEFAULT_ALLOW_CREATE_PUBKEY_OUTPUTS)) return std::nullopt;
+    auto type{GetPubKeyOutputType(tx)};
+    if (!type) return std::nullopt;
+    if (Assert(node.mempool)->exists(tx.GetHash())) return std::nullopt;
+    LOCK(cs_main);
+    const CCoinsViewCache& view{Assert(node.chainman)->ActiveChainstate().CoinsTip()};
+    for (uint32_t n = 0; n < tx.vout.size(); ++n) {
+        if (view.HaveCoin(COutPoint(tx.GetHash(), n))) return std::nullopt;
+    }
+    return type;
+}
+
+std::string SubmitRefusalMessage(const CTransaction& tx, const std::string& refusal)
+{
+    return strprintf("%s: transaction %s creates an output that shows its public key before it is spent, "
+                     "and this node does not submit such transactions (-allowcreatepubkeyoutputs)",
+                     refusal, tx.GetHash().ToString());
 }
 
 TransactionError BroadcastTransaction(NodeContext& node, const CTransactionRef tx, bilingual_str& err_string, const CAmount& max_tx_fee, bool relay, bool wait_callback, bool bypass_limits)

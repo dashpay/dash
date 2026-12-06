@@ -45,7 +45,29 @@ int CalculateMaximumSignedInputSize(const CTxOut& txout, const COutPoint outpoin
     if (!provider || !DummySignInput(*provider, txn.vin[0], txout, can_grind_r, coin_control)) {
         return -1;
     }
-    return ::GetSerializeSize(txn.vin[0]);
+    const CTxIn& signed_input{txn.vin[0]};
+    if (signed_input.scriptWitness.IsNull() && !(coin_control && coin_control->m_witness_possible)) {
+        return ::GetSerializeSize(signed_input);
+    }
+    return GetVirtualTransactionInputSize(signed_input);
+}
+
+/** Whether the coins that a transaction may be made of include one that is spent with a witness. */
+static bool MayGetWitnessInput(const CWallet& wallet, const CCoinControl& coin_control) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    if (!wallet.GetPQChainState().active) return false;
+    if (coin_control.m_allow_other_inputs && coin_control.nCoinType == CoinType::ALL_COINS && wallet.PeekPQScriptPubKeyMan() != nullptr) return true;
+    for (const COutPoint& outpoint : coin_control.ListSelected()) {
+        std::optional<CTxOut> txout;
+        if (const CWalletTx* wtx{wallet.GetWalletTx(outpoint.hash)}) {
+            if (outpoint.n < wtx->tx->vout.size()) txout = wtx->tx->vout[outpoint.n];
+        } else {
+            txout = coin_control.GetExternalOutput(outpoint);
+        }
+        if (txout && txout->scriptPubKey.IsPayToMerkleRoot()) return true;
+    }
+    return false;
 }
 
 int CalculateMaximumSignedInputSize(const CTxOut& txout, const CWallet* wallet, const CCoinControl* coin_control)
@@ -61,7 +83,7 @@ int64_t CalculateMaximumSignedTxSize(const CTransaction &tx, const CWallet *wall
     if (!wallet->DummySignTx(txNew, txouts, coin_control)) {
         return -1;
     }
-    return ::GetSerializeSize(txNew);
+    return GetVirtualTransactionSize(CTransaction(txNew));
 }
 
 int64_t CalculateMaximumSignedTxSize(const CTransaction &tx, const CWallet *wallet, const CCoinControl* coin_control)
@@ -191,7 +213,7 @@ util::Result<PreSelectedInputs> FetchSelectedInputs(const CWallet& wallet, const
         }
         // If available, override calculated size with coin control specified size
         if (coin_control.HasInputWeight(outpoint)) {
-            input_bytes = GetVirtualTransactionSize(coin_control.GetInputWeight(outpoint), 0, 0);
+            input_bytes = coin_control.GetInputWeight(outpoint);
         }
 
         if (input_bytes == -1) {
@@ -211,6 +233,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                            const CoinFilterParams& params)
 {
     AssertLockHeld(wallet.cs_wallet);
+    const bool ecdsa_retired{wallet.GetPQChainState().ecdsa_retired};
 
     CoinType nCoinType = coinControl ? coinControl->nCoinType : CoinType::ALL_COINS;
 
@@ -256,14 +279,15 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
             bool found = false;
             switch (nCoinType) {
+                // CoinJoin mixes pay-to-pubkey-hash coins and nothing else
                 case CoinType::ONLY_FULLY_MIXED: {
                     found = CoinJoin::IsDenominatedAmount(output.nValue) &&
-                            wallet.IsFullyMixed(outpoint);
+                            wallet.IsFullyMixed(outpoint) && !output.scriptPubKey.IsPayToMerkleRoot();
                     break;
                 }
                 case CoinType::ONLY_READY_TO_MIX: {
                     found = CoinJoin::IsDenominatedAmount(output.nValue) &&
-                            !wallet.IsFullyMixed(outpoint);
+                            !wallet.IsFullyMixed(outpoint) && !output.scriptPubKey.IsPayToMerkleRoot();
                     break;
                 }
                 case CoinType::ONLY_NONDENOMINATED: {
@@ -277,7 +301,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                     break;
                 }
                 case CoinType::ONLY_COINJOIN_COLLATERAL: {
-                    found = CoinJoin::IsCollateralAmount(output.nValue);
+                    found = CoinJoin::IsCollateralAmount(output.nValue) && !output.scriptPubKey.IsPayToMerkleRoot();
                     break;
                 }
                 case CoinType::ALL_COINS: {
@@ -306,6 +330,10 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                 continue;
             }
 
+            // With ECDSA retired, an output of this wallet that is not a post-quantum one is frozen.
+            const bool frozen{ecdsa_retired && !output.scriptPubKey.IsPayToMerkleRoot()};
+            if (frozen && params.only_spendable) continue;
+
             if (!allow_used_addresses && wallet.IsSpentKey(output.scriptPubKey)) {
                 continue;
             }
@@ -314,7 +342,11 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
             int input_bytes = CalculateMaximumSignedInputSize(output, COutPoint(), provider.get(), can_grind_r, coinControl);
             bool solvable = provider ? InferDescriptor(output.scriptPubKey, *provider)->IsSolvable() : false;
-            bool spendable = ((mine & ISMINE_SPENDABLE) != ISMINE_NO) || (((mine & ISMINE_WATCH_ONLY) != ISMINE_NO) && (coinControl && coinControl->fAllowWatchOnly && solvable));
+            bool spendable = !frozen && (((mine & ISMINE_SPENDABLE) != ISMINE_NO) || (((mine & ISMINE_WATCH_ONLY) != ISMINE_NO) && (coinControl && coinControl->fAllowWatchOnly && solvable)));
+            // A coin at a post-quantum address that this version cannot sign for (a derivation of
+            // a later version, a seed the wallet does not hold) is not offered for a payment:
+            // one that chose it would fail, also when other coins could have paid.
+            if (spendable && wallet.PQCannotSignReason(output.scriptPubKey)) spendable = false;
 
             // Filter by spendable outputs only
             if (!spendable && params.only_spendable) continue;
@@ -868,11 +900,20 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         CWallet& wallet,
         const std::vector<CRecipient>& vecSend_in,
         int change_pos,
-        const CCoinControl& coin_control,
+        const CCoinControl& coin_control_in,
         bool sign,
         int nExtraPayloadSize) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
 {
     AssertLockHeld(wallet.cs_wallet);
+
+    CCoinControl coin_control{coin_control_in};
+    coin_control.m_witness_possible = MayGetWitnessInput(wallet, coin_control);
+
+    // Before activation such an output can be spent by anyone, or is not relayed at all
+    if (!wallet.GetPQChainState().active &&
+        std::any_of(vecSend_in.cbegin(), vecSend_in.cend(), [](const CRecipient& r) { return std::holds_alternative<PQMerkleRoot>(r.dest); })) {
+        return util::Error{_("Post-quantum outputs are not active on this chain")};
+    }
 
     // DIP-27 v2: when platform recipients are present, build asset-lock payload
     // and replace platform recipients with an OP_RETURN output.
@@ -950,6 +991,7 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // Create change script that will be used if we need change
     CScript scriptChange;
     bilingual_str error; // possible error str
+    PQScriptPubKeyMan* pq_change_man{nullptr};
 
     // coin control: send change to custom address
     if (!std::get_if<CNoDestination>(&coin_control.destChange)) {
@@ -965,7 +1007,9 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         // Reserve a new key pair from key pool. If it fails, provide a dummy
         // destination in case we don't need change.
         CTxDestination dest;
-        auto op_dest = reservedest.GetReservedDestination(true);
+        pq_change_man = wallet.WantsPQChange() ? wallet.GetPQScriptPubKeyMan() : nullptr;
+        auto op_dest = pq_change_man ? pq_change_man->PeekPQDestination(PQAddressType::SHRINCS)
+                                     : reservedest.GetReservedDestination(true);
         if (!op_dest) {
             error = _("Transaction needs a change address, but we can't generate it.") + Untranslated(" ") + util::ErrorString(op_dest);
         } else {
@@ -1027,11 +1071,18 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
 
     // Static vsize overhead + outputs vsize. 4 nVersion, 4 nLocktime (input count is added once the coins are known)
     coin_selection_params.tx_noinputs_size = 8 + GetSizeOfCompactSize(vecSend.size()) + extra_payload_bytes; // bytes for output count
+    // The marker and the flag of a transaction with witnesses weigh half a virtual byte
+    if (coin_control.m_witness_possible) coin_selection_params.tx_noinputs_size += 1;
 
     // vouts to the payees
     for (const auto& recipient : vecSend)
     {
         CTxOut txout(recipient.nAmount, GetScriptForDestination(recipient.dest));
+        if (!wallet.m_allow_create_pubkey_outputs) {
+            if (const auto type{GetPubKeyOutputType(txout.scriptPubKey)}) {
+                return util::Error{strprintf(_("Transaction would create a %s output, which shows its public key before it is spent (-allowcreatepubkeyoutputs)"), *type)};
+            }
+        }
 
         // Include the fee cost for outputs.
         coin_selection_params.tx_noinputs_size += ::GetSerializeSize(txout);
@@ -1232,7 +1283,7 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     CTransactionRef tx = MakeTransactionRef(std::move(txNew));
 
     // Limit size
-    if ((sign && ::GetSerializeSize(*tx) > MAX_STANDARD_TX_SIZE) ||
+    if ((sign && GetVirtualTransactionSize(*tx) > MAX_STANDARD_TX_SIZE) ||
         (!sign && static_cast<size_t>(nBytes) > MAX_STANDARD_TX_SIZE)) {
         return util::Error{_("Transaction too large")};
     }
@@ -1265,6 +1316,11 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // Before we return success, we assume any change key will be used to prevent
     // accidental reuse.
     reservedest.KeepDestination();
+    if (pq_change_man && nChangePosInOut != -1) {
+        if (CTxDestination change_dest; ExtractDestination(scriptChange, change_dest)) {
+            pq_change_man->KeepPQDestination(PQAddressType::SHRINCS, change_dest);
+        }
+    }
 
     wallet.WalletLogPrintf("Coin Selection: Algorithm:%s, Waste Metric Score:%d\n", GetAlgorithmName(result.GetAlgo()), result.GetWaste());
     wallet.WalletLogPrintf("Fee Calculation: Fee:%d Bytes:%u Tgt:%d (requested %d) Reason:\"%s\" Decay %.5f: Estimation: (%g - %g) %.2f%% %.1f/(%.1f %d mem %.1f out) Fail: (%g - %g) %.2f%% %.1f/(%.1f %d mem %.1f out)\n",

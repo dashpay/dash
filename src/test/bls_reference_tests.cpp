@@ -731,8 +731,8 @@ BOOST_AUTO_TEST_CASE(stream_round_trip)
         BOOST_CHECK(!round_trip(CBLSPublicKey{}, scheme, scheme == LEGACY ? BASIC : LEGACY).IsValid());
         BOOST_CHECK_EQUAL(CBLSSignature{}.ToString(scheme), std::string(2 * BLS_CURVE_SIG_SIZE, '0'));
     }
-    BOOST_CHECK(round_trip(sk, BLSNoScheme{}, BLSNoScheme{}) == sk);
-    BOOST_CHECK(!round_trip(CBLSSecretKey{}, BLSNoScheme{}, BLSNoScheme{}).IsValid());
+    BOOST_CHECK(round_trip(sk, BLSCurve::Bls12_381, BLSCurve::Bls12_381) == sk);
+    BOOST_CHECK(!round_trip(CBLSSecretKey{}, BLSCurve::Bls12_381, BLSCurve::Bls12_381).IsValid());
     BOOST_CHECK_EQUAL(Unserialize<CBLSSecretKey>(std::vector<uint8_t>(32, 0xff)), Decoded::THROWS);
 }
 

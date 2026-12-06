@@ -135,6 +135,9 @@ public:
     const std::vector<unsigned char>& Base58Prefix(Base58Type type) const { return base58Prefixes[type]; }
     /** DIP-18 Platform address bech32m HRP: "dash" on mainnet, "tdash" on test chains */
     const std::string& Bech32PlatformHRP() const { return bech32_platform_hrp; }
+    /** BIP 350 address HRP of Dash Core outputs: "ds" on mainnet, "tds" on testnet and devnets, "dsrt" on regtest.
+     *  Must not begin with Bech32PlatformHRP(): strings that do are read as Platform addresses. */
+    const std::string& Bech32HRP() const { return bech32_hrp; }
     int ExtCoinType() const { return nExtCoinType; }
     const std::vector<uint8_t>& FixedSeeds() const { return vFixedSeeds; }
     const CCheckpointData& Checkpoints() const { return checkpointData; }
@@ -167,6 +170,20 @@ public:
     const std::string& SporkAddress() const { return strSporkAddress; }
     int CreditPoolPeriodBlocks() const { return nCreditPoolPeriodBlocks; }
     [[nodiscard]] std::optional<Consensus::LLMQParams> GetLLMQ(Consensus::LLMQType llmqType) const;
+    /** Blocks before the tip at which the quorum that signs is chosen (llmq::SIGN_HEIGHT_OFFSET). */
+    static constexpr int PQ_SIGN_HEIGHT_OFFSET{8};
+    /**
+     * The shortest grace period before ECDSA is retired that this chain's InstantSend quorums
+     * allow: two of their DKG cycles, the mining window of a cycle and the signing offset.
+     * The quorums of a cycle are in the chain by the end of its mining window, and a quorum is
+     * chosen for a signature by the chain as it was that many blocks before the tip. With this
+     * much between the event and the retirement, wherever in a cycle the event falls, the
+     * quorums of two cycles that began at or after the event can be chosen at the last tip
+     * before the first block for which ECDSA is retired, and no later than that: one failed
+     * DKG does not leave a quorum from before the event signing locks when ECDSA is retired.
+     * The number is exact, with nothing to spare.
+     */
+    [[nodiscard]] int MinPQRetirementGrace() const;
 
     /**
      * VersionBitsParameters holds activation parameters
@@ -212,6 +229,49 @@ public:
     };
 
     /**
+     * AdaptiveBlockSizeOptions holds the regtest-only rates and ceiling of the adaptive block size
+     * limit, so that a test can move the limit in a few blocks. The rules come into force with
+     * DEPLOYMENT_PQAI on every chain.
+     */
+    struct AdaptiveBlockSizeOptions {
+        std::optional<uint64_t> ceiling_bytes{};
+        std::optional<uint64_t> gamma_reciprocal{};
+        std::optional<uint64_t> theta_reciprocal{};
+
+        //! Whether a chain can be built from these values
+        [[nodiscard]] bool IsValid() const;
+    };
+
+    /**
+     * PQOptions holds the post-quantum output settings a devnet or regtest can override.
+     */
+    struct PQOptions {
+        std::optional<int> retirement_grace{};
+        std::optional<int> masternode_payout_height{};
+        std::optional<bool> masternode_payouts_with_retirement{};
+        std::optional<std::vector<unsigned char>> test_tripwire_key{};
+    };
+
+    /**
+     * Startup parameters of the quorums on BLS24-509, for the chains that can turn them on.
+     */
+    //! Regtest only, for tests that cannot run without them (no Platform or InstantSend quorum of the curve, the
+    //! share of keys, the PoSe height of a type): every other network has the values of its own parameters
+    struct Bls24Options {
+        //! -testactivationheight=pqai2@<height>: active from that height, with no signal
+        std::optional<int> pqai2_activation_height{};
+        //! Share of the valid masternodes, in percent, that must hold a key on BLS24-509
+        std::optional<int> min_key_percent{};
+        //! Names of the BLS24-509 quorums that take over InstantSend and Platform, or "none" to leave the role
+        //! with its BLS12-381 quorum
+        std::optional<std::string> llmq_dip0024_instantsend{};
+        std::optional<std::string> llmq_platform{};
+        //! "<quorum name>:<height>" for each quorum type on BLS24-509 whose mined commitments penalise
+        //! the members they leave out from that height, or not at all if the height is negative
+        std::vector<std::string> dkg_pose{};
+    };
+
+    /**
      * DevNetOptions holds configurations for creating a devnet CChainParams.
      */
     struct DevNetOptions {
@@ -228,6 +288,7 @@ public:
         std::optional<std::string> llmq_platform{};
         std::optional<std::string> llmq_mnhf{};
         std::optional<LLMQParameters> llmq_devnet_parameters{};
+        PQOptions pq{};
     };
 
     /**
@@ -236,6 +297,7 @@ public:
     struct RegTestOptions {
         std::unordered_map<Consensus::DeploymentPos, VersionBitsParameters> version_bits_parameters{};
         std::unordered_map<Consensus::BuriedDeployment, int> activation_heights{};
+        PQOptions pq{};
         bool fastprune{false};
         std::optional<DIP3Parameters> dip3_parameters{};
         std::optional<BudgetParameters> budget_parameters{};
@@ -243,6 +305,10 @@ public:
         std::unordered_map<Consensus::LLMQType, LLMQParameters> llmq_test_parameters{};
         //! Name of the LLMQ to use for InstantSend (DIP0024)
         std::optional<std::string> llmq_dip0024_instantsend{};
+        std::optional<AdaptiveBlockSizeOptions> adaptive_blocksize{};
+        Bls24Options bls24{};
+        //! A checkpoint above the genesis block, for the rules that read the last checkpoint of a release
+        std::optional<std::pair<int, uint256>> checkpoint{};
         //! Extra exact snapshot authorizations
         std::vector<AssumeutxoData> assumeutxo_data{};
     };
@@ -254,6 +320,11 @@ public:
 
 protected:
     CChainParams() {}
+
+    void UpdateAdaptiveBlockSize(const std::optional<AdaptiveBlockSizeOptions>& opts);
+    void ApplyPQOptions(const PQOptions& opts);
+    /** Every chain but regtest refuses a grace period below MinPQRetirementGrace(). */
+    void CheckPQRetirementGrace() const;
 
     Consensus::Params consensus;
     MessageStartChars pchMessageStart;
@@ -269,6 +340,7 @@ protected:
     std::vector<std::string> vSeeds;
     std::vector<unsigned char> base58Prefixes[MAX_BASE58_TYPES];
     std::string bech32_platform_hrp;
+    std::string bech32_hrp;
     int nExtCoinType;
     ChainType m_chain_type;
     CBlock genesis;
@@ -292,6 +364,8 @@ protected:
     int nCreditPoolPeriodBlocks;
 
     void AddLLMQ(Consensus::LLMQType llmqType);
+    //! Applies the test parameters of regtest
+    void ApplyBls24Options(const Bls24Options& opts);
 };
 
 #endif // BITCOIN_KERNEL_CHAINPARAMS_H

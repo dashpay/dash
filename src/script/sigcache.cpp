@@ -29,6 +29,7 @@ class CSignatureCache
 private:
      //! Entries are SHA256(nonce || signature hash || public key || signature):
     CSHA256 m_salted_hasher;
+    CSHA256 m_salted_hasher_pq;
     typedef CuckooCache::cache<uint256, SignatureCacheHasher> map_type;
     map_type setValid;
     std::shared_mutex cs_sigcache;
@@ -42,6 +43,9 @@ public:
         // just write our 32-byte entropy twice to fill the 64 bytes.
         m_salted_hasher.Write(nonce.begin(), 32);
         m_salted_hasher.Write(nonce.begin(), 32);
+        const uint256 nonce_pq = GetRandHash();
+        m_salted_hasher_pq.Write(nonce_pq.begin(), 32);
+        m_salted_hasher_pq.Write(nonce_pq.begin(), 32);
     }
 
     void
@@ -49,6 +53,14 @@ public:
     {
         CSHA256 hasher = m_salted_hasher;
         hasher.Write(hash.begin(), 32).Write(pubkey.data(), pubkey.size()).Write(vchSig.data(), vchSig.size()).Finalize(entry.begin());
+    }
+
+    //! Post-quantum entries are SHA256(second nonce || key type || signature hash || public key || signature).
+    //! Their own nonce keeps them apart from the ECDSA entries whatever the lengths involved.
+    void ComputeEntryPQ(uint256& entry, uint8_t key_type, const uint256& hash, Span<const unsigned char> sig, Span<const unsigned char> pubkey)
+    {
+        CSHA256 hasher = m_salted_hasher_pq;
+        hasher.Write(&key_type, 1).Write(hash.begin(), 32).Write(pubkey.data(), pubkey.size()).Write(sig.data(), sig.size()).Finalize(entry.begin());
     }
 
     bool
@@ -98,6 +110,19 @@ bool CachingTransactionSignatureChecker::VerifySignature(const std::vector<unsig
     if (signatureCache.Get(entry, !store))
         return true;
     if (!TransactionSignatureChecker::VerifySignature(vchSig, pubkey, sighash))
+        return false;
+    if (store)
+        signatureCache.Set(entry);
+    return true;
+}
+
+bool CachingTransactionSignatureChecker::VerifyPQSignature(uint8_t key_type, Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const
+{
+    uint256 entry;
+    signatureCache.ComputeEntryPQ(entry, key_type, sighash, sig, pubkey);
+    if (signatureCache.Get(entry, !store))
+        return true;
+    if (!TransactionSignatureChecker::VerifyPQSignature(key_type, sig, pubkey, sighash))
         return false;
     if (store)
         signatureCache.Set(entry);

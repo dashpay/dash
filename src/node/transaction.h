@@ -9,6 +9,9 @@
 #include <primitives/transaction.h>
 #include <util/error.h>
 
+#include <optional>
+#include <string>
+
 class CBlockIndex;
 class CTxMemPool;
 namespace Consensus {
@@ -43,6 +46,17 @@ static const CFeeRate DEFAULT_MAX_RAW_TX_FEE_RATE{COIN / 10};
  * return error
  */
 [[nodiscard]] TransactionError BroadcastTransaction(node::NodeContext& node, CTransactionRef tx, bilingual_str& err_string, const CAmount& highfee, bool relay, bool wait_callback, bool bypass_limits = false);
+
+/**
+ * Why this node refuses to submit tx at a user's request (sendrawtransaction, submitpackage, testmempoolaccept, the GUI,
+ * ProTx submission): "p2pk" or "bare-multisig" if tx creates such an output and -allowcreatepubkeyoutputs is off.
+ * A transaction already in the mempool or with an unspent output in the chain creates nothing new and is not refused,
+ * and neither is a Platform withdrawal, which a quorum makes.
+ */
+std::optional<std::string> GetSubmitRefusal(const NodeContext& node, const CTransaction& tx);
+
+/** The error message for a refusal returned by GetSubmitRefusal */
+std::string SubmitRefusalMessage(const CTransaction& tx, const std::string& refusal);
 
 /**
  * Return transaction with a given hash.

@@ -34,6 +34,8 @@
 void initialize_script()
 {
     SelectParams(ChainType::REGTEST);
+    // The destinations this target round-trips include the post-quantum one
+    SetPQOutputsKnown(true);
 }
 
 FUZZ_TARGET(script, .init = initialize_script)

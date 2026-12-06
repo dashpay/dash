@@ -9,9 +9,11 @@
 #include <banman.h>
 #include <blockencodings.h>
 #include <blockfilter.h>
+#include <bls/bls24_enabled.h>
 #include <chainparams.h>
 #include <common/args.h>
 #include <consensus/amount.h>
+#include <consensus/tx_check.h>
 #include <consensus/validation.h>
 #include <hash.h>
 #include <index/blockfilterindex.h>
@@ -128,6 +130,9 @@ static constexpr auto HEADERS_RESPONSE_TIME{2min};
 static constexpr int32_t MAX_OUTBOUND_PEERS_TO_PROTECT_FROM_DISCONNECT = 4;
 /** Timeout for (unprotected) outbound peers to sync to our chainwork */
 static constexpr auto CHAIN_SYNC_TIMEOUT{20min};
+/** How long nothing on BLS24-509 is verified for a peer after an object of it failed a verification on that
+ *  curve, which costs what fifteen on BLS12-381 cost. Short against the time between two ChainLocks. */
+static constexpr auto BLS24_DISCREDIT_TIME{1min};
 /** How frequently to check for stale tips */
 static constexpr auto STALE_CHECK_INTERVAL{150s}; // 2.5 minutes (~block interval)
 /** How frequently to check for extra outbound peers and disconnect */
@@ -250,6 +255,12 @@ struct QueuedBlock {
 struct Peer {
     /** Same id as the CNode object for this peer */
     const NodeId m_id{0};
+
+    /** An object of this peer failed a verification on BLS24-509: until this time nothing more of it is
+     *  verified on that curve (PeerManagerInternal::PeerDiscreditBls24) */
+    std::atomic<std::chrono::seconds> m_bls24_discredited_until{0s};
+    void DiscreditBls24() { m_bls24_discredited_until = GetTime<std::chrono::seconds>() + BLS24_DISCREDIT_TIME; }
+    bool DiscreditedBls24() const { return GetTime<std::chrono::seconds>() < m_bls24_discredited_until.load(); }
 
     /** Services we offered to this peer.
      *
@@ -597,7 +608,7 @@ public:
     void BlockDisconnected(const std::shared_ptr<const CBlock> &block, const CBlockIndex* pindex) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_recent_confirmed_transactions_mutex);
     void UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload) override
-        EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
+        EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex, !m_object_request_mutex);
     void BlockChecked(const CBlock& block, const BlockValidationState& state) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void NewPoWValidBlock(const CBlockIndex *pindex, const std::shared_ptr<const CBlock>& pblock) override
@@ -656,6 +667,8 @@ public:
     bool PeerShouldBeDiscouraged(const NodeId node_id) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void PeerEraseObjectRequest(const NodeId nodeid, const CInv& inv) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, ::cs_main);
+    void PeerDiscreditBls24(NodeId nodeid) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
+    bool PeerDiscreditedBls24(NodeId nodeid) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     bool PeerConsumeObjectRequest(NodeId nodeid, const CInv& inv) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, ::cs_main);
     GetDataResponse PeerConsumeGetDataResponse(NodeId nodeid, const CInv& inv) override
@@ -794,6 +807,15 @@ private:
         EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex, g_msgproc_mutex);
     [[nodiscard]] MessageProcessingResult ProcessPlatformBanMessage(NodeId node, std::string_view msg_type, DataStream& vRecv)
         EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex, g_msgproc_mutex);
+    /** Whether a Platform ban's quorum is one of the keepOldConnections newest at the tip or at its requested height;
+     *  std::nullopt when the local quorum state cannot tell */
+    std::optional<bool> IsPlatformBanQuorumRecent(Consensus::LLMQType llmq_type, const uint256& quorum_hash,
+                                                  int requested_height) const;
+    /** Platform bans refused because their quorum was not recent: the refusal does not depend on the signature, so a
+     *  replay is dropped before it is verified again. More blocks only make a quorum older, so a refusal holds
+     *  until a reorganisation. */
+    CRollingBloomFilter m_refused_platform_bans GUARDED_BY(g_msgproc_mutex){1000, 0.000'001};
+    const CBlockIndex* m_refused_platform_bans_tip GUARDED_BY(g_msgproc_mutex){nullptr};
 
     /** Various helpers for headers processing, invoked by ProcessHeadersMessage() */
     /** Deal with state tracking and headers sync for peers that send the
@@ -884,6 +906,91 @@ private:
 
     bool RejectIncomingTxs(const CNode& peer) const;
 
+    /** Whether a final commitment that this peer announces is asked for now, where the deployment of the quorums
+     *  on BLS24-509 is active. A commitment from a peer costs two verifications of that curve before it is known
+     *  to be of use. One that fails costs its sender the connection, which is nothing to a sender with addresses
+     *  to spare, so nothing that is held against a source bounds it. What bounds it is held against nobody:
+     *  between one tip and the next this node asks the peers that connected to it for
+     *  COMMITMENTS_OF_INBOUND_PER_TIP commitments that nobody has announced to it before, which is more than
+     *  DKGs finish at one block.
+     *  - An announcement costs its sender nothing, so that number is shared out. The peers at one address are
+     *    asked for COMMITMENTS_OF_AN_ADDRESS_PER_TIP at a tip, all of them together: connections are free to
+     *    whoever has the address. What a peer announces beyond that, or when the tip's number is used up, is
+     *    kept for it (COMMITMENTS_KEPT_FOR_A_PEER, the oldest go first) and asked for at the tips that follow,
+     *    one of each peer in turn (AskForKeptCommitments).
+     *  - An answer costs its sender nothing either, where it is a commitment of no use that is not wrong (of
+     *    a block this node does not know, of a quorum that is mined). So the turn goes first to the peers
+     *    whose answers this node took for mining: a peer has one credit for each such commitment and one less
+     *    for each answer of no use and each request that brought nothing (COMMITMENT_CREDIT_MOST at most), and
+     *    is asked for as many as it has credit at a tip before any peer is asked within its address's share.
+     *    An honest relay has credit from its first commitment on; a peer that answers for free has none. A
+     *    commitment gives one credit, to the peer whose answer was the first with it, and one that was of no
+     *    use from one peer is not asked of another that connected to this node.
+     *  - A request to such a peer that brings nothing, because its time ran out or the peer said it has none,
+     *    is counted against the peer's address, once for a commitment however many peers were asked for it.
+     *    An honest peer has such requests: a commitment that was mined since, or that a better one of the same
+     *    quorum replaced. So an address counts as one that does not send after COMMITMENT_MISSES_IN_A_ROW of
+     *    them with no commitment in between that this node took for mining, which sets the count to nothing
+     *    (COMMITMENT_ADDRESSES_KEPT addresses are remembered; when there are more, one with the fewest such
+     *    requests goes). The peers at such an address are asked only for what the others leave of a tip's
+     *    number, and at the tip after the announcement at the earliest.
+     *  - A commitment that this node took is not asked for again when it is announced after it was mined.
+     *  - An inbound peer at an address that is discouraged is not asked at all, and nothing is kept for it.
+     *  Announcements of the peers this node chose, and of those its operator named or exempted, are not counted
+     *  and are always taken: a commitment that the node does not ask an inbound peer for comes from them, and
+     *  it is in the block that mines it. Before the deployment is active every announcement is taken. */
+    bool TakesCommitmentAnnouncement(const CNode& peer, const uint256& hash)
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !m_object_request_mutex);
+    //! At a tip at which this was not called before: the tip's number anew, and what was kept is asked for
+    void AskForKeptCommitments() EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !m_object_request_mutex);
+    //! How a request for a commitment ended: with nothing (it ran out, or the peer has none), with a commitment
+    //! that is of no use to this node, or with one that it holds for mining
+    enum class CommitmentAnswer : uint8_t { NONE, NO_USE, TAKEN };
+    void CommitmentRequestEnded(NodeId peer, const uint256& hash, CommitmentAnswer answer) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! What is known of a commitment that was announced: a peer was asked for it, a request for it brought
+    //! nothing, an answer with it was of no use, or this node holds it for mining or has seen it mined
+    enum class CommitmentSeen : uint8_t { ASKED, MISSED, NO_USE, TAKEN };
+    void CommitmentAnnounced(const uint256& hash, CommitmentSeen seen) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Whether an answer with the commitment was of no use and the peer is one whose announcements are counted:
+    //! it is not asked for it, whether it announced before that answer or after
+    bool CommitmentOfNoUseFrom(const CNode& peer, const uint256& hash) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    bool CommitmentAddressComesLast(const CNetAddr& addr) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    static constexpr int COMMITMENTS_OF_INBOUND_PER_TIP{16};
+    static constexpr int COMMITMENTS_OF_AN_ADDRESS_PER_TIP{4};
+    static constexpr int COMMITMENT_CREDIT_MOST{COMMITMENTS_OF_INBOUND_PER_TIP};
+    static constexpr size_t COMMITMENTS_KEPT_FOR_A_PEER{64};
+    static constexpr size_t COMMITMENT_ADDRESSES_KEPT{1024};
+    static constexpr int COMMITMENT_MISSES_IN_A_ROW{4};
+    //! Commitments that were announced and taken, the last of them: another announcement of one is another
+    //! source of it, not another commitment
+    static constexpr size_t COMMITMENTS_ANNOUNCED_KEPT{256};
+    const CBlockIndex* m_commitment_budget_tip GUARDED_BY(::cs_main){nullptr};
+    int m_commitment_budget GUARDED_BY(::cs_main){COMMITMENTS_OF_INBOUND_PER_TIP};
+    //! What an inbound peer announced and was not asked for, how much it was asked for at this tip, and its
+    //! credit
+    struct KeptCommitments {
+        CNetAddr addr;
+        std::deque<uint256> hashes;
+        int asked_at_tip{0};
+        int credit{0};
+    };
+    std::map<NodeId, KeptCommitments> m_commitments_kept GUARDED_BY(::cs_main);
+    //! What the peers at an address were asked for at this tip beyond their credit
+    std::map<CNetAddr, int> m_commitments_asked_of_address GUARDED_BY(::cs_main);
+    //! Whether the peer may be asked for one more at this tip: within its credit, or within its address's
+    //! share. An address that comes last has its share only when `last`.
+    bool CommitmentPeerMayBeAsked(const KeptCommitments& kept, bool last) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    void CommitmentPeerAsked(KeptCommitments& kept) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Whether the deployment was found active by this node. Until it is, nothing is counted, and a tip, a
+    //! commitment, a notfound and a request that ran out are dealt with as without the curve.
+    std::atomic<bool> m_commitments_counted{false};
+    //! The peer that had the last turn
+    NodeId m_commitment_turn GUARDED_BY(::cs_main){-1};
+    //! Requests in a row that brought nothing, by the address of the peer that was asked
+    std::map<CNetAddr, int> m_commitment_misses GUARDED_BY(::cs_main);
+    Uint256HashMap<CommitmentSeen> m_commitments_announced GUARDED_BY(::cs_main);
+    std::deque<uint256> m_commitments_announced_order GUARDED_BY(::cs_main);
+
     /** Whether we've completed initial sync yet, for determining when to turn
       * on extra block-relay-only peers. */
     bool m_initial_sync_finished GUARDED_BY(cs_main){false};
@@ -929,7 +1036,7 @@ private:
      */
     bool BlockRequestAllowed(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     bool AlreadyHaveBlock(const uint256& block_hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
-    void ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& inv) EXCLUSIVE_LOCKS_REQUIRED(!m_most_recent_block_mutex);
+    void ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& inv, bool want_witness) EXCLUSIVE_LOCKS_REQUIRED(!m_most_recent_block_mutex);
 
     /**
      * Validation logic for compact filters request handling.
@@ -1107,15 +1214,20 @@ private:
      */
     bool BlockRequested(NodeId nodeid, const CBlockIndex& block, std::list<QueuedBlock>::iterator** pit = nullptr) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
+    /** The flag to ask a peer for a block with, by its hash: see WitnessFetchFlag. */
+    uint32_t BlockFetchFlag(const CNode& node, const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    /** The flag to ask a peer for a transaction with: witnesses are in transactions from the block after the tip. */
+    uint32_t TxFetchFlag(const CNode& node) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
     bool TipMayBeStale() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     /** Update pindexLastCommonBlock and add not-in-flight missing successors to vBlocks, until it has
      *  at most count entries.
      */
-    void FindNextBlocksToDownload(const Peer& peer, unsigned int count, std::vector<const CBlockIndex*>& vBlocks, NodeId& nodeStaller) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    void FindNextBlocksToDownload(const Peer& peer, bool peer_sends_witnesses, unsigned int count, std::vector<const CBlockIndex*>& vBlocks, NodeId& nodeStaller) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     /** Request blocks for the background chainstate, if one is in use. */
-    void TryDownloadingHistoricalBlocks(const Peer& peer, unsigned int count, std::vector<const CBlockIndex*>& vBlocks, const CBlockIndex* from_tip, const CBlockIndex* target_block) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    void TryDownloadingHistoricalBlocks(const Peer& peer, bool peer_sends_witnesses, unsigned int count, std::vector<const CBlockIndex*>& vBlocks, const CBlockIndex* from_tip, const CBlockIndex* target_block) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     /**
     * \brief Find next blocks to download from a peer after a starting block.
@@ -1144,7 +1256,7 @@ private:
     *                     block in the window is in flight and no other peer is
     *                     trying to download the next block).
     */
-    void FindNextBlocks(std::vector<const CBlockIndex*>& vBlocks, const Peer& peer, CNodeState *state, const CBlockIndex *pindexWalk, unsigned int count, int nWindowEnd, const CChain* activeChain=nullptr, NodeId* nodeStaller=nullptr) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    void FindNextBlocks(std::vector<const CBlockIndex*>& vBlocks, const Peer& peer, bool peer_sends_witnesses, CNodeState *state, const CBlockIndex *pindexWalk, unsigned int count, int nWindowEnd, const CChain* activeChain=nullptr, NodeId* nodeStaller=nullptr) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     /* Multimap used to preserve insertion order */
     typedef std::multimap<uint256, std::pair<NodeId, std::list<QueuedBlock>::iterator>> BlockDownloadMap;
@@ -1567,7 +1679,7 @@ void PeerManagerImpl::UpdateBlockAvailability(NodeId nodeid, const uint256 &hash
 }
 
 // Logic for calculating which blocks to download from a given peer, given our current tip.
-void PeerManagerImpl::FindNextBlocksToDownload(const Peer& peer, unsigned int count, std::vector<const CBlockIndex*>& vBlocks, NodeId& nodeStaller)
+void PeerManagerImpl::FindNextBlocksToDownload(const Peer& peer, bool peer_sends_witnesses, unsigned int count, std::vector<const CBlockIndex*>& vBlocks, NodeId& nodeStaller)
 {
     if (count == 0)
         return;
@@ -1602,10 +1714,10 @@ void PeerManagerImpl::FindNextBlocksToDownload(const Peer& peer, unsigned int co
     // download that next block if the window were 1 larger.
     int nWindowEnd = state->pindexLastCommonBlock->nHeight + BLOCK_DOWNLOAD_WINDOW;
 
-    FindNextBlocks(vBlocks, peer, state, pindexWalk, count, nWindowEnd, &m_chainman.ActiveChain(), &nodeStaller);
+    FindNextBlocks(vBlocks, peer, peer_sends_witnesses, state, pindexWalk, count, nWindowEnd, &m_chainman.ActiveChain(), &nodeStaller);
 }
 
-void PeerManagerImpl::TryDownloadingHistoricalBlocks(const Peer& peer, unsigned int count, std::vector<const CBlockIndex*>& vBlocks, const CBlockIndex *from_tip, const CBlockIndex* target_block)
+void PeerManagerImpl::TryDownloadingHistoricalBlocks(const Peer& peer, bool peer_sends_witnesses, unsigned int count, std::vector<const CBlockIndex*>& vBlocks, const CBlockIndex *from_tip, const CBlockIndex* target_block)
 {
     Assert(from_tip);
     Assert(target_block);
@@ -1631,10 +1743,10 @@ void PeerManagerImpl::TryDownloadingHistoricalBlocks(const Peer& peer, unsigned 
         return;
     }
 
-    FindNextBlocks(vBlocks, peer, state, from_tip, count, std::min<int>(from_tip->nHeight + BLOCK_DOWNLOAD_WINDOW, target_block->nHeight));
+    FindNextBlocks(vBlocks, peer, peer_sends_witnesses, state, from_tip, count, std::min<int>(from_tip->nHeight + BLOCK_DOWNLOAD_WINDOW, target_block->nHeight));
 }
 
-void PeerManagerImpl::FindNextBlocks(std::vector<const CBlockIndex*>& vBlocks, const Peer& peer, CNodeState *state, const CBlockIndex *pindexWalk, unsigned int count, int nWindowEnd, const CChain* activeChain, NodeId* nodeStaller)
+void PeerManagerImpl::FindNextBlocks(std::vector<const CBlockIndex*>& vBlocks, const Peer& peer, bool peer_sends_witnesses, CNodeState *state, const CBlockIndex *pindexWalk, unsigned int count, int nWindowEnd, const CChain* activeChain, NodeId* nodeStaller)
 {
     std::vector<const CBlockIndex*> vToFetch;
     int nMaxHeight = std::min<int>(state->pindexBestKnownBlock->nHeight, nWindowEnd + 1);
@@ -1671,6 +1783,11 @@ void PeerManagerImpl::FindNextBlocks(std::vector<const CBlockIndex*>& vBlocks, c
                         // We aren't able to fetch anything, but we would be if the download window was one larger.
                         if (nodeStaller) *nodeStaller = waitingfor;
                     }
+                    return;
+                }
+                if (!peer_sends_witnesses && GetWitnessRule(pindex->pprev, m_chainman) != WitnessRule::INACTIVE) {
+                    // The block has to come with its witnesses (or it is not known yet whether
+                    // it has any, which is treated alike), and this peer does not send them
                     return;
                 }
                 vBlocks.push_back(pindex);
@@ -1931,6 +2048,7 @@ void PeerManagerImpl::FinalizeNode(const CNode& node) {
     }
     CNodeState *state = State(nodeid);
     assert(state != nullptr);
+    m_commitments_kept.erase(nodeid);
 
     if (state->fSyncStarted)
         nSyncStarted--;
@@ -2198,9 +2316,68 @@ bool PeerManagerImpl::MaybePunishNodeForTx(NodeId nodeid, const TxValidationStat
     // moved from BLOCK
     case TxValidationResult::TX_BAD_SPECIAL:
     case TxValidationResult::TX_CONFLICT_LOCK:
+    // The transaction came without witnesses that it commits to: a peer that was not asked
+    // for them sends it so
+    case TxValidationResult::TX_WITNESS_STRIPPED:
         break;
+    // No peer has a transaction with witnesses other than its own
+    case TxValidationResult::TX_WITNESS_MUTATED:
+        if (peer) Misbehaving(*peer, 100, "");
+        return true;
     }
     return false;
+}
+
+/**
+ * Whether a peer reads transactions and blocks with witnesses and sends them when it is asked
+ * to: its version says so, on a chain whose parameters schedule them.
+ */
+static bool PeerSendsWitnesses(const CNode& node)
+{
+    return IsTxWitnessKnown() && node.GetCommonVersion() >= WITNESS_VERSION;
+}
+
+/**
+ * The flag to ask such a peer for a transaction or a block with its witnesses, where there can
+ * be any: while witnesses are not active the request is the one every node understands. A
+ * peer of the same version on whose chain nothing is scheduled does not know the flag, and
+ * leaves a request that has it unanswered.
+ */
+static uint32_t WitnessFetchFlag(const CNode& node, WitnessRule rule)
+{
+    return PeerSendsWitnesses(node) && rule != WitnessRule::INACTIVE ? MSG_WITNESS_FLAG : 0;
+}
+
+uint32_t PeerManagerImpl::BlockFetchFlag(const CNode& node, const uint256& hash)
+{
+    const CBlockIndex* const index{m_chainman.m_blockman.LookupBlockIndex(hash)};
+    return WitnessFetchFlag(node, index ? GetWitnessRule(index->pprev, m_chainman) : WitnessRule::UNKNOWN);
+}
+
+uint32_t PeerManagerImpl::TxFetchFlag(const CNode& node)
+{
+    return WitnessFetchFlag(node, GetWitnessRule(m_chainman.ActiveChain().Tip(), m_chainman));
+}
+
+/**
+ * Whether a transaction is of any use to the peer. One with witnesses is not, in the form that
+ * a peer from before them reads: such a peer finds a hash where it looks for a signature,
+ * takes the transaction for invalid and scores whoever sent it. A peer that has set a filter
+ * checks no scripts: it gets that form as it gets it in a merkleblock.
+ */
+static bool PeerTakesTx(const CNode& node, const CTransaction& tx, bool has_filter)
+{
+    return !tx.HasWitness() || PeerSendsWitnesses(node) || has_filter;
+}
+
+/** An entry of a getdata message as the node serves it: the type that is asked for, and whether with witnesses. */
+static std::pair<CInv, bool> ReadFetchFlags(const CInv& requested)
+{
+    const uint32_t type{requested.type & ~MSG_WITNESS_FLAG};
+    if (IsTxWitnessKnown() && type != requested.type && (type == MSG_TX || type == MSG_DSTX || type == MSG_BLOCK)) {
+        return {CInv{type, requested.hash}, true};
+    }
+    return {requested, false};
 }
 
 bool PeerManagerImpl::BlockRequestAllowed(const CBlockIndex* pindex)
@@ -2231,9 +2408,15 @@ std::optional<std::string> PeerManagerImpl::FetchBlock(NodeId peer_id, const CBl
     // Construct message to request the block
     const uint256& hash{block_index.GetBlockHash()};
     std::vector<CInv> invs{CInv(MSG_BLOCK, hash)};
+    const bool needs_witnesses{GetWitnessRule(block_index.pprev, m_chainman) != WitnessRule::INACTIVE};
+    if (needs_witnesses && !m_connman.ForNode(peer_id, [](CNode* node) { return PeerSendsWitnesses(*node); })) {
+        RemoveBlockRequest(hash, peer_id);
+        return "Peer does not send witnesses";
+    }
 
     // Send block request message to the peer
-    bool success = m_connman.ForNode(peer_id, [this, &invs](CNode* node) {
+    bool success = m_connman.ForNode(peer_id, [this, &invs, needs_witnesses](CNode* node) {
+        if (needs_witnesses) invs[0].type |= MSG_WITNESS_FLAG;
         this->MakeAndPushMessage(*node, NetMsgType::GETDATA, invs);
         return true;
     });
@@ -2288,6 +2471,8 @@ PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* ba
       m_clhandler{clhandler},
       m_opts{opts}
 {
+    m_connman.SetBlockSizeLimit(m_chainman.m_next_block_size_limit);
+
     // While Erlay support is incomplete, it must be enabled explicitly via -txreconciliation.
     // This argument can go away after Erlay support is complete.
     if (opts.reconcile_txs) {
@@ -2399,6 +2584,9 @@ void PeerManagerImpl::BlockDisconnected(const std::shared_ptr<const CBlock> &blo
  * to compatible peers.
  */
 void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::shared_ptr<const CBlock>& pblock) {
+    // Such a block is announced by header and served whole
+    if (!FitsCompactBlock(pblock->vtx.size())) return;
+
     auto pcmpctblock = std::make_shared<const CBlockHeaderAndShortTxIDs>(*pblock);
 
     LOCK(cs_main);
@@ -2455,6 +2643,14 @@ void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::sha
 void PeerManagerImpl::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload)
 {
     SetBestBlock(pindexNew->nHeight, std::chrono::seconds{pindexNew->GetBlockTime()});
+    m_connman.SetBlockSizeLimit(m_chainman.m_next_block_size_limit);
+
+    if (m_commitments_counted) {
+        // What the peers that connected to this node announced of commitments and were not asked for at the tip
+        // before (TakesCommitmentAnnouncement)
+        LOCK(::cs_main);
+        if (!m_commitments_kept.empty()) AskForKeptCommitments();
+    }
 
     // Don't relay inventory during initial block download.
     if (fInitialDownload) return;
@@ -2521,6 +2717,16 @@ void PeerManagerImpl::BlockChecked(const CBlock& block, const BlockValidationSta
     }
     if (it != mapBlockSource.end())
         mapBlockSource.erase(it);
+
+    if (state.IsInvalid() && state.GetResult() == BlockValidationResult::BLOCK_MUTATED &&
+        (state.GetRejectReason() == "bad-witness-missing" || state.GetRejectReason() == "bad-witness-premature")) {
+        // What was stored of a block may have been given up to have it fetched again
+        // (ForgetBlockData). The block may lie below the point from which blocks are fetched
+        // from a peer: look again.
+        for (auto& [_, node_state] : m_node_states) {
+            node_state.pindexLastCommonBlock = nullptr;
+        }
+    }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2613,7 +2819,8 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
         return false;
 
     case MSG_QUORUM_FINAL_COMMITMENT:
-        return m_chainman.ActiveEvo().quorum_block_processor->HasMineableCommitment(inv.hash);
+        return m_chainman.ActiveEvo().quorum_block_processor->HasMineableCommitment(inv.hash) ||
+               m_chainman.ActiveEvo().quorum_block_processor->IsRefusedCommitment(inv.hash);
     case MSG_QUORUM_RECOVERED_SIG:
     // TODO: move it to NetSigning
         return m_llmq_ctx.sigman->AlreadyHave(inv);
@@ -2786,6 +2993,9 @@ void PeerManagerImpl::RelayInvFiltered(const CInv& inv, const CTransaction& rela
             if (!tx_relay->m_relay_txs) {
                 return;
             }
+            if (!PeerTakesTx(*pnode, relatedTx, tx_relay->m_bloom_filter != nullptr)) {
+                return;
+            }
             if (tx_relay->m_bloom_filter && !tx_relay->m_bloom_filter->IsRelevantAndUpdate(relatedTx)) {
                 return;
             }
@@ -2918,7 +3128,7 @@ void PeerManagerImpl::RelayAddress(NodeId originator,
     }
 }
 
-void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& inv)
+void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& inv, bool want_witness)
 {
     std::shared_ptr<const CBlock> a_recent_block;
     std::shared_ptr<const CBlockHeaderAndShortTxIDs> a_recent_compact_block;
@@ -2994,6 +3204,9 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
         block_pos = pindex->GetBlockPos();
     }
 
+    // A compact block is made of the transactions as the mempools have them, and what is sent
+    // in its place to a peer that speaks of witnesses is the block with them
+    const bool cmpct_witness{inv.IsMsgCmpctBlk() && PeerSendsWitnesses(pfrom)};
     std::shared_ptr<const CBlock> pblock;
     if (a_recent_block && a_recent_block->GetHash() == pindex->GetBlockHash()) {
         pblock = a_recent_block;
@@ -3014,7 +3227,11 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
     }
     if (pblock) {
         if (inv.IsMsgBlk()) {
-            MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_NO_WITNESS(*pblock));
+            if (want_witness) {
+                MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_WITH_WITNESS(*pblock));
+            } else {
+                MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_NO_WITNESS(*pblock));
+            }
         } else if (inv.IsMsgFilteredBlk()) {
             bool sendMerkleBlock = false;
             CMerkleBlock merkleBlock;
@@ -3051,7 +3268,7 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
             // they won't have a useful mempool to match against a compact block,
             // and we don't feel like constructing the object for them, so
             // instead we respond with the full, non-compact block.
-            if (can_direct_fetch &&
+            if (can_direct_fetch && FitsCompactBlock(pblock->vtx.size()) &&
                 pindex->nHeight >= tip->nHeight - MAX_CMPCTBLOCK_DEPTH) {
                 if (a_recent_compact_block &&
                     a_recent_compact_block->header.GetHash() == pindex->GetBlockHash()) {
@@ -3060,6 +3277,8 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
                     CBlockHeaderAndShortTxIDs cmpctblock{*pblock};
                     MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, cmpctblock);
                 }
+            } else if (cmpct_witness) {
+                MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_WITH_WITNESS(*pblock));
             } else {
                 MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_NO_WITNESS(*pblock));
             }
@@ -3120,7 +3339,7 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
     // Process as many TX items from the front of the getdata queue as
     // possible, since they're common and it's efficient to batch process
     // them.
-    while (it != peer.m_getdata_requests.end() && it->IsKnownType()) {
+    while (it != peer.m_getdata_requests.end() && ReadFetchFlags(*it).first.IsKnownType()) {
         if (interruptMsgProc)
             return;
         // The send buffer provides backpressure. If there's no space in
@@ -3128,7 +3347,8 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
         if (pfrom.fPauseSend)
             break;
 
-        const CInv &inv = *it;
+        const CInv& requested = *it;
+        const auto [inv, want_witness] = ReadFetchFlags(requested);
 
         if (inv.type == MSG_BLOCK || inv.type == MSG_FILTERED_BLOCK || inv.type == MSG_CMPCT_BLOCK) {
             break;
@@ -3145,6 +3365,10 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
         bool push = false;
         if (inv.IsGenTxMsg()) {
             CTransactionRef tx = FindTxForGetData(*tx_relay, inv.hash);
+            if (tx && !PeerTakesTx(pfrom, *tx, WITH_LOCK(tx_relay->m_bloom_filter_mutex, return tx_relay->m_bloom_filter != nullptr))) {
+                // Not found, as far as this peer can be told
+                tx = nullptr;
+            }
             if (tx) {
                 CCoinJoinBroadcastTx dstx;
                 if (inv.IsMsgDstx()) {
@@ -3152,6 +3376,8 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
                 }
                 if (dstx) {
                     MakeAndPushMessage(pfrom, NetMsgType::DSTX, dstx);
+                } else if (want_witness) {
+                    MakeAndPushMessage(pfrom, NetMsgType::TX, TX_WITH_WITNESS(*tx));
                 } else {
                     MakeAndPushMessage(pfrom, NetMsgType::TX, TX_NO_WITNESS(*tx));
                 }
@@ -3187,7 +3413,9 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
         if (!push && (inv.type == MSG_CLSIG)) {
             chainlock::ChainLockSig o;
             if (m_chainlocks.GetChainLockByHash(inv.hash, o)) {
-                MakeAndPushMessage(pfrom, NetMsgType::CLSIG, o);
+                // The scheme of a ChainLock decides the message that carries it. A peer that asks
+                // for one of BLS24-509 knows that message, or would not know the hash to ask for.
+                MakeAndPushMessage(pfrom, o.getSig().IsBls24() ? NetMsgType::CLSIGBLS24 : NetMsgType::CLSIG, o);
                 push = true;
             }
         }
@@ -3220,16 +3448,16 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
         }
 
         if (!push) {
-            vNotFound.push_back(inv);
+            vNotFound.push_back(requested);
         }
     }
 
     // Only process one BLOCK item per call, since they're uncommon and can be
     // expensive to process.
     if (it != peer.m_getdata_requests.end() && !pfrom.fPauseSend) {
-        const CInv &inv = *it++;
+        const auto [inv, want_witness] = ReadFetchFlags(*it++);
         if (inv.IsGenBlkMsg()) {
-            ProcessGetBlockData(pfrom, peer, inv);
+            ProcessGetBlockData(pfrom, peer, inv, want_witness);
         }
         // else: If the first item on the queue is an unknown type, we erase it
         // and continue processing the queue on the next call.
@@ -3264,6 +3492,12 @@ void PeerManagerImpl::SendBlockTransactions(CNode& pfrom, Peer& peer, const CBlo
             return;
         }
         resp.txn[i] = block.vtx[req.indexes[i]];
+    }
+    if (!PeerSendsWitnesses(pfrom) && std::any_of(resp.txn.begin(), resp.txn.end(), [](const CTransactionRef& tx) { return tx->HasWitness(); })) {
+        // This message has transactions with their witnesses, which a peer from before them
+        // misreads. It gets the block, as it would have got it had it asked for the block
+        MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_NO_WITNESS(block));
+        return;
     }
     MakeAndPushMessage(pfrom, NetMsgType::BLOCKTXN, resp);
 }
@@ -3376,7 +3610,12 @@ void PeerManagerImpl::HeadersDirectFetchBlocks(CNode& pfrom, const Peer& peer, c
                     // Can't download any more from this peer
                     break;
                 }
-                vGetData.emplace_back(MSG_BLOCK, pindex->GetBlockHash());
+                const WitnessRule rule{GetWitnessRule(pindex->pprev, m_chainman)};
+                if (!PeerSendsWitnesses(pfrom) && rule != WitnessRule::INACTIVE) {
+                    // The block has to come with its witnesses, which this peer does not send
+                    break;
+                }
+                vGetData.emplace_back(MSG_BLOCK | WitnessFetchFlag(pfrom, rule), pindex->GetBlockHash());
                 BlockRequested(pfrom.GetId(), *pindex);
                 LogPrint(BCLog::NET, "Requesting block %s from  peer=%d\n",
                         pindex->GetBlockHash().ToString(), pfrom.GetId());
@@ -3745,6 +3984,8 @@ enum class DSTXValidationScore : int {
     UNKNOWN_MASTERNODE = 1,
     PREMATURE = 1, // deliberately shares UNKNOWN_MASTERNODE's weight: both are tip-skew tolerances
     INVALID = 10,
+    //! A signature on BLS24-509 costs fifteen times one on BLS12-381 to refuse: one for a connection
+    INVALID_BLS24 = 100,
 };
 
 //! Whether a DSTX may be announced as MSG_DSTX to a peer at the given negotiated protocol
@@ -3846,9 +4087,15 @@ static DSTXValidationResult ValidateDSTX(CDeterministicMNManager& dmnman, CDSTXM
         // we have no idea about (e.g we were offline)? How to handle them?
     }
 
-    if (!dstx.CheckSignature(dmn->pdmnState->pubKeyOperator.Get())) {
+    const CBLSPublicKey* const operator_key{dmn->pdmnState->OperatorSigningKey(chainman.OperatorKeyRulesAtTip())};
+    // A masternode that has no key that signs for its operator: not taken, and its sender not scored for it
+    if (operator_key == nullptr) return {DSTXValidationScore::NONE, true};
+    if (!dstx.CheckSignature(*operator_key)) {
         LogPrint(BCLog::COINJOIN, "DSTX -- CheckSignature() failed for %s\n", hashTx.ToString());
-        return {DSTXValidationScore::INVALID, true};
+        // The higher score where a verification on BLS24-509 ran. A signature of BLS12-381 for a masternode
+        // that has since registered a key on BLS24-509 was refused by its size, and its sender may be a block behind
+        const bool verified_on_bls24{operator_key->IsBls24() && dstx.vchSig.size() == BLS24_SIG_SIZE};
+        return {verified_on_bls24 ? DSTXValidationScore::INVALID_BLS24 : DSTXValidationScore::INVALID, true};
     }
 
     LogPrint(BCLog::COINJOIN, "DSTX -- Got Masternode transaction %s\n", hashTx.ToString());
@@ -3927,7 +4174,7 @@ void PeerManagerImpl::ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const Bl
                 // peer for the same block. We let the full block download below continue under the same m_downloading_since
                 // timer.
                 std::vector<CInv> invs;
-                invs.emplace_back(MSG_BLOCK, block_transactions.blockhash);
+                invs.emplace_back(MSG_BLOCK | BlockFetchFlag(pfrom, block_transactions.blockhash), block_transactions.blockhash);
                 MakeAndPushMessage(pfrom, NetMsgType::GETDATA, invs);
             } else {
                 RemoveBlockRequest(block_transactions.blockhash, pfrom.GetId());
@@ -3979,6 +4226,23 @@ void PeerManagerImpl::PostProcessMessage(MessageProcessingResult&& result, NodeI
     }
 }
 
+std::optional<bool> PeerManagerImpl::IsPlatformBanQuorumRecent(Consensus::LLMQType llmq_type,
+                                                               const uint256& quorum_hash, int requested_height) const
+{
+    const auto& qman = *m_chainman.ActiveEvo().qman;
+    const auto llmq_params = m_chainparams.GetLLMQ(llmq_type);
+    if (!llmq_params) return false;
+    try {
+        if (llmq::IsQuorumActive(llmq_type, qman, quorum_hash)) return true;
+        const CBlockIndex* requested = WITH_LOCK(::cs_main, return m_chainman.ActiveChain()[requested_height]);
+        if (requested == nullptr) return false;
+        const auto quorums = qman.ScanQuorums(llmq_type, requested, llmq_params->keepOldConnections);
+        return std::ranges::any_of(quorums, [&quorum_hash](const auto& q) { return q->qc->quorumHash == quorum_hash; });
+    } catch (const evo::LocalStateError&) {
+        return std::nullopt;
+    }
+}
+
 MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, std::string_view msg_type, DataStream& vRecv)
 {
     if (msg_type != NetMsgType::PLATFORMBAN) return {};
@@ -3999,7 +4263,13 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
     // first hop is always unsolicited by design. See p2p_platform_ban.py.
     MessageProcessingResult ret{};
     ret.m_to_erase = CInv{MSG_PLATFORM_BAN, hash};
-    if (m_mn_metaman.AlreadyHavePlatformBan(hash)) {
+    const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Tip())};
+    if (m_refused_platform_bans_tip == nullptr ||
+        tip->GetAncestor(m_refused_platform_bans_tip->nHeight) != m_refused_platform_bans_tip) {
+        m_refused_platform_bans.reset();
+    }
+    m_refused_platform_bans_tip = tip;
+    if (m_mn_metaman.AlreadyHavePlatformBan(hash) || m_refused_platform_bans.contains(hash)) {
         return ret;
     }
 
@@ -4020,7 +4290,7 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
         return ret;
     }
     static constexpr int PLATFORM_BAN_WINDOW_BLOCKS = 576;
-    int tipHeight = WITH_LOCK(cs_main, return m_chainman.ActiveChainstate().m_chain.Height());
+    const int tipHeight{tip ? tip->nHeight : -1};
     if (tipHeight < ban_msg.m_requested_height || tipHeight - PLATFORM_BAN_WINDOW_BLOCKS > ban_msg.m_requested_height) {
         // m_requested_height is inside the range [TipHeight - PLATFORM_BAN_WINDOW_BLOCKS - 5, TipHeight + 5]
         LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s unexpected height: %d tip: %d\n", hash.ToString(), ban_msg.m_protx_hash.ToString(), ban_msg.m_requested_height, tipHeight);
@@ -4033,8 +4303,41 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
         return ret;
     }
 
-    Consensus::LLMQType llmq_type = m_chainparams.GetConsensus().llmqTypePlatform;
-    auto quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmq_type, ban_msg.m_quorum_hash);
+    // Once the quorums on BLS24-509 sign, a ban is one of theirs for a height from the switch on:
+    // a quorum of BLS12-381 could be forged to ban every masternode that holds a key on BLS24-509
+    // and so keep them out of the quorums on that curve. If Platform was left with BLS12-381, no
+    // ban has authority from then on. The bans taken before the switch are dropped at the switch
+    // (ResetAllPlatformBans). "Once they sign" is as for every other signer: from the tip below
+    // the switch height, when the next block is theirs.
+    const int switch_height{m_chainman.Bls24SwitchHeight(tip)};
+    const bool bls24_signing{switch_height != 0 && tipHeight + 1 >= switch_height};
+    Consensus::LLMQType llmq_type = m_chainparams.GetConsensus().PlatformType(bls24_signing);
+    const auto llmq_params{m_chainparams.GetLLMQ(llmq_type)};
+    if (!llmq_params || llmq_params->bls24 != bls24_signing) {
+        LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s ignored: Platform has no quorum on BLS24-509\n", hash.ToString(),
+                  ban_msg.m_protx_hash.ToString());
+        return ret;
+    }
+    if ((ban_msg.m_signature.IsValid() && ban_msg.m_signature.IsBls24() != llmq_params->bls24) ||
+        (bls24_signing && ban_msg.m_requested_height < switch_height)) {
+        // A ban of the other side of the switch, which an honest peer a block behind or ahead
+        // relays: without authority here, and no fault of the peer
+        LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s ignored: of the other side of the switch to BLS24-509\n",
+                  hash.ToString(), ban_msg.m_protx_hash.ToString());
+        return ret;
+    }
+    llmq::CQuorumCPtr quorum;
+    if (bls24_signing) {
+        // Only a quorum that Platform may sign with at the height the ban names
+        if (const CBlockIndex* at_height{tip->GetAncestor(ban_msg.m_requested_height)}) {
+            for (const auto& candidate : m_chainman.ActiveEvo().qman->ScanQuorums(
+                     llmq_type, at_height, static_cast<size_t>(llmq::PlatformEligibleQuorumCount(*llmq_params)))) {
+                if (candidate->qc->quorumHash == ban_msg.m_quorum_hash) quorum = candidate;
+            }
+        }
+    } else {
+        quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmq_type, ban_msg.m_quorum_hash);
+    }
     if (!quorum) {
         LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s missing quorum_hash: %s llmq_type: %d\n", hash.ToString(), ban_msg.m_protx_hash.ToString(), ban_msg.m_quorum_hash.ToString(), std23::to_underlying(llmq_type));
         ret.m_error = MisbehavingError{100};
@@ -4051,6 +4354,18 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
     if (!ban_msg.m_signature.VerifyInsecure(quorum->qc->quorumPublicKey, signHash.Get())) {
         LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s request_id: %s msg_hash: %s sig validation failed\n", hash.ToString(), ban_msg.m_protx_hash.ToString(), request_id.ToString(), msg_hash.ToString());
         ret.m_error = MisbehavingError{100};
+        return ret;
+    }
+
+    if (const auto recent = IsPlatformBanQuorumRecent(llmq_type, quorum->qc->quorumHash, ban_msg.m_requested_height);
+        !recent.value_or(false)) {
+        // Not scored: peers that predate this check accept and relay such bans.
+        LogPrint(BCLog::NET, "PLATFORMBAN -- hash: %s protx_hash: %s quorum_hash: %s %s\n", hash.ToString(),
+                 ban_msg.m_protx_hash.ToString(), ban_msg.m_quorum_hash.ToString(),
+                 recent.has_value() ? "is not recent" : "cannot be judged with the local quorum data");
+        if (recent.has_value() && WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Tip()) == tip) {
+            m_refused_platform_bans.insert(hash);
+        }
         return ret;
     }
 
@@ -4345,7 +4660,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         if (is_masternode && !pfrom.m_masternode_probe_connection) {
-            CMNAuth::PushMNAUTH(pfrom, m_connman, *Assert(m_nodeman));
+            CMNAuth::PushMNAUTH(pfrom, m_connman, *Assert(m_nodeman), m_chainman.OperatorKeyRulesAtTip());
         }
 
         // Tell our peer we prefer to receive headers rather than inv's
@@ -4405,6 +4720,12 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                        tx_relay->m_next_inv_send_time == 0s));
         }
 
+        // No block is asked of a peer before this point, so nothing it sends before needs more
+        // room than any message of today
+        if (const unsigned int max_length{MaxProtocolMessageLength(node::MaxBlockRecordSize(m_chainparams.GetConsensus().MaxBlockSizeCeiling()))};
+            max_length > MAX_PROTOCOL_MESSAGE_LENGTH) {
+            pfrom.m_transport->SetMaxMessageLength(max_length);
+        }
         pfrom.fSuccessfullyConnected = true;
         return;
     }
@@ -4527,8 +4848,15 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
     }
 
+    // The messages of BLS24-509 are messages only once its deployment is active: until then they
+    // are what any type is that this node does not know
+    const bool unknown_bls24_msg{
+        NetMessageNeedsBls24(msg_type) &&
+        !(DeploymentEnabled(m_chainparams.GetConsensus(), Consensus::DEPLOYMENT_PQAI2) &&
+          WITH_LOCK(cs_main, return DeploymentActiveAfter(m_chainman.ActiveChain().Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI2)))};
+
     // Stop processing non-block data early in blocks only mode and for block-relay-only peers
-    if (RejectIncomingTxs(pfrom) && NetMessageViolatesBlocksOnly(msg_type)) {
+    if (!unknown_bls24_msg && RejectIncomingTxs(pfrom) && NetMessageViolatesBlocksOnly(msg_type)) {
         LogPrint(BCLog::NET, "%s sent in violation of protocol peer=%d\n", msg_type, pfrom.GetId());
         pfrom.fDisconnect = true;
         return;
@@ -4730,6 +5058,10 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                         pfrom.fDisconnect = true;
                         return;
                     }
+                    if (inv.type == MSG_QUORUM_FINAL_COMMITMENT && !TakesCommitmentAnnouncement(pfrom, inv.hash)) {
+                        LogPrint(BCLog::NET, "not asking inbound peer=%d for commitment %s at this tip\n", pfrom.GetId(), inv.hash.ToString());
+                        continue;
+                    }
                     bool allowWhileInIBD = allowWhileInIBDObjs.count(inv.type);
                     if (allowWhileInIBD || !m_chainman.IsInitialBlockDownload()) {
                         AddObjectAnnouncement(pfrom, inv, current_time);
@@ -4877,10 +5209,11 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         FlatFilePos block_pos{};
+        const CBlockIndex* pindex{nullptr};
         {
             LOCK(cs_main);
 
-            const CBlockIndex* pindex = m_chainman.m_blockman.LookupBlockIndex(req.blockhash);
+            pindex = m_chainman.m_blockman.LookupBlockIndex(req.blockhash);
             if (!pindex || !(pindex->nStatus & BLOCK_HAVE_DATA)) {
                 LogPrint(BCLog::NET, "Peer %d sent us a getblocktxn for a block we don't have\n", pfrom.GetId());
                 return;
@@ -4910,7 +5243,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // expensive disk reads, because it will require the peer to
         // actually receive all the data read from disk over the network.
         LogPrint(BCLog::NET, "Peer %d sent us a getblocktxn for a block > %i deep\n", pfrom.GetId(), MAX_BLOCKTXN_DEPTH);
-        CInv inv{MSG_BLOCK, req.blockhash};
+        // (with its witnesses, to a peer that would have been sent the transactions with theirs)
+        CInv inv{MSG_BLOCK | (PeerSendsWitnesses(pfrom) ? MSG_WITNESS_FLAG : 0), req.blockhash};
         WITH_LOCK(peer->m_getdata_requests_mutex, peer->m_getdata_requests.push_back(inv));
         // The message processing loop will go around again (without pausing) and we'll respond then (without cs_main)
         return;
@@ -5034,7 +5368,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             ptx = dstx.tx;
             nInvType = MSG_DSTX;
         } else {
-            vRecv >> TX_NO_WITNESS(ptx);
+            vRecv >> TX_WITH_WITNESS(ptx);
         }
         const CTransaction& tx = *ptx;
 
@@ -5054,17 +5388,42 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         if (is_stable_unlock && pfrom.GetCommonVersion() < ASSET_UNLOCK_INV_VERSION) AddKnownInv(*peer, txid);
 
         CInv inv(nInvType, relay_hash);
+        const WitnessForm form{IsTxWitnessKnown() ? GetWitnessForm(tx) : WitnessForm::COMPLETE};
+        // A copy without its witnesses, from a peer that serves them, is not that peer's answer
+        // unless it was asked: the peer has the transaction, and is asked for it whole.
+        bool ask_whole{false};
+        bool was_asked{false};
         {
             LOCK(cs_main);
+            ask_whole = form == WitnessForm::STRIPPED && TxFetchFlag(pfrom) != 0;
             // A MSG_TX request may be answered with a DSTX message and vice versa (a getdata for
             // either type serves the underlying transaction), so complete whichever announcement
             // type the request was tracked under.
             LOCK(m_object_request_mutex);
-            m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_TX, txid));
-            m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_DSTX, txid));
+            for (const CInv& asked : {CInv(MSG_TX, txid), CInv(MSG_DSTX, txid)}) {
+                if (ask_whole) {
+                    was_asked |= m_object_request.ReceivedRequestedResponse(pfrom.GetId(), asked);
+                } else {
+                    m_object_request.ReceivedResponse(pfrom.GetId(), asked);
+                }
+            }
             if (is_stable_unlock) {
                 m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_ASSET_UNLOCK, relay_hash));
             }
+        }
+
+        if (form != WitnessForm::COMPLETE) {
+            // A copy of a transaction without its witnesses, or with others, has its txid.
+            // Nothing is done or remembered under that txid for such a copy: the transaction
+            // is taken from whoever sends it whole.
+            LogPrint(BCLog::MEMPOOLREJ, "%s from peer=%d came %s\n", txid.ToString(), pfrom.GetId(),
+                     form == WitnessForm::STRIPPED ? "without witnesses that it commits to" : "with witnesses that are not its own");
+            if (form == WitnessForm::MALFORMED) Misbehaving(*peer, 100, "transaction with witnesses that are not its own");
+            if (ask_whole && !was_asked) {
+                LOCK(cs_main);
+                if (!AlreadyHave(inv)) AddObjectAnnouncement(pfrom, inv, GetTime<std::chrono::microseconds>());
+            }
+            return;
         }
 
         // Process custom logic, no matter if tx will be accepted to mempool later or not
@@ -5185,6 +5544,11 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 ForgetTx(tx.GetHash());
                 m_isman.TransactionIsRemoved(ptx);
             }
+        } else if (state.GetResult() == TxValidationResult::TX_WITNESS_STRIPPED || state.GetResult() == TxValidationResult::TX_WITNESS_MUTATED) {
+            // Not reached while the copies that these results are for are turned away above.
+            // Nothing is remembered under the txid of such a copy.
+            MaybePunishNodeForTx(pfrom.GetId(), state);
+            return;
         } else {
             if (!state.IsError()) m_recent_rejects.insert(relay_hash);
             ForgetTx(tx);
@@ -5299,7 +5663,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 // We requested this block for some reason, but our mempool will probably be useless
                 // so we just grab the block via normal getdata
                 std::vector<CInv> vInv(1);
-                vInv[0] = CInv(MSG_BLOCK, blockhash);
+                vInv[0] = CInv(MSG_BLOCK | WitnessFetchFlag(pfrom, GetWitnessRule(pindex->pprev, m_chainman)), blockhash);
                 MakeAndPushMessage(pfrom, NetMsgType::GETDATA, vInv);
             }
             return;
@@ -5336,7 +5700,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     if (first_in_flight)  {
                         // Duplicate txindexes, the block is now in-flight, so just request it
                         std::vector<CInv> vInv(1);
-                        vInv[0] = CInv(MSG_BLOCK, blockhash);
+                        vInv[0] = CInv(MSG_BLOCK | WitnessFetchFlag(pfrom, GetWitnessRule(pindex->pprev, m_chainman)), blockhash);
                         MakeAndPushMessage(pfrom, NetMsgType::GETDATA, vInv);
                     } else {
                         // Give up for this peer and wait for other peer(s)
@@ -5394,7 +5758,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 // We requested this block, but its far into the future, so our
                 // mempool will probably be useless - request the block normally
                 std::vector<CInv> vInv(1);
-                vInv[0] = CInv(MSG_BLOCK, blockhash);
+                vInv[0] = CInv(MSG_BLOCK | WitnessFetchFlag(pfrom, GetWitnessRule(pindex->pprev, m_chainman)), blockhash);
                 MakeAndPushMessage(pfrom, NetMsgType::GETDATA, vInv);
                 return;
             } else {
@@ -5510,7 +5874,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         std::shared_ptr<CBlock> pblock = std::make_shared<CBlock>();
-        vRecv >> TX_NO_WITNESS(*pblock);
+        vRecv >> TX_WITH_WITNESS(*pblock);
 
         LogPrint(BCLog::NET, "received block %s peer=%d\n", pblock->GetHash().ToString(), pfrom.GetId());
 
@@ -5520,7 +5884,10 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // checks and can be performed unconditionally.
         if (IsBlockMutated(/*block=*/*pblock)) {
             LogPrint(BCLog::NET, "Received mutated block from peer=%d\n", pfrom.GetId());
-            Misbehaving(*peer, 100, "mutated block");
+            // A peer that does not speak of witnesses sends a block without them and has done
+            // nothing wrong. The block is not taken from it.
+            const bool only_stripped{!PeerSendsWitnesses(pfrom) && !IsBlockMutatedBesidesWitnesses(*pblock)};
+            if (!only_stripped) Misbehaving(*peer, 100, "mutated block");
             WITH_LOCK(cs_main, RemoveBlockRequest(pblock->GetHash(), pfrom.GetId()));
             return;
         }
@@ -5937,13 +6304,28 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             return;
         }
 
-        LOCK(m_object_request_mutex);
-        for (CInv &inv : vInv) {
-            if (inv.IsKnownType()) {
-                // If we receive a NOTFOUND message for an inv we requested, mark the announcement
-                // as completed, so a fallback peer can be tried.
-                m_object_request.ReceivedResponse(pfrom.GetId(), inv);
+        //! The commitments that this peer was asked for and has not: a peer that names one it was not asked for
+        //! says nothing of the peer that was
+        std::vector<uint256> commitments_not_served;
+        {
+            LOCK(m_object_request_mutex);
+            for (const CInv& not_found : vInv) {
+                // What was asked for with its witnesses is tracked as what it is
+                const CInv inv{ReadFetchFlags(not_found).first};
+                if (inv.IsKnownType()) {
+                    // If we receive a NOTFOUND message for an inv we requested, mark the announcement
+                    // as completed, so a fallback peer can be tried.
+                    if (m_commitments_counted && inv.type == MSG_QUORUM_FINAL_COMMITMENT &&
+                        m_object_request.ReceivedRequestedResponse(pfrom.GetId(), inv)) {
+                        commitments_not_served.push_back(inv.hash);
+                    } else {
+                        m_object_request.ReceivedResponse(pfrom.GetId(), inv);
+                    }
+                }
             }
+        }
+        for (const uint256& hash : commitments_not_served) {
+            WITH_LOCK(::cs_main, CommitmentRequestEnded(pfrom.GetId(), hash, CommitmentAnswer::NONE));
         }
         return;
     }
@@ -5952,7 +6334,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
     const auto& allMessages = ALL_NET_MESSAGE_TYPES;
     for (const std::string& msg : allMessages) {
         if(msg == msg_type) {
-            found = true;
+            found = !unknown_bls24_msg;
             break;
         }
     }
@@ -5963,21 +6345,59 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         if (m_cj_walletman) {
             PostProcessMessage(m_cj_walletman->processMessage(pfrom, m_chainman.ActiveChainstate(), m_connman, m_mempool, msg_type, vRecv), pfrom.GetId());
         }
-        PostProcessMessage(CMNAuth::ProcessMessage(pfrom, peer->m_their_services, m_connman, m_mn_metaman, m_nodeman, m_mn_sync, m_chainman.ActiveEvo().dmnman->GetListAtChainTip(), msg_type, vRecv), pfrom.GetId());
-        PostProcessMessage(m_chainman.ActiveEvo().quorum_block_processor->ProcessMessage(
-                               pfrom, msg_type, vRecv,
-                               [this, &pfrom](const CInv& inv) EXCLUSIVE_LOCKS_REQUIRED(!::cs_main) {
-                                   return WITH_LOCK(::cs_main,
-                                                    return PeerConsumeGetDataResponse(pfrom.GetId(), inv)) !=
-                                          GetDataResponse::UNREQUESTED;
-                               }),
-                           pfrom.GetId());
+        PostProcessMessage(CMNAuth::ProcessMessage(pfrom, peer->m_their_services, m_connman, m_mn_metaman, m_nodeman, m_mn_sync, m_chainman.ActiveEvo().dmnman->GetListAtChainTip(), m_chainman.OperatorKeyRulesAtTip(), msg_type, vRecv, m_chainman.ActiveEvo().dmnman.get()), pfrom.GetId());
+        // Where the deployment is active: until then a hand-added peer is dealt with as without the curve
+        const bool bls24_commitment{
+            msg_type == NetMsgType::QFCOMMITMENT && bls24::Enabled() && vRecv.size() > 2 &&
+            Consensus::IsBls24LLMQ(static_cast<Consensus::LLMQType>(std::to_integer<uint8_t>(vRecv.data()[2]))) &&
+            llmq::GetBls24State(m_chainman, WITH_LOCK(::cs_main, return m_chainman.ActiveTip())).enabled};
+        //! The commitment that this peer was asked for and has sent
+        std::optional<uint256> commitment_asked;
+        auto commitment_result{m_chainman.ActiveEvo().quorum_block_processor->ProcessMessage(
+            pfrom, msg_type, vRecv, [this, &pfrom, &commitment_asked](const CInv& inv) EXCLUSIVE_LOCKS_REQUIRED(!::cs_main) {
+                const bool asked{WITH_LOCK(::cs_main, return PeerConsumeGetDataResponse(pfrom.GetId(), inv)) !=
+                                 GetDataResponse::UNREQUESTED};
+                if (asked) commitment_asked = inv.hash;
+                return asked;
+            })};
+        if (m_commitments_counted && commitment_asked) {
+            // One that this node holds for mining is for the peer. One that is of no use and no fault (of a
+            // block this node does not know, of a quorum that is mined, with fewer signers than the one this
+            // node holds) costs its sender nothing: it is not held against the peer's address, and takes back
+            // one credit
+            const bool taken{!commitment_result.m_error &&
+                             m_chainman.ActiveEvo().quorum_block_processor->HasMineableCommitment(*commitment_asked)};
+            WITH_LOCK(::cs_main, CommitmentRequestEnded(pfrom.GetId(), *commitment_asked,
+                                                        taken ? CommitmentAnswer::TAKEN : CommitmentAnswer::NO_USE));
+        }
+        if (bls24_commitment && pfrom.IsManualConn() && !pfrom.HasPermission(NetPermissionFlags::NoBan) &&
+            commitment_result.m_error && commitment_result.m_error->score >= DISCOURAGEMENT_THRESHOLD) {
+            // A peer that was added by hand is not punished for a score (MaybeDiscourageAndDisconnect), so it had a
+            // commitment verified with every message for as long as the quorum was not mined. It is disconnected
+            // for a commitment on BLS24-509 that ends any other connection, and not discouraged: whoever added it
+            // may add it again.
+            LogPrint(BCLog::NET, "disconnecting manually connected peer %d for a refused commitment on BLS24-509\n",
+                     pfrom.GetId());
+            pfrom.fDisconnect = true;
+        }
+        PostProcessMessage(std::move(commitment_result), pfrom.GetId());
         PostProcessMessage(ProcessPlatformBanMessage(pfrom.GetId(), msg_type, vRecv), pfrom.GetId());
 
-        if (msg_type == NetMsgType::CLSIG) {
+        if (msg_type == NetMsgType::CLSIG || msg_type == NetMsgType::CLSIGBLS24) {
             if (m_chainlocks.IsEnabled()) {
                 chainlock::ChainLockSig clsig;
-                vRecv >> clsig;
+                if (msg_type == NetMsgType::CLSIGBLS24) {
+                    try {
+                        clsig.UnserializeWithScheme(vRecv);
+                    } catch (const std::ios_base::failure&) {
+                        // Not a ChainLock of a scheme known here, which costs what an invalid
+                        // signature costs
+                        Misbehaving(*peer, 10, "invalid clsigbls24");
+                        return;
+                    }
+                } else {
+                    vRecv >> clsig;
+                }
                 const CInv clsig_inv{MSG_CLSIG, ::SerializeHash(clsig)};
                 // A CLSIG is only ever sent in reply to a GETDATA (see ProcessGetData), so one we
                 // never asked this peer for was pushed at us. Drop it before ProcessNewChainLock,
@@ -5994,9 +6414,18 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     Misbehaving(*peer, UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE, "unrequested clsig");
                     return;
                 }
-                PostProcessMessage(m_clhandler.ProcessNewChainLock(pfrom.GetId(), clsig, *m_chainman.ActiveEvo().qman,
-                                                                   clsig_inv.hash),
-                                   pfrom.GetId());
+                const bool bls24_clsig{clsig.getSig().IsBls24()};
+                if (bls24_clsig && peer->DiscreditedBls24()) {
+                    // A ChainLock on BLS24-509 of this peer just failed; for a while they are learnt from another
+                    return;
+                }
+                bool signature_refused{false};
+                auto clsig_result{m_clhandler.ProcessNewChainLock(pfrom.GetId(), clsig, *m_chainman.ActiveEvo().qman,
+                                                                  clsig_inv.hash, &signature_refused)};
+                // Only where a verification was paid for: a node that is behind has no quorum for an honest
+                // peer's ChainLock, and takes that peer's next
+                if (bls24_clsig && signature_refused) peer->DiscreditBls24();
+                PostProcessMessage(std::move(clsig_result), pfrom.GetId());
             }
             return; // CLSIG
         }
@@ -6444,6 +6873,173 @@ public:
 };
 } // namespace
 
+void PeerManagerImpl::CommitmentAnnounced(const uint256& hash, CommitmentSeen seen)
+{
+    const auto [it, inserted]{m_commitments_announced.try_emplace(hash, seen)};
+    if (!inserted) {
+        if (seen != CommitmentSeen::ASKED && it->second != CommitmentSeen::TAKEN) it->second = seen;
+        return;
+    }
+    m_commitments_announced_order.push_back(hash);
+    if (m_commitments_announced_order.size() > COMMITMENTS_ANNOUNCED_KEPT) {
+        m_commitments_announced.erase(m_commitments_announced_order.front());
+        m_commitments_announced_order.pop_front();
+    }
+}
+
+bool PeerManagerImpl::CommitmentAddressComesLast(const CNetAddr& addr) const
+{
+    const auto it{m_commitment_misses.find(addr)};
+    return it != m_commitment_misses.end() && it->second >= COMMITMENT_MISSES_IN_A_ROW;
+}
+
+bool PeerManagerImpl::CommitmentOfNoUseFrom(const CNode& peer, const uint256& hash) const
+{
+    AssertLockHeld(::cs_main);
+    if (!peer.IsInboundConn() || peer.HasPermission(NetPermissionFlags::NoBan)) return false;
+    const auto it{m_commitments_announced.find(hash)};
+    return it != m_commitments_announced.end() && it->second == CommitmentSeen::NO_USE;
+}
+
+bool PeerManagerImpl::TakesCommitmentAnnouncement(const CNode& peer, const uint256& hash)
+{
+    AssertLockHeld(::cs_main);
+    if (!llmq::GetBls24State(m_chainman, m_chainman.ActiveTip()).enabled) return true;
+    m_commitments_counted = true;
+    AskForKeptCommitments();
+    const bool counted{peer.IsInboundConn() && !peer.HasPermission(NetPermissionFlags::NoBan)};
+    if (const auto it{m_commitments_announced.find(hash)}; it != m_commitments_announced.end()) {
+        // Another source of one that a peer was asked for. Of one that this node took there is no need, and one
+        // that was of no use is the same bytes from whoever sends them: only a peer that the node chose is asked
+        // for it again, since the node may know more by now
+        if (it->second == CommitmentSeen::TAKEN) return false;
+        return !CommitmentOfNoUseFrom(peer, hash);
+    }
+    if (counted) {
+        if (m_banman && m_banman->IsDiscouraged(peer.addr)) return false;
+        KeptCommitments& kept{m_commitments_kept[peer.GetId()]};
+        kept.addr = peer.addr;
+        if (m_commitment_budget == 0 || !CommitmentPeerMayBeAsked(kept, /*last=*/false)) {
+            if (std::find(kept.hashes.begin(), kept.hashes.end(), hash) == kept.hashes.end()) {
+                if (kept.hashes.size() >= COMMITMENTS_KEPT_FOR_A_PEER) kept.hashes.pop_front();
+                kept.hashes.push_back(hash);
+            }
+            return false;
+        }
+        CommitmentPeerAsked(kept);
+    }
+    CommitmentAnnounced(hash, CommitmentSeen::ASKED);
+    return true;
+}
+
+void PeerManagerImpl::AskForKeptCommitments()
+{
+    AssertLockHeld(::cs_main);
+    const CBlockIndex* const tip{m_chainman.ActiveTip()};
+    if (tip == m_commitment_budget_tip) return;
+    m_commitment_budget_tip = tip;
+    m_commitment_budget = COMMITMENTS_OF_INBOUND_PER_TIP;
+    m_commitments_asked_of_address.clear();
+    for (auto& [_, kept] : m_commitments_kept)
+        kept.asked_at_tip = 0;
+    const auto now{GetTime<std::chrono::microseconds>()};
+    // One commitment of each peer in turn, from the peer after the one that had the last turn. First the peers
+    // that have credit, for as many as they have; then the peers at addresses that have sent what they were
+    // asked for, within each address's share; then the others
+    enum class Turn { CREDIT, SHARE, LAST };
+    for (const Turn turn : {Turn::CREDIT, Turn::SHARE, Turn::LAST}) {
+        bool asked{true};
+        while (asked && m_commitment_budget > 0) {
+            asked = false;
+            auto it{m_commitments_kept.upper_bound(m_commitment_turn)};
+            for (size_t n{0}; n < m_commitments_kept.size() && m_commitment_budget > 0; ++n, ++it) {
+                if (it == m_commitments_kept.end()) it = m_commitments_kept.begin();
+                KeptCommitments& kept{it->second};
+                if (turn == Turn::CREDIT ? kept.asked_at_tip >= kept.credit
+                                         : !CommitmentPeerMayBeAsked(kept, /*last=*/turn == Turn::LAST)) {
+                    continue;
+                }
+                const CNodeState* const state{State(it->first)};
+                const auto& commitments{*m_chainman.ActiveEvo().quorum_block_processor};
+                while (!kept.hashes.empty() && state != nullptr) {
+                    if (WITH_LOCK(m_object_request_mutex, return m_object_request.Count(it->first)) >=
+                        MAX_PEER_OBJECT_ANNOUNCEMENTS) {
+                        break;
+                    }
+                    const uint256 hash{kept.hashes.front()};
+                    kept.hashes.pop_front();
+                    const auto seen{m_commitments_announced.find(hash)};
+                    //! One that another peer was asked for since: this peer is another source of it
+                    const bool known{seen != m_commitments_announced.end()};
+                    // What this node has got since, took and saw mined, or was sent and had no use for, is not
+                    // asked for
+                    if ((known && (seen->second == CommitmentSeen::TAKEN || seen->second == CommitmentSeen::NO_USE)) ||
+                        commitments.HasMineableCommitment(hash) || commitments.IsRefusedCommitment(hash)) {
+                        continue;
+                    }
+                    WITH_LOCK(m_object_request_mutex,
+                              m_object_request.ReceivedInv(it->first, CInv{MSG_QUORUM_FINAL_COMMITMENT, hash},
+                                                           state->fPreferredDownload, now));
+                    if (known) continue;
+                    CommitmentAnnounced(hash, CommitmentSeen::ASKED);
+                    CommitmentPeerAsked(kept);
+                    m_commitment_turn = it->first;
+                    asked = true;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+bool PeerManagerImpl::CommitmentPeerMayBeAsked(const KeptCommitments& kept, bool last) const
+{
+    if (kept.asked_at_tip < kept.credit) return true;
+    if (CommitmentAddressComesLast(kept.addr) != last) return false;
+    const auto it{m_commitments_asked_of_address.find(kept.addr)};
+    return it == m_commitments_asked_of_address.end() || it->second < COMMITMENTS_OF_AN_ADDRESS_PER_TIP;
+}
+
+void PeerManagerImpl::CommitmentPeerAsked(KeptCommitments& kept)
+{
+    if (kept.asked_at_tip >= kept.credit) ++m_commitments_asked_of_address[kept.addr];
+    ++kept.asked_at_tip;
+    --m_commitment_budget;
+}
+
+void PeerManagerImpl::CommitmentRequestEnded(NodeId peer, const uint256& hash, CommitmentAnswer answer)
+{
+    AssertLockHeld(::cs_main);
+    const auto it{m_commitments_kept.find(peer)};
+    if (answer == CommitmentAnswer::TAKEN) {
+        // The first answer with it has brought it: a second source of what the node holds has brought nothing
+        const auto seen{m_commitments_announced.find(hash)};
+        const bool first{seen == m_commitments_announced.end() || seen->second != CommitmentSeen::TAKEN};
+        CommitmentAnnounced(hash, CommitmentSeen::TAKEN);
+        if (it != m_commitments_kept.end()) {
+            m_commitment_misses.erase(it->second.addr);
+            if (first) it->second.credit = std::min(it->second.credit + 1, COMMITMENT_CREDIT_MOST);
+        }
+        return;
+    }
+    if (it != m_commitments_kept.end() && it->second.credit > 0) --it->second.credit;
+    if (answer == CommitmentAnswer::NO_USE) {
+        CommitmentAnnounced(hash, CommitmentSeen::NO_USE);
+        return;
+    }
+    // Only a commitment that was asked for by this rule, and once: the peers that are asked for it after the
+    // first had none are one miss, and nothing is a miss of what this node took from another peer
+    const auto seen{m_commitments_announced.find(hash)};
+    if (seen == m_commitments_announced.end() || seen->second != CommitmentSeen::ASKED) return;
+    seen->second = CommitmentSeen::MISSED;
+    if (it == m_commitments_kept.end()) return;
+    if (m_commitment_misses.size() >= COMMITMENT_ADDRESSES_KEPT && m_commitment_misses.count(it->second.addr) == 0) {
+        m_commitment_misses.erase(std::min_element(m_commitment_misses.begin(), m_commitment_misses.end(),
+                                                   [](const auto& a, const auto& b) { return a.second < b.second; }));
+    }
+    ++m_commitment_misses[it->second.addr];
+}
+
 bool PeerManagerImpl::RejectIncomingTxs(const CNode& peer) const
 {
     // block-relay-only peers may never send txs to us
@@ -6659,7 +7255,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 }
             }
             if (!fRevertToInv && !vHeaders.empty()) {
-                if (vHeaders.size() == 1 && state.m_requested_hb_cmpctblocks) {
+                if (vHeaders.size() == 1 && state.m_requested_hb_cmpctblocks && FitsCompactBlock(pBestIndex->nTx)) {
                     // We only send up to 1 block as header-and-ids, as otherwise
                     // probably means we're doing an initial-ish-sync or they're slow
                     LogPrint(BCLog::NET, "%s sending header-and-ids %s to peer=%d\n", __func__,
@@ -6746,7 +7342,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         {
             LOCK(peer->m_block_inv_mutex);
 
-            size_t reserve = INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * MaxBlockSize() / 1000000;
+            size_t reserve = INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * m_chainman.m_next_block_size_limit / 1000000;
             if (auto tx_relay = peer->GetTxRelay(); tx_relay != nullptr) {
                 LOCK(tx_relay->m_tx_inventory_mutex);
                 reserve = std::min<size_t>(tx_relay->m_tx_inventory_to_send.size(), reserve);
@@ -6812,6 +7408,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 for (const auto& txinfo : vtxinfo) {
                     const uint256& hash = txinfo.tx->GetHash();
                     tx_relay->m_tx_inventory_to_send.erase(hash);
+                    if (!PeerTakesTx(*pto, *txinfo.tx, tx_relay->m_bloom_filter != nullptr)) continue;
                     if (tx_relay->m_bloom_filter && !tx_relay->m_bloom_filter->IsRelevantAndUpdate(*txinfo.tx)) continue;
 
                     auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion());
@@ -6860,7 +7457,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 // No reason to drain out at many times the network's capacity,
                 // especially since we have many peers and some will draw much shorter delays.
                 unsigned int nRelayedTransactions = 0;
-                size_t broadcast_max{INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * MaxBlockSize() / 1000000 + (tx_relay->m_tx_inventory_to_send.size()/1000)*5};
+                size_t broadcast_max{INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * m_chainman.m_next_block_size_limit / 1000000 + (tx_relay->m_tx_inventory_to_send.size()/1000)*5};
                 broadcast_max = std::min<size_t>(INVENTORY_BROADCAST_MAX, broadcast_max);
 
                 while (!vInvTx.empty() && nRelayedTransactions < broadcast_max) {
@@ -6881,6 +7478,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                     if (tx_relay->m_tx_inventory_known_filter.contains(announce_hash)) {
                         continue;
                     }
+                    if (!PeerTakesTx(*pto, *txinfo.tx, tx_relay->m_bloom_filter != nullptr)) continue;
                     if (tx_relay->m_bloom_filter && !tx_relay->m_bloom_filter->IsRelevantAndUpdate(*txinfo.tx)) continue;
                     // See the mempool-request path above: a DSTX this peer would reject as
                     // malformed is downgraded to a plain transaction announcement rather than
@@ -6998,22 +7596,23 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         if (CanServeBlocks(*peer) && pto->CanRelay() && ((sync_blocks_and_headers_from_peer && !IsLimitedPeer(*peer)) || !m_chainman.IsInitialBlockDownload()) && state.vBlocksInFlight.size() < MAX_BLOCKS_IN_TRANSIT_PER_PEER) {
             std::vector<const CBlockIndex*> vToDownload;
             NodeId staller = -1;
+            const bool peer_sends_witnesses{PeerSendsWitnesses(*pto)};
             auto get_inflight_budget = [&state]() {
                 return std::max(0, MAX_BLOCKS_IN_TRANSIT_PER_PEER - static_cast<int>(state.vBlocksInFlight.size()));
             };
 
             // If a snapshot chainstate is in use, we want to find its next blocks
             // before the background chainstate to prioritize getting to network tip.
-            FindNextBlocksToDownload(*peer, get_inflight_budget(), vToDownload, staller);
+            FindNextBlocksToDownload(*peer, peer_sends_witnesses, get_inflight_budget(), vToDownload, staller);
             if (m_chainman.BackgroundSyncInProgress() && !IsLimitedPeer(*peer)) {
                 TryDownloadingHistoricalBlocks(
-                    *peer,
+                    *peer, peer_sends_witnesses,
                     get_inflight_budget(),
                     vToDownload, m_chainman.GetBackgroundSyncTip(),
                     Assert(m_chainman.GetSnapshotBaseBlock()));
             }
             for (const CBlockIndex *pindex : vToDownload) {
-                vGetData.emplace_back(MSG_BLOCK, pindex->GetBlockHash());
+                vGetData.emplace_back(MSG_BLOCK | WitnessFetchFlag(*pto, GetWitnessRule(pindex->pprev, m_chainman)), pindex->GetBlockHash());
                 BlockRequested(pto->GetId(), *pindex);
                 LogPrint(BCLog::NET, "Requesting block %s (%d) peer=%d\n", pindex->GetBlockHash().ToString(),
                     pindex->nHeight, pto->GetId());
@@ -7054,14 +7653,19 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                                  return m_object_request.GetRequestable(pto->GetId(), current_time, &expired));
     for (const auto& entry : expired) {
         LogPrint(BCLog::NET, "timeout of inflight object %s from peer=%d\n", entry.second.ToString(), entry.first);
+        if (m_commitments_counted && entry.second.type == MSG_QUORUM_FINAL_COMMITMENT) {
+            WITH_LOCK(::cs_main, CommitmentRequestEnded(entry.first, entry.second.hash, CommitmentAnswer::NONE));
+        }
     }
     // Availability checks need cs_main, tracker updates need m_object_request_mutex. Take each
     // once for the whole batch rather than once per inventory.
     std::vector<CInv> requested;
     std::vector<CInv> already_have;
+    std::vector<CInv> of_no_use;
     {
         LOCK(cs_main);
         CNodeState& state{*Assert(State(pto->GetId()))};
+        const uint32_t tx_flag{TxFetchFlag(*pto)};
         for (const CInv& inv : requestable) {
             if (AlreadyHave(inv)) {
                 // We have already seen this object, no need to download. This is for belated
@@ -7070,8 +7674,13 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 already_have.push_back(inv);
                 continue;
             }
+            if (inv.type == MSG_QUORUM_FINAL_COMMITMENT && m_commitments_counted && CommitmentOfNoUseFrom(*pto, inv.hash)) {
+                // Announced by this peer while another was being asked, and that one's answer was of no use
+                of_no_use.push_back(inv);
+                continue;
+            }
             LogPrint(BCLog::NET, "Requesting %s peer=%d\n", inv.ToString(), pto->GetId());
-            vGetData.push_back(inv);
+            vGetData.push_back(inv.IsMsgTx() || inv.IsMsgDstx() ? CInv{inv.type | tx_flag, inv.hash} : inv);
             requested.push_back(inv);
             if (vGetData.size() >= MAX_GETDATA_SZ) {
                 MakeAndPushMessage(*pto, NetMsgType::GETDATA, vGetData);
@@ -7092,6 +7701,9 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         }
         for (const CInv& inv : already_have) {
             m_object_request.ForgetTxHash(inv);
+        }
+        for (const CInv& inv : of_no_use) {
+            m_object_request.ReceivedResponse(pto->GetId(), inv);
         }
     }
 
@@ -7114,6 +7726,17 @@ void PeerManagerImpl::PeerEraseObjectRequest(const NodeId nodeid, const CInv& in
     // not stop us from fetching it from honest peers. Cleanup across peers happens once the object
     // is accepted and AlreadyHave(inv) turns true.
     WITH_LOCK(m_object_request_mutex, m_object_request.ReceivedResponse(nodeid, inv));
+}
+
+void PeerManagerImpl::PeerDiscreditBls24(NodeId nodeid)
+{
+    if (const PeerRef peer{GetPeerRef(nodeid)}) peer->DiscreditBls24();
+}
+
+bool PeerManagerImpl::PeerDiscreditedBls24(NodeId nodeid)
+{
+    const PeerRef peer{GetPeerRef(nodeid)};
+    return peer != nullptr && peer->DiscreditedBls24();
 }
 
 bool PeerManagerImpl::PeerConsumeObjectRequest(NodeId nodeid, const CInv& inv)

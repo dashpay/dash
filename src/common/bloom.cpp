@@ -188,6 +188,18 @@ bool CBloomFilter::CheckSpecialTransactionMatchesAndUpdate(const CTransaction &t
         }
         return false;
     }
+    case(TRANSACTION_PROVIDER_UPDATE_PQ): {
+        if (const auto opt_proTx = GetTxPayload<CProUpPqTx>(tx)) {
+            if (contains(opt_proTx->proTxHash))
+                return true;
+            if (!opt_proTx->scriptLock.empty() && CheckScript(opt_proTx->scriptLock)) {
+                if ((nFlags & BLOOM_UPDATE_MASK) == BLOOM_UPDATE_ALL)
+                    insert(opt_proTx->proTxHash);
+                return true;
+            }
+        }
+        return false;
+    }
     case(TRANSACTION_PROVIDER_DISSOLVE): {
         // the refund payments are literal transaction outputs, matched by the generic output loop
         if (const auto opt_proTx = GetTxPayload<CProDisTx>(tx)) {

@@ -1,0 +1,179 @@
+# Copyright (c) 2026 The Dash Core developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or https://opensource.org/license/mit/.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - library
+      - 'bls24/**'
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CTEST_OUTPUT_ON_FAILURE: 1
+
+jobs:
+  # The hosts Dash Core's release builds are made for, and x86 of 32 bits. Each builds the
+  # library, runs the known answers, compares the transcript with the recorded hash, has the
+  # library reproduce the vector suite, and runs the unit tests.
+  linux-native:
+    name: x86_64-linux-gnu, ${{ matrix.compiler.cc }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler:
+          - { cc: gcc, cxx: g++ }
+          - { cc: clang, cxx: clang++ }
+    steps:
+      - uses: actions/checkout@v4
+      - name: VERSIONS describes the tree
+        run: contrib/check-versions.sh
+      - name: Configure
+        run: >
+          cmake -B build -DCMAKE_C_COMPILER=${{ matrix.compiler.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }}
+          -DBLS24_WERROR=ON -DBLS24_BUILD_RELIC_TESTS=ON -DBLS24_BUILD_FUZZ=ON
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Every external symbol is the library's
+        run: contrib/check-symbols.sh build/libbls24.a
+      - name: Test
+        run: ctest --test-dir build -j "$(nproc)" -LE reference
+      - name: The known-answer program builds without CMake
+        run: |
+          kat/build.sh "" "$RUNNER_TEMP/kat"
+          "$RUNNER_TEMP/kat/kat"
+          test "$("$RUNNER_TEMP/kat/kat" --transcript | sha256sum | cut -d' ' -f1)" = "$(cat kat/transcript.sha256)"
+
+  linux-cross:
+    name: ${{ matrix.target.triplet }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - { triplet: i686-linux-gnu, packages: gcc-multilib g++-multilib }
+          - { triplet: arm-linux-gnueabihf, packages: g++-arm-linux-gnueabihf qemu-user }
+          - { triplet: aarch64-linux-gnu, packages: g++-aarch64-linux-gnu qemu-user }
+          - { triplet: riscv64-linux-gnu, packages: g++-riscv64-linux-gnu qemu-user }
+          - { triplet: powerpc64-linux-gnu, packages: g++-powerpc64-linux-gnu qemu-user }
+          - { triplet: x86_64-w64-mingw32, packages: g++-mingw-w64-x86-64-posix wine wine64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the cross compiler and the emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${{ matrix.target.packages }}
+      - name: Configure
+        run: cmake -B build --toolchain cmake/toolchains/${{ matrix.target.triplet }}.cmake -DBLS24_WERROR=ON
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build -j "$(nproc)" -LE reference --timeout 3600
+        env:
+          WINEDEBUG: -all
+
+  macos:
+    name: ${{ matrix.host.triplet }}
+    runs-on: ${{ matrix.host.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host:
+          - { triplet: arm64-apple-darwin, runner: macos-15 }
+          - { triplet: x86_64-apple-darwin, runner: macos-15-intel }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -DBLS24_WERROR=ON -DBLS24_BUILD_RELIC_TESTS=ON
+      - name: Build
+        run: cmake --build build -j "$(sysctl -n hw.ncpu)"
+      - name: Test
+        run: ctest --test-dir build -j "$(sysctl -n hw.ncpu)" -LE reference
+
+  # RELIC's own test programs are not built here: they reach functions the library does not,
+  # which the integer checks would have to be told about one by one.
+  sanitizers:
+    name: ASan, UBSan and integer checks
+    runs-on: ubuntu-24.04
+    env:
+      CC: clang
+      CXX: clang++
+      ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1
+      UBSAN_OPTIONS: suppressions=${{ github.workspace }}/contrib/ubsan.supp:print_stacktrace=1:halt_on_error=1:report_error_type=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBLS24_WERROR=ON -DBLS24_BUILD_FUZZ=ON
+          "-DCMAKE_C_FLAGS=-O1 -fsanitize=address,undefined,integer -fno-omit-frame-pointer"
+          "-DCMAKE_CXX_FLAGS=-O1 -fsanitize=address,undefined,integer -fno-omit-frame-pointer"
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build -j "$(nproc)" -LE reference --timeout 3600
+
+  fuzz:
+    name: Fuzz targets on their corpus, then for a minute each
+    runs-on: ubuntu-24.04
+    env:
+      CC: clang
+      CXX: clang++
+      UBSAN_OPTIONS: suppressions=${{ github.workspace }}/contrib/ubsan.supp:print_stacktrace=1:halt_on_error=1:report_error_type=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -B build -DBLS24_BUILD_TESTS=OFF -DBLS24_BUILD_FUZZ=ON -DBLS24_FUZZ_ENGINE=ON
+          "-DCMAKE_C_FLAGS=-fsanitize=address,undefined,fuzzer-no-link -fno-omit-frame-pointer"
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined,fuzzer-no-link -fno-omit-frame-pointer"
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: The seed corpus
+        run: ctest --test-dir build -j "$(nproc)"
+      - name: A minute of each target
+        run: |
+          for target in build/fuzz/fuzz_*; do
+            name="${target##*/fuzz_}"
+            echo "::group::$name"
+            "$target" -max_total_time=60 -print_final_stats=1 "build/fuzz/corpus/$name"
+            echo "::endgroup::"
+          done
+
+  tidy:
+    name: clang-tidy and the 32-bit syntax check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-tidy gcc-multilib g++-multilib
+      - name: Configure
+        run: cmake -B build -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBLS24_BUILD_FUZZ=ON
+      - name: The generated known answers
+        run: cmake --build build --target bls24_kat -j "$(nproc)"
+      - name: clang-tidy
+        run: run-clang-tidy -p build -quiet '(src|kat|test|fuzz|vectors)/.*\.cpp$'
+      - name: The library's sources for a host of 32 bits
+        run: contrib/check-32bit.sh
+
+  reference:
+    name: The reference script writes the vectors
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The vector suite
+        run: reference/reference.py --check-vectors vectors
+      - name: The single-file set
+        run: reference/reference.py --check-json vectors/bls24_vectors.json

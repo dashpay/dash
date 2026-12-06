@@ -108,6 +108,25 @@ enum : uint32_t {
     //
     SCRIPT_VERIFY_CONST_SCRIPTCODE = (1U << 16),
 
+    // Evaluate post-quantum (pay-to-Merkle-root) outputs: OP_2 <32-byte root>.
+    // Unlike the flags above this one is not a soft fork: a spend it accepts
+    // may carry stack elements over 520 bytes, which fail without it.
+    SCRIPT_VERIFY_PQ = (1U << 17),
+
+    // ECDSA has been retired: an input whose script executed at least one
+    // successful ECDSA signature check and no successful post-quantum
+    // signature check fails.
+    SCRIPT_VERIFY_ECDSA_RETIRED = (1U << 18),
+
+    // Discourage post-quantum leaf versions and public key types reserved for
+    // upgrades. Never a mandatory flag.
+    SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ = (1U << 19),
+
+    // Discourage a post-quantum spend whose leaf verified more ECDSA signatures than an input
+    // of its weight verifies under the rules before witnesses (PQ_STANDARD_WEIGHT_PER_ECDSA_CHECK).
+    // Never a mandatory flag.
+    SCRIPT_VERIFY_DISCOURAGE_DENSE_PQ_CHECKS = (1U << 21),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -121,6 +140,16 @@ struct PrecomputedTransactionData
     bool m_ready = false;
     std::vector<CTxOut> m_spent_outputs;
 
+    //! Single-SHA256 hashes the post-quantum signature hash commits to. Set
+    //! when the spent outputs of every input were given to Init().
+    bool m_pq_ready = false;
+    uint256 m_prevouts_single_hash;
+    uint256 m_sequences_single_hash;
+    uint256 m_outputs_single_hash;
+    uint256 m_spent_amounts_single_hash;
+    uint256 m_spent_scripts_single_hash;
+    uint256 m_extra_payload_single_hash;
+
     PrecomputedTransactionData() = default;
 
     template <class T>
@@ -133,7 +162,45 @@ struct PrecomputedTransactionData
 enum class SigVersion
 {
     BASE = 0,
+    PQ_LEAF = 1, //!< A leaf script of a post-quantum output
 };
+
+/** State of one input's script evaluation that outlives a single EvalScript call. */
+struct ScriptExecutionData
+{
+    //! Whether m_leaf_hash is set, which it is while a post-quantum leaf executes.
+    bool m_leaf_hash_init = false;
+    uint256 m_leaf_hash;
+
+    //! What signature checks in a post-quantum leaf may still cost.
+    bool m_validation_budget_init = false;
+    int64_t m_validation_budget = 0;
+
+    //! Successful signature checks so far, for the ECDSA retirement rule.
+    unsigned int m_ecdsa_sig_checks = 0;
+    unsigned int m_pq_sig_checks = 0;
+};
+
+/** The hash of an input's witness that its scriptSig, and so the txid, commits to. */
+uint256 ComputeWitnessHash(const CScriptWitness& witness);
+/** The scriptSig of an input with the given witness: OP_RETURN <hash of the witness>. */
+CScript WitnessCommitmentScript(const uint256& witness_hash);
+CScript WitnessCommitmentScript(const CScriptWitness& witness);
+
+/** Hash of a leaf of a post-quantum output's script tree: BIP 341's construction under this output type's own tag. */
+uint256 ComputePQLeafHash(uint8_t leaf_version, const CScript& script);
+/** Hash of the parent of two nodes, which are ordered before hashing. */
+uint256 ComputePQBranchHash(Span<const unsigned char> a, Span<const unsigned char> b);
+/** The Merkle root a control block proves leaf_hash under. The control block must be well-formed. */
+uint256 ComputePQMerkleRoot(Span<const unsigned char> control, const uint256& leaf_hash);
+
+/**
+ * The signature hash for checks in a post-quantum leaf. Fails if the hash type
+ * is undefined, if SIGHASH_SINGLE has no matching output, or if the spent
+ * outputs are missing from cache.
+ */
+template <class T>
+bool SignatureHashPQ(uint256& hash_out, const ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, uint8_t key_type, const PrecomputedTransactionData& cache);
 
 template <class T>
 uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache = nullptr);
@@ -160,6 +227,16 @@ public:
     virtual bool CheckDataSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchMessage,
                               const std::vector<unsigned char>& vchPubKey) const;
 
+    /**
+     * Verify a signature in a post-quantum leaf. sig ends with its hash type
+     * byte and pubkey starts with a known key type byte; the caller has
+     * checked their sizes and, for ECDSA, the signature encoding.
+     */
+    virtual bool CheckPQLeafSig(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const ScriptExecutionData& execdata) const
+    {
+        return false;
+    }
+
     virtual ~BaseSignatureChecker() {}
 };
 
@@ -184,6 +261,8 @@ private:
 
 protected:
     virtual bool VerifySignature(const std::vector<unsigned char>& vchSig, const CPubKey& vchPubKey, const uint256& sighash) const;
+    /** Verify a SHRINCS, SLH-DSA or ML-DSA signature; pubkey excludes its key type byte. */
+    virtual bool VerifyPQSignature(uint8_t key_type, Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const;
 
 public:
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(nullptr) {}
@@ -193,6 +272,7 @@ public:
     bool CheckSequence(const CScriptNum& nSequence) const override;
     bool CheckDataSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchMessage,
                       const std::vector<unsigned char>& vchPubKey) const override;
+    bool CheckPQLeafSig(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const ScriptExecutionData& execdata) const override;
 };
 
 using TransactionSignatureChecker = GenericTransactionSignatureChecker<CTransaction>;
@@ -223,10 +303,19 @@ public:
     {
         return m_checker.CheckDataSig(vchSig, vchMessage, vchPubKey);
     }
+    bool CheckPQLeafSig(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const ScriptExecutionData& execdata) const override
+    {
+        return m_checker.CheckPQLeafSig(sig, pubkey, execdata);
+    }
 };
 
+bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* error = nullptr);
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* error = nullptr);
-bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr);
+/**
+ * rests_on_ecdsa_alone, if given, is told whether the scripts checked an ECDSA signature
+ * successfully and no post-quantum one. It means something only for a spend that is valid.
+ */
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr, bool* rests_on_ecdsa_alone = nullptr);
 
 int FindAndDelete(CScript& script, const CScript& b);
 

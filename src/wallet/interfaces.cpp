@@ -138,7 +138,8 @@ WalletTxStatus MakeWalletTxStatus(const CWallet& wallet, const CWalletTx& wtx)
     result.is_coinbase = wtx.IsCoinBase();
     result.is_in_main_chain = wtx.isConfirmed();
     result.is_chainlocked = wallet.IsTxChainLocked(wtx);
-    result.is_islocked = wallet.IsTxLockedByInstantSend(wtx);
+    // What is shown as locked is what a lock is relied on for: see IsTxFinalByInstantSend()
+    result.is_islocked = wallet.IsTxFinalByInstantSend(wtx);
     return result;
 }
 
@@ -565,7 +566,10 @@ public:
         std::vector<COutput> address_coins;
         for (const auto& output : AvailableCoinsListUnspent(*m_wallet).All()) {
             CTxDestination destination;
-            if (ExtractLegacyDestination(output.txout.scriptPubKey, destination) && destination == fund_destination) {
+            const CScript& script{output.txout.scriptPubKey};
+            if ((ExtractLegacyDestination(script, destination) ||
+                 (script.IsPayToMerkleRoot() && ExtractDestination(script, destination))) &&
+                destination == fund_destination) {
                 address_coins.push_back(output);
             }
         }
@@ -581,8 +585,11 @@ public:
         util::Result<CreatedTransactionResult> result{util::Error{}};
         for (const COutput& coin : address_coins) {
             coin_control.Select(coin.outpoint);
+            // The caller signs the result. Signing here as well would use up one more SHRINCS
+            // state per input, and the fee would then be worked out for smaller signatures
+            // than the final ones.
             result = CreateTransaction(*m_wallet, recipients, RANDOM_CHANGE_POSITION, coin_control,
-                                       /*sign=*/true, tx.vExtraPayload.size());
+                                       /*sign=*/!std::holds_alternative<PQMerkleRoot>(fund_destination), tx.vExtraPayload.size());
             if (result) break;
         }
         if (!result) return util::Error{util::ErrorString(result)};

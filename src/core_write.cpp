@@ -149,10 +149,14 @@ std::string ScriptToAsmStr(const CScript& script, const bool fAttemptSighashDeco
     return str;
 }
 
-std::string EncodeHexTx(const CTransaction& tx)
+std::string EncodeHexTx(const CTransaction& tx, const bool without_witness)
 {
     DataStream ssTx;
-    ssTx << TX_NO_WITNESS(tx);
+    if (without_witness) {
+        ssTx << TX_NO_WITNESS(tx);
+    } else {
+        ssTx << TX_WITH_WITNESS(tx);
+    }
     return HexStr(ssTx);
 }
 
@@ -160,24 +164,30 @@ void ScriptToUniv(const CScript& script, UniValue& out, bool include_hex, bool i
 {
     CTxDestination address;
 
+    std::vector<std::vector<unsigned char>> solns;
+    TxoutType type{Solver(script, solns)};
+    // A post-quantum output on a chain where such outputs are not active yet: anyone can spend
+    // it, and it is described as what it is to the rules in force
+    const bool not_yet{type == TxoutType::PQ_MERKLEROOT && !ArePQOutputsDescribed()};
+    if (not_yet) type = TxoutType::NONSTANDARD;
+
     out.pushKV("asm", ScriptToAsmStr(script));
     if (include_address) {
-        out.pushKV("desc", InferDescriptor(script, provider ? *provider : DUMMY_SIGNING_PROVIDER)->ToString());
+        const std::string raw{"raw(" + HexStr(script) + ")"};
+        out.pushKV("desc", not_yet ? raw + "#" + GetDescriptorChecksum(raw)
+                                   : InferDescriptor(script, provider ? *provider : DUMMY_SIGNING_PROVIDER)->ToString());
     }
     if (include_hex) {
         out.pushKV("hex", HexStr(script));
     }
 
-    std::vector<std::vector<unsigned char>> solns;
-    const TxoutType type{Solver(script, solns)};
-
-    if (include_address && ExtractDestination(script, address) && type != TxoutType::PUBKEY) {
+    if (include_address && !not_yet && ExtractDestination(script, address) && type != TxoutType::PUBKEY) {
         out.pushKV("address", EncodeDestination(address));
     }
     out.pushKV("type", GetTxnOutputType(type));
 }
 
-void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry, bool include_hex, int serialize_flags, const CTxUndo* txundo, TxVerbosity verbosity, const CSpentIndexTxInfo* ptxSpentInfo)
+void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry, bool include_hex, bool hex_without_witness, const CTxUndo* txundo, TxVerbosity verbosity, const CSpentIndexTxInfo* ptxSpentInfo)
 {
     CHECK_NONFATAL(verbosity >= TxVerbosity::SHOW_DETAILS);
 
@@ -188,6 +198,11 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
     entry.pushKV("version", static_cast<int64_t>(static_cast<uint16_t>(tx.nVersion)));
     entry.pushKV("type", tx.nType);
     entry.pushKV("size", tx.GetTotalSize());
+    if (IsTxWitnessKnown()) {
+        const int32_t weight{GetTransactionWeight(tx)};
+        entry.pushKV("vsize", (weight + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR);
+        entry.pushKV("weight", weight);
+    }
     entry.pushKV("locktime", (int64_t)tx.nLockTime);
 
     UniValue vin(UniValue::VARR);
@@ -210,6 +225,17 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
             o.pushKV("asm", ScriptToAsmStr(txin.scriptSig, true));
             o.pushKV("hex", HexStr(txin.scriptSig));
             in.pushKV("scriptSig", std::move(o));
+            if (!txin.scriptWitness.IsNull()) {
+                UniValue txinwitness(UniValue::VARR);
+                for (const auto& item : txin.scriptWitness.stack) {
+                    txinwitness.push_back(HexStr(item));
+                }
+                in.pushKV("txinwitness", txinwitness);
+            } else if (IsTxWitnessKnown() && txin.scriptSig.IsWitnessCommitment()) {
+                // The input commits to a witness and this copy does not have it: it is not the
+                // whole transaction, and cannot be sent or signed as it is
+                in.pushKV("witness_missing", true);
+            }
 
             // Add address and value info if spentindex enabled
             if (ptxSpentInfo != nullptr) {
@@ -220,9 +246,11 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
                     in.pushKV("value", ValueFromAmount(spentInfo.m_amount));
                     in.pushKV("valueSat", spentInfo.m_amount);
                     if (spentInfo.m_address_type == AddressType::P2PK_OR_P2PKH) {
-                        in.pushKV("address", EncodeDestination(PKHash(spentInfo.m_address_bytes)));
+                        in.pushKV("address", EncodeDestination(PKHash(AddressHash160(spentInfo.m_address_bytes))));
                     } else if (spentInfo.m_address_type == AddressType::P2SH) {
-                        in.pushKV("address", EncodeDestination(ScriptHash(spentInfo.m_address_bytes)));
+                        in.pushKV("address", EncodeDestination(ScriptHash(AddressHash160(spentInfo.m_address_bytes))));
+                    } else if (spentInfo.m_address_type == AddressType::PQ_MERKLE_ROOT) {
+                        in.pushKV("address", EncodeDestination(PQMerkleRoot(spentInfo.m_address_bytes)));
                     }
                 }
             }
@@ -288,20 +316,25 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
         entry.pushKV("extraPayload", HexStr(tx.vExtraPayload));
     }
 
+    // What a payload carries of lattice keys is shown where the deployment is active. Elsewhere
+    // such a payload is the bytes above and no more, as it is to a node without this code.
+    const bool lattice{pqmn::ShowsLatticePayloads()};
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
-        if (const auto opt_proTx = GetTxPayload<CProRegTx>(tx); opt_proTx && opt_proTx->netInfo) {
+        if (const auto opt_proTx = GetTxPayload<CProRegTx>(tx);
+            opt_proTx && opt_proTx->netInfo && (lattice || (opt_proTx->pqKeys.empty() && opt_proTx->pqMoveAuth.IsNull()))) {
             entry.pushKV("proRegTx", opt_proTx->ToJson());
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SERVICE) {
-        if (const auto opt_proTx = GetTxPayload<CProUpServTx>(tx); opt_proTx && opt_proTx->netInfo) {
+        if (const auto opt_proTx = GetTxPayload<CProUpServTx>(tx);
+            opt_proTx && opt_proTx->netInfo && (lattice || opt_proTx->pqAuth.IsNull())) {
             entry.pushKV("proUpServTx", opt_proTx->ToJson());
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REGISTRAR) {
-        if (const auto opt_proTx = GetTxPayload<CProUpRegTx>(tx)) {
+        if (const auto opt_proTx = GetTxPayload<CProUpRegTx>(tx); opt_proTx && (lattice || opt_proTx->pqAuth.IsNull())) {
             entry.pushKV("proUpRegTx", opt_proTx->ToJson());
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
-        if (const auto opt_proTx = GetTxPayload<CProUpRevTx>(tx)) {
+        if (const auto opt_proTx = GetTxPayload<CProUpRevTx>(tx); opt_proTx && (lattice || opt_proTx->pqAuth.IsNull())) {
             entry.pushKV("proUpRevTx", opt_proTx->ToJson());
         }
     } else if (tx.nType == TRANSACTION_COINBASE) {
@@ -339,6 +372,10 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
         if (const auto opt_proTx = GetTxPayload<CProUpSharedRegTx>(tx)) {
             entry.pushKV("proUpSharedRegTx", opt_proTx->ToJson());
         }
+    } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+        if (const auto opt_proTx = lattice ? GetTxPayload<CProUpPqTx>(tx) : std::nullopt) {
+            entry.pushKV("proUpPqTx", opt_proTx->ToJson());
+        }
     }
 
     if (have_undo) {
@@ -357,6 +394,6 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
     }
 
     if (include_hex) {
-        entry.pushKV("hex", EncodeHexTx(tx)); // The hex-encoded transaction. Used the name "hex" to be consistent with the verbose output of "getrawtransaction".
+        entry.pushKV("hex", EncodeHexTx(tx, hex_without_witness)); // The hex-encoded transaction. Used the name "hex" to be consistent with the verbose output of "getrawtransaction".
     }
 }

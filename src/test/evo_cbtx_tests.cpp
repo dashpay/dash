@@ -87,15 +87,15 @@ BOOST_FIXTURE_TEST_CASE(check_cbtx_best_chainlock_rejects_excessive_height_diff,
     // place and CheckCbTx rejects an encoding that is not a signature; the valid signature
     // above and the null encoding pass.
     TxValidationState tx_state;
-    BOOST_CHECK(CheckCbTx(cbTx, /*pindexPrev=*/nullptr, /*is_v24_active=*/false, tx_state));
+    BOOST_CHECK(CheckCbTx(cbTx, /*pindexPrev=*/nullptr, /*is_v24_active=*/false, /*is_adaptive_blocksize_active=*/false, tx_state));
     std::vector<uint8_t> sig_bytes(CBLSSignature::SerSize, 0xff);
     DataStream{sig_bytes} >> cbTx.bestCLSignature;
-    BOOST_CHECK(!CheckCbTx(cbTx, /*pindexPrev=*/nullptr, /*is_v24_active=*/false, tx_state));
+    BOOST_CHECK(!CheckCbTx(cbTx, /*pindexPrev=*/nullptr, /*is_v24_active=*/false, /*is_adaptive_blocksize_active=*/false, tx_state));
     BOOST_CHECK_EQUAL(tx_state.GetRejectReason(), "bad-cbtx-payload");
     std::fill(sig_bytes.begin(), sig_bytes.end(), 0);
     DataStream{sig_bytes} >> cbTx.bestCLSignature;
     TxValidationState null_state;
-    BOOST_CHECK(CheckCbTx(cbTx, /*pindexPrev=*/nullptr, /*is_v24_active=*/false, null_state));
+    BOOST_CHECK(CheckCbTx(cbTx, /*pindexPrev=*/nullptr, /*is_v24_active=*/false, /*is_adaptive_blocksize_active=*/false, null_state));
 }
 
 namespace {

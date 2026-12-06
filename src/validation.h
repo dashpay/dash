@@ -13,6 +13,7 @@
 #include <checkqueue.h>
 #include <kernel/chain.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <deploymentstatus.h>
 #include <evo/types.h>
 #include <kernel/chainparams.h>
@@ -21,7 +22,9 @@
 #include <node/blockstorage.h>
 #include <policy/feerate.h>
 #include <policy/packages.h>
+#include <pqmn/deployment.h>
 #include <policy/policy.h>
+#include <pqsig/retirement.h>
 #include <script/script_error.h>
 #include <serialize.h>
 #include <sync.h>
@@ -71,6 +74,9 @@ struct Params;
 namespace llmq {
 class CInstantSendManager;
 } // namespace llmq
+namespace instantsend {
+struct InstantSendLock;
+} // namespace instantsend
 namespace node {
 class SnapshotMetadata;
 } // namespace node
@@ -333,6 +339,7 @@ private:
     unsigned int nFlags;
     bool cacheStore;
     ScriptError error{SCRIPT_ERR_UNKNOWN_ERROR};
+    bool m_rests_on_ecdsa_alone{false};
     PrecomputedTransactionData *txdata;
 
 public:
@@ -351,6 +358,8 @@ public:
     bool operator()();
 
     ScriptError GetScriptError() const { return error; }
+    /** After a successful check: whether the input is authorised by ECDSA signatures and nothing else. */
+    bool RestsOnEcdsaAlone() const { return m_rests_on_ecdsa_alone; }
 };
 
 // CScriptCheck is used a lot in std::vector, make sure that's efficient
@@ -364,11 +373,20 @@ static_assert(std::is_nothrow_destructible_v<CScriptCheck>);
 /** Functions for validating blocks and updating the block tree */
 
 /** Context-independent validity checks */
-bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true, bool fCheckMerkleRoot = true, const uint256* known_hash = nullptr);
+/** `pqmn_payload`: whether DEPLOYMENT_PQAI is active for the block (IsPqmnActiveAfter() of its
+ *  parent), which lets two transaction types carry larger payloads. False where the parent is
+ *  not known: the block then gets the answer it always got. */
+bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams,
+                bool fCheckPOW = true, bool fCheckMerkleRoot = true, const uint256* known_hash = nullptr,
+                bool pqmn_payload = false);
 
 /** Check if a block has been mutated (with respect to its merkle root and,
- *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation). */
+ *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation), or lacks a witness
+ *  that an input of it commits to. */
 bool IsBlockMutated(const CBlock& block);
+/** The same without the look at witnesses: whether a block that IsBlockMutated() turns away
+ *  is the block as a peer that does not send witnesses has it. */
+bool IsBlockMutatedBesidesWitnesses(const CBlock& block);
 
 /** Check a block is completely valid from start to finish (only works on top of our current best block) */
 bool TestBlockValidity(BlockValidationState& state,
@@ -790,6 +808,10 @@ private:
 
     bool ActivateBestChainStep(BlockValidationState& state, CBlockIndex* pindexMostWork, const std::shared_ptr<const CBlock>& pblock, bool& fInvalidFound, ConnectTrace& connectTrace) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
     bool ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew, const std::shared_ptr<const CBlock>& pblock, ConnectTrace& connectTrace, DisconnectedBlockTransactions& disconnectpool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
+    /** Drop mempool transactions that the next block rejects, after the post-quantum rules changed. */
+    void UpdateMempoolForPQRules() EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
+    //! The post-quantum rules of the next block changed since the mempool was last checked against them.
+    bool m_pq_rules_changed GUARDED_BY(::cs_main){false};
 
     void InvalidBlockFound(CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     CBlockIndex* FindMostWorkChain() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
@@ -819,6 +841,15 @@ private:
     void MaybeUpdateMempoolForReorg(
         DisconnectedBlockTransactions& disconnectpool,
         bool fAddToMempool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
+
+    /** Removes from the mempool what a rule of pqai2 no longer admits for the
+     *  block after `tip`: EHF signals and asset unlocks of the other curve than the one that
+     *  signs for their role, and with `operator_txs` the transactions of an operator and about
+     *  its keys, checked without their signatures. Those rules change with the chain (the
+     *  switch, a reorganisation across it) and not with another transaction, so no conflict
+     *  between transactions removes what they make invalid; left alone it is never mined and
+     *  keeps its place in the mempool. */
+    void RemoveStaleBls24Txs(const CBlockIndex& tip, bool operator_txs) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
 
     /** Check warning conditions and do some notifications on new chain tip set. */
     void UpdateTip(const CBlockIndex* pindexNew)
@@ -1123,6 +1154,7 @@ public:
     /** Best header we've seen so far (used for getheaders queries' starting points). */
     CBlockIndex* m_best_header GUARDED_BY(::cs_main){nullptr};
 
+
     /** The last header for which a headerTip notification was issued. */
     CBlockIndex* m_last_notified_header GUARDED_BY(::cs_main){nullptr};
 
@@ -1223,6 +1255,49 @@ public:
      *  blocks, which a snapshot chainstate takes from the record it carries:
      *  kept apart, background validation never reuses a state derived from it. */
     mutable VersionBitsCache m_background_versionbitscache;
+    //! The size limit of the next block of the active chain, for those who scale by it without
+    //! holding cs_main. MAX_DIP0001_BLOCK_SIZE until the adaptive block size rules are in force.
+    std::atomic<uint64_t> m_next_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
+    //! Dash: the blocks that decided the switch to the quorums on BLS24-509 and the heights
+    //! they decided, one per chain this node has followed across its decision. Kept in the
+    //! block tree database as well. A block's coinbase is the authority; this is where it is
+    //! looked up without reading a block.
+    class Bls24Decisions
+    {
+        mutable Mutex m_mutex;
+        std::vector<std::pair<const CBlockIndex*, int>> m_decisions GUARDED_BY(m_mutex);
+
+    public:
+        //! The height decided by the block of them that `known` is built on or is, 0 if none
+        int SwitchHeight(const CBlockIndex& known) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+        {
+            LOCK(m_mutex);
+            for (const auto& [decision, switch_height] : m_decisions) {
+                if (known.GetAncestor(decision->nHeight) == decision) return switch_height;
+            }
+            return 0;
+        }
+        bool Has(const CBlockIndex* decision) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+        {
+            LOCK(m_mutex);
+            return std::ranges::any_of(m_decisions, [&](const auto& known) { return known.first == decision; });
+        }
+        //! False if the block was known as one already
+        bool Add(const CBlockIndex* decision, int switch_height) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+        {
+            LOCK(m_mutex);
+            if (std::ranges::any_of(m_decisions, [&](const auto& known) { return known.first == decision; })) return false;
+            m_decisions.emplace_back(decision, switch_height);
+            return true;
+        }
+    };
+    mutable Bls24Decisions m_bls24_decisions;
+    mutable std::atomic<bool> m_bls24_signing_at_tip{false};
+    mutable std::atomic<bool> m_bls24_active_at_tip{false};
+    //! False if a record is there and cannot be read. That is a fault of this node's disk and
+    //! not an answer: read as "no switch", it would make the node refuse the chain.
+    [[nodiscard]] bool LoadBls24Decisions() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     VersionBitsCache& VersionBitsCacheFor(const CBlockIndex* pindexPrev) const
     {
         return m_ehf_router.BackgroundHolds(pindexPrev) ? m_background_versionbitscache : m_versionbitscache;
@@ -1349,6 +1424,40 @@ public:
     //! ResizeCoinsCaches() as needed.
     void MaybeRebalanceCaches() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
+    //! Whether the quorums on BLS24-509 sign in the block after pindexPrev: the chain of
+    //! pindexPrev has decided the switch and the block is at or above the height it decided.
+    //! Before that they exist but have no role.
+    bool IsBls24SigningActive(const CBlockIndex* pindexPrev) const;
+    //! Which of an operator's keys signs in the block after the active chain's tip (whether pqai2 is active for it,
+    //! and whether the quorums on BLS24-509 sign), as of the last change of the tip: for code that checks or makes
+    //! what an operator signs (CDeterministicMNState::OperatorSigningKey) and does not hold cs_main
+    [[nodiscard]] OperatorKeyRules OperatorKeyRulesAtTip() const
+    {
+        return {.bls24_active = m_bls24_active_at_tip.load(), .bls24_signing = m_bls24_signing_at_tip.load()};
+    }
+    void NoteBls24SigningAtTip(const CBlockIndex* tip) const;
+    //! The same for a block at the given height on the chain of `known`, which may be an ancestor of
+    //! that block or a descendant. A chain decides the switch nBls24SwitchWindow blocks ahead, so
+    //! the answer is exact for a height up to that many blocks above `known`.
+    bool IsBls24SigningActiveAtHeight(const CBlockIndex* known, int height) const;
+    //! The switch height that the chain of `known` has decided at or below `known`, 0 if it has
+    //! not. Known for every chain whose deciding block this node has connected or holds a
+    //! snapshot above.
+    int Bls24SwitchHeight(const CBlockIndex* known) const;
+    //! The same as InstantSend sees it: 0 too on a network where InstantSend has no quorums on
+    //! BLS24-509 (llmq::GetInstantSendType, llmq::TakesInstantSendLock).
+    int InstantSendSwitchHeight(const CBlockIndex* known) const;
+    //! Remembers that the coinbase of a block names a switch height, if the block is the one
+    //! that decided it: every block built on it has that switch height.
+    //! Both are false only if the record could not be written, which is a fault of this node
+    [[nodiscard]] bool RecordBls24Decision(const CBlockIndex& index, int switch_height) const;
+    [[nodiscard]] bool RecordBls24Decision(const CBlockIndex& index, const CBlock& block) const;
+    /** Whether the switch height that the coinbase of the chainstate's tip names is the one the
+     *  records give for it. A node that has lost a record would take the chain for one that has
+     *  not decided and refuse its next block. False with what to tell the operator. */
+    [[nodiscard]] bool CheckBls24Decisions(const Chainstate& chainstate, bilingual_str& error) const
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     //! pindexPrev may be nullptr -- genesis has no parent, and a block index with no parent can
     //! never be a valid quorum base -- in which case no LLMQ type is enabled and this returns
     //! false. Do not tighten this to gsl::not_null: attacker-supplied quorum hashes reach it as
@@ -1405,10 +1514,91 @@ public:
 
     CCheckQueue<CScriptCheck>& GetCheckQueue() { return m_script_check_queue; }
 
+    /**
+     * Drop the tripwire marks of every block if they were made under another tripwire key or
+     * deployment schedule than the ones in force. Called when the block index is loaded, before
+     * anything reads a mark.
+     */
+    bool DropStalePQTripwireMarks(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+    /**
+     * Disconnect every block of an active chain, from the first for which post-quantum outputs
+     * are active that no version tracking the tripwire connected under the parameters in force,
+     * so that this version connects them again: their tripwire marks are missing, and they were
+     * not checked against the rules this version knows. Called once at start, before anything
+     * asks for the state of the retirement. False, with the reason, if a block that would have
+     * to be connected again is no longer on disk.
+     */
+    bool DisconnectPQUntrackedBlocks(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     ~ChainstateManager();
 };
 
+/**
+ * Whether a transaction that is in the mempool cannot be in a block under the post-quantum rules
+ * of `state`, going by what was recorded of it when it was accepted. No script is run. Provider
+ * transactions are judged by their own checks in addition.
+ */
+bool PQRulesRefuse(const CTransaction& tx, const PQFacts& facts, const pqsig::RetirementState& state);
+
 /** Deployment* info via ChainstateManager */
+/** Whether no transaction of the block commits to a witness that is not there, or has one that is not its own. */
+bool HasAllWitnesses(const CBlock& block);
+
+/**
+ * What the block built on pindexPrev may cost when transactions have witnesses: its weight
+ * and the bytes of its witnesses. Both follow from the block size limit, so a limit that
+ * changes with the chain changes them here.
+ */
+BlockCostLimits GetBlockCostLimits(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** The state of post-quantum outputs and of the retirement of ECDSA for the block built on pindexPrev. */
+pqsig::RetirementState GetPQRetirementState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+enum class PQOutputsState { INACTIVE, ACTIVE, UNKNOWN };
+/**
+ * Whether post-quantum outputs are active for the block built on pindexPrev; UNKNOWN only where
+ * this node's Evo state lacks what the deployment is read from (below the base of a snapshot) and
+ * neither the headers nor the state after a connected block below decide it.
+ */
+PQOutputsState GetPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** Whether witnesses are active for a block, as far as a node can tell before it has connected the block's parent. */
+enum class WitnessRule {
+    INACTIVE,
+    ACTIVE,
+    //! The deployment is started by a signal that masternodes sign and a block carries. Whether
+    //! it has come is in a record the node makes when it connects a block, and headers do not show it.
+    UNKNOWN,
+};
+
+/**
+ * Whether witnesses are active for the block built on pindexPrev, which need not be connected.
+ * Where the answer is UNKNOWN the caller asks for the block with its witnesses, holds it to what
+ * a block must keep under either answer, and marks nothing invalid: ConnectBlock decides.
+ */
+WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** Whether an InstantSend lock binds the block built on pindexPrev (pqsig::LockBinds), by its epoch and the block that begins the cycle of its quorum. */
+bool ISLockBindsBlockAfter(const instantsend::InstantSendLock& islock, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+/** Whether, with a retirement foreseen after pindexPrev, the lock will bind once ECDSA is retired; true while none is foreseen. */
+bool ISLockBindsOnceRetired(const instantsend::InstantSendLock& islock, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/**
+ * The first height at which post-quantum outputs are active on the chain of pindexPrev, if they
+ * are active for the block built on it. The indexes ask from their own threads, without cs_main.
+ */
+std::optional<int> PQOutputsActiveSince(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** Identifies the parameters from which PQOutputsActiveSince() follows on any chain. */
+uint256 PQOutputsSchedule(const ChainstateManager& chainman);
+
 template<typename DEP>
 bool DeploymentActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, DEP dep)
 {
@@ -1429,6 +1619,15 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** Whether the adaptive block size rules are in force for the block after pindexPrev */
+bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+/** The block size state the block after pindexPrev is mined under, or nullopt where the adaptive
+ *  rules are not in force for it. Raises an evo::LocalStateError if pindexPrev's coinbase is
+ *  needed and this node does not have it. */
+std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
+/** The largest serialized size the block after pindexPrev may have */
+uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
 
 /** Get highest permissible ProTx version based on deployment status
  *  Note: The override is needed because some RPCs need to use deployment status information for everything *except*

@@ -13,6 +13,8 @@ import re
 import subprocess
 import sys
 
+from lint_ignore_dirs import SHARED_EXCLUDED_SUBTREES
+
 os.environ['LC_ALL'] = 'C'
 
 
@@ -70,6 +72,11 @@ SUPPRESSED_WARNINGS = (
     "unknownMacro",
     "unusedStructMember",
 
+    # cppcheck resolves the BLS24-509 form of a BLS object (BLS24Form<ImplType> in src/bls/bls.h)
+    # to the primary template, std::monostate, and so takes every key and signature to be one of
+    # BLS12-381: whether an object is on BLS24-509 then reads as always false
+    "(?i:(Condition|Return value|Argument) '[^']*bls24[^']*' .*\\[(knownConditionTrueFalse|knownArgument)\\])",
+
     # Checks with pre-existing violations in the tree; suppressed wholesale so
     # the linter can be enforced. TODO: burn these down and re-enable them
     # one at a time. Note that any message matching ALWAYS_ENABLED_WARNINGS is
@@ -93,6 +100,8 @@ def main():
 
     files_output = subprocess.check_output(['git', 'ls-files', '--'] + patterns, universal_newlines=True, encoding="utf8")
     files = [f.strip() for f in files_output.splitlines() if f.strip()]
+    # Vendored code is left as it is upstream
+    files = [f for f in files if not f.startswith(tuple(SHARED_EXCLUDED_SUBTREES))]
 
     always_enabled_regexp = '|'.join(ALWAYS_ENABLED_WARNINGS)
     suppressed_regexp = '|'.join(SUPPRESSED_WARNINGS)

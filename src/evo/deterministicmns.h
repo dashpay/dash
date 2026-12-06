@@ -26,7 +26,9 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <map>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
@@ -149,6 +151,14 @@ inline void SerReadWrite(Stream& s, immer::map<K, T, Hash, Equal>& obj, ActionUn
 //! encoding: the same key under legacy and under basic occupies two slots.
 using OperatorKeySlot = BLSEncoded<const CBLSLazyPublicKey>;
 
+//! The identifier of an operator lattice key (DEPLOYMENT_PQAI) as a unique property of the
+//! list: one such key is one masternode's. A type of its own, so that its slot is the hash of
+//! a tagged value and never the slot of another 32-byte property.
+struct PqOperatorKeySlot {
+    uint256 key_id;
+    friend bool operator==(const PqOperatorKeySlot&, const PqOperatorKeySlot&) = default;
+};
+
 class CDeterministicMNList
 {
 private:
@@ -183,9 +193,12 @@ public:
         size_t m_valid_evo{0};
         size_t m_valid_mn{0};
         size_t m_valid_weighted{0};
+        //! Those that quorums may draw (CDeterministicMNState::IsQuorumSelectable)
+        size_t m_selectable{0};
 
         [[nodiscard]] size_t total() const { return m_total_mn + m_total_evo; }
         [[nodiscard]] size_t enabled() const { return m_valid_mn + m_valid_evo; }
+        [[nodiscard]] size_t selectable() const { return m_selectable; }
     };
 
 private:
@@ -347,6 +360,7 @@ public:
             if (is_valid) {
                 ret.m_valid_weighted += weight;
             }
+            if (dmn->pdmnState->IsQuorumSelectable()) ret.m_selectable++;
             ret.m_total_weighted += weight;
         }
         return ret;
@@ -637,6 +651,10 @@ private:
         // serialized under that scheme.
         return slot.GetHash();
     }
+    [[nodiscard]] static uint256 GetUniquePropertyHash(const PqOperatorKeySlot& slot)
+    {
+        return (HashWriter{} << std::string{"pqmn operator key"} << slot.key_id).GetHash();
+    }
     template <typename T>
     [[nodiscard]] static bool IsNullUniqueProperty(const T& value)
     {
@@ -866,6 +884,11 @@ private:
     const CBlockIndex* tipIndex GUARDED_BY(cs) {nullptr};
     const CBlockIndex* m_initial_snapshot_index GUARDED_BY(cs) {nullptr};
 
+    //! Keys read from or written to the table since the node started
+    static constexpr size_t MAX_CACHED_PQ_KEYS{16384};
+    Mutex m_pq_keys_mutex;
+    Uint256HashMap<std::shared_ptr<const std::vector<uint8_t>>> m_pq_keys GUARDED_BY(m_pq_keys_mutex);
+
 public:
     CDeterministicMNManager() = delete;
     CDeterministicMNManager(const CDeterministicMNManager&) = delete;
@@ -891,11 +914,14 @@ public:
     bool ProcessBlock(gsl::not_null<const CBlockIndex*> pindex, BlockValidationState& state,
                       const CDeterministicMNList& oldList, const CDeterministicMNList& newList, MNListUpdates& updatesRet,
                       kernel::Notifications& notifications)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs, ::cs_main);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs, !m_lock_ends_mutex, ::cs_main);
     bool UndoBlock(gsl::not_null<const CBlockIndex*> pindex, MNListUpdates& updatesRet) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     /** Apply local metadata updates only after successful active-chain connection. */
     void ResetPlatformBans(const CBlock& block, const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Lifts every Platform ban older than the height: at the switch to the quorums on BLS24-509,
+    //! those that a quorum of BLS12-381 signed
+    void ResetAllPlatformBans(int height);
     /** Drop candidate state whose EvoDB transaction was rolled back. */
     void DiscardBlock(const uint256& block_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
@@ -906,6 +932,46 @@ public:
         return GetListForBlockInternal(pindex);
     };
     CDeterministicMNList GetListAtChainTip() EXCLUSIVE_LOCKS_REQUIRED(!cs);
+
+    /** The table of lattice masternode keys (DEPLOYMENT_PQAI). The masternode list names each
+     *  key by its identifier; the key itself is in the transaction that registered it, and is
+     *  kept here for what verifies a signature that carries no key (votes, mnauth). An entry
+     *  is addressed by its content and is never removed. */
+    //! Store the keys a provider transaction registers. Inside the EvoDB transaction of its block.
+    void StorePqKeys(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!m_pq_keys_mutex);
+    //! The key with this identifier, or nullptr if the node does not have it
+    [[nodiscard]] std::shared_ptr<const std::vector<uint8_t>> GetPqKey(const uint256& key_id)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_pq_keys_mutex);
+    //! A key that a snapshot of the Evo state carries for its masternode list
+    bool SeedPqKey(pqmn::Role role, const std::vector<uint8_t>& pubkey);
+
+    /** Whether, on the chain of `pindex` and at or below it, a block ended the withdrawal address
+     *  of the masternode with this collateral while the address was in force: it spent the
+     *  collateral (no transaction clears an address, and a replacement keeps its height). Recorded
+     *  as a node connects the block, whatever InstantSend locks it has, so that what a lock binds
+     *  is a matter of the chain alone; a data directory that connected blocks with pqai active
+     *  before the record existed is refused at start (see PqmnDataDirMarks). */
+    [[nodiscard]] bool LockEndedInForce(const COutPoint& collateral, gsl::not_null<const CBlockIndex*> pindex);
+    //! The blocks (height and hash) that ended the address of a collateral in force, on any chain:
+    //! a reorganisation leaves an entry whose block is on no chain anymore, which no lookup matches
+    using LockEnds = std::vector<std::pair<int32_t, uint256>>;
+    //! Every record of LockEndedInForce(), by collateral (and perhaps that of a block whose connection failed)
+    [[nodiscard]] std::map<COutPoint, LockEnds> GetLockEnds() EXCLUSIVE_LOCKS_REQUIRED(!m_lock_ends_mutex);
+    /** The marks of the EvoDB that say which build kept its post-quantum records: one of an
+     *  earlier build of the post-quantum branch, and this build's, which it writes as it connects
+     *  a block. Read before any block is replayed at start, which would write this build's. */
+    struct PqmnDataDirMarks {
+        bool earlier{false};
+        bool records{false};
+        //! The EvoDB had no block yet: whatever replaying blocks wrote, this build wrote
+        bool fresh{false};
+        //! Whether the records are what LockEndedInForce() needs, with pqai active at the tip or not
+        [[nodiscard]] bool Usable(bool pqai_active_at_tip) const
+        {
+            return !earlier && (!pqai_active_at_tip || records || fresh);
+        }
+    };
+    [[nodiscard]] PqmnDataDirMarks ReadPqmnDataDirMarks();
 
     void SetListForBlockForTesting(const CDeterministicMNList& list) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
@@ -950,6 +1016,13 @@ public:
 
 private:
     void CleanupCache(int nHeight) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    Mutex m_lock_ends_mutex;
+    std::optional<std::map<COutPoint, LockEnds>> m_lock_ends GUARDED_BY(m_lock_ends_mutex);
+    void LoadLockEnds() EXCLUSIVE_LOCKS_REQUIRED(m_lock_ends_mutex);
+    //! For LockEndedInForce(): inside the EvoDB transaction of the block
+    void RecordLocksEndedInForce(gsl::not_null<const CBlockIndex*> pindex, const CDeterministicMNList& oldList,
+                                 const CDeterministicMNListDiff& diff)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_lock_ends_mutex);
     CDeterministicMNList GetListForBlockInternal(gsl::not_null<const CBlockIndex*> pindex) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     // Helper methods for RecalculateAndRepairDiffs
@@ -965,4 +1038,18 @@ private:
     void WriteRepairedDiffs(const std::vector<std::pair<uint256, CDeterministicMNListDiff>>& recalculated_diffs)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 };
+class TxValidationState;
+
+/** Consensus rule (DEPLOYMENT_PQAI): a transaction that spends the collateral of a masternode
+ *  whose entry in `prev_list` (the list of the block before the transaction's) has an address
+ *  in force at the transaction's height (lockSetHeight + the lock delay) pays at least the
+ *  collateral's value to that script. Applies to every transaction; callers gate on the
+ *  deployment. */
+bool CheckCollateralLockSpends(const CTransaction& tx, const CDeterministicMNList& prev_list, TxValidationState& state);
+/** Whether an input of `tx` is a collateral whose address binds a block after `mn_list`. */
+bool SpendsLockedCollateral(const CTransaction& tx, const CDeterministicMNList& mn_list);
+/** Which outpoints are collaterals whose address binds a block after `mn_list`: an InstantSend
+ *  lock decides nothing about them there. */
+[[nodiscard]] std::function<bool(const COutPoint&)> LockedCollateralFilterFor(const CDeterministicMNList& mn_list);
+
 #endif // BITCOIN_EVO_DETERMINISTICMNS_H

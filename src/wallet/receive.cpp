@@ -259,7 +259,10 @@ bool CachedTxIsTrusted(const CWallet& wallet, const CWalletTx& wtx, std::set<uin
     AssertLockHeld(wallet.cs_wallet);
     if (wtx.isConfirmed()) return true;
     if (wtx.isBlockConflicted()) return false;
-    if (wallet.IsTxLockedByInstantSend(wtx)) return true;
+    // Once a retirement of ECDSA is foreseen, a transaction that the retirement makes invalid
+    // may never be in a block, whatever stands for it: an InstantSend lock, or that it is our own.
+    if (wallet.MayBeLostToEcdsaRetirement(wtx)) return false;
+    if (wallet.IsTxFinalByInstantSend(wtx)) return true;
     // using wtx's cached debit
     if (!wallet.m_spend_zero_conf_change || !CachedTxIsFromMe(wallet, wtx, ISMINE_ALL)) return false;
 
@@ -306,7 +309,7 @@ Balance GetBalance(const CWallet& wallet, const int min_depth, bool avoid_reuse,
             const int tx_depth{wallet.GetTxDepthInMainChain(wtx)};
             const CAmount tx_credit_mine{CachedTxGetAvailableCredit(wallet, wtx, ISMINE_SPENDABLE | reuse_filter)};
             const CAmount tx_credit_watchonly{CachedTxGetAvailableCredit(wallet, wtx, ISMINE_WATCH_ONLY | reuse_filter)};
-            if (is_trusted && ((tx_depth >= min_depth) || (fAddLocked && wallet.IsTxLockedByInstantSend(wtx)))) {
+            if (is_trusted && ((tx_depth >= min_depth) || (fAddLocked && wallet.IsTxFinalByInstantSend(wtx)))) {
                 ret.m_mine_trusted += tx_credit_mine;
                 ret.m_watchonly_trusted += tx_credit_watchonly;
             }
@@ -335,7 +338,7 @@ Balance GetBalance(const CWallet& wallet, const int min_depth, bool avoid_reuse,
             if (wtx == nullptr || outpoint.n >= wtx->tx->vout.size()) continue;
             if (wallet.IsTxImmatureCoinBase(*wtx) || wallet.IsSpent(outpoint)) continue;
             if (!CachedTxIsTrusted(wallet, *wtx, trusted_parents)) continue;
-            if (wallet.GetTxDepthInMainChain(*wtx) < min_depth && !(fAddLocked && wallet.IsTxLockedByInstantSend(*wtx))) continue;
+            if (wallet.GetTxDepthInMainChain(*wtx) < min_depth && !(fAddLocked && wallet.IsTxFinalByInstantSend(*wtx))) continue;
             const CTxOut& txout{wtx->tx->vout[outpoint.n]};
             if (avoid_reuse && wallet.IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE) && wallet.IsSpentKey(txout.scriptPubKey)) continue;
             ret.m_mine_trusted_locked += OutputGetCredit(wallet, txout, ISMINE_SPENDABLE);
@@ -363,7 +366,7 @@ std::map<CTxDestination, CAmount> GetAddressBalances(const CWallet& wallet)
                 continue;
 
             int nDepth = wallet.GetTxDepthInMainChain(wtx);
-            if (nDepth < (CachedTxIsFromMe(wallet, wtx, ISMINE_ALL) ? 0 : 1) && !wallet.IsTxLockedByInstantSend(wtx))
+            if (nDepth < (CachedTxIsFromMe(wallet, wtx, ISMINE_ALL) ? 0 : 1) && !wallet.IsTxFinalByInstantSend(wtx))
                 continue;
 
             for (unsigned int i = 0; i < wtx.tx->vout.size(); i++) {

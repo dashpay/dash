@@ -12,6 +12,7 @@
 #include <common/system.h>
 #include <compat/compat.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <consensus/params.h>
 #include <crypto/siphash.h>
 #include <hash.h>
@@ -48,6 +49,7 @@
 #include <memory>
 #include <optional>
 #include <queue>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
@@ -80,6 +82,31 @@ static const unsigned int MAX_INV_SZ = 50000;
 static constexpr auto EXTRA_BLOCK_RELAY_ONLY_PEER_INTERVAL = 5min;
 /** Maximum length of incoming protocol messages (no message over 3 MiB is currently acceptable). */
 static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 3 * 1024 * 1024;
+/**
+ * Maximum length of an incoming protocol message of the given type on this chain. On a chain whose
+ * rules schedule witnesses a block with its witnesses can be larger than
+ * MAX_PROTOCOL_MESSAGE_LENGTH, and a node is sent such blocks long before its own tip reaches the
+ * rule that allows them. Only the messages that carry a block or its transactions may be that
+ * large, and only from a peer that has completed the handshake.
+ */
+unsigned int MaxProtocolMessageLength(std::string_view msg_type);
+/** Whether a message of this type carries a block or the transactions of one: only these may be
+ *  larger than MAX_PROTOCOL_MESSAGE_LENGTH. */
+bool CarriesABlock(std::string_view msg_type);
+/** The largest that MaxProtocolMessageLength() is for any type. */
+unsigned int MaxProtocolMessageLength();
+/** Room in a message beyond the largest block: what else a block message or the transactions of a
+ *  block sent after a compact block carry. */
+static const unsigned int PROTOCOL_MESSAGE_MARGIN = 1024 * 1024;
+/** Maximum length of incoming protocol messages from a peer the handshake is complete with, on a
+ *  chain whose blocks can be as large as max_block_total_size bytes, all of a block counted:
+ *  MAX_PROTOCOL_MESSAGE_LENGTH unless a block of that size needs more room. It follows the largest
+ *  size any rule of the chain allows and not the limit of the moment: a node whose message limit
+ *  trails a valid block cannot receive the block that would raise it. */
+constexpr unsigned int MaxProtocolMessageLength(uint64_t max_block_total_size)
+{
+    return std::max<uint64_t>(MAX_PROTOCOL_MESSAGE_LENGTH, std::min<uint64_t>(MAX_SIZE, max_block_total_size + PROTOCOL_MESSAGE_MARGIN));
+}
 /** Maximum length of the user agent string in `version` message */
 static const unsigned int MAX_SUBVERSION_LENGTH = 256;
 /** Maximum number of automatic outgoing nodes over which we'll relay everything (blocks, tx, addrs, etc) */
@@ -260,6 +287,8 @@ public:
     // Network the peer connected through
     Network m_network;
     uint32_t m_mapped_as;
+    // Authenticated as a masternode with its operator's lattice key as well
+    bool m_mnauth_pq_verified{false};
     // In case this is a verified MN, this value is the proTx of the MN
     uint256 verifiedProRegTxHash;
     // In case this is a verified MN, this value is the hashed operator pubkey of the MN
@@ -302,6 +331,20 @@ class Transport {
 public:
     virtual ~Transport() {}
 
+    /** The peer has completed the handshake: from here it may send the messages that are as large as a block. */
+    virtual void HandshakeCompleted() noexcept { m_handshake_completed = true; }
+
+protected:
+    /** The largest message of this type (of any type, if none is given) that the peer may send now. */
+    unsigned int MaxMessageLength(std::optional<std::string_view> msg_type) const noexcept
+    {
+        if (!m_handshake_completed) return MAX_PROTOCOL_MESSAGE_LENGTH;
+        return msg_type ? MaxProtocolMessageLength(*msg_type) : MaxProtocolMessageLength();
+    }
+    std::atomic<bool> m_handshake_completed{false};
+
+public:
+
     struct Info
     {
         TransportProtocolType transport_type;
@@ -310,6 +353,10 @@ public:
 
     /** Retrieve information about this transport. */
     virtual Info GetInfo() const noexcept = 0;
+
+    /** Set the largest message this transport accepts. It is MAX_PROTOCOL_MESSAGE_LENGTH until
+     *  this is called, which the peer manager does when the handshake with the peer is complete. */
+    virtual void SetMaxMessageLength(unsigned int length) noexcept = 0;
 
     // 1. Receiver side functions, for decoding bytes received on the wire into transport protocol
     // agnostic CNetMessage (message type & payload) objects.
@@ -422,6 +469,7 @@ class V1Transport final : public Transport
 {
 private:
     const MessageStartChars m_magic_bytes;
+    std::atomic<unsigned int> m_max_message_length{MAX_PROTOCOL_MESSAGE_LENGTH};
     const NodeId m_node_id; // Only for logging
     mutable Mutex m_recv_mutex; //!< Lock for receive state
     mutable CHash256 hasher GUARDED_BY(m_recv_mutex);
@@ -477,6 +525,7 @@ public:
     }
 
     Info GetInfo() const noexcept override;
+    void SetMaxMessageLength(unsigned int length) noexcept override { m_max_message_length = length; }
 
     bool ReceivedBytes(Span<const uint8_t>& msg_bytes) override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex)
     {
@@ -634,6 +683,15 @@ private:
     const NodeId m_nodeid;
     /** Encapsulate a V1Transport to fall back to. */
     V1Transport m_v1_fallback;
+    /** The maximum permitted contents length for a packet, consisting of:
+     *  - 0x00 byte: indicating long message type encoding
+     *  - 12 bytes of message type
+     *  - payload */
+    std::atomic<size_t> m_max_contents_len{MaxContentsLen(MAX_PROTOCOL_MESSAGE_LENGTH)};
+    static constexpr size_t MaxContentsLen(unsigned int message_length)
+    {
+        return 1 + CMessageHeader::COMMAND_SIZE + std::min<size_t>(MAX_SIZE, message_length);
+    }
 
     /** Lock for receiver-side fields. */
     mutable Mutex m_recv_mutex ACQUIRED_BEFORE(m_send_mutex);
@@ -700,6 +758,11 @@ public:
     V2Transport(NodeId nodeid, bool initiating, const CKey& key, Span<const std::byte> ent32, std::vector<uint8_t> garbage) noexcept;
 
     // Receive side functions.
+    void HandshakeCompleted() noexcept override
+    {
+        Transport::HandshakeCompleted();
+        m_v1_fallback.HandshakeCompleted();
+    }
     bool ReceivedMessageComplete() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
     bool ReceivedBytes(Span<const uint8_t>& msg_bytes) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex, !m_send_mutex);
     CNetMessage GetReceivedMessage(std::chrono::microseconds time, bool& reject_message) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
@@ -714,6 +777,11 @@ public:
     // Miscellaneous functions.
     bool ShouldReconnectV1() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex, !m_send_mutex);
     Info GetInfo() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
+    void SetMaxMessageLength(unsigned int length) noexcept override
+    {
+        m_max_contents_len = MaxContentsLen(length);
+        m_v1_fallback.SetMaxMessageLength(length);
+    }
 };
 
 struct CNodeOptions
@@ -801,6 +869,15 @@ public:
      * after PROBE_WAIT_INTERVAL seconds since m_connected
      */
     std::atomic<bool> m_masternode_probe_connection{false};
+    //! An MNAUTH of this peer named a masternode whose key is on BLS24-509: the one such message of a connection
+    std::atomic<bool> m_mnauth_named_bls24_key{false};
+    // A MNAUTH of this peer was read that left it unauthenticated and unscored: no second one is read
+    std::atomic<bool> m_mnauth_unscored{false};
+    // The peer authenticated as a masternode with its operator's lattice key as well
+    std::atomic<bool> m_mnauth_pq_verified{false};
+    // Unix time at which a peer that authenticated with the BLS key alone, for a masternode
+    // whose entry names an operator lattice key, is dropped; 0: not set
+    std::atomic<int64_t> m_mnauth_bls_only_deadline{0};
     // If 'true', we identified it as an intra-quorum relay connection
     std::atomic<bool> m_masternode_iqr_connection{false};
     // Whether the peer asked for transaction relay in its VERSION message (fRelay)
@@ -984,7 +1061,7 @@ public:
     // If true, we will send him CoinJoin queue messages
     std::atomic<bool> fSendDSQueue{false};
 
-    // If true, we will send him all quorum related messages, even if he is not a member of our quorums
+    // Set when the peer sent QWATCH; it only counts through IsQuorumWatcher()
     std::atomic<bool> qwatch{false};
 
     bool IsBlockRelayOnly() const;
@@ -1083,6 +1160,12 @@ public:
     uint256 GetVerifiedProRegTxHash() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
         LOCK(cs_mnauth);
         return verifiedProRegTxHash;
+    }
+
+    //! A peer that asked to watch our quorums and is a verified masternode or was given the qwatch permission:
+    //! we send it all quorum related messages, even if it is not a member of our quorums
+    bool IsQuorumWatcher() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
+        return qwatch && (HasPermission(NetPermissionFlags::QuorumWatch) || !GetVerifiedProRegTxHash().IsNull());
     }
 
     uint256 GetVerifiedPubKeyHash() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
@@ -1540,6 +1623,9 @@ public:
     ServiceFlags GetLocalServices() const;
 
     uint64_t GetMaxOutboundTarget() const EXCLUSIVE_LOCKS_REQUIRED(!m_total_bytes_sent_mutex);
+    //! The size limit of the next block, which the room kept for serving recent blocks under the
+    //! upload target follows
+    void SetBlockSizeLimit(uint64_t block_size_limit) { m_block_size_limit = block_size_limit; }
     std::chrono::seconds GetMaxOutboundTimeframe() const;
 
     //! check if the outbound target is reached
@@ -1802,6 +1888,7 @@ private:
     uint64_t nMaxOutboundTotalBytesSentInCycle GUARDED_BY(m_total_bytes_sent_mutex) {0};
     std::chrono::seconds nMaxOutboundCycleStartTime GUARDED_BY(m_total_bytes_sent_mutex) {0};
     uint64_t nMaxOutboundLimit GUARDED_BY(m_total_bytes_sent_mutex);
+    std::atomic<uint64_t> m_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
 
     // P2P timeout in seconds
     std::chrono::seconds m_peer_connect_timeout;
@@ -2068,6 +2155,7 @@ inline bool IsQuorumPriorityMessage(const std::string& msg_type)
     // LLMQ signing/data messages
     if (msg_type == NetMsgType::QSIGSHARE ||
         msg_type == NetMsgType::QBSIGSHARES ||
+        msg_type == NetMsgType::QBSIGSHARESBLS24 ||
         msg_type == NetMsgType::QSIGSHARESINV ||
         msg_type == NetMsgType::QGETSIGSHARES ||
         msg_type == NetMsgType::QSIGSESANN ||
@@ -2076,6 +2164,7 @@ inline bool IsQuorumPriorityMessage(const std::string& msg_type)
     }
     // High-level lock messages (ChainLocks, InstantSend locks)
     if (msg_type == NetMsgType::CLSIG ||
+        msg_type == NetMsgType::CLSIGBLS24 ||
         msg_type == NetMsgType::ISDLOCK) {
         return true;
     }

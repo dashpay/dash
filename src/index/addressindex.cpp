@@ -25,9 +25,11 @@ AddressIndex::DB::DB(size_t n_cache_size, bool f_memory, bool f_wipe) :
 }
 
 bool AddressIndex::DB::WriteBatch(const std::vector<CAddressIndexEntry>& address_entries,
-                                  const std::vector<CAddressUnspentIndexEntry>& unspent_entries)
+                                  const std::vector<CAddressUnspentIndexEntry>& unspent_entries,
+                                  const std::optional<PQTip>& pq_tip)
 {
     CDBBatch batch(*this);
+    if (pq_tip) WritePQTip(batch, *pq_tip);
 
     // Write address transaction history
     for (const auto& [key, value] : address_entries) {
@@ -47,7 +49,7 @@ bool AddressIndex::DB::WriteBatch(const std::vector<CAddressIndexEntry>& address
     return CDBWrapper::WriteBatch(batch);
 }
 
-bool AddressIndex::DB::ReadAddressIndex(const uint160& address_hash, const AddressType type,
+bool AddressIndex::DB::ReadAddressIndex(const uint256& address_hash, const AddressType type,
                                         std::vector<CAddressIndexEntry>& entries, const int32_t start_height,
                                         const int32_t end_height)
 {
@@ -82,7 +84,7 @@ bool AddressIndex::DB::ReadAddressIndex(const uint160& address_hash, const Addre
     return true;
 }
 
-bool AddressIndex::DB::ReadAddressUnspentIndex(const uint160& address_hash, const AddressType type,
+bool AddressIndex::DB::ReadAddressUnspentIndex(const uint256& address_hash, const AddressType type,
                                                std::vector<CAddressUnspentIndexEntry>& entries, const bool height_sort)
 {
     std::unique_ptr<CDBIterator> pcursor(NewIterator());
@@ -187,6 +189,11 @@ bool AddressIndex::CustomAppend(const interfaces::BlockInfo& block)
 
     std::vector<CAddressIndexEntry> addressIndex;
     std::vector<CAddressUnspentIndexEntry> addressUnspentIndex;
+    PQIndexHeight pq_height;
+    if (!PQActiveSinceFor(pindex, pq_height)) {
+        LogError("%s: Post-quantum activation unknown for block %s\n", __func__, block.hash.ToString());
+        return false;
+    }
 
     // Process each non-coinbase transaction
     // blockundo.vtxundo[i] corresponds to block.vtx[i+1] (coinbase is skipped in undo data)
@@ -214,8 +221,9 @@ bool AddressIndex::CustomAppend(const interfaces::BlockInfo& block)
             const CTxOut& prevout = coin.out;
 
             AddressType address_type{AddressType::UNKNOWN};
-            uint160 address_bytes;
-            if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes)) {
+            uint256 address_bytes;
+            if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes,
+                                        IsPQIndexed(pq_height, coin.nHeight))) {
                 continue;
             }
 
@@ -235,8 +243,8 @@ bool AddressIndex::CustomAppend(const interfaces::BlockInfo& block)
             const CTxOut& out = tx->vout[k];
 
             AddressType address_type{AddressType::UNKNOWN};
-            uint160 address_bytes;
-            if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes)) {
+            uint256 address_bytes;
+            if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes, pq_height.has_value())) {
                 continue;
             }
 
@@ -257,8 +265,8 @@ bool AddressIndex::CustomAppend(const interfaces::BlockInfo& block)
         const CTxOut& out = coinbase->vout[k];
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
-        if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes)) {
+        uint256 address_bytes;
+        if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes, pq_height.has_value())) {
             continue;
         }
 
@@ -271,7 +279,7 @@ bool AddressIndex::CustomAppend(const interfaces::BlockInfo& block)
                                          CAddressUnspentValue(out.nValue, out.scriptPubKey, block.height));
     }
 
-    return m_db->WriteBatch(addressIndex, addressUnspentIndex);
+    return m_db->WriteBatch(addressIndex, addressUnspentIndex, PQTipAt(pindex, pq_height));
 }
 
 bool AddressIndex::CustomRewind(const interfaces::BlockKey& current_tip, const interfaces::BlockKey& new_tip)
@@ -299,6 +307,12 @@ bool AddressIndex::CustomRewind(const interfaces::BlockKey& current_tip, const i
 
         std::vector<CAddressIndexEntry> addressIndex;
         std::vector<CAddressUnspentIndexEntry> addressUnspentIndex;
+        PQIndexHeight pq_height;
+        if (!PQActiveSinceFor(pindex, pq_height)) {
+            LogError("%s: Post-quantum activation unknown for block %s during rewind\n", "CustomRewind",
+                     pindex->GetBlockHash().ToString());
+            return false;
+        }
 
         // Process transactions in reverse to undo them (matching DisconnectBlock order).
         // This is critical: for intra-block spends (tx1 creates output, tx2 spends it),
@@ -320,9 +334,9 @@ bool AddressIndex::CustomRewind(const interfaces::BlockKey& current_tip, const i
                 const CTxOut& out = tx->vout[k];
 
                 AddressType address_type{AddressType::UNKNOWN};
-                uint160 address_bytes;
+                uint256 address_bytes;
 
-                if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes)) {
+                if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes, pq_height.has_value())) {
                     continue;
                 }
 
@@ -347,9 +361,10 @@ bool AddressIndex::CustomRewind(const interfaces::BlockKey& current_tip, const i
                 const CTxOut& prevout = coin.out;
 
                 AddressType address_type{AddressType::UNKNOWN};
-                uint160 address_bytes;
+                uint256 address_bytes;
 
-                if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes)) {
+                if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes,
+                                            IsPQIndexed(pq_height, coin.nHeight))) {
                     continue;
                 }
 
@@ -372,9 +387,9 @@ bool AddressIndex::CustomRewind(const interfaces::BlockKey& current_tip, const i
                 const CTxOut& out = coinbase_tx->vout[k];
 
                 AddressType address_type{AddressType::UNKNOWN};
-                uint160 address_bytes;
+                uint256 address_bytes;
 
-                if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes)) {
+                if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes, pq_height.has_value())) {
                     continue;
                 }
 
@@ -395,14 +410,14 @@ bool AddressIndex::CustomRewind(const interfaces::BlockKey& current_tip, const i
 
 BaseIndex::DB& AddressIndex::GetDB() const { return *m_db; }
 
-bool AddressIndex::GetAddressIndex(const uint160& address_hash, const AddressType type,
+bool AddressIndex::GetAddressIndex(const uint256& address_hash, const AddressType type,
                                    std::vector<CAddressIndexEntry>& entries, const int32_t start_height,
                                    const int32_t end_height) const
 {
     return m_db->ReadAddressIndex(address_hash, type, entries, start_height, end_height);
 }
 
-bool AddressIndex::GetAddressUnspentIndex(const uint160& address_hash, const AddressType type,
+bool AddressIndex::GetAddressUnspentIndex(const uint256& address_hash, const AddressType type,
                                           std::vector<CAddressUnspentIndexEntry>& entries, const bool height_sort) const
 {
     return m_db->ReadAddressUnspentIndex(address_hash, type, entries, height_sort);

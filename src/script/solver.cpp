@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
 #include <script/script.h>
@@ -10,10 +11,24 @@
 #include <span.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <string>
 
 typedef std::vector<unsigned char> valtype;
+
+static std::atomic<bool> g_pq_outputs_known{false};
+static std::atomic<bool> g_pq_outputs_described{false};
+
+void SetPQOutputsKnown(bool known)
+{
+    g_pq_outputs_known = known;
+    // The outputs are spent through witnesses, and nothing else has one
+    SetTxWitnessKnown(known);
+}
+bool ArePQOutputsKnown() { return g_pq_outputs_known; }
+void SetPQOutputsDescribed(bool described) { g_pq_outputs_described = described; }
+bool ArePQOutputsDescribed() { return g_pq_outputs_described; }
 
 std::string GetTxnOutputType(TxoutType t)
 {
@@ -24,6 +39,7 @@ std::string GetTxnOutputType(TxoutType t)
     case TxoutType::SCRIPTHASH: return "scripthash";
     case TxoutType::MULTISIG: return "multisig";
     case TxoutType::NULL_DATA: return "nulldata";
+    case TxoutType::PQ_MERKLEROOT: return "pqmerkleroot";
     } // no default case, so the compiler can warn about missing cases
     assert(false);
 }
@@ -112,6 +128,11 @@ TxoutType Solver(const CScript& scriptPubKey, std::vector<std::vector<unsigned c
         std::vector<unsigned char> hashBytes(scriptPubKey.begin()+2, scriptPubKey.begin()+22);
         vSolutionsRet.push_back(hashBytes);
         return TxoutType::SCRIPTHASH;
+    }
+
+    if (g_pq_outputs_known && scriptPubKey.IsPayToMerkleRoot()) {
+        vSolutionsRet.emplace_back(scriptPubKey.begin() + 2, scriptPubKey.end());
+        return TxoutType::PQ_MERKLEROOT;
     }
 
     // Provably prunable, data-carrying output

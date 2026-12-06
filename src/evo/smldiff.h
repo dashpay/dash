@@ -50,6 +50,10 @@ class CSimplifiedMNListDiff
 {
 public:
     static constexpr uint16_t CURRENT_VERSION = 1;
+    //! quorumsCLSigs names the scheme of each ChainLock signature and carries it as a byte string.
+    //! The version of a diff with a ChainLock signature of a scheme other than BLS12-381 among
+    //! them; every other diff is of version 1 and is what it always was.
+    static constexpr uint16_t CLSIG_SCHEME_VERSION = 2;
 
     uint256 baseBlockHash;
     uint256 blockHash;
@@ -80,9 +84,23 @@ public:
         READWRITE(obj.deletedMNs, obj.mnList);
         READWRITE(obj.deletedQuorums, obj.newQuorums);
         if (network && params.nVersion >= MNLISTDIFF_CHAINLOCKS_PROTO_VERSION) {
-            READWRITE(obj.quorumsCLSigs);
+            if (obj.nVersion >= CLSIG_SCHEME_VERSION) {
+                CLSigEntries entries;
+                SER_WRITE(obj, entries = obj.GetCLSigEntries());
+                READWRITE(entries);
+                SER_READ(obj, obj.SetCLSigEntries(entries));
+            } else {
+                READWRITE(obj.quorumsCLSigs);
+            }
         }
     }
+
+    //! quorumsCLSigs as version 2 writes it: for each signature its scheme id (0 for BLS12-381, 1 for
+    //! BLS24-509), its bytes and the indexes of the quorums it shuffled
+    using CLSigEntries = std::vector<std::pair<uint8_t, std::pair<std::vector<uint8_t>, std::set<uint16_t>>>>;
+    [[nodiscard]] CLSigEntries GetCLSigEntries() const;
+    //! Fails the read on a scheme that is not known and on a signature of the wrong size
+    void SetCLSigEntries(const CLSigEntries& entries);
 
     CSimplifiedMNListDiff();
     ~CSimplifiedMNListDiff();

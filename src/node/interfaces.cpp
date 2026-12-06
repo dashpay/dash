@@ -60,6 +60,7 @@
 #include <policy/fees.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
+#include <pqsig/retirement.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <rpc/protocol.h>
@@ -721,7 +722,7 @@ public:
         PlatformQuorumResult invalid{PlatformQuorumStatus::INVALID, {}};
         const auto type{static_cast<Consensus::LLMQType>(llmq_type)};
         const auto llmq_params{Params().GetLLMQ(type)};
-        if (type != Params().GetConsensus().llmqTypePlatform || !llmq_params.has_value()) {
+        if (!Params().GetConsensus().IsPlatformType(type) || !llmq_params.has_value()) {
             return invalid;
         }
         if (core_chain_locked_height > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
@@ -1237,6 +1238,10 @@ public:
     }
     TransactionError broadcastTransaction(CTransactionRef tx, CAmount max_tx_fee, bilingual_str& err_string) override
     {
+        if (const auto refusal{GetSubmitRefusal(*m_context, *tx)}) {
+            err_string = Untranslated(SubmitRefusalMessage(*tx, *refusal));
+            return TransactionError::MEMPOOL_REJECTED;
+        }
         return BroadcastTransaction(*m_context, std::move(tx), err_string, max_tx_fee, /*relay=*/ true, /*wait_callback=*/ false);
     }
     WalletLoader& walletLoader() override
@@ -1534,7 +1539,7 @@ public:
     bool isInstantSendLockedTx(const uint256& hash) override
     {
         if (m_node.isman == nullptr) return false;
-        return m_node.isman->IsLocked(hash);
+        return m_node.isman->CountsAsLocked(hash);
     }
     bool hasChainLock(int height, const uint256& hash) override
     {
@@ -1633,6 +1638,21 @@ public:
         LOCK(m_node.mempool->cs);
         return m_node.mempool->exists(txid);
     }
+    bool leavesMempoolAtEcdsaRetirement(const uint256& txid) override
+    {
+        if (!m_node.mempool) return false;
+        LOCK(m_node.mempool->cs);
+        return m_node.mempool->LeavesAtEcdsaRetirement(txid);
+    }
+    bool refusedForEcdsaRetirement(const CTransactionRef& tx) override
+    {
+        if (!m_node.mempool) return false;
+        LOCK(::cs_main);
+        // Without the fee limits, which come before the scripts.
+        const MempoolAcceptResult result{chainman().ProcessTransaction(tx, /*test_accept=*/true, /*bypass_limits=*/true)};
+        return result.m_result_type == MempoolAcceptResult::ResultType::INVALID &&
+               result.m_state.GetResult() == TxValidationResult::TX_RECENT_CONSENSUS_CHANGE;
+    }
     bool hasDescendantsInMempool(const uint256& txid) override
     {
         if (!m_node.mempool) return false;
@@ -1717,6 +1737,17 @@ public:
     bool isInitialBlockDownload() override
     {
         return chainman().IsInitialBlockDownload();
+    }
+    PQState pqState() override
+    {
+        LOCK(::cs_main);
+        const CBlockIndex* const tip{chainman().ActiveChain().Tip()};
+        const pqsig::RetirementState state{GetPQRetirementState(tip, chainman())};
+        return {.active = state.pq_active,
+                .retirement_scheduled = state.retirement_height.has_value(),
+                .ecdsa_retired = state.ecdsa_retired,
+                .height = tip ? tip->nHeight : -1,
+                .instantsend_cutoff = pqsig::IsInstantSendCutoffAtTip()};
     }
     bool shutdownRequested() override { return ShutdownRequested(); }
     void initMessage(const std::string& message) override { ::uiInterface.InitMessage(message); }
@@ -1856,10 +1887,11 @@ public:
         return TestBlockValidity(state, *Assert(m_node.chainlocks), *chainman().ActiveChainstate().Evo().evodb, chainman().GetParams(), chainman().ActiveChainstate(), block, tip, /*fCheckPOW=*/false, check_merkle_root);
     }
 
-    std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool) override
+    std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool, bool include_witness_txs) override
     {
         BlockAssembler::Options options;
         ApplyArgsManOptions(gArgs, options);
+        options.include_witness_txs = include_witness_txs;
 
         return BlockAssembler{chainman().ActiveChainstate(), m_node, use_mempool ? context()->mempool.get() : nullptr, options}.CreateNewBlock(script_pub_key);
     }

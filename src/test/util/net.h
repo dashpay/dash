@@ -107,6 +107,7 @@ constexpr NetPermissionFlags ALL_NET_PERMISSION_FLAGS[]{
     NetPermissionFlags::Mempool,
     NetPermissionFlags::Addr,
     NetPermissionFlags::Download,
+    NetPermissionFlags::QuorumWatch,
     NetPermissionFlags::Implicit,
     NetPermissionFlags::All,
 };

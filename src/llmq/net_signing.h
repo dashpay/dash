@@ -34,7 +34,7 @@ class CSigningManager;
 //! per-vector limits. A wire count above the cap (outer batch count or running
 //! inner total) throws std::ios_base::failure once detected, leaving the caller
 //! to log, ban, and rethrow uniformly.
-std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv);
+std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv, BLSScheme scheme = BLSScheme::Basic);
 
 class NetSigning final : public NetHandler, public CValidationInterface
 {

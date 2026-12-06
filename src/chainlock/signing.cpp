@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <instantsend/instantsend.h>
 #include <llmq/signing_shares.h>
+#include <llmq/utils.h>
 #include <masternode/sync.h>
 #include <msg_result.h>
 #include <node/blockstorage.h>
@@ -148,7 +149,7 @@ void ChainLockSigner::TrySignChainTip()
             }
 
             for (const auto& txid : *txids) {
-                if (!m_clhandler.IsTxSafeForMining(txid) && !m_isman.IsLocked(txid)) {
+                if (!m_clhandler.IsTxSafeForMining(txid) && !m_isman.SettlesForChainLock(txid)) {
                     LogPrint(BCLog::CHAINLOCKS,
                              "%s -- not signing block %s due to TX %s not being islocked and not old enough.\n",
                              __func__, pindexWalk->GetBlockHash().ToString(), txid.ToString());
@@ -174,7 +175,8 @@ void ChainLockSigner::TrySignChainTip()
         lastSignedMsgHash = msgHash;
     }
 
-    m_shareman.AsyncSignIfMember(Params().GetConsensus().llmqTypeChainLocks, requestId, msgHash);
+    // With the quorum type that locks this height, which changes when the quorums on BLS24-509 take over
+    m_shareman.AsyncSignIfMember(llmq::GetChainLockQuorumType(m_chainman, pindex, pindex->nHeight), requestId, msgHash);
 }
 
 void ChainLockSigner::BlockDisconnected(const std::shared_ptr<const CBlock>& block, const CBlockIndex* pindex)

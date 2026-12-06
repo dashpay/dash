@@ -9,6 +9,7 @@
 #include <coins.h>
 #include <chainparamsbase.h>
 #include <consensus/params.h>
+#include <dbwrapper.h>
 #include <logging.h>
 #include <node/blockstorage.h>
 #include <node/caches.h>
@@ -30,10 +31,12 @@
 #include <evo/mnhftx.h>
 #include <evo/specialtxman.h>
 #include <gsl/pointers.h>
+#include <pqmn/deployment.h>
 
 #include <atomic>
 #include <cassert>
 #include <limits>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -125,6 +128,16 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
 
     if (options.check_interrupt && options.check_interrupt()) return {ChainstateLoadStatus::INTERRUPTED, {}};
 
+    bool separate_witness_files;
+    try {
+        separate_witness_files = pblocktree->HasSeparateWitnessFiles();
+    } catch (const dbwrapper_error&) {
+        return {ChainstateLoadStatus::FAILURE, _("Error loading block database")};
+    }
+    if (separate_witness_files) {
+        return {ChainstateLoadStatus::FAILURE_INCOMPATIBLE_DB, _("This data directory was written by a test version that kept the witnesses of post-quantum spends in files of their own (wit?????.dat). Restart with -reindex: the blocks whose witnesses were kept apart are downloaded again. The wit?????.dat files can then be deleted.")};
+    }
+
     // LoadBlockIndex will load m_have_pruned if we've ever removed a
     // block file from disk.
     // Note that it also sets fReindex global based on the disk flag!
@@ -187,8 +200,13 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
     // At this point we're either in reindex or we've loaded a useful
     // block tree into BlockIndex()!
 
+    // (read before any block is replayed: a replayed block marks the EvoDB as this build's)
+    std::map<const Chainstate*, CDeterministicMNManager::PqmnDataDirMarks> pqmn_marks;
     for (Chainstate* chainstate : chainman.GetAll()) {
         LogPrintf("Initializing chainstate %s\n", chainstate->ToString());
+        if (chainman.GetConsensus().PqmnCanActivate()) {
+            pqmn_marks.emplace(chainstate, chainstate->Evo().dmnman->ReadPqmnDataDirMarks());
+        }
 
         chainstate->InitCoinsDB(
             /*cache_size_bytes=*/chainman.m_total_coinsdb_cache * init_cache_fraction,
@@ -235,6 +253,10 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
                 !chainstate->Evo().evodb->VerifyBestBlock(tip.GetBlockHash())) {
                 return {ChainstateLoadStatus::FAILURE, _("Snapshot chainstate Evo state does not match its coins. Reindex is required.")};
             }
+            if (bilingual_str error; !chainman.CheckBls24Decisions(*chainstate, error)) {
+                return {ChainstateLoadStatus::FAILURE, error};
+            }
+            if (chainstate == &chainman.ActiveChainstate()) chainman.NoteBls24SigningAtTip(&tip);
         }
     }
 
@@ -250,6 +272,12 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
         // Check if nVersion-first migration is needed and perform it
         if (evo.dmnman->IsMigrationRequired() && !evo.dmnman->MigrateLegacyDiffs(chainstate->m_chain.Tip())) {
             return {ChainstateLoadStatus::FAILURE, _("Failed to upgrade Evo database")};
+        }
+        if (chainman.GetConsensus().PqmnCanActivate()) {
+            const CBlockIndex* const tip{chainstate->m_chain.Tip()};
+            if (!pqmn_marks.at(chainstate).Usable(tip != nullptr && tip->pprev != nullptr && IsPqmnActiveAfter(tip->pprev, chainman))) {
+                return {ChainstateLoadStatus::FAILURE, _("The Evo database was made by an earlier build of the post-quantum branch: restart with -reindex")};
+            }
         }
     }
 

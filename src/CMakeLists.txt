@@ -39,6 +39,7 @@ if (ENABLE_IPC AND NOT WITH_EXTERNAL_LIBMULTIPROCESS)
   add_libmultiprocess(ipc/libmultiprocess)
 endif()
 add_subdirectory(util)
+add_subdirectory(pqmn)
 if(ENABLE_IPC)
   add_subdirectory(ipc)
 endif()
@@ -86,13 +87,15 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Stable, backwards-compatible consensus functionality.
 set(consensus_sources
   arith_uint256.cpp
-  bls/bls.cpp
-  bls/legacy.cpp
+  bls/bls24_enabled.cpp
   consensus/merkle.cpp
   consensus/tx_check.cpp
   hash.cpp
   primitives/block.cpp
   primitives/transaction.cpp
+  pqsig/mldsa65.cpp
+  pqsig/pqsig.cpp
+  pqsig/shrincs.cpp
   pubkey.cpp
   script/bitcoinconsensus.cpp
   script/interpreter.cpp
@@ -102,14 +105,30 @@ set(consensus_sources
   util/strencodings.cpp
   util/string.cpp
 )
+# The BLS objects are consensus code of the node, not of script verification: they are in the
+# internal library and not in the public dashconsensus, which therefore does not link BLS12-381
+# or BLS24-509. bls24_enabled.cpp, a flag with no BLS code, stays public: the transaction code
+# there asks it, and it reads false where nothing sets it.
+set(consensus_bls_sources
+  bls/bls.cpp
+  bls/legacy.cpp
+)
+# Block rules of the node, which script verification does not use
+set(consensus_block_sources
+  consensus/blocksize.cpp
+)
 # Internal-only; the installable library below is the public dashconsensus.
-add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL ${consensus_sources})
+add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL ${consensus_sources} ${consensus_bls_sources} ${consensus_block_sources})
 target_link_libraries(bitcoin_consensus
   PRIVATE
     core_interface
     bitcoin_crypto
+    bls24
     blst
     secp256k1
+    slhdsa_c
+    dash_mldsa44
+    dash_mldsa65
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
 )
 
@@ -135,8 +154,10 @@ if(BUILD_CONSENSUS_LIB)
   target_link_libraries(dashconsensus
     PRIVATE
       core_interface
-      blst
       secp256k1
+      slhdsa_c
+      dash_mldsa44
+      dash_mldsa65
   )
   # Releases built with Autotools installed libdashconsensus.so.0.0.0 with an
   # .so.0 soname (libtool's 0:0:0). Keep that, otherwise consumers linked
@@ -235,6 +256,9 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   outputtype.cpp
   policy/feerate.cpp
   policy/policy.cpp
+  pqmn/bls24_seam.cpp
+  pqmn/keys.cpp
+  pqsig/pqscript.cpp
   protocol.cpp
   psbt.cpp
   rpc/external_signer.cpp
@@ -256,6 +280,8 @@ target_link_libraries(bitcoin_common
     bitcoin_consensus
     bitcoin_util
     univalue
+    bls24
+    dash_pqmn
     blst
     secp256k1
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
@@ -281,6 +307,7 @@ if(ENABLE_WALLET)
       bitcoin_common
       bitcoin_util
       univalue
+      bls24
       blst
       Boost::headers
     )
@@ -362,7 +389,9 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   kernel/cs_main.cpp
   kernel/disconnected_transactions.cpp
   kernel/mempool_removal_reason.cpp
+  instantsend/collateral_rule.cpp
   instantsend/db.cpp
+  instantsend/epochs.cpp
   instantsend/instantsend.cpp
   instantsend/lock.cpp
   instantsend/net_instantsend.cpp
@@ -431,6 +460,8 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   policy/packages.cpp
   policy/settings.cpp
   pow.cpp
+  pqsig/lockrule.cpp
+  pqsig/retirement.cpp
   rest.cpp
   rpc/blockchain.cpp
   rpc/coinjoin.cpp
@@ -444,6 +475,7 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   rpc/net.cpp
   rpc/node.cpp
   rpc/output_script.cpp
+  rpc/pq.cpp
   rpc/quorums.cpp
   rpc/rawtransaction.cpp
   rpc/server.cpp
@@ -471,7 +503,9 @@ target_link_libraries(bitcoin_node
     core_interface
     bitcoin_common
     bitcoin_util
+    dash_pqmn
     $<TARGET_NAME_IF_EXISTS:bitcoin_zmq>
+    bls24
     blst
     leveldb
     minisketch
@@ -494,6 +528,7 @@ if(BUILD_DAEMON)
   target_link_libraries(bitcoind
     core_interface
     bitcoin_node
+    bls24
     blst
     $<TARGET_NAME_IF_EXISTS:bitcoin_wallet>
   )
@@ -509,6 +544,7 @@ if(ENABLE_IPC)
     core_interface
     bitcoin_node
     bitcoin_ipc
+    bls24
     blst
     $<TARGET_NAME_IF_EXISTS:bitcoin_wallet>
   )

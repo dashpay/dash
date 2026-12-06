@@ -7,13 +7,20 @@
 
 #include <primitives/block.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <limits>
 
 class CTxMemPool;
 class BlockValidationState;
 namespace Consensus {
 struct Params;
 };
+
+/** Whether a block of this many transactions can be relayed as a compact block: BIP 152 indexes a
+ *  block's transactions with 16 bits. */
+constexpr bool FitsCompactBlock(size_t tx_count) { return tx_count <= std::numeric_limits<uint16_t>::max(); }
 
 // Transaction compression schemes for compact block relay can be introduced by writing
 // an actual formatter here.
@@ -65,7 +72,7 @@ public:
 
     SERIALIZE_METHODS(BlockTransactions, obj)
     {
-        READWRITE(obj.blockhash, TX_NO_WITNESS(Using<VectorFormatter<TransactionCompression>>(obj.txn)));
+        READWRITE(obj.blockhash, TX_WITH_WITNESS(Using<VectorFormatter<TransactionCompression>>(obj.txn)));
     }
 };
 
@@ -76,7 +83,7 @@ struct PrefilledTransaction {
     uint16_t index;
     CTransactionRef tx;
 
-    SERIALIZE_METHODS(PrefilledTransaction, obj) { READWRITE(COMPACTSIZE(obj.index), TX_NO_WITNESS(Using<TransactionCompression>(obj.tx))); }
+    SERIALIZE_METHODS(PrefilledTransaction, obj) { READWRITE(COMPACTSIZE(obj.index), TX_WITH_WITNESS(Using<TransactionCompression>(obj.tx))); }
 };
 
 typedef enum ReadStatus_t

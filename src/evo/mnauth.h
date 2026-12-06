@@ -7,6 +7,8 @@
 
 #include <bls/bls.h>
 #include <msg_result.h>
+#include <evo/types.h>
+#include <pqmn/keys.h>
 
 #include <protocol.h>
 #include <serialize.h>
@@ -19,6 +21,7 @@ class CBlockIndex;
 class CConnman;
 class DataStream;
 class CDeterministicMNList;
+class CDeterministicMNManager;
 class CDeterministicMNListDiff;
 class CMasternodeMetaMan;
 class CMasternodeSync;
@@ -49,12 +52,27 @@ public:
     uint256 proRegTxHash;
     CBLSSignature sig;
 
+    //! The signature of the node's operator key on BLS24-509 over the same challenge, if it was
+    //! given one. A masternode that has registered such a key is known by it alone; which of the
+    //! two signatures counts is for the receiver to say, by the masternode list at its own tip,
+    //! so that the two ends need not agree on whether the registration is mined yet.
+    CBLSSignature sigBls24;
+
     SERIALIZE_METHODS(CMNAuth, obj)
     {
         READWRITE(obj.proRegTxHash, obj.sig);
+        bool has_bls24{obj.sigBls24.IsValid()};
+        // The lattice signature of the operator may follow (CMNAuth::ProcessMessage reads it)
+        if constexpr (decltype(ser_action)::ForRead()) has_bls24 = BLSTailIsBls24(s, pqmn::SigSerSizes(pqmn::Role::OPERATOR));
+        if (has_bls24) {
+            READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sigBls24), BLSScheme::Bls24));
+        }
     }
 
-    static void PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman);
+    //! key_rules: of the block after the sender's tip. Its signature of its key on BLS24-509 is sent once pqai2 is
+    //! active, which a node without the curve, or before it, would read as the start of the lattice signature.
+    static void PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman,
+                           OperatorKeyRules key_rules);
 
     /**
      * @pre CMasternodeMetaMan's database must be successfully loaded before
@@ -62,8 +80,18 @@ public:
      */
     [[nodiscard]] static MessageProcessingResult ProcessMessage(CNode& peer, ServiceFlags node_services, CConnman& connman, CMasternodeMetaMan& mn_metaman,
                                                                 const CActiveMasternodeManager* const mn_activeman, const CMasternodeSync& mn_sync,
-                                                                const CDeterministicMNList& tip_mn_list, std::string_view msg_type, DataStream& vRecv);
+                                                                const CDeterministicMNList& tip_mn_list, OperatorKeyRules key_rules, std::string_view msg_type,
+                                                                DataStream& vRecv, CDeterministicMNManager* pq_keys = nullptr);
     static void NotifyMasternodeListChanged(bool undo, const CDeterministicMNList& oldMNList, const CDeterministicMNListDiff& diff, CConnman& connman);
+
+    /** A verified masternode peer that authenticated with its BLS key alone, while the entry of
+     *  its masternode names an operator lattice key (it authenticated before the key was mined,
+     *  or in the blocks after it in which the BLS key is still enough), is dropped at a time
+     *  chosen at random within those blocks' worth of seconds, so that the connections of a
+     *  network whose masternodes register their keys together do not all close at once. The
+     *  masternode connects anew and authenticates with both keys; whoever had its identity by
+     *  the BLS key alone does not get it back once the key is asked for. Called periodically. */
+    static void DropBlsOnlyPeers(CConnman& connman, const CDeterministicMNList& tip_mn_list);
 };
 
 

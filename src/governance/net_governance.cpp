@@ -4,6 +4,7 @@
 
 #include <governance/net_governance.h>
 
+#include <bls/bls24_enabled.h>
 #include <chainparams.h>
 #include <common/bloom.h>
 #include <evo/deterministicmns.h>
@@ -168,7 +169,14 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
     else if (msg_type == NetMsgType::MNGOVERNANCEOBJECT) {
         // MAKE SURE WE HAVE A VALID REFERENCE TO THE TIP BEFORE CONTINUING
         CGovernanceObject govobj;
-        vRecv >> GOVERNANCE_NETWORK(govobj);
+        // A signature of both operator keys is read on a chain that can have lattice keys, and is
+        // the malformed object it always was on one that cannot
+        vRecv >> (m_gov_manager.CanHaveLatticeSignatures() ? GOVERNANCE_NETWORK_LATTICE : GOVERNANCE_NETWORK)(govobj);
+        if (govobj.GetSignatureSize() > Governance::Object::MAX_SIGNATURE_SIZE && !m_gov_manager.AcceptsLatticeSignatures()) {
+            // Ahead of its time: nodes do not agree to the block about when the deployment is
+            // active, and the peer may be one block further
+            return;
+        }
 
         uint256 nHash = govobj.GetHash();
 
@@ -187,11 +195,27 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
             return;
         }
 
+        // An object that a masternode signed with a key on BLS24-509 (a trigger) costs a verification of that
+        // curve to refuse, fifteen times one of BLS12-381, and the score lets a peer send five
+        const size_t object_sig_size{govobj.Object().vchSig.size()};
+        const bool bls24_object{bls24::Enabled() &&
+                                (object_sig_size == CGovernanceVote::BLS24_SIG_SIZE ||
+                                 object_sig_size == CGovernanceVote::LATTICE_BLS24_OPERATOR_SIG_SIZE) &&
+                                m_gov_manager.IsBls24Active()};
+        if (bls24_object && m_peer_manager->PeerDiscreditedBls24(peer.GetId())) {
+            // One such object of this peer was refused; the others are learnt from another
+            return;
+        }
+
         if (WITH_LOCK(::cs_main, return m_gov_manager.ProcessObject(peer.GetLogString(), nHash, govobj))) {
             WITH_LOCK(::cs_main, m_peer_manager->PeerForgetObjectRequest(CInv{MSG_GOVERNANCE_OBJECT, nHash}));
         } else {
-            // apply node's ban score
-            m_peer_manager->PeerMisbehaving(peer.GetId(), 20);
+            // apply node's ban score, except where the object was refused only because its masternode has no key
+            // that signs for its operator: its sender may be a block behind
+            if (!govobj.HasNoOperatorKey()) m_peer_manager->PeerMisbehaving(peer.GetId(), 20);
+            // Only where a verification on the curve was paid for: an object that is refused for anything else
+            // (a masternode this node does not know yet, a rate, its data) says nothing that the next one would cost
+            if (bls24_object && govobj.SignatureRefused()) m_peer_manager->PeerDiscreditBls24(peer.GetId());
         }
     }
 
@@ -202,8 +226,21 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
         // in CGovernanceVote scores the peer instead of falling through to
         // the outer log-only handler.
         try {
-            vRecv >> GOVERNANCE_NETWORK(vote);
+            vRecv >> (m_gov_manager.CanHaveLatticeSignatures() ? GOVERNANCE_NETWORK_LATTICE : GOVERNANCE_NETWORK)(vote);
         } catch (const std::ios_base::failure&) {
+            m_peer_manager->PeerMisbehaving(peer.GetId(), 100, "malformed governance vote");
+            return;
+        }
+        if (vote.GetSignatureSize() > CGovernanceVote::BLS_SIG_SIZE && !m_gov_manager.AcceptsLatticeSignatures()) {
+            // Ahead of its time on a chain that will have lattice keys: nodes do not agree to
+            // the block about when that is, and the peer may be one block further
+            return;
+        }
+        if ((vote.GetSignatureSize() == CGovernanceVote::BLS24_SIG_SIZE ||
+             vote.GetSignatureSize() == CGovernanceVote::LATTICE_BLS24_OPERATOR_SIG_SIZE) &&
+            !m_gov_manager.IsBls24Active()) {
+            // A signature of this size is one of an operator key on BLS24-509. Until the deployment is active it is
+            // the malformed vote it is without the curve.
             m_peer_manager->PeerMisbehaving(peer.GetId(), 100, "malformed governance vote");
             return;
         }
@@ -234,6 +271,12 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
             return;
         }
 
+        const bool bls24_vote{vote.GetSignatureSize() == CGovernanceVote::BLS24_SIG_SIZE};
+        if (bls24_vote && m_peer_manager->PeerDiscreditedBls24(peer.GetId())) {
+            // One vote with an invalid signature on BLS24-509 was checked for this peer; the others are learnt from another
+            return;
+        }
+
         CGovernanceException exception;
         uint256 hashToRequest;
         if (m_gov_manager.ProcessVote(vote, exception, hashToRequest)) {
@@ -261,6 +304,15 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
             }
             if ((exception.GetNodePenalty() != 0) && m_node_sync.IsSynced()) {
                 m_peer_manager->PeerMisbehaving(peer.GetId(), exception.GetNodePenalty());
+                // Only where the signature was verified and refused: a vote of a masternode that this node does
+                // not know yet, or with a signal it does not take, cost no verification, and an honest peer relays one
+                const auto voter{tip_mn_list.GetMNByCollateral(vote.GetMasternodeOutpoint())};
+                const CBLSPublicKey* const operator_key{
+                    voter != nullptr ? voter->pdmnState->OperatorSigningKey(m_gov_manager.OperatorKeyRulesAtTip()) : nullptr};
+                if (bls24_vote && operator_key != nullptr &&
+                    vote.GetMemoisedVerdict(*operator_key) == std::optional<bool>{false}) {
+                    m_peer_manager->PeerDiscreditBls24(peer.GetId());
+                }
             }
         }
     }

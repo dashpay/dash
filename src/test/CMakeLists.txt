@@ -8,6 +8,7 @@ add_executable(test_bitcoin
   main.cpp
   $<TARGET_OBJECTS:bitcoin_consensus>
   addrman_tests.cpp
+  addressindex_tests.cpp
   allocator_tests.cpp
   amount_tests.cpp
   argsman_tests.cpp
@@ -26,9 +27,13 @@ add_executable(test_bitcoin
   blockfilter_index_tests.cpp
   blockfilter_tests.cpp
   blockmanager_tests.cpp
+  blocksize_chain_tests.cpp
+  blocksize_tests.cpp
   bloom_tests.cpp
   bls_reference_tests.cpp
   bls_tests.cpp
+  bls24_llmq_tests.cpp
+  bls24_tests.cpp
   bswap_tests.cpp
   cachemap_tests.cpp
   cachemultimap_tests.cpp
@@ -79,6 +84,7 @@ add_executable(test_bitcoin
   httpserver_tests.cpp
   i2p_tests.cpp
   index_migration_tests.cpp
+  instantsend_epochs_tests.cpp
   interfaces_tests.cpp
   key_io_tests.cpp
   key_tests.cpp
@@ -113,6 +119,12 @@ add_executable(test_bitcoin
   policyestimator_tests.cpp
   pool_tests.cpp
   pow_tests.cpp
+  pqmn_mldsa_tests.cpp
+  pqmn_keys_tests.cpp
+  pq_script_tests.cpp
+  pqsig_shrincs_tests.cpp
+  pqsig_mldsa_tests.cpp
+  pqsig_slhdsa_tests.cpp
   prevector_tests.cpp
   raii_event_tests.cpp
   quorum_proofs_tests.cpp
@@ -165,6 +177,7 @@ add_executable(test_bitcoin
   validation_tests.cpp
   validationinterface_tests.cpp
   versionbits_tests.cpp
+  witness_tests.cpp
   xoroshiro128plusplus_tests.cpp
 )
 set_target_properties(test_bitcoin PROPERTIES OUTPUT_NAME test_dash)
@@ -182,11 +195,30 @@ target_json_data_sources(test_bitcoin
 )
 target_json_data_sources(test_bitcoin
   data/bip39_vectors.json
+  data/blocksize_vectors.json
+  data/pqattest_mldsa65_acvp.json
+  data/pqmn_mldsa44_acvp.json
+  data/pqmn_mldsa87_acvp.json
   data/proposals_invalid.json
+  data/pqsig_shrincs.json
+  data/pqsig_mldsa44_acvp.json
+  data/pqsig_mldsa65_acvp.json
+  data/pqsig_slhdsa_acvp.json
   data/proposals_valid.json
   data/trivially_invalid.json
   data/trivially_valid.json
 )
+# The vectors of BLS24-509 come with the library. They are embedded as
+# <test/data/bls24_vectors.json.h>, as a file of this directory would be.
+set(bls24_vectors_json ${PROJECT_SOURCE_DIR}/src/bls24/vectors/bls24_vectors.json)
+set(bls24_vectors_header ${CMAKE_CURRENT_BINARY_DIR}/data/bls24_vectors.json.h)
+add_custom_command(
+  OUTPUT ${bls24_vectors_header}
+  COMMAND ${CMAKE_COMMAND} -DJSON_SOURCE_PATH=${bls24_vectors_json} -DHEADER_PATH=${bls24_vectors_header} -P ${PROJECT_SOURCE_DIR}/cmake/script/GenerateHeaderFromJson.cmake
+  DEPENDS ${bls24_vectors_json} ${PROJECT_SOURCE_DIR}/cmake/script/GenerateHeaderFromJson.cmake
+  VERBATIM
+)
+target_sources(test_bitcoin PRIVATE ${bls24_vectors_header})
 target_raw_data_sources(test_bitcoin NAMESPACE test::data
   data/asmap.raw
   data/bls_reference_vectors.txt
@@ -197,10 +229,12 @@ target_link_libraries(test_bitcoin
   test_util
   bitcoin_cli
   bitcoin_node
+  bls24
   blst
   leveldb
   minisketch
   secp256k1
+  slhdsa_c
   Boost::headers
   libevent::extra
   $<TARGET_NAME_IF_EXISTS:PkgConfig::dash_sdk_cxx>
@@ -214,6 +248,7 @@ if(ENABLE_IPC)
   target_link_libraries(bitcoin_ipc_test
     PRIVATE
       core_interface
+      bls24
       blst
       univalue
       Boost::headers

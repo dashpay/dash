@@ -9,6 +9,8 @@
 #include <governance/governance.h>
 #include <governance/superblock.h>
 #include <masternode/sync.h>
+#include <pqsig/retirement.h>
+#include <pqmn/keys.h>
 
 #include <chainparams.h>
 #include <logging.h>
@@ -65,7 +67,9 @@ std::optional<const CSuperblock> GovernanceSigner::CreateSuperblockCandidate(int
         UniValue jproposal = proposal->GetJSONObject();
 
         CTxDestination dest = DecodeDestination(jproposal["payment_address"].getValStr());
-        if (!IsValidDestination(dest)) continue;
+        if (!IsPayableAddressDestination(dest)) continue;
+        // An output of this kind can be spent by anyone until post-quantum outputs are active
+        if (std::holds_alternative<PQMerkleRoot>(dest) && !pqsig::AreOutputsActiveAtTip()) continue;
 
         CAmount nAmount{};
         try {
@@ -160,7 +164,14 @@ std::optional<const CGovernanceObject> GovernanceSigner::CreateGovernanceTrigger
         return std::nullopt;
     }
     gov_sb.SetMasternodeOutpoint(m_mn_activeman.GetOutPoint());
-    gov_sb.SetSignature(m_mn_activeman.SignBasic(gov_sb.GetSignatureHash()));
+    {
+        const uint256 sig_hash{gov_sb.GetSignatureHash()};
+        std::vector<uint8_t> sig{m_mn_activeman.SignBasic(sig_hash, m_chainman.OperatorKeyRulesAtTip())};
+        const auto lattice_sig{m_mn_activeman.SignPq(
+            pqmn::GovernanceObjectMessage(pqmn::ChainId(Params().GetConsensus()), m_mn_activeman.GetProTxHash(), sig_hash))};
+        sig.insert(sig.end(), lattice_sig.begin(), lattice_sig.end());
+        gov_sb.SetSignature(sig);
+    }
 
     if (std::string strError;
         !gov_sb.IsValidLocally(m_dmnman.GetListAtChainTip(), m_chainman, m_govman.GetCollateralSource(), strError, true)) {
@@ -291,7 +302,14 @@ bool GovernanceSigner::VoteFundingTrigger(const uint256& nHash, const vote_outco
 {
     CGovernanceVote vote(m_mn_activeman.GetOutPoint(), nHash, VOTE_SIGNAL_FUNDING, outcome);
     vote.SetTime(NodeClock::now());
-    vote.SetSignature(m_mn_activeman.SignBasic(vote.GetSignatureHash()));
+    {
+        const uint256 sig_hash{vote.GetSignatureHash()};
+        std::vector<uint8_t> sig{m_mn_activeman.SignBasic(sig_hash, m_chainman.OperatorKeyRulesAtTip())};
+        const auto lattice_sig{m_mn_activeman.SignPq(pqmn::VoteMessage(pqmn::ChainId(Params().GetConsensus()), pqmn::Role::OPERATOR,
+                                                                       m_mn_activeman.GetProTxHash(), sig_hash))};
+        sig.insert(sig.end(), lattice_sig.begin(), lattice_sig.end());
+        vote.SetSignature(sig);
+    }
 
     CGovernanceException exception;
     if (!m_govman.ProcessVoteAndRelay(vote, exception)) {
@@ -318,6 +336,8 @@ void GovernanceSigner::UpdatedBlockTip(const CBlockIndex* pindex)
     if (votedFundingYesTrigger.has_value() && pindex->nHeight >= votedFundingYesTrigger->superblock_height) {
         ResetVotedFundingTrigger();
     }
+    // A masternode without a key that signs for its operator makes no trigger and casts no vote: none would be taken
+    if (!m_mn_activeman.SignsForOperator(m_chainman.OperatorKeyRulesAtTip())) return;
     const auto sb_opt = CreateSuperblockCandidate(pindex->nHeight);
     const auto trigger_opt = CreateGovernanceTrigger(sb_opt);
     VoteGovernanceTriggers(trigger_opt, sb_opt ? std::make_optional(sb_opt->GetBlockHeight()) : std::nullopt,

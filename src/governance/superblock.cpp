@@ -180,7 +180,7 @@ void CSuperblock::ParsePaymentSchedule(const std::string& strPaymentAddresses, c
 
     for (int i = 0; i < static_cast<int>(vecPaymentAddresses.size()); i++) {
         CTxDestination dest = DecodeDestination(vecPaymentAddresses[i]);
-        if (!IsValidDestination(dest)) {
+        if (!IsPayableAddressDestination(dest)) {
             std::string msg{strprintf("CSuperblock::%s -- Invalid Dash Address: %s", __func__, vecPaymentAddresses[i])};
             LogPrintf("%s\n", msg);
             throw std::runtime_error(msg);

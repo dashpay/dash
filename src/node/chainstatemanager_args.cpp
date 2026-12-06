@@ -43,6 +43,15 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& args, Chains
 
     if (auto value{args.GetIntArg("-maxtipage")}) opts.max_tip_age = std::chrono::seconds{*value};
 
+    if (auto value{args.GetArg("-bls24testfault")}) {
+        if (opts.chainparams.GetChainType() != ChainType::REGTEST) {
+            return Untranslated("-bls24testfault is for regression tests only");
+        }
+        if (*value != "write" && *value != "lost" && *value != "unreadable") {
+            return strprintf(Untranslated("Invalid value (%s) for -bls24testfault"), *value);
+        }
+        opts.bls24_test_fault = *value;
+    }
     opts.masternode = args.IsArgSet("-masternodeblsprivkey") || args.GetBoolArg("-watchquorums", llmq::DEFAULT_WATCH_QUORUMS);
 
     ReadDatabaseArgs(args, opts.block_tree_db);

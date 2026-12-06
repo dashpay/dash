@@ -181,6 +181,9 @@ CTxDestination ConsumeTxDestination(FuzzedDataProvider& fuzzed_data_provider) no
         },
         [&] {
             tx_destination = ScriptHash{ConsumeUInt160(fuzzed_data_provider)};
+        },
+        [&] {
+            tx_destination = PQMerkleRoot{ConsumeUInt256(fuzzed_data_provider)};
         })};
     Assert(call_size == std::variant_size_v<CTxDestination>);
     return tx_destination;

@@ -17,12 +17,18 @@
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <node/blockstorage.h>
+#include <streams.h>
 #include <util/time.h>
 
+#include <algorithm>
 
-bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_active, TxValidationState& state)
+bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_active, bool is_adaptive_blocksize_active,
+               TxValidationState& state, bool is_bls24_active)
 {
-    if (cbTx.nVersion == CCbTx::Version::INVALID || cbTx.nVersion >= CCbTx::Version::UNKNOWN) {
+    // Version 5 exists where pqai can activate, version 6 where there are quorums on BLS24-509
+    if (cbTx.nVersion == CCbTx::Version::INVALID || cbTx.nVersion >= CCbTx::Version::UNKNOWN ||
+        (cbTx.nVersion == CCbTx::Version::BLOCK_SIZE_STATE && !CCbTx::BlockSizeFieldsExist()) ||
+        (cbTx.nVersion == CCbTx::Version::CLSIG_SCHEME && !bls24::Enabled())) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
     }
 
@@ -41,12 +47,33 @@ bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_act
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
         }
 
-        // The asset unlock commitment extends the version 3 fields, so it is only required once
-        // both forks are active (tests may activate v24 on a chain where v20 never activates).
-        const bool requires_unlock_root{is_v24_active && isV20};
-        if ((requires_unlock_root && cbTx.nVersion < CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) ||
-            (!requires_unlock_root && cbTx.nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS)) {
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
+        // From the activation of pqai2 a coinbase names the scheme of its ChainLock,
+        // so that it can carry one of BLS24-509 once those are signed. The version that does has the
+        // asset unlock commitment too, whether or not v24 is active: without v24 no block has an
+        // unlock the commitment is over, and it is null.
+        const bool requires_scheme{is_bls24_active && isV20};
+        if (requires_scheme) {
+            if (cbTx.nVersion != CCbTx::Version::CLSIG_SCHEME) {
+                return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
+            }
+        } else {
+            // The asset unlock commitment extends the version 3 fields, so it is only required once
+            // both forks are active (tests may activate v24 on a chain where v20 never activates).
+            const bool requires_unlock_root{is_v24_active && isV20};
+            if ((requires_unlock_root && cbTx.nVersion < CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) ||
+                (!requires_unlock_root && cbTx.nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) ||
+                cbTx.nVersion >= CCbTx::Version::CLSIG_SCHEME) {
+                return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
+            }
+            if (is_adaptive_blocksize_active != (cbTx.nVersion >= CCbTx::Version::BLOCK_SIZE_STATE)) {
+                return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
+            }
+        }
+        // Version 6 holds a block-size state where the adaptive rules are in force (CheckBlockSize)
+        // and zeros elsewhere
+        if (requires_scheme && !is_adaptive_blocksize_active &&
+            (cbTx.blockSizeControl != 0 || cbTx.blockSizeBuffer != 0 || cbTx.blockSizeCounted != 0)) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-blocksize-state");
         }
     }
 
@@ -54,9 +81,14 @@ bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_act
     // the bytes are not a basic point, which is what the eager parser did with bytes encoded
     // in the opposite scheme; bytes that decode in neither scheme made it throw, so they
     // are rejected here.
-    if (cbTx.nVersion >= CCbTx::Version::CLSIG_AND_BALANCE) {
+    if (cbTx.bestCLSignature.NativeScheme() == BLSScheme::Bls24) {
+        // A proof of BLS24-509 is the encoding of a point of the group or the payload is invalid
+        if (!cbTx.bestCLSignature.Get().IsValid()) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-payload");
+        }
+    } else if (cbTx.nVersion >= CCbTx::Version::CLSIG_AND_BALANCE) {
         DataStream ss{};
-        ss << cbTx.bestCLSignature;
+        ss << BLSEncoded(cbTx.bestCLSignature, BLSScheme::Basic);
         if (!cbTx.bestCLSignature.Get().IsValid()) {
             try {
                 CBLSSignature sig;
@@ -170,6 +202,15 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
     return true;
 }
 
+uint64_t CalcBlockSizeCounted(const CBlock& block)
+{
+    uint64_t counted{0};
+    for (size_t i{1}; i < block.vtx.size(); ++i) {
+        counted += GetTransactionVirtualSize(*block.vtx[i]);
+    }
+    return counted;
+}
+
 uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block)
 {
     // Instance hashes cover the quorum signing info that the txids of these transactions - and
@@ -188,9 +229,14 @@ uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block)
 
 std::string CCbTx::ToString() const
 {
-    return strprintf("CCbTx(nVersion=%d, nHeight=%d, merkleRootMNList=%s, merkleRootQuorums=%s, bestCLHeightDiff=%d, bestCLSig=%s, creditPoolBalance=%d.%08d, merkleRootAssetUnlocks=%s)",
+    std::string str{strprintf("CCbTx(nVersion=%d, nHeight=%d, merkleRootMNList=%s, merkleRootQuorums=%s, bestCLHeightDiff=%d, bestCLSig=%s, creditPoolBalance=%d.%08d, merkleRootAssetUnlocks=%s",
         static_cast<uint16_t>(nVersion), nHeight, merkleRootMNList.ToString(), merkleRootQuorums.ToString(), bestCLHeightDiff, bestCLSignature.ToString(),
-        creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString());
+        creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString())};
+    if (nVersion >= Version::BLOCK_SIZE_STATE && BlockSizeFieldsExist()) {
+        str += strprintf(", blockSizeControl=%d, blockSizeBuffer=%d, blockSizeCounted=%d", blockSizeControl,
+                         blockSizeBuffer, blockSizeCounted);
+    }
+    return str + ")";
 }
 
 std::optional<CCbTx> DecodeCbTxPayload(const CTransaction& tx)

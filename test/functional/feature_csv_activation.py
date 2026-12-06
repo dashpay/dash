@@ -102,6 +102,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
             '-peertimeout=999999',  # bump because mocktime might cause a disconnect otherwise
             f'-testactivationheight=csv@{CSV_ACTIVATION_HEIGHT}',
             '-par=1',  # Use only one script thread to get the exact reject reason for testing
+            '-allowcreatepubkeyoutputs=1',  # spends are built on P2PK outputs created through sendrawtransaction
             '-dip3params=2000:2000',
             '-testactivationheight=v20@2000',
             '-testactivationheight=mn_rr@2000',

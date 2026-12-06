@@ -16,7 +16,8 @@ enum class MemPoolRemovalReason {
     REORG,       //!< Removed for reorganization
     BLOCK,       //!< Removed for block
     CONFLICT,    //!< Removed for conflict with in-block transaction
-    MANUAL       //!< Removed manually
+    MANUAL,      //!< Removed manually
+    PQ_RULES     //!< No longer valid under the post-quantum rules of the next block
 };
 
 std::string RemovalReasonToString(const MemPoolRemovalReason& r) noexcept;

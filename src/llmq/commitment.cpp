@@ -32,7 +32,7 @@ CFinalCommitment::CFinalCommitment(const Consensus::LLMQParams& params, const ui
 
 bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_params,
                                             CCheckQueueControl<utils::BlsCheck>* queue_control,
-                                            const BLSScheme scheme) const
+                                            const BLSScheme block_scheme) const
 {
     const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
@@ -41,6 +41,9 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
         return false;
     }
     const auto& llmq_params = llmq_params_opt.value();
+    // A quorum on BLS24-509 has one scheme, whatever the block's scheme of BLS12-381 is. Its members
+    // sign with their operator keys of that curve.
+    const BLSScheme scheme{llmq_params.bls24 ? BLSScheme::Bls24 : block_scheme};
 
     // Reachable directly from CQuorumBlockProcessor::ProcessBlock(), not only via Verify(), so
     // repeat its parentless-base check here.
@@ -65,9 +68,23 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
         LogPrint(BCLog::LLMQ, "CFinalCommitment::%s members[%s] quorumPublicKey[%s] commitmentHash[%s]\n", __func__,
                  ss3.str(), quorumPublicKey.ToString(), commitmentHash.ToString());
     }
+    std::string qsig_id_string{strprintf("CFinalCommitment -- q[%s] invalid quorum signature", quorumHash.ToString())};
+    if (queue_control) {
+        std::vector<utils::BlsCheck> vChecks;
+        std::vector<CBLSPublicKey> public_keys;
+        public_keys.push_back(quorumPublicKey);
+        vChecks.emplace_back(quorumSig, public_keys, commitmentHash, qsig_id_string, scheme);
+        queue_control->Add(std::move(vChecks));
+    } else {
+        // The quorum's signature, then the members'
+        if (!quorumSig.VerifyInsecure(quorumPublicKey, commitmentHash, scheme)) {
+            LogPrint(BCLog::LLMQ, "%s\n", qsig_id_string);
+            return false;
+        }
+    }
     if (llmq_params.is_single_member()) {
         LogPrintf("pubkey operator: %s\n", members[0]->pdmnState->OperatorKey().ToString());
-        if (!membersSig.VerifyInsecure(members[0]->pdmnState->pubKeyOperator.Get(), commitmentHash, scheme)) {
+        if (!membersSig.VerifyInsecure(members[0]->pdmnState->QuorumOperatorKey(llmq_params.bls24), commitmentHash, scheme)) {
             LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] invalid member signature\n", quorumHash.ToString());
             return false;
         }
@@ -77,7 +94,7 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
             if (!signers[i]) {
                 continue;
             }
-            memberPubKeys.emplace_back(members[i]->pdmnState->pubKeyOperator.Get());
+            memberPubKeys.emplace_back(members[i]->pdmnState->QuorumOperatorKey(llmq_params.bls24));
         }
         std::string members_id_string{
             strprintf("CFinalCommitment -- q[%s] invalid aggregated members signature", quorumHash.ToString())};
@@ -86,23 +103,10 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
             vChecks.emplace_back(membersSig, memberPubKeys, commitmentHash, members_id_string, scheme);
             queue_control->Add(std::move(vChecks));
         } else {
-            if (!membersSig.VerifySecureAggregated(memberPubKeys, commitmentHash, scheme)) {
+            if (!utils::VerifyMembersSig(membersSig, memberPubKeys, commitmentHash, scheme)) {
                 LogPrint(BCLog::LLMQ, "%s\n", members_id_string);
                 return false;
             }
-        }
-    }
-    std::string qsig_id_string{strprintf("CFinalCommitment -- q[%s] invalid quorum signature", quorumHash.ToString())};
-    if (queue_control) {
-        std::vector<utils::BlsCheck> vChecks;
-        std::vector<CBLSPublicKey> public_keys;
-        public_keys.push_back(quorumPublicKey);
-        vChecks.emplace_back(quorumSig, public_keys, commitmentHash, qsig_id_string, scheme);
-        queue_control->Add(std::move(vChecks));
-    } else {
-        if (!quorumSig.VerifyInsecure(quorumPublicKey, commitmentHash, scheme)) {
-            LogPrint(BCLog::LLMQ, "%s\n", qsig_id_string);
-            return false;
         }
     }
     return true;
@@ -127,7 +131,7 @@ bool CFinalCommitment::Verify(const llmq::UtilParameters& util_params, const std
     }
 
     const uint16_t expected_nversion{
-        CFinalCommitment::GetVersion(IsQuorumRotationEnabled(llmq_params, util_params.m_base_index),
+        CFinalCommitment::GetVersion(llmq_params, IsQuorumRotationEnabled(llmq_params, util_params.m_base_index),
                                      DeploymentActiveAfter(util_params.m_base_index, util_params.m_chainman.GetConsensus(),
                                                            Consensus::DEPLOYMENT_V19))};
     if (nVersion == 0 || nVersion != expected_nversion) {
@@ -264,6 +268,23 @@ bool CheckLLMQCommitment(const llmq::UtilParameters& util_params, const CFinalCo
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- h[%d] invalid qcTx.nHeight[%d]\n", util_params.m_base_index->nHeight,
                  qcTx.nHeight);
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-qc-height");
+    }
+
+    // Quorum types come and go with pqai2. From its activation a type that is not enabled at a block has
+    // no place in it, a null commitment included; a type on BLS24-509 has none before either, and a commitment of one
+    // is of a version of its curve. Otherwise a block with a null commitment of a type that is not enabled stays as
+    // valid as it has been, at any version
+    const auto& consensus{util_params.m_chainman.GetConsensus()};
+    if (DeploymentEnabled(consensus, Consensus::DEPLOYMENT_PQAI2)) {
+        const bool active{
+            DeploymentActiveAfter(util_params.m_base_index, util_params.m_chainman, Consensus::DEPLOYMENT_PQAI2)};
+        if ((active || llmq_params_opt->bls24) &&
+            !util_params.m_chainman.IsQuorumTypeEnabled(qcTx.commitment.llmqType, util_params.m_base_index)) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-qc-type-not-enabled");
+        }
+        if (qcTx.commitment.IsBls24Version() != llmq_params_opt->bls24) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-qc-version");
+        }
     }
 
     const CBlockIndex* pQuorumBaseBlockIndex =

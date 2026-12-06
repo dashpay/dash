@@ -118,6 +118,31 @@ static CBlock FindDevNetGenesisBlock(const CBlock &prevBlock, const std::string&
     assert(false);
 }
 
+static Consensus::AdaptiveBlockSizeParams ApplyAdaptiveBlockSizeOptions(Consensus::AdaptiveBlockSizeParams params,
+                                                                        const CChainParams::AdaptiveBlockSizeOptions& opts)
+{
+    if (opts.ceiling_bytes) {
+        // One past the largest ceiling stands for every larger value, which IsValid() refuses
+        params.ceiling = std::min(*opts.ceiling_bytes, Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES + 1)
+                         << Consensus::AdaptiveBlockSizeParams::FRAC_BITS;
+    }
+    if (opts.gamma_reciprocal) params.gamma_reciprocal = *opts.gamma_reciprocal;
+    if (opts.theta_reciprocal) params.theta_reciprocal = *opts.theta_reciprocal;
+    return params;
+}
+
+bool CChainParams::AdaptiveBlockSizeOptions::IsValid() const
+{
+    return ApplyAdaptiveBlockSizeOptions({}, *this).IsValid();
+}
+
+void CChainParams::UpdateAdaptiveBlockSize(const std::optional<AdaptiveBlockSizeOptions>& opts)
+{
+    if (!opts) return;
+    assert(opts->IsValid());
+    consensus.adaptive_blocksize = ApplyAdaptiveBlockSizeOptions(consensus.adaptive_blocksize, *opts);
+}
+
 bool CChainParams::IsValidMNActivation(int nBit, int64_t timePast) const
 {
     if (nBit < 0 || nBit >= VERSIONBITS_NUM_BITS) return false;
@@ -141,6 +166,29 @@ bool CChainParams::IsValidMNActivation(int nBit, int64_t timePast) const
     return true;
 }
 
+void CChainParams::ApplyPQOptions(const PQOptions& opts)
+{
+    if (opts.retirement_grace) consensus.nPQRetirementGrace = *opts.retirement_grace;
+    if (opts.masternode_payout_height) consensus.PQMasternodePayoutHeight = *opts.masternode_payout_height;
+    if (opts.masternode_payouts_with_retirement) consensus.fPQMasternodePayoutsWithRetirement = *opts.masternode_payouts_with_retirement;
+    if (opts.test_tripwire_key) consensus.pqTestTripwirePubKey = *opts.test_tripwire_key;
+}
+
+int CChainParams::MinPQRetirementGrace() const
+{
+    const auto llmq{GetLLMQ(consensus.llmqTypeDIP0024InstantSend)};
+    assert(llmq.has_value());
+    return 2 * llmq->dkgInterval + llmq->dkgMiningWindowEnd + PQ_SIGN_HEIGHT_OFFSET;
+}
+
+void CChainParams::CheckPQRetirementGrace() const
+{
+    if (consensus.nPQRetirementGrace >= MinPQRetirementGrace()) return;
+    throw std::runtime_error(strprintf("The grace period before ECDSA is retired (%d blocks) is shorter than two DKG cycles of the InstantSend quorums, "
+                                       "their mining window and the signing offset (%d blocks)",
+                                       consensus.nPQRetirementGrace, MinPQRetirementGrace()));
+}
+
 void CChainParams::AddLLMQ(Consensus::LLMQType llmqType)
 {
     assert(!GetLLMQ(llmqType).has_value());
@@ -154,6 +202,63 @@ void CChainParams::AddLLMQ(Consensus::LLMQType llmqType)
     assert(false);
 }
 
+void CChainParams::ApplyBls24Options(const Bls24Options& opts)
+{
+    if (opts.pqai2_activation_height) {
+        auto& deployment{consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2]};
+        deployment.nStartTime = 0;
+        deployment.nFixedActivationHeight = *opts.pqai2_activation_height;
+        LogPrintf("Setting pqai2 to activate at height %d\n", *opts.pqai2_activation_height);
+    }
+    if (opts.min_key_percent) {
+        if (*opts.min_key_percent < 1 || *opts.min_key_percent > 100) {
+            throw std::runtime_error("Invalid percentage for -bls24minkeypercent: 1 to 100.");
+        }
+        consensus.nBls24MinKeyPercent = *opts.min_key_percent;
+        LogPrintf("Setting the bls24 key share to %d percent\n", *opts.min_key_percent);
+    }
+    const auto resolve = [&](const std::optional<std::string>& name, Consensus::LLMQType& type, const char* arg) {
+        if (!name) return;
+        if (*name == "none") {
+            type = Consensus::LLMQType::LLMQ_NONE;
+        } else {
+            const auto it{std::ranges::find_if(consensus.llmqs, [&](const auto& llmq) { return llmq.name == *name; })};
+            if (it == consensus.llmqs.end() || !it->bls24) {
+                throw std::runtime_error(strprintf("Invalid LLMQ type specified for %s: it must be a quorum on BLS24-509 or \"none\".", arg));
+            }
+            type = it->type;
+        }
+        LogPrintf("Setting %s to %s\n", arg, *name);
+    };
+    resolve(opts.llmq_dip0024_instantsend, consensus.llmqTypeDIP0024InstantSendBls24, "-llmqinstantsenddip0024bls24");
+    resolve(opts.llmq_platform, consensus.llmqTypePlatformBls24, "-llmqplatformbls24");
+    for (const std::string& entry : opts.dkg_pose) {
+        const size_t colon{entry.rfind(':')};
+        int32_t height{0};
+        const auto it{std::ranges::find_if(consensus.llmqs, [&](const auto& llmq) { return llmq.name == entry.substr(0, colon); })};
+        //! "+<blocks>": counted from the switch
+        const bool after_switch{colon != std::string::npos && entry.size() > colon + 1 && entry[colon + 1] == '+'};
+        if (colon == std::string::npos || !ParseInt32(entry.substr(colon + 1), &height) || it == consensus.llmqs.end() ||
+            !it->bls24 || (after_switch && height < 0)) {
+            throw std::runtime_error("Invalid -bls24dkgpose: <name of a quorum on BLS24-509>:<height>, a negative height for never, or +<blocks> after the switch.");
+        }
+        consensus.bls24DkgPoSeHeights.erase(it->type);
+        consensus.bls24DkgPoSeAfterSwitch.erase(it->type);
+        (after_switch ? consensus.bls24DkgPoSeAfterSwitch : consensus.bls24DkgPoSeHeights)[it->type] = height;
+    }
+    // What this node will apply, given or not: nodes of one network must agree on it
+    for (const auto& llmq : consensus.llmqs) {
+        if (!llmq.bls24) continue;
+        const int height{consensus.Bls24DkgPoSeHeight(llmq)};
+        const auto after_switch{consensus.bls24DkgPoSeAfterSwitch.find(llmq.type)};
+        LogPrintf("DKG penalty of %s: %s\n", llmq.name,
+                  after_switch != consensus.bls24DkgPoSeAfterSwitch.end()
+                      ? strprintf("from %d blocks after the switch to BLS24-509", after_switch->second)
+                  : height < 0 ? "never"
+                               : strprintf("from height %d, and not below the switch to BLS24-509", height));
+    }
+}
+
 std::optional<Consensus::LLMQParams> CChainParams::GetLLMQ(Consensus::LLMQType llmqType) const
 {
     for (const auto& llmq_param : consensus.llmqs) {
@@ -162,6 +267,16 @@ std::optional<Consensus::LLMQParams> CChainParams::GetLLMQ(Consensus::LLMQType l
         }
     }
     return std::nullopt;
+}
+
+//! Once the chain's quorum types are known: the selection height must not lie below pqai's activation
+static void CheckPQMNDeadlineDelay(const Consensus::Params& consensus)
+{
+    if (consensus.pqmn.deadlineDelayBlocks < consensus.PqmnQuorumLifeBlocks()) {
+        throw std::runtime_error(strprintf("pqmn: the deadline must lie at least %d blocks (the life of this chain's "
+                                           "longest-lived quorum) after pqai's activation",
+                                           consensus.PqmnQuorumLifeBlocks()));
+    }
 }
 
 /**
@@ -258,6 +373,18 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
 
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].bit = 17;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nWindowSize = 4032;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdStart = 3226;     // 80% of 4032
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdMin = 2420;       // 60% of 4032
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nFalloffCoeff = 5;          // this corresponds to 10 periods
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].useEHF = true;
+
+        consensus.nBls24SwitchDelay = 2304; // 4 days before the first block that may decide the switch
+        consensus.nBls24SwitchWindow = 288; // half a day between the decision and the switch
+
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000c15981a81af44a6abe1a"); // 2563000
         consensus.defaultAssumeValid = uint256S("0x000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f"); // 2563000
 
@@ -303,6 +430,8 @@ public:
 
         // DIP-18 Dash Platform address HRP (bech32m)
         bech32_platform_hrp = "dash";
+        // BIP 350 address HRP of Dash Core outputs (bech32m)
+        bech32_hrp = "ds";
 
         // Dash BIP44 coin type is '5'
         nExtCoinType = 5;
@@ -319,6 +448,7 @@ public:
         consensus.llmqTypeDIP0024InstantSend = Consensus::LLMQType::LLMQ_60_75;
         consensus.llmqTypePlatform = Consensus::LLMQType::LLMQ_100_67;
         consensus.llmqTypeMnhf = Consensus::LLMQType::LLMQ_400_85;
+        CheckPQMNDeadlineDelay(consensus);
 
         fDefaultConsistencyChecks = false;
         fRequireRoutableExternalIP = true;
@@ -390,6 +520,7 @@ public:
                             //   (the tx=... number in the ChainStateFlushed debug.log lines)
                 0.1306891420721072,      // * estimated number of transactions per second after that timestamp
         };
+        CheckPQRetirementGrace();
     }
 };
 
@@ -487,6 +618,19 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
 
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].bit = 17;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nWindowSize = 100;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdStart = 80;       // 80% of 100
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdMin = 60;         // 60% of 100
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nFalloffCoeff = 5;          // this corresponds to 10 periods
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].useEHF = true;
+        consensus.nPQRetirementGrace = 864;
+
+        consensus.nBls24SwitchDelay = 2304;
+        consensus.nBls24SwitchWindow = 288;
+
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000000003ed573a939487fc"); // 1550000
         consensus.defaultAssumeValid = uint256S("0x000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c"); // 1550000
 
@@ -527,6 +671,8 @@ public:
 
         // DIP-18 Dash Platform address HRP (bech32m)
         bech32_platform_hrp = "tdash";
+        // BIP 350 address HRP of Dash Core outputs (bech32m)
+        bech32_hrp = "tds";
 
         // Testnet Dash BIP44 coin type is '1' (All coin's testnet default)
         nExtCoinType = 1;
@@ -542,6 +688,7 @@ public:
         consensus.llmqTypeDIP0024InstantSend = Consensus::LLMQType::LLMQ_60_75;
         consensus.llmqTypePlatform = Consensus::LLMQType::LLMQ_25_67;
         consensus.llmqTypeMnhf = Consensus::LLMQType::LLMQ_50_60;
+        CheckPQMNDeadlineDelay(consensus);
 
         fDefaultConsistencyChecks = false;
         fRequireRoutableExternalIP = true;
@@ -593,6 +740,7 @@ public:
                             //   (the tx=... number in the ChainStateFlushed debug.log lines)
                 0.0139463532250889,       // * estimated number of transactions per second after that timestamp
         };
+        CheckPQRetirementGrace();
     }
 };
 
@@ -609,6 +757,9 @@ public:
         consensus.nMasternodePaymentsIncreasePeriod = 10;
         consensus.nInstantSendConfirmationsRequired = 2;
         consensus.nInstantSendKeepLock = 6;
+        consensus.pqmn.deadlineDelayBlocks = 4000;
+        consensus.pqmn.mnauthGraceBlocks = 48;
+        consensus.pqmn.lockDelayBlocks = 8;
         consensus.nBudgetPaymentsStartBlock = 4100;
         consensus.nBudgetPaymentsCycleBlocks = 50;
         consensus.nBudgetPaymentsWindowBlocks = 10;
@@ -689,6 +840,18 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
 
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].bit = 17;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nWindowSize = 120;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdStart = 96;       // 80% of 120
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdMin = 72;         // 60% of 120
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nFalloffCoeff = 5;          // this corresponds to 10 periods
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].useEHF = true;
+        consensus.nPQRetirementGrace = 864;
+        consensus.fPQMasternodePayoutsWithRetirement = true;
+
+
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
 
@@ -730,6 +893,8 @@ public:
 
         // DIP-18 Dash Platform address HRP (bech32m)
         bech32_platform_hrp = "tdash";
+        // BIP 350 address HRP of Dash Core outputs (bech32m): devnets share testnet's
+        bech32_hrp = "tds";
 
         // Testnet Dash BIP44 coin type is '1' (All coin's testnet default)
         nExtCoinType = 1;
@@ -743,6 +908,23 @@ public:
         AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET);
         AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_DIP0024);
         AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_PLATFORM);
+        // The quorum types on BLS24-509, which have roles once pqai2 is active and the chain has decided the switch
+        {
+            AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_DIP0024_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_PLATFORM_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_50_60_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_60_75_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_25_67_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_100_67_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_100_67_CL_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_100_85_BLS24);
+            consensus.llmqTypeChainLocksBls24 = Consensus::LLMQType::LLMQ_DEVNET_BLS24;
+            consensus.llmqTypeDIP0024InstantSendBls24 = Consensus::LLMQType::LLMQ_DEVNET_DIP0024_BLS24;
+            consensus.llmqTypePlatformBls24 = Consensus::LLMQType::LLMQ_DEVNET_PLATFORM_BLS24;
+            consensus.llmqTypeMnhfBls24 = Consensus::LLMQType::LLMQ_DEVNET_BLS24;
+        }
+        consensus.nBls24SwitchDelay = 144;
         consensus.llmqTypeChainLocks = Consensus::LLMQType::LLMQ_DEVNET;
         consensus.llmqTypeDIP0024InstantSend = Consensus::LLMQType::LLMQ_DEVNET_DIP0024;
         consensus.llmqTypePlatform = Consensus::LLMQType::LLMQ_DEVNET_PLATFORM;
@@ -754,6 +936,9 @@ public:
         UpdateDevnetLLMQMnhf(opts);
         UpdateLLMQDevnetParameters(opts);
         UpdateDevnetPowTargetSpacing(opts);
+        ApplyPQOptions(opts.pq);
+        CheckPQRetirementGrace();
+        CheckPQMNDeadlineDelay(consensus);
 
         fDefaultConsistencyChecks = false;
         fRequireRoutableExternalIP = true;
@@ -897,12 +1082,18 @@ private:
     {
         if (!opts.llmq_devnet_parameters) return;
 
-        auto params = std::ranges::find_if(consensus.llmqs, [](const auto& llmq){ return llmq.type == Consensus::LLMQType::LLMQ_DEVNET;});
-        assert(params != consensus.llmqs.end());
-        params->size = opts.llmq_devnet_parameters->size;
-        params->minSize = opts.llmq_devnet_parameters->threshold;
-        params->threshold = opts.llmq_devnet_parameters->threshold;
-        params->dkgBadVotesThreshold = opts.llmq_devnet_parameters->threshold;
+        // The quorum on BLS24-509 keeps the shape of the one it takes over from
+        for (const auto type : {Consensus::LLMQType::LLMQ_DEVNET, Consensus::LLMQType::LLMQ_DEVNET_BLS24}) {
+            auto params = std::ranges::find_if(consensus.llmqs, [type](const auto& llmq) { return llmq.type == type; });
+            if (params == consensus.llmqs.end()) {
+                assert(type == Consensus::LLMQType::LLMQ_DEVNET_BLS24);
+                continue;
+            }
+            params->size = opts.llmq_devnet_parameters->size;
+            params->minSize = opts.llmq_devnet_parameters->threshold;
+            params->threshold = opts.llmq_devnet_parameters->threshold;
+            params->dkgBadVotesThreshold = opts.llmq_devnet_parameters->threshold;
+        }
     }
 };
 
@@ -920,6 +1111,9 @@ public:
         consensus.nMasternodePaymentsIncreasePeriod = 10;
         consensus.nInstantSendConfirmationsRequired = 2;
         consensus.nInstantSendKeepLock = 6;
+        consensus.pqmn.deadlineDelayBlocks = 1000;
+        consensus.pqmn.mnauthGraceBlocks = 48;
+        consensus.pqmn.lockDelayBlocks = 8;
         consensus.nBudgetPaymentsStartBlock = 1000;
         consensus.nBudgetPaymentsCycleBlocks = 50;
         consensus.nBudgetPaymentsWindowBlocks = 10;
@@ -1003,6 +1197,18 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;                 // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
 
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].bit = 17;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nWindowSize = 250;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdStart = 250 / 5 * 4;     // 80% of window size
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nThresholdMin = 250 / 5 * 3;       // 60% of window size
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nFalloffCoeff = 5;                 // this corresponds to 10 periods
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].useEHF = true;
+        consensus.nPQRetirementGrace = 100;
+        consensus.fPQMasternodePayoutsWithRetirement = true;
+
+
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
 
@@ -1019,8 +1225,10 @@ public:
         m_assumed_chain_state_size = 0;
 
         UpdateActivationParameters(opts);
+        ApplyPQOptions(opts.pq);
         UpdateDIP3Parameters(opts);
         UpdateBudgetParameters(opts);
+        UpdateAdaptiveBlockSize(opts.adaptive_blocksize);
 
         genesis = CreateGenesisBlock(1417713337, 1096447, 0x207fffff, 1, 50 * COIN);
         consensus.hashGenesisBlock = genesis.GetHash();
@@ -1098,6 +1306,8 @@ public:
 
         // DIP-18 Dash Platform address HRP (bech32m)
         bech32_platform_hrp = "tdash";
+        // BIP 350 address HRP of Dash Core outputs (bech32m)
+        bech32_hrp = "dsrt";
 
         // Regtest Dash BIP44 coin type is '1' (All coin's testnet default)
         nExtCoinType = 1;
@@ -1108,6 +1318,17 @@ public:
         AddLLMQ(Consensus::LLMQType::LLMQ_TEST_V17);
         AddLLMQ(Consensus::LLMQType::LLMQ_TEST_DIP0024);
         AddLLMQ(Consensus::LLMQType::LLMQ_TEST_PLATFORM);
+        // As on a devnet
+        {
+            AddLLMQ(Consensus::LLMQType::LLMQ_TEST_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24);
+            AddLLMQ(Consensus::LLMQType::LLMQ_TEST_PLATFORM_BLS24);
+            consensus.llmqTypeChainLocksBls24 = Consensus::LLMQType::LLMQ_TEST_BLS24;
+            consensus.llmqTypeDIP0024InstantSendBls24 = Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24;
+            consensus.llmqTypePlatformBls24 = Consensus::LLMQType::LLMQ_TEST_PLATFORM_BLS24;
+            consensus.llmqTypeMnhfBls24 = Consensus::LLMQType::LLMQ_TEST_BLS24;
+        }
+        consensus.nBls24SwitchDelay = 120;
         consensus.llmqTypeChainLocks = Consensus::LLMQType::LLMQ_TEST;
         consensus.llmqTypeDIP0024InstantSend = Consensus::LLMQType::LLMQ_TEST_DIP0024;
         consensus.llmqTypePlatform = Consensus::LLMQType::LLMQ_TEST_PLATFORM;
@@ -1117,6 +1338,9 @@ public:
         UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST_INSTANTSEND);
         UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST_PLATFORM);
         UpdateLLMQInstantSendDIP0024(opts);
+        ApplyBls24Options(opts.bls24);
+        if (opts.checkpoint) checkpointData.mapCheckpoints.emplace(opts.checkpoint->first, opts.checkpoint->second);
+        CheckPQMNDeadlineDelay(consensus);
         // V20 features for CbTx (credit pool, CL) have no meaning without masternodes
         assert(consensus.V20Height >= consensus.DIP0003Height);
         // MN_RR reallocate part of reward to CreditPool which exits since V20
@@ -1241,12 +1465,27 @@ private:
         const auto it = opts.llmq_test_parameters.find(llmqType);
         if (it == opts.llmq_test_parameters.end()) return;
 
-        auto params = std::ranges::find_if(consensus.llmqs, [llmqType](const auto& llmq){ return llmq.type == llmqType;});
-        assert(params != consensus.llmqs.end());
-        params->size = it->second.size;
-        params->minSize = it->second.threshold;
-        params->threshold = it->second.threshold;
-        params->dkgBadVotesThreshold = it->second.threshold;
+        // The quorum on BLS24-509 keeps the shape of the one it takes over from
+        for (const auto type : {llmqType, Bls24Counterpart(llmqType)}) {
+            auto params = std::ranges::find_if(consensus.llmqs, [type](const auto& llmq) { return llmq.type == type; });
+            if (params == consensus.llmqs.end()) continue;
+            params->size = it->second.size;
+            params->minSize = it->second.threshold;
+            params->threshold = it->second.threshold;
+            params->dkgBadVotesThreshold = it->second.threshold;
+        }
+    }
+
+    static Consensus::LLMQType Bls24Counterpart(const Consensus::LLMQType llmqType)
+    {
+        switch (llmqType) {
+        case Consensus::LLMQType::LLMQ_TEST:
+            return Consensus::LLMQType::LLMQ_TEST_BLS24;
+        case Consensus::LLMQType::LLMQ_TEST_PLATFORM:
+            return Consensus::LLMQType::LLMQ_TEST_PLATFORM_BLS24;
+        default:
+            return Consensus::LLMQType::LLMQ_NONE;
+        }
     }
 
     /**

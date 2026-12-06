@@ -7,7 +7,10 @@
 
 #include <util/fs.h>
 
+#include <functional>
+
 class Chainstate;
+class CTransaction;
 class CTxMemPool;
 
 namespace node {
@@ -22,6 +25,8 @@ struct ImportMempoolOptions {
     bool use_current_time{false};
     bool apply_fee_delta_priority{true};
     bool apply_unbroadcast_set{true};
+    //! Transactions for which this returns true are not loaded (counted as refused)
+    std::function<bool(const CTransaction&)> refuse{};
 };
 /** Import the file and attempt to add its contents to the mempool. */
 bool LoadMempool(CTxMemPool& pool, const fs::path& load_path,

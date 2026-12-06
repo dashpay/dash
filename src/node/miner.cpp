@@ -20,6 +20,7 @@
 #include <policy/feerate.h>
 #include <policy/policy.h>
 #include <pow.h>
+#include <pqsig/retirement.h>
 #include <primitives/transaction.h>
 #include <util/moneystr.h>
 #include <util/time.h>
@@ -42,6 +43,7 @@
 #include <llmq/snapshot.h>
 #include <llmq/utils.h>
 #include <masternode/payments.h>
+#include <pqmn/keys.h>
 
 #include <algorithm>
 #include <utility>
@@ -66,7 +68,7 @@ int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParam
 
 static BlockAssembler::Options ClampOptions(BlockAssembler::Options options)
 {
-    options.nBlockMaxSize = std::clamp<size_t>(options.nBlockMaxSize, 1000, DEFAULT_BLOCK_MAX_SIZE);
+    options.nBlockMaxSize = std::clamp<size_t>(options.nBlockMaxSize, 1000, Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES);
     return options;
 }
 
@@ -87,6 +89,7 @@ void ApplyArgsManOptions(const ArgsManager& args, BlockAssembler::Options& optio
 {
     // Block resource limits
     options.nBlockMaxSize  = args.GetIntArg("-blockmaxsize", options.nBlockMaxSize);
+    options.block_max_size_set = options.block_max_size_set || args.IsArgSet("-blockmaxsize");
     if (const auto blockmintxfee{args.GetArg("-blockmintxfee")}) {
         if (const auto parsed{ParseMoney(*blockmintxfee)}) options.blockMinFeeRate = CFeeRate{*parsed};
     }
@@ -99,7 +102,9 @@ void BlockAssembler::resetBlock()
 
     // Reserve space for coinbase tx
     nBlockSize = 1000;
+    nBlockWitnessSize = 0;
     nBlockSigOps = 100;
+    nBlockPqKeyCheckCost = 0;
 
     // These counters do not include coinbase tx
     nBlockTx = 0;
@@ -108,11 +113,17 @@ void BlockAssembler::resetBlock()
 
 // Helper to calculate best chainlock
 static bool CalcCbTxBestChainlock(const chainlock::Chainlocks& chainlocks, const CSpecialTxProcessor& special_tx,
-                                  const CBlockIndex* pindexPrev, uint32_t& bestCLHeightDiff, CBLSSignature& bestCLSignature)
+                                  const CBlockIndex* pindexPrev, uint32_t& bestCLHeightDiff, CBLSSignature& bestCLSignature,
+                                  bool can_carry_bls24)
 {
     auto [best_clsig, pindexCL] = chainlocks.GetBestChainlockWithPindex();
     if (best_clsig.getHeight() < Params().GetConsensus().DeploymentHeight(Consensus::DEPLOYMENT_V19) ||
         pindexPrev->GetAncestor(best_clsig.getHeight()) != pindexCL) {
+        best_clsig = chainlock::ChainLockSig{};
+    }
+    // Only version 5 of the coinbase payload has a place for a ChainLock of BLS24-509. A coinbase
+    // of an earlier version keeps the ChainLock it carried before.
+    if (best_clsig.getSig().IsBls24() && !can_carry_bls24) {
         best_clsig = chainlock::ChainLockSig{};
     }
     if (best_clsig.getHeight() == pindexPrev->nHeight) {
@@ -179,8 +190,9 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
     std::vector<CTxOut>& voutMasternodePaymentsRet{pblocktemplate->voutMasternodePayments};
     std::vector<CTxOut>& voutSuperblockPaymentsRet{pblocktemplate->voutSuperblockPayments};
 
-    // Only create superblocks when one is actually triggered.
-    if (const auto& superblock_status{m_chainstate.m_chainman.m_options.superblock_status}) {
+    // Only create superblocks when one is actually triggered, and none once ECDSA is retired.
+    const bool superblocks_suspended{GetPQRetirementState(pindexPrev, m_chainstate.m_chainman).ecdsa_retired};
+    if (const auto& superblock_status{m_chainstate.m_chainman.m_options.superblock_status}; superblock_status && !superblocks_suspended) {
         SuperblockStatus superblock{superblock_status(mn_list, nBlockHeight)};
         if (superblock.state == SuperblockStatus::State::Triggered) {
             LogPrint(BCLog::GOBJECT, "%s -- Triggered superblock creation at height %d\n", __func__, nBlockHeight);
@@ -250,10 +262,21 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     const bool fDIP0008Active_context{DeploymentActiveAfter(pindexPrev, chainparams.GetConsensus(), Consensus::DEPLOYMENT_DIP0008)};
     const bool fV20Active_context{DeploymentActiveAfter(pindexPrev, chainparams.GetConsensus(), Consensus::DEPLOYMENT_V20)};
     const bool fV24Active_context{DeploymentActiveAfter(pindexPrev, m_chainstate.m_chainman, Consensus::DEPLOYMENT_V24)};
+    const bool fBls24Active_context{DeploymentEnabled(chainparams.GetConsensus(), Consensus::DEPLOYMENT_PQAI2) &&
+                                    DeploymentActiveAfter(pindexPrev, m_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI2)};
 
-    // Limit size to between 1K and MaxBlockSize()-1K for sanity:
-    m_options.nBlockMaxSize = std::max<unsigned int>(1000, std::min<unsigned int>(MaxBlockSize(fDIP0001Active_context) - 1000, m_options.nBlockMaxSize));
-    m_options.nBlockMaxSigOps = MaxBlockSigOps(fDIP0001Active_context);
+    const std::optional<Consensus::BlockSizeState> block_size_state{GetBlockSizeState(pindexPrev, m_chainstate)};
+    const uint64_t max_block_size{block_size_state ? Consensus::BlockSizeLimit(*block_size_state)
+                                                   : MaxBlockSize(fDIP0001Active_context)};
+    const uint64_t own_max_block_size{block_size_state && !m_options.block_max_size_set ? max_block_size
+                                                                                         : m_options.nBlockMaxSize};
+    // Limit size to between 1K and the block size limit-1K for sanity:
+    m_options.nBlockMaxSize = std::max<uint64_t>(1000, std::min<uint64_t>(max_block_size - 1000, own_max_block_size));
+    m_options.nBlockMaxSigOps = block_size_state ? Consensus::BlockSigOpsLimit(max_block_size)
+                                                 : MaxBlockSigOps(fDIP0001Active_context);
+    // The size that is counted is the virtual size, so a block within -blockmaxsize is within
+    // the weight limit. The witnesses have a limit of their own.
+    m_max_witness_size = GetBlockCostLimits(pindexPrev, m_chainstate.m_chainman).max_witness_size;
 
     pblock->nVersion = m_chainstate.m_chainman.m_versionbitscache.ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
     // Non-mainnet only: allow overriding block.nVersion with
@@ -332,8 +355,17 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
         coinbaseTx.nType = TRANSACTION_COINBASE;
 
         CCbTx cbTx;
+        if (block_size_state) {
+            cbTx.blockSizeControl = block_size_state->control;
+            cbTx.blockSizeBuffer = block_size_state->buffer;
+            cbTx.blockSizeCounted = CalcBlockSizeCounted(*pblock);
+        }
 
-        if (fV24Active_context && fV20Active_context) {
+        if (fV20Active_context && fBls24Active_context) {
+            cbTx.nVersion = CCbTx::Version::CLSIG_SCHEME;
+        } else if (block_size_state) {
+            cbTx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+        } else if (fV24Active_context && fV20Active_context) {
             cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
         } else if (fV20Active_context) {
             cbTx.nVersion = CCbTx::Version::CLSIG_AND_BALANCE;
@@ -360,7 +392,8 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
             if (fV20Active_context) {
                 CBLSSignature best_cl_sig;
                 const bool has_best_cl{CalcCbTxBestChainlock(m_chainlocks, m_chainstate.m_special_tx, pindexPrev,
-                                                             cbTx.bestCLHeightDiff, best_cl_sig)};
+                                                             cbTx.bestCLHeightDiff, best_cl_sig,
+                                                             cbTx.nVersion >= CCbTx::Version::CLSIG_SCHEME)};
                 cbTx.bestCLSignature.Set(best_cl_sig);
                 if (has_best_cl) {
                     LogPrintf("CreateNewBlock() h[%d] CbTx bestCLHeightDiff[%d] CLSig[%s]\n", nHeight, cbTx.bestCLHeightDiff, cbTx.bestCLSignature.ToString());
@@ -378,6 +411,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
                 if (cbTx.nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {
                     cbTx.merkleRootAssetUnlocks = CalcCbTxMerkleRootAssetUnlocks(*pblock);
+                }
+                if (cbTx.nVersion >= CCbTx::Version::CLSIG_SCHEME) {
+                    cbTx.bls24SwitchHeight = m_chainstate.m_special_tx.ExpectedBls24SwitchHeight(pindexPrev);
                 }
             }
         }
@@ -438,14 +474,46 @@ bool BlockAssembler::TestPackage(uint64_t packageSize, unsigned int packageSigOp
     return true;
 }
 
+bool BlockAssembler::FitsPqKeyCheckBudget(const CTxMemPool::setEntries& package, const CTxMemPool::setEntries& extra) const
+{
+    if (!chainparams.GetConsensus().PqmnCanActivate()) return true;
+    int64_t cost{nBlockPqKeyCheckCost};
+    for (const auto& it : package) {
+        cost += PqKeyCheckCost(it->GetTx());
+    }
+    for (const auto& it : extra) {
+        if (!package.count(it)) cost += PqKeyCheckCost(it->GetTx());
+    }
+    return cost <= pqmn::MAX_BLOCK_KEY_CHECK_COST;
+}
+
 // Perform transaction-level checks before adding to block:
 // - transaction finality (locktime)
 // - safe TXs in regard to ChainLocks
 bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& package) const
 {
+    uint64_t package_witness_size{0};
+    for (CTxMemPool::txiter it : package) {
+        package_witness_size += it->GetWitnessSize();
+    }
+    if (nBlockWitnessSize + package_witness_size > m_max_witness_size) {
+        return false;
+    }
+
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(m_chainstate.m_chain.Tip(), m_chainstate.m_chainman)};
+    // Where InstantSend locks have epochs, a lock may come to bind after a transaction that
+    // conflicts with it entered the mempool: such a transaction is left out, as ConnectBlock
+    // would refuse it (instantsend/epochs.h)
+    const auto* const locks{m_chainstate.m_isman};
+    const auto disregard_lock{locks != nullptr ? locks->Rules().BindsNothingAfter(m_chainstate.m_chain.Tip()) : nullptr};
     for (CTxMemPool::txiter it : package) {
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
+            return false;
+        }
+        if (!m_options.include_witness_txs && it->GetTx().HasWitness()) {
+            return false;
+        }
+        if (disregard_lock && locks->ConflictingISLockIfAny(it->GetTx(), disregard_lock)) {
             return false;
         }
 
@@ -478,8 +546,19 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
             }
         }
 
+        // Nor is the collateral lock only a special transaction's concern: a spend that was
+        // valid when it entered the mempool is not once a block has locked its input or has
+        // committed another destination for it.
+        if (special_tx_rules.pqmn) {
+            TxValidationState tx_state;
+            if (!m_chainstate.m_special_tx.CheckCollateralLockSpends(it->GetTx(),
+                                                                     gsl::not_null{m_chainstate.m_chain.Tip()}, tx_state)) {
+                return false;
+            }
+        }
+
         const auto& txid = it->GetTx().GetHash();
-        if (auto* isman{m_chainstate.m_isman}; isman == nullptr || !isman->IsInstantSendEnabled() || isman->IsLocked(txid)) {
+        if (auto* isman{m_chainstate.m_isman}; isman == nullptr || !isman->IsInstantSendEnabled() || isman->CountsAsLocked(txid)) {
             continue;
         }
 
@@ -496,8 +575,10 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     pblocktemplate->vTxFees.push_back(iter->GetFee());
     pblocktemplate->vTxSigOps.push_back(iter->GetSigOpCount());
     nBlockSize += iter->GetTxSize();
+    nBlockWitnessSize += iter->GetWitnessSize();
     ++nBlockTx;
     nBlockSigOps += iter->GetSigOpCount();
+    if (chainparams.GetConsensus().PqmnCanActivate()) nBlockPqKeyCheckCost += PqKeyCheckCost(iter->GetTx());
     nFees += iter->GetFee();
     inBlock.insert(iter->GetSharedTx()->GetHash());
 
@@ -591,6 +672,46 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
     indexed_modified_transaction_set mapModifiedTx;
     // Keep track of entries that failed inclusion, to avoid duplicate work
     std::set<uint256> failedTx;
+
+    // From the block after which a retirement of ECDSA is foreseen until the retirement, a
+    // transaction with an InstantSend lock that the retirement will remove goes ahead of the
+    // order of fees. Its lock was relied on, and once ECDSA is retired it can no longer be in a
+    // block: with a miner that does this, paying to keep it out of blocks buys nothing. Only
+    // packages of ordinary transactions; one with a special transaction waits for its turn, and
+    // one that this miner has set below zero with prioritisetransaction stays where it was put.
+    if (const pqsig::RetirementState pq_state{GetPQRetirementState(pindexPrev, m_chainstate.m_chainman)};
+        pq_state.retirement_foreseen && !pq_state.ecdsa_retired && m_chainstate.m_isman != nullptr &&
+        m_chainstate.m_isman->IsInstantSendEnabled()) {
+        std::vector<CTxMemPool::txiter> locked;
+        for (auto it = mempool.mapTx.begin(); it != mempool.mapTx.end(); ++it) {
+            const uint256& txid{it->GetTx().GetHash()};
+            if (mempool.LeavesAtEcdsaRetirement(txid) && m_chainstate.m_isman->IsLocked(txid)) locked.push_back(it);
+        }
+        std::sort(locked.begin(), locked.end(), CompareTxIterByAncestorCount());
+        for (const CTxMemPool::txiter& it : locked) {
+            if (inBlock.count(it->GetTx().GetHash())) continue;
+            auto package{mempool.AssumeCalculateMemPoolAncestors(__func__, *it, CTxMemPool::Limits::NoLimits(), /*fSearchForParents=*/false)};
+            onlyUnconfirmed(package);
+            package.insert(it);
+            uint64_t size{0};
+            unsigned int sigops{0};
+            bool eligible{true};
+            for (const auto& entry : package) {
+                size += entry->GetTxSize();
+                sigops += entry->GetSigOpCount();
+                eligible = eligible && !entry->GetTx().IsSpecialTxVersion() && entry->GetModifiedFee() >= 0;
+            }
+            if (!eligible || !TestPackage(size, sigops) || !TestPackageTransactions(package)) continue;
+            std::vector<CTxMemPool::txiter> sorted;
+            SortForBlock(package, sorted);
+            for (const auto& entry : sorted) {
+                AddToBlock(entry);
+                mapModifiedTx.erase(entry);
+            }
+            ++nPackagesSelected;
+            nDescendantsUpdated += UpdatePackagesForAdded(mempool, package, mapModifiedTx);
+        }
+    }
 
     CTxMemPool::indexed_transaction_set::index<ancestor_score>::type::iterator mi = mempool.mapTx.get<ancestor_score>().begin();
     CTxMemPool::txiter iter;
@@ -735,8 +856,12 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
             }
         }
 
-        // Test if all tx's are Final and safe
-        if (!TestPackageTransactions(ancestors)) {
+        if (!serviceUpdates.empty() && !FitsPqKeyCheckBudget(ancestors, serviceUpdates)) {
+            serviceUpdates.clear();
+        }
+
+        // Test if all tx's are Final and safe, and the block can check their keys
+        if (!FitsPqKeyCheckBudget(ancestors) || !TestPackageTransactions(ancestors)) {
             if (fUsingModified) {
                 mapModifiedTx.get<ancestor_score>().erase(modit);
                 failedTx.insert(iter->GetSharedTx()->GetHash());

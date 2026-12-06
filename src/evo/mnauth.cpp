@@ -6,22 +6,31 @@
 
 #include <active/masternode.h>
 #include <bls/bls.h>
+#include <bls/bls24_enabled.h>
 #include <evo/deterministicmns.h>
 #include <llmq/utils.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
+#include <pqmn/keys.h>
 
 #include <chainparams.h>
 #include <common/args.h>
 #include <logging.h>
 #include <net.h>
 #include <netmessagemaker.h>
+#include <random.h>
 #include <util/time.h>
 
-void CMNAuth::PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman)
+void CMNAuth::PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman,
+                         OperatorKeyRules key_rules)
 {
     CMNAuth mnauth;
     if (mn_activeman.GetProTxHash().IsNull()) {
+        return;
+    }
+    if (!mn_activeman.SignsForOperator(key_rules)) {
+        LogPrint(BCLog::NET_NETCONN, "CMNAuth::%s -- not sending MNAUTH: the entry's operator key is not this node's, peer=%d\n",
+                 __func__, peer.GetId());
         return;
     }
 
@@ -45,14 +54,29 @@ void CMNAuth::PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternode
 
     // all clients uses basic BLS
     mnauth.sig = mn_activeman.Sign(signHash);
+    if (key_rules.bls24_active && mn_activeman.HasBls24OperatorKey()) {
+        const CBLSPublicKey pubkey{mn_activeman.GetPubKey(/*bls24=*/true)};
+        mnauth.sigBls24 = mn_activeman.Sign(::SerializeHash(std::make_tuple(BLSEncoded(pubkey, BLSScheme::Bls24), receivedMNAuthChallenge,
+                                                                            peer.IsInboundConn(), nOurNodeVersion)),
+                                            /*bls24=*/true);
+    }
 
     LogPrint(BCLog::NET_NETCONN, "CMNAuth::%s -- Sending MNAUTH, peer=%d\n", __func__, peer.GetId());
+    // A masternode whose entry names a lattice operator key signs with that key as well. The
+    // signature follows the message a peer always read, which reads it if the entry asks for it.
+    if (const auto pq_sig{mn_activeman.SignPq(
+            pqmn::MnAuthMessage(pqmn::ChainId(Params().GetConsensus()), mnauth.proRegTxHash, signHash))};
+        !pq_sig.empty()) {
+        connman.PushMessage(&peer, NetMsg::Make(NetMsgType::MNAUTH, mnauth, pq_sig));
+        return;
+    }
     connman.PushMessage(&peer, NetMsg::Make(NetMsgType::MNAUTH, mnauth));
 }
 
 MessageProcessingResult CMNAuth::ProcessMessage(CNode& peer, ServiceFlags node_services, CConnman& connman, CMasternodeMetaMan& mn_metaman,
                                                 const CActiveMasternodeManager* const mn_activeman, const CMasternodeSync& mn_sync,
-                                                const CDeterministicMNList& tip_mn_list, std::string_view msg_type, DataStream& vRecv)
+                                                const CDeterministicMNList& tip_mn_list, OperatorKeyRules key_rules, std::string_view msg_type,
+                                                DataStream& vRecv, CDeterministicMNManager* pq_keys)
 {
     assert(mn_metaman.IsValid());
 
@@ -61,11 +85,23 @@ MessageProcessingResult CMNAuth::ProcessMessage(CNode& peer, ServiceFlags node_s
         return {};
     }
 
+    // A connection has one MNAUTH. One that names a masternode whose key is on BLS24-509 has a signature that
+    // costs fifteen times one of BLS12-381 to verify, and a verification that fails scores a tenth of what ends
+    // the connection: after such a message, whatever came of it, the next one is not read.
+    if (peer.m_mnauth_named_bls24_key) {
+        return MisbehavingError{100, "duplicate mnauth"};
+    }
+
     CMNAuth mnauth;
     vRecv >> mnauth;
 
     // only one MNAUTH allowed
     if (!peer.GetVerifiedProRegTxHash().IsNull()) {
+        return MisbehavingError{100, "duplicate mnauth"};
+    }
+    // ... also after one that left the peer unauthenticated without a score (the lattice
+    // signature was missing): the BLS signature of a second one is not verified for nothing
+    if (peer.m_mnauth_unscored.load()) {
         return MisbehavingError{100, "duplicate mnauth"};
     }
 
@@ -92,15 +128,69 @@ MessageProcessingResult CMNAuth::ProcessMessage(CNode& peer, ServiceFlags node_s
         return MisbehavingError{10, "missing mnauth masternode"};
     }
 
-    const CBLSPublicKey pubKey(dmn->pdmnState->pubKeyOperator.Get());
+    // The key the masternode is known by: its key on BLS24-509 if it has registered one, and then no signature
+    // of its key of BLS12-381 says anything. Without one it has none once the quorums on that curve sign: it stays
+    // connected as any peer
+    const CBLSPublicKey* const key{dmn->pdmnState->OperatorSigningKey(key_rules)};
+    if (key == nullptr) {
+        LogPrint(BCLog::NET_NETCONN, "CMNAuth::%s -- masternode %s has no operator key on BLS24-509, peer=%d\n", __func__,
+                 mnauth.proRegTxHash.ToString(), peer.GetId());
+        return {};
+    }
+    const bool bls24{key->IsBls24()};
+    if (bls24) peer.m_mnauth_named_bls24_key = true;
+    if (bls24 && !mnauth.sigBls24.IsValid()) {
+        return MisbehavingError{10, "mnauth without a signature of the registered key on BLS24-509"};
+    }
+    const CBLSPublicKey& pubKey{*key};
     // See comment in PushMNAUTH (fInbound is negated here as we're on the other side of the connection)
-    const uint256 signHash{::SerializeHash(std::make_tuple(pubKey, peer.GetSentMNAuthChallenge(), !peer.IsInboundConn(), peer.nVersion.load()))};
+    const uint256 signHash{bls24 ? ::SerializeHash(std::make_tuple(BLSEncoded(pubKey, BLSScheme::Bls24), peer.GetSentMNAuthChallenge(),
+                                                                   !peer.IsInboundConn(), peer.nVersion.load()))
+                                 : ::SerializeHash(std::make_tuple(pubKey, peer.GetSentMNAuthChallenge(), !peer.IsInboundConn(), peer.nVersion.load()))};
     LogPrint(BCLog::NET_NETCONN, "CMNAuth::%s -- constructed signHash for nVersion %d, peer=%d\n", __func__, peer.nVersion, peer.GetId());
 
-    if (!mnauth.sig.VerifyInsecure(dmn->pdmnState->pubKeyOperator.Get(), signHash)) {
+    if (!(bls24 ? mnauth.sigBls24 : mnauth.sig).VerifyInsecure(pubKey, signHash)) {
         // Same as above, MN seems to not know its fate yet, so give it a chance to update. If this is a
         // malicious node (DoSing us), it'll get banned soon.
         return MisbehavingError{10, "mnauth signature verification failed"};
+    }
+
+    bool pq_verified{false};
+    if (const pqmn::CMnState& pq{dmn->pdmnState->pq}; pq.HasOperatorKey()) {
+        // The operator of this masternode authenticates with both its keys. For a number of
+        // blocks after the key is mined its BLS key alone is enough: the owner may have
+        // registered the key before the operator's node holds it, and a node may be a block
+        // behind (also behind a change of the key: a signature of the key before is then as
+        // good as none). A peer that is let in that way is marked, and is dropped at a random
+        // time before the key is required, or when it is (CMNAuth::DropBlsOnlyPeers).
+        const bool required{tip_mn_list.GetHeight() >=
+                            pqmn::MnAuthRequiredHeight(pq.operatorKeyHeight,
+                                                       Params().GetConsensus().pqmn.mnauthGraceBlocks)};
+        std::vector<uint8_t> pq_sig;
+        try {
+            vRecv >> LIMITED_VECTOR(pq_sig, *pqmn::RoleSigSize(pqmn::Role::OPERATOR));
+        } catch (const std::ios_base::failure&) {
+            pq_sig.clear();
+        }
+        const auto pq_key{pq_sig.empty() || pq_keys == nullptr ? nullptr : pq_keys->GetPqKey(pq.operatorKeyId)};
+        // The lattice key signs the challenge as the key of BLS12-381 does, whichever of the two
+        // BLS keys the entry is known by: its holder cannot know which one the receiver's tip asks for
+        const uint256 pq_sign_hash{bls24 ? ::SerializeHash(std::make_tuple(dmn->pdmnState->pubKeyOperator.Get(), peer.GetSentMNAuthChallenge(),
+                                                                           !peer.IsInboundConn(), peer.nVersion.load()))
+                                         : signHash};
+        pq_verified = pq_key != nullptr &&
+                      pqmn::Verify(pqmn::Role::OPERATOR, *pq_key,
+                                   pqmn::MnAuthMessage(pqmn::ChainId(Params().GetConsensus()), mnauth.proRegTxHash, pq_sign_hash),
+                                   pq_sig);
+        if (!pq_verified && required) {
+            if (pq_key != nullptr) return MisbehavingError{10, "mnauth lattice signature verification failed"};
+            // Its operator has not given the node the key: not authenticated. Nothing to
+            // punish, and nothing more to hear on this connection.
+            LogPrint(BCLog::NET_NETCONN, "CMNAuth::%s -- mnauth without the lattice signature of the operator of %s, peer=%d\n",
+                     __func__, mnauth.proRegTxHash.ToString(), peer.GetId());
+            peer.m_mnauth_unscored = true;
+            return {};
+        }
     }
 
     if (!peer.IsInboundConn()) {
@@ -122,6 +212,26 @@ MessageProcessingResult CMNAuth::ProcessMessage(CNode& peer, ServiceFlags node_s
         }
 
         if (pnode2->GetVerifiedProRegTxHash() == mnauth.proRegTxHash) {
+            if (pq_verified && !pnode2->m_mnauth_pq_verified.load()) {
+                // The masternode is here with both its keys, and the older connection has its
+                // identity by the BLS key alone: the older one goes
+                LogPrint(BCLog::NET_NETCONN,
+                         "CMNAuth::ProcessMessage -- Masternode %s authenticated with its lattice key, dropping peer "
+                         "%d that did not, peer=%d\n",
+                         mnauth.proRegTxHash.ToString(), pnode2->GetId(), peer.GetId());
+                pnode2->fDisconnect = true;
+                return;
+            }
+            if (!pq_verified && pnode2->m_mnauth_pq_verified.load()) {
+                // ... and a connection that has the BLS key alone never takes the place of one
+                // that has both
+                LogPrint(BCLog::NET_NETCONN,
+                         "CMNAuth::ProcessMessage -- Masternode %s is verified with its lattice key as peer %d, "
+                         "dropping the connection that came without it, peer=%d\n",
+                         mnauth.proRegTxHash.ToString(), pnode2->GetId(), peer.GetId());
+                peer.fDisconnect = true;
+                return;
+            }
             if (mn_activeman != nullptr && !myProTxHash.IsNull()) {
                 const auto deterministicOutbound = llmq::utils::DeterministicOutboundConnection(myProTxHash, mnauth.proRegTxHash);
                 LogPrint(BCLog::NET_NETCONN, "CMNAuth::ProcessMessage -- Masternode %s has already verified as peer %d, deterministicOutbound=%s. peer=%d\n",
@@ -157,7 +267,10 @@ MessageProcessingResult CMNAuth::ProcessMessage(CNode& peer, ServiceFlags node_s
         return {};
     }
 
-    if (!connman.TryMarkVerified(peer.GetId(), mnauth.proRegTxHash, dmn->pdmnState->OperatorKey().GetHash())) {
+    peer.m_mnauth_pq_verified = pq_verified;
+    if (!connman.TryMarkVerified(peer.GetId(), mnauth.proRegTxHash,
+                                 bls24 ? dmn->pdmnState->pq.Bls24OperatorKeyId()
+                                       : dmn->pdmnState->OperatorKey().GetHash())) {
         // At the verified-inbound cap for this identity. Not a misbehavior: a legitimate
         // reconnect racing not-yet-reaped stale legs must not be banned.
         peer.fDisconnect = true;
@@ -175,6 +288,40 @@ MessageProcessingResult CMNAuth::ProcessMessage(CNode& peer, ServiceFlags node_s
 
     LogPrint(BCLog::NET_NETCONN, "CMNAuth::%s -- Valid MNAUTH for %s, peer=%d\n", __func__, mnauth.proRegTxHash.ToString(), peer.GetId());
     return {};
+}
+
+void CMNAuth::DropBlsOnlyPeers(CConnman& connman, const CDeterministicMNList& tip_mn_list)
+{
+    const Consensus::Params& consensus{Params().GetConsensus()};
+    if (!consensus.PqmnCanActivate()) return;
+    const int64_t now{GetTime<std::chrono::seconds>().count()};
+    // Half the time the grace takes at the target spacing: connections are closed one by one
+    // well before the height at which those that are left are closed together
+    // (pqmn::MnAuthRequiredHeight)
+    const int64_t window{consensus.pqmn.mnauthGraceBlocks * consensus.nPowTargetSpacing / 2};
+    connman.ForEachNode([&](CNode* pnode) {
+        const uint256 pro_tx_hash{pnode->GetVerifiedProRegTxHash()};
+        if (pro_tx_hash.IsNull() || pnode->m_mnauth_pq_verified.load() || pnode->fDisconnect) return;
+        const auto dmn{tip_mn_list.GetMN(pro_tx_hash)};
+        if (!dmn || !dmn->pdmnState->pq.HasOperatorKey()) {
+            pnode->m_mnauth_bls_only_deadline = 0;
+            return;
+        }
+        const int64_t deadline{pnode->m_mnauth_bls_only_deadline.load()};
+        // From the height at which the key is required no connection has the identity without it
+        const bool required{tip_mn_list.GetHeight() >=
+                            pqmn::MnAuthRequiredHeight(dmn->pdmnState->pq.operatorKeyHeight,
+                                                       consensus.pqmn.mnauthGraceBlocks)};
+        if (deadline == 0 && !required) {
+            pnode->m_mnauth_bls_only_deadline = now + (window > 0 ? GetRand<int64_t>(window) : 0) + 1;
+        } else if (required || now >= deadline) {
+            LogPrint(BCLog::NET_NETCONN,
+                     "CMNAuth::DropBlsOnlyPeers -- Disconnecting MN %s that authenticated without the lattice key its "
+                     "entry names, peer=%d\n",
+                     pro_tx_hash.ToString(), pnode->GetId());
+            pnode->fDisconnect = true;
+        }
+    });
 }
 
 void CMNAuth::NotifyMasternodeListChanged(bool undo, const CDeterministicMNList& oldMNList, const CDeterministicMNListDiff& diff, CConnman& connman)
@@ -199,6 +346,19 @@ void CMNAuth::NotifyMasternodeListChanged(bool undo, const CDeterministicMNList&
         } else if (const auto it = diff.updatedMNs.find(verifiedDmn->GetInternalId()); it != diff.updatedMNs.end()) {
             if ((it->second.fields & CDeterministicMNStateDiff::Field_pubKeyOperator) &&
                 it->second.state.OperatorKey().GetHash() != pnode->GetVerifiedPubKeyHash()) {
+                doRemove = true;
+            }
+            // The key the masternode is known by was set, replaced or cleared
+            if (bls24::Enabled() && (it->second.fields & CDeterministicMNStateDiff::Field_pq) &&
+                it->second.state.pq.bls24OperatorKey != verifiedDmn->pdmnState->pq.bls24OperatorKey) {
+                doRemove = true;
+            }
+            // The peer authenticated with the lattice operator key the entry named: with
+            // another one in the entry it does so again. A peer of an entry that named none
+            // stays: its BLS key is the entry's as before, and dropping every masternode's
+            // connections in the block that registers its first key stalls its quorums.
+            if ((it->second.fields & CDeterministicMNStateDiff::Field_pq) && verifiedDmn->pdmnState->pq.HasOperatorKey() &&
+                it->second.state.pq.operatorKeyId != verifiedDmn->pdmnState->pq.operatorKeyId) {
                 doRemove = true;
             }
         }

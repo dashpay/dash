@@ -113,6 +113,15 @@ private:
     mutable Mutex minableCommitmentsCs;
     std::map<std::pair<Consensus::LLMQType, uint256>, uint256> minableCommitmentsByQuorum GUARDED_BY(minableCommitmentsCs);
     std::map<uint256, CFinalCommitment> minableCommitments GUARDED_BY(minableCommitmentsCs);
+    //! Commitments of BLS24-509 from peers that failed their verification, by the hash of their bytes, so that
+    //! the same bytes are not asked for and verified again with every connection that announces them
+    //! (PeerManagerImpl::AlreadyHave). The bytes name the quorum, and a quorum's members and their keys do not
+    //! change: what failed fails again. The last MAX_REFUSED_COMMITMENTS of them are kept, each of which cost its
+    //! sender a connection; a commitment that differs in a byte is another.
+    static constexpr size_t MAX_REFUSED_COMMITMENTS{2000};
+    Uint256HashSet m_refused_commitments GUARDED_BY(minableCommitmentsCs);
+    std::deque<uint256> m_refused_commitments_order GUARDED_BY(minableCommitmentsCs);
+    void RememberRefusedCommitment(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!minableCommitmentsCs);
 
     // Cache the block in which a commitment was mined. Membership in a
     // particular chain is checked on every call so reorgs need no cache flush.
@@ -202,6 +211,8 @@ public:
     //! it returns hash of commitment if it should be relay, otherwise nullopt
     std::optional<CInv> AddMineableCommitment(const CFinalCommitment& fqc) EXCLUSIVE_LOCKS_REQUIRED(!minableCommitmentsCs);
     bool HasMineableCommitment(const uint256& hash) const EXCLUSIVE_LOCKS_REQUIRED(!minableCommitmentsCs);
+    //! Whether these are the bytes of a commitment that a peer sent and that failed its verification
+    bool IsRefusedCommitment(const uint256& hash) const EXCLUSIVE_LOCKS_REQUIRED(!minableCommitmentsCs);
     bool GetMineableCommitmentByHash(const uint256& commitmentHash, CFinalCommitment& ret) const
         EXCLUSIVE_LOCKS_REQUIRED(!minableCommitmentsCs);
     std::optional<std::vector<CFinalCommitment>> GetMineableCommitments(const Consensus::LLMQParams& llmqParams,

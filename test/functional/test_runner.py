@@ -98,6 +98,8 @@ BASE_SCRIPTS = [
     'wallet_coinjoin_mixing.py',
     'feature_fee_estimation.py',
     'feature_block.py', # NOTE: needs dash_hash to pass
+    'feature_adaptive_blocksize.py',
+    'feature_adaptive_blocksize_txcount.py',
     # vv Tests less than 2m vv
     'feature_maxuploadtarget.py',
     'feature_config_args.py',
@@ -109,14 +111,58 @@ BASE_SCRIPTS = [
     'feature_llmq_simplepose_capabilities.py', # NOTE: needs dash_hash to pass
     'p2p_instantsend.py',
     'feature_protx_version.py',
+    'feature_pq_outputs.py --descriptors',
+    'feature_pq_witness.py --descriptors',
+    'feature_pq_witness_ehf.py --descriptors',
+    'feature_pq_witness_adaptive.py --descriptors',
+    'p2p_pq_witness.py --descriptors',
+    'p2p_pq_witness_roll.py --descriptors',
+    'feature_pq_retirement.py --descriptors',
+    'feature_pq_provider_txs.py --descriptors',
+    'feature_pq_masternodes.py --descriptors',
+    'feature_pq_instantsend.py --descriptors',
+    'feature_pq_retired_locks.py --descriptors',
+    'feature_pq_combined_locks.py --descriptors',
+    'feature_pq_mixed_quorums.py --descriptors',
+    'feature_pq_downgrade.py --descriptors',
+    'rpc_pq_addresses.py --descriptors',
+    'rpc_pq_bech32_addresses.py --descriptors',
     'feature_asset_locks.py', # NOTE: needs dash_hash to pass
     'feature_asset_locks_v24.py', # NOTE: needs dash_hash to pass
+    'feature_bls24_quorums.py', # NOTE: needs dash_hash to pass
+    'feature_bls24_dkgerrors.py', # NOTE: needs dash_hash to pass
+    'feature_bls24_checkpoint.py', # NOTE: needs dash_hash to pass
+    'feature_bls24_roles.py', # NOTE: needs dash_hash to pass
+    'feature_bls24_authority.py', # NOTE: needs dash_hash to pass
+    'feature_bls24_dormant.py', # NOTE: needs dash_hash to pass
+    'feature_bls24_switch.py', # NOTE: needs dash_hash to pass
+    'feature_bls24_switch.py --seats', # NOTE: needs dash_hash to pass
     'feature_llmq_signing.py', # NOTE: needs dash_hash to pass
     'feature_llmq_is_retroactive.py', # NOTE: needs dash_hash to pass
     'feature_llmq_chainlocks.py', # NOTE: needs dash_hash to pass
     'feature_llmq_chainlocks_automatic.py', # NOTE: needs dash_hash to pass
     'feature_quorum_proof_chain.py',
     'feature_masternode_payout_shares.py',
+    'feature_pqmn_attacker.py',
+    'feature_pqmn_keys.py',
+    'feature_pqmn_bls24_operator_key.py',
+    'feature_pqmn_withdrawal_address.py',
+    'feature_pqmn_activation.py',
+    'feature_pqmn_ehf_activation.py',
+    'feature_pqmn_governance.py',
+    'feature_pqmn_shared.py',
+    'feature_pqmn_dormancy.py',
+    'feature_pqmn_consent.py',
+    'feature_pqmn_mnauth.py',
+    'feature_pqmn_instantsend.py',
+    'feature_pqmn_instantsend_quorum.py',
+    'feature_pqmn_mempool.py',
+    'feature_pqmn_dkg_grace.py',
+    'feature_pqmn_deadline.py',
+    'feature_pqmn_deadline_rotation.py',
+    'feature_pqmn_operator_key_unique.py',
+    'feature_pqmn_orphan_votes.py',
+    'feature_pqmn_assumeutxo.py',
     'feature_masternode_shares.py',
     'feature_llmq_signing.py --spork21', # NOTE: needs dash_hash to pass
     'feature_llmq_simplepose_capabilities.py --disable-spork23', # NOTE: needs dash_hash to pass
@@ -127,6 +173,7 @@ BASE_SCRIPTS = [
     'feature_llmq_singlenode.py', # NOTE: needs dash_hash to pass
     'feature_llmq_connections.py', # NOTE: needs dash_hash to pass
     'feature_llmq_is_cl_conflicts.py', # NOTE: needs dash_hash to pass
+    'feature_llmq_is_retired_quorum.py', # NOTE: needs dash_hash to pass
     'feature_dip4_coinbasemerkleroots.py', # NOTE: needs dash_hash to pass
     'feature_mnehf.py', # NOTE: needs dash_hash to pass
     'feature_evo_shares_activation.py', # NOTE: needs dash_hash to pass
@@ -175,6 +222,7 @@ BASE_SCRIPTS = [
     'wallet_dash_rpcs.py --legacy-wallet',
     'wallet_dash_rpcs.py --descriptors',
     'p2p_tx_download.py',
+    'p2p_bls24_commitment_budget.py',
     'wallet_avoidreuse.py --legacy-wallet',
     'wallet_avoidreuse.py --descriptors',
     'feature_abortnode.py',

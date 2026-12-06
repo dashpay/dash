@@ -1,0 +1,213 @@
+{
+  "file": "keys",
+  "description": "Secret keys from seeds, secret keys to public keys, and sums of secret keys. A secret key is made from a seed of at least 32 bytes by KeyGen (keygen), or drawn as 52 random bytes again until they are a number in [1, r - 1].",
+  "groups": [
+    {
+      "name": "keygen",
+      "operation": "secret_key_from_seed",
+      "description": "KeyGen of the IETF BLS signature draft, section 2.3, with SHA-384 for SHA-256 and this curve's r: salt = SHA-384('BLS-SIG-KEYGEN-SALT-'), PRK = HKDF-Extract(salt, seed || 00), OKM = HKDF-Expand(PRK, 00 4d, 77), SK = OKM mod r, with the salt hashed again and all of it repeated while SK is zero (no known seed does). key_info is empty. reference_only has the salt, PRK and OKM of the round that gave SK.",
+      "cases": [
+        {
+          "id": "keys/keygen/00",
+          "description": "the bytes 0 to 31",
+          "input": {
+            "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+          },
+          "output": {
+            "secret": "002d7d77db334a02d88c92a56ba732e5fbe17f8e1ba76170857f01bb0726bfb7afe6613ff26f0a68006e822e62fef5b30be64bdb",
+            "public_key": "8e24fd2863c1a28e61ebd28d9ab435b8d758085239a9feb8df6f2a5c174f9ddb1f9206fd8d2d9aa8ec80774fd85856bebfb0d8259ea7293609152fcd7ec977fe0d4bc36994b618f24cdb159eae0b7fe1f6f92277b347713d0d132543b903365b54a908f4696b00a2fa4581a12adc8cd565ded59248db019aefd9c93fc12d64a70985b9232145c3558b36fee0b160a763443f4c38369ce892ec41f9d00c8a8766e75253817dee3d3edfd57f025b02efc7025bb89136e6632a2d2252ca3c15d2e102c59e57afeba3bac4cb14f5de6617e1f08376a67cd2761d0b9d152238d5d2f8fa3c23c763b4b9d4d7d5c067a37a89e760289455584087e86323834c44042ffa"
+          },
+          "reference_only": {
+            "salt": "622fb7e9442f9a288548bcc3ca39b8318c3452f340d26dc313e0e216c2da357f85ca6d1242b5cbaf73092c9d9eebeae7",
+            "prk": "3090a98543aab78a29a913ebacee353d07c445ff27070770373ada29a21711935c25b2adfdb8cefabc2dc5ade9f5b241",
+            "okm": "ebf000837aa450b48ef8e2f09703d02a3f7cc2961327deee173cdac9ae46cf50aff5088457a97bc3b2dafb9308d3f42c4e738662f7c218949bfe50dbf389e5b842174cd709ce5f23b101293638"
+          }
+        },
+        {
+          "id": "keys/keygen/01",
+          "description": "32 bytes of ff",
+          "input": {
+            "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          "output": {
+            "secret": "0077ec01f787a36540f7c5ed8a4dddc242efb4e9517ac0ab90b606eeb8b7a672f00b1781b151bf3da104d538cec71daac2d8cc70",
+            "public_key": "8d890669c140b3ea270fa1d05c7a26a42b053dc480abbe7bb8ebfec56e31576549b3c563dd510ca652eace8ca10b50b684dca720e97e277f8a5ba71ed4227dde01bb62ad17f01a87e43651bd541840a99f6f787834c0d8f204036ed6f6fed6cb5b8684d52ebcb516b052dc8499df8103f81400fabe615855b41e734c96675dee0c62582f7eead4639d9f2eb0f6e474b44f824303d7ce07e8e2a59b85f0014d74525fbf27e351b6ea24f5f9b3319dab8f1bf183f43e07bf49682452f054d2e69e0ce35e9a4dab1b5f2b5e18a9b4eca2c0c9c2d05066d70970f8cd81047bd61e70b4681ff20dff4b470d4f7a753541dd419ec2c7ede6a41e519e59a27b460ce7ec"
+          },
+          "reference_only": {
+            "salt": "622fb7e9442f9a288548bcc3ca39b8318c3452f340d26dc313e0e216c2da357f85ca6d1242b5cbaf73092c9d9eebeae7",
+            "prk": "0074b8c5151a283c00c045aa31c1d1d6d5541b4c9f4132ffb7608d156f35e3af91a9415cb67945b520b252c86036da35",
+            "okm": "880b8de1e9ca5ca9a787d2452c789643db7d888f904faa36267ff7b7733a79d0f721d4d51aba30d13834a2ef69b1b0b586c3015c75f29a979d234b2facbac4e812c579dd6437d0998a5246b0c0"
+          }
+        },
+        {
+          "id": "keys/keygen/02",
+          "description": "the bytes 0 to 47",
+          "input": {
+            "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+          },
+          "output": {
+            "secret": "00683f1b8d386eeb84ad44ecced22adcd2de10d0597d8ed7252eb26b0ac84608715421ddfdb308b197e0a61d4b1d41d79e830c4d",
+            "public_key": "899cee50d653419559eee5912e06c06f4a3e3ff9a4e9a30bdc9258dfe2044eba3d014dbedfa268ce7f0e520ba32cc5c675295a4829cf1f683a8d3f05add27ba201b8a858888a8a5640a212c393260d992c7b075820398a7b1ad11d3a1f0cd940da25af8900cfa9f6d39c1501f444a9d7852b4a7488995073d7d366703739b63700d2ec590be87e977f7e8df377d4efcc4cf66cd695327b190565aeb7c567c3ff7e5b0dc7f69d76b330efbc7aef6bc9c45222c21ba17b8ef50a959cd00b6603c1148068bc9b422e23e10868f266b4f4b5d03037e28ec2618cd2e070e1293fdb59dea1cde62b004be637eadcbb975397fe1e23c1eca79154a41383dd7d9cfa4133"
+          },
+          "reference_only": {
+            "salt": "622fb7e9442f9a288548bcc3ca39b8318c3452f340d26dc313e0e216c2da357f85ca6d1242b5cbaf73092c9d9eebeae7",
+            "prk": "d9c44e317034aea3296b65524a2f93a34ed658e059af67d1447a0461910d238a7b4cbc54a54fba22583c13aa6e8f42ac",
+            "okm": "fe272b1b1c5327e8b8c5a066279cc736eddf11b55a534beb54cb12807b2317791378b0af8a310ac130b2b60591c9603e746ef042f46300b51d501a2c53ccfa8db3dd15d622305c024ee175d862"
+          }
+        },
+        {
+          "id": "keys/keygen/03",
+          "description": "64 bytes of SHA-512('dash bls24 test seed')",
+          "input": {
+            "seed": "4b732cd26281fa432206284db6387c23f192b6c6c978d3134c700ecc0a8960024fcad625e2f635241ab97bd572a4d82a7a0ba29fcefdf7e34a2d1ccec963d5a6"
+          },
+          "output": {
+            "secret": "00ac1f68f6c946cdc60a1869f2752178b9cc5a55ce1035edb485aaca80135782543a358eba40e1ae4d65f54fbbf0243f631bbb8d",
+            "public_key": "80e12f8070fd1d3419b428201990c2ec4813bc9c8185decada80d188a5ecea721a8c9cdbd4b20ae778950053b08128ce6dd2f1e5787471d6e8ccfb0245d195590556ee76f46bdf1ea525b3ad896f3de9add0a42975e2e1b2051b9ff4d4d7c35b3ff6a1769b0b7444e0274294eeee75ef1e3ef6c360b440f640b021fedd68cdab0de30b4d074bc202a0ac502452bf5b78285a513243f67c35dfc32cc7791f5fba5ae033a44a013b7351392b38e9a422571a38dae2caf56d65945ee487a005ef17135fa25e0d26fbdb7082638fcd73256c73d1beb1ffbead06b7a5eea8435e6ee32591331d21f9ad3bb8df93c4c48cf705004ac74abc62e34e402ba2616e9763f7"
+          },
+          "reference_only": {
+            "salt": "622fb7e9442f9a288548bcc3ca39b8318c3452f340d26dc313e0e216c2da357f85ca6d1242b5cbaf73092c9d9eebeae7",
+            "prk": "76d990402a04bea52810d014ee3a307a5667fcac2d2b1d90950b7562a66bd843b0fc6156a5499cf41e175ada937c7787",
+            "okm": "d6e169e07cc541fda62f1034369ef111aa7fe9adb9291e05c668c5c53503ab7407fe0f678b249646450e30071949663c07f29c2bd067a2835cdc318e0a2e67a3110fa710ff60b9c663e745ade4"
+          }
+        },
+        {
+          "id": "keys/keygen/04",
+          "description": "31 bytes, which are too few",
+          "input": {
+            "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e"
+          },
+          "valid": false,
+          "reason": "seed_too_short"
+        }
+      ]
+    },
+    {
+      "name": "public_key",
+      "operation": "secret_key_public_key",
+      "description": "The public key of a secret key: the generator of G2 times it",
+      "cases": [
+        {
+          "id": "keys/public_key/00",
+          "description": "one: the generator",
+          "input": {
+            "secret": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "output": {
+            "public_key": "aeff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e7511382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f0927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb"
+          }
+        },
+        {
+          "id": "keys/public_key/01",
+          "description": "two",
+          "input": {
+            "secret": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002"
+          },
+          "output": {
+            "public_key": "801e22ffbc2a0b8ff2730c9fb270478a10fb72d318b902dff000d15180e9dbc225c335fe765cd2c30d2f030a8830750787caf9b5803c943dc15a617dc9b0cd7005d4610c38570afdac7021b49efe298271ab7d6b990241aa7145c3bcee27395fe35d59cf156df880fbf59f171b203bc1c6a319891e8204a24553e1bb8d35ac3400b6a4af688ba0f47b91a562d840a649a986e64d510373cfc574a31615607cd25564b3fe8cbc89fe2c2ff3eb2c3113e1a6931d4d5866fc6fc3a396ae7e26607c03460e5d16846ca302ac2c5f6d144aafebea2ec1d31d2b2c1f6f1cba510374ee3c0d0c4c3fedfa96a8653292c577c414ca6d01c494424bdc28a177d619ed4921"
+          }
+        },
+        {
+          "id": "keys/public_key/02",
+          "description": "the group order less one: the generator's negative",
+          "input": {
+            "secret": "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe000"
+          },
+          "output": {
+            "public_key": "8eff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e7511382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f0927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb"
+          }
+        },
+        {
+          "id": "keys/public_key/03",
+          "description": "SHA-512(\"dash bls24 test secret\") mod r",
+          "input": {
+            "secret": "00d4ddd14bee191aecceab6ad208a8fcb31bea4b0b71925a15c7de5d448fc9d22f35c51843171825ca4fa88b88f04328f7a9e613"
+          },
+          "output": {
+            "public_key": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          }
+        },
+        {
+          "id": "keys/public_key/04",
+          "description": "zero is no secret key",
+          "input": {
+            "secret": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "secret_zero"
+        },
+        {
+          "id": "keys/public_key/05",
+          "description": "the group order is no secret key",
+          "input": {
+            "secret": "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe001"
+          },
+          "valid": false,
+          "reason": "secret_not_below_r"
+        }
+      ]
+    },
+    {
+      "name": "sum",
+      "operation": "secret_key_add",
+      "description": "a + b modulo the group order. The inputs need not be below the group order.",
+      "cases": [
+        {
+          "id": "keys/sum/00",
+          "description": "two secret keys",
+          "input": {
+            "a": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002",
+            "b": "00d4ddd14bee191aecceab6ad208a8fcb31bea4b0b71925a15c7de5d448fc9d22f35c51843171825ca4fa88b88f04328f7a9e613"
+          },
+          "output": {
+            "sum": "00d4ddd14bee191aecceab6ad208a8fcb31bea4b0b71925a15c7de5d448fc9d22f35c51843171825ca4fa88b88f04328f7a9e615"
+          }
+        },
+        {
+          "id": "keys/sum/01",
+          "description": "(r - 1) + 2",
+          "input": {
+            "a": "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe000",
+            "b": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002"
+          },
+          "output": {
+            "sum": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          }
+        },
+        {
+          "id": "keys/sum/02",
+          "description": "a key and its negative",
+          "input": {
+            "a": "00d4ddd14bee191aecceab6ad208a8fcb31bea4b0b71925a15c7de5d448fc9d22f35c51843171825ca4fa88b88f04328f7a9e613",
+            "b": "002b223eb40a57e4a4ff6df2e3ae4aef1ec4a249be70015d0f257a5bc36fb25eeb4b12b2794d5f20e3ef22d6f3a3f66f4dd5f9ee"
+          },
+          "output": {
+            "sum": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "id": "keys/sum/03",
+          "description": "(2^416 - 1) + 0",
+          "input": {
+            "a": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "b": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "output": {
+            "sum": "00fff0100787716dc3b4bba7fec30819f153f7cae84ddc9237949fb108834b1699a90d0e57ed30986f7368e5e85aa152c59fdf00"
+          }
+        },
+        {
+          "id": "keys/sum/04",
+          "description": "(2^416 - 1) + (2^416 - 1)",
+          "input": {
+            "a": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "b": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          "output": {
+            "sum": "00ffe0100f1671dbf59b5df247cf1c4810c7630106ba256d4a3be6a9090719fc18d14251f375e9ea30a806695421090d45bfddff"
+          }
+        }
+      ]
+    }
+  ]
+}

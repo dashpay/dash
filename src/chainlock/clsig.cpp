@@ -246,22 +246,23 @@ uint256 GenSigRequestId(const int32_t nHeight)
     return ::SerializeHash(std::make_pair(CLSIG_REQUESTID_PREFIX, nHeight));
 }
 
-llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const CChain& chain,
+llmq::VerifyRecSigStatus VerifyChainLock(Consensus::LLMQType llmq_type, const CChain& chain,
                                          const llmq::CQuorumManager& qman, const chainlock::ChainLockSig& clsig)
 {
-    const auto llmqType = params.llmqTypeChainLocks;
+    if (clsig.getSig().IsBls24() != Consensus::IsBls24LLMQ(llmq_type)) return llmq::VerifyRecSigStatus::Invalid;
     const uint256 request_id = GenSigRequestId(clsig.getHeight());
 
-    return llmq::VerifyRecoveredSig(llmqType, chain, qman, clsig.getHeight(), request_id, clsig.getBlockHash(),
+    return llmq::VerifyRecoveredSig(llmq_type, chain, qman, clsig.getHeight(), request_id, clsig.getBlockHash(),
                                     clsig.getSig());
 }
 
-llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const llmq::CQuorumManager& qman,
+llmq::VerifyRecSigStatus VerifyChainLock(Consensus::LLMQType llmq_type, const llmq::CQuorumManager& qman,
                                          const chainlock::ChainLockSig& clsig, const CBlockIndex* pindexStart)
 {
-    const auto llmqType = params.llmqTypeChainLocks;
+    // pindexStart is the block the signing quorum is selected at, a few blocks below the locked one
+    if (clsig.getSig().IsBls24() != Consensus::IsBls24LLMQ(llmq_type)) return llmq::VerifyRecSigStatus::Invalid;
     const uint256 request_id = GenSigRequestId(clsig.getHeight());
 
-    return llmq::VerifyRecoveredSig(llmqType, qman, pindexStart, request_id, clsig.getBlockHash(), clsig.getSig());
+    return llmq::VerifyRecoveredSig(llmq_type, qman, pindexStart, request_id, clsig.getBlockHash(), clsig.getSig());
 }
 } // namespace chainlock
