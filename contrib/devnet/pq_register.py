@@ -6,10 +6,11 @@
 (type 19) each: the lattice owner, voting and operator keys, the operator's key on BLS24-509
 (role 4) and a predefined withdrawal address.
 
-    pq_register.py CONFIG keygen     make every key; write each masternode's dash.conf line
+    pq_register.py CONFIG keygen     make every key; write each masternode's dash.conf lines
     pq_register.py CONFIG register   send the ProUpPqTx of every masternode that lacks its keys
-    pq_register.py CONFIG status     the deployments, what the chain says of every masternode,
-                                     and the share of valid masternodes with a BLS24-509 key
+    pq_register.py CONFIG status     the deployments, what the chain says of every masternode
+                                     against the state file, and the share of valid masternodes
+                                     with a BLS24-509 key
 
 CONFIG is a JSON file (mode 0600):
 
@@ -134,6 +135,16 @@ def registered(chain_pq, entry):
         entry["operatorBls24"]["publicKey"], True)
 
 
+def bls24_secret(wallet, entry):
+    """The secret key on BLS24-509 that -masternodebls24privkey takes, made of the role 4 seed"""
+    if "secret" not in entry:
+        made = wallet("bls24", "fromseed", entry["seed"])
+        if made["public"] != entry["publicKey"]:
+            sys.exit(f"bls24 fromseed gives the public key {made['public']}, pq_keygen gave {entry['publicKey']}")
+        entry["secret"] = made["secret"]
+    return entry["secret"]
+
+
 def cmd_keygen(config, wallet, state, args):
     os.makedirs("conf", exist_ok=True)
     for mn in config["masternodes"]:
@@ -143,14 +154,17 @@ def cmd_keygen(config, wallet, state, args):
                 made = wallet("protx", "pq_keygen", role)
                 entry[role] = {"seed": made["seed"], "keyId": made["keyId"], "publicKey": made["publicKey"]}
                 state.save()
-        line = f"masternodepqkey={entry['operator']['seed']}"
+        lines = [f"masternodepqkey={entry['operator']['seed']}",
+                 f"masternodebls24privkey={bls24_secret(wallet, entry['operatorBls24'])}"]
+        state.save()
         path = os.path.join("conf", f"{mn['name']}.conf")
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(line + "\n")
-        say(f"{mn['name']}: keys ready; its dash.conf line is in {path}")
+            f.write("".join(line + "\n" for line in lines))
+        say(f"{mn['name']}: keys ready; its dash.conf lines are in {path}")
         if args.show_secrets:
-            say("  " + line)
+            for line in lines:
+                say("  " + line)
     say(f"Every seed is in {state.path} (mode 0600). Keep it: the owner seed controls the masternode once registered.")
 
 
@@ -187,15 +201,28 @@ def cmd_register(config, wallet, state, args):
             say(f"    its node: pqOperatorKey {status.get('status')}, required from {status.get('requiredFromHeight')}")
         except (RpcError, OSError, KeyError) as e:
             say(f"    its node: not reachable ({e})")
-    say("Restart each masternode with its conf/<name>.conf line before the height its node reports above.")
+    say("Restart each masternode with its conf/<name>.conf lines before the height its node reports above.")
 
 
-def reachable(mn):
+def key_state(on_chain, in_state):
+    """A key the chain names against the one the state file has for the role"""
+    if not on_chain:
+        return "MISSING" if in_state else "none"
+    if in_state and on_chain != in_state:
+        return "MISMATCH (not the key of the state file)"
+    return "ok" if in_state else "set (not in the state file)"
+
+
+def node_state(mn):
+    """What the masternode's own node says of its lattice key. Which key on BLS24-509 it runs with no
+    RPC shows: a node without masternodebls24privkey takes no part in the quorums on BLS24-509."""
     try:
-        Rpc(mn["rpc"])("getblockcount")
-        return None
-    except (RpcError, OSError, KeyError) as e:
-        return str(e)
+        status = Rpc(mn["rpc"])("masternode", "status").get("pqOperatorKey")
+    except RpcError as e:
+        return f"answers, but: {e}"
+    except (OSError, KeyError) as e:
+        return f"not reachable ({e})"
+    return f"pqOperatorKey {status['status']}" if status else "answers"
 
 
 def cmd_status(config, wallet, state, args):
@@ -204,10 +231,10 @@ def cmd_status(config, wallet, state, args):
     for mn in config["masternodes"]:
         chain = wallet("protx", "info", mn["proTxHash"])["state"]
         pq = chain.get("pq", {})
-        say(f"  {mn['name']}: lattice {'yes' if pq.get('operatorKeyId') else 'no'}, "
-            f"BLS24-509 {'yes' if pq.get('pubKeyOperatorBls24') else 'no'}, "
+        say(f"  {mn['name']}: lattice {key_state(pq.get('operatorKeyId'), state.of(mn['proTxHash']).get('operator', {}).get('keyId'))}, "
+            f"BLS24-509 {key_state(pq.get('pubKeyOperatorBls24'), state.of(mn['proTxHash']).get('operatorBls24', {}).get('publicKey'))}, "
             f"withdrawal address {pq.get('withdrawalAddress', 'none')}, "
-            f"PoSeBanHeight {chain.get('PoSeBanHeight')}; its RPC {reachable(mn) or 'answers'}")
+            f"PoSeBanHeight {chain.get('PoSeBanHeight')}; its node {node_state(mn)}")
     shares = {}
     for mn in wallet("protx", "list", "valid", True):
         kind = "evo" if mn.get("type") == "Evo" else "regular"
