@@ -23,6 +23,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <string>
@@ -44,7 +45,10 @@ AdaptiveBlockSizeParams ParamsFromJson(const UniValue& obj)
     params.ceiling = obj["ceiling"].getInt<uint64_t>() << FRAC_BITS;
     params.gamma_reciprocal = obj["gamma_reciprocal"].getInt<uint64_t>();
     params.theta_reciprocal = obj["theta_reciprocal"].getInt<uint64_t>();
-    BOOST_REQUIRE(params.IsValid());
+    // The algorithm has no bound of its own; vectors go past the largest ceiling a chain may set
+    AdaptiveBlockSizeParams configurable{params};
+    configurable.ceiling = std::min(params.ceiling, AdaptiveBlockSizeParams::MAX_CEILING_BYTES << FRAC_BITS);
+    BOOST_REQUIRE(configurable.IsValid());
     return params;
 }
 
@@ -171,7 +175,7 @@ BOOST_AUTO_TEST_CASE(invariants_over_random_chains)
 {
     FastRandomContext rng{uint256{42}};
     for (const AdaptiveBlockSizeParams& params : {AdaptiveBlockSizeParams{}, FastParams(8'000'000, 20), FastParams(16'000'000, 600),
-                                                  FastParams(32'000'000, 3), FastParams(2'000'000, 20), FastParams(2'000'001, 1)}) {
+                                                  FastParams(16'000'000, 3), FastParams(2'000'000, 20), FastParams(2'000'001, 1)}) {
         BlockSizeState state{InitialBlockSizeState(params)};
         for (int height{0}; height < 30'000; ++height) {
             CheckStateBounds(params, state);
@@ -249,8 +253,8 @@ BOOST_AUTO_TEST_CASE(parameter_validity)
 
     using Options = CChainParams::AdaptiveBlockSizeOptions;
     BOOST_CHECK((Options{}).IsValid());
-    BOOST_CHECK((Options{.ceiling_bytes = 32'000'000, .gamma_reciprocal = 1, .theta_reciprocal = 1}).IsValid());
-    BOOST_CHECK(!(Options{.ceiling_bytes = 32'000'001}).IsValid());
+    BOOST_CHECK((Options{.ceiling_bytes = 16'000'000, .gamma_reciprocal = 1, .theta_reciprocal = 1}).IsValid());
+    BOOST_CHECK(!(Options{.ceiling_bytes = 16'000'001}).IsValid());
     BOOST_CHECK(!(Options{.ceiling_bytes = std::numeric_limits<uint64_t>::max()}).IsValid());
     BOOST_CHECK(!(Options{.ceiling_bytes = 1'999'999}).IsValid());
     BOOST_CHECK(!(Options{.gamma_reciprocal = 0}).IsValid());
