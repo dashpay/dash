@@ -540,10 +540,6 @@ static UniValue quorum_sign_helper(const JSONRPCRequest& request, Consensus::LLM
     if (!request.params[3].isNull()) {
         fSubmit = ParseBoolV(request.params[3], "submit");
     }
-    if (!llmq::CSigSharesManager::IsQuorumSigningAllowed(chainman)) {
-        throw JSONRPCError(RPC_MISC_ERROR,
-                           "Quorum signing is disabled until snapshot background validation completes");
-    }
     if (fSubmit) {
         // Platform re-signs expired withdrawals under the same request id with a new message
         // hash, so platform-type sessions must not refuse a changed message

@@ -513,6 +513,7 @@ static RPCHelpMan getaddressutxos()
     if (!node.address_index->BlockUntilSyncedToCurrentChain()) {
         throw JSONRPCError(RPC_MISC_ERROR, strprintf("Address index is syncing. Current height: %d", node.address_index->GetSummary().best_block_height));
     }
+    EnsureIndexCoversActiveChain(EnsureChainman(node), *node.address_index, "Address index");
 
     std::vector<CAddressUnspentIndexEntry> unspentOutputs;
 
@@ -607,6 +608,7 @@ static RPCHelpMan getaddressdeltas()
     if (!node.address_index->BlockUntilSyncedToCurrentChain()) {
         throw JSONRPCError(RPC_MISC_ERROR, strprintf("Address index is syncing. Current height: %d", node.address_index->GetSummary().best_block_height));
     }
+    EnsureIndexCoversActiveChain(EnsureChainman(node), *node.address_index, "Address index");
 
     for (const auto& address : addresses) {
         if (start <= 0 || end <= 0) { start = 0; end = 0; }
@@ -680,6 +682,7 @@ static RPCHelpMan getaddressbalance()
     if (!node.address_index->BlockUntilSyncedToCurrentChain()) {
         throw JSONRPCError(RPC_MISC_ERROR, strprintf("Address index is syncing. Current height: %d", node.address_index->GetSummary().best_block_height));
     }
+    EnsureIndexCoversActiveChain(EnsureChainman(node), *node.address_index, "Address index");
 
     int nHeight;
     {
@@ -771,6 +774,7 @@ static RPCHelpMan getaddresstxids()
     if (!node.address_index->BlockUntilSyncedToCurrentChain()) {
         throw JSONRPCError(RPC_MISC_ERROR, strprintf("Address index is syncing. Current height: %d", node.address_index->GetSummary().best_block_height));
     }
+    EnsureIndexCoversActiveChain(EnsureChainman(node), *node.address_index, "Address index");
 
     for (const auto& address : addresses) {
         if (start <= 0 || end <= 0) { start = 0; end = 0; }
@@ -859,6 +863,7 @@ static RPCHelpMan getspentinfo()
     // Sync the index to the current chain tip before querying.
     // We don't fail here if not synced — the result may still come from mempool below.
     node.spent_index->BlockUntilSyncedToCurrentChain();
+    EnsureIndexCoversActiveChain(EnsureChainman(node), *node.spent_index, "Spent index");
 
     if (node.spent_index->GetSpentInfo(key, value)) {
         found = true;
