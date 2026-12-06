@@ -20,7 +20,9 @@ until a restart has promoted it.
 A pruned node cannot load a snapshot, and a node does not start with `-prune`
 while it has a snapshot chainstate, validated or not, until a restart has
 promoted it: the promotion checks the snapshot's Evo section against the
-validated chainstate, which reads the base block. It's possible to delete the
+validated chainstate, which reads the base block. A `-reindex` or
+`-reindex-chainstate` discards the snapshot chainstate, so a node starts with
+either of them whatever its other options. It's possible to delete the
 snapshot file as soon as `loadtxoutset` finishes.
 
 As the background sync continues there will be temporarily two chainstate
@@ -41,6 +43,10 @@ the snapshot and the tip, until the background sync has completed - after which
 everything is pruned. Depending on how old the snapshot is, this may temporarily
 use a significant amount of disk space.
 
+Governance waits until the governance collateral index covers the active chain,
+after background validation has completed: until then the node holds back
+governance objects instead of looking up their collateral.
+
 ## Generating a snapshot
 
 The RPC command `dumptxoutset` can be used to generate a snapshot. This can be used
@@ -58,18 +64,12 @@ The utility script
 
 ## Design notes
 
-- A new block index `nStatus` flag is introduced, `BLOCK_ASSUMED_VALID`, to mark block
-  index entries that are required to be assumed-valid by a chainstate created
-  from a UTXO snapshot. This flag is used as a way to modify certain
-  CheckBlockIndex() logic to account for index entries that are pending validation by a
-  chainstate running asynchronously in the background.
-
 - The concept of UTXO snapshots is treated as an implementation detail that lives
   behind the ChainstateManager interface. The external presentation of the changes
   required to facilitate the use of UTXO snapshots is the understanding that there are
-  now certain regions of the chain that can be temporarily assumed to be valid (using
-  the nStatus flag mentioned above). In certain cases, e.g. wallet rescanning, this is
-  very similar to dealing with a pruned chain.
+  now certain regions of the chain that can be temporarily assumed to be valid.
+  In certain cases, e.g. wallet rescanning, this is very similar to dealing with
+  a pruned chain.
 
   Logic outside ChainstateManager should try not to know about snapshots, instead
   preferring to work in terms of more general states like assumed-valid.

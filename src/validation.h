@@ -381,9 +381,10 @@ bool TestBlockValidity(BlockValidationState& state,
                        bool fCheckPOW = true,
                        bool fCheckMerkleRoot = true) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
-/** Whether `state` reports an error about this node's own Evo state rather
- *  than about the block: the block is not known to be invalid, so callers must
- *  not treat it as bad. */
+/** Whether `state` reports that a chainstate stalled on this node's own Evo
+ *  state. The block is not known to be invalid and storage is not known to be
+ *  broken, so callers must neither abort nor treat the block as bad; the
+ *  chainstate stays where it is until its Evo state changes. */
 inline bool IsLocalEvoStateError(const BlockValidationState& state)
 {
     return state.IsError() && state.GetLocalEvoStateResult() != LocalEvoStateResult::NONE;
@@ -524,6 +525,25 @@ protected:
     //! Cached result of LookupBlockIndex(*m_from_snapshot_blockhash)
     const CBlockIndex* m_cached_snapshot_base GUARDED_BY(::cs_main) {nullptr};
 
+    //! The blocks this chainstate stalled on because of its own Evo state (see
+    //! IsLocalEvoStateError). Trying one again cannot succeed until that state
+    //! changes, so ConnectTip and DisconnectTip refuse it at once instead of
+    //! revalidating it, and candidate selection passes over the branches that
+    //! need it. Cleared on restart, which a snapshot chainstate's Evo state
+    //! needs in order to change; snapshot completion keeps them.
+    struct EvoStall {
+        LocalEvoStateResult result;
+        std::string reject_reason;
+    };
+    std::map<const CBlockIndex*, EvoStall> m_evo_stalls GUARDED_BY(::cs_main);
+    //! How many stalls were ever recorded. Unlike the size of m_evo_stalls it
+    //! also tells a new stall recorded while an ended one was forgotten.
+    uint64_t m_evo_stalls_recorded GUARDED_BY(::cs_main){0};
+    //! Every stalled block is in the block index, so the stalls are bounded
+    //! like the block candidates; this many only earns a warning.
+    static constexpr size_t MANY_EVO_STALLS{32};
+    bool m_many_evo_stalls_warned GUARDED_BY(::cs_main){false};
+
 public:
     //! Evo state derived from this chainstate's chain.
     std::unique_ptr<EvoChainState> m_evo;
@@ -544,7 +564,6 @@ public:
                          const chainlock::Chainlocks& chainlocks,
                          llmq::CInstantSendManager* isman,
                          std::optional<uint256> from_snapshot_blockhash = std::nullopt);
-
     ~Chainstate();
 
     EvoChainState& Evo() const { return *m_evo; }
@@ -600,9 +619,10 @@ public:
     const CBlockIndex* SnapshotBase() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     /**
-     * The set of all CBlockIndex entries with either BLOCK_VALID_TRANSACTIONS (for
-     * itself and all ancestors) *or* BLOCK_ASSUMED_VALID (if using background
-     * chainstates) and as good as our current tip or better. Entries may be failed,
+     * The set of all CBlockIndex entries that have as much work as our current
+     * tip or more, and transaction data needed to be validated (with
+     * BLOCK_VALID_TRANSACTIONS for each block and its parents back to the
+     * genesis block or an assumeutxo snapshot block). Entries may be failed,
      * though, and pruning nodes may be missing the data for the block.
      */
     std::set<CBlockIndex*, node::CBlockIndexWorkComparator> setBlockIndexCandidates;
@@ -740,6 +760,8 @@ public:
     void EnforceBlock(BlockValidationState& state, const CBlockIndex* pindex)
         EXCLUSIVE_LOCKS_REQUIRED(!m_chainstate_mutex)
         LOCKS_EXCLUDED(::cs_main);
+    /** Set invalidity status to all descendants of a block */
+    void SetBlockFailureFlags(CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     /** Remove invalidity status from a block and its descendants. */
     void ResetBlockFailureFlags(CBlockIndex* pindex, bool ignore_chainlocks = false) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
@@ -790,9 +812,24 @@ private:
 
     bool ActivateBestChainStep(BlockValidationState& state, CBlockIndex* pindexMostWork, const std::shared_ptr<const CBlock>& pblock, bool& fInvalidFound, ConnectTrace& connectTrace) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
     bool ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew, const std::shared_ptr<const CBlock>& pblock, ConnectTrace& connectTrace, DisconnectedBlockTransactions& disconnectpool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
+    //! The stall recorded for `pindex`, unless it no longer applies.
+    const EvoStall* FindEvoStall(const CBlockIndex* pindex) const EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    //! Fail with the recorded stall if this chainstate stalled on `pindex`.
+    bool RefuseStalledBlock(const CBlockIndex* pindex, BlockValidationState& state) const
+        EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    //! Remember a local Evo state stall at `pindex`.
+    void RecordEvoStall(const CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    //! Forget the stalls FindEvoStall no longer finds.
+    void ForgetObsoleteEvoStalls() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     void InvalidBlockFound(CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
-    CBlockIndex* FindMostWorkChain() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    struct MostWorkChain {
+        //! The best candidate no local Evo stall obstructs.
+        CBlockIndex* candidate{nullptr};
+        //! The stalled block in the way of the first better candidate passed over.
+        const CBlockIndex* stall_obstruction{nullptr};
+    };
+    MostWorkChain FindMostWorkChain() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     bool RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& inputs) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
@@ -969,7 +1006,13 @@ private:
     CBlockIndex* m_best_invalid GUARDED_BY(::cs_main){nullptr};
 
     //! Internal helper for ActivateSnapshot().
-    [[nodiscard]] bool PopulateAndValidateSnapshot(
+    //!
+    //! De-serialization of a snapshot that is created with
+    //! CreateUTXOSnapshot() in rpc/blockchain.cpp.
+    //! To reduce space the serialization format of the snapshot avoids
+    //! duplication of tx hashes. The code takes advantage of the guarantee by
+    //! leveldb that keys are lexicographically sorted.
+    [[nodiscard]] util::Result<void> PopulateAndValidateSnapshot(
         Chainstate& snapshot_chainstate,
         AutoFile& coins_file,
         const node::SnapshotMetadata& metadata);
@@ -1033,7 +1076,7 @@ public:
 
     //! Function to restart active indexes; set dynamically to avoid a circular
     //! dependency on `base/index.cpp`.
-    std::function<void()> restart_indexes = std::function<void()>();
+    std::function<void()> snapshot_download_completed = std::function<void()>();
 
     const CChainParams& GetParams() const { return m_options.chainparams; }
     const Consensus::Params& GetConsensus() const { return m_options.chainparams.GetConsensus(); }
@@ -1167,7 +1210,7 @@ public:
     //!   faking nTx* block index data along the way.
     //! - Move the new chainstate to `m_snapshot_chainstate` and make it our
     //!   ChainstateActive().
-    [[nodiscard]] bool ActivateSnapshot(
+    [[nodiscard]] util::Result<CBlockIndex*> ActivateSnapshot(
         AutoFile& coins_file, const node::SnapshotMetadata& metadata, bool in_memory);
 
     //! Once the background validation chainstate has reached the height which
@@ -1402,6 +1445,11 @@ public:
     //! Return the height of the base block of the snapshot in use, if one exists, else
     //! nullopt.
     std::optional<int> GetSnapshotBaseHeight() const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+    //! If, due to invalidation / reconsideration of blocks, the previous
+    //! best header is no longer valid / guaranteed to be the most-work
+    //! header in our block-index not known to be invalid, recalculate it.
+    void RecalculateBestHeader() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     CCheckQueue<CScriptCheck>& GetCheckQueue() { return m_script_check_queue; }
 

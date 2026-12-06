@@ -1980,10 +1980,12 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     // ********************************************************* Step 7b: load block chain
 
     // A snapshot chainstate, validated or not, stays in use until a restart
-    // promotes it. A directory without its base block hash is what a load that
-    // never finished left behind: startup does not activate it.
+    // promotes it. A reindex discards it before it is opened. A directory
+    // without its base block hash is what a load that never finished left
+    // behind: startup does not activate it.
     const auto snapshot_dir{node::FindSnapshotChainstateDir(args.GetDataDirNet())};
-    if (snapshot_dir && WITH_LOCK(::cs_main, return node::ReadSnapshotBaseBlockhash(*snapshot_dir))) {
+    if (snapshot_dir && WITH_LOCK(::cs_main, return node::ReadSnapshotBaseBlockhash(*snapshot_dir)) &&
+        !args.GetBoolArg("-reindex", false) && !args.GetBoolArg("-reindex-chainstate", false)) {
         if (args.GetIntArg("-prune", 0)) {
             return InitError(_("An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without "
                                "-prune until the snapshot has been validated and a restart has promoted it."));
@@ -2099,7 +2101,12 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         // This is defined and set here instead of inline in validation.h to avoid a hard
         // dependency between validation and index/base, since the latter is not in
         // libbitcoinkernel.
-        chainman.restart_indexes = [&node]() {
+        chainman.snapshot_download_completed = [&node]() {
+            if (!node.chainman->m_blockman.IsPruneMode()) {
+                LogPrintf("[snapshot] re-enabling NODE_NETWORK services\n");
+                node.connman->AddLocalServices(NODE_NETWORK);
+            }
+
             LogPrintf("[snapshot] restarting indexes\n");
 
             // Drain the validation interface queue to ensure that the old indexes
@@ -2427,8 +2434,13 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             }
         }
     } else {
-        LogPrintf("Setting NODE_NETWORK on non-prune mode\n");
-        nLocalServices = ServiceFlags(nLocalServices | NODE_NETWORK);
+        // Prior to setting NODE_NETWORK, check if we can provide historical blocks.
+        if (!WITH_LOCK(chainman.GetMutex(), return chainman.BackgroundSyncInProgress())) {
+            LogPrintf("Setting NODE_NETWORK on non-prune mode\n");
+            nLocalServices = ServiceFlags(nLocalServices | NODE_NETWORK);
+        } else {
+            LogPrintf("Running node in NODE_NETWORK_LIMITED mode until snapshot background sync completes\n");
+        }
     }
 
     // As PruneAndFlush can take several minutes, it's possible the user
