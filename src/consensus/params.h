@@ -6,6 +6,8 @@
 #ifndef BITCOIN_CONSENSUS_PARAMS_H
 #define BITCOIN_CONSENSUS_PARAMS_H
 
+#include <consensus/blocksize.h>
+#include <consensus/consensus.h>
 #include <uint256.h>
 #include <llmq/params.h>
 
@@ -208,6 +210,19 @@ struct Params {
     LLMQType llmqTypeDIP0024InstantSend{LLMQType::LLMQ_NONE};
     LLMQType llmqTypePlatform{LLMQType::LLMQ_NONE};
     LLMQType llmqTypeMnhf{LLMQType::LLMQ_NONE};
+
+    AdaptiveBlockSizeParams adaptive_blocksize;
+    //! Whether the adaptive block size rules can ever be in force on this chain: whether
+    //! DEPLOYMENT_PQAI can activate. Where it cannot, every bound is the constant it has always been.
+    [[nodiscard]] bool AdaptiveBlockSizeCanActivate() const
+    {
+        return vDeployments[DEPLOYMENT_PQAI].nStartTime != BIP9Deployment::NEVER_ACTIVE;
+    }
+    //! Largest serialized block that any rule of this chain can accept
+    [[nodiscard]] uint64_t MaxBlockSizeCeiling() const
+    {
+        return AdaptiveBlockSizeCanActivate() ? adaptive_blocksize.CeilingBytes() : MAX_DIP0001_BLOCK_SIZE;
+    }
 
     int DeploymentHeight(BuriedDeployment dep) const
     {

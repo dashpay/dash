@@ -710,6 +710,9 @@ CBlock TestChainSetup::CreateBlock(const std::vector<CMutableTransaction>& txns,
         if (cbTx->nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {
             cbTx->merkleRootAssetUnlocks = CalcCbTxMerkleRootAssetUnlocks(block);
         }
+        if (cbTx->HasBlockSizeState()) {
+            cbTx->blockSizeCounted = CalcBlockSizeCounted(block);
+        }
         CMutableTransaction tmpTx{*block.vtx[0]};
         SetTxPayload(tmpTx, *cbTx);
         block.vtx[0] = MakeTransactionRef(tmpTx);

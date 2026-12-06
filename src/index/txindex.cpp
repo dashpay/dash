@@ -4,6 +4,7 @@
 
 #include <index/txindex.h>
 
+#include <chainparams.h>
 #include <clientversion.h>
 #include <common/args.h>
 #include <index/disktxpos.h>
@@ -91,7 +92,7 @@ bool TxIndex::FindTx(const uint256& tx_hash, uint256& block_hash, CTransactionRe
     }
     CBlockHeader header;
     try {
-        util::ZstdFileReader block_in{OpenRecordPayload(file)};
+        util::ZstdFileReader block_in{OpenRecordPayload(file, Params().GetConsensus().MaxBlockSizeCeiling())};
         block_in >> header;
         block_in.ignore(postx.nTxOffset);
         block_in >> TX_NO_WITNESS(tx);

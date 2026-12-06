@@ -26,6 +26,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../common/config.cpp
   ../common/settings.cpp
   ../compressor.cpp
+  ../consensus/blocksize.cpp
   ../consensus/merkle.cpp
   ../consensus/tx_check.cpp
   ../consensus/tx_verify.cpp

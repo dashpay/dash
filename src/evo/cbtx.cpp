@@ -20,9 +20,12 @@
 #include <util/time.h>
 
 
-bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_active, TxValidationState& state)
+bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_active, bool is_adaptive_blocksize_active,
+               TxValidationState& state)
 {
-    if (cbTx.nVersion == CCbTx::Version::INVALID || cbTx.nVersion >= CCbTx::Version::UNKNOWN) {
+    const CCbTx::Version first_unknown{CCbTx::BlockSizeFieldsExist() ? CCbTx::Version::UNKNOWN
+                                                                      : CCbTx::Version::BLOCK_SIZE_STATE};
+    if (cbTx.nVersion == CCbTx::Version::INVALID || cbTx.nVersion >= first_unknown) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
     }
 
@@ -46,6 +49,10 @@ bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_act
         const bool requires_unlock_root{is_v24_active && isV20};
         if ((requires_unlock_root && cbTx.nVersion < CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) ||
             (!requires_unlock_root && cbTx.nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS)) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
+        }
+
+        if (is_adaptive_blocksize_active != (cbTx.nVersion >= CCbTx::Version::BLOCK_SIZE_STATE)) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
         }
     }
@@ -170,6 +177,15 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
     return true;
 }
 
+uint64_t CalcBlockSizeCounted(const CBlock& block)
+{
+    uint64_t counted{0};
+    for (size_t i{1}; i < block.vtx.size(); ++i) {
+        counted += block.vtx[i]->GetTotalSize();
+    }
+    return counted;
+}
+
 uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block)
 {
     // Instance hashes cover the quorum signing info that the txids of these transactions - and
@@ -188,9 +204,14 @@ uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block)
 
 std::string CCbTx::ToString() const
 {
-    return strprintf("CCbTx(nVersion=%d, nHeight=%d, merkleRootMNList=%s, merkleRootQuorums=%s, bestCLHeightDiff=%d, bestCLSig=%s, creditPoolBalance=%d.%08d, merkleRootAssetUnlocks=%s)",
+    std::string str{strprintf("CCbTx(nVersion=%d, nHeight=%d, merkleRootMNList=%s, merkleRootQuorums=%s, bestCLHeightDiff=%d, bestCLSig=%s, creditPoolBalance=%d.%08d, merkleRootAssetUnlocks=%s",
         static_cast<uint16_t>(nVersion), nHeight, merkleRootMNList.ToString(), merkleRootQuorums.ToString(), bestCLHeightDiff, bestCLSignature.ToString(),
-        creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString());
+        creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString())};
+    if (nVersion >= Version::BLOCK_SIZE_STATE && BlockSizeFieldsExist()) {
+        str += strprintf(", blockSizeControl=%d, blockSizeBuffer=%d, blockSizeCounted=%d", blockSizeControl,
+                         blockSizeBuffer, blockSizeCounted);
+    }
+    return str + ")";
 }
 
 std::optional<CCbTx> DecodeCbTxPayload(const CTransaction& tx)

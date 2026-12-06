@@ -1,0 +1,546 @@
+// Copyright (c) 2026 The Dash Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include <addresstype.h>
+#include <chainparams.h>
+#include <consensus/blocksize.h>
+#include <consensus/merkle.h>
+#include <consensus/validation.h>
+#include <evo/cbtx.h>
+#include <evo/evochainstate.h>
+#include <evo/specialtx.h>
+#include <net.h>
+#include <node/blockstorage.h>
+#include <node/miner.h>
+#include <pow.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
+#include <script/solver.h>
+#include <test/util/setup_common.h>
+#include <validation.h>
+
+#include <boost/test/unit_test.hpp>
+
+#include <algorithm>
+#include <functional>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+using Consensus::AdaptiveBlockSizeParams;
+using Consensus::BlockSizeLimit;
+using Consensus::BlockSizeState;
+using Consensus::InitialBlockSizeState;
+using Consensus::NextBlockSizeState;
+
+namespace {
+
+constexpr int ACTIVATION_HEIGHT{150};
+
+//! The chain of TestChainV24SignalBeforeV19Setup with DEPLOYMENT_PQAI, and so the adaptive block size
+//! rules, in force from height 150, ten blocks after v24, with rates that move the limit within a few blocks.
+//! Miners signal pqai only after the 124 blocks whose hashes are checkpointed: its start time is the median
+//! time past of block 124 (mock time + 118), one second after that of block 123.
+struct AdaptiveBlockSizeSetup : public TestChainSetup {
+    AdaptiveBlockSizeSetup() :
+        TestChainSetup{124,
+                       ChainType::REGTEST,
+                       {"-dip3params=109:120", "-testactivationheight=v19@130", "-testactivationheight=v20@130",
+                        "-testactivationheight=mn_rr@141", "-vbparams=v24:0:9999999999:140:1:1:1:5:0",
+                        "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0", "-adaptiveblocksizeparams=8000000:20:20"}},
+        m_script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())},
+        m_params{m_node.chainman->GetConsensus().adaptive_blocksize}
+    {
+        BOOST_REQUIRE(m_keystore.AddKey(coinbaseKey));
+        for (int i{0}; i < 24; ++i) {
+            m_coins.emplace_back(COutPoint{m_coinbase_txns[i]->GetHash(), 0}, m_coinbase_txns[i]->vout[0].nValue);
+        }
+    }
+
+    ChainstateManager& Chainman() { return *m_node.chainman; }
+    const CBlockIndex* Tip() { return WITH_LOCK(::cs_main, return Chainman().ActiveChain().Tip()); }
+    int Height() { return Tip()->nHeight; }
+
+    std::optional<BlockSizeState> StateAfter(const CBlockIndex* index)
+    {
+        LOCK(::cs_main);
+        return GetBlockSizeState(index, Chainman().ActiveChainstate());
+    }
+    uint64_t LimitAfter(const CBlockIndex* index)
+    {
+        LOCK(::cs_main);
+        return GetBlockSizeLimit(index, Chainman().ActiveChainstate());
+    }
+
+    //! A transaction of exactly `size` bytes that spends `coin` and returns it as its first output.
+    //! Its signature does not cover the outputs, so the padding can be sized after signing.
+    CMutableTransaction Filler(std::pair<COutPoint, CAmount>& coin, size_t size, unsigned int sigops = 0)
+    {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(coin.first);
+        tx.vout.emplace_back(coin.second, m_script);
+        tx.vout.emplace_back(0, CScript{} << OP_RETURN);
+        SignatureData sig_data;
+        BOOST_REQUIRE(SignSignature(m_keystore, m_script, tx, 0, coin.second, SIGHASH_NONE, sig_data));
+        const size_t base_size{::GetSerializeSize(tx) - 2};
+        // The padding script is preceded by its length, which takes 1, 3 or 5 bytes
+        size_t script_size{0};
+        for (const size_t length_size : {1, 3, 5}) {
+            if (size < base_size + length_size + 1) continue;
+            script_size = size - base_size - length_size;
+            if (GetSizeOfCompactSize(script_size) == length_size) break;
+            script_size = 0;
+        }
+        BOOST_REQUIRE_GT(script_size, sigops);
+        std::vector<unsigned char> padding(script_size, 0);
+        padding[0] = OP_RETURN;
+        std::fill_n(padding.begin() + 1, sigops, static_cast<unsigned char>(OP_CHECKSIG));
+        tx.vout[1].scriptPubKey = CScript{padding.begin(), padding.end()};
+        BOOST_REQUIRE_EQUAL(::GetSerializeSize(tx), size);
+        coin.first = COutPoint{tx.GetHash(), 0};
+        return tx;
+    }
+
+    //! Transactions of `counted` bytes in all, none above the transaction size limit. They spend
+    //! the first of `coins` one after the other and return it as the last.
+    std::vector<CMutableTransaction> Fillers(std::vector<std::pair<COutPoint, CAmount>>& coins, size_t counted, unsigned int sigops = 0)
+    {
+        BOOST_REQUIRE(!coins.empty());
+        std::pair<COutPoint, CAmount> coin{coins.front()};
+        coins.erase(coins.begin());
+        constexpr size_t LARGEST{99'000};
+        const size_t count{(counted + LARGEST - 1) / LARGEST};
+        std::vector<CMutableTransaction> txs;
+        for (size_t i{0}; i < count; ++i) {
+            const size_t size{counted / count + (i == 0 ? counted % count : 0)};
+            txs.push_back(Filler(coin, size, i == 0 ? sigops : 0));
+        }
+        coins.push_back(coin);
+        return txs;
+    }
+
+    //! Whether the node kept the block's data
+    bool Stored(const CBlock& block)
+    {
+        LOCK(::cs_main);
+        const CBlockIndex* index{Chainman().m_blockman.LookupBlockIndex(block.GetHash())};
+        return index != nullptr && (index->nStatus & BLOCK_HAVE_DATA) != 0;
+    }
+
+    static void Finalize(CBlock& block)
+    {
+        block.hashMerkleRoot = BlockMerkleRoot(block);
+        while (!CheckProofOfWork(block.GetHash(), block.nBits, Params().GetConsensus())) ++block.nNonce;
+    }
+
+    static void SetCbTx(CBlock& block, const std::function<void(CCbTx&)>& change)
+    {
+        auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
+        BOOST_REQUIRE(cbtx.has_value());
+        change(*cbtx);
+        CMutableTransaction coinbase{*block.vtx[0]};
+        SetTxPayload(coinbase, *cbtx);
+        block.vtx[0] = MakeTransactionRef(coinbase);
+        Finalize(block);
+    }
+
+    //! A block on the tip whose serialized size is exactly `block_size`
+    CBlock BlockOfSize(std::vector<std::pair<COutPoint, CAmount>>& coins, size_t block_size)
+    {
+        const CBlock empty{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+        const size_t overhead{::GetSerializeSize(empty)};
+        BOOST_REQUIRE_GT(block_size, overhead + 1'000);
+        const std::vector<CMutableTransaction> txs{Fillers(coins, block_size - overhead)};
+        // A block of more than 252 transactions would need a longer transaction count
+        BOOST_REQUIRE_LT(txs.size(), 252U);
+        const CBlock block{CreateBlock(txs, m_script, Chainman().ActiveChainstate())};
+        BOOST_REQUIRE_EQUAL(::GetSerializeSize(block), block_size);
+        return block;
+    }
+
+    std::string Validity(const CBlock& block)
+    {
+        LOCK(::cs_main);
+        BlockValidationState state;
+        Chainstate& chainstate{Chainman().ActiveChainstate()};
+        if (TestBlockValidity(state, *m_node.chainlocks, *chainstate.Evo().evodb, Params(), chainstate, block,
+                              chainstate.m_chain.Tip(), /*fCheckPOW=*/true, /*fCheckMerkleRoot=*/true)) {
+            return "";
+        }
+        return state.GetRejectReason();
+    }
+
+    bool Process(const CBlock& block)
+    {
+        bool new_block{false};
+        Chainman().ProcessNewBlock(std::make_shared<const CBlock>(block), /*force_processing=*/true, &new_block);
+        return Tip()->GetBlockHash() == block.GetHash();
+    }
+
+    //! The state after `index`, recomputed from the blocks on disk since activation
+    BlockSizeState Recomputed(const CBlockIndex* index)
+    {
+        std::vector<const CBlockIndex*> chain;
+        for (const CBlockIndex* walk{index}; walk && walk->nHeight >= ACTIVATION_HEIGHT; walk = walk->pprev) chain.push_back(walk);
+        BlockSizeState state{InitialBlockSizeState(m_params)};
+        for (auto it{chain.rbegin()}; it != chain.rend(); ++it) {
+            CBlock block;
+            BOOST_REQUIRE(Chainman().m_blockman.ReadBlockFromDisk(block, **it));
+            uint64_t counted{0};
+            for (size_t i{1}; i < block.vtx.size(); ++i) counted += ::GetSerializeSize(*block.vtx[i]);
+            const auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
+            BOOST_REQUIRE(cbtx && cbtx->nVersion == CCbTx::Version::BLOCK_SIZE_STATE);
+            BOOST_REQUIRE(state == (BlockSizeState{cbtx->blockSizeControl, cbtx->blockSizeBuffer}));
+            BOOST_REQUIRE_EQUAL(cbtx->blockSizeCounted, counted);
+            BOOST_REQUIRE_LE(::GetSerializeSize(block), BlockSizeLimit(state));
+            state = NextBlockSizeState(m_params, state, counted);
+        }
+        return state;
+    }
+
+    void MineTo(int height)
+    {
+        while (Height() < height) CreateAndProcessBlock({}, m_script);
+    }
+
+    void Invalidate(const CBlockIndex* index)
+    {
+        BlockValidationState state;
+        BOOST_REQUIRE(Chainman().ActiveChainstate().InvalidateBlock(state, const_cast<CBlockIndex*>(index)));
+        BOOST_REQUIRE(Chainman().ActiveChainstate().ActivateBestChain(state));
+    }
+
+    void Reconsider(const CBlockIndex* index)
+    {
+        {
+            LOCK(::cs_main);
+            Chainman().ActiveChainstate().ResetBlockFailureFlags(const_cast<CBlockIndex*>(index));
+        }
+        BlockValidationState state;
+        BOOST_REQUIRE(Chainman().ActiveChainstate().ActivateBestChain(state));
+    }
+
+    const CScript m_script;
+    const AdaptiveBlockSizeParams& m_params;
+    FillableSigningProvider m_keystore;
+    //! Outputs of m_script the tests may spend, in the order they are spent
+    std::vector<std::pair<COutPoint, CAmount>> m_coins;
+};
+
+} // namespace
+
+BOOST_FIXTURE_TEST_SUITE(blocksize_chain_tests, AdaptiveBlockSizeSetup)
+
+BOOST_AUTO_TEST_CASE(activation)
+{
+    BOOST_CHECK(Chainman().GetConsensus().AdaptiveBlockSizeCanActivate());
+    BOOST_CHECK(CCbTx::BlockSizeFieldsExist());
+    BOOST_CHECK_EQUAL(Chainman().GetConsensus().MaxBlockSizeCeiling(), 8'000'000U);
+    BOOST_CHECK_EQUAL(MaxProtocolMessageLength(Chainman().GetConsensus().MaxBlockSizeCeiling()), 9'048'576U);
+
+    MineTo(ACTIVATION_HEIGHT - 2);
+    BOOST_CHECK(!StateAfter(Tip()).has_value());
+    BOOST_CHECK_EQUAL(LimitAfter(Tip()), 2'000'000U);
+
+    // The last block before the rules: no state in its coinbase, today's limit, and a block that
+    // carries the state is refused
+    CBlock block{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+    BOOST_CHECK(GetTxPayload<CCbTx>(*block.vtx[0])->nVersion == CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS);
+    CBlock early{block};
+    SetCbTx(early, [&](CCbTx& cbtx) {
+        cbtx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+        cbtx.blockSizeControl = m_params.control_floor;
+        cbtx.blockSizeBuffer = m_params.buffer_floor;
+    });
+    BOOST_CHECK_EQUAL(Validity(early), "bad-cbtx-version");
+    BOOST_CHECK(!Process(early));
+    std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+    {
+        // Before the rules a block over today's limit is refused when it arrives, as it always
+        // was: nothing of it is stored
+        const CBlock over{BlockOfSize(coins, 2'000'001)};
+        BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
+        BOOST_CHECK(!Process(over));
+        BOOST_CHECK(!Stored(over));
+    }
+    coins = m_coins;
+    BOOST_CHECK(Process(BlockOfSize(coins, 2'000'000)));
+    m_coins = coins;
+    BOOST_CHECK_EQUAL(Height(), ACTIVATION_HEIGHT - 1);
+
+    // The first block of the rules is mined under the initial state, whatever came before it
+    BOOST_CHECK(StateAfter(Tip()) == InitialBlockSizeState(m_params));
+    BOOST_CHECK_EQUAL(LimitAfter(Tip()), 2'000'000U);
+    block = CreateBlock({}, m_script, Chainman().ActiveChainstate());
+    {
+        const auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
+        BOOST_REQUIRE(cbtx.has_value());
+        BOOST_CHECK(cbtx->nVersion == CCbTx::Version::BLOCK_SIZE_STATE);
+        BOOST_CHECK_EQUAL(cbtx->blockSizeControl, m_params.control_floor);
+        BOOST_CHECK_EQUAL(cbtx->blockSizeBuffer, m_params.buffer_floor);
+        BOOST_CHECK_EQUAL(cbtx->blockSizeCounted, 0U);
+    }
+    CBlock late{block};
+    SetCbTx(late, [](CCbTx& cbtx) { cbtx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS; });
+    BOOST_CHECK_EQUAL(Validity(late), "bad-cbtx-version");
+    BOOST_CHECK(!Process(late));
+    coins = m_coins;
+    BOOST_CHECK_EQUAL(Validity(BlockOfSize(coins, 2'000'001)), "bad-blk-length");
+    coins = m_coins;
+    block = BlockOfSize(coins, 2'000'000);
+    BOOST_CHECK_EQUAL(Validity(block), "");
+    BOOST_CHECK(Process(block));
+    m_coins = coins;
+    BOOST_CHECK_EQUAL(Height(), ACTIVATION_HEIGHT);
+
+    // The second block's state follows from the first block's coinbase
+    const uint64_t counted{GetTxPayload<CCbTx>(*block.vtx[0])->blockSizeCounted};
+    BOOST_CHECK_GT(counted, 1'999'000U);
+    const BlockSizeState second{NextBlockSizeState(m_params, InitialBlockSizeState(m_params), counted)};
+    BOOST_CHECK(StateAfter(Tip()) == second);
+    BOOST_CHECK(Recomputed(Tip()) == second);
+    BOOST_CHECK_GT(BlockSizeLimit(second), 2'200'000U);
+    BOOST_CHECK_EQUAL(LimitAfter(Tip()), BlockSizeLimit(second));
+}
+
+BOOST_AUTO_TEST_CASE(commitment_and_limits)
+{
+    MineTo(ACTIVATION_HEIGHT - 1);
+    // Three full blocks lift the limit
+    for (int i{0}; i < 3; ++i) {
+        BOOST_REQUIRE(Process(BlockOfSize(m_coins, LimitAfter(Tip()))));
+    }
+    const BlockSizeState state{*StateAfter(Tip())};
+    const uint64_t limit{BlockSizeLimit(state)};
+    BOOST_CHECK_GT(limit, 2'600'000U);
+    BOOST_CHECK(Recomputed(Tip()) == state);
+
+    const CBlock valid{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+    BOOST_CHECK_EQUAL(Validity(valid), "");
+    for (const auto& [reason, change] : std::vector<std::pair<std::string, std::function<void(CCbTx&)>>>{
+             {"bad-cbtx-blocksize-state", [](CCbTx& cbtx) { cbtx.blockSizeControl += 1; }},
+             {"bad-cbtx-blocksize-state", [](CCbTx& cbtx) { cbtx.blockSizeControl -= 1; }},
+             {"bad-cbtx-blocksize-state", [](CCbTx& cbtx) { cbtx.blockSizeBuffer += 1; }},
+             {"bad-cbtx-blocksize-state", [](CCbTx& cbtx) { cbtx.blockSizeBuffer -= 1; }},
+             {"bad-cbtx-blocksize-state", [](CCbTx& cbtx) { std::swap(cbtx.blockSizeControl, cbtx.blockSizeBuffer); }},
+             {"bad-cbtx-blocksize-state", [&](CCbTx& cbtx) { cbtx.blockSizeControl = m_params.control_floor; cbtx.blockSizeBuffer = m_params.buffer_floor; }},
+             {"bad-cbtx-blocksize-counted", [](CCbTx& cbtx) { cbtx.blockSizeCounted = 1; }},
+             {"bad-cbtx-version", [](CCbTx& cbtx) { cbtx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS; }},
+         }) {
+        CBlock block{valid};
+        SetCbTx(block, change);
+        BOOST_CHECK_EQUAL(Validity(block), reason);
+        BOOST_CHECK(!Process(block));
+    }
+    {
+        // The counted size is of the block's own transactions
+        std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+        CBlock block{CreateBlock(Fillers(coins, 300'000), m_script, Chainman().ActiveChainstate())};
+        BOOST_CHECK_EQUAL(Validity(block), "");
+        SetCbTx(block, [](CCbTx& cbtx) { cbtx.blockSizeCounted -= 1; });
+        BOOST_CHECK_EQUAL(Validity(block), "bad-cbtx-blocksize-counted");
+        SetCbTx(block, [](CCbTx& cbtx) { cbtx.blockSizeCounted += 2; });
+        BOOST_CHECK_EQUAL(Validity(block), "bad-cbtx-blocksize-counted");
+    }
+
+    // The size limit is the block's own: one byte over is refused, and on the tip it is refused
+    // when it arrives, before anything of it is stored
+    std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+    const CBlock over{BlockOfSize(coins, limit + 1)};
+    BOOST_CHECK_LT(limit + 1, m_params.CeilingBytes());
+    BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
+    BOOST_CHECK(!Process(over));
+    BOOST_CHECK(WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(over.GetHash())->nStatus & BLOCK_FAILED_VALID));
+    BOOST_CHECK(!Stored(over));
+
+    // Signature operations follow the limit: more than 2 MB ever allowed, and one over is refused
+    const unsigned int max_sigops{static_cast<unsigned int>(Consensus::BlockSigOpsLimit(limit))};
+    BOOST_CHECK_GT(max_sigops, MaxBlockSigOps() + 10'000);
+    const auto sigops_block = [&](std::vector<std::pair<COutPoint, CAmount>>& spend_from, unsigned int sigops) {
+        const CBlock empty{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+        // The coinbase's outputs and the output that returns the filler's coin have signature operations too
+        unsigned int other_sigops{m_script.GetSigOpCount(/*fAccurate=*/false)};
+        for (const auto& out : empty.vtx[0]->vout) other_sigops += out.scriptPubKey.GetSigOpCount(/*fAccurate=*/false);
+        return CreateBlock(Fillers(spend_from, 99'000, sigops - other_sigops), m_script, Chainman().ActiveChainstate());
+    };
+    coins = m_coins;
+    {
+        const CBlock over_sigops{sigops_block(coins, max_sigops + 1)};
+        BOOST_CHECK_EQUAL(Validity(over_sigops), "bad-blk-sigops");
+        BOOST_CHECK(!Process(over_sigops));
+        BOOST_CHECK(!Stored(over_sigops));
+    }
+    coins = m_coins;
+    BOOST_CHECK_EQUAL(Validity(sigops_block(coins, max_sigops)), "");
+    BOOST_CHECK(Process(sigops_block(m_coins, max_sigops)));
+
+    // Empty blocks bring the limit down; a block that fit yesterday no longer does
+    const uint64_t before{LimitAfter(Tip())};
+    for (int i{0}; i < 12; ++i) CreateAndProcessBlock({}, m_script);
+    const uint64_t after{LimitAfter(Tip())};
+    BOOST_CHECK_LT(after, before - 200'000);
+    BOOST_CHECK(Recomputed(Tip()) == *StateAfter(Tip()));
+    coins = m_coins;
+    BOOST_CHECK_EQUAL(Validity(BlockOfSize(coins, before)), "bad-blk-length");
+    coins = m_coins;
+    BOOST_CHECK_EQUAL(Validity(BlockOfSize(coins, after + 1)), "bad-blk-length");
+    BOOST_CHECK(Process(BlockOfSize(m_coins, after)));
+    BOOST_CHECK(Recomputed(Tip()) == *StateAfter(Tip()));
+}
+
+//! A version 5 payload is version 4's fields and then the 20 bytes of the state, nothing else
+BOOST_AUTO_TEST_CASE(payload_version5)
+{
+    BOOST_REQUIRE(CCbTx::BlockSizeFieldsExist());
+    MineTo(ACTIVATION_HEIGHT - 2);
+    const CBlockIndex* prev{Tip()};
+
+    CCbTx version4;
+    version4.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
+    version4.nHeight = prev->nHeight + 1;
+    DataStream stream{};
+    stream << version4;
+    const std::vector<unsigned char> head{UCharCast(stream.data()), UCharCast(stream.data()) + stream.size()};
+    // blockSizeControl 0x0102030405060708, blockSizeBuffer 0x1112131415161718, blockSizeCounted 0x21222324
+    const std::vector<unsigned char> state_fields{0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+                                                  0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11,
+                                                  0x24, 0x23, 0x22, 0x21};
+
+    const auto payload = [&](uint8_t version, size_t extra_bytes, bool short_by_one = false) {
+        std::vector<unsigned char> bytes{head};
+        bytes[0] = version;
+        bytes.insert(bytes.end(), state_fields.begin(), state_fields.end() - (short_by_one ? 1 : 0));
+        bytes.insert(bytes.end(), extra_bytes, 0x00);
+        return bytes;
+    };
+    const auto decode = [](const std::vector<unsigned char>& bytes) {
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = TRANSACTION_COINBASE;
+        tx.vin.emplace_back(COutPoint{});
+        tx.vExtraPayload = bytes;
+        return DecodeCbTxPayload(CTransaction{tx});
+    };
+    const auto check = [&](const CCbTx& cbtx, bool in_force) {
+        TxValidationState state;
+        return CheckCbTx(cbtx, prev, /*is_v24_active=*/true, in_force, state) ? std::string{} : state.GetRejectReason();
+    };
+
+    const auto cbtx{decode(payload(5, 0))};
+    BOOST_REQUIRE(cbtx.has_value());
+    BOOST_CHECK(cbtx->nVersion == CCbTx::Version::BLOCK_SIZE_STATE);
+    BOOST_CHECK(cbtx->HasBlockSizeState());
+    BOOST_CHECK_EQUAL(cbtx->blockSizeControl, 0x0102030405060708U);
+    BOOST_CHECK_EQUAL(cbtx->blockSizeBuffer, 0x1112131415161718U);
+    BOOST_CHECK_EQUAL(cbtx->blockSizeCounted, 0x21222324U);
+    BOOST_CHECK_EQUAL(cbtx->merkleRootAssetUnlocks, version4.merkleRootAssetUnlocks);
+    DataStream written{};
+    written << *cbtx;
+    BOOST_CHECK(std::ranges::equal(MakeUCharSpan(written), payload(5, 0)));
+    BOOST_CHECK_EQUAL(written.size(), stream.size() + 20);
+    // Neither fewer nor more bytes
+    BOOST_CHECK(!decode(payload(5, 1)).has_value());
+    BOOST_CHECK(!decode(payload(5, 0, /*short_by_one=*/true)).has_value());
+
+    // Version 5 exactly when the rules are in force
+    BOOST_CHECK_EQUAL(check(version4, false), "");
+    BOOST_CHECK_EQUAL(check(version4, true), "bad-cbtx-version");
+    BOOST_CHECK_EQUAL(check(*cbtx, false), "bad-cbtx-version");
+    BOOST_CHECK_EQUAL(check(*cbtx, true), "");
+    // A version above 5 is unknown
+    const auto version6{decode(payload(6, 0))};
+    BOOST_REQUIRE(version6.has_value());
+    BOOST_CHECK_EQUAL(check(*version6, true), "bad-cbtx-version");
+}
+
+BOOST_AUTO_TEST_CASE(ceiling)
+{
+    MineTo(ACTIVATION_HEIGHT - 1);
+    int blocks{0};
+    while (LimitAfter(Tip()) < m_params.CeilingBytes()) {
+        BOOST_REQUIRE(Process(BlockOfSize(m_coins, LimitAfter(Tip()))));
+        BOOST_REQUIRE_LT(++blocks, 100);
+    }
+    BOOST_CHECK_EQUAL(LimitAfter(Tip()), 8'000'000U);
+    // At the ceiling the context-free bound and the block's own limit meet
+    std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+    const CBlock over{BlockOfSize(coins, 8'000'001)};
+    BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
+    BOOST_CHECK(!Process(over));
+    BOOST_CHECK(WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(over.GetHash()) == nullptr));
+    for (int i{0}; i < 3; ++i) {
+        BOOST_REQUIRE(Process(BlockOfSize(m_coins, 8'000'000)));
+        BOOST_CHECK_EQUAL(LimitAfter(Tip()), 8'000'000U);
+    }
+    BOOST_CHECK(Recomputed(Tip()) == *StateAfter(Tip()));
+}
+
+BOOST_AUTO_TEST_CASE(reorganisations)
+{
+    MineTo(ACTIVATION_HEIGHT - 2);
+    const CBlockIndex* const fork_point{Tip()};
+    const std::vector<std::pair<COutPoint, CAmount>> fork_coins{m_coins};
+
+    // Branch A crosses the activation with full blocks
+    BOOST_REQUIRE(Process(BlockOfSize(m_coins, 2'000'000)));
+    const CBlockIndex* const a_first{Tip()};
+    for (int i{0}; i < 5; ++i) BOOST_REQUIRE(Process(BlockOfSize(m_coins, LimitAfter(Tip()))));
+    const CBlockIndex* const a_tip{Tip()};
+    const BlockSizeState a_state{*StateAfter(a_tip)};
+    BOOST_CHECK_GT(BlockSizeLimit(a_state), 3'000'000U);
+    BOOST_CHECK(Recomputed(a_tip) == a_state);
+    const std::vector<std::pair<COutPoint, CAmount>> a_coins{m_coins};
+
+    // Branch B crosses it with empty blocks and is longer
+    Invalidate(a_first);
+    BOOST_REQUIRE(Tip() == fork_point);
+    BOOST_CHECK(!StateAfter(Tip()).has_value());
+    MineTo(a_tip->nHeight + 2);
+    const CBlockIndex* const b_tip{Tip()};
+    const CBlockIndex* const b_first{b_tip->GetAncestor(fork_point->nHeight + 1)};
+    BOOST_CHECK(*StateAfter(b_tip) == InitialBlockSizeState(m_params));
+    BOOST_CHECK(Recomputed(b_tip) == InitialBlockSizeState(m_params));
+    // A block that branch A's limit would allow does not fit branch B
+    std::vector<std::pair<COutPoint, CAmount>> coins{fork_coins};
+    BOOST_CHECK_EQUAL(Validity(BlockOfSize(coins, 2'000'001)), "bad-blk-length");
+
+    // Back to branch A: its blocks connect again under their own limits
+    Reconsider(a_first);
+    BOOST_REQUIRE(Tip() == b_tip);
+    Invalidate(b_first);
+    BOOST_REQUIRE(Tip() == a_tip);
+    BOOST_CHECK(*StateAfter(a_tip) == a_state);
+    BOOST_CHECK(Recomputed(a_tip) == a_state);
+    m_coins = a_coins;
+    BOOST_REQUIRE(Process(BlockOfSize(m_coins, BlockSizeLimit(a_state))));
+    const CBlockIndex* const a_common{Tip()};
+    const std::vector<std::pair<COutPoint, CAmount>> common_coins{m_coins};
+
+    // A fork after activation: one side keeps filling, the other does not, and the limits part
+    for (int i{0}; i < 3; ++i) BOOST_REQUIRE(Process(BlockOfSize(m_coins, LimitAfter(Tip()))));
+    const CBlockIndex* const full_tip{Tip()};
+    const BlockSizeState full_state{*StateAfter(full_tip)};
+    const std::vector<std::pair<COutPoint, CAmount>> full_coins{m_coins};
+    Invalidate(full_tip->GetAncestor(a_common->nHeight + 1));
+    BOOST_REQUIRE(Tip() == a_common);
+    MineTo(full_tip->nHeight + 1);
+    const CBlockIndex* const quiet_tip{Tip()};
+    const BlockSizeState quiet_state{*StateAfter(quiet_tip)};
+    BOOST_CHECK_LT(BlockSizeLimit(quiet_state) + 1'000'000, BlockSizeLimit(full_state));
+    BOOST_CHECK(Recomputed(quiet_tip) == quiet_state);
+    coins = common_coins;
+    BOOST_CHECK_EQUAL(Validity(BlockOfSize(coins, BlockSizeLimit(quiet_state) + 1)), "bad-blk-length");
+
+    Reconsider(full_tip->GetAncestor(a_common->nHeight + 1));
+    Invalidate(quiet_tip->GetAncestor(a_common->nHeight + 1));
+    BOOST_REQUIRE(Tip() == full_tip);
+    BOOST_CHECK(*StateAfter(full_tip) == full_state);
+    BOOST_CHECK(Recomputed(full_tip) == full_state);
+    m_coins = full_coins;
+    BOOST_CHECK(Process(BlockOfSize(m_coins, BlockSizeLimit(full_state))));
+    BOOST_CHECK(Recomputed(Tip()) == *StateAfter(Tip()));
+}
+
+BOOST_AUTO_TEST_SUITE_END()

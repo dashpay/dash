@@ -98,6 +98,8 @@ BASE_SCRIPTS = [
     'wallet_coinjoin_mixing.py',
     'feature_fee_estimation.py',
     'feature_block.py', # NOTE: needs dash_hash to pass
+    'feature_adaptive_blocksize.py',
+    'feature_adaptive_blocksize_txcount.py',
     # vv Tests less than 2m vv
     'feature_maxuploadtarget.py',
     'feature_config_args.py',

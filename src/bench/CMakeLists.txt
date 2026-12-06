@@ -17,6 +17,7 @@ add_executable(bench_bitcoin
   block_assemble.cpp
   blockencodings.cpp
   blockfilter_index.cpp
+  blocksize.cpp
   ccoins_caching.cpp
   chacha20.cpp
   checkblock.cpp

@@ -24,9 +24,34 @@
 #include <cassert>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <vector>
+
+static void ReadRegTestAdaptiveBlockSizeArgs(const ArgsManager& args,
+                                             std::optional<CChainParams::AdaptiveBlockSizeOptions>& options)
+{
+    if (!args.IsArgSet("-adaptiveblocksizeparams")) return;
+
+    const std::string arg{args.GetArg("-adaptiveblocksizeparams", "")};
+    const std::vector<std::string> fields{SplitString(arg, ':')};
+    CChainParams::AdaptiveBlockSizeOptions parsed{};
+    const auto read_field = [&](size_t pos, std::optional<uint64_t>& out) {
+        uint64_t value;
+        if (!ParseUInt64(fields[pos], &value)) return false;
+        out = value;
+        return true;
+    };
+    if (fields.size() != 3 || !read_field(0, parsed.ceiling_bytes) || !read_field(1, parsed.gamma_reciprocal) ||
+        !read_field(2, parsed.theta_reciprocal) || !parsed.IsValid()) {
+        throw std::runtime_error(strprintf("Invalid -adaptiveblocksizeparams=<ceiling>:<gammareciprocal>:<thetareciprocal> (%s): "
+                                           "the ceiling is between 2000000 and %d bytes and the reciprocals are at least 1 and not so large that a full block could not move the limit",
+                                           arg, Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES));
+    }
+    LogPrintf("Setting adaptive block size parameters to %s\n", arg);
+    options = parsed;
+}
 
 static void ReadRegTestActivationArgs(const ArgsManager& args, CChainParams::RegTestOptions& options)
 {
@@ -240,6 +265,7 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST_INSTANTSEND);
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST_PLATFORM);
     ReadRegTestLLMQInstantSendDIP0024Args(args, options);
+    ReadRegTestAdaptiveBlockSizeArgs(args, options.adaptive_blocksize);
     ReadRegTestAssumeutxoArgs(args, options);
 }
 
@@ -364,6 +390,7 @@ void SetupChainParamsOptions(ArgsManager& argsman)
     argsman.AddArg("-assumeutxodata=<height>:<hash_serialized>:<evo_hash>:<nchaintx>:<blockhash>", "Add an exact AssumeUTXO snapshot authorization (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-budgetparams=<masternode>:<budget>:<superblock>", "Override masternode, budget and superblock start heights (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-dip3params=<activation>:<enforcement>", "Override DIP3 activation and enforcement heights (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-adaptiveblocksizeparams=<ceiling>:<gammareciprocal>:<thetareciprocal>", "Override the ceiling in bytes and the reciprocals of the per-block rates of the control value and the buffer of the adaptive block size limit, which comes into force with the pqai deployment (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DISALLOW_NEGATION | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-highsubsidyblocks=<n>", "The number of blocks with a higher than normal subsidy to mine at the start of a chain. Block after that height will have fixed subsidy base. (default: 0, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-highsubsidyfactor=<n>", "The factor to multiply the normal block subsidy by while in the highsubsidyblocks window of a chain (default: 1, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqchainlocks=<quorum name>", "Override the default LLMQ type used for ChainLocks. Allows using ChainLocks with smaller LLMQs. (default: llmq_devnet, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);

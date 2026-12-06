@@ -134,7 +134,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     // a compressed record that decompresses to more than the largest valid block is not read
     CBlock oversized{block};
     CMutableTransaction oversized_coinbase{coinbase};
-    oversized_coinbase.vout[0].scriptPubKey = CScript() << OP_RETURN << std::vector<unsigned char>(MaxBlockSize() + 1000000, 0x42);
+    oversized_coinbase.vout[0].scriptPubKey = CScript() << OP_RETURN << std::vector<unsigned char>(params->GetConsensus().MaxBlockSizeCeiling() + 1000000, 0x42);
     oversized.vtx[0] = MakeTransactionRef(oversized_coinbase);
     oversized.hashMerkleRoot = BlockMerkleRoot(oversized);
     while (!CheckProofOfWork(oversized.GetHash(), oversized.nBits, params->GetConsensus())) ++oversized.nNonce;

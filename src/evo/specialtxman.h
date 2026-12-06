@@ -8,11 +8,14 @@
 #include <bls/bls.h>
 #include <bls/scheme.h>
 #include <consensus/amount.h>
+#include <consensus/blocksize.h>
 #include <evo/deterministicmns.h>
 #include <gsl/pointers.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
+#include <saltedhasher.h>
 #include <sync.h>
 #include <threadsafety.h>
+#include <unordered_lru_cache.h>
 
 #include <memory>
 #include <optional>
@@ -62,6 +65,8 @@ struct SpecialTxRules {
     bool ipv4_optional{false};
     //! An EHF signal must be signed by one of the keepOldConnections newest quorums of llmqTypeMnhf (DEPLOYMENT_PQAI)
     bool ehf_recent_quorum{false};
+    //! The adaptive block size rules are in force for the block
+    bool adaptive_blocksize{false};
     //! Scheme for operator signatures in provider transactions. Commitment signatures are derived
     //! by the quorum block processor from BLSSchemeAfter.
     BLSScheme bls_scheme{BLSScheme::Basic};
@@ -161,6 +166,22 @@ public:
      *  chainstate, inside its open EvoDB transaction. */
     bool SeedBaseCoinbase(const CBlockIndex* base, const CTransaction& coinbase);
 
+    /** The block size state the block after pindexPrev is mined under, or nullopt where the
+     *  adaptive rules are not in force for it. `rules` are those of that block. It follows
+     *  from pindexPrev's coinbase alone (the carried one at the base of a snapshot chainstate):
+     *  the initial state if that coinbase has none, which makes the block the first of the
+     *  rules. Raises BlockDataUnavailableError or BlockDataReadError if this node cannot read it. */
+    std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev,
+                                                               const SpecialTxRules& rules) const
+        EXCLUSIVE_LOCKS_REQUIRED(!m_block_size_commitments_mutex);
+    /** Check a block against the adaptive block size rules: the state and the counted size its
+     *  coinbase commits to, and its size. Returns the block's size limit, or nullopt where the
+     *  rules are not in force for it; on failure `state` is invalid. */
+    std::optional<uint64_t> CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
+                                           const SpecialTxRules& rules, bool fJustCheck,
+                                           BlockValidationState& state) const
+        EXCLUSIVE_LOCKS_REQUIRED(!m_block_size_commitments_mutex);
+
     const Consensus::Params& ConsensusParams() const { return m_consensus_params; }
     CDeterministicMNManager& DeterministicMNManager() { return m_dmnman; }
     llmq::CQuorumBlockProcessor& QuorumBlockProcessor() { return m_qblockman; }
@@ -177,6 +198,17 @@ public:
 
 private:
     friend class CMNListBuilder;
+
+    //! What a block's coinbase says about the block size state
+    struct BlockSizeCommitment {
+        Consensus::BlockSizeState state;
+        uint32_t counted{0};
+    };
+    mutable Mutex m_block_size_commitments_mutex;
+    mutable Uint256LruHashMap<std::optional<BlockSizeCommitment>, 64> m_block_size_commitments GUARDED_BY(m_block_size_commitments_mutex);
+    //! nullopt for a block from before the rules, whose coinbase says nothing
+    std::optional<BlockSizeCommitment> GetBlockSizeCommitment(gsl::not_null<const CBlockIndex*> pindex) const
+        EXCLUSIVE_LOCKS_REQUIRED(!m_block_size_commitments_mutex);
 
     // The three phases of RebuildListFromBlock(): per-block updates, one provider transaction, and
     // collateral spends plus payee bookkeeping once every transaction has been applied.

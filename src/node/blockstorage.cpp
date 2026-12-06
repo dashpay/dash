@@ -1334,10 +1334,10 @@ static uint32_t ReadRecordSizeField(AutoFile& filein)
     return size_field;
 }
 
-util::ZstdFileReader OpenRecordPayload(AutoFile& filein)
+util::ZstdFileReader OpenRecordPayload(AutoFile& filein, uint64_t max_block_size)
 {
     const uint32_t size_field{ReadRecordSizeField(filein)};
-    return {filein, size_field & BLOCK_RECORD_SIZE_MASK, (size_field & BLOCK_RECORD_COMPRESSED) != 0, MaxBlockSize()};
+    return {filein, size_field & BLOCK_RECORD_SIZE_MASK, (size_field & BLOCK_RECORD_COMPRESSED) != 0, max_block_size};
 }
 
 std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const
@@ -1353,7 +1353,7 @@ std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const Flat
 
     // Read block
     try {
-        util::ZstdFileReader block_in{OpenRecordPayload(filein)};
+        util::ZstdFileReader block_in{OpenRecordPayload(filein, GetConsensus().MaxBlockSizeCeiling())};
         block_in >> TX_NO_WITNESS(block);
     } catch (const std::exception& e) {
         LogError("ReadBlockFromDisk: Deserialize or I/O error - %s at %s\n", e.what(), pos.ToString());
