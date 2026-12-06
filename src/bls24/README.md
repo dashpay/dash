@@ -157,6 +157,19 @@ conditions it cannot go on without.
 any language. `MANIFEST.json` has the SHA-256 of every file; an implementation
 vendors the directory and checks the hashes.
 
+**The suite is frozen** (format 1, 270 cases). The SHA-256 of `MANIFEST.json` is
+
+```
+50e649de0074570beb10adaf43130c5689c65aab1d835359999851aab4fefebd
+```
+
+It was reproduced from the inputs by the reference script, by this library, and
+by an implementation in Rust that shares no code with either. No byte of any
+file under `vectors/` changes: a change, a new case or a new file is a new format
+of the suite with a new manifest and a new MAJOR version.
+`contrib/check-versions.sh` fails on any other manifest until the frozen hash in
+it is changed on purpose.
+
 - **Who writes them.** `reference/reference.py --vectors vectors`, a program in
   plain integers that shares no code with RELIC or with `src/`.
 - **Who has to agree.** `vectors/reproduce.cpp` (`bls24-vectors`) reads every
@@ -179,7 +192,7 @@ vendors the directory and checks the hashes.
 | `curve.json` | Seed, moduli, cofactors, twist, both generators by coordinates and by encoding |
 | `encoding.json` | Points that decode and every kind that must be refused, the table of the three flag bits, the sign of an ordinate in F_p4, secret keys |
 | `hash_to_curve.json` | Both tags, with `expand_message_xmd`'s bytes, the field elements and the point |
-| `keys.json` | Secret key to public key, sums of secret keys |
+| `keys.json` | A secret key from a seed (KeyGen), secret key to public key, sums of secret keys |
 | `signatures.json` | Signing, verification, proofs of possession, and what is refused |
 | `aggregation.json` | Sums of keys and of signatures, repeated and cancelling keys, the weighted aggregate to refuse, distinct messages, weighted sums |
 | `threshold.json` | A polynomial to shares, the verification vector to public key shares, share verification, recovery from every threshold subset, refusals, the check of revealed shares in one equation |

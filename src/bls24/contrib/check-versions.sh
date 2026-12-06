@@ -4,13 +4,16 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #
 # Fails if VERSIONS does not describe the tree it is in: the hash of the vector manifest, the
-# recorded transcript hash, the library version in the sources, the version of RELIC, and,
-# where the history is there to look at, the commit that relic/ was last taken from.
+# manifest of the frozen vector suite, the recorded transcript hash, the library version in the
+# sources, the version of RELIC, and, where the history is there to look at, the commit that relic/
+# was last taken from.
 export LC_ALL=C
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 value() { sed -n "s/^$1 //p" "$ROOT/VERSIONS"; }
 failed=0
+# The manifest of the frozen vector suite, format 1. Changing it is changing the format.
+FROZEN_MANIFEST=50e649de0074570beb10adaf43130c5689c65aab1d835359999851aab4fefebd
 check() {
   if [ "$2" = "$3" ]; then
     echo "ok      $1 $2"
@@ -20,6 +23,8 @@ check() {
   fi
 }
 check vectors_manifest_sha256 "$(value vectors_manifest_sha256)" "$(sha256sum "$ROOT/vectors/MANIFEST.json" | cut -d' ' -f1)"
+check vectors_frozen "$FROZEN_MANIFEST" "$(value vectors_frozen)"
+check vectors_frozen "$FROZEN_MANIFEST" "$(sha256sum "$ROOT/vectors/MANIFEST.json" | cut -d' ' -f1)"
 check kat_transcript_sha256 "$(value kat_transcript_sha256)" "$(cat "$ROOT/kat/transcript.sha256")"
 check library "$(value library)" "$(sed -n 's/^const char\* bls24_version(void) { return "\(.*\)"; }$/\1/p' "$ROOT/src/bls24_c.cpp")"
 check library "$(value library)" "$(sed -n 's/^  VERSION \([0-9.]*\)$/\1/p' "$ROOT/CMakeLists.txt")"
