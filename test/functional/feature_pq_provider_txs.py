@@ -19,12 +19,14 @@ from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut
 from test_framework.script import CScript, LegacySignatureHash, SIGHASH_ALL
 from test_framework.script_util import key_to_p2pkh_script
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, assert_raises_rpc_error
+from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error
 
 WINDOW = 10
 GRACE = 12
 MN_PAYOUT_HEIGHT = 460
 PQ_BIT = 1 << 17
+# Lattice masternode keys (pqai) are active when the retirement comes, by miners' version bits
+PQAI_HEIGHT = 400
 
 
 class PQProviderTxsTest(BitcoinTestFramework):
@@ -37,6 +39,7 @@ class PQProviderTxsTest(BitcoinTestFramework):
         self.tripwire_key.generate()
         self.pq_args = [
             f"-vbparams=pqai2:0:9999999999:0:{WINDOW}:8:8:5:0",
+            f"-vbparams=pqai:0:9999999999:{PQAI_HEIGHT}:{WINDOW}:8:6:5:0",
             f"-pqretirementgrace={GRACE}",
             f"-pqmnpayoutheight={MN_PAYOUT_HEIGHT}",
             f"-pqtesttripwirekey={self.tripwire_key.get_pubkey().get_bytes().hex()}",
@@ -101,7 +104,7 @@ class PQProviderTxsTest(BitcoinTestFramework):
         legacy_payout = node.getnewaddress()
         assert_raises_rpc_error(-1, "bad-protx-payee", self.register, node.getnewaddress(), pq_payout, self.funded_address(1001), port=20001)
         assert_raises_rpc_error(-1, "bad-protx-collateral-dest", self.register, node.pqgetnewaddress(), legacy_payout, self.funded_address(1001), port=20001)
-        legacy_mn, _ = self.register(node.getnewaddress(), legacy_payout, self.funded_address(1001), port=20001)
+        legacy_mn, legacy_mn_bls = self.register(node.getnewaddress(), legacy_payout, self.funded_address(1001), port=20001)
         self.generate(node, 1)
         assert_raises_rpc_error(-1, "bad-protx-payee", node.protx, "update_registrar", legacy_mn, "", "", pq_payout, self.funded_address(1))
         info = node.protx("info", legacy_mn)
@@ -122,6 +125,7 @@ class PQProviderTxsTest(BitcoinTestFramework):
         node.lockunspent(True, fee_coin)
         collateral_block = self.generate(node, 1)[0]
         bls = node.bls("generate")
+        early_mn_bls = bls
         owner = node.getnewaddress()
         prepared = node.protx("register_prepare", early_collateral, early_vout, ["127.0.0.1:20008"], owner, bls["public"], owner, 0,
                               node.getnewaddress(), fee_source)
@@ -217,37 +221,86 @@ class PQProviderTxsTest(BitcoinTestFramework):
         node.protx("update_registrar", pq_mn, "", "", third_payout, self.funded_address(1))
         self.generate(node, 1)
         assert_equal(node.protx("info", pq_mn)["state"]["pqPayoutAddress"], third_payout)
+        # ... and give it lattice keys (pqai): the ECDSA owner key's last act for it
+        assert_equal(node.getdeploymentinfo()["deployments"]["pqai"]["active"], True)
+        pq_owner = node.protx("pq_keygen", "owner")["seed"]
+        pq_operator = node.protx("pq_keygen", "operator")["seed"]
+        node.protx("pq_register", pq_mn, {"owner": pq_owner, "operator": pq_operator}, "", "", self.funded_address(1))
+        self.generate(node, 1)
+        assert_equal(node.protx("info", pq_mn)["state"]["pq"]["operatorKeyId"], node.protx("pq_keygen", "operator", pq_operator)["keyId"])
+        # A service update of the operator's BLS key alone, valid now and kept for a block after the retirement
+        stale_service = node.protx("update_service", legacy_mn, ["127.0.0.1:20010"], legacy_mn_bls["secret"], "", self.funded_address(1), False)
         # Collateral for a registration that will come too late
         external_collateral = node.getnewaddress()
         collateral_txid = node.sendtoaddress(external_collateral, 1000)
         collateral_vout = next(o["n"] for o in node.gettransaction(collateral_txid, True, True)["decoded"]["vout"] if o["value"] == 1000)
         operator_fees = node.pqgetnewaddress()
         node.sendtoaddress(operator_fees, 10)
+        pq_operator_fees = node.pqgetnewaddress()
+        node.sendtoaddress(pq_operator_fees, 10)
+        bootstrap_fees = node.getnewaddress()
+        node.sendtoaddress(bootstrap_fees, 10)
         self.generate(node, retirement_start + GRACE - 2 - node.getblockcount())
 
-        self.log.info("An operator's update that is waiting in the mempool when ECDSA is retired leaves it")
-        waiting = node.protx("update_service", pq_mn, ["127.0.0.1:20005"], pq_mn_bls["secret"], "", operator_fees)
+        self.log.info("An operator's update that is waiting in the mempool when ECDSA is retired leaves it, unless its lattice key signs it")
+        waiting = node.protx("update_service", legacy_mn, ["127.0.0.1:20005"], legacy_mn_bls["secret"], "", operator_fees)
+        pq_waiting = node.protx("update_service", pq_mn, ["127.0.0.1:20006"], pq_mn_bls["secret"], "", pq_operator_fees, True, pq_operator)
+        # The last block before the retirement takes an ECDSA owner's bootstrap of lattice keys
+        early_owner = node.protx("pq_keygen", "owner")["seed"]
+        bootstrap = node.protx("pq_register", early_mn, {"owner": early_owner}, "", "", bootstrap_fees)
         self.sync_mempools()
         assert_equal(node.getpqinfo()["ecdsa_retired"], False)
-        self.generateblock(node, node.getnewaddress(), [])
+        self.generateblock(node, node.getnewaddress(), [bootstrap])
+        assert_equal(node.protx("info", early_mn)["state"]["pq"]["ownerKeyId"], node.protx("pq_keygen", "owner", early_owner)["keyId"])
         for n in self.nodes:
             assert waiting not in n.getrawmempool()
+            assert pq_waiting in n.getrawmempool()
 
         self.log.info("After the retirement, provider transactions that rest on an ECDSA key are refused")
         assert_equal(node.getpqinfo()["ecdsa_retired"], True)
         fee_source = node.pqgetnewaddress()
         node.sendtoaddress(fee_source, 10)
         self.generate(node, 1)
-        assert_raises_rpc_error(-1, "bad-protx-ecdsa-retired", node.protx, "update_registrar", pq_mn, "", "", pq_payout, fee_source)
+        assert_raises_rpc_error(-1, "bad-protx-ecdsa-retired", node.protx, "update_registrar", legacy_mn, "", "", pq_payout, fee_source)
+        # A bootstrap of lattice keys by the ECDSA owner key, and the operator's setting of its
+        # keys with its BLS key, are refused with it
+        assert_raises_rpc_error(-1, "bad-protx-pq-auth-retired", node.protx, "pq_register", legacy_mn,
+                                {"owner": node.protx("pq_keygen", "owner")["seed"]}, "", "", fee_source)
+        assert_raises_rpc_error(-1, "bad-protx-pq-auth-retired", node.protx, "pq_register_operator", legacy_mn, legacy_mn_bls["secret"],
+                                node.protx("pq_keygen", "operator")["seed"], "", fee_source)
         bls = node.bls("generate")
         owner = node.getnewaddress()
         assert_raises_rpc_error(-1, "bad-protx-ecdsa-retired", node.protx, "register", collateral_txid, collateral_vout, ["127.0.0.1:20003"],
                                 owner, bls["public"], owner, 0, pq_payout, fee_source)
 
         self.log.info("So are the operator's transactions, which rest on a BLS key")
-        assert_raises_rpc_error(-1, "bad-protx-bls-retired", node.protx, "update_service", pq_mn, ["127.0.0.1:20005"], pq_mn_bls["secret"], "", fee_source)
-        assert_raises_rpc_error(-1, "bad-protx-bls-retired", node.protx, "revoke", pq_mn, pq_mn_bls["secret"], 1, fee_source)
-        assert_equal(node.protx("info", pq_mn)["state"]["addresses"]["core_p2p"], ["127.0.0.1:20002"])
+        assert_raises_rpc_error(-1, "bad-protx-bls-retired", node.protx, "update_service", legacy_mn, ["127.0.0.1:20005"], legacy_mn_bls["secret"], "", fee_source)
+        assert_raises_rpc_error(-1, "bad-protx-bls-retired", node.protx, "revoke", legacy_mn, legacy_mn_bls["secret"], 1, fee_source)
+        assert_equal(node.protx("info", legacy_mn)["state"]["addresses"]["core_p2p"], ["127.0.0.1:20001"])
+        # A lattice owner key does not make the operator's BLS key enough
+        assert_raises_rpc_error(-1, "bad-protx-bls-retired", node.protx, "update_service", early_mn, ["127.0.0.1:20011"], early_mn_bls["secret"], "", fee_source)
+        # and a block is held to the rule as the mempool is
+        assert_raises_rpc_error(-25, "bad-protx-bls-retired", self.generateblock, node, node.getnewaddress(), [stale_service])
+
+        self.log.info("A masternode with lattice keys goes on: its operator and its owner sign with them")
+        self.generate(node, 1)
+        assert_equal(node.protx("info", pq_mn)["state"]["addresses"]["core_p2p"], ["127.0.0.1:20006"])
+        lattice_payout = node.pqgetnewaddress()
+        node.protx("update_registrar", pq_mn, "", "", lattice_payout, fee_source, True, pq_owner)
+        self.generate(node, 1)
+        assert_equal(node.protx("info", pq_mn)["state"]["pqPayoutAddress"], lattice_payout)
+        # What revives a masternode banned at the lattice-key deadline still works: its owner adds
+        # the key it lacked with the lattice owner key (type 19), and its operator's service update
+        # (above) revives it
+        pq_voting = node.protx("pq_keygen", "voting")["seed"]
+        node.protx("pq_register", pq_mn, {"voting": pq_voting}, "", pq_owner, fee_source)
+        self.generate(node, 1)
+        assert_equal(node.protx("info", pq_mn)["state"]["pq"]["votingKeyId"], node.protx("pq_keygen", "voting", pq_voting)["keyId"])
+        # and its operator may revoke it
+        node.protx("revoke", pq_mn, pq_mn_bls["secret"], 1, fee_source, True, pq_operator)
+        self.generate(node, 1)
+        assert_equal(node.protx("info", pq_mn)["state"]["revocationReason"], 1)
+        assert_greater_than(node.protx("info", pq_mn)["state"]["PoSeBanHeight"], 0)
 
         self.log.info("A registration that brings its collateral still works, and a collateral can be taken back")
         new_funds = node.pqgetnewaddress()

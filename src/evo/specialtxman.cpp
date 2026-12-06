@@ -444,14 +444,8 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             return CheckProRegTx(tx, pindexPrev, m_dmnman, view, m_consensus_params, rules, state, check_sigs);
         case TRANSACTION_PROVIDER_UPDATE_SERVICE:
         case TRANSACTION_PROVIDER_UPDATE_REVOKE:
-            // The operator authorises both with a BLS signature and nothing else. With ECDSA
-            // retired that key is taken as broken too: whoever can forge it could redirect the
-            // operator's payout, or revoke a masternode that could then never be restored, as
-            // the owner's update is refused as well. The registered set changes only through
-            // transactions whose inputs authorise the change.
-            if (rules.ecdsa_retired) {
-                return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-bls-retired");
-            }
+            // With ECDSA retired, only an operator with a post-quantum key authorises these
+            // (AuthorisesAfterRetirement)
             if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
                 return CheckProUpRevTx(tx, pindexPrev, m_dmnman, m_consensus_params, rules, state, check_sigs);
             }
@@ -1733,6 +1727,36 @@ static bool CheckPqAuth(const pqmn::CAuth& auth, const ProTx& ptx, const uint256
     return true;
 }
 
+/**
+ * From the retirement of ECDSA on, an authorising signature on a provider transaction must be
+ * post-quantum: ECDSA keys and BLS keys on BLS12-381 are taken as broken. Whether the masternode
+ * has the lattice key of `role` that its check then requires to sign: the operator key (role 3)
+ * for what the operator authorises, the owner key (role 1) for what the owner authorises. A
+ * masternode without it has no authorisation that survives the retirement: its BLS12-381
+ * operator signature is refused for bad-protx-bls-retired, its ECDSA owner signature for
+ * bad-protx-ecdsa-retired. A type 19 transaction says by nAuth which key signs and is held to
+ * the same rule in CheckProUpPqTx.
+ */
+static bool AuthorisesAfterRetirement(const CDeterministicMN& dmn, pqmn::Role role, const SpecialTxRules& rules,
+                                      TxValidationState& state)
+{
+    if (!rules.ecdsa_retired) return true;
+    const pqmn::CMnState& pq{dmn.pdmnState->pq};
+    switch (role) {
+    case pqmn::Role::OPERATOR:
+        // Role 3 only: the operator's key on BLS24-509 (role 4) is a quorum key and signs no
+        // provider transaction. The full set the deadline asks for, which comes before any
+        // retirement, has the role 3 key.
+        if (pq.HasOperatorKey()) return true;
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-bls-retired");
+    case pqmn::Role::OWNER:
+        if (pq.HasOwnerKey()) return true;
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-ecdsa-retired");
+    default:
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-ecdsa-retired");
+    }
+}
+
 /** What the operator of a masternode signs alone needs its lattice key next to its BLS key
  *  once the masternode has one. Without one a lattice signature has no place. */
 template <typename ProTx>
@@ -2084,6 +2108,10 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-type-mismatch");
     }
 
+    if (!AuthorisesAfterRetirement(*dmn, pqmn::Role::OPERATOR, rules, state)) {
+        return false;
+    }
+
     if (!IsVersionChangeValid(dmn->pdmnState->nVersion, opt_ptx->nVersion, rules.v24, state)) {
         // pass the state returned by the function above
         return false;
@@ -2190,9 +2218,9 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
     if (!rules.pq_mn_payouts && HasPostQuantumPayout(GetOwnerPayouts(*opt_ptx))) {
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-payee");
     }
-    // The owner key is an ECDSA key, and its signature is all that authorises this transaction.
-    if (rules.ecdsa_retired) {
-        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-ecdsa-retired");
+    // The owner signs with its ECDSA key, or with its lattice key once the masternode has one
+    if (!AuthorisesAfterRetirement(*dmn, pqmn::Role::OWNER, rules, state)) {
+        return false;
     }
 
     if (!IsVersionChangeValid(dmn->pdmnState->nVersion, opt_ptx->nVersion, rules.v24, state)) {
@@ -2308,6 +2336,10 @@ bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-hash");
     }
 
+    if (!AuthorisesAfterRetirement(*dmn, pqmn::Role::OPERATOR, rules, state)) {
+        return false;
+    }
+
     if (!IsVersionChangeValid(dmn->pdmnState->nVersion, opt_ptx->nVersion, rules.v24, state)) {
         // pass the state returned by the function above
         return false;
@@ -2349,6 +2381,12 @@ bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pi
     const CDeterministicMNState& mn_state{*dmn->pdmnState};
     const pqmn::CMnState& pq{mn_state.pq};
     const bool sets_owner_key{pqmn::FindKeyEntry(ptx.keys, pqmn::Role::OWNER) != nullptr};
+
+    // From the retirement of ECDSA on only the lattice owner key authorises one
+    // (AuthorisesAfterRetirement): neither the ECDSA owner key nor the BLS12-381 operator key
+    if (rules.ecdsa_retired && ptx.nAuth != CProUpPqTx::AUTH_PQ_OWNER) {
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-auth-retired");
+    }
 
     switch (ptx.nAuth) {
     case CProUpPqTx::AUTH_ECDSA_OWNER:
