@@ -29,8 +29,8 @@ three positions in the rotation cycle, one of them inside the mining window:
   has promoted the snapshot.
 
 A masternode, a node watching quorums and a pruned node do not load a
-snapshot, nor start while a snapshot chainstate is in use, and
--assumeutxodata is regtest-only. A node with the address, spent and timestamp
+snapshot, nor start while a snapshot chainstate is in use unless a reindex
+discards it, and -assumeutxodata is regtest-only. A node with the address, spent and timestamp
 indexes loads one and, after background validation, answers as a node that
 synced normally. Its governance waits until its collateral index follows the
 active chainstate.
@@ -826,6 +826,19 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
             expected_msg="Error: An assumeutxo snapshot chainstate is in use, which pruning would break.",
             match=ErrorMatch.PARTIAL_REGEX)
         rmtree(snapshot_dir)
+
+        self.log.info("A reindex discards an unvalidated snapshot, so the node starts with -prune")
+        j = self.add_headers_node([])
+        reindexed = self.nodes[j]
+        reindexed.loadtxoutset(self.snapshot["path"])
+        loaded_dir = reindexed.chain_path / "chainstate_snapshot"
+        assert loaded_dir.exists()
+        self.restart_node(j, extra_args=[*self.extra_args[0], self.snapshot_pin(), "-reindex", *prune_args])
+        assert not loaded_dir.exists()
+        chainstate, = reindexed.getchainstates()["chainstates"]
+        assert_equal(chainstate["blocks"], 0)
+        assert_equal(chainstate.get("snapshot_blockhash"), None)
+        self.stop_node(j)
 
         self.log.info("A node watching quorums does not load a snapshot")
         watch_args = [*self.extra_args[0], self.snapshot_pin(), "-watchquorums"]
