@@ -185,7 +185,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     with_witness.hashMerkleRoot = BlockMerkleRoot(with_witness);
     while (!CheckProofOfWork(with_witness.GetHash(), with_witness.nBits, params->GetConsensus())) ++with_witness.nNonce;
     for (BlockManager* manager : {&blockman, &plain_blockman}) {
-        const FlatFilePos witness_pos{manager->SaveBlockToDisk(with_witness, 3, nullptr)};
+        const FlatFilePos witness_pos{manager->SaveBlockToDisk(with_witness, 3)};
         BOOST_REQUIRE(manager->ReadBlockFromDisk(read_block, witness_pos) == with_witness.GetHash());
         BOOST_CHECK(read_block.vtx.at(1)->vin.at(0).scriptWitness.stack == spend.vin[0].scriptWitness.stack);
     }
