@@ -12,7 +12,6 @@
 #endif
 #include <blockfilter.h>
 #include <bls/bls.h>
-#include <bls/bls24_enabled.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <coins.h>
@@ -5025,11 +5024,9 @@ bool CWallet::IsTxLockedByInstantSend(const CWalletTx& wtx) const
     }
     if (wtx.fIsChainlocked) {
         wtx.fIsInstantSendLocked = false;
-    } else if (!wtx.fIsInstantSendLocked || m_pq_chain_state.ecdsa_retired || bls24::Enabled() ||
-               Params().GetConsensus().PqmnCanActivate()) {
-        // A "yes" is asked again where a lock may come to bind nothing: once ECDSA is retired, where a lock of a
-        // collateral spend can, and on a network with quorums on BLS24-509, where a lock of BLS12-381 stops binding at
-        // the switch
+    } else if (!wtx.fIsInstantSendLocked || m_pq_chain_state.ecdsa_retired || Params().GetConsensus().PqmnCanActivate()) {
+        // A "yes" is asked again where a lock may come to bind nothing: once ECDSA is retired, and where a lock of a
+        // collateral spend can
         wtx.fIsInstantSendLocked = chain().isInstantSendLockedTx(wtx.GetHash());
     }
     return wtx.fIsInstantSendLocked;

@@ -171,11 +171,11 @@ private:
      * The epoch to sign the transaction under: the first candidate of the rules whose quorums,
      * selected for each of its request ids at the tip, may sign it; nullopt if none may now.
      */
-    [[nodiscard]] std::optional<EpochCandidate> ChooseEpoch(const CTransaction& tx) const;
+    [[nodiscard]] std::optional<EpochCandidate> ChooseEpoch(const CTransaction& tx, Consensus::LLMQType llmqType) const;
     /** The first candidate epoch at the tip in which every input of the transaction has its recovered signature */
-    [[nodiscard]] std::optional<EpochCandidate> RecoveredEpochOf(const CTransaction& tx) const;
+    [[nodiscard]] std::optional<EpochCandidate> RecoveredEpochOf(const CTransaction& tx, Consensus::LLMQType llmqType) const;
     /** The quorum selected at the tip for the request id, if `candidate` lets it sign; nullptr if none or it may not */
-    [[nodiscard]] llmq::CQuorumCPtr QuorumFor(const uint256& id, const EpochCandidate& candidate) const;
+    [[nodiscard]] llmq::CQuorumCPtr QuorumFor(const uint256& id, const EpochCandidate& candidate, Consensus::LLMQType llmqType) const;
 
     [[nodiscard]] bool TrySignInputLocks(const CTransaction& tx, bool allowResigning, Consensus::LLMQType llmqType,
                                          const Consensus::Params& params)

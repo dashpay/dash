@@ -107,7 +107,8 @@ set(consensus_sources
 )
 # The BLS objects are consensus code of the node, not of script verification: they are in the
 # internal library and not in the public dashconsensus, which therefore does not link BLS12-381
-# or BLS24-509.
+# or BLS24-509. bls24_enabled.cpp, a flag with no BLS code, stays public: the transaction code
+# there asks it, and it reads false where nothing sets it.
 set(consensus_bls_sources
   bls/bls.cpp
   bls/legacy.cpp

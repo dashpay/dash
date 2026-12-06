@@ -376,14 +376,16 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
 bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
                     const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
                     TxValidationState& state, bool check_sigs, bool check_pops = true);
-/** The operator's BLS12-381 key in a masternode's state: the key that signs a ProUpPqTx of the
- *  operator (nAuth 3), wherever that signature is checked */
-const CBLSPublicKey& OperatorBlsKeyFor(const CDeterministicMNState& mn_state);
+/** The operator's BLS12-381 key in a masternode's state: the key that signs a provider transaction
+ *  of the operator (ProUpServTx, ProUpRevTx, a ProUpPqTx with nAuth 3), wherever that signature is
+ *  checked. None (an invalid key) once the quorums on BLS24-509 sign (`bls24_signing`): from then
+ *  the operator's lattice key authorises. A key on BLS24-509 signs no provider transaction. */
+const CBLSPublicKey& OperatorBlsKeyFor(const CDeterministicMNState& mn_state, bool bls24_signing);
 /** Whether `sig` is that key's signature of `hash`. `scheme`: the BLS scheme of the block that
  *  holds the transaction (BLSSchemeAfter() of its parent), as for every signature of a
  *  provider transaction. */
-bool VerifyOperatorBlsSig(const CDeterministicMNState& mn_state, const uint256& hash, Span<const uint8_t> sig,
-                          BLSScheme scheme);
+bool VerifyOperatorBlsSig(const CDeterministicMNState& mn_state, bool bls24_signing, const uint256& hash,
+                          Span<const uint8_t> sig, BLSScheme scheme);
 /** The proofs of possession of the key entries of a ProRegTx or a ProUpPqTx, which depend on the
  *  transaction alone. The mempool checks them last, once the inputs' scripts verify. */
 bool CheckPqProofs(const CTransaction& tx, const Consensus::Params& consensus_params, TxValidationState& state);

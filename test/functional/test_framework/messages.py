@@ -2718,8 +2718,8 @@ class msg_clsigbls24:
 
 
 class msg_isdlock:
-    """An InstantSend lock: version 2 carries an epoch other than 0 after the cycleHash, version 3 an epoch and a
-    signature of 64 bytes, of a quorum on BLS24-509"""
+    """An InstantSend lock: version 2 carries an epoch other than 0 after the cycleHash, version 3 any epoch
+    and then a signature of 64 bytes by a quorum on BLS24-509"""
     __slots__ = ("nVersion", "inputs", "txid", "cycleHash", "sig", "epoch")
     msgtype = b"isdlock"
 
@@ -2736,7 +2736,7 @@ class msg_isdlock:
         self.inputs = deser_vector(f, COutPoint)
         self.txid = deser_uint256(f)
         self.cycleHash = deser_uint256(f)
-        # version 2 carries an epoch other than 0; version 3, an epoch and a signature of a quorum on BLS24-509
+        # version 2 carries an epoch; version 3 an epoch and a signature by a quorum on BLS24-509
         self.epoch = int.from_bytes(f.read(4), "little") if self.nVersion in (2, 3) else 0
         self.sig = f.read(64 if self.nVersion == 3 else 96)
 

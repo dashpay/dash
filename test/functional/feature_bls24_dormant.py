@@ -13,6 +13,10 @@ this same test against that binary:
 
     DASHD=/path/to/develop/dashd test/functional/feature_bls24_dormant.py --write-observed=observed.json
 
+The InstantSend lock entries of versions 2 and 3, sent in their layouts once version 2 became the lock epochs'
+(an epoch, then the signature), were recorded the same way with develop 32d1e35ac54, which reads them as 342df2f4418
+does.
+
 A difference is a place where the dormant code can be told from the code without it.
 """
 
@@ -143,6 +147,20 @@ EXPECTED = json.loads(r"""
    "unknown_command": false
   },
   "isdlock_v2_sig96": {
+   "accounted_as": "isdlock",
+   "connected": true,
+   "misbehaving": [],
+   "parse_exception": false,
+   "unknown_command": false
+  },
+  "isdlock_v3": {
+   "accounted_as": "isdlock",
+   "connected": true,
+   "misbehaving": [],
+   "parse_exception": true,
+   "unknown_command": false
+  },
+  "isdlock_v3_sig96": {
    "accounted_as": "isdlock",
    "connected": true,
    "misbehaving": [],
@@ -392,6 +410,10 @@ CONFIGURED_DIFFERENCES = {
     # refused for without the curve.
     "/mempool/assetunlock_v3/txid_is_hash_of_transaction": False,
     "/mempool/assetunlock_v3_unsigned/txid_is_hash_of_transaction": False,
+    # Where a rule can give InstantSend locks epochs, as pqai's here, a lock of version 2 that is too short to read is
+    # dropped as one of an unknown version is, not taken for a parse error (InstantSend's lock epochs); a network where
+    # none can, as mainnet, reads it as develop does
+    "/p2p/isdlock_v2/parse_exception": False,
 }
 
 
@@ -605,10 +627,14 @@ class Bls24DormantTest(DashTestFramework):
             # The same versions in the layout of BLS12-381, for the type that exists
             "qfcommit_v5_bls12": (b"qfcommit", struct.pack("<HB", 5, LLMQ_TEST) + commitment_bls12),
             "qfcommit_v6_bls12": (b"qfcommit", struct.pack("<HB", 6, LLMQ_TEST) + commitment_bls12),
-            # An InstantSend lock of version 2 with a signature of 64 bytes
-            "isdlock_v2": (b"isdlock", b"\x02" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + sig24),
-            # and the same version with a signature of BLS12-381, which is what develop reads whatever the version says
-            "isdlock_v2_sig96": (b"isdlock", b"\x02" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + b"\x98" * SIG_BLS12_381),
+            # An InstantSend lock of version 2, which is a lock of an epoch other than 0 (InstantSend's lock epochs):
+            # with a signature of 64 bytes after the epoch, and with one of BLS12-381
+            "isdlock_v2": (b"isdlock", b"\x02" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + struct.pack("<I", 1) + sig24),
+            "isdlock_v2_sig96": (b"isdlock", b"\x02" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + struct.pack("<I", 1) + b"\x98" * SIG_BLS12_381),
+            # An InstantSend lock of version 3, the version of BLS24-509: its epoch, then a signature of 64 bytes; and the
+            # same version with a signature of BLS12-381 and no epoch, which is what develop reads whatever the version says
+            "isdlock_v3": (b"isdlock", b"\x03" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + struct.pack("<I", 0) + sig24),
+            "isdlock_v3_sig96": (b"isdlock", b"\x03" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + b"\x98" * SIG_BLS12_381),
             # A Platform ban with a signature of 64 bytes
             "platformban_64": (b"platformban", ser_uint256(int(mn.proTxHash, 16)) + struct.pack("<i", height) + quorum_bytes + sig24),
             # MNAUTH with a second signature

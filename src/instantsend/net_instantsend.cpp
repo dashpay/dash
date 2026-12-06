@@ -405,19 +405,16 @@ void NetInstantSend::ProcessMessage(CNode& pfrom, const std::string& msg_type, D
     // Until the deployment is active a lock of version 3 is the unknown version it is without the deployment
     const bool bls24_lock{islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION && tip != nullptr &&
                           llmq::GetBls24State(m_chainman, tip).enabled};
-    if (islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION && !bls24_lock) {
-        if (epochs && bls24::Enabled() && islock->GetBLSScheme() == BLSScheme::Bls24 &&
-            vRecv.size() < BLS_CURVE_SIG_SIZE - BLS24_SIG_SIZE) {
-            // Read with the signature of BLS24-509 where a node without the curve reads one of
-            // BLS12-381 and finds the message too short: it ends here as it ends there. (Where no
-            // rule gives epochs, every node reads the lock as develop does.)
+    // A lock of an epoch only where a rule can give that epoch (instantsend/epochs.h)
+    if (!islock->HasKnownVersion() || (islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION && !bls24_lock) ||
+        !m_is_manager.Rules().Admits(islock->epoch)) {
+        if (m_is_manager.Rules().EpochsPossible() && islock->GetBLSScheme() == BLSScheme::Bls24 &&
+            vRecv.size() < BLS_CURVE_SIG_SIZE - (sizeof(islock->epoch) + BLS24_SIG_SIZE)) {
+            // Read with its epoch and the signature of BLS24-509 (UnserializeNetworkLock reads with the curve's
+            // encoding only where locks can have epochs) where a node without the curve reads a signature of
+            // BLS12-381 and finds the message too short: it ends here as it ends there
             throw std::ios_base::failure("DataStream::read(): end of data");
         }
-        return;
-    }
-    // A lock of an epoch only where a rule can give that epoch (instantsend/epochs.h)
-    if (!islock->HasKnownVersion() || !m_is_manager.Rules().Admits(islock->epoch)) {
-        // Not scored: peers that predate this check accept and relay such locks.
         return;
     }
     if (bls24::Enabled() && !llmq::TakesInstantSendLock(m_chainman, tip, bls24_lock)) {

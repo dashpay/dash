@@ -103,11 +103,11 @@ public:
         Assume(HasBls24OperatorKey());
         return m_bls24_operator_key.Get(pq.bls24OperatorKey);
     }
-    //! The key that signs for the operator wherever it signs as itself: ProUpServTx, ProUpRevTx, ProUpPqTx, mnauth,
-    //! governance objects and votes, CoinJoin queue and broadcast messages (decision 6b). Once pqai2 is active its key
-    //! on BLS24-509 if it has one, else its key on BLS12-381; none for a masternode without a key on BLS24-509 where
-    //! the quorums on that curve sign: it then has no operator signature. Before pqai2 the key on BLS12-381, whatever
-    //! role 4 holds, as for a node without the curve.
+    //! The key that signs for the operator on the network: mnauth, governance objects and votes, CoinJoin queue and
+    //! broadcast messages (decision 6b); provider transactions have their own (OperatorBlsKeyFor). Once pqai2 is active
+    //! its key on BLS24-509 if it has one, else its key on BLS12-381; none for a masternode without a key on BLS24-509
+    //! where the quorums on that curve sign: it then has no operator signature. Before pqai2 the key on BLS12-381,
+    //! whatever role 4 holds, as for a node without the curve.
     [[nodiscard]] const CBLSPublicKey* OperatorSigningKey(OperatorKeyRules rules) const
     {
         if (rules.bls24_active && HasBls24OperatorKey()) return &Bls24OperatorKey();
