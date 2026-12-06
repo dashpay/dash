@@ -13,6 +13,7 @@
 #include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
+#include <evo/evodb.h>
 #include <index/txindex.h>
 #include <instantsend/collateral_rule.h>
 #include <instantsend/instantsend.h>
@@ -366,7 +367,15 @@ bool InstantSendSigner::SpendsCollateralThroughUnsettledAncestor(const CTransact
             mined_in = m_chainman.m_blockman.LookupBlockIndex(block_hash);
             if (mined_in == nullptr || !chain.Contains(mined_in) || mined_in->nHeight <= final_height) continue;
         }
-        const auto list{mined_in != nullptr ? dmnman.GetListForBlock(mined_in->pprev) : tip_list};
+        CDeterministicMNList list;
+        try {
+            list = mined_in != nullptr ? dmnman.GetListForBlock(mined_in->pprev) : tip_list;
+        } catch (const evo::LocalStateError&) {
+            // (a block at the base of a snapshot chainstate: no list to tell, so no lock)
+            return true;
+        } catch (const EvoDbMissingStateError&) {
+            return true;
+        }
         for (const auto& in : parent->vin) {
             if (list.GetMNByCollateral(in.prevout) != nullptr) return true;
             todo.push_back(in.prevout);
@@ -425,12 +434,14 @@ bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, co
                 }
                 return false;
             }
-            // (a lock is signed under the epoch of one collateral: it would keep that epoch's votes on
-            // its other inputs once another collateral's address made it bind nothing)
-            if (std::ranges::count_if(tx.vin, [&](const auto& in) { return list.GetMNByCollateral(in.prevout) != nullptr; }) > 1) {
+            // No lock for a spend of a listed collateral with any other input: a lock that may come to
+            // bind nothing holds no other coin, so every lock that conflicts with it spends the
+            // collateral too and develop's vote check settles which is made
+            if (tx.vin.size() > 1 &&
+                std::ranges::any_of(tx.vin, [&](const auto& in) { return list.GetMNByCollateral(in.prevout) != nullptr; })) {
                 if (printDebug) {
-                    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends more than one masternode collateral\n", __func__,
-                             tx.GetHash().ToString());
+                    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends a masternode collateral together with another input\n",
+                             __func__, tx.GetHash().ToString());
                 }
                 return false;
             }

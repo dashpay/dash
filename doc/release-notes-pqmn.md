@@ -178,21 +178,21 @@ alone.
 
 InstantSend: no lock overrides the block that sets a withdrawal address. A lock made before
 that block on a spend of the collateral binds as any lock does until the address is in force;
-from then on a lock that has the collateral among its inputs binds nothing in a block, for any
-of its inputs, and neither does it after a block of that chain spent the collateral. Where
-`pqai` can activate (devnets and regtest today), masternodes sign a spend of a listed
-masternode's collateral under an epoch of that collateral (an `isdlock` of version 2), and
-every other transaction as before. Once the best ChainLocked block is one after which such a
-lock binds nothing (with ChainLocks off, also once that block is as deep as InstantSend keeps
-the locks of mined transactions), every node forgets the lock and the masternodes their votes
-in its epoch: a spend of another of its inputs is then locked. A node that learns such a lock
-after that drops it. Until then a transaction counts as locked, in the wallet's balances and
-for mining, only while its lock binds the next block.
+from then on a lock that has the collateral among its inputs binds nothing in a block, and
+neither does it after a block of that chain spent the collateral. Once `pqai` is active,
+masternodes lock a spend of a listed masternode's collateral only if it has no other input: a
+payment from a collateral pays its fee from the collateral. Every lock is develop's (version 1).
+Once the best ChainLocked block is one after which such a lock binds nothing (with ChainLocks
+off, also once that block is as deep as InstantSend keeps the locks of mined transactions),
+every node forgets the lock; a node that learns it after that drops it. Until then a transaction
+counts as locked, in the wallet's balances and for mining, only while its lock binds the next
+block.
 After a reorganisation the mempool drops spends that a lock binds again. Masternodes make no
 lock for a spend of a collateral that has an address: such a spend is confirmed by a block, and
-once it is mined the lock they make for it lets its block be ChainLocked at once. Where `pqai`
-can activate, from before its activation, they lock no transaction that builds on a spend of
-any masternode collateral that is unconfirmed or not yet ChainLocked.
+once it is mined the lock they make for it lets its block be ChainLocked at once (where no lock
+made before the address was set is on the collateral; otherwise the ChainLock waits as for any
+transaction without a lock). Once `pqai` is active, they lock no transaction that builds on a
+spend of a masternode collateral that is unconfirmed or not yet ChainLocked.
 
 New RPCs: `protx pq_keygen`, `pq_sign`, `pq_pop`, `pq_pop_registration`, `pq_key`,
 `pq_status`, `pq_register`, `pq_register_operator`, `pq_withdrawal_consent`,

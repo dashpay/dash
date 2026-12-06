@@ -238,10 +238,11 @@ class CProUpPqTx:
         self.pqAuthSig = key.sign_protx(node, TX_TYPE_PROUPPQ, self.proTxHash, self.sig_hash())
 
 
-def take_coin(wallet):
+def take_coin(wallet, minconf=1):
     """A coin of the wallet that no transaction made here uses yet: transactions that are made
-    and kept must not spend each other's inputs"""
-    coin = next(u for u in wallet.listunspent() if 1 < u["amount"] < 900 and u["spendable"])
+    and kept must not spend each other's inputs. `minconf`: for a transaction that must stay valid
+    when blocks are taken back (a coinbase output must stay mature)"""
+    coin = next(u for u in wallet.listunspent(minconf) if 1 < u["amount"] < 900 and u["spendable"])
     wallet.lockunspent(False, [{"txid": coin["txid"], "vout": coin["vout"]}])
     return coin
 
@@ -446,13 +447,13 @@ def assert_rejected(node, raw_tx, reason):
     assert_equal(node.submitblock(block_with(node, raw_tx)), reason)
 
 
-def spend_collaterals(wallet, masternodes, outputs, fee_input=True):
+def spend_collaterals(wallet, masternodes, outputs, fee_input=True, fee_minconf=1):
     """A transaction that spends the collaterals of the masternodes, signed with their keys
     and, for the coin that pays the fee, by `wallet`"""
     inputs = [{"txid": mn.collateral_txid, "vout": mn.collateral_vout} for mn in masternodes]
     outputs = dict(outputs)
     if fee_input:
-        coin = take_coin(wallet)
+        coin = take_coin(wallet, fee_minconf)
         inputs.append({"txid": coin["txid"], "vout": coin["vout"]})
         spent = sum(Decimal(str(amount)) for amount in outputs.values())
         outputs[wallet.getrawchangeaddress()] = 1000 * len(masternodes) + coin["amount"] - spent - Decimal("0.001")
