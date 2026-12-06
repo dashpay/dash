@@ -7,7 +7,7 @@ and the heights of the lattice key rules follow from the block from which pqai i
 
 from test_framework.messages import CBlock, from_hex, msg_block, tx_from_hex
 from test_framework.p2p import P2PInterface
-from test_framework.pqmn import PqKey, ROLE_OPERATOR, ROLE_OWNER, ROLE_VOTING, registration_with_keys
+from test_framework.pqmn import PqKey, ROLE_OPERATOR, ROLE_OWNER, ROLE_VOTING, block_with, registration_with_keys, rival_of_tip
 from test_framework.test_framework import DashTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, get_bip9_details
 
@@ -68,6 +68,18 @@ class PqmnEhfActivationTest(DashTestFramework):
         owner_key = PqKey(node, ROLE_OWNER)
         assert_raises_rpc_error(None, "bad-tx-type-check", node.protx, "pq_register", mn.proTxHash, {"owner": owner_key.seed}, "", "", fee)
         assert_equal(node.protx("pq_status")["activationHeight"], -1)
+
+        self.log.info("... and a block of a transaction of its type, on a parent the node stored and never connected, "
+                      "is refused for its type, as develop refuses it")
+        coin = node.listunspent()[0]
+        unknown_type = tx_from_hex(node.createrawtransaction([{"txid": coin["txid"], "vout": coin["vout"]}],
+                                                             {node.getnewaddress(): 1}))
+        unknown_type.nVersion, unknown_type.nType, unknown_type.vExtraPayload = 3, 19, b"\x01"
+        rival = rival_of_tip(node)
+        tip = node.getbestblockhash()
+        assert node.submitblock(rival.serialize().hex()) in (None, "inconclusive")
+        assert_equal(node.submitblock(block_with(node, unknown_type.serialize().hex(), parent=rival.hash)), "bad-txns-type")
+        assert node.getbestblockhash() in (tip, rival.hash)
 
         self.log.info("... from the block at its activation height a lattice key is registered")
         self.generate(node, 1)

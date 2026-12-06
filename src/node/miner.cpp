@@ -43,6 +43,7 @@
 #include <llmq/snapshot.h>
 #include <llmq/utils.h>
 #include <masternode/payments.h>
+#include <pqmn/keys.h>
 
 #include <algorithm>
 #include <utility>
@@ -103,6 +104,7 @@ void BlockAssembler::resetBlock()
     nBlockSize = 1000;
     nBlockWitnessSize = 0;
     nBlockSigOps = 100;
+    nBlockPqKeyCheckCost = 0;
 
     // These counters do not include coinbase tx
     nBlockTx = 0;
@@ -456,6 +458,19 @@ bool BlockAssembler::TestPackage(uint64_t packageSize, unsigned int packageSigOp
     return true;
 }
 
+bool BlockAssembler::FitsPqKeyCheckBudget(const CTxMemPool::setEntries& package, const CTxMemPool::setEntries& extra) const
+{
+    if (!chainparams.GetConsensus().PqmnCanActivate()) return true;
+    int64_t cost{nBlockPqKeyCheckCost};
+    for (const auto& it : package) {
+        cost += PqKeyCheckCost(it->GetTx());
+    }
+    for (const auto& it : extra) {
+        if (!package.count(it)) cost += PqKeyCheckCost(it->GetTx());
+    }
+    return cost <= pqmn::MAX_BLOCK_KEY_CHECK_COST;
+}
+
 // Perform transaction-level checks before adding to block:
 // - transaction finality (locktime)
 // - safe TXs in regard to ChainLocks
@@ -539,6 +554,7 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     nBlockWitnessSize += iter->GetWitnessSize();
     ++nBlockTx;
     nBlockSigOps += iter->GetSigOpCount();
+    if (chainparams.GetConsensus().PqmnCanActivate()) nBlockPqKeyCheckCost += PqKeyCheckCost(iter->GetTx());
     nFees += iter->GetFee();
     inBlock.insert(iter->GetSharedTx()->GetHash());
 
@@ -816,8 +832,12 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
             }
         }
 
-        // Test if all tx's are Final and safe
-        if (!TestPackageTransactions(ancestors)) {
+        if (!serviceUpdates.empty() && !FitsPqKeyCheckBudget(ancestors, serviceUpdates)) {
+            serviceUpdates.clear();
+        }
+
+        // Test if all tx's are Final and safe, and the block can check their keys
+        if (!FitsPqKeyCheckBudget(ancestors) || !TestPackageTransactions(ancestors)) {
             if (fUsingModified) {
                 mapModifiedTx.get<ancestor_score>().erase(modit);
                 failedTx.insert(iter->GetSharedTx()->GetHash());

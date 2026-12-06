@@ -14,6 +14,8 @@
 #include <evo/dmnstate.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
+#include <evo/specialtx.h>
+#include <evo/specialtxman.h>
 #include <governance/vote.h>
 #include <hash.h>
 #include <key.h>
@@ -806,12 +808,66 @@ BOOST_AUTO_TEST_CASE(withdrawal_scripts_key_sets_and_heights)
         whole << pq;
         const DataStream same{fields(pq.scriptLock, pq.lockSetHeight)};
         BOOST_CHECK(std::ranges::equal(same, whole));
-        for (const bool address : {true, false}) {
-            DataStream bad{address ? fields(pq.scriptLock, -1) : fields(CScript{}, pq.lockSetHeight)};
+        // ... and a height that set an address is one of a block
+        for (DataStream bad : {fields(pq.scriptLock, -1), fields(CScript{}, pq.lockSetHeight), fields(pq.scriptLock, -2),
+                               fields(CScript{}, -2)}) {
             pqmn::CMnState refused;
             BOOST_CHECK_THROW(bad >> refused, std::ios_base::failure);
         }
+        DataStream at_zero{fields(pq.scriptLock, 0)};
+        pqmn::CMnState taken;
+        at_zero >> taken;
+        BOOST_CHECK_EQUAL(taken.lockSetHeight, 0);
     }
+}
+
+BOOST_AUTO_TEST_CASE(a_transaction_costs_the_key_checks_its_payload_asks_for)
+{
+    const auto entry = [](pqmn::Role role) {
+        pqmn::CKeyEntry key;
+        key.role = static_cast<uint8_t>(role);
+        return key;
+    };
+    const auto auth = [](pqmn::Role role) {
+        pqmn::CAuth signed_by;
+        signed_by.pubKey.resize(*pqmn::RolePubKeySize(role));
+        signed_by.sig.resize(*pqmn::RoleSigSize(role));
+        return signed_by;
+    };
+    const auto cost_of = [](uint16_t type, const auto& payload) {
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = type;
+        SetTxPayload(tx, payload);
+        return PqKeyCheckCost(CTransaction{tx});
+    };
+    // a type 19 of every role, signed by the owner's lattice key: each proof and the signature
+    CProUpPqTx update;
+    update.nAuth = CProUpPqTx::AUTH_PQ_OWNER;
+    update.keys = {entry(pqmn::Role::OWNER), entry(pqmn::Role::VOTING), entry(pqmn::Role::OPERATOR),
+                   entry(pqmn::Role::BLS24_OPERATOR)};
+    update.pqAuth = auth(pqmn::Role::OWNER);
+    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_PQ, update),
+                      2 * pqmn::KEY_CHECK_COST_ML_DSA_87 + pqmn::KEY_CHECK_COST_ML_DSA_44 +
+                          pqmn::KEY_CHECK_COST_ML_DSA_65 + pqmn::KEY_CHECK_COST_BLS24_POP);
+    // ... an entry of no known role at the highest weight, a signature by the size of its key
+    update.keys = {entry(static_cast<pqmn::Role>(9))};
+    update.pqAuth = auth(pqmn::Role::OPERATOR);
+    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_PQ, update),
+                      pqmn::KEY_CHECK_COST_BLS24_POP + pqmn::KEY_CHECK_COST_ML_DSA_65);
+    update.keys.clear();
+    update.pqAuth.pubKey.resize(7);
+    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_PQ, update), pqmn::KEY_CHECK_COST_ML_DSA_87);
+    // an update of the registrar by the owner's lattice key, and one without a lattice signature
+    CProUpRegTx registrar;
+    registrar.pqAuth = auth(pqmn::Role::OWNER);
+    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_REGISTRAR, registrar), pqmn::KEY_CHECK_COST_ML_DSA_87);
+    registrar.pqAuth = {};
+    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_REGISTRAR, registrar), 0);
+    // nothing else costs anything
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(CTransaction{CMutableTransaction{}}), 0);
+    // the budget is 100 proofs of BLS24-509 keys
+    BOOST_CHECK_EQUAL(pqmn::MAX_BLOCK_KEY_CHECK_COST, 100 * pqmn::KEY_CHECK_COST_BLS24_POP);
 }
 
 BOOST_AUTO_TEST_CASE(the_heights_of_the_rules_follow_from_pqai_and_the_chain)

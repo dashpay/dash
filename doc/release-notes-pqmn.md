@@ -151,6 +151,12 @@ For operators:
   masternodes share an operator lattice key has blocks that these rules refuse: it is started
   anew.
 
+Blocks: the lattice signatures and proofs of possession that a block's provider transactions
+ask for count against a budget per block of 100 proofs of BLS24-509 keys (about a second of a
+node's time; an ML-DSA check counts for a small fraction of one). A block over it is refused as
+`bad-blk-pq-key-checks`, and block templates stay within it. Proofs of possession are checked
+after everything else about a transaction, in the mempool only once its inputs' scripts verify.
+
 Mempool: a provider transaction signed with the authority of a masternode's owner (a
 `ProUpPqTx` of an owner key, or a move of the collateral) replaces transactions of that
 masternode signed with the operator's, if it pays their fees and its own relay fee. If it does
