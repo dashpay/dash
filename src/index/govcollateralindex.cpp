@@ -147,7 +147,12 @@ bool GovCollateralIndex::CanSync(Chainstate& chainstate) const
     return true;
 }
 
-bool GovCollateralIndex::IsCollateralSynced() const { return GetSummary().synced; }
+bool GovCollateralIndex::IsCollateralSynced() const
+{
+    // While a snapshot is validated in the background, the index follows the background chainstate
+    LOCK(::cs_main);
+    return GetSummary().synced && m_chainstate == &m_chainstate->m_chainman.ActiveChainstate();
+}
 
 std::optional<governance::CollateralInfo> GovCollateralIndex::FindCollateral(const uint256& txid) const
 {
