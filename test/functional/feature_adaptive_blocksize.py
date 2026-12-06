@@ -283,9 +283,11 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
                 p.peer_disconnect()
                 p.wait_for_disconnect()
 
-        self.log.info("Before the handshake a peer is held to the message limit of today; after it, to the chain's")
-        # A message of 3 MiB + 1 byte of a type the node does not know, which it reads and ignores.
-        # Sent as plain version 1 messages, whatever transport the test runs with.
+        self.log.info("Before the handshake a peer is held to the message limit of today; after it, a message that carries a block to the chain's")
+        # A message of 3 MiB + 1 byte of a type the node does not know. Only block, blocktxn and
+        # cmpctblock may be larger than 3 MiB, after the handshake as before it; the blocks over
+        # 3 MiB relayed below show the limit of those. Sent as plain version 1 messages, whatever
+        # transport the test runs with.
         payload = bytes(3 * 1024 * 1024 + 1)
         oversized = MAGIC_BYTES[self.chain] + b"lane9".ljust(12, b"\x00") + len(payload).to_bytes(4, "little") + hash256(payload)[:4] + payload
         early = node.add_p2p_connection(NoVerackPeer(), wait_for_verack=False, supports_v2_p2p=False)
@@ -294,10 +296,9 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
             early.send_raw_message(oversized[:24])
             early.wait_for_disconnect()
         late = node.add_p2p_connection(P2PInterface(), supports_v2_p2p=False)
-        late.send_raw_message(oversized)
-        late.sync_with_ping(timeout=120)
-        late.peer_disconnect()
-        late.wait_for_disconnect()
+        with node.assert_debug_log(["Header error: Size too large (lane9, 3145729 bytes)"]):
+            late.send_raw_message(oversized[:24])
+            late.wait_for_disconnect()
         assert_equal(node.getblocksizeinfo()["maxmessagelength"], CEILING + 1024 * 1024)
 
         self.log.info("Before activation: a block that carries the state is refused")

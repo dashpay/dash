@@ -91,6 +91,9 @@ static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 3 * 1024 * 1024;
  * large, and only from a peer that has completed the handshake.
  */
 unsigned int MaxProtocolMessageLength(std::string_view msg_type);
+/** Whether a message of this type carries a block or the transactions of one: only these may be
+ *  larger than MAX_PROTOCOL_MESSAGE_LENGTH. */
+bool CarriesABlock(std::string_view msg_type);
 /** The largest that MaxProtocolMessageLength() is for any type. */
 unsigned int MaxProtocolMessageLength();
 /** Room in a message beyond the largest block: what else a block message or the transactions of a
