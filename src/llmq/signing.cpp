@@ -390,33 +390,6 @@ void CRecoveredSigsDb::WriteVoteForId(Consensus::LLMQType llmqType, const uint25
     db->WriteBatch(batch);
 }
 
-void CRecoveredSigsDb::EraseVotesFor(Consensus::LLMQType llmqType, const Uint256HashMap<uint256>& msg_hash_by_id)
-{
-    Uint256HashSet ids;
-    for (const auto& [id, msg_hash] : msg_hash_by_id) {
-        if (uint256 voted; GetVoteForId(llmqType, id, voted) && voted == msg_hash) ids.insert(id);
-    }
-    if (ids.empty()) return;
-    // Through the time keys, which CleanupOldVotes would otherwise follow to a later vote
-    std::unique_ptr<CDBIterator> pcursor(db->NewIterator());
-    auto start = std::make_tuple(std::string("rs_vt"), static_cast<uint32_t>(0), static_cast<Consensus::LLMQType>(0), uint256());
-    pcursor->Seek(start);
-
-    CDBBatch batch(*db);
-    while (pcursor->Valid()) {
-        decltype(start) k;
-        if (!pcursor->GetKey(k) || std::get<0>(k) != "rs_vt") {
-            break;
-        }
-        if (std::get<2>(k) == llmqType && ids.count(std::get<3>(k))) {
-            batch.Erase(k);
-            batch.Erase(std::make_tuple(std::string("rs_v"), llmqType, std::get<3>(k)));
-        }
-        pcursor->Next();
-    }
-    db->WriteBatch(batch);
-}
-
 void CRecoveredSigsDb::CleanupOldVotes(int64_t maxAge)
 {
     std::unique_ptr<CDBIterator> pcursor(db->NewIterator());
@@ -756,14 +729,6 @@ void CSigningManager::PushReconstructedRecoveredSig(const std::shared_ptr<const 
 void CSigningManager::TruncateRecoveredSig(Consensus::LLMQType llmqType, const uint256& id)
 {
     db.TruncateRecoveredSig(llmqType, id);
-}
-
-void CSigningManager::ForgetSigning(Consensus::LLMQType llmqType, const Uint256HashMap<uint256>& msg_hash_by_id)
-{
-    for (const auto& [id, msg_hash] : msg_hash_by_id) {
-        if (db.HasRecoveredSig(llmqType, id, msg_hash)) db.TruncateRecoveredSig(llmqType, id);
-    }
-    db.EraseVotesFor(llmqType, msg_hash_by_id);
 }
 
 void CSigningManager::Cleanup()

@@ -309,10 +309,12 @@ bool InstantSendSigner::ParentLockBindsOnceRetired(const uint256& parent) const
     if (!pqsig::IsInstantSendCutoffAtTip()) return true;
     // With a retirement foreseen, a lock that binds nothing once ECDSA is retired lets a block
     // from then on spend what it names otherwise, and the child with it
-    const auto lock{m_isman.GetInstantSendLockByTxid(parent)};
-    if (lock == nullptr) return false;
+    const auto locks{m_isman.GetInstantSendLocksByTxid(parent)};
     LOCK(::cs_main);
-    return ISLockBindsOnceRetired(lock->cycleHash, m_chainman.ActiveChain().Tip(), m_chainman);
+    const CBlockIndex* const tip{m_chainman.ActiveChain().Tip()};
+    return std::ranges::any_of(locks, [&](const auto& lock) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        return ISLockBindsOnceRetired(*lock, tip, m_chainman);
+    });
 }
 
 InstantSendLockPtr InstantSendSigner::FindConflictingLock(const CTransaction& tx)
@@ -450,7 +452,7 @@ bool InstantSendSigner::CheckCanLock(const COutPoint& outpoint, bool printDebug,
 {
     int nInstantSendConfirmationsRequired = params.nInstantSendConfirmationsRequired;
 
-    if (m_isman.CountsAsLocked(outpoint.hash)) {
+    if (m_isman.CountsAsLocked(outpoint.hash) && ParentLockBindsOnceRetired(outpoint.hash)) {
         // if prevout was ix locked, allow locking of descendants (no matter if prevout is in mempool or already mined)
         return true;
     }

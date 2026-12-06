@@ -155,8 +155,6 @@ public:
     bool HasVotedOnId(Consensus::LLMQType llmqType, const uint256& id) const;
     bool GetVoteForId(Consensus::LLMQType llmqType, const uint256& id, uint256& msgHashRet) const;
     void WriteVoteForId(Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash);
-    //! Erases the votes on these requests that are for the given messages, with their time keys
-    void EraseVotesFor(Consensus::LLMQType llmqType, const Uint256HashMap<uint256>& msg_hash_by_id);
 
     void CleanupOldVotes(int64_t maxAge);
 
@@ -257,9 +255,6 @@ public:
     // This won't completely remove all traces of the recovered sig but instead leave the hash and signHash entries in the
     // DB. This allows AlreadyHave/late-share filtering to keep returning true. Cleanup will later remove the remains
     void TruncateRecoveredSig(Consensus::LLMQType llmqType, const uint256& id);
-    // Forgets this node's vote on each request, and the recovered sig, where they are for the given
-    // message: it may vote on the request again, as on one it never saw
-    void ForgetSigning(Consensus::LLMQType llmqType, const Uint256HashMap<uint256>& msg_hash_by_id);
 
     // Used by NetSigning:
     [[nodiscard]] Uint256HashMap<std::shared_ptr<const CRecoveredSig>> FetchPendingReconstructed()

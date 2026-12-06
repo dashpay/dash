@@ -368,30 +368,6 @@ void CInstantSendDb::RemoveBlockInstantSendLocks(const gsl::not_null<std::shared
     }
 }
 
-std::vector<InstantSendLockPtr> CInstantSendDb::UnminedLocks() const
-{
-    LOCK(cs_db);
-    Uint256HashSet mined;
-    auto it = std::unique_ptr<CDBIterator>(db->NewIterator());
-    auto mined_key = BuildInversedISLockKey(DB_MINED_BY_HEIGHT_AND_HASH, std::numeric_limits<int>::max(), uint256());
-    for (it->Seek(mined_key); it->Valid(); it->Next()) {
-        decltype(mined_key) key;
-        if (!ReadInversedISLockKey(*it, DB_MINED_BY_HEIGHT_AND_HASH, key)) break;
-        mined.insert(std::get<2>(key));
-    }
-
-    std::vector<InstantSendLockPtr> found;
-    auto lock_key = std::make_tuple(std::string{DB_ISLOCK_BY_HASH}, uint256());
-    for (it->Seek(lock_key); it->Valid(); it->Next()) {
-        decltype(lock_key) key;
-        if (!it->GetKey(key) || std::get<0>(key) != DB_ISLOCK_BY_HASH) break;
-        const uint256& hash{std::get<1>(key)};
-        if (mined.count(hash) > 0) continue;
-        if (auto islock = GetInstantSendLockByHashInternal(hash, false)) found.push_back(std::move(islock));
-    }
-    return found;
-}
-
 bool CInstantSendDb::KnownInstantSendLock(const uint256& islockHash) const
 {
     LOCK(cs_db);

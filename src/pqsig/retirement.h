@@ -82,21 +82,31 @@ RetirementState GetRetirementState(const CBlockIndex* pindexPrev, const Consensu
 bool MasternodePayoutsAllowed(const RetirementState& state, int height, const Consensus::Params& params);
 
 /**
- * Whether an InstantSend lock binds the block that `state` applies to, by the height at which
- * the cycle of the quorum that signed it began in that block's chain (nothing if it did not
- * begin there). Every lock binds a block for which ECDSA is not retired. Where it is retired,
- * only a lock of a quorum formed once the retirement was set does: its cycle began at or after
- * retirement_height minus the grace period, and its masternodes lock no transaction that the
- * retirement makes invalid.
+ * Whether the retirement lets an InstantSend lock of an epoch (instantsend/lock.h) bind the block
+ * that `state` applies to, by the height at which the cycle of the quorum that signed it began in
+ * that block's chain (nothing if it did not begin there). Every lock binds a block for which
+ * ECDSA is not retired. Where it is retired, only a lock of an epoch other than 0 (the retirement
+ * epoch, instantsend::EPOCH_ECDSA_RETIREMENT, or one another rule gives) of a quorum formed once
+ * the retirement was set does: its cycle began at or after retirement_height minus the grace
+ * period, and its masternodes lock no transaction that the retirement makes invalid. Another rule
+ * may ask more of a lock of its own epochs.
  */
-bool LockBinds(const RetirementState& state, std::optional<int> cycle_height, const Consensus::Params& params);
+bool LockBinds(const RetirementState& state, uint32_t epoch, std::optional<int> cycle_height, int retirement_grace);
+
+/**
+ * Whether a lock of an epoch is forgotten where `state` is the tip's and the best ChainLock in the
+ * active chain is at `chainlocked_height`: one of epoch 0 once that ChainLock is at or above the
+ * retirement. Every block that a chain extending that ChainLock adds has ECDSA retired, so such a
+ * lock binds none of them (LockBinds).
+ */
+bool LockForgotten(const RetirementState& state, uint32_t epoch, std::optional<int> chainlocked_height);
 
 /**
  * The revision of the post-quantum rules a block is connected under. It goes up with every
  * change to what these rules accept in a block, so that a node connects again the blocks that
  * a version with other rules connected.
  */
-inline constexpr int32_t PQ_RULES_REVISION{12}; // a change here needs a new row in the table of pq_script_tests.cpp
+inline constexpr int32_t PQ_RULES_REVISION{13}; // a change here needs a new row in the table of pq_script_tests.cpp
 
 /**
  * Identifies everything besides the chain that the post-quantum rules read when a block is
