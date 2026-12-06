@@ -209,6 +209,18 @@ class AssumeutxoDashTest(DashTestFramework):
         node = self.nodes[i]
         loaded = node.loadtxoutset(self.snapshot["path"])
         assert_equal(loaded["base_height"], self.snapshot["base_height"])
+
+        self.log.info("Until background validation completes, their RPCs refuse to answer")
+        coinbase = node0.getblock(node0.getblockhash(1), 2)["tx"][0]
+        query = {"addresses": [coinbase["vout"][0]["scriptPubKey"]["address"]]}
+        for rpc in ("getaddressbalance", "getaddresstxids", "getaddressdeltas", "getaddressutxos"):
+            assert_raises_rpc_error(-1, "Address index is unavailable until assumeutxo background validation completes",
+                                    getattr(node, rpc), query)
+        assert_raises_rpc_error(-1, "Spent index is unavailable until assumeutxo background validation completes",
+                                node.getspentinfo, {"txid": coinbase["txid"], "index": 0})
+        assert_raises_rpc_error(-1, "Timestamp index is unavailable until assumeutxo background validation completes",
+                                node.getblockhashes, 2**31 - 1, 0)
+
         # A node with the same indexes that syncs normally, to compare with.
         ref_i = len(self.nodes)
         initialize_datadir(self.options.tmpdir, ref_i, self.chain, self.disable_autoconnect)

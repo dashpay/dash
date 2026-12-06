@@ -33,6 +33,9 @@ Indexes work but don't take advantage of this feature. They always start buildin
 from the genesis block. Once the background validation reaches the snapshot block,
 indexes will continue to build all the way to the tip.
 
+Until then, the RPCs of Dash's address, spent and timestamp indexes refuse to
+answer, as these indexes do not cover the active chain yet.
+
 For indexes that support pruning, note that no pruning will take place between
 the snapshot and the tip, until the background sync has completed - after which
 everything is pruned. Depending on how old the snapshot is, this may temporarily

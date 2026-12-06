@@ -559,6 +559,7 @@ static RPCHelpMan getblockhashes()
     if (!node.timestamp_index->BlockUntilSyncedToCurrentChain()) {
         throw JSONRPCError(RPC_MISC_ERROR, strprintf("Timestamp index is syncing. Current height: %d", node.timestamp_index->GetSummary().best_block_height));
     }
+    EnsureIndexCoversActiveChain(EnsureChainman(node), *node.timestamp_index, "Timestamp index");
 
     unsigned int high = request.params[0].getInt<int>();
     unsigned int low = request.params[1].getInt<int>();
