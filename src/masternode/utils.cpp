@@ -10,15 +10,15 @@
 
 #include <logging.h>
 #include <net.h>
-#include <shutdown.h>
+#include <util/signalinterrupt.h>
 
 #include <algorithm>
 
 void CMasternodeUtils::DoMaintenance(CConnman& connman, CDeterministicMNManager& dmnman, const CMasternodeSync& mn_sync,
-                                     CJWalletManager* const cj_walletman)
+                                     CJWalletManager* const cj_walletman, const util::SignalInterrupt& shutdown)
 {
     if (!mn_sync.IsBlockchainSynced()) return;
-    if (ShutdownRequested()) return;
+    if (shutdown) return;
 
     // Don't disconnect masternode connections when we have less then the desired amount of outbound nodes
     int nonMasternodeCount = 0;

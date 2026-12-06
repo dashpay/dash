@@ -12,7 +12,6 @@
 #include <node/blockstorage.h>
 #include <pow.h>
 #include <script/script.h>
-#include <shutdown.h>
 #include <test/util/index.h>
 #include <test/util/setup_common.h>
 #include <util/check.h>
@@ -135,7 +134,7 @@ BOOST_FIXTURE_TEST_CASE(baseindex_no_commit_ahead_of_flush, TestChain100Setup)
             CoinStatsIndex index{interfaces::MakeChain(m_node), /*n_cache_size=*/1 << 20};
             BOOST_REQUIRE(index.Init());
             BOOST_REQUIRE(index.StartBackgroundSync());
-            IndexWaitSynced(index);
+            IndexWaitSynced(index, *Assert(m_node.shutdown));
             if (do_flush) {
                 chainstate.ForceFlushStateToDisk();
                 SyncWithValidationInterfaceQueue();
@@ -180,7 +179,7 @@ BOOST_FIXTURE_TEST_CASE(late_genesis_notification_keeps_index, TestChain100Setup
     ErasingIndex index{interfaces::MakeChain(m_node)};
     BOOST_REQUIRE(index.Init());
     BOOST_REQUIRE(index.StartBackgroundSync());
-    IndexWaitSynced(index);
+    IndexWaitSynced(index, *Assert(m_node.shutdown));
 
     GetMainSignals().BlockConnected(ChainstateRole::NORMAL, std::make_shared<const CBlock>(Params().GenesisBlock()), AtHeight(chainman, 0));
     SyncWithValidationInterfaceQueue();
@@ -190,7 +189,7 @@ BOOST_FIXTURE_TEST_CASE(late_genesis_notification_keeps_index, TestChain100Setup
     }
 
     CreateAndProcessBlock({}, CScript() << OP_TRUE);
-    IndexWaitSynced(index);
+    IndexWaitSynced(index, *Assert(m_node.shutdown));
     BOOST_CHECK(index.Indexed(AtHeight(chainman, 101)));
     index.Stop();
 }
@@ -204,7 +203,7 @@ BOOST_FIXTURE_TEST_CASE(restart_after_rewind_reindexes_erased_blocks, TestChain1
         ErasingIndex index{interfaces::MakeChain(m_node)};
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index);
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
         chainman.ActiveChainstate().ForceFlushStateToDisk();
         SyncWithValidationInterfaceQueue();
         index.Stop();
@@ -228,7 +227,7 @@ BOOST_FIXTURE_TEST_CASE(restart_after_rewind_reindexes_erased_blocks, TestChain1
     ErasingIndex index{interfaces::MakeChain(m_node)};
     BOOST_REQUIRE(index.Init());
     BOOST_REQUIRE(index.StartBackgroundSync());
-    IndexWaitSynced(index);
+    IndexWaitSynced(index, *Assert(m_node.shutdown));
     for (int height{98}; height <= 100; ++height) {
         BOOST_CHECK_MESSAGE(index.Indexed(AtHeight(chainman, height)), "block " << height << " was not indexed again");
     }
@@ -244,7 +243,7 @@ BOOST_FIXTURE_TEST_CASE(interrupted_rewind_keeps_locator_below_erased_entries, T
         ErasingIndex index{interfaces::MakeChain(m_node)};
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index);
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
         chainman.ActiveChainstate().ForceFlushStateToDisk();
         SyncWithValidationInterfaceQueue();
         index.Stop();
@@ -266,7 +265,7 @@ BOOST_FIXTURE_TEST_CASE(interrupted_rewind_keeps_locator_below_erased_entries, T
     ErasingIndex index{interfaces::MakeChain(m_node)};
     BOOST_REQUIRE(index.Init());
     BOOST_REQUIRE(index.StartBackgroundSync());
-    IndexWaitSynced(index);
+    IndexWaitSynced(index, *Assert(m_node.shutdown));
     BOOST_CHECK_MESSAGE(index.Indexed(tip), "block 100 was not indexed again");
     index.Stop();
 }
@@ -282,7 +281,7 @@ BOOST_FIXTURE_TEST_CASE(restart_rewinds_blocks_synced_above_flush, TestChain100S
         ErasingIndex index{interfaces::MakeChain(m_node)};
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index);
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
         BOOST_CHECK(index.UncommittedTip() == orphaned.back()->GetBlockHash());
         index.Stop();
     }
@@ -301,7 +300,7 @@ BOOST_FIXTURE_TEST_CASE(restart_rewinds_blocks_synced_above_flush, TestChain100S
         ErasingIndex index{interfaces::MakeChain(m_node)};
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index);
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
         BOOST_CHECK(index.Indexed(orphaned.back()));
         index.Stop();
     }
@@ -315,7 +314,7 @@ BOOST_FIXTURE_TEST_CASE(restart_rewinds_blocks_synced_above_flush, TestChain100S
         ErasingIndex index{interfaces::MakeChain(m_node)};
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index);
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
         for (const CBlockIndex* block : orphaned) {
             BOOST_CHECK_MESSAGE(!index.Indexed(block), "orphaned block " << block->nHeight << " is still indexed");
         }
@@ -373,11 +372,11 @@ BOOST_FIXTURE_TEST_CASE(restart_rewinds_blocks_synced_above_flush, TestChain100S
         index.SetUncommittedTip(header_only.GetHash());
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index);
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
         BOOST_REQUIRE(chainman.ProcessNewBlock(std::make_shared<const CBlock>(reconnected), /*force_processing=*/true,
                                                /*new_block=*/nullptr));
         SyncWithValidationInterfaceQueue();
-        BOOST_CHECK(!ShutdownRequested());
+        BOOST_CHECK(!*Assert(m_node.shutdown));
         BOOST_CHECK(index.Indexed(reconnected_index));
         BOOST_CHECK(index.Indexed(header_only.GetHash()));
         BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, reconnected_index->nHeight + 1);

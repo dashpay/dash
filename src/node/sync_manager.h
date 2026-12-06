@@ -11,17 +11,21 @@
 class CGovernanceManager;
 class CMasternodeSync;
 class CNetFulfilledRequestManager;
+namespace util {
+class SignalInterrupt;
+} // namespace util
 
 class SyncManager final : public NetHandler
 {
 public:
     SyncManager(PeerManagerInternal* peer_manager, CGovernanceManager& gov_manager, CMasternodeSync& node_sync, CConnman& connman,
-                  CNetFulfilledRequestManager& netfulfilledman) :
+                  CNetFulfilledRequestManager& netfulfilledman, const util::SignalInterrupt& shutdown) :
         NetHandler(peer_manager),
         m_gov_manager(gov_manager),
         m_node_sync(node_sync),
         m_connman(connman),
-        m_netfulfilledman(netfulfilledman)
+        m_netfulfilledman(netfulfilledman),
+        m_shutdown(shutdown)
     {
     }
     void Schedule(CScheduler& scheduler) override;
@@ -37,6 +41,7 @@ private:
     CMasternodeSync& m_node_sync;
     CConnman& m_connman;
     CNetFulfilledRequestManager& m_netfulfilledman;
+    const util::SignalInterrupt& m_shutdown;
 };
 
 class NodeSyncNotifierImpl : public NodeSyncNotifier

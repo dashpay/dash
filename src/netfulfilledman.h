@@ -15,6 +15,9 @@
 template<typename T>
 class CFlatDB;
 class CNetFulfilledRequestManager;
+namespace util {
+class SignalInterrupt;
+} // namespace util
 
 class NetFulfilledRequestStore
 {
@@ -66,7 +69,7 @@ public:
 
     void RemoveAllFulfilledRequests(const CService& addr);
 
-    void DoMaintenance();
+    void DoMaintenance(const util::SignalInterrupt& shutdown);
 };
 
 #endif // BITCOIN_NETFULFILLEDMAN_H

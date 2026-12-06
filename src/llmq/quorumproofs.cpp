@@ -20,11 +20,11 @@
 #include <node/blockstorage.h>
 #include <saltedhasher.h>
 #include <set>
-#include <shutdown.h>
 #include <stdexcept>
 #include <streams.h>
 #include <sync.h>
 #include <unordered_lru_cache.h>
+#include <util/signalinterrupt.h>
 #include <validation.h>
 
 namespace llmq {
@@ -690,7 +690,7 @@ std::optional<QuorumProofChain> QuorumProofBuilder::Build(const CBlockIndex* che
     size_t remaining = MAX_PROOF_HEADERS;
     while (!seedHashes.count(needed->quorumHash)) {
         Require(proof.links.size() < MAX_PROOF_CERTIFICATES - 1, "certificate budget exhausted");
-        Require(!ShutdownRequested(), "proof construction interrupted");
+        Require(!m_chainman.m_interrupt, "proof construction interrupted");
         const auto* mined = MinedCommitmentBlock(m_quorum_block_processor, m_tip, blocks, kind, needed->quorumHash);
         Require(mined != nullptr, "mining block unavailable");
         if (mined->nHeight <= checkpoint->nHeight) return std::nullopt;
