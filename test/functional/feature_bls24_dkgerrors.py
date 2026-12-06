@@ -125,10 +125,15 @@ class Bls24DkgErrorsTest(Bls24QuorumsTest):
             self.bump_mocktime(1)
             self.generate(node, ahead - 8, sync_fun=self.sync_blocks)
         base = node.getblockcount() + DKG_INTERVAL - node.getblockcount() % DKG_INTERVAL
-        predictions = self.get_upcoming_dkg_predictions(self.mninfo[1].get_node(self), LLMQ_TEST_BLS24)
+        # The prediction is of the node's own tip: the predicting node has the controller's
+        predictor = self.mninfo[1].get_node(self)
+        self.wait_until(lambda: predictor.getbestblockhash() == node.getbestblockhash())
+        predictions = self.get_upcoming_dkg_predictions(predictor, LLMQ_TEST_BLS24)
         members = [mn for mn in self.mninfo
                    if any(dkg["quorumHeight"] == base and dkg["known"] and dkg["isMember"] for dkg in predictions[mn.proTxHash])]
-        assert_equal(len(members), 3)
+        # From the selection height of the lattice key deadline (pqai's activation, its delay, less a quorum's life) no
+        # masternode of this test, which has no lattice keys, is a member: the test has to end its DKGs before it
+        assert len(members) == 3, f"{len(members)} members of the DKG at {base}: past the lattice key deadline's selection height?"
         return members
 
     def faulty_dkg(self, errors, left_out, own_type_only=None, **expected):
@@ -275,20 +280,24 @@ class Bls24DkgErrorsTest(Bls24QuorumsTest):
         # block shows; the masternode list that blocks commit to differs once a score bans, and there the node
         # refuses the chain.
         # A commitment that leaves a member out adds two thirds of what bans to its score, and a block takes one
-        # off. With fewer than a hundred masternodes that is 66 of 100: a ban takes two such DKGs one after the
-        # other, or three with one between each two, and a member that fails in every third DKG only is never
-        # banned (its 66 are gone after 72 blocks). The faulty masternode is one of five, and a member of three in
-        # five DKGs by the draw: in one run in fifty it is not banned within twelve of them, so they are not counted.
+        # off. With fewer than a hundred masternodes that is 66 of 100: a member left out once is banned when the
+        # next DKG leaves it out too (66 - 24 + 66). So the member that omitted in the last DKG omits again if it
+        # is a member of this one; if not, another member starts anew. With five masternodes and quorums of three
+        # the last one is a member of the next in about three DKGs of five. A member that kept its turn would be
+        # banned only when drawn twice in a row, and the DKGs left before the lattice key deadline's selection
+        # height (seven or so here) are too few for that.
         first = min(self.penalising_heights)
         faulty = None
-        for _ in range(60):
+        # (each that omitted keeps a penalty for a while: none of them is one that the framework finds unpunished)
+        omitted = []
+        for _ in range(12):
             members = self.members_of_next_dkg()
-            faulty = faulty or members[0]
-            omits = faulty in members
-            if omits:
-                faulty.get_node(self).quorum("dkgsimerror", "contribution-omit", 100)
-            self.mine_quorum(llmq_type_name="llmq_test_bls24", llmq_type=LLMQ_TEST_BLS24, expected_contributions=2 if omits else 3,
-                             mninfos_valid=[mn for mn in self.mninfo if mn != faulty])
+            if faulty not in members:
+                faulty = members[0]
+                omitted.append(faulty)
+            faulty.get_node(self).quorum("dkgsimerror", "contribution-omit", 100)
+            self.mine_quorum(llmq_type_name="llmq_test_bls24", llmq_type=LLMQ_TEST_BLS24, expected_contributions=2,
+                             mninfos_valid=[mn for mn in self.mninfo if mn not in omitted])
             faulty.get_node(self).quorum("dkgsimerror", "contribution-omit", 0)
             ban_height = node.protx("info", faulty.proTxHash)["state"]["PoSeBanHeight"]
             if ban_height != -1:
