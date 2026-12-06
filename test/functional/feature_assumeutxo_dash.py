@@ -576,6 +576,12 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         refused(importer.verifyislock, recsig["id"], self.is_txid, recsig["sig"], base)
         refused(importer.getassetunlockstatuses, [str(WITHDRAWAL_INDEX)], base)
         assert_equal(importer.getassetunlockstatuses([str(WITHDRAWAL_INDEX)], tip)[0]["status"], "chainlocked")
+        # Above the base the window start comes from the carried history, without its block on disk.
+        assert_equal(importer.getcreditpoolinfo(base + 1), node.getcreditpoolinfo(base + 1))
+        assert_equal(importer.getcreditpoolinfo(), node.getcreditpoolinfo(tip))
+        # With the block that starts the base's window on disk, the carried pool would be answered.
+        self.submit_blocks(importer, base - CREDIT_POOL_PERIOD, base - CREDIT_POOL_PERIOD)
+        refused(importer.getcreditpoolinfo, base)
 
         # Winners at height h are paid from the list at h - 1, which for h = base + 1 is the base's own list.
         unavailable(importer.masternode, "winners", tip - base)
@@ -832,6 +838,8 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         for height in (base - 1, base):
             h = node.getblockhash(height)
             assert_equal(importer.getdeploymentinfo(h), node.getdeploymentinfo(h))
+        # The base's window starts one block before the history the snapshot carried.
+        assert_equal(importer.getcreditpoolinfo(base), node.getcreditpoolinfo(base))
         self.assert_evo_state(importer)
 
         self.log.info("The indexes follow the snapshot chain, and completion announced no historical block to InstantSend")
