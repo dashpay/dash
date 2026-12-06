@@ -1750,11 +1750,11 @@ class DashTestFramework(BitcoinTestFramework):
         self.dynamically_start_masternode(mn_idx, created_mn_info)
         return created_mn_info
 
-    def dynamically_start_masternode(self, mn_idx, created_mn_info: MasternodeInfo):
+    def dynamically_start_masternode(self, mn_idx, created_mn_info: MasternodeInfo, extra_args=None):
         self.dynamically_initialize_datadir(mn_idx)
         node_info = self.add_dynamically_node(self.extra_args[0])
 
-        args = ['-masternodeblsprivkey=%s' % created_mn_info.keyOperator] + node_info.extra_args
+        args = ['-masternodeblsprivkey=%s' % created_mn_info.keyOperator] + node_info.extra_args + (extra_args or [])
         self.start_node(mn_idx, args)
 
         for mn_info in self.mninfo: # type: MasternodeInfo
