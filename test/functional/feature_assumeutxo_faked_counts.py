@@ -2,15 +2,15 @@
 # Copyright (c) 2026 The Dash Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Check the block index of a snapshot node whose transaction counts are faked.
+"""Check the block index of a snapshot node over blocks it has not counted.
 
-A node that loads a snapshot counts one transaction for each block below the
-base that it lacks, until it downloads the block. Two blocks below the base
-here carry a transaction besides the coinbase, so those faked counts are lower
-than the real ones, and CheckBlockIndex() must not take them for a broken
-chain: neither while the background chainstate syncs, nor after a restart, nor
-once -reindex-chainstate has dropped a snapshot chainstate that was not
-validated yet, which leaves the faked counts in the block index.
+A node that loads a snapshot learns the transaction counts of the blocks below
+the base only as it downloads them. Two blocks below the base here carry a
+transaction besides the coinbase, and CheckBlockIndex() must accept the counts
+while the background chainstate syncs, after a restart, and once
+-reindex-chainstate has dropped a snapshot chainstate that was not validated
+yet, which leaves blocks connected above a base whose ancestors were never
+validated.
 
 The snapshot is authorized with -assumeutxodata: the regtest chain parameters
 pin a different chain.

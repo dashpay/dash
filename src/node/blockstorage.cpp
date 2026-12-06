@@ -801,9 +801,6 @@ bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockha
         // PopulateAndValidateSnapshot()).
         // Pruned nodes may have deleted the block.
         if (pindex->nTx > 0) {
-            if ((pindex->nStatus & BLOCK_VALID_MASK) < BLOCK_VALID_TRANSACTIONS) {
-                m_faked_tx_height = std::max(m_faked_tx_height, pindex->nHeight);
-            }
             if (pindex->pprev) {
                 if (m_snapshot_height && pindex->nHeight == *m_snapshot_height &&
                         pindex->GetBlockHash() == *snapshot_blockhash) {
@@ -1632,6 +1629,12 @@ void ImportBlocks(ChainstateManager& chainman, std::vector<fs::path> vImportFile
         for (Chainstate* chainstate : WITH_LOCK(::cs_main, return chainman.GetAll())) {
             BlockValidationState state;
             if (!chainstate->ActivateBestChain(state, nullptr)) {
+                if (IsLocalEvoStateError(state)) {
+                    // The chainstate stays eligible; the other chainstates
+                    // and the rest of startup proceed without it.
+                    LogPrintf("Chainstate cannot advance yet (%s), continuing\n", state.ToString());
+                    continue;
+                }
                 chainman.GetNotifications().fatalError(strprintf("Failed to connect best block (%s)", state.ToString()));
                 return;
             }
