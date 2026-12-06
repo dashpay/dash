@@ -110,6 +110,10 @@ void WalletModel::pollBalanceChanged()
         return;
     }
 
+    // Balances change with almost every block during initial block download, poll them less often then
+    const std::chrono::milliseconds delay{node().isInitialBlockDownload() ? MODEL_UPDATE_DELAY_IBD : MODEL_UPDATE_DELAY};
+    if (timer->intervalAsDuration() != delay) timer->setInterval(delay);
+
     // Avoid recomputing wallet balances unless a TransactionChanged or
     // BlockTip notification was received.
     if (!fForceCheckBalanceChanged && m_cached_last_update_tip == getLastBlockProcessed()) return;
