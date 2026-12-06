@@ -87,10 +87,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Stable, backwards-compatible consensus functionality.
 set(consensus_sources
   arith_uint256.cpp
-  bls/bls.cpp
-  bls/bls24_enabled.cpp
-  bls/legacy.cpp
-  consensus/blocksize.cpp
   consensus/merkle.cpp
   consensus/tx_check.cpp
   hash.cpp
@@ -108,8 +104,20 @@ set(consensus_sources
   util/strencodings.cpp
   util/string.cpp
 )
+# The BLS objects are consensus code of the node, not of script verification: they are in the
+# internal library and not in the public dashconsensus, which therefore does not link BLS12-381
+# or BLS24-509.
+set(consensus_bls_sources
+  bls/bls.cpp
+  bls/bls24_enabled.cpp
+  bls/legacy.cpp
+)
+# Block rules of the node, which script verification does not use
+set(consensus_block_sources
+  consensus/blocksize.cpp
+)
 # Internal-only; the installable library below is the public dashconsensus.
-add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL ${consensus_sources})
+add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL ${consensus_sources} ${consensus_bls_sources} ${consensus_block_sources})
 target_link_libraries(bitcoin_consensus
   PRIVATE
     core_interface
@@ -145,8 +153,6 @@ if(BUILD_CONSENSUS_LIB)
   target_link_libraries(dashconsensus
     PRIVATE
       core_interface
-      bls24
-      blst
       secp256k1
       slhdsa_c
       dash_mldsa44
