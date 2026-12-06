@@ -553,6 +553,9 @@ void CQuorumBlockProcessor::RemoveMineableCommitmentsForBlock(const CBlock& bloc
 {
     AssertLockHeld(::cs_main);
 
+    // Below DIP0003 a transaction's type means nothing, and one typed as a commitment has no payload
+    if (!DeploymentActiveAt(*pindex, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) return;
+
     std::multimap<Consensus::LLMQType, CFinalCommitment> qcs;
     if (BlockValidationState dummy; !Assume(GetCommitmentsFromBlock(block, pindex, qcs, dummy))) {
         return;
