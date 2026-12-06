@@ -1747,6 +1747,10 @@ class DashTestFramework(BitcoinTestFramework):
             # nothing to do
             return None
 
+        self.dynamically_start_masternode(mn_idx, created_mn_info)
+        return created_mn_info
+
+    def dynamically_start_masternode(self, mn_idx, created_mn_info: MasternodeInfo):
         self.dynamically_initialize_datadir(mn_idx)
         node_info = self.add_dynamically_node(self.extra_args[0])
 
@@ -1763,7 +1767,6 @@ class DashTestFramework(BitcoinTestFramework):
         force_finish_mnsync(self.nodes[mn_idx])
 
         self.log.info("Successfully started and synced proTx:"+str(created_mn_info.proTxHash))
-        return created_mn_info
 
     def bury_tx(self, node: TestNode, txid: Optional[str], sync_fun=None):
         assert txid is not None
