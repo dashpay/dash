@@ -1412,6 +1412,41 @@ BOOST_AUTO_TEST_CASE(proof_of_possession)
     BOOST_CHECK(!(bls24::HashToG1(hash, bls24::SIG_DST) == bls24::HashToG1(hash, bls24::POP_DST)));
 }
 
+BOOST_AUTO_TEST_CASE(key_registration_does_not_wait_for_the_quorum_switch)
+{
+    // A masternode registers its key on the curve before any quorum is on it: the check of the key and
+    // its proof of possession takes the library's types, which decode whether the switch is on or not
+    const auto registers{[](Span<const uint8_t> pubkey, Span<const uint8_t> pop, const uint256& m_pop) {
+        bls24::G2 pk;
+        bls24::G1 proof;
+        return pk.Decode(pubkey) && !pk.IsInfinity() && proof.Decode(pop) && bls24::VerifyPossession(pk, proof, m_pop);
+    }};
+    FastRandomContext rng{uint256{10}};
+    const Secret secret{RandomSecret(rng)};
+    const uint256 m_pop{rng.rand256()}, other_m_pop{rng.rand256()};
+    const KeyBytes pubkey{Encoded(bls24::PublicKeyOf(secret.data()))};
+    const SigBytes pop{Encoded(bls24::ProvePossession(secret.data(), m_pop))};
+
+    bls24::SetEnabled(false);
+    BOOST_CHECK(registers(pubkey, pop, m_pop));
+    BOOST_CHECK(!registers(pubkey, pop, other_m_pop));
+    BOOST_CHECK(!registers(pubkey, Encoded(bls24::Sign(secret.data(), m_pop)), m_pop));
+    KeyBytes not_a_key{pubkey};
+    not_a_key[KeyBytes{}.size() - 1] ^= 1;
+    BOOST_CHECK(!registers(not_a_key, pop, m_pop));
+    BOOST_CHECK(!registers(Encoded(bls24::G2{}), Encoded(bls24::G1{}), m_pop));
+    BOOST_CHECK(!registers(Span{pubkey}.first(pubkey.size() - 1), pop, m_pop));
+
+    // Core's own objects are what waits for the switch: they read no key of the curve while it is off
+    CBLSPublicKey wrapped;
+    wrapped.SetBytes(pubkey, BLSScheme::Bls24);
+    BOOST_CHECK(!wrapped.IsValid());
+    bls24::SetEnabled(true);
+    wrapped.SetBytes(pubkey, BLSScheme::Bls24);
+    BOOST_CHECK(wrapped.IsValid());
+    BOOST_CHECK(registers(pubkey, pop, m_pop));
+}
+
 BOOST_AUTO_TEST_CASE(worker_cache_replaced_while_its_shares_are_queued)
 {
     // A DKG session starts the public key shares of its members on the worker pool and is replaced by the next
