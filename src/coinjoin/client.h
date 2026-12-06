@@ -23,7 +23,6 @@ class WalletBatch;
 
 class CCoinJoinClientManager;
 class CConnman;
-class CDeterministicMNManager;
 class ChainstateManager;
 class CMasternodeMetaMan;
 class CMasternodeSync;
@@ -74,7 +73,7 @@ class CCoinJoinClientSession : public CCoinJoinBaseSession
 private:
     const std::shared_ptr<wallet::CWallet> m_wallet;
     CCoinJoinClientManager& m_clientman;
-    CDeterministicMNManager& m_dmnman;
+    const ChainstateManager& m_chainman;
     CMasternodeMetaMan& m_mn_metaman;
     const CMasternodeSync& m_mn_sync;
     const llmq::CInstantSendManager& m_isman;
@@ -155,7 +154,7 @@ private:
 
 public:
     explicit CCoinJoinClientSession(const std::shared_ptr<wallet::CWallet>& wallet, CCoinJoinClientManager& clientman,
-                                    CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_metaman,
+                                    const ChainstateManager& chainman, CMasternodeMetaMan& mn_metaman,
                                     const CMasternodeSync& mn_sync, const llmq::CInstantSendManager& isman);
 
     void ProcessMessage(CNode& peer, Chainstate& active_chainstate, CConnman& connman, const CTxMemPool& mempool, std::string_view msg_type, DataStream& vRecv);
@@ -188,7 +187,7 @@ class CCoinJoinClientManager : public interfaces::CoinJoin::Client
 {
 private:
     const std::shared_ptr<wallet::CWallet> m_wallet;
-    CDeterministicMNManager& m_dmnman;
+    const ChainstateManager& m_chainman;
     CMasternodeMetaMan& m_mn_metaman;
     const CMasternodeSync& m_mn_sync;
     const llmq::CInstantSendManager& m_isman;
@@ -241,7 +240,7 @@ public:
     CCoinJoinClientManager() = delete;
     CCoinJoinClientManager(const CCoinJoinClientManager&) = delete;
     CCoinJoinClientManager& operator=(const CCoinJoinClientManager&) = delete;
-    explicit CCoinJoinClientManager(const std::shared_ptr<wallet::CWallet>& wallet, CDeterministicMNManager& dmnman,
+    explicit CCoinJoinClientManager(const std::shared_ptr<wallet::CWallet>& wallet, const ChainstateManager& chainman,
                                     CMasternodeMetaMan& mn_metaman, const CMasternodeSync& mn_sync,
                                     const llmq::CInstantSendManager& isman, CoinJoinQueueManager* queueman);
     ~CCoinJoinClientManager() override;

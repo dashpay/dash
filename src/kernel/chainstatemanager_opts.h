@@ -64,6 +64,10 @@ struct ChainstateManagerOpts {
     //! switch to BLS24-509, for tests: "write" (it cannot be written), "lost" (it is not found
     //! when the node starts), "unreadable" (it is found and cannot be read).
     std::string bls24_test_fault{};
+    //! Dash: the node runs as a masternode or watches quorums. Its masternode
+    //! services stay bound to the Evo state of the chainstate active at
+    //! startup, so it does not load UTXO snapshots.
+    bool masternode{false};
 };
 
 } // namespace kernel

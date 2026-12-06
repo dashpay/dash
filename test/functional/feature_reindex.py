@@ -10,7 +10,10 @@
 - Verify that out-of-order blocks are correctly processed, see LoadExternalBlockFile()
 - Verify that a node killed right after -reindex or -reindex-chainstate restarts without another reindex,
   on a chain past DIP0003 activation so that the EvoDB state is checked against the coins DB.
+- Verify that a node synced past DIP0003 from an empty datadir skips the masternode list diff repair on restart.
 """
+
+import shutil
 
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.messages import MAGIC_BYTES
@@ -87,6 +90,19 @@ class ReindexTest(BitcoinTestFramework):
         self.start_node(0)
         assert_equal(node.getblockcount(), blockcount)
 
+    def no_repair_after_fresh_sync(self):
+        node = self.nodes[0]
+        self.stop_node(0)
+        for d in ("blocks", "chainstate", "evodb", "llmq", "indexes"):
+            shutil.rmtree(node.chain_path / d)
+        self.start_node(0)
+        self.generatetoaddress(node, DIP0003_HEIGHT + 8, node.get_deterministic_priv_key().address)
+        with node.assert_debug_log(["Masternode list diffs are already repaired"],
+                                   unexpected_msgs=["Verifying and repairing masternode list diffs"], timeout=10):
+            self.restart_node(0)
+        with node.assert_debug_log(["Verifying and repairing masternode list diffs"], timeout=10):
+            self.restart_node(0, extra_args=["-forceevodbrepair"])
+
     def run_test(self):
         self.reindex(False)
         self.reindex(True)
@@ -99,6 +115,8 @@ class ReindexTest(BitcoinTestFramework):
         self.generatetoaddress(node, DIP0003_HEIGHT + 8 - node.getblockcount(), node.get_deterministic_priv_key().address)
         self.kill_after_reindex(False)
         self.kill_after_reindex(True)
+
+        self.no_repair_after_fresh_sync()
 
 
 if __name__ == '__main__':

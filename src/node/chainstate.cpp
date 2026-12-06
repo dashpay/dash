@@ -334,8 +334,15 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
     }
 
     // Load a chain created from a UTXO snapshot, if any exist.
+    //
+    // Upstream detects the snapshot chainstate first and then removes it with
+    // DeleteSnapshotChainstate() when reindexing. Here a reindex has already
+    // removed it above, because detection fails when the snapshot's Evo state
+    // is missing, and that error asks for the very reindex being run. So
+    // detection only reports errors and its result is not checked against
+    // the reindex options.
     bilingual_str snapshot_error;
-    if (!chainman.DetectSnapshotChainstate(options.mempool, snapshot_error)) {
+    if (!chainman.DetectSnapshotChainstate(snapshot_error)) {
         return {ChainstateLoadStatus::FAILURE, snapshot_error};
     }
 

@@ -295,8 +295,14 @@ class LLMQChainLocksTest(DashTestFramework):
             self.wait_for_sporks_same()
 
             self.log.info("Add a new node and let it sync")
-            self.dynamically_add_masternode(evo=False)
-            added_idx = len(self.nodes) - 1
+            added_idx = len(self.nodes)
+            mn_info = self.dynamically_prepare_masternode(added_idx)
+            if i == 1:
+                # Node0 relays a ChainLock only to the peers it has when it first processes it, and
+                # otherwise announces it only in reply to a mempool request, so a node that connects
+                # afterwards and does not request the mempool never hears of the tip's ChainLock.
+                self.wait_for_chainlocked_block(self.nodes[0], self.nodes[0].getbestblockhash(), timeout=30)
+            self.dynamically_start_masternode(added_idx, mn_info, extra_args=["-syncmempool=0"])
             assert_raises_rpc_error(-32603, "Unable to find any ChainLock", self.nodes[added_idx].getbestchainlock)
 
             self.log.info("Test that new node can mine without Chainlock info")

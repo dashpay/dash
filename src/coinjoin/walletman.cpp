@@ -8,6 +8,7 @@
 
 #include <coinjoin/walletman.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <logging.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
@@ -30,7 +31,7 @@
 class CJWalletManagerImpl final : public CJWalletManager
 {
 public:
-    CJWalletManagerImpl(ChainstateManager& chainman, CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_metaman,
+    CJWalletManagerImpl(ChainstateManager& chainman, CMasternodeMetaMan& mn_metaman,
                         CTxMemPool& mempool, const CMasternodeSync& mn_sync, const llmq::CInstantSendManager& isman,
                         bool relay_txes);
     ~CJWalletManagerImpl() override;
@@ -57,7 +58,6 @@ protected:
 private:
     const bool m_relay_txes;
     ChainstateManager& m_chainman;
-    CDeterministicMNManager& m_dmnman;
     CMasternodeMetaMan& m_mn_metaman;
     CTxMemPool& m_mempool;
     const CMasternodeSync& m_mn_sync;
@@ -96,13 +96,12 @@ private:
     }
 };
 
-CJWalletManagerImpl::CJWalletManagerImpl(ChainstateManager& chainman, CDeterministicMNManager& dmnman,
+CJWalletManagerImpl::CJWalletManagerImpl(ChainstateManager& chainman,
                                          CMasternodeMetaMan& mn_metaman, CTxMemPool& mempool,
                                          const CMasternodeSync& mn_sync, const llmq::CInstantSendManager& isman,
                                          bool relay_txes) :
     m_relay_txes{relay_txes},
     m_chainman{chainman},
-    m_dmnman{dmnman},
     m_mn_metaman{mn_metaman},
     m_mempool{mempool},
     m_mn_sync{mn_sync},
@@ -190,7 +189,7 @@ void CJWalletManagerImpl::addWallet(const std::shared_ptr<wallet::CWallet>& wall
 {
     LOCK(cs_wallet_manager_map);
     m_wallet_manager_map.try_emplace(wallet->GetName(),
-                                     std::make_unique<CCoinJoinClientManager>(wallet, m_dmnman, m_mn_metaman, m_mn_sync,
+                                     std::make_unique<CCoinJoinClientManager>(wallet, m_chainman, m_mn_metaman, m_mn_sync,
                                                                               m_isman, m_queueman.get()));
 }
 
@@ -259,7 +258,7 @@ MessageProcessingResult CJWalletManagerImpl::ProcessDSQueue(NodeId from, CConnma
     MessageProcessingResult ret{};
     ret.m_to_erase = CInv{MSG_DSQ, dsq.GetHash()};
 
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
 
     {
         LOCK(cs_ProcessDSQueue);
@@ -309,11 +308,11 @@ MessageProcessingResult CJWalletManagerImpl::ProcessDSQueue(NodeId from, CConnma
     return ret;
 }
 
-std::unique_ptr<CJWalletManager> CJWalletManager::make(ChainstateManager& chainman, CDeterministicMNManager& dmnman,
+std::unique_ptr<CJWalletManager> CJWalletManager::make(ChainstateManager& chainman,
                                                        CMasternodeMetaMan& mn_metaman, CTxMemPool& mempool,
                                                        const CMasternodeSync& mn_sync,
                                                        const llmq::CInstantSendManager& isman, bool relay_txes)
 {
-    return std::make_unique<CJWalletManagerImpl>(chainman, dmnman, mn_metaman, mempool, mn_sync, isman, relay_txes);
+    return std::make_unique<CJWalletManagerImpl>(chainman, mn_metaman, mempool, mn_sync, isman, relay_txes);
 }
 #endif // ENABLE_WALLET

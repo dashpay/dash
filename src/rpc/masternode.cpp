@@ -205,8 +205,8 @@ static RPCHelpMan masternode_status()
                  }},
                 {RPCResult::Type::STR, "state", "Masternode state (human-readable string)"},
                 {RPCResult::Type::STR, "status", "Masternode status (human-readable string, based on current state)"},
-                {RPCResult::Type::BOOL, "quorumParticipation", "Whether DKG participation and quorum signing are enabled"},
-            }},
+            }
+        },
         RPCExamples{""},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             const NodeContext& node = EnsureAnyNodeContext(request.context);
@@ -241,12 +241,7 @@ static RPCHelpMan masternode_status()
                 mnObj.pushKV("pqOperatorKey", pq);
             }
             mnObj.pushKV("state", mn_activeman.GetStateString());
-            const bool quorum_participation = !EnsureChainman(node).IsSnapshotActiveAndUnvalidated();
-            mnObj.pushKV("status", quorum_participation ? mn_activeman.GetStatus()
-                                                        : strprintf("%s; DKG participation and quorum signing disabled "
-                                                                    "until snapshot background validation completes",
-                                                                    mn_activeman.GetStatus()));
-            mnObj.pushKV("quorumParticipation", quorum_participation);
+            mnObj.pushKV("status", mn_activeman.GetStatus());
 
             return mnObj;
         },

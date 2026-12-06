@@ -7,6 +7,7 @@
 #include <active/masternode.h>
 #include <chainparams.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <llmq/commitment.h>
 #include <llmq/options_args.h>
 #include <llmq/quorumsman.h>
@@ -30,17 +31,13 @@
 namespace llmq {
 
 NetQuorum::NetQuorum(PeerManagerInternal* peer_manager, CBLSWorker& bls_worker,
-                     CConnman& connman, CDeterministicMNManager& dmnman, CQuorumManager& qman,
-                     CQuorumSnapshotManager& qsnapman, const ChainstateManager& chainman,
+                     CConnman& connman, const ChainstateManager& chainman,
                      const CMasternodeSync& mn_sync, const CSporkManager& sporkman,
                      QuorumRole* quorum_role, CActiveMasternodeManager* nodeman,
                      int16_t worker_count, const QvvecSyncModeMap& sync_map, bool quorums_recovery) :
     NetHandler(peer_manager),
     m_bls_worker{bls_worker},
     m_connman{connman},
-    m_dmnman{dmnman},
-    m_qman{qman},
-    m_qsnapman{qsnapman},
     m_chainman{chainman},
     m_mn_sync{mn_sync},
     m_sporkman{sporkman},
@@ -71,7 +68,7 @@ void NetQuorum::Stop()
 
 void NetQuorum::Schedule(CScheduler& scheduler)
 {
-    scheduler.scheduleEvery([this] { m_qman.CleanupExpiredDataRequests(); }, std::chrono::minutes{1});
+    scheduler.scheduleEvery([this] { m_chainman.ActiveEvo().qman->CleanupExpiredDataRequests(); }, std::chrono::minutes{1});
 }
 
 void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStream& vRecv)
@@ -153,7 +150,7 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
         // mined commitment, and rate limiting must gate that cost, not the other way around.
         const CQuorumDataRequestKey key(pfrom.GetVerifiedProRegTxHash(), false, request.GetQuorumHash(),
                                         request.GetLLMQType());
-        const auto registration = m_qman.RegisterDataRequest(key, request, /*add_expiry_bias=*/false);
+        const auto registration = m_chainman.ActiveEvo().qman->RegisterDataRequest(key, request, /*add_expiry_bias=*/false);
         if (registration == DataRequestRegistration::RequesterLimitExceeded) {
             m_peer_manager->PeerMisbehaving(pfrom.GetId(), 25, "too many quorum data requests");
             return;
@@ -163,7 +160,7 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
         }
         const bool request_limit_exceeded = registration == DataRequestRegistration::RateLimited;
 
-        const auto pQuorum = m_qman.GetQuorum(request.GetLLMQType(), request.GetQuorumHash());
+        const auto pQuorum = m_chainman.ActiveEvo().qman->GetQuorum(request.GetLLMQType(), request.GetQuorumHash());
         if (pQuorum == nullptr) {
             // No mined commitment for this block. Not misbehavior on its own: the commitment is
             // mined after the quorum base block, so we can know the base block while still lagging
@@ -218,7 +215,7 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
 
         {
             const CQuorumDataRequestKey key(pfrom.GetVerifiedProRegTxHash(), true, request.GetQuorumHash(), request.GetLLMQType());
-            const auto validation = m_qman.ValidateDataResponse(key, request);
+            const auto validation = m_chainman.ActiveEvo().qman->ValidateDataResponse(key, request);
             switch (validation) {
             case CQuorumManager::DataResponseValidation::NotRequested:
                 m_peer_manager->PeerMisbehaving(pfrom.GetId(), 10, "not requested");
@@ -239,7 +236,7 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
             return;
         }
 
-        CQuorumPtr pQuorum = m_qman.GetCachedMutableQuorum(request.GetLLMQType(), request.GetQuorumHash());
+        CQuorumPtr pQuorum = m_chainman.ActiveEvo().qman->GetCachedMutableQuorum(request.GetLLMQType(), request.GetQuorumHash());
         if (!pQuorum) {
             // Don't bump score because we asked for it
             LogPrint(BCLog::LLMQ, "NetQuorum::%s -- %s: Quorum not found, from peer=%d\n", __func__, msg_type, pfrom.GetId());
@@ -264,7 +261,7 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
             }
 
             if (pQuorum->SetVerificationVector(verificationVector)) {
-                m_qman.QueueQuorumForWarming(pQuorum);
+                m_chainman.ActiveEvo().qman->QueueQuorumForWarming(pQuorum);
             } else {
                 m_peer_manager->PeerMisbehaving(pfrom.GetId(), 10, "invalid quorum verification vector");
                 return;
@@ -276,7 +273,7 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
             return;
         }
 
-        m_qman.WriteContributions(pQuorum);
+        m_chainman.ActiveEvo().qman->WriteContributions(pQuorum);
     }
 }
 
@@ -300,7 +297,7 @@ bool NetQuorum::ProcessContribQGETDATA(DataStream& ssResponseData, const CQuorum
     }
 
     std::vector<CBLSIESEncryptedObject<CBLSSecretKey>> vecEncrypted;
-    if (!m_qman.GetEncryptedContributions(request.GetLLMQType(), block_index,
+    if (!m_chainman.ActiveEvo().qman->GetEncryptedContributions(request.GetLLMQType(), block_index,
                                          quorum.qc->validMembers, request.GetProTxHash(), vecEncrypted)) {
         request.SetError(CQuorumDataRequest::Errors::ENCRYPTED_CONTRIBUTIONS_MISSING);
         return true;
@@ -376,8 +373,8 @@ DataRequestStatus NetQuorum::RequestQuorumData(CNode& peer, const CQuorum& quoru
                                     quorum.m_quorum_base_block_index->GetBlockHash(), quorum.qc->llmqType);
     const CQuorumDataRequest request(quorum.qc->llmqType, quorum.m_quorum_base_block_index->GetBlockHash(),
                                      nDataMask, proTxHash);
-    if (m_qman.RegisterDataRequest(key, request) != DataRequestRegistration::Accepted) {
-        return m_qman.GetDataRequestStatus(peer.GetVerifiedProRegTxHash(), /*we_requested=*/true,
+    if (m_chainman.ActiveEvo().qman->RegisterDataRequest(key, request) != DataRequestRegistration::Accepted) {
+        return m_chainman.ActiveEvo().qman->GetDataRequestStatus(peer.GetVerifiedProRegTxHash(), /*we_requested=*/true,
                                            quorum.m_quorum_base_block_index->GetBlockHash(), quorum.qc->llmqType);
     }
     LogPrint(BCLog::LLMQ, "NetQuorum::%s -- sending QGETDATA quorumHash[%s] llmqType[%d] proRegTx[%s]\n", __func__,
@@ -412,7 +409,7 @@ void NetQuorum::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex*
         CheckQuorumConnections(params, pindexNew);
     }
 
-    m_qman.CleanupExpiredDataRequests();
+    m_chainman.ActiveEvo().qman->CleanupExpiredDataRequests();
     TriggerQuorumDataRecoveryThreads(pindexNew);
     StartCleanupOldQuorumDataThread(pindexNew);
 }
@@ -455,7 +452,7 @@ void NetQuorum::CheckQuorumConnections(const Consensus::LLMQParams& llmqParams,
     const bool is_masternode = m_role->IsMasternode();
     const uint256 proTxHash = is_masternode ? m_role->GetProTxHash() : uint256{};
 
-    auto lastQuorums = m_qman.ScanQuorums(llmqParams.type, pindexNew, static_cast<size_t>(llmqParams.keepOldConnections));
+    auto lastQuorums = m_chainman.ActiveEvo().qman->ScanQuorums(llmqParams.type, pindexNew, static_cast<size_t>(llmqParams.keepOldConnections));
     auto deletableQuorums = GetQuorumsToDelete(llmqParams, pindexNew);
 
     const bool watchOtherISQuorums = is_masternode &&
@@ -463,9 +460,10 @@ void NetQuorum::CheckQuorumConnections(const Consensus::LLMQParams& llmqParams,
         std::ranges::any_of(lastQuorums, [&proTxHash](const auto& old_quorum) { return old_quorum->IsMember(proTxHash); });
 
     for (const auto& quorum : lastQuorums) {
+        const EvoChainState& evo{m_chainman.ActiveEvo()};
         if (EnsureQuorumConnections(llmqParams, m_connman, m_sporkman,
-                                           {m_dmnman, m_qsnapman, m_chainman, quorum->m_quorum_base_block_index},
-                                           m_dmnman.GetListAtChainTip(), proTxHash,
+                                           {*evo.dmnman, *evo.qsnapman, m_chainman, quorum->m_quorum_base_block_index},
+                                           evo.dmnman->GetListAtChainTip(), proTxHash,
                                            /*is_masternode=*/is_masternode,
                                            /*quorums_watch=*/is_masternode ? m_role->IsWatching() : true)) {
             if (deletableQuorums.erase(quorum->qc->quorumHash) > 0) {
@@ -520,7 +518,7 @@ void NetQuorum::TriggerQuorumDataRecoveryThreads(gsl::not_null<const CBlockIndex
     LogPrint(BCLog::LLMQ, "NetQuorum::%s -- Process block %s as protx_hash=%s\n", __func__, block_index->GetBlockHash().ToString(), proTxHash.ToString());
 
     for (const auto& params : Params().GetConsensus().llmqs) {
-        auto vecQuorums = m_qman.ScanQuorums(params.type, block_index, params.keepOldConnections);
+        auto vecQuorums = m_chainman.ActiveEvo().qman->ScanQuorums(params.type, block_index, params.keepOldConnections);
         const bool fWeAreQuorumTypeMember = is_masternode && std::ranges::any_of(vecQuorums, [&proTxHash](const auto& pQuorum) {
             return pQuorum->IsValidMember(proTxHash);
         });
@@ -608,7 +606,7 @@ void NetQuorum::DataRecoveryThread(CQuorumCPtr pQuorum, uint16_t data_mask, cons
                 break;
             }
             pCurrentMemberHash = &vecMemberHashes[(start_offset + nTries++) % vecMemberHashes.size()];
-            if (m_qman.IsDataRequestPending(*pCurrentMemberHash, /*we_requested=*/true, pQuorum->qc->quorumHash,
+            if (m_chainman.ActiveEvo().qman->IsDataRequestPending(*pCurrentMemberHash, /*we_requested=*/true, pQuorum->qc->quorumHash,
                                           pQuorum->qc->llmqType)) {
                 printLog("Already asked");
                 continue;
@@ -702,7 +700,7 @@ void NetQuorum::StartSkShareRecoveryThread(gsl::not_null<const CBlockIndex*> pIn
 size_t NetQuorum::GetQuorumRecoveryStartOffset(const CQuorum& quorum,
                                                gsl::not_null<const CBlockIndex*> pIndex) const
 {
-    auto mns = m_dmnman.GetListForBlock(pIndex);
+    auto mns = m_chainman.ActiveEvo().dmnman->GetListForBlock(pIndex);
     std::vector<uint256> vecProTxHashes;
     vecProTxHashes.reserve(mns.GetCounts().enabled());
     mns.ForEachMN(/*onlyValid=*/true,
@@ -778,7 +776,7 @@ void NetQuorum::StartCleanupOldQuorumDataThread(gsl::not_null<const CBlockIndex*
                 }
                 pindex_loop = pindex_loop->pprev;
             }
-            for (const auto& pQuorum : m_qman.ScanQuorums(params.type, pIndex, params.keepOldKeys - quorum_keys.size())) {
+            for (const auto& pQuorum : m_chainman.ActiveEvo().qman->ScanQuorums(params.type, pIndex, params.keepOldKeys - quorum_keys.size())) {
                 const uint256 quorum_key = MakeQuorumKey(*pQuorum);
                 quorum_keys.insert(quorum_key);
                 cleanupQuorumsCache.insert(params.type, pQuorum->m_quorum_base_block_index->GetBlockHash(),
@@ -788,7 +786,7 @@ void NetQuorum::StartCleanupOldQuorumDataThread(gsl::not_null<const CBlockIndex*
         }
 
         if (!quorumThreadInterrupt) {
-            m_qman.CleanupOldQuorumData(dbKeysToSkip);
+            m_chainman.ActiveEvo().qman->CleanupOldQuorumData(dbKeysToSkip);
         }
 
         LogPrint(BCLog::LLMQ, "NetQuorum::StartCleanupOldQuorumDataThread -- done. time=%d\n", t.count());

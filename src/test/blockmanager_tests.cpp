@@ -69,13 +69,13 @@ BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
     };
     BlockManager blockman{m_node.kernel->interrupt, blockman_opts};
     // simulate adding a genesis block normally
-    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 0, nullptr).nPos, BLOCK_SERIALIZATION_HEADER_SIZE);
+    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 0).nPos, BLOCK_SERIALIZATION_HEADER_SIZE);
     // simulate what happens during reindex
     // simulate a well-formed genesis block being found at offset 8 in the blk00000.dat file
     // the block is found at offset 8 because there is an 8 byte serialization header
     // consisting of 4 magic bytes + 4 length bytes before each block in a well-formed blk file.
-    FlatFilePos pos{0, BLOCK_SERIALIZATION_HEADER_SIZE};
-    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 0, &pos).nPos, BLOCK_SERIALIZATION_HEADER_SIZE);
+    const FlatFilePos pos{0, BLOCK_SERIALIZATION_HEADER_SIZE};
+    blockman.UpdateBlockInfo(params->GenesisBlock(), 0, pos);
     // now simulate what happens after reindex for the first new block processed
     // the actual block contents don't matter, just that it's a block.
     // verify that the write position is right after the stored genesis record.
@@ -84,8 +84,15 @@ BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
     // add another 8 bytes for the second block's serialization header
     const uint32_t stored_genesis_size{ReadSizeField(blockman, pos) & BLOCK_RECORD_SIZE_MASK};
     BOOST_CHECK(stored_genesis_size <= ::GetSerializeSize(TX_NO_WITNESS(params->GenesisBlock())));
-    FlatFilePos actual{blockman.SaveBlockToDisk(params->GenesisBlock(), 1, nullptr)};
+    FlatFilePos actual{blockman.SaveBlockToDisk(params->GenesisBlock(), 1)};
     BOOST_CHECK_EQUAL(actual.nPos, BLOCK_SERIALIZATION_HEADER_SIZE + stored_genesis_size + BLOCK_SERIALIZATION_HEADER_SIZE);
+
+    // reindex can replay a block of an earlier file after one of a later file
+    // (e.g. a snapshot chainstate's blocks), which must not move the write
+    // position back to the earlier file
+    blockman.UpdateBlockInfo(params->GenesisBlock(), 2, FlatFilePos{1, BLOCK_SERIALIZATION_HEADER_SIZE});
+    blockman.UpdateBlockInfo(params->GenesisBlock(), 3, pos);
+    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(params->GenesisBlock(), 4).nFile, 1);
 }
 
 BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
@@ -110,7 +117,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     while (!CheckProofOfWork(block.GetHash(), block.nBits, params->GetConsensus())) ++block.nNonce;
     const auto serialized_size{static_cast<unsigned int>(::GetSerializeSize(block))};
 
-    const FlatFilePos pos{blockman.SaveBlockToDisk(block, 1, nullptr)};
+    const FlatFilePos pos{blockman.SaveBlockToDisk(block, 1)};
     BOOST_REQUIRE(!pos.IsNull());
     const uint32_t size_field{ReadSizeField(blockman, pos)};
     BOOST_CHECK(size_field & BLOCK_RECORD_COMPRESSED);
@@ -125,11 +132,10 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     // reindex accounts for the stored record, not the serialized block
     const uint64_t size_after_write{blockman.GetBlockFileInfo(0)->nSize};
     BOOST_CHECK_EQUAL(size_after_write, pos.nPos + (size_field & BLOCK_RECORD_SIZE_MASK));
-    FlatFilePos known{pos};
-    blockman.m_have_compressed_records = false;
-    BOOST_CHECK_EQUAL(blockman.SaveBlockToDisk(block, 1, &known).nPos, pos.nPos);
-    BOOST_CHECK_EQUAL(blockman.GetBlockFileInfo(0)->nSize, size_after_write);
-    BOOST_CHECK(blockman.m_have_compressed_records);
+    BlockManager replay{m_node.kernel->interrupt, blockman_opts};
+    replay.UpdateBlockInfo(block, 1, pos);
+    BOOST_CHECK_EQUAL(replay.GetBlockFileInfo(0)->nSize, size_after_write);
+    BOOST_CHECK(replay.m_have_compressed_records);
 
     // a compressed record that decompresses to more than the largest valid block is not read
     CBlock oversized{block};
@@ -138,7 +144,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     oversized.vtx[0] = MakeTransactionRef(oversized_coinbase);
     oversized.hashMerkleRoot = BlockMerkleRoot(oversized);
     while (!CheckProofOfWork(oversized.GetHash(), oversized.nBits, params->GetConsensus())) ++oversized.nNonce;
-    const FlatFilePos oversized_pos{blockman.SaveBlockToDisk(oversized, 2, nullptr)};
+    const FlatFilePos oversized_pos{blockman.SaveBlockToDisk(oversized, 2)};
     BOOST_REQUIRE(ReadSizeField(blockman, oversized_pos) & BLOCK_RECORD_COMPRESSED);
     BOOST_CHECK(!blockman.ReadBlockFromDisk(read_block, oversized_pos));
 
@@ -150,7 +156,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
         .notifications = notifications,
     };
     BlockManager plain_blockman{m_node.kernel->interrupt, plain_opts};
-    const FlatFilePos plain_pos{plain_blockman.SaveBlockToDisk(block, 2, nullptr)};
+    const FlatFilePos plain_pos{plain_blockman.SaveBlockToDisk(block, 2)};
     BOOST_CHECK_EQUAL(ReadSizeField(plain_blockman, plain_pos), serialized_size);
     BOOST_CHECK(plain_blockman.ReadBlockFromDisk(read_block, plain_pos) == block.GetHash());
 
@@ -199,7 +205,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)
     };
     BlockManager blockman{m_node.kernel->interrupt, blockman_opts};
     // undo data goes next to the block file, so block file 0 has to exist
-    BOOST_REQUIRE(!blockman.SaveBlockToDisk(params->GenesisBlock(), 0, nullptr).IsNull());
+    BOOST_REQUIRE(!blockman.SaveBlockToDisk(params->GenesisBlock(), 0).IsNull());
 
     // undo data of 8000 spent outputs, half random so that it compresses to several zstd chunks
     CBlockUndo undo;
@@ -278,10 +284,26 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)
         .notifications = notifications,
     };
     BlockManager plain_blockman{m_node.kernel->interrupt, plain_opts};
-    BOOST_REQUIRE(!plain_blockman.SaveBlockToDisk(params->GenesisBlock(), 0, nullptr).IsNull());
+    BOOST_REQUIRE(!plain_blockman.SaveBlockToDisk(params->GenesisBlock(), 0).IsNull());
     CBlockIndex plain_index{params->GenesisBlock()};
     BOOST_CHECK_EQUAL(ReadUndoSizeField(blocks_dir, write_undo(plain_blockman, plain_index, undo)), serialized_size);
     check_read(plain_blockman, plain_index, undo);
+}
+
+BOOST_FIXTURE_TEST_CASE(blockmanager_undo_without_assumed_cursor, TestChain100Setup)
+{
+    // A snapshot loaded at runtime makes blocks at or above its base use the
+    // assumed blockfile cursor, which FindNextBlockPos() creates only when it stores
+    // such a block. A block stored before the load can connect first.
+    BlockManager& blockman{m_node.chainman->m_blockman};
+    LOCK(::cs_main);
+    CBlockIndex& block{*Assert(m_node.chainman->ActiveChain().Tip())};
+    blockman.m_snapshot_height = block.nHeight;
+    block.nStatus &= ~BLOCK_HAVE_UNDO;
+    BlockValidationState state;
+    BOOST_CHECK(blockman.WriteUndoDataForBlock(CBlockUndo{}, state, block));
+    BOOST_CHECK(block.nStatus & BLOCK_HAVE_UNDO);
+    blockman.m_snapshot_height.reset();
 }
 
 BOOST_FIXTURE_TEST_CASE(blockmanager_scan_unlink_already_pruned_files, TestChain100Setup)
@@ -349,12 +371,11 @@ BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
     // Blockstore is empty
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), 0);
 
-    // Write the first block; dbp=nullptr means this block doesn't already have a disk
-    // location, so allocate a free location and write it there.
-    FlatFilePos pos1{blockman.SaveBlockToDisk(block1, /*nHeight=*/1, /*dbp=*/nullptr)};
+    // Write the first block to a new location.
+    FlatFilePos pos1{blockman.SaveBlockToDisk(block1, /*nHeight=*/1)};
 
     // Write second block
-    FlatFilePos pos2{blockman.SaveBlockToDisk(block2, /*nHeight=*/2, /*dbp=*/nullptr)};
+    FlatFilePos pos2{blockman.SaveBlockToDisk(block2, /*nHeight=*/2)};
 
     // Two blocks in the file
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + BLOCK_SERIALIZATION_HEADER_SIZE) * 2);
@@ -374,22 +395,19 @@ BOOST_AUTO_TEST_CASE(blockmanager_flush_block_file)
         BOOST_CHECK_EQUAL(read_block.nVersion, 2);
     }
 
-    // When FlatFilePos* dbp is given, SaveBlockToDisk() will not write or
-    // overwrite anything to the flat file block storage. It will, however,
-    // update the blockfile metadata. This is to facilitate reindexing
-    // when the user has the blocks on disk but the metadata is being rebuilt.
+    // During reindex, the flat file block storage will not be written to.
+    // UpdateBlockInfo will, however, update the blockfile metadata.
     // Verify this behavior by attempting (and failing) to write block 3 data
     // to block 2 location.
     CBlockFileInfo* block_data = blockman.GetBlockFileInfo(0);
     BOOST_CHECK_EQUAL(block_data->nBlocks, 2);
-    BOOST_CHECK(blockman.SaveBlockToDisk(block3, /*nHeight=*/3, /*dbp=*/&pos2) == pos2);
+    blockman.UpdateBlockInfo(block3, /*nHeight=*/3, /*pos=*/pos2);
     // Metadata is updated...
     BOOST_CHECK_EQUAL(block_data->nBlocks, 3);
     // ...but there are still only two blocks in the file
     BOOST_CHECK_EQUAL(blockman.CalculateCurrentUsage(), (TEST_BLOCK_SIZE + BLOCK_SERIALIZATION_HEADER_SIZE) * 2);
 
     // Block 2 was not overwritten:
-    //   SaveBlockToDisk() did not call WriteBlockToDisk() because `FlatFilePos* dbp` was non-null
     blockman.ReadBlockFromDisk(read_block, pos2);
     BOOST_CHECK_EQUAL(read_block.nVersion, 2);
 }

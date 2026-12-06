@@ -15,6 +15,7 @@ class ArgsManager;
 class CBlockPolicyEstimator;
 class CConnman;
 class CTxMemPool;
+class BaseIndex;
 class ChainstateManager;
 class EvoChainState;
 class PeerManager;
@@ -49,6 +50,10 @@ EvoChainState& EnsureActiveEvo(const node::NodeContext& node);
 //! validation completes, this node has no Evo history at or below the base.
 void EnsureEvoHistoryAvailable(const ChainstateManager& chainman, std::string_view what,
                                std::optional<int> height = std::nullopt);
+//! While a snapshot chainstate is in use, refuse a query on `index` unless the
+//! index covers the active tip: until background validation completes and the
+//! index is rebound, it follows the background chainstate instead.
+void EnsureIndexCoversActiveChain(const ChainstateManager& chainman, const BaseIndex& index, std::string_view name);
 LLMQContext& EnsureAnyLLMQContext(const CoreContext& context);
 llmq::CInstantSendManager& EnsureInstantSendManager(const node::NodeContext& node);
 CConnman& EnsureConnman(const node::NodeContext& node);
