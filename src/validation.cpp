@@ -8093,12 +8093,9 @@ util::Result<void> ChainstateManager::PopulateAndValidateSnapshot(
         case PQOutputsState::INACTIVE:
             break;
         case PQOutputsState::ACTIVE:
-            return util::Error{Untranslated("Refusing a snapshot of a chain on which post-quantum outputs are active: its "
-                                            "blocks were not connected under the post-quantum rules here")};
+            return util::Error{Untranslated("A snapshot of a chain on which post-quantum outputs are active is refused: its blocks were not connected under the post-quantum rules here")};
         case PQOutputsState::UNKNOWN:
-            return util::Error{Untranslated("Refusing a snapshot: whether post-quantum outputs are active at its base cannot "
-                                            "be read, and if they are its blocks were not connected under the post-quantum "
-                                            "rules here")};
+            return util::Error{Untranslated("A snapshot is refused where it cannot be read whether post-quantum outputs are active at its base: if they are, its blocks were not connected under the post-quantum rules here")};
         }
     }
 

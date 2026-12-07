@@ -911,6 +911,7 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
         LOCK(::cs_main);
         std::erase_if(conflicts, [&](const auto& p) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return !m_is_manager.Rules().Binds(islock, p.first->pprev); });
     }
+
     if (conflicts.empty()) return true;
 
     // Until a snapshot chainstate is validated in the background, it does not

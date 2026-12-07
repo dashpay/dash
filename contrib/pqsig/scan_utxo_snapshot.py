@@ -35,9 +35,10 @@ Before you run it:
     The file is removed afterwards.
   * dash-cli gives up on an answer after 900 seconds. With --dump the script
     adds -rpcclienttimeout=0; add it yourself when you make the file.
-  * THE SCRIPT DOES NOT KNOW WHICH NETWORK A FILE IS OF. It prints the hash
-    of the block the snapshot was made at, and with --dump the chain and the
-    height the node gave: compare them with the chain you mean to scan
+  * The file says which network it is of. The script prints that network
+    and the hash of the block the snapshot was made at, and refuses a file of
+    another network than the one given with --chain, or than the node's with
+    --dump. Compare the block with the chain you mean to scan
     (dash-cli getblockheader <hash>).
 
 The result is one line for each such output and then a summary, "N outputs
@@ -64,6 +65,14 @@ def read_exact(f, size):
     if len(data) != size:
         raise Malformed("the file ends in the middle of a record")
     return data
+
+
+def read_compact_size(f):
+    """The length prefix of the serialization: one byte, or a marker byte and 2, 4 or 8 bytes."""
+    first = read_exact(f, 1)[0]
+    if first < 253:
+        return first
+    return int.from_bytes(read_exact(f, {253: 2, 254: 4, 255: 8}[first]), "little")
 
 
 def read_varint(f):
@@ -100,6 +109,23 @@ MEMORY_FILESYSTEMS = ("tmpfs", "ramfs", "devtmpfs")
 
 # The start of the evo section that follows the last coin (evo::EVO_SNAPSHOT_MARKER, little-endian)
 EVO_SECTION_MARKER = (0x004f564548534144).to_bytes(8, "little")
+
+# The start of a snapshot (SNAPSHOT_MAGIC_BYTES), and the versions of its layout that this script reads
+SNAPSHOT_MAGIC = b"utxo\xff"
+SNAPSHOT_VERSIONS = (2,)
+
+# The network magic of each chain (pchMessageStart), as the snapshot's metadata gives it
+NETWORK_MAGICS = {
+    bytes.fromhex("bf0c6bbd"): "main",
+    bytes.fromhex("cee2caff"): "test",
+    bytes.fromhex("e2caffce"): "devnet",
+    bytes.fromhex("fcc1b7dc"): "regtest",
+}
+
+
+def chain_kind(chain):
+    """The network a chain name of getblockchaininfo belongs to: a devnet's name starts with "devnet"."""
+    return "devnet" if chain.startswith("devnet") else chain
 
 
 def filesystem_of(path):
@@ -146,39 +172,61 @@ def dump_and_scan(command, allow_tmpfs):
         if dumped.returncode != 0:
             sys.exit(f"dumptxoutset failed:\n{dumped.stderr.strip()}")
         dumped = json.loads(dumped.stdout)
-        base = scan(snapshot, expect_coins=dumped["coins_written"])
+        base = scan(snapshot, expect_coins=dumped["coins_written"], expect_network=chain_kind(chain))
         if base != dumped["base_hash"]:
             sys.exit(f"The file is of block {base} and the node said {dumped['base_hash']}: nothing above is a result.")
     print(f"\nSCANNED: chain \"{chain}\", block {dumped['base_hash']}, height {dumped['base_height']}.\n"
           "Compare the three with the chain you meant to scan.")
 
 
-def scan(path, expect_coins=None):
+def scan(path, expect_coins=None, expect_network=None):
     matches = []
     total = 0
     highest = 0
     try:
         with open(path, "rb") as f:
+            # The metadata: magic, version, network magic, base block hash, number of coins
+            if read_exact(f, len(SNAPSHOT_MAGIC)) != SNAPSHOT_MAGIC:
+                sys.exit(f"ERROR: {path} does not begin as a snapshot does: it is no snapshot, or one of an older layout "
+                         "(made before the snapshot metadata had magic bytes and a version).")
+            version = int.from_bytes(read_exact(f, 2), "little")
+            if version not in SNAPSHOT_VERSIONS:
+                sys.exit(f"ERROR: {path} is a snapshot of layout version {version}, which this script does not read "
+                         f"(it reads version {', '.join(map(str, SNAPSHOT_VERSIONS))}).")
+            magic = read_exact(f, 4)
+            network = NETWORK_MAGICS.get(magic)
+            if network is None:
+                sys.exit(f"ERROR: {path} is a snapshot of an unknown network (magic {magic.hex()}).")
+            if expect_network is not None and network != expect_network:
+                sys.exit(f"ERROR: {path} is a snapshot of {network}, not of {expect_network}.")
             base = read_exact(f, 32)[::-1].hex()
             count = int.from_bytes(read_exact(f, 8), "little")
             done = 0
             try:
-                for done in range(count):
+                # The coins, grouped by transaction: its id, how many of its outputs follow, and for
+                # each its index and the coin
+                while done < count:
                     txid = read_exact(f, 32)[::-1].hex()
-                    vout = int.from_bytes(read_exact(f, 4), "little")
-                    code = read_varint(f)
-                    amount = decompress_amount(read_varint(f))
-                    size = read_varint(f)
-                    highest = max(highest, code >> 1)
-                    if size < len(SPECIAL_SCRIPT_SIZES):
-                        read_exact(f, SPECIAL_SCRIPT_SIZES[size])
-                        continue
-                    script = read_exact(f, size - len(SPECIAL_SCRIPT_SIZES))
-                    if len(script) == 34 and script[0] == 0x52 and script[1] == 0x20:
-                        total += amount
-                        matches.append(f"{txid}:{vout} height {code >> 1} {amount / 1e8:.8f} {script.hex()}")
+                    in_tx = read_compact_size(f)
+                    if in_tx == 0 or done + in_tx > count:
+                        raise Malformed("a transaction with no coins, or more coins than the file announces")
+                    for _ in range(in_tx):
+                        vout = read_compact_size(f)
+                        code = read_varint(f)
+                        amount = decompress_amount(read_varint(f))
+                        size = read_varint(f)
+                        highest = max(highest, code >> 1)
+                        if size < len(SPECIAL_SCRIPT_SIZES):
+                            read_exact(f, SPECIAL_SCRIPT_SIZES[size])
+                            done += 1
+                            continue
+                        script = read_exact(f, size - len(SPECIAL_SCRIPT_SIZES))
+                        done += 1
+                        if len(script) == 34 and script[0] == 0x52 and script[1] == 0x20:
+                            total += amount
+                            matches.append(f"{txid}:{vout} height {code >> 1} {amount / 1e8:.8f} {script.hex()}")
             except Malformed:
-                sys.exit(f"ERROR: {path} is cut short: it announces {count} coins and ends in coin {done + 1}. "
+                sys.exit(f"ERROR: {path} is cut short or malformed: it announces {count} coins and ends in coin {done + 1}. "
                          f"Nothing of it is a result ({len(matches)} matching outputs were read before the end).")
             # What follows the coins is the evo section that dumptxoutset appends, which begins
             # with its marker, or nothing (a file of a version without that section)
@@ -196,9 +244,8 @@ def scan(path, expect_coins=None):
         print(line)
     print(f"{len(matches)} outputs with an OP_2 <32 bytes> script, {total / 1e8:.8f} in all, among {count} coins at block {base}")
     if expect_coins is None:
-        print(f"\nSCANNED: a snapshot made at block {base}; its newest coin is of height {highest}.\n"
-              "The file does not say which network it is of: look the block up on the chain you meant to scan\n"
-              f"(dash-cli getblockheader {base}).")
+        print(f"\nSCANNED: a snapshot of {network}, made at block {base}; its newest coin is of height {highest}.\n"
+              f"Look the block up on the chain you meant to scan (dash-cli getblockheader {base}).")
     return base
 
 
@@ -207,6 +254,7 @@ def main():
                                      usage="%(prog)s <snapshot file>\n       %(prog)s [--allow-tmpfs] --dump <command that reaches the node...>")
     parser.add_argument("--allow-tmpfs", action="store_true", help="with --dump: let the node write the snapshot into a directory that is kept in memory")
     parser.add_argument("--dump", nargs=argparse.REMAINDER, metavar="COMMAND", help="have a node write the snapshot: the command that reaches it, as in `dash-cli -testnet`")
+    parser.add_argument("--chain", choices=sorted(set(NETWORK_MAGICS.values())), help="refuse a snapshot of another network")
     parser.add_argument("snapshot", nargs="?", help="a file written by dumptxoutset")
     args = parser.parse_args()
     if args.dump is not None:
@@ -214,7 +262,7 @@ def main():
             parser.error("--dump takes the command that reaches the node, and no file")
         dump_and_scan(args.dump, args.allow_tmpfs)
     elif args.snapshot:
-        scan(args.snapshot)
+        scan(args.snapshot, expect_network=args.chain)
     else:
         parser.error("name a snapshot file, or use --dump")
 

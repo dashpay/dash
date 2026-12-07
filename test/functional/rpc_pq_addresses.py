@@ -284,8 +284,9 @@ class PQAddressRPCTest(BitcoinTestFramework):
         base = indexed.getbestblockhash()
         coins = indexed.gettxoutsetinfo()["txouts"]
         assert_equal(lines[found], f"{found} outputs with an OP_2 <32 bytes> script, {scan['total_amount']:.8f} in all, among {coins} coins at block {base}")
-        # The file does not say which network it is of: the operator is given the block to compare
-        assert f"SCANNED: a snapshot made at block {base}; its newest coin is of height {indexed.getblockcount()}." in lines[found + 1:]
+        # The file says which network it is of; the operator is given the block to compare
+        assert f"SCANNED: a snapshot of regtest, made at block {base}; its newest coin is of height {indexed.getblockcount()}." in lines[found + 1:]
+        assert_equal(subprocess.run([sys.executable, scanner, "--chain", "regtest", str(snapshot)], check=True, capture_output=True, text=True).stdout.splitlines(), lines)
         # The evo section after the coins is not read, and a file without it is scanned alike
         whole = snapshot.read_bytes()
         coins_only = whole[:whole.index((0x004f564548534144).to_bytes(8, "little"))]
@@ -293,12 +294,17 @@ class PQAddressRPCTest(BitcoinTestFramework):
         damaged.write_bytes(coins_only)
         assert_equal(subprocess.run([sys.executable, scanner, str(damaged)], check=True, capture_output=True, text=True).stdout.splitlines(), lines)
         # A file that is cut short, or has more than that section after its coins, is an error and gives no list
-        for content, message in ((coins_only[:-5], f"is cut short: it announces {coins} coins and ends in coin {coins}"),
-                                 (coins_only[:len(coins_only) // 2], "is cut short"),
-                                 (whole[:20], "is too short to be a snapshot"),
-                                 (coins_only + b"\x00", f"is longer than the {coins} coins it announces, and what follows them is no evo section")):
+        # and so is one of an older layout, a later version, an unknown network, or another network than the one asked for
+        for content, message, chain in ((coins_only[:-5], f"is cut short or malformed: it announces {coins} coins and ends in coin {coins}", None),
+                                        (coins_only[:len(coins_only) // 2], "is cut short", None),
+                                        (whole[:20], "is too short to be a snapshot", None),
+                                        (coins_only + b"\x00", f"is longer than the {coins} coins it announces, and what follows them is no evo section", None),
+                                        (whole[5:], "does not begin as a snapshot does", None),
+                                        (whole[:5] + (3).to_bytes(2, "little") + whole[7:], "is a snapshot of layout version 3", None),
+                                        (whole[:7] + b"\x00\x00\x00\x00" + whole[11:], "is a snapshot of an unknown network", None),
+                                        (whole, "is a snapshot of regtest, not of main", "main")):
             damaged.write_bytes(content)
-            result = subprocess.run([sys.executable, scanner, str(damaged)], capture_output=True, text=True)
+            result = subprocess.run([sys.executable, scanner] + (["--chain", chain] if chain else []) + [str(damaged)], capture_output=True, text=True)
             assert_equal((result.returncode, result.stdout), (1, ""))
             assert message in result.stderr, result.stderr
         result = subprocess.run([sys.executable, scanner, str(indexed.datadir_path / "none.dat")], capture_output=True, text=True)
