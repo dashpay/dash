@@ -11,7 +11,7 @@ import time
 
 from test_framework.pqmn import pqai_args, PqKey, ROLE_OPERATOR, NoClockJumpInFlight, mnauth_required_height
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import assert_equal, force_finish_mnsync
+from test_framework.util import assert_equal, force_finish_mnsync, p2p_port
 
 PQMN_HEIGHT = 150
 MNAUTH_GRACE = 48  # regtest's
@@ -74,7 +74,7 @@ class PqmnIsLockGraceTest(NoClockJumpInFlight, DashTestFramework):
         def meshed():
             for i, a in enumerate(self.mninfo):
                 for b in self.mninfo[i + 1:]:
-                    self.nodes[a.nodeIdx].addnode(f"127.0.0.1:{self.nodes[b.nodeIdx].p2p_port}", "onetry")
+                    self.nodes[a.nodeIdx].addnode(f"127.0.0.1:{p2p_port(b.nodeIdx)}", "onetry")
             time.sleep(1)
             return all(self.verified_by(mn) == everyone - {mn.proTxHash} for mn in self.mninfo)
         self.wait_until(meshed, timeout=60, sleep=1)
@@ -82,7 +82,9 @@ class PqmnIsLockGraceTest(NoClockJumpInFlight, DashTestFramework):
                    for mn in self.mninfo)
         assert_equal([mn.get_node(self).masternode("status")["pqOperatorKey"]["missing"] for mn in keyed + bls_only],
                      [False, False, True, True])
-        self.bump_mocktime(1)
+        # (a restarted node ages the unlocked provider transactions by block time: they are old enough
+        # for its ChainLock signature once a block is ten minutes past them)
+        self.bump_mocktime(10 * 60 + 1)
         self.wait_for_chainlocked_block_all_nodes(self.generate(node, 1)[0], timeout=30)
 
         self.log.info("A payment is locked inside the grace")
