@@ -11,6 +11,7 @@
 #include <chainparams.h>
 #include <consensus/merkle.h>
 #include <consensus/validation.h>
+#include <deploymentstatus.h>
 #include <evo/cbtx.h>
 #include <evo/evochainstate.h>
 #include <evo/evodb.h>
@@ -158,6 +159,49 @@ struct Dip3ActiveSetup : public RegTestingSetup {
     {
     }
 };
+
+// DIP0008 at a height above the first blocks, and v24 active without v20
+struct QuorumRootAtSixSetup : public RegTestingSetup {
+    QuorumRootAtSixSetup() :
+        RegTestingSetup({"-testactivationheight=dip0008@6", "-vbparams=v24:-1:9999999999"})
+    {
+    }
+};
+
+// Before v20 a coinbase payload has version 1 until DIP0008 is active for the parent and version 2
+// from then on; version 2 is valid before that as well, and v24 changes nothing without v20.
+BOOST_FIXTURE_TEST_CASE(cbtx_version_before_v20, QuorumRootAtSixSetup)
+{
+    const ChainstateManager& chainman{*m_node.chainman};
+    std::vector<CBlockIndex> chain(9);
+    for (size_t i{0}; i < chain.size(); ++i) {
+        chain[i].nHeight = static_cast<int>(i);
+        chain[i].pprev = i > 0 ? &chain[i - 1] : nullptr;
+    }
+
+    LOCK(::cs_main);
+    for (size_t i{0}; i < chain.size(); ++i) {
+        const CBlockIndex* const parent{&chain[i]};
+        BOOST_REQUIRE(DeploymentActiveAfter(parent, chainman, Consensus::DEPLOYMENT_V24));
+        BOOST_REQUIRE(!DeploymentActiveAfter(parent, chainman.GetConsensus(), Consensus::DEPLOYMENT_V20));
+        const bool quorum_root{parent->nHeight >= 6};
+        const CCbTx::Version version{GetSpecialTxRules(parent, chainman).cbtx_version};
+        BOOST_CHECK(version == (quorum_root ? CCbTx::Version::MERKLE_ROOT_QUORUMS : CCbTx::Version::MERKLE_ROOT_MNLIST));
+
+        for (const auto payload_version : {CCbTx::Version::MERKLE_ROOT_MNLIST, CCbTx::Version::MERKLE_ROOT_QUORUMS,
+                                           CCbTx::Version::CLSIG_AND_BALANCE, CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS,
+                                           CCbTx::Version::BLOCK_SIZE_STATE}) {
+            CCbTx cbtx;
+            cbtx.nVersion = payload_version;
+            cbtx.nHeight = parent->nHeight + 1;
+            TxValidationState state;
+            const bool valid{payload_version == CCbTx::Version::MERKLE_ROOT_QUORUMS ||
+                             (payload_version == CCbTx::Version::MERKLE_ROOT_MNLIST && !quorum_root)};
+            BOOST_CHECK_EQUAL(CheckCbTx(cbtx, parent, version, state), valid);
+            BOOST_CHECK_EQUAL(state.GetRejectReason(), valid ? "" : "bad-cbtx-version");
+        }
+    }
+}
 
 // End to end: disconnecting the block that mined a commitment must make a replacement
 // commitment for the same quorum base visible, even though the active base-block list

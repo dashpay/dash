@@ -1929,8 +1929,12 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
     std::vector<std::shared_ptr<const CBlock>> m_blocks;
     int m_dumps{0};
 
-    EvoSnapshotTestSetup() :
-        SnapshotTestSetup{{"-dip3params=130:130", "-testactivationheight=v20@130", "-testactivationheight=mn_rr@130"}}
+    explicit EvoSnapshotTestSetup(std::vector<const char*> extra_args = {}) :
+        SnapshotTestSetup{[&] {
+            extra_args.insert(extra_args.begin(), {"-dip3params=130:130", "-testactivationheight=v20@130",
+                                                   "-testactivationheight=mn_rr@130"});
+            return extra_args;
+        }()}
     {
         MineTo(DIP3_HEIGHT);
         auto utxos{BuildSimpleUtxoMap(m_coinbase_txns)};
@@ -2248,6 +2252,107 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
         }
     }
     MineTo(BASE_HEIGHT + 40);
+}
+
+//! Whether the adaptive block size rules are in force for a block follows from
+//! the masternode signals up to its parent. A snapshot chainstate has them for
+//! its base, not for a block above it that it has yet to connect, so a block
+//! that arrives before such a parent is held to the ceiling and stored; on the
+//! base, where the rules are known not to be in force, the same block is
+//! refused at today's limit.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_block_before_its_parent, EvoSnapshotTestSetup)
+{
+    ChainstateManager& chainman{*m_node.chainman};
+    BOOST_REQUIRE(chainman.GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF);
+    BOOST_REQUIRE(DeploymentEnabled(chainman.GetConsensus(), Consensus::DEPLOYMENT_PQAI));
+    PinTip();
+    const fs::path path{DumpEvoSnapshot()};
+    MineTo(BASE_HEIGHT + 2);
+    ForgetChainstate();
+    BOOST_REQUIRE(LoadEvoSnapshot(path));
+
+    // A block of 2,100,000 bytes or more on `parent` that passes every check made on arrival
+    const auto oversized = [&](const CBlock& model, const uint256& parent) {
+        auto block{std::make_shared<CBlock>(model)};
+        block->hashPrevBlock = parent;
+        for (int i{0}; i < 22; ++i) {
+            CMutableTransaction filler;
+            filler.vin.emplace_back(COutPoint{GetRandHash(), 0});
+            filler.vout.emplace_back(0, CScript{} << OP_RETURN << std::vector<unsigned char>(99'000, 0));
+            block->vtx.push_back(MakeTransactionRef(std::move(filler)));
+        }
+        block->hashMerkleRoot = BlockMerkleRoot(*block);
+        while (!CheckProofOfWork(block->GetHash(), block->nBits, chainman.GetConsensus())) ++block->nNonce;
+        BOOST_REQUIRE_GT(::GetSerializeSize(*block), 2'100'000U);
+        return block;
+    };
+    const auto index_of = [&](const uint256& hash) {
+        return WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(hash));
+    };
+
+    const CBlockIndex* base{index_of(m_blocks[BASE_HEIGHT]->GetHash())};
+    const CBlockIndex* parent{index_of(m_blocks[BASE_HEIGHT + 1]->GetHash())};
+    BOOST_REQUIRE(chainman.HasEHFSignalsAfter(base));
+    BOOST_REQUIRE(!chainman.HasEHFSignalsAfter(parent));
+
+    const auto early{oversized(*m_blocks[BASE_HEIGHT + 2], parent->GetBlockHash())};
+    bool new_block{false};
+    BOOST_CHECK(chainman.ProcessNewBlock(early, /*force_processing=*/true, &new_block));
+    BOOST_CHECK(new_block);
+    {
+        LOCK(::cs_main);
+        const CBlockIndex* index{chainman.m_blockman.LookupBlockIndex(early->GetHash())};
+        BOOST_REQUIRE(index != nullptr);
+        BOOST_CHECK(index->nStatus & BLOCK_HAVE_DATA);
+        BOOST_CHECK(!(index->nStatus & BLOCK_FAILED_MASK));
+    }
+
+    const auto on_base{oversized(*m_blocks[BASE_HEIGHT + 1], base->GetBlockHash())};
+    {
+        ASSERT_DEBUG_LOG("bad-blk-length");
+        BOOST_CHECK(!chainman.ProcessNewBlock(on_base, /*force_processing=*/true, /*new_block=*/nullptr));
+    }
+    LOCK(::cs_main);
+    const CBlockIndex* index{chainman.m_blockman.LookupBlockIndex(on_base->GetHash())};
+    BOOST_CHECK(index == nullptr || !(index->nStatus & BLOCK_HAVE_DATA));
+}
+
+//! The same chain with v24 and DEPLOYMENT_PQAI, and so the adaptive block size
+//! rules, in force from heights 140 and 150, well below the base. Miners signal
+//! both once the blocks of TestChain100Setup are past.
+struct BlockSizeEvoSnapshotTestSetup : public EvoSnapshotTestSetup {
+    BlockSizeEvoSnapshotTestSetup() :
+        EvoSnapshotTestSetup{{"-vbparams=v24:1598888060:9999999999:140:1:1:1:5:0",
+                              "-vbparams=pqai:1598888060:9999999999:150:1:1:1:5:0"}}
+    {
+    }
+};
+
+//! A snapshot chainstate whose base is under the adaptive block size rules
+//! takes the state from the base coinbase it carries: it reports the limit of
+//! the block after the base, and connects that block and mines on it.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_block_size_state, BlockSizeEvoSnapshotTestSetup)
+{
+    ChainstateManager& chainman{*m_node.chainman};
+    const auto limit_after_tip = [&] {
+        LOCK(::cs_main);
+        return GetBlockSizeLimit(chainman.ActiveTip(), chainman.ActiveChainstate());
+    };
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return AdaptiveBlockSizeInForce(chainman.ActiveTip()->pprev, chainman)));
+    const uint64_t limit{limit_after_tip()};
+    PinTip();
+    const fs::path path{DumpEvoSnapshot()};
+    MineTo(BASE_HEIGHT + 1);
+    ForgetChainstate();
+    BOOST_REQUIRE(LoadEvoSnapshot(path));
+    BOOST_REQUIRE(chainman.IsSnapshotActive());
+
+    BOOST_CHECK_EQUAL(limit_after_tip(), limit);
+    BOOST_CHECK(WITH_LOCK(::cs_main, return CommitsToBlockSize(chainman.ActiveTip(), chainman)));
+    BOOST_REQUIRE(chainman.ProcessNewBlock(m_blocks[BASE_HEIGHT + 1], /*force_processing=*/true, /*new_block=*/nullptr));
+    BOOST_CHECK_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveTip()->GetBlockHash()), m_blocks[BASE_HEIGHT + 1]->GetHash());
+    MineTo(BASE_HEIGHT + 3);
+    BOOST_CHECK(!AnyBlockFailed());
 }
 
 //! A pinned section that every load check accepts but that background
