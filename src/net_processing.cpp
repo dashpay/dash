@@ -2580,6 +2580,11 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
                 if (m_recent_confirmed_transactions.contains(inv.hash)) return true;
             }
 
+            if (m_mempool.exists(inv.hash) ||
+                (inv.IsMsgDstx() && static_cast<bool>(m_dstxman.GetDSTX(inv.hash)))) {
+                return true;
+            }
+
             // When we receive an islock for a previously rejected transaction, we have to
             // drop the first-seen tx (which such a locked transaction was conflicting with)
             // and re-request the locked transaction (which did not make it into the mempool
@@ -2592,14 +2597,14 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
             // masternode would not be able to exploit this to spam the network with specially
             // crafted invalid DSTX-es and potentially cause high load cheaply, because
             // corresponding checks in ProcessMessage won't let it to send DSTX-es too often.
-            bool fIgnoreRecentRejects = inv.IsMsgDstx() ||
-                                        m_isman.IsWaitingForTx(inv.hash) ||
-                                        m_isman.IsLocked(inv.hash);
+            if (m_recent_rejects.contains(inv.hash) &&
+                !inv.IsMsgDstx() &&
+                !m_isman.IsWaitingForTx(inv.hash) &&
+                !m_isman.IsLocked(inv.hash)) {
+                return true;
+            }
 
-            return (!fIgnoreRecentRejects && m_recent_rejects.contains(inv.hash)) ||
-                   (inv.IsMsgDstx() && static_cast<bool>(m_dstxman.GetDSTX(inv.hash))) ||
-                   m_mempool.exists(inv.hash) ||
-                   (g_txindex != nullptr && g_txindex->HasTx(inv.hash));
+            return g_txindex != nullptr && g_txindex->HasTx(inv.hash);
         }
 
     /*
