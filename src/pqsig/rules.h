@@ -6,11 +6,13 @@
 #define BITCOIN_PQSIG_RULES_H
 
 #include <consensus/amount.h>
+#include <serialize.h>
 #include <uint256.h>
 
 #include <cstdint>
 
 class CBlockIndex;
+class CChain;
 class VersionBitsCache;
 namespace Consensus {
 struct Params;
@@ -66,6 +68,53 @@ inline constexpr int32_t PQ_RULES_REVISION{15}; // a change here needs a new row
  * parameter that these rules do not read changes no answer.
  */
 uint256 PQRulesParamsHash(const Consensus::Params& params);
+
+/** What PQRulesParamsHash identifies, as kept with the record of which blocks were connected under it. */
+struct PQRulesParams {
+    struct Deployment {
+        int bit{0};
+        int64_t start{0};
+        int64_t timeout{0};
+        int min_activation_height{0};
+        int64_t window{0};
+        int64_t threshold_start{0};
+        int64_t threshold_min{0};
+        int64_t falloff{0};
+        bool use_ehf{false};
+
+        SERIALIZE_METHODS(Deployment, obj)
+        {
+            READWRITE(obj.bit, obj.start, obj.timeout, obj.min_activation_height, obj.window, obj.threshold_start,
+                      obj.threshold_min, obj.falloff, obj.use_ehf);
+        }
+        bool operator==(const Deployment&) const = default;
+    };
+    int32_t revision{0};
+    Deployment outputs;
+    Deployment freeze;
+    int payout_height{0};
+    bool payouts_with_freeze{false};
+
+    SERIALIZE_METHODS(PQRulesParams, obj) { READWRITE(obj.revision, obj.outputs, obj.freeze, obj.payout_height, obj.payouts_with_freeze); }
+    bool operator==(const PQRulesParams&) const = default;
+};
+PQRulesParams PQRulesParamsOf(const Consensus::Params& params);
+/** Put the parameters of the post-quantum rules in `rules` into `params`. */
+void ApplyPQRulesParams(Consensus::Params& params, const PQRulesParams& rules);
+/**
+ * The first height of `chain` whose block the post-quantum rules judge otherwise under `old_params`
+ * than under `new_params`, and one above the tip where there is none: a change that takes effect
+ * above the tip judges no block of it otherwise. A change of the revision of the rules
+ * (`revision_changed`) changes the judgement of every block for which the outputs are active.
+ */
+int FirstHeightJudgedOtherwise(const CChain& chain, const Consensus::Params& old_params, const Consensus::Params& new_params,
+                               bool revision_changed);
+/**
+ * Whether FirstHeightJudgedOtherwise can tell what `recorded` said. Not where a deployment that
+ * counts masternode signals (EHF) could start under `recorded`, and starts at another time or on
+ * another bit now: which signals count is read under the parameters in force.
+ */
+bool CanTellWhereJudgedOtherwise(const PQRulesParams& recorded, const PQRulesParams& now);
 
 /** The script verification flags a state adds to every input (the freeze is per input). */
 unsigned int ScriptFlagsFor(const PQState& state);

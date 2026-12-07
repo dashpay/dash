@@ -750,7 +750,8 @@ public:
     bool IsLostToEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /**
      * Put aside, as an abandoned one is, a transaction that no block can hold now that the ECDSA
-     * freeze applies, and what spends from it. Why it was put aside is recorded with it.
+     * freeze applies, and what spends from it. Why it was put aside is recorded with it. Not one
+     * whose InstantSend lock still binds its inputs: those stay spent by it.
      */
     void AbandonLostToEcdsaFreeze(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /** Whether the transaction is abandoned, and was for the ECDSA freeze. */

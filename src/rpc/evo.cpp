@@ -26,6 +26,7 @@
 #include <random.h>
 #include <pqmn/deployment.h>
 #include <pqmn/keys.h>
+#include <pqsig/rules.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
@@ -86,7 +87,8 @@ UniValue CDeterministicMN::ToJson() const
             if (ExtractLegacyDestination(collateral_script, dest)) {
                 obj.pushKV("collateralAddress", EncodeDestination(dest));
             } else if (collateral_script.IsPayToMerkleRoot() && ExtractDestination(collateral_script, dest)) {
-                // Not in collateralAddress, which other software parses as a 20-byte address
+                // (holds whatever address type the script has)
+                obj.pushKV("collateralAddress", EncodeDestination(dest));
                 obj.pushKV("pqCollateralAddress", EncodeDestination(dest));
             }
         }
@@ -2454,6 +2456,10 @@ static RPCHelpMan protx_shared_register_prepare_wrapper(const MnType mn_type)
     }
     if (!evo::provider::GetCapabilities(node).extended_addresses) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "shared masternode registration requires provider transaction version 3");
+    }
+    // Its share owners join by ECDSA signatures, and so would sign its dissolution, which the freeze refuses
+    if (pqsig::IsFreezeLockedInAtTip()) {
+        throw JSONRPCError(RPC_INVALID_REQUEST, "The ECDSA freeze is locked in: a shared masternode registered now could not be dissolved once it is active");
     }
 
     typed_request.shares = ParseShares(request.params[1], "shares");

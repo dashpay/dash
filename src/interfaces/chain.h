@@ -251,6 +251,10 @@ public:
     //! or a mempool transaction it spends from, is one that the freeze makes invalid.
     virtual bool leavesMempoolAtEcdsaFreeze(const uint256& txid) = 0;
 
+    //! Where the ECDSA freeze exempts the coin at `outpoint` from the block after the tip, the
+    //! script a spend of it must pay its whole value to (a masternode collateral's withdrawal address).
+    virtual std::optional<CScript> ecdsaFreezeWithdrawalScript(const COutPoint& outpoint) = 0;
+
     //! Whether the node refuses the transaction now because the ECDSA freeze applies to an input
     //! of it: no block can hold it any more. Nothing is added to the mempool.
     virtual bool refusedForEcdsaFreeze(const CTransactionRef& tx) = 0;

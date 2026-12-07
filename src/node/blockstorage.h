@@ -295,8 +295,9 @@ public:
 
     BlockMap m_block_index GUARDED_BY(cs_main);
 
-    /** Forget that any block was connected under the post-quantum rules: the parameters that was recorded under no longer hold. */
-    void ClearPQChecks() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    /** Forget that a block was connected under the post-quantum rules, for every block of `chain` from
+     *  `from_height` on and every block outside it: the rules judge those otherwise now. */
+    void ClearPQChecks(const CChain& chain, int from_height) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     /** Record that the block was connected under the post-quantum rules (BLOCK_PQ_CHECKED). */
     void SetPQChecked(CBlockIndex& block_index) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     PrevBlockMap m_prev_block_index GUARDED_BY(cs_main);

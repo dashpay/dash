@@ -131,7 +131,8 @@ class EcdsaFreezeWalletTest(BitcoinTestFramework):
 
         self.log.info("A chain that does not let the freeze open post-quantum payouts keeps them shut")
         shut = self.nodes[2]
-        with shut.assert_debug_log(expected_msgs=["DisconnectPQUntrackedBlocks: the "]):
+        # (from the block after the lock-in, which no block of the chain is yet: none is connected again)
+        with shut.assert_debug_log(expected_msgs=[], unexpected_msgs=["DisconnectPQUntrackedBlocks: the "]):
             self.restart_node(2, self.pq_args + ["-pqmnpayoutswithfreeze=0"])
             self.wait_until(lambda: shut.getbestblockhash() == node.getbestblockhash())
         assert_equal(shut.getpqinfo()["ecdsa_freeze"]["locked_in"], True)
@@ -149,7 +150,12 @@ class EcdsaFreezeWalletTest(BitcoinTestFramework):
                                 node.createrawtransaction([], {legacy_address: Decimal("100.00000001")}))
         # 100 DASH, and any amount to a post-quantum address
         node.sendtoaddress(legacy_address, 100)
-        node.sendtoaddress(addresses["shrincs"], LARGE)
+        large_pq = node.sendtoaddress(addresses["shrincs"], LARGE)
+        # nor by sendall, which builds its transaction apart
+        large_vout = next(o["n"] for o in node.getrawtransaction(large_pq, True)["vout"] if o["value"] == LARGE)
+        sweep = {"inputs": [{"txid": large_pq, "vout": large_vout}], "add_to_wallet": False}
+        assert_raises_rpc_error(-4, "The ECDSA freeze is locked in", node.sendall, [legacy_address], options=sweep)
+        assert_equal(node.sendall([addresses["shrincs"]], options=sweep)["complete"], True)
         # Change goes to a post-quantum address
         txid = node.sendtoaddress(legacy_address, 1)
         tx = node.gettransaction(txid, True, True)["decoded"]
@@ -226,6 +232,10 @@ class EcdsaFreezeWalletTest(BitcoinTestFramework):
         assert any(utxo["amount"] > 100 for utxo in coins)
         assert all(utxo["spendable"] == (utxo["amount"] <= 100) for utxo in coins)
         assert all(utxo["spendable"] == (utxo["amount"] <= 100 or utxo["scriptPubKey"].startswith("5220")) for utxo in node.listunspent())
+        # nor takes one that is chosen by hand
+        frozen_coin = next(utxo for utxo in coins if utxo["amount"] > 100)
+        assert_raises_rpc_error(None, "is frozen", legacy_node.send, outputs={addresses["shrincs"]: 1},
+                                options={"inputs": [{"txid": frozen_coin["txid"], "vout": frozen_coin["vout"]}], "add_to_wallet": False})
         assert_equal(node.pqgetwalletinfo()["freeze_active"], True)
 
         self.log.info("Post-quantum, hybrid and small spends go on, and blocks are found")
@@ -372,6 +382,19 @@ class EcdsaFreezeWalletTest(BitcoinTestFramework):
         self.restart_node(2, self.pq_args + ["-reindex-chainstate"])
         self.wait_until(lambda: third.getblockcount() == height)
         assert_equal(third.getpqinfo()["ecdsa_freeze"]["active"], True)
+
+        self.log.info("A change of the parameters connects again only the blocks it judges otherwise: none, where it takes effect above the tip")
+        with third.assert_debug_log(expected_msgs=[], unexpected_msgs=["DisconnectPQUntrackedBlocks: the "]):
+            self.restart_node(2, self.pq_args + [f"-pqmnpayoutheight={height + 100}"])
+        # (payouts at post-quantum addresses open with the lock-in of the freeze here; from a height after the activation of the outputs too)
+        payout_height = third.getdeploymentinfo()["deployments"]["pqai2"]["height"] + 2
+        reconnected = f"DisconnectPQUntrackedBlocks: the {height - payout_height + 1} blocks from height {payout_height} on"
+        with third.assert_debug_log(expected_msgs=[reconnected]):
+            self.restart_node(2, self.pq_args + [f"-pqmnpayoutheight={payout_height}"])
+        self.wait_until(lambda: third.getblockcount() == height)
+        with third.assert_debug_log(expected_msgs=[reconnected]):
+            self.restart_node(2, self.pq_args)
+        self.wait_until(lambda: third.getblockcount() == height)
         self.connect_nodes(1, 2)
         self.sync_all(joined)
         self.assert_same_state(joined)

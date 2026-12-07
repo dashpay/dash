@@ -376,6 +376,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].nThresholdMin = 2420;       // 60% of 4032
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].useEHF = true;
+        consensus.fPQMasternodePayoutsWithFreeze = true; // Dash Platform parses post-quantum payouts before ecdsa_freeze is scheduled
 
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000c15981a81af44a6abe1a"); // 2563000
         consensus.defaultAssumeValid = uint256S("0x000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f"); // 2563000
@@ -628,6 +629,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].nThresholdMin = 60;         // 60% of 100
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].useEHF = true;
+        consensus.fPQMasternodePayoutsWithFreeze = true; // Dash Platform parses post-quantum payouts before ecdsa_freeze is scheduled
 
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000000003ed573a939487fc"); // 1550000
         consensus.defaultAssumeValid = uint256S("0x000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c"); // 1550000

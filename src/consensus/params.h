@@ -207,8 +207,10 @@ struct Params {
     int PQMasternodePayoutHeight{std::numeric_limits<int>::max()};
     /** Whether a masternode's payout scripts may also be post-quantum outputs from the moment
      *  DEPLOYMENT_ECDSA_FREEZE is locked in, whatever PQMasternodePayoutHeight says. Without it,
-     *  payouts stay ECDSA-only through a freeze that comes before that height. With it, the first
-     *  such payout reaches a Dash Platform that may not be able to parse it. */
+     *  payouts and collateral withdrawals stay ECDSA-only through a freeze that comes before that
+     *  height, which then freezes them. Set on every network: the freeze is scheduled only once
+     *  Dash Platform parses post-quantum payout and withdrawal scripts, so that is a prerequisite
+     *  of scheduling the freeze and not a separate switch. */
     bool fPQMasternodePayoutsWithFreeze{false};
     /** Don't warn about unknown BIP 9 activations below this height.
      * This prevents us from warning about the CSV and DIP activations. */

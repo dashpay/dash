@@ -33,6 +33,7 @@
 #include <wallet/wallet.h>
 
 #include <cmath>
+#include <map>
 
 using interfaces::FoundBlock;
 
@@ -193,6 +194,14 @@ util::Result<PreSelectedInputs> FetchSelectedInputs(const CWallet& wallet, const
                 return util::Error{strprintf(_("Invalid pre-selected input %s"), outpoint.ToString())};
             }
             txout = ptr_wtx->tx->vout.at(outpoint.n);
+            // A coin of the wallet that the ECDSA freeze freezes can be chosen only where the freeze
+            // exempts it: a masternode collateral, which goes to its withdrawal address only
+            // (RefuseOutputsTheFreezeFreezes)
+            if (wallet.GetPQChainState().freeze_active && pqsig::IsFreezeAmount(txout.nValue) && !txout.scriptPubKey.IsPayToMerkleRoot() &&
+                !wallet.chain().ecdsaFreezeWithdrawalScript(outpoint)) {
+                return util::Error{strprintf(_("Pre-selected input %s is frozen: it is worth more than %s and its spend rests on ECDSA alone"),
+                                             outpoint.ToString(), FormatMoney(pqsig::ECDSA_FREEZE_MIN_EXCLUSIVE))};
+            }
             input_bytes = CalculateMaximumSignedInputSize(txout, &wallet, &coin_control);
         } else {
             // The input is external. We did not find the tx in mapWallet.
@@ -898,6 +907,43 @@ static void DiscourageFeeSniping(CMutableTransaction& tx, FastRandomContext& rng
     }
 }
 
+util::Result<void> RefuseOutputsTheFreezeFreezes(const CWallet& wallet, const CMutableTransaction& tx, int change_pos)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    if (!wallet.GetPQChainState().freeze_locked_in) return {};
+    if (wallet.GetPQChainState().freeze_active) {
+        // What the wallet's exempt collaterals owe to their withdrawal scripts
+        std::map<CScript, CAmount> owed;
+        for (const CTxIn& txin : tx.vin) {
+            const CWalletTx* const prev{wallet.GetWalletTx(txin.prevout.hash)};
+            if (prev == nullptr || txin.prevout.n >= prev->tx->vout.size()) continue;
+            const CTxOut& coin{prev->tx->vout[txin.prevout.n]};
+            if (!pqsig::IsFreezeAmount(coin.nValue) || coin.scriptPubKey.IsPayToMerkleRoot()) continue;
+            if (const auto script{wallet.chain().ecdsaFreezeWithdrawalScript(txin.prevout)}) owed[*script] += coin.nValue;
+        }
+        for (const auto& [script, amount] : owed) {
+            CAmount paid{0};
+            for (const CTxOut& txout : tx.vout) {
+                if (txout.scriptPubKey == script) paid += txout.nValue;
+            }
+            if (paid < amount) {
+                return util::Error{strprintf(_("A masternode collateral that the ECDSA freeze exempts goes to its withdrawal address only, "
+                                               "all of it: %s %s"), FormatMoney(amount), CURRENCY_UNIT)};
+            }
+        }
+    }
+    for (size_t i = 0; i < tx.vout.size(); ++i) {
+        const CTxOut& txout{tx.vout[i]};
+        if (!pqsig::IsFreezeAmount(txout.nValue) || txout.scriptPubKey.IsPayToMerkleRoot() || txout.scriptPubKey.IsUnspendable()) continue;
+        return util::Error{strprintf(_("The ECDSA freeze is locked in: %s %s would go to an output whose spend rests on ECDSA alone%s, "
+                                       "which freezes it. Send at most %s to such an output, or use a post-quantum address."),
+                                     FormatMoney(txout.nValue), CURRENCY_UNIT,
+                                     static_cast<int>(i) == change_pos ? " (change)" : "",
+                                     FormatMoney(pqsig::ECDSA_FREEZE_MIN_EXCLUSIVE))};
+    }
+    return {};
+}
+
 static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         CWallet& wallet,
         const std::vector<CRecipient>& vecSend_in,
@@ -1271,18 +1317,8 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         return util::Error{error};
     }
 
-    // Once the ECDSA freeze is locked in, the wallet makes no output that it would freeze: one
-    // worth more than 100 DASH whose spend rests on ECDSA alone. Change included.
-    if (wallet.GetPQChainState().freeze_locked_in) {
-        for (size_t i = 0; i < txNew.vout.size(); ++i) {
-            const CTxOut& txout{txNew.vout[i]};
-            if (!pqsig::IsFreezeAmount(txout.nValue) || txout.scriptPubKey.IsPayToMerkleRoot() || txout.scriptPubKey.IsUnspendable()) continue;
-            return util::Error{strprintf(_("The ECDSA freeze is locked in: %s %s would go to an output whose spend rests on ECDSA alone%s, "
-                                           "which freezes it. Send at most %s to such an output, or use a post-quantum address."),
-                                         FormatMoney(txout.nValue), CURRENCY_UNIT,
-                                         static_cast<int>(i) == nChangePosInOut ? " (change)" : "",
-                                         FormatMoney(pqsig::ECDSA_FREEZE_MIN_EXCLUSIVE))};
-        }
+    if (auto refused{RefuseOutputsTheFreezeFreezes(wallet, txNew, nChangePosInOut)}; !refused) {
+        return util::Error{util::ErrorString(refused)};
     }
 
     if (opt_assetLockPayload) {

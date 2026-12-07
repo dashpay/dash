@@ -876,7 +876,7 @@ bool CGovernanceObject::IsCollateralValid(const governance::CollateralSource* so
     const uint256& nBlockHash{collateral->block_hash};
 
     if (!collateral->outputs_standard) {
-        strError = strprintf("Invalid Script in collateral tx %s, outputs must be P2PKH or unspendable",
+        strError = strprintf("Invalid Script in collateral tx %s, outputs must be P2PKH or unspendable, or post-quantum where those are active",
                              m_obj.collateralHash.ToString());
         LogPrintf("CGovernanceObject::IsCollateralValid -- %s\n", strError);
         return false;

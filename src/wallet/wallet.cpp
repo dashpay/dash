@@ -1492,6 +1492,8 @@ bool CWallet::AbandonTransaction(const uint256& hashTx)
     if (GetTxDepthInMainChain(origtx) != 0 || origtx.InMempool() || IsTxLockedByInstantSend(origtx)) {
         return false;
     }
+    // (one that the ECDSA freeze took is not reported locked, but a lock it has still binds its inputs)
+    if (IsLostToEcdsaFreeze(origtx) && chain().isInstantSendLockedTx(hashTx)) return false;
 
     auto try_updating_state = [](CWalletTx& wtx) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) {
         // If the orig tx was not in block/mempool, none of its spends can be.
@@ -1526,8 +1528,9 @@ void CWallet::AbandonLostToEcdsaFreeze(const uint256& txid)
     AssertLockHeld(cs_wallet);
     RecursiveUpdateTxState(txid, [this](CWalletTx& wtx) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) {
         if (wtx.isConfirmed() || wtx.InMempool() || wtx.isBlockConflicted() || wtx.isAbandoned()) return TxUpdate::UNCHANGED;
-        // An InstantSend lock it had binds nothing from here on: no node holds an input for a
-        // transaction that no block can hold. What it spent is the wallet's again.
+        // A lock made before the freeze was locked in still binds the inputs: nothing else can
+        // spend them, so the wallet keeps the transaction and offers none of them again
+        if (chain().isInstantSendLockedTx(wtx.GetHash())) return TxUpdate::UNCHANGED;
         wtx.fIsInstantSendLocked = false;
         wtx.m_state = TxStateInactive{/*abandoned=*/true};
         wtx.mapValue[ABANDONED_FOR] = ABANDONED_FOR_ECDSA_FREEZE;
@@ -1630,6 +1633,7 @@ void CWallet::FollowEcdsaFreeze()
             if (chain().refusedForEcdsaFreeze(wtx.tx) || SpendsFromLostToEcdsaFreeze(wtx)) refused.push_back(txid);
         }
         for (const uint256& txid : refused) {
+            if (chain().isInstantSendLockedTx(txid)) continue;
             WalletLogPrintf("Transaction %s is made invalid by the ECDSA freeze, or spends from one that is: abandoning it\n", txid.ToString());
             AbandonLostToEcdsaFreeze(txid);
         }
@@ -2688,7 +2692,8 @@ void CWallet::ResubmitWalletTransactions(bool relay, bool force)
             if (result == TransactionError::OK) {
                 ++submitted_tx_count;
             } else if (m_pq_chain_state.freeze_active && ((result == TransactionError::MEMPOOL_REJECTED && chain().refusedForEcdsaFreeze(wtx->tx)) ||
-                                                          (result == TransactionError::MISSING_INPUTS && SpendsFromLostToEcdsaFreeze(*wtx)))) {
+                                                          (result == TransactionError::MISSING_INPUTS && SpendsFromLostToEcdsaFreeze(*wtx))) &&
+                       !chain().isInstantSendLockedTx(wtx->GetHash())) {
                 // A wallet that was loaded when the ECDSA freeze applied saw this transaction leave the
                 // mempool for it. One that was not finds out here, and frees what it spends.
                 WalletLogPrintf("Transaction %s is made invalid by the ECDSA freeze, or spends from one that is: abandoning it\n", wtx->GetHash().ToString());
@@ -5021,8 +5026,9 @@ bool CWallet::IsTxLockedByInstantSend(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
     if (IsLostToEcdsaFreeze(wtx)) {
-        // Whatever lock it had binds nothing once the ECDSA freeze applies.
-        // One that is only missing from this node's mempool has its lock again when it is back.
+        // No block can hold it, so a lock does not make it a payment. A lock it has still binds its
+        // inputs, and the wallet keeps it for that (AbandonLostToEcdsaFreeze). One that is only
+        // missing from this node's mempool is reported locked again when it is back.
         wtx.fIsInstantSendLocked = false;
         return false;
     }

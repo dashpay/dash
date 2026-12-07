@@ -32,6 +32,7 @@ from decimal import Decimal
 
 from test_framework.asset_locks import AssetLocksMixin
 from test_framework.blocktools import TIME_GENESIS_BLOCK
+from test_framework.descriptors import descsum_create
 from test_framework.key import ECKey
 from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut
 from test_framework.script import CScript, LegacySignatureHash, OP_0, OP_1, OP_CHECKMULTISIG, OP_TRUE, SIGHASH_ALL
@@ -163,6 +164,13 @@ class EcdsaFreezeTest(AssetLocksMixin, DashTestFramework):
             coins[kind] = [c + (kind,) for c in self.fund([(script, LARGE)] * 4)]
         at_limit = [c + ("p2pkh",) for c in self.fund([(p2pkh, LIMIT)] * 3)]
         above = [c + ("p2pkh",) for c in self.fund([(p2pkh, LIMIT + 1)])]
+        # (for a payment of the wallet's that spends a large coin that rests on ECDSA, and a small post-quantum one)
+        held_addresses = {node.getnewaddress(): 150, node.pqgetnewaddress(): 50}
+        held_funding = node.sendmany("", held_addresses)
+        held_inputs = [{"txid": held_funding, "vout": o["n"]} for o in node.getrawtransaction(held_funding, True)["vout"]
+                       if o["scriptPubKey"].get("address") in held_addresses]
+        assert_equal(len(held_inputs), 2)
+        node.lockunspent(False, held_inputs)
         # (the hybrid coins are the wallet's: it signs them)
         hybrid_txids = [node.sendtoaddress(hybrid_address, Decimal(150)) for _ in range(2)]
         pq_address = node.pqgetnewaddress()
@@ -178,6 +186,14 @@ class EcdsaFreezeTest(AssetLocksMixin, DashTestFramework):
         self.log.info("Before the lock-in a large payment that rests on ECDSA is locked")
         before = self.spend([coins["p2pkh"].pop()], [(self.sink(), LARGE - FEE)])
         self.wait_for_instantlock(node.sendrawtransaction(before.serialize().hex()))
+
+        self.log.info("A lock made before the lock-in binds as ever, also a payment that no block takes before the activation")
+        node.lockunspent(True, held_inputs)
+        held_txid = node.sendrawtransaction(node.signrawtransactionwithwallet(
+            node.createrawtransaction(held_inputs, {node.pqgetnewaddress(): Decimal("199.999")}))["hex"])
+        self.wait_for_instantlock(held_txid)
+        # (a miner that leaves it out)
+        node.prioritisetransaction(held_txid, -COIN)
 
         self.log.info("Miners lock the freeze in")
         self.bump_mocktime(FREEZE_START - self.mocktime, update_schedulers=False)
@@ -236,6 +252,12 @@ class EcdsaFreezeTest(AssetLocksMixin, DashTestFramework):
             assert_equal(n.getpqinfo()["ecdsa_freeze"]["active"], True)
             assert frozen_txid not in n.getrawmempool()
             assert kept_txid in n.getrawmempool()
+
+        self.log.info("The wallet keeps a payment whose lock still binds its inputs, and does not offer them again")
+        assert held_txid not in node.getrawmempool()
+        assert self.has_lock(node, held_txid)
+        assert_equal(node.gettransaction(held_txid)["details"][0]["abandoned"], False)
+        assert all({"txid": u["txid"], "vout": u["vout"]} not in held_inputs for u in node.listunspent(0))
 
         self.log.info("The rule is per input, from more than 100 DASH, for each kind of script")
         boundary = node.getbestblockhash()
@@ -301,7 +323,7 @@ class EcdsaFreezeTest(AssetLocksMixin, DashTestFramework):
     def collateral_exemption(self):
         node = self.nodes[0]
         mn = self.collateral_mn
-        withdrawal, elsewhere = node.getnewaddress(), node.getnewaddress()
+        withdrawal, elsewhere = node.pqgetnewaddress(), node.getnewaddress()
         # (the fee comes from a coin of no more than 100 DASH, which the freeze does not apply to)
         fee_coin = next(u for u in node.listunspent() if 1 < u["amount"] <= 100 and u["spendable"])
         node.lockunspent(False, [{"txid": fee_coin["txid"], "vout": fee_coin["vout"]}])
@@ -330,7 +352,18 @@ class EcdsaFreezeTest(AssetLocksMixin, DashTestFramework):
 
         self.log.info("From then on it goes to that address, and only there, on its ECDSA signature")
         assert_equal(verdict(pay(elsewhere)), "bad-collateral-withdrawal-address")
-        withdrawal_tx = pay(withdrawal)
+        assert_equal(verdict(pay(withdrawal)), "allowed")
+
+        self.log.info("A wallet that holds the collateral's key spends it so where it is chosen, and in no other way")
+        assert all(r["success"] for r in node.importdescriptors([{"desc": descsum_create(f"pkh({mn.collateral_wif})"), "timestamp": 0}]))
+        collateral = {"txid": mn.collateral_txid, "vout": mn.collateral_vout}
+        # (the wallet keeps a masternode collateral out of every payment that does not choose it)
+        assert collateral in node.listlockunspent()
+        chosen = {"inputs": [collateral], "add_inputs": True, "add_to_wallet": False}
+        for outputs in ({node.pqgetnewaddress(): 1000}, {withdrawal: 500, node.pqgetnewaddress(): 500}):
+            assert_raises_rpc_error(None, "goes to its withdrawal address only", node.send, outputs=outputs, options=chosen)
+        assert_raises_rpc_error(None, "goes to its withdrawal address only", node.sendall, [node.pqgetnewaddress()], options={"inputs": [collateral], "add_to_wallet": False})
+        withdrawal_tx = node.send(outputs={withdrawal: 1000}, options=chosen)["hex"]
         assert_equal(verdict(withdrawal_tx), "allowed")
         withdrawal_txid = node.sendrawtransaction(withdrawal_tx)
 

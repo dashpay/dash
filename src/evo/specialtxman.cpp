@@ -627,6 +627,13 @@ std::function<bool(const COutPoint&)> CSpecialTxProcessor::EcdsaFreezeExemptFilt
     return LockedCollateralFilterFor(m_dmnman.GetListForBlock(pindexPrev));
 }
 
+// cppcheck-suppress functionStatic
+std::optional<CScript> CSpecialTxProcessor::EcdsaFreezeWithdrawalScript(gsl::not_null<const CBlockIndex*> pindexPrev,
+                                                                        const COutPoint& outpoint) const
+{
+    return std::nullopt;
+}
+
 static void HandleQuorumCommitment(const llmq::CFinalCommitment& qc, const std::vector<CDeterministicMNCPtr>& members,
                                    bool debugLogs, CDeterministicMNList& mnList)
 {
@@ -2129,8 +2136,8 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
         }
 
         if (opt_ptx->IsShared()) {
-            // The share owners join with ECDSA signatures alone, and once ECDSA is frozen the
-            // collateral could not be dissolved again (ProDisTx is refused)
+            // The share owners join by ECDSA signatures alone, and only a dissolution, which they
+            // also sign so, spends the collateral: once ECDSA is frozen it would be trapped
             if (rules.ecdsa_frozen) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-ecdsa-retired");
             }

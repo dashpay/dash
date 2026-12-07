@@ -840,11 +840,12 @@ bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockha
     return true;
 }
 
-void BlockManager::ClearPQChecks()
+void BlockManager::ClearPQChecks(const CChain& chain, int from_height)
 {
     AssertLockHeld(::cs_main);
     for (auto& [hash, block_index] : m_block_index) {
         if (!(block_index.nStatus & (BLOCK_PQ_DRAFT_MARK | BLOCK_PQ_CHECKED))) continue;
+        if (block_index.nHeight < from_height && chain.Contains(&block_index)) continue;
         block_index.nStatus &= ~(BLOCK_PQ_DRAFT_MARK | BLOCK_PQ_CHECKED);
         m_dirty_blockindex.insert(&block_index);
     }

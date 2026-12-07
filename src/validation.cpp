@@ -90,6 +90,7 @@
 #include <util/std23.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -4113,23 +4114,38 @@ bool ChainstateManager::DropStalePQChecks(bilingual_str& error)
     if (!pqsig::TracksPQRules()) return true;
 
     // That this version connected a block was recorded under the rules and parameters of that
-    // moment. Under other ones it says nothing. (An earlier draft of these rules kept its record
-    // under another key, which goes with it.)
-    static const std::string DB_PQ_MARK_PARAMS{"pqrulesparams"};
-    static const std::string DB_PQ_MARK_PARAMS_DRAFT{"pqtripwiremarkparams"};
-    const uint256 mark_params{pqsig::PQRulesParamsHash(GetConsensus())};
-    const bool scheduled{GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE};
-    uint256 stored_mark_params;
-    if (m_blockman.m_block_tree_db->Read(DB_PQ_MARK_PARAMS, stored_mark_params)) {
-        if (stored_mark_params == mark_params) return true;
-    } else if (!scheduled) {
-        // Nothing was ever recorded here, and nothing will be: the block index stays as a
-        // version without this code keeps it
+    // moment. Under other ones it still says so of the blocks those judge alike, and nothing of
+    // the others. (Earlier drafts of these rules kept a hash of the parameters under other keys,
+    // which says nothing of where they differ: everything is connected again, and the keys go.)
+    static const std::string DB_PQ_RULES_PARAMS{"pqrules"};
+    static const std::array<std::string, 2> DB_PQ_RULES_PARAMS_DRAFTS{"pqrulesparams", "pqtripwiremarkparams"};
+    const Consensus::Params& consensus{GetConsensus()};
+    const pqsig::PQRulesParams rules_params{pqsig::PQRulesParamsOf(consensus)};
+    const bool scheduled{consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE};
+    kernel::BlockTreeDB& block_tree{*m_blockman.m_block_tree_db};
+    const bool drafts{std::ranges::any_of(DB_PQ_RULES_PARAMS_DRAFTS, [&](const std::string& key) { return block_tree.Exists(key); })};
+    pqsig::PQRulesParams stored;
+    const bool have_stored{m_blockman.m_block_tree_db->Read(DB_PQ_RULES_PARAMS, stored)};
+    if (!drafts && (have_stored ? stored == rules_params : !scheduled)) {
+        // Nothing changed; or nothing was ever recorded here, and nothing will be, so the block
+        // index stays as a version without this code keeps it
         return true;
     }
-    m_blockman.ClearPQChecks();
-    if (!m_blockman.WriteBlockIndexDB() || !m_blockman.m_block_tree_db->Erase(DB_PQ_MARK_PARAMS_DRAFT) ||
-        !(scheduled ? m_blockman.m_block_tree_db->Write(DB_PQ_MARK_PARAMS, mark_params) : m_blockman.m_block_tree_db->Erase(DB_PQ_MARK_PARAMS))) {
+    int from_height{0};
+    if (have_stored && !drafts && pqsig::CanTellWhereJudgedOtherwise(stored, rules_params)) {
+        Consensus::Params recorded_under{consensus};
+        pqsig::ApplyPQRulesParams(recorded_under, stored);
+        try {
+            from_height = pqsig::FirstHeightJudgedOtherwise(ActiveChain(), recorded_under, consensus, stored.revision != rules_params.revision);
+        } catch (const BlockDataUnavailableError&) {
+            // (a state that cannot be read tells nothing: every block is connected again)
+        } catch (const EvoDbMissingStateError&) {
+        }
+    }
+    m_blockman.ClearPQChecks(ActiveChain(), from_height);
+    if (!m_blockman.WriteBlockIndexDB() ||
+        !std::ranges::all_of(DB_PQ_RULES_PARAMS_DRAFTS, [&](const std::string& key) { return block_tree.Erase(key); }) ||
+        !(scheduled ? m_blockman.m_block_tree_db->Write(DB_PQ_RULES_PARAMS, rules_params) : m_blockman.m_block_tree_db->Erase(DB_PQ_RULES_PARAMS))) {
         error = _("Failed to write to the block index database");
         return false;
     }

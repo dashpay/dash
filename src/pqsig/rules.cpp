@@ -38,15 +38,67 @@ bool MasternodePayoutsAllowed(const PQState& state, int height, const Consensus:
 uint256 PQRulesParamsHash(const Consensus::Params& params)
 {
     HashWriter hasher{};
-    hasher << std::string{"DashPQ/rules params"} << PQ_RULES_REVISION;
-    for (const Consensus::DeploymentPos pos : {Consensus::DEPLOYMENT_PQAI2, Consensus::DEPLOYMENT_ECDSA_FREEZE}) {
-        const Consensus::BIP9Deployment& deployment{params.vDeployments[pos]};
-        hasher << deployment.bit << deployment.nStartTime << deployment.nTimeout << deployment.min_activation_height
-               << deployment.nWindowSize << deployment.nThresholdStart << deployment.nThresholdMin
-               << deployment.nFalloffCoeff << deployment.useEHF;
-    }
-    hasher << params.PQMasternodePayoutHeight << params.fPQMasternodePayoutsWithFreeze;
+    hasher << std::string{"DashPQ/rules params"} << PQRulesParamsOf(params);
     return hasher.GetSHA256();
+}
+
+static PQRulesParams::Deployment DeploymentOf(const Consensus::BIP9Deployment& d)
+{
+    return {d.bit, d.nStartTime, d.nTimeout, d.min_activation_height, d.nWindowSize, d.nThresholdStart, d.nThresholdMin,
+            d.nFalloffCoeff, d.useEHF};
+}
+
+static void ApplyDeployment(Consensus::BIP9Deployment& d, const PQRulesParams::Deployment& from)
+{
+    d.bit = from.bit;
+    d.nStartTime = from.start;
+    d.nTimeout = from.timeout;
+    d.min_activation_height = from.min_activation_height;
+    d.nWindowSize = from.window;
+    d.nThresholdStart = from.threshold_start;
+    d.nThresholdMin = from.threshold_min;
+    d.nFalloffCoeff = from.falloff;
+    d.useEHF = from.use_ehf;
+}
+
+PQRulesParams PQRulesParamsOf(const Consensus::Params& params)
+{
+    return {PQ_RULES_REVISION, DeploymentOf(params.vDeployments[Consensus::DEPLOYMENT_PQAI2]),
+            DeploymentOf(params.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE]), params.PQMasternodePayoutHeight,
+            params.fPQMasternodePayoutsWithFreeze};
+}
+
+void ApplyPQRulesParams(Consensus::Params& params, const PQRulesParams& rules)
+{
+    ApplyDeployment(params.vDeployments[Consensus::DEPLOYMENT_PQAI2], rules.outputs);
+    ApplyDeployment(params.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE], rules.freeze);
+    params.PQMasternodePayoutHeight = rules.payout_height;
+    params.fPQMasternodePayoutsWithFreeze = rules.payouts_with_freeze;
+}
+
+int FirstHeightJudgedOtherwise(const CChain& chain, const Consensus::Params& old_params, const Consensus::Params& new_params,
+                               bool revision_changed)
+{
+    VersionBitsCache old_cache, new_cache;
+    for (int height = 1; height <= chain.Height(); ++height) {
+        const CBlockIndex* const prev{chain[height - 1]};
+        const PQState was{GetPQState(prev, old_params, old_cache)};
+        const PQState is{GetPQState(prev, new_params, new_cache)};
+        if (revision_changed && (was.pq_active || is.pq_active)) return height;
+        if (was.pq_active != is.pq_active || was.freeze_locked_in != is.freeze_locked_in || was.freeze_active != is.freeze_active ||
+            MasternodePayoutsAllowed(was, height, old_params) != MasternodePayoutsAllowed(is, height, new_params)) {
+            return height;
+        }
+    }
+    return chain.Height() + 1;
+}
+
+bool CanTellWhereJudgedOtherwise(const PQRulesParams& recorded, const PQRulesParams& now)
+{
+    const auto readable{[](const PQRulesParams::Deployment& was, const PQRulesParams::Deployment& is) {
+        return !was.use_ehf || was.start == Consensus::BIP9Deployment::NEVER_ACTIVE || (was.start == is.start && was.bit == is.bit);
+    }};
+    return readable(recorded.outputs, now.outputs) && readable(recorded.freeze, now.freeze);
 }
 
 unsigned int ScriptFlagsFor(const PQState& state)

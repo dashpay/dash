@@ -227,6 +227,13 @@ struct CreatedTransactionResult
 util::Result<CreatedTransactionResult> CreateTransaction(CWallet& wallet, const std::vector<CRecipient>& vecSend, int change_pos, const CCoinControl& coin_control, bool sign = true, int nExtraPayloadSize = 0);
 
 /**
+ * Once the ECDSA freeze is locked in, the wallet makes no output that the freeze would freeze: one
+ * worth more than 100 DASH whose spend rests on ECDSA alone, change (at `change_pos`) included.
+ * Every route by which the wallet builds a transaction asks this.
+ */
+util::Result<void> RefuseOutputsTheFreezeFreezes(const CWallet& wallet, const CMutableTransaction& tx, int change_pos = -1) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet);
+
+/**
  * Insert additional inputs into the transaction by
  * calling CreateTransaction();
  */

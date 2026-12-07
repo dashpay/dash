@@ -1650,6 +1650,13 @@ public:
         LOCK(m_node.mempool->cs);
         return m_node.mempool->LeavesAtEcdsaFreeze(txid, exempt);
     }
+    std::optional<CScript> ecdsaFreezeWithdrawalScript(const COutPoint& outpoint) override
+    {
+        LOCK(::cs_main);
+        const CBlockIndex* const tip{chainman().ActiveChain().Tip()};
+        if (tip == nullptr) return std::nullopt;
+        return chainman().ActiveChainstate().m_special_tx.EcdsaFreezeWithdrawalScript(gsl::not_null{tip}, outpoint);
+    }
     bool refusedForEcdsaFreeze(const CTransactionRef& tx) override
     {
         if (!m_node.mempool) return false;

@@ -1584,9 +1584,10 @@ public:
     CCheckQueue<CScriptCheck>& GetCheckQueue() { return m_script_check_queue; }
 
     /**
-     * Forget which blocks were connected under the post-quantum rules (BLOCK_PQ_CHECKED) if that
-     * was recorded under other rules or parameters than the ones in force
-     * (pqsig::PQRulesParamsHash). Called when the block index is loaded.
+     * Forget which blocks were connected under the post-quantum rules (BLOCK_PQ_CHECKED) where that
+     * was recorded under other rules or parameters than the ones in force (pqsig::PQRulesParams),
+     * from the first block of the active chain that those judge otherwise on: a change that takes
+     * effect above the tip leaves every record. Called when the block index is loaded.
      */
     bool DropStalePQChecks(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 

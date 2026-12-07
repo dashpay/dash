@@ -29,6 +29,13 @@
 #include <type_traits>
 
 namespace {
+/** `field` holds the address whatever its type; `pq_field` repeats a post-quantum one */
+void PushAddress(UniValue& obj, const std::string& field, const std::string& pq_field, const CTxDestination& dest)
+{
+    obj.pushKV(field, EncodeDestination(dest));
+    if (!IsLegacyAddressDestination(dest)) obj.pushKV(pq_field, EncodeDestination(dest));
+}
+
 /** Identical to IsDeprecatedRPCEnabled("service"). For use outside of RPC code */
 bool IsServiceDeprecatedRPCEnabled()
 {
@@ -209,11 +216,11 @@ UniValue CDeterministicMNState::ToJson(MnType nType) const
     } else if (nVersion >= ProTxVersion::ExtAddr) {
         obj.pushKV("payouts", PayoutListToJson(payouts));
     } else if (ExtractDestination(scriptPayout, dest)) {
-        obj.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
+        PushAddress(obj, "payoutAddress", "pqPayoutAddress", dest);
     }
     obj.pushKV("pubKeyOperator", OperatorKey().ToString());
     if (ExtractDestination(scriptOperatorPayout, dest)) {
-        obj.pushKV(IsLegacyAddressDestination(dest) ? "operatorPayoutAddress" : "pqOperatorPayoutAddress", EncodeDestination(dest));
+        PushAddress(obj, "operatorPayoutAddress", "pqOperatorPayoutAddress", dest);
     }
     if (!pq.IsNull()) {
         obj.pushKV("pq", pq.ToJson());
@@ -262,7 +269,7 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
     if (fields & Field_scriptPayout) {
         CTxDestination dest;
         if (ExtractDestination(state.scriptPayout, dest)) {
-            obj.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
+            PushAddress(obj, "payoutAddress", "pqPayoutAddress", dest);
         }
     }
     if (fields & Field_payouts) {
@@ -280,7 +287,7 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
     if (fields & Field_scriptOperatorPayout) {
         CTxDestination dest;
         if (ExtractDestination(state.scriptOperatorPayout, dest)) {
-            obj.pushKV(IsLegacyAddressDestination(dest) ? "operatorPayoutAddress" : "pqOperatorPayoutAddress", EncodeDestination(dest));
+            PushAddress(obj, "operatorPayoutAddress", "pqOperatorPayoutAddress", dest);
         }
     }
     if (fields & Field_pubKeyOperator) {
@@ -385,7 +392,7 @@ UniValue CProRegTx::ToJson() const
     } else if (nVersion >= ProTxVersion::ExtAddr) {
         ret.pushKV("payouts", PayoutListToJson(payouts));
     } else if (CTxDestination dest; ExtractDestination(scriptPayout, dest)) {
-        ret.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
+        PushAddress(ret, "payoutAddress", "pqPayoutAddress", dest);
     }
     ret.pushKV("pubKeyOperator", OperatorKey().ToString());
     ret.pushKV("operatorReward", static_cast<double>(nOperatorReward) / 100);
@@ -433,7 +440,7 @@ UniValue CProUpRegTx::ToJson() const
     if (nVersion >= ProTxVersion::ExtAddr) {
         ret.pushKV("payouts", PayoutListToJson(payouts));
     } else if (CTxDestination dest; ExtractDestination(scriptPayout, dest)) {
-        ret.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
+        PushAddress(ret, "payoutAddress", "pqPayoutAddress", dest);
     }
     ret.pushKV("pubKeyOperator", OperatorKey().ToString());
     ret.pushKV("inputsHash", inputsHash.ToString());
@@ -496,7 +503,7 @@ UniValue CProUpServTx::ToJson() const
     }
     ret.pushKV("addresses", GetNetInfoWithLegacyFields(*this, nType));
     if (CTxDestination dest; ExtractDestination(scriptOperatorPayout, dest)) {
-        ret.pushKV(IsLegacyAddressDestination(dest) ? "operatorPayoutAddress" : "pqOperatorPayoutAddress", EncodeDestination(dest));
+        PushAddress(ret, "operatorPayoutAddress", "pqOperatorPayoutAddress", dest);
     }
     if (nType == MnType::Evo) {
         ret.pushKV("platformNodeID", platformNodeID.ToString());
@@ -598,13 +605,13 @@ UniValue CSimplifiedMNListEntry::ToJson(bool extended) const
         if (nVersion >= ProTxVersion::ExtAddr) {
             obj.pushKV("payouts", PayoutListToJson(payouts));
         } else if (ExtractDestination(scriptPayout, dest)) {
-            obj.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
+            PushAddress(obj, "payoutAddress", "pqPayoutAddress", dest);
         }
         if (!shares.empty()) {
             obj.pushKV("shares", ShareListToJson(shares));
         }
         if (ExtractDestination(scriptOperatorPayout, dest)) {
-            obj.pushKV(IsLegacyAddressDestination(dest) ? "operatorPayoutAddress" : "pqOperatorPayoutAddress", EncodeDestination(dest));
+            PushAddress(obj, "operatorPayoutAddress", "pqOperatorPayoutAddress", dest);
         }
     }
     return obj;

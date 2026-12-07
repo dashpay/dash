@@ -152,6 +152,10 @@ public:
                         bool check_pops = true) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     /** For the block after pindexPrev: which inputs the ECDSA freeze exempts, empty where none is (pqsig/rules.h) */
     [[nodiscard]] std::function<bool(const COutPoint&)> EcdsaFreezeExemptFilter(gsl::not_null<const CBlockIndex*> pindexPrev) const;
+    /** For the block after pindexPrev: where the ECDSA freeze exempts the coin at `outpoint`, the script that a
+     *  spend of it must pay its whole value to (a masternode collateral's withdrawal address); none otherwise */
+    [[nodiscard]] std::optional<CScript> EcdsaFreezeWithdrawalScript(gsl::not_null<const CBlockIndex*> pindexPrev,
+                                                                     const COutPoint& outpoint) const;
     bool ProcessSpecialTxsInBlock(Chainstate& chainstate, const CChain& chain, const CBlock& block,
                                   const CBlockIndex* pindex, const SpecialTxRules& rules, const CCoinsViewCache& view,
                                   CAmount blockSubsidy, bool fJustCheck, bool fCheckCbTxMerkleRoots,
