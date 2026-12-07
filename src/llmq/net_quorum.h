@@ -17,6 +17,7 @@
 #include <gsl/pointers.h>
 
 #include <map>
+#include <vector>
 
 class CActiveMasternodeManager;
 class CBlockIndex;
@@ -123,6 +124,13 @@ private:
     mutable ctpl::thread_pool workerPool;
     mutable CThreadInterrupt quorumThreadInterrupt;
 };
+
+/** The block of every 576 at which the data of old quorums is cleaned up while the quorums on BLS24-509 are
+ *  active: the first from develop's 58 on at which no type of the chain is in a phase of a DKG, by each type's
+ *  interval and the start of its mining window. At 58 the last indices of llmq_60_75_bls24 are in their
+ *  commitment phase (its window begins at 62), and the 400-member types have theirs later still: with the six
+ *  shapes on BLS24-509 beside mainnet's types it is 135. 58 if the types leave no such block. */
+int QuorumDataCleanupOffset(const std::vector<Consensus::LLMQParams>& llmqs);
 
 bool EnsureQuorumConnections(const Consensus::LLMQParams& llmqParams, CConnman& connman, const CSporkManager& sporkman,
                              const UtilParameters& util_params, const CDeterministicMNList& tip_mn_list,

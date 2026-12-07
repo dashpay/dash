@@ -12,6 +12,7 @@
 
 #include <arith_uint256.h>
 #include <bls/bls.h>
+#include <bls/bls24_enabled.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <checkqueue.h>
@@ -500,6 +501,52 @@ static bool IsCurrentForFeeEstimation(Chainstate& active_chainstate) EXCLUSIVE_L
     return true;
 }
 
+void Chainstate::RemoveStaleBls24Txs(const CBlockIndex& tip, bool operator_txs)
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(m_mempool->cs);
+    static const std::set<uint16_t> SIGNED_BY_QUORUMS{TRANSACTION_MNHF_SIGNAL, TRANSACTION_ASSET_UNLOCK};
+    static const std::set<uint16_t> ALL{TRANSACTION_MNHF_SIGNAL,
+                                        TRANSACTION_ASSET_UNLOCK,
+                                        TRANSACTION_PROVIDER_UPDATE_SERVICE,
+                                        TRANSACTION_PROVIDER_UPDATE_REGISTRAR,
+                                        TRANSACTION_PROVIDER_UPDATE_REVOKE,
+                                        TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR,
+                                        TRANSACTION_PROVIDER_UPDATE_PQ};
+    const auto& consensus{m_chainman.GetConsensus()};
+    const SpecialTxRules rules{GetSpecialTxRules(&tip, m_chainman)};
+    const auto& func{__func__};
+    m_mempool->removeStaleSpecialTxs(operator_txs ? ALL : SIGNED_BY_QUORUMS, [&](const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(cs_main) {
+        TxValidationState state;
+        // A signal or an unlock is of the curve of the quorums that sign for its role. Whatever
+        // else may keep one waiting is not a matter of this deployment.
+        if (tx.nType == TRANSACTION_MNHF_SIGNAL) {
+            const auto payload{GetTxPayload<MNHFTxPayload>(tx)};
+            if (!payload || (payload->GetBLSScheme() == BLSScheme::Bls24) == consensus.MnhfOnBls24(rules.bls24_signing)) {
+                return false;
+            }
+            state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-version");
+        } else if (tx.nType == TRANSACTION_ASSET_UNLOCK) {
+            const auto payload{GetTxPayload<CAssetUnlockPayload>(tx)};
+            if (!payload || payload->IsBls24() == consensus.PlatformOnBls24(rules.bls24_signing)) return false;
+            state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-assetunlock-scheme");
+        } else {
+            // Without signatures: the rules changed and no key did. A change of a key takes the
+            // transactions it concerns with it when it is mined (CTxMemPool::removeProTxConflicts)
+            try {
+                if (m_special_tx.CheckSpecialTx(tx, &tip, rules, CoinsTip(), /*check_sigs=*/false, state)) return false;
+            } catch (const evo::LocalStateError& e) {
+                // What this node cannot judge stays where it is
+                LogPrintf("%s: %s\n", func, e.what());
+                return false;
+            }
+        }
+        LogPrint(BCLog::MEMPOOL, "removing %s from the mempool: no longer valid after block %d (%s)\n",
+                 tx.GetHash().ToString(), tip.nHeight, state.ToString());
+        return true;
+    });
+}
+
 void Chainstate::MaybeUpdateMempoolForReorg(
     DisconnectedBlockTransactions& disconnectpool,
     bool fAddToMempool)
@@ -618,6 +665,10 @@ void Chainstate::MaybeUpdateMempoolForReorg(
 
     // We also need to remove any now-immature transactions
     m_mempool->removeForReorg(m_chain, filter_final_and_mature);
+    // The filter above has checked the provider transactions, with their signatures
+    if (bls24::Enabled() && m_chain.Tip()) {
+        RemoveStaleBls24Txs(*m_chain.Tip(), /*operator_txs=*/false);
+    }
     // The transactions of the disconnected blocks are back in the mempool or gone, so every
     // input of a mempool transaction can be found again. With ECDSA retired a lock may bind again
     // where the rules stay: the cycle of its quorum may be in one branch only.
@@ -3823,6 +3874,7 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
         m_mempool->AddTransactionsUpdated(1);
     }
     pqsig::SetStateAtTip(GetPQRetirementState(pindexNew, m_chainman));
+    m_chainman.NoteBls24SigningAtTip(pindexNew);
 
     {
         LOCK(g_best_block_mutex);
@@ -4243,6 +4295,15 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
                  Ticks<MillisecondsDouble>(time_3 - time_2),
                  Ticks<SecondsDouble>(m_chainman.time_connect_total),
                  Ticks<MillisecondsDouble>(m_chainman.time_connect_total) / m_chainman.num_blocks_total);
+        // Before anything of the block is committed: a node that cannot keep the record of the
+        // switch stops here, with the block not connected
+        if (!m_chainman.RecordBls24Decision(*pindexNew, blockConnecting)) {
+            dbTx->Rollback();
+            m_special_tx.DiscardDeterministicMNBlock(pindexNew->GetBlockHash());
+            return FatalError(m_chainman.GetNotifications(), state,
+                              "Failed to write the record of the switch to BLS24-509 to the block index database",
+                              _("Failed to write the record of the switch to BLS24-509. Check the disk and its free space."));
+        }
         bool flushed = view.Flush();
         assert(flushed);
         dbTx->Commit();
@@ -4273,6 +4334,19 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
             m_mempool->removeLockedCollateralSpends(m_special_tx.DeterministicMNManager().GetListForBlock(pindexNew));
         }
         disconnectpool.removeForBlock(blockConnecting.vtx);
+        // The quorums on BLS24-509 sign from the next block: what its rules refuse does not wait for it.
+        // Once they sign, a masternode's key also binds its operator, and a change of the operator
+        // that waited while it had none is refused from then on
+        if (const int switch_height{bls24::Enabled() ? m_chainman.Bls24SwitchHeight(pindexNew) : 0};
+            switch_height == pindexNew->nHeight + 1 ||
+            (switch_height != 0 && switch_height <= pindexNew->nHeight &&
+             std::ranges::any_of(blockConnecting.vtx, [](const CTransactionRef& tx) {
+                 // What may give a masternode its key on BLS24-509 (role 4)
+                 return tx->IsSpecialTxVersion() &&
+                        (tx->nType == TRANSACTION_PROVIDER_UPDATE_PQ || tx->nType == TRANSACTION_PROVIDER_REGISTER);
+             }))) {
+            RemoveStaleBls24Txs(*pindexNew, /*operator_txs=*/true);
+        }
     }
     // Update m_chain & related variables.
     m_chain.SetTip(*pindexNew);
@@ -6279,6 +6353,7 @@ bool ChainstateManager::LoadBlockIndex()
         if (!ret) return false;
 
         m_blockman.ScanAndUnlinkAlreadyPrunedFiles();
+        if (!LoadBls24Decisions()) return false;
 
         // Candidate admission below Asserts the snapshot base for the
         // background chainstate, so a base missing from the on-disk block
@@ -6976,6 +7051,7 @@ void ChainstateManager::SetActiveChainstate(Chainstate* chainstate)
     m_active_chainstate = chainstate;
     m_active_evo = chainstate ? &chainstate->Evo() : nullptr;
     if (chainstate) RouteEHFSignals(m_ibd_chainstate.get(), m_snapshot_chainstate.get());
+    NoteBls24SigningAtTip(chainstate ? chainstate->m_chain.Tip() : nullptr);
 }
 
 void ChainstateManager::RouteEHFSignals(Chainstate* background, Chainstate* snapshot)
@@ -7510,6 +7586,32 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
             return false;
         }
     }
+    // A snapshot carries neither the marks of the post-quantum tripwire, which are made when blocks are connected,
+    // nor the decision of the switch to BLS24-509 and what the blocks around it are judged by: none is loaded
+    // whose base is under pqai2, or where that cannot be read. pqai2 is an EHF deployment: its state at the base is
+    // read from the signal record the section seeded.
+    AssertLockHeld(::cs_main);
+    WitnessRule pqai2_at_base{WitnessRule::UNKNOWN};
+    try {
+        pqai2_at_base = GetWitnessRule(snapshot_start_block, *this);
+    } catch (const evo::LocalStateError& e) {
+        LogPrintf("[snapshot] the state of pqai2 at the base cannot be read: %s\n", e.what());
+    }
+    switch (pqai2_at_base) {
+    case WitnessRule::INACTIVE:
+        break;
+    case WitnessRule::ACTIVE:
+        LogPrintf("[snapshot] pqai2 is active at the base of the snapshot (%d): post-quantum outputs are active, and the "
+                  "snapshot carries neither the state of the post-quantum tripwire nor the switch to BLS24-509 - "
+                  "refusing to load snapshot\n",
+                  base_height);
+        return false;
+    case WitnessRule::UNKNOWN:
+        LogPrintf("[snapshot] refusing a snapshot: whether post-quantum outputs are active at its base cannot be read "
+                  "(pqai2), and if they are it carries neither the state of the post-quantum tripwire nor the switch "
+                  "to BLS24-509\n");
+        return false;
+    }
     // Before activation, compute from the seeded state alone every quorum the
     // snapshot chainstate may need at or right after the base.
     if (evo_snapshot && dip3_base) {
@@ -7517,25 +7619,6 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
         if (!evo::DryRunEvoSnapshot(*evo_snapshot, *this, snapshot_chainstate.m_special_tx, snapshot_start_block,
                                     evo_error)) {
             LogPrintf("[snapshot] %s\n", evo_error.empty() ? "evo snapshot dry run failed" : evo_error);
-            return false;
-        }
-    }
-
-    {
-        // The retirement of ECDSA follows from marks that are made when blocks are connected.
-        // A snapshot does not carry them, so a chain state built from one would not know of a
-        // tripwire proof below its base. (Asked once the deployment state at the base can be
-        // read from the seeded section.) Where that state cannot be read, the outputs may be
-        // active: refused as well.
-        AssertLockHeld(::cs_main);
-        switch (GetWitnessRule(snapshot_start_block, *this)) {
-        case WitnessRule::INACTIVE:
-            break;
-        case WitnessRule::ACTIVE:
-            LogPrintf("[snapshot] refusing a snapshot of a chain on which post-quantum outputs are active: it does not carry the state of the post-quantum tripwire\n");
-            return false;
-        case WitnessRule::UNKNOWN:
-            LogPrintf("[snapshot] refusing a snapshot: whether post-quantum outputs are active at its base cannot be read, and if they are it does not carry the state of the post-quantum tripwire\n");
             return false;
         }
     }
@@ -7902,6 +7985,23 @@ bool ChainstateManager::IsQuorumTypeEnabled(const Consensus::LLMQType llmqType,
         DeploymentActiveAfter(pindexPrev, GetConsensus(), Consensus::DEPLOYMENT_DIP0024))};
     const bool fHaveDIP0024Quorums{
         optHaveDIP0024Quorums.value_or(pindexPrev->nHeight >= GetConsensus().DIP0024QuorumsHeight)};
+
+    if (Consensus::IsBls24LLMQ(llmqType)) {
+        // The quorums on BLS24-509 that take over a role run their DKGs from the activation of the
+        // deployment on, a rotating type under the condition of the rotating types of BLS12-381.
+        // A type without a role runs none: its DKG would cost what one of the curve costs and
+        // serve nothing. pqai2 is an EHF deployment, whose state is read only for these types.
+        if (!GetConsensus().HasBls24Role(llmqType) || !DeploymentEnabled(GetConsensus(), Consensus::DEPLOYMENT_PQAI2) ||
+            !DeploymentActiveAfter(pindexPrev, *this, Consensus::DEPLOYMENT_PQAI2)) {
+            return false;
+        }
+        const auto params{GetParams().GetLLMQ(llmqType)};
+        return params && (!params->useRotation || fDIP0024IsActive);
+    }
+    // A type whose roles have all passed to quorums on BLS24-509 runs no further DKG. A decided switch implies
+    // pqai2, so nothing of the deployment is read for a type of BLS12-381.
+    if (GetConsensus().IsRetiredByBls24(llmqType) && IsBls24SigningActive(pindexPrev)) return false;
+
     switch (llmqType) {
     case Consensus::LLMQType::LLMQ_DEVNET:
         return true;
@@ -7939,6 +8039,132 @@ bool ChainstateManager::IsQuorumTypeEnabled(const Consensus::LLMQType llmqType,
 
     // Something wrong with conditions above, they are not consistent
     assert(false);
+}
+
+void ChainstateManager::NoteBls24SigningAtTip(const CBlockIndex* tip) const
+{
+    m_bls24_signing_at_tip = IsBls24SigningActive(tip);
+    bool active{false};
+    try {
+        active = tip != nullptr && DeploymentEnabled(GetConsensus(), Consensus::DEPLOYMENT_PQAI2) &&
+                 DeploymentActiveAfter(tip, *this, Consensus::DEPLOYMENT_PQAI2);
+    } catch (const evo::LocalStateError&) {
+        // The signal record of a snapshot's tip that is not read yet: until it is, the operators sign as before pqai2
+    } catch (const std::runtime_error&) {
+    }
+    m_bls24_active_at_tip = active || m_bls24_signing_at_tip;
+}
+
+bool ChainstateManager::IsBls24SigningActive(const CBlockIndex* pindexPrev) const
+{
+    return pindexPrev != nullptr && IsBls24SigningActiveAtHeight(pindexPrev, pindexPrev->nHeight + 1);
+}
+
+bool ChainstateManager::IsBls24SigningActiveAtHeight(const CBlockIndex* known, int height) const
+{
+    if (known == nullptr || height <= 0) return false;
+    const int switch_height{Bls24SwitchHeight(known)};
+    return switch_height != 0 && height >= switch_height;
+}
+
+int ChainstateManager::Bls24SwitchHeight(const CBlockIndex* known) const
+{
+    if (known == nullptr || !DeploymentEnabled(GetConsensus(), Consensus::DEPLOYMENT_PQAI2)) return 0;
+    return m_bls24_decisions.SwitchHeight(*known);
+}
+
+int ChainstateManager::InstantSendSwitchHeight(const CBlockIndex* known) const
+{
+    if (GetConsensus().llmqTypeDIP0024InstantSendBls24 == Consensus::LLMQType::LLMQ_NONE) return 0;
+    return Bls24SwitchHeight(known);
+}
+
+static const std::string DB_BLS24_DECISION{"bls24_decision"};
+
+bool ChainstateManager::RecordBls24Decision(const CBlockIndex& index, int switch_height) const
+{
+    const int decided_at{switch_height - GetConsensus().nBls24SwitchWindow};
+    if (switch_height <= 0 || decided_at <= 0 || index.nHeight < decided_at) return true;
+    const CBlockIndex* decision{index.GetAncestor(decided_at)};
+    if (decision == nullptr || m_bls24_decisions.Has(decision)) return true;
+    {
+        // On disk before it is an answer in memory: what cannot be kept is not acted on
+        LOCK(::cs_main);
+        if (m_blockman.m_block_tree_db != nullptr) {
+            bool written{false};
+            try {
+                written = m_options.bls24_test_fault != "write" &&
+                          m_blockman.m_block_tree_db->Write(std::make_pair(DB_BLS24_DECISION, decision->GetBlockHash()),
+                                                            switch_height, /*fSync=*/true);
+            } catch (const dbwrapper_error& e) {
+                LogError("%s: %s\n", __func__, e.what());
+            }
+            if (!written) return false;
+        }
+    }
+    if (m_bls24_decisions.Add(decision, switch_height)) {
+        LogPrintf("Block %s at height %d decided the switch to the quorums on BLS24-509 at height %d\n",
+                  decision->GetBlockHash().ToString(), decision->nHeight, switch_height);
+    }
+    return true;
+}
+
+bool ChainstateManager::RecordBls24Decision(const CBlockIndex& index, const CBlock& block) const
+{
+    const auto& consensus{GetConsensus()};
+    // Only the block that decides is looked at: it is at a decision height
+    if (!DeploymentEnabled(consensus, Consensus::DEPLOYMENT_PQAI2) || index.nHeight % consensus.nBls24SwitchWindow != 0 ||
+        block.vtx.empty() || block.vtx[0]->nType != TRANSACTION_COINBASE) {
+        return true;
+    }
+    const auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
+    if (!cbtx || cbtx->nVersion < CCbTx::Version::CLSIG_SCHEME) return true;
+    if (cbtx->bls24SwitchHeight == static_cast<uint32_t>(index.nHeight + consensus.nBls24SwitchWindow)) {
+        return RecordBls24Decision(index, static_cast<int>(cbtx->bls24SwitchHeight));
+    }
+    return true;
+}
+
+bool ChainstateManager::LoadBls24Decisions()
+{
+    AssertLockHeld(::cs_main);
+    if (!DeploymentEnabled(GetConsensus(), Consensus::DEPLOYMENT_PQAI2) || m_blockman.m_block_tree_db == nullptr) return true;
+    const std::unique_ptr<CDBIterator> it{m_blockman.m_block_tree_db->NewIterator()};
+    for (it->Seek(std::make_pair(DB_BLS24_DECISION, uint256{})); it->Valid(); it->Next()) {
+        std::pair<std::string, uint256> key;
+        int switch_height{0};
+        if (!it->GetKey(key) || key.first != DB_BLS24_DECISION) break;
+        if (m_options.bls24_test_fault == "lost") continue;
+        // A block that is not in the index is on no chain this node follows
+        const CBlockIndex* decision{m_blockman.LookupBlockIndex(key.second)};
+        if (decision == nullptr) continue;
+        if (m_options.bls24_test_fault == "unreadable" || !it->GetValue(switch_height) ||
+            switch_height != decision->nHeight + GetConsensus().nBls24SwitchWindow) {
+            LogError("The record of the switch to BLS24-509 that block %s decided cannot be read\n", key.second.ToString());
+            return false;
+        }
+        m_bls24_decisions.Add(decision, switch_height);
+    }
+    return true;
+}
+
+bool ChainstateManager::CheckBls24Decisions(const Chainstate& chainstate, bilingual_str& error) const
+{
+    AssertLockHeld(::cs_main);
+    const CBlockIndex* tip{chainstate.m_chain.Tip()};
+    if (!DeploymentEnabled(GetConsensus(), Consensus::DEPLOYMENT_PQAI2) || tip == nullptr) return true;
+    CBlock block;
+    // Without the block of the tip there is nothing to compare with
+    if (!(tip->nStatus & BLOCK_HAVE_DATA) || !m_blockman.ReadBlockFromDisk(block, *tip) || block.vtx.empty()) return true;
+    // A coinbase from before DIP3 has no payload, and names no switch
+    const auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)};
+    const int named{cbtx && cbtx->nVersion >= CCbTx::Version::CLSIG_SCHEME ? static_cast<int>(cbtx->bls24SwitchHeight) : 0};
+    const int recorded{Bls24SwitchHeight(tip)};
+    if (named == recorded) return true;
+    LogError("The coinbase of the tip %s at height %d names the switch to BLS24-509 at height %d, the records of this node %d\n",
+             tip->GetBlockHash().ToString(), tip->nHeight, named, recorded);
+    error = _("The record of the switch to BLS24-509 does not match the block chain. You need to rebuild the database using -reindex.");
+    return false;
 }
 
 void ChainstateManager::MaybeRebalanceCaches()
@@ -8016,6 +8242,8 @@ ChainstateManager::ChainstateManager(const util::SignalInterrupt& interrupt, Opt
       m_blockman{interrupt, std::move(blockman_options)}
 {
     AbstractEHFManager::SetInstance(&m_ehf_router);
+    // The chain this process validates decides how what it reads is read, whoever made its parameters
+    bls24::SetEnabled(GetConsensus().HasBls24Quorums());
 }
 
 ChainstateManager::~ChainstateManager()
@@ -8068,6 +8296,8 @@ std::optional<Consensus::PqmnSchedule> PqmnScheduleAfter(const CBlockIndex* pind
 
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
+    const bool bls24_enabled{DeploymentEnabled(chainman.GetConsensus(), Consensus::DEPLOYMENT_PQAI2) &&
+                             DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2)};
     const int height{pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1};
     const auto schedule{PqmnScheduleAfter(pindexPrev, chainman)};
     const pqsig::RetirementState pq_state{WITH_LOCK(::cs_main, return GetPQRetirementState(pindexPrev, chainman))};
@@ -8080,6 +8310,8 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
         .bls_scheme = BLSSchemeAfter(pindexPrev, chainman.GetConsensus()),
         .pq_mn_payouts = pqsig::MasternodePayoutsAllowed(pq_state, pindexPrev->nHeight + 1, chainman.GetConsensus()),
         .ecdsa_retired = pq_state.ecdsa_retired,
+        .bls24 = bls24_enabled,
+        .bls24_signing = bls24_enabled && chainman.IsBls24SigningActive(pindexPrev),
         .pqmn = schedule.has_value(),
         .pqmn_keys_required = schedule && schedule->KeysRequiredAt(height),
     };

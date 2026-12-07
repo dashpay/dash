@@ -97,7 +97,7 @@ CMNHFManager::Signals CMNHFManager::GetSignalsStage(const CBlockIndex* const pin
 
 bool MNHFTxPayload::IsTriviallyValid(TxValidationState& state) const
 {
-    if (nVersion == 0 || nVersion > CURRENT_VERSION) {
+    if (nVersion == 0 || nVersion > BLS24_VERSION) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-version");
     }
     if (signal.versionBit >= VERSIONBITS_NUM_BITS) {
@@ -110,7 +110,7 @@ bool MNHFTxPayload::IsTriviallyValid(TxValidationState& state) const
 template <typename GetQuorum, typename ScanQuorums>
 static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_quorum, ScanQuorums&& scan_quorums,
                             const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only,
-                            TxValidationState& state)
+                            TxValidationState& state, bool bls24_signing)
 {
     if (!tx.IsSpecialTxVersion() || tx.nType != TRANSACTION_MNHF_SIGNAL) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-type");
@@ -124,6 +124,12 @@ static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_
 
     if (!mnhfTx.IsTriviallyValid(state)) {
         return false;
+    }
+
+    // One quorum type signs the signals of a block, and the version of the payload follows its curve
+    const Consensus::LLMQType llmqType{Params().GetConsensus().MnhfType(bls24_signing)};
+    if ((mnhfTx.GetBLSScheme() == BLSScheme::Bls24) != Params().GetConsensus().MnhfOnBls24(bls24_signing)) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-version");
     }
 
     if (!Params().IsValidMNActivation(mnhfTx.signal.versionBit, pindexPrev->GetMedianTimePast())) {
@@ -147,7 +153,6 @@ static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_
     SetTxPayload(tx_copy, payload_copy);
     const uint256 msgHash = tx_copy.GetHash();
 
-    const Consensus::LLMQType llmqType = Params().GetConsensus().llmqTypeMnhf;
     const auto quorum = get_quorum(llmqType, mnhfTx.signal.quorumHash);
     if (!quorum) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-missing-quorum");
@@ -170,25 +175,26 @@ static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_
     return true;
 }
 
-bool CheckMNHFTx(const node::BlockManager& blockman, const llmq::CQuorumManager& qman,
-                 const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state)
+bool CheckMNHFTx(const node::BlockManager& blockman, const llmq::CQuorumManager& qman, const CTransaction& tx,
+                 const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state, bool bls24_signing)
 {
     return CheckMNHFTxImpl(blockman, [&](Consensus::LLMQType llmq_type, const uint256& quorum_hash) {
         return qman.GetQuorum(llmq_type, quorum_hash);
     }, [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) {
         return qman.ScanQuorums(llmq_type, pindex, count);
-    }, tx, pindexPrev, recent_quorum_only, state);
+    }, tx, pindexPrev, recent_quorum_only, state, bls24_signing);
 }
 
 bool CheckMNHFTx(const node::BlockManager& blockman, const llmq::CQuorumManager& qman, const CChain& chain,
-                 const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state)
+                 const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only, TxValidationState& state,
+                 bool bls24_signing)
 {
     AssertLockHeld(::cs_main);
     return CheckMNHFTxImpl(blockman, [&](Consensus::LLMQType llmq_type, const uint256& quorum_hash) NO_THREAD_SAFETY_ANALYSIS {
         return qman.GetQuorum(llmq_type, quorum_hash, chain);
     }, [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) NO_THREAD_SAFETY_ANALYSIS {
         return qman.ScanQuorums(llmq_type, pindex, count, chain);
-    }, tx, pindexPrev, recent_quorum_only, state);
+    }, tx, pindexPrev, recent_quorum_only, state, bls24_signing);
 }
 
 std::optional<uint8_t> extractEHFSignal(const CTransaction& tx)

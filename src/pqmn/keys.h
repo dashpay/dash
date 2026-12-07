@@ -220,6 +220,23 @@ public:
 };
 [[nodiscard]] CAuth MakeAuth(const CSecretKey& key, const uint256& message);
 
+/** The sizes a CAuth of a key of this role has when it is serialized: the signature alone, and
+ *  the signature with the key in front of it. */
+[[nodiscard]] inline std::array<size_t, 2> AuthSerSizes(Role role)
+{
+    const size_t sig_size{*Assert(RoleSigSize(role))};
+    const size_t pubkey_size{*Assert(RolePubKeySize(role))};
+    const size_t sig{GetSizeOfCompactSize(sig_size) + sig_size};
+    const size_t pubkey{GetSizeOfCompactSize(pubkey_size) + pubkey_size};
+    return {GetSizeOfCompactSize(0) + sig, pubkey + sig};
+}
+/** The size of a signature of a key of this role where it is written with its length. */
+[[nodiscard]] inline std::array<size_t, 1> SigSerSizes(Role role)
+{
+    const size_t sig_size{*Assert(RoleSigSize(role))};
+    return {GetSizeOfCompactSize(sig_size) + sig_size};
+}
+
 /** Whether a stream that is being read has bytes left. Streams that cannot tell have none. */
 template <typename Stream>
 [[nodiscard]] bool HasTrailingBytes(Stream& s)

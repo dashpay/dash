@@ -94,12 +94,15 @@ src/test/block_reward_reallocation_tests.cpp
 src/test/blocksize_chain_tests.cpp
 src/test/blocksize_tests.cpp
 src/test/bls_*.cpp
+src/test/bls24_llmq_tests.cpp
+src/test/bls24_tests.cpp
 src/test/coinjoin_*.cpp
 src/test/dip0020opcodes_tests.cpp
 src/test/dip14_tests.cpp
 src/test/dynamic_activation*.cpp
 src/test/evo*.cpp
 src/test/fuzz/blocksize.cpp
+src/test/fuzz/bls24.cpp
 src/test/fuzz/dkg_message_framing.cpp
 src/test/fuzz/pqmn.cpp
 src/test/llmq*.cpp
@@ -131,7 +134,6 @@ src/wallet/platformtypes.h
 src/wallet/test/backup_tests.cpp
 src/wallet/test/platformkeys_tests.cpp
 src/hash_x11.h
-src/test/bls24_tests.cpp
 src/pqsig/*.cpp
 src/pqsig/*.h
 src/test/pq_*.cpp

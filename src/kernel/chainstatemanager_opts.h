@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 
 class CChainParams;
 class CDeterministicMNList;
@@ -59,6 +60,10 @@ struct ChainstateManagerOpts {
     Notifications& notifications;
     //! Number of script check worker threads. Zero means no parallel verification.
     int worker_threads_num{0};
+    //! Dash, regtest only (-bls24testfault): a fault of the record of the block that decided the
+    //! switch to BLS24-509, for tests: "write" (it cannot be written), "lost" (it is not found
+    //! when the node starts), "unreadable" (it is found and cannot be read).
+    std::string bls24_test_fault{};
 };
 
 } // namespace kernel

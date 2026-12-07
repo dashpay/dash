@@ -12,6 +12,7 @@ add_executable(bench_bitcoin
   bech32.cpp
   bip324_ecdh.cpp
   bls.cpp
+  bls_curves.cpp
   bls_dkg.cpp
   bls_pubkey_agg.cpp
   block_assemble.cpp

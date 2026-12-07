@@ -37,8 +37,12 @@ uint256 SignatureCacheKey(const CBLSPublicKey& key, const uint256& sigHash,
                           const std::vector<unsigned char>& vchSig)
 {
     HashWriter ss{};
-    const auto key_bytes = key.ToBytes();
-    ss.write(MakeByteSpan(key_bytes));
+    if (key.IsBls24()) {
+        ss << BLSEncoded(key, BLSScheme::Bls24);
+    } else {
+        const auto key_bytes = key.ToBytes();
+        ss.write(MakeByteSpan(key_bytes));
+    }
     ss << sigHash << vchSig;
     return ss.GetHash();
 }
@@ -197,7 +201,7 @@ bool CGovernanceVote::CheckSignature(const CBLSPublicKey& pubKey) const
     }
 
     CBLSSignature sig;
-    sig.SetBytes(vchSig);
+    sig.SetBytes(vchSig, pubKey.IsBls24() ? BLSScheme::Bls24 : BLSScheme::Basic);
     const bool valid{sig.VerifyInsecure(pubKey, sigHash)};
     if (!valid) {
         LogPrint(BCLog::GOBJECT, "CGovernanceVote::CheckSignature -- VerifyInsecure() failed\n");
@@ -207,7 +211,7 @@ bool CGovernanceVote::CheckSignature(const CBLSPublicKey& pubKey) const
     return valid;
 }
 
-bool CGovernanceVote::IsValid(const CDeterministicMNList& tip_mn_list, bool useVotingKey, CDeterministicMNManager* pq_keys) const
+bool CGovernanceVote::IsValid(const CDeterministicMNList& tip_mn_list, bool useVotingKey, OperatorKeyRules key_rules, CDeterministicMNManager* pq_keys) const
 {
     const auto max_time{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now() + 1h)};
     if (Time() > max_time) {
@@ -237,18 +241,23 @@ bool CGovernanceVote::IsValid(const CDeterministicMNList& tip_mn_list, bool useV
     // like: with a lattice key in the entry, the key it stands next to signs no vote alone
     const pqmn::CMnState& pq{dmn->pdmnState->pq};
     if (useVotingKey) {
-        if (pq.HasVotingKey()) return CheckLatticeSignature(*dmn, pqmn::Role::VOTING, pq_keys);
+        if (pq.HasVotingKey()) return CheckLatticeSignature(*dmn, pqmn::Role::VOTING, key_rules, pq_keys);
         return CheckSignature(dmn->pdmnState->keyIDVoting);
     } else {
-        if (pq.HasOperatorKey()) return CheckLatticeSignature(*dmn, pqmn::Role::OPERATOR, pq_keys);
-        return CheckSignature(dmn->pdmnState->pubKeyOperator.Get());
+        if (pq.HasOperatorKey()) return CheckLatticeSignature(*dmn, pqmn::Role::OPERATOR, key_rules, pq_keys);
+        const CBLSPublicKey* const operator_key{dmn->pdmnState->OperatorSigningKey(key_rules)};
+        return operator_key != nullptr && CheckSignature(*operator_key);
     }
 }
 
-bool CGovernanceVote::CheckLatticeSignature(const CDeterministicMN& dmn, pqmn::Role role, CDeterministicMNManager* pq_keys) const
+bool CGovernanceVote::CheckLatticeSignature(const CDeterministicMN& dmn, pqmn::Role role, OperatorKeyRules key_rules,
+                                            CDeterministicMNManager* pq_keys) const
 {
-    const bool with_bls{role == pqmn::Role::OPERATOR};
-    const size_t bls_size{with_bls ? BLS_SIG_SIZE : 0};
+    // The operator signs with its BLS key first: the one it is operated with (on BLS24-509 once it has one)
+    const CBLSPublicKey* const bls_key{role == pqmn::Role::OPERATOR ? dmn.pdmnState->OperatorSigningKey(key_rules)
+                                                                    : nullptr};
+    if (role == pqmn::Role::OPERATOR && bls_key == nullptr) return false;
+    const size_t bls_size{bls_key == nullptr ? 0 : bls_key->IsBls24() ? BLS24_SIG_SIZE : BLS_SIG_SIZE};
     const auto lattice_size{pqmn::RoleSigSize(role)};
     if (!lattice_size || vchSig.size() != bls_size + *lattice_size) return false;
 
@@ -256,7 +265,7 @@ bool CGovernanceVote::CheckLatticeSignature(const CDeterministicMN& dmn, pqmn::R
     const uint256 sigHash{GetSignatureHash()};
     HashWriter fingerprint_writer{};
     fingerprint_writer << static_cast<uint8_t>(role) << key_id << dmn.proTxHash << sigHash << vchSig;
-    if (with_bls) fingerprint_writer.write(MakeByteSpan(dmn.pdmnState->pubKeyOperator.Get().ToBytes()));
+    if (bls_key != nullptr) fingerprint_writer.write(MakeByteSpan(bls_key->ToByteVector()));
     const uint256 fingerprint{fingerprint_writer.GetHash()};
     if (const auto memoised{m_sig_memo.Lookup(fingerprint)}) {
         return *memoised;
@@ -271,10 +280,10 @@ bool CGovernanceVote::CheckLatticeSignature(const CDeterministicMN& dmn, pqmn::R
 
     const Span<const uint8_t> sig{vchSig};
     bool valid{true};
-    if (with_bls) {
+    if (bls_key != nullptr) {
         CBLSSignature bls_sig;
-        bls_sig.SetBytes(sig.first(BLS_SIG_SIZE));
-        valid = bls_sig.VerifyInsecure(dmn.pdmnState->pubKeyOperator.Get(), sigHash);
+        bls_sig.SetBytes(sig.first(bls_size), bls_key->IsBls24() ? BLSScheme::Bls24 : BLSScheme::Basic);
+        valid = bls_sig.IsValid() && bls_sig.VerifyInsecure(*bls_key, sigHash);
     }
     valid = valid && pqmn::Verify(role, *key,
                                   pqmn::VoteMessage(pqmn::ChainId(Params().GetConsensus()), role, dmn.proTxHash, sigHash),
@@ -295,12 +304,13 @@ bool CGovernanceVote::LacksLatticeKey(const CDeterministicMNList& tip_mn_list, C
            (pq.HasOperatorKey() && pq_keys->GetPqKey(pq.operatorKeyId) == nullptr);
 }
 
-bool CGovernanceVote::IsValidForUnknownParent(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager* pq_keys) const
+bool CGovernanceVote::IsValidForUnknownParent(const CDeterministicMNList& tip_mn_list, OperatorKeyRules key_rules,
+                                              CDeterministicMNManager* pq_keys) const
 {
-    if (nVoteSignal == VOTE_SIGNAL_FUNDING && IsValid(tip_mn_list, /*useVotingKey=*/true, pq_keys)) {
+    if (nVoteSignal == VOTE_SIGNAL_FUNDING && IsValid(tip_mn_list, /*useVotingKey=*/true, key_rules, pq_keys)) {
         return true;
     }
-    return IsValid(tip_mn_list, /*useVotingKey=*/false, pq_keys);
+    return IsValid(tip_mn_list, /*useVotingKey=*/false, key_rules, pq_keys);
 }
 
 

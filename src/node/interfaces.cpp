@@ -722,7 +722,7 @@ public:
         PlatformQuorumResult invalid{PlatformQuorumStatus::INVALID, {}};
         const auto type{static_cast<Consensus::LLMQType>(llmq_type)};
         const auto llmq_params{Params().GetLLMQ(type)};
-        if (type != Params().GetConsensus().llmqTypePlatform || !llmq_params.has_value()) {
+        if (!Params().GetConsensus().IsPlatformType(type) || !llmq_params.has_value()) {
             return invalid;
         }
         if (core_chain_locked_height > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {

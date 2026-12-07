@@ -253,10 +253,14 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
             // or under — is a protocol violation worth a full ban.
             const size_t expected_vvec_size{static_cast<size_t>(pQuorum->params.threshold)};
             std::vector<CBLSPublicKey> verificationVector;
-            if (!UnserializeVectorWithMaxSize(vRecv, verificationVector, expected_vvec_size) ||
-                verificationVector.size() != expected_vvec_size) {
+            if (ReadCompactSize(vRecv) != expected_vvec_size) {
                 m_peer_manager->PeerMisbehaving(pfrom.GetId(), 100, "invalid quorum verification vector size");
                 return;
+            }
+            // The coefficients are on the curve of the quorum's type
+            verificationVector.resize(expected_vvec_size);
+            for (CBLSPublicKey& coefficient : verificationVector) {
+                coefficient.Unserialize(vRecv, GetBLSScheme(pQuorum->qc->llmqType));
             }
 
             if (pQuorum->SetVerificationVector(verificationVector)) {
@@ -333,10 +337,15 @@ bool NetQuorum::ProcessContribQDATA(const CNode& pfrom, DataStream& vRecv,
 
     std::vector<CBLSIESEncryptedObject<CBLSSecretKey>> vecEncrypted;
     const size_t expected_contributions{static_cast<size_t>(std::ranges::count(quorum.qc->validMembers, true))};
-    if (!UnserializeVectorWithMaxSize(vRecv, vecEncrypted, expected_contributions) ||
-        vecEncrypted.size() != expected_contributions) {
+    if (ReadCompactSize(vRecv) != expected_contributions) {
         m_peer_manager->PeerMisbehaving(pfrom.GetId(), 100, "invalid encrypted contribution vector size");
         return false;
+    }
+    // The contributions were encrypted between keys of the curve of the quorum's type
+    vecEncrypted.resize(expected_contributions);
+    for (auto& encrypted : vecEncrypted) {
+        encrypted.curve = BLSCurveOf(GetBLSScheme(quorum.qc->llmqType));
+        vRecv >> encrypted;
     }
 
     std::vector<CBLSSecretKey> vecSecretKeys;
@@ -450,7 +459,7 @@ void NetQuorum::CheckQuorumConnections(const Consensus::LLMQParams& llmqParams,
     auto deletableQuorums = GetQuorumsToDelete(llmqParams, pindexNew);
 
     const bool watchOtherISQuorums = is_masternode &&
-        llmqParams.type == Params().GetConsensus().llmqTypeDIP0024InstantSend &&
+        Params().GetConsensus().IsInstantSendType(llmqParams.type) &&
         std::ranges::any_of(lastQuorums, [&proTxHash](const auto& old_quorum) { return old_quorum->IsMember(proTxHash); });
 
     for (const auto& quorum : lastQuorums) {
@@ -713,6 +722,21 @@ size_t NetQuorum::GetQuorumRecoveryStartOffset(const CQuorum& quorum,
     return nIndex % quorum.qc->validMembers.size();
 }
 
+int QuorumDataCleanupOffset(const std::vector<Consensus::LLMQParams>& llmqs)
+{
+    // The block is one of every 576: for a type whose DKGs do not repeat with that it says nothing
+    if (std::ranges::any_of(llmqs, [](const auto& params) { return 576 % params.dkgInterval != 0; })) return 58;
+    const auto clear_of_phases = [&](int offset) {
+        return std::ranges::all_of(llmqs, [&](const auto& params) {
+            return offset % params.dkgInterval >= params.dkgMiningWindowStart;
+        });
+    };
+    for (int offset{58}; offset < 576; ++offset) {
+        if (clear_of_phases(offset)) return offset;
+    }
+    return 58;
+}
+
 void NetQuorum::StartCleanupOldQuorumDataThread(gsl::not_null<const CBlockIndex*> pIndex) const
 {
     // Note: this function is CPU heavy and we don't want it to be running during DKGs.
@@ -722,7 +746,10 @@ void NetQuorum::StartCleanupOldQuorumDataThread(gsl::not_null<const CBlockIndex*
     // window and it's better to have more room so we pick next cycle.
     // dkgMiningWindowStart for small quorums is 10 i.e. a safe block to start
     // these calculations is at height 576 + 24 * 2 + 10 = 576 + 58.
-    if (pIndex->nHeight % 576 != 58) {
+    //
+    // Where the quorums on BLS24-509 are active that block is inside their DKGs (QuorumDataCleanupOffset).
+    const int offset{GetBls24State(m_chainman, pIndex).enabled ? QuorumDataCleanupOffset(Params().GetConsensus().llmqs) : 58};
+    if (pIndex->nHeight % 576 != offset) {
         return;
     }
 

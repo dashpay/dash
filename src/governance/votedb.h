@@ -5,6 +5,7 @@
 #ifndef BITCOIN_GOVERNANCE_VOTEDB_H
 #define BITCOIN_GOVERNANCE_VOTEDB_H
 
+#include <evo/types.h>
 #include <governance/vote.h>
 #include <serialize.h>
 #include <uint256.h>
@@ -78,8 +79,9 @@ public:
         for (const auto& vote : listVotes) fn(vote);
     }
 
-    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& outpointMasternode, bool fProposal,
-                                         CDeterministicMNManager* pq_keys = nullptr);
+    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, OperatorKeyRules key_rules,
+                                          const COutPoint& outpointMasternode, bool fProposal,
+                                          CDeterministicMNManager* pq_keys = nullptr);
 
     SERIALIZE_METHODS(CGovernanceObjectVoteFile, obj)
     {

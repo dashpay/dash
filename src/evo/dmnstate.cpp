@@ -7,6 +7,17 @@
 #include <addresstype.h>
 #include <streams.h>
 
+const CBLSPublicKey& Bls24OperatorKeyCache::Get(const std::vector<uint8_t>& bytes) const
+{
+    LOCK(m_mutex);
+    if (!m_decoded || m_decoded->first != bytes) {
+        CBLSPublicKey key;
+        key.SetBytes(bytes, BLSScheme::Bls24);
+        m_decoded = std::make_shared<const std::pair<std::vector<uint8_t>, CBLSPublicKey>>(bytes, std::move(key));
+    }
+    return m_decoded->second;
+}
+
 std::string CDeterministicMNState::ToString() const
 {
     CTxDestination dest;

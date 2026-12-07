@@ -45,6 +45,7 @@ from test_framework.messages import (
     msg_cfheaders,
     msg_cfilter,
     msg_clsig,
+    msg_clsigbls24,
     msg_cmpctblock,
     msg_filteradd,
     msg_filterclear,
@@ -156,6 +157,7 @@ MESSAGEMAP = {
     b"version": msg_version,
     # Dash Specific
     b"clsig": msg_clsig,
+    b"clsigbls24": msg_clsigbls24,
     b"dsa": None,
     b"dsc": None,
     b"dsf": None,
@@ -630,6 +632,7 @@ class P2PInterface(P2PConnection):
 
     def on_mnlistdiff(self, message): pass
     def on_clsig(self, message): pass
+    def on_clsigbls24(self, message): pass
     def on_islock(self, message): pass
     def on_isdlock(self, message): pass
 

@@ -28,20 +28,26 @@ public:
     CBLSSignature sig;
 
 public:
+    //! Every key and signature of a DKG message is on the curve of the quorum type it names
+    [[nodiscard]] BLSScheme Scheme() const { return GetBLSScheme(llmqType); }
+
     template <typename Stream>
     inline void SerializeWithoutSig(Stream& s) const
     {
         s << std23::to_underlying(llmqType);
         s << quorumHash;
         s << proTxHash;
-        s << *vvec;
+        WriteCompactSize(s, vvec->size());
+        for (const CBLSPublicKey& coefficient : *vvec) {
+            coefficient.Serialize(s, Scheme());
+        }
         s << *contributions;
     }
     template <typename Stream>
     inline void Serialize(Stream& s) const
     {
         SerializeWithoutSig(s);
-        s << sig;
+        sig.Serialize(s, Scheme());
     }
     template <typename Stream>
     inline void Unserialize(Stream& s)
@@ -53,10 +59,11 @@ public:
         s >> quorumHash;
         s >> proTxHash;
         for (uint64_t i = 0, size = ReadCompactSize(s); i < size; i++) {
-            s >> tmp1.emplace_back();
+            tmp1.emplace_back().Unserialize(s, Scheme());
         }
+        tmp2.curve = BLSCurveOf(Scheme());
         s >> tmp2;
-        s >> sig;
+        sig.Unserialize(s, Scheme());
 
         vvec = std::make_shared<std::vector<CBLSPublicKey>>(std::move(tmp1));
         contributions = std::make_shared<CBLSIESMultiRecipientObjects<CBLSSecretKey>>(std::move(tmp2));
@@ -66,7 +73,7 @@ public:
     {
         HashWriter hw{};
         SerializeWithoutSig(hw);
-        hw << CBLSSignature();
+        CBLSSignature().Serialize(hw, Scheme());
         return hw.GetHash();
     }
 };
@@ -93,9 +100,10 @@ public:
                 obj.quorumHash,
                 obj.proTxHash,
                 DYNBITSET(obj.badMembers),
-                DYNBITSET(obj.complainForMembers),
-                obj.sig
+                DYNBITSET(obj.complainForMembers)
                 );
+        // In a statement of its own: the scheme is that of the type read above
+        READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), GetBLSScheme(obj.llmqType)));
     }
 
     [[nodiscard]] uint256 GetSignHash() const
@@ -115,18 +123,36 @@ public:
     struct Contribution {
         uint32_t index{0};
         CBLSSecretKey key;
-        SERIALIZE_METHODS(Contribution, obj)
-        {
-            READWRITE(obj.index, obj.key);
-        }
     };
     std::vector<Contribution> contributions;
     CBLSSignature sig;
 
 public:
-    SERIALIZE_METHODS(CDKGJustification, obj)
+    template <typename Stream>
+    inline void Serialize(Stream& s) const
     {
-        READWRITE(obj.llmqType, obj.quorumHash, obj.proTxHash, obj.contributions, obj.sig);
+        const BLSScheme scheme{GetBLSScheme(llmqType)};
+        s << llmqType << quorumHash << proTxHash;
+        WriteCompactSize(s, contributions.size());
+        for (const Contribution& contribution : contributions) {
+            s << contribution.index;
+            contribution.key.Serialize(s, BLSCurveOf(scheme));
+        }
+        sig.Serialize(s, scheme);
+    }
+    template <typename Stream>
+    inline void Unserialize(Stream& s)
+    {
+        s >> llmqType >> quorumHash >> proTxHash;
+        const BLSScheme scheme{GetBLSScheme(llmqType)};
+        contributions.clear();
+        // Every entry is read from the stream, so that a count beyond what follows fails the read
+        for (uint64_t i = 0, size = ReadCompactSize(s); i < size; i++) {
+            Contribution& contribution{contributions.emplace_back()};
+            s >> contribution.index;
+            contribution.key.Unserialize(s, BLSCurveOf(scheme));
+        }
+        sig.Unserialize(s, scheme);
     }
 
     [[nodiscard]] uint256 GetSignHash() const
@@ -172,17 +198,20 @@ public:
                 obj.llmqType,
                 obj.quorumHash,
                 obj.proTxHash,
-                DYNBITSET(obj.validMembers),
-                obj.quorumPublicKey,
+                DYNBITSET(obj.validMembers)
+                );
+        // In a statement of its own: the scheme is that of the type read above
+        READWRITE(
+                BLSEncoded(const_cast<CBLSPublicKey&>(obj.quorumPublicKey), GetBLSScheme(obj.llmqType)),
                 obj.quorumVvecHash,
-                obj.quorumSig,
-                obj.sig
+                BLSEncoded(const_cast<CBLSSignature&>(obj.quorumSig), GetBLSScheme(obj.llmqType)),
+                BLSEncoded(const_cast<CBLSSignature&>(obj.sig), GetBLSScheme(obj.llmqType))
                 );
     }
 
     [[nodiscard]] uint256 GetSignHash() const
     {
-        return BuildCommitmentHash(llmqType, quorumHash, validMembers, quorumPublicKey, quorumVvecHash, BLSScheme::Basic);
+        return BuildCommitmentHash(llmqType, quorumHash, validMembers, quorumPublicKey, quorumVvecHash, GetBLSScheme(llmqType));
     }
 };
 } // namespace llmq

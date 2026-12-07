@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <addresstype.h>
+#include <bls/bls24_enabled.h>
 #include <chainparams.h>
 #include <consensus/blocksize.h>
 #include <consensus/merkle.h>
@@ -453,10 +454,18 @@ BOOST_AUTO_TEST_CASE(payload_version5)
     BOOST_CHECK_EQUAL(check(version4, true), "bad-cbtx-version");
     BOOST_CHECK_EQUAL(check(*cbtx, false), "bad-cbtx-version");
     BOOST_CHECK_EQUAL(check(*cbtx, true), "");
-    // A version above 5 is unknown
-    const auto version6{decode(payload(6, 0))};
+    // Version 6 is the fields of version 5 and then those of the quorums on BLS24-509 (scheme, proof
+    // length, switch height), and only with pqai2; a version above 6 is unknown
+    BOOST_REQUIRE(bls24::Enabled());
+    BOOST_CHECK(!decode(payload(6, 0)).has_value());
+    const auto version6{decode(payload(6, 1 + 1 + 4))};
     BOOST_REQUIRE(version6.has_value());
+    BOOST_CHECK(version6->HasBlockSizeState());
+    BOOST_CHECK_EQUAL(version6->blockSizeCounted, 0x21222324U);
     BOOST_CHECK_EQUAL(check(*version6, true), "bad-cbtx-version");
+    const auto version7{decode(payload(7, 1 + 1 + 4))};
+    BOOST_REQUIRE(version7.has_value());
+    BOOST_CHECK_EQUAL(check(*version7, true), "bad-cbtx-version");
 }
 
 BOOST_AUTO_TEST_CASE(ceiling)

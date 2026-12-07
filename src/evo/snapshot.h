@@ -494,9 +494,7 @@ MinedQuorumCommitment ReadMinedQuorumCommitment(Stream& s)
     MinedQuorumCommitment entry;
     auto& commitment{entry.commitment};
     s >> entry.quorum_base_block_hash >> entry.work_block_hash >> commitment.nVersion >> commitment.llmqType >> commitment.quorumHash;
-    const bool indexed{commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_INDEXED_QUORUM_VERSION ||
-                       commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION};
-    if (indexed) s >> commitment.quorumIndex;
+    if (commitment.IsIndexed()) s >> commitment.quorumIndex;
     // The consensus/P2P serializer remains unchanged; this snapshot-local path
     // bounds both claimed bitset sizes before allocation. The effective quorum
     // size is runtime-configurable, so only internal consistency is enforced

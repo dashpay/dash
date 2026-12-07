@@ -181,13 +181,14 @@ bool CDKGSessionManager::GetVerifiedContributions(Consensus::LLMQType llmqType, 
                 CBLSPublicKey pubkey;
                 std::vector<CBLSPublicKey> qv;
                 for ([[maybe_unused]] size_t _ : util::irange(vvec_size)) {
-                    s >> pubkey;
+                    pubkey.Unserialize(s, GetBLSScheme(llmqType));
                     qv.emplace_back(pubkey);
                 }
                 auto vvecPtr = std::make_shared<std::vector<CBLSPublicKey>>(std::move(qv));
 
                 CBLSSecretKey skContribution;
-                db->Read(std::make_tuple(DB_SKCONTRIB, llmqType, pQuorumBaseBlockIndex->GetBlockHash(), proTxHash), skContribution);
+                BLSKeyOnCurve contribution{skContribution, BLSCurveOf(GetBLSScheme(llmqType))};
+                db->Read(std::make_tuple(DB_SKCONTRIB, llmqType, pQuorumBaseBlockIndex->GetBlockHash(), proTxHash), contribution);
 
                 it = contributionsCache.emplace(cacheKey, ContributionsCacheEntry{SteadyClock::now(), vvecPtr, skContribution}).first;
             }
@@ -223,6 +224,7 @@ bool CDKGSessionManager::GetEncryptedContributions(Consensus::LLMQType llmqType,
     for (const auto i : util::irange(members.size())) {
         if (validMembers[i]) {
             CBLSIESMultiRecipientObjects<CBLSSecretKey> encryptedContributions;
+            encryptedContributions.curve = BLSCurveOf(GetBLSScheme(llmqType));
             if (!db->Read(std::make_tuple(DB_ENC_CONTRIB, llmqType, pQuorumBaseBlockIndex->GetBlockHash(), members[i]->proTxHash), encryptedContributions)) {
                 LogPrint(BCLog::LLMQ, "CDKGSessionManager::%s -- can't read from db, nProTxHash=%s\n", __func__, nProTxHash.ToString());
                 return false;

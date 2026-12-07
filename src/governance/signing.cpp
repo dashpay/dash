@@ -166,7 +166,7 @@ std::optional<const CGovernanceObject> GovernanceSigner::CreateGovernanceTrigger
     gov_sb.SetMasternodeOutpoint(m_mn_activeman.GetOutPoint());
     {
         const uint256 sig_hash{gov_sb.GetSignatureHash()};
-        std::vector<uint8_t> sig{m_mn_activeman.SignBasic(sig_hash)};
+        std::vector<uint8_t> sig{m_mn_activeman.SignBasic(sig_hash, m_chainman.OperatorKeyRulesAtTip())};
         const auto lattice_sig{m_mn_activeman.SignPq(
             pqmn::GovernanceObjectMessage(pqmn::ChainId(Params().GetConsensus()), m_mn_activeman.GetProTxHash(), sig_hash))};
         sig.insert(sig.end(), lattice_sig.begin(), lattice_sig.end());
@@ -304,7 +304,7 @@ bool GovernanceSigner::VoteFundingTrigger(const uint256& nHash, const vote_outco
     vote.SetTime(NodeClock::now());
     {
         const uint256 sig_hash{vote.GetSignatureHash()};
-        std::vector<uint8_t> sig{m_mn_activeman.SignBasic(sig_hash)};
+        std::vector<uint8_t> sig{m_mn_activeman.SignBasic(sig_hash, m_chainman.OperatorKeyRulesAtTip())};
         const auto lattice_sig{m_mn_activeman.SignPq(pqmn::VoteMessage(pqmn::ChainId(Params().GetConsensus()), pqmn::Role::OPERATOR,
                                                                        m_mn_activeman.GetProTxHash(), sig_hash))};
         sig.insert(sig.end(), lattice_sig.begin(), lattice_sig.end());
@@ -336,6 +336,8 @@ void GovernanceSigner::UpdatedBlockTip(const CBlockIndex* pindex)
     if (votedFundingYesTrigger.has_value() && pindex->nHeight >= votedFundingYesTrigger->superblock_height) {
         ResetVotedFundingTrigger();
     }
+    // A masternode without a key that signs for its operator makes no trigger and casts no vote: none would be taken
+    if (!m_mn_activeman.SignsForOperator(m_chainman.OperatorKeyRulesAtTip())) return;
     const auto sb_opt = CreateSuperblockCandidate(pindex->nHeight);
     const auto trigger_opt = CreateGovernanceTrigger(sb_opt);
     VoteGovernanceTriggers(trigger_opt, sb_opt ? std::make_optional(sb_opt->GetBlockHeight()) : std::nullopt,

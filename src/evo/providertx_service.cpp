@@ -122,6 +122,8 @@ bool IPv4OptionalActive(node::NodeContext& node)
 
 struct ChainSnapshot {
     uint16_t provider_tx_version{0};
+    //! Which of an operator's keys signs in the next block
+    OperatorKeyRules key_rules;
     CDeterministicMNCPtr dmn;
     std::optional<Coin> collateral_coin;
 };
@@ -135,6 +137,7 @@ ChainSnapshot SnapshotChain(node::NodeContext& node, std::optional<uint256> pro_
 
     ChainSnapshot snapshot;
     snapshot.provider_tx_version = DeploymentToProtxVersion(chainman.ActiveChain().Tip(), chainman, basic_override);
+    snapshot.key_rules = chainman.OperatorKeyRulesAtTip();
     if (pro_tx_hash) snapshot.dmn = chainman.ActiveEvo().dmnman->GetListAtChainTip().GetMN(*pro_tx_hash);
     if (collateral_outpoint) {
         Coin coin;
@@ -362,7 +365,34 @@ template <typename Payload>
 void SignPayload(const CMutableTransaction& tx, Payload& payload, const CBLSSecretKey& key)
 {
     UpdateInputsHash(tx, payload);
-    payload.sig = key.Sign(::SerializeSigHash(payload));
+    if constexpr (requires { payload.SetOperatorSig(CBLSSignature{}); }) {
+        payload.SetOperatorSig(key.Sign(::SerializeSigHash(payload)));
+    } else {
+        payload.sig = key.Sign(::SerializeSigHash(payload));
+    }
+}
+
+//! A masternode with an operator key on BLS24-509 is operated with it once pqai2 is active: the fee is for a payload
+//! with a signature of that size.
+std::optional<ProviderTxError> CheckOperatorKey(const CBLSSecretKey& key, const CDeterministicMNState& mn_state,
+                                                OperatorKeyRules key_rules)
+{
+    const CBLSPublicKey* const signing_key{mn_state.OperatorSigningKey(key_rules)};
+    if (signing_key == nullptr) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     "the masternode has no operator key on BLS24-509, and the quorums on that curve sign: it has no "
+                     "operator signature");
+    }
+    if (signing_key->IsBls24()) {
+        if (!key.IsBls24() || key.GetPublicKey() != *signing_key) {
+            return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                         "the masternode has an operator key on BLS24-509: operatorKey must be its secret key");
+        }
+    } else if (key.IsBls24() || key.GetPublicKey() != mn_state.pubKeyOperator.Get()) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     "the operator key does not belong to the registered public key");
+    }
+    return std::nullopt;
 }
 
 //! A lattice signature of the right size for `role`, to be replaced once the transaction is
@@ -1076,12 +1106,10 @@ ProviderTxResult<ProviderTxSubmission> UpdateService(node::NodeContext& node, Wa
                      strprintf("masternode with proTxHash %s is not a %s", request.pro_tx_hash.ToString(),
                                GetMnType(request.type).description));
     }
-    if (request.operator_key.GetPublicKey() != dmn->pdmnState->pubKeyOperator.Get()) {
-        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
-                     "the operator key does not belong to the registered public key");
-    }
+    if (auto error{CheckOperatorKey(request.operator_key, *dmn->pdmnState, chain_snapshot.key_rules)}) return *error;
 
     CProUpServTx payload;
+    payload.fSigBls24 = request.operator_key.IsBls24();
     payload.proTxHash = request.pro_tx_hash;
     payload.nType = request.type;
     payload.nVersion = chain_snapshot.provider_tx_version;
@@ -1241,12 +1269,10 @@ ProviderTxResult<ProviderTxSubmission> Revoke(node::NodeContext& node, Wallet& w
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                      strprintf("masternode %s not found", request.pro_tx_hash.ToString()));
     }
-    if (request.operator_key.GetPublicKey() != dmn->pdmnState->pubKeyOperator.Get()) {
-        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
-                     "the operator key does not belong to the registered public key");
-    }
+    if (auto error{CheckOperatorKey(request.operator_key, *dmn->pdmnState, chain_snapshot.key_rules)}) return *error;
 
     CProUpRevTx payload;
+    payload.fSigBls24 = request.operator_key.IsBls24();
     payload.proTxHash = request.pro_tx_hash;
     payload.nVersion = chain_snapshot.provider_tx_version;
     payload.nReason = request.reason;

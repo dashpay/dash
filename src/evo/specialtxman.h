@@ -75,6 +75,10 @@ struct SpecialTxRules {
     bool pq_mn_payouts{false};
     //! ECDSA is retired: a provider transaction authorised by an ECDSA signature alone is invalid
     bool ecdsa_retired{false};
+    //! The pqai2 deployment is active: a masternode with an operator key on BLS24-509 is operated with it
+    bool bls24{false};
+    //! The quorums on BLS24-509 sign: BLS12-381 is no longer relied on
+    bool bls24_signing{false};
     //! DEPLOYMENT_PQAI: lattice masternode keys and the collateral lock
     bool pqmn{false};
     //! A registration must carry the masternode's lattice keys
@@ -131,6 +135,8 @@ private:
     const llmq::CQuorumManager& m_qman;
 
 public:
+    [[nodiscard]] const ChainstateManager& Chainman() const { return m_chainman; }
+
     explicit CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,
                                  llmq::CQuorumBlockProcessor& qblockman, llmq::CQuorumSnapshotManager& qsnapman,
                                  const ChainstateManager& chainman, const node::BlockManager& blockman,
@@ -210,6 +216,60 @@ public:
                                            const SpecialTxRules& rules, bool fJustCheck,
                                            BlockValidationState& state) const
         EXCLUSIVE_LOCKS_REQUIRED(!m_block_size_commitments_mutex);
+    //! Where the chain stands with the switch to the quorums on BLS24-509, as the block after
+    //! pindexPrev sees it. The deployment has to be active for that block.
+    struct Bls24SwitchStatus {
+        //! The height the chain has decided, 0 if it has not
+        int switch_height{0};
+        //! The first height at or above that of the block after pindexPrev that may decide
+        int next_decision_height{0};
+        //! Valid masternodes, those of them with a key on BLS24-509, and how many the switch asks for
+        size_t valid{0};
+        size_t registered{0};
+        size_t required{0};
+        //! The same among the evo masternodes, counted when Platform passes to a quorum on BLS24-509
+        size_t valid_evo{0};
+        size_t registered_evo{0};
+        size_t required_evo{0};
+        struct Quorums {
+            Consensus::LLMQType type;
+            size_t mined;
+            size_t needed;
+            //! The members of those quorums, and those of them that their commitments name as valid
+            size_t seats{0};
+            size_t valid_seats{0};
+        };
+        //! For each type on BLS24-509 that takes over a role: the quorums it has and the number it signs with
+        std::vector<Quorums> quorums;
+        //! The seats of all of them and the valid among them; and of the quorums that Platform passes to
+        size_t seats{0};
+        size_t valid_seats{0};
+        size_t seats_evo{0};
+        size_t valid_seats_evo{0};
+        /** The masternodes that take part, of those that registered a key: as many of them as there are valid
+         *  seats among the seats of the quorums in use. A masternode that registers a key and takes part in no
+         *  DKG is a member that its quorums' commitments leave out, and it counts for the switch as one that
+         *  registered nothing does. So a key by itself moves the decision only until the masternode is drawn. */
+        [[nodiscard]] static size_t TakingPart(size_t registered, size_t seats, size_t valid_seats)
+        {
+            return seats == 0 ? registered : registered * valid_seats / seats;
+        }
+        //! False while Platform is to pass to a quorum on BLS24-509 and v24 is not active: an
+        //! asset unlock signed on that curve is a payload of v24, so the switch would stop
+        //! every withdrawal
+        bool withdrawals_ready{true};
+        [[nodiscard]] bool Ready() const
+        {
+            return withdrawals_ready && TakingPart(registered, seats, valid_seats) >= required &&
+                   TakingPart(registered_evo, seats_evo, valid_seats_evo) >= required_evo &&
+                   std::ranges::all_of(quorums, [](const auto& q) { return q.mined >= q.needed; });
+        }
+    };
+    Bls24SwitchStatus GetBls24SwitchStatus(gsl::not_null<const CBlockIndex*> pindexPrev) const;
+    /** The switch height the coinbase of the block after pindexPrev has to name: the height its
+     *  parent names if it names one, else the height the block decides if it is at a decision
+     *  height and its parent meets the conditions of the switch, else 0. */
+    int ExpectedBls24SwitchHeight(gsl::not_null<const CBlockIndex*> pindexPrev) const;
 
     const Consensus::Params& ConsensusParams() const { return m_consensus_params; }
     CDeterministicMNManager& DeterministicMNManager() { return m_dmnman; }
@@ -344,7 +404,7 @@ bool CheckProUpShareTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*>
                        TxValidationState& state, bool check_sigs);
 bool CheckProUpSharedRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
                            CDeterministicMNManager& dmnman, const Consensus::Params& consensus_params,
-                           bool is_v24_active, TxValidationState& state, bool check_sigs);
+                           bool is_v24_active, TxValidationState& state, bool check_sigs, bool bls24_signing = false);
 /** Full ProDisTx validation against a given masternode list and spend height. The masternode must
  *  already be in the list at the previous block: registering and dissolving a shared masternode in
  *  the same block is deliberately invalid, which lets block validation reuse the mempool path. */

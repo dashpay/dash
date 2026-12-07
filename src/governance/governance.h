@@ -7,6 +7,7 @@
 
 #include <cachemap.h>
 #include <cachemultimap.h>
+#include <evo/types.h>
 #include <governance/vote.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <primitives/transaction.h>
@@ -398,6 +399,11 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_store, !cs_relay);
 
     CDeterministicMNManager& GetMNManager();
+    //! Whether the deployment of BLS24-509 is active for the next block: until then a signature of that
+    //! curve's size is the malformed one it is without the curve
+    [[nodiscard]] bool IsBls24Active() const;
+    //! Which of an operator's keys signs in the next block (CDeterministicMNState::OperatorSigningKey)
+    [[nodiscard]] OperatorKeyRules OperatorKeyRulesAtTip() const;
     /** Process a governance vote. Returns true on success.
      *  If the vote is for an unknown object (orphan), hashToRequest is set to the object hash. */
     bool ProcessVote(const CGovernanceVote& vote, CGovernanceException& exception, uint256& hashToRequest)

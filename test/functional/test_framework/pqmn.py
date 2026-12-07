@@ -429,7 +429,7 @@ def block_with(node, *raw_txs, time_offset=0, parent=None):
             block.vtx.append(tx)
     block.vtx.extend(tx_from_hex(raw_tx) for raw_tx in raw_txs)
     cbtx = from_hex(CCbTx(), bt["coinbase_payload"])
-    if cbtx.nVersion >= 5:
+    if cbtx.carries_block_size_state:
         cbtx.blockSizeCounted = sum(len(tx.serialize()) for tx in block.vtx[1:])
         coinbase.vExtraPayload = cbtx.serialize()
         coinbase.rehash()

@@ -64,6 +64,8 @@ protected:
     virtual int SignalHeight(const CBlockIndex* pindexPrev, const Consensus::Params& params) const = 0;
     virtual int64_t EndTime(const Consensus::Params& params) const =0;
     virtual int MinActivationHeight(const Consensus::Params& params) const { return 0; }
+    //! A height from which the deployment is active whatever the blocks signal, or -1
+    virtual int FixedActivationHeight(const Consensus::Params& params) const { return -1; }
     virtual int Period(const Consensus::Params& params) const =0;
     virtual int Threshold(const Consensus::Params& params, int nAttempt) const =0;
 

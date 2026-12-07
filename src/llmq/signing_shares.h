@@ -84,7 +84,9 @@ public:
 
     SERIALIZE_METHODS(CSigShare, obj)
     {
-        READWRITE(obj.llmqType, obj.quorumHash, obj.quorumMember, obj.id, obj.msgHash, obj.sigShare);
+        READWRITE(obj.llmqType, obj.quorumHash, obj.quorumMember, obj.id, obj.msgHash);
+        // In a statement of its own: the scheme is that of the type read above
+        READWRITE(BLSEncoded(const_cast<CBLSLazySignature&>(obj.sigShare), GetBLSScheme(obj.llmqType)));
         SER_READ(obj, obj.UpdateKey());
     }
 };
@@ -153,17 +155,43 @@ public:
     [[nodiscard]] std::string ToString() const;
 };
 
-// sent through the message QBSIGSHARES as a vector of multiple batches
+// sent through the message QBSIGSHARES as a vector of multiple batches, or through QBSIGSHARESBLS24
+// when the shares are of a quorum on BLS24-509
 class CBatchedSigShares
 {
 public:
     uint32_t sessionId{UNINITIALIZED_SESSION_ID};
     std::vector<std::pair<uint16_t, CBLSLazySignature>> sigShares;
+    //! The scheme of the shares. A batch names a session, not a quorum type, so that the scheme is
+    //! not in the batch: the message it travels in says which it is, and the reader sets it first.
+    BLSScheme scheme{BLSScheme::Basic};
 
 public:
-    SERIALIZE_METHODS(CBatchedSigShares, obj)
+    template <typename Stream>
+    void Serialize(Stream& s) const
     {
-        READWRITE(VARINT(obj.sessionId), LIMITED_VECTOR(obj.sigShares, MAX_MSGS_TOTAL_BATCHED_SIGS));
+        s << VARINT(sessionId);
+        WriteCompactSize(s, sigShares.size());
+        for (const auto& [member, share] : sigShares) {
+            s << member;
+            share.Serialize(s, scheme);
+        }
+    }
+    template <typename Stream>
+    void Unserialize(Stream& s)
+    {
+        s >> VARINT(sessionId);
+        const uint64_t count{ReadCompactSize(s)};
+        if (count > MAX_MSGS_TOTAL_BATCHED_SIGS) {
+            throw std::ios_base::failure("too many batched sig shares");
+        }
+        sigShares.clear();
+        sigShares.reserve(count);
+        for (uint64_t i{0}; i < count; i++) {
+            auto& [member, share] = sigShares.emplace_back();
+            s >> member;
+            share.Unserialize(s, scheme);
+        }
     }
 
     [[nodiscard]] std::string ToInvString() const;

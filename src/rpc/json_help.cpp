@@ -145,6 +145,7 @@ RPCResult CAssetUnlockPayload::GetJsonHelp(const std::string& key, bool optional
         {RPCResult::Type::NUM, "requestedHeight", "Payment chain block height known by Platform when signing the withdrawal"},
         GetRpcResult("quorumHash"),
         GetRpcResult("quorumSig"),
+        {RPCResult::Type::NUM, "scheme", /*optional=*/true, "From version 3: what signed the withdrawal, 1 for a quorum on BLS24-509 (quorumSig is then 64 bytes long)"},
     }};
 }
 
@@ -157,7 +158,10 @@ RPCResult CCbTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("merkleRootMNList"),
         GetRpcResult("merkleRootQuorums", /*optional=*/true),
         {RPCResult::Type::NUM, "bestCLHeightDiff", /*optional=*/true, "Blocks between the current block and the last known block with a ChainLock"},
-        {RPCResult::Type::STR_HEX, "bestCLSignature", /*optional=*/true, "Best ChainLock signature known by the miner"},
+        {RPCResult::Type::STR_HEX, "bestCLSignature", /*optional=*/true, "Best ChainLock signature known by the miner, if it is one of BLS12-381. Zeros when the best ChainLock is of another scheme, which bestCLProof then holds"},
+        {RPCResult::Type::NUM, "bestCLScheme", /*optional=*/true, "The scheme of the best ChainLock: 0 for BLS12-381 (bestCLSignature), 1 for BLS24-509 (bestCLProof)"},
+        {RPCResult::Type::STR_HEX, "bestCLProof", /*optional=*/true, "The best ChainLock's signature when it is of a scheme other than BLS12-381, empty otherwise"},
+        {RPCResult::Type::NUM, "bls24SwitchHeight", /*optional=*/true, "The height from which the quorums on BLS24-509 sign, 0 while the chain has not decided it"},
         {RPCResult::Type::NUM, "creditPoolBalance", /*optional=*/true, "Balance in the Platform credit pool"},
         {RPCResult::Type::STR_HEX, "merkleRootAssetUnlocks", /*optional=*/true, "Merkle root of the instance hashes of the block's version 2 asset unlock transactions"},
         {RPCResult::Type::NUM, "blockSizeControl", /*optional=*/true, "Control state of the adaptive block size limit the block is mined under, in 1/256 byte"},
@@ -181,7 +185,8 @@ static RPCResult PqStateHelp()
                 {RPCResult::Type::NUM, "operatorKeyHeight", /*optional=*/true,
                  "The height of the block that set the operator key"},
                 {RPCResult::Type::STR_HEX, "pubKeyOperatorBls24", /*optional=*/true,
-                 "The operator's key on BLS24-509 (registered only: nothing signs with it yet)"},
+                 "The operator's key on BLS24-509: on a network with that curve, the key the masternode is operated "
+                 "with and acts with in its quorums"},
                 {RPCResult::Type::NUM, "classicalAuthHeight",
                  "The height of the last block in which the owner key or an operator key of the masternode was "
                  "set or removed without a lattice key of the masternode signing for it (-1: never)"},
@@ -486,7 +491,7 @@ RPCResult MNHFTx::GetJsonHelp(const std::string& key, bool optional)
     {
         {RPCResult::Type::NUM, "versionBit", "Version bit associated with the hard fork"},
         GetRpcResult("quorumHash"),
-        {RPCResult::Type::STR_HEX, "sig", "BLS signature by a quorum public key"},
+        {RPCResult::Type::STR_HEX, "sig", "BLS signature by a quorum public key: 96 bytes of BLS12-381 in a signal of version 1, 64 bytes of BLS24-509 in one of version 2"},
     }};
 }
 

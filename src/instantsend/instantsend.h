@@ -16,6 +16,7 @@
 #include <unordered_lru_cache.h>
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -38,6 +39,11 @@ struct PendingISLockFromPeer {
     InstantSendLockPtr islock;
     //! Verified and announced while it waited for its transaction, so peers may still request it
     bool verified{false};
+    //! Of BLS24-509, from a peer that proved no key of a valid masternode: few of one such peer are verified together
+    bool limited{false};
+    //! The valid masternode whose key the peer proved, if it proved one. What is counted for the source of a lock
+    //! of BLS24-509, and held against it, is counted for the masternode on whatever connection it comes back.
+    uint256 masternode{};
 };
 
 struct PendingISLockEntry : PendingISLockFromPeer {
@@ -65,12 +71,31 @@ private:
     // never triggers legitimately, but it bounds memory if a peer floods locks faster than
     // they can be processed.
     static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS{1024};
+    //! Locks are verified in batches of up to 32, and a batch that fails is verified again by peer and against
+    //! the quorums of the cycle before. On BLS24-509 a lock in a batch costs 54 M instructions against 12 M on
+    //! BLS12-381, so a batch takes two unverified locks of a peer that proved no masternode key and leaves its
+    //! others for the next: what 32 that fail cost on BLS12-381. A valid masternode has eight, one group of the
+    //! batch verifier.
+    static constexpr size_t MAX_BLS24_LOCKS_OF_OUTSIDER_IN_BATCH{2};
+    static constexpr size_t MAX_BLS24_LOCKS_OF_MASTERNODE_IN_BATCH{8};
+    //! Unverified locks of BLS24-509 that one source has in the queue: a sixteenth of it, so that no source fills
+    //! it. A lock that finds no room is not taken, and is asked for again from another peer.
+    static constexpr size_t MAX_PENDING_BLS24_LOCKS_OF_SOURCE{MAX_PENDING_INSTANTSEND_LOCKS / 16};
+    //! How long nothing of BLS24-509 is taken from a source whose lock was refused on its own signature
+    static constexpr int64_t BLS24_DISCREDIT_SECONDS{60};
+    //! The source of a lock: the masternode, or the connection of a peer that proved none
+    using Source = std::pair<uint256, NodeId>;
+    static Source SourceOf(const instantsend::PendingISLockFromPeer& pending)
+    {
+        return pending.masternode.IsNull() ? Source{uint256{}, pending.node_id} : Source{pending.masternode, -1};
+    }
 
     mutable Mutex cs_pendingLocks;
     // Incoming and not verified yet
     Uint256HashMap<instantsend::PendingISLockFromPeer> pendingInstantSendLocks GUARDED_BY(cs_pendingLocks);
     // Tried to verify but there is no tx yet
     Uint256HashMap<instantsend::PendingISLockFromPeer> pendingNoTxInstantSendLocks GUARDED_BY(cs_pendingLocks);
+    std::map<Source, int64_t> m_discredited_until GUARDED_BY(cs_pendingLocks);
     // Regtest-only: when false, FetchPendingLocks() hands out nothing so tests can queue a deterministic batch
     bool m_fetch_pending_active GUARDED_BY(cs_pendingLocks){true};
 
@@ -156,7 +181,16 @@ public:
     /* Helpers for communications between CInstantSendManager & NetInstantSend */
     // This helper returns up to 32 pending locks and remove them from queue of pending
     [[nodiscard]] instantsend::PendingState FetchPendingLocks() EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
-    void EnqueueInstantSendLock(NodeId from, const uint256& hash, std::shared_ptr<instantsend::InstantSendLock> islock)
+    //! `limited`, `masternode`: see PendingISLockFromPeer. False if the queue is full, or the source's share of
+    //! it: the lock is not known then, and is taken from whoever announces it next.
+    bool EnqueueInstantSendLock(NodeId from, const uint256& hash, std::shared_ptr<instantsend::InstantSendLock> islock,
+                                bool limited = false, const uint256& masternode = {})
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    //! A lock of BLS24-509 of this source was verified against the quorum of its own cycle and refused: no honest
+    //! peer relays such a lock. For BLS24_DISCREDIT_SECONDS nothing of the curve is taken from the source, and what
+    //! it has waiting, unverified, is dropped.
+    void DiscreditSource(const instantsend::PendingISLockFromPeer& of) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    [[nodiscard]] bool IsDiscredited(NodeId from, const uint256& masternode) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     void SetFetchPendingActive(bool active) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     /** The tracked transactions that are neither locked nor mined */

@@ -166,7 +166,7 @@ private:
     [[nodiscard]] bool TrySignInputLocks(const CTransaction& tx, bool allowResigning, Consensus::LLMQType llmqType,
                                          const Consensus::Params& params)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_input_requests);
-    void TrySignInstantSendLock(const CTransaction& tx)
+    void TrySignInstantSendLock(const CTransaction& tx, Consensus::LLMQType llmqType)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating);
 };
 } // namespace instantsend

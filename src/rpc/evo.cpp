@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <bls/bls.h>
+#include <bls24/bls24.h>
 #include <chainparams.h>
 #include <common/args.h>
 #include <consensus/validation.h>
@@ -22,11 +23,13 @@
 #include <masternode/meta.h>
 #include <node/context.h>
 #include <node/transaction.h>
+#include <random.h>
 #include <pqmn/deployment.h>
 #include <pqmn/keys.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
+#include <support/cleanse.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 #include <util/translation.h>
@@ -35,6 +38,7 @@
 #include <walletinitinterface.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <optional>
 #include <set>
@@ -343,6 +347,143 @@ static CBLSSecretKey ParseBLSSecretKey(const std::string& hexKey, const std::str
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be a valid BLS secret key", paramName));
     }
     return secKey;
+}
+
+static CBLSSecretKey ParseBls24SecretKey(const std::string& hexKey, const std::string& paramName)
+{
+    CBLSSecretKey secKey;
+
+    if (!secKey.SetHexStr(hexKey, BLSCurve::Bls24_509)) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be a valid secret key of BLS24-509", paramName));
+    }
+    return secKey;
+}
+
+//! An operator key by its length: of BLS24-509, which a masternode that registered such a key is
+//! operated with, or of BLS12-381
+static CBLSSecretKey ParseOperatorSecretKey(const std::string& hexKey, const std::string& paramName)
+{
+    return hexKey.size() == 2 * CBLSSecretKey::SizeFor(BLSCurve::Bls24_509) ? ParseBls24SecretKey(hexKey, paramName)
+                                                                           : ParseBLSSecretKey(hexKey, paramName);
+}
+
+static UniValue Bls24KeyToJson(const CBLSSecretKey& sk)
+{
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("secret", sk.ToString());
+    ret.pushKV("public", sk.GetPublicKey().ToString());
+    ret.pushKV("scheme", "bls24-509");
+    return ret;
+}
+
+static std::vector<RPCResult> Bls24KeyHelp()
+{
+    return {{RPCResult::Type::STR_HEX, "secret", "Secret key on BLS24-509 (52 bytes)"},
+            {RPCResult::Type::STR_HEX, "public", "Public key on BLS24-509 (256 bytes)"},
+            {RPCResult::Type::STR, "scheme", "Always \"bls24-509\""}};
+}
+
+static CBLSSecretKey Bls24KeyOfSeed(Span<const uint8_t> seed)
+{
+    std::array<uint8_t, CBLSSecretKey::SizeFor(BLSCurve::Bls24_509)> secret;
+    if (!bls24::KeyGen(secret.data(), {seed.data(), seed.size()})) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("seed must be at least %d bytes", bls24::SEED_MIN_SIZE));
+    }
+    CBLSSecretKey sk;
+    sk.SetBytes(secret, BLSCurve::Bls24_509);
+    memory_cleanse(secret.data(), secret.size());
+    CHECK_NONFATAL(sk.IsValid());
+    return sk;
+}
+
+static UniValue Bls24SeedToJson(Span<const uint8_t> seed)
+{
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("seed", HexStr(seed));
+    ret.pushKVs(Bls24KeyToJson(Bls24KeyOfSeed(seed)));
+    return ret;
+}
+
+static std::vector<RPCResult> Bls24SeedHelp()
+{
+    std::vector<RPCResult> help{{RPCResult::Type::STR_HEX, "seed", "The seed that KeyGen made the secret key of"}};
+    for (auto& result : Bls24KeyHelp()) {
+        help.push_back(std::move(result));
+    }
+    return help;
+}
+
+static RPCHelpMan bls24_generate()
+{
+    return RPCHelpMan{
+        "bls24 generate",
+        "\nDraws a 32-byte seed and returns it with the secret/public key pair on BLS24-509 that KeyGen makes of it,\n"
+        "the curve of the quorum types named *_bls24.\n",
+        {},
+        RPCResult{RPCResult::Type::OBJ, "", "", Bls24SeedHelp()},
+        RPCExamples{HelpExampleCli("bls24 generate", "")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
+            std::array<uint8_t, bls24::SEED_MIN_SIZE> seed;
+            GetStrongRandBytes(seed);
+            UniValue ret{Bls24SeedToJson(seed)};
+            memory_cleanse(seed.data(), seed.size());
+            return ret;
+        },
+    };
+}
+
+static RPCHelpMan bls24_fromseed()
+{
+    return RPCHelpMan{
+        "bls24 fromseed",
+        "\nReturns the secret/public key pair on BLS24-509 that KeyGen makes of a seed.\n",
+        {
+            {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The seed, of at least 32 bytes"},
+        },
+        RPCResult{RPCResult::Type::OBJ, "", "", Bls24SeedHelp()},
+        RPCExamples{HelpExampleCli("bls24 fromseed", "<64 hex characters>")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
+            const std::vector<uint8_t> seed{ParseHexV(request.params[0], "seed")};
+            return Bls24SeedToJson(seed);
+        },
+    };
+}
+
+static RPCHelpMan bls24_fromsecret()
+{
+    return RPCHelpMan{
+        "bls24 fromsecret",
+        "\nParses a secret key on BLS24-509 and returns the secret/public key pair.\n",
+        {
+            {"secret", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The secret key on BLS24-509"},
+        },
+        RPCResult{RPCResult::Type::OBJ, "", "", Bls24KeyHelp()},
+        RPCExamples{HelpExampleCli("bls24 fromsecret", "<104 hex characters>")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
+            return Bls24KeyToJson(ParseBls24SecretKey(request.params[0].get_str(), "secret"));
+        },
+    };
+}
+
+static RPCHelpMan bls24_help()
+{
+    return RPCHelpMan{"bls24",
+        "Set of commands for keys on BLS24-509.\n"
+        "To get help on individual commands, use \"help bls24 command\".\n"
+        "\nAvailable commands:\n"
+        "  generate          - Create a seed and its secret/public key pair on BLS24-509\n"
+        "  fromseed          - Return the secret/public key pair on BLS24-509 of a seed\n"
+        "  fromsecret        - Parse a secret key on BLS24-509 and return the secret/public key pair\n",
+        {
+            {"command", RPCArg::Type::STR, RPCArg::Optional::NO, "The command to execute"},
+        },
+        RPCResult{RPCResult::Type::NONE, "", ""},
+        RPCExamples{""},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    throw JSONRPCError(RPC_INVALID_PARAMETER, "Must be a valid command");
+},
+    };
 }
 
 #ifdef ENABLE_WALLET
@@ -1117,7 +1258,7 @@ static UniValue protx_update_service_common_wrapper(const JSONRPCRequest& reques
     typed_request.type = mnType;
     typed_request.pro_tx_hash = ParseHashV(request.params[0], "proTxHash");
     typed_request.net_info.core_p2p = ParseCoreNetInfo(request.params[1], /*optional=*/false);
-    typed_request.operator_key = ParseBLSSecretKey(request.params[2].get_str(), "operatorKey");
+    typed_request.operator_key = ParseOperatorSecretKey(request.params[2].get_str(), "operatorKey");
 
     size_t paramIdx{3};
     if (mnType == MnType::Evo) {
@@ -1263,7 +1404,7 @@ static RPCHelpMan protx_revoke()
 
             interfaces::ProviderRevokeRequest typed_request;
             typed_request.pro_tx_hash = ParseHashV(request.params[0], "proTxHash");
-            typed_request.operator_key = ParseBLSSecretKey(request.params[1].get_str(), "operatorKey");
+            typed_request.operator_key = ParseOperatorSecretKey(request.params[1].get_str(), "operatorKey");
             if (!request.params[2].isNull()) {
                 const int32_t nReason{request.params[2].getInt<int>()};
                 if (nReason < 0 || nReason > CProUpRevTx::REASON_LAST) {
@@ -3510,6 +3651,10 @@ void RegisterEvoRPCCommands(CRPCTable& t)
         {"evo", &bls_help},
         {"evo", &bls_generate},
         {"evo", &bls_fromsecret},
+        {"evo", &bls24_help},
+        {"evo", &bls24_generate},
+        {"evo", &bls24_fromseed},
+        {"evo", &bls24_fromsecret},
         {"evo", &protx_help},
         {"evo", &protx_diff},
         {"evo", &protx_listdiff},

@@ -1178,6 +1178,20 @@ void CTxMemPool::removeProTxSpentCollateralConflicts(const CTransaction &tx, con
     }
 }
 
+void CTxMemPool::removeStaleSpecialTxs(const std::set<uint16_t>& types, const std::function<bool(const CTransaction&)>& stale)
+{
+    AssertLockHeld(cs);
+    std::vector<CTransactionRef> to_remove;
+    for (const auto& entry : mapTx) {
+        const CTransaction& tx{entry.GetTx()};
+        if (tx.IsSpecialTxVersion() && types.count(tx.nType) && stale(tx)) to_remove.push_back(entry.GetSharedTx());
+    }
+    for (const CTransactionRef& tx : to_remove) {
+        // One removed with its ancestor is gone already
+        if (mapTx.count(tx->GetHash())) removeRecursive(*tx, MemPoolRemovalReason::CONFLICT);
+    }
+}
+
 void CTxMemPool::removeProTxKeyChangedConflicts(const CTransaction &tx, const uint256& proTxHash, const uint256& newKeyHash)
 {
     std::set<uint256> conflictingTxs;

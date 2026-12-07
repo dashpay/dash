@@ -5,6 +5,7 @@
 #ifndef BITCOIN_GOVERNANCE_OBJECT_H
 #define BITCOIN_GOVERNANCE_OBJECT_H
 
+#include <evo/types.h>
 #include <governance/collateral.h>
 #include <governance/common.h>
 #include <governance/vote.h>
@@ -15,6 +16,7 @@
 
 #include <span.h>
 
+#include <atomic>
 #include <exception>
 #include <iosfwd>
 #include <string>
@@ -150,6 +152,11 @@ private:
     /// time this object was marked for deletion
     int64_t nDeletionTime GUARDED_BY(cs){0};
 
+    /// CheckSignature verified the signature and it is not the masternode's (not copied with the object)
+    mutable std::atomic<bool> m_signature_refused{false};
+    /// IsValidLocally found that the masternode that signed has no key that signs for its operator
+    mutable std::atomic<bool> m_no_operator_key{false};
+
     /// is valid by blockchain
     bool fCachedLocalValidity{false};
     std::string strLocalValidityError;
@@ -229,9 +236,16 @@ public:
 
     // Signature related functions
     bool CheckSignature(const CBLSPublicKey& pubKey) const;
+    //! Whether a call of CheckSignature on this instance found the signature wrong: what a caller that only
+    //! learns "not valid" needs to tell a verification that was paid for from a check that needed none
+    bool SignatureRefused() const { return m_signature_refused; }
+    //! Whether IsValidLocally refused it only because its masternode has no key that signs for its operator
+    //! (CDeterministicMNState::OperatorSigningKey): what such a masternode sends, and nothing its sender is scored for
+    bool HasNoOperatorKey() const { return m_no_operator_key; }
     /** For a masternode whose entry names a lattice operator key: the signature of its BLS
-     *  key followed by the one of that key */
-    bool CheckLatticeSignature(const CDeterministicMN& dmn, CDeterministicMNManager& pq_keys) const;
+     *  key `bls_key` (the one it is operated with) followed by the one of that key */
+    bool CheckLatticeSignature(const CDeterministicMN& dmn, const CBLSPublicKey& bls_key,
+                               CDeterministicMNManager& pq_keys) const;
     /** Whether this is a trigger of a masternode whose lattice operator key this node does not
      *  have: it cannot be judged here, and whoever sent it did nothing wrong */
     bool LacksLatticeKey(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager& pq_keys) const;
@@ -345,15 +359,16 @@ public:
     void GetData(UniValue& objResult) const;
 
     bool ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateChecksEnabled, const CDeterministicMNList& tip_mn_list,
-                     const CGovernanceVote& vote, CGovernanceException& exception,
+                     OperatorKeyRules key_rules, const CGovernanceVote& vote, CGovernanceException& exception,
                      CDeterministicMNManager* pq_keys = nullptr) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     // Revalidate all votes from this MN and delete them if validation fails.
     // This is the case for DIP3 MNs that changed voting or operator keys and
     // also for MNs that were removed from the list completely.
     // Returns deleted vote hashes.
-    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint,
-                                         CDeterministicMNManager* pq_keys = nullptr) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, OperatorKeyRules key_rules,
+                                         const COutPoint& mnOutpoint, CDeterministicMNManager* pq_keys = nullptr)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 private:
     int CountMatchingVotes(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn,

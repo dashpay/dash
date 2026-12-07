@@ -87,6 +87,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Stable, backwards-compatible consensus functionality.
 set(consensus_sources
   arith_uint256.cpp
+  bls/bls24_enabled.cpp
   consensus/merkle.cpp
   consensus/tx_check.cpp
   hash.cpp
@@ -109,7 +110,6 @@ set(consensus_sources
 # or BLS24-509.
 set(consensus_bls_sources
   bls/bls.cpp
-  bls/bls24_enabled.cpp
   bls/legacy.cpp
 )
 # Block rules of the node, which script verification does not use

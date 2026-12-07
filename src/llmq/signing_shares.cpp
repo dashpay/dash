@@ -414,6 +414,12 @@ bool CSigSharesManager::ProcessMessageBatchedSigShares(const CNode& pfrom, const
         return true;
     }
 
+    if (batchedSigShares.scheme != GetBLSScheme(sessionInfo.llmqType)) {
+        // The shares came in the message of the other curve, so that they were read with its size
+        LogPrint(BCLog::LLMQ_SIGS, "%s -- batch of the wrong curve for the session, node=%d\n", __func__, pfrom.GetId());
+        return false; // ban node
+    }
+
     if (!PreVerifyBatchedSigShares(sessionInfo, batchedSigShares)) {
         return false; // ban node
     }
@@ -1023,6 +1029,7 @@ void CSigSharesManager::CollectSigSharesToSend(std::unordered_map<NodeId, Uint25
             }
 
             CBatchedSigShares batchedSigShares;
+            batchedSigShares.scheme = GetBLSScheme(session.llmqType);
 
             for (const auto i : util::irange(session.requested.inv.size())) {
                 if (!session.requested.inv[i]) {
@@ -1268,24 +1275,29 @@ bool CSigSharesManager::SendMessages()
         }
 
         if (const auto jt = sigShareBatchesToSend.find(pnode->GetId()); jt != sigShareBatchesToSend.end()) {
-            size_t totalSigsCount = 0;
-            std::vector<CBatchedSigShares> msgs;
-            for (const auto& [signHash, inv] : jt->second) {
-                assert(!inv.sigShares.empty());
-                LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::SendMessages -- QBSIGSHARES signHash=%s, inv={%s}, node=%d\n",
-                         signHash.ToString(), inv.ToInvString(), pnode->GetId());
-                if (totalSigsCount + inv.sigShares.size() > MAX_MSGS_TOTAL_BATCHED_SIGS) {
-                    m_connman.PushMessage(pnode, NetMsg::Make(NetMsgType::QBSIGSHARES, msgs));
-                    msgs.clear();
-                    totalSigsCount = 0;
+            // The shares of each curve go out in the message of that curve
+            for (const BLSScheme scheme : {BLSScheme::Basic, BLSScheme::Bls24}) {
+                const char* const msg_type{scheme == BLSScheme::Bls24 ? NetMsgType::QBSIGSHARESBLS24 : NetMsgType::QBSIGSHARES};
+                size_t totalSigsCount = 0;
+                std::vector<CBatchedSigShares> msgs;
+                for (const auto& [signHash, inv] : jt->second) {
+                    if (inv.scheme != scheme) continue;
+                    assert(!inv.sigShares.empty());
+                    LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::SendMessages -- %s signHash=%s, inv={%s}, node=%d\n",
+                             msg_type, signHash.ToString(), inv.ToInvString(), pnode->GetId());
+                    if (totalSigsCount + inv.sigShares.size() > MAX_MSGS_TOTAL_BATCHED_SIGS) {
+                        m_connman.PushMessage(pnode, NetMsg::Make(msg_type, msgs));
+                        msgs.clear();
+                        totalSigsCount = 0;
+                        didSend = true;
+                    }
+                    totalSigsCount += inv.sigShares.size();
+                    msgs.emplace_back(inv);
+                }
+                if (!msgs.empty()) {
+                    m_connman.PushMessage(pnode, NetMsg::Make(msg_type, std::move(msgs)));
                     didSend = true;
                 }
-                totalSigsCount += inv.sigShares.size();
-                msgs.emplace_back(inv);
-            }
-            if (!msgs.empty()) {
-                m_connman.PushMessage(pnode, NetMsg::Make(NetMsgType::QBSIGSHARES, std::move(msgs)));
-                didSend = true;
             }
         }
 

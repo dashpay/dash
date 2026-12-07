@@ -152,7 +152,8 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
     if (!CheckBlockDataAvailable(blockIndex, errorRet)) return false;
 
     // Quorum rotation is enabled only for InstantSend atm.
-    Consensus::LLMQType llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
+    // The rotated type that signs at the requested block: the one on BLS24-509 once those sign.
+    Consensus::LLMQType llmqType = chainman.GetConsensus().InstantSendType(chainman.IsBls24SigningActive(blockIndex));
 
     // Since the returned quorums are in reversed order, the most recent one is at index 0
     const auto& llmq_params_opt = Params().GetLLMQ(llmqType);

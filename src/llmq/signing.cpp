@@ -8,10 +8,12 @@
 #include <llmq/params.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
+#include <llmq/utils.h>
 
 #include <chainparams.h>
 #include <common/system.h>
 #include <dbwrapper.h>
+#include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
 #include <streams.h>
 #include <validation.h>
@@ -39,7 +41,7 @@ CRecoveredSigsDb::~CRecoveredSigsDb() = default;
 
 bool CRecoveredSigsDb::HasRecoveredSig(Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash) const
 {
-    if (llmqType == Params().GetConsensus().llmqTypePlatform &&
+    if (Params().GetConsensus().IsPlatformType(llmqType) &&
         db->Exists(std::make_tuple(std::string("rs_m"), llmqType, id, msgHash))) {
         return true;
     }
@@ -133,7 +135,7 @@ bool CRecoveredSigsDb::GetRecoveredSigById(Consensus::LLMQType llmqType, const u
 bool CRecoveredSigsDb::GetRecoveredSig(Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash,
                                        CRecoveredSig& ret) const
 {
-    if (llmqType == Params().GetConsensus().llmqTypePlatform) {
+    if (Params().GetConsensus().IsPlatformType(llmqType)) {
         uint256 hash;
         if (db->Read(std::make_tuple(std::string("rs_m"), llmqType, id, msgHash), hash)) {
             return GetRecoveredSigByHash(hash, ret);
@@ -150,7 +152,7 @@ void CRecoveredSigsDb::WriteRecoveredSig(const llmq::CRecoveredSig& recSig)
 
     uint32_t curTime = GetTime<std::chrono::seconds>().count();
 
-    if (recSig.getLlmqType() == Params().GetConsensus().llmqTypePlatform) {
+    if (Params().GetConsensus().IsPlatformType(recSig.getLlmqType())) {
         // Keep each Platform message independently: arrival order does not establish freshness.
         batch.Write(std::make_pair(std::string("rs_p"), recSig.GetHash()), recSig);
         batch.Write(std::make_tuple(std::string("rs_m"), recSig.getLlmqType(), recSig.getId(), recSig.getMsgHash()),
@@ -180,7 +182,7 @@ void CRecoveredSigsDb::WriteRecoveredSig(const llmq::CRecoveredSig& recSig)
 
     db->WriteBatch(batch);
 
-    if (recSig.getLlmqType() != Params().GetConsensus().llmqTypePlatform) {
+    if (!Params().GetConsensus().IsPlatformType(recSig.getLlmqType())) {
         hasSigForIdCache.insert(std::make_pair(recSig.getLlmqType(), recSig.getId()), true);
     }
     hasSigForSessionCache.insert(signHash.Get(), true);
@@ -497,7 +499,36 @@ bool CSigningManager::GetRecoveredSigForGetData(const uint256& hash, CRecoveredS
     }
 }
 
-void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<CRecoveredSig> recoveredSig)
+bool CSigningManager::IsBls24Active() const
+{
+    return GetBls24State(m_chainman, WITH_LOCK(::cs_main, return m_chainman.ActiveTip())).enabled;
+}
+
+uint256 CSigningManager::Bls24MasternodeOf(const uint256& verified_pro_tx_hash) const
+{
+    if (verified_pro_tx_hash.IsNull() ||
+        m_chainman.ActiveEvo().dmnman->GetListAtChainTip().GetValidMN(verified_pro_tx_hash) == nullptr) {
+        // A masternode that is banned is no such peer: its key costs nothing to keep
+        return {};
+    }
+    LOCK(cs_pending);
+    const auto it{m_discredited_until.find(verified_pro_tx_hash)};
+    if (it != m_discredited_until.end() && GetTime<std::chrono::seconds>().count() < it->second) return {};
+    return verified_pro_tx_hash;
+}
+
+void CSigningManager::DiscreditSourceOf(NodeId node_id)
+{
+    LOCK(cs_pending);
+    const auto it{m_masternode_of.find(node_id)};
+    if (it == m_masternode_of.end()) return;
+    const int64_t now{GetTime<std::chrono::seconds>().count()};
+    std::erase_if(m_discredited_until, [&](const auto& entry) { return entry.second <= now; });
+    m_discredited_until[it->second] = now + BLS24_DISCREDIT_SECONDS;
+}
+
+void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<CRecoveredSig> recoveredSig,
+                                                   bool limited, const uint256& masternode)
 {
     auto llmq_type = recoveredSig->getLlmqType();
     const uint256& quorum_hash = recoveredSig->getQuorumHash();
@@ -550,6 +581,8 @@ void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<
 
     pendingRecoveredSigs[from].emplace_back(std::move(recoveredSig));
     ++pendingRecoveredSigsCount;
+    if (limited) m_paced_nodes.insert(from);
+    if (!masternode.IsNull()) m_masternode_of[from] = masternode;
 }
 
 void CSigningManager::RemoveNode(NodeId node_id)
@@ -561,6 +594,8 @@ void CSigningManager::RemoveNode(NodeId node_id)
     }
     pendingRecoveredSigsCount -= it->second.size();
     pendingRecoveredSigs.erase(it);
+    m_paced_nodes.erase(node_id);
+    m_masternode_of.erase(node_id);
 }
 
 bool CSigningManager::CollectPendingRecoveredSigsToVerify(
@@ -578,6 +613,9 @@ bool CSigningManager::CollectPendingRecoveredSigsToVerify(
         // TODO: refactor it to remove duplicated code with `CSigSharesManager::CollectPendingSigSharesToVerify`
         std::unordered_set<std::pair<NodeId, uint256>, StaticSaltedHasher> uniqueSignHashes;
         size_t erasedCount{0};
+        std::unordered_map<NodeId, size_t> taken_of_paced;
+        // Read here, where the lock is held: the callbacks below are not seen to hold it
+        const auto paced_nodes{m_paced_nodes};
         IterateNodesRandom(pendingRecoveredSigs, [&]() {
             return uniqueSignHashes.size() < maxUniqueSessions;
         }, [&](NodeId nodeId, std::list<std::shared_ptr<const CRecoveredSig>>& ns) {
@@ -585,11 +623,18 @@ bool CSigningManager::CollectPendingRecoveredSigsToVerify(
                 return false;
             }
             auto& recSig = *ns.begin();
+            // The pace is of the recovered signatures on BLS24-509: one of BLS12-381 is taken as it always was
+            const bool paced{paced_nodes.count(nodeId) != 0 && Consensus::IsBls24LLMQ(recSig->getLlmqType())};
+            if (paced && taken_of_paced[nodeId] >= MAX_BLS24_RECSIGS_OF_OUTSIDER_IN_BATCH) {
+                // The others of this peer with the batches that follow
+                return false;
+            }
 
             bool alreadyHave = db.HasRecoveredSigForHash(recSig->GetHash());
             if (!alreadyHave) {
                 uniqueSignHashes.emplace(nodeId, recSig->buildSignHash().Get());
                 retSigShares[nodeId].emplace_back(recSig);
+                if (paced) ++taken_of_paced[nodeId];
             }
             ns.erase(ns.begin());
             ++erasedCount;
@@ -601,6 +646,9 @@ bool CSigningManager::CollectPendingRecoveredSigsToVerify(
         // This keeps VerifyAndProcessRecoveredSig's global-cap check cheap and reclaims the queues
         // of disconnected nodes once drained, without waiting for them to be banned.
         std::erase_if(pendingRecoveredSigs, [](const auto& entry) { return entry.second.empty(); });
+        std::erase_if(m_paced_nodes, [&](NodeId node_id) EXCLUSIVE_LOCKS_REQUIRED(cs_pending) {
+            return pendingRecoveredSigs.count(node_id) == 0;
+        });
 
         if (retSigShares.empty()) {
             return false;
@@ -674,7 +722,7 @@ bool CSigningManager::ProcessRecoveredSig(const std::shared_ptr<const CRecovered
     LogPrint(BCLog::LLMQ, "CSigningManager::%s -- valid recSig. signHash=%s, id=%s, msgHash=%s\n", __func__,
             signHash.ToString(), recoveredSig->getId().ToString(), recoveredSig->getMsgHash().ToString());
 
-    if (llmqType == Params().GetConsensus().llmqTypePlatform) {
+    if (Params().GetConsensus().IsPlatformType(llmqType)) {
         if (db.HasRecoveredSig(llmqType, recoveredSig->getId(), recoveredSig->getMsgHash())) return false;
     } else {
         CRecoveredSig otherRecoveredSig;
@@ -759,7 +807,7 @@ bool CSigningManager::HasRecoveredSigForSession(const uint256& signHash) const
 
 bool CSigningManager::HasRecoveredSigForSigning(Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash) const
 {
-    return llmqType == Params().GetConsensus().llmqTypePlatform ? db.HasRecoveredSig(llmqType, id, msgHash)
+    return Params().GetConsensus().IsPlatformType(llmqType) ? db.HasRecoveredSig(llmqType, id, msgHash)
                                                                 : db.HasRecoveredSigForId(llmqType, id);
 }
 
@@ -776,7 +824,7 @@ bool CSigningManager::GetRecoveredSigForId(Consensus::LLMQType llmqType, const u
 
 bool CSigningManager::IsConflicting(Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash) const
 {
-    if (llmqType == Params().GetConsensus().llmqTypePlatform) return false;
+    if (Params().GetConsensus().IsPlatformType(llmqType)) return false;
     if (!db.HasRecoveredSigForId(llmqType, id)) {
         // no recovered sig present, so no conflict
         return false;

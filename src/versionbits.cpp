@@ -32,6 +32,13 @@ static int calculateStartHeight(const CBlockIndex* pindexPrev, ThresholdState st
 
 ThresholdState AbstractThresholdConditionChecker::GetStateFor(const CBlockIndex* pindexPrev, const Consensus::Params& params, ThresholdConditionCache& cache) const
 {
+    // A deployment with a fixed height has two states and nothing to count
+    if (const int fixed_height{FixedActivationHeight(params)}; fixed_height >= 0) {
+        // The parent of the genesis block is represented by nullptr
+        const int height{pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1};
+        return height >= fixed_height ? ThresholdState::ACTIVE : ThresholdState::DEFINED;
+    }
+
     int nPeriod = Period(params);
     int min_activation_height = MinActivationHeight(params);
     int64_t nTimeStart = BeginTime(params);
@@ -193,6 +200,10 @@ BIP9Stats AbstractThresholdConditionChecker::GetStateStatisticsFor(const CBlockI
 
 int AbstractThresholdConditionChecker::GetStateSinceHeightFor(const CBlockIndex* pindexPrev, const Consensus::Params& params, ThresholdConditionCache& cache) const
 {
+    if (const int fixed_height{FixedActivationHeight(params)}; fixed_height >= 0) {
+        return GetStateFor(pindexPrev, params, cache) == ThresholdState::ACTIVE ? fixed_height : 0;
+    }
+
     int64_t start_time = BeginTime(params);
     if (start_time == Consensus::BIP9Deployment::ALWAYS_ACTIVE || start_time == Consensus::BIP9Deployment::NEVER_ACTIVE) {
         return 0;
@@ -254,6 +265,7 @@ protected:
     }
     int64_t EndTime(const Consensus::Params& params) const override { return params.vDeployments[id].nTimeout; }
     int MinActivationHeight(const Consensus::Params& params) const override { return params.vDeployments[id].min_activation_height; }
+    int FixedActivationHeight(const Consensus::Params& params) const override { return params.vDeployments[id].nFixedActivationHeight; }
     int Period(const Consensus::Params& params) const override { return params.vDeployments[id].nWindowSize ? params.vDeployments[id].nWindowSize : params.nMinerConfirmationWindow; }
     int Threshold(const Consensus::Params& params, int nAttempt) const override
     {

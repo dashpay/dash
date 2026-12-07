@@ -85,7 +85,8 @@ void CCoinJoinServer::ProcessDSACCEPT(CNode& peer, DataStream& vRecv)
 
     auto mnList = m_dmnman.GetListAtChainTip();
     auto dmn = mnList.GetValidMNByCollateral(m_mn_activeman.GetOutPoint());
-    if (!dmn) {
+    // A masternode that has no key that signs for its operator could sign no queue that peers take
+    if (!dmn || !m_mn_activeman.SignsForOperator(m_chainman.OperatorKeyRulesAtTip())) {
         PushStatus(peer, STATUS_REJECTED, ERR_MN_LIST);
         return;
     }
@@ -139,7 +140,7 @@ void CCoinJoinServer::ProcessDSQUEUE(NodeId from, DataStream& vRecv)
     WITH_LOCK(cs_main, m_peer_manager->PeerEraseObjectRequest(from, CInv{MSG_DSQ, dsq.GetHash()}));
 
     const auto tip_mn_list = m_dmnman.GetListAtChainTip();
-    const auto [dmn, misbehavior] = CoinJoin::ValidateDSQueue(dsq, tip_mn_list, [this, from](const CCoinJoinQueue& q) {
+    const auto [dmn, misbehavior] = CoinJoin::ValidateDSQueue(dsq, tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), [this, from](const CCoinJoinQueue& q) {
         const auto isDup = m_queueman.TryCheckDuplicate(q);
         if (!isDup.has_value()) return true;
         if (*isDup) {
@@ -463,18 +464,22 @@ void CCoinJoinServer::CommitFinalTransaction(int session_id)
 
     LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CommitFinalTransaction -- CREATING DSTX\n");
 
-    // create and sign masternode dstx transaction
-    if (!m_dstxman.GetDSTX(hashTx)) {
+    // create and sign masternode dstx transaction. A masternode that has no key that signs for its operator relays
+    // the transaction as any other: a dstx of it would be taken by nobody
+    if (!m_mn_activeman.SignsForOperator(m_chainman.OperatorKeyRulesAtTip())) {
+        m_peer_manager->PeerRelayTransaction(hashTx);
+    } else if (!m_dstxman.GetDSTX(hashTx)) {
         CCoinJoinBroadcastTx dstxNew(finalTransaction, m_mn_activeman.GetOutPoint(), m_mn_activeman.GetProTxHash(),
                                      NodeClock::now());
-        dstxNew.vchSig = m_mn_activeman.SignBasic(dstxNew.GetSignatureHash());
+        dstxNew.vchSig = m_mn_activeman.SignBasic(dstxNew.GetSignatureHash(), m_chainman.OperatorKeyRulesAtTip());
         m_dstxman.AddDSTX(dstxNew);
     }
 
-    LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CommitFinalTransaction -- TRANSMITTING DSTX\n");
-
-    CInv inv(MSG_DSTX, hashTx);
-    m_peer_manager->PeerRelayInv(inv);
+    if (m_dstxman.GetDSTX(hashTx)) {
+        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CommitFinalTransaction -- TRANSMITTING DSTX\n");
+        CInv inv(MSG_DSTX, hashTx);
+        m_peer_manager->PeerRelayInv(inv);
+    }
 
     // Tell the clients it was successful
     RelayCompletedTransaction(session_id, participants, MSG_SUCCESS);
@@ -734,9 +739,18 @@ void CCoinJoinServer::CheckForCompleteQueue()
 
     int session_denom;
     size_t participants;
+    // Evaluated before taking cs_coinjoin, as the other checks of the chain in this file
+    const bool signs{m_mn_activeman.SignsForOperator(m_chainman.OperatorKeyRulesAtTip())};
     {
         LOCK(cs_coinjoin);
         if (nState != POOL_STATE_QUEUE || !IsSessionReady()) return;
+        if (!signs) {
+            // Accepted before the quorums on BLS24-509 sign, by a masternode that has no key on that curve: its ready
+            // queue would be taken by nobody. Ended without charging anyone, who did nothing wrong
+            LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CheckForCompleteQueue -- no key that signs for the operator, ending the session\n");
+            SetNull();
+            return;
+        }
 
         SetState(POOL_STATE_ACCEPTING_ENTRIES);
         session_denom = nSessionDenom;
@@ -746,7 +760,7 @@ void CCoinJoinServer::CheckForCompleteQueue()
     CCoinJoinQueue dsq(session_denom, m_mn_activeman.GetOutPoint(), m_mn_activeman.GetProTxHash(), NodeClock::now(), true);
     LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CheckForCompleteQueue -- ready queue %s with %d participants\n",
              dsq.ToString(), participants);
-    dsq.vchSig = m_mn_activeman.SignBasic(dsq.GetSignatureHash());
+    dsq.vchSig = m_mn_activeman.SignBasic(dsq.GetSignatureHash(), m_chainman.OperatorKeyRulesAtTip());
     m_peer_manager->PeerRelayDSQ(dsq);
     m_queueman.AddQueue(std::move(dsq));
 }
@@ -1080,7 +1094,7 @@ bool CCoinJoinServer::CreateNewSession(const CCoinJoinAccept& dsa, int nPeerVers
         //broadcast that I'm accepting entries, only if it's the first entry through
         CCoinJoinQueue dsq(nDenom, m_mn_activeman.GetOutPoint(), m_mn_activeman.GetProTxHash(), NodeClock::now(), false);
         LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CreateNewSession -- signing and relaying new queue: %s\n", dsq.ToString());
-        dsq.vchSig = m_mn_activeman.SignBasic(dsq.GetSignatureHash());
+        dsq.vchSig = m_mn_activeman.SignBasic(dsq.GetSignatureHash(), m_chainman.OperatorKeyRulesAtTip());
         m_peer_manager->PeerRelayDSQ(dsq);
         m_queueman.AddQueue(std::move(dsq));
     }

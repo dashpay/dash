@@ -79,8 +79,9 @@ bool ValidateCommitmentAgainstChain(const MinedQuorumCommitment& entry, const Ch
         mined_index->nHeight % params.dkgInterval > params.dkgMiningWindowEnd)
         return false;
     const uint16_t expected_version{
-        llmq::CFinalCommitment::GetVersion(rotation_enabled, DeploymentActiveAfter(quorum_index, chainman.GetConsensus(),
-                                                                                   Consensus::DEPLOYMENT_V19))};
+        llmq::CFinalCommitment::GetVersion(params, rotation_enabled,
+                                           DeploymentActiveAfter(quorum_index, chainman.GetConsensus(),
+                                                                 Consensus::DEPLOYMENT_V19))};
     return entry.commitment.nVersion == expected_version && entry.commitment.VerifySizes(params);
 }
 
@@ -249,34 +250,40 @@ bool CheckScanCoverage(const EvoSnapshot& snapshot, const ChainstateManager& cha
     };
     std::vector<Request> requests;
     // Without v20 at B + 1 its CbTx carries no ChainLock to verify.
-    const auto chainlocks{chainman.GetParams().GetLLMQ(consensus.llmqTypeChainLocks)};
-    if (chainlocks && DeploymentActiveAfter(base_index, consensus, Consensus::DEPLOYMENT_V20)) {
-        // B + 1 may certify any height from the base's certified one on; with
-        // no certificate at the base, any height at all.
-        int first_height{0};
-        if (const auto cbtx{snapshot.base_coinbase ? DecodeCbTxPayload(*snapshot.base_coinbase) : std::nullopt};
-            cbtx && cbtx->nVersion >= CCbTx::Version::CLSIG_AND_BALANCE && cbtx->bestCLSignature.Get().IsValid() &&
-            cbtx->bestCLHeightDiff < static_cast<uint32_t>(base_index->nHeight)) {
-            first_height = base_index->nHeight - static_cast<int>(cbtx->bestCLHeightDiff) - 1;
-        }
-        // With a fixed type and count, coverage only grows with the cutoff,
-        // and the cutoff with the start. So only the first start of each
-        // context (enablement and whether the scan is empty by genesis) needs
-        // proving.
-        std::optional<std::pair<bool, bool>> context;
-        for (int height{std::max(first_height, llmq::SIGN_HEIGHT_OFFSET)}; height <= base_index->nHeight; ++height) {
-            const CBlockIndex* start{base_index->GetAncestor(height - llmq::SIGN_HEIGHT_OFFSET)};
-            const bool enabled{chainman.IsQuorumTypeEnabled(chainlocks->type, start)};
-            const std::pair<bool, bool> current{enabled, enabled && llmq::NormalizeScanStart(*chainlocks, start)};
-            if (context == current) continue;
-            context = current;
-            if (current.second) {
-                requests.push_back({chainlocks->type, start, static_cast<size_t>(chainlocks->signingActiveQuorumCount)});
+    // A ChainLock is signed by the type of its height: the one on BLS24-509 from the height at which
+    // those sign. Each is asked for where it is enabled.
+    for (const Consensus::LLMQType chainlocks_type : {consensus.llmqTypeChainLocks, consensus.llmqTypeChainLocksBls24}) {
+        const auto chainlocks{chainman.GetParams().GetLLMQ(chainlocks_type)};
+        if (chainlocks && DeploymentActiveAfter(base_index, consensus, Consensus::DEPLOYMENT_V20)) {
+            // B + 1 may certify any height from the base's certified one on; with
+            // no certificate at the base, any height at all.
+            int first_height{0};
+            if (const auto cbtx{snapshot.base_coinbase ? DecodeCbTxPayload(*snapshot.base_coinbase) : std::nullopt};
+                cbtx && cbtx->nVersion >= CCbTx::Version::CLSIG_AND_BALANCE && cbtx->bestCLSignature.Get().IsValid() &&
+                cbtx->bestCLHeightDiff < static_cast<uint32_t>(base_index->nHeight)) {
+                first_height = base_index->nHeight - static_cast<int>(cbtx->bestCLHeightDiff) - 1;
+            }
+            // With a fixed type and count, coverage only grows with the cutoff,
+            // and the cutoff with the start. So only the first start of each
+            // context (enablement and whether the scan is empty by genesis) needs
+            // proving.
+            std::optional<std::pair<bool, bool>> context;
+            for (int height{std::max(first_height, llmq::SIGN_HEIGHT_OFFSET)}; height <= base_index->nHeight; ++height) {
+                const CBlockIndex* start{base_index->GetAncestor(height - llmq::SIGN_HEIGHT_OFFSET)};
+                const bool enabled{chainman.IsQuorumTypeEnabled(chainlocks->type, start)};
+                const std::pair<bool, bool> current{enabled, enabled && llmq::NormalizeScanStart(*chainlocks, start)};
+                if (context == current) continue;
+                context = current;
+                if (current.second) {
+                    requests.push_back({chainlocks->type, start, static_cast<size_t>(chainlocks->signingActiveQuorumCount)});
+                }
             }
         }
     }
-    if (const auto platform{chainman.GetParams().GetLLMQ(consensus.llmqTypePlatform)}) {
-        requests.push_back({platform->type, base_index, static_cast<size_t>(platform->signingActiveQuorumCount) + 1});
+    for (const Consensus::LLMQType platform_type : {consensus.llmqTypePlatform, consensus.llmqTypePlatformBls24}) {
+        if (const auto platform{chainman.GetParams().GetLLMQ(platform_type)}) {
+            requests.push_back({platform->type, base_index, static_cast<size_t>(platform->signingActiveQuorumCount) + 1});
+        }
     }
 
     std::map<Consensus::LLMQType, std::vector<std::vector<std::pair<int, const CBlockIndex*>>>> carried;
@@ -873,7 +880,7 @@ bool ValidateEvoSnapshotAgainstChain(const EvoSnapshot& snapshot, const Chainsta
             // few masternodes, so later cycles read without one, and a base
             // that needs such a cycle is unsupported. This catches the first
             // no-store path only; the pin covers the other (no member added).
-            if (historical->second.GetCounts().enabled() < static_cast<size_t>(params.size / 4)) {
+            if (historical->second.GetCounts().selectable() < static_cast<size_t>(params.size / 4)) {
                 return fail("evo rotation quarter carried for a cycle the ordinary computation leaves without one");
             }
         }

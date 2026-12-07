@@ -72,6 +72,9 @@ public:
         CONTRIBUTION_INVALID,
         CONTRIBUTION_CLONE,
         COMMIT_OMIT_ALL_TYPES,
+        //! Complains of as many members as a complaint may name (MaxComplaintsOfMember), though their shares are
+        //! right: the members after itself in the quorum's order
+        COMPLAIN_LIE_MAX,
         _COUNT
     };
     static constexpr DKGError::type from_string(std::string_view in) {
@@ -85,6 +88,7 @@ public:
         if (in == "contribution-invalid") return CONTRIBUTION_INVALID;
         if (in == "contribution-clone") return CONTRIBUTION_CLONE;
         if (in == "commit-omit-all-types") return COMMIT_OMIT_ALL_TYPES;
+        if (in == "complain-lie-max") return COMPLAIN_LIE_MAX;
         return _COUNT;
     }
 };
@@ -137,6 +141,11 @@ protected:
     const ChainstateManager& m_chainman;
     const Consensus::LLMQParams& params;
     const CBlockIndex* const m_quorum_base_block_index;
+
+    //! The curve and scheme of the quorum, which every key and signature of its DKG is on, the
+    //! operator keys of the members included
+    [[nodiscard]] BLSScheme Scheme() const { return GetBLSScheme(params.type); }
+    [[nodiscard]] BLSCurve Curve() const { return BLSCurveOf(Scheme()); }
 
 protected:
     int quorumIndex{0};
@@ -199,6 +208,28 @@ public:
     virtual std::optional<CDKGContribution> Contribute() { return std::nullopt; }
     virtual std::optional<CDKGContribution> SendContributions() { return std::nullopt; }
     bool PreVerifyMessage(const CDKGContribution& qc, bool& retBan) const;
+    /** For a quorum on BLS24-509, on the bytes of a contribution as they arrived: whether they
+     *  name this session and a member of it, have the shape of a contribution to it and end in
+     *  that member's signature over what precedes it. Decoding the verification vector of a
+     *  large quorum costs far more than this, so this comes first, and only a member's key and
+     *  one signature are decoded for a message that fails it. */
+    [[nodiscard]] bool PreAuthenticateContribution(Span<const std::byte> raw, bool& retBan) const;
+    //! What the signature of a contribution is over, from the bytes of the message
+    [[nodiscard]] static uint256 ContributionSignHash(Span<const std::byte> raw, size_t sig_size);
+    /** How many members a complaint of a quorum on BLS24-509 may name: as many as the quorum has above its
+     *  threshold. A member is dealt a wrong share by a dealer that is at fault, so a member that was dealt more
+     *  than this is in a quorum with more members at fault than that, and those can keep such a quorum from
+     *  signing whatever is done about their shares: nothing is lost by not asking them. Every name costs the
+     *  dealer a share revealed and every member a justification to check, and a member that complains falsely
+     *  names as many as it may. The bound is not the smaller number of members a quorum that forms can leave
+     *  out, size less minSize: members that many could deal an honest member wrong shares it may not complain
+     *  of, sign the commitment without it, and so make a quorum that cannot sign without them, which takes them
+     *  size less threshold seats otherwise. No member sends a complaint above the bound
+     *  (ActiveDKGSession::SendComplaint) and none is taken (PreVerifyMessage). */
+    [[nodiscard]] static size_t MaxComplaintsOfMember(const Consensus::LLMQParams& params, size_t members)
+    {
+        return members > static_cast<size_t>(params.threshold) ? members - params.threshold : 0;
+    }
     std::optional<CInv> ReceiveMessage(const CDKGContribution& qc) EXCLUSIVE_LOCKS_REQUIRED(!invCs, !cs_pending);
     virtual void VerifyPendingContributions() EXCLUSIVE_LOCKS_REQUIRED(cs_pending) {}
 
@@ -260,6 +291,8 @@ protected:
     }
 
     [[nodiscard]] bool ShouldSimulateError(DKGError::type type) const;
+
+    [[nodiscard]] size_t MaxComplaintsOfMember() const { return MaxComplaintsOfMember(params, members.size()); }
 
     template <typename MsgType>
     [[nodiscard]] std::optional<ReceiveMessageState> ReceiveMessagePreamble(const MsgType& msg, MsgPhase phase, CDKGLogger& logger)

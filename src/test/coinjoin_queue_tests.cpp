@@ -128,7 +128,7 @@ BOOST_AUTO_TEST_CASE(queue_sign_and_verify)
                      NodeClock::now(), /*fReady=*/false, COutPoint{uint256S("aa"), 1})};
 
     // Sign and verify with corresponding pubkey
-    q.vchSig = mn_activeman.SignBasic(q.GetSignatureHash());
+    q.vchSig = mn_activeman.SignBasic(q.GetSignatureHash(), OperatorKeyRules{});
     const CBLSPublicKey pub = mn_activeman.GetPubKey();
     BOOST_CHECK(q.CheckSignature(pub));
 }

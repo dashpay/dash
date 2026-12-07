@@ -202,7 +202,90 @@ bool CSpecialTxProcessor::SeedBaseCoinbase(const CBlockIndex* base, const CTrans
 {
     if (!Assume(base != nullptr) || !Assume(m_evodb.HasActiveTransaction())) return false;
     m_evodb.Write(std::make_pair(DB_BASE_COINBASE, base->GetBlockHash()), CMutableTransaction{coinbase});
+    // The block that decided the switch may be below the base, where this chainstate connects nothing
+    if (const auto cbtx{DecodeCbTxPayload(coinbase)}; cbtx && cbtx->nVersion >= CCbTx::Version::CLSIG_SCHEME) {
+        return llmq::RecordBls24Decision(m_chainman, *base, static_cast<int>(cbtx->bls24SwitchHeight));
+    }
     return true;
+}
+
+CSpecialTxProcessor::Bls24SwitchStatus CSpecialTxProcessor::GetBls24SwitchStatus(gsl::not_null<const CBlockIndex*> pindexPrev) const
+{
+    Bls24SwitchStatus status;
+    status.switch_height = llmq::GetBls24SwitchHeight(m_chainman, pindexPrev);
+
+    const int window{m_consensus_params.nBls24SwitchWindow};
+    const int active_since{llmq::GetBls24ActiveSince(m_chainman, pindexPrev)};
+    const int earliest{std::max(pindexPrev->nHeight + 1, active_since + m_consensus_params.nBls24SwitchDelay)};
+    status.next_decision_height = (earliest + window - 1) / window * window;
+
+    const bool count_evo{m_consensus_params.llmqTypePlatformBls24 != Consensus::LLMQType::LLMQ_NONE};
+    status.withdrawals_ready = !count_evo || llmq::CanSwitchPlatformToBls24(m_chainman, pindexPrev);
+    m_dmnman.GetListForBlock(pindexPrev).ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) {
+        if (!dmn.pdmnState->IsQuorumSelectable()) return;
+        const bool has_key{dmn.pdmnState->HasBls24OperatorKey()};
+        ++status.valid;
+        if (has_key) ++status.registered;
+        if (count_evo && dmn.nType == MnType::Evo) {
+            ++status.valid_evo;
+            if (has_key) ++status.registered_evo;
+        }
+    });
+    const auto required = [&](size_t valid) {
+        // No masternode at all is not a share of them
+        return std::max<size_t>(1, (valid * m_consensus_params.nBls24MinKeyPercent + 99) / 100);
+    };
+    status.required = required(status.valid);
+    if (count_evo) status.required_evo = required(status.valid_evo);
+
+    for (const auto type : {m_consensus_params.llmqTypeChainLocksBls24, m_consensus_params.llmqTypeDIP0024InstantSendBls24,
+                            m_consensus_params.llmqTypePlatformBls24, m_consensus_params.llmqTypeMnhfBls24}) {
+        if (type == Consensus::LLMQType::LLMQ_NONE ||
+            std::ranges::any_of(status.quorums, [&](const auto& q) { return q.type == type; })) {
+            continue;
+        }
+        const auto llmq_params{*Assert(Params().GetLLMQ(type))};
+        const auto needed{static_cast<size_t>(llmq_params.signingActiveQuorumCount)};
+        bool unreadable{false};
+        const auto mined{llmq_params.useRotation
+                             ? m_qblockman.GetLastMinedCommitmentsPerQuorumIndexUntilBlock(type, pindexPrev, 0, &unreadable)
+                             : m_qblockman.GetMinedCommitmentsUntilBlock(type, pindexPrev, needed, &unreadable)};
+        // The quorums the role would sign with, and how many of their members took part in the DKG
+        size_t seats{0}, valid_seats{0};
+        for (const CBlockIndex* quorum_base : mined) {
+            if (unreadable) break;
+            const auto commitment{m_qblockman.GetMinedCommitment(type, quorum_base->GetBlockHash()).first};
+            if (commitment.IsNull()) {
+                unreadable = true;
+                break;
+            }
+            // A quorum drawn from fewer masternodes than its size has that many members
+            seats += llmq::utils::GetAllQuorumMembers(type, {m_dmnman, m_qsnapman, m_chainman, quorum_base}).size();
+            valid_seats += commitment.CountValidMembers();
+        }
+        if (unreadable) {
+            throw BlockDataUnavailableError(
+                strprintf("mined commitments of llmqType=%d below block %s are not available", static_cast<int>(type),
+                          pindexPrev->GetBlockHash().ToString()));
+        }
+        status.quorums.push_back({type, mined.size(), needed, seats, valid_seats});
+        status.seats += seats;
+        status.valid_seats += valid_seats;
+        if (count_evo && type == m_consensus_params.llmqTypePlatformBls24) {
+            status.seats_evo += seats;
+            status.valid_seats_evo += valid_seats;
+        }
+    }
+    return status;
+}
+
+int CSpecialTxProcessor::ExpectedBls24SwitchHeight(gsl::not_null<const CBlockIndex*> pindexPrev) const
+{
+    if (const int decided{llmq::GetBls24SwitchHeight(m_chainman, pindexPrev)}; decided != 0) return decided;
+    const int height{pindexPrev->nHeight + 1};
+    const int active_since{llmq::GetBls24ActiveSince(m_chainman, pindexPrev)};
+    if (!m_consensus_params.IsBls24DecisionHeight(height, active_since)) return 0;
+    return GetBls24SwitchStatus(pindexPrev).Ready() ? height + m_consensus_params.nBls24SwitchWindow : 0;
 }
 
 static bool AddNetInfoEntries(const std::shared_ptr<NetInfoInterface>& net_info, NetInfoPurpose purpose,
@@ -217,6 +300,17 @@ static bool AddNetInfoEntries(const std::shared_ptr<NetInfoInterface>& net_info,
 }
 
 static bool PqAuthMatchesState(const pqmn::CAuth& auth, pqmn::Role role, const uint256& key_id);
+
+//! The owner's ECDSA key is of secp256k1, which an adversary that BLS24-509 is a defence against can forge too. Once
+//! pqai2 is active, its bootstrap names the masternode's key on BLS24-509 again, if it has one: it could take any
+//! masternode's key away otherwise, or put its own in its place, and with it the masternode's seats in the quorums on
+//! that curve, which form before they sign.
+static bool KeepsBls24OperatorKey(const CProUpPqTx& ptx, const CDeterministicMNState& mn_state, bool bls24_active)
+{
+    if (!bls24_active || !mn_state.HasBls24OperatorKey()) return true;
+    const pqmn::CKeyEntry* const entry{pqmn::FindKeyEntry(ptx.keys, pqmn::Role::BLS24_OPERATOR)};
+    return entry != nullptr && entry->pubKey == mn_state.pq.bls24OperatorKey;
+}
 
 /** Is this operator lattice key held by another record than `self`? One such key is one
  *  masternode's, of any state (valid, banned, not selected): what counts one seat per key, and
@@ -411,7 +505,8 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
         }
         uint256 curBlockCoinbaseCLBlockHash = pAncestor->GetBlockHash();
         chainlock::ChainLockSig clsig{curBlockCoinbaseCLHeight, curBlockCoinbaseCLBlockHash, cbtx_sig};
-        llmq::VerifyRecSigStatus ret = chainlock::VerifyChainLock(consensus_params, chain, qman, clsig);
+        llmq::VerifyRecSigStatus ret = chainlock::VerifyChainLock(
+            llmq::GetChainLockQuorumType(special_tx.Chainman(), pindex, curBlockCoinbaseCLHeight), chain, qman, clsig);
         if (ret != llmq::VerifyRecSigStatus::Valid) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-invalid-clsig");
         }
@@ -465,7 +560,8 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SHARE) {
                 return CheckProUpShareTx(tx, pindexPrev, m_dmnman, m_consensus_params, rules.v24, state, check_sigs);
             }
-            return CheckProUpSharedRegTx(tx, pindexPrev, m_dmnman, m_consensus_params, rules.v24, state, check_sigs);
+            return CheckProUpSharedRegTx(tx, pindexPrev, m_dmnman, m_consensus_params, rules.v24, state, check_sigs,
+                                         rules.bls24_signing);
         case TRANSACTION_PROVIDER_UPDATE_PQ:
             // Without the deployment this is an unknown type
             if (!rules.pqmn) break;
@@ -475,7 +571,7 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
                 return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-invalid");
             }
             if (const auto opt_cbTx = GetTxPayload<CCbTx>(tx)) {
-                return CheckCbTx(*opt_cbTx, pindexPrev, rules.v24, rules.adaptive_blocksize, state);
+                return CheckCbTx(*opt_cbTx, pindexPrev, rules.v24, rules.adaptive_blocksize, state, rules.bls24);
             } else {
                 return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-payload");
             }
@@ -495,8 +591,10 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             if (rules.ecdsa_retired) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-mnhf-retired");
             }
-            return chain ? CheckMNHFTx(m_blockman, m_qman, *chain, tx, pindexPrev, rules.ehf_recent_quorum, state) :
-                           CheckMNHFTx(m_blockman, m_qman, tx, pindexPrev, rules.ehf_recent_quorum, state);
+            return chain ? CheckMNHFTx(m_blockman, m_qman, *chain, tx, pindexPrev, rules.ehf_recent_quorum, state,
+                                             rules.bls24_signing) :
+                           CheckMNHFTx(m_blockman, m_qman, tx, pindexPrev, rules.ehf_recent_quorum, state,
+                                             rules.bls24_signing);
         case TRANSACTION_ASSET_LOCK:
             return CheckAssetLockTx(tx, state, rules.v24);
         case TRANSACTION_ASSET_UNLOCK:
@@ -506,9 +604,9 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-assetunlocktx-retired");
             }
             return chain ? CheckAssetUnlockTx(m_blockman, m_qman, *chain, tx, pindexPrev, indexes, rules.v24, state,
-                                              check_sigs)
-                         : CheckAssetUnlockTx(m_blockman, m_qman, tx, pindexPrev, indexes, rules.v24, state,
-                                              check_sigs);
+                                              check_sigs, rules.bls24_signing, rules.bls24)
+                         : CheckAssetUnlockTx(m_blockman, m_qman, tx, pindexPrev, indexes, rules.v24, state, check_sigs,
+                                              rules.bls24_signing, rules.bls24);
         }
     } catch (const std::exception& e) {
         LogPrintf("%s -- failed: %s\n", __func__, e.what());
@@ -836,6 +934,11 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         auto newState = std::make_shared<CDeterministicMNState>(*dmn->pdmnState);
         const uint16_t old_version{static_cast<uint16_t>(newState->nVersion)};
         const bool operator_changed{newState->pubKeyOperator != opt_proTx->pubKeyOperator};
+        // The per-transaction check ran against pindexPrev, where a key registered earlier in
+        // this block is not to be seen
+        if (operator_changed && newState->HasBls24OperatorKey() && llmq::GetBls24State(m_chainman, pindexPrev).signing) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-bls24-operator-bound");
+        }
         const uint16_t target_version{is_v24_active ? std::max<uint16_t>(old_version, opt_proTx->nVersion)
                                                     : (operator_changed ? opt_proTx->nVersion : old_version)};
 
@@ -974,6 +1077,9 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         auto newState = std::make_shared<CDeterministicMNState>(*dmn->pdmnState);
         const uint16_t old_version{static_cast<uint16_t>(newState->nVersion)};
         const bool operator_changed{newState->pubKeyOperator != opt_proTx->pubKeyOperator};
+        if (operator_changed && newState->HasBls24OperatorKey() && llmq::GetBls24State(m_chainman, pindexPrev).signing) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-bls24-operator-bound");
+        }
         if (operator_changed) {
             // Operator-key change semantics match ProUpRegTx: reset all operator related
             // fields and put the MN into PoSe-banned state until a new ProUpServTx arrives
@@ -1030,7 +1136,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         bool authorised{false};
         switch (proTx.nAuth) {
         case CProUpPqTx::AUTH_ECDSA_OWNER:
-            authorised = !pq.HasOwnerKey() && !dmn->pdmnState->IsShared() && sets_owner_key;
+            authorised = !pq.HasOwnerKey() && !dmn->pdmnState->IsShared() && sets_owner_key &&
+                         KeepsBls24OperatorKey(proTx, *dmn->pdmnState, llmq::GetBls24State(m_chainman, pindexPrev).enabled);
             break;
         case CProUpPqTx::AUTH_PQ_OWNER:
             authorised = pq.HasOwnerKey() && PqAuthMatchesState(proTx.pqAuth, pqmn::Role::OWNER, pq.ownerKeyId);
@@ -1040,6 +1147,11 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             // operator the block has by now must be who signed, and must have no key besides
             // its BLS12-381 key yet: checked against the list being built.
             authorised = !pq.HasPqOperatorKey() &&
+                         [&] {
+                             const llmq::Bls24State bls24{llmq::GetBls24State(m_chainman, pindexPrev)};
+                             return dmn->pdmnState->OperatorSigningKey({.bls24_active = bls24.enabled,
+                                                                        .bls24_signing = bls24.signing}) != nullptr;
+                         }() &&
                          VerifyOperatorBlsSig(*dmn->pdmnState, ::SerializeSigHash(proTx), proTx.vchSig,
                                               BLSSchemeAfter(pindexPrev, m_consensus_params));
             break;
@@ -1118,9 +1230,11 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             const auto members = llmq::utils::GetAllQuorumMembers(opt_qc->commitment.llmqType,
                                                                   {m_dmnman, m_qsnapman, m_chainman,
                                                                    pQuorumBaseBlockIndex});
-            // With ECDSA retired a commitment no longer counts against a masternode: its
-            // signatures are BLS, and a forged one could ban every masternode but the forger's.
-            if (!WITH_LOCK(::cs_main, return GetPQRetirementState(pindexPrev, m_chainman).ecdsa_retired)) {
+            if (!WITH_LOCK(::cs_main, return GetPQRetirementState(pindexPrev, m_chainman).ecdsa_retired) &&
+                llmq::CommitmentPenalisesMembers(m_consensus_params, *llmq_params_opt,
+                                                 llmq::GetBls24State(m_chainman, pindexPrev).signing,
+                                                 pindexPrev->nHeight + 1,
+                                                 llmq::GetBls24SwitchHeight(m_chainman, pindexPrev))) {
                 HandleQuorumCommitment(opt_qc->commitment, members, debugLogs, newList);
             }
         }
@@ -1317,6 +1431,11 @@ void CSpecialTxProcessor::ResetPlatformBans(const CBlock& block, const CBlockInd
 {
     AssertLockHeld(::cs_main);
     m_dmnman.ResetPlatformBans(block, index);
+    // From the switch a ban is one a quorum on BLS24-509 signed. Those taken before it rest on
+    // BLS12-381 and would keep their masternodes out of the DKGs on BLS24-509.
+    if (bls24::Enabled() && llmq::GetBls24SwitchHeight(m_chainman, &index) == index.nHeight) {
+        m_dmnman.ResetAllPlatformBans(index.nHeight);
+    }
 }
 
 void CSpecialTxProcessor::DiscardDeterministicMNBlock(const uint256& block_hash) { m_dmnman.DiscardBlock(block_hash); }
@@ -1347,7 +1466,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
             }
             if (opt_cbTx = GetTxPayload<CCbTx>(*tx); opt_cbTx) {
                 TxValidationState tx_state;
-                if (!CheckCbTx(*opt_cbTx, pindex->pprev, rules.v24, rules.adaptive_blocksize, tx_state)) {
+                if (!CheckCbTx(*opt_cbTx, pindex->pprev, rules.v24, rules.adaptive_blocksize, tx_state, rules.bls24)) {
                     assert(tx_state.GetResult() == TxValidationResult::TX_CONSENSUS ||
                            tx_state.GetResult() == TxValidationResult::TX_BAD_SPECIAL);
                     return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, tx_state.GetRejectReason(),
@@ -1528,6 +1647,11 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
                 return false;
             }
 
+            if (opt_cbTx->nVersion >= CCbTx::Version::CLSIG_SCHEME &&
+                opt_cbTx->bls24SwitchHeight != static_cast<uint32_t>(ExpectedBls24SwitchHeight(pindex->pprev))) {
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-bls24-switch");
+            }
+
             const auto nTime6_3{SteadyClock::now()};
             nTimeCbTxCL += nTime6_3 - nTime6_2;
             LogPrint(BCLog::BENCHMARK, "      - CheckCbTxBestChainlock: %.2fms [%.2fs]\n",
@@ -1657,6 +1781,31 @@ static bool CheckHashSig(const ProTx& proTx, const CBLSPublicKey& pubKey, const 
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-sig");
     }
     return true;
+}
+
+//! The signature of the operator on a provider transaction. A masternode with an operator key on
+//! BLS24-509 is operated with that key and no other; once the quorums on that curve sign, one
+//! without such a key has no operator that can act for it.
+template <typename ProTx>
+static bool CheckOperatorSig(const ProTx& proTx, const CDeterministicMNState& mn_state, const SpecialTxRules& rules,
+                             TxValidationState& state, bool check_sigs)
+{
+    // Before pqai2 a signature of 64 bytes is the payload that does not parse that it was without the curve
+    if (proTx.fSigBls24 && !rules.bls24) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-payload");
+    }
+    const CBLSPublicKey* const key{mn_state.OperatorSigningKey({.bls24_active = rules.bls24, .bls24_signing = rules.bls24_signing})};
+    if (key == nullptr || key->IsBls24() != proTx.fSigBls24) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, proTx.fSigBls24 ? "bad-protx-sig" : "bad-protx-bls24-key-required");
+    }
+    if (!check_sigs) return true;
+    if (proTx.fSigBls24) {
+        if (!proTx.sigBls24.Get().VerifyInsecure(*key, ::SerializeSigHash(proTx))) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-sig");
+        }
+        return true;
+    }
+    return CheckHashSig(proTx, *key, rules.bls_scheme, state);
 }
 
 //! Whether a payload ends in a section that exists only with DEPLOYMENT_PQAI
@@ -2279,7 +2428,7 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
         // pass the state returned by the function above
         return false;
     }
-    if (check_sigs && !CheckHashSig(*opt_ptx, dmn->pdmnState->pubKeyOperator.Get(), rules.bls_scheme, state)) {
+    if (!CheckOperatorSig(*opt_ptx, *dmn->pdmnState, rules, state, check_sigs)) {
         // pass the state returned by the function above
         return false;
     }
@@ -2324,6 +2473,16 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
     if (!IsVersionChangeValid(dmn->pdmnState->nVersion, opt_ptx->nVersion, rules.v24, state)) {
         // pass the state returned by the function above
         return false;
+    }
+
+    // The owners' keys are of secp256k1, which an adversary that BLS24-509 is a defence against
+    // can forge too. Once the quorums on that curve sign, they no longer take a masternode with a
+    // key on it from its operator: each such change would strip the key and ban the masternode,
+    // and a forger could repeat it for every masternode. The operator steps down with its own key
+    // (ProUpRevTx), and a lattice owner key replaces its keys (ProUpPqTx).
+    if (rules.bls24_signing && dmn->pdmnState->HasBls24OperatorKey() &&
+        dmn->pdmnState->pubKeyOperator != opt_ptx->pubKeyOperator) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-bls24-operator-bound");
     }
 
     // This update moves the masternode's operator key to a new unique-property slot when it either
@@ -2447,7 +2606,7 @@ bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
         // pass the state returned by the function above
         return false;
     }
-    if (check_sigs && !CheckHashSig(*opt_ptx, dmn->pdmnState->pubKeyOperator.Get(), rules.bls_scheme, state)) {
+    if (!CheckOperatorSig(*opt_ptx, *dmn->pdmnState, rules, state, check_sigs)) {
         // pass the state returned by the function above
         return false;
     }
@@ -2496,6 +2655,9 @@ bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pi
         if (!sets_owner_key) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-bootstrap");
         }
+        if (!KeepsBls24OperatorKey(ptx, mn_state, rules.bls24)) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-bls24-auth-key-set");
+        }
         break;
     case CProUpPqTx::AUTH_PQ_OWNER:
         // Whether the key that signed is the one the entry names is asked here, before any
@@ -2511,6 +2673,10 @@ bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pi
         // and not appointed anew has no key to sign with. Its BLS signature is of the basic
         // scheme: there are no lattice keys before v19.
         if (rules.bls_scheme != BLSScheme::Basic || !OperatorBlsKeyFor(mn_state).IsValid() || pq.HasPqOperatorKey()) {
+            return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-auth");
+        }
+        // Once the quorums on BLS24-509 sign, a masternode without a key on that curve has no operator signature
+        if (mn_state.OperatorSigningKey({.bls24_active = rules.bls24, .bls24_signing = rules.bls24_signing}) == nullptr) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-auth");
         }
         break;
@@ -2666,7 +2832,7 @@ bool CheckProUpShareTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*>
 
 bool CheckProUpSharedRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
                            CDeterministicMNManager& dmnman, const Consensus::Params& consensus_params,
-                           bool is_v24_active, TxValidationState& state, bool check_sigs)
+                           bool is_v24_active, TxValidationState& state, bool check_sigs, bool bls24_signing)
 {
     const auto opt_ptx = GetValidatedPayload<CProUpSharedRegTx>(tx, pindexPrev, consensus_params, is_v24_active,
                                                                 state);
@@ -2686,6 +2852,9 @@ bool CheckProUpSharedRegTx(const CTransaction& tx, gsl::not_null<const CBlockInd
     const auto& mnState = *dmn->pdmnState;
     if (!mnState.IsShared()) {
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-proupsharedreg-not-shared");
+    }
+    if (bls24_signing && mnState.HasBls24OperatorKey() && mnState.pubKeyOperator != opt_ptx->pubKeyOperator) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-bls24-operator-bound");
     }
 
     // A shared registrar update requires unanimity: one signature per share, in share order

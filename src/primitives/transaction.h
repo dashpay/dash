@@ -7,6 +7,7 @@
 #define BITCOIN_PRIMITIVES_TRANSACTION_H
 
 #include <attributes.h>
+#include <bls/bls24_enabled.h>
 #include <consensus/amount.h>
 #include <crypto/common.h>
 #include <script/script.h>
@@ -42,6 +43,7 @@ enum {
     TRANSACTION_PROVIDER_DISSOLVE = 10,
     TRANSACTION_PROVIDER_UPDATE_SHARE = 11,
     TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR = 12,
+    // 17 is never to be used: a test build gave it an operator key on BLS24-509
     TRANSACTION_PROVIDER_UPDATE_PQ = 19,
 };
 
@@ -55,6 +57,18 @@ static constexpr size_t ASSET_UNLOCK_PAYLOAD_SIZE{1 + 8 + 4 + ASSET_UNLOCK_QUORU
 /** First asset unlock payload version whose transaction hash excludes the quorum signing info,
  *  so that every re-signed instance of one withdrawal shares one txid. */
 static constexpr uint8_t ASSET_UNLOCK_STABLE_TXID_VERSION{2};
+/** The asset unlock payload version whose quorum signing info names a scheme and carries its proof
+ *  as a byte string: requestedHeight, quorumHash, a scheme id and the proof. Its transaction hash
+ *  is over the transaction with the payload cut down to version, index and fee. */
+static constexpr uint8_t ASSET_UNLOCK_SCHEME_VERSION{3};
+/** Size of the payload fields ahead of the quorum signing info: version, index and fee. */
+static constexpr size_t ASSET_UNLOCK_PREFIX_SIZE{1 + 8 + 4};
+/** Bounds of a version 3 payload: an empty proof, and the longest proof of a scheme known here,
+ *  which is a signature of BLS24-509. Every size in between is shorter than a payload of versions
+ *  1 and 2, so the size alone tells the two layouts apart. */
+static constexpr size_t ASSET_UNLOCK_SCHEME_PAYLOAD_MIN_SIZE{ASSET_UNLOCK_PREFIX_SIZE + 4 + 32 + 1 + 1};
+static constexpr size_t ASSET_UNLOCK_SCHEME_PAYLOAD_MAX_SIZE{ASSET_UNLOCK_SCHEME_PAYLOAD_MIN_SIZE + 64};
+static_assert(ASSET_UNLOCK_SCHEME_PAYLOAD_MAX_SIZE < ASSET_UNLOCK_PAYLOAD_SIZE);
 /** DIP-27 signing request id prefix; the request id SHA256d(prefix ‖ index) identifies a
  *  withdrawal across every instance and version of its asset unlock transaction. */
 static constexpr std::string_view ASSET_UNLOCK_REQUESTID_PREFIX{"plwdtx"};
@@ -594,8 +608,15 @@ struct CMutableTransaction
 template <typename TxType>
 inline bool IsAssetUnlockPayload(const TxType& tx)
 {
-    return tx.nVersion >= CTransaction::SPECIAL_VERSION && tx.nType == TRANSACTION_ASSET_UNLOCK &&
-           tx.vExtraPayload.size() == ASSET_UNLOCK_PAYLOAD_SIZE;
+    if (tx.nVersion < CTransaction::SPECIAL_VERSION || tx.nType != TRANSACTION_ASSET_UNLOCK) return false;
+    const size_t size{tx.vExtraPayload.size()};
+    // The payload of the version that names a scheme, on a network that has BLS24-509. On one
+    // that has not there is one size of payload, as there always was.
+    if (bls24::Enabled() && size >= ASSET_UNLOCK_SCHEME_PAYLOAD_MIN_SIZE &&
+        tx.vExtraPayload[0] == ASSET_UNLOCK_SCHEME_VERSION) {
+        return size <= ASSET_UNLOCK_SCHEME_PAYLOAD_MAX_SIZE;
+    }
+    return size == ASSET_UNLOCK_PAYLOAD_SIZE;
 }
 
 /** Whether this asset unlock's hash is computed with the quorum signing info zeroed (payload

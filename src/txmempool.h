@@ -532,6 +532,11 @@ public:
      *  (collateral spent, or collateral reused by a replacement ProRegTx), since such TXs can never
      *  be mined afterwards and would abort block assembly with "bad-protx-hash". */
     void removeProTxReferences(const uint256& proTxHash) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Removes, with what spends them, the special transactions of these types that `stale` says
+     *  are no longer valid: for a change of rules that the chain makes at a height, which no
+     *  conflict between transactions shows. */
+    void removeStaleSpecialTxs(const std::set<uint16_t>& types, const std::function<bool(const CTransaction&)>& stale)
+        EXCLUSIVE_LOCKS_REQUIRED(cs);
     void removeProTxSpentCollateralConflicts(const CTransaction &tx, const CDeterministicMNList& mnList) EXCLUSIVE_LOCKS_REQUIRED(cs);
     void removeProTxKeyChangedConflicts(const CTransaction &tx, const uint256& proTxHash, const uint256& newKeyHash) EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** Remove pending TXs of refType for proTxHash that pair the P2PKH destination of keyIDVoting with a

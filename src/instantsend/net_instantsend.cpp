@@ -10,6 +10,8 @@
 #include <consensus/params.h>
 #include <cxxtimer.hpp>
 #include <evo/cbtx.h>
+#include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
 #include <evo/specialtxman.h>
 #include <instantsend/instantsend.h>
@@ -23,6 +25,7 @@
 #include <masternode/sync.h>
 #include <node/interface_ui.h>
 #include <pqsig/retirement.h>
+#include <txmempool.h>
 #include <util/thread.h>
 #include <validation.h>
 
@@ -39,6 +42,11 @@ CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMe
 
 using node::GetTransaction;
 namespace {
+Consensus::LLMQType InstantSendTypeOf(const instantsend::InstantSendLock& islock)
+{
+    return Params().GetConsensus().InstantSendType(islock.nVersion == instantsend::InstantSendLock::BLS24_VERSION);
+}
+
 constexpr int BATCH_VERIFIER_SOURCE_THRESHOLD{8};
 constexpr int INVALID_ISLOCK_MISBEHAVIOR_SCORE{100};
 constexpr int UNKNOWN_CYCLE_HASH_MISBEHAVIOR_SCORE{1};
@@ -69,6 +77,8 @@ struct NetInstantSend::BatchVerificationData {
     //! Locks whose own signature was checked, by the batch verifier or against a stored recovered signature.
     //! Any other lock of the batch is dropped.
     Uint256HashSet checked;
+    //! Locks of BLS24-509 whose signature is no point of the group
+    Uint256HashSet undecodable;
     size_t verifyCount{0};
     size_t alreadyVerified{0};
 };
@@ -177,6 +187,15 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
         CBLSSignature sig = islock->sig.Get();
         if (!sig.IsValid()) {
             data->batchVerifier.badSources.emplace(nodeId);
+            if (llmq_params.bls24 && !ban && nodeId != -1) {
+                // No quorum made a signature that is no point of the curve, and no honest peer relays one: it is
+                // scored as a lock that is malformed in any other way. Here, where the lock's turn has come, and not
+                // where it was received: decoding a point of this curve is not work for the thread that serves
+                // peers. It says of its source what a signature that is refused says (ApplyVerificationResults):
+                // the source's other locks are not decoded for it.
+                m_peer_manager->PeerMisbehaving(nodeId, INVALID_ISLOCK_MISBEHAVIOR_SCORE);
+                data->undecodable.emplace(hash);
+            }
             continue;
         }
 
@@ -268,6 +287,8 @@ Uint256HashSet NetInstantSend::ApplyVerificationResults(
 {
     Uint256HashSet badISLocks;
     std::set<NodeId> penalized;
+    //! Refused on its own signature against the quorum of its own cycle
+    std::vector<const instantsend::PendingISLockEntry*> refused;
 
     for (const auto& pending : pend) {
         const auto& hash = pending.islock_hash;
@@ -281,6 +302,21 @@ Uint256HashSet NetInstantSend::ApplyVerificationResults(
         if (message_bad || !data.checked.count(hash)) {
             LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: verification failed, peer=%d\n",
                      __func__, islock->txid.ToString(), hash.ToString(), nodeId);
+            if (data.undecodable.count(hash) != 0) {
+                refused.push_back(&pending);
+                continue;
+            }
+            if (!ban && llmq_params.bls24 && llmq_params.useRotation && message_bad && data.checked.count(hash) &&
+                nodeId != -1) {
+                // The quorum of the lock's own cycle was found and the signature is not that quorum's. The
+                // quorums of the cycle before, which the second pass asks, are of another cycle: nothing is
+                // left to learn there, and a verification on this curve is fifteen of the other.
+                refused.push_back(&pending);
+                if (penalized.emplace(nodeId).second) {
+                    m_peer_manager->PeerMisbehaving(nodeId, OLD_ACTIVE_SET_FAILURE_MISBEHAVIOR_SCORE);
+                }
+                continue;
+            }
             if (ban && source_bad && penalized.emplace(nodeId).second) {
                 // Let's not be too harsh, as the peer might simply be unlucky and might have sent us
                 // an old lock which does not validate anymore due to changed quorums
@@ -310,6 +346,12 @@ Uint256HashSet NetInstantSend::ApplyVerificationResults(
                 m_sigman.PushReconstructedRecoveredSig(recSig);
             }
         }
+    }
+
+    for (const auto* pending : refused) {
+        // No honest peer relays a lock that the quorum of its cycle did not sign: that says something about
+        // the source, where a lock that this node has no quorum for says something about this node
+        m_is_manager.DiscreditSource(*pending);
     }
 
     return badISLocks;
@@ -352,8 +394,43 @@ void NetInstantSend::ProcessMessage(CNode& pfrom, const std::string& msg_type, D
 
     WITH_LOCK(::cs_main, m_peer_manager->PeerEraseObjectRequest(from, CInv{MSG_ISDLOCK, hash}));
 
-    if (islock->nVersion != instantsend::InstantSendLock::CURRENT_VERSION) {
-        // Not scored: peers that predate this check accept and relay such locks.
+    // On a network with BLS24-509 the version of a lock names the curve of the quorum that signed
+    // it. A version this network has no quorums for is dropped here, without a score, as a version
+    // that is not known is: peers that predate this check accept and relay such locks.
+    const auto& consensus{Params().GetConsensus()};
+    const CBlockIndex* tip{bls24::Enabled() ? WITH_LOCK(::cs_main, return m_chainman.ActiveTip()) : nullptr};
+    // Until the deployment is active a lock of version 2 is the unknown version it is without the deployment
+    const bool bls24_lock{islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION && tip != nullptr &&
+                          llmq::GetBls24State(m_chainman, tip).enabled};
+    if (islock->nVersion != instantsend::InstantSendLock::CURRENT_VERSION && !bls24_lock) {
+        if (bls24::Enabled() && islock->GetBLSScheme() == BLSScheme::Bls24 &&
+            vRecv.size() < BLS_CURVE_SIG_SIZE - BLS24_SIG_SIZE) {
+            // Read with the signature of BLS24-509 where a node without the curve reads one of
+            // BLS12-381 and finds the message too short: it ends here as it ends there
+            throw std::ios_base::failure("DataStream::read(): end of data");
+        }
+        return;
+    }
+    if (bls24::Enabled() && !llmq::TakesInstantSendLock(m_chainman, tip, bls24_lock)) {
+        // Not scored: a lock of BLS12-381 signed before the pause reaches a node that is at the switch only if it
+        // took longer than the pause, and one of BLS24-509 reaches one whose chain has not yet decided only if
+        // the node trails
+        return;
+    }
+    // Members and masternodes relay over connections that proved the key of a valid masternode; of any other
+    // peer few locks of BLS24-509 are verified together (CInstantSendManager::MAX_BLS24_LOCKS_OF_OUTSIDER_IN_BATCH).
+    // A masternode that is banned is such a peer: its key costs nothing to keep.
+    uint256 masternode;
+    if (bls24_lock && !pfrom.GetVerifiedProRegTxHash().IsNull() &&
+        m_chainman.ActiveEvo().dmnman->GetListAtChainTip().GetValidMN(pfrom.GetVerifiedProRegTxHash()) != nullptr) {
+        masternode = pfrom.GetVerifiedProRegTxHash();
+    }
+    const bool limited{bls24_lock && masternode.IsNull()};
+    const Consensus::LLMQType llmqType{bls24::Enabled() ? consensus.InstantSendType(bls24_lock)
+                                                        : consensus.llmqTypeDIP0024InstantSend};
+    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    assert(llmq_params_opt);
+    if (bls24::Enabled() && bls24_lock != llmq_params_opt->bls24) {
         return;
     }
 
@@ -368,10 +445,12 @@ void NetInstantSend::ProcessMessage(CNode& pfrom, const std::string& msg_type, D
         return;
     }
 
-    auto llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
-    assert(llmq_params_opt);
     if (!ValidateDeterministicCycleHeight(*cycle_height, *llmq_params_opt, from)) {
+        return;
+    }
+
+    if (bls24_lock && m_is_manager.IsDiscredited(from, masternode)) {
+        // A lock of this source was just refused on its own signature: nothing of it is verified for a while
         return;
     }
 
@@ -379,9 +458,12 @@ void NetInstantSend::ProcessMessage(CNode& pfrom, const std::string& msg_type, D
         LogPrint(BCLog::INSTANTSEND, "NetInstantSend -- ISDLOCK txid=%s, islock=%s: received islock, peer=%d\n",
                  islock->txid.ToString(), hash.ToString(), from);
 
-        m_is_manager.EnqueueInstantSendLock(from, hash, std::move(islock));
-        // Enqueued locks count as AlreadyHave, no need to request them from anyone anymore.
-        WITH_LOCK(::cs_main, m_peer_manager->PeerForgetObjectRequest(CInv{MSG_ISDLOCK, hash}));
+        if (m_is_manager.EnqueueInstantSendLock(from, hash, std::move(islock), limited, masternode)) {
+            // Enqueued locks count as AlreadyHave, no need to request them from anyone anymore.
+            WITH_LOCK(::cs_main, m_peer_manager->PeerForgetObjectRequest(CInv{MSG_ISDLOCK, hash}));
+        }
+        // If the queue is full, or this source's share of it, the lock is not known: the peers that announce
+        // it are still asked for it
     }
 }
 
@@ -427,8 +509,35 @@ Uint256HashSet NetInstantSend::ProcessPendingInstantSendLocks(
 
 void NetInstantSend::ProcessPendingISLocks(std::vector<instantsend::PendingISLockEntry>&& locks_to_process)
 {
+    // Around the switch to BLS24-509 locks of both versions can be pending. Each is checked against
+    // the quorum type of its version. One of BLS12-381 that waited until the node's next block is the
+    // switch is not taken (ProcessInstantSendLock), so it is not verified either.
+    const auto& consensus{Params().GetConsensus()};
+    if (consensus.llmqTypeDIP0024InstantSendBls24 != Consensus::LLMQType::LLMQ_NONE) {
+        if (const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_chainman.ActiveTip())};
+            !llmq::TakesInstantSendLock(m_chainman, tip, /*bls24_lock=*/false)) {
+            std::erase_if(locks_to_process, [](const instantsend::PendingISLockEntry& pending) {
+                return pending.islock->nVersion != instantsend::InstantSendLock::BLS24_VERSION;
+            });
+        }
+        std::vector<instantsend::PendingISLockEntry> bls24_locks;
+        std::erase_if(locks_to_process, [&](instantsend::PendingISLockEntry& pending) {
+            if (pending.islock->nVersion != instantsend::InstantSendLock::BLS24_VERSION) return false;
+            bls24_locks.emplace_back(std::move(pending));
+            return true;
+        });
+        if (!bls24_locks.empty()) {
+            ProcessPendingISLocks(consensus.llmqTypeDIP0024InstantSendBls24, std::move(bls24_locks));
+        }
+        if (locks_to_process.empty()) return;
+    }
+    ProcessPendingISLocks(consensus.llmqTypeDIP0024InstantSend, std::move(locks_to_process));
+}
+
+void NetInstantSend::ProcessPendingISLocks(Consensus::LLMQType llmqType,
+                                           std::vector<instantsend::PendingISLockEntry>&& locks_to_process)
+{
     // TODO Investigate if leaving this is ok
-    auto llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
     const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
     assert(llmq_params_opt);
     const auto& llmq_params = llmq_params_opt.value();
@@ -462,6 +571,14 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
 
     if (m_signer) {
         m_signer->ClearLockFromQueue(islock);
+    }
+    // Where every lock is written, whenever it arrived and whoever completed it
+    if (bls24::Enabled() &&
+        !llmq::TakesInstantSendLock(m_chainman, WITH_LOCK(::cs_main, return m_chainman.ActiveTip()),
+                                    islock->nVersion == instantsend::InstantSendLock::BLS24_VERSION)) {
+        LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: not taken at this height\n", __func__,
+                 islock->txid.ToString(), hash.ToString());
+        return;
     }
     // A lock that binds nothing under the ChainLock binds nothing on any chain this node can
     // take: every node that had it removed it (see instantsend::LockStanding)
@@ -784,8 +901,11 @@ void NetInstantSend::BlockConnected(const std::shared_ptr<const CBlock>& pblock,
         // The new tip may have moved a pending withdrawal into its height window or freed
         // enough of the credit pool limit for every pending withdrawal to fit
         m_is_manager.RetryUnminedAssetUnlocks();
-        // Locked transactions it mined leave the mempool, so the feerate asked for a lock may fall
-        if (m_signer && m_signer->LockFeeFloorFell()) {
+        // Locked transactions it mined leave the mempool, so the feerate asked for a lock may fall. At the block
+        // below the switch to BLS24-509 what waited through the pause is offered to the quorums of that curve.
+        const int switch_height{m_chainman.InstantSendSwitchHeight(pindex)};
+        const bool fee_fell{m_signer && m_signer->LockFeeFloorFell()};
+        if (m_signer && (fee_fell || (switch_height != 0 && pindex->nHeight + 1 == switch_height))) {
             m_signer->RetryTxsPayingLockFee(m_is_manager.GetUnminedNonLockedTxs());
         }
     }
@@ -1002,7 +1122,8 @@ void NetInstantSend::TruncateRecoveredSigsForInputs(const instantsend::InstantSe
         m_signer->ClearInputsFromQueue(ids);
     }
     for (const auto& id : ids) {
-        m_sigman.TruncateRecoveredSig(Params().GetConsensus().llmqTypeDIP0024InstantSend, id);
+        // The votes on the inputs of a lock are of the quorum type that signed the lock
+        m_sigman.TruncateRecoveredSig(InstantSendTypeOf(islock), id);
     }
 }
 
@@ -1037,7 +1158,7 @@ void NetInstantSend::HandleFullyConfirmedBlock(const CBlockIndex* pindex)
 
         // And we don't need the recovered sig for the ISLOCK anymore, as the block in which it got mined is considered
         // fully confirmed now
-        m_sigman.TruncateRecoveredSig(Params().GetConsensus().llmqTypeDIP0024InstantSend, islock->GetRequestId());
+        m_sigman.TruncateRecoveredSig(InstantSendTypeOf(*islock), islock->GetRequestId());
 
         // No need to keep recovered sigs for fully confirmed IS locks, as there is no chance for conflicts
         // from now on. All inputs are spent now and can't be spend in any other TX.
