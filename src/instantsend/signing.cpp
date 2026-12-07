@@ -62,7 +62,7 @@ bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::
     if (params.llmqTypeDIP0024InstantSend == Consensus::LLMQType::LLMQ_NONE || !HasLockInputs(tx)) return false;
     // Of the quorums of either curve that sign locks
     std::vector<Consensus::LLMQType> types{params.llmqTypeDIP0024InstantSend};
-    if (const auto bls24{params.InstantSendType(/*bls24=*/true)}; bls24 != Consensus::LLMQType::LLMQ_NONE && bls24 != types.front()) {
+    if (const auto bls24{params.InstantSendType(/*bls24_signing=*/true)}; bls24 != Consensus::LLMQType::LLMQ_NONE && bls24 != types.front()) {
         types.push_back(bls24);
     }
     const auto epochs{isman.Rules().LiveEpochs()};
