@@ -69,7 +69,7 @@ instantsend::PendingState CInstantSendManager::FetchPendingLocks()
     if (!m_fetch_pending_active) return ret;
     // only process a max 32 locks at a time to avoid duplicate verification of recovered signatures which have been
     // verified by CSigningManager in parallel
-    const size_t maxCount = 32;
+    const size_t maxCount = 64;
     // The keys of the removed values are temporaily stored here to avoid invalidating an iterator
     std::vector<uint256> removed;
     removed.reserve(std::min(maxCount, pendingInstantSendLocks.size()));
