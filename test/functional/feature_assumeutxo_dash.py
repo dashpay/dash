@@ -35,10 +35,10 @@ node: its dumps still match theirs, and node A still completes and promotes.
 
 A masternode, a node watching quorums and a pruned node do not load a
 snapshot, nor start while a snapshot chainstate is in use unless a reindex
-discards it, and -assumeutxodata is regtest-only. A node with the address,
-spent and timestamp indexes loads one and, after background validation,
-answers as a node that synced normally. Its governance waits until its
-collateral index follows the active chainstate.
+discards it, and -assumeutxodata is regtest-only while the snapshot RPCs
+are not. A node with the address, spent and timestamp indexes loads one and,
+after background validation, answers as a node that synced normally. Its
+governance waits until its collateral index follows the active chainstate.
 """
 
 import hashlib
@@ -576,6 +576,12 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         refused(importer.verifyislock, recsig["id"], self.is_txid, recsig["sig"], base)
         refused(importer.getassetunlockstatuses, [str(WITHDRAWAL_INDEX)], base)
         assert_equal(importer.getassetunlockstatuses([str(WITHDRAWAL_INDEX)], tip)[0]["status"], "chainlocked")
+        # Above the base the window start comes from the carried history, without its block on disk.
+        assert_equal(importer.getcreditpoolinfo(base + 1), node.getcreditpoolinfo(base + 1))
+        assert_equal(importer.getcreditpoolinfo(), node.getcreditpoolinfo(tip))
+        # With the block that starts the base's window on disk, the carried pool would be answered.
+        self.submit_blocks(importer, base - CREDIT_POOL_PERIOD, base - CREDIT_POOL_PERIOD)
+        refused(importer.getcreditpoolinfo, base)
 
         # Winners at height h are paid from the list at h - 1, which for h = base + 1 is the base's own list.
         unavailable(importer.masternode, "winners", tip - base)
@@ -832,6 +838,8 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         for height in (base - 1, base):
             h = node.getblockhash(height)
             assert_equal(importer.getdeploymentinfo(h), node.getdeploymentinfo(h))
+        # The base's window starts one block before the history the snapshot carried.
+        assert_equal(importer.getcreditpoolinfo(base), node.getcreditpoolinfo(base))
         self.assert_evo_state(importer)
 
         self.log.info("The indexes follow the snapshot chain, and completion announced no historical block to InstantSend")
@@ -1001,17 +1009,33 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
             match=ErrorMatch.PARTIAL_REGEX)
         rmtree(snapshot_dir)
 
-        self.log.info("-assumeutxodata is regtest-only")
+        self.log.info("-assumeutxodata is regtest-only, the snapshot RPCs are not")
         conf_file = node.datadir_path / "dash.conf"
         existing_paths = set(node.datadir_path.iterdir())
         pin = self.snapshot_pin().removeprefix("-")
         for chain_name in ["", "testnet3", "devnet"]:
             write_config(conf_file, n=i, chain=chain_name, extra_config=f"{pin}\n")
             node.assert_start_raises_init_error(expected_msg="Error: -assumeutxodata is only available on regtest.")
-        # Remove the chain dirs the failed starts created, as feature_config_args.py does.
+        # The framework finds the RPC cookie under the regtest directory only.
+        for chain_name, network in [("", "main"), ("testnet3", "test")]:
+            write_config(conf_file, n=i, chain=chain_name, extra_config="rpcuser=snapshot\nrpcpassword=snapshot\n")
+            self.start_node(i)
+            chainstates = node.getchainstates()
+            assert_equal(len(chainstates['chainstates']), 1)
+            assert_equal(chainstates['chainstates'][0]['blocks'], 0)
+            assert_raises_rpc_error(-22, f"Unable to parse metadata: The network of the snapshot (regtest) does not match the network of this node ({network}).", node.loadtxoutset, self.snapshot["path"])
+            # A first start warns when the tmpdir is smaller than the network's assumed chain size.
+            node.stderr.seek(0)
+            stderr = node.stderr.read().decode('utf-8').strip()
+            assert stderr == "" or "may not accommodate the block files" in stderr, stderr
+            self.stop_node(i, expected_stderr=stderr)
+        write_config(conf_file, n=i, chain="regtest")
+        # Remove what the starts on other networks created; mainnet writes into the datadir itself.
         for path in set(node.datadir_path.iterdir()) - existing_paths:
             if path.is_dir():
                 rmtree(path)
+            else:
+                path.unlink()
 
     def test_index_snapshot_node(self):
         node0 = self.nodes[0]

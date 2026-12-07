@@ -1831,15 +1831,22 @@ static RPCHelpMan getcreditpoolinfo()
     if (!pindex) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Block height out of range");
     }
+    EnsureEvoHistoryAvailable(chainman, "Credit pool information at or below the snapshot base", pindex->nHeight);
 
     const int window_blocks{chainman.GetParams().CreditPoolPeriodBlocks()};
     // nullptr when the chain is shorter than the window
     const CBlockIndex* pindex_window_start{pindex->GetAncestor(pindex->nHeight - window_blocks)};
 
     const CCreditPool pool{cpoolman.GetCreditPool(pindex)};
-    // The same read the consensus rule makes for the window start
-    const CAmount window_start_balance{
-        pindex_window_start ? CCreditPoolManager::GetBalanceAt(pindex_window_start, chainman.m_blockman, chainman.GetConsensus()) : CAmount{0}};
+    // Above a snapshot base the window can start in the history the snapshot carried, which the
+    // consensus rule reads. The base's own window, answered once validated, starts before it.
+    const CBlockIndex* snapshot_base{WITH_LOCK(::cs_main, return chainman.ActiveChainstate().SnapshotBase())};
+    CAmount window_start_balance{0};
+    if (pindex_window_start && snapshot_base && pindex->nHeight > snapshot_base->nHeight) {
+        if (const auto entry{cpoolman.GetDistantEntry(pindex_window_start)}) window_start_balance = entry->credit_pool;
+    } else if (pindex_window_start) {
+        window_start_balance = CCreditPoolManager::GetBalanceAt(pindex_window_start, chainman.m_blockman, chainman.GetConsensus());
+    }
 
     UniValue result(UniValue::VOBJ);
     result.pushKV("height", pindex->nHeight);
@@ -3191,7 +3198,7 @@ static RPCHelpMan dumptxoutset()
 {
     return RPCHelpMan{
         "dumptxoutset",
-        "Write the serialized UTXO set to a file.",
+        "Write the serialized UTXO set to a file. This can be used in loadtxoutset afterwards if this snapshot height is supported in the chainparams as well.",
         {
             {"path", RPCArg::Type::STR, RPCArg::Optional::NO, "Path to the output file. If relative, will be prefixed by datadir."},
         },
@@ -3457,9 +3464,7 @@ static RPCHelpMan loadtxoutset()
         "contents are always checked by hash.\n\n"
 
         "You can find more information on this process in the `assumeutxo` design "
-        "document (<https://github.com/dashpay/dash/blob/develop/doc/design/assumeutxo.md>).\n\n"
-
-        "This command is for regression testing (-regtest mode) only.",
+        "document (<https://github.com/dashpay/dash/blob/develop/doc/design/assumeutxo.md>).",
         {
             {"path",
                 RPCArg::Type::STR,
@@ -3480,9 +3485,6 @@ static RPCHelpMan loadtxoutset()
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    if (Params().GetChainType() != ChainType::REGTEST) {
-        throw std::runtime_error("loadtxoutset is for regression testing (-regtest mode) only");
-    }
     NodeContext& node = EnsureAnyNodeContext(request.context);
     ChainstateManager& chainman = EnsureChainman(node);
     const fs::path path{AbsPathForConfigVal(EnsureArgsman(node), fs::u8path(self.Arg<std::string>("path")))};
@@ -3541,8 +3543,7 @@ static RPCHelpMan getchainstates()
 {
 return RPCHelpMan{
         "getchainstates",
-        "\nReturn information about chainstates.\n"
-        "This command is for regression testing (-regtest mode) only.\n",
+        "\nReturn information about chainstates.\n",
         {},
         RPCResult{
             RPCResult::Type::OBJ, "", "", {
@@ -3556,9 +3557,6 @@ return RPCHelpMan{
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    if (Params().GetChainType() != ChainType::REGTEST) {
-        throw std::runtime_error("getchainstates is for regression testing (-regtest mode) only");
-    }
     LOCK(cs_main);
     UniValue obj(UniValue::VOBJ);
 
@@ -3628,9 +3626,9 @@ void RegisterBlockchainRPCCommands(CRPCTable& t)
         {"blockchain", &scantxoutset},
         {"blockchain", &scanblocks},
         {"blockchain", &getblockfilter},
-        {"hidden", &dumptxoutset},
-        {"hidden", &loadtxoutset},
-        {"hidden", &getchainstates},
+        {"blockchain", &dumptxoutset},
+        {"blockchain", &loadtxoutset},
+        {"blockchain", &getchainstates},
         {"hidden", &invalidateblock},
         {"hidden", &reconsiderblock},
         {"hidden", &waitfornewblock},

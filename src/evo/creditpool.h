@@ -195,6 +195,10 @@ public:
       */
     CCreditPool GetCreditPool(const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
 
+    /** The entry of the block leaving the window: the carried record at or
+     *  below a snapshot base, the block body otherwise. */
+    std::optional<CreditHistoryEntry> GetDistantEntry(gsl::not_null<const CBlockIndex*> block_index);
+
     /** Records the credit pool data of a block being connected, so that the next block's pool is
      *  constructed from it without reading this block back from disk. */
     void CacheBlockData(const CBlock& block, gsl::not_null<const CBlockIndex*> block_index);
@@ -221,9 +225,6 @@ private:
 
     CCreditPool ConstructCreditPool(const gsl::not_null<const CBlockIndex*> block_index, CCreditPool prev)
         EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
-    /** The entry of the block leaving the window: the carried record at or
-     *  below a snapshot base, the block body otherwise. */
-    std::optional<CreditHistoryEntry> GetDistantEntry(gsl::not_null<const CBlockIndex*> block_index);
 };
 
 std::optional<CCreditPoolDiff> GetCreditPoolDiffForBlock(CCreditPoolManager& cpoolman,
