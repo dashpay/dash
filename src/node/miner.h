@@ -159,6 +159,8 @@ private:
     uint64_t m_max_witness_size{0};
     uint64_t nBlockTx;
     unsigned int nBlockSigOps;
+    //! What the block's checks of lattice and BLS24-509 keys cost (PqKeyCheckCost())
+    int64_t nBlockPqKeyCheckCost;
     CAmount nFees;
     std::unordered_set<uint256, SaltedTxidHasher> inBlock;
 
@@ -233,6 +235,10 @@ private:
       * These checks should always succeed, and they're here
       * only as an extra check in case of suboptimal node configuration */
     bool TestPackageTransactions(const CTxMemPool::setEntries& package) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Whether the checks of lattice and BLS24-509 keys of the transactions of `package` and
+     *  `extra` fit the block's budget for them */
+    [[nodiscard]] bool FitsPqKeyCheckBudget(const CTxMemPool::setEntries& package,
+                                            const CTxMemPool::setEntries& extra = {}) const;
     /** Sort the package in an order that is valid to appear in a block */
     void SortForBlock(const CTxMemPool::setEntries& package, std::vector<CTxMemPool::txiter>& sortedEntries);
 };

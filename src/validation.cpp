@@ -575,8 +575,9 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
             TxValidationState state;
+            // (the proofs of possession depend on the transaction alone: they were checked)
             if (!m_special_tx.CheckSpecialTx(tx, tip, GetSpecialTxRules(tip, m_chainman), CoinsTip(),
-                                             /*check_sigs=*/true, state)) {
+                                             /*check_sigs=*/true, state, /*check_pops=*/false)) {
                 return true;
             }
         }
@@ -958,7 +959,7 @@ bool MemPoolAccept::CheckSpecialTxForMempool(const CTransaction& tx, SpecialTxRu
     const auto check_at = [&](const CBlockIndex* pindex,
                               TxValidationState& check_state) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         return m_special_tx.CheckSpecialTx(tx, pindex, rules, m_active_chainstate.CoinsTip(),
-                                                         /*check_sigs=*/true, check_state);
+                                                         /*check_sigs=*/true, check_state, /*check_pops=*/false);
     };
     const auto payload{IsAssetUnlockWithStableTxid(tx) ? GetTxPayload<CAssetUnlockPayload>(tx) : std::nullopt};
     if (!payload) return check_at(chain.Tip(), state);
@@ -1421,6 +1422,14 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     });
     facts.creates_pq = std::any_of(tx.vout.begin(), tx.vout.end(), [](const CTxOut& txout) { return txout.scriptPubKey.IsPayToMerkleRoot(); });
     ws.m_entry->SetPQFacts(facts);
+
+    // The proofs of possession of lattice and BLS24-509 keys cost more than all of the above:
+    // they come after it, so that only a sender of signed inputs makes a node check them
+    // (PreChecks() left them out of CheckSpecialTx())
+    if (m_active_chainstate.m_chainman.GetConsensus().PqmnCanActivate() &&
+        !CheckPqProofs(tx, m_active_chainstate.m_chainman.GetConsensus(), state)) {
+        return false;
+    }
 
     return true;
 }
@@ -3031,12 +3040,19 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         LogError("%s: Consensus::CheckBlock: %s\n", __func__, state.ToString());
         return false;
     }
-    // CheckBlock() remembers a pass, which may have been made before the parent was connected,
-    // with pqai's payload limits (PqmnMayBeActiveAfter())
-    if (!pqmn_active && params.GetConsensus().PqmnCanActivate() &&
-        std::ranges::any_of(block.vtx, [](const auto& tx) { return tx->vExtraPayload.size() > MAX_TX_EXTRA_PAYLOAD; })) {
-        LogError("%s: a payload is larger than pqai's absence allows\n", __func__);
-        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-payload-oversize");
+    // CheckBlock() and ContextualCheckBlock() remember a pass, which may have been made before the
+    // parent was connected, with pqai's payload limits and transaction type (PqmnMayBeActiveAfter())
+    if (!pqmn_active && params.GetConsensus().PqmnCanActivate()) {
+        for (const auto& tx : block.vtx) {
+            if (tx->vExtraPayload.size() > MAX_TX_EXTRA_PAYLOAD) {
+                LogError("%s: a payload is larger than pqai's absence allows\n", __func__);
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-payload-oversize");
+            }
+            if (tx->IsSpecialTxVersion() && tx->nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+                LogError("%s: a transaction of a type pqai's absence does not know\n", __func__);
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-type");
+            }
+        }
     }
 
     if (pindex->pprev && pindex->phashBlock && m_chainlocks.HasConflictingChainLock(pindex->nHeight, pindex->GetBlockHash())) {

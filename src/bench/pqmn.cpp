@@ -4,6 +4,7 @@
 
 #include <bench/bench.h>
 #include <hash.h>
+#include <pqmn/bls24_seam.h>
 #include <pqmn/keys.h>
 #include <uint256.h>
 
@@ -41,6 +42,18 @@ void Verify(benchmark::Bench& bench, pqmn::Role role)
     bench.run([&] { ankerl::nanobench::doNotOptimizeAway(pqmn::Verify(role, key.PubKey(), message, sig)); });
 }
 
+//! The check of a key entry's proof of possession for a key on BLS24-509 (role 4)
+void Bls24PopVerify(benchmark::Bench& bench)
+{
+    SecureVector secret;
+    std::vector<uint8_t> pubkey;
+    const bool have_key{pqmn::Bls24KeyFromSeed(std::vector<uint8_t>(32, 42), secret, pubkey)};
+    assert(have_key);
+    const uint256 m_pop{uint256S("01")};
+    const std::vector<uint8_t> pop{pqmn::Bls24ProvePossession(secret, m_pop)};
+    bench.run([&] { ankerl::nanobench::doNotOptimizeAway(pqmn::VerifyBls24OperatorKey(pubkey, pop, m_pop)); });
+}
+
 void KeyIdOfKey(benchmark::Bench& bench, pqmn::Role role)
 {
     const pqmn::CSecretKey key{BenchKey(role)};
@@ -58,6 +71,7 @@ static void PqmnOwnerVerify(benchmark::Bench& bench) { Verify(bench, pqmn::Role:
 static void PqmnVotingVerify(benchmark::Bench& bench) { Verify(bench, pqmn::Role::VOTING); }
 static void PqmnOperatorVerify(benchmark::Bench& bench) { Verify(bench, pqmn::Role::OPERATOR); }
 static void PqmnOwnerKeyId(benchmark::Bench& bench) { KeyIdOfKey(bench, pqmn::Role::OWNER); }
+static void PqmnBls24OperatorPopVerify(benchmark::Bench& bench) { Bls24PopVerify(bench); }
 
 BENCHMARK(PqmnOwnerKeyGen, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PqmnVotingKeyGen, benchmark::PriorityLevel::HIGH);
@@ -69,3 +83,4 @@ BENCHMARK(PqmnOwnerVerify, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PqmnVotingVerify, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PqmnOperatorVerify, benchmark::PriorityLevel::HIGH);
 BENCHMARK(PqmnOwnerKeyId, benchmark::PriorityLevel::HIGH);
+BENCHMARK(PqmnBls24OperatorPopVerify, benchmark::PriorityLevel::HIGH);

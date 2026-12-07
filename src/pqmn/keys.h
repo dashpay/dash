@@ -43,6 +43,17 @@ enum class Role : uint8_t {
 };
 
 [[nodiscard]] constexpr bool IsValidRole(uint8_t value) { return value >= 1 && value <= 4; }
+
+//! What one check costs, in thousands of instructions retired (bench_dash, x86-64, see the DIP):
+//! a signature or proof of possession by an ML-DSA key of each level, a proof by a BLS24-509 key
+inline constexpr int64_t KEY_CHECK_COST_ML_DSA_44{1'180};
+inline constexpr int64_t KEY_CHECK_COST_ML_DSA_65{1'941};
+inline constexpr int64_t KEY_CHECK_COST_ML_DSA_87{3'281};
+inline constexpr int64_t KEY_CHECK_COST_BLS24_POP{206'551};
+/** The budget of a block for the checks of lattice and BLS24-509 keys its provider transactions
+ *  ask for, in the unit above: 100 proofs of possession of BLS24-509 keys, about one second of a
+ *  node's time. A check counts whether or not it is made. */
+inline constexpr int64_t MAX_BLOCK_KEY_CHECK_COST{100 * KEY_CHECK_COST_BLS24_POP};
 //! The algorithm id of a BLS24-509 public key in a key identifier (1, 3 and 4 are ML-DSA levels)
 inline constexpr uint8_t BLS24_ALGORITHM_ID{5};
 //! The ML-DSA level of a role's keys; nothing for the BLS24-509 key and for a role this code
@@ -73,6 +84,26 @@ inline constexpr uint8_t BLS24_ALGORITHM_ID{5};
 {
     if (role == Role::BLS24_OPERATOR) return BLS24_SIG_SIZE;
     if (const auto algorithm{RoleAlgorithm(role)}) return GetMlDsaSizes(*algorithm).sig;
+    return std::nullopt;
+}
+/** What one check of a signature or a proof of possession by a key of `role` costs a block's
+ *  budget (MAX_BLOCK_KEY_CHECK_COST). Nothing for a role this code does not know. */
+[[nodiscard]] constexpr std::optional<int64_t> KeyCheckCost(Role role)
+{
+    switch (role) {
+    case Role::OWNER: return KEY_CHECK_COST_ML_DSA_87;
+    case Role::VOTING: return KEY_CHECK_COST_ML_DSA_44;
+    case Role::OPERATOR: return KEY_CHECK_COST_ML_DSA_65;
+    case Role::BLS24_OPERATOR: return KEY_CHECK_COST_BLS24_POP;
+    }
+    return std::nullopt;
+}
+//! The role whose lattice keys have public keys of this size, if any
+[[nodiscard]] constexpr std::optional<Role> LatticeRoleOfPubKeySize(size_t size)
+{
+    for (const Role role : {Role::OWNER, Role::VOTING, Role::OPERATOR}) {
+        if (RolePubKeySize(role) == size) return role;
+    }
     return std::nullopt;
 }
 [[nodiscard]] std::string_view RoleName(Role role);
@@ -263,11 +294,16 @@ public:
         READWRITE(obj.ownerKeyId, obj.votingKeyId, obj.operatorKeyId, obj.scriptLock, obj.classicalAuthHeight,
                   obj.operatorKeyHeight, obj.quorumExcluded, obj.bls24OperatorKey, obj.lockSetHeight);
         SER_READ(obj, obj.ThrowIfMalformed());
-        SER_WRITE(obj, Assume(obj.scriptLock.empty() == (obj.lockSetHeight == -1)));
+        SER_WRITE(obj, Assume(obj.HasConsistentLock()));
+    }
+    //! The address and the height that set it are both there, or neither
+    [[nodiscard]] bool HasConsistentLock() const
+    {
+        return scriptLock.empty() ? lockSetHeight == -1 : lockSetHeight >= 0;
     }
     void ThrowIfMalformed() const
     {
-        if (scriptLock.empty() != (lockSetHeight == -1)) {
+        if (!HasConsistentLock()) {
             throw std::ios_base::failure("withdrawal address without the height that set it, or the other way round");
         }
         if (!bls24OperatorKey.empty() && bls24OperatorKey.size() != BLS24_PUBKEY_SIZE) {
