@@ -6134,6 +6134,11 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         CGetSimplifiedMNListDiff cmd;
         vRecv >> cmd;
 
+        if (m_chainman.IsSnapshotActiveAndUnvalidated()) {
+            LogPrint(BCLog::NET, "%s not served before snapshot background validation completes, peer=%d\n", msg_type, pfrom.GetId());
+            return;
+        }
+
         if (!ConsumeMNListRequestToken(pfrom, *peer)) {
             LogPrint(BCLog::NET, "%s rate limited, ignoring request, peer=%d\n", msg_type, pfrom.GetId());
             return;
@@ -6193,6 +6198,11 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             // An oversized base block list throws before any element is decoded; attribute it to the
             // peer here rather than letting the outer catch drop it silently.
             Misbehaving(*peer, 100, strprintf("malformed getqrinfo received. peer=%d error=%s", pfrom.GetId(), e.what()));
+            return;
+        }
+
+        if (m_chainman.IsSnapshotActiveAndUnvalidated()) {
+            LogPrint(BCLog::NET, "%s not served before snapshot background validation completes, peer=%d\n", msg_type, pfrom.GetId());
             return;
         }
 

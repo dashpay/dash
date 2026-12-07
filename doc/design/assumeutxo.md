@@ -20,7 +20,9 @@ until a restart has promoted it.
 A pruned node cannot load a snapshot, and a node does not start with `-prune`
 while it has a snapshot chainstate, validated or not, until a restart has
 promoted it: the promotion checks the snapshot's Evo section against the
-validated chainstate, which reads the base block. It's possible to delete the
+validated chainstate, which reads the base block. A `-reindex` or
+`-reindex-chainstate` discards the snapshot chainstate, so a node starts with
+either of them whatever its other options. It's possible to delete the
 snapshot file as soon as `loadtxoutset` finishes.
 
 As the background sync continues there will be temporarily two chainstate
@@ -40,6 +42,10 @@ For indexes that support pruning, note that no pruning will take place between
 the snapshot and the tip, until the background sync has completed - after which
 everything is pruned. Depending on how old the snapshot is, this may temporarily
 use a significant amount of disk space.
+
+Governance waits until the governance collateral index covers the active chain,
+after background validation has completed: until then the node holds back
+governance objects instead of looking up their collateral.
 
 ## Generating a snapshot
 

@@ -17,6 +17,7 @@ import pdb
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -32,7 +33,9 @@ from . import coverage
 from .key import ECKey
 from .messages import (
     COIN,
+    CMnEhf,
     CProRegTx,
+    CTransaction,
     CTxOut,
     hash256,
     msg_isdlock,
@@ -64,6 +67,9 @@ from .util import (
     get_chain_folder,
     write_config,
 )
+
+
+SPORK_KEY = "cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"
 
 
 class TestStatus(Enum):
@@ -1621,7 +1627,7 @@ class DashTestFramework(BitcoinTestFramework):
             self.append_dip3_config(self.nodes[i].datadir_path)
         if old_num_nodes == 0:
             # controller node is the only node that has an extra option allowing it to submit sporks
-            append_config(self.nodes[0].datadir_path, ["sporkkey=cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"])
+            append_config(self.nodes[0].datadir_path, [f"sporkkey={SPORK_KEY}"])
 
     def connect_nodes(self, a, b, *, peer_advertises_v2=None, wait_for_connect=True):
         if a == b:
@@ -2911,6 +2917,37 @@ class DashTestFramework(BitcoinTestFramework):
                     return False
             return True
         self.wait_until(check_recovered_sig, timeout=timeout)
+
+    def create_mnehf(self, versionBit, quorumHash=None):
+        """An MnEhf signal transaction for versionBit, signed by an LLMQ_TEST quorum (by default the selected one)."""
+        # request ID = sha256("mnhf", versionBit)
+        request_id_buf = ser_string(b"mnhf") + struct.pack("<Q", versionBit)
+        request_id = hash256(request_id_buf)[::-1].hex()
+
+        if quorumHash is None:
+            quorumHash = self.mninfo[0].get_node(self).quorum("selectquorum", 100, request_id)["quorumHash"]
+        mnehf_payload = CMnEhf(
+            version = 1,
+            versionBit = versionBit,
+            quorumHash = int(quorumHash, 16),
+            quorumSig = b'\00' * 96)
+
+        mnehf_tx = CTransaction()
+        mnehf_tx.vin = []
+        mnehf_tx.vout = []
+        mnehf_tx.nVersion = 3
+        mnehf_tx.nType = 7 # mnehf signal
+        mnehf_tx.vExtraPayload = mnehf_payload.serialize()
+
+        mnehf_tx.calc_sha256()
+        msgHash = format(mnehf_tx.sha256, '064x')
+
+        self.log.info(f"Signing request_id: {request_id} msgHash: {msgHash} quorum: {quorumHash}")
+        recsig = self.get_recovered_sig(request_id, msgHash)
+
+        mnehf_payload.quorumSig = bytearray.fromhex(recsig["sig"])
+        mnehf_tx.vExtraPayload = mnehf_payload.serialize()
+        return mnehf_tx
 
     def get_recovered_sig(self, rec_sig_id, rec_sig_msg_hash, llmq_type=100, use_platformsign=False):
         # Note: recsigs aren't relayed to regular nodes by default,

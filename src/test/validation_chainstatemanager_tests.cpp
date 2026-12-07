@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 //
 #include <chainlock/chainlock.h>
+#include <chainlock/handler.h>
 #include <chainparams.h>
 #include <consensus/merkle.h>
 #include <consensus/validation.h>
@@ -17,22 +18,28 @@
 #include <kernel/coinstats.h>
 #include <kernel/context.h>
 #include <kernel/disconnected_transactions.h>
+#include <logging.h>
 #include <node/chainstate.h>
+#include <node/interface_ui.h>
 #include <node/kernel_notifications.h>
 #include <node/utxo_snapshot.h>
 #include <pow.h>
 #include <random.h>
 #include <rpc/blockchain.h>
+#include <spork.h>
 #include <sync.h>
 #include <test/util/chainstate.h>
 #include <test/util/logging.h>
 #include <test/util/masternode.h>
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
+#include <test/util/txmempool.h>
 #include <test/util/validation.h>
 #include <uint256.h>
+#include <util/translation.h>
 #include <validation.h>
 #include <validationinterface.h>
+#include <warnings.h>
 
 #include <evo/evodb.h>
 #include <llmq/blockprocessor.h>
@@ -41,17 +48,23 @@
 #include <llmq/quorumsman.h>
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
+#include <llmq/utils.h>
 #include <node/blockstorage.h>
 
 #include <tinyformat.h>
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
+#include <boost/signals2/connection.hpp>
 #include <boost/test/unit_test.hpp>
 
 using node::BlockManager;
@@ -99,6 +112,42 @@ CBlock MakeCbTxBlock(CBlock block, int height, CCbTx::Version version = CCbTx::V
         ++block.nNonce;
     return block;
 }
+
+//! Counts the masternode-list changes validation announces.
+class MnListChangeCounter final : public CValidationInterface
+{
+public:
+    int changes{0};
+
+protected:
+    void NotifyMasternodeListChanged(bool, const CDeterministicMNList&, const CDeterministicMNListDiff&) override
+    {
+        ++changes;
+    }
+};
+
+bool WarningsContain(std::string_view text)
+{
+    for (const bilingual_str& warning : GetWarnings()) {
+        if (warning.original.find(text) != std::string::npos) return true;
+    }
+    return false;
+}
+
+//! The last tip validation announced, synchronously and through the queue.
+class TipAnnouncements final : public CValidationInterface
+{
+public:
+    const CBlockIndex* synchronous{nullptr};
+    const CBlockIndex* queued{nullptr};
+
+protected:
+    void SynchronousUpdatedBlockTip(const CBlockIndex* new_tip, const CBlockIndex*, bool) override
+    {
+        synchronous = new_tip;
+    }
+    void UpdatedBlockTip(const CBlockIndex* new_tip, const CBlockIndex*, bool) override { queued = new_tip; }
+};
 
 //! The validation result announced for one block.
 class BlockCheckedCatcher final : public CValidationInterface
@@ -745,6 +794,31 @@ struct EvoStallTestSetup : SnapshotTestSetup {
 
     CBlockIndex* SnapshotTip() const { return WITH_LOCK(::cs_main, return m_snapshot_cs.m_chain.Tip()); }
 
+    //! Mine until the next block is outside every regtest LLMQ mining window
+    //! (dkgInterval 24, windows end at offset 20), so it needs no quorum
+    //! commitment.
+    void MineOutsideLLMQWindows()
+    {
+        while (WITH_LOCK(::cs_main, return (m_snapshot_cs.m_chain.Height() + 1) % 24) < 21) {
+            const int height{WITH_LOCK(::cs_main, return m_snapshot_cs.m_chain.Height())};
+            mineBlocks(1);
+            BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return m_snapshot_cs.m_chain.Height()), height + 1);
+        }
+    }
+
+    //! Make undoing `block` change the MN list, which needs the pre-base list.
+    void MakeUndoNeedPreBaseList(const CBlockIndex& block)
+    {
+        LOCK(::cs_main);
+        CDeterministicMNListDiff diff;
+        diff.removedMns.emplace(0);
+        // The key mirrors DB_LIST_DIFF in evo/deterministicmns.cpp.
+        CEvoDB& evodb{*m_snapshot_cs.Evo().evodb};
+        auto tx{evodb.BeginTransaction()};
+        evodb.Write(std::make_pair(std::string{"dmn_D4"}, block.GetBlockHash()), diff);
+        tx->Commit();
+    }
+
     //! A CbTx block on `parent` at `height`, built from `block_template`.
     static std::shared_ptr<const CBlock> ChildOf(const CBlock& block_template, const CBlock& parent, int height,
                                                  CCbTx::Version version = CCbTx::Version::MERKLE_ROOT_QUORUMS)
@@ -863,6 +937,317 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         tip->nStatus = tip_status;
         chainman.m_blockman.m_have_pruned = false;
     }
+}
+
+//! A block that needs the pre-base MN list stalls the chainstate with a local
+//! error instead of being marked invalid. Each stalled block is validated
+//! once, however many branches stall, startup's block import goes on past the
+//! stall, and a branch that needs no unavailable state still advances the
+//! chain although every stalled branch has more work.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_stall_passes_over_stalled_branches, EvoStallTestSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    MineOutsideLLMQWindows();
+    const CBlockIndex* snapshot_tip{SnapshotTip()};
+    const CBlock template_block{CreateBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()), m_snapshot_cs)};
+
+    std::optional<ScopedDIP3FromGenesis> dip3_active{std::in_place};
+    int evo_state_errors{0};
+    const auto log_callback{LogInstance().PushBackCallback([&](const std::string& line) {
+        if (line.find("local Evo state error") != std::string::npos) ++evo_state_errors;
+    })};
+    int alerts{0};
+    const boost::signals2::scoped_connection alert_connection{uiInterface.NotifyAlertChanged_connect([&] { ++alerts; })};
+    const auto block{std::make_shared<const CBlock>(MakeCbTxBlock(template_block, snapshot_tip->nHeight + 1))};
+    BOOST_CHECK(!chainman.ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/nullptr));
+    BlockValidationState state;
+    BOOST_CHECK(!m_snapshot_cs.ActivateBestChain(state, block));
+    BOOST_CHECK(IsLocalEvoStateError(state));
+    BOOST_CHECK(state.GetLocalEvoStateResult() == LocalEvoStateResult::UNAVAILABLE);
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "evo-local-unavailable");
+    chainman.CheckBlockIndex();
+
+    // Longer branches, each stalling at its own first block, are out of reach
+    // together: no stall makes the chainstate forget another.
+    BOOST_CHECK(!chainman.ProcessNewBlock(ChildOf(template_block, *block, snapshot_tip->nHeight + 2),
+                                          /*force_processing=*/true, /*new_block=*/nullptr));
+    // However many there are: every stalled block is remembered.
+    constexpr int stalled_branches{40};
+    for (int i{1}; i < stalled_branches; ++i) {
+        CBlock other_template{template_block};
+        other_template.nTime += i;
+        const auto other{std::make_shared<const CBlock>(MakeCbTxBlock(other_template, snapshot_tip->nHeight + 1))};
+        BOOST_CHECK(!chainman.ProcessNewBlock(other, /*force_processing=*/true, /*new_block=*/nullptr));
+        BOOST_CHECK(!chainman.ProcessNewBlock(ChildOf(template_block, *other, snapshot_tip->nHeight + 2),
+                                              /*force_processing=*/true, /*new_block=*/nullptr));
+    }
+    BOOST_CHECK_LE(alerts, 1);
+
+    // Startup's block import goes on past the stalled chainstate instead of
+    // aborting the node.
+    {
+        ASSERT_DEBUG_LOG("Chainstate cannot advance yet");
+        node::ImportBlocks(chainman, /*vImportFiles=*/{});
+    }
+    BOOST_CHECK(!m_node.kernel->interrupt);
+    m_node.kernel->interrupt.reset();
+
+    // Retrying cannot succeed before the snapshot's Evo state changes, so each
+    // stalled block was validated once and every later attempt refused it
+    // outright.
+    LogInstance().DeleteCallback(log_callback);
+    BOOST_CHECK_EQUAL(evo_state_errors, stalled_branches);
+    {
+        LOCK(::cs_main);
+        const CBlockIndex* index{chainman.m_blockman.LookupBlockIndex(block->GetHash())};
+        BOOST_REQUIRE(index);
+        BOOST_CHECK_EQUAL(index->nStatus & BLOCK_FAILED_MASK, 0U);
+        BOOST_CHECK_EQUAL(m_snapshot_cs.m_chain.Tip(), snapshot_tip);
+    }
+    chainman.CheckBlockIndex();
+
+    // The stalls keep out only the branches through the stalled blocks: a
+    // block that needs no unavailable data still advances the chain, although
+    // every stalled branch has more work.
+    dip3_active.reset();
+    const auto usable{std::make_shared<const CBlock>(template_block)};
+    BOOST_CHECK(chainman.ProcessNewBlock(usable, /*force_processing=*/true, /*new_block=*/nullptr));
+    BOOST_CHECK_EQUAL(SnapshotTip()->GetBlockHash(), usable->GetHash());
+}
+
+//! A chainstate that stalls partway back still announces the tip it got to,
+//! whether it was invalidating a block, moving away from a block that
+//! conflicts with a ChainLock, or reorganizing.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_stall_partway_back_announces_tip, EvoStallTestSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    MineOutsideLLMQWindows();
+    const CBlockIndex* snapshot_tip{SnapshotTip()};
+    const CBlock template_block{CreateBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()), m_snapshot_cs)};
+
+    // A stalled branch, `block` and its child, and the block `usable` on the
+    // same parent, which needs no unavailable data and becomes the tip.
+    std::optional<ScopedDIP3FromGenesis> dip3_active{std::in_place};
+    const auto block{std::make_shared<const CBlock>(MakeCbTxBlock(template_block, snapshot_tip->nHeight + 1))};
+    const auto behind_block{ChildOf(template_block, *block, snapshot_tip->nHeight + 2)};
+    BOOST_CHECK(!chainman.ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/nullptr));
+    BOOST_CHECK(!chainman.ProcessNewBlock(behind_block, /*force_processing=*/true, /*new_block=*/nullptr));
+    dip3_active.reset();
+    const auto usable{std::make_shared<const CBlock>(template_block)};
+    BOOST_REQUIRE(chainman.ProcessNewBlock(usable, /*force_processing=*/true, /*new_block=*/nullptr));
+    BOOST_REQUIRE_EQUAL(SnapshotTip()->GetBlockHash(), usable->GetHash());
+
+    // Undoing `usable` stalls once it changes the MN list: that needs the
+    // pre-base list.
+    CBlockIndex* usable_index{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(usable->GetHash()))};
+    MakeUndoNeedPreBaseList(*usable_index);
+    TipAnnouncements tips;
+    RegisterValidationInterface(&tips);
+    // After each step the block index is consistent with wherever the chain
+    // got to.
+    const auto check_announced{[&](const CBlockIndex* expected_tip) {
+        SyncWithValidationInterfaceQueue();
+        BOOST_CHECK_EQUAL(SnapshotTip(), expected_tip);
+        BOOST_CHECK_EQUAL(tips.synchronous, expected_tip);
+        BOOST_CHECK_EQUAL(tips.queued, expected_tip);
+        chainman.CheckBlockIndex();
+    }};
+
+    mineBlocks(1);
+    CBlockIndex* above_usable{SnapshotTip()};
+    dip3_active.emplace();
+    BlockValidationState state;
+    BOOST_CHECK(!m_snapshot_cs.InvalidateBlock(state, usable_index));
+    BOOST_CHECK(IsLocalEvoStateError(state));
+    check_announced(usable_index);
+
+    // Resetting the block it was asked to invalidate, as a temporary
+    // invalidation does, leaves none of the blocks the stalled attempt
+    // disconnected marked invalid.
+    dip3_active.reset();
+    {
+        LOCK(::cs_main);
+        m_snapshot_cs.ResetBlockFailureFlags(usable_index);
+        BOOST_CHECK_EQUAL(above_usable->nStatus & BLOCK_FAILED_MASK, 0U);
+        BOOST_CHECK_EQUAL(usable_index->nStatus & BLOCK_FAILED_MASK, 0U);
+    }
+    BOOST_REQUIRE(m_snapshot_cs.ActivateBestChain(state));
+    BOOST_REQUIRE_EQUAL(SnapshotTip(), above_usable);
+
+    // Invalidating it again is refused before anything is disconnected: the
+    // stall still stands, so nothing is announced and no block is marked.
+    SyncWithValidationInterfaceQueue();
+    tips.synchronous = tips.queued = nullptr;
+    state = BlockValidationState();
+    BOOST_CHECK(!m_snapshot_cs.InvalidateBlock(state, usable_index));
+    BOOST_CHECK(IsLocalEvoStateError(state));
+    SyncWithValidationInterfaceQueue();
+    BOOST_CHECK(tips.synchronous == nullptr && tips.queued == nullptr);
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(m_snapshot_cs.m_chain.Tip(), above_usable);
+        BOOST_CHECK_EQUAL(above_usable->nStatus & BLOCK_FAILED_MASK, 0U);
+    }
+
+    // Enforcing a ChainLock on the stalled sibling moves the chain away from
+    // `usable`.
+    const CBlockIndex* stalled_sibling{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(block->GetHash()))};
+    m_snapshot_cs.EnforceBlock(state, stalled_sibling);
+    check_announced(usable_index);
+    BOOST_CHECK(WITH_LOCK(::cs_main, return above_usable->nStatus & BLOCK_CONFLICT_CHAINLOCK));
+
+    // A reorganization from a new tip above `usable` to a longer branch that
+    // forks at `usable` disconnects that tip, then stalls connecting the
+    // branch. The tip it left was mined before DIP3 counted from genesis and
+    // no longer connects either, so the chain stays at `usable`.
+    // The stalled branch through `block`, whose body is pruned, is set aside
+    // each time the stall lists it again, and linked once when the body
+    // arrives.
+    CBlockIndex* pruned{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(block->GetHash()))};
+    const CBlockIndex* behind_pruned{
+        WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(behind_block->GetHash()))};
+    BOOST_REQUIRE(pruned && behind_pruned);
+    WITH_LOCK(::cs_main, chainman.m_blockman.m_have_pruned = true; pruned->nStatus &= ~BLOCK_HAVE_DATA);
+    mineBlocks(1);
+    dip3_active.emplace();
+    const auto reorg_first{ChildOf(template_block, *usable, snapshot_tip->nHeight + 2)};
+    const auto reorg_second{ChildOf(template_block, *reorg_first, snapshot_tip->nHeight + 3)};
+    chainman.ProcessNewBlock(reorg_first, /*force_processing=*/true, /*new_block=*/nullptr);
+    BOOST_CHECK(!chainman.ProcessNewBlock(reorg_second, /*force_processing=*/true, /*new_block=*/nullptr));
+    check_announced(usable_index);
+    {
+        LOCK(::cs_main);
+        const auto [first, last]{chainman.m_blockman.m_blocks_unlinked.equal_range(pruned)};
+        BOOST_CHECK_EQUAL(std::count_if(first, last, [&](const auto& entry) { return entry.second == behind_pruned; }), 1);
+    }
+    chainman.ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/nullptr);
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK(pruned->nStatus & BLOCK_HAVE_DATA);
+        BOOST_CHECK_EQUAL(behind_pruned->nSequenceId, pruned->nSequenceId + 1);
+        chainman.m_blockman.m_have_pruned = false;
+    }
+    chainman.CheckBlockIndex();
+
+    UnregisterValidationInterface(&tips);
+}
+
+//! A chainstate whose first disconnect stalls has not moved, so its best
+//! header stays where it was, whether it was invalidating that block or moving
+//! away from it for a ChainLock.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_stall_keeps_best_header, EvoStallTestSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    Chainstate* snapshot_chainstate{&m_snapshot_cs};
+    MineOutsideLLMQWindows();
+    const CBlock sibling_template{CreateBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()), *snapshot_chainstate)};
+    mineBlocks(1);
+    CBlockIndex* tip{SnapshotTip()};
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.m_best_header), tip);
+    MakeUndoNeedPreBaseList(*tip);
+    ScopedDIP3FromGenesis dip3_active;
+    const auto check_unmoved{[&] {
+        WITH_LOCK(::cs_main, BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), tip));
+        WITH_LOCK(::cs_main, BOOST_CHECK_EQUAL(chainman.m_best_header, tip));
+        chainman.CheckBlockIndex();
+    }};
+
+    BlockValidationState state;
+    BOOST_CHECK(!snapshot_chainstate->InvalidateBlock(state, tip));
+    BOOST_CHECK(IsLocalEvoStateError(state));
+    check_unmoved();
+
+    const auto sibling{std::make_shared<const CBlock>(MakeCbTxBlock(sibling_template, tip->nHeight))};
+    chainman.ProcessNewBlock(sibling, /*force_processing=*/true, /*new_block=*/nullptr);
+    const CBlockIndex* sibling_index{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(sibling->GetHash()))};
+    BOOST_REQUIRE(sibling_index);
+    BlockValidationState enforce_state;
+    snapshot_chainstate->EnforceBlock(enforce_state, sibling_index);
+    BOOST_CHECK(IsLocalEvoStateError(enforce_state));
+    check_unmoved();
+}
+
+//! A ChainLock enforcement that stalls partway back stops there, and the next
+//! ChainLock round attempts it again. Going on with the stall's error would
+//! connect a sibling of the disconnected tip and record its consensus failure
+//! as another stall instead of marking it invalid.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_stalled_chainlock_enforcement_stops, EvoStallTestSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    Chainstate* snapshot_chainstate{&m_snapshot_cs};
+    // Stay outside every regtest LLMQ mining window, so no block below needs a
+    // quorum commitment.
+    while (WITH_LOCK(::cs_main, return snapshot_chainstate->m_chain.Height() % 24) != 20) {
+        const int height{WITH_LOCK(::cs_main, return snapshot_chainstate->m_chain.Height())};
+        mineBlocks(1);
+        BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return snapshot_chainstate->m_chain.Height()), height + 1);
+    }
+    // A block of its own, not the one mined next from the same template.
+    const auto other_than_mined{[&] {
+        CBlock block{CreateBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()), *snapshot_chainstate)};
+        ++block.nTime;
+        while (!CheckProofOfWork(block.GetHash(), block.nBits, Params().GetConsensus())) {
+            ++block.nNonce;
+        }
+        return block;
+    }};
+    const CBlock locked_first{other_than_mined()};
+    mineBlocks(1);
+    CBlockIndex* stalling{SnapshotTip()};
+    const CBlock sibling{other_than_mined()};
+    mineBlocks(1);
+    MakeUndoNeedPreBaseList(*stalling);
+
+    // A sibling of the tip, received before the ChainLock, at the height the
+    // ChainLock locks another block.
+    BOOST_REQUIRE(chainman.ProcessNewBlock(std::make_shared<const CBlock>(sibling), /*force_processing=*/true,
+                                           /*new_block=*/nullptr));
+    CBlockHeader locked_second{locked_first.GetBlockHeader()};
+    locked_second.hashPrevBlock = locked_first.GetHash();
+    while (!CheckProofOfWork(locked_second.GetHash(), locked_second.nBits, Params().GetConsensus())) {
+        ++locked_second.nNonce;
+    }
+    BlockValidationState state;
+    BOOST_REQUIRE(chainman.ProcessNewBlockHeaders({locked_first.GetBlockHeader(), locked_second}, state));
+    CBlockIndex* sibling_index;
+    const CBlockIndex* locked_index;
+    {
+        LOCK(::cs_main);
+        sibling_index = chainman.m_blockman.LookupBlockIndex(sibling.GetHash());
+        locked_index = chainman.m_blockman.LookupBlockIndex(locked_second.GetHash());
+    }
+    BOOST_REQUIRE(sibling_index && locked_index);
+    BOOST_REQUIRE_EQUAL(locked_index->nHeight, sibling_index->nHeight);
+
+    constexpr const char* spork_key{"cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"};
+    BOOST_REQUIRE(m_node.sporkman->SetSporkAddress(Params().SporkAddress()));
+    BOOST_REQUIRE(m_node.sporkman->SetPrivKey(spork_key));
+    BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_19_CHAINLOCKS_ENABLED, 0).has_value());
+    m_node.clhandler->CheckActiveState();
+    BOOST_REQUIRE(m_node.chainlocks->UpdateBestChainlock(
+        locked_index->GetBlockHash(), chainlock::ChainLockSig{locked_index->nHeight, locked_index->GetBlockHash(), {}},
+        locked_index));
+
+    ScopedDIP3FromGenesis dip3_active;
+    m_node.clhandler->EnforceBestChainLock();
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), stalling);
+        BOOST_CHECK_EQUAL(sibling_index->nStatus & BLOCK_FAILED_MASK, 0U);
+    }
+
+    // The next attempt to advance the chain finds the sibling invalid.
+    state = BlockValidationState();
+    snapshot_chainstate->ActivateBestChain(state);
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), stalling);
+        BOOST_CHECK(sibling_index->nStatus & BLOCK_FAILED_VALID);
+    }
+    chainman.CheckBlockIndex();
+
+    m_node.chainlocks->ResetChainlock();
+    BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_19_CHAINLOCKS_ENABLED, 4070908800).has_value());
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_reconsider_block_candidates, SnapshotTestSetup)
@@ -1828,13 +2213,28 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         }
     }
 
-    //! Download the forgotten blocks again, up to `height`.
-    void RedownloadBlocks(int height)
+    //! Download the forgotten blocks in [from, height] again.
+    void RedownloadBlocks(int height, int from = 1)
     {
-        for (int i{1}; i <= height; ++i) {
+        for (int i{from}; i <= height; ++i) {
             BOOST_REQUIRE(m_node.chainman->ProcessNewBlock(m_blocks[i], /*force_processing=*/true,
                                                            /*new_block=*/nullptr));
         }
+    }
+
+    SnapshotCompletionResult Complete()
+    {
+        m_node.notifications->m_shutdown_on_fatal_error = false;
+        return WITH_LOCK(::cs_main, return m_node.chainman->MaybeCompleteSnapshotValidation());
+    }
+
+    bool AnyBlockFailed()
+    {
+        LOCK(::cs_main);
+        for (const auto& [_, index] : m_node.chainman->BlockIndex()) {
+            if (index.nStatus & BLOCK_FAILED_MASK) return true;
+        }
+        return false;
     }
 };
 
@@ -1892,6 +2292,14 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
 {
     PinTip();
     const fs::path path{DumpEvoSnapshot()};
+    // A chainstate numbers the masternodes as their registrations come, the
+    // snapshot its own way.
+    const auto internal_ids = [](const CDeterministicMNList& list) {
+        std::map<uint256, uint64_t> ids;
+        list.ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) { ids.emplace(dmn.proTxHash, dmn.GetInternalId()); });
+        return ids;
+    };
+    const auto validated_ids{WITH_LOCK(::cs_main, return internal_ids(m_node.chainman->ActiveEvo().dmnman->GetListForBlock(m_node.chainman->ActiveTip())))};
     const AssumeutxoData pinned{*Params().AssumeutxoForHeight(BASE_HEIGHT)};
     EvoSnapshotHash unproven_hash{uint256::ZERO};
     const fs::path unproven{DumpEvoSnapshot([&](auto& section) {
@@ -1919,6 +2327,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
     Chainstate& snapshot_chainstate{chainman.ActiveChainstate()};
     {
         LOCK(::cs_main);
+        BOOST_REQUIRE(internal_ids(snapshot_chainstate.Evo().dmnman->GetListForBlock(chainman.ActiveTip())) != validated_ids);
         BOOST_CHECK_EQUAL(snapshot_chainstate.Evo().dmnman->GetListForBlock(chainman.ActiveTip()).GetCounts().total(),
                           MN_COUNT);
         BOOST_CHECK_EQUAL(BackgroundChainstate(chainman).m_chain.Height(), 0);
@@ -1946,8 +2355,10 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
         LOCK(::cs_main);
         BOOST_CHECK(!restarted.IsSnapshotActive());
         BOOST_CHECK_EQUAL(restarted.ActiveTip()->GetBlockHash(), snapshot_tip);
-        BOOST_CHECK_EQUAL(restarted.ActiveEvo().dmnman->GetListForBlock(restarted.ActiveTip()).GetCounts().total(),
-                          MN_COUNT);
+        // Promotion carried the snapshot's lists over into the validated numbering.
+        for (const int height : {BASE_HEIGHT, BASE_HEIGHT + 30}) {
+            BOOST_CHECK(internal_ids(restarted.ActiveEvo().dmnman->GetListForBlock(restarted.ActiveChain()[height])) == validated_ids);
+        }
     }
     MineTo(BASE_HEIGHT + 40);
 }
@@ -1972,6 +2383,431 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_rejects_a_lyin
     BOOST_CHECK(&chainman.ActiveChainstate() != snapshot_chainstate);
     BOOST_CHECK_EQUAL(chainman.ActiveHeight(), BASE_HEIGHT);
     BOOST_CHECK(fs::exists(m_args.GetDataDirNet() / "chainstate_snapshot_INVALID"));
+}
+
+//! A section that passes every gate up to completion, under a pin that was
+//! reviewed against it, but differs from the state background validation
+//! derives in one field the earlier gates cannot check, is rejected when
+//! completion rebuilds the section, and only then.
+void CheckRejectedAtCompletion(EvoSnapshotTestSetup& setup, const std::function<void(evo::EvoSnapshot&)>& mutate)
+{
+    ChainstateManager& chainman{*setup.m_node.chainman};
+    const EvoSnapshotTestSetup::SectionMutation lie{[&](auto& section) { mutate(*section); }};
+    setup.PinTip(lie);
+    BOOST_REQUIRE(setup.LoadEvoSnapshot(setup.DumpEvoSnapshot(lie)));
+    // The snapshot chainstate's own processing accepts it.
+    setup.mineBlocks(2);
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveHeight()), EvoSnapshotTestSetup::BASE_HEIGHT + 2);
+    BOOST_CHECK(setup.Complete() == SnapshotCompletionResult::EVO_STATE_MISMATCH);
+    BOOST_CHECK(!chainman.IsSnapshotActive());
+    BOOST_CHECK(!chainman.ActiveEvo().origin.FromSnapshot());
+    BOOST_CHECK(!setup.AnyBlockFailed());
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_rebuild_indexes, EvoSnapshotTestSetup)
+{
+    CheckRejectedAtCompletion(*this, [](auto& evo_section) { BOOST_REQUIRE(evo_section.credit_pool.indexes.Add(12345)); });
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_rebuild_signal, EvoSnapshotTestSetup)
+{
+    CheckRejectedAtCompletion(*this, [](auto& evo_section) { evo_section.mnhf_signals.emplace(27, BASE_HEIGHT - 1); });
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_rebuild_quarter, EvoSnapshotTestSetup)
+{
+    CheckRejectedAtCompletion(*this, [](auto& evo_section) {
+        const auto rotated{std::ranges::find_if(evo_section.quorums, [](const auto& data) {
+            return data.llmq_type == Consensus::LLMQType::LLMQ_TEST_DIP0024;
+        })};
+        BOOST_REQUIRE(rotated != evo_section.quorums.end());
+        auto& quarter{rotated->rotation_snapshots.front().snapshot.activeQuorumMembers};
+        quarter.front() = !quarter.front();
+    });
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_rebuild_credit_history, EvoSnapshotTestSetup)
+{
+    // An entry after v20, where it may be non-zero, that the snapshot
+    // chainstate does not consume before completion.
+    const size_t entry{static_cast<size_t>(DIP3_HEIGHT - (BASE_HEIGHT - Params().CreditPoolPeriodBlocks() + 1)) + 50};
+    CheckRejectedAtCompletion(*this,
+                              [entry](auto& evo_section) { evo_section.credit_history.at(entry).credit_pool += 1; });
+}
+
+//! A score modifier can only be checked at load against a work block the node
+//! has. Without it the carried one is used, and completion catches a wrong one
+//! once background validation has connected the work block.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_checks_carried_modifiers, EvoSnapshotTestSetup)
+{
+    const SectionMutation lie{[](auto& evo_section) {
+        for (auto& entry : evo_section->quorum_modifiers) {
+            if (entry.llmq_type == Consensus::LLMQType::LLMQ_TEST_DIP0024) {
+                entry.modifier = uint256::ONE;
+                return;
+            }
+        }
+        BOOST_FAIL("no rotating modifier");
+    }};
+    PinTip(lie);
+    const fs::path path{DumpEvoSnapshot(lie)};
+    ForgetChainstate();
+    ChainstateManager& chainman{*m_node.chainman};
+    BOOST_REQUIRE(LoadEvoSnapshot(path));
+    Chainstate& background{BackgroundChainstate(chainman)};
+    // Completion runs when the background chainstate connects the base, and
+    // shuts the node down on a mismatch.
+    BOOST_REQUIRE_EQUAL(m_node.exit_status.load(), EXIT_SUCCESS);
+    RedownloadBlocks(BASE_HEIGHT);
+    BOOST_CHECK_EQUAL(m_node.exit_status.load(), EXIT_FAILURE);
+    BOOST_CHECK(!chainman.IsSnapshotActive());
+    BOOST_CHECK(&chainman.ActiveChainstate() == &background);
+    BOOST_CHECK(!chainman.ActiveEvo().origin.FromSnapshot());
+    BOOST_CHECK(!AnyBlockFailed());
+    BOOST_CHECK(m_node.kernel->interrupt);
+    m_node.kernel->interrupt.reset();
+}
+
+//! The honest run on a node that has only the headers: the snapshot chainstate
+//! connects blocks above the base, the node restarts, and background
+//! validation announces none of the MN-list changes it connects. Completion
+//! then promotes the snapshot chainstate's Evo state, which the active
+//! chainstate's consumers read afterwards.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_honest_completion, EvoSnapshotTestSetup)
+{
+    PinTip();
+    const fs::path snapshot{DumpEvoSnapshot()};
+    const int tip_height{BASE_HEIGHT + 10};
+    MineTo(tip_height);
+    const CAmount tip_pool{WITH_LOCK(
+        ::cs_main, return m_node.chainman->ActiveEvo().special_tx->m_cpoolman->GetCreditPool(m_node.chainman->ActiveTip()).locked)};
+    ForgetChainstate();
+    BOOST_REQUIRE(LoadEvoSnapshot(snapshot));
+    RedownloadBlocks(BASE_HEIGHT + 5, /*from=*/BASE_HEIGHT + 1);
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return m_node.chainman->ActiveHeight()), BASE_HEIGHT + 5);
+    SimulateNodeRestart();
+    LoadVerifyActivateChainstate();
+    BOOST_REQUIRE(m_node.chainman->IsSnapshotActive());
+    RedownloadBlocks(tip_height, /*from=*/BASE_HEIGHT + 6);
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return m_node.chainman->ActiveHeight()), tip_height);
+
+    MnListChangeCounter events;
+    RegisterValidationInterface(&events);
+    int ui_mn_list_changed{0};
+    auto ui_connection{uiInterface.NotifyMasternodeListChanged_connect(
+        [&](const CDeterministicMNList&, const CBlockIndex*) { ++ui_mn_list_changed; })};
+    RedownloadBlocks(BASE_HEIGHT);
+    SyncWithValidationInterfaceQueue();
+    ui_connection.disconnect();
+    UnregisterValidationInterface(&events);
+    // The masternodes were registered below the base.
+    BOOST_CHECK_EQUAL(events.changes, 0);
+    BOOST_CHECK_EQUAL(ui_mn_list_changed, 0);
+
+    BOOST_CHECK(WITH_LOCK(::cs_main, return m_node.chainman->IsSnapshotValidated()));
+    BOOST_CHECK(!m_node.kernel->interrupt);
+
+    SimulateNodeRestart();
+    LoadVerifyActivateChainstate();
+    LOCK(::cs_main);
+    BOOST_REQUIRE(!m_node.chainman->IsSnapshotActive());
+    BOOST_REQUIRE_EQUAL(m_node.chainman->ActiveHeight(), tip_height);
+    auto& evo{m_node.chainman->ActiveEvo()};
+    BOOST_CHECK_EQUAL(evo.dmnman->GetListForBlock(m_node.chainman->ActiveTip()).GetCounts().total(), size_t{MN_COUNT});
+    BOOST_CHECK_EQUAL(evo.special_tx->m_cpoolman->GetCreditPool(m_node.chainman->ActiveTip()).locked, tip_pool);
+}
+
+//! A failure of this node's own state while completion checks the snapshot's
+//! Evo state says nothing about the snapshot: the node stops and neither
+//! rejects nor validates it, and completes once its own data is whole again.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_stops_on_local_failures, EvoSnapshotTestSetup)
+{
+    ChainstateManager& chainman{*m_node.chainman};
+    const uint256 base{WITH_LOCK(::cs_main, return chainman.ActiveTip()->GetBlockHash())};
+    CBlockIndex* base_index{WITH_LOCK(::cs_main, return chainman.ActiveTip())};
+    PinTip();
+    BOOST_REQUIRE(LoadEvoSnapshot(DumpEvoSnapshot()));
+    int stops{0};
+    const boost::signals2::scoped_connection stop_connection{uiInterface.ThreadSafeMessageBox_connect(
+        [&](const bilingual_str&, const std::string&, unsigned int) {
+            ++stops;
+            return false;
+        })};
+    const auto stopped_keeping_the_snapshot = [&](const std::string& advice) {
+        stops = 0;
+        {
+            ASSERT_DEBUG_LOG(advice);
+            BOOST_CHECK(Complete() == SnapshotCompletionResult::EVO_LOCAL_FAILURE);
+        }
+        BOOST_CHECK_EQUAL(m_node.exit_status.exchange(EXIT_SUCCESS), EXIT_FAILURE);
+        BOOST_CHECK_EQUAL(stops, 1);
+        LOCK(::cs_main);
+        BOOST_CHECK(chainman.IsSnapshotActive());
+        BOOST_CHECK(!chainman.IsSnapshotValidated());
+        BOOST_CHECK(fs::exists(node::SnapshotEvoDir(chainman.m_options.datadir)));
+        BOOST_CHECK(!fs::exists(m_args.GetDataDirNet() / "chainstate_snapshot_INVALID"));
+    };
+    const auto write = [&](CEvoDB& evodb, const std::function<void()>& write) {
+        LOCK(::cs_main);
+        {
+            auto tx{evodb.BeginTransaction()};
+            write();
+            tx->Commit();
+        }
+        BOOST_REQUIRE(evodb.CommitRootTransaction(/*sync=*/true));
+    };
+    CEvoDB& background_db{*BackgroundChainstate(chainman).Evo().evodb};
+
+    // The base body the rebuild needs is on disk but unreadable.
+    const int base_file{WITH_LOCK(::cs_main, return base_index->nFile)};
+    WITH_LOCK(::cs_main, base_index->nFile = 99999);
+    stopped_keeping_the_snapshot("[snapshot] cannot validate the snapshot (");
+    WITH_LOCK(::cs_main, base_index->nFile = base_file);
+
+    // The background chainstate's Evo best block is not its coins tip.
+    write(background_db, [&] { background_db.WriteBestBlock(uint256::ONE); });
+    stopped_keeping_the_snapshot("-reindex-chainstate");
+    write(background_db, [&] { background_db.WriteBestBlock(base); });
+
+    // With its own data whole again the node validates the snapshot.
+    BOOST_CHECK(Complete() == SnapshotCompletionResult::SUCCESS);
+    BOOST_CHECK(WITH_LOCK(::cs_main, return chainman.IsSnapshotValidated()));
+    BOOST_CHECK_EQUAL(m_node.exit_status.load(), EXIT_SUCCESS);
+}
+
+//! A seeded record the snapshot chainstate needs but no longer has is a local
+//! failure: the chainstate stalls, and the block is not marked invalid.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_missing_seed_stalls, EvoSnapshotTestSetup)
+{
+    // The pool of the block whose window drops the first carried entry, the
+    // one at DIP3 (earlier ones are known to be empty), is the starting pool
+    // of the block after it.
+    const int stall_height{DIP3_HEIGHT + Params().CreditPoolPeriodBlocks() + 1};
+    BOOST_REQUIRE_GT(stall_height, BASE_HEIGHT + 1);
+    PinTip();
+    const fs::path snapshot{DumpEvoSnapshot()};
+    MineTo(stall_height);
+    ForgetChainstate();
+    BOOST_REQUIRE(LoadEvoSnapshot(snapshot));
+    const auto height = [](const Chainstate& chainstate) { return WITH_LOCK(::cs_main, return chainstate.m_chain.Height()); };
+    Chainstate& active{m_node.chainman->ActiveChainstate()};
+    RedownloadBlocks(stall_height - 1, /*from=*/BASE_HEIGHT + 1);
+    BOOST_REQUIRE_EQUAL(height(active), stall_height - 1);
+    {
+        // The key mirrors DB_CREDITPOOL_HISTORY in evo/creditpool.cpp
+        // (file-local there).
+        LOCK(::cs_main);
+        CEvoDB& evodb{*active.Evo().evodb};
+        auto tx{evodb.BeginTransaction()};
+        evodb.Erase(std::make_pair(std::string{"cpm_H"}, m_blocks.at(DIP3_HEIGHT)->GetHash()));
+        tx->Commit();
+    }
+    SetMiscWarning(Untranslated("unrelated warning"));
+    const auto warned = [](const std::string& text) { return WarningsContain(text); };
+    m_node.chainman->ProcessNewBlock(m_blocks.at(stall_height), /*force_processing=*/true, /*new_block=*/nullptr);
+    BlockValidationState state;
+    BOOST_CHECK(!active.ActivateBestChain(state, m_blocks.at(stall_height)));
+    BOOST_CHECK(IsLocalEvoStateError(state));
+    BOOST_CHECK_EQUAL(height(active), stall_height - 1);
+    const CBlockIndex* stalled{
+        WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.LookupBlockIndex(m_blocks.at(stall_height)->GetHash()))};
+    BOOST_CHECK(!(WITH_LOCK(::cs_main, return stalled->nStatus) & BLOCK_FAILED_MASK));
+    BOOST_CHECK(warned("unrelated warning"));
+
+    // The stall does not hold up the background chainstate.
+    BOOST_CHECK(!m_node.chainman->ProcessNewBlock(m_blocks.at(1), /*force_processing=*/true, /*new_block=*/nullptr));
+    BOOST_CHECK_EQUAL(height(BackgroundChainstate(*m_node.chainman)), 1);
+    BOOST_CHECK_EQUAL(height(active), stall_height - 1);
+
+    // Completing the snapshot does not reach the snapshot chainstate's own
+    // Evo state, so it stays stalled. The restart that promotes the snapshot
+    // leaves the other warning, and the block connects on the validated
+    // state.
+    for (int i{2}; i <= BASE_HEIGHT; ++i) {
+        m_node.chainman->ProcessNewBlock(m_blocks.at(i), /*force_processing=*/true, /*new_block=*/nullptr);
+    }
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.chainman->IsSnapshotValidated()));
+    BOOST_CHECK_EQUAL(height(active), stall_height - 1);
+    SimulateNodeRestart();
+    LoadVerifyActivateChainstate();
+    BOOST_REQUIRE(!m_node.chainman->IsSnapshotActive());
+    BOOST_CHECK(!warned("Snapshot state unavailable"));
+    BOOST_CHECK(warned("unrelated warning"));
+    BlockValidationState restarted_state;
+    BOOST_CHECK(m_node.chainman->ActiveChainstate().ActivateBestChain(restarted_state));
+    BOOST_CHECK_EQUAL(height(m_node.chainman->ActiveChainstate()), stall_height);
+    SetMiscWarning(Untranslated(""));
+}
+
+//! A body the node has but cannot read refuses the load, as bad input would:
+//! the read error does not escape activation, and no snapshot Evo state is
+//! left.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_refuses_an_unreadable_input, EvoSnapshotTestSetup)
+{
+    std::optional<evo::EvoSnapshot> section;
+    PinTip([&](auto& pinned) { section = pinned; });
+    BOOST_REQUIRE(section);
+    const fs::path snapshot{DumpEvoSnapshot()};
+    ForgetChainstate();
+    ChainstateManager& chainman{*m_node.chainman};
+    // A carried v20 work block whose body the node holds, but cannot read: the
+    // load recomputes its modifier from that body.
+    CBlockIndex* work{nullptr};
+    std::pair<uint32_t, int> saved;
+    {
+        LOCK(::cs_main);
+        for (const auto& entry : section->quorum_modifiers) {
+            CBlockIndex* index{chainman.m_blockman.LookupBlockIndex(entry.work_block_hash)};
+            if (index && DeploymentActiveAfter(index, Params().GetConsensus(), Consensus::DEPLOYMENT_V20)) work = index;
+        }
+        BOOST_REQUIRE(work);
+        saved = std::make_pair(work->nStatus, work->nFile);
+        work->nStatus |= BLOCK_HAVE_DATA;
+        work->nFile = 99999;
+    }
+    bool loaded{true};
+    BOOST_CHECK_NO_THROW(loaded = LoadEvoSnapshot(snapshot));
+    BOOST_CHECK(!loaded);
+    BOOST_CHECK(!chainman.IsSnapshotActive());
+    BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(chainman.m_options.datadir)));
+    WITH_LOCK(::cs_main, std::tie(work->nStatus, work->nFile) = saved);
+    // Without that body the carried modifier stands, and the same file loads.
+    BOOST_CHECK(LoadEvoSnapshot(snapshot));
+}
+
+//! A snapshot is of use only ahead of the active chain. At the active tip
+//! itself, or at an equal-work sibling of it, it is refused, and stays refused
+//! after a restart in that state: activated at the sibling, startup completion
+//! would find the sibling at the base height and reject the honest snapshot.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_needs_more_work_than_the_active_chain, EvoSnapshotTestSetup)
+{
+    PinTip();
+    const fs::path snapshot{DumpEvoSnapshot()};
+    const fs::path data_dir{m_args.GetDataDirNet()};
+    const uint256 base_hash{WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip()->GetBlockHash())};
+    // Without the fixture's hiding of the tip, as the loader activates.
+    const auto load = [&] {
+        AutoFile in{fsbridge::fopen(snapshot, "rb")};
+        SnapshotMetadata metadata;
+        in >> metadata;
+        return !!m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+    };
+    const auto refused = [&] {
+        BOOST_CHECK(!load());
+        LOCK(::cs_main);
+        ChainstateManager& chainman{*m_node.chainman};
+        BOOST_CHECK(!chainman.IsSnapshotActive());
+        BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(data_dir)));
+        BOOST_CHECK(!node::FindSnapshotChainstateDir(data_dir));
+        BOOST_CHECK(!fs::exists(data_dir / "chainstate_snapshot_INVALID"));
+        BOOST_CHECK(!(Assert(chainman.m_blockman.LookupBlockIndex(base_hash))->nStatus & BLOCK_FAILED_MASK));
+        BOOST_CHECK(!m_node.kernel->interrupt);
+    };
+
+    // At the active tip.
+    refused();
+
+    // At an equal-work sibling of the active tip, the base being valid.
+    {
+        ChainstateManager& chainman{*m_node.chainman};
+        CBlockIndex* base_index{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(base_hash))};
+        BlockValidationState state;
+        BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, base_index));
+        CreateAndProcessBlock({}, CScript{} << OP_TRUE);
+        LOCK(::cs_main);
+        const CBlockIndex* sibling{chainman.ActiveTip()};
+        BOOST_REQUIRE(sibling != base_index);
+        BOOST_REQUIRE(sibling->nChainWork == base_index->nChainWork);
+        chainman.ActiveChainstate().ResetBlockFailureFlags(base_index);
+        BOOST_REQUIRE_EQUAL(m_node.mempool->size(), 0U);
+    }
+    const uint256 sibling_hash{WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip()->GetBlockHash())};
+    refused();
+
+    SimulateNodeRestart();
+    LoadVerifyActivateChainstate();
+    // Startup activation may settle on either of the equal-work tips.
+    const uint256 restarted_tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip()->GetBlockHash())};
+    BOOST_REQUIRE(restarted_tip == sibling_hash || restarted_tip == base_hash);
+    refused();
+    m_node.kernel->interrupt.reset();
+}
+
+//! What the switch refuses is refused before any coin is loaded too, and a
+//! rejected snapshot, in this run or one whose chainstate is still on disk, is
+//! not loaded again.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_refused_when_loaded, EvoSnapshotTestSetup)
+{
+    // The pinned section is one completion will reject.
+    const SectionMutation lie{[](auto& section) { section->credit_pool.currentLimit += 1; }};
+    PinTip(lie);
+    const fs::path snapshot{DumpEvoSnapshot(lie)};
+    ChainstateManager& chainman{*m_node.chainman};
+    CBlockIndex* base_index{WITH_LOCK(::cs_main, return chainman.ActiveTip())};
+    const auto refusal = [&](const std::string& reason) {
+        return strprintf("refusing to activate snapshot %s: %s", base_index->GetBlockHash().ToString(), reason);
+    };
+    const auto refused_at_load = [&](const std::string& log_msg) {
+        ASSERT_DEBUG_LOG(log_msg);
+        BOOST_CHECK(!LoadEvoSnapshot(snapshot));
+        LOCK(::cs_main);
+        BOOST_CHECK(!chainman.IsSnapshotActive());
+        BOOST_CHECK(!fs::exists(node::SnapshotEvoDir(chainman.m_options.datadir)));
+        BOOST_CHECK(!node::FindSnapshotChainstateDir(chainman.m_options.datadir));
+    };
+
+    // The base is invalid.
+    BlockValidationState state;
+    BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, base_index));
+    refused_at_load(refusal(strprintf("block %s in the snapshot base's chain is invalid or conflicts with a ChainLock",
+                                      base_index->GetBlockHash().ToString())));
+    WITH_LOCK(::cs_main, chainman.ActiveChainstate().ResetBlockFailureFlags(base_index));
+    BOOST_REQUIRE(chainman.ActiveChainstate().ActivateBestChain(state));
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveTip()), base_index);
+
+    // An ancestor of the base conflicts with a ChainLock.
+    CBlockIndex* ancestor{base_index->pprev};
+    WITH_LOCK(::cs_main, ancestor->nStatus |= BLOCK_CONFLICT_CHAINLOCK);
+    refused_at_load(refusal(strprintf("block %s in the snapshot base's chain is invalid or conflicts with a ChainLock",
+                                      ancestor->GetBlockHash().ToString())));
+    WITH_LOCK(::cs_main, ancestor->nStatus &= ~BLOCK_CONFLICT_CHAINLOCK);
+
+    // The mempool is not empty.
+    CMutableTransaction mtx;
+    mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+    mtx.vout.emplace_back(COIN, CScript{} << OP_TRUE);
+    const CTransactionRef tx{MakeTransactionRef(mtx)};
+    {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.FromTx(tx));
+    }
+    refused_at_load("can't activate a snapshot when mempool not empty");
+    WITH_LOCK(m_node.mempool->cs, m_node.mempool->removeRecursive(*tx, MemPoolRemovalReason::MANUAL));
+
+    // The chainstate of a snapshot rejected earlier is still on disk.
+    const fs::path rejected_dir{chainman.m_options.datadir / "chainstate_snapshot_INVALID"};
+    const fs::path rejected_file{rejected_dir / "000001.ldb"};
+    const std::string_view rejected_data{"rejected earlier"};
+    fs::create_directories(rejected_dir);
+    AutoFile{fsbridge::fopen(rejected_file, "wb")}.write(MakeByteSpan(rejected_data));
+    refused_at_load(refusal(strprintf("an earlier rejected snapshot chainstate is still at %s",
+                                      fs::PathToString(rejected_dir))));
+    BOOST_CHECK(fs::exists(rejected_dir));
+    BOOST_CHECK_EQUAL(fs::file_size(rejected_file), rejected_data.size());
+    fs::remove_all(rejected_dir);
+
+    // A snapshot that was rejected in this run, also once its chainstate has
+    // been removed.
+    BOOST_REQUIRE(LoadEvoSnapshot(snapshot));
+    BOOST_REQUIRE(Complete() == SnapshotCompletionResult::EVO_STATE_MISMATCH);
+    BOOST_REQUIRE(!chainman.IsSnapshotActive());
+    BOOST_REQUIRE(fs::exists(rejected_dir));
+    fs::remove_all(rejected_dir);
+    {
+        ASSERT_DEBUG_LOG("a snapshot chainstate already exists");
+        BOOST_CHECK(!LoadEvoSnapshot(snapshot));
+    }
+    BOOST_CHECK(!chainman.IsSnapshotActive());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
