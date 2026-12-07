@@ -4284,6 +4284,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
     CBlockIndex* to_mark_failed = pindex;
     bool pindex_was_in_chain = false;
     bool stalled{false};
+    // TODO: missing changes from bitcoin#30666: upstream needs no flag, InvalidChainFound() recalculates the best header
     bool displaced_best_header{false};
     int disconnected = 0;
 
@@ -4682,6 +4683,7 @@ void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlo
         }
     }
 
+    // TODO: missing changes from bitcoin#30666: upstream calls RecalculateBestHeader() in the reconsiderblock RPC
     // Dash: here and not in the reconsiderblock RPC, as InstantSend and
     // ChainLock enforcement clear failure flags through this function too.
     m_chainman.RecalculateBestHeader();
@@ -7882,6 +7884,7 @@ void ChainstateManager::RecalculateBestHeader()
     // Dash: a ChainLock conflict is marked on the blocks that were connected,
     // not on every header building on them, so a candidate's ancestors are
     // checked as well.
+    // TODO: missing changes from bitcoin#30666: upstream checks only the BLOCK_FAILED_MASK of each entry
     constexpr auto excluded_flags{BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK};
     const auto usable = [&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         for (; block && !ActiveChain().Contains(block); block = block->pprev) {
