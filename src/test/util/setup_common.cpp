@@ -49,6 +49,7 @@
 #include <policy/settings.h>
 #include <pow.h>
 #include <pqsig/lockrule.h>
+#include <pqsig/retirement.h>
 #include <random.h>
 #include <rpc/blockchain.h>
 #include <rpc/register.h>
@@ -287,6 +288,9 @@ BasicTestingSetup::~BasicTestingSetup()
 {
     m_node.kernel.reset();
     SetMockTime(0s); // Reset mocktime for following tests
+    // The state of the post-quantum rules at the tip is the process's: a chain of this test that
+    // activated them must not leave them active for the next test
+    pqsig::SetStateAtTip(pqsig::RetirementState{});
     LogInstance().DisconnectTestLogger();
     // Close the disk-backed databases before deleting their data directory.
     m_node.isman.reset();
