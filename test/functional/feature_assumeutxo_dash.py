@@ -507,9 +507,8 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         assert_equal(chainstate.get("snapshot_blockhash"), None)
         assert not self.snapshot_dir(importer).exists()
 
-    def assert_refused(self, importer, path, log_msg):
-        with importer.assert_debug_log([log_msg]):
-            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", importer.loadtxoutset, path)
+    def assert_refused(self, importer, path, msg):
+        assert_raises_rpc_error(-32603, f"Unable to load UTXO snapshot: {msg}", importer.loadtxoutset, path)
         assert not self.snapshot_dir(importer).exists()
 
     def restart(self, idx, extra_args=None):
@@ -603,18 +602,18 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         # Snapshot magic, version, network magic, height, hash, coins count, then the first coin's txid and the size of its group.
         vout_offset = 5 + 2 + 4 + 4 + 32 + 8 + 32 + 1
         bad_path = self.write_flipped(dump, vout_offset)
-        self.assert_refused(importer, bad_path, f"[snapshot] bad snapshot content hash: expected {dump['txoutset_hash']}, got ")
+        self.assert_refused(importer, bad_path, f"Population failed: Bad snapshot content hash: expected {dump['txoutset_hash']}, got ")
         # The first credit-pool window entry, a fixed-size amount near the end.
         credit_offset = len(contents) - 1 - 5 * dump["evo"]["mnhf_signals"] - 16 * CREDIT_POOL_PERIOD
         assert_equal(contents[credit_offset - 1], CREDIT_POOL_PERIOD)
         bad_path = self.write_flipped(dump, credit_offset)
-        self.assert_refused(importer, bad_path, f"[snapshot] bad evo section hash: expected {dump['evo']['hash']}, got ")
-        for evo_hash, txoutset_hash, log_msg in [
-            (self.dump_r["evo"]["hash"], None, f"[snapshot] bad evo section hash: expected {self.dump_r['evo']['hash']}, got {dump['evo']['hash']}"),
-            (None, self.dump_r["txoutset_hash"], f"[snapshot] bad snapshot content hash: expected {self.dump_r['txoutset_hash']}, got {dump['txoutset_hash']}"),
+        self.assert_refused(importer, bad_path, f"Population failed: Bad evo section hash: expected {dump['evo']['hash']}, got ")
+        for evo_hash, txoutset_hash, msg in [
+            (self.dump_r["evo"]["hash"], None, f"Population failed: Bad evo section hash: expected {self.dump_r['evo']['hash']}, got {dump['evo']['hash']}"),
+            (None, self.dump_r["txoutset_hash"], f"Population failed: Bad snapshot content hash: expected {self.dump_r['txoutset_hash']}, got {dump['txoutset_hash']}"),
         ]:
             self.restart_node(idx, extra_args=self.args_with_pin(idx, dump, evo_hash=evo_hash, txoutset_hash=txoutset_hash))
-            self.assert_refused(importer, dump["path"], log_msg)
+            self.assert_refused(importer, dump["path"], msg)
         self.restart(idx)
         self.assert_no_snapshot(importer)
         assert_equal(importer.getblockcount(), 0)
@@ -704,8 +703,7 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         assert_equal(self.invalid_tips(importer), [])
 
         self.log.info("Another snapshot is refused while the rejected one is kept")
-        self.assert_refused(importer, self.dump_a["path"],
-                            f"[snapshot] refusing to activate snapshot {self.dump_a['base_hash']}: an earlier rejected snapshot chainstate is still at")
+        self.assert_refused(importer, self.dump_a["path"], "An earlier rejected snapshot chainstate is still at")
         assert self.snapshot_dir(importer, "_INVALID").exists()
 
         self.log.info("Plain IBD after the rejection")

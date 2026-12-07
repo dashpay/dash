@@ -140,7 +140,13 @@ class AssumeutxoTest(BitcoinTestFramework):
                 f.write(valid_snapshot_contents[47 + 8:])
             # The evo section follows the coins, so one coin too many is read from it as a
             # group of coins whose count exceeds the coins left.
-            expected_error(msg="Bad snapshot - coins left over after deserializing 298 coins." if off == -1 else "Mismatch in coins count in snapshot metadata and actual snapshot data.")
+            expected_error(msg="Bad snapshot - coins left over after deserializing 298 coins" if off == -1 else "Mismatch in coins count in snapshot metadata and actual snapshot data.")
+
+        self.log.info("  - snapshot file truncated within the coins")
+        with open(bad_snapshot_path, 'wb') as f:
+            # Metadata, then the first txid, its coins count and one byte of its first coin.
+            f.write(valid_snapshot_contents[:55 + 32 + 1 + 1])
+        expected_error(msg="Bad snapshot format or truncated snapshot after deserializing 0 coins")
 
         self.log.info("  - snapshot file with alternated but parsable UTXO data results in different hash")
         cases = [
