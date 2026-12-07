@@ -95,7 +95,24 @@ class PqmnMnauthTest(NoClockJumpInFlight, DashTestFramework):
     def mine(self, count=1, sync=True):
         for _ in range(count):
             self.bump_mocktime(1)
-            self.generate(self.nodes[0], 1, sync_fun=self.sync_blocks if sync else self.no_op)
+            self.generate(self.nodes[0], 1, sync_fun=self.sync_reconnecting if sync else self.no_op)
+
+    def sync_reconnecting(self):
+        """The blocks synced; a node that its peers dropped (the BLS key alone, in the grace) connects again"""
+        def synced():
+            for i, n in enumerate(self.nodes[1:], start=1):
+                if not n.getpeerinfo():
+                    n.addnode(f"127.0.0.1:{p2p_port(0)}", "onetry")
+            return len({n.getbestblockhash() for n in self.nodes}) == 1
+        self.wait_until(synced)
+
+    def verified_again(self, mn):
+        """Whether the controller holds the masternode as verified, connecting it again if it was dropped"""
+        if len(self.verified_as(mn)) == 1:
+            return True
+        if not self.nodes[mn.nodeIdx].getpeerinfo():
+            self.nodes[mn.nodeIdx].addnode(f"127.0.0.1:{p2p_port(0)}", "onetry")
+        return False
 
     def verified_as(self, mn):
         return [p for p in self.nodes[0].getpeerinfo() if p.get("verified_proregtx_hash") == mn.proTxHash]
@@ -165,7 +182,8 @@ class PqmnMnauthTest(NoClockJumpInFlight, DashTestFramework):
             self.mine()
 
         self.log.info("For some blocks its BLS key alone still authenticates it, also on a new connection")
-        assert_equal(len(self.verified_as(first)), 1)
+        # (in the grace its peers drop it at a random time; it is then connected again and authenticated anew)
+        self.wait_until(lambda: self.verified_again(first))
         with self.nodes[first.nodeIdx].assert_debug_log(["WARNING: operator lattice key MISSING"]):
             self.restart_masternode(first)
         self.connect_nodes(first.nodeIdx, 0)
@@ -182,7 +200,7 @@ class PqmnMnauthTest(NoClockJumpInFlight, DashTestFramework):
 
         self.log.info("From then on a mnauth without the lattice signature authenticates nobody")
         self.mine(required_height - 1 - node.getblockcount())
-        assert_equal(len(self.verified_as(first)), 1)
+        self.wait_until(lambda: self.verified_again(first))
         # With this block every peer drops the masternode's connections, some seconds later. The
         # sync of the framework wants a peer on every node, so the block is waited for here.
         self.mine(sync=False)

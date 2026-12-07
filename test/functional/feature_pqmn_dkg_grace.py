@@ -13,7 +13,7 @@ import time
 
 from test_framework.pqmn import pqai_args, PqKey, ROLE_OPERATOR, NoClockJumpInFlight, mnauth_required_height
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import assert_equal, force_finish_mnsync
+from test_framework.util import assert_equal, force_finish_mnsync, p2p_port
 
 PQMN_HEIGHT = 150
 MNAUTH_GRACE = 48  # regtest's
@@ -84,8 +84,18 @@ class PqmnDkgGraceTest(NoClockJumpInFlight, DashTestFramework):
         assert_equal(node.protx("info", mn.proTxHash)["state"]["PoSePenalty"], before)
         newest = node.quorum("list", 1)["llmq_test"][0]
         assert_equal([m["valid"] for m in node.quorum("info", 100, newest)["members"]], [True] * 5)
+        # (in the grace a peer drops it at a random time; it is then connected again and authenticated anew)
         for m in others:
-            assert any(p.get("verified_proregtx_hash") == mn.proTxHash for p in m.get_node(self).getpeerinfo())
+            def verified_by(m=m):
+                m_node = m.get_node(self)
+                if any(p.get("verified_proregtx_hash") == mn.proTxHash for p in m_node.getpeerinfo()):
+                    return True
+                m_addr, mn_addr = f"127.0.0.1:{p2p_port(m.nodeIdx)}", f"127.0.0.1:{p2p_port(mn.nodeIdx)}"
+                if not any(p["addr"] == m_addr for p in mn_node.getpeerinfo()) and \
+                        not any(p["addr"] == mn_addr for p in m_node.getpeerinfo()):
+                    mn_node.addnode(m_addr, "onetry")
+                return False
+            self.wait_until(verified_by)
 
         self.log.info("The masternode says what is missing and from when it counts")
         status = mn_node.masternode("status")["pqOperatorKey"]

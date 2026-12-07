@@ -32,11 +32,12 @@ class PqmnGovernanceTest(NoClockJumpInFlight, DashTestFramework):
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
 
-    def mine(self, count=1):
+    def mine(self, count=1, nodes=None):
+        nodes = nodes or self.nodes
         for _ in range(count):
             self.bump_mocktime(1)
-            self.generate(self.nodes[0], 1, sync_fun=self.sync_blocks)
-        for node in self.nodes:
+            self.generate(self.nodes[0], 1, sync_fun=lambda: self.sync_blocks(nodes))
+        for node in nodes:
             node.syncwithvalidationinterfacequeue()
 
     def restart_masternode(self, mn, pq_seed=None):
@@ -164,7 +165,9 @@ class PqmnGovernanceTest(NoClockJumpInFlight, DashTestFramework):
         self.log.info("Triggers and their votes: signed with both operator keys; a masternode without its lattice key is not heard")
         self.restart_masternode(third)
         self.connect_nodes(third.nodeIdx, 0)
-        self.sync_blocks()
+        # its operator's key was replaced, so the grace runs and its peers drop it at a random time: it is not synced
+        heard = [n for i, n in enumerate(self.nodes) if i != third.nodeIdx]
+        self.sync_blocks(heard)
         superblock_height = (node.getblockcount() // SB_CYCLE + 1) * SB_CYCLE
         if superblock_height - node.getblockcount() < 14:
             superblock_height += SB_CYCLE
@@ -182,11 +185,11 @@ class PqmnGovernanceTest(NoClockJumpInFlight, DashTestFramework):
         # A masternode makes the trigger when it is the payee, inside the maturity window, and the
         # others vote for it when they see it with a block
         while node.getblockcount() < superblock_height - 1 and yes_count() < 2:
-            self.mine()
+            self.mine(nodes=heard)
             self.wait_until(lambda: yes_count() == 2, timeout=3, do_assert=False)
         assert_equal(yes_count(), 2)
         assert_equal(trigger()[1]["AbsoluteYesCount"], 2)
-        self.mine(superblock_height - node.getblockcount())
+        self.mine(superblock_height - node.getblockcount(), nodes=heard)
         coinbase = node.getblock(node.getblockhash(superblock_height), 2)["tx"][0]
         paid = {out["scriptPubKey"].get("address"): out["value"] for out in coinbase["vout"]}
         assert_equal(paid.get(payout_address), satoshi_round("1.1"))
