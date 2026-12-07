@@ -541,8 +541,8 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             return CheckProRegTx(tx, pindexPrev, m_dmnman, view, m_consensus_params, rules, state, check_sigs, check_pops);
         case TRANSACTION_PROVIDER_UPDATE_SERVICE:
         case TRANSACTION_PROVIDER_UPDATE_REVOKE:
-            // With ECDSA retired or from the switch to BLS24-509, only an operator with a
-            // post-quantum key authorises these (AuthorisesAfterRetirement)
+            // Under the ECDSA freeze or from the switch to BLS24-509, only an operator with a
+            // lattice key authorises these (AuthorisesAfterFreeze)
             if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
                 return CheckProUpRevTx(tx, pindexPrev, m_dmnman, m_consensus_params, rules, state, check_sigs);
             }
@@ -614,10 +614,12 @@ bool CSpecialTxProcessor::CheckSpecialTx(const CTransaction& tx, const CBlockInd
     return CheckSpecialTxInner(nullptr, tx, pindexPrev, rules, view, std::nullopt, check_sigs, state, check_pops);
 }
 
-// cppcheck-suppress functionStatic
 std::function<bool(const COutPoint&)> CSpecialTxProcessor::EcdsaFreezeExemptFilter(gsl::not_null<const CBlockIndex*> pindexPrev) const
 {
-    return {};
+    // A collateral whose withdrawal address is in force can only go there (CheckCollateralLockSpends),
+    // which its owner's lattice key chose
+    if (!IsPqmnActiveAfter(pindexPrev, m_chainman)) return {};
+    return LockedCollateralFilterFor(m_dmnman.GetListForBlock(pindexPrev));
 }
 
 static void HandleQuorumCommitment(const llmq::CFinalCommitment& qc, const std::vector<CDeterministicMNCPtr>& members,
@@ -1785,7 +1787,7 @@ static bool IsEncodedAsRead(const CTransaction& tx, const ProTx& proTx)
 }
 
 //! The operator's BLS signature on a provider transaction, by OperatorBlsKeyFor(). From the switch
-//! there is no such key: the operator's lattice key alone authorises (AuthorisesAfterRetirement,
+//! there is no such key: the operator's lattice key alone authorises (AuthorisesAfterFreeze,
 //! CheckOperatorPqAuth) and the BLS signature is empty. Which of the two a transaction needs is a
 //! matter of the tip, which a peer one block away may see otherwise.
 template <typename ProTx>
@@ -1898,18 +1900,19 @@ static bool CheckPqAuth(const pqmn::CAuth& auth, const ProTx& ptx, const uint256
 }
 
 /**
- * From the retirement of ECDSA on, an authorising signature on a provider transaction must be
+ * Once the ECDSA freeze is active, an authorising signature on a provider transaction must be
  * post-quantum: ECDSA keys and BLS keys on BLS12-381 are taken as broken, the BLS keys from the
  * switch to BLS24-509 on if that comes first. Whether the masternode
  * has the lattice key of `role` that its check then requires to sign: the operator key (role 3)
  * for what the operator authorises, the owner key (role 1) for what the owner authorises. A
- * masternode without it has no authorisation that survives the retirement: its BLS12-381
- * operator signature is refused for bad-protx-bls-retired, its ECDSA owner signature for
- * bad-protx-ecdsa-retired. A type 19 transaction says by nAuth which key signs and is held to
- * the same rule in CheckProUpPqTx.
+ * masternode without it has no authorisation under the freeze: its BLS12-381 operator signature
+ * is refused for bad-protx-bls-retired, its ECDSA owner signature for bad-protx-ecdsa-retired. A
+ * type 19 transaction says by nAuth which key signs and is held to the same rule in
+ * CheckProUpPqTx. Every caller asks before any signature is checked, so that the mempool drops
+ * such a transaction when the freeze activates (UpdateMempoolForPQRules).
  */
-static bool AuthorisesAfterRetirement(const CDeterministicMN& dmn, pqmn::Role role, const SpecialTxRules& rules,
-                                      TxValidationState& state)
+static bool AuthorisesAfterFreeze(const CDeterministicMN& dmn, pqmn::Role role, const SpecialTxRules& rules,
+                                  TxValidationState& state)
 {
     const pqmn::CMnState& pq{dmn.pdmnState->pq};
     switch (role) {
@@ -1917,7 +1920,7 @@ static bool AuthorisesAfterRetirement(const CDeterministicMN& dmn, pqmn::Role ro
         // From the switch to BLS24-509 as well, whichever comes first: no BLS12-381 key authorises
         // a provider transaction from then on (OperatorBlsKeyFor). Role 3 only: the operator's key
         // on BLS24-509 (role 4) is a quorum key and signs no provider transaction. The full set
-        // the deadline asks for, which comes before any retirement, has the role 3 key.
+        // the deadline asks for has the role 3 key.
         if (!(rules.ecdsa_frozen || rules.bls24_signing) || pq.HasOperatorKey()) return true;
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-bls-retired");
     case pqmn::Role::OWNER:
@@ -2120,6 +2123,11 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
         }
 
         if (opt_ptx->IsShared()) {
+            // The share owners join with ECDSA signatures alone, and once ECDSA is frozen the
+            // collateral could not be dissolved again (ProDisTx is refused)
+            if (rules.ecdsa_frozen) {
+                return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-ecdsa-retired");
+            }
             // Shared collateral must use exactly the template script; there is no destination to extract
             if (!IsSharedCollateralScript(tx.vout[opt_ptx->collateralOutpoint.n].scriptPubKey)) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-shares-collateral-script");
@@ -2356,7 +2364,7 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-type-mismatch");
     }
 
-    if (!AuthorisesAfterRetirement(*dmn, pqmn::Role::OPERATOR, rules, state)) {
+    if (!AuthorisesAfterFreeze(*dmn, pqmn::Role::OPERATOR, rules, state)) {
         return false;
     }
 
@@ -2467,7 +2475,7 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-payee");
     }
     // The owner signs with its ECDSA key, or with its lattice key once the masternode has one
-    if (!AuthorisesAfterRetirement(*dmn, pqmn::Role::OWNER, rules, state)) {
+    if (!AuthorisesAfterFreeze(*dmn, pqmn::Role::OWNER, rules, state)) {
         return false;
     }
 
@@ -2594,7 +2602,7 @@ bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-hash");
     }
 
-    if (!AuthorisesAfterRetirement(*dmn, pqmn::Role::OPERATOR, rules, state)) {
+    if (!AuthorisesAfterFreeze(*dmn, pqmn::Role::OPERATOR, rules, state)) {
         return false;
     }
 
@@ -2640,8 +2648,8 @@ bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pi
     const pqmn::CMnState& pq{mn_state.pq};
     const bool sets_owner_key{pqmn::FindKeyEntry(ptx.keys, pqmn::Role::OWNER) != nullptr};
 
-    // From the retirement of ECDSA on only the lattice owner key authorises one
-    // (AuthorisesAfterRetirement): neither the ECDSA owner key nor the BLS12-381 operator key
+    // Under the ECDSA freeze only the lattice owner key authorises one (AuthorisesAfterFreeze):
+    // neither the ECDSA owner key nor the BLS12-381 operator key
     if (rules.ecdsa_frozen && ptx.nAuth != CProUpPqTx::AUTH_PQ_OWNER) {
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-auth-retired");
     }

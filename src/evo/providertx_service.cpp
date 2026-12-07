@@ -397,7 +397,7 @@ std::optional<ProviderTxError> CheckOperatorKey(const CBLSSecretKey& key, const 
 }
 
 //! The operator's keys that authorise its provider transaction in the next block: from the switch
-//! its lattice key alone (AuthorisesAfterRetirement), with the BLS key it is registered with still
+//! its lattice key alone (AuthorisesAfterFreeze), with the BLS key it is registered with still
 //! naming the operator
 std::optional<ProviderTxError> CheckOperatorAuthority(const CBLSSecretKey& key, const CDeterministicMNState& mn_state,
                                                       bool bls24_signing)

@@ -120,6 +120,7 @@ BASE_SCRIPTS = [
     'p2p_pq_witness_roll.py --descriptors',
     'feature_ecdsa_freeze.py --descriptors',
     'feature_ecdsa_freeze_wallet.py --descriptors',
+    'feature_ecdsa_freeze_protx.py --descriptors',
     'feature_pq_provider_txs.py --descriptors',
     'feature_pq_masternodes.py --descriptors',
     'feature_pq_downgrade.py --descriptors',
