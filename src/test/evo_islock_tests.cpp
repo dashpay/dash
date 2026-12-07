@@ -150,7 +150,7 @@ BOOST_FIXTURE_TEST_CASE(discarded_lock_is_not_served, TestChain100Setup)
         if (stored) {
             isman.WriteNewISLock(hash, islock, /*minedHeight=*/std::nullopt);
         } else {
-            isman.AddPendingISLock(hash, islock, /*from=*/0);
+            BOOST_REQUIRE(isman.AddPendingISLock(hash, islock, /*from=*/0));
         }
         instantsend::InstantSendLock served;
         BOOST_REQUIRE(isman.GetInstantSendLockByHash(hash, served));

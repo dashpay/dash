@@ -2830,7 +2830,7 @@ BOOST_FIXTURE_TEST_CASE(base_coinbase_serves_the_block_size_state, BlockSizeSnap
         SetTxPayload(coinbase, cbtx);
         damaged.vtx[0] = MakeTransactionRef(coinbase);
         BOOST_REQUIRE(damaged.GetHash() == later_block.GetHash());
-        const FlatFilePos pos{m_node.chainman->m_blockman.SaveBlockToDisk(damaged, later->nHeight, nullptr)};
+        const FlatFilePos pos{m_node.chainman->m_blockman.SaveBlockToDisk(damaged, later->nHeight)};
         BOOST_REQUIRE(!pos.IsNull());
         later->nFile = pos.nFile;
         later->nDataPos = pos.nPos;
