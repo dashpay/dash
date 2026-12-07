@@ -1520,6 +1520,15 @@ BlockCostLimits GetBlockCostLimits(const CBlockIndex* pindexPrev, const Chainsta
 pqsig::RetirementState GetPQRetirementState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
+enum class PQOutputsState { INACTIVE, ACTIVE, UNKNOWN };
+/**
+ * Whether post-quantum outputs are active for the block built on pindexPrev; UNKNOWN only where
+ * this node's Evo state lacks what the deployment is read from (below the base of a snapshot) and
+ * neither the headers nor the state after a connected block below decide it.
+ */
+PQOutputsState GetPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
 /** Whether witnesses are active for a block, as far as a node can tell before it has connected the block's parent. */
 enum class WitnessRule {
     INACTIVE,

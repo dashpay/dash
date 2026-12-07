@@ -697,7 +697,7 @@ static RPCHelpMan getblocktemplate()
                 {RPCResult::Type::STR_HEX, "noncerange", "A range of valid nonces"},
                 {RPCResult::Type::NUM, "sigoplimit", "limit of sigops in blocks"},
                 {RPCResult::Type::NUM, "sizelimit", "limit of block size"},
-                {RPCResult::Type::NUM, "weightlimit", /*optional=*/true, "limit of block weight, once transactions may have witnesses: four times sizelimit, which then bounds the virtual size (weight / 4)"},
+                {RPCResult::Type::NUM, "weightlimit", /*optional=*/true, "limit of block weight, once transactions may have witnesses; sizelimit then bounds the virtual size of the block (weight / 4)"},
                 {RPCResult::Type::NUM, "witnesslimit", /*optional=*/true, "limit of the bytes of the witnesses of a block, once transactions may have witnesses"},
                 {RPCResult::Type::NUM_TIME, "curtime", "current timestamp in " + UNIX_EPOCH_TIME},
                 {RPCResult::Type::STR, "bits", "compressed target of next block"},
