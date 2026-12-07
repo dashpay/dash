@@ -141,8 +141,15 @@ BOOST_AUTO_TEST_CASE(collateral_info_counts_only_exact_burn_scripts)
     BOOST_CHECK(!info.BurnsAtLeast(hash, 2 * COIN + 1));
     BOOST_CHECK(!info.BurnsAtLeast(other_hash, 1));
 
+    // A post-quantum output, such as change, where post-quantum outputs are active for the block
+    CMutableTransaction with_pq{tx};
+    with_pq.vout.emplace_back(COIN, CScript() << OP_2 << std::vector<unsigned char>(PQ_MERKLE_ROOT_SIZE, 0xdd));
+    BOOST_CHECK(!governance::GetCollateralInfo(CTransaction{with_pq}, block_hash).outputs_standard);
+    BOOST_CHECK(governance::GetCollateralInfo(CTransaction{with_pq}, block_hash, /*pq_outputs=*/true).outputs_standard);
+
     tx.vout.emplace_back(COIN, GetScriptForDestination(ScriptHash(uint160{})));
     BOOST_CHECK(!governance::GetCollateralInfo(CTransaction{tx}, block_hash).outputs_standard);
+    BOOST_CHECK(!governance::GetCollateralInfo(CTransaction{tx}, block_hash, /*pq_outputs=*/true).outputs_standard);
 }
 
 BOOST_FIXTURE_TEST_CASE(index_records_transactions_burning_the_proposal_fee, CollateralSetup)

@@ -57,7 +57,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../hash.cpp
   ../index/addressindex_util.cpp
   ../instantsend/db.cpp
-  ../instantsend/epochs.cpp
+  ../instantsend/lockrules.cpp
   ../instantsend/instantsend.cpp
   ../instantsend/lock.cpp
   chain.cpp
@@ -101,7 +101,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../pqsig/mldsa65.cpp
   ../pqsig/pqscript.cpp
   ../pqsig/pqsig.cpp
-  ../pqsig/retirement.cpp
+  ../pqsig/rules.cpp
   ../pqsig/shrincs.cpp
   ../primitives/block.cpp
   ../primitives/transaction.cpp

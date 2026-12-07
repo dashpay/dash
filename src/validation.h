@@ -24,7 +24,7 @@
 #include <policy/packages.h>
 #include <pqmn/deployment.h>
 #include <policy/policy.h>
-#include <pqsig/retirement.h>
+#include <pqsig/rules.h>
 #include <script/script_error.h>
 #include <serialize.h>
 #include <sync.h>
@@ -326,10 +326,16 @@ std::optional<LockPoints> CalculateLockPointsAtTip(
 bool CheckSequenceLocksAtTip(CBlockIndex* tip,
                              const LockPoints& lock_points);
 
+/** The ECDSA freeze where it applies to a block (pqsig/rules.h): which inputs worth more than 100 DASH it exempts (empty: none) */
+struct EcdsaFreeze {
+    std::function<bool(const COutPoint&)> exempt;
+};
+
 /**
  * Closure representing one script verification
  * Note that this stores references to the spending transaction
  */
+
 class CScriptCheck
 {
 private:
@@ -1549,19 +1555,18 @@ public:
     CCheckQueue<CScriptCheck>& GetCheckQueue() { return m_script_check_queue; }
 
     /**
-     * Drop the tripwire marks of every block if they were made under another tripwire key or
-     * deployment schedule than the ones in force. Called when the block index is loaded, before
-     * anything reads a mark.
+     * Forget which blocks were connected under the post-quantum rules (BLOCK_PQ_CHECKED) if that
+     * was recorded under other rules or parameters than the ones in force
+     * (pqsig::PQRulesParamsHash). Called when the block index is loaded.
      */
-    bool DropStalePQTripwireMarks(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    bool DropStalePQChecks(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     /**
      * Disconnect every block of an active chain, from the first for which post-quantum outputs
-     * are active that no version tracking the tripwire connected under the parameters in force,
-     * so that this version connects them again: their tripwire marks are missing, and they were
-     * not checked against the rules this version knows. Called once at start, before anything
-     * asks for the state of the retirement. False, with the reason, if a block that would have
-     * to be connected again is no longer on disk.
+     * are active that no version with these post-quantum rules connected under the parameters in
+     * force, so that this version connects them again: they were not checked against the rules
+     * this version knows. Called once at start. False, with the reason, if a block that would
+     * have to be connected again is no longer on disk.
      */
     bool DisconnectPQUntrackedBlocks(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
@@ -1573,7 +1578,7 @@ public:
  * of `state`, going by what was recorded of it when it was accepted. No script is run. Provider
  * transactions are judged by their own checks in addition.
  */
-bool PQRulesRefuse(const CTransaction& tx, const PQFacts& facts, const pqsig::RetirementState& state);
+bool PQRulesRefuse(const CTransaction& tx, const PQFacts& facts, const pqsig::PQState& state, const EcdsaFreeze* freeze);
 
 /** Deployment* info via ChainstateManager */
 /** Whether no transaction of the block commits to a witness that is not there, or has one that is not its own. */
@@ -1587,10 +1592,12 @@ bool HasAllWitnesses(const CBlock& block);
 BlockCostLimits GetBlockCostLimits(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
-/** The state of post-quantum outputs and of the retirement of ECDSA for the block built on pindexPrev. */
-pqsig::RetirementState GetPQRetirementState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+/** The state of post-quantum outputs and of the ECDSA freeze for the block built on pindexPrev. */
+pqsig::PQState GetPQState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-
+/** The ECDSA freeze in the block built on pindexPrev, with what it exempts; nullopt where it is not active. */
+std::optional<EcdsaFreeze> EcdsaFreezeAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman,
+                                            const CSpecialTxProcessor& special_tx) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 enum class PQOutputsState { INACTIVE, ACTIVE, UNKNOWN };
 /**
  * Whether post-quantum outputs are active for the block built on pindexPrev; UNKNOWN only where
@@ -1615,13 +1622,6 @@ enum class WitnessRule {
  * a block must keep under either answer, and marks nothing invalid: ConnectBlock decides.
  */
 WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
-    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-
-/** Whether an InstantSend lock binds the block built on pindexPrev (pqsig::LockBinds), by its epoch and the block that begins the cycle of its quorum. */
-bool ISLockBindsBlockAfter(const instantsend::InstantSendLock& islock, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
-    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-/** Whether, with a retirement foreseen after pindexPrev, the lock will bind once ECDSA is retired; true while none is foreseen. */
-bool ISLockBindsOnceRetired(const instantsend::InstantSendLock& islock, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
 /**

@@ -397,7 +397,7 @@ BOOST_AUTO_TEST_CASE(a_load_that_is_refused_changes_nothing)
     BOOST_CHECK(refused.Records().size() > records.size());
 }
 
-BOOST_AUTO_TEST_CASE(the_two_leaf_address_follows_the_retirement)
+BOOST_AUTO_TEST_CASE(the_two_leaf_address_follows_the_freeze)
 {
     TestWallet w{m_node.chain.get(), 7};
     const CTxDestination dest{w.NewAddress(PQAddressType::FALLBACK)};
@@ -407,7 +407,7 @@ BOOST_AUTO_TEST_CASE(the_two_leaf_address_follows_the_retirement)
 
     PQChainState chain_state;
     chain_state.active = true;
-    chain_state.retirement_scheduled = true;
+    chain_state.freeze_locked_in = true;
     w.man.SetChainState(chain_state);
     Spend shrincs_spend{w.man, dest};
     BOOST_CHECK(shrincs_spend.Verifies());

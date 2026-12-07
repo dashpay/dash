@@ -25,8 +25,7 @@ from decimal import Decimal
 from test_framework.address import program_to_witness
 from test_framework.authproxy import JSONRPCException
 from test_framework.descriptors import descsum_create
-from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut, hash256, msg_isdlock
-from test_framework.p2p import P2PInterface
+from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet_util import generate_keypair
@@ -188,33 +187,6 @@ class PQAddressRPCTest(BitcoinTestFramework):
         assert_raises_rpc_error(-1, "Address index is not enabled", dormant.getaddressbalance, dormant.getnewaddress())
         assert_equal(dormant.getblockcount(), 200)
 
-        self.log.info("An InstantSend lock of an epoch other than 0 is ignored, unscored, until a retirement is foreseen")
-        # Such a lock exists only once the tripwire proof is in the chain (the retirement epoch), as
-        # on develop, which knows no version 2. Either node takes up the lock of epoch 0 the peer
-        # sends after it, so the peer is still connected.
-        genesis = int(dormant.getblockhash(0), 16)
-        inputs = [COutPoint(int("22" * 32, 16), 0)]
-        of_epoch_0 = msg_isdlock(1, inputs, int("33" * 32, 16), genesis, b"\x01" * 96)
-        of_epoch_1 = msg_isdlock(2, inputs, int("33" * 32, 16), genesis, b"\x01" * 96, epoch=1)
-
-        def lock_hash(lock):
-            return hash256(lock.serialize())[::-1].hex()
-
-        for node in (dormant, active):
-            node.sporkupdate("SPORK_2_INSTANTSEND_ENABLED", 0)
-            self.wait_until(lambda: node.spork("show")["SPORK_2_INSTANTSEND_ENABLED"] == 0)
-            taken = [f"islock={lock_hash(of_epoch_0)}: received islock"]
-            ignored = [f"islock={lock_hash(of_epoch_1)}: received islock", "Misbehaving"]
-            with node.assert_debug_log(taken, unexpected_msgs=ignored, timeout=10):
-                peer = node.add_p2p_connection(P2PInterface())
-                peer.send_message(of_epoch_1)
-                peer.send_and_ping(of_epoch_0)
-            assert peer.is_connected
-            node.disconnect_p2ps()
-            # (off again: with no masternodes to lock them, payments would wait to be mined)
-            node.sporkupdate("SPORK_2_INSTANTSEND_ENABLED", 4070908800)
-            self.wait_until(lambda: node.spork("show")["SPORK_2_INSTANTSEND_ENABLED"] == 4070908800)
-
         self.log.info("With a schedule the address is one before activation, and the wallet does not pay it yet")
         assert_equal(active.getpqinfo()["active"], False)
         assert_equal(active.validateaddress(PQ_ADDRESS)["isvalid"], True)
@@ -250,6 +222,14 @@ class PQAddressRPCTest(BitcoinTestFramework):
         # Now that wallet is told it can have none
         assert any("mnemonic" in warning for warning in active.loadwallet("no_mnemonic")["warnings"])
         active.unloadwallet("no_mnemonic")
+        # Addresses of a type are made ready ahead of their use, and the next one is handed out from them
+        before = active.pqgetwalletinfo()["types"]["shrincs"]
+        active.pqkeypoolrefill("shrincs", before["ready"] + 3)
+        assert_equal(active.pqgetwalletinfo()["types"]["shrincs"], {"handed_out": before["handed_out"], "ready": before["ready"] + 3})
+        handed_out = active.pqgetnewaddress()
+        after = active.pqgetwalletinfo(True)
+        assert_equal(after["types"]["shrincs"]["handed_out"], before["handed_out"] + 1)
+        assert next(a for a in after["addresses"] if a["address"] == handed_out)["index"] < before["ready"] + 3
         for node in (active, indexed):
             results = self.every_address_rpc(node, PQ_ADDRESS)
             self.sync_blocks([active, indexed])

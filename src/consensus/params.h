@@ -53,6 +53,7 @@ enum DeploymentPos : uint16_t {
     DEPLOYMENT_RELAY_FEE,   // The default minimum relay fee rises in the block that has this deployment's EHF signal; activation changes nothing
     DEPLOYMENT_PQAI,        // Deployment of post-quantum / post-AI hardening
     DEPLOYMENT_PQAI2,       // Deployment of the second set of post-quantum / post-AI changes
+    DEPLOYMENT_ECDSA_FREEZE, // Spends of outputs above 100 DASH that rest on ECDSA alone are invalid once active
     // NOTE: Also add new deployments to VersionBitsDeploymentInfo in deploymentinfo.cpp
     MAX_VERSION_BITS_DEPLOYMENTS
 };
@@ -200,24 +201,15 @@ struct Params {
      *  don't depend on it, so a first entry that can't use the standard port (such as I2P, which uses port 0)
      *  stays invalid there. */
     int IPv4OptionalHeight;
-    /** Blocks between the event that starts the retirement of ECDSA (a tripwire proof in a block)
-     *  and the first block in which a spend that rests on
-     *  ECDSA signatures alone is invalid. At least 1, and on every chain but regtest at least
-     *  CChainParams::MinPQRetirementGrace(). */
-    int nPQRetirementGrace{4032};
     /** Height from which a masternode's payout scripts may be post-quantum outputs. Separate from
      *  DEPLOYMENT_PQAI2 because Dash Platform cannot parse such a masternode list entry until it is
      *  upgraded. std::numeric_limits<int>::max() while not scheduled. */
     int PQMasternodePayoutHeight{std::numeric_limits<int>::max()};
-    /** Whether a masternode's payout scripts may also be post-quantum outputs from the moment a
-     *  retirement of ECDSA is foreseen (a tripwire proof in a block), whatever PQMasternodePayoutHeight says. Without it, payouts stay ECDSA-only
-     *  through a retirement that comes before that height, and are frozen by it. With it, the
-     *  first such payout reaches a Dash Platform that may not be able to parse it. */
-    bool fPQMasternodePayoutsWithRetirement{false};
-    /** A compressed secp256k1 key that replaces the tripwire key, so that a devnet or a regtest can
-     *  rehearse a break of ECDSA with a key whose private key is known. Empty everywhere else: the
-     *  tripwire key is then the one nobody has the private key of. */
-    std::vector<unsigned char> pqTestTripwirePubKey;
+    /** Whether a masternode's payout scripts may also be post-quantum outputs from the moment
+     *  DEPLOYMENT_ECDSA_FREEZE is locked in, whatever PQMasternodePayoutHeight says. Without it,
+     *  payouts stay ECDSA-only through a freeze that comes before that height. With it, the first
+     *  such payout reaches a Dash Platform that may not be able to parse it. */
+    bool fPQMasternodePayoutsWithFreeze{false};
     /** Don't warn about unknown BIP 9 activations below this height.
      * This prevents us from warning about the CSV and DIP activations. */
     int MinBIP9WarningHeight;

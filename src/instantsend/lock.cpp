@@ -7,10 +7,8 @@
 #include <chain.h>
 #include <hash.h>
 #include <primitives/transaction.h>
-#include <streams.h>
 #include <util/hasher.h>
 
-#include <ios>
 #include <string_view>
 #include <unordered_set>
 
@@ -23,7 +21,6 @@ uint256 InstantSendLock::GetRequestId() const
     HashWriter hw{};
     hw << ISLOCK_REQUESTID_PREFIX;
     hw << inputs;
-    if (epoch != EPOCH_DEVELOP) hw << epoch;
     return hw.GetHash();
 }
 
@@ -42,26 +39,9 @@ bool InstantSendLock::TriviallyValid() const
     return inputs_set.size() == inputs.size();
 }
 
-bool UnserializeNetworkLock(DataStream& s, InstantSendLock& lock, bool epochs)
+uint256 GenInputLockRequestId(const COutPoint& outpoint)
 {
-    if (!epochs) {
-        s >> lock.nVersion >> lock.inputs >> lock.txid >> lock.cycleHash >> lock.sig;
-        lock.epoch = EPOCH_DEVELOP;
-        return true;
-    }
-    try {
-        s >> lock;
-    } catch (const std::ios_base::failure&) {
-        if (lock.nVersion != InstantSendLock::EPOCH_VERSION) throw;
-        return false;
-    }
-    return true;
-}
-
-uint256 GenInputLockRequestId(const COutPoint& outpoint, uint32_t epoch)
-{
-    if (epoch == EPOCH_DEVELOP) return ::SerializeHash(std::make_pair(INPUTLOCK_REQUESTID_PREFIX, outpoint));
-    return ::SerializeHash(std::make_tuple(INPUTLOCK_REQUESTID_PREFIX, outpoint, epoch));
+    return ::SerializeHash(std::make_pair(INPUTLOCK_REQUESTID_PREFIX, outpoint));
 }
 
 uint256 GetCycleHash(const CBlockIndex& quorum_base, int dkg_interval)

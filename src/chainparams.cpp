@@ -21,7 +21,6 @@
 #include <script/solver.h>
 #include <tinyformat.h>
 #include <util/chaintype.h>
-#include <pubkey.h>
 #include <util/strencodings.h>
 #include <versionbits.h>
 
@@ -152,17 +151,9 @@ static void ReadRegTestActivationArgs(const ArgsManager& args, CChainParams::Reg
 /** Post-quantum output settings, which a devnet and a regtest take alike. */
 static void ReadPQArgs(const ArgsManager& args, CChainParams::PQOptions& options)
 {
-    if (args.IsArgSet("-pqretirementgrace")) {
-        const int64_t grace{args.GetIntArg("-pqretirementgrace", 0)};
-        if (grace < 1 || grace > 1'000'000) {
-            throw std::runtime_error(strprintf("Invalid -pqretirementgrace (%d), expecting 1 to 1000000 blocks", grace));
-        }
-        options.retirement_grace = static_cast<int>(grace);
-        LogPrintf("Setting pqretirementgrace=%d\n", grace);
-    }
-    if (args.IsArgSet("-pqmnpayoutswithretirement")) {
-        options.masternode_payouts_with_retirement = args.GetBoolArg("-pqmnpayoutswithretirement", true);
-        LogPrintf("Setting pqmnpayoutswithretirement=%d\n", *options.masternode_payouts_with_retirement);
+    if (args.IsArgSet("-pqmnpayoutswithfreeze")) {
+        options.masternode_payouts_with_freeze = args.GetBoolArg("-pqmnpayoutswithfreeze", true);
+        LogPrintf("Setting pqmnpayoutswithfreeze=%d\n", *options.masternode_payouts_with_freeze);
     }
     if (args.IsArgSet("-pqmnpayoutheight")) {
         const int64_t height{args.GetIntArg("-pqmnpayoutheight", 0)};
@@ -171,15 +162,6 @@ static void ReadPQArgs(const ArgsManager& args, CChainParams::PQOptions& options
         }
         options.masternode_payout_height = static_cast<int>(height);
         LogPrintf("Setting pqmnpayoutheight=%d\n", height);
-    }
-    if (args.IsArgSet("-pqtesttripwirekey")) {
-        const std::string hex{args.GetArg("-pqtesttripwirekey", "")};
-        const CPubKey key{ParseHex(hex)};
-        if (!IsHex(hex) || !key.IsCompressed() || !key.IsFullyValid()) {
-            throw std::runtime_error(strprintf("Invalid -pqtesttripwirekey (%s), expecting a compressed secp256k1 public key in hex", hex));
-        }
-        options.test_tripwire_key = std::vector<unsigned char>{key.begin(), key.end()};
-        LogPrintf("Setting pqtesttripwirekey=%s: the post-quantum tripwire of this chain can be tripped by whoever has that key\n", hex);
     }
 }
 
@@ -447,8 +429,8 @@ void SelectParams(const ChainType chain)
 {
     SelectBaseParams(chain);
     globalChainParams = CreateChainParams(gArgs, chain);
-    SetPQOutputsKnown(globalChainParams->GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE);
     bls24::SetEnabled(globalChainParams->GetConsensus().HasBls24Quorums());
+    SetPQOutputsKnown(globalChainParams->GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE);
 }
 
 void SetupChainParamsOptions(ArgsManager& argsman)
@@ -468,9 +450,7 @@ void SetupChainParamsOptions(ArgsManager& argsman)
     argsman.AddArg("-llmqchainlocks=<quorum name>", "Override the default LLMQ type used for ChainLocks. Allows using ChainLocks with smaller LLMQs. (default: llmq_devnet, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqdevnetparams=<size>:<threshold>", "Override the default LLMQ size for the LLMQ_DEVNET quorum (devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqinstantsenddip0024=<quorum name>", "Override the default LLMQ type used for InstantSendDIP0024. (default: llmq_devnet_dip0024, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
-    argsman.AddArg("-pqmnpayoutswithretirement", "Whether masternode payout scripts may be post-quantum outputs from the moment a retirement of ECDSA-only spending is foreseen, whatever -pqmnpayoutheight says (default: 1; devnet and regtest only, refused elsewhere: a test of a chain that opens payouts only at their height)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
-    argsman.AddArg("-pqretirementgrace=<n>", "Blocks between a tripwire proof and ECDSA-only spends becoming invalid (default: 864 on devnet, 100 on regtest; devnet and regtest only, refused elsewhere: a test or a rehearsal that reaches the retirement within its run. A devnet refuses less than two DKG cycles of its InstantSend quorums, their mining window and the signing offset: 124 with the default quorums)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
-    argsman.AddArg("-pqtesttripwirekey=<hex>", "Replace the post-quantum tripwire key, whose private key nobody has, with the given compressed secp256k1 public key, to rehearse a break of ECDSA (devnet and regtest only, refused elsewhere: the proof of a break needs a key that someone holds)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-pqmnpayoutswithfreeze", "Whether masternode payout scripts may be post-quantum outputs from the moment the ECDSA freeze is locked in, whatever -pqmnpayoutheight says (default: 1; devnet and regtest only, refused elsewhere: a test of a chain that opens payouts only at their height)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-pqmnpayoutheight=<n>", "Height from which masternode payout scripts may be post-quantum outputs (default: never; devnet and regtest only, refused elsewhere: a test of the payouts before and after that height)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqplatform=<quorum name>", "Override the default LLMQ type used for Platform. (default: llmq_devnet_platform, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqmnhf=<quorum name>", "Override the default LLMQ type used for EHF. (default: llmq_devnet, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);

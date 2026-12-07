@@ -9,7 +9,7 @@
 #include <governance/governance.h>
 #include <governance/superblock.h>
 #include <masternode/sync.h>
-#include <pqsig/retirement.h>
+#include <pqsig/rules.h>
 #include <pqmn/keys.h>
 
 #include <chainparams.h>

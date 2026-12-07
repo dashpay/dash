@@ -35,7 +35,7 @@
 #include <node/context.h>
 #include <node/miner.h>
 #include <pow.h>
-#include <pqsig/retirement.h>
+#include <pqsig/rules.h>
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
 #include <rpc/server.h>
@@ -922,7 +922,7 @@ static RPCHelpMan getblocktemplate()
 
     UniValue transactions(UniValue::VARR);
     std::map<uint256, int64_t> setTxIndex;
-    const bool witness_active{GetPQRetirementState(pindexPrev, chainman).pq_active};
+    const bool witness_active{GetPQState(pindexPrev, chainman).pq_active};
     int i = 0;
     for (const auto& it : pblock->vtx) {
         const CTransaction& tx = *it;

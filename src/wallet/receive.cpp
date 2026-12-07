@@ -259,9 +259,9 @@ bool CachedTxIsTrusted(const CWallet& wallet, const CWalletTx& wtx, std::set<uin
     AssertLockHeld(wallet.cs_wallet);
     if (wtx.isConfirmed()) return true;
     if (wtx.isBlockConflicted()) return false;
-    // Once a retirement of ECDSA is foreseen, a transaction that the retirement makes invalid
+    // Once the ECDSA freeze is locked in, a transaction that the freeze makes invalid
     // may never be in a block, whatever stands for it: an InstantSend lock, or that it is our own.
-    if (wallet.MayBeLostToEcdsaRetirement(wtx)) return false;
+    if (wallet.MayBeLostToEcdsaFreeze(wtx)) return false;
     if (wallet.IsTxFinalByInstantSend(wtx)) return true;
     // using wtx's cached debit
     if (!wallet.m_spend_zero_conf_change || !CachedTxIsFromMe(wallet, wtx, ISMINE_ALL)) return false;

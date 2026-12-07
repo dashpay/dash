@@ -21,7 +21,8 @@ namespace governance {
 /** The parts of a mined transaction that decide whether it is valid proposal collateral. */
 struct CollateralInfo {
     uint256 block_hash;
-    //! Whether every output pays to P2PKH or is unspendable.
+    //! Whether every output pays to P2PKH or is unspendable, or, where post-quantum outputs are
+    //! active for its block, is a post-quantum output.
     bool outputs_standard{false};
     //! Value burned to each `OP_RETURN <32-byte hash>` output, together with that hash.
     std::vector<std::pair<uint256, CAmount>> burns;
@@ -31,7 +32,8 @@ struct CollateralInfo {
     bool BurnsAtLeast(const uint256& hash, CAmount amount) const;
 };
 
-CollateralInfo GetCollateralInfo(const CTransaction& tx, const uint256& block_hash);
+/** `pq_outputs`: whether post-quantum outputs (DEPLOYMENT_PQAI2) are active for the transaction's block */
+CollateralInfo GetCollateralInfo(const CTransaction& tx, const uint256& block_hash, bool pq_outputs = false);
 
 /** Where proposal collateral is looked up. Implemented by GovCollateralIndex. */
 class CollateralSource

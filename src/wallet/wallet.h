@@ -549,17 +549,17 @@ private:
     // The keys of the post-quantum addresses. Kept apart from m_spk_managers, whose members
     // are all descriptors in a descriptor wallet, and reached through m_cached_spks like them.
     std::unique_ptr<PQScriptPubKeyMan> m_pq_spk_man GUARDED_BY(cs_wallet);
-    //! Transactions that AbandonLostToEcdsaRetirement put aside, as far as this session knows
+    //! Transactions that AbandonLostToEcdsaFreeze put aside, as far as this session knows
     //! of them: all of them once the wallet is loaded.
-    std::set<uint256> m_abandoned_for_ecdsa_retirement GUARDED_BY(cs_wallet);
-    //! Whether ECDSA was retired when the wallet last followed the chain (FollowEcdsaRetirement)
-    bool m_pq_retirement_seen GUARDED_BY(cs_wallet){false};
-    //! ECDSA was retired when the wallet looked, and the wallet has not yet heard of every block up to the node's tip (FollowEcdsaRetirement)
+    std::set<uint256> m_abandoned_for_ecdsa_freeze GUARDED_BY(cs_wallet);
+    //! Whether the ECDSA freeze applied when the wallet last followed the chain (FollowEcdsaFreeze)
+    bool m_pq_freeze_seen GUARDED_BY(cs_wallet){false};
+    //! The ECDSA freeze applied when the wallet looked, and the wallet has not yet heard of every block up to the node's tip (FollowEcdsaFreeze)
     bool m_pq_asks_about_unconfirmed GUARDED_BY(cs_wallet){false};
     //! The wallet's transactions that a block held which was disconnected since the wallet
     //! last was where the node is
     std::set<uint256> m_pq_left_a_block GUARDED_BY(cs_wallet);
-    // What the chain last said about post-quantum outputs and the retirement of ECDSA.
+    // What the chain last said about post-quantum outputs and the ECDSA freeze.
     PQChainState m_pq_chain_state GUARDED_BY(cs_wallet);
 
     // Appends spk managers into the main 'm_spk_managers'.
@@ -730,51 +730,51 @@ public:
     bool IsTxLockedByInstantSend(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /**
      * Whether the transaction has an InstantSend lock that says what a lock is relied on for:
-     * that the transaction will be mined. The lock of a transaction that the retirement of
-     * ECDSA takes with it does not say that. Until the retirement it still binds the inputs,
-     * which is what IsTxLockedByInstantSend() is asked for; from the retirement it binds
-     * nothing, and IsTxLockedByInstantSend() says so.
+     * that the transaction will be mined. The lock of a transaction that the freeze of
+     * ECDSA takes with it does not say that. It still binds the inputs, which is what
+     * IsTxLockedByInstantSend() is asked for, until the freeze applies; from then on the
+     * wallet does not report it (IsTxLockedByInstantSend()).
      */
     bool IsTxFinalByInstantSend(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /**
-     * Whether the retirement of ECDSA-only spending, which is foreseen or here, makes this
+     * Whether the ECDSA freeze, which is foreseen or here, makes this
      * unconfirmed transaction invalid, or may do so. Nothing that rests on the transaction
      * being mined holds then: not an InstantSend lock, and not that its change is our own.
      */
-    bool MayBeLostToEcdsaRetirement(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    bool MayBeLostToEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /**
-     * Whether ECDSA is retired and this transaction is in no block and not in the node's
+     * Whether the ECDSA freeze applies and this transaction is in no block and not in the node's
      * mempool: no block can hold it, or the node does not have it. It is not money received at
      * any number of confirmations, zero included, and no lock is reported for it.
      */
-    bool IsLostToEcdsaRetirement(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    bool IsLostToEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /**
-     * Put aside, as an abandoned one is, a transaction that no block can hold now that ECDSA
-     * is retired, and what spends from it. Why it was put aside is recorded with it.
+     * Put aside, as an abandoned one is, a transaction that no block can hold now that the ECDSA
+     * freeze applies, and what spends from it. Why it was put aside is recorded with it.
      */
-    void AbandonLostToEcdsaRetirement(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
-    /** Whether the transaction is abandoned, and was for the retirement of ECDSA. */
-    bool IsAbandonedForEcdsaRetirement(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    void AbandonLostToEcdsaFreeze(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Whether the transaction is abandoned, and was for the ECDSA freeze. */
+    bool IsAbandonedForEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /**
-     * On a chain where ECDSA is not retired, what AbandonLostToEcdsaRetirement put aside is a
-     * payment again: a reorganisation has undone the retirement. It is taken up again and
+     * On a chain where the ECDSA freeze does not apply, what AbandonLostToEcdsaFreeze put aside is a
+     * payment again: a reorganisation has undone the freeze. It is taken up again and
      * sent to the node, which may not take it yet (it may not be final on the shorter chain).
      * Why it was put aside stays on record until it is in a block, so that it
-     * is put aside anew if the chain retires ECDSA anew before that. Called at every block that
+     * is put aside anew if the chain applies the freeze anew before that. Called at every block that
      * is connected or disconnected.
      */
-    void ReviveLostToEcdsaRetirement() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    void ReviveLostToEcdsaFreeze() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /** Whether the last block the wallet was told of is the node's tip: during a reorganisation the wallet hears of the blocks one by one, after the node has made it. */
     bool HasHeardOfNodeTip() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
-    /** What a block that is connected or disconnected means for the wallet's payments that rest on ECDSA: taken up if the retirement is undone, put aside if it is there again. */
-    void FollowEcdsaRetirement() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** What a block that is connected or disconnected means for the wallet's payments that rest on ECDSA: taken up if the freeze is undone, put aside if it is there again. */
+    void FollowEcdsaFreeze() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /**
      * After a reorganisation: asks the node about the wallet's transactions that a
      * disconnected block held, once the wallet has heard of every block up to the node's tip.
      */
     void AskAboutWhatLeftABlock() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
-    /** Whether an unconfirmed transaction that this one spends from, directly or not, is refused by the node because ECDSA is retired. */
-    bool SpendsFromLostToEcdsaRetirement(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Whether an unconfirmed transaction that this one spends from, directly or not, is refused by the node because the ECDSA freeze applies. */
+    bool SpendsFromLostToEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool IsTxChainLocked(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     /**
@@ -1344,11 +1344,11 @@ public:
     PQScriptPubKeyMan* GetPQScriptPubKeyMan() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     //! The manager if the wallet has one already
     PQScriptPubKeyMan* PeekPQScriptPubKeyMan() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) { return m_pq_spk_man.get(); }
-    //! Ask the chain about post-quantum outputs and the retirement of ECDSA, and remember it.
+    //! Ask the chain about post-quantum outputs and the ECDSA freeze, and remember it.
     void RefreshPQChainState() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     PQChainState GetPQChainState() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) { return m_pq_chain_state; }
-    //! Whether change should go to a post-quantum address: always once the retirement of ECDSA
-    //! is scheduled, as change to an ECDSA address could be frozen by the time it confirms.
+    //! Whether change should go to a post-quantum address: always once the ECDSA freeze
+    //! is locked in, as change to an ECDSA address could be frozen by the time it confirms.
     bool WantsPQChange() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     //! Whether the mnemonic seed of the wallet's root key has words to give once the wallet is unlocked
     bool HoldsMnemonicSeed() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);

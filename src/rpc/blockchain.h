@@ -81,7 +81,5 @@ std::optional<kernel::CCoinsStats> GetUTXOStats(CCoinsView* view, node::BlockMan
                                                 const CBlockIndex* pindex = nullptr,
                                                 bool index_requested = true);
 
-/** State of the retirement of ECDSA-only spending for the block after pindexPrev. */
-UniValue PQRetirementToJSON(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
 #endif // BITCOIN_RPC_BLOCKCHAIN_H

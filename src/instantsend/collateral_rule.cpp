@@ -33,35 +33,7 @@ const CBlockIndex* FinalBlock(const CBlockIndex* tip, const CBlockIndex* best_ch
 }
 
 namespace {
-//! Gives no epoch and admits none: its locks are develop's, of epoch 0. Its say is which of them bind.
-class CollateralLockRule final : public LockEpochRule
-{
-    const ChainstateManager& m_chainman;
-
-public:
-    explicit CollateralLockRule(const ChainstateManager& chainman) : m_chainman{chainman} {}
-
-    //! (so that its views count where pqai can activate: it gives no epoch)
-    bool CanGiveEpochs() const override { return m_chainman.GetConsensus().PqmnCanActivate(); }
-    bool Admits(uint32_t epoch) const override { return false; }
-
-    bool Binds(const InstantSendLock& lock, const CBlockIndex* pindexPrev) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
-    {
-        AssertLockHeld(::cs_main);
-        if (pindexPrev == nullptr) return true;
-        try {
-            const auto binds_nothing{m_chainman.ActiveChainstate().m_special_tx.LockBindsNothingFilter(pindexPrev)};
-            return !(binds_nothing && std::ranges::any_of(lock.inputs, binds_nothing));
-        } catch (const evo::LocalStateError&) {
-            // (a block below the base of a snapshot chainstate: the rule has no say)
-            return true;
-        } catch (const EvoDbMissingStateError&) {
-            return true;
-        }
-    }
-};
-
-class CollateralForgetView final : public ForgetView
+class CollateralLockView final : public LockView
 {
 public:
     //! Collaterals a lock with which binds nothing after the final block, or after the tip
@@ -86,9 +58,6 @@ public:
     {
         return m_spent_above_final.contains(lock.txid) || BindsNext(lock);
     }
-    bool EpochForgotten(uint32_t epoch) const override { return false; }
-    std::vector<uint32_t> LiveEpochs() const override { return {}; }
-    bool EpochLive(uint32_t epoch) const override { return false; }
     bool CanForgetAnything() const override { return !m_nothing_after_final.empty(); }
     std::optional<uint256> ForgetState() const override
     {
@@ -99,25 +68,42 @@ public:
     }
 };
 
-class CollateralForgetRule final : public ForgetRule
+class CollateralLockRule final : public LockRule
 {
     const ChainstateManager& m_chainman;
     const chainlock::Chainlocks& m_chainlocks;
 
 public:
-    CollateralForgetRule(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks) :
+    CollateralLockRule(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks) :
         m_chainman{chainman}, m_chainlocks{chainlocks}
     {
     }
 
-    std::unique_ptr<const ForgetView> MakeView(const CBlockIndex* tip, const CBlockIndex* best_chainlocked) const override
+    bool CanApply() const override { return m_chainman.GetConsensus().PqmnCanActivate(); }
+
+    bool Binds(const InstantSendLock& lock, const CBlockIndex* pindexPrev) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        AssertLockHeld(::cs_main);
+        if (pindexPrev == nullptr) return true;
+        try {
+            const auto binds_nothing{m_chainman.ActiveChainstate().m_special_tx.LockBindsNothingFilter(pindexPrev)};
+            return !(binds_nothing && std::ranges::any_of(lock.inputs, binds_nothing));
+        } catch (const evo::LocalStateError&) {
+            // (a block below the base of a snapshot chainstate: the rule has no say)
+            return true;
+        } catch (const EvoDbMissingStateError&) {
+            return true;
+        }
+    }
+
+    std::unique_ptr<const LockView> MakeView(const CBlockIndex* tip, const CBlockIndex* best_chainlocked) const override
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
         AssertLockHeld(::cs_main);
         // Before pqai is active no lock binds nothing by this rule; during initial block download no
         // lock is signed or taken, and the view of the first block after it is made in full
         if (tip == nullptr || !IsPqmnActiveAfter(tip, m_chainman) || m_chainman.IsInitialBlockDownload()) {
-            return std::make_unique<CollateralForgetView>();
+            return std::make_unique<CollateralLockView>();
         }
         try {
             return MakeActiveView(tip, best_chainlocked);
@@ -125,14 +111,14 @@ public:
         } catch (const EvoDbMissingStateError&) {
         }
         // (a list below the base of a snapshot chainstate: a view that forgets nothing, as Binds() has no say there)
-        return std::make_unique<CollateralForgetView>();
+        return std::make_unique<CollateralLockView>();
     }
 
 private:
-    std::unique_ptr<const ForgetView> MakeActiveView(const CBlockIndex* tip, const CBlockIndex* best_chainlocked) const
+    std::unique_ptr<const LockView> MakeActiveView(const CBlockIndex* tip, const CBlockIndex* best_chainlocked) const
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
-        auto view{std::make_unique<CollateralForgetView>()};
+        auto view{std::make_unique<CollateralLockView>()};
         const Consensus::Params& consensus{m_chainman.GetConsensus()};
         CDeterministicMNManager& dmnman{m_chainman.ActiveChainstate().m_special_tx.DeterministicMNManager()};
         const bool chainlocks_on{m_chainlocks.IsEnabled() && tip->pprev != nullptr &&
@@ -191,8 +177,7 @@ void RegisterCollateralLockRule(llmq::CInstantSendManager& isman, const Chainsta
                                 const chainlock::Chainlocks& chainlocks)
 {
     if (!chainman.GetConsensus().PqmnCanActivate()) return;
-    isman.Rules().Register(std::make_shared<CollateralLockRule>(chainman),
-                           std::make_shared<CollateralForgetRule>(chainman, chainlocks));
-    isman.EpochRulesChanged();
+    isman.Rules().Register(std::make_shared<CollateralLockRule>(chainman, chainlocks));
+    isman.RulesChanged();
 }
 } // namespace instantsend

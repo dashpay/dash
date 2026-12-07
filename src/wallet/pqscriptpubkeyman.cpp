@@ -656,9 +656,9 @@ std::vector<pqsig::LeafSpend> PQScriptPubKeyMan::SpendableLeaves(const KeyId& id
 {
     const auto it = m_entries.find(id);
     if (it == m_entries.end()) return {};
-    if (id.first == PQAddressType::FALLBACK && m_chain_state.retirement_scheduled) {
-        // The ECDSA leaf stops working at the end of the grace period, and a transaction signed
-        // through it now may not confirm before then.
+    if (id.first == PQAddressType::FALLBACK && m_chain_state.freeze_locked_in) {
+        // The ECDSA leaf of a coin worth more than 100 DASH stops working when the freeze
+        // activates, and a transaction signed through it now may not confirm before then.
         return {it->second.leaves[1]};
     }
     if (id.first == PQAddressType::MLDSA_SLHDSA && m_avoid_mldsa) {

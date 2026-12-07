@@ -5,7 +5,7 @@
 #ifndef BITCOIN_INSTANTSEND_COLLATERAL_RULE_H
 #define BITCOIN_INSTANTSEND_COLLATERAL_RULE_H
 
-#include <instantsend/epochs.h>
+#include <instantsend/lockrules.h>
 
 #include <memory>
 
@@ -25,9 +25,9 @@ namespace instantsend {
  * that is a masternode collateral whose address is in force at a block, or whose address a block
  * of the same chain ended while in force, binds nothing in that block.
  *
- * The rule gives no epoch: its locks are develop's, of epoch 0. Masternodes lock a spend of a
- * listed collateral only if it has no other input (InstantSendSigner::CheckCanLock), so a lock
- * that comes to bind nothing holds no other coin. A lock that binds nothing after the final block
+ * Masternodes lock a spend of a listed collateral only if it has no other input
+ * (InstantSendSigner::CheckCanLock), so a lock made while the collateral is listed that comes to
+ * bind nothing holds no other coin. A lock that binds nothing after the final block
  * is forgotten; the kept lock of a mined withdrawal settles that transaction for the ChainLock of
  * its block, and for nothing else.
  */

@@ -15,6 +15,7 @@
 #include <interfaces/chain.h>
 #include <numeric>
 #include <policy/policy.h>
+#include <pqsig/rules.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
@@ -233,7 +234,7 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                            const CoinFilterParams& params)
 {
     AssertLockHeld(wallet.cs_wallet);
-    const bool ecdsa_retired{wallet.GetPQChainState().ecdsa_retired};
+    const bool freeze_active{wallet.GetPQChainState().freeze_active};
 
     CoinType nCoinType = coinControl ? coinControl->nCoinType : CoinType::ALL_COINS;
 
@@ -330,8 +331,9 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                 continue;
             }
 
-            // With ECDSA retired, an output of this wallet that is not a post-quantum one is frozen.
-            const bool frozen{ecdsa_retired && !output.scriptPubKey.IsPayToMerkleRoot()};
+            // Where the ECDSA freeze applies, an output of this wallet worth more than 100 DASH that
+            // is not a post-quantum one is frozen.
+            const bool frozen{freeze_active && pqsig::IsFreezeAmount(output.nValue) && !output.scriptPubKey.IsPayToMerkleRoot()};
             if (frozen && params.only_spendable) continue;
 
             if (!allow_used_addresses && wallet.IsSpentKey(output.scriptPubKey)) {
@@ -1267,6 +1269,20 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // Give up if change keypool ran out and change is required
     if (scriptChange.empty() && nChangePosInOut != -1) {
         return util::Error{error};
+    }
+
+    // Once the ECDSA freeze is locked in, the wallet makes no output that it would freeze: one
+    // worth more than 100 DASH whose spend rests on ECDSA alone. Change included.
+    if (wallet.GetPQChainState().freeze_locked_in) {
+        for (size_t i = 0; i < txNew.vout.size(); ++i) {
+            const CTxOut& txout{txNew.vout[i]};
+            if (!pqsig::IsFreezeAmount(txout.nValue) || txout.scriptPubKey.IsPayToMerkleRoot() || txout.scriptPubKey.IsUnspendable()) continue;
+            return util::Error{strprintf(_("The ECDSA freeze is locked in: %s %s would go to an output whose spend rests on ECDSA alone%s, "
+                                           "which freezes it. Send at most %s to such an output, or use a post-quantum address."),
+                                         FormatMoney(txout.nValue), CURRENCY_UNIT,
+                                         static_cast<int>(i) == nChangePosInOut ? " (change)" : "",
+                                         FormatMoney(pqsig::ECDSA_FREEZE_MIN_EXCLUSIVE))};
+        }
     }
 
     if (opt_assetLockPayload) {

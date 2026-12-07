@@ -188,8 +188,8 @@ public:
     //! or std::nullopt if the block filter for this block couldn't be found.
     virtual std::optional<bool> blockFilterMatchesAny(BlockFilterType filter_type, const uint256& block_hash, const GCSFilter::ElementSet& filter_set) = 0;
 
-    //! Check if transaction is locked by InstantSendManager. Once ECDSA is retired, only a lock
-    //! that binds the block after the tip counts.
+    //! Check if transaction is locked by InstantSendManager. Only a lock that binds the block
+    //! after the tip counts.
     virtual bool isInstantSendLockedTx(const uint256& hash) = 0;
 
     //! Check if block is chainlocked.
@@ -247,13 +247,13 @@ public:
     //! Check if transaction is in mempool.
     virtual bool isInMempool(const uint256& txid) = 0;
 
-    //! Whether the transaction is in the mempool and leaves it when ECDSA is retired: it, or a
-    //! mempool transaction it spends from, is one that the retirement makes invalid.
-    virtual bool leavesMempoolAtEcdsaRetirement(const uint256& txid) = 0;
+    //! Whether the transaction is in the mempool and leaves it when the ECDSA freeze applies: it,
+    //! or a mempool transaction it spends from, is one that the freeze makes invalid.
+    virtual bool leavesMempoolAtEcdsaFreeze(const uint256& txid) = 0;
 
-    //! Whether the node refuses the transaction now because ECDSA is retired and an input of
-    //! it rests on ECDSA alone: no block can hold it any more. Nothing is added to the mempool.
-    virtual bool refusedForEcdsaRetirement(const CTransactionRef& tx) = 0;
+    //! Whether the node refuses the transaction now because the ECDSA freeze applies to an input
+    //! of it: no block can hold it any more. Nothing is added to the mempool.
+    virtual bool refusedForEcdsaFreeze(const CTransactionRef& tx) = 0;
 
     //! Check if transaction has descendants in mempool.
     virtual bool hasDescendantsInMempool(const uint256& txid) = 0;
@@ -318,14 +318,13 @@ public:
     struct PQState {
         //! Post-quantum outputs are active.
         bool active{false};
-        //! A tripwire proof has started the retirement of ECDSA.
-        bool retirement_scheduled{false};
-        //! Spends that rest on ECDSA signatures alone are invalid.
-        bool ecdsa_retired{false};
+        //! The ECDSA freeze is locked in or active: masternodes no longer lock transactions it
+        //! makes invalid, and wallets create no output it freezes.
+        bool freeze_locked_in{false};
+        //! The ECDSA freeze applies: a spend of more than 100 DASH that rests on ECDSA alone is invalid.
+        bool freeze_active{false};
         //! Height of the tip, -1 without one.
         int height{-1};
-        //! The retirement is so close that masternodes no longer lock transactions it makes invalid.
-        bool instantsend_cutoff{false};
     };
     virtual PQState pqState() = 0;
 

@@ -111,9 +111,9 @@ namespace wallet {
 
 //! Under this name a transaction's record says why the wallet abandoned it, if not for the user
 static const std::string ABANDONED_FOR{"abandoned_for"};
-static const std::string ABANDONED_FOR_ECDSA_RETIREMENT{"ecdsa-retirement"};
-//! On a transaction that was put aside for the retirement and taken up again when a reorganisation
-//! undid the retirement, until it is in a block again
+static const std::string ABANDONED_FOR_ECDSA_FREEZE{"ecdsa-freeze"};
+//! On a transaction that was put aside for the freeze and taken up again when a reorganisation
+//! undid the freeze, until it is in a block again
 static const std::string WAS_ABANDONED_FOR{"was_abandoned_for"};
 
 static isminetype InputIsMine(const CWallet& wallet, const CTxIn& txin) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
@@ -1500,7 +1500,7 @@ bool CWallet::AbandonTransaction(const uint256& hashTx)
         // If already conflicted or abandoned, no need to set abandoned
         if (!wtx.isBlockConflicted() && !wtx.isAbandoned()) {
             wtx.m_state = TxStateInactive{/*abandoned=*/true};
-            // The user's own decision: it is not taken back for them (ReviveLostToEcdsaRetirement)
+            // The user's own decision: it is not taken back for them (ReviveLostToEcdsaFreeze)
             wtx.mapValue.erase(WAS_ABANDONED_FOR);
             return TxUpdate::NOTIFY_CHANGED;
         }
@@ -1521,7 +1521,7 @@ bool CWallet::AbandonTransaction(const uint256& hashTx)
     return true;
 }
 
-void CWallet::AbandonLostToEcdsaRetirement(const uint256& txid)
+void CWallet::AbandonLostToEcdsaFreeze(const uint256& txid)
 {
     AssertLockHeld(cs_wallet);
     RecursiveUpdateTxState(txid, [this](CWalletTx& wtx) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) {
@@ -1530,35 +1530,35 @@ void CWallet::AbandonLostToEcdsaRetirement(const uint256& txid)
         // transaction that no block can hold. What it spent is the wallet's again.
         wtx.fIsInstantSendLocked = false;
         wtx.m_state = TxStateInactive{/*abandoned=*/true};
-        wtx.mapValue[ABANDONED_FOR] = ABANDONED_FOR_ECDSA_RETIREMENT;
+        wtx.mapValue[ABANDONED_FOR] = ABANDONED_FOR_ECDSA_FREEZE;
         wtx.mapValue.erase(WAS_ABANDONED_FOR);
-        m_abandoned_for_ecdsa_retirement.insert(wtx.GetHash());
+        m_abandoned_for_ecdsa_freeze.insert(wtx.GetHash());
         return TxUpdate::NOTIFY_CHANGED;
     });
 }
 
-bool CWallet::IsAbandonedForEcdsaRetirement(const CWalletTx& wtx) const
+bool CWallet::IsAbandonedForEcdsaFreeze(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
     if (!wtx.isAbandoned()) return false;
     const auto it{wtx.mapValue.find(ABANDONED_FOR)};
-    return it != wtx.mapValue.end() && it->second == ABANDONED_FOR_ECDSA_RETIREMENT;
+    return it != wtx.mapValue.end() && it->second == ABANDONED_FOR_ECDSA_FREEZE;
 }
 
-void CWallet::ReviveLostToEcdsaRetirement()
+void CWallet::ReviveLostToEcdsaFreeze()
 {
     AssertLockHeld(cs_wallet);
-    if (m_abandoned_for_ecdsa_retirement.empty()) return;
+    if (m_abandoned_for_ecdsa_freeze.empty()) return;
     WalletBatch batch(GetDatabase());
     unsigned int revived{0};
-    for (const uint256& txid : std::set<uint256>{m_abandoned_for_ecdsa_retirement}) {
+    for (const uint256& txid : std::set<uint256>{m_abandoned_for_ecdsa_freeze}) {
         const auto it{mapWallet.find(txid)};
         if (it == mapWallet.end()) {
-            m_abandoned_for_ecdsa_retirement.erase(txid);
+            m_abandoned_for_ecdsa_freeze.erase(txid);
             continue;
         }
         CWalletTx& wtx{it->second};
-        const bool put_aside{IsAbandonedForEcdsaRetirement(wtx)};
+        const bool put_aside{IsAbandonedForEcdsaFreeze(wtx)};
         const bool taken_up{!wtx.isAbandoned() && wtx.mapValue.count(WAS_ABANDONED_FOR) > 0};
         const auto changed{[&]() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) {
             wtx.MarkDirty();
@@ -1569,7 +1569,7 @@ void CWallet::ReviveLostToEcdsaRetirement()
         if (wtx.isConfirmed() || wtx.isBlockConflicted() || (!put_aside && !taken_up)) {
             // It is a payment again, in a block, or something else has decided about it (a
             // conflicting block, the user): the note of why it was put aside has done its work.
-            m_abandoned_for_ecdsa_retirement.erase(txid);
+            m_abandoned_for_ecdsa_freeze.erase(txid);
             if (wtx.mapValue.erase(ABANDONED_FOR) + wtx.mapValue.erase(WAS_ABANDONED_FOR) > 0) changed();
             continue;
         }
@@ -1577,20 +1577,20 @@ void CWallet::ReviveLostToEcdsaRetirement()
         // is still under way and drop it again at the next block that is disconnected, as one
         // whose lock time the shorter chain has not reached.
         if (wtx.InMempool()) continue;
-        if (m_pq_chain_state.ecdsa_retired) {
-            // Taken up on a chain without the retirement, in no mempool and no block since,
-            // and ECDSA is retired again: it is put aside again for the reason on record,
+        if (m_pq_chain_state.freeze_active) {
+            // Taken up on a chain without the freeze, in no mempool and no block since,
+            // and the ECDSA freeze applies again: it is put aside again for the reason on record,
             // whatever the node would refuse it for first (a lock time it has not reached).
             // Not before the wallet has heard of every block up to the node's tip: the
             // payment may be in one of them.
-            if (taken_up && HasHeardOfNodeTip()) AbandonLostToEcdsaRetirement(txid);
+            if (taken_up && HasHeardOfNodeTip()) AbandonLostToEcdsaFreeze(txid);
             continue;
         }
         if (put_aside) {
             // Taken up again. Why it was put aside stays on record until it is in a block.
             wtx.m_state = TxStateInactive{/*abandoned=*/false};
             wtx.mapValue.erase(ABANDONED_FOR);
-            wtx.mapValue[WAS_ABANDONED_FOR] = ABANDONED_FOR_ECDSA_RETIREMENT;
+            wtx.mapValue[WAS_ABANDONED_FOR] = ABANDONED_FOR_ECDSA_FREEZE;
             ++revived;
             changed();
         } else if (HaveChain() && GetBroadcastTransactions()) {
@@ -1603,22 +1603,22 @@ void CWallet::ReviveLostToEcdsaRetirement()
     if (revived == 0) return;
     fAnonymizableTallyCached = false;
     fAnonymizableTallyCachedNonDenom = false;
-    WalletLogPrintf("ECDSA is not retired on this chain any more: %u transactions that were put aside for the retirement are sent again\n", revived);
+    WalletLogPrintf("The ECDSA freeze does not apply on this chain any more: %u transactions that were put aside for it are sent again\n", revived);
     ResubmitWalletTransactions(/*relay=*/true, /*force=*/true);
 }
 
-void CWallet::FollowEcdsaRetirement()
+void CWallet::FollowEcdsaFreeze()
 {
     AssertLockHeld(cs_wallet);
-    ReviveLostToEcdsaRetirement();
-    const bool retired{m_pq_chain_state.ecdsa_retired};
-    if (!std::exchange(m_pq_retirement_seen, retired) && retired) m_pq_asks_about_unconfirmed = true;
-    if (!retired) m_pq_asks_about_unconfirmed = false;
+    ReviveLostToEcdsaFreeze();
+    const bool frozen{m_pq_chain_state.freeze_active};
+    if (!std::exchange(m_pq_freeze_seen, frozen) && frozen) m_pq_asks_about_unconfirmed = true;
+    if (!frozen) m_pq_asks_about_unconfirmed = false;
     if (!m_pq_asks_about_unconfirmed) return;
-    // ECDSA is retired where it was not when the wallet last looked. A payment that was in
+    // The ECDSA freeze applies where it was not when the wallet last looked. A payment that was in
     // the mempool has left it for that, and the wallet was told. One that was in no mempool
     // (taken out of a block of a chain that was left) nobody tells the wallet of: the node is
-    // asked about every payment that is in no block, and what it refuses for the retirement
+    // asked about every payment that is in no block, and what it refuses for the freeze
     // is put aside.
     ResubmitWalletTransactions(/*relay=*/false, /*force=*/true);
     // A wallet that does not broadcast sends its node nothing. It asks all the same: the node
@@ -1627,11 +1627,11 @@ void CWallet::FollowEcdsaRetirement()
         std::vector<uint256> refused;
         for (const auto& [txid, wtx] : mapWallet) {
             if (!wtx.isUnconfirmed() || wtx.InMempool() || wtx.IsCoinBase() || IsTxLockedByInstantSend(wtx)) continue;
-            if (chain().refusedForEcdsaRetirement(wtx.tx) || SpendsFromLostToEcdsaRetirement(wtx)) refused.push_back(txid);
+            if (chain().refusedForEcdsaFreeze(wtx.tx) || SpendsFromLostToEcdsaFreeze(wtx)) refused.push_back(txid);
         }
         for (const uint256& txid : refused) {
-            WalletLogPrintf("Transaction %s rests on ECDSA alone, which is retired, or spends from one that does: abandoning it\n", txid.ToString());
-            AbandonLostToEcdsaRetirement(txid);
+            WalletLogPrintf("Transaction %s is made invalid by the ECDSA freeze, or spends from one that is: abandoning it\n", txid.ToString());
+            AbandonLostToEcdsaFreeze(txid);
         }
     }
     // The wallet hears of the blocks of a reorganisation one by one, after the node has made
@@ -1648,17 +1648,17 @@ void CWallet::AskAboutWhatLeftABlock()
     // The wallet has heard of every block of the reorganisation. What a block of the chain
     // that was left had taken, and no block and no mempool has now, went one of two ways: the
     // node put it back in its mempool and will tell the wallet, or it refused it and tells
-    // nobody. With ECDSA retired it refuses what rests on ECDSA alone, for good, and that is
+    // nobody. Where the ECDSA freeze applies it refuses what rests on ECDSA alone, for good, and that is
     // asked of the node for exactly these transactions. Nothing here looks at what the state
-    // of the retirement was before: a block that is disconnected is reason enough to ask.
+    // of the freeze was before: a block that is disconnected is reason enough to ask.
     const std::set<uint256> left{std::exchange(m_pq_left_a_block, {})};
-    if (!m_pq_chain_state.ecdsa_retired) return;
+    if (!m_pq_chain_state.freeze_active) return;
     for (const uint256& txid : left) {
         const CWalletTx* const wtx{GetWalletTx(txid)};
         if (wtx == nullptr || wtx->isConfirmed() || wtx->InMempool() || wtx->isAbandoned() || wtx->isBlockConflicted() || wtx->IsCoinBase()) continue;
-        if (!chain().refusedForEcdsaRetirement(wtx->tx) && !SpendsFromLostToEcdsaRetirement(*wtx)) continue;
-        WalletLogPrintf("Transaction %s was in a block that is no longer in the chain, and rests on ECDSA alone, which is retired, or spends from one that does: abandoning it\n", txid.ToString());
-        AbandonLostToEcdsaRetirement(txid);
+        if (!chain().refusedForEcdsaFreeze(wtx->tx) && !SpendsFromLostToEcdsaFreeze(*wtx)) continue;
+        WalletLogPrintf("Transaction %s was in a block that is no longer in the chain, and is made invalid by the ECDSA freeze, or spends from one that is: abandoning it\n", txid.ToString());
+        AbandonLostToEcdsaFreeze(txid);
     }
 }
 
@@ -1671,11 +1671,11 @@ bool CWallet::HasHeardOfNodeTip() const
            height >= chain().pqState().height;
 }
 
-bool CWallet::SpendsFromLostToEcdsaRetirement(const CWalletTx& wtx) const
+bool CWallet::SpendsFromLostToEcdsaFreeze(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
     // What it spends is missing. If that is an unconfirmed transaction of this wallet which the
-    // node refuses because ECDSA is retired, or one that spends from such a one in turn, this
+    // node refuses because the ECDSA freeze applies, or one that spends from such a one in turn, this
     // one can never be in a block either. A parent with an InstantSend lock is not sent to the
     // node again and stays in the wallet as it is, so what spends from it is asked for here.
     std::set<uint256> seen;
@@ -1686,7 +1686,7 @@ bool CWallet::SpendsFromLostToEcdsaRetirement(const CWalletTx& wtx) const
         for (const CTxIn& txin : current->tx->vin) {
             const CWalletTx* const parent{GetWalletTx(txin.prevout.hash)};
             if (parent == nullptr || parent->isConfirmed() || parent->InMempool() || !seen.insert(parent->GetHash()).second) continue;
-            if (chain().refusedForEcdsaRetirement(parent->tx)) return true;
+            if (chain().refusedForEcdsaFreeze(parent->tx)) return true;
             todo.push_back(parent);
         }
     }
@@ -1838,12 +1838,12 @@ void CWallet::transactionRemovedFromMempool(const CTransactionRef& tx, MemPoolRe
         }
     }
     if (reason == MemPoolRemovalReason::PQ_RULES) {
-        // With ECDSA retired, a transaction that left the mempool for it can never be in a
+        // Where the ECDSA freeze applies, a transaction that left the mempool for it can never be in a
         // block. Whatever was promised for it, an InstantSend lock included, it is not money
         // received, and its inputs are not spent: it is put aside as an abandoned one is.
         LOCK(cs_wallet);
         RefreshPQChainState();
-        if (m_pq_chain_state.ecdsa_retired && mapWallet.count(tx->GetHash())) AbandonLostToEcdsaRetirement(tx->GetHash());
+        if (m_pq_chain_state.freeze_active && mapWallet.count(tx->GetHash())) AbandonLostToEcdsaFreeze(tx->GetHash());
     }
     // Handle transactions that were removed from the mempool because they
     // conflict with transactions in a newly connected block.
@@ -1924,7 +1924,7 @@ void CWallet::blockConnected(ChainstateRole role, const interfaces::BlockInfo& b
         wallet_updated |= SyncTransaction(block.data->vtx[index], TxStateConfirmed{block.hash, block.height, static_cast<int>(index)}, batch);
         transactionRemovedFromMempool(block.data->vtx[index], MemPoolRemovalReason::BLOCK);
     }
-    FollowEcdsaRetirement();
+    FollowEcdsaFreeze();
     AskAboutWhatLeftABlock();
 
     // Update on disk if this block resulted in us updating a tx, or periodically every 144 blocks (~1 day)
@@ -1942,7 +1942,7 @@ void CWallet::blockDisconnected(const interfaces::BlockInfo& block)
     assert(block.data);
     LOCK(cs_wallet);
     RefreshPQChainState();
-    FollowEcdsaRetirement();
+    FollowEcdsaFreeze();
     // What this block held of the wallet's transactions is asked about when the wallet has
     // heard of the node's tip (AskAboutWhatLeftABlock)
     for (const CTransactionRef& ptx : block.data->vtx) {
@@ -2687,12 +2687,12 @@ void CWallet::ResubmitWalletTransactions(bool relay, bool force)
             const auto result{SubmitTxMemoryPoolAndRelay(*wtx, unused_err_string, relay)};
             if (result == TransactionError::OK) {
                 ++submitted_tx_count;
-            } else if (m_pq_chain_state.ecdsa_retired && ((result == TransactionError::MEMPOOL_REJECTED && chain().refusedForEcdsaRetirement(wtx->tx)) ||
-                                                          (result == TransactionError::MISSING_INPUTS && SpendsFromLostToEcdsaRetirement(*wtx)))) {
-                // A wallet that was loaded when ECDSA was retired saw this transaction leave the
+            } else if (m_pq_chain_state.freeze_active && ((result == TransactionError::MEMPOOL_REJECTED && chain().refusedForEcdsaFreeze(wtx->tx)) ||
+                                                          (result == TransactionError::MISSING_INPUTS && SpendsFromLostToEcdsaFreeze(*wtx)))) {
+                // A wallet that was loaded when the ECDSA freeze applied saw this transaction leave the
                 // mempool for it. One that was not finds out here, and frees what it spends.
-                WalletLogPrintf("Transaction %s rests on ECDSA alone, which is retired, or spends from one that does: abandoning it\n", wtx->GetHash().ToString());
-                AbandonLostToEcdsaRetirement(wtx->GetHash());
+                WalletLogPrintf("Transaction %s is made invalid by the ECDSA freeze, or spends from one that is: abandoning it\n", wtx->GetHash().ToString());
+                AbandonLostToEcdsaFreeze(wtx->GetHash());
             }
         }
     } // cs_wallet
@@ -4260,14 +4260,14 @@ const CAddressBookData* CWallet::FindAddressBookEntry(const CTxDestination& dest
 void CWallet::postInitProcess()
 {
     {
-        // What a session before this one put aside for the retirement of ECDSA, on a chain
+        // What a session before this one put aside for the ECDSA freeze, on a chain
         // that has none now
         LOCK(cs_wallet);
         for (const auto& [txid, wtx] : mapWallet) {
-            if (wtx.mapValue.count(ABANDONED_FOR) + wtx.mapValue.count(WAS_ABANDONED_FOR) > 0) m_abandoned_for_ecdsa_retirement.insert(txid);
+            if (wtx.mapValue.count(ABANDONED_FOR) + wtx.mapValue.count(WAS_ABANDONED_FOR) > 0) m_abandoned_for_ecdsa_freeze.insert(txid);
         }
         RefreshPQChainState();
-        ReviveLostToEcdsaRetirement();
+        ReviveLostToEcdsaFreeze();
     }
 
     // Add wallet transactions that aren't already in a block to mempool
@@ -4277,8 +4277,8 @@ void CWallet::postInitProcess()
     // Update wallet transactions with current mempool transactions.
     LOCK(cs_wallet);
     chain().requestMempoolTransactions(*this);
-    // (what the retirement refuses was put aside just now: FollowEcdsaRetirement)
-    m_pq_retirement_seen = m_pq_chain_state.ecdsa_retired;
+    // (what the freeze refuses was put aside just now: FollowEcdsaFreeze)
+    m_pq_freeze_seen = m_pq_chain_state.freeze_active;
 }
 
 std::vector<fs::path> GetBackupsToDelete(const std::multimap<std::chrono::system_clock::time_point, fs::path>& backups,
@@ -5020,17 +5020,16 @@ int CWallet::GetTxDepthInMainChain(const CWalletTx& wtx) const
 bool CWallet::IsTxLockedByInstantSend(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
-    if (IsLostToEcdsaRetirement(wtx)) {
-        // Whatever lock it had binds nothing once ECDSA is retired.
+    if (IsLostToEcdsaFreeze(wtx)) {
+        // Whatever lock it had binds nothing once the ECDSA freeze applies.
         // One that is only missing from this node's mempool has its lock again when it is back.
         wtx.fIsInstantSendLocked = false;
         return false;
     }
     if (wtx.fIsChainlocked) {
         wtx.fIsInstantSendLocked = false;
-    } else if (!wtx.fIsInstantSendLocked || m_pq_chain_state.ecdsa_retired || Params().GetConsensus().PqmnCanActivate()) {
-        // A "yes" is asked again where a lock may come to bind nothing: once ECDSA is retired, and where a lock of a
-        // collateral spend can
+    } else if (!wtx.fIsInstantSendLocked || m_pq_chain_state.freeze_active || Params().GetConsensus().PqmnCanActivate()) {
+        // (where a lock can come to bind nothing, a "yes" is asked again)
         wtx.fIsInstantSendLocked = chain().isInstantSendLockedTx(wtx.GetHash());
     }
     return wtx.fIsInstantSendLocked;
@@ -5039,24 +5038,24 @@ bool CWallet::IsTxLockedByInstantSend(const CWalletTx& wtx) const
 bool CWallet::IsTxFinalByInstantSend(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
-    return IsTxLockedByInstantSend(wtx) && !MayBeLostToEcdsaRetirement(wtx);
+    return IsTxLockedByInstantSend(wtx) && !MayBeLostToEcdsaFreeze(wtx);
 }
 
-bool CWallet::IsLostToEcdsaRetirement(const CWalletTx& wtx) const
+bool CWallet::IsLostToEcdsaFreeze(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
-    // What was put aside for the retirement stays lost until it is taken up again
-    // (ReviveLostToEcdsaRetirement), also on a chain that a reorganisation left without one
-    return IsAbandonedForEcdsaRetirement(wtx) || (m_pq_chain_state.ecdsa_retired && MayBeLostToEcdsaRetirement(wtx));
+    // What was put aside for the freeze stays lost until it is taken up again
+    // (ReviveLostToEcdsaFreeze), also on a chain that a reorganisation left without one
+    return IsAbandonedForEcdsaFreeze(wtx) || (m_pq_chain_state.freeze_active && MayBeLostToEcdsaFreeze(wtx));
 }
 
-bool CWallet::MayBeLostToEcdsaRetirement(const CWalletTx& wtx) const
+bool CWallet::MayBeLostToEcdsaFreeze(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
-    if (!m_pq_chain_state.instantsend_cutoff && !m_pq_chain_state.ecdsa_retired) return false;
+    if (!m_pq_chain_state.freeze_locked_in && !m_pq_chain_state.freeze_active) return false;
     if (wtx.isConfirmed()) return false;
     // One that is not in the mempool may be such a transaction
-    return !wtx.InMempool() || chain().leavesMempoolAtEcdsaRetirement(wtx.GetHash());
+    return !wtx.InMempool() || chain().leavesMempoolAtEcdsaFreeze(wtx.GetHash());
 }
 
 bool CWallet::IsTxChainLocked(const CWalletTx& wtx) const
@@ -5398,15 +5397,14 @@ void CWallet::RefreshPQChainState()
     AssertLockHeld(cs_wallet);
     if (!HaveChain()) return;
     const interfaces::Chain::PQState state{chain().pqState()};
-    m_pq_chain_state = {.active = state.active, .retirement_scheduled = state.retirement_scheduled, .ecdsa_retired = state.ecdsa_retired,
-                        .instantsend_cutoff = state.instantsend_cutoff};
+    m_pq_chain_state = {.active = state.active, .freeze_locked_in = state.freeze_locked_in, .freeze_active = state.freeze_active};
     if (m_pq_spk_man) m_pq_spk_man->SetChainState(m_pq_chain_state);
 }
 
 bool CWallet::WantsPQChange() const
 {
     AssertLockHeld(cs_wallet);
-    if (!m_pq_chain_state.active || !(m_pq_chain_state.retirement_scheduled || gArgs.GetBoolArg("-pqchange", false))) return false;
+    if (!m_pq_chain_state.active || !(m_pq_chain_state.freeze_locked_in || gArgs.GetBoolArg("-pqchange", false))) return false;
     // Not where no post-quantum address can be made: told without reading the seed, which this
     // is asked for every payment
     const PQScriptPubKeyMan* const man{PeekPQScriptPubKeyMan()};

@@ -7,7 +7,6 @@
 #include <policy/policy.h>
 #include <pqsig/pqscript.h>
 #include <pqsig/pqsig.h>
-#include <pqsig/retirement.h>
 #include <pqsig/shrincs.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
@@ -309,7 +308,7 @@ FUZZ_TARGET(pq_script_spend, .init = initialize_pq)
     assert(err == err_again);
     // Whatever passes with more rules passes with fewer of the rules that only restrict
     if (ok) {
-        const unsigned int relaxed{flags & ~(SCRIPT_VERIFY_ECDSA_RETIRED | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ)};
+        const unsigned int relaxed{flags & ~(SCRIPT_VERIFY_ECDSA_FROZEN | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ)};
         assert(VerifyScript(script_sig, spent[in].scriptPubKey, &witness, relaxed, checker));
     }
     // Without the post-quantum rules the output is what it was before them: no witness-like
@@ -319,5 +318,4 @@ FUZZ_TARGET(pq_script_spend, .init = initialize_pq)
     // The policy and standardness helpers take the same untrusted scripts
     std::vector<std::vector<unsigned char>> solutions;
     (void)Solver(spent[in].scriptPubKey, solutions);
-    (void)pqsig::IsTripwireScript(script_sig, pqsig::TripwirePubKey());
 }

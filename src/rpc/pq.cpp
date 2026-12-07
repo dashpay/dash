@@ -5,18 +5,17 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/params.h>
+#include <core_io.h>
 #include <deploymentstatus.h>
 #include <evo/specialtxman.h>
-#include <key_io.h>
 #include <policy/policy.h>
 #include <pqsig/pqsig.h>
-#include <pqsig/retirement.h>
+#include <pqsig/rules.h>
 #include <rpc/blockchain.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
 #include <script/script.h>
-#include <util/strencodings.h>
 #include <validation.h>
 #include <versionbits.h>
 
@@ -24,24 +23,11 @@
 
 using node::NodeContext;
 
-UniValue PQRetirementToJSON(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
-{
-    AssertLockHeld(::cs_main);
-    const pqsig::RetirementState state{GetPQRetirementState(pindexPrev, chainman)};
-    UniValue obj(UniValue::VOBJ);
-    obj.pushKV("active", state.pq_active);
-    obj.pushKV("grace", chainman.GetConsensus().nPQRetirementGrace);
-    if (state.tripwire_height) obj.pushKV("tripwire_height", *state.tripwire_height);
-    if (state.retirement_height) obj.pushKV("retirement_height", *state.retirement_height);
-    obj.pushKV("ecdsa_retired", state.ecdsa_retired);
-    return obj;
-}
-
 static RPCHelpMan getpqinfo()
 {
     return RPCHelpMan{"getpqinfo",
-        "\nReturns the state of post-quantum outputs and of the retirement of ECDSA-only spending,\n"
-        "as it applies to the block after the given one.\n",
+        "\nReturns the state of post-quantum outputs and of the ECDSA freeze, as it applies to the\n"
+        "block after the given one.\n",
         {
             {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Default{"hash of current chain tip"}, "The block to report the state after"},
         },
@@ -51,21 +37,13 @@ static RPCHelpMan getpqinfo()
                 {RPCResult::Type::STR_HEX, "hash", "The block the state is reported after"},
                 {RPCResult::Type::NUM, "height", "Its height"},
                 {RPCResult::Type::BOOL, "active", "Whether post-quantum outputs are active for the next block"},
-                {RPCResult::Type::NUM, "grace", "Blocks between the start of the retirement of ECDSA and its effect"},
-                {RPCResult::Type::NUM, "tripwire_height", /*optional=*/true, "Height of the first block of this chain holding a tripwire proof"},
-                {RPCResult::Type::NUM, "retirement_height", /*optional=*/true, "First height at which a spend resting on ECDSA alone is invalid"},
-                {RPCResult::Type::BOOL, "ecdsa_retired", "Whether a spend resting on ECDSA alone is invalid in the next block"},
-                {RPCResult::Type::BOOL, "instantsend_cutoff", "Whether a retirement is foreseen or here, so that masternodes sign no InstantSend lock for a transaction the retirement makes invalid"},
-                {RPCResult::Type::BOOL, "masternode_payouts", "Whether masternode payout and collateral scripts may be post-quantum outputs in the next block"},
-                {RPCResult::Type::OBJ, "tripwire", "The key whose signature proves that ECDSA can be forged",
+                {RPCResult::Type::OBJ, "ecdsa_freeze", "The ECDSA freeze (deployment ecdsa_freeze)",
                 {
-                    {RPCResult::Type::STR, "derivation", "What the key is derived from"},
-                    {RPCResult::Type::STR_HEX, "pubkey", "The key"},
-                    {RPCResult::Type::BOOL, "test_key", "Whether this chain replaced the key with one given at startup"},
-                    {RPCResult::Type::STR_HEX, "p2pk_script", "Pay-to-pubkey script of the key"},
-                    {RPCResult::Type::STR_HEX, "p2pkh_script", "Pay-to-pubkey-hash script of the key"},
-                    {RPCResult::Type::STR, "address", "Address of the key. Coins sent to it are the bounty for the proof"},
+                    {RPCResult::Type::BOOL, "locked_in", "Whether it is locked in or active: masternodes sign no InstantSend lock for a transaction it makes invalid"},
+                    {RPCResult::Type::BOOL, "active", "Whether a spend of more than threshold that rests on ECDSA alone is invalid in the next block"},
+                    {RPCResult::Type::STR_AMOUNT, "threshold", "An input that spends more than this is frozen if it rests on ECDSA alone"},
                 }},
+                {RPCResult::Type::BOOL, "masternode_payouts", "Whether masternode payout and collateral scripts may be post-quantum outputs in the next block"},
                 {RPCResult::Type::OBJ, "limits", "",
                 {
                     {RPCResult::Type::NUM, "max_element_size", "Largest stack element a spend may supply"},
@@ -88,7 +66,7 @@ static RPCHelpMan getpqinfo()
     } else {
         blockindex = chainman.m_blockman.LookupBlockIndex(ParseHashV(request.params[0], "blockhash"));
         if (!blockindex) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Block not found");
-        // The tripwire mark of a block is set when it is connected
+        // (the state after a block that is not valid says nothing)
         if (blockindex->pprev && !blockindex->IsValid(BLOCK_VALID_SCRIPTS)) {
             throw JSONRPCError(RPC_MISC_ERROR, "State unavailable for an invalid or unvalidated block");
         }
@@ -97,20 +75,14 @@ static RPCHelpMan getpqinfo()
     UniValue result(UniValue::VOBJ);
     result.pushKV("hash", blockindex->GetBlockHash().ToString());
     result.pushKV("height", blockindex->nHeight);
-    result.pushKVs(PQRetirementToJSON(blockindex, chainman));
-    result.pushKV("instantsend_cutoff", GetPQRetirementState(blockindex, chainman).retirement_foreseen);
+    const pqsig::PQState state{GetPQState(blockindex, chainman)};
+    result.pushKV("active", state.pq_active);
+    UniValue freeze(UniValue::VOBJ);
+    freeze.pushKV("locked_in", state.freeze_locked_in);
+    freeze.pushKV("active", state.freeze_active);
+    freeze.pushKV("threshold", ValueFromAmount(pqsig::ECDSA_FREEZE_MIN_EXCLUSIVE));
+    result.pushKV("ecdsa_freeze", freeze);
     result.pushKV("masternode_payouts", GetSpecialTxRules(blockindex, chainman).pq_mn_payouts);
-
-    UniValue tripwire(UniValue::VOBJ);
-    tripwire.pushKV("derivation", "0x02 || SHA256(\"" + pqsig::TRIPWIRE_TAG + "\" || counter), smallest 32-bit big-endian counter giving a curve point. Replaced on this chain if test_key is true");
-    const CPubKey tripwire_key{pqsig::TripwirePubKeyFor(chainman.GetConsensus())};
-    const bool test_key{tripwire_key != pqsig::TripwirePubKey()};
-    tripwire.pushKV("pubkey", HexStr(tripwire_key));
-    tripwire.pushKV("test_key", test_key);
-    tripwire.pushKV("p2pk_script", HexStr(pqsig::TripwireP2PK(tripwire_key)));
-    tripwire.pushKV("p2pkh_script", HexStr(pqsig::TripwireP2PKH(tripwire_key)));
-    tripwire.pushKV("address", EncodeDestination(PKHash(tripwire_key)));
-    result.pushKV("tripwire", tripwire);
 
     UniValue limits(UniValue::VOBJ);
     limits.pushKV("max_element_size", MAX_PQ_SCRIPT_ELEMENT_SIZE);

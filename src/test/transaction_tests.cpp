@@ -200,9 +200,9 @@ BOOST_AUTO_TEST_CASE(tx_valid)
             BOOST_CHECK(state.IsValid());
 
             PrecomputedTransactionData txdata(tx);
-            // The vectors are authorised by ECDSA alone, which SCRIPT_VERIFY_ECDSA_RETIRED rejects
+            // The vectors are authorised by ECDSA alone, which SCRIPT_VERIFY_ECDSA_FROZEN rejects
             // by design, so it counts as excluded for all of them. pq_script_tests covers it.
-            unsigned int verify_flags = ParseScriptFlags(test[2].get_str()) | SCRIPT_VERIFY_ECDSA_RETIRED;
+            unsigned int verify_flags = ParseScriptFlags(test[2].get_str()) | SCRIPT_VERIFY_ECDSA_FROZEN;
 
             // Check that the test gives a valid combination of flags (otherwise VerifyScript will throw). Don't edit the flags.
             if (~verify_flags != FillFlags(~verify_flags)) {

@@ -21,6 +21,7 @@
 #include <set>
 #include <stddef.h>
 #include <stdint.h>
+#include <vector>
 
 class CBlockIndex;
 
@@ -52,14 +53,25 @@ struct CompareIteratorByHash {
 };
 
 /**
- * How a transaction stands with the rules that post-quantum outputs and the retirement of ECDSA
+ * How a transaction stands with the rules that post-quantum outputs and the ECDSA freeze
  * change. It is recorded when the transaction is accepted, so that a change of those rules
  * can be applied to the mempool without running a script again.
  */
 struct PQFacts {
-    bool spends_pq{false};           //!< an input spends a post-quantum output
-    bool creates_pq{false};          //!< an output is a post-quantum output
-    bool rests_on_ecdsa_alone{false}; //!< an input is authorised by ECDSA signatures and nothing else
+    bool spends_pq{false};  //!< an input spends a post-quantum output
+    bool creates_pq{false}; //!< an output is a post-quantum output
+    //! The inputs that spend more than 100 DASH and are authorised by ECDSA signatures and nothing
+    //! else: the ECDSA freeze makes them invalid unless it exempts them (pqsig/rules.h)
+    std::vector<COutPoint> ecdsa_only_large_inputs;
+
+    /** Whether an input is frozen where the freeze applies with `exempt` (empty: none is exempt) */
+    bool FrozenUnless(const std::function<bool(const COutPoint&)>& exempt) const
+    {
+        for (const COutPoint& input : ecdsa_only_large_inputs) {
+            if (!exempt || !exempt(input)) return true;
+        }
+        return false;
+    }
 };
 
 /** \class CTxMemPoolEntry

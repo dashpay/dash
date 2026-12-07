@@ -38,8 +38,8 @@ PQAddressType ParseTypeParam(const UniValue& value)
 
 const std::string TYPE_HELP{
     "\"shrincs\": a SHRINCS key. \"slhdsa\": an SLH-DSA-SHA2-128s key. \"hybrid\": a secp256k1 key and a SHRINCS key, "
-    "which both sign every spend. \"fallback\": a secp256k1 key that signs alone until the retirement of ECDSA is "
-    "scheduled, and a SHRINCS key that signs alone from then on. \"shrincs-slhdsa\": a SHRINCS key that signs alone, or an "
+    "which both sign every spend. \"fallback\": a secp256k1 key that signs alone until the ECDSA freeze is "
+    "locked in, and a SHRINCS key that signs alone from then on. \"shrincs-slhdsa\": a SHRINCS key that signs alone, or an "
     "SLH-DSA-SHA2-128s key that signs alone. \"mldsa\": an ML-DSA-65 key. \"mldsa-slhdsa\": an ML-DSA-65 key that signs "
     "alone, and an SLH-DSA-SHA2-128s key that signs alone if the wallet is told to avoid the first (-pqavoidmldsa)"};
 } // namespace
@@ -128,8 +128,8 @@ RPCHelpMan pqgetwalletinfo()
             {
                 {RPCResult::Type::BOOL, "supported", "Whether this wallet can have post-quantum addresses: it has some, or holds its mnemonic (see warnings)"},
                 {RPCResult::Type::BOOL, "active", /*optional=*/true, "Whether post-quantum outputs are active on the chain"},
-                {RPCResult::Type::BOOL, "retirement_scheduled", /*optional=*/true, "Whether the retirement of ECDSA has been started"},
-                {RPCResult::Type::BOOL, "ecdsa_retired", /*optional=*/true, "Whether spends that rest on ECDSA alone are invalid"},
+                {RPCResult::Type::BOOL, "freeze_locked_in", /*optional=*/true, "Whether the ECDSA freeze is locked in or active: the wallet sends no more than 100 DASH to an output whose spend rests on ECDSA alone"},
+                {RPCResult::Type::BOOL, "freeze_active", /*optional=*/true, "Whether spends of more than 100 DASH that rest on ECDSA alone are invalid"},
                 {RPCResult::Type::NUM, "key_scheme", /*optional=*/true, "The version of the derivation of this wallet's post-quantum keys from its seed, also one that this version does not derive by (see warnings)"},
                 {RPCResult::Type::STR, "cannot_sign", /*optional=*/true, "If this version cannot sign for the coins at this wallet's post-quantum addresses: why. They are not spendable and are not chosen for a payment"},
                 {RPCResult::Type::BOOL, "key_scheme_makes_addresses", /*optional=*/true, "Whether this version makes and hands out addresses in this wallet. Not for a derivation it does not derive by, and not when the wallet's seed was replaced since its post-quantum addresses were made"},
@@ -170,8 +170,8 @@ RPCHelpMan pqgetwalletinfo()
     pwallet->RefreshPQChainState();
     const PQChainState chain_state{pwallet->GetPQChainState()};
     result.pushKV("active", chain_state.active);
-    result.pushKV("retirement_scheduled", chain_state.retirement_scheduled);
-    result.pushKV("ecdsa_retired", chain_state.ecdsa_retired);
+    result.pushKV("freeze_locked_in", chain_state.freeze_locked_in);
+    result.pushKV("freeze_active", chain_state.freeze_active);
     const auto cannot_sign{man->CannotSignReason()};
     result.pushKV("key_scheme", static_cast<int>(man->RecordedSchemeNumber().value_or(static_cast<uint8_t>(PQ_KEY_SCHEME_CURRENT))));
     bilingual_str why_not;

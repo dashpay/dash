@@ -571,9 +571,9 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_activate_snapshot, SnapshotTestSetup)
     this->SetupSnapshot();
 }
 
-//! The retirement of ECDSA follows from marks that are made when blocks are connected. A chain
-//! state built from a snapshot would not know of a tripwire proof below its base, so a
-//! snapshot of a chain on which post-quantum outputs are active is refused. The chain is the
+//! Every block of an active chain from the activation of post-quantum outputs on is recorded as
+//! connected under the post-quantum rules. A snapshot carries no such record for the blocks below
+//! its base, so a snapshot of a chain on which post-quantum outputs are active is refused. The chain is the
 //! one chainstatemanager_activate_snapshot loads a snapshot of.
 struct PQSnapshotTestSetup : TestChain100Setup {
     PQSnapshotTestSetup() : TestChain100Setup{
@@ -592,7 +592,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_no_snapshot_with_post_quantum_outputs,
     ChainstateManager& chainman = *Assert(m_node.chainman);
     mineBlocks(10);
     BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveHeight()), 110);
-    BOOST_REQUIRE(WITH_LOCK(::cs_main, return GetPQRetirementState(chainman.ActiveChain().Tip(), chainman).pq_active));
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return GetPQState(chainman.ActiveChain().Tip(), chainman).pq_active));
     BOOST_CHECK(!CreateAndActivateUTXOSnapshot(this));
     BOOST_CHECK(!chainman.SnapshotBlockhash());
     BOOST_CHECK(!chainman.IsSnapshotActive());

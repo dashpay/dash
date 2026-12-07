@@ -112,12 +112,11 @@ struct PQMeta {
 /** What the chain says about post-quantum outputs, as the wallet last heard it. */
 struct PQChainState {
     bool active{false};
-    //! A tripwire proof has started the retirement of ECDSA.
-    bool retirement_scheduled{false};
-    //! The next block rejects spends that rest on ECDSA alone.
-    bool ecdsa_retired{false};
-    //! That is so close that an InstantSend lock no longer stands for a spend that rests on ECDSA alone.
-    bool instantsend_cutoff{false};
+    //! The ECDSA freeze is locked in or active: an InstantSend lock no longer stands for a spend
+    //! that it makes invalid, and the wallet creates no output that it freezes.
+    bool freeze_locked_in{false};
+    //! The next block rejects spends of more than 100 DASH that rest on ECDSA alone.
+    bool freeze_active{false};
 };
 
 /**

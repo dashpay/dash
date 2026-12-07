@@ -22,7 +22,7 @@
 #include <pow.h>
 #include <pqsig/pqscript.h>
 #include <pqsig/pqsig.h>
-#include <pqsig/retirement.h>
+#include <pqsig/rules.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <protocol.h>
@@ -55,6 +55,12 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+
+bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
+                       const CCoinsViewCache& inputs, unsigned int flags, bool cacheSigStore,
+                       bool cacheFullScriptStore, PrecomputedTransactionData& txdata,
+                       std::vector<CScriptCheck>* pvChecks, const EcdsaFreeze* freeze = nullptr,
+                       std::vector<COutPoint>* ecdsa_only_large_inputs = nullptr) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
 namespace {
 using valtype = std::vector<unsigned char>;
@@ -344,101 +350,52 @@ BOOST_AUTO_TEST_CASE(described_as_a_post_quantum_output_only_when_active)
     BOOST_CHECK(Solver(spk, solutions) == TxoutType::PQ_MERKLEROOT);
 }
 
-BOOST_AUTO_TEST_CASE(tripwire_key_derivation)
+BOOST_AUTO_TEST_CASE(pq_deployments_on_each_network)
 {
-    // 0x02 || SHA256(tag || counter) for the first counter that gives a curve point, which is 4.
-    const CPubKey& key{pqsig::TripwirePubKey()};
-    BOOST_CHECK(key.IsFullyValid());
-    BOOST_CHECK_EQUAL(HexStr(key), "02bc037283009246c426ddbaf5d310790b31e58da8e3af9a67f13c415249f9523d");
-    BOOST_CHECK(pqsig::DeriveTripwirePubKey() == key);
-    BOOST_CHECK_EQUAL(pqsig::TRIPWIRE_TAG, "Dash PQ tripwire: secp256k1 point with unknown discrete logarithm");
-
-    BOOST_CHECK(pqsig::IsTripwireScript(GetScriptForRawPubKey(key), key));
-    BOOST_CHECK(pqsig::IsTripwireScript(GetScriptForDestination(PKHash(key)), key));
-    BOOST_CHECK(!pqsig::IsTripwireScript(GetScriptForDestination(ScriptHash(GetScriptForRawPubKey(key))), key));
-    BOOST_CHECK(!pqsig::IsTripwireScript(CScript{}, key));
-    BOOST_CHECK(!pqsig::IsTripwireScript(GetScriptForRawPubKey(MakeEcdsaKey(9).GetPubKey()), key));
-
-    // No network replaces the key unless it is told to at startup.
     for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::REGTEST}) {
         const auto params = CreateChainParams(*m_node.args, chain);
-        BOOST_CHECK(params->GetConsensus().pqTestTripwirePubKey.empty());
-        BOOST_CHECK(pqsig::TripwirePubKeyFor(params->GetConsensus()) == key);
+        const Consensus::Params& consensus{params->GetConsensus()};
         // The outputs come with pqai2, which regtest can activate and the other networks cannot
-        BOOST_CHECK_EQUAL(params->GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime == Consensus::BIP9Deployment::NEVER_ACTIVE, chain != ChainType::REGTEST);
-        BOOST_CHECK_EQUAL(params->GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2].bit, 17);
-        BOOST_CHECK(params->GetConsensus().PQMasternodePayoutHeight == std::numeric_limits<int>::max());
-        // Where Dash Platform runs, a retirement does not open post-quantum payouts by itself
-        BOOST_CHECK_EQUAL(params->GetConsensus().fPQMasternodePayoutsWithRetirement, chain == ChainType::REGTEST);
-        BOOST_CHECK_GE(params->GetConsensus().nPQRetirementGrace, 1);
+        BOOST_CHECK_EQUAL(consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime == Consensus::BIP9Deployment::NEVER_ACTIVE, chain != ChainType::REGTEST);
+        BOOST_CHECK_EQUAL(consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].bit, 17);
+        // The freeze is an EHF deployment on bit 18 without a timeout, which only regtest can
+        // activate until its start is set
+        const Consensus::BIP9Deployment& freeze{consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE]};
+        BOOST_CHECK_EQUAL(freeze.bit, 18);
+        BOOST_CHECK(freeze.useEHF);
+        BOOST_CHECK_EQUAL(freeze.nTimeout, Consensus::BIP9Deployment::NO_TIMEOUT);
+        BOOST_CHECK_EQUAL(freeze.nStartTime == Consensus::BIP9Deployment::NEVER_ACTIVE, chain != ChainType::REGTEST);
+        BOOST_CHECK(consensus.PQMasternodePayoutHeight == std::numeric_limits<int>::max());
+        // Where Dash Platform runs, the freeze does not open post-quantum payouts by itself
+        BOOST_CHECK_EQUAL(consensus.fPQMasternodePayoutsWithFreeze, chain == ChainType::REGTEST);
     }
-    // A devnet opens them with a retirement unless it is told not to
+    BOOST_CHECK_EQUAL(pqsig::ECDSA_FREEZE_MIN_EXCLUSIVE, 100 * COIN);
+    BOOST_CHECK(!pqsig::IsFreezeAmount(100 * COIN));
+    BOOST_CHECK(pqsig::IsFreezeAmount(100 * COIN + 1));
+    // A devnet opens payouts with the freeze unless it is told not to
     CChainParams::DevNetOptions devnet;
     devnet.name = "pq";
-    BOOST_CHECK(CChainParams::DevNet(devnet)->GetConsensus().fPQMasternodePayoutsWithRetirement);
-    devnet.pq.masternode_payouts_with_retirement = false;
-    BOOST_CHECK(!CChainParams::DevNet(devnet)->GetConsensus().fPQMasternodePayoutsWithRetirement);
-}
-
-BOOST_AUTO_TEST_CASE(the_grace_period_is_long_enough_for_two_cycles_of_new_quorums)
-{
-    // A lock of a quorum that was formed before the retirement was set is the one lock that a
-    // node cannot judge by the chain alone when ECDSA is retired. The grace period is long
-    // enough that, wherever in a DKG cycle the event falls, the quorums of two cycles that
-    // began after it can sign before the retirement: two cycles, the mining window of the
-    // second and the offset at which a signing quorum is chosen. Every chain but regtest
-    // refuses less.
-    const auto main{CreateChainParams(*m_node.args, ChainType::MAIN)};
-    const auto testnet{CreateChainParams(*m_node.args, ChainType::TESTNET)};
-    // (both sign locks with quorums of 288-block cycles whose mining window ends at block 50)
-    BOOST_CHECK_EQUAL(main->MinPQRetirementGrace(), 2 * 288 + 50 + 8);
-    BOOST_CHECK_EQUAL(testnet->MinPQRetirementGrace(), 634);
-    BOOST_CHECK_EQUAL(main->GetConsensus().nPQRetirementGrace, 4032);
-    // Three cycles on the test network: the least, and a cycle to spare
-    BOOST_CHECK_EQUAL(testnet->GetConsensus().nPQRetirementGrace, 864);
-
-    CChainParams::DevNetOptions devnet;
-    devnet.name = "pq";
-    // (the default quorums of a devnet: 48-block cycles, mining window to block 20)
-    BOOST_CHECK_EQUAL(CChainParams::DevNet(devnet)->MinPQRetirementGrace(), 2 * 48 + 20 + 8);
-    BOOST_CHECK_EQUAL(CChainParams::DevNet(devnet)->GetConsensus().nPQRetirementGrace, 864);
-    devnet.pq.retirement_grace = 124;
-    BOOST_CHECK_EQUAL(CChainParams::DevNet(devnet)->GetConsensus().nPQRetirementGrace, 124);
-    devnet.pq.retirement_grace = 123;
-    BOOST_CHECK_EXCEPTION(CChainParams::DevNet(devnet), std::runtime_error, HasReason("The grace period before ECDSA is retired (123 blocks) is shorter than two DKG cycles of the InstantSend quorums, their mining window and the signing offset (124 blocks)"));
-    // The rule follows the quorums a devnet is told to use, and its default passes with any of them
-    devnet.llmq_dip0024_instantsend = "llmq_60_75";
-    devnet.pq.retirement_grace = 633;
-    BOOST_CHECK_EXCEPTION(CChainParams::DevNet(devnet), std::runtime_error, HasReason("(634 blocks)"));
-    devnet.pq.retirement_grace = 634;
-    BOOST_CHECK_EQUAL(CChainParams::DevNet(devnet)->MinPQRetirementGrace(), 634);
-    devnet.pq.retirement_grace.reset();
-    BOOST_CHECK_EQUAL(CChainParams::DevNet(devnet)->GetConsensus().nPQRetirementGrace, 864);
-
-    // Regtest is free: its tests retire ECDSA within a cycle
-    CChainParams::RegTestOptions regtest;
-    regtest.pq.retirement_grace = 1;
-    const auto short_grace{CChainParams::RegTest(regtest)};
-    BOOST_CHECK_EQUAL(short_grace->GetConsensus().nPQRetirementGrace, 1);
-    BOOST_CHECK_GT(short_grace->MinPQRetirementGrace(), 1);
+    BOOST_CHECK(CChainParams::DevNet(devnet)->GetConsensus().fPQMasternodePayoutsWithFreeze);
+    BOOST_CHECK_EQUAL(CChainParams::DevNet(devnet)->GetConsensus().vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].nStartTime, 0);
+    devnet.pq.masternode_payouts_with_freeze = false;
+    BOOST_CHECK(!CChainParams::DevNet(devnet)->GetConsensus().fPQMasternodePayoutsWithFreeze);
 }
 
 BOOST_AUTO_TEST_CASE(what_the_block_index_records_of_the_rules)
 {
-    // What is recorded of a block holds under one value of this hash. Everything the
-    // post-quantum rules read when a block is connected is in it, and nothing else.
+    // That a block was connected under the post-quantum rules holds under one value of this
+    // hash. Everything the rules read when a block is connected is in it, and nothing else.
     const auto params = CreateChainParams(*m_node.args, ChainType::REGTEST);
     const Consensus::Params base{params->GetConsensus()};
-    const uint256 hash{pqsig::TripwireMarkParamsHash(base)};
-    BOOST_CHECK(pqsig::TripwireMarkParamsHash(base) == hash);
+    const uint256 hash{pqsig::PQRulesParamsHash(base)};
+    BOOST_CHECK(pqsig::PQRulesParamsHash(base) == hash);
 
     const auto changed{[&](const std::function<void(Consensus::Params&)>& change) {
         Consensus::Params other{base};
         change(other);
-        return pqsig::TripwireMarkParamsHash(other) != hash;
+        return pqsig::PQRulesParamsHash(other) != hash;
     }};
-    BOOST_CHECK(changed([](Consensus::Params& p) { p.pqTestTripwirePubKey = ToByteVector(MakeEcdsaKey(3).GetPubKey()); }));
-    for (const Consensus::DeploymentPos pos : {Consensus::DEPLOYMENT_PQAI2}) {
+    for (const Consensus::DeploymentPos pos : {Consensus::DEPLOYMENT_PQAI2, Consensus::DEPLOYMENT_ECDSA_FREEZE}) {
         BOOST_CHECK(changed([pos](Consensus::Params& p) { p.vDeployments[pos].nStartTime += 1; }));
         BOOST_CHECK(changed([pos](Consensus::Params& p) { p.vDeployments[pos].nTimeout = 1; }));
         BOOST_CHECK(changed([pos](Consensus::Params& p) { p.vDeployments[pos].min_activation_height += 1; }));
@@ -449,9 +406,8 @@ BOOST_AUTO_TEST_CASE(what_the_block_index_records_of_the_rules)
         BOOST_CHECK(changed([pos](Consensus::Params& p) { p.vDeployments[pos].useEHF = !p.vDeployments[pos].useEHF; }));
         BOOST_CHECK(changed([pos](Consensus::Params& p) { p.vDeployments[pos].bit += 1; }));
     }
-    BOOST_CHECK(changed([](Consensus::Params& p) { p.nPQRetirementGrace += 1; }));
     BOOST_CHECK(changed([](Consensus::Params& p) { p.PQMasternodePayoutHeight = 1000; }));
-    BOOST_CHECK(changed([](Consensus::Params& p) { p.fPQMasternodePayoutsWithRetirement = !p.fPQMasternodePayoutsWithRetirement; }));
+    BOOST_CHECK(changed([](Consensus::Params& p) { p.fPQMasternodePayoutsWithFreeze = !p.fPQMasternodePayoutsWithFreeze; }));
 
     // A parameter these rules do not read sends no node back over its chain
     BOOST_CHECK(!changed([](Consensus::Params& p) { p.vDeployments[Consensus::DEPLOYMENT_V24].nStartTime = 0; }));
@@ -461,8 +417,8 @@ BOOST_AUTO_TEST_CASE(what_the_block_index_records_of_the_rules)
     // The revision of the rules is in it: the hash of the parameters of the main network is
     // fixed here, so that whoever changes it sees that nodes will connect their blocks again
     const auto main_params = CreateChainParams(*m_node.args, ChainType::MAIN);
-    BOOST_CHECK_EQUAL(pqsig::PQ_RULES_REVISION, 14);
-    BOOST_CHECK_EQUAL(pqsig::TripwireMarkParamsHash(main_params->GetConsensus()).ToString(), "57336fcfbf37fd2aedb1a9bceeec876a2071d2e9ef4c99854196a7fdace9c9b7");
+    BOOST_CHECK_EQUAL(pqsig::PQ_RULES_REVISION, 15);
+    BOOST_CHECK_EQUAL(pqsig::PQRulesParamsHash(main_params->GetConsensus()).ToString(), "dc2c93b2cfbab40f3e7c1c6a00c5f9735c70c04a7108ca7a4ab288b90ee82117");
 }
 
 //! A regtest chain on which pqai2 can never activate, as on mainnet and testnet today
@@ -478,24 +434,28 @@ BOOST_FIXTURE_TEST_CASE(nothing_recorded_where_nothing_is_scheduled, Unscheduled
     ChainstateManager& chainman{*m_node.chainman};
     BOOST_REQUIRE_EQUAL(chainman.ActiveChain().Height(), 100);
     bilingual_str error;
-    BOOST_REQUIRE(chainman.DropStalePQTripwireMarks(error));
+    BOOST_REQUIRE(chainman.DropStalePQChecks(error));
     for (const auto& [hash, index] : chainman.m_blockman.m_block_index) {
-        BOOST_CHECK_EQUAL(index.nStatus & (BLOCK_PQ_TRIPWIRE | BLOCK_PQ_CHECKED), 0U);
+        BOOST_CHECK_EQUAL(index.nStatus & (BLOCK_PQ_DRAFT_MARK | BLOCK_PQ_CHECKED), 0U);
     }
-    const std::string key{"pqtripwiremarkparams"};
+    const std::string key{"pqrulesparams"};
+    const std::string draft_key{"pqtripwiremarkparams"};
     uint256 stored;
     BOOST_CHECK(!chainman.m_blockman.m_block_tree_db->Read(key, stored));
     BOOST_REQUIRE(chainman.DisconnectPQUntrackedBlocks(error));
     BOOST_CHECK_EQUAL(chainman.ActiveChain().Height(), 100);
 
-    // What an earlier build of this code left there is taken out: its bits and its record
+    // What an earlier build of this code left there is taken out: its bits and its record,
+    // under its key and under the key of an earlier draft
     CBlockIndex* const marked{chainman.ActiveChain()[50]};
-    marked->nStatus |= BLOCK_PQ_TRIPWIRE | BLOCK_PQ_CHECKED;
+    marked->nStatus |= BLOCK_PQ_DRAFT_MARK | BLOCK_PQ_CHECKED;
     BOOST_REQUIRE(chainman.m_blockman.m_block_tree_db->Write(key, uint256::ONE));
-    BOOST_REQUIRE(chainman.DropStalePQTripwireMarks(error));
-    BOOST_CHECK_EQUAL(marked->nStatus & (BLOCK_PQ_TRIPWIRE | BLOCK_PQ_CHECKED), 0U);
+    BOOST_REQUIRE(chainman.m_blockman.m_block_tree_db->Write(draft_key, uint256::ONE));
+    BOOST_REQUIRE(chainman.DropStalePQChecks(error));
+    BOOST_CHECK_EQUAL(marked->nStatus & (BLOCK_PQ_DRAFT_MARK | BLOCK_PQ_CHECKED), 0U);
     BOOST_CHECK(!chainman.m_blockman.m_block_tree_db->Read(key, stored));
-    BOOST_REQUIRE(chainman.DropStalePQTripwireMarks(error));
+    BOOST_CHECK(!chainman.m_blockman.m_block_tree_db->Read(draft_key, stored));
+    BOOST_REQUIRE(chainman.DropStalePQChecks(error));
     BOOST_CHECK(!chainman.m_blockman.m_block_tree_db->Read(key, stored));
 }
 
@@ -517,7 +477,7 @@ void CheckWithoutSignals(const CBlockIndex* tip, ChainstateManager& chainman, Wi
     const std::unique_ptr<void, decltype(restore)> restored{&missing, restore};
     bool thrown{false};
     try {
-        GetPQRetirementState(tip, chainman);
+        GetPQState(tip, chainman);
     } catch (const Error&) {
         thrown = true;
     }
@@ -587,7 +547,7 @@ BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_from_a_connected_block_below, P
         const auto restore{[node_manager = AbstractEHFManager::getInstance().get()](void*) { AbstractEHFManager::SetInstance(node_manager); }};
         AbstractEHFManager::SetInstance(&signals);
         const std::unique_ptr<void, decltype(restore)> restored{&signals, restore};
-        BOOST_CHECK_THROW(GetPQRetirementState(far_tip, chainman), BlockDataUnavailableError);
+        BOOST_CHECK_THROW(GetPQState(far_tip, chainman), BlockDataUnavailableError);
         BOOST_CHECK(GetWitnessRule(far_tip, chainman) == expected);
     }
 }
@@ -603,10 +563,6 @@ BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_below_the_activation_height, PQ
 BOOST_AUTO_TEST_CASE(dip_test_vectors)
 {
     // The fixed values the DIP lists under "Test vectors"
-    const CPubKey& tripwire{pqsig::TripwirePubKey()};
-    BOOST_CHECK_EQUAL(HexStr(tripwire.GetID()), "529a6642dae95ae305e71872372c106f0a1175ec");
-    BOOST_CHECK_EQUAL(EncodeDestination(PKHash(tripwire)), "XiDcCr21QL3cpqkoxEhwHKVaFzYSa5ogY2");
-
     valtype counting(32);
     for (size_t i = 0; i < counting.size(); ++i) counting[i] = static_cast<unsigned char>(i);
     const uint256 counting_root{counting};
@@ -667,7 +623,6 @@ BOOST_AUTO_TEST_CASE(dip_test_vectors)
     BOOST_CHECK_EQUAL(sighash(1, hash_b, SIGHASH_ALL, pqsig::KEY_TYPE_SHRINCS), "da0a918b8c517eff99579fccd66962bf2236e90832e13dc2325efcb2138b337d");
 
     SelectParamsWithPQ(ChainType::TESTNET);
-    BOOST_CHECK_EQUAL(EncodeDestination(PKHash(tripwire)), "yTrDDo6SqshhAagMX62LKLuvYH2p45VYSm");
     BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{counting_root}), "tds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0shvtjt9");
     BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{one_leaf.root}), "tds1zg6gqtpsx8xmsufcde7dhv6gsx7e9aw7vrpjv02tfgp7srrrkg94qrm06pu");
     SelectParamsWithPQ(ChainType::MAIN);
@@ -1474,7 +1429,7 @@ BOOST_AUTO_TEST_CASE(validation_budget)
     }
 }
 
-/** Spends of every kind of output that the retirement of ECDSA tells apart, each valid before it. */
+/** Spends of every kind of output that the ECDSA freeze tells apart, each valid before it. */
 struct SpendsOfEveryKind {
     const CKey ecdsa_key = MakeEcdsaKey(3);
     const CPubKey pubkey{ecdsa_key.GetPubKey()};
@@ -1752,26 +1707,105 @@ BOOST_AUTO_TEST_CASE(what_a_witness_counts_for_against_the_signature_operations_
     }
 }
 
-BOOST_AUTO_TEST_CASE(ecdsa_retirement_rule)
+BOOST_AUTO_TEST_CASE(ecdsa_freeze_rule)
 {
     const SpendsOfEveryKind kinds;
     const SpendContext& ctx{*kinds.spends};
     const std::vector<bool>& ecdsa_only{kinds.ecdsa_only};
     const CPubKey& pubkey{kinds.pubkey};
 
+    // An input the freeze applies to fails if it checked an ECDSA signature and no post-quantum
+    // one: a hybrid leaf that checks both, and a script that checks no signature, pass
     const unsigned int before{(PQ_FLAGS & ~SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ)};
-    const unsigned int after{before | SCRIPT_VERIFY_ECDSA_RETIRED};
+    const unsigned int after{before | SCRIPT_VERIFY_ECDSA_FROZEN};
     for (size_t in = 0; in < ctx.tx.vin.size(); ++in) {
         BOOST_CHECK_MESSAGE(ctx.Verify(in, before) == SCRIPT_ERR_OK, "input " << in << " before: " << ScriptErrorString(ctx.Verify(in, before)));
         const ScriptError err{ctx.Verify(in, after)};
-        BOOST_CHECK_MESSAGE(err == (ecdsa_only[in] ? SCRIPT_ERR_ECDSA_RETIRED : SCRIPT_ERR_OK), "input " << in << " after: " << ScriptErrorString(err));
+        BOOST_CHECK_MESSAGE(err == (ecdsa_only[in] ? SCRIPT_ERR_ECDSA_FROZEN : SCRIPT_ERR_OK), "input " << in << " after: " << ScriptErrorString(err));
     }
-    // The retirement flag alone, without post-quantum outputs, still retires legacy spends.
-    BOOST_CHECK(ctx.Verify(0, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_ECDSA_RETIRED) == SCRIPT_ERR_ECDSA_RETIRED);
+    // The flag alone, without post-quantum outputs, still freezes legacy spends.
+    BOOST_CHECK(ctx.Verify(0, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_ECDSA_FROZEN) == SCRIPT_ERR_ECDSA_FROZEN);
     // A failed ECDSA check does not count: this script is satisfied without any signature.
     SpendContext not_ctx{{CTxOut{COIN, CScript{} << ToByteVector(pubkey) << OP_CHECKSIG << OP_NOT}}};
     not_ctx.tx.vin[0].scriptSig = CScript{} << OP_0;
-    BOOST_CHECK(not_ctx.Verify(0, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_ECDSA_RETIRED) == SCRIPT_ERR_OK);
+    BOOST_CHECK(not_ctx.Verify(0, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_ECDSA_FROZEN) == SCRIPT_ERR_OK);
+}
+
+BOOST_FIXTURE_TEST_CASE(the_freeze_applies_per_input_above_100_dash, TestingSetup)
+{
+    // Coins of one key worth exactly 100 DASH and one duff more, spent by one transaction
+    const CKey key{MakeEcdsaKey(11)};
+    const CScript script{GetScriptForDestination(PKHash(key.GetPubKey()))};
+    CMutableTransaction funding;
+    funding.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    funding.vout.emplace_back(100 * COIN, script);
+    funding.vout.emplace_back(100 * COIN + 1, script);
+    const CTransaction funding_tx{funding};
+    const COutPoint at_limit{funding_tx.GetHash(), 0}, above{funding_tx.GetHash(), 1};
+
+    LOCK(cs_main);
+    CCoinsViewCache view{&m_node.chainman->ActiveChainstate().CoinsTip()};
+    for (uint32_t i = 0; i < funding_tx.vout.size(); ++i) {
+        view.AddCoin(COutPoint{funding_tx.GetHash(), i}, Coin{funding_tx.vout[i], 1, false}, false);
+    }
+    FillableSigningProvider keystore;
+    BOOST_REQUIRE(keystore.AddKey(key));
+    const auto spending = [&](std::vector<COutPoint> inputs) {
+        CMutableTransaction spend;
+        for (const COutPoint& input : inputs) spend.vin.emplace_back(input);
+        spend.vout.emplace_back(COIN, CScript{} << OP_TRUE);
+        for (unsigned int i = 0; i < spend.vin.size(); ++i) {
+            SignatureData sigdata;
+            BOOST_REQUIRE(SignSignature(keystore, funding_tx, spend, i, SIGHASH_ALL, sigdata));
+        }
+        return CTransaction{spend};
+    };
+    constexpr unsigned int flags{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_DERSIG};
+    const auto check = [&](const CTransaction& tx, const EcdsaFreeze* freeze, bool cache_store = false) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        TxValidationState state;
+        PrecomputedTransactionData txdata;
+        const bool ok{CheckInputScripts(tx, state, view, flags, /*cacheSigStore=*/true, cache_store, txdata, /*pvChecks=*/nullptr, freeze)};
+        BOOST_CHECK_EQUAL(!ok, state.GetResult() == TxValidationResult::TX_RECENT_CONSENSUS_CHANGE);
+        return ok;
+    };
+    const EcdsaFreeze freeze{};
+    const EcdsaFreeze exempt_above{[&](const COutPoint& outpoint) { return outpoint == above; }};
+
+    // The coin of 100 DASH is spent as before; the other is frozen, and with it the transaction,
+    // whatever its other inputs are; unless the freeze exempts it
+    const CTransaction small{spending({at_limit})}, large{spending({above})}, both{spending({at_limit, above})};
+    BOOST_CHECK(check(small, &freeze));
+    BOOST_CHECK(check(large, nullptr));
+    BOOST_CHECK(!check(large, &freeze));
+    BOOST_CHECK(!check(both, &freeze));
+    BOOST_CHECK(check(large, &exempt_above));
+    BOOST_CHECK(check(both, &exempt_above));
+
+    // The cache of script results knows which inputs were frozen: a transaction checked and stored
+    // without the freeze is not taken from it under the freeze, nor one stored under an exemption
+    BOOST_CHECK(check(both, nullptr, /*cache_store=*/true));
+    BOOST_CHECK(!check(both, &freeze));
+    BOOST_CHECK(check(both, &exempt_above, /*cache_store=*/true));
+    BOOST_CHECK(!check(both, &freeze));
+    // Checked in parallel, the frozen input carries the flag in its own check
+    {
+        std::vector<CScriptCheck> checks;
+        TxValidationState state;
+        PrecomputedTransactionData txdata;
+        BOOST_REQUIRE(CheckInputScripts(both, state, view, flags, true, false, txdata, &checks, &freeze));
+        BOOST_REQUIRE_EQUAL(checks.size(), 2U);
+        BOOST_CHECK(checks[0]());
+        BOOST_CHECK(!checks[1]());
+        BOOST_CHECK_EQUAL(checks[1].GetScriptError(), SCRIPT_ERR_ECDSA_FROZEN);
+    }
+
+    // What is recorded of a transaction for the mempool: its inputs worth more than 100 DASH
+    // that rest on ECDSA alone, exempt or not
+    std::vector<COutPoint> recorded;
+    TxValidationState state;
+    PrecomputedTransactionData txdata;
+    BOOST_REQUIRE(CheckInputScripts(both, state, view, flags, true, false, txdata, nullptr, &exempt_above, &recorded));
+    BOOST_CHECK(recorded == std::vector<COutPoint>{above});
 }
 
 // What the post-quantum rules decide on a fixed set of cases, as one value for each revision of
@@ -1794,69 +1828,77 @@ const std::vector<std::pair<int32_t, std::string>> PQ_RULES_DIGESTS{
     {12, "3e73d2c2fd946ef64e4f61e547be0efe1b6c1b64431bcc1bfead50cc5c06f454"},
     {13, "33a0da6c0526b2400d1d57c2137cd6434a47ca43f0e47ecc1b790cac1280c9be"},
     {14, "ddebb6300b8edd4018ba39b5ac649c2e95a1d8afd9811d779e077a5415b1cf64"},
+    {15, "fd1f83dffe1cedd835f5e447b105039dcfb3555945c6f880c0342eb1688fb78d"},
 };
 // END PQ_RULES_DIGESTS
 
 BOOST_FIXTURE_TEST_CASE(the_revision_of_the_rules_follows_the_rules, PQOutputsKnownTestingSetup)
 {
     HashWriter verdicts{};
-    const auto note_state{[&](const pqsig::RetirementState& state) {
-        verdicts << state.pq_active << state.tripwire_height.value_or(-1)
-                 << state.retirement_height.value_or(-1) << state.ecdsa_retired << state.retirement_foreseen;
-    }};
 
     // The state of each block of a chain: with nothing scheduled, with post-quantum outputs
-    // active, with a proof of the tripwire in one block and in two, and with one in a block of
-    // another branch
+    // active, with the freeze going from started through locked in to active, and with the
+    // freeze active without the outputs, where it does not apply
     const Consensus::Params regtest{CreateChainParams(*m_node.args, ChainType::REGTEST)->GetConsensus()};
     Consensus::Params active{regtest};
     active.vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
-    active.nPQRetirementGrace = 4;
+    Consensus::Params freezing{active};
+    {
+        Consensus::BIP9Deployment& freeze{freezing.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE]};
+        freeze.useEHF = false;
+        freeze.nStartTime = 0;
+        freeze.nWindowSize = 2;
+        freeze.nThresholdStart = 1;
+        freeze.nThresholdMin = 1;
+        freeze.nFalloffCoeff = 1;
+    }
+    Consensus::Params frozen_alone{regtest};
+    frozen_alone.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
 
     std::vector<CBlockIndex> chain(14);
     for (size_t i = 0; i < chain.size(); ++i) {
         chain[i].nHeight = static_cast<int>(i);
         chain[i].pprev = i > 0 ? &chain[i - 1] : nullptr;
+        chain[i].nVersion = VERSIONBITS_TOP_BITS | (1 << 18);
     }
-    CBlockIndex other_branch;
-    other_branch.nHeight = 5;
-    other_branch.pprev = &chain[4];
 
-    std::vector<pqsig::RetirementState> states;
-    const auto walk{[&](const Consensus::Params& params, const std::set<const CBlockIndex*>& marked) {
+    std::vector<pqsig::PQState> states;
+    const auto walk{[&](const Consensus::Params& params) {
         VersionBitsCache cache;
         for (const CBlockIndex& prev : chain) {
-            const pqsig::RetirementState state{pqsig::GetRetirementState(&prev, params, cache, marked)};
-            note_state(state);
-            verdicts << pqsig::ScriptFlagsFor(state);
+            const pqsig::PQState state{pqsig::GetPQState(&prev, params, cache)};
+            verdicts << state.pq_active << state.freeze_locked_in << state.freeze_active << pqsig::ScriptFlagsFor(state);
             // Payouts of masternodes at post-quantum outputs: from a height of their own, and
-            // with a retirement in sight where the chain says so
+            // with the freeze locked in where the chain says so
             for (const int payout_height : {8, std::numeric_limits<int>::max()}) {
-                for (const bool with_retirement : {false, true}) {
+                for (const bool with_freeze : {false, true}) {
                     Consensus::Params payouts{params};
                     payouts.PQMasternodePayoutHeight = payout_height;
-                    payouts.fPQMasternodePayoutsWithRetirement = with_retirement;
+                    payouts.fPQMasternodePayoutsWithFreeze = with_freeze;
                     verdicts << pqsig::MasternodePayoutsAllowed(state, prev.nHeight + 1, payouts);
                 }
             }
             states.push_back(state);
         }
     }};
-    walk(regtest, {});
-    walk(regtest, {&chain[6]});
-    walk(active, {});
-    walk(active, {&chain[6]});
-    walk(active, {&chain[9], &chain[6]});
-    walk(active, {&other_branch});
-    // Among them: nothing active, active with no retirement in sight, a grace period, and ECDSA retired
-    const auto have{[&](bool pq_active, bool foreseen, bool retired) {
-        return std::any_of(states.begin(), states.end(), [&](const pqsig::RetirementState& state) {
-            return state.pq_active == pq_active && state.retirement_foreseen == foreseen && state.ecdsa_retired == retired;
+    walk(regtest);
+    walk(active);
+    walk(freezing);
+    walk(frozen_alone);
+    // Among them: nothing active, the outputs alone, the freeze locked in and active with them,
+    // and never the freeze without them
+    const auto have{[&](bool pq_active, bool locked_in, bool frozen) {
+        return std::any_of(states.begin(), states.end(), [&](const pqsig::PQState& state) {
+            return state.pq_active == pq_active && state.freeze_locked_in == locked_in && state.freeze_active == frozen;
         });
     }};
     BOOST_REQUIRE(have(false, false, false) && have(true, false, false) && have(true, true, false) && have(true, true, true));
+    BOOST_REQUIRE(!have(false, true, false) && !have(false, true, true));
 
-    // What leaves the mempool, and can be in no block, by what was recorded of a transaction
+    // What leaves the mempool, and can be in no block, by what was recorded of a transaction,
+    // where the freeze exempts nothing and where it exempts every input
+    const EcdsaFreeze exempts_nothing{};
+    const EcdsaFreeze exempts_all{[](const COutPoint&) { return true; }};
     for (const auto& [version, type] : std::vector<std::pair<uint16_t, uint16_t>>{
              {2, TRANSACTION_NORMAL}, {3, TRANSACTION_NORMAL}, {3, TRANSACTION_PROVIDER_REGISTER}, {3, TRANSACTION_PROVIDER_UPDATE_REGISTRAR},
              {3, TRANSACTION_ASSET_LOCK}, {3, TRANSACTION_ASSET_UNLOCK}, {3, TRANSACTION_MNHF_SIGNAL}}) {
@@ -1865,15 +1907,18 @@ BOOST_FIXTURE_TEST_CASE(the_revision_of_the_rules_follows_the_rules, PQOutputsKn
         mtx.nType = type;
         const CTransaction tx{mtx};
         for (int facts = 0; facts < 8; ++facts) {
-            const PQFacts recorded{.spends_pq = (facts & 1) != 0, .creates_pq = (facts & 2) != 0, .rests_on_ecdsa_alone = (facts & 4) != 0};
-            for (const pqsig::RetirementState& state : states) {
-                verdicts << PQRulesRefuse(tx, recorded, state);
+            PQFacts recorded{.spends_pq = (facts & 1) != 0, .creates_pq = (facts & 2) != 0, .ecdsa_only_large_inputs = {}};
+            if (facts & 4) recorded.ecdsa_only_large_inputs.emplace_back(uint256::ONE, 0);
+            for (const pqsig::PQState& state : states) {
+                verdicts << PQRulesRefuse(tx, recorded, state, state.freeze_active ? &exempts_nothing : nullptr)
+                         << PQRulesRefuse(tx, recorded, state, state.freeze_active ? &exempts_all : nullptr);
             }
         }
     }
 
     // Spends of every kind, and each post-quantum output spent with nothing at all, under the
-    // script rules of a block before the activation, after it, and with ECDSA retired
+    // script rules of a block before the activation and after it, for an input the freeze
+    // applies to and for one it does not
     constexpr unsigned int BLOCK_FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY |
                                        SCRIPT_VERIFY_CHECKSEQUENCEVERIFY | SCRIPT_VERIFY_NULLDUMMY};
     const SpendsOfEveryKind kinds;
@@ -1887,36 +1932,22 @@ BOOST_FIXTURE_TEST_CASE(the_revision_of_the_rules_follows_the_rules, PQOutputsKn
     const pqsig::ScriptTree mldsa65_tree{SingleLeaf(pqsig::AllOfLeafScript({MakeMlDsa65Key(4).typed}))};
     SpendContext not_a_signature{{PQOutput(mldsa65_tree)}};
     SetSpend(not_a_signature.tx.vin[0], {valtype(pqsig::MLDSA65_SIG_SIZE + 1, 1)}, mldsa65_tree.leaves[0]);
-    for (const auto& [pq_active, retired] : {std::pair{false, false}, std::pair{true, false}, std::pair{true, true}}) {
-        pqsig::RetirementState state;
-        state.pq_active = pq_active;
-        state.ecdsa_retired = retired;
-        const unsigned int flags{BLOCK_FLAGS | pqsig::ScriptFlagsFor(state)};
-        for (size_t in = 0; in < kinds.spends->tx.vin.size(); ++in) {
-            const ScriptError err{kinds.spends->Verify(in, flags)};
-            verdicts << (err == SCRIPT_ERR_OK) << (err == SCRIPT_ERR_ECDSA_RETIRED) << (with_nothing.Verify(in, flags) == SCRIPT_ERR_OK);
-        }
-        verdicts << (not_a_signature.Verify(0, flags) == SCRIPT_ERR_OK);
-    }
     // What each of those spends counts for against the signature operations of its block
     for (const CTxIn& in : kinds.spends->tx.vin) verdicts << GetPQWitnessSigOpCount(in.scriptWitness);
 
-    // Which InstantSend locks bind each block, by the height at which their quorum's cycle
-    // began: a block that spends what a binding lock names for another transaction is invalid
-    // until a ChainLock says otherwise
-    // of every kind of epoch, and which are forgotten by the height of the best ChainLock and of the cycle
-    const std::optional<int> top{static_cast<int>(chain.size()) - 1};
-    for (const pqsig::RetirementState& state : states) {
-        for (const uint32_t epoch : {instantsend::EPOCH_DEVELOP, instantsend::EPOCH_ECDSA_RETIREMENT,
-                                     instantsend::EventEpoch(instantsend::EVENT_RULE_COLLATERAL, 0, 5),
-                                     instantsend::EventEpoch(instantsend::EVENT_RULE_COLLATERAL, 1, 5)}) {
-            for (int height{-1}; height < static_cast<int>(chain.size()); ++height) {
-                const std::optional<int> at{height < 0 ? std::nullopt : std::optional{height}};
-                verdicts << pqsig::LockBinds(state, epoch, at, active.nPQRetirementGrace)
-                         << pqsig::LockForgotten(state, epoch, std::nullopt, at) << pqsig::LockForgotten(state, epoch, at, top);
+    for (const bool pq_active : {false, true}) {
+        for (const bool frozen : {false, true}) {
+            pqsig::PQState state;
+            state.pq_active = pq_active;
+            const unsigned int flags{BLOCK_FLAGS | pqsig::ScriptFlagsFor(state) | (frozen ? SCRIPT_VERIFY_ECDSA_FROZEN : 0U)};
+            verdicts << (not_a_signature.Verify(0, flags) == SCRIPT_ERR_OK);
+            for (size_t in = 0; in < kinds.spends->tx.vin.size(); ++in) {
+                const ScriptError err{kinds.spends->Verify(in, flags)};
+                verdicts << (err == SCRIPT_ERR_OK) << (err == SCRIPT_ERR_ECDSA_FROZEN) << (with_nothing.Verify(in, flags) == SCRIPT_ERR_OK);
             }
         }
     }
+    verdicts << pqsig::ECDSA_FREEZE_MIN_EXCLUSIVE;
 
     const std::string digest{HexStr(verdicts.GetSHA256())};
     BOOST_REQUIRE(!PQ_RULES_DIGESTS.empty());
@@ -1939,39 +1970,46 @@ BOOST_AUTO_TEST_CASE(mempool_follows_recorded_facts)
     unlock.nVersion = 3;
     unlock.nType = TRANSACTION_ASSET_UNLOCK;
 
-    pqsig::RetirementState inactive, active, retired;
+    pqsig::PQState inactive, active, frozen;
     active.pq_active = true;
-    retired.pq_active = true;
-    retired.ecdsa_retired = true;
+    frozen.pq_active = true;
+    frozen.freeze_locked_in = true;
+    frozen.freeze_active = true;
 
+    const COutPoint large{uint256::ONE, 0}, other_large{uint256::ONE, 1};
     const PQFacts none{};
-    const PQFacts spends{.spends_pq = true};
-    const PQFacts creates{.creates_pq = true};
-    const PQFacts ecdsa_alone{.rests_on_ecdsa_alone = true};
-    const PQFacts ecdsa_alone_to_pq{.creates_pq = true, .rests_on_ecdsa_alone = true};
+    const PQFacts spends{.spends_pq = true, .creates_pq = false, .ecdsa_only_large_inputs = {}};
+    const PQFacts creates{.spends_pq = false, .creates_pq = true, .ecdsa_only_large_inputs = {}};
+    const PQFacts ecdsa_large{.ecdsa_only_large_inputs = {large}};
+    const PQFacts ecdsa_large_to_pq{.creates_pq = true, .ecdsa_only_large_inputs = {large}};
+    const PQFacts two_large{.ecdsa_only_large_inputs = {large, other_large}};
 
     // Before the activation, and after a reorganisation to before it: nothing that spends or
     // makes a post-quantum output, as either would be anyone's
-    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, none, inactive));
-    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, ecdsa_alone, inactive));
-    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, spends, inactive));
-    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, creates, inactive));
-    BOOST_CHECK(!PQRulesRefuse(CTransaction{unlock}, none, inactive));
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, none, inactive, nullptr));
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, ecdsa_large, inactive, nullptr));
+    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, spends, inactive, nullptr));
+    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, creates, inactive, nullptr));
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{unlock}, none, inactive, nullptr));
 
     // With the outputs active everything stays
-    for (const PQFacts& facts : {none, spends, creates, ecdsa_alone, ecdsa_alone_to_pq}) {
-        BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, facts, active));
+    for (const PQFacts& facts : {none, spends, creates, ecdsa_large, ecdsa_large_to_pq}) {
+        BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, facts, active, nullptr));
     }
-    BOOST_CHECK(!PQRulesRefuse(CTransaction{unlock}, none, active));
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{unlock}, none, active, nullptr));
 
-    // With ECDSA retired: an input that rests on ECDSA alone, wherever it pays, and an asset
-    // unlock, which nothing but a quorum's BLS signature authorises
-    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, none, retired));
-    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, spends, retired));
-    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, creates, retired));
-    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, ecdsa_alone, retired));
-    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, ecdsa_alone_to_pq, retired));
-    BOOST_CHECK(PQRulesRefuse(CTransaction{unlock}, none, retired));
+    // With the freeze active: an input of more than 100 DASH that rests on ECDSA alone,
+    // wherever it pays, unless the freeze exempts it. An asset unlock stays.
+    const EcdsaFreeze freeze{};
+    const EcdsaFreeze exempt_large{[&](const COutPoint& outpoint) { return outpoint == large; }};
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, none, frozen, &freeze));
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, spends, frozen, &freeze));
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, creates, frozen, &freeze));
+    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, ecdsa_large, frozen, &freeze));
+    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, ecdsa_large_to_pq, frozen, &freeze));
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{unlock}, none, frozen, &freeze));
+    BOOST_CHECK(!PQRulesRefuse(CTransaction{plain}, ecdsa_large, frozen, &exempt_large));
+    BOOST_CHECK(PQRulesRefuse(CTransaction{plain}, two_large, frozen, &exempt_large));
 }
 
 BOOST_AUTO_TEST_CASE(signing_through_providers)
@@ -2056,95 +2094,6 @@ BOOST_AUTO_TEST_CASE(signing_through_providers)
     partial.erase(ctx4.tx.vin[4].prevout);
     BOOST_CHECK(!SignTransaction(ctx4.tx, &provider, partial, SIGHASH_ALL, errors));
     BOOST_CHECK(ctx4.tx.vin[0].scriptSig.empty() && ctx4.tx.vin[0].scriptWitness.IsNull());
-}
-
-BOOST_AUTO_TEST_CASE(which_locks_bind_once_ecdsa_is_retired)
-{
-    // Which locks bind the next block, and which are forgotten, by the state of the retirement at
-    // the tip, the epoch of the lock, the height at which the cycle of its quorum began in the
-    // chain and that of the best ChainLock in the active chain (-1: none). The tripwire proof is
-    // at 20 and the retirement at 30.
-    Consensus::Params params{Params().GetConsensus()};
-    params.nPQRetirementGrace = 10;
-    constexpr uint32_t OLD{instantsend::EPOCH_DEVELOP}, NEW{instantsend::EPOCH_ECDSA_RETIREMENT};
-    // (an epoch another rule gives, opened by an event, before the proof and from it on)
-    constexpr uint32_t EVENT_OLD{instantsend::EventEpoch(instantsend::EVENT_RULE_COLLATERAL, 0, 5)};
-    constexpr uint32_t EVENT{instantsend::EventEpoch(instantsend::EVENT_RULE_COLLATERAL, 1, 5)};
-    struct Row {
-        bool foreseen;
-        bool retired;
-        uint32_t epoch;
-        int cycle;
-        int chainlocked;
-        bool binds;
-        bool forgotten;
-    };
-    // (cycle: of the lock's quorum, -1 if it is not in the chain)
-    for (const Row& row : std::vector<Row>{
-             // No retirement foreseen: every lock binds, none is forgotten
-             {false, false, OLD, -1, -1, true, false},
-             {false, false, OLD, 3, 40, true, false},
-             {false, false, NEW, 3, 40, true, false},
-             // Foreseen, below the retirement: a lock of either epoch binds, of any quorum
-             {true, false, OLD, 3, -1, true, false},
-             {true, false, NEW, 3, -1, true, false},
-             {true, false, OLD, 3, 29, true, false},
-             // With ECDSA retired: only a lock of the retirement epoch of a quorum of a cycle that
-             // began at or after 20
-             {true, true, OLD, 25, -1, false, false},
-             {true, true, NEW, -1, -1, false, false},
-             {true, true, NEW, 19, -1, false, false},
-             {true, true, NEW, 20, -1, true, false},
-             {true, true, NEW, 29, -1, true, false},
-             // and so of an event epoch another rule gives from the proof on (era 1), as far as the
-             // retirement is concerned; one given before it (era 0) binds nothing then
-             {true, false, EVENT, 3, -1, true, false},
-             {true, false, EVENT_OLD, 3, -1, true, false},
-             {true, true, EVENT, 20, -1, true, false},
-             {true, true, EVENT, 19, -1, false, false},
-             {true, true, EVENT, 20, 45, true, false},
-             {true, true, EVENT_OLD, 3, -1, false, false},
-             {true, true, EVENT_OLD, 20, -1, false, false},
-             // Once the best ChainLock is at or above the retirement, every lock of a quorum of the
-             // old era is forgotten: of epoch 0, of an event epoch of era 0, and of any epoch whose
-             // quorum's cycle began before the proof in the chain. Not one whose cycle is not known.
-             {true, true, OLD, 25, 29, false, false},
-             {true, true, OLD, 25, 30, false, true},
-             {true, true, OLD, 3, 45, false, true},
-             {true, true, EVENT_OLD, 25, 30, false, true},
-             {true, true, EVENT_OLD, -1, 30, false, true},
-             {true, true, NEW, 3, 30, false, true},
-             {true, true, NEW, 19, 30, false, true},
-             {true, true, NEW, 19, 29, false, false},
-             {true, true, EVENT, 3, 30, false, true},
-             {true, true, NEW, -1, 30, false, false},
-             {true, true, NEW, 20, 30, true, false},
-             {true, true, EVENT, 20, 30, true, false},
-         }) {
-        pqsig::RetirementState state;
-        state.pq_active = true;
-        if (row.foreseen) {
-            state.retirement_foreseen = true;
-            state.tripwire_height = 20;
-            state.retirement_height = 30;
-        }
-        state.ecdsa_retired = row.retired;
-        const auto at{[](int height) { return height < 0 ? std::nullopt : std::optional{height}; }};
-        BOOST_CHECK_EQUAL(pqsig::LockBinds(state, row.epoch, at(row.cycle), params.nPQRetirementGrace), row.binds);
-        BOOST_CHECK_EQUAL(pqsig::LockForgotten(state, row.epoch, at(row.cycle), at(row.chainlocked)), row.forgotten);
-        if (!row.forgotten) continue;
-        // A forgotten lock binds no block that a chain extending the ChainLock adds: ECDSA is
-        // retired for each, and the cycle of its quorum, if it is known, is below the ChainLock
-        pqsig::RetirementState later{state};
-        later.ecdsa_retired = true;
-        if (row.cycle >= 0) {
-            BOOST_CHECK(!pqsig::LockBinds(later, row.epoch, at(row.cycle), params.nPQRetirementGrace));
-            continue;
-        }
-        for (int cycle{-1}; cycle < 60; ++cycle) {
-            BOOST_CHECK(!pqsig::LockBinds(later, row.epoch, at(cycle), params.nPQRetirementGrace));
-        }
-    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

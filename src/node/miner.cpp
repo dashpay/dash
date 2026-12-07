@@ -20,7 +20,6 @@
 #include <policy/feerate.h>
 #include <policy/policy.h>
 #include <pow.h>
-#include <pqsig/retirement.h>
 #include <primitives/transaction.h>
 #include <util/moneystr.h>
 #include <util/time.h>
@@ -190,9 +189,8 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
     std::vector<CTxOut>& voutMasternodePaymentsRet{pblocktemplate->voutMasternodePayments};
     std::vector<CTxOut>& voutSuperblockPaymentsRet{pblocktemplate->voutSuperblockPayments};
 
-    // Only create superblocks when one is actually triggered, and none once ECDSA is retired.
-    const bool superblocks_suspended{GetPQRetirementState(pindexPrev, m_chainstate.m_chainman).ecdsa_retired};
-    if (const auto& superblock_status{m_chainstate.m_chainman.m_options.superblock_status}; superblock_status && !superblocks_suspended) {
+    // Only create superblocks when one is actually triggered.
+    if (const auto& superblock_status{m_chainstate.m_chainman.m_options.superblock_status}) {
         SuperblockStatus superblock{superblock_status(mn_list, nBlockHeight)};
         if (superblock.state == SuperblockStatus::State::Triggered) {
             LogPrint(BCLog::GOBJECT, "%s -- Triggered superblock creation at height %d\n", __func__, nBlockHeight);
@@ -287,6 +285,10 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
     pblock->nTime = TicksSinceEpoch<std::chrono::seconds>(NodeClock::now());
     m_lock_time_cutoff = pindexPrev->GetMedianTimePast();
+    // Which inputs the ECDSA freeze exempts depends on the block it is in
+    m_ecdsa_frozen = [freeze = EcdsaFreezeAfter(pindexPrev, m_chainstate.m_chainman, m_chainstate.m_special_tx)](const CTxMemPoolEntry& entry) {
+        return freeze.has_value() && entry.GetPQFacts().FrozenUnless(freeze->exempt);
+    };
 
     // The masternode list as built by the transactions selected so far. Provider transactions are
     // applied to it as they are selected, so the ones that do not fit the list are left out.
@@ -501,9 +503,9 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
     }
 
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(m_chainstate.m_chain.Tip(), m_chainstate.m_chainman)};
-    // Where InstantSend locks have epochs, a lock may come to bind after a transaction that
-    // conflicts with it entered the mempool: such a transaction is left out, as ConnectBlock
-    // would refuse it (instantsend/epochs.h)
+    // Where a lock rule applies, a lock may bind a transaction's input only from some block on:
+    // a transaction that conflicts with a lock that binds the next block is left out, as
+    // ConnectBlock would refuse it (instantsend/lockrules.h)
     const auto* const locks{m_chainstate.m_isman};
     const auto disregard_lock{locks != nullptr ? locks->Rules().BindsNothingAfter(m_chainstate.m_chain.Tip()) : nullptr};
     for (CTxMemPool::txiter it : package) {
@@ -514,6 +516,9 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
             return false;
         }
         if (disregard_lock && locks->ConflictingISLockIfAny(it->GetTx(), disregard_lock)) {
+            return false;
+        }
+        if (m_ecdsa_frozen(*it)) {
             return false;
         }
 
@@ -672,46 +677,6 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
     indexed_modified_transaction_set mapModifiedTx;
     // Keep track of entries that failed inclusion, to avoid duplicate work
     std::set<uint256> failedTx;
-
-    // From the block after which a retirement of ECDSA is foreseen until the retirement, a
-    // transaction with an InstantSend lock that the retirement will remove goes ahead of the
-    // order of fees. Its lock was relied on, and once ECDSA is retired it can no longer be in a
-    // block: with a miner that does this, paying to keep it out of blocks buys nothing. Only
-    // packages of ordinary transactions; one with a special transaction waits for its turn, and
-    // one that this miner has set below zero with prioritisetransaction stays where it was put.
-    if (const pqsig::RetirementState pq_state{GetPQRetirementState(pindexPrev, m_chainstate.m_chainman)};
-        pq_state.retirement_foreseen && !pq_state.ecdsa_retired && m_chainstate.m_isman != nullptr &&
-        m_chainstate.m_isman->IsInstantSendEnabled()) {
-        std::vector<CTxMemPool::txiter> locked;
-        for (auto it = mempool.mapTx.begin(); it != mempool.mapTx.end(); ++it) {
-            const uint256& txid{it->GetTx().GetHash()};
-            if (mempool.LeavesAtEcdsaRetirement(txid) && m_chainstate.m_isman->IsLocked(txid)) locked.push_back(it);
-        }
-        std::sort(locked.begin(), locked.end(), CompareTxIterByAncestorCount());
-        for (const CTxMemPool::txiter& it : locked) {
-            if (inBlock.count(it->GetTx().GetHash())) continue;
-            auto package{mempool.AssumeCalculateMemPoolAncestors(__func__, *it, CTxMemPool::Limits::NoLimits(), /*fSearchForParents=*/false)};
-            onlyUnconfirmed(package);
-            package.insert(it);
-            uint64_t size{0};
-            unsigned int sigops{0};
-            bool eligible{true};
-            for (const auto& entry : package) {
-                size += entry->GetTxSize();
-                sigops += entry->GetSigOpCount();
-                eligible = eligible && !entry->GetTx().IsSpecialTxVersion() && entry->GetModifiedFee() >= 0;
-            }
-            if (!eligible || !TestPackage(size, sigops) || !TestPackageTransactions(package)) continue;
-            std::vector<CTxMemPool::txiter> sorted;
-            SortForBlock(package, sorted);
-            for (const auto& entry : sorted) {
-                AddToBlock(entry);
-                mapModifiedTx.erase(entry);
-            }
-            ++nPackagesSelected;
-            nDescendantsUpdated += UpdatePackagesForAdded(mempool, package, mapModifiedTx);
-        }
-    }
 
     CTxMemPool::indexed_transaction_set::index<ancestor_score>::type::iterator mi = mempool.mapTx.get<ancestor_score>().begin();
     CTxMemPool::txiter iter;

@@ -10,6 +10,7 @@
 #include <primitives/block.h>
 #include <txmempool.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdint.h>
@@ -167,6 +168,8 @@ private:
     // Chain context for the block
     int nHeight;
     int64_t m_lock_time_cutoff;
+    //! Whether the ECDSA freeze makes a mempool transaction invalid in this block
+    std::function<bool(const CTxMemPoolEntry&)> m_ecdsa_frozen;
 
     Chainstate& m_chainstate;
     CEvoDB& m_evoDb;

@@ -3,7 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <governance/object.h>
-#include <pqsig/retirement.h>
+#include <pqsig/rules.h>
 #include <script/solver.h>
 #include <util/strencodings.h>
 

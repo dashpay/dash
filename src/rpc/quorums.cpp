@@ -1347,7 +1347,7 @@ static RPCHelpMan verifyislock()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Block height out of range");
     }
 
-    // A signature of 64 bytes is one of a quorum on BLS24-509, which a lock of version 2 carries
+    // A signature of 64 bytes is one of a quorum on BLS24-509, which a lock of version 3 carries
     const std::string sig_hex{request.params[2].get_str()};
     const bool is_bls24{sig_hex.size() == 2 * CBLSSignature::SizeFor(BLSScheme::Bls24)};
     const auto llmqType{Params().GetConsensus().InstantSendType(is_bls24)};

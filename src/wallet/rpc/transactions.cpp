@@ -107,7 +107,7 @@ static UniValue ListReceived(const CWallet& wallet, const UniValue& params, cons
         int nDepth = wallet.GetTxDepthInMainChain(wtx);
         if ((nDepth < nMinDepth) && !(fAddLocked && wallet.IsTxFinalByInstantSend(wtx)))
             continue;
-        if (wallet.IsLostToEcdsaRetirement(wtx)) continue;
+        if (wallet.IsLostToEcdsaFreeze(wtx)) continue;
 
         // Coinbase with less than 1 confirmation is no longer in the main chain
         if ((wtx.IsCoinBase() && (nDepth < 1))
@@ -448,7 +448,7 @@ static std::vector<RPCResult> TransactionDescriptionString()
            {RPCResult::Type::STR, "DS", /*optional=*/true, "Set to \"1\" if the transaction is a CoinJoin send."},
            {RPCResult::Type::STR, "comment", /*optional=*/true, "If a comment is associated with the transaction."},
            {RPCResult::Type::STR, "to", /*optional=*/true, "If a comment to is associated with the transaction."},
-           {RPCResult::Type::STR, "abandoned_for", /*optional=*/true, "Why the wallet put the transaction aside by itself: \"ecdsa-retirement\" if no block can hold it since ECDSA was retired. Such a transaction is sent again if a reorganisation undoes the retirement."},
+           {RPCResult::Type::STR, "abandoned_for", /*optional=*/true, "Why the wallet put the transaction aside by itself: \"ecdsa-freeze\" if no block can hold it since the ECDSA freeze applied. Such a transaction is sent again if a reorganisation undoes the freeze."},
            {RPCResult::Type::STR, "was_abandoned_for", /*optional=*/true, "On a transaction that was put aside for the reason named and that the wallet has taken up again, until it is in a block."},
            {RPCResult::Type::ARR, "parent_descs", /*optional=*/true, "Only if 'category' is 'received'. List of parent descriptors for the output script of this coin.", {
                {RPCResult::Type::STR, "desc", "The descriptor string."},

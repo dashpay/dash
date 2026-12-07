@@ -33,6 +33,10 @@ const struct VBDeploymentInfo VersionBitsDeploymentInfo[Consensus::MAX_VERSION_B
         /*.name =*/"pqai2",
         /*.gbt_force =*/true,
     },
+    {
+        /*.name =*/"ecdsa_freeze",
+        /*.gbt_force =*/true,
+    },
 };
 
 std::string DeploymentName(Consensus::BuriedDeployment dep)

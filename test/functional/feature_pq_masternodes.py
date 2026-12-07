@@ -2,38 +2,37 @@
 # Copyright (c) 2026 The Dash Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Masternodes and the treasury around the retirement of ECDSA.
+"""Masternodes and the treasury around the ECDSA freeze.
 
 With post-quantum outputs active a proposal may name a post-quantum address,
-and a superblock pays it.
+and a superblock pays it; so may one whose collateral's change is at a
+post-quantum address.
 
-A retirement takes ECDSA as broken, and the BLS keys of masternodes and
-quorums are no better. From then on nothing that only such a key authorises
-moves value or changes the registered set: no superblock is paid, a quorum
-commitment no longer counts against a masternode, and an asset unlock and a
-masternode signal for a hard fork are refused. So that owners can move their
-payouts before that, masternodes may be paid at post-quantum addresses from
-the block that holds a tripwire proof, whatever height was set for it.
-feature_pq_provider_txs.py covers the provider transactions.
+The freeze makes large coins that rest on ECDSA alone unspendable and
+refuses provider transactions that an ECDSA or BLS key alone authorises. It
+leaves the rest of what masternodes and quorums do as it was: a quorum
+commitment counts against a masternode, an asset unlock and a masternode
+signal for a hard fork are judged by their quorum signatures, and superblocks are paid as before (by code the freeze does not
+touch). So that owners can move their payouts in time, masternodes may
+be paid at post-quantum addresses from the block at which the freeze is
+locked in, whatever height was set for it. feature_pq_provider_txs.py covers
+the provider transactions.
 """
 
 import json
 
-from test_framework.blocktools import create_block, create_coinbase
+from test_framework.blocktools import TIME_GENESIS_BLOCK, create_block, create_coinbase
 from test_framework.governance import have_trigger_for_height, prepare_object
 from test_framework.masternodes import check_punished
-from test_framework.key import ECKey
-from test_framework.messages import CAssetUnlockTx, CBlock, CMnEhf, COIN, COutPoint, CTransaction, CTxIn, CTxOut, from_hex, tx_from_hex, uint256_to_string
-from test_framework.script import CScript, LegacySignatureHash, SIGHASH_ALL
-from test_framework.script_util import key_to_p2pkh_script
+from test_framework.messages import CAssetUnlockTx, CMnEhf, COIN, CTransaction, CTxOut, tx_from_hex, uint256_to_string
+from test_framework.script import CScript
 from test_framework.test_framework import DashTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, satoshi_round
 
 WINDOW = 10
-GRACE = 12
 SB_CYCLE = 20
-RETIRED = "bad-assetunlocktx-retired"
-MNHF_RETIRED = "bad-mnhf-retired"
+# The freeze starts once the clock is moved past its start time
+FREEZE_START = TIME_GENESIS_BLOCK + 1_000_000
 
 
 class PQMasternodesTest(DashTestFramework):
@@ -41,14 +40,11 @@ class PQMasternodesTest(DashTestFramework):
         self.add_wallet_options(parser)
 
     def set_test_params(self):
-        self.tripwire_key = ECKey()
-        self.tripwire_key.generate()
         args = [
             "-testactivationheight=dip0024@9999",
             "-budgetparams=10:10:10",
             f"-vbparams=pqai2:0:9999999999:0:{WINDOW}:8:8:5:0",
-            f"-pqretirementgrace={GRACE}",
-            f"-pqtesttripwirekey={self.tripwire_key.get_pubkey().get_bytes().hex()}",
+            f"-vbparams=ecdsa_freeze:{FREEZE_START}:9999999999:0:{WINDOW}:8:8:5:0",
         ]
         self.set_dash_test_params(6, 5, [args] * 6)
         self.set_dash_llmq_test_params(5, 3)
@@ -85,27 +81,6 @@ class PQMasternodesTest(DashTestFramework):
         block.hashMerkleRoot = block.calc_merkle_root()
         block.solve()
         return block
-
-    def trip_the_wire(self):
-        """A bounty at the tripwire key, and its spend in a block: the proof that starts the retirement"""
-        node = self.nodes[0]
-        script = key_to_p2pkh_script(self.tripwire_key.get_pubkey().get_bytes())
-        funding = CTransaction()
-        funding.nVersion = 2
-        funding.vout = [CTxOut(5 * COIN, script)]
-        funded = node.signrawtransactionwithwallet(node.fundrawtransaction(funding.serialize().hex())["hex"])["hex"]
-        bounty = node.sendrawtransaction(funded)
-        vout = next(o["n"] for o in node.decoderawtransaction(funded)["vout"] if o["scriptPubKey"]["hex"] == script.hex())
-        self.mine()
-        claim = CTransaction()
-        claim.nVersion = 2
-        claim.vin = [CTxIn(COutPoint(int(bounty, 16), vout))]
-        claim.vout = [CTxOut(5 * COIN - 10000, script)]
-        sighash, err = LegacySignatureHash(script, claim, 0, SIGHASH_ALL)
-        assert err is None
-        claim.vin[0].scriptSig = CScript([self.tripwire_key.sign_ecdsa(sighash) + bytes([SIGHASH_ALL]), self.tripwire_key.get_pubkey().get_bytes()])
-        node.sendrawtransaction(claim.serialize().hex())
-        self.mine()
 
     def mine(self, count=1):
         for _ in range(count):
@@ -155,6 +130,26 @@ class PQMasternodesTest(DashTestFramework):
         tx.vExtraPayload = CMnEhf(version=1, versionBit=9, quorumHash=int(node.getbestblockhash(), 16), quorumSig=b"\x00" * 96).serialize()
         return node.testmempoolaccept([tx.serialize().hex()])[0]["reject-reason"]
 
+    def propose(self, name, amount, payee):
+        node = self.nodes[0]
+        proposal_time = self.mocktime
+        prepared = prepare_object(node, 1, uint256_to_string(0), proposal_time, 1, name, amount, payee)
+        self.mine(6)
+        proposal = node.gobject("submit", "0", 1, proposal_time, prepared["hex"], prepared["collateralHash"])
+        node.gobject("vote-many", proposal, "funding", "yes")
+        self.wait_until(lambda: all(n.gobject("list").get(proposal, {}).get("YesCount") == self.mn_count for n in self.nodes))
+        return prepared["collateralHash"]
+
+    def superblock_pays(self, payee):
+        """Mine the next superblock, and the value it pays to `payee`"""
+        node = self.nodes[0]
+        superblock = self.mine_to_before_superblock()
+        self.mine()
+        assert_equal(node.getblockcount(), superblock)
+        script = node.getaddressinfo(payee)["scriptPubKey"]
+        coinbase = node.getblock(node.getbestblockhash(), 2)["tx"][0]
+        return sum(o["value"] for o in coinbase["vout"] if o["scriptPubKey"]["hex"] == script)
+
     def clone_contributions(self, cloners):
         """A DKG in which the given masternodes misbehave and are left out of the quorum."""
         others = [mn for mn in self.mninfo if mn not in cloners]
@@ -174,12 +169,12 @@ class PQMasternodesTest(DashTestFramework):
         self.wait_for_sporks_same()
         info = node.getpqinfo()
         assert_equal(info["active"], True)
-        assert_equal(info["ecdsa_retired"], False)
+        assert_equal(info["ecdsa_freeze"]["locked_in"], False)
+        assert self.mocktime < FREEZE_START
 
         # Before there is a proposal to pay: a DKG is mined several blocks at a time, with no
-        # pause for a trigger to reach every node (see mine()). The DKG after the retirement is
-        # mined the same way, where no block pays a superblock whatever trigger a node has.
-        self.log.info("Before the retirement a masternode that misbehaves in a DKG is punished")
+        # pause for a trigger to reach every node (see mine()).
+        self.log.info("Before the freeze a masternode that misbehaves in a DKG is punished")
         early_cloners = self.mninfo[:2]
         self.clone_contributions(early_cloners)
         for mn in early_cloners:
@@ -189,15 +184,10 @@ class PQMasternodesTest(DashTestFramework):
         payee = node.pqgetnewaddress()
         payee_script = bytes.fromhex(node.getaddressinfo(payee)["scriptPubKey"])
         amount = satoshi_round("1.1")
-        proposal_time = self.mocktime
         # The hash of a proposal covers the text of its address: the address has one spelling there
         assert_raises_rpc_error(-8, "post-quantum payment_address must be in lower case", prepare_object,
-                                node, 1, uint256_to_string(0), proposal_time, 1, "Proposal_PQ", amount, payee.upper())
-        prepared = prepare_object(node, 1, uint256_to_string(0), proposal_time, 1, "Proposal_PQ", amount, payee)
-        self.mine(6)
-        proposal = node.gobject("submit", "0", 1, proposal_time, prepared["hex"], prepared["collateralHash"])
-        node.gobject("vote-many", proposal, "funding", "yes")
-        self.wait_until(lambda: all(n.gobject("list").get(proposal, {}).get("YesCount") == self.mn_count for n in self.nodes))
+                                node, 1, uint256_to_string(0), self.mocktime, 1, "Proposal_PQ", amount, payee.upper())
+        self.propose("Proposal_PQ", amount, payee)
 
         self.log.info("The superblock pays the post-quantum address")
         superblock = self.mine_to_before_superblock()
@@ -225,14 +215,12 @@ class PQMasternodesTest(DashTestFramework):
         assert_equal(paid[0]["scriptPubKey"]["address"], payee)
 
         self.log.info("An asset unlock is judged by its quorum signature")
-        before = self.asset_unlock_reject_reason()
-        self.log.info(f"  refused for: {before}")
-        assert before != RETIRED
+        unlock_refused_for = self.asset_unlock_reject_reason()
+        self.log.info(f"  refused for: {unlock_refused_for}")
 
         self.log.info("So is a masternode signal for a hard fork")
-        before = self.mnhf_reject_reason()
-        self.log.info(f"  refused for: {before}")
-        assert before != MNHF_RETIRED
+        mnhf_refused_for = self.mnhf_reject_reason()
+        self.log.info(f"  refused for: {mnhf_refused_for}")
 
         self.log.info("No height was set from which masternodes may be paid at post-quantum addresses")
         mover = self.mninfo[4]
@@ -243,11 +231,12 @@ class PQMasternodesTest(DashTestFramework):
         assert_equal(node.getpqinfo()["masternode_payouts"], False)
         assert_raises_rpc_error(-1, "bad-protx-payee", node.protx, "update_registrar", mover.proTxHash, "", "", pq_payout, fee_source)
 
-        self.log.info("Once a tripwire proof is in a block they may, so that owners can move in time")
-        self.trip_the_wire()
+        self.log.info("Once the freeze is locked in they may, so that owners can move in time")
+        self.bump_mocktime(FREEZE_START - self.mocktime, update_schedulers=False)
+        while not node.getpqinfo()["ecdsa_freeze"]["locked_in"]:
+            self.mine()
         info = node.getpqinfo()
-        assert_equal(info["tripwire_height"], node.getblockcount())
-        assert_equal(info["ecdsa_retired"], False)
+        assert_equal(info["ecdsa_freeze"]["active"], False)
         assert_equal(info["masternode_payouts"], True)
         node.protx("update_registrar", mover.proTxHash, "", "", pq_payout, fee_source)
         self.mine()
@@ -291,44 +280,30 @@ class PQMasternodesTest(DashTestFramework):
         for n in self.nodes:
             assert_equal(n.getpqinfo(), node.getpqinfo())
 
-        self.log.info("The retirement of ECDSA comes a grace period later")
-        while not node.getpqinfo()["ecdsa_retired"]:
+        self.log.info("The freeze comes a window later")
+        while not node.getpqinfo()["ecdsa_freeze"]["active"]:
             self.mine()
         for n in self.nodes:
-            assert_equal(n.getpqinfo()["ecdsa_retired"], True)
+            assert_equal(n.getpqinfo()["ecdsa_freeze"]["active"], True)
 
-        self.log.info("An asset unlock is refused whatever signs it, and so is a signal for a hard fork")
-        assert_equal(self.asset_unlock_reject_reason(), RETIRED)
-        assert_equal(self.mnhf_reject_reason(), MNHF_RETIRED)
+        self.log.info("An asset unlock and a signal for a hard fork are judged as before")
+        assert_equal(self.asset_unlock_reject_reason(), unlock_refused_for)
+        assert_equal(self.mnhf_reject_reason(), mnhf_refused_for)
 
-        self.log.info("A quorum commitment no longer counts against a masternode")
+        self.log.info("A masternode that misbehaves in a DKG is punished as before")
         late_cloners = self.mninfo[2:4]
-        penalties = {mn.proTxHash: node.protx("info", mn.proTxHash)["state"]["PoSePenalty"] for mn in self.mninfo}
-        for mn in late_cloners:
-            assert_equal(penalties[mn.proTxHash], 0)
         self.clone_contributions(late_cloners)
-        for mn in self.mninfo:
-            assert node.protx("info", mn.proTxHash)["state"]["PoSePenalty"] <= penalties[mn.proTxHash]
-            assert_equal(node.protx("info", mn.proTxHash)["state"]["PoSeBanHeight"], -1)
+        for mn in late_cloners:
+            assert check_punished(node, mn)
 
-        self.log.info("No superblock is paid, though the masternodes still vote one in")
-        superblock = self.mine_to_before_superblock()
-        assert_equal(node.getblocktemplate()["superblock"], [])
-        # A block that pays the proposal anyway creates more than the block reward
-        miner_address = node.getnewaddress()
-        block = from_hex(CBlock(), self.generateblock(node, output=miner_address, transactions=[], submit=False)["hex"])
-        block.vtx[0].vout.append(CTxOut(int(amount * COIN), payee_script))
-        block.vtx[0].rehash()
-        block.hashMerkleRoot = block.calc_merkle_root()
-        block.solve()
-        assert_equal(node.submitblock(block.serialize().hex()), "bad-cb-amount")
-        self.mine()
-        assert_equal(node.getblockcount(), superblock)
-        coinbase = node.getblock(node.getbestblockhash(), 2)["tx"][0]
-        assert not any(o["scriptPubKey"]["hex"] == payee_script.hex() for o in coinbase["vout"])
+        self.log.info("A proposal is made and paid as before, its collateral's change at a post-quantum address")
+        late_payee = node.pqgetnewaddress()
+        collateral = node.getrawtransaction(self.propose("Proposal_after_freeze", amount, late_payee), True)
+        assert any(o["scriptPubKey"]["type"] == "pqmerkleroot" for o in collateral["vout"]), collateral["vout"]
+        assert_equal(self.superblock_pays(late_payee), amount)
+
         for n in self.nodes:
             assert_equal(n.getbestblockhash(), node.getbestblockhash())
-
 
 if __name__ == '__main__':
     PQMasternodesTest().main()

@@ -8,19 +8,13 @@
 #include <llmq/params.h>
 #include <kernel/cs_main.h>
 #include <net_processing.h>
-#include <primitives/transaction.h>
-#include <saltedhasher.h>
 #include <sync.h>
 #include <util/threadinterrupt.h>
 #include <validationinterface.h>
 
-#include <functional>
-#include <map>
-#include <atomic>
 #include <memory>
 #include <optional>
 #include <thread>
-#include <unordered_map>
 #include <vector>
 
 class CBlockIndex;
@@ -126,14 +120,8 @@ private:
         EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
 
     //! Returns false if the caller must not go on with the lock: it was
-    //! discarded, or the node is shutting down. held_beside: the lock is held beside another it
-    //! conflicts with, whose transaction may be in a block, locked.
-    [[nodiscard]] bool ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock, bool held_beside = false);
-    /** The transactions of other locks that spend what the lock names, by the blocks above the best ChainLock that hold them */
-    std::unordered_map<const CBlockIndex*, Uint256HashMap<CTransactionRef>> MinedConflictsAboveChainLock(
-        const instantsend::InstantSendLock& islock) const;
-    /** The transaction of a lock that was stored without it arrived in the mempool */
-    void TakeHeldLock(const CTransactionRef& tx, const uint256& hash, const instantsend::InstantSendLockPtr& islock);
+    //! discarded, or the node is shutting down.
+    [[nodiscard]] bool ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock);
 
     void TruncateRecoveredSigsForInputs(const instantsend::InstantSendLock& islock);
 
@@ -141,9 +129,9 @@ private:
     void ClearConflicting(const Uint256HashMap<CTransactionRef>& to_delete);
 
     /** The rules' views anew, at the tip and the best ChainLock in the active chain */
-    void RefreshEpochViews() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
-    /** Forgotten locks go; if a masternode may now sign what it could not, it tries every transaction that counts as unlocked again */
-    void AfterEpochViews();
+    void RefreshLockViews() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Forgotten locks go; if any did, a masternode tries every transaction that counts as unlocked again */
+    void AfterLockViews();
 
     llmq::CInstantSendManager& m_is_manager;
     instantsend::InstantSendSigner* m_signer; // non-null only for masternode
@@ -159,8 +147,6 @@ private:
     //! The tip whose coinbase ChainLock was last tried as the floor's seed: a seed is tried once per tip while there
     //! is no floor (before v20, or at a snapshot base whose block is not on disk, there is none to read)
     const CBlockIndex* m_cl_seed_tried GUARDED_BY(m_cl_floor_mutex){nullptr};
-
-    std::atomic<bool> m_retry_signing{false};
 
     std::thread workThread;
     CThreadInterrupt workInterrupt;

@@ -547,8 +547,6 @@ public:
     static CDeterministicMNCPtr SelectMemberForRecovery(const CQuorum& quorum, const uint256& id, int attempt);
     static std::vector<CDeterministicMNCPtr> GetRecoveryMemberOrder(const CQuorum& quorum, const uint256& id);
 
-    /** Whether this masternode is a valid member of the quorum: it signs nothing for any other */
-    bool IsValidMember(const CQuorum& quorum) const;
     bool AsyncSignIfMember(Consensus::LLMQType llmqType, const uint256& id,
                            const uint256& msgHash, const uint256& quorumHash = uint256(), bool allowReSign = false,
                            bool allowDiffMsgHashSigning = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingSigns, !cs);

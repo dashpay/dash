@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 TABLE = "src/test/pq_script_tests.cpp"
-REVISION = "src/pqsig/retirement.h"
+REVISION = "src/pqsig/rules.h"
 
 
 def rows(text):

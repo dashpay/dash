@@ -17,12 +17,12 @@ bool CollateralInfo::BurnsAtLeast(const uint256& hash, CAmount amount) const
                        [&](const auto& burn) { return burn.first == hash && burn.second >= amount; });
 }
 
-CollateralInfo GetCollateralInfo(const CTransaction& tx, const uint256& block_hash)
+CollateralInfo GetCollateralInfo(const CTransaction& tx, const uint256& block_hash, bool pq_outputs)
 {
     CollateralInfo info{block_hash, /*outputs_standard=*/true, /*burns=*/{}};
     for (const auto& output : tx.vout) {
         const CScript& script{output.scriptPubKey};
-        if (!script.IsPayToPublicKeyHash() && !script.IsUnspendable()) {
+        if (!script.IsPayToPublicKeyHash() && !script.IsUnspendable() && !(pq_outputs && script.IsPayToMerkleRoot())) {
             info.outputs_standard = false;
         }
         // Exactly the script `CScript() << OP_RETURN << ToByteVector(hash)` produces

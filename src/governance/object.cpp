@@ -15,7 +15,7 @@
 #include <key_io.h>
 #include <logging.h>
 #include <node/interface_ui.h>
-#include <pqsig/retirement.h>
+#include <pqsig/rules.h>
 #include <tinyformat.h>
 #include <util/moneystr.h>
 #include <util/std23.h>
