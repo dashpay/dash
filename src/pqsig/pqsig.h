@@ -27,7 +27,6 @@ inline constexpr uint8_t KEY_TYPE_SHRINCS{0x01};
 inline constexpr uint8_t KEY_TYPE_ECDSA_EVEN{0x02};
 inline constexpr uint8_t KEY_TYPE_ECDSA_ODD{0x03};
 inline constexpr uint8_t KEY_TYPE_SLHDSA_SHA2_128S{0x10};
-//! 0x22 is left for ML-DSA-87
 inline constexpr uint8_t KEY_TYPE_MLDSA44{0x20};
 inline constexpr uint8_t KEY_TYPE_MLDSA65{0x21};
 
