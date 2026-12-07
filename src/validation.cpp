@@ -6716,7 +6716,6 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
 
         auto mempool{m_active_chainstate->GetMempool()};
         if (mempool && mempool->size() > 0) {
-            LogPrintf("[snapshot] can't activate a snapshot when mempool not empty\n");
             return util::Error{Untranslated("Can't activate a snapshot when mempool not empty")};
         }
         if (const auto refusal{SnapshotActivationRefusal(snapshot_start_block)}) {
@@ -6794,7 +6793,6 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
 
     std::exception_ptr load_exception;
     auto cleanup_bad_snapshot = [&](bilingual_str reason) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-        LogPrintf("[snapshot] activation failed - %s\n", reason.original);
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
         // Deployment states may have been derived from the rejected section.
         m_versionbitscache.Clear();
