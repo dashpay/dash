@@ -13,9 +13,12 @@
 #include <map>
 #include <vector>
 
+//! The size of the weights of a batch of signatures
+constexpr size_t BLS_BATCH_WEIGHT_BYTES{16};
+
 //! A secret random nonzero scalar of numBytes bytes (at most 16, so well below the group order). Weighting each
 //! signature and its public key by one makes errors in several signatures unable to cancel out in an aggregate.
-inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng, size_t numBytes = 16)
+inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng, size_t numBytes = BLS_BATCH_WEIGHT_BYTES)
 {
     assert(numBytes > 0 && numBytes <= 16);
     std::array<uint8_t, BLS_CURVE_SECKEY_SIZE> bytes{};
@@ -39,8 +42,8 @@ inline bool VerifyWeightedBatchInsecure(Span<const CBLSSignature> sigs, Span<con
     for (size_t i = 0; i < sigs.size(); i++) {
         const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
         CBLSSignature weightedSig{sigs[i]};
-        weightedSig.MulInsecure(weight);
-        weightedPubKeys.emplace_back(pubKeys[i]).MulInsecure(weight);
+        weightedSig.MulInsecure(weight, BLS_BATCH_WEIGHT_BYTES * 8);
+        weightedPubKeys.emplace_back(pubKeys[i]).MulInsecure(weight, BLS_BATCH_WEIGHT_BYTES * 8);
         if (i == 0) {
             aggSig = weightedSig;
         } else {
@@ -96,8 +99,8 @@ public:
         auto [it, inserted] = messages.emplace(msgId, Message{msgId, msgHash, sig, pubKey, sig, pubKey});
         if (inserted) {
             const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
-            it->second.weightedSig.MulInsecure(weight);
-            it->second.weightedPubKey.MulInsecure(weight);
+            it->second.weightedSig.MulInsecure(weight, BLS_BATCH_WEIGHT_BYTES * 8);
+            it->second.weightedPubKey.MulInsecure(weight, BLS_BATCH_WEIGHT_BYTES * 8);
         }
         messagesBySource[sourceId].emplace_back(it);
 
