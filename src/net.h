@@ -875,9 +875,6 @@ public:
     std::atomic<bool> m_mnauth_unscored{false};
     // The peer authenticated as a masternode with its operator's lattice key as well
     std::atomic<bool> m_mnauth_pq_verified{false};
-    // Unix time at which a peer that authenticated with the BLS key alone, for a masternode
-    // whose entry names an operator lattice key, is dropped; 0: not set
-    std::atomic<int64_t> m_mnauth_bls_only_deadline{0};
     // If 'true', we identified it as an intra-quorum relay connection
     std::atomic<bool> m_masternode_iqr_connection{false};
     // Whether the peer asked for transaction relay in its VERSION message (fRelay)

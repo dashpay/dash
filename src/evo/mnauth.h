@@ -86,11 +86,11 @@ public:
 
     /** A verified masternode peer that authenticated with its BLS key alone, while the entry of
      *  its masternode names an operator lattice key (it authenticated before the key was mined,
-     *  or in the blocks after it in which the BLS key is still enough), is dropped at a time
-     *  chosen at random within those blocks' worth of seconds, so that the connections of a
-     *  network whose masternodes register their keys together do not all close at once. The
-     *  masternode connects anew and authenticates with both keys; whoever had its identity by
-     *  the BLS key alone does not get it back once the key is asked for. Called periodically. */
+     *  or in the blocks after it in which the BLS key is still enough), is dropped from the
+     *  height at which the key is required (pqmn::MnAuthRequiredHeight), and not before: until
+     *  then its quorums keep their connections, however many masternodes registered their keys
+     *  together. The masternode connects anew and authenticates with both keys; whoever had its
+     *  identity by the BLS key alone does not get it back. Called periodically. */
     static void DropBlsOnlyPeers(CConnman& connman, const CDeterministicMNList& tip_mn_list);
 };
 

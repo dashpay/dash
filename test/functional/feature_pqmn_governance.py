@@ -165,7 +165,7 @@ class PqmnGovernanceTest(NoClockJumpInFlight, DashTestFramework):
         self.log.info("Triggers and their votes: signed with both operator keys; a masternode without its lattice key is not heard")
         self.restart_masternode(third)
         self.connect_nodes(third.nodeIdx, 0)
-        # its operator's key was replaced, so the grace runs and its peers drop it at a random time: it is not synced
+        # its operator's key was replaced: its peers drop it once the key is required, which the steps below may reach, so it is not synced
         heard = [n for i, n in enumerate(self.nodes) if i != third.nodeIdx]
         self.sync_blocks(heard)
         superblock_height = (node.getblockcount() // SB_CYCLE + 1) * SB_CYCLE

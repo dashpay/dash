@@ -10,9 +10,9 @@ BLS key makes one):
   authenticates, so that a node is never one block or one restart away from its peers;
 - from then on a mnauth without the lattice signature authenticates nobody, is read once on a
   connection, and a second one is punished;
-- a peer that has a masternode's identity by the BLS key alone loses it: to the masternode when
-  that connects with both keys, and otherwise at a random time within those blocks' worth of
-  seconds;
+- a peer that has a masternode's identity by the BLS key alone loses it to the masternode when
+  that connects with both keys, and otherwise keeps it through those blocks however far the clock
+  moves, and loses it at the block from which the lattice key is required;
 - a node whose masternode is registered with a key it does not hold says so."""
 
 import time
@@ -21,12 +21,12 @@ from test_framework.messages import NODE_BLOOM, NODE_HEADERS_COMPRESSED, NODE_NE
 from test_framework.p2p import MESSAGEMAP, P2PInterface, p2p_lock
 from test_framework.pqmn import pqai_args, PqKey, ROLE_OPERATOR, NoClockJumpInFlight, mnauth_required_height
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import assert_equal, force_finish_mnsync, p2p_port
+from test_framework.util import assert_equal, force_finish_mnsync
 
 PQMN_HEIGHT = 140
 GRACE_BLOCKS = 48  # regtest's mnauth grace
-# DropBlsOnlyPeers closes such a connection at a random time within this, from when it first looks
-DROP_WINDOW_SECONDS = GRACE_BLOCKS * 150 // 2
+# Those blocks' worth of seconds, and more: a BLS-only connection of the grace stays as long
+GRACE_SECONDS = GRACE_BLOCKS * 150
 SERVICES = NODE_NETWORK | NODE_BLOOM | NODE_HEADERS_COMPRESSED
 ARGS = ["-budgetparams=10:10:10", pqai_args(PQMN_HEIGHT), "-debug=net"]
 NO_LATTICE_SIGNATURE = "mnauth without the lattice signature"
@@ -95,24 +95,7 @@ class PqmnMnauthTest(NoClockJumpInFlight, DashTestFramework):
     def mine(self, count=1, sync=True):
         for _ in range(count):
             self.bump_mocktime(1)
-            self.generate(self.nodes[0], 1, sync_fun=self.sync_reconnecting if sync else self.no_op)
-
-    def sync_reconnecting(self):
-        """The blocks synced; a node that its peers dropped (the BLS key alone, in the grace) connects again"""
-        def synced():
-            for i, n in enumerate(self.nodes[1:], start=1):
-                if not n.getpeerinfo():
-                    n.addnode(f"127.0.0.1:{p2p_port(0)}", "onetry")
-            return len({n.getbestblockhash() for n in self.nodes}) == 1
-        self.wait_until(synced)
-
-    def verified_again(self, mn):
-        """Whether the controller holds the masternode as verified, connecting it again if it was dropped"""
-        if len(self.verified_as(mn)) == 1:
-            return True
-        if not self.nodes[mn.nodeIdx].getpeerinfo():
-            self.nodes[mn.nodeIdx].addnode(f"127.0.0.1:{p2p_port(0)}", "onetry")
-        return False
+            self.generate(self.nodes[0], 1, sync_fun=self.sync_blocks if sync else self.no_op)
 
     def verified_as(self, mn):
         return [p for p in self.nodes[0].getpeerinfo() if p.get("verified_proregtx_hash") == mn.proTxHash]
@@ -182,8 +165,7 @@ class PqmnMnauthTest(NoClockJumpInFlight, DashTestFramework):
             self.mine()
 
         self.log.info("For some blocks its BLS key alone still authenticates it, also on a new connection")
-        # (in the grace its peers drop it at a random time; it is then connected again and authenticated anew)
-        self.wait_until(lambda: self.verified_again(first))
+        assert_equal(len(self.verified_as(first)), 1)
         with self.nodes[first.nodeIdx].assert_debug_log(["WARNING: operator lattice key MISSING"]):
             self.restart_masternode(first)
         self.connect_nodes(first.nodeIdx, 0)
@@ -200,7 +182,7 @@ class PqmnMnauthTest(NoClockJumpInFlight, DashTestFramework):
 
         self.log.info("From then on a mnauth without the lattice signature authenticates nobody")
         self.mine(required_height - 1 - node.getblockcount())
-        self.wait_until(lambda: self.verified_again(first))
+        assert_equal(len(self.verified_as(first)), 1)
         # With this block every peer drops the masternode's connections, some seconds later. The
         # sync of the framework wants a peer on every node, so the block is waited for here.
         self.mine(sync=False)
@@ -273,34 +255,22 @@ class PqmnMnauthTest(NoClockJumpInFlight, DashTestFramework):
             imposter.wait_for_disconnect()
         assert_equal([(p["id"], p["verified_pq_operator_key"]) for p in self.verified_as(second)], [(holder_id, True)])
 
-        self.log.info("... and is lost at a random time within the grace period if the masternode does not come")
+        self.log.info("... and is kept through the grace period if the masternode does not come, however far the clock moves")
         assert_equal(len(self.verified_as(third)), 1)
         third_required_height = mnauth_required_height(self.register_operator_key(third, fees[2], sync=False), GRACE_BLOCKS)
         self.wait_until(lambda: self.nodes[third.nodeIdx].getbestblockhash() == node.getbestblockhash())
-        assert_equal(len(self.verified_as(third)), 1)
-        with node.assert_debug_log(["that authenticated without the lattice key its entry names"], timeout=60):
-            # the node looks every few seconds: once to choose the time, once more when it has come
-            time.sleep(6)
-            for _ in range(2):  # (the scheduler moves an hour at most at a time)
-                self.bump_mocktime(DROP_WINDOW_SECONDS // 2 + 5)
-            self.wait_until(lambda: self.verified_as(third) == [], timeout=30)
+        held = [p["id"] for p in self.verified_as(third)]
+        assert_equal(len(held), 1)
+        with node.assert_debug_log([], unexpected_msgs=["that authenticated without the lattice key its entry names"]):
+            time.sleep(6)  # (the node looks every few seconds)
+            for _ in range(3):  # (the scheduler moves an hour at most at a time)
+                self.bump_mocktime(GRACE_SECONDS // 3 + 5)
+                time.sleep(6)
+        assert_equal([p["id"] for p in self.verified_as(third)], held)
         assert_equal(len(self.verified_as(first)), 1)
         assert_equal(len(self.verified_as(second)), 1)
 
-        self.log.info("... or, if it came back with the BLS key alone, at the block from which the lattice key is required")
-        # Its node may have connected again by itself in the meantime. If not it is asked to, once
-        # its own end of the closed connection is gone: until then it takes itself for connected.
-        third_node, controller_address = self.nodes[third.nodeIdx], f"127.0.0.1:{p2p_port(0)}"
-
-        def connected_again():
-            if len(self.verified_as(third)) == 1:
-                return True
-            if not any(peer["addr"] == controller_address for peer in third_node.getpeerinfo()):
-                third_node.addnode(controller_address, "onetry")
-            return False
-
-        self.wait_until(connected_again, timeout=60)
-        assert_equal(len(self.verified_as(third)), 1)
+        self.log.info("... and is lost at the block from which the lattice key is required")
         assert "verified_pq_operator_key" not in self.verified_as(third)[0]
         with node.assert_debug_log(["that authenticated without the lattice key its entry names"], timeout=60):
             self.mine(third_required_height - node.getblockcount(), sync=False)

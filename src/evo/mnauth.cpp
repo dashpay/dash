@@ -18,7 +18,6 @@
 #include <logging.h>
 #include <net.h>
 #include <netmessagemaker.h>
-#include <random.h>
 #include <util/time.h>
 
 void CMNAuth::PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman,
@@ -161,8 +160,8 @@ MessageProcessingResult CMNAuth::ProcessMessage(CNode& peer, ServiceFlags node_s
         // blocks after the key is mined its BLS key alone is enough: the owner may have
         // registered the key before the operator's node holds it, and a node may be a block
         // behind (also behind a change of the key: a signature of the key before is then as
-        // good as none). A peer that is let in that way is marked, and is dropped at a random
-        // time before the key is required, or when it is (CMNAuth::DropBlsOnlyPeers).
+        // good as none). A peer that is let in that way is dropped once the key is required
+        // (CMNAuth::DropBlsOnlyPeers).
         const bool required{tip_mn_list.GetHeight() >=
                             pqmn::MnAuthRequiredHeight(pq.operatorKeyHeight,
                                                        Params().GetConsensus().pqmn.mnauthGraceBlocks)};
@@ -294,27 +293,13 @@ void CMNAuth::DropBlsOnlyPeers(CConnman& connman, const CDeterministicMNList& ti
 {
     const Consensus::Params& consensus{Params().GetConsensus()};
     if (!consensus.PqmnCanActivate()) return;
-    const int64_t now{GetTime<std::chrono::seconds>().count()};
-    // Half the time the grace takes at the target spacing: connections are closed one by one
-    // well before the height at which those that are left are closed together
-    // (pqmn::MnAuthRequiredHeight)
-    const int64_t window{consensus.pqmn.mnauthGraceBlocks * consensus.nPowTargetSpacing / 2};
     connman.ForEachNode([&](CNode* pnode) {
         const uint256 pro_tx_hash{pnode->GetVerifiedProRegTxHash()};
         if (pro_tx_hash.IsNull() || pnode->m_mnauth_pq_verified.load() || pnode->fDisconnect) return;
         const auto dmn{tip_mn_list.GetMN(pro_tx_hash)};
-        if (!dmn || !dmn->pdmnState->pq.HasOperatorKey()) {
-            pnode->m_mnauth_bls_only_deadline = 0;
-            return;
-        }
-        const int64_t deadline{pnode->m_mnauth_bls_only_deadline.load()};
-        // From the height at which the key is required no connection has the identity without it
-        const bool required{tip_mn_list.GetHeight() >=
-                            pqmn::MnAuthRequiredHeight(dmn->pdmnState->pq.operatorKeyHeight,
-                                                       consensus.pqmn.mnauthGraceBlocks)};
-        if (deadline == 0 && !required) {
-            pnode->m_mnauth_bls_only_deadline = now + (window > 0 ? GetRand<int64_t>(window) : 0) + 1;
-        } else if (required || now >= deadline) {
+        if (!dmn || !dmn->pdmnState->pq.HasOperatorKey()) return;
+        if (tip_mn_list.GetHeight() >= pqmn::MnAuthRequiredHeight(dmn->pdmnState->pq.operatorKeyHeight,
+                                                                   consensus.pqmn.mnauthGraceBlocks)) {
             LogPrint(BCLog::NET_NETCONN,
                      "CMNAuth::DropBlsOnlyPeers -- Disconnecting MN %s that authenticated without the lattice key its "
                      "entry names, peer=%d\n",

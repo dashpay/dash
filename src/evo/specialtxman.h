@@ -84,7 +84,6 @@ struct SpecialTxRules {
     bool pqmn{false};
     //! A registration must carry the masternode's lattice keys
     bool pqmn_keys_required{false};
-    //! The deadline for lattice keys has passed: a banned masternode is revived only with them
 };
 
 /** The ChainLock a block's coinbase certifies, as far as this node can tell. */
