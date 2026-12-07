@@ -170,8 +170,9 @@ class PqmnInstantSendTest(NoClockJumpInFlight, DashTestFramework):
         assert txid_of(to_address) in lone.getblock(conflicting_block)["tx"]
         assert_equal(node.submitblock(lone.getblock(conflicting_block, 0)), "conflict-tx-lock")
         for n in others:
-            # (the others may have it already, relayed before it was checked, and refused it)
-            assert n.submitblock(lone.getblock(conflicting_block, 0)) in ("conflict-tx-lock", "duplicate-invalid")
+            # (the others may have it already, relayed before it was checked, and refused it; or
+            # receive it relayed while it is submitted here, whose "duplicate" then is the answer)
+            assert n.submitblock(lone.getblock(conflicting_block, 0)) in ("conflict-tx-lock", "duplicate-invalid", "duplicate")
             assert {"hash": conflicting_block, "status": "invalid"}.items() <= next(
                 tip for tip in n.getchaintips() if tip["hash"] == conflicting_block).items()
         self.reconnect_isolated_node(2, 0)
