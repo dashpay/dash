@@ -21,12 +21,14 @@ from test_framework.pqmn import (
     ROLE_VOTING,
     TX_TYPE_PROUPPQ,
     assert_rejected,
+    block_with,
     flip_last_byte,
     fund_fee_addresses,
     hash_to_bytes,
     height_of,
     inputs_hash,
     make_special_tx,
+    owner_update_raw,
     rewrite_payload,
     setup_wallets,
     without_heights,
@@ -183,6 +185,18 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         assert_equal(mn.state(node)["pq"]["operatorKeyId"], owner_set_key.key_id_hex)
         operator_key = owner_set_key
 
+        self.log.info("The owner's key, kept cold, is not the key of the operator, which lives on its server")
+        as_owner = PqKey(node, ROLE_OWNER, operator_key.seed)
+        assert_equal(as_owner.key_id, operator_key.key_id)
+
+        def taking_operator_key(fee=0):
+            locked = wallet.listlockunspent()
+            raw = owner_update_raw(node, wallet, mn, owner_key, [as_owner.entry(node, ANCHOR_PROTX, hash_to_bytes(mn.pro_tx_hash))], fee=fee)
+            wallet.lockunspent(True, [c for c in wallet.listlockunspent() if c not in locked])
+            return raw
+
+        assert_rejected(node, taking_operator_key(fee=100000), "bad-protx-pq-key-reuse")
+
         self.log.info("A revocation is signed with both keys and takes the operator's lattice key with it")
         assert_raises_rpc_error(-8, "its seed is needed to sign", wallet.protx, "revoke", mn.pro_tx_hash, mn.bls["secret"], 1, fees[6])
         self.bury(wallet.protx("revoke", mn.pro_tx_hash, mn.bls["secret"], 1, fees[6], True, operator_key.seed))
@@ -197,7 +211,10 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         self.bury(wallet.protx("update_service", mn.pro_tx_hash, ["127.0.0.1:21012"], mn.bls["secret"], "", fees[8]))
         assert_equal(mn.state(node)["PoSeBanHeight"], -1)
         self.log.info("... and sets its first key with its BLS key, though the masternode has a lattice owner key")
-        self.bury(mn.pq_register_operator(operator_key.seed))
+        by_operator = mn.pq_register_operator(operator_key.seed, fee_address=fees[9])
+        self.log.info("... which an owner transaction behind it in the same block cannot take as its own")
+        assert_equal(node.submitblock(block_with(node, by_operator, taking_operator_key())), "bad-protx-pq-key-reuse")
+        self.bury(node.sendrawtransaction(by_operator))
         assert_equal(mn.state(node)["pq"]["operatorKeyId"], operator_key.key_id_hex)
         self.log.info("... and an operator the owner replaces loses the key it had")
         mn.bls = wallet.bls("generate")

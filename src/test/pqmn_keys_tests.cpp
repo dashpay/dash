@@ -843,6 +843,19 @@ BOOST_AUTO_TEST_CASE(withdrawal_scripts_key_sets_and_heights)
         at_zero >> taken;
         BOOST_CHECK_EQUAL(taken.lockSetHeight, 0);
     }
+
+    // The owner's and the operator's lattice keys are of one level, so one seed makes the same key,
+    // with one identifier, for both roles; a state that has it in both is what the rules refuse
+    const pqmn::CSecretKey as_owner{KeyFromByte(pqmn::Role::OWNER, 9)};
+    BOOST_CHECK(as_owner.GetKeyId() == KeyFromByte(pqmn::Role::OPERATOR, 9).GetKeyId());
+    pqmn::CMnState reused;
+    BOOST_CHECK(!reused.OwnerKeyIsOperatorKey());
+    BOOST_CHECK(reused.SetKeyId(pqmn::Role::OPERATOR, as_owner.GetKeyId(), 1) && !reused.OwnerKeyIsOperatorKey());
+    BOOST_CHECK(reused.SetKeyId(pqmn::Role::VOTING, as_owner.GetKeyId(), 1) && !reused.OwnerKeyIsOperatorKey());
+    BOOST_CHECK(reused.SetKeyId(pqmn::Role::OWNER, as_owner.GetKeyId(), 1) && reused.OwnerKeyIsOperatorKey());
+    reused.ClearOperatorKey();
+    BOOST_CHECK(!reused.OwnerKeyIsOperatorKey());
+    BOOST_CHECK(reused.SetKeyId(pqmn::Role::OPERATOR, uint256S("01"), 1) && !reused.OwnerKeyIsOperatorKey());
 }
 
 BOOST_AUTO_TEST_CASE(a_transaction_costs_the_key_checks_its_payload_asks_for)

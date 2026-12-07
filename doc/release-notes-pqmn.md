@@ -51,6 +51,9 @@ Once active:
   give a masternode a key that another masternode of the list has is invalid
   (`bad-protx-dup-key`). An operator of several masternodes makes a key for each, and a
   collateral that moves into a new registration gets a new operator key.
+- A masternode's owner and operator lattice keys are different keys: a registration or a
+  `ProUpPqTx` that would leave one key as both is invalid (`bad-protx-pq-key-reuse`). Make the
+  owner key and the operator key from different seeds.
 - Governance votes and triggers of a masternode with lattice keys carry lattice signatures, as
   does `mnauth` (`-masternodepqkey` gives a masternode its operator's lattice key).
 

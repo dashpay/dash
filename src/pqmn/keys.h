@@ -330,6 +330,8 @@ public:
     [[nodiscard]] bool HasBls24OperatorKey() const { return !bls24OperatorKey.empty(); }
     //! The keys of the operator that are not its BLS12-381 key: its lattice key and its key on BLS24-509
     [[nodiscard]] bool HasPqOperatorKey() const { return HasOperatorKey() || HasBls24OperatorKey(); }
+    //! The owner's key, meant to be kept cold, named as the key of the operator, which lives on its server
+    [[nodiscard]] bool OwnerKeyIsOperatorKey() const { return HasOwnerKey() && ownerKeyId == operatorKeyId; }
     //! As a key entry's identifier (algorithm id 5); null without a key
     [[nodiscard]] uint256 Bls24OperatorKeyId() const;
     //! Null for a role this state has no key of

@@ -314,6 +314,26 @@ static bool KeepsBls24OperatorKey(const CProUpPqTx& ptx, const CDeterministicMNS
     return entry != nullptr && entry->pubKey == mn_state.pq.bls24OperatorKey;
 }
 
+/** The masternode's lattice keys once `proTx` is applied to `pq`. False for an entry of a role
+ *  the state has no key of. */
+static bool ApplyPqKeys(pqmn::CMnState& pq, const CProUpPqTx& proTx, int height)
+{
+    if (proTx.nAuth == CProUpPqTx::AUTH_ECDSA_OWNER) {
+        // The owner's first lattice key states the masternode's keys anew. Operator keys set
+        // before it rest on the BLS key alone: the owner names them here, with their proofs, or
+        // the masternode has none.
+        pq.ClearOperatorKey();
+    }
+    for (const auto& key : proTx.keys) {
+        if (key.GetRole() == pqmn::Role::BLS24_OPERATOR) {
+            pq.bls24OperatorKey = key.pubKey;
+        } else if (!pq.SetKeyId(key.GetRole(), key.GetKeyId(), height)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /** Is this operator lattice key held by another record than `self`? One such key is one
  *  masternode's, of any state (valid, banned, not selected): what counts one seat per key, and
  *  a signer that keeps its state per key, must find one holder. Every rule that gives a
@@ -1187,18 +1207,12 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         if (proTx.nAuth != CProUpPqTx::AUTH_PQ_OWNER) {
             newState->pq.classicalAuthHeight = nHeight;
         }
-        if (proTx.nAuth == CProUpPqTx::AUTH_ECDSA_OWNER) {
-            // The owner's first lattice key states the masternode's keys anew. Operator keys
-            // set before it rest on the BLS key alone: the owner names them here, with their
-            // proofs, or the masternode has none.
-            newState->pq.ClearOperatorKey();
+        if (!ApplyPqKeys(newState->pq, proTx, nHeight)) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-pq-key");
         }
-        for (const auto& key : proTx.keys) {
-            if (key.GetRole() == pqmn::Role::BLS24_OPERATOR) {
-                newState->pq.bls24OperatorKey = key.pubKey;
-            } else if (!newState->pq.SetKeyId(key.GetRole(), key.GetKeyId(), nHeight)) {
-                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-pq-key");
-            }
+        if (newState->pq.OwnerKeyIsOperatorKey()) {
+            // an earlier transaction of this block gave the other role this key
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-pq-key-reuse");
         }
         if (pq.HasOperatorKey() && newState->pq.operatorKeyId == pq.operatorKeyId) {
             // the key the operator had is named again: it is as old as it was
@@ -2192,6 +2206,9 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
         if (!held) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-key");
         }
+        if (keys.OwnerKeyIsOperatorKey()) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-key-reuse");
+        }
         // A shared masternode has no owner key of any kind, and its voting key is set by its
         // share owners: the operator's keys are the ones it can have
         if (opt_ptx->IsShared() && std::ranges::any_of(opt_ptx->pqKeys, [](const pqmn::CKeyEntry& key) {
@@ -2762,6 +2779,16 @@ bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pi
     // One operator lattice key is one masternode's; the masternode may be given the key it has
     if (IsAnOperatorKeyHeld(mnList, ptx.keys, ptx.proTxHash)) {
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-dup-key");
+    }
+
+    // One key is not the owner's and the operator's: neither one this transaction names, nor one
+    // it names for a role and the masternode has for the other
+    pqmn::CMnState keys{pq};
+    if (!ApplyPqKeys(keys, ptx, pindexPrev->nHeight + 1)) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-key");
+    }
+    if (keys.OwnerKeyIsOperatorKey()) {
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-key-reuse");
     }
 
     // Signatures, the cheapest first, and none before every check that needs none has passed

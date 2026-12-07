@@ -109,6 +109,9 @@ class PqmnActivationTest(NoClockJumpInFlight, DashTestFramework):
         self.mine_to(SELECTION_HEIGHT - 1)
         assert_rejected(node, registration_with_keys(node, bank, []), "bad-protx-pq-keys-required")
         assert_rejected(node, registration_with_keys(node, bank, [owner_key, voting_key]), "bad-protx-pq-keys-required")
+        reused = PqKey(node, ROLE_OPERATOR)
+        assert_rejected(node, registration_with_keys(node, bank, [PqKey(node, ROLE_OWNER, reused.seed), voting_key, reused]),
+                        "bad-protx-pq-key-reuse")
 
         self.log.info("From the selection height a masternode without every key is valid, and is not selected for new quorums: "
                       "the simplified list has it as not valid")
