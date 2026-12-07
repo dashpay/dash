@@ -120,6 +120,7 @@ class PqmnPqCollateralTest(NoClockJumpInFlight, DashTestFramework):
         self.bury_tx(node, mn_legacy.pq_set_withdrawal_address(mn_legacy.owner_key.seed, legacy_withdrawal,
                                                                mn_legacy.sign_consent(legacy_withdrawal)))
         assert_equal(mn_legacy.state(node)["pq"]["withdrawalAddress"], legacy_withdrawal)
+        assert "pqWithdrawalAddress" not in mn_legacy.state(node)["pq"]
         funds = {pq_type: wallet.getnewaddress() for pq_type in PQ_TYPES}
         self.bury_tx(node, bank.sendmany("", {address: 1001 for address in funds.values()}))
         legacy_coin = bank.sendtoaddress(wallet.getnewaddress(), 1000)
@@ -140,8 +141,8 @@ class PqmnPqCollateralTest(NoClockJumpInFlight, DashTestFramework):
         assert_equal(node.getpqinfo()["masternode_payouts"], True)
         locked_in_at = node.getbestblockhash()
         set_txid = mn_pq.pq_set_withdrawal_address(mn_pq.owner_key.seed, pq_withdrawal, mn_pq.sign_consent(pq_withdrawal))
-        assert_equal(node.getrawtransaction(set_txid, 1)["proUpPqTx"]["pqWithdrawalAddress"], pq_withdrawal)
-        assert "withdrawalAddress" not in node.getrawtransaction(set_txid, 1)["proUpPqTx"]
+        decoded = node.getrawtransaction(set_txid, 1)["proUpPqTx"]
+        assert_equal((decoded["withdrawalAddress"], decoded["pqWithdrawalAddress"]), (pq_withdrawal, pq_withdrawal))
         self.log.info("... and a reorganisation to before the lock-in takes it out of the mempool")
         set_hex = node.getrawtransaction(set_txid)
         assert set_txid in node.getrawmempool()
@@ -155,8 +156,7 @@ class PqmnPqCollateralTest(NoClockJumpInFlight, DashTestFramework):
         node.sendrawtransaction(set_hex)
         self.bury_tx(node, set_txid)
         pq_state = mn_pq.state(node)["pq"]
-        assert_equal(pq_state["pqWithdrawalAddress"], pq_withdrawal)
-        assert "withdrawalAddress" not in pq_state
+        assert_equal((pq_state["withdrawalAddress"], pq_state["pqWithdrawalAddress"]), (pq_withdrawal, pq_withdrawal))
         assert_equal(pq_state["withdrawalScript"], wallet.getaddressinfo(pq_withdrawal)["scriptPubKey"])
         # One withdrawn only once the freeze is active, and one that moves then
         late_withdrawal = wallet.pqgetnewaddress("", "slhdsa")
@@ -168,6 +168,7 @@ class PqmnPqCollateralTest(NoClockJumpInFlight, DashTestFramework):
 
         self.log.info("A registration that brings its collateral may hold it in a post-quantum output of any kind")
         registered = {}
+        registrations = {}
         for port, pq_type in enumerate(PQ_TYPES, start=22100):
             collateral = wallet.pqgetnewaddress("", pq_type)
             bls = wallet.bls("generate")
@@ -175,6 +176,7 @@ class PqmnPqCollateralTest(NoClockJumpInFlight, DashTestFramework):
             pro_tx_hash = wallet.protx("register_fund", collateral, [f"127.0.0.1:{port}"], owner, bls["public"], owner, 0,
                                        wallet.getnewaddress(), funds[pq_type])
             registered[pq_type] = (pro_tx_hash, collateral)
+            registrations[pro_tx_hash] = {"service": f"127.0.0.1:{port}", "owner": owner, "operator": bls["public"]}
         self.bump_mocktime(10 * 60 + 1)  # (no InstantSend here: a transaction is mined once it is ten minutes old)
         self.generate(node, 1)
         for pro_tx_hash, collateral in registered.values():
@@ -253,6 +255,18 @@ class PqmnPqCollateralTest(NoClockJumpInFlight, DashTestFramework):
         self.bury_tx(node, moved)
         assert_equal(node.protx("info", moved)["pqCollateralAddress"], move_withdrawal)
         assert mn_move.pro_tx_hash not in node.protx("list", "registered")
+
+        self.log.info("A post-quantum collateral moves into a new registration too, its input paid for, here an SLH-DSA one")
+        pro_tx_hash, _ = registered["slhdsa"]
+        moved_to = wallet.pqgetnewaddress("", "slhdsa")
+        regs = registrations[pro_tx_hash]
+        new_keys = {"owner": PqKey(node, ROLE_OWNER), "voting": PqKey(node, ROLE_VOTING), "operator": PqKey(node, ROLE_OPERATOR)}
+        moved = wallet.protx("pq_move", pro_tx_hash, pq_owner.seed, moved_to, [regs["service"]], regs["owner"], regs["operator"],
+                             regs["owner"], 0, wallet.pqgetnewaddress(), {role: key.seed for role, key in new_keys.items()},
+                             fees.pop(), True)
+        self.bury_tx(node, moved)
+        assert_equal(node.protx("info", moved)["pqCollateralAddress"], moved_to)
+        registered["slhdsa"] = (moved, moved_to)
 
         self.log.info("A post-quantum collateral of each kind is spent once the freeze is active")
         for pq_type, (pro_tx_hash, collateral) in registered.items():
