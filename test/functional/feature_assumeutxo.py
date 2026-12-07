@@ -380,6 +380,8 @@ class AssumeutxoTest(BitcoinTestFramework):
             yield
 
         assert not (node.datadir_path / node.chain / "chainstate_snapshot").exists()
+        # The promotion merged the snapshot chainstate's Evo state and removed its directory.
+        assert not (node.datadir_path / node.chain / "evo_snapshot").exists()
 
     def run_test(self):
         """
