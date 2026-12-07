@@ -903,6 +903,10 @@ RPCHelpMan signrawtransactionwithwallet()
                                 {RPCResult::Type::STR_HEX, "txid", "The hash of the referenced, previous transaction"},
                                 {RPCResult::Type::NUM, "vout", "The index of the output to spent and used as input"},
                                 {RPCResult::Type::STR_HEX, "scriptSig", "The hex-encoded signature script"},
+                                {RPCResult::Type::ARR, "witness", /*optional=*/true, "The witness of the input, if it has one",
+                                {
+                                    {RPCResult::Type::STR_HEX, "", "An item of the witness"},
+                                }},
                                 {RPCResult::Type::NUM, "sequence", "Script sequence number"},
                                 {RPCResult::Type::STR, "error", "Verification or signing error related to the input"},
                             }},
@@ -1409,7 +1413,7 @@ RPCHelpMan walletprocesspsbt()
         // Returns true if complete, which we already think it is.
         CHECK_NONFATAL(FinalizeAndExtractPSBT(psbtx, mtx));
         DataStream ssTx_final;
-        ssTx_final << TX_NO_WITNESS(mtx);
+        ssTx_final << TX_WITH_WITNESS(mtx);
         result.pushKV("hex", HexStr(ssTx_final));
     }
 

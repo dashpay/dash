@@ -45,6 +45,7 @@ class PQRetiredLocksTest(DashTestFramework):
             f"-pqretirementgrace={GRACE}",
             f"-pqtesttripwirekey={self.tripwire_key.get_pubkey().get_bytes().hex()}",
             "-whitelist=127.0.0.1",
+            "-rpcserialversion=1",
         ]
         args = [pq_args] * 7
         args[LATE] = pq_args + ["-syncmempool=0"]

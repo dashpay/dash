@@ -57,6 +57,7 @@ shift-base:smb_apply
 shift-base:smb_steps
 shift-base:SHA384_512ProcessMessageBlock
 shift-base:SHA224_256ProcessMessageBlock
+shift-base:pqsig/slhdsa-c/
 # Vendored immer's HAMT merge computes a bitmap shift past the hash width when
 # two keys share a full 64-bit hash. Only reachable through deliberately
 # colliding test keys (evo_snapshot_tests MN fixtures); harmless in immer.

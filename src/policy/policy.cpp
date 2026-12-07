@@ -105,8 +105,7 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
     // almost as much to process as they cost the sender in fees, because
     // computing signature hashes is O(ninputs*txsize). Limiting transactions
     // to MAX_STANDARD_TX_SIZE mitigates CPU exhaustion attacks.
-    unsigned int sz = GetSerializeSize(tx);
-    if (sz >= MAX_STANDARD_TX_SIZE) {
+    if (GetTransactionWeight(tx) >= MAX_STANDARD_TX_WEIGHT) {
         reason = "tx-size";
         return false;
     }
@@ -121,13 +120,12 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
         // some minor future-proofing. That's also enough to spend a
         // 20-of-20 CHECKMULTISIG scriptPubKey, though such a scriptPubKey
         // is not considered standard.
-        // Which limit applies depends on the output being spent, which is not known here:
-        // AreInputsStandard() holds the others to MAX_STANDARD_SCRIPTSIG_SIZE.
-        if (txin.scriptSig.size() > (pq_active ? MAX_STANDARD_PQ_SCRIPTSIG_SIZE : MAX_STANDARD_SCRIPTSIG_SIZE)) {
+        if (txin.scriptSig.size() > MAX_STANDARD_SCRIPTSIG_SIZE) {
             reason = "scriptsig-size";
             return false;
         }
-        if (!txin.scriptSig.IsPushOnly()) {
+        // The commitment to a witness is the one scriptSig that is not a list of pushes
+        if (!(pq_active && txin.scriptSig.IsWitnessCommitment()) && !txin.scriptSig.IsPushOnly()) {
             reason = "scriptsig-not-pushonly";
             return false;
         }
@@ -203,12 +201,12 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs,
         TxoutType whichType = Solver(prev.scriptPubKey, vSolutions);
         if (whichType == TxoutType::PQ_MERKLEROOT) {
             // What the leaf script may do is bounded by consensus in proportion to the size of
-            // the scriptSig, and reserved leaf versions and key types fail script verification
+            // the witness, and reserved leaf versions and key types fail script verification
             // under SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ.
             if (!pq_active) return false;
+            if (::GetSerializeSize(tx.vin[i].scriptWitness.stack) > MAX_STANDARD_PQ_WITNESS_SIZE) return false;
             continue;
         }
-        if (tx.vin[i].scriptSig.size() > MAX_STANDARD_SCRIPTSIG_SIZE) return false;
         if (whichType == TxoutType::NONSTANDARD) {
             // A ProDisTx spends the (nonstandard) shared-collateral template with an empty
             // scriptSig; consensus pins everything else about the spend, and 7 bytes of
@@ -242,12 +240,17 @@ uint64_t GetLockFeeMultiplier(uint64_t pinned_usage, uint64_t start_bytes, uint6
     return uint64_t{1} << (1 + std::min(steps, MEMPOOL_LOCK_FEE_MAX_DOUBLINGS - 1));
 }
 
-int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigOp, unsigned int bytes_per_sigop)
+int64_t GetVirtualTransactionSize(int64_t nWeight, int64_t nSigOp, unsigned int bytes_per_sigop)
 {
-    return std::max(nSize, nSigOp * bytes_per_sigop);
+    return std::max((nWeight + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR, nSigOp * bytes_per_sigop);
 }
 
 int64_t GetVirtualTransactionSize(const CTransaction& tx, int64_t nSigOp, unsigned int bytes_per_sigop)
 {
-    return GetVirtualTransactionSize(tx.GetTotalSize(), nSigOp, bytes_per_sigop);
+    return GetVirtualTransactionSize(GetTransactionWeight(tx), nSigOp, bytes_per_sigop);
+}
+
+int64_t GetVirtualTransactionInputSize(const CTxIn& txin, int64_t nSigOp, unsigned int bytes_per_sigop)
+{
+    return GetVirtualTransactionSize(GetTransactionInputWeight(txin), nSigOp, bytes_per_sigop);
 }

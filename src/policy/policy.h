@@ -26,6 +26,8 @@ static constexpr unsigned int DEFAULT_BLOCK_MAX_SIZE{2000000};
 static constexpr unsigned int DEFAULT_BLOCK_MIN_TX_FEE{1000};
 /** The maximum size for transactions we're willing to relay/mine */
 static constexpr unsigned int MAX_STANDARD_TX_SIZE{100000};
+/** The maximum weight for transactions we're willing to relay/mine */
+static constexpr int32_t MAX_STANDARD_TX_WEIGHT{MAX_STANDARD_TX_SIZE * WITNESS_SCALE_FACTOR};
 /** The minimum size for transactions we're willing to relay/mine: one larger than 64  */
 static constexpr unsigned int MIN_STANDARD_TX_SIZE{65};
 /** Maximum number of signature check operations in an IsStandard() P2SH script */
@@ -119,16 +121,18 @@ static constexpr unsigned int STANDARD_PQ_SCRIPT_VERIFY_FLAGS{STANDARD_SCRIPT_VE
                                                                 SCRIPT_VERIFY_PQ |
                                                                 SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ};
 
-/** The maximum size of a standard scriptSig that spends a post-quantum output:
+/** The maximum serialized size of a standard witness that spends a post-quantum output:
  *  three SLH-DSA-SHA2-128s signatures, a leaf script and a control block */
-static constexpr unsigned int MAX_STANDARD_PQ_SCRIPTSIG_SIZE{25000};
-/** What spending a post-quantum output is assumed to add to a transaction when deciding
- *  whether the output is dust: an input with one first-use SHRINCS signature */
-static constexpr unsigned int PQ_DUST_SPEND_SIZE{650};
+static constexpr unsigned int MAX_STANDARD_PQ_WITNESS_SIZE{25000};
+/** What spending a post-quantum output is assumed to add to the virtual size of a transaction
+ *  when deciding whether the output is dust: an input of 75 bytes with a witness of 607, which
+ *  is one first-use SHRINCS signature, a single-key leaf and its control block */
+static constexpr unsigned int PQ_DUST_SPEND_SIZE{227};
 
 /** For convenience, standard but not mandatory verify flags. */
 static constexpr unsigned int STANDARD_NOT_MANDATORY_VERIFY_FLAGS{(STANDARD_SCRIPT_VERIFY_FLAGS & ~MANDATORY_SCRIPT_VERIFY_FLAGS) |
-                                                                    SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ};
+                                                                    SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ |
+                                                                    SCRIPT_VERIFY_DISCOURAGE_DENSE_PQ_CHECKS};
 
 /** Used as the flags parameter to sequence and nLocktime checks in non-consensus code. */
 static constexpr unsigned int STANDARD_LOCKTIME_VERIFY_FLAGS{LOCKTIME_VERIFY_SEQUENCE};
@@ -163,13 +167,19 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
  */
 bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, bool pq_active = false);
 
-/** Compute the virtual transaction size (taking sigops into account). */
-int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigOp, unsigned int bytes_per_sigop);
+/** Compute the virtual transaction size (weight reinterpreted as bytes). */
+int64_t GetVirtualTransactionSize(int64_t nWeight, int64_t nSigOp, unsigned int bytes_per_sigop);
 int64_t GetVirtualTransactionSize(const CTransaction& tx, int64_t nSigOp, unsigned int bytes_per_sigop);
+int64_t GetVirtualTransactionInputSize(const CTxIn& tx, int64_t nSigOp, unsigned int bytes_per_sigop);
 
 static inline int64_t GetVirtualTransactionSize(const CTransaction& tx)
 {
     return GetVirtualTransactionSize(tx, 0, 0);
+}
+
+static inline int64_t GetVirtualTransactionInputSize(const CTxIn& tx)
+{
+    return GetVirtualTransactionInputSize(tx, 0, 0);
 }
 
 /** The multiple of the minimum relay fee a mempool transaction has to pay to be InstantSend-locked while

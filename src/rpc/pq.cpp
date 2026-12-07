@@ -69,8 +69,8 @@ static RPCHelpMan getpqinfo()
                 {RPCResult::Type::OBJ, "limits", "",
                 {
                     {RPCResult::Type::NUM, "max_element_size", "Largest stack element a spend may supply"},
-                    {RPCResult::Type::NUM, "max_scriptsig_size", "Largest scriptSig of a spend, by consensus"},
-                    {RPCResult::Type::NUM, "max_standard_scriptsig_size", "Largest scriptSig of a spend that is relayed"},
+                    {RPCResult::Type::NUM, "max_witness_size", "Largest serialized witness of a spend, by consensus"},
+                    {RPCResult::Type::NUM, "max_standard_witness_size", "Largest serialized witness of a spend that is relayed"},
                     {RPCResult::Type::NUM, "leaf_version", "The leaf version whose scripts are executed"},
                 }},
             }},
@@ -114,8 +114,8 @@ static RPCHelpMan getpqinfo()
 
     UniValue limits(UniValue::VOBJ);
     limits.pushKV("max_element_size", MAX_PQ_SCRIPT_ELEMENT_SIZE);
-    limits.pushKV("max_scriptsig_size", MAX_PQ_SCRIPTSIG_SIZE);
-    limits.pushKV("max_standard_scriptsig_size", MAX_STANDARD_PQ_SCRIPTSIG_SIZE);
+    limits.pushKV("max_witness_size", MAX_PQ_WITNESS_SIZE);
+    limits.pushKV("max_standard_witness_size", MAX_STANDARD_PQ_WITNESS_SIZE);
     limits.pushKV("leaf_version", PQ_LEAF_VERSION);
     result.pushKV("limits", limits);
     return result;

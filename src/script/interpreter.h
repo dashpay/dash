@@ -122,6 +122,11 @@ enum : uint32_t {
     // upgrades. Never a mandatory flag.
     SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ = (1U << 19),
 
+    // Discourage a post-quantum spend whose leaf verified more ECDSA signatures than an input
+    // of its weight verifies under the rules before witnesses (PQ_STANDARD_WEIGHT_PER_ECDSA_CHECK).
+    // Never a mandatory flag.
+    SCRIPT_VERIFY_DISCOURAGE_DENSE_PQ_CHECKS = (1U << 21),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -175,6 +180,12 @@ struct ScriptExecutionData
     unsigned int m_ecdsa_sig_checks = 0;
     unsigned int m_pq_sig_checks = 0;
 };
+
+/** The hash of an input's witness that its scriptSig, and so the txid, commits to. */
+uint256 ComputeWitnessHash(const CScriptWitness& witness);
+/** The scriptSig of an input with the given witness: OP_RETURN <hash of the witness>. */
+CScript WitnessCommitmentScript(const uint256& witness_hash);
+CScript WitnessCommitmentScript(const CScriptWitness& witness);
 
 /** Hash of a leaf of a post-quantum output's script tree: BIP 341's construction under this output type's own tag. */
 uint256 ComputePQLeafHash(uint8_t leaf_version, const CScript& script);
@@ -250,7 +261,7 @@ private:
 
 protected:
     virtual bool VerifySignature(const std::vector<unsigned char>& vchSig, const CPubKey& vchPubKey, const uint256& sighash) const;
-    /** Verify a SHRINCS or SLH-DSA signature; pubkey excludes its key type byte. */
+    /** Verify a SHRINCS, SLH-DSA or ML-DSA signature; pubkey excludes its key type byte. */
     virtual bool VerifyPQSignature(uint8_t key_type, Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const;
 
 public:
@@ -304,7 +315,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
  * rests_on_ecdsa_alone, if given, is told whether the scripts checked an ECDSA signature
  * successfully and no post-quantum one. It means something only for a spend that is valid.
  */
-bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr, bool* rests_on_ecdsa_alone = nullptr);
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr, bool* rests_on_ecdsa_alone = nullptr);
 
 int FindAndDelete(CScript& script, const CScript& b);
 

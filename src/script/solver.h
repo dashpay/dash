@@ -29,7 +29,8 @@ enum class TxoutType {
 /**
  * Whether Solver() knows post-quantum outputs. It does on a chain whose rules schedule them.
  * On any other chain such a script is what it was before: one of the many that mean nothing.
- * Set when the chain is selected.
+ * Set when the chain is selected. With it goes whether transactions are read with witnesses
+ * (SetTxWitnessKnown): the outputs are spent through them.
  */
 void SetPQOutputsKnown(bool known);
 bool ArePQOutputsKnown();

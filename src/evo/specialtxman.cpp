@@ -2772,7 +2772,8 @@ bool IsStandardSpecialTx(const CTransaction& tx, std::string& reason)
     }
 
     constexpr int max_tx_size_for_platform = 20480;
-    if (tx.GetTotalSize() > max_tx_size_for_platform) {
+    // Platform is given the transaction without its witnesses
+    if (tx.GetBaseSize() > max_tx_size_for_platform) {
         reason = "assetlocktx-too-big";
         return false;
     }

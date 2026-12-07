@@ -136,11 +136,14 @@ src/pqsig/*.cpp
 src/pqsig/*.h
 src/test/pq_*.cpp
 src/test/pqsig_*.cpp
+src/test/witness_tests.cpp
 src/rpc/pq.cpp
 src/wallet/pqscriptpubkeyman.*
 src/wallet/rpc/pq.cpp
 src/bench/pq_sig.cpp
 src/test/fuzz/pq.cpp
+src/test/fuzz/process_message_witness.cpp
+src/test/fuzz/witness.cpp
 src/wallet/test/fuzz/pqscriptpubkeyman.cpp
 src/wallet/test/pqscriptpubkeyman_tests.cpp
 src/wallet/hardenedtree.*

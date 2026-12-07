@@ -1184,6 +1184,12 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
     CWalletTx& wtx = (*ret.first).second;
     bool fInsertedNew = ret.second;
     bool fUpdated = update_wtx && update_wtx(wtx, fInsertedNew);
+    if (!fInsertedNew && tx->HasWitness() && !wtx.tx->HasWitness()) {
+        // The wallet had the transaction without its witnesses (given to it in the form
+        // without them). The one with them is the one that can be sent again.
+        wtx.SetTx(tx);
+        fUpdated = true;
+    }
     std::set<COutPoint> candidates;
     if (fInsertedNew) {
         wtx.nTimeReceived = GetTime();
@@ -5340,6 +5346,7 @@ PQScriptPubKeyMan* CWallet::SetupPQScriptPubKeyMan()
     };
     m_pq_spk_man = std::make_unique<PQScriptPubKeyMan>(*this, cs_wallet, seed, holds_seed, static_cast<uint32_t>(Params().ExtCoinType()),
                                                        static_cast<unsigned int>(keypool));
+    m_pq_spk_man->SetAvoidMlDsa(gArgs.GetBoolArg("-pqavoidmldsa", false));
     // The keys a wallet has are of the seed its records name, which need not be the active one
     // any more: importdescriptors can make the descriptors of another seed the active ones, and
     // leaves the ones the wallet was made with, and their words, where they are. Every root key

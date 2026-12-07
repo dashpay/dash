@@ -829,6 +829,7 @@ include(cmake/minisketch.cmake)
 include(cmake/blst.cmake)
 include(cmake/bls24.cmake)
 include(cmake/slhdsa.cmake)
+include(cmake/mldsa.cmake)
 add_subdirectory(src)
 
 include(cmake/tests.cmake)

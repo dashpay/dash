@@ -174,6 +174,17 @@ public:
 
 bool IsDeprecatedRPCEnabled(const std::string& method);
 
+/** Default of -rpcserialversion: transactions and blocks of the chain without their witnesses */
+static constexpr int DEFAULT_RPC_SERIALIZE_VERSION{0};
+
+/**
+ * Whether the RPC and REST calls that give a transaction or a block of the chain or the mempool
+ * in serialized form give it without its witnesses (-rpcserialversion=0), which is the form
+ * every parser written before witnesses reads, with the same txid. The decoded forms have the
+ * witnesses either way, and so has everything a caller makes or signs.
+ */
+bool RPCSerializationWithoutWitness();
+
 extern CRPCTable tableRPC;
 
 void StartRPC();

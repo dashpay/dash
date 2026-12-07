@@ -134,7 +134,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     // a compressed record that decompresses to more than the largest valid block is not read
     CBlock oversized{block};
     CMutableTransaction oversized_coinbase{coinbase};
-    oversized_coinbase.vout[0].scriptPubKey = CScript() << OP_RETURN << std::vector<unsigned char>(params->GetConsensus().MaxBlockSizeCeiling() + 1000000, 0x42);
+    oversized_coinbase.vout[0].scriptPubKey = CScript() << OP_RETURN << std::vector<unsigned char>(node::MaxBlockRecordSize(params->GetConsensus().MaxBlockSizeCeiling()) + 1000000, 0x42);
     oversized.vtx[0] = MakeTransactionRef(oversized_coinbase);
     oversized.hashMerkleRoot = BlockMerkleRoot(oversized);
     while (!CheckProofOfWork(oversized.GetHash(), oversized.nBits, params->GetConsensus())) ++oversized.nNonce;
@@ -163,6 +163,26 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
         file << block;
     }
     BOOST_CHECK(plain_blockman.ReadBlockFromDisk(read_block, legacy_pos) == block.GetHash());
+
+    // on a chain whose transactions have witnesses, a block is stored with them, compressed or not
+    struct WitnessesKnown {
+        const bool before{IsTxWitnessKnown()};
+        WitnessesKnown() { SetTxWitnessKnown(true); }
+        ~WitnessesKnown() { SetTxWitnessKnown(before); }
+    } witnesses_known;
+    CBlock with_witness{block};
+    CMutableTransaction spend;
+    spend.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    spend.vin[0].scriptWitness.stack = {std::vector<unsigned char>(3000, 0x17), {0x01}};
+    spend.vout.emplace_back(COIN, CScript() << OP_TRUE);
+    with_witness.vtx.push_back(MakeTransactionRef(spend));
+    with_witness.hashMerkleRoot = BlockMerkleRoot(with_witness);
+    while (!CheckProofOfWork(with_witness.GetHash(), with_witness.nBits, params->GetConsensus())) ++with_witness.nNonce;
+    for (BlockManager* manager : {&blockman, &plain_blockman}) {
+        const FlatFilePos witness_pos{manager->SaveBlockToDisk(with_witness, 3, nullptr)};
+        BOOST_REQUIRE(manager->ReadBlockFromDisk(read_block, witness_pos) == with_witness.GetHash());
+        BOOST_CHECK(read_block.vtx.at(1)->vin.at(0).scriptWitness.stack == spend.vin[0].scriptWitness.stack);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)

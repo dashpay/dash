@@ -18,6 +18,39 @@ inline unsigned int MaxBlockSigOps(bool fDIP0001Active = true)
 {
     return MaxBlockSize(fDIP0001Active) / 50;
 }
+/** What a byte of a transaction outside its witnesses weighs, a witness byte weighing 1 (network rule) */
+static const int WITNESS_SCALE_FACTOR = 4;
+/** The bytes that the witnesses of a block may add up to: a multiple of the block size limit, and
+ *  at most a fixed number of bytes, which a later deployment may raise (network rules) */
+static const int MAX_BLOCK_WITNESS_SIZE_FACTOR = 2;
+static const unsigned int MAX_BLOCK_WITNESS_SIZE = 4000000;
+/** The maximum allowed size of a transaction without its witnesses, and the weight it may have with them (network rules) */
+static const unsigned int MAX_TX_BASE_SIZE = 100000;
+static const unsigned int MAX_TX_WEIGHT = MAX_TX_BASE_SIZE * WITNESS_SCALE_FACTOR;
+
+/** What a block may cost once transactions have witnesses. */
+struct BlockCostLimits {
+    //! The most a block may weigh: WITNESS_SCALE_FACTOR - 1 times its size without witnesses plus its size with them
+    unsigned int max_weight;
+    //! The most the witnesses of a block may add up to, in bytes
+    unsigned int max_witness_size;
+};
+/**
+ * The cost limits of a block whose size limit is max_block_size. A block that keeps both has
+ * at most max_block_size bytes outside its witnesses.
+ */
+constexpr BlockCostLimits BlockCostLimitsForSize(unsigned int max_block_size)
+{
+    const unsigned int witness_size{max_block_size * MAX_BLOCK_WITNESS_SIZE_FACTOR};
+    return {max_block_size * WITNESS_SCALE_FACTOR, witness_size < MAX_BLOCK_WITNESS_SIZE ? witness_size : MAX_BLOCK_WITNESS_SIZE};
+}
+/** The size of the largest block that keeps the cost limits of a block whose size limit is max_block_size. */
+constexpr unsigned int MaxBlockTotalSize(unsigned int max_block_size)
+{
+    const BlockCostLimits limits{BlockCostLimitsForSize(max_block_size)};
+    return (limits.max_weight - limits.max_witness_size) / WITNESS_SCALE_FACTOR + limits.max_witness_size;
+}
+
 /** The maximum allowed size of version 3 extra payload */
 static const unsigned int MAX_TX_EXTRA_PAYLOAD = 10000;
 /** The same for a lattice key update (special transaction type 19) where pqai

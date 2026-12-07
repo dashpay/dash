@@ -91,7 +91,8 @@ private:
     mutable Parents m_parents;
     mutable Children m_children;
     const CAmount nFee;             //!< Cached to avoid expensive parent-transaction lookups
-    const int32_t nTxSize;          //!< ... and avoid recomputing tx size
+    const int32_t nTxWeight;        //!< ... and avoid recomputing tx weight (also used for GetTxSize())
+    const int32_t nWitnessSize;     //!< ... and the bytes of its witnesses
     const size_t nUsageSize;        //!< ... and total memory usage
     const int64_t nTime;            //!< Local time when entering the mempool
     const uint64_t entry_sequence;  //!< Sequence number used to determine whether this transaction is too recent for relay
@@ -126,7 +127,8 @@ public:
                     int64_t sigops_count, LockPoints lp)
         : tx{tx},
           nFee{fee},
-          nTxSize(tx->GetTotalSize()),
+          nTxWeight{GetTransactionWeight(*tx)},
+          nWitnessSize{static_cast<int32_t>(tx->GetTotalSize() - tx->GetBaseSize())},
           nUsageSize{RecursiveDynamicUsage(tx)},
           nTime{time},
           entry_sequence{entry_sequence},
@@ -157,8 +159,10 @@ public:
     const CAmount& GetFee() const { return nFee; }
     int32_t GetTxSize() const
     {
-        return GetVirtualTransactionSize(nTxSize, sigOpCount, ::nBytesPerSigOp);
+        return GetVirtualTransactionSize(nTxWeight, sigOpCount, ::nBytesPerSigOp);
     }
+    int32_t GetTxWeight() const { return nTxWeight; }
+    int32_t GetWitnessSize() const { return nWitnessSize; }
     std::chrono::seconds GetTime() const { return std::chrono::seconds{nTime}; }
     unsigned int GetHeight() const { return entryHeight; }
     uint64_t GetSequence() const { return entry_sequence; }

@@ -461,6 +461,9 @@ RPCHelpMan getaddressinfo()
                         {RPCResult::Type::BOOL, "isscript", /*optional=*/true, "If the key is a script."},
                         {RPCResult::Type::BOOL, "ispostquantum", /*optional=*/true, "If the address is a post-quantum output."},
                         {RPCResult::Type::STR_HEX, "merkle_root", /*optional=*/true, "The Merkle root of the scripts of a post-quantum output."},
+                        {RPCResult::Type::BOOL, "iswitness", /*optional=*/true, "If the address is a witness address: a post-quantum output is one."},
+                        {RPCResult::Type::NUM, "witness_version", /*optional=*/true, "The version number of the witness program."},
+                        {RPCResult::Type::STR_HEX, "witness_program", /*optional=*/true, "The hex value of the witness program."},
                         {RPCResult::Type::ARR, "leaves", /*optional=*/true, "The leaf scripts of a post-quantum output the wallet knows.",
                         {
                             {RPCResult::Type::OBJ, "", "",

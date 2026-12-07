@@ -146,6 +146,20 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& in
     return nSigOps;
 }
 
+unsigned int GetPQSpendSigOpCount(const CTransaction& tx, const CCoinsViewCache& inputs)
+{
+    if (tx.IsCoinBase())
+        return 0;
+
+    unsigned int nSigOps = 0;
+    for (const CTxIn& txin : tx.vin) {
+        const Coin& coin = inputs.AccessCoin(txin.prevout);
+        assert(!coin.IsSpent());
+        if (coin.out.scriptPubKey.IsPayToMerkleRoot()) nSigOps += GetPQWitnessSigOpCount(txin.scriptWitness);
+    }
+    return nSigOps;
+}
+
 unsigned int GetTransactionSigOpCount(const CTransaction& tx, const CCoinsViewCache& inputs, uint32_t flags)
 {
     unsigned int nSigOps = GetLegacySigOpCount(tx);
@@ -155,6 +169,9 @@ unsigned int GetTransactionSigOpCount(const CTransaction& tx, const CCoinsViewCa
 
     if (flags & SCRIPT_VERIFY_P2SH) {
         nSigOps += GetP2SHSigOpCount(tx, inputs);
+    }
+    if (flags & SCRIPT_VERIFY_PQ) {
+        nSigOps += GetPQSpendSigOpCount(tx, inputs);
     }
 
     return nSigOps;
