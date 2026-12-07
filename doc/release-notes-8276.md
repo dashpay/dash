@@ -6,6 +6,7 @@ Updated RPCs
   regtest. `loadtxoutset` loads an AssumeUTXO snapshot so that the node is usable at
   the network tip within minutes, while it validates the chain up to the snapshot in
   the background. Mainnet accepts the snapshot at height 2579482 and testnet the one
-  at height 1599687. Pruned nodes, masternodes and nodes with `-addressindex`,
-  `-spentindex` or `-timestampindex` refuse to load a snapshot. See
+  at height 1599687. Pruned nodes and masternodes refuse to load a snapshot. A node
+  with `-addressindex`, `-spentindex` or `-timestampindex` loads one, and the RPCs of
+  these indexes refuse to answer until background validation completes. See
   `doc/design/assumeutxo.md`. (#8276)

@@ -80,10 +80,12 @@ It can also be used to verify the hardcoded snapshot hash in the source code.
 
 `dumptxoutset` writes the snapshot at the node's current tip, and only a snapshot whose
 base is pinned can be loaded. To produce the pinned mainnet or testnet file, use a copy
-of a synced datadir, disconnect it from the network (`setnetworkactive false`), call
-`invalidateblock` on the block after the base, and run `dumptxoutset` there. Its
-`txoutset_hash`, `evo.hash` and `nchaintx` fields are the values pinned in
-`src/kernel/chainparams.cpp`.
+of a synced datadir and start the node on it without peers (`-connect=0`). A node that
+has received a ChainLock above the base since it started reconnects the blocks within
+seconds, so disconnecting a running node (`setnetworkactive false`) is not enough. Call
+`invalidateblock` on the block after the base, check that `getblockcount` reports the
+base height, and run `dumptxoutset` there. Its `txoutset_hash`, `evo.hash` and
+`nchaintx` fields are the values pinned in `src/kernel/chainparams.cpp`.
 
 The utility script
 `./contrib/devtools/utxo_snapshot.sh` may be of use.
