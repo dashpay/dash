@@ -134,9 +134,10 @@ class PqmnInstantSendTest(NoClockJumpInFlight, DashTestFramework):
             self.deprioritise(txid)
         late_lock = node.getislocks([pays[late_mn][1]])[0]
         # node 1 keeps the locks and loses the payments: what follows holds for a node that has a
-        # lock without its transaction as for those that drop the lock with the transaction
+        # lock without its transaction as for those that drop the lock with the transaction. Its
+        # wallet, the merchant's, would put them back at start-up, while the node is still importing.
         keeper = self.nodes[1]
-        self.restart_node(1, extra_args=self.extra_args[1] + ["-persistmempool=0"])
+        self.restart_node(1, extra_args=self.extra_args[1] + ["-persistmempool=0", "-walletbroadcast=0"])
         keeper.setmocktime(self.mocktime)
         self.connect_nodes(1, 0)
         self.sync_blocks([node, keeper])
