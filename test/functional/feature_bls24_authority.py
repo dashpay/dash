@@ -140,6 +140,9 @@ class Bls24AuthorityTest(Bls24RolesTest):
         held["revoke_outsider"] = self.hold(node_wallet, node_wallet.protx(
             "revoke", outsider.proTxHash, outsider.keyOperator, 1, fees[3], False))
         held["key_outsider_by_bls12"] = self.hold(node_wallet, self.register_bls24_key(node_wallet, outsider, fees[4], submit=False)[1])
+        # By the owner: another operator for a masternode that is about to register a key on BLS24-509
+        held["operator_a_by_owner"] = self.hold(node_wallet, node_wallet.protx(
+            "update_registrar", evo_a.proTxHash, node_wallet.bls("generate")["public"], "", "", fees[8], False))
         for tx in held.values():
             assert_equal(len(node_wallet.testmempoolaccept([tx.serialize().hex()])), 1)
             assert node_wallet.testmempoolaccept([tx.serialize().hex()])[0]["allowed"]
@@ -155,7 +158,7 @@ class Bls24AuthorityTest(Bls24RolesTest):
         assert self.key_of(node, outsider) is None
         self.restart_with_keys()
 
-        self.test_registered_before_switch(node_wallet, node, evo_a, evo_b, held, fees)
+        self.test_registered_before_switch(node_wallet, node, evo_a, evo_b, outsider, held, fees)
         self.mine_quorums_for_switch(node)
         new_platform_quorum = node.quorum("list")["llmq_test_platform_bls24"][0]
         self.switch_height = self.decide_bls24_switch(node)
@@ -171,10 +174,10 @@ class Bls24AuthorityTest(Bls24RolesTest):
             assert not n.protx("info", evo_b.proTxHash)["metaInfo"]["is_platform_banned"]
 
         self.test_operator_keys_after_switch(node_wallet, node, evo_a, outsider, held, fees)
-        self.test_owner_keys_after_switch(node_wallet, node, evo_a, outsider, fees)
+        self.test_owner_keys_after_switch(node_wallet, node, evo_a, outsider, held, fees)
         ban_sig = self.test_platform_ban_after_switch(node, evo_a, evo_b, early_ban, new_platform_quorum)
         self.test_mnauth(node, evo_b, early_ban.sig, ban_sig)
-        self.test_operator_steps_down(node_wallet, node, evo_a, fees)
+        self.test_operator_after_switch(node_wallet, node, evo_a, outsider, fees)
         self.test_owner_bootstrap_after_switch(node_wallet, node, evo_b, fees)
 
     def send_what_the_switch_refuses(self, node_wallet, evo_a, evo_b, held, fees):
@@ -231,18 +234,22 @@ class Bls24AuthorityTest(Bls24RolesTest):
         for mn in self.mninfo:
             self.wait_until(lambda: mn.get_node(self).masternode("status")["state"] == "READY")
 
-    def test_registered_before_switch(self, node_wallet, node, evo_a, evo_b, held, fees):
-        self.log.info("Before the switch already: a masternode with a key on BLS24-509 is operated with that key alone")
+    def test_registered_before_switch(self, node_wallet, node, evo_a, evo_b, outsider, held, fees):
+        self.log.info("Before the switch: the key of BLS12-381 signs the operator's provider transactions, one on BLS24-509 none")
         assert "signing_height" not in node.getdeploymentinfo()["deployments"]["pqai2"]
-        self.refused(node, held["revoke_a"], "bad-protx-bls24-key-required")
+        assert node.testmempoolaccept([held["revoke_a"].serialize().hex()])[0]["allowed"]
+        # Its key entries are set: the operator's key of BLS12-381 adds none
         self.refused(node, held["key_a_by_bls12"], "bad-protx-pq-auth")
-        # The wallet does not even sign such a transaction
-        assert_raises_rpc_error(-8, "the masternode has an operator key on BLS24-509", node_wallet.protx, "revoke",
-                                evo_a.proTxHash, evo_a.keyOperator, 1, fees[7])
-        # Nor does a service update signed with it, and one signed with the key on BLS24-509 is taken
-        service = node_wallet.protx("update_service_evo", evo_b.proTxHash, [f"127.0.0.1:{evo_b.nodePort}"],
-                                    self.bls24_keys[evo_b.proTxHash]["secret"], "%040x" % (evo_b.nodePort + 1),
-                                    [f"127.0.0.1:{evo_b.nodePort + 3000}"], [f"127.0.0.1:{evo_b.nodePort + 4000}"], "", fees[7], False)
+        update_service = ["update_service_evo", evo_b.proTxHash, [f"127.0.0.1:{evo_b.nodePort}"]]
+        service_fields = ["%040x" % (evo_b.nodePort + 1), [f"127.0.0.1:{evo_b.nodePort + 3000}"],
+                          [f"127.0.0.1:{evo_b.nodePort + 4000}"], "", fees[7], False]
+        assert_raises_rpc_error(-8, "operatorKey must be a valid BLS secret key", node_wallet.protx,
+                                *update_service, self.bls24_keys[evo_b.proTxHash]["secret"], *service_fields)
+        service = node_wallet.protx(*update_service, evo_b.keyOperator, *service_fields)
+        # A signature of 64 bytes in its place is no payload
+        short = tx_from_hex(service)
+        short.vExtraPayload = short.vExtraPayload[:-SIG_SIZE_BLS12_381] + b"\x01" * SIG_SIZE_BLS24_509
+        assert_raises_rpc_error(-26, "bad-protx-payload", node_wallet.sendrawtransaction, short.serialize().hex())
         node_wallet.sendrawtransaction(service)
         self.mine(node)
         assert_equal(self.state(node, evo_b)["platformNodeID"], "%040x" % (evo_b.nodePort + 1))
@@ -254,25 +261,32 @@ class Bls24AuthorityTest(Bls24RolesTest):
         for keys in ({"owner": owner_seed}, {"owner": owner_seed, "operatorBls24": node_wallet.bls24("generate")["seed"]}):
             assert_raises_rpc_error(-1, "bad-protx-bls24-auth-key-set", node_wallet.protx, "pq_register", evo_b.proTxHash,
                                     keys, "", "", fees[21])
+        # Nor in the block in which the operator's key of BLS12-381 gave the masternode its key on BLS24-509, by the
+        # list as the block builds it
+        operator_tx = self.register_bls24_key(node_wallet, outsider, fees[22], submit=False)[1]
+        bootstrap = node_wallet.protx("pq_register", outsider.proTxHash, {"owner": owner_seed}, "", "", fees[23], False)
+        bootstrap = bootstrap if isinstance(bootstrap, str) else bootstrap["hex"]
+        assert_raises_rpc_error(-25, "bad-protx-bls24-auth-key-set", self.generateblock, node, node_wallet.getnewaddress(),
+                                [operator_tx, bootstrap])
+        assert self.key_of(node, outsider) is None
 
     def test_operator_keys_after_switch(self, node_wallet, node, evo_a, outsider, held, fees):
         self.log.info("From the switch: an operator key of BLS12-381 authorises nothing")
         assert_equal(node.getblockcount(), self.switch_height)
-        self.refused(node, held["revoke_a"], "bad-protx-bls24-key-required")
+        self.refused(node, held["revoke_a"], "bad-protx-no-operator-key")
         self.refused(node, held["key_a_by_bls12"], "bad-protx-pq-auth")
         # Not for a masternode without a key on BLS24-509 either: it has no operator that can act
-        self.refused(node, held["service_outsider"], "bad-protx-bls24-key-required")
-        self.refused(node, held["revoke_outsider"], "bad-protx-bls24-key-required")
+        self.refused(node, held["service_outsider"], "bad-protx-no-operator-key")
+        self.refused(node, held["revoke_outsider"], "bad-protx-no-operator-key")
         self.refused(node, held["key_outsider_by_bls12"], "bad-protx-pq-auth")
         for mn in (evo_a, outsider):
             assert_equal(self.state(node, mn)["PoSeBanHeight"], -1)
         assert_equal(self.key_of(node, evo_a), self.bls24_keys[evo_a.proTxHash]["public"])
 
-    def test_owner_keys_after_switch(self, node_wallet, node, evo_a, outsider, fees):
+    def test_owner_keys_after_switch(self, node_wallet, node, evo_a, outsider, held, fees):
         self.log.info("From the switch: the owner does not take the masternode from its operator")
+        self.refused(node, held["operator_a_by_owner"], "bad-protx-bls24-operator-bound")
         new_operator = node_wallet.bls("generate")
-        assert_raises_rpc_error(-1, "bad-protx-bls24-operator-bound", node_wallet.protx, "update_registrar", evo_a.proTxHash,
-                                new_operator["public"], "", "", fees[8])
         # What does not touch the operator is the owner's as before
         new_voting = node_wallet.getnewaddress()
         node_wallet.protx("update_registrar", evo_a.proTxHash, "", new_voting, "", fees[12])
@@ -281,10 +295,10 @@ class Bls24AuthorityTest(Bls24RolesTest):
         assert_equal(state["votingAddress"], new_voting)
         assert_equal(self.key_of(node, evo_a), self.bls24_keys[evo_a.proTxHash]["public"])
         assert_equal(state["PoSeBanHeight"], -1)
-        # A masternode without a key is the owner's to give another operator
-        node_wallet.protx("update_registrar", outsider.proTxHash, new_operator["public"], "", "", fees[9])
-        self.mine(node)
-        assert_equal(self.state(node, outsider)["pubKeyOperator"], new_operator["public"])
+        # Nor, from the wallet, a masternode without a key: no BLS key signs the service update that would lift the
+        # ban of a new operator
+        assert_raises_rpc_error(-8, "no BLS key signs a service update", node_wallet.protx, "update_registrar",
+                                outsider.proTxHash, new_operator["public"], "", "", fees[9])
         self.sync_blocks()
 
     def test_platform_ban_before_switch(self, node, evo_a, evo_b, old_platform_quorum):
@@ -361,31 +375,25 @@ class Bls24AuthorityTest(Bls24RolesTest):
         self.wait_until(lambda: any(peer.get("verified_proregtx_hash") == evo_b.proTxHash for peer in controller.getpeerinfo()))
         self.sync_blocks()
 
-    def test_operator_steps_down(self, node_wallet, node, evo_a, fees):
-        self.log.info("The operator steps down with its key on BLS24-509, and the owner gives the masternode another")
-        # Its node is dropped by its peers when its key goes: every node keeps a connection to the controller
+    def test_operator_after_switch(self, node_wallet, node, evo_a, outsider, fees):
+        self.log.info("From the switch no BLS key signs a provider transaction; the owner gives a masternode its key on BLS24-509")
+        # A node is dropped by its peers when its key goes: every node keeps a connection to the controller
         for i in range(1, len(self.nodes)):
             if not any(peer["addr"].endswith(f":{p2p_port(0)}") for peer in self.nodes[i].getpeerinfo()):
                 self.connect_nodes(i, 0)
-        raw = node_wallet.protx("revoke", evo_a.proTxHash, self.bls24_keys[evo_a.proTxHash]["secret"], 1, fees[14], False)
-        assert_equal(len(tx_from_hex(raw).vExtraPayload), 2 + 32 + 2 + 32 + SIG_SIZE_BLS24_509)
-        node_wallet.sendrawtransaction(raw)
-        self.mine(node, [evo_a])
-        assert self.state(node, evo_a)["PoSeBanHeight"] != -1
-        assert self.key_of(node, evo_a) is None
-        # With no key left the owner appoints a new operator. From the switch its key of BLS12-381 registers
-        # nothing: the owner gives the masternode its key on BLS24-509, with its first lattice key
-        new_operator = node_wallet.bls("generate")
-        node_wallet.protx("update_registrar", evo_a.proTxHash, new_operator["public"], "", "", fees[15])
-        self.mine(node)
-        assert_equal(self.state(node, evo_a)["pubKeyOperator"], new_operator["public"])
-        evo_a.keyOperator = new_operator["secret"]
-        assert_raises_rpc_error(None, "bad-protx-pq-auth", self.register_bls24_key, node_wallet, evo_a, fees[16])
+        assert_raises_rpc_error(-8, "the quorums on BLS24-509 sign: no BLS key authorises a provider transaction",
+                                node_wallet.protx, "revoke", evo_a.proTxHash, evo_a.keyOperator, 1, fees[14])
+        assert_raises_rpc_error(-8, "operatorKey must be a valid BLS secret key", node_wallet.protx, "revoke",
+                                evo_a.proTxHash, self.bls24_keys[evo_a.proTxHash]["secret"], 1, fees[14])
+        # The operator of the masternode without a key: its key of BLS12-381 registers nothing. The owner gives the
+        # masternode its key on BLS24-509, with its first lattice key
+        assert_raises_rpc_error(-8, "no BLS key authorises a provider transaction", self.register_bls24_key, node_wallet,
+                                outsider, fees[15])
         first = node_wallet.bls24("generate")
         owner_seed = node_wallet.protx("pq_keygen", "owner", "")["seed"]
-        node_wallet.protx("pq_register", evo_a.proTxHash, {"owner": owner_seed, "operatorBls24": first["seed"]}, "", "", fees[16])
-        self.mine(node)
-        assert_equal(self.key_of(node, evo_a), first["public"])
+        node_wallet.protx("pq_register", outsider.proTxHash, {"owner": owner_seed, "operatorBls24": first["seed"]}, "", "", fees[16])
+        self.mine(node, [outsider])
+        assert_equal(self.key_of(node, outsider), first["public"])
 
     def test_owner_bootstrap_after_switch(self, node_wallet, node, evo_b, fees):
         self.log.info("The owner's first lattice key, signed with its key of secp256k1, keeps the key on BLS24-509")

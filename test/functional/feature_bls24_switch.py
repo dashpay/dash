@@ -459,13 +459,14 @@ class Bls24SwitchTest(DashTestFramework):
         info = self.switch_info()
         assert "signing_height" not in info
         assert_equal(info["bls24_switch"]["ready"], True)
-        # One of the four steps down, with its key on BLS24-509: three of the four that remain valid
+        # One of the four steps down, with its key of BLS12-381, which signs provider transactions until the
+        # switch: three of the four that remain valid
         mn = self.mninfo[3]
         fee_source = node.getnewaddress()
         node.sendtoaddress(fee_source, 1)
         self.bump_mocktime(10 * 60 + 1)
         self.generate(node, 1, sync_fun=self.no_op)
-        node.protx("revoke", mn.proTxHash, self.bls24_keys[mn.proTxHash]["secret"], 1, fee_source)
+        node.protx("revoke", mn.proTxHash, mn.keyOperator, 1, fee_source)
         self.bump_mocktime(10 * 60 + 1)
         self.generate(node, 1, sync_fun=self.no_op)
         assert_equal(node.getblockcount(), self.decision_height - 1)

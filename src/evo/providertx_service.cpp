@@ -122,8 +122,8 @@ bool IPv4OptionalActive(node::NodeContext& node)
 
 struct ChainSnapshot {
     uint16_t provider_tx_version{0};
-    //! Which of an operator's keys signs in the next block
-    OperatorKeyRules key_rules;
+    //! The quorums on BLS24-509 sign the next block: no BLS key authorises a provider transaction
+    bool bls24_signing{false};
     CDeterministicMNCPtr dmn;
     std::optional<Coin> collateral_coin;
 };
@@ -137,7 +137,7 @@ ChainSnapshot SnapshotChain(node::NodeContext& node, std::optional<uint256> pro_
 
     ChainSnapshot snapshot;
     snapshot.provider_tx_version = DeploymentToProtxVersion(chainman.ActiveChain().Tip(), chainman, basic_override);
-    snapshot.key_rules = chainman.OperatorKeyRulesAtTip();
+    snapshot.bls24_signing = chainman.OperatorKeyRulesAtTip().bls24_signing;
     if (pro_tx_hash) snapshot.dmn = chainman.ActiveEvo().dmnman->GetListAtChainTip().GetMN(*pro_tx_hash);
     if (collateral_outpoint) {
         Coin coin;
@@ -365,30 +365,30 @@ template <typename Payload>
 void SignPayload(const CMutableTransaction& tx, Payload& payload, const CBLSSecretKey& key)
 {
     UpdateInputsHash(tx, payload);
-    if constexpr (requires { payload.SetOperatorSig(CBLSSignature{}); }) {
-        payload.SetOperatorSig(key.Sign(::SerializeSigHash(payload)));
-    } else {
-        payload.sig = key.Sign(::SerializeSigHash(payload));
-    }
+    payload.sig = key.Sign(::SerializeSigHash(payload));
 }
 
-//! A masternode with an operator key on BLS24-509 is operated with it once pqai2 is active: the fee is for a payload
-//! with a signature of that size.
-std::optional<ProviderTxError> CheckOperatorKey(const CBLSSecretKey& key, const CDeterministicMNState& mn_state,
-                                                OperatorKeyRules key_rules)
+//! From the switch no BLS key signs a service update, which is what gives a new operator the masternode's service:
+//! the ban that comes with a change of the operator would be for good
+std::optional<ProviderTxError> CheckOperatorKept(const std::optional<CBLSPublicKey>& operator_key,
+                                                 const CDeterministicMNState& mn_state, bool bls24_signing)
 {
-    const CBLSPublicKey* const signing_key{mn_state.OperatorSigningKey(key_rules)};
-    if (signing_key == nullptr) {
+    if (!bls24_signing || !operator_key || *operator_key == mn_state.pubKeyOperator.Get()) return std::nullopt;
+    return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                 "the quorums on BLS24-509 sign: no BLS key signs a service update, so a new operator could never "
+                 "lift the ban that its appointment brings");
+}
+
+//! The operator's BLS key that signs a provider transaction in the next block (OperatorBlsKeyFor)
+std::optional<ProviderTxError> CheckOperatorKey(const CBLSSecretKey& key, const CDeterministicMNState& mn_state,
+                                                bool bls24_signing)
+{
+    const CBLSPublicKey& operator_key{OperatorBlsKeyFor(mn_state, bls24_signing)};
+    if (bls24_signing && !operator_key.IsValid()) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
-                     "the masternode has no operator key on BLS24-509, and the quorums on that curve sign: it has no "
-                     "operator signature");
+                     "the quorums on BLS24-509 sign: no BLS key authorises a provider transaction");
     }
-    if (signing_key->IsBls24()) {
-        if (!key.IsBls24() || key.GetPublicKey() != *signing_key) {
-            return Error(ProviderTxErrorCode::INVALID_PARAMETER,
-                         "the masternode has an operator key on BLS24-509: operatorKey must be its secret key");
-        }
-    } else if (key.IsBls24() || key.GetPublicKey() != mn_state.pubKeyOperator.Get()) {
+    if (!key.IsValid() || key.GetPublicKey() != operator_key) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                      "the operator key does not belong to the registered public key");
     }
@@ -1106,10 +1106,9 @@ ProviderTxResult<ProviderTxSubmission> UpdateService(node::NodeContext& node, Wa
                      strprintf("masternode with proTxHash %s is not a %s", request.pro_tx_hash.ToString(),
                                GetMnType(request.type).description));
     }
-    if (auto error{CheckOperatorKey(request.operator_key, *dmn->pdmnState, chain_snapshot.key_rules)}) return *error;
+    if (auto error{CheckOperatorKey(request.operator_key, *dmn->pdmnState, chain_snapshot.bls24_signing)}) return *error;
 
     CProUpServTx payload;
-    payload.fSigBls24 = request.operator_key.IsBls24();
     payload.proTxHash = request.pro_tx_hash;
     payload.nType = request.type;
     payload.nVersion = chain_snapshot.provider_tx_version;
@@ -1195,6 +1194,7 @@ ProviderTxResult<ProviderTxSubmission> UpdateRegistrar(node::NodeContext& node, 
     } else {
         payload.pubKeyOperator = dmn->pdmnState->pubKeyOperator;
     }
+    if (auto error{CheckOperatorKept(request.operator_key, *dmn->pdmnState, chain_snapshot.bls24_signing)}) return *error;
 
     CTxDestination payout_destination;
     if (request.payouts) {
@@ -1269,10 +1269,9 @@ ProviderTxResult<ProviderTxSubmission> Revoke(node::NodeContext& node, Wallet& w
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                      strprintf("masternode %s not found", request.pro_tx_hash.ToString()));
     }
-    if (auto error{CheckOperatorKey(request.operator_key, *dmn->pdmnState, chain_snapshot.key_rules)}) return *error;
+    if (auto error{CheckOperatorKey(request.operator_key, *dmn->pdmnState, chain_snapshot.bls24_signing)}) return *error;
 
     CProUpRevTx payload;
-    payload.fSigBls24 = request.operator_key.IsBls24();
     payload.proTxHash = request.pro_tx_hash;
     payload.nVersion = chain_snapshot.provider_tx_version;
     payload.nReason = request.reason;
@@ -1379,11 +1378,7 @@ ProviderTxResult<ProviderTxSubmission> UpdatePq(node::NodeContext& node, Wallet&
     }
     CTxDestination fund_destination;
     if (request.operator_bls_key) {
-        if (!request.operator_bls_key->IsValid() ||
-            request.operator_bls_key->GetPublicKey() != mn_state.pubKeyOperator.Get()) {
-            return Error(ProviderTxErrorCode::INVALID_PARAMETER,
-                         "the operator key does not belong to the registered public key");
-        }
+        if (auto error{CheckOperatorKey(*request.operator_bls_key, mn_state, chain_snapshot.bls24_signing)}) return *error;
         if (auto error{RequireV19ForOperatorSignature(chain_snapshot)}) return *error;
         if (pq.HasPqOperatorKey()) {
             return Error(ProviderTxErrorCode::INVALID_PARAMETER,
@@ -1887,6 +1882,10 @@ ProviderTxResult<PreparedSharedConsent> PrepareSharedRegistrarUpdate(node::NodeC
         payload.pubKeyOperator.Set(*request.operator_key);
     } else {
         payload.pubKeyOperator = dmn->pdmnState->pubKeyOperator;
+    }
+    if (auto error{CheckOperatorKept(request.operator_key, *dmn->pdmnState,
+                                     Assert(node.chainman)->OperatorKeyRulesAtTip().bls24_signing)}) {
+        return *error;
     }
     payload.keyIDVoting = request.voting_key.value_or(dmn->pdmnState->keyIDVoting);
     if (!IsValidDestination(request.fee_source)) {

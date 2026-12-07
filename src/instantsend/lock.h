@@ -23,8 +23,9 @@ class CTransaction;
 namespace instantsend {
 /**
  * Lock epochs. A lock of epoch 0 is develop's (ISDLOCK version 1). A lock of any other epoch is
- * version 2 and carries its epoch; a lock signed on BLS24-509 is version 3 and carries its epoch,
- * whichever it is. Every request id of a lock (its inputs' and its own) includes the epoch: votes, recovered signatures, signing sessions and the lock indexes of one epoch never
+ * version 2 and carries its epoch; a lock signed by a quorum on BLS24-509 is version 3 and carries
+ * its epoch, whichever it is. Every request id of a lock (its inputs' and its own) includes the
+ * epoch: votes, recovered signatures, signing sessions and the lock indexes of one epoch never
  * meet those of another. The numbers are consensus-visible and partitioned:
  *  - 0: develop's locks;
  *  - 1 to 0x7fffffff: fixed epochs, each owned by one rule (EPOCH_ECDSA_RETIREMENT);
@@ -42,8 +43,8 @@ struct InstantSendLock {
     static constexpr uint8_t CURRENT_VERSION{1};
     //! The version of a lock of an epoch other than 0
     static constexpr uint8_t EPOCH_VERSION{2};
-    //! A lock signed by a quorum on BLS24-509: its epoch, which may be 0, and a signature of 64 bytes. The
-    //! version of every lock once the quorums on BLS24-509 sign; known only on a network that has the curve.
+    //! A lock signed by a quorum on BLS24-509: its epoch, whichever it is (0 included), then a signature of 64 bytes.
+    //! Known only on a network with the curve; the version of every lock once the quorums on that curve sign.
     static constexpr uint8_t BLS24_VERSION{3};
     // An islock pins the same outpoints as the locked transaction's inputs, so it can
     // never carry more inputs than a consensus-valid transaction. Such a transaction must
@@ -71,7 +72,7 @@ struct InstantSendLock {
         READWRITE(obj.inputs);
         READWRITE(obj.txid);
         READWRITE(obj.cycleHash);
-        if (obj.nVersion == EPOCH_VERSION || obj.nVersion == BLS24_VERSION) {
+        if (obj.nVersion == EPOCH_VERSION || obj.GetBLSScheme() == BLSScheme::Bls24) {
             READWRITE(obj.epoch);
         } else {
             SER_READ(obj, obj.epoch = EPOCH_DEVELOP);
@@ -81,7 +82,7 @@ struct InstantSendLock {
 
     [[nodiscard]] BLSScheme GetBLSScheme() const
     {
-        // On a network without BLS24-509 a version other than the first is read as it always was
+        // On a network without BLS24-509 version 3 is read as an unknown version always was
         return bls24::Enabled() && nVersion == BLS24_VERSION ? BLSScheme::Bls24 : BLSScheme::Basic;
     }
     //! The version of a lock of this epoch signed by a quorum of this type
@@ -91,12 +92,11 @@ struct InstantSendLock {
         return epoch == EPOCH_DEVELOP ? CURRENT_VERSION : EPOCH_VERSION;
     }
 
-    //! Version 1 with epoch 0, version 2 with another epoch, or version 3 with any epoch on a network
-    //! that has BLS24-509
+    //! Version 1 with epoch 0, version 2 with another epoch, or version 3 with any on a network with BLS24-509
     bool HasKnownVersion() const
     {
         return (nVersion == CURRENT_VERSION && epoch == EPOCH_DEVELOP) || (nVersion == EPOCH_VERSION && epoch != EPOCH_DEVELOP) ||
-               (nVersion == BLS24_VERSION && bls24::Enabled());
+               GetBLSScheme() == BLSScheme::Bls24;
     }
 
     uint256 GetRequestId() const;

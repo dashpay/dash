@@ -359,16 +359,6 @@ static CBLSSecretKey ParseBls24SecretKey(const std::string& hexKey, const std::s
     return secKey;
 }
 
-#ifdef ENABLE_WALLET
-//! An operator key by its length: of BLS24-509, which a masternode that registered such a key is
-//! operated with, or of BLS12-381
-static CBLSSecretKey ParseOperatorSecretKey(const std::string& hexKey, const std::string& paramName)
-{
-    return hexKey.size() == 2 * CBLSSecretKey::SizeFor(BLSCurve::Bls24_509) ? ParseBls24SecretKey(hexKey, paramName)
-                                                                           : ParseBLSSecretKey(hexKey, paramName);
-}
-#endif // ENABLE_WALLET
-
 static UniValue Bls24KeyToJson(const CBLSSecretKey& sk)
 {
     UniValue ret(UniValue::VOBJ);
@@ -1260,7 +1250,7 @@ static UniValue protx_update_service_common_wrapper(const JSONRPCRequest& reques
     typed_request.type = mnType;
     typed_request.pro_tx_hash = ParseHashV(request.params[0], "proTxHash");
     typed_request.net_info.core_p2p = ParseCoreNetInfo(request.params[1], /*optional=*/false);
-    typed_request.operator_key = ParseOperatorSecretKey(request.params[2].get_str(), "operatorKey");
+    typed_request.operator_key = ParseBLSSecretKey(request.params[2].get_str(), "operatorKey");
 
     size_t paramIdx{3};
     if (mnType == MnType::Evo) {
@@ -1406,7 +1396,7 @@ static RPCHelpMan protx_revoke()
 
             interfaces::ProviderRevokeRequest typed_request;
             typed_request.pro_tx_hash = ParseHashV(request.params[0], "proTxHash");
-            typed_request.operator_key = ParseOperatorSecretKey(request.params[1].get_str(), "operatorKey");
+            typed_request.operator_key = ParseBLSSecretKey(request.params[1].get_str(), "operatorKey");
             if (!request.params[2].isNull()) {
                 const int32_t nReason{request.params[2].getInt<int>()};
                 if (nReason < 0 || nReason > CProUpRevTx::REASON_LAST) {
