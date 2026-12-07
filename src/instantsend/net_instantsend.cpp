@@ -36,7 +36,6 @@ CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMe
 
 using node::GetTransaction;
 namespace {
-constexpr int BATCH_VERIFIER_SOURCE_THRESHOLD{8};
 constexpr int INVALID_ISLOCK_MISBEHAVIOR_SCORE{100};
 constexpr int UNKNOWN_CYCLE_HASH_MISBEHAVIOR_SCORE{1};
 constexpr int OLD_ACTIVE_SET_FAILURE_MISBEHAVIOR_SCORE{20};
@@ -61,7 +60,7 @@ static std::optional<int> GetBlockHeight(llmq::CInstantSendManager& is_manager, 
 }
 
 struct NetInstantSend::BatchVerificationData {
-    CBLSBatchVerifier<NodeId, uint256> batchVerifier{false, true, BATCH_VERIFIER_SOURCE_THRESHOLD};
+    CBLSBatchVerifier<NodeId, uint256> batchVerifier{false, true};
     Uint256HashMap<llmq::CRecoveredSig> recSigs;
     //! Locks whose own signature was checked, by the batch verifier or against a stored recovered signature.
     //! Any other lock of the batch is dropped.
