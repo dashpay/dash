@@ -169,6 +169,44 @@ BOOST_FIXTURE_TEST_CASE(lock_format_and_request_ids_by_epoch, BasicTestingSetup)
         BOOST_CHECK_EQUAL(MakeLock(uint256::ONE, inputs, epoch)->GetRequestId().ToString(), lock_id);
     }
 
+    // From a peer: where no rule gives epochs, every version is read in version 1's layout, as on
+    // develop, and a version 2 lock written so is read and then unknown. Where one does, such a lock
+    // is no lock rather than a parse error, and one with its epoch is read with it.
+    const auto v2_without_epoch = [&] {
+        DataStream bytes{};
+        bytes << uint8_t{2} << inputs << uint256::ONE << uint256::TWO << old_lock->sig;
+        return bytes;
+    };
+    {
+        DataStream bytes{v2_without_epoch()};
+        InstantSendLock read_lock;
+        BOOST_CHECK(instantsend::UnserializeNetworkLock(bytes, read_lock, /*epochs=*/false));
+        BOOST_CHECK_EQUAL(read_lock.nVersion, 2);
+        BOOST_CHECK_EQUAL(read_lock.epoch, instantsend::EPOCH_DEVELOP);
+        BOOST_CHECK(read_lock.cycleHash == uint256::TWO);
+        BOOST_CHECK(!read_lock.HasKnownVersion());
+    }
+    {
+        DataStream bytes{v2_without_epoch()};
+        InstantSendLock read_lock;
+        BOOST_CHECK(!instantsend::UnserializeNetworkLock(bytes, read_lock, /*epochs=*/true));
+    }
+    {
+        DataStream bytes{};
+        bytes << *new_lock;
+        InstantSendLock read_lock;
+        BOOST_CHECK(instantsend::UnserializeNetworkLock(bytes, read_lock, /*epochs=*/true));
+        BOOST_CHECK_EQUAL(read_lock.epoch, TEST_EPOCH);
+        BOOST_CHECK(read_lock.HasKnownVersion());
+    }
+    // A version 1 lock that cannot be read fails as on develop, either way
+    for (const bool epochs : {false, true}) {
+        DataStream bytes{};
+        bytes << uint8_t{1} << inputs;
+        InstantSendLock read_lock;
+        BOOST_CHECK_THROW(instantsend::UnserializeNetworkLock(bytes, read_lock, epochs), std::ios_base::failure);
+    }
+
     // A version and an epoch that do not go together are unknown
     for (const auto& [version, epoch, known] : {std::tuple{1, 0u, true}, std::tuple{2, 7u, true}, std::tuple{1, 7u, false},
                                                 std::tuple{2, 0u, false}, std::tuple{3, 7u, false}}) {
