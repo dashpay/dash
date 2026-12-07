@@ -854,6 +854,14 @@ BOOST_FIXTURE_TEST_CASE(context_free_validation_matrix, BasicTestingSetup)
     mutate_rotation([](auto& e) { e.snapshot.mnSkipListMode = static_cast<SnapshotSkipMode>(9); });
     mutate_rotation([](auto& e) { e.snapshot.activeQuorumMembers.resize(evo::EVO_SNAPSHOT_MAX_MNS + 1); });
     mutate_rotation([](auto& e) { e.snapshot.mnSkipList = {-1}; });
+    mutate_rotation([](auto& e) {
+        e.snapshot.mnSkipListMode = SnapshotSkipMode::MODE_SHORT_QUARTERS;
+        e.snapshot.mnSkipList = {3, 0};
+    });
+    mutate_rotation([](auto& e) {
+        e.snapshot.mnSkipListMode = SnapshotSkipMode::MODE_SHORT_QUARTERS;
+        e.snapshot.mnSkipList = {3, 2, -1};
+    });
 
     // A cycle's skip list accumulates across every quorum index, so lengths
     // beyond a single quorum's size and negative wraparound deltas after the
@@ -865,6 +873,11 @@ BOOST_FIXTURE_TEST_CASE(context_free_validation_matrix, BasicTestingSetup)
     rotation_entry.snapshot.mnSkipList.assign(static_cast<size_t>(rotation_params.size) + 2, 1);
     rotation_entry.snapshot.mnSkipList.front() = 3;
     rotation_entry.snapshot.mnSkipList.back() = -2;
+    BOOST_CHECK_NO_THROW(aggregate_skips.Validate());
+
+    // MODE_SHORT_QUARTERS: an absolute first step (zero included), then positive deltas.
+    rotation_entry.snapshot.mnSkipListMode = SnapshotSkipMode::MODE_SHORT_QUARTERS;
+    rotation_entry.snapshot.mnSkipList = {0, 1, 4};
     BOOST_CHECK_NO_THROW(aggregate_skips.Validate());
 }
 
@@ -2252,31 +2265,26 @@ BOOST_FIXTURE_TEST_CASE(chain_validation_requires_the_exact_planned_sets, EvoSna
     BOOST_CHECK_MESSAGE(error.find("modifier mismatch") != std::string::npos, error);
 }
 
-BOOST_FIXTURE_TEST_CASE(a_cycle_without_a_quarter_makes_the_base_unsupported, EvoSnapshotChainSetup)
+BOOST_FIXTURE_TEST_CASE(a_cycle_without_masternodes_carries_its_quarter, EvoSnapshotChainSetup)
 {
-    // The work block of cycle 108 has no masternodes, so the ordinary
-    // computation stores no quarter for it. B = 157 needs that quarter.
+    // The work block of cycle 108 has no masternodes. The step walk still
+    // stores its (empty) quarters, so B = 157, which needs them, is supported.
     SyncNormal(/*empty_heights=*/{100});
     MineCycles(12, 180);
     const CBlockIndex* base{At(157)};
-    evo::EvoSnapshot snapshot;
+    const auto stored{WITH_LOCK(::cs_main, return Normal().qsnapman->GetSnapshotForBlock(m_rotated.type, At(108)))};
+    BOOST_REQUIRE(stored.has_value());
+    BOOST_CHECK(stored->mnSkipListMode == SnapshotSkipMode::MODE_SHORT_QUARTERS);
+    const auto snapshot{Build(base)};
     std::string error;
-    BOOST_CHECK(!TryBuild(base, snapshot, error));
-    BOOST_CHECK_MESSAGE(error.find("rotation quarter for applicable cycle 108") != std::string::npos, error);
+    BOOST_CHECK_MESSAGE(Valid(snapshot, base, error), error);
 
-    // A candidate cannot help: without the quarter the planned set is
-    // incomplete, and with an invented one the cycle cannot have one.
-    {
-        LOCK(::cs_main);
-        auto tx{Normal().evodb->BeginTransaction()};
-        Normal().qsnapman->StoreSnapshotForBlock(m_rotated.type, At(108),
-                                                 llmq::CQuorumSnapshot{{}, SnapshotSkipMode::MODE_NO_SKIPPING, {}});
-        tx->Commit();
-    }
-    const auto invented{Build(base)};
-    BOOST_CHECK(!Valid(invented, base, error));
+    // A cycle that keeps the legacy walk stores no quarter then, so one
+    // carried for it is invented.
+    m_restorer.Get().llmqLegacyRotationCycles = {At(108)->GetBlockHash()};
+    BOOST_CHECK(!Valid(snapshot, base, error));
     BOOST_CHECK_MESSAGE(error.find("leaves without one") != std::string::npos, error);
-    auto missing{invented};
+    auto missing{snapshot};
     auto& rotated{const_cast<evo::QuorumSnapshotData&>(Type(missing, m_rotated.type))};
     std::erase_if(rotated.rotation_snapshots,
                   [&](const auto& entry) { return entry.cycle_base_block_hash == At(108)->GetBlockHash(); });
@@ -2368,9 +2376,9 @@ BOOST_FIXTURE_TEST_CASE(builder_never_exports_a_fallback_modifier, EvoSnapshotCh
 
 BOOST_FIXTURE_TEST_CASE(young_chains_without_masternodes, SnapshotActivationChainSetup)
 {
-    // No masternodes exist and no DKGs have run. A rotating type then has
-    // applicable cycles without quarters, so the base is unsupported; without
-    // rotating types only the work blocks of h and N are carried.
+    // No masternodes exist and no DKGs have run. A rotating type's applicable
+    // cycles still store their empty quarters, so the base is supported;
+    // without rotating types only the work blocks of h and N are carried.
     const CBlockIndex* base{WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip())};
     BOOST_REQUIRE(base != nullptr);
     const auto build = [&](evo::EvoSnapshot& snapshot, std::string& error) {
@@ -2378,8 +2386,10 @@ BOOST_FIXTURE_TEST_CASE(young_chains_without_masternodes, SnapshotActivationChai
     };
     evo::EvoSnapshot snapshot;
     std::string error;
-    BOOST_CHECK(!build(snapshot, error));
-    BOOST_CHECK_MESSAGE(error.find("rotation quarter for applicable cycle") != std::string::npos, error);
+    BOOST_REQUIRE_MESSAGE(build(snapshot, error), error);
+    BOOST_CHECK_MESSAGE(
+        WITH_LOCK(::cs_main, return evo::ValidateEvoSnapshotAgainstChain(snapshot, *m_node.chainman, base, error)),
+        error);
 
     ConsensusParamsRestorer restorer{Params().GetConsensus()};
     std::erase_if(restorer.Get().llmqs, [](const auto& params) { return params.useRotation; });

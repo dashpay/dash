@@ -257,6 +257,9 @@ struct Params {
     LLMQType llmqTypeDIP0024InstantSend{LLMQType::LLMQ_NONE};
     LLMQType llmqTypePlatform{LLMQType::LLMQ_NONE};
     LLMQType llmqTypeMnhf{LLMQType::LLMQ_NONE};
+    //! Base blocks of the rotation cycles that keep the legacy quarter walk: the ones whose quarters it
+    //! built differently from the step walk
+    std::vector<uint256> llmqLegacyRotationCycles;
 
     AdaptiveBlockSizeParams adaptive_blocksize;
     //! Whether the adaptive block size rules can ever be in force on this chain: whether

@@ -876,11 +876,12 @@ bool ValidateEvoSnapshotAgainstChain(const EvoSnapshot& snapshot, const Chainsta
                 entry.snapshot.activeQuorumMembers.size() != historical->second.GetCounts().total()) {
                 return fail("evo rotation bitset/work-block MN count mismatch");
             }
-            // The ordinary computation stores no quarter for a cycle with too
-            // few masternodes, so later cycles read without one, and a base
+            // A cycle that keeps the legacy walk stores no quarter when it has
+            // too few masternodes, so later cycles read without one, and a base
             // that needs such a cycle is unsupported. This catches the first
             // no-store path only; the pin covers the other (no member added).
-            if (historical->second.GetCounts().selectable() < static_cast<size_t>(params.size / 4)) {
+            if (llmq::utils::IsLegacyRotationCycle(consensus, *cycle) &&
+                historical->second.GetCounts().selectable() < static_cast<size_t>(params.size / 4)) {
                 return fail("evo rotation quarter carried for a cycle the ordinary computation leaves without one");
             }
         }
