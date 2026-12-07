@@ -359,6 +359,7 @@ static CBLSSecretKey ParseBls24SecretKey(const std::string& hexKey, const std::s
     return secKey;
 }
 
+#ifdef ENABLE_WALLET
 //! An operator key by its length: of BLS24-509, which a masternode that registered such a key is
 //! operated with, or of BLS12-381
 static CBLSSecretKey ParseOperatorSecretKey(const std::string& hexKey, const std::string& paramName)
@@ -366,6 +367,7 @@ static CBLSSecretKey ParseOperatorSecretKey(const std::string& hexKey, const std
     return hexKey.size() == 2 * CBLSSecretKey::SizeFor(BLSCurve::Bls24_509) ? ParseBls24SecretKey(hexKey, paramName)
                                                                            : ParseBLSSecretKey(hexKey, paramName);
 }
+#endif // ENABLE_WALLET
 
 static UniValue Bls24KeyToJson(const CBLSSecretKey& sk)
 {
