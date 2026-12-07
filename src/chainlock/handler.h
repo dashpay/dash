@@ -79,6 +79,8 @@ public:
     void UpdateTxFirstSeenMap(const Uint256HashSet& tx, const int64_t& time) EXCLUSIVE_LOCKS_REQUIRED(!cs);
     size_t SeenChainLockCacheSizeForTesting() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
+    /** At start: takes the best ChainLock that the tip's coinbase carries, as if received (before anything asks for the best ChainLock) */
+    void RestoreBestChainLock(const llmq::CQuorumManager& qman) EXCLUSIVE_LOCKS_REQUIRED(!cs);
     [[nodiscard]] MessageProcessingResult ProcessCoinbaseChainLock(const CBlock& block, const CBlockIndex* pindex,
                                                                    const llmq::CQuorumManager& qman)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);

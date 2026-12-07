@@ -19,6 +19,7 @@
 #include <governance/vote.h>
 #include <hash.h>
 #include <instantsend/collateral_rule.h>
+#include <instantsend/lock.h>
 #include <key.h>
 #include <key_io.h>
 #include <messagesigner.h>
@@ -928,14 +929,21 @@ BOOST_AUTO_TEST_CASE(votes_with_lattice_signatures_are_read_only_where_masternod
 
 BOOST_AUTO_TEST_CASE(a_collateral_spend_is_locked_in_the_epoch_of_its_collateral)
 {
-    // The vectors of the specification: 0x80000000 | the first 31 bits of SHA256d(outpoint), little-endian
-    BOOST_CHECK_EQUAL(instantsend::CollateralEpoch(COutPoint{uint256S("01"), 0}), 0xff5ba4d5U);
-    BOOST_CHECK_EQUAL(instantsend::CollateralEpoch(COutPoint{uint256S("1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100"), 7}),
-                      0xbfbf0c19U);
-    for (const auto& collateral : {COutPoint{uint256S("01"), 0}, COutPoint{uint256S("01"), 1}, COutPoint{uint256S("02"), 0}}) {
-        const uint32_t epoch{instantsend::CollateralEpoch(collateral)};
-        BOOST_CHECK(instantsend::IsEventEpoch(epoch));
-        BOOST_CHECK_NE(epoch, instantsend::EPOCH_DEVELOP);
+    // The vectors of the specification: an event epoch of rule 1, in either era, whose low 28 bits are
+    // those of SHA256d(outpoint) read little-endian
+    const COutPoint first{uint256S("01"), 0};
+    const COutPoint second{uint256S("1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100"), 7};
+    BOOST_CHECK_EQUAL(instantsend::CollateralEpoch(first, /*era=*/false), 0xaf5ba4d5U);
+    BOOST_CHECK_EQUAL(instantsend::CollateralEpoch(first, /*era=*/true), 0xbf5ba4d5U);
+    BOOST_CHECK_EQUAL(instantsend::CollateralEpoch(second, /*era=*/false), 0xafbf0c19U);
+    BOOST_CHECK_EQUAL(instantsend::CollateralEpoch(second, /*era=*/true), 0xbfbf0c19U);
+    for (const auto& collateral : {first, COutPoint{uint256S("01"), 1}, COutPoint{uint256S("02"), 0}}) {
+        for (const bool era : {false, true}) {
+            const uint32_t epoch{instantsend::CollateralEpoch(collateral, era)};
+            BOOST_CHECK(instantsend::IsEventEpoch(epoch));
+            BOOST_CHECK_EQUAL(instantsend::EventEpochRule(epoch), instantsend::EVENT_RULE_COLLATERAL);
+            BOOST_CHECK_EQUAL(instantsend::EventEpochEra(epoch), era);
+        }
     }
 }
 

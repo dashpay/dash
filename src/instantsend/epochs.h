@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class CBlockIndex;
@@ -32,9 +33,11 @@ class CQuorum;
  * lock held: it takes neither, nor any lock taken after them.
  *
  * Every stored lock that binds a block binds it, of whichever epoch: two locks of two epochs for
- * two transactions that spend one input keep both out of the blocks they bind. Masternodes sign
- * no such pair: at a tip they sign an input under one epoch, and none votes on an input in one
- * epoch while it holds a vote on it in another whose votes count.
+ * two transactions that spend one input keep both out of the blocks they bind. A node holds such
+ * a lock whether or not it has its transaction (NetInstantSend::ProcessInstantSendLock), so which
+ * locks it holds does not depend on the order in which locks and transactions reached it. No
+ * masternode votes on an input in one epoch while it holds a vote on it in another whose votes
+ * count.
  *
  * A forgotten lock is deleted by itself, never with the locks that build on it: those bind by
  * their own standing. A lock that a ChainLocked block overrides goes with every lock that builds
@@ -77,6 +80,20 @@ public:
     }
     /** Changes when what a masternode may sign could have changed: it then tries every unlocked transaction again */
     virtual uint256 SigningState() const { return {}; }
+    /**
+     * Whether the lock settles its transaction for a ChainLock of a block that holds it: the
+     * ChainLock signer asks this, and only it. BindsNext unless the rule keeps a lock that no
+     * longer binds for that purpose.
+     */
+    virtual bool SettlesForChainLock(const InstantSendLock& lock) const { return BindsNext(lock); }
+    /** Whether Forgotten may be true for any lock: if not, the stored locks are not scanned for forgotten ones */
+    virtual bool CanForgetAnything() const { return true; }
+    /**
+     * Changes whenever a lock this rule did not forget may be forgotten (nothing: at every view).
+     * The stored locks are scanned for forgotten ones at start and when it changes: a lock that is
+     * forgotten on arrival is not stored.
+     */
+    virtual std::optional<uint256> ForgetState() const { return std::nullopt; }
 };
 
 /** Which stored locks are forgotten: a function of the active chain, the best ChainLock and the lock */
@@ -96,20 +113,26 @@ public:
     virtual ~LockEpochRule() = default;
     /** Whether this rule can give any lock an epoch on this chain (its deployment can activate). Asked without chain access. */
     virtual bool CanGiveEpochs() const = 0;
-    /** Whether this rule can give a lock this epoch on this chain. Asked without chain access. */
+    /**
+     * Whether this rule can give a lock this epoch on this chain. Asked without chain access. A rule
+     * admits only fixed epochs it owns and event epochs of its own rule id (EventEpochRule).
+     */
     virtual bool Admits(uint32_t epoch) const = 0;
     /** Whether the lock binds the block built on pindexPrev; true where the rule has no say */
     virtual bool Binds(const InstantSendLock& lock, const CBlockIndex* pindexPrev) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main) = 0;
     /**
-     * The epochs a masternode may sign the transaction under when the next block is built on tip,
-     * best first; empty where the rule has no say. Must be a function of the tip and the
-     * transaction alone, so that every masternode picks the same one.
+     * The epochs a masternode may sign the transaction under when the next block is built on tip:
+     * nullopt where the rule has no say, empty where the transaction is signed under no epoch now.
+     * Must be a function of the tip and the transaction alone, so that every masternode picks the
+     * same one.
      */
-    virtual std::vector<EpochCandidate> SignEpochs(const CTransaction& tx, const CBlockIndex* tip) const
+    virtual std::optional<std::vector<EpochCandidate>> SignEpochs(const CTransaction& tx, const CBlockIndex* tip) const
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
-        return {};
+        return std::nullopt;
     }
+    /** The era of the locks signed when the next block is built on tip, 0 or 1: event rules put it in their epochs (EPOCH_ERA_FLAG) */
+    virtual uint8_t Era(const CBlockIndex* tip) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return 0; }
     /**
      * Whether, when the next block is built on tip, a quorum may sign a lock of this epoch, of
      * whichever rule: what this rule asks of every lock it lets bind. A candidate of any rule is
@@ -145,15 +168,27 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !m_mutex);
     /** The locks that bind nothing in the block built on pindexPrev, or an empty function where every lock binds (cs_main held while it is called) */
     DisregardLock BindsNothingAfter(const CBlockIndex* pindexPrev) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !m_mutex);
-    /** The candidates of the first rule that has a say, else epoch 0, each signed only by a quorum every rule lets sign it */
+    /**
+     * The candidates of every rule that has a say: the event epochs, where a rule gives one, else
+     * the fixed ones and then epoch 0, each in the order of its number; epoch 0 alone where no rule
+     * has a say; none where a rule says the transaction is signed under no epoch now. Each is signed
+     * only by a quorum every rule lets sign it: a transaction a rule gives an event epoch waits for
+     * one of that epoch. The order in which rules were registered does not matter.
+     */
     std::vector<EpochCandidate> SignEpochs(const CTransaction& tx, const CBlockIndex* tip) const
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !m_mutex);
+    /** The era of the locks signed when the next block is built on tip: 1 where any rule says so, else 0 */
+    uint8_t Era(const CBlockIndex* tip) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !m_mutex);
 
     /** Makes the views anew; whether what a masternode may sign could have changed */
     bool Refresh(const CBlockIndex* tip, const CBlockIndex* best_chainlocked) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !m_mutex);
     bool Forgotten(const InstantSendLock& lock) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
     bool BindsNext(const InstantSendLock& lock) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
     bool EpochForgotten(uint32_t epoch) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** Whether the lock settles its transaction for a ChainLock: every view agrees (ForgetView::SettlesForChainLock) */
+    bool SettlesForChainLock(const InstantSendLock& lock) const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** Whether the stored locks are to be scanned for forgotten ones: a view may forget a lock, and what views forget changed since the last scan */
+    bool TakeForgetScan() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
     /** The epochs whose votes count that can be listed: 0 unless it is forgotten, and the fixed ones of the views */
     std::vector<uint32_t> LiveEpochs() const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
     /** Whether a vote in the epoch still counts: 0 unless it is forgotten, any other where a view says so */
@@ -171,6 +206,7 @@ private:
     std::vector<Registered> m_rules GUARDED_BY(m_mutex);
     std::vector<std::shared_ptr<const ForgetView>> m_views GUARDED_BY(m_mutex);
     std::vector<uint256> m_signing_states GUARDED_BY(m_mutex);
+    std::optional<std::vector<std::optional<uint256>>> m_scanned_forget_states GUARDED_BY(m_mutex);
 };
 } // namespace instantsend
 

@@ -8,6 +8,8 @@
 #include <llmq/params.h>
 #include <kernel/cs_main.h>
 #include <net_processing.h>
+#include <primitives/transaction.h>
+#include <saltedhasher.h>
 #include <sync.h>
 #include <util/threadinterrupt.h>
 #include <validationinterface.h>
@@ -18,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 class CBlockIndex;
@@ -121,7 +124,13 @@ private:
                                                   const std::vector<instantsend::PendingISLockEntry>& pend)
         EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
 
-    void ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock);
+    /** held_beside: the lock is held beside another it conflicts with, whose transaction may be in a block, locked */
+    void ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock, bool held_beside = false);
+    /** The transactions of other locks that spend what the lock names, by the blocks above the best ChainLock that hold them */
+    std::unordered_map<const CBlockIndex*, Uint256HashMap<CTransactionRef>> MinedConflictsAboveChainLock(
+        const instantsend::InstantSendLock& islock) const;
+    /** The transaction of a lock that was stored without it arrived in the mempool */
+    void TakeHeldLock(const CTransactionRef& tx, const uint256& hash, const instantsend::InstantSendLockPtr& islock);
 
     void TruncateRecoveredSigsForInputs(const instantsend::InstantSendLock& islock);
 

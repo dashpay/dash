@@ -79,11 +79,13 @@ void CInstantSendDb::WriteOwnInputVote(const COutPoint& outpoint, const OwnInput
     db->WriteBatch(batch);
 }
 
-void CInstantSendDb::EraseOwnInputVote(const COutPoint& outpoint, uint32_t epoch)
+void CInstantSendDb::EraseOwnInputVote(const COutPoint& outpoint, const OwnInputVote& vote)
 {
     LOCK(cs_db);
-    // (its time key goes with the cleanup, which finds no vote to remove)
-    db->Erase(std::make_tuple(DB_OWN_INPUT_VOTE, outpoint, epoch));
+    CDBBatch batch(*db);
+    batch.Erase(std::make_tuple(DB_OWN_INPUT_VOTE, outpoint, vote.epoch));
+    batch.Erase(std::make_tuple(DB_OWN_INPUT_VOTE_BY_TIME, htobe32_internal(static_cast<uint32_t>(vote.time)), outpoint, vote.epoch));
+    db->WriteBatch(batch);
 }
 
 std::vector<OwnInputVote> CInstantSendDb::GetOwnInputVotes(const COutPoint& outpoint) const

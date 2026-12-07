@@ -29,7 +29,7 @@ from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, force_finish_mnsync
 
-PQMN_HEIGHT = 150
+PQMN_HEIGHT = 200
 MSG_ISDLOCK = 31
 
 
@@ -37,10 +37,11 @@ def txid_of(raw_tx):
     return tx_from_hex(raw_tx).rehash()
 
 
-def collateral_epoch(mn):
-    """The epoch of a spend of the masternode's collateral: 0x80000000 | the first 31 bits of SHA256d(outpoint)"""
+def collateral_epoch(mn, era=0):
+    """The epoch of a spend of the masternode's collateral: an event epoch (bit 31) of rule 1 (bits 30-29)
+    in an era (bit 28) whose low 28 bits are those of SHA256d(outpoint)"""
     outpoint = COutPoint(int(mn.collateral_txid, 16), mn.collateral_vout).serialize()
-    return 0x80000000 | (int.from_bytes(hash256(outpoint)[:4], "little") & 0x7fffffff)
+    return 0x80000000 | (1 << 29) | (era << 28) | (int.from_bytes(hash256(outpoint)[:4], "little") & 0x0fffffff)
 
 
 class LockGiver(P2PInterface):
@@ -102,10 +103,10 @@ class PqmnInstantSendTest(NoClockJumpInFlight, DashTestFramework):
         node.sporkupdate("SPORK_17_QUORUM_DKG_ENABLED", 0)
         self.wait_for_sporks_same()
         self.mine_quorum_single_member()
-        if node.getblockcount() < PQMN_HEIGHT:
-            self.generate(node, PQMN_HEIGHT - node.getblockcount())
         self.bank, self.wallet = setup_wallets(self, node)
         bank, wallet = self.bank, self.wallet
+        self.scheduled_pqai_locks_as_develop()
+        self.generate(node, PQMN_HEIGHT - node.getblockcount())
         merchant = self.nodes[1].getnewaddress()
         withdrawal = wallet.getnewaddress()
 
@@ -279,6 +280,26 @@ class PqmnInstantSendTest(NoClockJumpInFlight, DashTestFramework):
         self.no_lock_builds_on_a_collateral_spend(22010)
         self.withdrawal_is_locked_once_mined(22011)
 
+    def scheduled_pqai_locks_as_develop(self):
+        self.log.info("While pqai is scheduled and not active, a spend of a collateral is locked as develop locks it, "
+                      "and so is a transaction that builds on it")
+        node = self.nodes[0]
+        assert not node.protx("pq_status")["active"]
+        mn = PqMasternode(self, self.bank, self.wallet, 21990)
+        self.generate(node, 2)  # every input is old enough for a lock
+        pay = spend_collaterals(self.bank, [mn], {self.bank.getnewaddress(): 1000})
+        pay_txid = node.sendrawtransaction(pay)
+        self.wait_for_instantlock(pay_txid)
+        lock = node.getislocks([pay_txid])[0]
+        assert "epoch" not in lock and bytes.fromhex(lock["hex"])[0] == 1
+        out = next(o for o in node.decoderawtransaction(pay)["vout"] if o["value"] == 1000)
+        child = self.bank.signrawtransactionwithwallet(
+            self.bank.createrawtransaction([{"txid": pay_txid, "vout": out["n"]}], {self.bank.getnewaddress(): 999.999}),
+            [{"txid": pay_txid, "vout": out["n"], "scriptPubKey": out["scriptPubKey"]["hex"], "amount": out["value"]}])["hex"]
+        self.wait_for_instantlock(node.sendrawtransaction(child))
+        self.bury_tx(node, txid_of(child))
+        assert node.getblockcount() < PQMN_HEIGHT and not node.protx("pq_status")["active"]
+
     def locked_then_addressed(self, port, blocks_after_s):
         """A masternode whose collateral pays a payment locked by nodes 0, 1 and 3 while node 2 is
         away; then the block S that gives the collateral its address, and `blocks_after_s` more.
@@ -312,8 +333,8 @@ class PqmnInstantSendTest(NoClockJumpInFlight, DashTestFramework):
             self.bank.createrawtransaction([coin_input], {to or self.bank.getnewaddress(): value - Decimal("0.001")}))["hex"]
 
     def lock_beside_a_lock_that_will_bind_nothing(self, port):
-        self.log.info("A node behind the network keeps a lock on an input of a stored lock that will bind nothing, "
-                      "and has it alone once a ChainLock makes the stored lock forgotten")
+        self.log.info("A node behind the network stores a lock on an input of a stored lock that will bind nothing "
+                      "beside it, without its transaction, and has it alone once a ChainLock makes the stored lock forgotten")
         node, keeper, lone, mn_node = self.nodes
         mn, withdrawal, pay, pay_txid, _ = self.locked_then_addressed(port, blocks_after_s=6)  # tip S + K - 2
         self.isolate_node(1)
@@ -334,8 +355,10 @@ class PqmnInstantSendTest(NoClockJumpInFlight, DashTestFramework):
         with keeper.assert_debug_log([f"ProcessInstantSendLock -- txid={spend_txid}"], unexpected_msgs=["dropped"]):
             giver.announce()
             giver.sync_with_ping()
-        # (it waits for its transaction, which conflicts with the payment's lock that still binds there)
-        assert not self.locked_on(keeper, spend_txid) and self.locked_on(keeper, pay_txid)
+        # (stored beside the payment's lock, which still binds there, though its transaction is not here; the
+        # transaction conflicts with that lock)
+        self.wait_until(lambda: self.locked_on(keeper, spend_txid))
+        assert self.locked_on(keeper, pay_txid)
         assert_raises_rpc_error(-26, "tx-txlock-conflict", keeper.sendrawtransaction, spend)
         giver.peer_disconnect()
         self.reconnect_isolated_node(1, 0)

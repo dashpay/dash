@@ -116,7 +116,7 @@ public:
      * (CleanupOwnInputVotes).
      */
     void WriteOwnInputVote(const COutPoint& outpoint, const OwnInputVote& vote) EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
-    void EraseOwnInputVote(const COutPoint& outpoint, uint32_t epoch) EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
+    void EraseOwnInputVote(const COutPoint& outpoint, const OwnInputVote& vote) EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
     std::vector<OwnInputVote> GetOwnInputVotes(const COutPoint& outpoint) const EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
     /** Removes the votes cast before `before` (seconds) */
     void CleanupOwnInputVotes(int64_t before) EXCLUSIVE_LOCKS_REQUIRED(!cs_db);

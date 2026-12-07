@@ -8,6 +8,8 @@
 #include <chainlock/chainlock.h>
 #include <crypto/common.h>
 #include <evo/deterministicmns.h>
+#include <evo/evodb.h>
+#include <evo/snapshot_types.h>
 #include <evo/specialtxman.h>
 #include <hash.h>
 #include <instantsend/instantsend.h>
@@ -17,15 +19,16 @@
 #include <validation.h>
 
 #include <algorithm>
+#include <atomic>
 #include <optional>
 #include <set>
 
 namespace instantsend {
 
-uint32_t CollateralEpoch(const COutPoint& collateral)
+uint32_t CollateralEpoch(const COutPoint& collateral, bool era)
 {
     const uint256 hash{::SerializeHash(collateral)};
-    return EventEpoch(ReadLE32(hash.begin()) & ~EPOCH_EVENT_FLAG);
+    return EventEpoch(EVENT_RULE_COLLATERAL, era, ReadLE32(hash.begin()) & EPOCH_EVENT_VALUE_MASK);
 }
 
 const CBlockIndex* FinalBlock(const CBlockIndex* tip, const CBlockIndex* best_chainlocked, bool chainlocks_on, int keep_depth)
@@ -38,38 +41,59 @@ const CBlockIndex* FinalBlock(const CBlockIndex* tip, const CBlockIndex* best_ch
 }
 
 namespace {
+//! Whether pqai is active at the tip the views were last made at: Admits() is asked without chain access
+struct CollateralRuleState {
+    std::atomic<bool> active{false};
+};
+
 class CollateralLockRule final : public LockEpochRule
 {
     const ChainstateManager& m_chainman;
+    const LockRules& m_rules;
+    const std::shared_ptr<CollateralRuleState> m_state;
 
 public:
-    explicit CollateralLockRule(const ChainstateManager& chainman) : m_chainman{chainman} {}
+    CollateralLockRule(const ChainstateManager& chainman, const LockRules& rules, std::shared_ptr<CollateralRuleState> state) :
+        m_chainman{chainman}, m_rules{rules}, m_state{std::move(state)}
+    {
+    }
 
     bool CanGiveEpochs() const override { return m_chainman.GetConsensus().PqmnCanActivate(); }
-    bool Admits(uint32_t epoch) const override { return IsEventEpoch(epoch); }
+    //! (before pqai is active a lock of these epochs is dropped unscored, as develop drops it)
+    bool Admits(uint32_t epoch) const override
+    {
+        return IsEventEpoch(epoch) && EventEpochRule(epoch) == EVENT_RULE_COLLATERAL && m_state->active.load();
+    }
 
     bool Binds(const InstantSendLock& lock, const CBlockIndex* pindexPrev) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
         AssertLockHeld(::cs_main);
         if (pindexPrev == nullptr) return true;
-        const auto binds_nothing{m_chainman.ActiveChainstate().m_special_tx.LockBindsNothingFilter(pindexPrev)};
-        return !(binds_nothing && std::ranges::any_of(lock.inputs, binds_nothing));
+        try {
+            const auto binds_nothing{m_chainman.ActiveChainstate().m_special_tx.LockBindsNothingFilter(pindexPrev)};
+            return !(binds_nothing && std::ranges::any_of(lock.inputs, binds_nothing));
+        } catch (const evo::LocalStateError&) {
+            // (a block below the base of a snapshot chainstate: the rule has no say)
+            return true;
+        } catch (const EvoDbMissingStateError&) {
+            return true;
+        }
     }
 
-    std::vector<EpochCandidate> SignEpochs(const CTransaction& tx, const CBlockIndex* tip) const override
+    std::optional<std::vector<EpochCandidate>> SignEpochs(const CTransaction& tx, const CBlockIndex* tip) const override
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
         AssertLockHeld(::cs_main);
-        if (tip == nullptr) return {};
+        if (tip == nullptr || !IsPqmnActiveAfter(tip, m_chainman)) return std::nullopt;
         const auto list{m_chainman.ActiveChainstate().m_special_tx.DeterministicMNManager().GetListForBlock(tip)};
-        std::optional<COutPoint> collateral;
+        std::vector<COutPoint> collaterals;
         for (const auto& in : tx.vin) {
-            if (list.GetMNByCollateral(in.prevout) != nullptr && (!collateral || in.prevout < *collateral)) {
-                collateral = in.prevout;
-            }
+            if (list.GetMNByCollateral(in.prevout) != nullptr) collaterals.push_back(in.prevout);
         }
-        if (!collateral) return {};
-        return {EpochCandidate{CollateralEpoch(*collateral), {}}};
+        if (collaterals.empty()) return std::nullopt;
+        // (a lock of one collateral's epoch would keep it live on inputs that another's address released)
+        if (collaterals.size() > 1) return std::vector<EpochCandidate>{};
+        return std::vector{EpochCandidate{CollateralEpoch(collaterals.front(), m_rules.Era(tip) != 0), {}}};
     }
 };
 
@@ -95,9 +119,20 @@ public:
     }
     bool BindsNext(const InstantSendLock& lock) const override
     {
-        // (the lock of such a spend is of the transaction the chain holds: it counts for a ChainLock of its block)
-        if (m_spent_above_final.contains(lock.txid)) return true;
         return std::ranges::none_of(lock.inputs, [&](const COutPoint& in) { return m_nothing_after_tip.contains(in); });
+    }
+    //! (the kept lock of such a spend is of the transaction the chain holds: it settles it for the ChainLock of its block)
+    bool SettlesForChainLock(const InstantSendLock& lock) const override
+    {
+        return m_spent_above_final.contains(lock.txid) || BindsNext(lock);
+    }
+    bool CanForgetAnything() const override { return !m_nothing_after_final.empty(); }
+    std::optional<uint256> ForgetState() const override
+    {
+        HashWriter hasher{};
+        for (const COutPoint& collateral : m_nothing_after_final) hasher << collateral;
+        for (const uint256& txid : m_spent_above_final) hasher << txid;
+        return hasher.GetHash();
     }
     //! (an event epoch of another rule may have the value of one of these: liveness alone says which are not)
     bool EpochForgotten(uint32_t epoch) const override { return false; }
@@ -116,10 +151,12 @@ class CollateralForgetRule final : public ForgetRule
 {
     const ChainstateManager& m_chainman;
     const chainlock::Chainlocks& m_chainlocks;
+    const std::shared_ptr<CollateralRuleState> m_state;
 
 public:
-    CollateralForgetRule(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks) :
-        m_chainman{chainman}, m_chainlocks{chainlocks}
+    CollateralForgetRule(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks,
+                         std::shared_ptr<CollateralRuleState> state) :
+        m_chainman{chainman}, m_chainlocks{chainlocks}, m_state{std::move(state)}
     {
     }
 
@@ -128,6 +165,7 @@ public:
     {
         AssertLockHeld(::cs_main);
         auto view{std::make_unique<CollateralForgetView>()};
+        m_state->active = tip != nullptr && IsPqmnActiveAfter(tip, m_chainman);
         if (tip == nullptr) return view;
         const Consensus::Params& consensus{m_chainman.GetConsensus()};
         CDeterministicMNManager& dmnman{m_chainman.ActiveChainstate().m_special_tx.DeterministicMNManager()};
@@ -172,16 +210,19 @@ public:
         nothing_after(final_block, view->m_nothing_after_final, /*with_above=*/false);
         nothing_after(tip, view->m_nothing_after_tip, /*with_above=*/true);
 
-        // An epoch is live while a collateral of it, listed at the final block or the tip or ended
-        // above the final block, may have a lock that binds after the final block
-        const auto note = [&](const COutPoint& collateral) {
-            if (!view->m_nothing_after_final.contains(collateral)) view->m_live.insert(CollateralEpoch(collateral));
-        };
-        for (const CBlockIndex* pindex : {final_block, tip}) {
-            if (pindex == nullptr) continue;
-            dmnman.GetListForBlock(pindex).ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) { note(dmn.collateralOutpoint); });
+        // An epoch is live while a collateral of it may have a lock that binds after the final block:
+        // every collateral listed at a block from the final block to the tip (one spent above the
+        // final block was listed at the block before), with or without an address. (With no final
+        // block yet, from as deep as a block's transactions are read.)
+        const int lowest{final_block != nullptr ? final_block->nHeight : std::max(0, tip->nHeight - MAX_UNSETTLED_BLOCKS_READ)};
+        for (const CBlockIndex* pindex{tip}; pindex != nullptr && pindex->nHeight >= lowest; pindex = pindex->pprev) {
+            dmnman.GetListForBlock(pindex).ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) {
+                if (!view->m_nothing_after_final.contains(dmn.collateralOutpoint)) {
+                    view->m_live.insert(CollateralEpoch(dmn.collateralOutpoint, /*era=*/false));
+                    view->m_live.insert(CollateralEpoch(dmn.collateralOutpoint, /*era=*/true));
+                }
+            });
         }
-        for (const auto& collateral : view->m_ended_above_final) note(collateral);
         return view;
     }
 };
@@ -191,8 +232,9 @@ void RegisterCollateralLockRule(llmq::CInstantSendManager& isman, const Chainsta
                                 const chainlock::Chainlocks& chainlocks)
 {
     if (!chainman.GetConsensus().PqmnCanActivate()) return;
-    isman.Rules().Register(std::make_shared<CollateralLockRule>(chainman),
-                           std::make_shared<CollateralForgetRule>(chainman, chainlocks));
+    auto state{std::make_shared<CollateralRuleState>()};
+    isman.Rules().Register(std::make_shared<CollateralLockRule>(chainman, isman.Rules(), state),
+                           std::make_shared<CollateralForgetRule>(chainman, chainlocks, state));
     isman.EpochRulesChanged();
 }
 } // namespace instantsend

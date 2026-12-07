@@ -816,6 +816,11 @@ CDeterministicMNCPtr CSigSharesManager::SelectMemberForRecovery(const CQuorum& q
     return order[attempt % order.size()];
 }
 
+bool CSigSharesManager::IsValidMember(const CQuorum& quorum) const
+{
+    return !m_mn_activeman.GetProTxHash().IsNull() && quorum.IsValidMember(m_mn_activeman.GetProTxHash());
+}
+
 bool CSigSharesManager::AsyncSignIfMember(Consensus::LLMQType llmqType, const uint256& id,
                                           const uint256& msgHash, const uint256& quorumHash, bool allowReSign,
                                           bool allowDiffMsgHashSigning)
