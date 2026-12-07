@@ -98,7 +98,8 @@ private:
     // Tried to verify but there is no tx yet
     Uint256HashMap<instantsend::PendingISLockFromPeer> pendingNoTxInstantSendLocks GUARDED_BY(cs_pendingLocks);
     std::map<Source, int64_t> m_discredited_until GUARDED_BY(cs_pendingLocks);
-    //! Locks stored without their transactions (HoldWithoutTx), of which nobody was told yet
+    //! Locks stored without their transactions (HoldWithoutTx), of which nobody was told yet (in
+    //! memory only: after a restart such a lock's transaction is taken when it arrives, untold)
     Uint256HashSet m_held_without_tx GUARDED_BY(cs_pendingLocks);
     // Regtest-only: when false, FetchPendingLocks() hands out nothing so tests can queue a deterministic batch
     bool m_fetch_pending_active GUARDED_BY(cs_pendingLocks){true};
