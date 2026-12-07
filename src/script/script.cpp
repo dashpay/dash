@@ -223,6 +223,13 @@ bool CScript::IsPayToScriptHash() const
             (*this)[22] == OP_EQUAL);
 }
 
+bool CScript::IsPayToMerkleRoot() const
+{
+    return (this->size() == 2 + PQ_MERKLE_ROOT_SIZE &&
+            (*this)[0] == OP_2 &&
+            (*this)[1] == PQ_MERKLE_ROOT_SIZE);
+}
+
 bool CScript::IsPayToPublicKey() const
 {
     // Test for pay-to-pubkey CScript with both

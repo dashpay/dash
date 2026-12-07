@@ -196,11 +196,11 @@ UniValue CDeterministicMNState::ToJson(MnType nType) const
     } else if (nVersion >= ProTxVersion::ExtAddr) {
         obj.pushKV("payouts", PayoutListToJson(payouts));
     } else if (ExtractDestination(scriptPayout, dest)) {
-        obj.pushKV("payoutAddress", EncodeDestination(dest));
+        obj.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
     }
     obj.pushKV("pubKeyOperator", OperatorKey().ToString());
     if (ExtractDestination(scriptOperatorPayout, dest)) {
-        obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+        obj.pushKV(IsLegacyAddressDestination(dest) ? "operatorPayoutAddress" : "pqOperatorPayoutAddress", EncodeDestination(dest));
     }
     if (!pq.IsNull()) {
         obj.pushKV("pq", pq.ToJson());
@@ -249,7 +249,7 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
     if (fields & Field_scriptPayout) {
         CTxDestination dest;
         if (ExtractDestination(state.scriptPayout, dest)) {
-            obj.pushKV("payoutAddress", EncodeDestination(dest));
+            obj.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
         }
     }
     if (fields & Field_payouts) {
@@ -267,7 +267,7 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
     if (fields & Field_scriptOperatorPayout) {
         CTxDestination dest;
         if (ExtractDestination(state.scriptOperatorPayout, dest)) {
-            obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+            obj.pushKV(IsLegacyAddressDestination(dest) ? "operatorPayoutAddress" : "pqOperatorPayoutAddress", EncodeDestination(dest));
         }
     }
     if (fields & Field_pubKeyOperator) {
@@ -372,7 +372,7 @@ UniValue CProRegTx::ToJson() const
     } else if (nVersion >= ProTxVersion::ExtAddr) {
         ret.pushKV("payouts", PayoutListToJson(payouts));
     } else if (CTxDestination dest; ExtractDestination(scriptPayout, dest)) {
-        ret.pushKV("payoutAddress", EncodeDestination(dest));
+        ret.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
     }
     ret.pushKV("pubKeyOperator", OperatorKey().ToString());
     ret.pushKV("operatorReward", static_cast<double>(nOperatorReward) / 100);
@@ -420,7 +420,7 @@ UniValue CProUpRegTx::ToJson() const
     if (nVersion >= ProTxVersion::ExtAddr) {
         ret.pushKV("payouts", PayoutListToJson(payouts));
     } else if (CTxDestination dest; ExtractDestination(scriptPayout, dest)) {
-        ret.pushKV("payoutAddress", EncodeDestination(dest));
+        ret.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
     }
     ret.pushKV("pubKeyOperator", OperatorKey().ToString());
     ret.pushKV("inputsHash", inputsHash.ToString());
@@ -483,7 +483,7 @@ UniValue CProUpServTx::ToJson() const
     }
     ret.pushKV("addresses", GetNetInfoWithLegacyFields(*this, nType));
     if (CTxDestination dest; ExtractDestination(scriptOperatorPayout, dest)) {
-        ret.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+        ret.pushKV(IsLegacyAddressDestination(dest) ? "operatorPayoutAddress" : "pqOperatorPayoutAddress", EncodeDestination(dest));
     }
     if (nType == MnType::Evo) {
         ret.pushKV("platformNodeID", platformNodeID.ToString());
@@ -585,13 +585,13 @@ UniValue CSimplifiedMNListEntry::ToJson(bool extended) const
         if (nVersion >= ProTxVersion::ExtAddr) {
             obj.pushKV("payouts", PayoutListToJson(payouts));
         } else if (ExtractDestination(scriptPayout, dest)) {
-            obj.pushKV("payoutAddress", EncodeDestination(dest));
+            obj.pushKV(IsLegacyAddressDestination(dest) ? "payoutAddress" : "pqPayoutAddress", EncodeDestination(dest));
         }
         if (!shares.empty()) {
             obj.pushKV("shares", ShareListToJson(shares));
         }
         if (ExtractDestination(scriptOperatorPayout, dest)) {
-            obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+            obj.pushKV(IsLegacyAddressDestination(dest) ? "operatorPayoutAddress" : "pqOperatorPayoutAddress", EncodeDestination(dest));
         }
     }
     return obj;

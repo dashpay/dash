@@ -110,6 +110,14 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
 
 private:
+    /**
+     * Whether a retirement of ECDSA is foreseen and the transaction gets no lock for it: one in
+     * the mempool that leaves it at the retirement, by the mempool's record of it and of what it
+     * spends from there, and every one that is in a block.
+     */
+    [[nodiscard]] bool IsLostToEcdsaRetirement(const CTransaction& tx) const;
+    /** Whether the lock of a parent still binds once the foreseen retirement of ECDSA comes. */
+    [[nodiscard]] bool ParentLockBindsOnceRetired(const uint256& parent) const;
     [[nodiscard]] bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const;
     [[nodiscard]] bool CheckCanLock(const COutPoint& outpoint, bool printDebug, const uint256& txHash,
                                     const Consensus::Params& params) const;

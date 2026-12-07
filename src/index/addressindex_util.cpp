@@ -9,17 +9,20 @@
 
 #include <vector>
 
-bool AddressBytesFromScript(const CScript& script, AddressType& address_type, uint160& address_bytes)
+bool AddressBytesFromScript(const CScript& script, AddressType& address_type, uint256& address_bytes, bool pq_output)
 {
     if (script.IsPayToScriptHash()) {
         address_type = AddressType::P2SH;
-        address_bytes = uint160(std::vector<uint8_t>(script.begin() + 2, script.begin() + 22));
+        address_bytes = AddressBytes(uint160(std::vector<uint8_t>(script.begin() + 2, script.begin() + 22)));
     } else if (script.IsPayToPublicKeyHash()) {
         address_type = AddressType::P2PK_OR_P2PKH;
-        address_bytes = uint160(std::vector<uint8_t>(script.begin() + 3, script.begin() + 23));
+        address_bytes = AddressBytes(uint160(std::vector<uint8_t>(script.begin() + 3, script.begin() + 23)));
     } else if (script.IsPayToPublicKey()) {
         address_type = AddressType::P2PK_OR_P2PKH;
-        address_bytes = Hash160(std::vector<uint8_t>(script.begin() + 1, script.end() - 1));
+        address_bytes = AddressBytes(Hash160(std::vector<uint8_t>(script.begin() + 1, script.end() - 1)));
+    } else if (pq_output && script.IsPayToMerkleRoot()) {
+        address_type = AddressType::PQ_MERKLE_ROOT;
+        address_bytes = uint256(std::vector<uint8_t>(script.begin() + 2, script.end()));
     } else {
         address_type = AddressType::UNKNOWN;
         address_bytes.SetNull();

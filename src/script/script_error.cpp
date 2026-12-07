@@ -92,6 +92,28 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Using OP_CODESEPARATOR";
         case SCRIPT_ERR_SIG_FINDANDDELETE:
             return "Signature is found in scriptCode";
+        case SCRIPT_ERR_PQ_SPEND_STACK:
+            return "Post-quantum spend needs a leaf script and a control block";
+        case SCRIPT_ERR_PQ_CONTROL_SIZE:
+            return "Invalid post-quantum control block";
+        case SCRIPT_ERR_PQ_ROOT_MISMATCH:
+            return "Leaf script does not match the committed Merkle root";
+        case SCRIPT_ERR_PQ_OPCODE:
+            return "Opcode not available in a post-quantum leaf script";
+        case SCRIPT_ERR_PQ_MINIMALIF:
+            return "OP_IF/NOTIF argument must be minimal in a post-quantum leaf script";
+        case SCRIPT_ERR_PQ_SIG_SIZE:
+            return "Invalid signature size for the public key type";
+        case SCRIPT_ERR_PQ_SIG:
+            return "Invalid signature in a post-quantum leaf script";
+        case SCRIPT_ERR_PQ_VALIDATION_BUDGET:
+            return "Too many signature checks for the size of the post-quantum spend";
+        case SCRIPT_ERR_DISCOURAGE_UPGRADABLE_PQ_LEAF_VERSION:
+            return "Post-quantum leaf version reserved for upgrades";
+        case SCRIPT_ERR_DISCOURAGE_UPGRADABLE_PQ_KEY_TYPE:
+            return "Public key type reserved for upgrades";
+        case SCRIPT_ERR_ECDSA_RETIRED:
+            return "Spend relies on ECDSA alone after ECDSA was retired";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

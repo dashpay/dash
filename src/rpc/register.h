@@ -34,6 +34,7 @@ void RegisterCoinJoinRPCCommands(CRPCTable &tableRPC);
 void RegisterGovernanceRPCCommands(CRPCTable &tableRPC);
 void RegisterEvoRPCCommands(CRPCTable &tableRPC);
 void RegisterQuorumsRPCCommands(CRPCTable &tableRPC);
+void RegisterPQRPCCommands(CRPCTable&);
 
 #ifdef ENABLE_WALLET
 // Dash-specific wallet-only RPC commands
@@ -63,6 +64,7 @@ static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
     RegisterGovernanceRPCCommands(t);
     RegisterEvoRPCCommands(t);
     RegisterQuorumsRPCCommands(t);
+    RegisterPQRPCCommands(t);
 }
 
 #endif // BITCOIN_RPC_REGISTER_H

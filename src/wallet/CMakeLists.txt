@@ -18,14 +18,17 @@ add_library(bitcoin_wallet STATIC EXCLUDE_FROM_ALL
   dump.cpp
   external_signer_scriptpubkeyman.cpp
   fees.cpp
+  hardenedtree.cpp
   hdchain.cpp
   interfaces.cpp
   load.cpp
   platformkeys.cpp
+  pqscriptpubkeyman.cpp
   receive.cpp
   rpc/addresses.cpp
   rpc/backup.cpp
   rpc/coins.cpp
+  rpc/pq.cpp
   rpc/encrypt.cpp
   rpc/signmessage.cpp
   rpc/spend.cpp

@@ -51,6 +51,28 @@ bool MutableTransactionSignatureCreator::CreateSig(const SigningProvider& provid
     return true;
 }
 
+bool MutableTransactionSignatureCreator::CreatePQLeafSig(const SigningProvider& provider, std::vector<unsigned char>& sig, Span<const unsigned char> typed_pubkey, const uint256& leaf_hash) const
+{
+    if (!m_txdata || !pqsig::IsValidTypedPubKey(typed_pubkey)) return false;
+
+    ScriptExecutionData execdata;
+    execdata.m_leaf_hash = leaf_hash;
+    execdata.m_leaf_hash_init = true;
+    uint256 sighash;
+    // Fails for SIGHASH_SINGLE without a matching output, and when a spent output is unknown.
+    if (!SignatureHashPQ(sighash, execdata, m_txto, nIn, static_cast<uint8_t>(nHashType), typed_pubkey[0], *m_txdata)) return false;
+
+    if (pqsig::IsEcdsaKeyType(typed_pubkey[0])) {
+        CKey key;
+        if (!provider.GetKey(CPubKey{typed_pubkey}.GetID(), key)) return false;
+        if (!key.Sign(sighash, sig)) return false;
+    } else {
+        if (!provider.SignPQ(typed_pubkey, sighash, sig)) return false;
+    }
+    sig.push_back(static_cast<unsigned char>(nHashType));
+    return true;
+}
+
 static bool GetCScript(const SigningProvider& provider, const SignatureData& sigdata, const CScriptID& scriptid, CScript& script)
 {
     if (provider.GetCScript(scriptid, script)) {
@@ -140,6 +162,30 @@ static bool SignStep(const SigningProvider& provider, const BaseSignatureCreator
         ret.push_back(std::move(sig));
         ret.push_back(ToByteVector(pubkey));
         return true;
+    }
+    case TxoutType::PQ_MERKLEROOT: {
+        // Solvable through a leaf in which every key signs. The first leaf that can be
+        // signed in full is used.
+        std::vector<pqsig::LeafSpend> leaves;
+        if (!provider.GetPQLeafSpends(uint256{vSolutions[0]}, leaves)) return false;
+        for (const pqsig::LeafSpend& leaf : leaves) {
+            const auto keys = pqsig::ParseAllOfLeafScript(leaf.script);
+            if (!keys) continue;
+            const uint256 leaf_hash{ComputePQLeafHash(PQ_LEAF_VERSION, leaf.script)};
+            std::vector<valtype> sigs;
+            for (const pqsig::TypedPubKey& key : *keys) {
+                valtype leaf_sig;
+                if (!creator.CreatePQLeafSig(provider, leaf_sig, key, leaf_hash)) break;
+                sigs.push_back(std::move(leaf_sig));
+            }
+            if (sigs.size() != keys->size()) continue;
+            // The script checks its first key against the top of the stack.
+            ret.assign(sigs.rbegin(), sigs.rend());
+            ret.emplace_back(leaf.script.begin(), leaf.script.end());
+            ret.push_back(leaf.control);
+            return true;
+        }
+        return false;
     }
     case TxoutType::SCRIPTHASH: {
         uint160 h160{vSolutions[0]};
@@ -278,6 +324,12 @@ struct Satisfier {
     }
 };
 
+/** The flags a signature is checked with: those of post-quantum outputs on a chain that knows them. */
+static unsigned int SignatureVerifyFlags()
+{
+    return ArePQOutputsKnown() ? STANDARD_PQ_SCRIPT_VERIFY_FLAGS : STANDARD_SCRIPT_VERIFY_FLAGS;
+}
+
 bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreator& creator, const CScript& fromPubKey, SignatureData& sigdata)
 {
     if (sigdata.complete) return true;
@@ -305,7 +357,7 @@ bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreato
     sigdata.scriptSig = PushAll(result);
 
     // Test solution
-    sigdata.complete = solved && VerifyScript(sigdata.scriptSig, fromPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, creator.Checker());
+    sigdata.complete = solved && VerifyScript(sigdata.scriptSig, fromPubKey, SignatureVerifyFlags(), creator.Checker());
     return sigdata.complete;
 }
 
@@ -342,20 +394,24 @@ struct Stacks
 }
 
 // Extracts signatures and scripts from incomplete scriptSigs. Please do not extend this, use PSBT instead
-SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nIn, const CTxOut& txout)
+SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nIn, const CTxOut& txout, const PrecomputedTransactionData* txdata)
 {
     SignatureData data;
     assert(tx.vin.size() > nIn);
     data.scriptSig = tx.vin[nIn].scriptSig;
-    Stacks stack(data);
-
     // Get signatures
-    MutableTransactionSignatureChecker tx_checker(&tx, nIn, txout.nValue, MissingDataBehavior::FAIL);
+    MutableTransactionSignatureChecker tx_checker{txdata ? MutableTransactionSignatureChecker{&tx, nIn, txout.nValue, *txdata, MissingDataBehavior::FAIL} :
+                                                           MutableTransactionSignatureChecker{&tx, nIn, txout.nValue, MissingDataBehavior::FAIL}};
     SignatureExtractorChecker extractor_checker(data, tx_checker);
-    if (VerifyScript(data.scriptSig, txout.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, extractor_checker)) {
+    if (VerifyScript(data.scriptSig, txout.scriptPubKey, SignatureVerifyFlags(), extractor_checker)) {
         data.complete = true;
         return data;
     }
+    // A post-quantum spend is complete or it is nothing: its scriptSig holds no partial
+    // signatures to carry over, and its elements are too large for the parsing below.
+    if (txout.scriptPubKey.IsPayToMerkleRoot()) return data;
+
+    Stacks stack(data);
 
     // Get scripts
     std::vector<std::vector<unsigned char>> solutions;
@@ -440,6 +496,7 @@ class DummySignatureChecker final : public BaseSignatureChecker
 public:
     DummySignatureChecker() = default;
     bool CheckSig(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override { return true; }
+    bool CheckPQLeafSig(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const ScriptExecutionData& execdata) const override { return true; }
 };
 }
 
@@ -468,6 +525,19 @@ public:
         vchSig[6 + m_r_len + m_s_len] = SIGHASH_ALL;
         return true;
     }
+    bool CreatePQLeafSig(const SigningProvider& provider, std::vector<unsigned char>& sig, Span<const unsigned char> typed_pubkey, const uint256& leaf_hash) const override
+    {
+        if (!pqsig::IsValidTypedPubKey(typed_pubkey)) return false;
+        if (pqsig::IsEcdsaKeyType(typed_pubkey[0])) {
+            return CreateSig(provider, sig, CPubKey{typed_pubkey}.GetID(), CScript{}, SigVersion::PQ_LEAF);
+        }
+        // A signature of the size the provider would sign with next
+        const size_t size{provider.GetPQSignatureSize(typed_pubkey)};
+        if (size == 0) return false;
+        sig.assign(size, '\000');
+        sig.push_back(SIGHASH_ALL);
+        return true;
+    }
 };
 
 }
@@ -483,7 +553,7 @@ bool IsSolvable(const SigningProvider& provider, const CScript& script)
     SignatureData sigs;
     if (ProduceSignature(provider, DUMMY_SIGNATURE_CREATOR, script, sigs)) {
         // VerifyScript check is just defensive, and should never fail.
-        bool verified = VerifyScript(sigs.scriptSig, script, STANDARD_SCRIPT_VERIFY_FLAGS, DUMMY_CHECKER);
+        bool verified = VerifyScript(sigs.scriptSig, script, SignatureVerifyFlags(), DUMMY_CHECKER);
         assert(verified);
         return true;
     }
@@ -526,13 +596,13 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
         const CScript& prevPubKey = coin->second.out.scriptPubKey;
         const CAmount& amount = coin->second.out.nValue;
 
-        SignatureData sigdata = DataFromTransaction(mtx, i, coin->second.out);
+        SignatureData sigdata = DataFromTransaction(mtx, i, coin->second.out, &txdata);
         ProduceSignature(*keystore, MutableTransactionSignatureCreator(mtx, i, amount, &txdata, nHashType), prevPubKey, sigdata);
 
         UpdateInput(txin, sigdata);
 
         ScriptError serror = SCRIPT_ERR_OK;
-        if (!VerifyScript(txin.scriptSig, prevPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, TransactionSignatureChecker(&txConst, i, amount, txdata, MissingDataBehavior::FAIL), &serror)) {
+        if (!VerifyScript(txin.scriptSig, prevPubKey, SignatureVerifyFlags(), TransactionSignatureChecker(&txConst, i, amount, txdata, MissingDataBehavior::FAIL), &serror)) {
             if (serror == SCRIPT_ERR_INVALID_STACK_OPERATION) {
                 // Unable to sign input and verification failed (possible attempt to partially sign).
                 input_errors[i] = Untranslated("Unable to sign input, invalid stack size (possibly missing key)");

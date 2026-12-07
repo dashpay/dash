@@ -71,6 +71,10 @@ struct SpecialTxRules {
     //! Scheme for operator signatures in provider transactions. Commitment signatures are derived
     //! by the quorum block processor from BLSSchemeAfter.
     BLSScheme bls_scheme{BLSScheme::Basic};
+    //! Masternode payout and collateral scripts may be post-quantum outputs
+    bool pq_mn_payouts{false};
+    //! ECDSA is retired: a provider transaction authorised by an ECDSA signature alone is invalid
+    bool ecdsa_retired{false};
     //! DEPLOYMENT_PQAI: lattice masternode keys and the collateral lock
     bool pqmn{false};
     //! A registration must carry the masternode's lattice keys

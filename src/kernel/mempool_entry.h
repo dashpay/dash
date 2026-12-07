@@ -51,6 +51,17 @@ struct CompareIteratorByHash {
     }
 };
 
+/**
+ * How a transaction stands with the rules that post-quantum outputs and the retirement of ECDSA
+ * change. It is recorded when the transaction is accepted, so that a change of those rules
+ * can be applied to the mempool without running a script again.
+ */
+struct PQFacts {
+    bool spends_pq{false};           //!< an input spends a post-quantum output
+    bool creates_pq{false};          //!< an output is a post-quantum output
+    bool rests_on_ecdsa_alone{false}; //!< an input is authorised by ECDSA signatures and nothing else
+};
+
 /** \class CTxMemPoolEntry
  *
  * CTxMemPoolEntry stores data about the corresponding transaction, as well
@@ -91,6 +102,7 @@ private:
     const int64_t sigOpCount;       //!< Legacy sig ops plus P2SH sig op count
     CAmount m_modified_fee;         //!< Used for determining the priority of the transaction for mining in a block
     mutable LockPoints lockPoints;  //!< Track the height and time at which tx was final
+    PQFacts m_pq_facts;             //!< What the post-quantum rules need to know when they change
 
     // Information about descendants of this transaction that are in the
     // mempool; if we remove this transaction we must remove all of these
@@ -154,6 +166,8 @@ public:
     CAmount GetModifiedFee() const { return m_modified_fee; }
     size_t DynamicMemoryUsage() const { return nUsageSize; }
     const LockPoints& GetLockPoints() const { return lockPoints; }
+    const PQFacts& GetPQFacts() const { return m_pq_facts; }
+    void SetPQFacts(const PQFacts& facts) { m_pq_facts = facts; }
     bool IsInstantSendPinned() const { return m_instantsend_pinned; }
     void PinForInstantSend() { m_instantsend_pinned = true; }
 

@@ -369,6 +369,10 @@ private:
 };
 
 namespace governance {
+/** The text by which a proposal names a payment address. A post-quantum address reads the same
+ *  in upper case, which is how a QR code holds it; the hash of a proposal covers the text, so a
+ *  proposal names it in lower case. Any other string is returned as it is. */
+std::string CanonicalPaymentAddress(const std::string& address);
 /**
  * Validate the serialized proposal data (hex-encoded JSON).
  * Returns true on success. On failure, returns false and fills strErrorOut

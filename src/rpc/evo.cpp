@@ -78,8 +78,12 @@ UniValue CDeterministicMN::ToJson() const
         g_txindex->FindTx(collateralOutpoint.hash, nBlockHash, collateralTx);
         if (collateralTx) {
             CTxDestination dest;
-            if (ExtractLegacyDestination(collateralTx->vout[collateralOutpoint.n].scriptPubKey, dest)) {
+            const CScript& collateral_script{collateralTx->vout[collateralOutpoint.n].scriptPubKey};
+            if (ExtractLegacyDestination(collateral_script, dest)) {
                 obj.pushKV("collateralAddress", EncodeDestination(dest));
+            } else if (collateral_script.IsPayToMerkleRoot() && ExtractDestination(collateral_script, dest)) {
+                // Not in collateralAddress, which other software parses as a 20-byte address
+                obj.pushKV("pqCollateralAddress", EncodeDestination(dest));
             }
         }
     }

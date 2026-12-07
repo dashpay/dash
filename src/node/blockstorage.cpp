@@ -746,6 +746,7 @@ bool BlockManager::LoadBlockIndex()
         previous_index = pindex;
         pindex->nChainWork = (pindex->pprev ? pindex->pprev->nChainWork : 0) + GetBlockProof(*pindex);
         pindex->nTimeMax = (pindex->pprev ? std::max(pindex->pprev->nTimeMax, pindex->nTime) : pindex->nTime);
+        if (pindex->nStatus & BLOCK_PQ_TRIPWIRE) m_pq_tripwire_blocks.insert(pindex);
 
         // We can link the chain of blocks for which we've received transactions at some point, or
         // blocks that are assumed-valid on the basis of snapshot load (see
@@ -773,6 +774,31 @@ bool BlockManager::LoadBlockIndex()
     }
 
     return true;
+}
+
+void BlockManager::ClearPQTripwireMarks()
+{
+    AssertLockHeld(::cs_main);
+    for (auto& [hash, block_index] : m_block_index) {
+        if (!(block_index.nStatus & (BLOCK_PQ_TRIPWIRE | BLOCK_PQ_CHECKED))) continue;
+        block_index.nStatus &= ~(BLOCK_PQ_TRIPWIRE | BLOCK_PQ_CHECKED);
+        m_dirty_blockindex.insert(&block_index);
+    }
+    m_pq_tripwire_blocks.clear();
+}
+
+void BlockManager::SetPQTripwireMark(CBlockIndex& block_index, bool spends_tripwire)
+{
+    AssertLockHeld(::cs_main);
+    const uint32_t wanted{(block_index.nStatus & ~uint32_t{BLOCK_PQ_TRIPWIRE}) | BLOCK_PQ_CHECKED | (spends_tripwire ? uint32_t{BLOCK_PQ_TRIPWIRE} : 0)};
+    if (wanted == block_index.nStatus) return;
+    block_index.nStatus = wanted;
+    if (spends_tripwire) {
+        m_pq_tripwire_blocks.insert(&block_index);
+    } else {
+        m_pq_tripwire_blocks.erase(&block_index);
+    }
+    m_dirty_blockindex.insert(&block_index);
 }
 
 bool BlockManager::WriteBlockIndexDB()

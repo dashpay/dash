@@ -87,6 +87,9 @@ private:
     std::unordered_map<COutPoint, uint256, SaltedOutpointHasher> nonLockedTxsByOutpoints GUARDED_BY(cs_nonLocked);
 
     mutable Mutex cs_pendingRetry;
+    mutable Mutex cs_bind_nothing;
+    //! Transactions in no block whose lock binds nothing after the tip (SetLocksThatBindNothing)
+    Uint256HashSet m_locks_that_bind_nothing GUARDED_BY(cs_bind_nothing);
     Uint256HashSet pendingRetryTxs GUARDED_BY(cs_pendingRetry);
 
     mutable Mutex cs_timingsTxSeen;
@@ -122,13 +125,32 @@ public:
     bool HasTxForLock(const uint256& islockHash) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
     bool IsLocked(const uint256& txHash) const;
-    bool IsWaitingForTx(const uint256& txHash) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
-    //! `exempt`: inputs for which a lock decides nothing (collaterals whose withdrawal address is
-    //! in force): a lock that has one decides nothing about any of its inputs
-    instantsend::InstantSendLockPtr GetConflictingLock(const CTransaction& tx,
-                                                       const std::function<bool(const COutPoint&)>& exempt = {}) const;
+    /**
+     * Whether the transaction counts as InstantSend-locked: IsLocked(), less the transactions in
+     * no block whose lock binds nothing after the tip once ECDSA is retired.
+     */
+    bool CountsAsLocked(const uint256& txHash) const EXCLUSIVE_LOCKS_REQUIRED(!cs_bind_nothing);
+    /** Which transactions in no block have a lock that binds nothing after the tip, as the tip or the locks last changed */
+    void SetLocksThatBindNothing(Uint256HashSet txids) EXCLUSIVE_LOCKS_REQUIRED(!cs_bind_nothing);
+    void AddLockThatBindsNothing(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!cs_bind_nothing);
+    std::vector<instantsend::InstantSendLockPtr> GetUnminedLocks() const { return db.UnminedLocks(); }
+    /**
+     * A lock to pass over: one that binds nothing where it is asked about (see
+     * ISLockBindsBlockAfter). It may run while cs_pendingLocks is held, so it takes cs_main only
+     * where its caller does not hold it already.
+     */
+    using DisregardLock = std::function<bool(const instantsend::InstantSendLock& islock)>;
+    bool IsWaitingForTx(const uint256& txHash, const DisregardLock& disregard = {}) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    instantsend::InstantSendLockPtr GetConflictingLock(const CTransaction& tx, const DisregardLock& disregard = {}) const;
     std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> ConflictingISLockIfAny(
-        const CTransaction& tx, const std::function<bool(const COutPoint&)>& exempt = {}) const;
+        const CTransaction& tx, const DisregardLock& disregard = {}) const;
+    /**
+     * Forgets every lock that binds nothing by `binds_nothing` and whose transaction is in no
+     * block, with the locks that build on it, and every such lock that waits for its transaction.
+     * Returns the forgotten locks but those that built on one, for which the masternodes' votes
+     * stay until they expire.
+     */
+    std::vector<instantsend::InstantSendLockPtr> RemoveUnminedLocks(const DisregardLock& binds_nothing) EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache, !cs_pendingLocks);
     //! `only_with`: if given, only locks with an input for which it holds are removed
     void RemoveConflictingISLocksByTx(const CTransaction& tx, const std::function<bool(const COutPoint&)>& only_with = {})
         EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
@@ -154,7 +176,16 @@ public:
     void AddPendingISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
-    bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from) const;
+    /**
+     * Whether a lock that arrives is taken: not if it is known, or if a stored lock names its
+     * transaction or one of its inputs. A stored lock on an input that `pass_over` passes over
+     * does not refuse it, and `passed_over` says whether there was one.
+     */
+    bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from,
+                         const DisregardLock& pass_over = {}, bool* passed_over = nullptr) const;
+    /** Queues a lock that was held back to be verified and processed again. */
+    void RequeueISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
     bool AlreadyHave(const CInv& inv) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     bool GetInstantSendLockByHash(const uint256& hash, instantsend::InstantSendLock& ret) const

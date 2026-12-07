@@ -8,9 +8,12 @@
 #include <crypto/ripemd160.h>
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
+#include <pqsig/pqsig.h>
 #include <pubkey.h>
 #include <script/script.h>
 #include <uint256.h>
+
+#include <algorithm>
 
 typedef std::vector<unsigned char> valtype;
 
@@ -343,7 +346,100 @@ static bool EvalChecksig(const valtype& vchSig, const valtype& vchPubKey, CScrip
 }
 
 
+/**
+ * OP_CHECKSIG in a post-quantum leaf. The first byte of the public key names the
+ * signature scheme.
+ *
+ * A return value of false means the script fails entirely. When true is returned, the
+ * fSuccess variable indicates whether the signature check itself succeeded, which it
+ * only fails to do for an empty signature.
+ */
+static bool EvalChecksigPQLeaf(const valtype& vchSig, const valtype& vchPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror, bool& fSuccess)
+{
+    assert(execdata.m_leaf_hash_init && execdata.m_validation_budget_init);
+
+    if (vchPubKey.empty()) return set_error(serror, SCRIPT_ERR_PUBKEYTYPE);
+    const uint8_t key_type{vchPubKey[0]};
+    const size_t sig_size{vchSig.empty() ? 0 : vchSig.size() - 1};
+
+    size_t pubkey_size;
+    int64_t cost;
+    bool sig_size_ok;
+    switch (key_type) {
+    case pqsig::KEY_TYPE_SHRINCS:
+        pubkey_size = 1 + shrincs::PUBKEY_SIZE;
+        cost = PQ_VALIDATION_COST_SHRINCS;
+        sig_size_ok = sig_size >= shrincs::STATEFUL_SIG_SIZE_MIN && sig_size <= shrincs::STATELESS_SIG_SIZE;
+        break;
+    case pqsig::KEY_TYPE_ECDSA_EVEN:
+    case pqsig::KEY_TYPE_ECDSA_ODD:
+        pubkey_size = CPubKey::COMPRESSED_SIZE;
+        cost = PQ_VALIDATION_COST_ECDSA;
+        sig_size_ok = true; // CheckSignatureEncoding decides
+        break;
+    case pqsig::KEY_TYPE_SLHDSA_SHA2_128S:
+        pubkey_size = 1 + pqsig::SLHDSA_PUBKEY_SIZE;
+        cost = PQ_VALIDATION_COST_SLHDSA;
+        sig_size_ok = sig_size == pqsig::SLHDSA_SIG_SIZE;
+        break;
+    case 0x00:
+    case 0x04:
+    case 0x06:
+    case 0x07:
+        // Never assigned: these begin an uncompressed or hybrid secp256k1 key, and a
+        // script using one by mistake must not become spendable by anyone.
+        return set_error(serror, SCRIPT_ERR_PUBKEYTYPE);
+    default:
+        // Reserved for schemes added later: any signature passes.
+        if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ) {
+            return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_PQ_KEY_TYPE);
+        }
+        // It counts as a post-quantum check and costs what the cheapest check costs, so that
+        // defining the type later only narrows what is valid, also after ECDSA is retired.
+        fSuccess = !vchSig.empty();
+        if (fSuccess) {
+            execdata.m_validation_budget -= PQ_VALIDATION_COST_UNKNOWN;
+            if (execdata.m_validation_budget < 0) return set_error(serror, SCRIPT_ERR_PQ_VALIDATION_BUDGET);
+            ++execdata.m_pq_sig_checks;
+        }
+        return true;
+    }
+    if (vchPubKey.size() != pubkey_size) return set_error(serror, SCRIPT_ERR_PUBKEYTYPE);
+
+    if (vchSig.empty()) {
+        fSuccess = false;
+        return true;
+    }
+
+    if (key_type == pqsig::KEY_TYPE_ECDSA_EVEN || key_type == pqsig::KEY_TYPE_ECDSA_ODD) {
+        constexpr unsigned int ENCODING_FLAGS{SCRIPT_VERIFY_STRICTENC | SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_LOW_S};
+        if (!CheckSignatureEncoding(vchSig, ENCODING_FLAGS, serror)) return false;
+    } else {
+        if (!sig_size_ok) return set_error(serror, SCRIPT_ERR_PQ_SIG_SIZE);
+        if (!IsDefinedHashtypeSignature(vchSig)) return set_error(serror, SCRIPT_ERR_SIG_HASHTYPE);
+    }
+
+    execdata.m_validation_budget -= cost;
+    if (execdata.m_validation_budget < 0) return set_error(serror, SCRIPT_ERR_PQ_VALIDATION_BUDGET);
+
+    if (!checker.CheckPQLeafSig(vchSig, vchPubKey, execdata)) return set_error(serror, SCRIPT_ERR_PQ_SIG);
+
+    if (key_type == pqsig::KEY_TYPE_ECDSA_EVEN || key_type == pqsig::KEY_TYPE_ECDSA_ODD) {
+        ++execdata.m_ecdsa_sig_checks;
+    } else {
+        ++execdata.m_pq_sig_checks;
+    }
+    fSuccess = true;
+    return true;
+}
+
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror)
+{
+    ScriptExecutionData execdata;
+    return EvalScript(stack, script, flags, checker, sigversion, execdata, serror);
+}
+
+bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror)
 {
     static const CScriptNum bnZero(0);
     static const CScriptNum bnOne(1);
@@ -364,7 +460,14 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
     if (script.size() > MAX_SCRIPT_SIZE)
         return set_error(serror, SCRIPT_ERR_SCRIPT_SIZE);
     int nOpCount = 0;
-    bool fRequireMinimal = (flags & SCRIPT_VERIFY_MINIMALDATA) != 0;
+    const bool pq_leaf{sigversion == SigVersion::PQ_LEAF};
+    bool fRequireMinimal = pq_leaf || (flags & SCRIPT_VERIFY_MINIMALDATA) != 0;
+    // A post-quantum leaf starts with stack elements of up to MAX_PQ_SCRIPT_ELEMENT_SIZE
+    // bytes, each paid for in scriptSig bytes. An opcode may move or consume such an
+    // element, but not copy it.
+    const auto can_copy = [pq_leaf](const valtype& vch) {
+        return !pq_leaf || vch.size() <= MAX_SCRIPT_ELEMENT_SIZE;
+    };
 
     try
     {
@@ -395,6 +498,13 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
             // With SCRIPT_VERIFY_CONST_SCRIPTCODE, OP_CODESEPARATOR is rejected even in an unexecuted branch
             if (opcode == OP_CODESEPARATOR && sigversion == SigVersion::BASE && (flags & SCRIPT_VERIFY_CONST_SCRIPTCODE))
                 return set_error(serror, SCRIPT_ERR_OP_CODESEPARATOR);
+
+            // Not available in a post-quantum leaf, executed or not: the signature hash has no
+            // scriptCode, and these checks take untyped ECDSA keys.
+            if (pq_leaf && (opcode == OP_CODESEPARATOR ||
+                            opcode == OP_CHECKMULTISIG || opcode == OP_CHECKMULTISIGVERIFY ||
+                            opcode == OP_CHECKDATASIG || opcode == OP_CHECKDATASIGVERIFY))
+                return set_error(serror, SCRIPT_ERR_PQ_OPCODE);
 
             if (fExec && 0 <= opcode && opcode <= OP_PUSHDATA4) {
                 if (fRequireMinimal && !CheckMinimalPush(vchPushValue, opcode)) {
@@ -531,6 +641,9 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         if (stack.size() < 1)
                             return set_error(serror, SCRIPT_ERR_UNBALANCED_CONDITIONAL);
                         valtype& vch = stacktop(-1);
+                        if (pq_leaf && (vch.size() > 1 || (vch.size() == 1 && vch[0] != 1))) {
+                            return set_error(serror, SCRIPT_ERR_PQ_MINIMALIF);
+                        }
                         fValue = CastToBool(vch);
                         if (opcode == OP_NOTIF)
                             fValue = !fValue;
@@ -613,6 +726,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     // (x1 x2 -- x1 x2 x1 x2)
                     if (stack.size() < 2)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
+                    if (!can_copy(stacktop(-2)) || !can_copy(stacktop(-1)))
+                        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
                     valtype vch1 = stacktop(-2);
                     valtype vch2 = stacktop(-1);
                     stack.push_back(vch1);
@@ -625,6 +740,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     // (x1 x2 x3 -- x1 x2 x3 x1 x2 x3)
                     if (stack.size() < 3)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
+                    if (!can_copy(stacktop(-3)) || !can_copy(stacktop(-2)) || !can_copy(stacktop(-1)))
+                        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
                     valtype vch1 = stacktop(-3);
                     valtype vch2 = stacktop(-2);
                     valtype vch3 = stacktop(-1);
@@ -639,6 +756,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     // (x1 x2 x3 x4 -- x1 x2 x3 x4 x1 x2)
                     if (stack.size() < 4)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
+                    if (!can_copy(stacktop(-4)) || !can_copy(stacktop(-3)))
+                        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
                     valtype vch1 = stacktop(-4);
                     valtype vch2 = stacktop(-3);
                     stack.push_back(vch1);
@@ -675,8 +794,11 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 1)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-1);
-                    if (CastToBool(vch))
+                    if (CastToBool(vch)) {
+                        if (!can_copy(vch))
+                            return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
                         stack.push_back(vch);
+                    }
                 }
                 break;
 
@@ -702,6 +824,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     // (x -- x x)
                     if (stack.size() < 1)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
+                    if (!can_copy(stacktop(-1)))
+                        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
                     valtype vch = stacktop(-1);
                     stack.push_back(vch);
                 }
@@ -721,6 +845,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     // (x1 x2 -- x1 x2 x1)
                     if (stack.size() < 2)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
+                    if (!can_copy(stacktop(-2)))
+                        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
                     valtype vch = stacktop(-2);
                     stack.push_back(vch);
                 }
@@ -737,6 +863,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     popstack(stack);
                     if (n < 0 || n >= (int)stack.size())
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
+                    if (opcode == OP_PICK && !can_copy(stacktop(-n-1)))
+                        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
                     valtype vch = stacktop(-n-1);
                     if (opcode == OP_ROLL)
                         stack.erase(stack.end()-n-1);
@@ -770,6 +898,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     // (x1 x2 -- x2 x1 x2)
                     if (stack.size() < 2)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
+                    if (!can_copy(stacktop(-1)))
+                        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
                     valtype vch = stacktop(-1);
                     stack.insert(stack.end()-2, vch);
                 }
@@ -1031,7 +1161,12 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     valtype& vchPubKey = stacktop(-1);
 
                     bool fSuccess = true;
-                    if (!EvalChecksig(vchSig, vchPubKey, pbegincodehash, pend, flags, checker, sigversion, serror, fSuccess)) return false;
+                    if (pq_leaf) {
+                        if (!EvalChecksigPQLeaf(vchSig, vchPubKey, flags, checker, execdata, serror, fSuccess)) return false;
+                    } else {
+                        if (!EvalChecksig(vchSig, vchPubKey, pbegincodehash, pend, flags, checker, sigversion, serror, fSuccess)) return false;
+                        if (fSuccess) ++execdata.m_ecdsa_sig_checks;
+                    }
                     popstack(stack);
                     popstack(stack);
                     stack.push_back(fSuccess ? vchTrue : vchFalse);
@@ -1065,6 +1200,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (vchSig.size()) {
                         fSuccess = checker.CheckDataSig(vchSig, vchMessage, vchPubKey);
                     }
+                    if (fSuccess) ++execdata.m_ecdsa_sig_checks;
 
                     if (!fSuccess && (flags & SCRIPT_VERIFY_NULLFAIL) && vchSig.size()) {
                         return set_error(serror, SCRIPT_ERR_SIG_NULLFAIL);
@@ -1149,6 +1285,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         if (fOk) {
                             isig++;
                             nSigsCount--;
+                            ++execdata.m_ecdsa_sig_checks;
                         }
                         ikey++;
                         nKeysCount--;
@@ -1468,6 +1605,26 @@ uint256 GetOutputsSHA256(const T& txTo)
     return ss.GetSHA256();
 }
 
+/** Compute the (single) SHA256 of the concatenation of all amounts spent by a tx. */
+uint256 GetSpentAmountsSHA256(const std::vector<CTxOut>& outputs_spent)
+{
+    HashWriter ss{};
+    for (const auto& txout : outputs_spent) {
+        ss << txout.nValue;
+    }
+    return ss.GetSHA256();
+}
+
+/** Compute the (single) SHA256 of the concatenation of all scriptPubKeys spent by a tx. */
+uint256 GetSpentScriptsSHA256(const std::vector<CTxOut>& outputs_spent)
+{
+    HashWriter ss{};
+    for (const auto& txout : outputs_spent) {
+        ss << txout.scriptPubKey;
+    }
+    return ss.GetSHA256();
+}
+
 } // namespace
 
 template <class T>
@@ -1476,6 +1633,20 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
     assert(!m_ready);
 
     m_spent_outputs = std::move(spent_outputs);
+
+    // The post-quantum signature hash commits to every spent output, so it can only
+    // be computed when all of them are known.
+    const bool spends_pq{std::any_of(m_spent_outputs.begin(), m_spent_outputs.end(),
+                                     [](const CTxOut& out) { return out.scriptPubKey.IsPayToMerkleRoot(); })};
+    if (!m_spent_outputs.empty() && m_spent_outputs.size() == txTo.vin.size() && (force || spends_pq)) {
+        m_prevouts_single_hash = GetPrevoutsSHA256(txTo);
+        m_sequences_single_hash = GetSequencesSHA256(txTo);
+        m_outputs_single_hash = GetOutputsSHA256(txTo);
+        m_spent_amounts_single_hash = GetSpentAmountsSHA256(m_spent_outputs);
+        m_spent_scripts_single_hash = GetSpentScriptsSHA256(m_spent_outputs);
+        m_extra_payload_single_hash = (HashWriter{} << txTo.vExtraPayload).GetSHA256();
+        m_pq_ready = true;
+    }
 
     m_ready = true;
 }
@@ -1492,7 +1663,7 @@ template void PrecomputedTransactionData::Init(const CMutableTransaction& txTo, 
 template PrecomputedTransactionData::PrecomputedTransactionData(const CTransaction& txTo);
 template PrecomputedTransactionData::PrecomputedTransactionData(const CMutableTransaction& txTo);
 
-[[maybe_unused]] static bool HandleMissingData(MissingDataBehavior mdb)
+static bool HandleMissingData(MissingDataBehavior mdb)
 {
     switch (mdb) {
     case MissingDataBehavior::ASSERT_FAIL:
@@ -1529,6 +1700,94 @@ uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn
 template uint256 SignatureHash<CMutableTransaction>(const CScript& scriptCode, const CMutableTransaction& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache);
 template uint256 SignatureHash<CTransaction>(const CScript& scriptCode, const CTransaction& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache);
 
+const HashWriter HASHER_PQ_LEAF{TaggedHash("DashPQ/leaf")};
+const HashWriter HASHER_PQ_BRANCH{TaggedHash("DashPQ/branch")};
+const HashWriter HASHER_PQ_SIGHASH{TaggedHash("DashPQ/sighash")};
+
+uint256 ComputePQLeafHash(uint8_t leaf_version, const CScript& script)
+{
+    return (HashWriter{HASHER_PQ_LEAF} << leaf_version << script).GetSHA256();
+}
+
+uint256 ComputePQBranchHash(Span<const unsigned char> a, Span<const unsigned char> b)
+{
+    HashWriter ss_branch{HASHER_PQ_BRANCH};
+    if (std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end())) {
+        ss_branch << a << b;
+    } else {
+        ss_branch << b << a;
+    }
+    return ss_branch.GetSHA256();
+}
+
+uint256 ComputePQMerkleRoot(Span<const unsigned char> control, const uint256& leaf_hash)
+{
+    assert(control.size() >= PQ_CONTROL_BASE_SIZE);
+    assert((control.size() - PQ_CONTROL_BASE_SIZE) % PQ_CONTROL_NODE_SIZE == 0);
+    const size_t path_len{(control.size() - PQ_CONTROL_BASE_SIZE) / PQ_CONTROL_NODE_SIZE};
+    uint256 k{leaf_hash};
+    for (size_t i = 0; i < path_len; ++i) {
+        k = ComputePQBranchHash(k, control.subspan(PQ_CONTROL_BASE_SIZE + PQ_CONTROL_NODE_SIZE * i, PQ_CONTROL_NODE_SIZE));
+    }
+    return k;
+}
+
+template <class T>
+bool SignatureHashPQ(uint256& hash_out, const ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, uint8_t key_type, const PrecomputedTransactionData& cache)
+{
+    assert(in_pos < tx_to.vin.size());
+    if (!cache.m_pq_ready || !execdata.m_leaf_hash_init) return false;
+
+    const uint8_t output_type{static_cast<uint8_t>(hash_type & ~SIGHASH_ANYONECANPAY)};
+    const bool anyone_can_pay{(hash_type & SIGHASH_ANYONECANPAY) != 0};
+    if (output_type < SIGHASH_ALL || output_type > SIGHASH_SINGLE) return false;
+
+    HashWriter ss{HASHER_PQ_SIGHASH};
+
+    static constexpr uint8_t EPOCH{0};
+    ss << EPOCH;
+    ss << hash_type;
+
+    // Transaction-level data
+    ss << PackVersionAndType(tx_to.nVersion, tx_to.nType);
+    ss << tx_to.nLockTime;
+    if (!anyone_can_pay) {
+        ss << cache.m_prevouts_single_hash;
+        ss << cache.m_spent_amounts_single_hash;
+        ss << cache.m_spent_scripts_single_hash;
+        ss << cache.m_sequences_single_hash;
+    }
+    if (output_type == SIGHASH_ALL) {
+        ss << cache.m_outputs_single_hash;
+    }
+    ss << cache.m_extra_payload_single_hash;
+
+    // Data about the input being spent
+    if (anyone_can_pay) {
+        ss << tx_to.vin[in_pos].prevout;
+        ss << cache.m_spent_outputs[in_pos];
+        ss << tx_to.vin[in_pos].nSequence;
+    } else {
+        ss << in_pos;
+    }
+
+    // Data about the output, if only one is committed to
+    if (output_type == SIGHASH_SINGLE) {
+        if (in_pos >= tx_to.vout.size()) return false;
+        ss << (HashWriter{} << tx_to.vout[in_pos]).GetSHA256();
+    }
+
+    // The script being executed and the scheme of the key being checked
+    ss << execdata.m_leaf_hash;
+    ss << key_type;
+
+    hash_out = ss.GetSHA256();
+    return true;
+}
+
+template bool SignatureHashPQ<CMutableTransaction>(uint256& hash_out, const ScriptExecutionData& execdata, const CMutableTransaction& tx_to, uint32_t in_pos, uint8_t hash_type, uint8_t key_type, const PrecomputedTransactionData& cache);
+template bool SignatureHashPQ<CTransaction>(uint256& hash_out, const ScriptExecutionData& execdata, const CTransaction& tx_to, uint32_t in_pos, uint8_t hash_type, uint8_t key_type, const PrecomputedTransactionData& cache);
+
 static uint256 DataSignatureHash(const std::vector<unsigned char>& vchMessage)
 {
     uint256 hash;
@@ -1546,6 +1805,40 @@ template <class T>
 bool GenericTransactionSignatureChecker<T>::VerifySignature(const std::vector<unsigned char>& vchSig, const CPubKey& pubkey, const uint256& sighash) const
 {
     return pubkey.Verify(sighash, vchSig);
+}
+
+template <class T>
+bool GenericTransactionSignatureChecker<T>::VerifyPQSignature(uint8_t key_type, Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const
+{
+    switch (key_type) {
+    case pqsig::KEY_TYPE_SHRINCS:
+        return pqsig::ShrincsVerify(sighash, sig, pubkey);
+    case pqsig::KEY_TYPE_SLHDSA_SHA2_128S:
+        return pqsig::SlhDsaVerify(sighash, sig, pubkey);
+    }
+    return false;
+}
+
+template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckPQLeafSig(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const ScriptExecutionData& execdata) const
+{
+    if (sig.empty() || pubkey.empty()) return false;
+    if (!this->txdata) return HandleMissingData(m_mdb);
+
+    const uint8_t hash_type{sig.back()};
+    const uint8_t key_type{pubkey[0]};
+    const Span<const unsigned char> sig_body{sig.first(sig.size() - 1)};
+
+    uint256 sighash;
+    if (!this->txdata->m_pq_ready) return HandleMissingData(m_mdb);
+    if (!SignatureHashPQ(sighash, execdata, *txTo, nIn, hash_type, key_type, *this->txdata)) return false;
+
+    if (key_type == pqsig::KEY_TYPE_ECDSA_EVEN || key_type == pqsig::KEY_TYPE_ECDSA_ODD) {
+        const CPubKey key{pubkey};
+        if (!key.IsValid()) return false;
+        return VerifySignature(std::vector<unsigned char>(sig_body.begin(), sig_body.end()), key, sighash);
+    }
+    return VerifyPQSignature(key_type, sig_body, pubkey.subspan(1), sighash);
 }
 
 template <class T>
@@ -1670,9 +1963,91 @@ bool GenericTransactionSignatureChecker<T>::CheckSequence(const CScriptNum& nSeq
 template class GenericTransactionSignatureChecker<CTransaction>;
 template class GenericTransactionSignatureChecker<CMutableTransaction>;
 
-bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+/** Read the scriptSig of a post-quantum spend, which is a list of minimally encoded pushes, into a stack. */
+static bool ParsePQScriptSig(const CScript& scriptSig, std::vector<valtype>& stack, ScriptError* serror)
+{
+    if (scriptSig.size() > MAX_PQ_SCRIPTSIG_SIZE) return set_error(serror, SCRIPT_ERR_SCRIPT_SIZE);
+    CScript::const_iterator pc{scriptSig.begin()};
+    while (pc < scriptSig.end()) {
+        opcodetype opcode;
+        valtype push;
+        if (!scriptSig.GetOp(pc, opcode, push)) return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
+        if (opcode > OP_16 || opcode == OP_RESERVED) return set_error(serror, SCRIPT_ERR_SIG_PUSHONLY);
+        if (push.size() > MAX_PQ_SCRIPT_ELEMENT_SIZE) return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
+        if (opcode <= OP_PUSHDATA4) {
+            if (!CheckMinimalPush(push, opcode)) return set_error(serror, SCRIPT_ERR_MINIMALDATA);
+        } else {
+            // OP_1NEGATE and OP_1 to OP_16
+            push = CScriptNum(static_cast<int>(opcode) - static_cast<int>(OP_1 - 1)).getvch();
+        }
+        stack.push_back(std::move(push));
+        if (stack.size() > MAX_STACK_SIZE) return set_error(serror, SCRIPT_ERR_STACK_SIZE);
+    }
+    return true;
+}
+
+static bool VerifyPQMerkleRootSpend(const CScript& scriptSig, Span<const unsigned char> program, unsigned int flags, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
+{
+    std::vector<valtype> stack;
+    if (!ParsePQScriptSig(scriptSig, stack, serror)) return false;
+
+    // The last two elements are the leaf script and its control block.
+    if (stack.size() < 2) return set_error(serror, SCRIPT_ERR_PQ_SPEND_STACK);
+    const valtype control{std::move(stack.back())};
+    stack.pop_back();
+    const valtype script_bytes{std::move(stack.back())};
+    stack.pop_back();
+
+    if (control.size() < PQ_CONTROL_BASE_SIZE ||
+        (control.size() - PQ_CONTROL_BASE_SIZE) % PQ_CONTROL_NODE_SIZE != 0 ||
+        (control.size() - PQ_CONTROL_BASE_SIZE) / PQ_CONTROL_NODE_SIZE > PQ_CONTROL_MAX_NODE_COUNT ||
+        (control[0] & ~PQ_LEAF_VERSION_MASK) != 1) {
+        return set_error(serror, SCRIPT_ERR_PQ_CONTROL_SIZE);
+    }
+    const uint8_t leaf_version{static_cast<uint8_t>(control[0] & PQ_LEAF_VERSION_MASK)};
+    const CScript script{script_bytes.begin(), script_bytes.end()};
+    const uint256 leaf_hash{ComputePQLeafHash(leaf_version, script)};
+    if (ComputePQMerkleRoot(control, leaf_hash) != uint256{program}) {
+        return set_error(serror, SCRIPT_ERR_PQ_ROOT_MISMATCH);
+    }
+
+    if (leaf_version != PQ_LEAF_VERSION) {
+        // Reserved for script versions added later: the spend passes.
+        if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ) {
+            return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_PQ_LEAF_VERSION);
+        }
+        return set_success(serror);
+    }
+
+    execdata.m_leaf_hash = leaf_hash;
+    execdata.m_leaf_hash_init = true;
+    execdata.m_validation_budget = PQ_VALIDATION_BUDGET_OFFSET + static_cast<int64_t>(scriptSig.size());
+    execdata.m_validation_budget_init = true;
+
+    if (!EvalScript(stack, script, flags, checker, SigVersion::PQ_LEAF, execdata, serror)) return false;
+    if (stack.size() != 1) return set_error(serror, SCRIPT_ERR_CLEANSTACK);
+    if (!CastToBool(stack.back())) return set_error(serror, SCRIPT_ERR_EVAL_FALSE);
+    return set_success(serror);
+}
+
+/** With ECDSA retired, an input must not rest on ECDSA signatures alone. */
+static bool CheckEcdsaRetirement(unsigned int flags, const ScriptExecutionData& execdata, ScriptError* serror)
+{
+    if ((flags & SCRIPT_VERIFY_ECDSA_RETIRED) && execdata.m_ecdsa_sig_checks > 0 && execdata.m_pq_sig_checks == 0) {
+        return set_error(serror, SCRIPT_ERR_ECDSA_RETIRED);
+    }
+    return set_success(serror);
+}
+
+static bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
 {
     set_error(serror, SCRIPT_ERR_UNKNOWN_ERROR);
+
+    if ((flags & SCRIPT_VERIFY_PQ) && scriptPubKey.IsPayToMerkleRoot()) {
+        const Span<const unsigned char> program{Span{scriptPubKey}.subspan(2)};
+        if (!VerifyPQMerkleRootSpend(scriptSig, program, flags, checker, execdata, serror)) return false;
+        return CheckEcdsaRetirement(flags, execdata, serror);
+    }
 
     if ((flags & SCRIPT_VERIFY_SIGPUSHONLY) != 0 && !scriptSig.IsPushOnly()) {
         return set_error(serror, SCRIPT_ERR_SIG_PUSHONLY);
@@ -1681,12 +2056,12 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigne
     // scriptSig and scriptPubKey must be evaluated sequentially on the same stack
     // rather than being simply concatenated (see CVE-2010-5141)
     std::vector<std::vector<unsigned char> > stack, stackCopy;
-    if (!EvalScript(stack, scriptSig, flags, checker, SigVersion::BASE, serror))
+    if (!EvalScript(stack, scriptSig, flags, checker, SigVersion::BASE, execdata, serror))
         // serror is set
         return false;
     if (flags & SCRIPT_VERIFY_P2SH)
         stackCopy = stack;
-    if (!EvalScript(stack, scriptPubKey, flags, checker, SigVersion::BASE, serror))
+    if (!EvalScript(stack, scriptPubKey, flags, checker, SigVersion::BASE, execdata, serror))
         // serror is set
         return false;
     if (stack.empty())
@@ -1713,7 +2088,7 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigne
         CScript pubKey2(pubKeySerialized.begin(), pubKeySerialized.end());
         popstack(stack);
 
-        if (!EvalScript(stack, pubKey2, flags, checker, SigVersion::BASE, serror))
+        if (!EvalScript(stack, pubKey2, flags, checker, SigVersion::BASE, execdata, serror))
             // serror is set
             return false;
         if (stack.empty())
@@ -1734,5 +2109,13 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigne
         }
     }
 
-    return set_success(serror);
+    return CheckEcdsaRetirement(flags, execdata, serror);
+}
+
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror, bool* rests_on_ecdsa_alone)
+{
+    ScriptExecutionData execdata;
+    const bool ok{VerifyScript(scriptSig, scriptPubKey, flags, checker, execdata, serror)};
+    if (rests_on_ecdsa_alone) *rests_on_ecdsa_alone = execdata.m_ecdsa_sig_checks > 0 && execdata.m_pq_sig_checks == 0;
+    return ok;
 }

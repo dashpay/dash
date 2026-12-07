@@ -19,6 +19,7 @@
 #include <key.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
+#include <script/solver.h>
 #include <util/std23.h>
 #include <validation.h>
 
@@ -179,6 +180,14 @@ BOOST_AUTO_TEST_CASE(multipayout_list_validation)
     CheckPayouts({{GetScriptForDestination(PKHash(voting_id)), 10000}}, owner_id, voting_id, "bad-protx-payee-reuse");
     CheckPayouts({{GetScriptForDestination(PKHash(CKeyID{})), 10000}}, CKeyID{}, voting_id, std::nullopt);
     CheckPayouts({{GetScriptForDestination(PKHash(voting_id)), 10000}}, CKeyID{}, voting_id, "bad-protx-payee-reuse");
+    // A post-quantum output is a payout only on a chain that knows such outputs
+    const CScript pq_payout{CScript() << OP_2 << std::vector<unsigned char>(32, 0x11)};
+    const bool pq_known{ArePQOutputsKnown()};
+    SetPQOutputsKnown(false);
+    CheckPayouts({{pq_payout, 10000}}, owner_id, voting_id, "bad-protx-payee");
+    SetPQOutputsKnown(true);
+    CheckPayouts({{pq_payout, 10000}}, owner_id, voting_id, std::nullopt);
+    SetPQOutputsKnown(pq_known);
 
     TxValidationState state;
     BOOST_CHECK(!IsPayoutListKeySafe({{payout1, 10000}}, CTxDestination(PKHash(payout_key1.GetPubKey().GetID())),

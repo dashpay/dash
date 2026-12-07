@@ -10,11 +10,13 @@
 
 #include <wallet/walletdb.h>
 
+#include <base58.h>
 #include <common/system.h>
 #include <governance/common.h>
 #include <key_io.h>
 #include <protocol.h>
 #include <script/script.h>
+#include <script/solver.h>
 #include <serialize.h>
 #include <sync.h>
 #include <util/check.h>
@@ -28,10 +30,13 @@
 #include <wallet/sqlite.h>
 #endif
 #include <wallet/hdchain.h>
+#include <wallet/pqscriptpubkeyman.h>
 #include <wallet/wallet.h>
 #include <validation.h>
 
+#include <array>
 #include <atomic>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -62,6 +67,10 @@ const std::string NAME{"name"};
 const std::string OLD_KEY{"wkey"};
 const std::string ORDERPOSNEXT{"orderposnext"};
 const std::string PLATFORM_DATA{"platform_data"};
+const std::string PQ_KEY{"pqkey"};
+const std::string PQ_META{"pqmeta"};
+const std::string PQ_NEXT_INDEX{"pqnext"};
+const std::string PQ_SPENT_FROM{"pqspentfrom"};
 const std::string POOL{"pool"};
 const std::string PURPOSE{"purpose"};
 const std::string PRIVATESEND_SALT{"ps_salt"};
@@ -262,6 +271,21 @@ bool WalletBatch::WritePlatformData(const std::string& key, const std::vector<un
 bool WalletBatch::ErasePlatformData(const std::string& key)
 {
     return EraseIC(std::make_pair(DBKeys::PLATFORM_DATA, key));
+}
+
+bool WalletBatch::WritePQKey(uint8_t type, uint32_t index, const PQKeyRecord& record)
+{
+    return WriteIC(std::make_pair(DBKeys::PQ_KEY, std::make_pair(type, index)), record, true);
+}
+
+bool WalletBatch::WritePQNextIndex(uint8_t type, uint32_t next)
+{
+    return WriteIC(std::make_pair(DBKeys::PQ_NEXT_INDEX, type), next, true);
+}
+
+bool WalletBatch::WritePQMeta(const PQMeta& meta)
+{
+    return WriteIC(DBKeys::PQ_META, meta, true);
 }
 
 bool WalletBatch::WriteActiveScriptPubKeyMan(const uint256& id, bool internal)
@@ -1049,6 +1073,17 @@ static DBErrors LoadAddressBookRecords(CWallet* pwallet, DatabaseBatch& batch) E
     });
     result = std::max(result, dest_res.m_result);
 
+    // The same mark for a post-quantum address, under the root of its script tree and not
+    // under the address as it is written: the mark is the same however addresses are written
+    LoadResult pq_spent_res = LoadRecords(pwallet, batch, DBKeys::PQ_SPENT_FROM,
+        [] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet) {
+        uint256 root;
+        key >> root;
+        pwallet->LoadAddressPreviouslySpent(PQMerkleRoot{root});
+        return DBErrors::LOAD_OK;
+    });
+    result = std::max(result, pq_spent_res.m_result);
+
     return result;
 }
 
@@ -1231,6 +1266,100 @@ static DBErrors LoadDashRecords(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIV
     return result;
 }
 
+//! Experimental builds before the Bech32m form wrote a post-quantum address as Base58Check of this prefix and the Merkle root
+static constexpr std::array<unsigned char, 2> PQ_BASE58_ADDRESS_PREFIX{181, 91};
+
+static bool IsPQAddressInBase58Form(const std::string& address)
+{
+    std::vector<unsigned char> data;
+    const size_t size{PQ_BASE58_ADDRESS_PREFIX.size() + uint256::size()};
+    return DecodeBase58Check(address, data, size) && data.size() == size &&
+           std::equal(PQ_BASE58_ADDRESS_PREFIX.begin(), PQ_BASE58_ADDRESS_PREFIX.end(), data.begin());
+}
+
+//! The records that name a post-quantum address in the Base58 form of experimental builds. Reads only.
+static int CountPQAddressesInBase58Form(DatabaseBatch& batch)
+{
+    int count{0};
+    const auto scan = [&](const std::string& type, const std::function<bool(DataStream& key, DataStream& value)>& names_one) {
+        DataStream prefix;
+        prefix << type;
+        std::unique_ptr<DatabaseCursor> cursor{batch.GetNewPrefixCursor(prefix)};
+        if (!cursor) return;
+        DataStream key, value;
+        while (cursor->Next(key, value) == DatabaseCursor::Status::MORE) {
+            try {
+                std::string record_type;
+                key >> record_type;
+                if (names_one(key, value)) ++count;
+            } catch (const std::ios_base::failure&) {
+                // The loader of the record says what is wrong with it
+            }
+        }
+    };
+    for (const std::string& type : {DBKeys::NAME, DBKeys::PURPOSE, DBKeys::DESTDATA}) {
+        scan(type, [](DataStream& key, DataStream&) {
+            std::string address;
+            key >> address;
+            return IsPQAddressInBase58Form(address);
+        });
+    }
+    scan(DBKeys::WALLETDESCRIPTOR, [](DataStream&, DataStream& value) {
+        std::string text;
+        value >> text;
+        const std::string body{text.substr(0, text.find('#'))};
+        return body.starts_with("addr(") && body.ends_with(")") && IsPQAddressInBase58Form(body.substr(5, body.size() - 6));
+    });
+    return count;
+}
+
+static DBErrors LoadPQRecords(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet)
+{
+    AssertLockHeld(pwallet->cs_wallet);
+    DBErrors result = DBErrors::LOAD_OK;
+    PQScriptPubKeyMan* man{pwallet->SetupPQScriptPubKeyMan()};
+    if (!man) return result;
+
+    LoadResult key_res = LoadRecords(pwallet, batch, DBKeys::PQ_KEY,
+        [man] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) {
+        uint8_t type;
+        uint32_t index;
+        PQKeyRecord record;
+        try {
+            key >> type >> index;
+            value >> record;
+        } catch (const std::exception& e) {
+            err = e.what();
+            return DBErrors::CORRUPT;
+        }
+        man->LoadKey(static_cast<PQAddressType>(type), index, record);
+        return DBErrors::LOAD_OK;
+    });
+    result = std::max(result, key_res.m_result);
+
+    LoadResult next_res = LoadRecords(pwallet, batch, DBKeys::PQ_NEXT_INDEX,
+        [man] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) {
+        uint8_t type;
+        uint32_t next;
+        try {
+            key >> type;
+            value >> next;
+        } catch (const std::exception& e) {
+            err = e.what();
+            return DBErrors::CORRUPT;
+        }
+        man->LoadNextIndex(static_cast<PQAddressType>(type), next);
+        return DBErrors::LOAD_OK;
+    });
+    result = std::max(result, next_res.m_result);
+
+    PQMeta meta;
+    if (batch.Read(DBKeys::PQ_META, meta)) man->LoadMeta(meta);
+    // Nothing is written here: this load may still be refused
+    man->FinishLoad();
+    return result;
+}
+
 DBErrors WalletBatch::LoadWallet(CWallet* pwallet)
 {
     DBErrors result = DBErrors::LOAD_OK;
@@ -1258,6 +1387,14 @@ DBErrors WalletBatch::LoadWallet(CWallet* pwallet)
         }
 #endif
 
+        // Only a chain whose rules schedule post-quantum outputs has addresses of theirs
+        if (ArePQOutputsKnown()) {
+            if (const int count{CountPQAddressesInBase58Form(*m_batch)}; count > 0) {
+                pwallet->WalletLogPrintf("Error: %d records name a post-quantum address in a Base58 form that only experimental builds wrote and that is no address any more. The wallet is not loaded and was not changed\n", count);
+                return DBErrors::PQ_ADDRESS_IN_BASE58_FORM;
+            }
+        }
+
         // Load legacy wallet keys
         result = std::max(LoadLegacyWalletRecords(pwallet, *m_batch, last_client), result);
 
@@ -1282,6 +1419,9 @@ DBErrors WalletBatch::LoadWallet(CWallet* pwallet)
 
         // Load Dash-specific records
         result = std::max(LoadDashRecords(pwallet, *m_batch), result);
+
+        // Load the post-quantum address records
+        result = std::max(LoadPQRecords(pwallet, *m_batch), result);
 
         // Validate HD chain encryption consistency now that all data is loaded
         if (auto spk_man = pwallet->GetLegacyScriptPubKeyMan()) {
@@ -1401,6 +1541,12 @@ void MaybeCompactWalletDB(WalletContext& context)
 bool WalletBatch::WriteAddressPreviouslySpent(const CTxDestination& dest, bool previously_spent)
 {
     auto key{std::make_pair(DBKeys::DESTDATA, std::make_pair(EncodeDestination(dest), std::string("used")))};
+    if (const auto* const root{std::get_if<PQMerkleRoot>(&dest)}) {
+        const auto by_root{std::make_pair(DBKeys::PQ_SPENT_FROM, uint256{*root})};
+        if (previously_spent) return WriteIC(by_root, uint8_t{1});
+        // (and the mark as a version before this one wrote it, under the address as text)
+        return EraseIC(by_root) && EraseIC(key);
+    }
     return previously_spent ? WriteIC(key, std::string("1")) : EraseIC(key);
 }
 

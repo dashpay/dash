@@ -54,6 +54,7 @@
 #include <net_processing.h>
 #include <netbase.h>
 #include <netgroup.h>
+#include <node/abort.h>
 #include <node/blockmanager_args.h>
 #include <node/blockstorage.h>
 #include <node/caches.h>
@@ -77,6 +78,7 @@
 #include <policy/policy.h>
 #include <policy/settings.h>
 #include <pqmn/keys.h>
+#include <pqsig/retirement.h>
 #include <rpc/blockchain.h>
 #include <rpc/register.h>
 #include <rpc/server.h>
@@ -850,6 +852,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
 
     argsman.AddArg("-blockmaxsize=<n>", strprintf("Set maximum block size in bytes (default: %d)", DEFAULT_BLOCK_MAX_SIZE), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
     argsman.AddArg("-blockmintxfee=<amt>", strprintf("Set lowest fee rate (in %s/kB) for transactions to be included in block creation. (default: %s)", CURRENCY_UNIT, FormatMoney(DEFAULT_BLOCK_MIN_TX_FEE)), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
+    argsman.AddArg("-pqtestuntracked", "Do not record which blocks hold a post-quantum tripwire proof, as a version without that code does not (regtest only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
     argsman.AddArg("-blockversion=<n>", "Override block version to test forking scenarios", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::BLOCK_CREATION);
 
     argsman.AddArg("-rest", strprintf("Accept public REST requests (default: %u)", DEFAULT_REST_ENABLE), ArgsManager::ALLOW_ANY, OptionsCategory::RPC);
@@ -1430,6 +1433,14 @@ bool AppInitParameterInteraction(const ArgsManager& args)
         }
     }
 
+    // The post-quantum chain parameters that a test or a rehearsal on a devnet sets; a network
+    // that others use takes them from its chain parameters alone
+    if (chainparams.GetChainType() != ChainType::REGTEST && chainparams.GetChainType() != ChainType::DEVNET) {
+        for (const char* arg : {"-pqretirementgrace", "-pqtesttripwirekey", "-pqmnpayoutheight", "-pqmnpayoutswithretirement"}) {
+            if (args.IsArgSet(arg)) return InitError(Untranslated(strprintf("%s is for devnet and regtest only", arg)));
+        }
+    }
+
     if (args.GetBoolArg("-disablegovernance", !DEFAULT_GOVERNANCE_ENABLE)) {
         InitWarning(_("You are starting with governance validation disabled."));
     }
@@ -1538,6 +1549,13 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     ValidationCacheSizes validation_cache_sizes{};
     ApplyArgsManOptions(args, validation_cache_sizes);
+    if (args.GetBoolArg("-pqtestuntracked", false)) {
+        if (chainparams.GetChainType() != ChainType::REGTEST) {
+            return InitError(Untranslated("-pqtestuntracked is for regtest only"));
+        }
+        pqsig::SetTracksTripwire(false);
+    }
+
     if (!InitSignatureCache(validation_cache_sizes.signature_cache_bytes)
         || !InitScriptExecutionCache(validation_cache_sizes.script_execution_cache_bytes))
     {
@@ -1565,7 +1583,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     }, std::chrono::minutes{5});
 
     GetMainSignals().RegisterBackgroundSignalScheduler(*node.scheduler);
-
     // Create client interfaces for wallets that are supposed to be loaded
     // according to -wallet and -disablewallet options. This only constructs
     // the interfaces, it doesn't load wallet data. Wallets actually get loaded
@@ -2127,6 +2144,12 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             });
         }
         if (status == node::ChainstateLoadStatus::SUCCESS) {
+            // Before anything reads a tripwire mark, the check of the loaded blocks included
+            if (bilingual_str marks_error; !WITH_LOCK(::cs_main, return chainman.DropStalePQTripwireMarks(marks_error))) {
+                return InitError(marks_error);
+            }
+        }
+        if (status == node::ChainstateLoadStatus::SUCCESS) {
             uiInterface.InitMessage(_("Verifying blocks…").translated);
             if (chainman.m_blockman.m_have_pruned && options.check_blocks > chainman.GetParams().MinBlocksToKeep()) {
                 LogWarning("pruned datadir may not have more than %d blocks; only checking available blocks\n",
@@ -2295,6 +2318,23 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     if (node.cj_walletman) {
         RegisterValidationInterface(node.cj_walletman.get());
+    }
+
+    {
+        // Which blocks hold a tripwire proof is recorded block by block, by versions that track
+        // the tripwire. Blocks of the active chain that another version connected, or that
+        // were connected under another tripwire key or deployment schedule, are disconnected
+        // now. They are connected again with the blocks that arrive.
+        LOCK(::cs_main);
+        if (const CBlockIndex* tip{chainman.ActiveChain().Tip()}) {
+            pqsig::SetOutputsActiveAtTip(GetPQRetirementState(tip, chainman).pq_active);
+        }
+        if (bilingual_str error; !chainman.DisconnectPQUntrackedBlocks(error)) {
+            return InitError(error);
+        }
+        if (const CBlockIndex* tip{chainman.ActiveChain().Tip()}) {
+            pqsig::SetStateAtTip(GetPQRetirementState(tip, chainman));
+        }
     }
 
     bool fLoadCacheFiles = !(fReindex || fReindexChainState) && WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip() != nullptr);

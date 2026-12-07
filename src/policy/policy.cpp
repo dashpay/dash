@@ -40,7 +40,8 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     if (txout.scriptPubKey.IsUnspendable())
         return 0;
 
-    size_t nSize = GetSerializeSize(txout)+148u;
+    const size_t spend_size{txout.scriptPubKey.IsPayToMerkleRoot() && ArePQOutputsKnown() ? PQ_DUST_SPEND_SIZE : 148u};
+    size_t nSize = GetSerializeSize(txout) + spend_size;
     return dustRelayFeeIn.GetFee(nSize);
 }
 
@@ -49,13 +50,16 @@ bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     return (txout.nValue < GetDustThreshold(txout, dustRelayFeeIn));
 }
 
-bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType)
+bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType, bool pq_active)
 {
     std::vector<std::vector<unsigned char> > vSolutions;
     whichType = Solver(scriptPubKey, vSolutions);
 
     if (whichType == TxoutType::NONSTANDARD) {
         return false;
+    } else if (whichType == TxoutType::PQ_MERKLEROOT) {
+        // Until post-quantum outputs are active anyone can spend such an output
+        return pq_active;
     } else if (whichType == TxoutType::MULTISIG) {
         unsigned char m = vSolutions.front()[0];
         unsigned char n = vSolutions.back()[0];
@@ -90,7 +94,7 @@ std::optional<std::string> GetPubKeyOutputType(const CTransaction& tx)
     return std::nullopt;
 }
 
-bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason)
+bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason, bool pq_active)
 {
     if (tx.nVersion > TX_MAX_STANDARD_VERSION || tx.nVersion < 1) {
         reason = "version";
@@ -117,7 +121,9 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
         // some minor future-proofing. That's also enough to spend a
         // 20-of-20 CHECKMULTISIG scriptPubKey, though such a scriptPubKey
         // is not considered standard.
-        if (txin.scriptSig.size() > MAX_STANDARD_SCRIPTSIG_SIZE) {
+        // Which limit applies depends on the output being spent, which is not known here:
+        // AreInputsStandard() holds the others to MAX_STANDARD_SCRIPTSIG_SIZE.
+        if (txin.scriptSig.size() > (pq_active ? MAX_STANDARD_PQ_SCRIPTSIG_SIZE : MAX_STANDARD_SCRIPTSIG_SIZE)) {
             reason = "scriptsig-size";
             return false;
         }
@@ -131,7 +137,7 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
     TxoutType whichType;
     for (uint32_t i = 0; i < tx.vout.size(); i++) {
         const CTxOut& txout = tx.vout[i];
-        if (!::IsStandard(txout.scriptPubKey, max_datacarrier_bytes, whichType)) {
+        if (!::IsStandard(txout.scriptPubKey, max_datacarrier_bytes, whichType, pq_active)) {
             // The shared-collateral template is intentionally nonstandard everywhere except in the
             // one shape the consensus creation rule can accept: the declared collateral output of a
             // shared registration. A template output in any other shape can never be spent, so
@@ -184,7 +190,7 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
  * expensive-to-check-upon-redemption script like:
  *   DUP CHECKSIG DROP ... repeated 100 times... OP_1
  */
-bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
+bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, bool pq_active)
 {
     if (tx.IsCoinBase())
         return true; // Coinbases don't use vin normally
@@ -195,6 +201,14 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
 
         std::vector<std::vector<unsigned char> > vSolutions;
         TxoutType whichType = Solver(prev.scriptPubKey, vSolutions);
+        if (whichType == TxoutType::PQ_MERKLEROOT) {
+            // What the leaf script may do is bounded by consensus in proportion to the size of
+            // the scriptSig, and reserved leaf versions and key types fail script verification
+            // under SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PQ.
+            if (!pq_active) return false;
+            continue;
+        }
+        if (tx.vin[i].scriptSig.size() > MAX_STANDARD_SCRIPTSIG_SIZE) return false;
         if (whichType == TxoutType::NONSTANDARD) {
             // A ProDisTx spends the (nonstandard) shared-collateral template with an empty
             // scriptSig; consensus pins everything else about the spend, and 7 bytes of

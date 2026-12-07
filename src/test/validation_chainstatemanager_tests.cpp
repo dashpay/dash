@@ -536,6 +536,33 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_activate_snapshot, SnapshotTestSetup)
     this->SetupSnapshot();
 }
 
+//! The retirement of ECDSA follows from marks that are made when blocks are connected. A chain
+//! state built from a snapshot would not know of a tripwire proof below its base, so a
+//! snapshot of a chain on which post-quantum outputs are active is refused. The chain is the
+//! one chainstatemanager_activate_snapshot loads a snapshot of.
+struct PQSnapshotTestSetup : TestChain100Setup {
+    PQSnapshotTestSetup() : TestChain100Setup{
+                                ChainType::REGTEST,
+                                {"-vbparams=pqai2:-1:9999999999:0:10:8:8:5:0"},
+                                /*coins_db_in_memory=*/false,
+                                /*block_tree_db_in_memory=*/false,
+                                /*dash_dbs_in_memory=*/false,
+                            }
+    {
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_no_snapshot_with_post_quantum_outputs, PQSnapshotTestSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    mineBlocks(10);
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveHeight()), 110);
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return GetPQRetirementState(chainman.ActiveChain().Tip(), chainman).pq_active));
+    BOOST_CHECK(!CreateAndActivateUTXOSnapshot(this));
+    BOOST_CHECK(!chainman.SnapshotBlockhash());
+    BOOST_CHECK(!chainman.IsSnapshotActive());
+}
+
 //! A snapshot chainstate on a cold EvoDB, which never derived the MN lists
 //! below the snapshot base. While a test holds a ScopedDIP3FromGenesis, DIP3
 //! is active at the base, so a block that needs one of those lists stalls the

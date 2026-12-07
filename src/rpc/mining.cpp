@@ -23,6 +23,7 @@
 #include <deploymentstatus.h>
 #include <governance/superblock.h>
 #include <interfaces/mining.h>
+#include <addresstype.h>
 #include <key_io.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/context.h>
@@ -34,6 +35,7 @@
 #include <node/context.h>
 #include <node/miner.h>
 #include <pow.h>
+#include <pqsig/retirement.h>
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
 #include <rpc/server.h>
@@ -294,6 +296,10 @@ static RPCHelpMan generatetoaddress()
     if (!IsValidDestination(destination)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Invalid address");
     }
+    // Before activation such an output can be spent by anyone
+    if (std::holds_alternative<PQMerkleRoot>(destination) && !pqsig::AreOutputsActiveAtTip()) {
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Post-quantum outputs are not active on this chain");
+    }
 
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     Mining& miner = EnsureMining(node);
@@ -342,6 +348,9 @@ static RPCHelpMan generateblock()
         const auto destination = DecodeDestination(address_or_descriptor);
         if (!IsValidDestination(destination)) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Invalid address or descriptor");
+        }
+        if (std::holds_alternative<PQMerkleRoot>(destination) && !pqsig::AreOutputsActiveAtTip()) {
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Post-quantum outputs are not active on this chain");
         }
 
         coinbase_script = GetScriptForDestination(destination);
@@ -696,6 +705,7 @@ static RPCHelpMan getblocktemplate()
                         {RPCResult::Type::OBJ, "", "",
                             {
                                 {RPCResult::Type::STR_HEX, "payee", "payee address"},
+                                {RPCResult::Type::STR, "pqPayee", /*optional=*/true, "payee address if it is a post-quantum one; payee is empty then, and script is what the coinbase has to pay"},
                                 {RPCResult::Type::STR_HEX, "script", "payee scriptPubKey"},
                                 {RPCResult::Type::NUM, "amount", "required amount to pay"},
                             }},
@@ -707,6 +717,7 @@ static RPCHelpMan getblocktemplate()
                         {RPCResult::Type::OBJ, "", "",
                             {
                                 {RPCResult::Type::STR_HEX, "payee", "payee address"},
+                                {RPCResult::Type::STR, "pqPayee", /*optional=*/true, "payee address if it is a post-quantum one; payee is empty then, and script is what the coinbase has to pay"},
                                 {RPCResult::Type::STR_HEX, "script", "payee scriptPubKey"},
                                 {RPCResult::Type::NUM, "amount", "required amount to pay"},
                             }},
@@ -1013,7 +1024,11 @@ static RPCHelpMan getblocktemplate()
         ExtractDestination(txout.scriptPubKey, dest);
 
         UniValue obj(UniValue::VOBJ);
-        obj.pushKV("payee", EncodeDestination(dest).c_str());
+        // "payee" keeps to the addresses it always held. For a post-quantum payee it is empty,
+        // as it is for any script that has no address, and "script" says what to pay.
+        const bool post_quantum{std::holds_alternative<PQMerkleRoot>(dest)};
+        obj.pushKV("payee", post_quantum ? "" : EncodeDestination(dest).c_str());
+        if (post_quantum) obj.pushKV("pqPayee", EncodeDestination(dest));
         obj.pushKV("script", HexStr(txout.scriptPubKey));
         obj.pushKV("amount", txout.nValue);
         masternodeObj.push_back(obj);
@@ -1029,7 +1044,9 @@ static RPCHelpMan getblocktemplate()
             UniValue entry(UniValue::VOBJ);
             CTxDestination dest;
             ExtractDestination(txout.scriptPubKey, dest);
-            entry.pushKV("payee", EncodeDestination(dest).c_str());
+            const bool post_quantum{std::holds_alternative<PQMerkleRoot>(dest)};
+            entry.pushKV("payee", post_quantum ? "" : EncodeDestination(dest).c_str());
+            if (post_quantum) entry.pushKV("pqPayee", EncodeDestination(dest));
             entry.pushKV("script", HexStr(txout.scriptPubKey));
             entry.pushKV("amount", txout.nValue);
             superblockObjArray.push_back(entry);

@@ -9,8 +9,11 @@
 #include <addresstype.h>
 #include <key.h>
 #include <pubkey.h>
+#include <span.h>
 
+#include <optional>
 #include <string>
+#include <vector>
 
 class CChainParams;
 
@@ -27,6 +30,21 @@ CTxDestination DecodeDestination(const std::string& str);
 CTxDestination DecodeDestination(const std::string& str, std::string& error_msg, std::vector<int>* error_locations = nullptr);
 bool IsValidDestinationString(const std::string& str);
 bool IsValidDestinationString(const std::string& str, const CChainParams& params);
+
+/**
+ * BIP 350 addresses: a human-readable part, the version of an output's program, and the program.
+ * The script of such an address is OP_<version> <program>.
+ *
+ * The two functions know what BIP 350 knows of versions 1 to 16: the Bech32m checksum and
+ * programs of 2 to 40 bytes. Version 0 and its Bech32 checksum do not exist on Dash. Which
+ * programs are Dash addresses is for DecodeDestination to say.
+ */
+struct ProgramAddress {
+    int version;
+    std::vector<unsigned char> program;
+};
+std::string EncodeProgramAddress(const std::string& hrp, int version, Span<const unsigned char> program);
+std::optional<ProgramAddress> DecodeProgramAddress(const std::string& str, const std::string& hrp, std::string& error_str, std::vector<int>* error_locations = nullptr);
 
 /**
  * DIP-18 Dash Platform addresses (bech32m).

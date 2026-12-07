@@ -7,7 +7,9 @@
 
 #include <dbwrapper.h>
 #include <interfaces/chain.h>
+#include <serialize.h>
 #include <tinyformat.h>
+#include <uint256.h>
 #include <util/threadinterrupt.h>
 #include <validationinterface.h>
 
@@ -41,6 +43,17 @@ struct IndexSummary {
 class BaseIndex : public CValidationInterface
 {
 protected:
+    struct PQTip {
+        uint256 hash;
+        int32_t height{0};
+        //! The first height post-quantum outputs are active at on the chain of the block, or -1
+        int32_t active_since{-1};
+        //! PQOutputsSchedule() of the start that wrote the record
+        uint256 schedule;
+
+        SERIALIZE_METHODS(PQTip, obj) { READWRITE(obj.hash, obj.height, obj.active_since, obj.schedule); }
+    };
+
     /**
      * The database stores a block locator of the chain the database is synced to
      * so that the index can efficiently determine the point it last stopped at.
@@ -65,9 +78,21 @@ protected:
         std::optional<uint256> ReadUncommittedTip() const;
         void WriteUncommittedTip(CDBBatch& batch, const uint256& block_hash);
         void EraseUncommittedTip(CDBBatch& batch);
+
+        /// See TracksPQTip().
+        std::optional<PQTip> ReadPQTip() const;
+        void WritePQTip(CDBBatch& batch, const PQTip& tip);
     };
 
 private:
+    /// Called by Init() for a TracksPQTip() index, which resumes at resume. When the recorded end of the entries is
+    /// resume or above it on its chain, the blocks in between are taken back with this code: entries that a kill
+    /// left above the locator, or post-quantum entries that something which does not file the outputs left when it
+    /// took the blocks back (taking back what was taken back already changes nothing). Fails, after saying how to
+    /// rebuild the index, when something that does not file the outputs, or files them under another schedule, can
+    /// have added blocks for which they are active.
+    [[nodiscard]] bool CheckPQTip(const CBlockIndex* resume) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     /// Whether the index has been initialized or not.
     std::atomic<bool> m_init{false};
     /// Whether the index is in sync with the main chain. The flag is flipped
@@ -151,6 +176,25 @@ protected:
     /// interrupted between blocks then never leaves the committed locator above erased entries.
     [[nodiscard]] bool RewindBlockByBlock(const CBlockIndex* current_tip, const CBlockIndex* new_tip,
                                           const std::function<bool(const CBlockIndex* pindex, CDBBatch& batch)>& rewind_block);
+
+    /// Whether the index files post-quantum outputs under their addresses. Such an index writes eagerly, and on a
+    /// chain that schedules those outputs it records, with every block's entries (PQTipAt() in the batch of
+    /// CustomAppend()) and with every block taken back (RewindBlockByBlock()), the block its entries now end at, the
+    /// height the outputs are active from there and the schedule. Only code that files the outputs writes the
+    /// record, so the recorded block is where its entries end, whatever the locator says. See CheckPQTip(). (A start
+    /// that does not file them and adds blocks again below the recorded one is not seen: the spent index's values for
+    /// those blocks then lack the post-quantum address.)
+    virtual bool TracksPQTip() const { return false; }
+
+    /// For a TracksPQTip() index that files block or takes it back: PQOutputsActiveSince() for it. Where the node lacks
+    /// the EHF signals that decide it (it keeps none for a block connected after the chain state was last written and
+    /// lost in a kill), the recorded end of the entries says, if block is on its chain: CheckPQTip() has made sure the
+    /// record holds for the schedule of this start. False if neither can tell.
+    [[nodiscard]] bool PQActiveSinceFor(const CBlockIndex* block, std::optional<int>& active_since) const;
+
+    /// What a TracksPQTip() index records when its entries end at block, whose outputs are active since active_since.
+    /// Nothing on a chain that does not schedule post-quantum outputs.
+    std::optional<PQTip> PQTipAt(const CBlockIndex* block, std::optional<int> active_since) const;
 
     virtual DB& GetDB() const = 0;
 

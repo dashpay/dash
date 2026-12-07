@@ -4,6 +4,7 @@
 
 #include <qt/test/uritests.h>
 
+#include <qt/bitcoinaddressvalidator.h>
 #include <qt/guiutil.h>
 #include <qt/walletmodel.h>
 
@@ -106,4 +107,29 @@ void URITests::uriTests()
 
     uri.setUrl(QString("dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"));
     QVERIFY(GUIUtil::parseBitcoinURI(uri, &rv));
+
+    // A Bech32m address parses in either case. A URI is written with it in upper case, which
+    // is what a QR code holds most compactly.
+    const QString bech32m{"dsrt1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sc02u38"};
+    QVERIFY(GUIUtil::parseBitcoinURI("dash:" + bech32m + "?amount=1.001", &rv));
+    QVERIFY(rv.address == bech32m);
+    QVERIFY(rv.amount == 100100000);
+    QVERIFY(GUIUtil::parseBitcoinURI("DASH:" + bech32m.toUpper(), &rv));
+    QVERIFY(rv.address == bech32m.toUpper());
+
+    SendCoinsRecipient recipient;
+    recipient.address = bech32m;
+    recipient.amount = 100100000;
+    QCOMPARE(GUIUtil::formatBitcoinURI(recipient), "dash:" + bech32m.toUpper() + "?amount=1.00100000");
+    recipient.address = "yjQ5gLvGRtmq1cwc4kePLCrzQ8GVCh9Gaz";
+    QCOMPARE(GUIUtil::formatBitcoinURI(recipient), QString{"dash:yjQ5gLvGRtmq1cwc4kePLCrzQ8GVCh9Gaz?amount=1.00100000"});
+
+    // The entry filter lets the characters of Bech32m through ('0' and 'l' are not Base58)
+    const BitcoinAddressEntryValidator entry_validator{nullptr};
+    int pos{0};
+    for (QString input : {bech32m, bech32m.toUpper(), QString{"dsrt1zlllllllllllllllllllllllllllllllllllllllllllllllllllsn9z0cf"}}) {
+        QCOMPARE(entry_validator.validate(input, pos), QValidator::Acceptable);
+    }
+    QString not_an_address{"dsrt1O"};
+    QCOMPARE(entry_validator.validate(not_an_address, pos), QValidator::Invalid);
 }

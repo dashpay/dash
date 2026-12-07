@@ -12,6 +12,7 @@
 #include <chain.h>
 #include <checkqueue.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <deploymentstatus.h>
 #include <evo/types.h>
 #include <kernel/chainparams.h>
@@ -22,6 +23,7 @@
 #include <policy/packages.h>
 #include <pqmn/deployment.h>
 #include <policy/policy.h>
+#include <pqsig/retirement.h>
 #include <script/script_error.h>
 #include <serialize.h>
 #include <sync.h>
@@ -333,6 +335,7 @@ private:
     unsigned int nFlags;
     bool cacheStore;
     ScriptError error{SCRIPT_ERR_UNKNOWN_ERROR};
+    bool m_rests_on_ecdsa_alone{false};
     PrecomputedTransactionData *txdata;
 
 public:
@@ -351,6 +354,8 @@ public:
     bool operator()();
 
     ScriptError GetScriptError() const { return error; }
+    /** After a successful check: whether the input is authorised by ECDSA signatures and nothing else. */
+    bool RestsOnEcdsaAlone() const { return m_rests_on_ecdsa_alone; }
 };
 
 // CScriptCheck is used a lot in std::vector, make sure that's efficient
@@ -789,6 +794,10 @@ private:
 
     bool ActivateBestChainStep(BlockValidationState& state, CBlockIndex* pindexMostWork, const std::shared_ptr<const CBlock>& pblock, bool& fInvalidFound, ConnectTrace& connectTrace) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
     bool ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew, const std::shared_ptr<const CBlock>& pblock, ConnectTrace& connectTrace, DisconnectedBlockTransactions& disconnectpool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
+    /** Drop mempool transactions that the next block rejects, after the post-quantum rules changed. */
+    void UpdateMempoolForPQRules() EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
+    //! The post-quantum rules of the next block changed since the mempool was last checked against them.
+    bool m_pq_rules_changed GUARDED_BY(::cs_main){false};
 
     void InvalidBlockFound(CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     CBlockIndex* FindMostWorkChain() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
@@ -1124,6 +1133,7 @@ public:
     /** Best header we've seen so far (used for getheaders queries' starting points). */
     CBlockIndex* m_best_header GUARDED_BY(::cs_main){nullptr};
 
+
     /** The last header for which a headerTip notification was issued. */
     CBlockIndex* m_last_notified_header GUARDED_BY(::cs_main){nullptr};
 
@@ -1378,10 +1388,61 @@ public:
 
     CCheckQueue<CScriptCheck>& GetCheckQueue() { return m_script_check_queue; }
 
+    /**
+     * Drop the tripwire marks of every block if they were made under another tripwire key or
+     * deployment schedule than the ones in force. Called when the block index is loaded, before
+     * anything reads a mark.
+     */
+    bool DropStalePQTripwireMarks(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+    /**
+     * Disconnect every block of an active chain, from the first for which post-quantum outputs
+     * are active that no version tracking the tripwire connected under the parameters in force,
+     * so that this version connects them again: their tripwire marks are missing, and they were
+     * not checked against the rules this version knows. Called once at start, before anything
+     * asks for the state of the retirement. False, with the reason, if a block that would have
+     * to be connected again is no longer on disk.
+     */
+    bool DisconnectPQUntrackedBlocks(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     ~ChainstateManager();
 };
 
+/**
+ * Whether a transaction that is in the mempool cannot be in a block under the post-quantum rules
+ * of `state`, going by what was recorded of it when it was accepted. No script is run. Provider
+ * transactions are judged by their own checks in addition.
+ */
+bool PQRulesRefuse(const CTransaction& tx, const PQFacts& facts, const pqsig::RetirementState& state);
+
 /** Deployment* info via ChainstateManager */
+/** The state of post-quantum outputs and of the retirement of ECDSA for the block built on pindexPrev. */
+pqsig::RetirementState GetPQRetirementState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+enum class PQOutputsState { INACTIVE, ACTIVE, UNKNOWN };
+/**
+ * Whether post-quantum outputs are active for the block built on pindexPrev; UNKNOWN where this
+ * node's Evo state lacks what the deployment is read from (below the base of a snapshot).
+ */
+PQOutputsState GetPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** Whether an InstantSend lock binds the block built on pindexPrev (pqsig::LockBinds), by the block that begins the cycle of its quorum. */
+bool ISLockBindsBlockAfter(const uint256& cycle_hash, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+/** Whether, with a retirement foreseen after pindexPrev, the lock will bind once ECDSA is retired; true while none is foreseen. */
+bool ISLockBindsOnceRetired(const uint256& cycle_hash, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/**
+ * The first height at which post-quantum outputs are active on the chain of pindexPrev, if they
+ * are active for the block built on it. The indexes ask from their own threads, without cs_main.
+ */
+std::optional<int> PQOutputsActiveSince(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** Identifies the parameters from which PQOutputsActiveSince() follows on any chain. */
+uint256 PQOutputsSchedule(const ChainstateManager& chainman);
+
 template<typename DEP>
 bool DeploymentActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, DEP dep)
 {
