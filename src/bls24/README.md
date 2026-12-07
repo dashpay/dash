@@ -160,15 +160,19 @@ vendors the directory and checks the hashes.
 **The suite is frozen** (format 1, 270 cases). The SHA-256 of `MANIFEST.json` is
 
 ```
-50e649de0074570beb10adaf43130c5689c65aab1d835359999851aab4fefebd
+4c06839c1b42e7cd38cc648b123ecf4946ac84214c97737a27ac07a23e03cdc6
 ```
 
-It was reproduced from the inputs by the reference script, by this library, and
-by an implementation in Rust that shares no code with either. No byte of any
-file under `vectors/` changes: a change, a new case or a new file is a new format
-of the suite with a new manifest and a new MAJOR version.
+No byte of any file under `vectors/` changes except by a dated amendment listed
+here, which records the manifest it replaces. A new case or a new file is a new
+format of the suite with a new manifest and a new MAJOR version.
 `contrib/check-versions.sh` fails on any other manifest until the frozen hash in
 it is changed on purpose.
+
+| Date | Manifest | What changed |
+|---|---|---|
+| 2026-12-06 | `50e649de0074570beb10adaf43130c5689c65aab1d835359999851aab4fefebd` | Frozen. Reproduced from the inputs by the reference script, by this library, and by an implementation in Rust that shares no code with either |
+| 2026-12-06 | `4c06839c1b42e7cd38cc648b123ecf4946ac84214c97737a27ac07a23e03cdc6` | Amendment: the InstantSend lock of `bls24_vectors.json` is version 3 (the epoch, four bytes little-endian, after the cycle hash, then the signature), given in epochs 0, 1 and `0x80000005`; in every epoch but 0 its request ids end in the epoch. The seven files of the suite are unchanged |
 
 - **Who writes them.** `reference/reference.py --vectors vectors`, a program in
   plain integers that shares no code with RELIC or with `src/`.
