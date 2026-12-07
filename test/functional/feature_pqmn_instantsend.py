@@ -248,13 +248,24 @@ class PqmnInstantSendTest(NoClockJumpInFlight, DashTestFramework):
 
         self.log.info("A node that validates the chain anew arrives at the same heights")
         tip = node.getbestblockhash()
-        self.restart_node(1, extra_args=self.extra_args[1] + ["-reindex"])
+        self.stop_node(1)
+        # (logged once the views are made after the import)
+        with self.nodes[1].assert_debug_log(["Skipping evodb repair during reindex"], timeout=60):
+            self.start_node(1, extra_args=self.extra_args[1] + ["-reindex"])
         self.nodes[1].setmocktime(self.mocktime)
         self.connect_nodes(1, 0)
         self.wait_until(lambda: self.nodes[1].getbestblockhash() == tip)
         assert_equal(self.address_heights(replaced, self.nodes[1]), (s, s + k))
         assert_equal(replaced.state(self.nodes[1]), replaced.state(node))
-
+        self.log.info("... and drops the lock made before S before another block comes")
+        self.wait_until(lambda: not self.nodes[1].getblockchaininfo()["initialblockdownload"])
+        giver = self.nodes[1].add_p2p_connection(LockGiver(late_lock))
+        with self.nodes[1].assert_debug_log([f"txid={late_pay_txid}", "forgotten, dropped"], timeout=30):
+            giver.announce()
+            giver.sync_with_ping()
+        assert_equal(self.nodes[1].getbestblockhash(), tip)
+        assert not self.locked_on(self.nodes[1], late_pay_txid)
+        giver.peer_disconnect()
 
         self.log.info("A ChainLock is made on that chain")
         node.sporkupdate("SPORK_19_CHAINLOCKS_ENABLED", 0)

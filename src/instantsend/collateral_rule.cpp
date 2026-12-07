@@ -175,7 +175,12 @@ private:
             nothing.insert(ended_up_to_final.begin(), ended_up_to_final.end());
             if (with_above) nothing.insert(ended_above_final.begin(), ended_above_final.end());
         };
-        nothing_after(final_block, view->m_nothing_after_final, /*with_above=*/false);
+        try {
+            nothing_after(final_block, view->m_nothing_after_final, /*with_above=*/false);
+        } catch (const evo::LocalStateError&) {
+            // A final block below the base of a snapshot chainstate: nothing is forgotten until it is above
+        } catch (const EvoDbMissingStateError&) {
+        }
         nothing_after(tip, view->m_nothing_after_tip, /*with_above=*/true);
         return view;
     }
