@@ -7,7 +7,6 @@
 #include <crypto/sha256.h>
 #include <test/data/pqattest_mldsa65_acvp.json.h>
 #include <test/data/pqmn_mldsa44_acvp.json.h>
-#include <test/data/pqmn_mldsa87_acvp.json.h>
 #include <test/util/json.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
@@ -42,11 +41,10 @@ std::vector<LevelVectors> AllVectors()
     return {
         {MlDsa::LEVEL_44, read_json(json_tests::pqmn_mldsa44_acvp)[0]},
         {MlDsa::LEVEL_65, read_json(json_tests::pqattest_mldsa65_acvp)[0]},
-        {MlDsa::LEVEL_87, read_json(json_tests::pqmn_mldsa87_acvp)[0]},
     };
 }
 
-constexpr std::array ALL_LEVELS{MlDsa::LEVEL_44, MlDsa::LEVEL_65, MlDsa::LEVEL_87};
+constexpr std::array ALL_LEVELS{MlDsa::LEVEL_44, MlDsa::LEVEL_65};
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(pqmn_mldsa_tests, BasicTestingSetup)

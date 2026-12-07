@@ -8,7 +8,7 @@ activates by the masternodes' EHF signal; regtest tests schedule it with `-vbpar
 
 Once active:
 
-- A masternode can have a lattice owner key (ML-DSA-87), voting key (ML-DSA-44) and operator
+- A masternode can have a lattice owner key (ML-DSA-65), voting key (ML-DSA-44) and operator
   key (ML-DSA-65), registered with the new transaction `ProUpPqTx` (type 19) or with the
   registration itself. From the block that gives a masternode a lattice owner key, its ECDSA
   owner key signs nothing for it. The operator signs with its BLS key and its lattice key.

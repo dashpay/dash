@@ -10,7 +10,7 @@
 #include <cstdint>
 
 /** The per-parameter-set functions behind pqmn/mldsa.h. Each set is its own translation unit
- *  (mldsa44.cpp, mldsa65.cpp, mldsa87.cpp) because the library's header describes one set per
+ *  (mldsa44.cpp, mldsa65.cpp) because the library's header describes one set per
  *  inclusion. Callers have checked every buffer size. */
 namespace pqmn::detail {
 
@@ -23,7 +23,6 @@ namespace pqmn::detail {
 
 PQMN_DECLARE_LEVEL(44)
 PQMN_DECLARE_LEVEL(65)
-PQMN_DECLARE_LEVEL(87)
 #undef PQMN_DECLARE_LEVEL
 
 } // namespace pqmn::detail

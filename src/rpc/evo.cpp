@@ -2633,7 +2633,7 @@ static RPCArg PqKeysArg()
             "operator's key on BLS24-509), each either the 32-byte seed in hex or an object with \"publicKey\" and\n"
             "\"pop\" (see \"protx pq_pop\").",
             {
-                {"owner", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-87 owner key"},
+                {"owner", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-65 owner key"},
                 {"voting", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-44 voting key"},
                 {"operator", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-65 operator key"},
                 {"operatorBls24", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "The operator's key on BLS24-509"},
@@ -2665,7 +2665,7 @@ static RPCHelpMan protx_pq_keygen()
         "which are returned as the seed, or from the given seed, which is not returned. The seed is the secret;\n"
         "nothing is stored.\n",
         {
-            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner (ML-DSA-87), voting (ML-DSA-44), operator (ML-DSA-65) or operatorBls24 (BLS24-509)"},
+            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner (ML-DSA-65), voting (ML-DSA-44), operator (ML-DSA-65) or operatorBls24 (BLS24-509)"},
             {"seed", RPCArg::Type::STR_HEX, RPCArg::Default{""},
              "A 32-byte seed in hex, to learn its public key. Random if empty."},
         },

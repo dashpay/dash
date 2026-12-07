@@ -200,7 +200,6 @@ target_json_data_sources(test_bitcoin
   data/blocksize_vectors.json
   data/pqattest_mldsa65_acvp.json
   data/pqmn_mldsa44_acvp.json
-  data/pqmn_mldsa87_acvp.json
   data/proposals_invalid.json
   data/pqsig_shrincs.json
   data/pqsig_mldsa44_acvp.json

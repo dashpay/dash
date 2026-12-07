@@ -2020,7 +2020,7 @@ static bool CheckPops(const std::vector<pqmn::CKeyEntry>& keys, pqmn::Anchor anc
     return true;
 }
 
-/** A lattice signature, by the size of its key; one of no known size at the highest cost */
+/** A lattice signature, by the level of its key, which its size tells; one of no known size at the highest cost */
 static int64_t AuthCheckCost(const pqmn::CAuth& auth)
 {
     if (auth.IsNull()) return 0;

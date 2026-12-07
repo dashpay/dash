@@ -36,7 +36,7 @@ namespace pqmn {
 
 /** The role a key has for its masternode. Numbered as on the wire. */
 enum class Role : uint8_t {
-    OWNER = 1,    //!< ML-DSA-87
+    OWNER = 1,    //!< ML-DSA-65
     VOTING = 2,   //!< ML-DSA-44
     OPERATOR = 3, //!< ML-DSA-65, next to the BLS operator key
     BLS24_OPERATOR = 4, //!< the operator's key on BLS24-509 (pqmn/bls24_seam.h)
@@ -48,13 +48,12 @@ enum class Role : uint8_t {
 //! a signature or proof of possession by an ML-DSA key of each level, a proof by a BLS24-509 key
 inline constexpr int64_t KEY_CHECK_COST_ML_DSA_44{1'180};
 inline constexpr int64_t KEY_CHECK_COST_ML_DSA_65{1'941};
-inline constexpr int64_t KEY_CHECK_COST_ML_DSA_87{3'281};
 inline constexpr int64_t KEY_CHECK_COST_BLS24_POP{206'551};
 /** The budget of a block for the checks of lattice and BLS24-509 keys its provider transactions
  *  ask for, in the unit above: 100 proofs of possession of BLS24-509 keys, about one second of a
  *  node's time. A check counts whether or not it is made. */
 inline constexpr int64_t MAX_BLOCK_KEY_CHECK_COST{100 * KEY_CHECK_COST_BLS24_POP};
-//! The algorithm id of a BLS24-509 public key in a key identifier (1, 3 and 4 are ML-DSA levels)
+//! The algorithm id of a BLS24-509 public key in a key identifier (1 and 3 are ML-DSA levels)
 inline constexpr uint8_t BLS24_ALGORITHM_ID{5};
 //! The ML-DSA level of a role's keys; nothing for the BLS24-509 key and for a role this code
 //! does not know, so that no ML-DSA key, signature or proof is taken for one of them
@@ -62,7 +61,7 @@ inline constexpr uint8_t BLS24_ALGORITHM_ID{5};
 {
     switch (role) {
     case Role::OWNER:
-        return MlDsa::LEVEL_87;
+        return MlDsa::LEVEL_65;
     case Role::VOTING:
         return MlDsa::LEVEL_44;
     case Role::OPERATOR:
@@ -91,14 +90,15 @@ inline constexpr uint8_t BLS24_ALGORITHM_ID{5};
 [[nodiscard]] constexpr std::optional<int64_t> KeyCheckCost(Role role)
 {
     switch (role) {
-    case Role::OWNER: return KEY_CHECK_COST_ML_DSA_87;
+    case Role::OWNER: return KEY_CHECK_COST_ML_DSA_65;
     case Role::VOTING: return KEY_CHECK_COST_ML_DSA_44;
     case Role::OPERATOR: return KEY_CHECK_COST_ML_DSA_65;
     case Role::BLS24_OPERATOR: return KEY_CHECK_COST_BLS24_POP;
     }
     return std::nullopt;
 }
-//! The role whose lattice keys have public keys of this size, if any
+//! A role whose lattice keys have public keys of this size, if any: the owner's and the operator's
+//! are of one level, so this tells the level and its cost, not which of the two a key is
 [[nodiscard]] constexpr std::optional<Role> LatticeRoleOfPubKeySize(size_t size)
 {
     for (const Role role : {Role::OWNER, Role::VOTING, Role::OPERATOR}) {

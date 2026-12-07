@@ -120,7 +120,7 @@ BOOST_AUTO_TEST_CASE(key_identifiers_and_messages_are_the_specified_hashes)
     const uint256 chain_id{uint256S("0a")};
     const uint256 pro_tx_hash{uint256S("0b")};
     const uint256 inner{uint256S("0c")};
-    const std::array<uint8_t, 3> algorithm_ids{4, 3, 1};
+    const std::array<uint8_t, 3> algorithm_ids{1, 3, 1};
     for (size_t i{0}; i < ROLES.size(); ++i) {
         const pqmn::Role role{ROLES[i]};
         const auto role_byte{static_cast<uint8_t>(role)};
@@ -570,6 +570,7 @@ BOOST_AUTO_TEST_CASE(a_lattice_key_update_is_checked_for_what_needs_no_masternod
     };
     const pqmn::CAuth owner_auth{pqmn::MakeAuth(KeyFromByte(pqmn::Role::OWNER, 6), uint256S("01"))};
     const pqmn::CAuth operator_auth{pqmn::MakeAuth(KeyFromByte(pqmn::Role::OPERATOR, 6), uint256S("01"))};
+    const pqmn::CAuth voting_auth{pqmn::MakeAuth(KeyFromByte(pqmn::Role::VOTING, 6), uint256S("01"))};
 
     CProUpPqTx by_owner;
     by_owner.proTxHash = pro_tx_hash;
@@ -591,7 +592,7 @@ BOOST_AUTO_TEST_CASE(a_lattice_key_update_is_checked_for_what_needs_no_masternod
     };
     by_owner.vchCollateralSig = consent_of_form();
     BOOST_CHECK_EQUAL(TrivialReason(by_owner), "");
-    BOOST_CHECK_EQUAL(Bytes(by_owner).size(), 23945U);
+    BOOST_CHECK_EQUAL(Bytes(by_owner).size(), 20029U);
     BOOST_CHECK_LE(Bytes(by_owner).size(), MAX_TX_EXTRA_PAYLOAD_PQMN);
     // ... and the largest lattice section of a registration: four keys and the move of a collateral
     BOOST_CHECK_EQUAL(::GetSerializeSize(CProRegTx::PqSection{by_owner.keys, owner_auth}), MAX_PROREG_PQMN_SECTION);
@@ -653,7 +654,10 @@ BOOST_AUTO_TEST_CASE(a_lattice_key_update_is_checked_for_what_needs_no_masternod
     BOOST_CHECK_EQUAL(with_s("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140"), "bad-protx-pq-withdrawal-consent");
     BOOST_CHECK_EQUAL(with(by_owner, [](auto& p) { p.vchSig.assign(65, 1); }), "bad-protx-pq-auth");
     BOOST_CHECK_EQUAL(with(by_owner, [](auto& p) { p.pqAuth = {}; }), "bad-protx-pq-auth");
-    BOOST_CHECK_EQUAL(with(by_owner, [&](auto& p) { p.pqAuth = operator_auth; }), "bad-protx-pq-auth");
+    BOOST_CHECK_EQUAL(with(by_owner, [&](auto& p) { p.pqAuth = voting_auth; }), "bad-protx-pq-auth");
+    // (the owner's and the operator's keys are of one level: which key signed is a check against the
+    // masternode's entry, not a trivial one)
+    BOOST_CHECK_EQUAL(with(by_owner, [&](auto& p) { p.pqAuth = operator_auth; }), "");
     BOOST_CHECK_EQUAL(with(by_owner, [](auto& p) { p.nAuth = 0; }), "bad-protx-pq-auth");
     BOOST_CHECK_EQUAL(with(by_owner, [](auto& p) { p.nAuth = 4; }), "bad-protx-pq-auth");
 
@@ -868,7 +872,7 @@ BOOST_AUTO_TEST_CASE(a_transaction_costs_the_key_checks_its_payload_asks_for)
                    entry(pqmn::Role::BLS24_OPERATOR)};
     update.pqAuth = auth(pqmn::Role::OWNER);
     BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_PQ, update),
-                      2 * pqmn::KEY_CHECK_COST_ML_DSA_87 + pqmn::KEY_CHECK_COST_ML_DSA_44 +
+                      2 * pqmn::KEY_CHECK_COST_ML_DSA_65 + pqmn::KEY_CHECK_COST_ML_DSA_44 +
                           pqmn::KEY_CHECK_COST_ML_DSA_65 + pqmn::KEY_CHECK_COST_BLS24_POP);
     // ... an entry of no known role at the highest weight, a signature by the size of its key
     update.keys = {entry(static_cast<pqmn::Role>(9))};
@@ -877,11 +881,11 @@ BOOST_AUTO_TEST_CASE(a_transaction_costs_the_key_checks_its_payload_asks_for)
                       pqmn::KEY_CHECK_COST_BLS24_POP + pqmn::KEY_CHECK_COST_ML_DSA_65);
     update.keys.clear();
     update.pqAuth.pubKey.resize(7);
-    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_PQ, update), pqmn::KEY_CHECK_COST_ML_DSA_87);
+    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_PQ, update), pqmn::KEY_CHECK_COST_ML_DSA_65);
     // an update of the registrar by the owner's lattice key, and one without a lattice signature
     CProUpRegTx registrar;
     registrar.pqAuth = auth(pqmn::Role::OWNER);
-    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_REGISTRAR, registrar), pqmn::KEY_CHECK_COST_ML_DSA_87);
+    BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_REGISTRAR, registrar), pqmn::KEY_CHECK_COST_ML_DSA_65);
     registrar.pqAuth = {};
     BOOST_CHECK_EQUAL(cost_of(TRANSACTION_PROVIDER_UPDATE_REGISTRAR, registrar), 0);
     // nothing else costs anything

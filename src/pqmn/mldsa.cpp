@@ -19,8 +19,6 @@ std::string_view MlDsaName(MlDsa level)
         return "ML-DSA-44";
     case MlDsa::LEVEL_65:
         return "ML-DSA-65";
-    case MlDsa::LEVEL_87:
-        return "ML-DSA-87";
     }
     return "unknown";
 }
@@ -38,9 +36,6 @@ bool MlDsaKeyGen(MlDsa level, Span<const uint8_t> seed, std::vector<uint8_t>& pu
         break;
     case MlDsa::LEVEL_65:
         ok = detail::MlDsa65KeyGen(seed.data(), pubkey.data(), seckey.data());
-        break;
-    case MlDsa::LEVEL_87:
-        ok = detail::MlDsa87KeyGen(seed.data(), pubkey.data(), seckey.data());
         break;
     }
     if (!ok) {
@@ -66,9 +61,6 @@ bool MlDsaSign(MlDsa level, Span<const uint8_t> seckey, Span<const uint8_t> msg,
         break;
     case MlDsa::LEVEL_65:
         ok = detail::MlDsa65Sign(seckey.data(), msg, context, rnd.data(), sig.data());
-        break;
-    case MlDsa::LEVEL_87:
-        ok = detail::MlDsa87Sign(seckey.data(), msg, context, rnd.data(), sig.data());
         break;
     }
     if (!ok) sig.clear();
@@ -98,8 +90,6 @@ bool MlDsaVerify(MlDsa level, Span<const uint8_t> pubkey, Span<const uint8_t> ms
         return detail::MlDsa44Verify(pubkey.data(), msg, context, sig.data());
     case MlDsa::LEVEL_65:
         return detail::MlDsa65Verify(pubkey.data(), msg, context, sig.data());
-    case MlDsa::LEVEL_87:
-        return detail::MlDsa87Verify(pubkey.data(), msg, context, sig.data());
     }
     return false;
 }

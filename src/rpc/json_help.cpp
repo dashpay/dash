@@ -179,7 +179,7 @@ static RPCResult PqStateHelp()
             /*optional=*/true,
             "Lattice (ML-DSA) keys, the operator's key on BLS24-509 and the predefined withdrawal address of the masternode",
             {
-                {RPCResult::Type::STR_HEX, "ownerKeyId", /*optional=*/true, "Identifier of the ML-DSA-87 owner key"},
+                {RPCResult::Type::STR_HEX, "ownerKeyId", /*optional=*/true, "Identifier of the ML-DSA-65 owner key"},
                 {RPCResult::Type::STR_HEX, "votingKeyId", /*optional=*/true, "Identifier of the ML-DSA-44 voting key"},
                 {RPCResult::Type::STR_HEX, "operatorKeyId", /*optional=*/true, "Identifier of the ML-DSA-65 operator key"},
                 {RPCResult::Type::NUM, "operatorKeyHeight", /*optional=*/true,
