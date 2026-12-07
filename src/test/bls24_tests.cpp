@@ -69,19 +69,21 @@ KeyBytes Encoded(const bls24::G2& point)
     return bytes;
 }
 
-//! The stack of a thread that is not the first on the hosts that give it the least. The
-//! instrumentation of a sanitizer makes every frame larger, so such a build gets more.
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-constexpr size_t SMALL_STACK{4 * 512 * 1024};
+constexpr bool SANITIZED{true};
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
-constexpr size_t SMALL_STACK{4 * 512 * 1024};
+constexpr bool SANITIZED{true};
 #else
-constexpr size_t SMALL_STACK{512 * 1024};
+constexpr bool SANITIZED{false};
 #endif
 #else
-constexpr size_t SMALL_STACK{512 * 1024};
+constexpr bool SANITIZED{false};
 #endif
+
+//! The stack of a thread that is not the first on the hosts that give it the least. The
+//! instrumentation of a sanitizer makes every frame larger, so such a build gets more.
+constexpr size_t SMALL_STACK{(SANITIZED ? 4 : 1) * 512 * 1024};
 
 struct SmallStackWork {
     std::function<bool()> run;
@@ -978,7 +980,8 @@ BOOST_AUTO_TEST_CASE(threshold_recovery_at_dash_quorum_shapes)
     CheckQuorumShape(4, 2, 2);
     CheckQuorumShape(60, 45, 2);
     CheckQuorumShape(100, 67, 2);
-    CheckQuorumShape(400, 240, 1);
+    // Minutes under a sanitizer, where the_largest_quorum_fits_a_small_stack runs this shape's code
+    if (!SANITIZED) CheckQuorumShape(400, 240, 1);
 }
 
 BOOST_AUTO_TEST_CASE(derived_values_reference_vectors)
