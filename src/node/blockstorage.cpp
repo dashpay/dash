@@ -1396,7 +1396,7 @@ std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const Flat
     // Read block
     try {
         util::ZstdFileReader block_in{OpenRecordPayload(filein, GetConsensus().MaxBlockSizeCeiling())};
-        block_in >> TX_WITH_WITNESS(block);
+        block_in >> TX_WITH_WITNESS_STORED(block);
     } catch (const std::exception& e) {
         LogError("ReadBlockFromDisk: Deserialize or I/O error - %s at %s\n", e.what(), pos.ToString());
         return std::nullopt;

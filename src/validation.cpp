@@ -3230,10 +3230,11 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     const bool fV24Active_context{DeploymentActiveAt(*pindex, m_chainman, Consensus::DEPLOYMENT_V24)};
     const bool pq_active{(flags & SCRIPT_VERIFY_PQ) != 0};
-    if (!pq_active && IsTxWitnessKnown()) {
+    if (!pq_active) {
         // A block that was taken in with witnesses before the node knew whether they were
-        // active for it. Here they are not: what was stored is not the block, as for a node
-        // that is given these bytes when it knows.
+        // active for it, or that a start whose schedule has no witnesses read from disk with
+        // them. Here they are not: what was stored is not the block, as for a node that is given
+        // these bytes when it knows.
         for (const auto& tx : block.vtx) {
             if (tx->HasWitness()) {
                 return state.Invalid(BlockValidationResult::BLOCK_MUTATED, "bad-witness-premature",
@@ -6463,7 +6464,7 @@ void ChainstateManager::LoadExternalBlockFile(
                     if (!pindex || (pindex->nStatus & BLOCK_HAVE_DATA) == 0) {
                         // This block can be processed immediately; deserialize it.
                         pblock = std::make_shared<CBlock>();
-                        SpanReader{MakeUCharSpan(block_data)} >> TX_WITH_WITNESS(*pblock);
+                        SpanReader{MakeUCharSpan(block_data)} >> TX_WITH_WITNESS_STORED(*pblock);
 
                         BlockValidationState state;
                         if (AcceptBlock(pblock, state, nullptr, true, dbp, nullptr, &hash)) {

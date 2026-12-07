@@ -79,7 +79,7 @@ bool LoadMempool(CTxMemPool& pool, const fs::path& load_path, Chainstate& active
             CTransactionRef tx;
             int64_t nTime;
             int64_t nFeeDelta;
-            file >> TX_WITH_WITNESS(tx);
+            file >> TX_WITH_WITNESS_STORED(tx);
             file >> nTime;
             file >> nFeeDelta;
 
