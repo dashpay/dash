@@ -62,8 +62,8 @@ const std::map<std::string, RPCResult> RPCRESULT_MAP{{
     {
         {RPCResult::Type::OBJ, "", "",
         {
-            {RPCResult::Type::STR, "address", /*optional=*/true, "Dash address used for this owner payout"},
-            {RPCResult::Type::STR, "pqAddress", /*optional=*/true, "Post-quantum Dash address used for this owner payout, given instead of address"},
+            {RPCResult::Type::STR, "address", "Dash address used for this owner payout, of whatever type the script has"},
+            {RPCResult::Type::STR, "pqAddress", /*optional=*/true, "Post-quantum Dash address used for this owner payout, the same as address (only for a post-quantum address)"},
             {RPCResult::Type::STR_HEX, "script", "Owner payout scriptPubKey"},
             {RPCResult::Type::NUM, "reward", "Owner payout share in basis points"},
         }},

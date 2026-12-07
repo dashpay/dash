@@ -40,11 +40,11 @@ UniValue PayoutListToJson(const MasternodePayoutShares& payouts)
         UniValue obj(UniValue::VOBJ);
         // Payout scripts are required to be P2PKH or P2SH, or a post-quantum output once those
         // are allowed (see IsPayoutListTriviallyValid), so a destination can always be extracted.
-        // "address" is parsed as a 20-byte address by other software, so a post-quantum one
-        // goes to a field of its own.
+        // "address" holds whatever address type the script has; "pqAddress" repeats a post-quantum one.
         CTxDestination dest;
         ExtractDestination(payout.scriptPayout, dest);
-        obj.pushKV(IsLegacyAddressDestination(dest) ? "address" : "pqAddress", EncodeDestination(dest));
+        obj.pushKV("address", EncodeDestination(dest));
+        if (!IsLegacyAddressDestination(dest)) obj.pushKV("pqAddress", EncodeDestination(dest));
         obj.pushKV("script", HexStr(payout.scriptPayout));
         obj.pushKV("reward", payout.reward);
         ret.push_back(obj);

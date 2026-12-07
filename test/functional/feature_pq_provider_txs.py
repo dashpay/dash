@@ -220,7 +220,7 @@ class PQProviderTxsTest(BitcoinTestFramework):
         node.protx("update_registrar", pq_mn, "", "", third_payout, self.funded_address(1))
         self.generate(node, 1)
         # (an update under v24 lists the payouts)
-        assert_equal(node.protx("info", pq_mn)["state"]["payouts"], [{"pqAddress": third_payout, "script": node.getaddressinfo(third_payout)["scriptPubKey"], "reward": 10000}])
+        assert_equal(node.protx("info", pq_mn)["state"]["payouts"], [{"address": third_payout, "pqAddress": third_payout, "script": node.getaddressinfo(third_payout)["scriptPubKey"], "reward": 10000}])
         operator_fees = node.pqgetnewaddress()
         node.sendtoaddress(operator_fees, 10)
         self.generate(node, FREEZE_HEIGHT - 2 - node.getblockcount())
