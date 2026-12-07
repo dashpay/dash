@@ -455,16 +455,16 @@ class AssumeutxoTest(BitcoinTestFramework):
         self.test_snapshot_block_invalidated(dump_output['path'])
         self.test_snapshot_not_on_most_work_chain(dump_output['path'])
 
-        # Prune-node sanity check
-        assert 'NETWORK' not in n1.getnetworkinfo()['localservicesnames']
+        assert 'NETWORK' in n1.getnetworkinfo()['localservicesnames']  # sanity check
 
         self.log.info(f"Loading snapshot into second node from {dump_output['path']}")
         loaded = n1.loadtxoutset(dump_output['path'])
         assert_equal(loaded['coins_loaded'], SNAPSHOT_BASE_HEIGHT)
         assert_equal(loaded['base_height'], SNAPSHOT_BASE_HEIGHT)
 
-        self.log.info("Confirm that local services remain unchanged")
-        # Since n1 is a pruned node, the 'NETWORK' service flag must always be unset.
+        # Dash refuses snapshots on pruned nodes, so n1 is a full node: it
+        # unsets 'NETWORK' while it cannot serve the blocks below the base.
+        self.log.info("Check node1 updated the local services during snapshot load")
         self.assert_only_network_limited_service(n1)
 
         self.log.info("Check that UTXO-querying RPCs operate on snapshot chainstate")
@@ -610,9 +610,9 @@ class AssumeutxoTest(BitcoinTestFramework):
         self.log.info("Ensuring background validation completes")
         self.wait_until(lambda: len(n1.getchainstates()['chainstates']) == 1)
 
-        # Since n1 is a pruned node, it will not signal NODE_NETWORK after
-        # completing the background sync.
-        self.assert_only_network_limited_service(n1)
+        # Once background chain sync completes, the full node must start offering historical blocks again.
+        # It does so after the step that completed validation, which may follow the chainstate count.
+        self.wait_until(lambda: {'NETWORK', 'NETWORK_LIMITED'}.issubset(n1.getnetworkinfo()['localservicesnames']))
 
         # Ensure indexes have synced. Dash nodes keep txindex and the governance
         # collateral index by default.
