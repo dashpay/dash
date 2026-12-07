@@ -6717,6 +6717,7 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
         if (mempool && mempool->size() > 0) {
             return util::Error{Untranslated("Can't activate a snapshot when mempool not empty")};
         }
+        // TODO: missing changes from bitcoin#30267: the start_block_invalid check and its "is part of an invalid chain" error
         if (const auto refusal{SnapshotActivationRefusal(snapshot_start_block)}) {
             LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
             return util::Error{Untranslated(*refusal)};
