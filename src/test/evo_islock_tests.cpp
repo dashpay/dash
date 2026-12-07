@@ -130,6 +130,38 @@ BOOST_FIXTURE_TEST_CASE(locked_tx_keeps_its_lock_and_its_place_in_the_mempool, T
     const auto stored = isman.GetInstantSendLockByTxid(tx->GetHash());
     BOOST_REQUIRE(stored);
     BOOST_CHECK(::SerializeHash(*stored) == islock_hash);
+
+    // The signalled min relay fee keeps an unlocked young transaction out, but a lock
+    // admits it whether the lock is still waiting for the transaction or already stored
+    m_node.mempool->SetRelayFeeSignalled(true);
+    BOOST_REQUIRE(accept());
+    const auto young_tx = MakeTransactionRef(
+        CreateValidMempoolTransaction(tx, /*input_vout=*/0, /*input_height=*/101, coinbaseKey,
+                                      GetScriptForRawPubKey(coinbaseKey.GetPubKey()), tx->vout[0].nValue - 1000,
+                                      /*submit=*/false));
+    const auto accept_tx = [&](const CTransactionRef& target) {
+        return WITH_LOCK(cs_main, return m_node.chainman->ProcessTransaction(target));
+    };
+    const auto young_rejected = accept_tx(young_tx);
+    BOOST_CHECK(young_rejected.m_result_type == MempoolAcceptResult::ResultType::INVALID);
+    BOOST_CHECK_EQUAL(young_rejected.m_state.GetRejectReason(), "min relay fee not met");
+
+    auto young_lock = std::make_shared<instantsend::InstantSendLock>();
+    young_lock->txid = young_tx->GetHash();
+    young_lock->inputs.push_back(young_tx->vin[0].prevout);
+    const uint256 young_lock_hash{::SerializeHash(*young_lock)};
+
+    BOOST_REQUIRE(isman.AddPendingISLock(young_lock_hash, young_lock, /*from=*/1));
+    BOOST_REQUIRE(isman.IsWaitingForTx(young_tx->GetHash()));
+    BOOST_CHECK(accept_tx(young_tx).m_result_type == MempoolAcceptResult::ResultType::VALID);
+
+    isman.RemovePendingNoTxLock(young_lock_hash);
+    isman.WriteNewISLock(young_lock_hash, young_lock, /*minedHeight=*/std::nullopt);
+    BOOST_REQUIRE(!isman.IsWaitingForTx(young_tx->GetHash()));
+    BOOST_REQUIRE(isman.IsLocked(young_tx->GetHash()));
+    WITH_LOCK(m_node.mempool->cs, m_node.mempool->removeRecursive(*young_tx, MemPoolRemovalReason::REORG));
+    BOOST_REQUIRE(!m_node.mempool->exists(young_tx->GetHash()));
+    BOOST_CHECK(accept_tx(young_tx).m_result_type == MempoolAcceptResult::ResultType::VALID);
 }
 
 //! A lock discarded for a block it conflicts with, whether stored or still

@@ -535,7 +535,10 @@ bool CInstantSendManager::IsLocked(const uint256& txHash) const
         return false;
     }
 
-    if (!m_rules.CanApply()) return db.KnownInstantSendLock(db.GetInstantSendLockHashByTxid(txHash));
+    if (!m_rules.CanApply()) {
+        const uint256 islockHash{db.GetInstantSendLockHashByTxid(txHash)};
+        return !islockHash.IsNull() && db.KnownInstantSendLock(islockHash);
+    }
     return GetInstantSendLockByTxid(txHash) != nullptr;
 }
 

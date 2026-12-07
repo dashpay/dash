@@ -758,6 +758,8 @@ public:
  */
 class CDevNetParams : public CChainParams {
 public:
+    static constexpr MessageStartChars MESSAGE_START{0xe2, 0xca, 0xff, 0xce};
+
     explicit CDevNetParams(const DevNetOptions& opts) {
         m_chain_type = ChainType::DEVNET;
         consensus.nSubsidyHalvingInterval = 210240;
@@ -871,10 +873,7 @@ public:
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
 
-        pchMessageStart[0] = 0xe2;
-        pchMessageStart[1] = 0xca;
-        pchMessageStart[2] = 0xff;
-        pchMessageStart[3] = 0xce;
+        pchMessageStart = MESSAGE_START;
         nDefaultPort = 19799;
         nDefaultPlatformP2PPort = 22100;
         nDefaultPlatformHTTPPort = 22101;
@@ -1563,12 +1562,15 @@ std::optional<ChainType> GetNetworkForMagic(const MessageStartChars& message)
 {
     const auto mainnet_msg = CChainParams::Main()->MessageStart();
     const auto testnet_msg = CChainParams::TestNet()->MessageStart();
+    const auto devnet_msg = CDevNetParams::MESSAGE_START;
     const auto regtest_msg = CChainParams::RegTest({})->MessageStart();
 
     if (std::equal(message.begin(), message.end(), mainnet_msg.data())) {
         return ChainType::MAIN;
     } else if (std::equal(message.begin(), message.end(), testnet_msg.data())) {
         return ChainType::TESTNET;
+    } else if (std::equal(message.begin(), message.end(), devnet_msg.data())) {
+        return ChainType::DEVNET;
     } else if (std::equal(message.begin(), message.end(), regtest_msg.data())) {
         return ChainType::REGTEST;
     }

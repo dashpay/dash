@@ -116,6 +116,7 @@ class AssumeutxoTest(BitcoinTestFramework):
             # magic, name, real
             [0xbf0c6bbd, "main", True],
             [0xcee2caff, "test", True],
+            [0xe2caffce, "devnet", True],
             [0x00000000, "", False],
             [0xffffffff, "", False],
         ]
