@@ -118,10 +118,58 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
 
     // The start block and the quorum manager come from one chainstate, also if a
     // snapshot activation switches the active one while the batch is built.
-    const Chainstate& chainstate{*WITH_LOCK(::cs_main, return &m_chainman.ActiveChainstate())};
-    const CChain& active_chain{chainstate.m_chain};
+    const auto dkgInterval = llmq_params.dkgInterval;
 
-    for (const auto& pending : pend) {
+    std::vector<std::optional<int>> cycle_heights(pend.size());
+    for (size_t i = 0; i < pend.size(); ++i) {
+        const auto& cycle_hash = pend[i].islock->cycleHash;
+        if (!cycle_hash.IsNull()) {
+            cycle_heights[i] = m_is_manager.GetCachedHeight(cycle_hash);
+        }
+    }
+
+    const Chainstate* chainstate{nullptr};
+    std::vector<const CBlockIndex*> start_blocks(pend.size(), nullptr);
+    std::vector<const CBlockIndex*> uncached_blocks;
+    {
+        // The chainstate, any uncached cycle block heights, the cutoff, and the signing start
+        // blocks must come from one view of the chain: with a tip height that trails the chain,
+        // a lock of the previous cycle would be checked against the quorums that replaced its own.
+        LOCK(::cs_main);
+        chainstate = &m_chainman.ActiveChainstate();
+        const CChain& active_chain{chainstate->m_chain};
+        const int active_height = active_chain.Height();
+        std::optional<int> last_cycle_height;
+        const CBlockIndex* last_start_block{nullptr};
+        for (size_t i = 0; i < pend.size(); ++i) {
+            const auto& cycle_hash = pend[i].islock->cycleHash;
+            if (!cycle_heights[i] && !cycle_hash.IsNull()) {
+                if (const CBlockIndex* pindex = chainstate->m_blockman.LookupBlockIndex(cycle_hash)) {
+                    cycle_heights[i] = pindex->nHeight;
+                    uncached_blocks.push_back(pindex);
+                }
+            }
+            if (!cycle_heights[i] || !llmq_params.useRotation) continue;
+            if (last_cycle_height == cycle_heights[i]) {
+                start_blocks[i] = last_start_block;
+                continue;
+            }
+            const int next_cycle_height = *cycle_heights[i] + dkgInterval;
+            const int sign_height = next_cycle_height < active_height ? next_cycle_height - 1 : active_height;
+            const int start_height = sign_height - signOffset;
+            last_cycle_height = cycle_heights[i];
+            last_start_block = (start_height >= 0 && start_height <= active_height) ? active_chain[start_height] : nullptr;
+            start_blocks[i] = last_start_block;
+        }
+    }
+    for (const CBlockIndex* pindex : uncached_blocks) {
+        m_is_manager.CacheBlockHeight(pindex);
+    }
+
+    const llmq::CQuorumManager& qman{*chainstate->Evo().qman};
+
+    for (size_t i = 0; i < pend.size(); ++i) {
+        const auto& pending = pend[i];
         const auto& hash = pending.islock_hash;
         auto nodeId = pending.node_id;
         const auto& islock = pending.islock;
@@ -134,27 +182,15 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
 
         auto id = islock->GetRequestId();
 
-        auto cycleHeightOpt = GetBlockHeight(m_is_manager, chainstate, islock->cycleHash);
-        if (!cycleHeightOpt) {
+        if (!cycle_heights[i]) {
             data->batchVerifier.badSources.emplace(nodeId);
             continue;
         }
 
-        const auto dkgInterval = llmq_params.dkgInterval;
-        const CBlockIndex* pindex_start{nullptr};
-        {
-            // The cutoff and the start block must come from one view of the chain: with a tip height that trails
-            // the chain, a lock of the previous cycle would be checked against the quorums that replaced its own.
-            LOCK(::cs_main);
-            const int next_cycle_height = *cycleHeightOpt + dkgInterval;
-            const int sign_height = next_cycle_height < active_chain.Height() ? next_cycle_height - 1 : -1;
-            pindex_start = llmq::SelectQuorumForSigningStartBlock(active_chain, sign_height, signOffset);
-        }
         // For RegTest non-rotating quorum cycleHash has directly quorum hash
-        const llmq::CQuorumManager& qman{*chainstate.Evo().qman};
         llmq::CQuorumCPtr quorum;
         try {
-            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, qman, id, pindex_start)
+            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, qman, id, start_blocks[i])
                                              : qman.GetQuorum(llmq_params.type, islock->cycleHash);
         } catch (const evo::LocalStateError& e) {
             // A snapshot chainstate lacks the quorums of a cycle far below its base: that says nothing about
