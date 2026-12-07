@@ -1975,10 +1975,10 @@ CTxMemPool::PqmnConflicts CTxMemPool::GetPqmnConflicts(const CTransaction& tx) c
     if (result.evictable) {
         // what gives way takes what was built on it with it
         setEntries with_descendants;
-        for (const txiter it : result.entries)
+        for (const txiter& it : result.entries)
             CalculateDescendants(it, with_descendants);
         result.entries = std::move(with_descendants);
-        for (const txiter it : result.entries)
+        for (const txiter& it : result.entries)
             result.fees += it->GetModifiedFee();
     }
     return result;
