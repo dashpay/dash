@@ -230,6 +230,9 @@ public:
                              int64_t max_recsigs_age);
     ~CSigningManager();
 
+    //! How long recovered signatures and votes are kept, in seconds
+    int64_t MaxRecoveredSigsAge() const { return m_max_recsigs_age; }
+
     bool AlreadyHave(const CInv& inv) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
     bool GetRecoveredSigForGetData(const uint256& hash, CRecoveredSig& ret) const;
 

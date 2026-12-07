@@ -1537,12 +1537,7 @@ public:
     bool isInstantSendLockedTx(const uint256& hash) override
     {
         if (m_node.isman == nullptr) return false;
-        if (!m_node.isman->IsLocked(hash)) return false;
-        // Once ECDSA is retired, only a lock that binds the next block counts
-        if (!pqsig::IsEcdsaRetiredAtTip()) return true;
-        const auto islock{m_node.isman->GetInstantSendLockByTxid(hash)};
-        LOCK(::cs_main);
-        return islock != nullptr && ISLockBindsBlockAfter(islock->cycleHash, chainman().ActiveChain().Tip(), chainman());
+        return m_node.isman->CountsAsLocked(hash);
     }
     bool hasChainLock(int height, const uint256& hash) override
     {

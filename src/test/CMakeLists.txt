@@ -84,6 +84,7 @@ add_executable(test_bitcoin
   httpserver_tests.cpp
   i2p_tests.cpp
   index_migration_tests.cpp
+  instantsend_epochs_tests.cpp
   interfaces_tests.cpp
   key_io_tests.cpp
   key_tests.cpp

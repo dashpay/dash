@@ -2718,23 +2718,27 @@ class msg_clsigbls24:
 
 
 class msg_isdlock:
-    __slots__ = ("nVersion", "inputs", "txid", "cycleHash", "sig")
+    """An InstantSend lock: version 2 carries an epoch other than 0 after the cycleHash, version 3 an epoch and a
+    signature of 64 bytes, of a quorum on BLS24-509"""
+    __slots__ = ("nVersion", "inputs", "txid", "cycleHash", "sig", "epoch")
     msgtype = b"isdlock"
 
-    def __init__(self, nVersion=1, inputs=None, txid=0, cycleHash=0, sig=b'\x00' * 96):
+    def __init__(self, nVersion=1, inputs=None, txid=0, cycleHash=0, sig=b'\x00' * 96, epoch=0):
         self.nVersion = nVersion
         self.inputs = inputs if inputs is not None else []
         self.txid = txid
         self.cycleHash = cycleHash
         self.sig = sig
+        self.epoch = epoch
 
     def deserialize(self, f):
         self.nVersion = int.from_bytes(f.read(1), "little")
         self.inputs = deser_vector(f, COutPoint)
         self.txid = deser_uint256(f)
         self.cycleHash = deser_uint256(f)
-        # version 2 is signed by a quorum on BLS24-509
-        self.sig = f.read(64 if self.nVersion == 2 else 96)
+        # version 2 carries an epoch other than 0; version 3, an epoch and a signature of a quorum on BLS24-509
+        self.epoch = int.from_bytes(f.read(4), "little") if self.nVersion in (2, 3) else 0
+        self.sig = f.read(64 if self.nVersion == 3 else 96)
 
     def serialize(self):
         r = b""
@@ -2742,12 +2746,14 @@ class msg_isdlock:
         r += ser_vector(self.inputs)
         r += ser_uint256(self.txid)
         r += ser_uint256(self.cycleHash)
+        if self.nVersion in (2, 3):
+            r += self.epoch.to_bytes(4, "little")
         r += self.sig
         return r
 
     def __repr__(self):
-        return "msg_isdlock(nVersion=%d, inputs=%s, txid=%064x, cycleHash=%064x)" % \
-               (self.nVersion, repr(self.inputs), self.txid, self.cycleHash)
+        return "msg_isdlock(nVersion=%d, inputs=%s, txid=%064x, cycleHash=%064x, epoch=%d)" % \
+               (self.nVersion, repr(self.inputs), self.txid, self.cycleHash, self.epoch)
 
 
 class msg_qsigrec:
