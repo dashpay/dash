@@ -327,11 +327,12 @@ class Bls24QuorumsTest(DashTestFramework):
 
     @staticmethod
     def add_manual_peer(node, connect_id=11):
-        """A peer that the node connects to as to one added by hand. It listens where the node of the test with the
-        index MAX_NODES - connect_id would, and the port stays taken."""
+        """A peer that the node connects to as to one added by hand, over v1 whatever -v2transport is (a onetry
+        connection does not fall back to it). It listens where the node of the test with the index MAX_NODES -
+        connect_id would, and the port stays taken."""
         manual = CommitmentPeer()
         manual.p2p_connected_to_node = False
-        manual.peer_accept_connection(connect_cb=lambda address, port: node.addnode(f"{address}:{port}", "onetry"), connect_id=connect_id,
+        manual.peer_accept_connection(connect_cb=lambda address, port: node.addnode(f"{address}:{port}", "onetry", False), connect_id=connect_id,
                                       net=node.chain, timeout_factor=node.timeout_factor, supports_v2_p2p=False, reconnect=False)()
         manual.wait_for_connect()
         node.p2ps.append(manual)
