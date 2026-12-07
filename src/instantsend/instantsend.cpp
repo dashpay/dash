@@ -437,7 +437,8 @@ bool CInstantSendManager::IsLocked(const uint256& txHash) const
         return false;
     }
 
-    return db.KnownInstantSendLock(db.GetInstantSendLockHashByTxid(txHash));
+    const uint256 islockHash{db.GetInstantSendLockHashByTxid(txHash)};
+    return !islockHash.IsNull() && db.KnownInstantSendLock(islockHash);
 }
 
 bool CInstantSendManager::IsWaitingForTx(const uint256& txHash) const
