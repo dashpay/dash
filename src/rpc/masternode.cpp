@@ -256,7 +256,7 @@ static std::string GetRequiredPaymentsString(governance::SuperblockManager& supe
     if (payee) {
         // The strings of this RPC are read as key-hash or script-hash addresses by software that
         // knows no other kind, so only those are printed here. A payee at a post-quantum
-        // address is in "masternode payments" (pqAddress).
+        // address is in "masternode payments".
         strPayments.clear();
         const auto add_legacy{[&](const CScript& script) {
             CTxDestination dest;
@@ -407,8 +407,8 @@ static RPCHelpMan masternode_payments()
                             {
                                 {RPCResult::Type::OBJ, "", "",
                                 {
-                                    {RPCResult::Type::STR, "address", "Payee address if it is a key-hash or script-hash address, else empty"},
-                                    {RPCResult::Type::STR, "pqAddress", /*optional=*/true, "Payee address if it is a post-quantum one; address is empty then"},
+                                    {RPCResult::Type::STR, "address", "Payee address, of whatever type the script has (empty for a script that has none)"},
+                                    {RPCResult::Type::STR, "pqAddress", /*optional=*/true, "Payee address if it is a post-quantum one, the same as address"},
                                     {RPCResult::Type::STR_HEX, "script", "Payee scriptPubKey"},
                                     {RPCResult::Type::NUM, "amount", "Amount received by this payee"},
                                 }},
@@ -512,11 +512,10 @@ static RPCHelpMan masternode_payments()
             UniValue obj(UniValue::VOBJ);
             CTxDestination dest;
             ExtractDestination(txout.scriptPubKey, dest);
-            // "address" is always there, and empty for a script that is no key-hash or
-            // script-hash address, as it is for any script that has none
-            const bool post_quantum{std::holds_alternative<PQMerkleRoot>(dest)};
-            obj.pushKV("address", post_quantum ? std::string{} : EncodeDestination(dest));
-            if (post_quantum) obj.pushKV("pqAddress", EncodeDestination(dest));
+            // "address" holds whatever address type the script has (empty for one that has none);
+            // "pqAddress" repeats a post-quantum one
+            obj.pushKV("address", EncodeDestination(dest));
+            if (std::holds_alternative<PQMerkleRoot>(dest)) obj.pushKV("pqAddress", EncodeDestination(dest));
             obj.pushKV("script", HexStr(txout.scriptPubKey));
             obj.pushKV("amount", txout.nValue);
             payedPerMasternode += txout.nValue;

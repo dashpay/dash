@@ -177,7 +177,7 @@ class PQProviderTxsTest(BitcoinTestFramework):
         assert_equal(paid, {pq_payout, second_payout})
         winners = [payee for block in node.masternode("payments", node.getbestblockhash(), -3)
                    for masternode in block["masternodes"] for payee in masternode["payees"]]
-        assert any("pqAddress" in payee and payee["address"] == "" for payee in winners), winners
+        assert any("pqAddress" in payee and payee["address"] == payee["pqAddress"] for payee in winners), winners
 
         self.log.info("A shared registration made before the lock-in")
         assert_greater_than(V24_HEIGHT, node.getblockcount())

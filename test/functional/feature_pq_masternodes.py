@@ -269,10 +269,9 @@ class PQMasternodesTest(DashTestFramework):
         # (its line has what is left: the address of its operator's share)
         assert not any(payee.startswith(pq_payout[:2]) for line in winners.values() for payee in line.split(", ")), winners
         payments = [payee for block in node.masternode("payments", node.getbestblockhash(), -50) for m in block["masternodes"] for payee in m["payees"]]
-        # "address" is there for every payee, and empty where the script has no address of the old kinds
+        # "address" is there for every payee, whatever the type of its address, and "pqAddress" repeats a post-quantum one
         assert all("address" in payee for payee in payments)
-        assert all(payee["address"] == "" for payee in payments if "pqAddress" in payee)
-        assert not any(payee["address"].startswith(pq_payout[:3]) for payee in payments)
+        assert all(payee["address"] == payee["pqAddress"] for payee in payments if "pqAddress" in payee)
         # A filter that spans the payee and the status of the line it is matched against finds what it always found
         (other_outpoint, other_entry) = next((key, entry) for key, entry in listed.items() if key != outpoint)
         assert_equal(list(node.masternodelist("json", f"{other_entry['payee']} {other_entry['status']}")), [other_outpoint])

@@ -11,5 +11,5 @@ Updated RPCs
 - Where a masternode's collateral, payout or operator payout script is a post-quantum output,
   `collateralAddress`, `payoutAddress` and `operatorPayoutAddress` hold its post-quantum address,
   and `pqCollateralAddress`, `pqPayoutAddress` and `pqOperatorPayoutAddress` repeat it. So does
-  `address` in each entry of `payouts`, repeated in `pqAddress`. The fields are there whatever the
-  type of the address.
+  `address` in each entry of `payouts` and in each payee of `masternode payments`, repeated in
+  `pqAddress`. The fields are there whatever the type of the address.
