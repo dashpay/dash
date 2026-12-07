@@ -2,7 +2,6 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <chainparams.h>
 #include <consensus/blocksize.h>
 #include <consensus/validation.h>
 #include <evo/cbtx.h>
@@ -10,8 +9,6 @@
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
-
-#include <util/chaintype.h>
 
 #include <algorithm>
 #include <cassert>
@@ -69,15 +66,8 @@ FUZZ_TARGET(blocksize)
     }
 }
 
-void initialize_cbtx_payload()
+FUZZ_TARGET(cbtx_payload)
 {
-    // Version 5 of the coinbase payload exists only where DEPLOYMENT_PQAI can activate, as on regtest
-    SelectParams(ChainType::REGTEST);
-}
-
-FUZZ_TARGET(cbtx_payload, .init = initialize_cbtx_payload)
-{
-    assert(CCbTx::BlockSizeFieldsExist());
     DataStream stream{buffer};
     CCbTx cbtx;
     try {
@@ -101,5 +91,6 @@ FUZZ_TARGET(cbtx_payload, .init = initialize_cbtx_payload)
     const bool in_force{provider.ConsumeBool()};
     if (CheckCbTx(cbtx, /*pindexPrev=*/nullptr, provider.ConsumeBool(), in_force, state)) {
         assert(cbtx.nVersion != CCbTx::Version::INVALID && cbtx.nVersion < CCbTx::Version::UNKNOWN);
+        assert(cbtx.HasBlockSizeState() == in_force);
     }
 }

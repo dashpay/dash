@@ -1337,9 +1337,6 @@ public:
      *  blocks, which a snapshot chainstate takes from the record it carries:
      *  kept apart, background validation never reuses a state derived from it. */
     mutable VersionBitsCache m_background_versionbitscache;
-    //! The size limit of the next block of the active chain, for those who scale by it without
-    //! holding cs_main. MAX_DIP0001_BLOCK_SIZE until the adaptive block size rules are in force.
-    std::atomic<uint64_t> m_next_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
     //! Dash: the blocks that decided the switch to the quorums on BLS24-509 and the heights
     //! they decided, one per chain this node has followed across its decision. Kept in the
     //! block tree database as well. A block's coinbase is the authority; this is where it is
@@ -1704,9 +1701,12 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
 
 /** Whether the adaptive block size rules are in force for the block after pindexPrev */
 bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+/** Whether the rules were in force for the block itself, whose coinbase then commits to its block
+ *  size state. False where this node cannot tell, which is below the base of a snapshot. */
+bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chainman);
 /** The block size state the block after pindexPrev is mined under, or nullopt where the adaptive
- *  rules are not in force for it. Raises an evo::LocalStateError if pindexPrev's coinbase is
- *  needed and this node does not have it. */
+ *  rules are not in force for it. pindexPrev has to be a block on the chainstate's chain: the
+ *  commitment of one under the rules missing from its EvoDB is an EvoDbMissingStateError. */
 std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
 /** The largest serialized size the block after pindexPrev may have */
 uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate);

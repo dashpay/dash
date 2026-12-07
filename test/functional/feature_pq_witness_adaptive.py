@@ -105,14 +105,12 @@ class PQWitnessAdaptiveTest(BitcoinTestFramework):
         return tx_from_hex(node.signrawtransactionwithwallet(funded)["hex"])
 
     def size_limit(self):
-        info = self.nodes[0].getblocksizeinfo()
-        assert info["active"]
-        return info["sizelimit"]
+        """S of the block after the tip"""
+        return self.nodes[0].getblockchaininfo()["blocksizelimit"]
 
-    def check_block(self, blockhash):
-        """The block keeps the three limits of its own S, and its coinbase counts virtual sizes."""
+    def check_block(self, blockhash, limit):
+        """The block keeps the three limits of its own S, `limit`, and its coinbase counts virtual sizes."""
         node = self.nodes[0]
-        limit = node.getblocksizeinfo(node.getblockheader(blockhash)["previousblockhash"])["sizelimit"]
         block = node.getblock(blockhash, 2)
         txs = [tx_from_hex(t["hex"]) for t in block["tx"]]
         assert_greater_than(4 * limit + 1, block["weight"])
@@ -138,8 +136,9 @@ class PQWitnessAdaptiveTest(BitcoinTestFramework):
             while sum(len(tx.serialize()) for tx in fill) + 96000 < room:
                 fill.append(self.ballast())
             node.lockunspent(True)
+            limit = self.size_limit()
             blockhash = self.generateblock(node, node.getnewaddress(), [tx.serialize().hex() for tx in fill])["hash"]
-            self.check_block(blockhash)
+            self.check_block(blockhash, limit)
         limit = self.size_limit()
         self.log.info(f"  S = {limit}")
         template = node.getblocktemplate({"rules": ["pqai2"]})
@@ -156,8 +155,9 @@ class PQWitnessAdaptiveTest(BitcoinTestFramework):
             ballast.append(self.ballast())
         node.lockunspent(True)
         assert_greater_than(limit - 50000, heavy_vsize + sum(len(tx.serialize()) for tx in ballast))
+        big_limit = self.size_limit()
         big_hash = self.generateblock(node, node.getnewaddress(), [tx.serialize().hex() for tx in heavy + ballast])["hash"]
-        big = self.check_block(big_hash)
+        big = self.check_block(big_hash, big_limit)
         self.log.info(f"  {big['size']} bytes, {big['strippedsize']} without witnesses, weight {big['weight']}")
         assert_greater_than(big["weight"], 8000000)
         assert_greater_than(big["size"], 5000000)
@@ -199,7 +199,7 @@ class PQWitnessAdaptiveTest(BitcoinTestFramework):
             in_template = [tx_from_hex(t["data"]) for t in template["transactions"]]
             assert_greater_than(4 * limit + 1, sum(tx.get_weight_units() for tx in in_template))
             assert_greater_than(template["witnesslimit"] + 1, sum(witness_bytes(tx) for tx in in_template))
-            self.check_block(self.mine()[0])
+            self.check_block(self.mine()[0], limit)
             blocks += 1
             assert_greater_than(10, blocks)
         self.sync_blocks()

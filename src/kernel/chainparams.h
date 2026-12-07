@@ -217,7 +217,7 @@ public:
     /**
      * AdaptiveBlockSizeOptions holds the regtest-only rates and ceiling of the adaptive block size
      * limit, so that a test can move the limit in a few blocks. The rules come into force with
-     * DEPLOYMENT_PQAI on every chain.
+     * DEPLOYMENT_PQAI, v20 and v24 on every chain.
      */
     struct AdaptiveBlockSizeOptions {
         std::optional<uint64_t> ceiling_bytes{};

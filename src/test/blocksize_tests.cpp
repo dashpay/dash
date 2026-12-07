@@ -8,9 +8,8 @@
 #include <consensus/blocksize.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <deploymentstatus.h>
 #include <evo/cbtx.h>
-#include <net.h>
-#include <protocol.h>
 #include <random.h>
 #include <streams.h>
 #include <test/util/json.h>
@@ -64,7 +63,6 @@ AdaptiveBlockSizeParams FastParams(uint64_t ceiling_bytes, uint64_t reciprocal)
 
 void CheckStateBounds(const AdaptiveBlockSizeParams& params, const BlockSizeState& state)
 {
-    BOOST_REQUIRE(Consensus::IsBlockSizeStateInRange(params, state));
     BOOST_REQUIRE_GE(state.control, params.control_floor);
     BOOST_REQUIRE_LE(state.control, params.ceiling - params.buffer_floor);
     BOOST_REQUIRE_GE(state.buffer, params.buffer_floor);
@@ -129,7 +127,6 @@ BOOST_AUTO_TEST_CASE(mainnet_parameters)
 
     const BlockSizeState initial{InitialBlockSizeState(params)};
     BOOST_CHECK_EQUAL(BlockSizeLimit(initial), 2'000'000U);
-    BOOST_CHECK_EQUAL(Consensus::NeutralBlockSize(params, initial), 666'666U);
 
     // The first block of the deployment cannot move the limit of the second by more than 29 bytes
     BOOST_CHECK_EQUAL(BlockSizeLimit(NextBlockSizeState(params, initial, 2'000'000)), 2'000'029U);
@@ -174,8 +171,9 @@ BOOST_AUTO_TEST_CASE(mainnet_parameters)
 BOOST_AUTO_TEST_CASE(invariants_over_random_chains)
 {
     FastRandomContext rng{uint256{42}};
-    for (const AdaptiveBlockSizeParams& params : {AdaptiveBlockSizeParams{}, FastParams(8'000'000, 20), FastParams(16'000'000, 600),
-                                                  FastParams(16'000'000, 3), FastParams(2'000'000, 20), FastParams(2'000'001, 1)}) {
+    for (const AdaptiveBlockSizeParams& params :
+         {AdaptiveBlockSizeParams{}, FastParams(8'000'000, 20), FastParams(8'000'000, 600), FastParams(8'000'000, 3),
+          FastParams(2'000'000, 20), FastParams(2'000'001, 1)}) {
         BlockSizeState state{InitialBlockSizeState(params)};
         for (int height{0}; height < 30'000; ++height) {
             CheckStateBounds(params, state);
@@ -248,72 +246,57 @@ BOOST_AUTO_TEST_CASE(parameter_validity)
             BOOST_CHECK(state == InitialBlockSizeState(fixed));
             BOOST_CHECK_EQUAL(BlockSizeLimit(state), 2'000'000U);
         }
-        BOOST_CHECK_EQUAL(MaxProtocolMessageLength(fixed.CeilingBytes()), MAX_PROTOCOL_MESSAGE_LENGTH);
     }
 
     using Options = CChainParams::AdaptiveBlockSizeOptions;
     BOOST_CHECK((Options{}).IsValid());
-    BOOST_CHECK((Options{.ceiling_bytes = 16'000'000, .gamma_reciprocal = 1, .theta_reciprocal = 1}).IsValid());
-    BOOST_CHECK(!(Options{.ceiling_bytes = 16'000'001}).IsValid());
+    BOOST_CHECK((Options{.ceiling_bytes = 8'000'000, .gamma_reciprocal = 1, .theta_reciprocal = 1}).IsValid());
+    BOOST_CHECK(!(Options{.ceiling_bytes = 8'000'001}).IsValid());
     BOOST_CHECK(!(Options{.ceiling_bytes = std::numeric_limits<uint64_t>::max()}).IsValid());
     BOOST_CHECK(!(Options{.ceiling_bytes = 1'999'999}).IsValid());
     BOOST_CHECK(!(Options{.gamma_reciprocal = 0}).IsValid());
     BOOST_CHECK(!(Options{.theta_reciprocal = 0}).IsValid());
 }
 
-//! A transport takes no message above 3 MiB until it is told to, which the peer manager does when
-//! the handshake is complete
-BOOST_AUTO_TEST_CASE(message_limit_before_and_after_the_handshake)
-{
-    const auto accepts = [](unsigned int message_size, std::optional<unsigned int> raised_to) {
-        V1Transport transport{NodeId{0}};
-        if (raised_to) transport.SetMaxMessageLength(*raised_to);
-        DataStream stream{};
-        stream << CMessageHeader{Params().MessageStart(), "block", message_size};
-        Span<const uint8_t> bytes{MakeUCharSpan(stream)};
-        return transport.ReceivedBytes(bytes);
-    };
-    BOOST_CHECK(accepts(MAX_PROTOCOL_MESSAGE_LENGTH, std::nullopt));
-    BOOST_CHECK(!accepts(MAX_PROTOCOL_MESSAGE_LENGTH + 1, std::nullopt));
-    BOOST_CHECK(!accepts(8'000'100, std::nullopt));
-    const unsigned int raised{MaxProtocolMessageLength(8'000'000)};
-    BOOST_CHECK_EQUAL(raised, 9'048'576U);
-    BOOST_CHECK(accepts(MAX_PROTOCOL_MESSAGE_LENGTH + 1, raised));
-    BOOST_CHECK(accepts(raised, raised));
-    BOOST_CHECK(!accepts(raised + 1, raised));
-}
-
-//! The rules come with DEPLOYMENT_PQAI. Where it cannot activate (mainnet and testnet), every
-//! bound is the constant it was; where it can (devnets and regtest), the bounds are the ceiling's.
-BOOST_AUTO_TEST_CASE(bounds_follow_whether_pqai_can_activate)
+//! The bounds that hold before a block's own limit is known follow the ceiling on every chain. Whether
+//! the rules are in force is the business of DEPLOYMENT_PQAI, which mainnet and testnet do not schedule.
+BOOST_AUTO_TEST_CASE(bounds_follow_the_ceiling_on_every_chain)
 {
     for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::REGTEST, ChainType::DEVNET}) {
         const auto chain_params{CreateChainParams(*m_node.args, chain)};
         const Consensus::Params& consensus{chain_params->GetConsensus()};
-        const bool dormant{chain == ChainType::MAIN || chain == ChainType::TESTNET};
-        BOOST_CHECK_EQUAL(consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nStartTime == Consensus::BIP9Deployment::NEVER_ACTIVE, dormant);
-        BOOST_CHECK_EQUAL(consensus.AdaptiveBlockSizeCanActivate(), !dormant);
-        BOOST_CHECK_EQUAL(consensus.MaxBlockSizeCeiling(), dormant ? MaxBlockSize() : 8'000'000U);
-        BOOST_CHECK_EQUAL(Consensus::BlockSigOpsLimit(consensus.MaxBlockSizeCeiling()), dormant ? MaxBlockSigOps() : 160'000U);
-        BOOST_CHECK_EQUAL(MaxProtocolMessageLength(consensus.MaxBlockSizeCeiling()), dormant ? MAX_PROTOCOL_MESSAGE_LENGTH : 9'048'576U);
+        const bool scheduled{chain == ChainType::REGTEST || chain == ChainType::DEVNET};
+        BOOST_CHECK_EQUAL(DeploymentEnabled(consensus, Consensus::DEPLOYMENT_PQAI), scheduled);
+        BOOST_CHECK_EQUAL(consensus.adaptive_blocksize.FloorBytes(), MaxBlockSize());
+        BOOST_CHECK_EQUAL(consensus.MaxBlockSizeCeiling(), 8'000'000U);
+        BOOST_CHECK_EQUAL(Consensus::BlockSigOpsLimit(consensus.MaxBlockSizeCeiling()), 160'000U);
     }
-    BOOST_CHECK(!CCbTx::BlockSizeFieldsExist());
 
-    // A payload of version 5 is one of an unknown version: its known fields are read and what
-    // follows them is left over, as before the version existed
+    // A version 5 payload is read as one on every chain (this is mainnet), and is valid exactly
+    // when the rules are in force
     CCbTx cbtx;
     cbtx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
     cbtx.blockSizeControl = 1;
     DataStream stream{};
     stream << cbtx;
-    cbtx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
+    CCbTx version4{cbtx};
+    version4.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
     DataStream stream_v4{};
-    stream_v4 << cbtx;
-    BOOST_CHECK_EQUAL(stream.size(), stream_v4.size());
-    TxValidationState state;
-    cbtx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
-    BOOST_CHECK(!CheckCbTx(cbtx, /*pindexPrev=*/nullptr, /*is_v24_active=*/true, /*is_adaptive_blocksize_active=*/false, state));
-    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-cbtx-version");
+    stream_v4 << version4;
+    BOOST_CHECK_EQUAL(stream.size(), stream_v4.size() + 20);
+    CCbTx read;
+    stream >> read;
+    BOOST_CHECK(read.HasBlockSizeState());
+    BOOST_CHECK_EQUAL(read.blockSizeControl, 1U);
+
+    const auto check = [](const CCbTx& payload, bool in_force) {
+        TxValidationState state;
+        return CheckCbTx(payload, /*pindexPrev=*/nullptr, /*is_v24_active=*/true, in_force, state) ? std::string{} : state.GetRejectReason();
+    };
+    BOOST_CHECK_EQUAL(check(cbtx, /*in_force=*/false), "bad-cbtx-version");
+    BOOST_CHECK_EQUAL(check(cbtx, /*in_force=*/true), "");
+    BOOST_CHECK_EQUAL(check(version4, /*in_force=*/false), "");
+    BOOST_CHECK_EQUAL(check(version4, /*in_force=*/true), "bad-cbtx-version");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

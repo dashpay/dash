@@ -722,7 +722,7 @@ BOOST_AUTO_TEST_CASE(coinbase_payload_version_6)
     // Version 6 with a ChainLock of BLS12-381: the fields of version 4, those of version 5 where
     // they exist, then scheme 0, no proof and the switch height
     const size_t SWITCH{4};
-    const size_t v6_start{v4_bytes.size() + (CCbTx::BlockSizeFieldsExist() ? 8 + 8 + 4 : 0)};
+    const size_t v6_start{v4_bytes.size() + 8 + 8 + 4};
     CCbTx v5{v4};
     v5.nVersion = CCbTx::Version::CLSIG_SCHEME;
     v5.bls24SwitchHeight = 0x01020304;
@@ -1129,6 +1129,12 @@ BOOST_AUTO_TEST_CASE(reference_vectors_of_messages)
         // number; what follows the two bytes of the version is the same
         std::string serialised{vector["serialised"].get_str()};
         if (serialised.starts_with("0500")) serialised.replace(0, 4, "0600");
+        // Nor do they have lane 9's fields, which version 6 carries after the asset unlock root on every
+        // chain, as zeros where the adaptive block size rules are not in force
+        const std::string unlocks_root{HexStr(cbtx.merkleRootAssetUnlocks)};
+        const size_t fields_at{serialised.find(unlocks_root)};
+        BOOST_REQUIRE(fields_at != std::string::npos);
+        serialised.insert(fields_at + unlocks_root.size(), std::string(2 * (8 + 8 + 4), '0'));
         BOOST_CHECK_EQUAL(HexStr(Bytes(cbtx)), serialised);
         const CCbTx read{Read<CCbTx>(ParseHex(serialised))};
         BOOST_CHECK_EQUAL(read.bestCLSignature.Get().IsValid(), with_chainlock);

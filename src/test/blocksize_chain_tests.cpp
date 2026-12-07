@@ -8,6 +8,7 @@
 #include <consensus/blocksize.h>
 #include <consensus/merkle.h>
 #include <consensus/validation.h>
+#include <deploymentstatus.h>
 #include <evo/cbtx.h>
 #include <evo/evochainstate.h>
 #include <evo/specialtx.h>
@@ -20,6 +21,7 @@
 #include <script/solver.h>
 #include <test/util/setup_common.h>
 #include <validation.h>
+#include <validationinterface.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -45,12 +47,12 @@ constexpr int ACTIVATION_HEIGHT{150};
 //! Miners signal pqai only after the 124 blocks whose hashes are checkpointed: its start time is the median
 //! time past of block 124 (mock time + 118), one second after that of block 123.
 struct AdaptiveBlockSizeSetup : public TestChainSetup {
-    AdaptiveBlockSizeSetup() :
+    explicit AdaptiveBlockSizeSetup(const char* pqai = "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0") :
         TestChainSetup{124,
                        ChainType::REGTEST,
                        {"-dip3params=109:120", "-testactivationheight=v19@130", "-testactivationheight=v20@130",
                         "-testactivationheight=mn_rr@141", "-vbparams=v24:0:9999999999:140:1:1:1:5:0",
-                        "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0", "-adaptiveblocksizeparams=8000000:20:20"}},
+                        pqai, "-adaptiveblocksizeparams=8000000:20:20"}},
         m_script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())},
         m_params{m_node.chainman->GetConsensus().adaptive_blocksize}
     {
@@ -227,11 +229,54 @@ struct AdaptiveBlockSizeSetup : public TestChainSetup {
         BOOST_REQUIRE(Chainman().ActiveChainstate().ActivateBestChain(state));
     }
 
+    //! `block`, which is built on the tip, as a child of `parent` instead, with a coinbase of that
+    //! height: what a node takes in when it arrives. Its size is the first thing about it that is
+    //! checked when it is connected.
+    static CBlock OnParent(CBlock block, const CBlock& parent)
+    {
+        block.hashPrevBlock = parent.GetHash();
+        SetCbTx(block, [](CCbTx& cbtx) { ++cbtx.nHeight; });
+        return block;
+    }
+
+    bool AcceptHeader(const CBlock& block)
+    {
+        BlockValidationState state;
+        return Chainman().ProcessNewBlockHeaders({block.GetBlockHeader()}, state);
+    }
+
     const CScript m_script;
     const AdaptiveBlockSizeParams& m_params;
     FillableSigningProvider m_keystore;
     //! Outputs of m_script the tests may spend, in the order they are spent
     std::vector<std::pair<COutPoint, CAmount>> m_coins;
+};
+
+//! Remembers why a block was refused when the node tried to connect it
+struct ConnectResult : public CValidationInterface {
+    explicit ConnectResult(const CBlock& block) : m_hash{block.GetHash()} { RegisterValidationInterface(this); }
+    ~ConnectResult()
+    {
+        UnregisterValidationInterface(this);
+        SyncWithValidationInterfaceQueue();
+    }
+    void BlockChecked(const CBlock& block, const BlockValidationState& state) override
+    {
+        if (block.GetHash() == m_hash) m_reject_reason = state.GetRejectReason();
+    }
+
+    const uint256 m_hash;
+    std::optional<std::string> m_reject_reason;
+};
+
+//! The same chain with pqai as regtest has it by default: scheduled, and activated by a masternode signal
+struct SignalledPqaiSetup : public AdaptiveBlockSizeSetup {
+    SignalledPqaiSetup() : AdaptiveBlockSizeSetup{"-vbparams=pqai:0:9999999999:0:250:200:150:5:1"} {}
+};
+
+//! The same chain without pqai, as mainnet and testnet have it
+struct NoPqaiSetup : public AdaptiveBlockSizeSetup {
+    NoPqaiSetup() : AdaptiveBlockSizeSetup{"-vbparams=pqai:-2:9999999999"} {}
 };
 
 } // namespace
@@ -240,10 +285,7 @@ BOOST_FIXTURE_TEST_SUITE(blocksize_chain_tests, AdaptiveBlockSizeSetup)
 
 BOOST_AUTO_TEST_CASE(activation)
 {
-    BOOST_CHECK(Chainman().GetConsensus().AdaptiveBlockSizeCanActivate());
-    BOOST_CHECK(CCbTx::BlockSizeFieldsExist());
     BOOST_CHECK_EQUAL(Chainman().GetConsensus().MaxBlockSizeCeiling(), 8'000'000U);
-    BOOST_CHECK_EQUAL(MaxProtocolMessageLength(Chainman().GetConsensus().MaxBlockSizeCeiling()), 9'048'576U);
 
     MineTo(ACTIVATION_HEIGHT - 2);
     BOOST_CHECK(!StateAfter(Tip()).has_value());
@@ -350,15 +392,15 @@ BOOST_AUTO_TEST_CASE(commitment_and_limits)
         BOOST_CHECK_EQUAL(Validity(block), "bad-cbtx-blocksize-counted");
     }
 
-    // The size limit is the block's own: one byte over is refused, and on the tip it is refused
-    // when it arrives, before anything of it is stored
+    // The size limit is the block's own: one byte over is refused. Under the ceiling that is when
+    // the block is connected: on arrival it is held to the ceiling alone, so the node has stored it.
     std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
     const CBlock over{BlockOfSize(coins, limit + 1)};
     BOOST_CHECK_LT(limit + 1, m_params.CeilingBytes());
     BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
     BOOST_CHECK(!Process(over));
     BOOST_CHECK(WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(over.GetHash())->nStatus & BLOCK_FAILED_VALID));
-    BOOST_CHECK(!Stored(over));
+    BOOST_CHECK(Stored(over));
 
     // Signature operations follow the limit: more than 2 MB ever allowed, and one over is refused
     const unsigned int max_sigops{static_cast<unsigned int>(Consensus::BlockSigOpsLimit(limit))};
@@ -373,9 +415,11 @@ BOOST_AUTO_TEST_CASE(commitment_and_limits)
     coins = m_coins;
     {
         const CBlock over_sigops{sigops_block(coins, max_sigops + 1)};
+        BOOST_CHECK_LT(max_sigops + 1, Consensus::BlockSigOpsLimit(m_params.CeilingBytes()));
         BOOST_CHECK_EQUAL(Validity(over_sigops), "bad-blk-sigops");
         BOOST_CHECK(!Process(over_sigops));
-        BOOST_CHECK(!Stored(over_sigops));
+        BOOST_CHECK(WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(over_sigops.GetHash())->nStatus & BLOCK_FAILED_VALID));
+        BOOST_CHECK(Stored(over_sigops));
     }
     coins = m_coins;
     BOOST_CHECK_EQUAL(Validity(sigops_block(coins, max_sigops)), "");
@@ -398,7 +442,6 @@ BOOST_AUTO_TEST_CASE(commitment_and_limits)
 //! A version 5 payload is version 4's fields and then the 20 bytes of the state, nothing else
 BOOST_AUTO_TEST_CASE(payload_version5)
 {
-    BOOST_REQUIRE(CCbTx::BlockSizeFieldsExist());
     MineTo(ACTIVATION_HEIGHT - 2);
     const CBlockIndex* prev{Tip()};
 
@@ -477,7 +520,7 @@ BOOST_AUTO_TEST_CASE(ceiling)
         BOOST_REQUIRE_LT(++blocks, 100);
     }
     BOOST_CHECK_EQUAL(LimitAfter(Tip()), 8'000'000U);
-    // At the ceiling the context-free bound and the block's own limit meet
+    // A block over the ceiling is refused when it arrives, before anything of it is kept
     std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
     const CBlock over{BlockOfSize(coins, 8'000'001)};
     BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
@@ -554,6 +597,107 @@ BOOST_AUTO_TEST_CASE(reorganisations)
     m_coins = full_coins;
     BOOST_CHECK(Process(BlockOfSize(m_coins, BlockSizeLimit(full_state))));
     BOOST_CHECK(Recomputed(Tip()) == *StateAfter(Tip()));
+}
+
+//! A chainstate keeps what the coinbase of a block it connected commits to, so it can connect
+//! another block on a parent whose body is gone, as on a pruned node: here after a reorganisation
+//! back to such a block
+BOOST_AUTO_TEST_CASE(parent_without_block_data)
+{
+    MineTo(ACTIVATION_HEIGHT - 1);
+    for (int i{0}; i < 3; ++i) BOOST_REQUIRE(Process(BlockOfSize(m_coins, LimitAfter(Tip()))));
+    const CBlockIndex* const fork_point{Tip()};
+    const BlockSizeState state{*StateAfter(fork_point)};
+    BOOST_CHECK_GT(BlockSizeLimit(state), 2'600'000U);
+    const std::vector<std::pair<COutPoint, CAmount>> fork_coins{m_coins};
+
+    MineTo(fork_point->nHeight + 3);
+    const CBlockIndex* const old_branch{Tip()->GetAncestor(fork_point->nHeight + 1)};
+    {
+        // As pruning leaves the block
+        LOCK(::cs_main);
+        Chainman().m_blockman.m_have_pruned = true;
+        const_cast<CBlockIndex*>(fork_point)->nStatus &= ~(BLOCK_HAVE_DATA | BLOCK_HAVE_UNDO);
+    }
+    BOOST_CHECK(*StateAfter(fork_point) == state);
+
+    Invalidate(old_branch);
+    BOOST_REQUIRE(Tip() == fork_point);
+    m_coins = fork_coins;
+    BOOST_CHECK(Process(BlockOfSize(m_coins, BlockSizeLimit(state))));
+    BOOST_CHECK_GT(LimitAfter(Tip()), BlockSizeLimit(state));
+}
+
+//! Whether pqai is active after a block follows from the masternode signals up to it, which a node
+//! has once it connected the block. A block that arrives before its parent is held to the ceiling
+//! and taken in; what it may be is decided when it is connected.
+BOOST_FIXTURE_TEST_CASE(block_before_its_parent, SignalledPqaiSetup)
+{
+    BOOST_REQUIRE(DeploymentEnabled(Chainman().GetConsensus(), Consensus::DEPLOYMENT_PQAI));
+    BOOST_REQUIRE(Chainman().GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF);
+    MineTo(ACTIVATION_HEIGHT - 2);
+    BOOST_REQUIRE(!StateAfter(Tip()).has_value());
+
+    const CBlock parent{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+    std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+    const CBlock child{OnParent(BlockOfSize(coins, 2'000'001), parent)};
+    BOOST_REQUIRE(AcceptHeader(parent));
+    BOOST_CHECK(!Process(child));
+    BOOST_CHECK(Stored(child));
+    coins = m_coins;
+    const CBlock over_ceiling{OnParent(BlockOfSize(coins, 8'000'001), parent)};
+    BOOST_CHECK(!Process(over_ceiling));
+    BOOST_CHECK(WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(over_ceiling.GetHash()) == nullptr));
+
+    // When it is connected, the child is held to today's limit: the rules are not in force
+    {
+        ConnectResult result{child};
+        BOOST_CHECK(Process(parent));
+        BOOST_REQUIRE(result.m_reject_reason.has_value());
+        BOOST_CHECK_EQUAL(*result.m_reject_reason, "bad-blk-length");
+    }
+    BOOST_CHECK(WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(child.GetHash())->nStatus & BLOCK_FAILED_VALID));
+    coins = m_coins;
+    const CBlock over{BlockOfSize(coins, 2'000'001)};
+    BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
+    BOOST_CHECK(!Process(over));
+    BOOST_CHECK(!Stored(over));
+}
+
+//! Where pqai is not scheduled nothing changes: today's limit, on arrival too and whatever the
+//! order of arrival, and no version 5
+BOOST_FIXTURE_TEST_CASE(not_scheduled, NoPqaiSetup)
+{
+    BOOST_REQUIRE(!DeploymentEnabled(Chainman().GetConsensus(), Consensus::DEPLOYMENT_PQAI));
+    MineTo(ACTIVATION_HEIGHT + 1);
+    BOOST_CHECK(!StateAfter(Tip()).has_value());
+    BOOST_CHECK_EQUAL(LimitAfter(Tip()), 2'000'000U);
+
+    CBlock block{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+    BOOST_CHECK(GetTxPayload<CCbTx>(*block.vtx[0])->nVersion == CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS);
+    SetCbTx(block, [&](CCbTx& cbtx) {
+        cbtx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+        cbtx.blockSizeControl = m_params.control_floor;
+        cbtx.blockSizeBuffer = m_params.buffer_floor;
+    });
+    BOOST_CHECK_EQUAL(Validity(block), "bad-cbtx-version");
+    BOOST_CHECK(!Process(block));
+
+    std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+    const CBlock over{BlockOfSize(coins, 2'000'001)};
+    BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
+    BOOST_CHECK(!Process(over));
+    BOOST_CHECK(!Stored(over));
+    const CBlock parent{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+    const CBlock child{OnParent(over, parent)};
+    BOOST_REQUIRE(AcceptHeader(parent));
+    BOOST_CHECK(!Process(child));
+    BOOST_CHECK(!Stored(child));
+
+    // Full blocks do not move the limit
+    for (int i{0}; i < 3; ++i) BOOST_REQUIRE(Process(BlockOfSize(m_coins, 2'000'000)));
+    BOOST_CHECK(!StateAfter(Tip()).has_value());
+    BOOST_CHECK_EQUAL(LimitAfter(Tip()), 2'000'000U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

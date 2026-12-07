@@ -1656,6 +1656,7 @@ RPCHelpMan getblockchaininfo()
                 {RPCResult::Type::NUM, "verificationprogress", "estimate of verification progress [0..1]"},
                 {RPCResult::Type::BOOL, "initialblockdownload", "(debug information) estimate of whether this node is in Initial Block Download mode"},
                 {RPCResult::Type::STR_HEX, "chainwork", "total amount of work in active chain, in hexadecimal"},
+                {RPCResult::Type::NUM, "blocksizelimit", "the largest size the next block may have, in bytes: its virtual size (weight / 4) once transactions may have witnesses"},
                 {RPCResult::Type::NUM, "size_on_disk", "the estimated size of the block and undo files on disk"},
                 {RPCResult::Type::BOOL, "pruned", "if the blocks are subject to pruning"},
                 {RPCResult::Type::NUM, "pruneheight", /*optional=*/true, "height of the last block pruned, plus one (only present if pruning is enabled)"},
@@ -1708,6 +1709,7 @@ RPCHelpMan getblockchaininfo()
     obj.pushKV("verificationprogress", GuessVerificationProgress(chainman.GetParams().TxData(), &tip));
     obj.pushKV("initialblockdownload", chainman.IsInitialBlockDownload());
     obj.pushKV("chainwork", tip.nChainWork.GetHex());
+    obj.pushKV("blocksizelimit", GetBlockSizeLimit(&tip, active_chainstate));
     obj.pushKV("size_on_disk", chainman.m_blockman.CalculateCurrentUsage());
     obj.pushKV("pruned", chainman.m_blockman.IsPruneMode());
     if (chainman.m_blockman.IsPruneMode()) {
@@ -1879,84 +1881,6 @@ RPCHelpMan getdeploymentinfo()
             deploymentinfo.pushKV("height", blockindex->nHeight);
             deploymentinfo.pushKV("deployments", DeploymentInfo(blockindex, ehf_signals, chainman));
             return deploymentinfo;
-        },
-    };
-}
-
-static RPCHelpMan getblocksizeinfo()
-{
-    return RPCHelpMan{"getblocksizeinfo",
-        "Returns the block size limit of the block that follows the given block, and the state of the adaptive block size limit it comes from.",
-        {
-            {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Default{"hash of current chain tip"}, "The block whose successor to describe. Its data must be on this node if the adaptive rules are in force for it."},
-        },
-        RPCResult{
-            RPCResult::Type::OBJ, "", "", {
-                {RPCResult::Type::STR_HEX, "hash", "requested block hash (or tip)"},
-                {RPCResult::Type::NUM, "height", "requested block height (or tip)"},
-                {RPCResult::Type::BOOL, "active", "whether the adaptive block size rules are in force for the next block"},
-                {RPCResult::Type::NUM, "sizelimit", "largest size of the next block, in bytes: its virtual size (weight / 4) once transactions may have witnesses"},
-                {RPCResult::Type::NUM, "sigoplimit", "most signature operations in the next block"},
-                {RPCResult::Type::NUM, "control", /*optional=*/true, "control state of the next block, in 1/256 byte (only if active)"},
-                {RPCResult::Type::NUM, "buffer", /*optional=*/true, "buffer state of the next block, in 1/256 byte (only if active)"},
-                {RPCResult::Type::NUM, "neutralsize", /*optional=*/true, "counted size, in bytes, below which the next block lowers the control state; a larger block raises it, by whole units only (only if active)"},
-                {RPCResult::Type::NUM, "floor", /*optional=*/true, "lowest size limit, in bytes (only where the rules can come into force)"},
-                {RPCResult::Type::NUM, "ceiling", /*optional=*/true, "highest size limit, in bytes (only where the rules can come into force)"},
-                {RPCResult::Type::NUM, "maxmessagelength", "largest P2P message this node accepts, in bytes"},
-            }
-        },
-        RPCExamples{ HelpExampleCli("getblocksizeinfo", "") + HelpExampleRpc("getblocksizeinfo", "") },
-        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
-        {
-            const NodeContext& node = EnsureAnyNodeContext(request.context);
-
-            ChainstateManager& chainman = EnsureChainman(node);
-            LOCK(cs_main);
-            Chainstate& active_chainstate = chainman.ActiveChainstate();
-
-            const CBlockIndex* blockindex;
-            if (request.params[0].isNull()) {
-                blockindex = active_chainstate.m_chain.Tip();
-                CHECK_NONFATAL(blockindex);
-            } else {
-                const uint256 hash(ParseHashV(request.params[0], "blockhash"));
-                blockindex = chainman.m_blockman.LookupBlockIndex(hash);
-                if (!blockindex) {
-                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Block not found");
-                }
-                // ConnectBlock skips the genesis block, so it never reaches BLOCK_VALID_SCRIPTS
-                if (blockindex->pprev && !blockindex->IsValid(BLOCK_VALID_SCRIPTS)) {
-                    throw JSONRPCError(RPC_MISC_ERROR, "Block size state unavailable for an invalid or unvalidated block");
-                }
-            }
-
-            const Consensus::Params& consensus{chainman.GetConsensus()};
-            std::optional<Consensus::BlockSizeState> state;
-            uint64_t size_limit;
-            try {
-                state = GetBlockSizeState(blockindex, active_chainstate);
-                size_limit = GetBlockSizeLimit(blockindex, active_chainstate);
-            } catch (const evo::LocalStateError& e) {
-                throw JSONRPCError(RPC_MISC_ERROR, strprintf("Block size state unavailable: %s", e.what()));
-            }
-
-            UniValue result(UniValue::VOBJ);
-            result.pushKV("hash", blockindex->GetBlockHash().ToString());
-            result.pushKV("height", blockindex->nHeight);
-            result.pushKV("active", state.has_value());
-            result.pushKV("sizelimit", size_limit);
-            result.pushKV("sigoplimit", Consensus::BlockSigOpsLimit(size_limit));
-            if (state) {
-                result.pushKV("control", state->control);
-                result.pushKV("buffer", state->buffer);
-                result.pushKV("neutralsize", Consensus::NeutralBlockSize(consensus.adaptive_blocksize, *state));
-            }
-            if (consensus.AdaptiveBlockSizeCanActivate()) {
-                result.pushKV("floor", consensus.adaptive_blocksize.FloorBytes());
-                result.pushKV("ceiling", consensus.adaptive_blocksize.CeilingBytes());
-            }
-            result.pushKV("maxmessagelength", MaxProtocolMessageLength(node::MaxBlockRecordSize(consensus.MaxBlockSizeCeiling())));
-            return result;
         },
     };
 }
@@ -3804,7 +3728,6 @@ void RegisterBlockchainRPCCommands(CRPCTable& t)
         {"blockchain", &getchaintips},
         {"blockchain", &getcreditpoolinfo},
         {"blockchain", &getdeploymentinfo},
-        {"blockchain", &getblocksizeinfo},
         {"blockchain", &getdifficulty},
         {"blockchain", &getmerkleblocks},
         {"blockchain", &getspecialtxes},

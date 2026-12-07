@@ -7,7 +7,6 @@
 #define BITCOIN_CONSENSUS_PARAMS_H
 
 #include <consensus/blocksize.h>
-#include <consensus/consensus.h>
 #include <uint256.h>
 #include <llmq/params.h>
 
@@ -264,17 +263,9 @@ struct Params {
     std::vector<uint256> llmqLegacyRotationCycles;
 
     AdaptiveBlockSizeParams adaptive_blocksize;
-    //! Whether the adaptive block size rules can ever be in force on this chain: whether
-    //! DEPLOYMENT_PQAI can activate. Where it cannot, every bound is the constant it has always been.
-    [[nodiscard]] bool AdaptiveBlockSizeCanActivate() const
-    {
-        return vDeployments[DEPLOYMENT_PQAI].nStartTime != BIP9Deployment::NEVER_ACTIVE;
-    }
-    //! Largest serialized block that any rule of this chain can accept
-    [[nodiscard]] uint64_t MaxBlockSizeCeiling() const
-    {
-        return AdaptiveBlockSizeCanActivate() ? adaptive_blocksize.CeilingBytes() : MAX_DIP0001_BLOCK_SIZE;
-    }
+    //! Largest serialized block that any rule of this chain can accept: what bounds a block, a
+    //! message or a stored record before the block's own limit is known
+    [[nodiscard]] uint64_t MaxBlockSizeCeiling() const { return adaptive_blocksize.CeilingBytes(); }
     /** The quorum types on BLS24-509 that take over the four roles above at the switch height the
      *  chain decides once DEPLOYMENT_PQAI2 is active. LLMQ_NONE leaves a role with its BLS12-381
      *  type. */

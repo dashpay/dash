@@ -493,9 +493,14 @@ BOOST_AUTO_TEST_CASE(a_witness_of_more_items_than_a_stack_holds_is_not_read)
 
 BOOST_AUTO_TEST_CASE(only_what_carries_a_block_may_be_as_long_as_one)
 {
-    BOOST_CHECK_EQUAL(MaxProtocolMessageLength(), 6'048'576U);
+    // A block at the ceiling of the chain with the most witnesses it may have, and a mebibyte
+    // around it: more than the constant every other message is held to
+    const unsigned int allowance{MaxBlockTotalSize(static_cast<unsigned int>(Params().GetConsensus().MaxBlockSizeCeiling())) + 1024 * 1024};
+    BOOST_CHECK_EQUAL(allowance, 12'048'576U);
+    BOOST_REQUIRE_GT(allowance, MAX_PROTOCOL_MESSAGE_LENGTH);
+    BOOST_CHECK_EQUAL(MaxProtocolMessageLength(), allowance);
     for (const std::string_view type : {NetMsgType::BLOCK, NetMsgType::BLOCKTXN, NetMsgType::CMPCTBLOCK}) {
-        BOOST_CHECK_EQUAL(MaxProtocolMessageLength(type), 6'048'576U);
+        BOOST_CHECK_EQUAL(MaxProtocolMessageLength(type), allowance);
     }
     size_t others{0};
     for (const std::string& type : ALL_NET_MESSAGE_TYPES) {
@@ -515,8 +520,11 @@ BOOST_AUTO_TEST_CASE(only_what_carries_a_block_may_be_as_long_as_one)
         Span<const uint8_t> bytes{MakeUCharSpan(ser)};
         return transport.ReceivedBytes(bytes);
     };
-    BOOST_CHECK(header_taken(NetMsgType::BLOCK, 6'048'576, true));
-    BOOST_CHECK(!header_taken(NetMsgType::BLOCK, 6'048'577, true));
+    for (const std::string type : {NetMsgType::BLOCK, NetMsgType::BLOCKTXN, NetMsgType::CMPCTBLOCK}) {
+        BOOST_CHECK(header_taken(type, allowance, true));
+        BOOST_CHECK(!header_taken(type, allowance + 1, true));
+        BOOST_CHECK(!header_taken(type, allowance, false));
+    }
     BOOST_CHECK(header_taken(NetMsgType::CMPCTBLOCK, MAX_PROTOCOL_MESSAGE_LENGTH + 1, true));
     BOOST_CHECK(header_taken(NetMsgType::BLOCKTXN, MAX_PROTOCOL_MESSAGE_LENGTH + 1, true));
     BOOST_CHECK(header_taken(NetMsgType::TX, MAX_PROTOCOL_MESSAGE_LENGTH, true));

@@ -126,7 +126,8 @@ void ValidatePaymentBlock(benchmark::Bench& bench, size_t block_size, Run run)
     mine(block_txs);
     // Height 151, as large as the first block allows, after which the limit is the ceiling
     block_txs.clear();
-    for (size_t left{WITH_LOCK(::cs_main, return GetBlockSizeLimit(chainman.ActiveChain().Tip(), chainstate)) - 10'000}; left > 0;) {
+    for (uint64_t left{WITH_LOCK(::cs_main, return GetBlockSizeLimit(chainman.ActiveChain().Tip(), chainstate)) - 10'000};
+         left > 0;) {
         const size_t size{std::min<size_t>(left, 99'000)};
         block_txs.push_back(padding(size - 200));
         left -= size;

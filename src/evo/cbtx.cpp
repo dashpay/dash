@@ -25,10 +25,12 @@
 bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_active, bool is_adaptive_blocksize_active,
                TxValidationState& state, bool is_bls24_active)
 {
-    // Version 5 exists where pqai can activate, version 6 where there are quorums on BLS24-509
+    // Version 6 exists where there are quorums on BLS24-509
     if (cbTx.nVersion == CCbTx::Version::INVALID || cbTx.nVersion >= CCbTx::Version::UNKNOWN ||
-        (cbTx.nVersion == CCbTx::Version::BLOCK_SIZE_STATE && !CCbTx::BlockSizeFieldsExist()) ||
         (cbTx.nVersion == CCbTx::Version::CLSIG_SCHEME && !bls24::Enabled())) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
+    }
+    if (is_adaptive_blocksize_active != cbTx.HasBlockSizeState()) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
     }
 
@@ -232,7 +234,7 @@ std::string CCbTx::ToString() const
     std::string str{strprintf("CCbTx(nVersion=%d, nHeight=%d, merkleRootMNList=%s, merkleRootQuorums=%s, bestCLHeightDiff=%d, bestCLSig=%s, creditPoolBalance=%d.%08d, merkleRootAssetUnlocks=%s",
         static_cast<uint16_t>(nVersion), nHeight, merkleRootMNList.ToString(), merkleRootQuorums.ToString(), bestCLHeightDiff, bestCLSignature.ToString(),
         creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString())};
-    if (nVersion >= Version::BLOCK_SIZE_STATE && BlockSizeFieldsExist()) {
+    if (HasBlockSizeState()) {
         str += strprintf(", blockSizeControl=%d, blockSizeBuffer=%d, blockSizeCounted=%d", blockSizeControl,
                          blockSizeBuffer, blockSizeCounted);
     }

@@ -162,7 +162,7 @@ UniValue CCbTx::ToJson() const
             ret.pushKV("creditPoolBalance", ValueFromAmount(creditPoolBalance));
             if (nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {
                 ret.pushKV("merkleRootAssetUnlocks", merkleRootAssetUnlocks.ToString());
-                if (nVersion >= CCbTx::Version::BLOCK_SIZE_STATE && BlockSizeFieldsExist()) {
+                if (nVersion >= CCbTx::Version::BLOCK_SIZE_STATE) {
                     ret.pushKV("blockSizeControl", blockSizeControl);
                     ret.pushKV("blockSizeBuffer", blockSizeBuffer);
                     ret.pushKV("blockSizeCounted", blockSizeCounted);

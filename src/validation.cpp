@@ -397,14 +397,24 @@ bool HasAllWitnesses(const CBlock& block)
     return std::all_of(block.vtx.begin(), block.vtx.end(), [](const CTransactionRef& tx) { return GetWitnessForm(*tx) == WitnessForm::COMPLETE; });
 }
 
-static uint64_t BlockSizeLimitOnArrival(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool dip0001_active)
+static uint64_t MaxBlockSizeOnArrival(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool dip0001_active)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
 BlockCostLimits GetBlockCostLimits(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
     AssertLockHeld(::cs_main);
+    // The limits of the block's own size limit where its parent was connected, so that a block a
+    // miner builds within them is within those ConnectBlock checks; the bound of the arrival check
+    // otherwise. Neither the genesis block nor the base of a snapshot is marked as connected.
+    if (pindexPrev != nullptr && (pindexPrev->IsValid(BLOCK_VALID_SCRIPTS) || pindexPrev == chainman.ActiveChain().Tip())) {
+        try {
+            return BlockCostLimitsForSize(GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate()));
+        } catch (const evo::LocalStateError&) {
+            // The parent's commitment is not here: ConnectBlock will say so if it matters
+        }
+    }
     const bool dip0001_active{DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0001)};
-    return BlockCostLimitsForSize(BlockSizeLimitOnArrival(pindexPrev, chainman, dip0001_active));
+    return BlockCostLimitsForSize(MaxBlockSizeOnArrival(pindexPrev, chainman, dip0001_active));
 }
 
 // Returns the script flags which should be checked for a given block
@@ -3294,7 +3304,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // so the weight, and the witnesses' limit follows from it
     std::optional<uint64_t> own_size_limit;
     if (special_tx_rules.adaptive_blocksize) {
-        const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, special_tx_rules, fJustCheck, state)};
+        const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, CommitsToBlockSize(pindex->pprev, m_chainman), state)};
         if (!size_limit) {
             LogError("ConnectBlock(DASH): CheckBlockSize for block %s failed with %s\n",
                      pindex->GetBlockHash().ToString(), state.ToString());
@@ -3302,7 +3312,8 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         }
         max_block_sigops = Consensus::BlockSigOpsLimit(*size_limit);
         own_size_limit = *size_limit;
-    } else if (params.GetConsensus().AdaptiveBlockSizeCanActivate()) {
+    } else {
+        // ContextualCheckBlock may have held the block to the ceiling
         own_size_limit = MaxBlockSize(fDIP0001Active_context);
         if (static_cast<uint64_t>(GetBlockVirtualSize(block)) > *own_size_limit) {
             LogError("ConnectBlock(DASH): block %s is larger than the limit\n", pindex->GetBlockHash().ToString());
@@ -3880,14 +3891,6 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
         return;
     }
     pqmn::SetShowsLatticePayloads(IsPqmnActiveAfter(pindexNew, m_chainman));
-
-    if (params.GetConsensus().AdaptiveBlockSizeCanActivate()) {
-        try {
-            m_chainman.m_next_block_size_limit = std::max<uint64_t>(GetBlockSizeLimit(pindexNew, *this), MAX_DIP0001_BLOCK_SIZE);
-        } catch (const evo::LocalStateError& e) {
-            LogPrintf("%s: block size limit after %s not updated: %s\n", __func__, pindexNew->GetBlockHash().ToString(), e.what());
-        }
-    }
 
     // New best block
     if (m_mempool) {
@@ -5736,38 +5739,24 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
 }
 
 /**
- * The size limit a block on pindexPrev is held to before it is connected. ConnectBlock enforces the
- * block's own limit whatever this returns, so this decides only what is refused early: before it
- * is stored and before it is announced.
- *
- * - Where the adaptive rules cannot come into force, or are known not to be in force for the
- *   block, the limit of today.
- * - Where they are in force and the parent was connected or is the active tip, the block's own
- *   limit: whether they are in force and the state both follow from blocks up to the parent, which
- *   this node has then checked or, for the base of a snapshot, taken with the snapshot. A block on
- *   the active tip is the only kind announced before it is connected.
- * - Otherwise the largest limit any block can have. Which of the last two applies depends on the
- *   order in which a block and its ancestors arrived, and so does whether a block over its limit
- *   is stored; whether it is valid, and whether it is relayed, do not.
+ * The size a block on pindexPrev is held to when it arrives, before it is stored or announced;
+ * ConnectBlock enforces the block's own limit. It is the limit of today while the adaptive rules
+ * are not in force and the ceiling once they are, or where this node cannot tell: whether they are
+ * in force follows from the masternode signals up to the parent, which a node has for a block its
+ * chainstate connected, not for one that arrives before its parent.
  */
-static uint64_t BlockSizeLimitOnArrival(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool dip0001_active)
+static uint64_t MaxBlockSizeOnArrival(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool dip0001_active)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
 {
     AssertLockHeld(::cs_main);
-    const Consensus::Params& consensus{chainman.GetConsensus()};
-    const uint64_t limit_of_today{MaxBlockSize(dip0001_active)};
-    if (!consensus.AdaptiveBlockSizeCanActivate()) return limit_of_today;
-
-    // Neither the genesis block nor the base of a snapshot is marked as connected
-    if (pindexPrev != nullptr && (pindexPrev->IsValid(BLOCK_VALID_SCRIPTS) || pindexPrev == chainman.ActiveChain().Tip())) {
-        if (!AdaptiveBlockSizeInForce(pindexPrev, chainman)) return limit_of_today;
-        try {
-            return GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate());
-        } catch (const evo::LocalStateError&) {
-            // The parent's coinbase is not here to read: ConnectBlock will say so if it matters
-        }
+    try {
+        if (!AdaptiveBlockSizeInForce(pindexPrev, chainman)) return MaxBlockSize(dip0001_active);
+    } catch (const EvoDbMissingStateError&) {
+        // No signal record for the parent
+    } catch (const evo::LocalStateError&) {
+        // Nor one a snapshot chainstate could derive
     }
-    return consensus.MaxBlockSizeCeiling();
+    return chainman.GetConsensus().MaxBlockSizeCeiling();
 }
 
 /** Whether pqai's rules may apply to the block after `pindexPrev`, for the checks made before the
@@ -5840,7 +5829,7 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     }
 
     // Size limits
-    const uint64_t nMaxBlockSize{BlockSizeLimitOnArrival(pindexPrev, chainman, fDIP0001Active_context)};
+    const uint64_t nMaxBlockSize{MaxBlockSizeOnArrival(pindexPrev, chainman, fDIP0001Active_context)};
     if (witness_active) {
         const BlockCostLimits limits{GetBlockCostLimits(pindexPrev, chainman)};
         if (block.vtx.empty() || block.vtx.size() > nMaxBlockSize || GetBlockWeight(block) > limits.max_weight)
@@ -8751,8 +8740,6 @@ bool IsBIP30Unspendable(const CBlockIndex& block_index)
 
 bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
-    const Consensus::Params& consensus{chainman.GetConsensus()};
-    if (!consensus.AdaptiveBlockSizeCanActivate()) return false;
     // The state travels in the fields after those of coinbase payload version 4
     return DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI) &&
            DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V20) &&
@@ -8797,9 +8784,21 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
     };
 }
 
+bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chainman)
+{
+    if (pindex == nullptr || pindex->pprev == nullptr) return false;
+    try {
+        return AdaptiveBlockSizeInForce(pindex->pprev, chainman);
+    } catch (const evo::LocalStateError&) {
+        // Below the base of a snapshot chainstate, which has the base's commitment from its snapshot
+        return false;
+    }
+}
+
 std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate)
 {
-    return chainstate.m_special_tx.GetBlockSizeState(pindexPrev, GetSpecialTxRules(pindexPrev, chainstate.m_chainman));
+    if (!AdaptiveBlockSizeInForce(pindexPrev, chainstate.m_chainman)) return std::nullopt;
+    return chainstate.m_special_tx.GetBlockSizeState(pindexPrev, CommitsToBlockSize(pindexPrev, chainstate.m_chainman));
 }
 
 uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate)

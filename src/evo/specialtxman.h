@@ -12,10 +12,8 @@
 #include <evo/deterministicmns.h>
 #include <gsl/pointers.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
-#include <saltedhasher.h>
 #include <sync.h>
 #include <threadsafety.h>
-#include <unordered_lru_cache.h>
 
 #include <functional>
 #include <memory>
@@ -201,24 +199,22 @@ public:
      *  BlockDataReadError. */
     CoinbaseChainlock GetCoinbaseChainlock(const CBlockIndex* pindex) const;
     /** Store the header-proven coinbase of a snapshot base for a snapshot
-     *  chainstate, inside its open EvoDB transaction. */
+     *  chainstate, inside its open EvoDB transaction, and with it what the
+     *  coinbase commits to for the block size limit. */
     bool SeedBaseCoinbase(const CBlockIndex* base, const CTransaction& coinbase);
 
-    /** The block size state the block after pindexPrev is mined under, or nullopt where the
-     *  adaptive rules are not in force for it. `rules` are those of that block. It follows
-     *  from pindexPrev's coinbase alone (the carried one at the base of a snapshot chainstate):
-     *  the initial state if that coinbase has none, which makes the block the first of the
-     *  rules. Raises BlockDataUnavailableError or BlockDataReadError if this node cannot read it. */
-    std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev,
-                                                               const SpecialTxRules& rules) const
-        EXCLUSIVE_LOCKS_REQUIRED(!m_block_size_commitments_mutex);
-    /** Check a block against the adaptive block size rules: the state and the counted size its
-     *  coinbase commits to, and its size. Returns the block's size limit, or nullopt where the
-     *  rules are not in force for it; on failure `state` is invalid. */
+    /** The block size state the block after pindexPrev is mined under, for a block the adaptive
+     *  rules are in force for. It follows from what pindexPrev's coinbase commits to, which this
+     *  chainstate's EvoDB holds for every block with such a coinbase that it connected and for the
+     *  base of a snapshot. A block without one is from before the rules: the block after it is
+     *  their first and has the initial state. `parent_commits` says that the rules were in force
+     *  for pindexPrev itself: its commitment missing is then an EvoDbMissingStateError. */
+    Consensus::BlockSizeState GetBlockSizeState(const CBlockIndex* pindexPrev, bool parent_commits) const;
+    /** Check a block the adaptive rules are in force for against them: the state and the counted
+     *  size its coinbase commits to, and its size. Returns the block's size limit, or nullopt
+     *  with `state` invalid. */
     std::optional<uint64_t> CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
-                                           const SpecialTxRules& rules, bool fJustCheck,
-                                           BlockValidationState& state) const
-        EXCLUSIVE_LOCKS_REQUIRED(!m_block_size_commitments_mutex);
+                                           bool parent_commits, BlockValidationState& state) const;
     //! Where the chain stands with the switch to the quorums on BLS24-509, as the block after
     //! pindexPrev sees it. The deployment has to be active for that block.
     struct Bls24SwitchStatus {
@@ -290,17 +286,6 @@ public:
 
 private:
     friend class CMNListBuilder;
-
-    //! What a block's coinbase says about the block size state
-    struct BlockSizeCommitment {
-        Consensus::BlockSizeState state;
-        uint32_t counted{0};
-    };
-    mutable Mutex m_block_size_commitments_mutex;
-    mutable Uint256LruHashMap<std::optional<BlockSizeCommitment>, 64> m_block_size_commitments GUARDED_BY(m_block_size_commitments_mutex);
-    //! nullopt for a block from before the rules, whose coinbase says nothing
-    std::optional<BlockSizeCommitment> GetBlockSizeCommitment(gsl::not_null<const CBlockIndex*> pindex) const
-        EXCLUSIVE_LOCKS_REQUIRED(!m_block_size_commitments_mutex);
 
     // The three phases of RebuildListFromBlock(): per-block updates, one provider transaction, and
     // collateral spends plus payee bookkeeping once every transaction has been applied.

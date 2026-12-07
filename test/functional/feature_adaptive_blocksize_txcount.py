@@ -54,6 +54,8 @@ class AdaptiveBlockSizeTxCountTest(BitcoinTestFramework):
         self.num_nodes = 2
         self.extra_args = [ARGS, ARGS]
         self.rpc_timeout = 480
+        # Transactions of this size do not fit a command line
+        self.supports_cli = False
 
     def spend(self, prevout, value, outputs):
         tx = CTransaction()
@@ -92,7 +94,8 @@ class AdaptiveBlockSizeTxCountTest(BitcoinTestFramework):
         wallet = MiniWallet(node, mode=MiniWalletMode.RAW_OP_TRUE)
         self.generate(wallet, ACTIVATION_HEIGHT - 2)
         assert_equal(node.getdeploymentinfo()["deployments"]["v24"]["active"], True)
-        self.submitter = node.add_p2p_connection(P2PDataStore())
+        # The framework's version 2 transport is too slow for blocks of megabytes
+        self.submitter = node.add_p2p_connection(P2PDataStore(), supports_v2_p2p=False)
 
         self.log.info("Create the coins: 72,000 anyone-can-spend outputs, in the last block before activation")
         coins = []
@@ -119,9 +122,9 @@ class AdaptiveBlockSizeTxCountTest(BitcoinTestFramework):
 
         self.log.info("Two full blocks take the limit to the ceiling")
         for _ in range(2):
-            limit = node.getblocksizeinfo()["sizelimit"]
+            limit = node.getblockchaininfo()["blocksizelimit"]
             self.submit(block_from_template(node, self.padding_txs(limit - 2000)))
-        assert_equal(node.getblocksizeinfo()["sizelimit"], CEILING)
+        assert_equal(node.getblockchaininfo()["blocksizelimit"], CEILING)
         self.sync_blocks()
 
         self.log.info("A block of 65,537 transactions is accepted, announced by header and served whole")
@@ -131,7 +134,6 @@ class AdaptiveBlockSizeTxCountTest(BitcoinTestFramework):
         assert_equal(len(txs[0].serialize()), 61)
         block = block_from_template(node, txs)
         assert_equal(len(block.vtx), COMPACT_BLOCK_MAX_TXS + 2)
-        assert_greater_than(len(block.serialize()), 3 * 1024 * 1024)
         before = {msgtype: self.received(msgtype) for msgtype in ("block", "cmpctblock", "blocktxn")}
         self.submit(block)
         self.sync_blocks()
@@ -171,7 +173,7 @@ class AdaptiveBlockSizeTxCountTest(BitcoinTestFramework):
         tip = node.getbestblockhash()
         self.restart_node(1, ARGS + ["-reindex"])
         self.wait_until(lambda: peer.getbestblockhash() == tip, timeout=240)
-        assert_equal(peer.getblocksizeinfo(), node.getblocksizeinfo())
+        assert_equal(peer.getblockchaininfo()["blocksizelimit"], CEILING)
 
 
 if __name__ == '__main__':

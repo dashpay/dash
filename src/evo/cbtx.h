@@ -7,7 +7,6 @@
 
 #include <bls/bls.h>
 
-#include <chainparams.h>
 #include <primitives/transaction.h>
 #include <streams.h>
 
@@ -64,23 +63,17 @@ public:
      *  (block order; null when there are none). Their txids exclude the quorum signing info, so
      *  the block's merkle root does not commit to it; this root restores that commitment. */
     uint256 merkleRootAssetUnlocks;
-    /** Version 5: the Consensus::BlockSizeState the block is mined under, and the serialized size
-     *  of its transactions other than the coinbase: what the state of the next block follows from.
-     *  They come right after the version 4 fields; later fields come after them. */
+    /** Version 5: the Consensus::BlockSizeState the block is mined under, and
+     *  CalcBlockSizeCounted() of the block: what the state of the next block follows from. */
     uint64_t blockSizeControl{0};
     uint64_t blockSizeBuffer{0};
     uint32_t blockSizeCounted{0};
 
-    /** Whether version BLOCK_SIZE_STATE exists on the selected chain: whether DEPLOYMENT_PQAI can
-     *  activate on it. Where it cannot, the version is unknown and a payload of it is read as one
-     *  of the last known version, as it always was. */
-    [[nodiscard]] static bool BlockSizeFieldsExist();
     //! Version 6 carries the fields of version 5 under every rule; they hold a state only where the
     //! adaptive rules are in force and are zero elsewhere, which no state is (CheckCbTx)
     [[nodiscard]] bool HasBlockSizeState() const
     {
-        return nVersion >= Version::BLOCK_SIZE_STATE && BlockSizeFieldsExist() &&
-               (nVersion == Version::BLOCK_SIZE_STATE || blockSizeControl != 0);
+        return nVersion == Version::BLOCK_SIZE_STATE || (nVersion > Version::BLOCK_SIZE_STATE && blockSizeControl != 0);
     }
 
     /** The height from which the quorums on BLS24-509 hold the roles they take over, 0 while the
@@ -107,7 +100,7 @@ public:
                 READWRITE(obj.creditPoolBalance);
                 if (obj.nVersion >= Version::MERKLE_ROOT_ASSETUNLOCKS) {
                     READWRITE(obj.merkleRootAssetUnlocks);
-                    if (obj.nVersion >= Version::BLOCK_SIZE_STATE && BlockSizeFieldsExist()) {
+                    if (obj.nVersion >= Version::BLOCK_SIZE_STATE) {
                         READWRITE(obj.blockSizeControl, obj.blockSizeBuffer, obj.blockSizeCounted);
                     }
                 }
@@ -182,8 +175,6 @@ inline void CCbTx::SetChainLockProof(uint8_t scheme, const std::vector<uint8_t>&
     throw std::ios_base::failure("unknown ChainLock scheme");
 }
 template<> struct is_serializable_enum<CCbTx::Version> : std::true_type {};
-
-inline bool CCbTx::BlockSizeFieldsExist() { return Params().GetConsensus().AdaptiveBlockSizeCanActivate(); }
 
 bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_active, bool is_adaptive_blocksize_active,
                TxValidationState& state, bool is_bls24_active = false);

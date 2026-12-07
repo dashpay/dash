@@ -19,10 +19,11 @@ struct AdaptiveBlockSizeParams {
     static constexpr uint64_t ZETA_DENOMINATOR{128};
     //! A block may hold limit / SIGOPS_DIVISOR signature operations, as MaxBlockSigOps() has it
     static constexpr uint64_t SIGOPS_DIVISOR{50};
-    //! Largest ceiling a chain may configure, in bytes: a block at it, with the most witness data a
-    //! block may carry (4 MB) and the framing of its message, must fit one serialized object
-    static constexpr uint64_t MAX_CEILING_BYTES{16'000'000};
-    //! What a full block does not count: the miner stops this far short of the limit
+    //! Largest ceiling a chain may configure, in bytes: a block at it has to fit one P2P message,
+    //! see MAX_PROTOCOL_MESSAGE_LENGTH
+    static constexpr uint64_t MAX_CEILING_BYTES{8'000'000};
+    //! Room a full block leaves below the limit in IsValid(): what block assembly keeps for the
+    //! header and the coinbase, and its margin below the limit
     static constexpr uint64_t FULL_BLOCK_MARGIN{2'000};
 
     //! Initial and lowest value of the control state
@@ -60,25 +61,10 @@ BlockSizeState InitialBlockSizeState(const AdaptiveBlockSizeParams& params);
 BlockSizeState NextBlockSizeState(const AdaptiveBlockSizeParams& params, const BlockSizeState& state,
                                   uint64_t counted_size);
 
-/** Whether a block can be mined under `state`: every state NextBlockSizeState() returns is, and it
- *  takes no other. */
-constexpr bool IsBlockSizeStateInRange(const AdaptiveBlockSizeParams& params, const BlockSizeState& state)
-{
-    return state.control >= params.control_floor && state.control <= params.ceiling - params.buffer_floor &&
-           state.buffer >= params.buffer_floor && state.buffer <= params.ceiling - state.control;
-}
-
 /** Largest serialized size, in bytes, of a block mined under `state` */
 constexpr uint64_t BlockSizeLimit(const BlockSizeState& state)
 {
     return (state.control + state.buffer) >> AdaptiveBlockSizeParams::FRAC_BITS;
-}
-
-/** Counted size, in bytes, at which a block mined under `state` leaves the control state as it is:
- *  a larger block raises it, a smaller one lowers it */
-constexpr uint64_t NeutralBlockSize(const AdaptiveBlockSizeParams& params, const BlockSizeState& state)
-{
-    return (state.control * AdaptiveBlockSizeParams::ZETA_DENOMINATOR / params.zeta) >> AdaptiveBlockSizeParams::FRAC_BITS;
 }
 
 /** Most signature operations a block of this size limit may hold */
