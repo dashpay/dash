@@ -2,6 +2,7 @@ src/active/*.cpp
 src/active/*.h
 src/batchedlogger.*
 src/bench/blockfilter_index.cpp
+src/bench/blocksize.cpp
 src/bench/bls*.cpp
 src/bench/net_processing.cpp
 src/bls/*.cpp
@@ -12,6 +13,7 @@ src/chainlock/*.cpp
 src/chainlock/*.h
 src/coinjoin/*.cpp
 src/coinjoin/*.h
+src/consensus/blocksize.*
 src/ctpl_stl.h
 src/cxxtimer.hpp
 src/dsnotificationinterface.*
@@ -84,12 +86,15 @@ src/stacktraces.*
 src/stats/*.cpp
 src/stats/*.h
 src/test/block_reward_reallocation_tests.cpp
+src/test/blocksize_chain_tests.cpp
+src/test/blocksize_tests.cpp
 src/test/bls_*.cpp
 src/test/coinjoin_*.cpp
 src/test/dip0020opcodes_tests.cpp
 src/test/dip14_tests.cpp
 src/test/dynamic_activation*.cpp
 src/test/evo*.cpp
+src/test/fuzz/blocksize.cpp
 src/test/fuzz/dkg_message_framing.cpp
 src/test/llmq*.cpp
 src/test/quorum_proofs_tests.cpp

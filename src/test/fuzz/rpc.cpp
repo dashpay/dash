@@ -168,6 +168,7 @@ const std::vector<std::string> RPC_COMMANDS_SAFE_FOR_FUZZING{
     "getcoinjoininfo",
     "getconnectioncount",
     "getcreditpoolinfo",
+    "getblocksizeinfo",
     "getdeploymentinfo",
     "getdescriptorinfo",
     "getdifficulty",

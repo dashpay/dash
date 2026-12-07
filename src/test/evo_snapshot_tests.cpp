@@ -2740,6 +2740,108 @@ BOOST_FIXTURE_TEST_CASE(base_coinbase_serves_the_base_chainlock, CreditWindowSet
     BOOST_CHECK(normal.special_tx->GetCoinbaseChainlock(above).status != CoinbaseChainlock::Status::UNAVAILABLE);
 }
 
+//! A chain on which DEPLOYMENT_PQAI, and so the adaptive block size rules, is in force from height 150, ten blocks
+//! after v24, grown until what the coinbases around height 155 say is no longer remembered
+//! (the newest 64 to 128 are).
+struct BlockSizeSnapshotSetup : public TestChainSetup {
+    BlockSizeSnapshotSetup() :
+        TestChainSetup{124,
+                       ChainType::REGTEST,
+                       {"-dip3params=109:120", "-testactivationheight=v19@130", "-testactivationheight=v20@130",
+                        "-testactivationheight=mn_rr@141", "-vbparams=v24:0:9999999999:140:1:1:1:5:0",
+                        "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0", "-adaptiveblocksizeparams=8000000:20:20"}}
+    {
+        mineBlocks(170);
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(base_coinbase_serves_the_block_size_state, BlockSizeSnapshotSetup)
+{
+    const Consensus::AdaptiveBlockSizeParams& params{Params().GetConsensus().adaptive_blocksize};
+    const CBlockIndex* base{Ancestor(m_node, 155)};
+    CBlock base_block;
+    BOOST_REQUIRE(m_node.chainman->m_blockman.ReadBlockFromDisk(base_block, *base));
+
+    // Carry a coinbase with a state of its own: seeding does not prove it, only the load gates do.
+    const Consensus::BlockSizeState carried{params.control_floor + 123'456'789, params.buffer_floor + 987'654};
+    constexpr uint32_t COUNTED{1'500'000};
+    const auto seed = [&](const Consensus::BlockSizeState& state, bool readable = true) {
+        CMutableTransaction coinbase{*base_block.vtx[0]};
+        auto cbtx{*Assert(DecodeCbTxPayload(*base_block.vtx[0]))};
+        BOOST_REQUIRE(cbtx.HasBlockSizeState());
+        cbtx.blockSizeControl = state.control;
+        cbtx.blockSizeBuffer = state.buffer;
+        cbtx.blockSizeCounted = COUNTED;
+        SetTxPayload(coinbase, cbtx);
+        if (!readable) coinbase.vExtraPayload.pop_back();
+        auto evo{EmptyEvoState(m_node, base)};
+        LOCK(::cs_main);
+        auto tx{evo->evodb->BeginTransaction()};
+        BOOST_REQUIRE(evo->special_tx->SeedBaseCoinbase(base, CTransaction{coinbase}));
+        tx->Commit();
+        return evo;
+    };
+    const auto seeded{seed(carried)};
+    const AbsentBodies absent{m_node, base->nHeight - 1, base->nHeight};
+
+    LOCK(::cs_main);
+    const SpecialTxRules rules{GetSpecialTxRules(base, *m_node.chainman)};
+    BOOST_REQUIRE(rules.adaptive_blocksize);
+    // A state no chain reaches is damage: refused, never computed from.
+    for (const Consensus::BlockSizeState& damaged : {Consensus::BlockSizeState{params.control_floor - 1, params.buffer_floor},
+                                                     Consensus::BlockSizeState{params.control_floor, params.buffer_floor - 1},
+                                                     Consensus::BlockSizeState{params.control_floor, params.ceiling},
+                                                     Consensus::BlockSizeState{params.ceiling, params.buffer_floor},
+                                                     Consensus::BlockSizeState{0, std::numeric_limits<uint64_t>::max()}}) {
+        BOOST_CHECK(!Consensus::IsBlockSizeStateInRange(params, damaged));
+        BOOST_CHECK_THROW(seed(damaged)->special_tx->GetBlockSizeState(base, rules), BlockDataReadError);
+    }
+    BOOST_CHECK(Consensus::IsBlockSizeStateInRange(params, carried));
+    // So is a payload that cannot be read: it is not the payload of a block without a state.
+    BOOST_CHECK_THROW(seed(carried, /*readable=*/false)->special_tx->GetBlockSizeState(base, rules), BlockDataReadError);
+    // The limit of B + 1 follows from the carried coinbase alone.
+    const auto state{seeded->special_tx->GetBlockSizeState(base, rules)};
+    BOOST_REQUIRE(state.has_value());
+    BOOST_CHECK(*state == Consensus::NextBlockSizeState(params, carried, COUNTED));
+    BOOST_CHECK(*state != Consensus::InitialBlockSizeState(params));
+    // Below the base nothing is carried, and without the body there is no state to be had:
+    // unavailable, never the initial state.
+    BOOST_CHECK_THROW(seeded->special_tx->GetBlockSizeState(base->pprev, rules), BlockDataUnavailableError);
+    auto& normal{m_node.chainman->ActiveEvo()};
+    BOOST_CHECK_THROW(normal.special_tx->GetBlockSizeState(base, rules), BlockDataUnavailableError);
+
+    // A block file that gives back a coinbase its header does not commit to is damage as well,
+    // also when the state in it could be a state: an error of this node, never the fault of the
+    // next block.
+    CBlockIndex* later{m_node.chainman->ActiveChain()[160]};
+    CBlock later_block;
+    BOOST_REQUIRE(m_node.chainman->m_blockman.ReadBlockFromDisk(later_block, *later));
+    const FlatFilePos original{later->GetBlockPos()};
+    for (const auto& damage : std::vector<std::function<void(CCbTx&)>>{[](CCbTx& cbtx) { cbtx.blockSizeControl += 256; },
+                                                                       [](CCbTx& cbtx) { cbtx.blockSizeBuffer += 1; },
+                                                                       [](CCbTx& cbtx) { cbtx.blockSizeCounted += 1; }}) {
+        CBlock damaged{later_block};
+        auto cbtx{*Assert(DecodeCbTxPayload(*damaged.vtx[0]))};
+        damage(cbtx);
+        BOOST_REQUIRE(Consensus::IsBlockSizeStateInRange(params, {cbtx.blockSizeControl, cbtx.blockSizeBuffer}));
+        CMutableTransaction coinbase{*damaged.vtx[0]};
+        SetTxPayload(coinbase, cbtx);
+        damaged.vtx[0] = MakeTransactionRef(coinbase);
+        BOOST_REQUIRE(damaged.GetHash() == later_block.GetHash());
+        const FlatFilePos pos{m_node.chainman->m_blockman.SaveBlockToDisk(damaged, later->nHeight, nullptr)};
+        BOOST_REQUIRE(!pos.IsNull());
+        later->nFile = pos.nFile;
+        later->nDataPos = pos.nPos;
+        BOOST_CHECK_THROW(seeded->special_tx->GetBlockSizeState(later, rules), BlockDataReadError);
+        later->nFile = original.nFile;
+        later->nDataPos = original.nPos;
+    }
+    const auto undamaged{seeded->special_tx->GetBlockSizeState(later, rules)};
+    BOOST_REQUIRE(undamaged.has_value());
+    BOOST_CHECK(*undamaged == Consensus::InitialBlockSizeState(params));
+    BOOST_CHECK(undamaged == normal.special_tx->GetBlockSizeState(later, rules));
+}
+
 
 /**
  * The 102-block activation chain with only LLMQ_TEST configured, and the

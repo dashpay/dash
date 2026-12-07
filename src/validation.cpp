@@ -2841,6 +2841,22 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     const CAmount blockSubsidy = GetBlockSubsidy(pindex, params.GetConsensus());
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
 
+    uint64_t max_block_sigops{MaxBlockSigOps(fDIP0001Active_context)};
+    if (special_tx_rules.adaptive_blocksize) {
+        const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, special_tx_rules, fJustCheck, state)};
+        if (!size_limit) {
+            LogError("ConnectBlock(DASH): CheckBlockSize for block %s failed with %s\n",
+                     pindex->GetBlockHash().ToString(), state.ToString());
+            return false;
+        }
+        max_block_sigops = Consensus::BlockSigOpsLimit(*size_limit);
+    } else if (params.GetConsensus().AdaptiveBlockSizeCanActivate() &&
+               ::GetSerializeSize(block) > MaxBlockSize(fDIP0001Active_context)) {
+        // ContextualCheckBlock held the block to the largest limit any block can have
+        LogError("ConnectBlock(DASH): block %s is larger than the limit\n", pindex->GetBlockHash().ToString());
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
+    }
+
     // MUST process special txes before updating UTXO to ensure consistency between mempool and block processing
     MNListUpdates mnlist_updates;
     if (!m_special_tx.ProcessSpecialTxsInBlock(*this, m_chain, block, pindex, special_tx_rules, view,
@@ -2912,7 +2928,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         // * legacy (always)
         // * p2sh (when P2SH enabled in flags and excludes coinbase)
         nSigOps += GetTransactionSigOpCount(tx, view, flags);
-        if (nSigOps > MaxBlockSigOps(fDIP0001Active_context)) {
+        if (nSigOps > max_block_sigops) {
             LogPrintf("ERROR: ConnectBlock(): too many sigops\n");
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-sigops");
         }
@@ -3354,6 +3370,14 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
             UpdateTipLog(coins_tip, pindexNew, params, m_evoDb, __func__, "[background validation] ", "");
         }
         return;
+    }
+
+    if (params.GetConsensus().AdaptiveBlockSizeCanActivate()) {
+        try {
+            m_chainman.m_next_block_size_limit = std::max<uint64_t>(GetBlockSizeLimit(pindexNew, *this), MAX_DIP0001_BLOCK_SIZE);
+        } catch (const evo::LocalStateError& e) {
+            LogPrintf("%s: block size limit after %s not updated: %s\n", __func__, pindexNew->GetBlockHash().ToString(), e.what());
+        }
     }
 
     // New best block
@@ -4577,7 +4601,8 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
     // because we receive the wrong transactions for it.
 
     // Size limits (relaxed)
-    if (block.vtx.empty() || block.vtx.size() > MaxBlockSize() || ::GetSerializeSize(TX_NO_WITNESS(block)) > MaxBlockSize())
+    const uint64_t max_block_size{consensusParams.MaxBlockSizeCeiling()};
+    if (block.vtx.empty() || block.vtx.size() > max_block_size || ::GetSerializeSize(TX_NO_WITNESS(block)) > max_block_size)
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
 
     // First transaction must be coinbase, the rest must not be
@@ -4605,7 +4630,7 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
         nSigOps += GetLegacySigOpCount(*tx);
     }
     // sigops limits (relaxed)
-    if (nSigOps > MaxBlockSigOps())
+    if (nSigOps > Consensus::BlockSigOpsLimit(max_block_size))
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-sigops", "out-of-bounds SigOpCount");
 
     if (fCheckPOW && fCheckMerkleRoot)
@@ -4708,6 +4733,41 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
     return true;
 }
 
+/**
+ * The size limit a block on pindexPrev is held to before it is connected. ConnectBlock enforces the
+ * block's own limit whatever this returns, so this decides only what is refused early: before it
+ * is stored and before it is announced.
+ *
+ * - Where the adaptive rules cannot come into force, or are known not to be in force for the
+ *   block, the limit of today.
+ * - Where they are in force and the parent was connected or is the active tip, the block's own
+ *   limit: whether they are in force and the state both follow from blocks up to the parent, which
+ *   this node has then checked or, for the base of a snapshot, taken with the snapshot. A block on
+ *   the active tip is the only kind announced before it is connected.
+ * - Otherwise the largest limit any block can have. Which of the last two applies depends on the
+ *   order in which a block and its ancestors arrived, and so does whether a block over its limit
+ *   is stored; whether it is valid, and whether it is relayed, do not.
+ */
+static uint64_t BlockSizeLimitOnArrival(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool dip0001_active)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+{
+    AssertLockHeld(::cs_main);
+    const Consensus::Params& consensus{chainman.GetConsensus()};
+    const uint64_t limit_of_today{MaxBlockSize(dip0001_active)};
+    if (!consensus.AdaptiveBlockSizeCanActivate()) return limit_of_today;
+
+    // Neither the genesis block nor the base of a snapshot is marked as connected
+    if (pindexPrev != nullptr && (pindexPrev->IsValid(BLOCK_VALID_SCRIPTS) || pindexPrev == chainman.ActiveChain().Tip())) {
+        if (!AdaptiveBlockSizeInForce(pindexPrev, chainman)) return limit_of_today;
+        try {
+            return GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate());
+        } catch (const evo::LocalStateError&) {
+            // The parent's coinbase is not here to read: ConnectBlock will say so if it matters
+        }
+    }
+    return consensus.MaxBlockSizeCeiling();
+}
+
 /** NOTE: This function is not currently invoked by ConnectBlock(), so we
  *  should consider upgrade issues if we change which consensus rules are
  *  enforced in this function (eg by adding a new consensus rule). See comment
@@ -4735,7 +4795,7 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     bool fDIP0003Active_context = DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003);
 
     // Size limits
-    unsigned int nMaxBlockSize = MaxBlockSize(fDIP0001Active_context);
+    const uint64_t nMaxBlockSize{BlockSizeLimitOnArrival(pindexPrev, chainman, fDIP0001Active_context)};
     if (block.vtx.empty() || block.vtx.size() > nMaxBlockSize || ::GetSerializeSize(block) > nMaxBlockSize)
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
 
@@ -4758,7 +4818,7 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     }
 
     // Check sigops
-    if (nSigOps > MaxBlockSigOps(fDIP0001Active_context))
+    if (nSigOps > Consensus::BlockSigOpsLimit(nMaxBlockSize))
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-sigops", "out-of-bounds SigOpCount");
 
     // Enforce rule that the coinbase starts with serialized block height
@@ -5628,7 +5688,7 @@ void ChainstateManager::LoadExternalBlockFile(
     int nLoaded = 0;
     int skipped_compressed{0};
     try {
-        unsigned int nMaxBlockSize = MaxBlockSize();
+        const unsigned int nMaxBlockSize = params.GetConsensus().MaxBlockSizeCeiling();
         BufferedFile blkdat{file_in, 2 * nMaxBlockSize, nMaxBlockSize + 8};
         // nRewind indicates where to resume scanning in case something goes wrong,
         // such as a block fails to deserialize.
@@ -7251,6 +7311,16 @@ bool IsBIP30Unspendable(const CBlockIndex& block_index)
     return false;
 }
 
+bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    const Consensus::Params& consensus{chainman.GetConsensus()};
+    if (!consensus.AdaptiveBlockSizeCanActivate()) return false;
+    // The state travels in the fields after those of coinbase payload version 4
+    return DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI) &&
+           DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V20) &&
+           DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24);
+}
+
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
     return SpecialTxRules{
@@ -7258,8 +7328,20 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
         .evo_shares = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_EVO_SHARES),
         .ipv4_optional = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_IPV4_OPTIONAL),
         .ehf_recent_quorum = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI),
+        .adaptive_blocksize = AdaptiveBlockSizeInForce(pindexPrev, chainman),
         .bls_scheme = BLSSchemeAfter(pindexPrev, chainman.GetConsensus()),
     };
+}
+
+std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate)
+{
+    return chainstate.m_special_tx.GetBlockSizeState(pindexPrev, GetSpecialTxRules(pindexPrev, chainstate.m_chainman));
+}
+
+uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate)
+{
+    if (const auto state{GetBlockSizeState(pindexPrev, chainstate)}) return Consensus::BlockSizeLimit(*state);
+    return MaxBlockSize(DeploymentActiveAfter(pindexPrev, chainstate.m_chainman, Consensus::DEPLOYMENT_DIP0001));
 }
 
 [[nodiscard]] uint16_t DeploymentToProtxVersion(gsl::not_null<const CBlockIndex*> pindexPrev,

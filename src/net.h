@@ -12,6 +12,7 @@
 #include <common/system.h>
 #include <compat/compat.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <consensus/params.h>
 #include <crypto/siphash.h>
 #include <hash.h>
@@ -81,6 +82,18 @@ static const unsigned int MAX_INV_SZ = 50000;
 static constexpr auto EXTRA_BLOCK_RELAY_ONLY_PEER_INTERVAL = 5min;
 /** Maximum length of incoming protocol messages (no message over 3 MiB is currently acceptable). */
 static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 3 * 1024 * 1024;
+/** Room in a message beyond the largest block: what else a block message or the transactions of a
+ *  block sent after a compact block carry. */
+static const unsigned int PROTOCOL_MESSAGE_MARGIN = 1024 * 1024;
+/** Maximum length of incoming protocol messages from a peer the handshake is complete with, on a
+ *  chain whose blocks can be as large as max_block_total_size bytes, all of a block counted:
+ *  MAX_PROTOCOL_MESSAGE_LENGTH unless a block of that size needs more room. It follows the largest
+ *  size any rule of the chain allows and not the limit of the moment: a node whose message limit
+ *  trails a valid block cannot receive the block that would raise it. */
+constexpr unsigned int MaxProtocolMessageLength(uint64_t max_block_total_size)
+{
+    return std::max<uint64_t>(MAX_PROTOCOL_MESSAGE_LENGTH, std::min<uint64_t>(MAX_SIZE, max_block_total_size + PROTOCOL_MESSAGE_MARGIN));
+}
 /** Maximum length of the user agent string in `version` message */
 static const unsigned int MAX_SUBVERSION_LENGTH = 256;
 /** Maximum number of automatic outgoing nodes over which we'll relay everything (blocks, tx, addrs, etc) */
@@ -312,6 +325,10 @@ public:
     /** Retrieve information about this transport. */
     virtual Info GetInfo() const noexcept = 0;
 
+    /** Set the largest message this transport accepts. It is MAX_PROTOCOL_MESSAGE_LENGTH until
+     *  this is called, which the peer manager does when the handshake with the peer is complete. */
+    virtual void SetMaxMessageLength(unsigned int length) noexcept = 0;
+
     // 1. Receiver side functions, for decoding bytes received on the wire into transport protocol
     // agnostic CNetMessage (message type & payload) objects.
 
@@ -423,6 +440,7 @@ class V1Transport final : public Transport
 {
 private:
     const MessageStartChars m_magic_bytes;
+    std::atomic<unsigned int> m_max_message_length{MAX_PROTOCOL_MESSAGE_LENGTH};
     const NodeId m_node_id; // Only for logging
     mutable Mutex m_recv_mutex; //!< Lock for receive state
     mutable CHash256 hasher GUARDED_BY(m_recv_mutex);
@@ -478,6 +496,7 @@ public:
     }
 
     Info GetInfo() const noexcept override;
+    void SetMaxMessageLength(unsigned int length) noexcept override { m_max_message_length = length; }
 
     bool ReceivedBytes(Span<const uint8_t>& msg_bytes) override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex)
     {
@@ -635,6 +654,15 @@ private:
     const NodeId m_nodeid;
     /** Encapsulate a V1Transport to fall back to. */
     V1Transport m_v1_fallback;
+    /** The maximum permitted contents length for a packet, consisting of:
+     *  - 0x00 byte: indicating long message type encoding
+     *  - 12 bytes of message type
+     *  - payload */
+    std::atomic<size_t> m_max_contents_len{MaxContentsLen(MAX_PROTOCOL_MESSAGE_LENGTH)};
+    static constexpr size_t MaxContentsLen(unsigned int message_length)
+    {
+        return 1 + CMessageHeader::COMMAND_SIZE + std::min<size_t>(MAX_SIZE, message_length);
+    }
 
     /** Lock for receiver-side fields. */
     mutable Mutex m_recv_mutex ACQUIRED_BEFORE(m_send_mutex);
@@ -715,6 +743,11 @@ public:
     // Miscellaneous functions.
     bool ShouldReconnectV1() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex, !m_send_mutex);
     Info GetInfo() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
+    void SetMaxMessageLength(unsigned int length) noexcept override
+    {
+        m_max_contents_len = MaxContentsLen(length);
+        m_v1_fallback.SetMaxMessageLength(length);
+    }
 };
 
 struct CNodeOptions
@@ -1547,6 +1580,9 @@ public:
     ServiceFlags GetLocalServices() const;
 
     uint64_t GetMaxOutboundTarget() const EXCLUSIVE_LOCKS_REQUIRED(!m_total_bytes_sent_mutex);
+    //! The size limit of the next block, which the room kept for serving recent blocks under the
+    //! upload target follows
+    void SetBlockSizeLimit(uint64_t block_size_limit) { m_block_size_limit = block_size_limit; }
     std::chrono::seconds GetMaxOutboundTimeframe() const;
 
     //! check if the outbound target is reached
@@ -1809,6 +1845,7 @@ private:
     uint64_t nMaxOutboundTotalBytesSentInCycle GUARDED_BY(m_total_bytes_sent_mutex) {0};
     std::chrono::seconds nMaxOutboundCycleStartTime GUARDED_BY(m_total_bytes_sent_mutex) {0};
     uint64_t nMaxOutboundLimit GUARDED_BY(m_total_bytes_sent_mutex);
+    std::atomic<uint64_t> m_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
 
     // P2P timeout in seconds
     std::chrono::seconds m_peer_connect_timeout;
