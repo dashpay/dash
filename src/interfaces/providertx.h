@@ -9,6 +9,7 @@
 #include <bls/bls.h>
 #include <consensus/amount.h>
 #include <evo/dmn_types.h>
+#include <pqmn/keys.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <uint256.h>
@@ -50,6 +51,16 @@ using ProviderTxResult = std::variant<T, ProviderTxError>;
 struct ProviderTxSubmission {
     CTransactionRef tx;
     bool submitted{false};
+    //! What the transaction leaves as it is that its sender may not have meant to
+    std::vector<std::string> warnings{};
+};
+
+//! What the key of a collateral signs to let a lattice owner key set its withdrawal address
+struct WithdrawalConsent {
+    CTxDestination collateral_address;
+    std::string sign_message;
+    //! SHA-256 of sign_message, for a device that shows a hash of the text it signs
+    std::string sign_message_sha256;
 };
 
 struct PreparedProviderRegistration {
@@ -95,6 +106,13 @@ struct ExistingProviderCollateral {
 
 using ProviderCollateral = std::variant<FundProviderCollateral, ExistingProviderCollateral>;
 
+//! A registration that takes over the collateral of a masternode: the masternode and its
+//! lattice owner key, which signs for the move
+struct ProviderPqMove {
+    uint256 pro_tx_hash;
+    pqmn::CSecretKey owner_key;
+};
+
 struct ProviderRegistrationRequest {
     MnType type{MnType::Regular};
     ProviderCollateral collateral;
@@ -110,6 +128,12 @@ struct ProviderRegistrationRequest {
     std::optional<CTxDestination> fee_source;
     bool use_legacy_bls_scheme{false};
     bool submit{true};
+    //! Lattice keys to register the masternode with, each with its proof of possession for
+    //! this registration
+    std::vector<pqmn::CKeyEntry> pq_keys;
+    //! Set to spend the collateral of an existing masternode into this registration's own
+    //! collateral output
+    std::optional<ProviderPqMove> pq_move;
 };
 
 struct ProviderUpdateServiceRequest {
@@ -121,6 +145,8 @@ struct ProviderUpdateServiceRequest {
     std::optional<CTxDestination> operator_payout;
     std::optional<CTxDestination> fee_source;
     bool submit{true};
+    //! The operator's lattice key, for a masternode that has one
+    std::optional<pqmn::CSecretKey> pq_operator_key;
 };
 
 struct ProviderUpdateRegistrarRequest {
@@ -133,12 +159,39 @@ struct ProviderUpdateRegistrarRequest {
     std::optional<CTxDestination> fee_source;
     bool use_legacy_bls_scheme{false};
     bool submit{true};
+    //! The owner's lattice key, for a masternode that has one
+    std::optional<pqmn::CSecretKey> pq_owner_key;
 };
 
 struct ProviderRevokeRequest {
     uint256 pro_tx_hash;
     CBLSSecretKey operator_key;
     uint16_t reason{0};
+    std::optional<CTxDestination> fee_source;
+    bool submit{true};
+    //! The operator's lattice key, for a masternode that has one
+    std::optional<pqmn::CSecretKey> pq_operator_key;
+};
+
+//! A ProUpPqTx: lattice keys for a masternode and the lock of its collateral
+struct ProviderPqUpdateRequest {
+    uint256 pro_tx_hash;
+    //! Keys to set, each with its proof of possession for this masternode
+    std::vector<pqmn::CKeyEntry> keys;
+    //! Commit this destination for the collateral
+    std::optional<CTxDestination> lock_destination;
+    //! The consent of the collateral's key to the withdrawal address (a message signature over
+    //! WithdrawalConsent::sign_message).
+    std::vector<unsigned char> collateral_sig;
+    //! Without collateral_sig, may the wallet sign the consent with the collateral's key if it
+    //! has it? Only where whoever asks has shown the seed of the lattice owner key that will
+    //! be able to use the address: not for a key that came as a public key from somebody else.
+    bool wallet_may_consent{false};
+    //! The masternode's lattice owner key. Without it, and without an operator key, the wallet
+    //! signs with the ECDSA owner key, which can give the masternode its first lattice owner key.
+    std::optional<pqmn::CSecretKey> owner_key;
+    //! The operator's BLS key: the operator registers its other keys while it has none
+    std::optional<CBLSSecretKey> operator_bls_key;
     std::optional<CTxDestination> fee_source;
     bool submit{true};
 };

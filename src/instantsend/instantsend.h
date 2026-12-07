@@ -15,6 +15,7 @@
 #include <threadsafety.h>
 #include <unordered_lru_cache.h>
 
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -122,9 +123,15 @@ public:
 
     bool IsLocked(const uint256& txHash) const;
     bool IsWaitingForTx(const uint256& txHash) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
-    instantsend::InstantSendLockPtr GetConflictingLock(const CTransaction& tx) const;
-    std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> ConflictingISLockIfAny(const CTransaction& tx) const;
-    void RemoveConflictingISLocksByTx(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
+    //! `exempt`: inputs for which a lock decides nothing (collaterals whose withdrawal address is
+    //! in force): a lock that has one decides nothing about any of its inputs
+    instantsend::InstantSendLockPtr GetConflictingLock(const CTransaction& tx,
+                                                       const std::function<bool(const COutPoint&)>& exempt = {}) const;
+    std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> ConflictingISLockIfAny(
+        const CTransaction& tx, const std::function<bool(const COutPoint&)>& exempt = {}) const;
+    //! `only_with`: if given, only locks with an input for which it holds are removed
+    void RemoveConflictingISLocksByTx(const CTransaction& tx, const std::function<bool(const COutPoint&)>& only_with = {})
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
 
     /* Helpers for communications between CInstantSendManager & NetInstantSend */
     // This helper returns up to 32 pending locks and remove them from queue of pending

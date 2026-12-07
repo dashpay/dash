@@ -57,6 +57,9 @@ class BlockManager;
 namespace evo {
 
 static constexpr uint16_t EVO_SNAPSHOT_VERSION{4};
+/** The version of a section whose masternode list names lattice keys (DEPLOYMENT_PQAI): the
+ *  keys follow the fields of version 4. A list that names none is written as version 4. */
+static constexpr uint16_t EVO_SNAPSHOT_VERSION_LATTICE{5};
 /** Serialized little-endian bytes are "DASHEVO\0". */
 static constexpr uint64_t EVO_SNAPSHOT_MARKER{0x004f564548534144ULL};
 
@@ -589,6 +592,42 @@ struct QuorumSnapshotData {
 };
 
 /** Canonical Dash-derived state attached to an assumeutxo snapshot. */
+/** A lattice key of a masternode, with the role that says which algorithm it is of. */
+struct LatticeKey {
+    uint8_t role{0};
+    std::vector<uint8_t> pubkey;
+
+    [[nodiscard]] bool IsWellFormed() const
+    {
+        // (the key table holds lattice keys; the operator's key on BLS24-509 is in the state itself)
+        return pqmn::IsValidRole(role) && pqmn::RoleAlgorithm(static_cast<pqmn::Role>(role)) &&
+               pubkey.size() == pqmn::RolePubKeySize(static_cast<pqmn::Role>(role));
+    }
+    //! Only for a well-formed key
+    [[nodiscard]] uint256 GetKeyId() const { return pqmn::KeyId(static_cast<pqmn::Role>(role), pubkey).value_or(uint256{}); }
+
+    template <typename Stream>
+    void Serialize(Stream& s) const
+    {
+        s << role;
+        s.write(MakeByteSpan(pubkey));
+    }
+    template <typename Stream>
+    void Unserialize(Stream& s)
+    {
+        s >> role;
+        const auto size{pqmn::RolePubKeySize(static_cast<pqmn::Role>(role))};
+        if (!pqmn::IsValidRole(role) || !pqmn::RoleAlgorithm(static_cast<pqmn::Role>(role)) || !size) {
+            throw std::ios_base::failure("unknown evo snapshot lattice key role");
+        }
+        pubkey.resize(*size);
+        s.read(MakeWritableByteSpan(pubkey));
+    }
+};
+
+/** The lattice key identifiers a masternode list names, each with its role. */
+std::map<uint256, pqmn::Role> LatticeKeyIdsOf(const CDeterministicMNList& list);
+
 class EvoSnapshot
 {
 public:
@@ -606,6 +645,15 @@ public:
     //! The window entries of the blocks ending at the base, oldest first.
     std::vector<CreditHistoryEntry> credit_history;
     AbstractEHFManager::Signals mnhf_signals;
+    //! Every lattice key the base list names by its identifier, each once, in the order of
+    //! the identifiers. The list holds identifiers only, and what verifies a signature that
+    //! carries no key (governance, mnauth) needs the keys: a node that starts here has them.
+    std::vector<LatticeKey> lattice_keys;
+
+    [[nodiscard]] uint16_t WireVersion() const
+    {
+        return lattice_keys.empty() ? EVO_SNAPSHOT_VERSION : EVO_SNAPSHOT_VERSION_LATTICE;
+    }
 
     template <typename Stream> void Serialize(Stream& s) const;
     template <typename Stream> void Unserialize(Stream& s);
@@ -763,7 +811,7 @@ void EvoSnapshot::Serialize(Stream& s) const
     const auto sorted_quorums{CanonicallySortedCopy(quorums)};
     const auto sorted_history{CanonicallySortedCopy(historical_mn_list_diffs)};
     const auto sorted_modifiers{CanonicallySortedCopy(quorum_modifiers)};
-    s << version << base_block_hash;
+    s << WireVersion() << base_block_hash;
     SerializeCanonicalMNList(s, mn_list);
     if (base_coinbase) {
         DataStream coinbase{};
@@ -785,13 +833,23 @@ void EvoSnapshot::Serialize(Stream& s) const
     s << credit_history;
     WriteCompactSize(s, mnhf_signals.size());
     for (const auto& signal : mnhf_signals) s << signal;
+    if (!lattice_keys.empty()) {
+        auto sorted_keys{lattice_keys};
+        std::sort(sorted_keys.begin(), sorted_keys.end(),
+                  [](const LatticeKey& a, const LatticeKey& b) { return a.GetKeyId() < b.GetKeyId(); });
+        WriteCompactSize(s, sorted_keys.size());
+        for (const auto& key : sorted_keys)
+            s << key;
+    }
 }
 
 template <typename Stream>
 void EvoSnapshot::Unserialize(Stream& s)
 {
     s >> version;
-    if (version != EVO_SNAPSHOT_VERSION) throw std::ios_base::failure("unsupported evo snapshot version");
+    if (version != EVO_SNAPSHOT_VERSION && version != EVO_SNAPSHOT_VERSION_LATTICE) {
+        throw std::ios_base::failure("unsupported evo snapshot version");
+    }
     s >> base_block_hash;
     // Decoding must replace any previous contents: the collections below are
     // appended to (and the signal map merged into), so a reused object would
@@ -801,6 +859,7 @@ void EvoSnapshot::Unserialize(Stream& s)
     quorum_modifiers.clear();
     credit_history.clear();
     mnhf_signals.clear();
+    lattice_keys.clear();
     mn_list = UnserializeCanonicalMNList(s);
     base_coinbase.reset();
     if (const size_t coinbase_size{ReadBoundedCompactSize(s, EVO_SNAPSHOT_MAX_COINBASE_BYTES, "base coinbase")}) {
@@ -864,6 +923,20 @@ void EvoSnapshot::Unserialize(Stream& s)
         }
         previous_bit = signal.first;
         mnhf_signals.emplace(signal);
+    }
+    if (version == EVO_SNAPSHOT_VERSION_LATTICE) {
+        // three keys a masternode at the most; a version that says keys follow has some
+        const size_t key_count{ReadBoundedCompactSize(s, 3 * EVO_SNAPSHOT_MAX_MNS, "lattice key count")};
+        if (key_count == 0) throw std::ios_base::failure("evo snapshot of the lattice version without lattice keys");
+        std::optional<uint256> previous_id;
+        for (size_t i{0}; i < key_count; ++i) {
+            LatticeKey key;
+            s >> key;
+            const uint256 key_id{key.GetKeyId()};
+            if (previous_id && !(*previous_id < key_id)) throw std::ios_base::failure("noncanonical lattice key order");
+            previous_id = key_id;
+            lattice_keys.emplace_back(std::move(key));
+        }
     }
     Validate(/*require_canonical_order=*/true);
 }

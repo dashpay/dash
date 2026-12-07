@@ -288,20 +288,25 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
         entry.pushKV("extraPayload", HexStr(tx.vExtraPayload));
     }
 
+    // What a payload carries of lattice keys is shown where the deployment is active. Elsewhere
+    // such a payload is the bytes above and no more, as it is to a node without this code.
+    const bool lattice{pqmn::ShowsLatticePayloads()};
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
-        if (const auto opt_proTx = GetTxPayload<CProRegTx>(tx); opt_proTx && opt_proTx->netInfo) {
+        if (const auto opt_proTx = GetTxPayload<CProRegTx>(tx);
+            opt_proTx && opt_proTx->netInfo && (lattice || (opt_proTx->pqKeys.empty() && opt_proTx->pqMoveAuth.IsNull()))) {
             entry.pushKV("proRegTx", opt_proTx->ToJson());
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SERVICE) {
-        if (const auto opt_proTx = GetTxPayload<CProUpServTx>(tx); opt_proTx && opt_proTx->netInfo) {
+        if (const auto opt_proTx = GetTxPayload<CProUpServTx>(tx);
+            opt_proTx && opt_proTx->netInfo && (lattice || opt_proTx->pqAuth.IsNull())) {
             entry.pushKV("proUpServTx", opt_proTx->ToJson());
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REGISTRAR) {
-        if (const auto opt_proTx = GetTxPayload<CProUpRegTx>(tx)) {
+        if (const auto opt_proTx = GetTxPayload<CProUpRegTx>(tx); opt_proTx && (lattice || opt_proTx->pqAuth.IsNull())) {
             entry.pushKV("proUpRegTx", opt_proTx->ToJson());
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
-        if (const auto opt_proTx = GetTxPayload<CProUpRevTx>(tx)) {
+        if (const auto opt_proTx = GetTxPayload<CProUpRevTx>(tx); opt_proTx && (lattice || opt_proTx->pqAuth.IsNull())) {
             entry.pushKV("proUpRevTx", opt_proTx->ToJson());
         }
     } else if (tx.nType == TRANSACTION_COINBASE) {
@@ -338,6 +343,10 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR) {
         if (const auto opt_proTx = GetTxPayload<CProUpSharedRegTx>(tx)) {
             entry.pushKV("proUpSharedRegTx", opt_proTx->ToJson());
+        }
+    } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+        if (const auto opt_proTx = lattice ? GetTxPayload<CProUpPqTx>(tx) : std::nullopt) {
+            entry.pushKV("proUpPqTx", opt_proTx->ToJson());
         }
     }
 

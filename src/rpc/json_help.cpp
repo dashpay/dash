@@ -163,6 +163,54 @@ RPCResult CCbTx::GetJsonHelp(const std::string& key, bool optional)
 }
 
 // CDeterministicMN::ToJson() defined in rpc/evo.cpp
+//! `pq` in a masternode state or state diff: present once the masternode has a post-quantum key or a locked collateral
+static RPCResult PqStateHelp()
+{
+    return {RPCResult::Type::OBJ,
+            "pq",
+            /*optional=*/true,
+            "Lattice (ML-DSA) keys, the operator's key on BLS24-509 and the predefined withdrawal address of the masternode",
+            {
+                {RPCResult::Type::STR_HEX, "ownerKeyId", /*optional=*/true, "Identifier of the ML-DSA-87 owner key"},
+                {RPCResult::Type::STR_HEX, "votingKeyId", /*optional=*/true, "Identifier of the ML-DSA-44 voting key"},
+                {RPCResult::Type::STR_HEX, "operatorKeyId", /*optional=*/true, "Identifier of the ML-DSA-65 operator key"},
+                {RPCResult::Type::NUM, "operatorKeyHeight", /*optional=*/true,
+                 "The height of the block that set the operator key"},
+                {RPCResult::Type::STR_HEX, "pubKeyOperatorBls24", /*optional=*/true,
+                 "The operator's key on BLS24-509 (registered only: nothing signs with it yet)"},
+                {RPCResult::Type::NUM, "classicalAuthHeight",
+                 "The height of the last block in which the owner key or an operator key of the masternode was "
+                 "set or removed without a lattice key of the masternode signing for it (-1: never)"},
+                {RPCResult::Type::BOOL, "quorumExcluded", /*optional=*/true,
+                 "Present and true from the selection height on while the masternode lacks a lattice key: it is "
+                 "selected for no new quorum"},
+                {RPCResult::Type::BOOL, "withdrawalAddressSet",
+                 "Whether the masternode has a predefined withdrawal address: the one address a spend of the "
+                 "collateral must pay"},
+                {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true,
+                 "The script a spend of the collateral must pay"},
+                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it has one"},
+                {RPCResult::Type::NUM, "withdrawalAddressSetHeight", /*optional=*/true,
+                 "The height of the block that first gave the collateral its address (a replacement keeps it)"},
+                {RPCResult::Type::NUM, "withdrawalAddressEffectiveHeight", /*optional=*/true,
+                 "From this height every spend of the collateral must pay the address, and no InstantSend lock "
+                 "binds a spend of it"},
+            }};
+}
+
+static RPCResult PqKeyEntriesHelp(bool optional)
+{
+    return {RPCResult::Type::ARR, "pqKeys", optional, "Lattice keys the transaction registers",
+    {
+        {RPCResult::Type::OBJ, "", "",
+        {
+            {RPCResult::Type::STR, "role", "owner, voting, operator or operatorBls24"},
+            {RPCResult::Type::STR_HEX, "keyId", /*optional=*/true, "Identifier of the key"},
+            {RPCResult::Type::STR_HEX, "publicKey", /*optional=*/true, "The key"},
+        }},
+    }};
+}
+
 RPCResult CDeterministicMN::GetJsonHelp(const std::string& key, bool optional)
 {
     return {RPCResult::Type::OBJ, key, optional, key.empty() ? "" : "The masternode's details",
@@ -203,6 +251,7 @@ RPCResult CDeterministicMNState::GetJsonHelp(const std::string& key, bool option
         GetRpcResult("earlyPenalty", /*optional=*/true),
         GetRpcResult("pubKeyOperator"),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        PqStateHelp(),
     }};
 }
 
@@ -234,6 +283,7 @@ RPCResult CDeterministicMNStateDiff::GetJsonHelp(const std::string& key, bool op
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("addresses", /*optional=*/true),
+        PqStateHelp(),
     }};
 }
 
@@ -260,7 +310,30 @@ RPCResult CProRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("inputsHash"),
+        PqKeyEntriesHelp(/*optional=*/true),
+        {RPCResult::Type::STR_HEX, "pqMoveAuthKeyId", /*optional=*/true, "Identifier of the lattice owner key of the masternode whose collateral this registration takes over"},
     }};
+}
+
+RPCResult CProUpPqTx::GetJsonHelp(const std::string& key, bool optional)
+{
+    return {RPCResult::Type::OBJ,
+            key,
+            optional,
+            key.empty() ? "" : "The masternode lattice key and predefined withdrawal address special transaction",
+            {
+                GetRpcResult("version"),
+                GetRpcResult("proTxHash"),
+                {RPCResult::Type::NUM, "auth",
+                 "Who authorises: 1 the ECDSA owner key, 2 the lattice owner key, 3 the operator"},
+                PqKeyEntriesHelp(/*optional=*/false),
+                {RPCResult::Type::NUM, "withdrawalOp",
+                 "What becomes of the predefined withdrawal address: 0 nothing, 1 it is set or replaced"},
+                {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true,
+                 "The script a spend of the collateral must pay"},
+                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it has one"},
+                GetRpcResult("inputsHash"),
+            }};
 }
 
 RPCResult CProUpRegTx::GetJsonHelp(const std::string& key, bool optional)

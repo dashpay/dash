@@ -118,6 +118,18 @@ void ExtractSpecialTxFilterElements(const CTransaction& tx, const std::function<
         }
         break;
     }
+    case TRANSACTION_PROVIDER_UPDATE_PQ: {
+        if (const auto opt_proTx = GetTxPayload<CProUpPqTx>(tx)) {
+            // Add ProTx hash
+            AddHashElement(opt_proTx->proTxHash, addElement);
+
+            // Add the destination a collateral is locked to
+            if (!opt_proTx->scriptLock.empty()) {
+                AddScriptElement(opt_proTx->scriptLock, addElement);
+            }
+        }
+        break;
+    }
     case TRANSACTION_PROVIDER_DISSOLVE: {
         // The refund payments are literal transaction outputs, already in the base filter
         if (const auto opt_proTx = GetTxPayload<CProDisTx>(tx)) {

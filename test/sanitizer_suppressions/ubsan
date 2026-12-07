@@ -42,6 +42,7 @@ shift-base:*/include/c++/
 shift-base:blst/
 shift-base:leveldb/
 shift-base:minisketch/
+shift-base:pqattest/mldsa-native/
 # RELIC (src/bls24/relic) shifts bits out of the top of unsigned words: digits of a number (dig_t) and
 # the 32-bit halves of SHA-384's rotations. That is defined, and -fsanitize=integer reports it
 # under the name of the undefined shift of a signed value, so only the functions that do it are

@@ -10,6 +10,8 @@
 #include <spork.h>
 #include <stats/client.h>
 
+#include <algorithm>
+
 using node::fImporting;
 using node::fReindex;
 
@@ -453,7 +455,8 @@ bool CInstantSendManager::IsWaitingForTx(const uint256& txHash) const
     return false;
 }
 
-instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(const CTransaction& tx) const
+instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(
+    const CTransaction& tx, const std::function<bool(const COutPoint&)>& exempt) const
 {
     if (!IsInstantSendEnabled()) {
         return nullptr;
@@ -465,7 +468,7 @@ instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(const CT
             continue;
         }
 
-        if (otherIsLock->txid != tx.GetHash()) {
+        if (otherIsLock->txid != tx.GetHash() && !(exempt && std::ranges::any_of(otherIsLock->inputs, exempt))) {
             return otherIsLock;
         }
     }
@@ -473,18 +476,19 @@ instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(const CT
 }
 
 std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> CInstantSendManager::ConflictingISLockIfAny(
-    const CTransaction& tx) const
+    const CTransaction& tx, const std::function<bool(const COutPoint&)>& exempt) const
 {
-    const auto islock = GetConflictingLock(tx);
+    const auto islock = GetConflictingLock(tx, exempt);
     if (!islock) return std::nullopt;
     return std::make_pair(::SerializeHash(*islock), islock->txid);
 }
 
-void CInstantSendManager::RemoveConflictingISLocksByTx(const CTransaction& tx)
+void CInstantSendManager::RemoveConflictingISLocksByTx(const CTransaction& tx,
+                                                       const std::function<bool(const COutPoint&)>& only_with)
 {
     for (const auto& outpoint : instantsend::GetLockInputs(tx)) {
         const auto islock = db.GetInstantSendLockByInput(outpoint);
-        if (islock && islock->txid != tx.GetHash()) {
+        if (islock && islock->txid != tx.GetHash() && (!only_with || std::ranges::any_of(islock->inputs, only_with))) {
             RemoveConflictingLock(::SerializeHash(*islock), *islock);
         }
     }

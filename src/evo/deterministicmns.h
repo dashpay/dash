@@ -149,6 +149,14 @@ inline void SerReadWrite(Stream& s, immer::map<K, T, Hash, Equal>& obj, ActionUn
 //! encoding: the same key under legacy and under basic occupies two slots.
 using OperatorKeySlot = BLSEncoded<const CBLSLazyPublicKey>;
 
+//! The identifier of an operator lattice key (DEPLOYMENT_PQAI) as a unique property of the
+//! list: one such key is one masternode's. A type of its own, so that its slot is the hash of
+//! a tagged value and never the slot of another 32-byte property.
+struct PqOperatorKeySlot {
+    uint256 key_id;
+    friend bool operator==(const PqOperatorKeySlot&, const PqOperatorKeySlot&) = default;
+};
+
 class CDeterministicMNList
 {
 private:
@@ -637,6 +645,10 @@ private:
         // serialized under that scheme.
         return slot.GetHash();
     }
+    [[nodiscard]] static uint256 GetUniquePropertyHash(const PqOperatorKeySlot& slot)
+    {
+        return (HashWriter{} << std::string{"pqmn operator key"} << slot.key_id).GetHash();
+    }
     template <typename T>
     [[nodiscard]] static bool IsNullUniqueProperty(const T& value)
     {
@@ -866,6 +878,11 @@ private:
     const CBlockIndex* tipIndex GUARDED_BY(cs) {nullptr};
     const CBlockIndex* m_initial_snapshot_index GUARDED_BY(cs) {nullptr};
 
+    //! Keys read from or written to the table since the node started
+    static constexpr size_t MAX_CACHED_PQ_KEYS{16384};
+    Mutex m_pq_keys_mutex;
+    Uint256HashMap<std::shared_ptr<const std::vector<uint8_t>>> m_pq_keys GUARDED_BY(m_pq_keys_mutex);
+
 public:
     CDeterministicMNManager() = delete;
     CDeterministicMNManager(const CDeterministicMNManager&) = delete;
@@ -906,6 +923,18 @@ public:
         return GetListForBlockInternal(pindex);
     };
     CDeterministicMNList GetListAtChainTip() EXCLUSIVE_LOCKS_REQUIRED(!cs);
+
+    /** The table of lattice masternode keys (DEPLOYMENT_PQAI). The masternode list names each
+     *  key by its identifier; the key itself is in the transaction that registered it, and is
+     *  kept here for what verifies a signature that carries no key (votes, mnauth). An entry
+     *  is addressed by its content and is never removed. */
+    //! Store the keys a provider transaction registers. Inside the EvoDB transaction of its block.
+    void StorePqKeys(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!m_pq_keys_mutex);
+    //! The key with this identifier, or nullptr if the node does not have it
+    [[nodiscard]] std::shared_ptr<const std::vector<uint8_t>> GetPqKey(const uint256& key_id)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_pq_keys_mutex);
+    //! A key that a snapshot of the Evo state carries for its masternode list
+    bool SeedPqKey(pqmn::Role role, const std::vector<uint8_t>& pubkey);
 
     void SetListForBlockForTesting(const CDeterministicMNList& list) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
@@ -965,4 +994,18 @@ private:
     void WriteRepairedDiffs(const std::vector<std::pair<uint256, CDeterministicMNListDiff>>& recalculated_diffs)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 };
+class TxValidationState;
+
+/** Consensus rule (DEPLOYMENT_PQAI): a transaction that spends the collateral of a masternode
+ *  whose entry in `prev_list` (the list of the block before the transaction's) has an address
+ *  in force at the transaction's height (lockSetHeight + the lock delay) pays at least the
+ *  collateral's value to that script. Applies to every transaction; callers gate on the
+ *  deployment. */
+bool CheckCollateralLockSpends(const CTransaction& tx, const CDeterministicMNList& prev_list, TxValidationState& state);
+/** Whether an input of `tx` is a collateral whose address binds a block after `mn_list`. */
+bool SpendsLockedCollateral(const CTransaction& tx, const CDeterministicMNList& mn_list);
+/** Which outpoints are collaterals whose address binds a block after `mn_list`: an InstantSend
+ *  lock decides nothing about them there. */
+[[nodiscard]] std::function<bool(const COutPoint&)> LockedCollateralFilterFor(const CDeterministicMNList& mn_list);
+
 #endif // BITCOIN_EVO_DETERMINISTICMNS_H

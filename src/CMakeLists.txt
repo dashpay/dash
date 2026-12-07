@@ -39,6 +39,7 @@ if (ENABLE_IPC AND NOT WITH_EXTERNAL_LIBMULTIPROCESS)
   add_libmultiprocess(ipc/libmultiprocess)
 endif()
 add_subdirectory(util)
+add_subdirectory(pqmn)
 if(ENABLE_IPC)
   add_subdirectory(ipc)
 endif()
@@ -239,6 +240,8 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   outputtype.cpp
   policy/feerate.cpp
   policy/policy.cpp
+  pqmn/bls24_seam.cpp
+  pqmn/keys.cpp
   protocol.cpp
   psbt.cpp
   rpc/external_signer.cpp
@@ -261,6 +264,7 @@ target_link_libraries(bitcoin_common
     bitcoin_util
     univalue
     bls24
+    dash_pqmn
     blst
     secp256k1
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
@@ -477,6 +481,7 @@ target_link_libraries(bitcoin_node
     core_interface
     bitcoin_common
     bitcoin_util
+    dash_pqmn
     $<TARGET_NAME_IF_EXISTS:bitcoin_zmq>
     bls24
     blst

@@ -225,9 +225,16 @@ public:
     }
     void SetMasternodeOutpoint(const COutPoint& outpoint);
     void SetSignature(Span<const uint8_t> sig);
+    size_t GetSignatureSize() const { return m_obj.vchSig.size(); }
 
     // Signature related functions
     bool CheckSignature(const CBLSPublicKey& pubKey) const;
+    /** For a masternode whose entry names a lattice operator key: the signature of its BLS
+     *  key followed by the one of that key */
+    bool CheckLatticeSignature(const CDeterministicMN& dmn, CDeterministicMNManager& pq_keys) const;
+    /** Whether this is a trigger of a masternode whose lattice operator key this node does not
+     *  have: it cannot be judged here, and whoever sent it did nothing wrong */
+    bool LacksLatticeKey(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager& pq_keys) const;
     uint256 GetSignatureHash() const;
 
     // CORE OBJECT FUNCTIONS
@@ -308,8 +315,12 @@ public:
     template<typename Stream>
     void Unserialize(Stream& s) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
-        s >> m_obj;
         const GovernanceSerParams& params = s.template GetParams<GovernanceSerParams>();
+        if (params.fmt == GovernanceSerParams::Format::Disk || params.lattice) {
+            m_obj.UnserializeWithLatticeSignature(s);
+        } else {
+            s >> m_obj;
+        }
         if (params.fmt == GovernanceSerParams::Format::Disk) {
             // Only include these for the disk file format
             LOCK(cs);
@@ -334,14 +345,15 @@ public:
     void GetData(UniValue& objResult) const;
 
     bool ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateChecksEnabled, const CDeterministicMNList& tip_mn_list,
-                     const CGovernanceVote& vote, CGovernanceException& exception) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+                     const CGovernanceVote& vote, CGovernanceException& exception,
+                     CDeterministicMNManager* pq_keys = nullptr) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     // Revalidate all votes from this MN and delete them if validation fails.
     // This is the case for DIP3 MNs that changed voting or operator keys and
     // also for MNs that were removed from the list completely.
     // Returns deleted vote hashes.
-    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint,
+                                         CDeterministicMNManager* pq_keys = nullptr) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 private:
     int CountMatchingVotes(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn,

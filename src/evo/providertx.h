@@ -16,6 +16,7 @@
 #include <consensus/validation.h>
 #include <key_io.h>
 #include <netaddress.h>
+#include <pqmn/keys.h>
 #include <pubkey.h>
 
 #include <gsl/pointers.h>
@@ -171,6 +172,32 @@ public:
     CAmount nEarlyPenalty{0};
     uint256 inputsHash; // replay protection
     std::vector<unsigned char> vchSig;
+    //! Lattice keys the masternode is registered with (DEPLOYMENT_PQAI). Part of the signed
+    //! payload; absent from the encoding when empty.
+    std::vector<pqmn::CKeyEntry> pqKeys;
+    //! Signature of the lattice owner key of the masternode whose collateral this registration
+    //! spends: the move of a collateral into a new registration. Not part of the signed payload.
+    pqmn::CAuth pqMoveAuth;
+
+    //! What follows the fields a registration always had, outside of signature hashing
+    struct PqSection {
+        std::vector<pqmn::CKeyEntry> keys;
+        pqmn::CAuth moveAuth;
+        [[nodiscard]] bool IsNull() const { return keys.empty() && moveAuth.IsNull(); }
+        SERIALIZE_METHODS(PqSection, obj)
+        {
+            uint8_t count{0};
+            SER_WRITE(obj, count = static_cast<uint8_t>(obj.keys.size()));
+            READWRITE(count);
+            if (count > 4) throw std::ios_base::failure("too many keys");
+            SER_READ(obj, obj.keys.resize(count));
+            for (auto& key : obj.keys) {
+                READWRITE(key);
+            }
+            READWRITE(obj.moveAuth);
+        }
+    };
+    [[nodiscard]] bool HasPqSection() const { return !pqKeys.empty() || !pqMoveAuth.IsNull(); }
 
     SERIALIZE_METHODS(CProRegTx, obj)
     {
@@ -230,6 +257,21 @@ public:
         }
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(obj.vchSig);
+            // The lattice keys and the move authorisation follow the fields a registration
+            // always had, and only when there are any: a registration without them has the
+            // bytes it always had.
+            PqSection pq;
+            SER_WRITE(obj, pq.keys = obj.pqKeys);
+            SER_WRITE(obj, pq.moveAuth = obj.pqMoveAuth);
+            pqmn::SerTrailingSection(s, pq, ser_action, [](const PqSection& v) { return v.IsNull(); });
+            SER_READ(obj, obj.pqKeys = std::move(pq.keys));
+            SER_READ(obj, obj.pqMoveAuth = std::move(pq.moveAuth));
+        } else if (!obj.pqKeys.empty()) {
+            // The keys are signed for; the move authorisation is itself a signature
+            s << static_cast<uint8_t>(obj.pqKeys.size());
+            for (const auto& key : obj.pqKeys) {
+                s << key;
+            }
         }
     }
 
@@ -272,6 +314,9 @@ public:
     CScript scriptOperatorPayout;
     uint256 inputsHash; // replay protection
     CBLSSignature sig;
+    //! Signature of the operator's lattice key, required next to `sig` once the masternode
+    //! has one (DEPLOYMENT_PQAI); absent from the encoding otherwise
+    pqmn::CAuth pqAuth;
 
     SERIALIZE_METHODS(CProUpServTx, obj)
     {
@@ -305,6 +350,7 @@ public:
         }
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            pqmn::SerTrailingSection(s, obj.pqAuth, ser_action, [](const pqmn::CAuth& v) { return v.IsNull(); });
         }
     }
 
@@ -339,6 +385,9 @@ public:
     MasternodePayoutShares payouts;
     uint256 inputsHash; // replay protection
     std::vector<unsigned char> vchSig;
+    //! Signature of the owner's lattice key, which replaces `vchSig` once the masternode has
+    //! one (DEPLOYMENT_PQAI); absent from the encoding otherwise
+    pqmn::CAuth pqAuth;
 
     SERIALIZE_METHODS(CProUpRegTx, obj)
     {
@@ -371,6 +420,7 @@ public:
             READWRITE(
                     obj.vchSig
             );
+            pqmn::SerTrailingSection(s, obj.pqAuth, ser_action, [](const pqmn::CAuth& v) { return v.IsNull(); });
         }
     }
 
@@ -405,6 +455,9 @@ public:
     uint16_t nReason{REASON_NOT_SPECIFIED};
     uint256 inputsHash; // replay protection
     CBLSSignature sig;
+    //! Signature of the operator's lattice key, required next to `sig` once the masternode
+    //! has one (DEPLOYMENT_PQAI); absent from the encoding otherwise
+    pqmn::CAuth pqAuth;
 
     SERIALIZE_METHODS(CProUpRevTx, obj)
     {
@@ -423,6 +476,7 @@ public:
         );
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            pqmn::SerTrailingSection(s, obj.pqAuth, ser_action, [](const pqmn::CAuth& v) { return v.IsNull(); });
         }
     }
 
@@ -562,6 +616,72 @@ public:
     /**
      * Note: this check validates only some trivial consensus rules
      * Use `Check*Tx` or GetValidatedPayload<T> helper for full validation
+     */
+    bool IsTriviallyValid(TxValidationState& state) const;
+};
+
+/** Sets or replaces a masternode's lattice keys and commits or removes the destination of its
+ *  collateral (DEPLOYMENT_PQAI). */
+class CProUpPqTx
+{
+public:
+    static constexpr auto SPECIALTX_TYPE = TRANSACTION_PROVIDER_UPDATE_PQ;
+    static constexpr uint16_t CURRENT_VERSION = 1;
+
+    //! Who authorises the transaction
+    enum Auth : uint8_t {
+        AUTH_ECDSA_OWNER = 1, //!< keyIDOwner; only to give the masternode its first lattice owner key
+        AUTH_PQ_OWNER = 2,    //!< the lattice owner key
+        AUTH_OPERATOR = 3,    //!< the BLS operator key, with the operator's lattice key once it has one
+    };
+
+    uint16_t nVersion{CURRENT_VERSION};
+    uint256 proTxHash;
+    uint8_t nAuth{0};
+    std::vector<pqmn::CKeyEntry> keys;
+    uint8_t lockOp{0};
+    CScript scriptLock; //!< only with lockOp == pqmn::LockOp::SET
+    //! With lockOp == pqmn::LockOp::SET, and only then: the message signature of the collateral's
+    //! key over a text that names scriptLock as an address (pqmn::WithdrawalConsentMessage)
+    std::vector<unsigned char> vchCollateralSig;
+    uint256 inputsHash; // replay protection
+    std::vector<unsigned char> vchSig; //!< compact ECDSA (AUTH_ECDSA_OWNER) or BLS (AUTH_OPERATOR)
+    pqmn::CAuth pqAuth;                //!< lattice signature (AUTH_PQ_OWNER, AUTH_OPERATOR with a lattice key)
+
+    SERIALIZE_METHODS(CProUpPqTx, obj)
+    {
+        READWRITE(obj.nVersion);
+        if (obj.nVersion != CURRENT_VERSION) {
+            // unknown version, bail out early
+            return;
+        }
+        READWRITE(obj.proTxHash, obj.nAuth);
+        uint8_t count{0};
+        SER_WRITE(obj, count = static_cast<uint8_t>(obj.keys.size()));
+        READWRITE(count);
+        if (count > 4) throw std::ios_base::failure("too many keys");
+        SER_READ(obj, obj.keys.resize(count));
+        for (auto& key : obj.keys) {
+            READWRITE(key);
+        }
+        READWRITE(obj.lockOp);
+        if (obj.lockOp == static_cast<uint8_t>(pqmn::LockOp::SET)) {
+            READWRITE(obj.scriptLock, obj.vchCollateralSig);
+        }
+        READWRITE(obj.inputsHash);
+        if (!std::is_same_v<Stream, SigHashWriter>) {
+            READWRITE(obj.vchSig, obj.pqAuth);
+        }
+    }
+
+    std::string ToString() const;
+
+    [[nodiscard]] static RPCResult GetJsonHelp(const std::string& key, bool optional);
+    [[nodiscard]] UniValue ToJson() const;
+
+    /**
+     * Note: this check validates only some trivial consensus rules
+     * Use `CheckProUpPqTx` or GetValidatedPayload<T> helper for full validation
      */
     bool IsTriviallyValid(TxValidationState& state) const;
 };

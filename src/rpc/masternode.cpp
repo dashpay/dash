@@ -173,11 +173,14 @@ static RPCHelpMan masternode_outputs()
 
 static RPCHelpMan masternode_status()
 {
-    return RPCHelpMan{"masternode status",
+    return RPCHelpMan{
+        "masternode status",
         "Print masternode status information\n",
         {},
         RPCResult{
-            RPCResult::Type::OBJ, "", "",
+            RPCResult::Type::OBJ,
+            "",
+            "",
             {
                 GetRpcResult("outpoint"),
                 {RPCResult::Type::STR, "service", "IP address and port of this masternode"},
@@ -186,42 +189,67 @@ static RPCHelpMan masternode_status()
                 GetRpcResult("collateralHash", /*optional=*/true),
                 GetRpcResult("collateralIndex", /*optional=*/true),
                 CDeterministicMNState::GetJsonHelp(/*key=*/"dmnState", /*optional=*/true),
+                {RPCResult::Type::OBJ,
+                 "pqOperatorKey",
+                 /*optional=*/true,
+                 "The operator's lattice key: present when the masternode's entry names one or the node was started "
+                 "with one",
+                 {
+                     {RPCResult::Type::STR_HEX, "registeredKeyId", /*optional=*/true, "The key the masternode's entry names"},
+                     {RPCResult::Type::NUM, "requiredFromHeight", /*optional=*/true,
+                      "The height from which peers ask for that key's signature"},
+                     {RPCResult::Type::STR_HEX, "configuredKeyId", /*optional=*/true,
+                      "The key the node was started with (-masternodepqkey)"},
+                     {RPCResult::Type::BOOL, "missing", "Whether the entry names a key the node does not hold"},
+                     {RPCResult::Type::STR, "status", "The same in words"},
+                 }},
                 {RPCResult::Type::STR, "state", "Masternode state (human-readable string)"},
                 {RPCResult::Type::STR, "status", "Masternode status (human-readable string, based on current state)"},
                 {RPCResult::Type::BOOL, "quorumParticipation", "Whether DKG participation and quorum signing are enabled"},
-            }
-        },
+            }},
         RPCExamples{""},
-        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
-{
-    const NodeContext& node = EnsureAnyNodeContext(request.context);
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
+            const NodeContext& node = EnsureAnyNodeContext(request.context);
 
-    if (!node.active_ctx) {
-        throw JSONRPCError(RPC_INTERNAL_ERROR, "This node does not run an active masternode.");
-    }
-    const auto& mn_activeman{*node.active_ctx->nodeman};
+            if (!node.active_ctx) {
+                throw JSONRPCError(RPC_INTERNAL_ERROR, "This node does not run an active masternode.");
+            }
+            const auto& mn_activeman{*node.active_ctx->nodeman};
 
-    UniValue mnObj(UniValue::VOBJ);
-    // keep compatibility with legacy status for now (TODO: get deprecated/removed later)
-    mnObj.pushKV("outpoint", mn_activeman.GetOutPoint().ToStringShort());
-    mnObj.pushKV("service", mn_activeman.GetService().ToStringAddrPort());
-    auto dmn = EnsureActiveEvo(node).dmnman->GetListAtChainTip().GetMN(mn_activeman.GetProTxHash());
-    if (dmn) {
-        mnObj.pushKV("proTxHash", dmn->proTxHash.ToString());
-        mnObj.pushKV("type", std::string(GetMnType(dmn->nType).description));
-        mnObj.pushKV("collateralHash", dmn->collateralOutpoint.hash.ToString());
-        mnObj.pushKV("collateralIndex", dmn->collateralOutpoint.n);
-        mnObj.pushKV("dmnState", dmn->pdmnState->ToJson(dmn->nType));
-    }
-    mnObj.pushKV("state", mn_activeman.GetStateString());
-    const bool quorum_participation = !EnsureChainman(node).IsSnapshotActiveAndUnvalidated();
-    mnObj.pushKV("status", quorum_participation ? mn_activeman.GetStatus() :
-        strprintf("%s; DKG participation and quorum signing disabled until snapshot background validation completes",
-                  mn_activeman.GetStatus()));
-    mnObj.pushKV("quorumParticipation", quorum_participation);
+            UniValue mnObj(UniValue::VOBJ);
+            // keep compatibility with legacy status for now (TODO: get deprecated/removed later)
+            mnObj.pushKV("outpoint", mn_activeman.GetOutPoint().ToStringShort());
+            mnObj.pushKV("service", mn_activeman.GetService().ToStringAddrPort());
+            auto dmn = EnsureActiveEvo(node).dmnman->GetListAtChainTip().GetMN(mn_activeman.GetProTxHash());
+            if (dmn) {
+                mnObj.pushKV("proTxHash", dmn->proTxHash.ToString());
+                mnObj.pushKV("type", std::string(GetMnType(dmn->nType).description));
+                mnObj.pushKV("collateralHash", dmn->collateralOutpoint.hash.ToString());
+                mnObj.pushKV("collateralIndex", dmn->collateralOutpoint.n);
+                mnObj.pushKV("dmnState", dmn->pdmnState->ToJson(dmn->nType));
+            }
+            if (const auto pq_status{mn_activeman.GetPqKeyStatus()};
+                !pq_status.registered.IsNull() || !pq_status.configured.IsNull()) {
+                UniValue pq(UniValue::VOBJ);
+                if (!pq_status.registered.IsNull()) {
+                    pq.pushKV("registeredKeyId", pq_status.registered.ToString());
+                    pq.pushKV("requiredFromHeight", pq_status.required_height);
+                }
+                if (!pq_status.configured.IsNull()) pq.pushKV("configuredKeyId", pq_status.configured.ToString());
+                pq.pushKV("missing", pq_status.Missing());
+                pq.pushKV("status", pq_status.ToString());
+                mnObj.pushKV("pqOperatorKey", pq);
+            }
+            mnObj.pushKV("state", mn_activeman.GetStateString());
+            const bool quorum_participation = !EnsureChainman(node).IsSnapshotActiveAndUnvalidated();
+            mnObj.pushKV("status", quorum_participation ? mn_activeman.GetStatus()
+                                                        : strprintf("%s; DKG participation and quorum signing disabled "
+                                                                    "until snapshot background validation completes",
+                                                                    mn_activeman.GetStatus()));
+            mnObj.pushKV("quorumParticipation", quorum_participation);
 
-    return mnObj;
-},
+            return mnObj;
+        },
     };
 }
 

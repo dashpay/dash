@@ -19,6 +19,7 @@
 #include <llmq/signing_shares.h>
 #include <logging.h>
 #include <masternode/sync.h>
+#include <pqmn/deployment.h>
 #include <spork.h>
 #include <util/check.h>
 #include <util/helpers.h>
@@ -200,6 +201,28 @@ bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, co
     if (tx.vin.empty()) {
         // can't lock TXs without inputs (e.g. quorum commitments)
         return false;
+    }
+    if (params.PqmnCanActivate()) {
+        // No lock for a spend of a masternode collateral that has a withdrawal address in the
+        // tip's list: a lock made before the address is set binds only until the address takes
+        // effect, and none is made from then on. (A spend that is mined has taken its masternode
+        // out of the list: a lock on it is one on a mined transaction.)
+        LOCK(::cs_main);
+        Chainstate& chainstate{m_chainman.ActiveChainstate()};
+        const CBlockIndex* const tip{chainstate.m_chain.Tip()};
+        if (tip != nullptr && IsPqmnActiveAfter(tip, m_chainman)) {
+            const auto list{chainstate.m_special_tx.DeterministicMNManager().GetListForBlock(tip)};
+            if (std::ranges::any_of(tx.vin, [&](const auto& in) {
+                    const auto dmn{list.GetMNByCollateral(in.prevout)};
+                    return dmn != nullptr && dmn->pdmnState->pq.IsLocked();
+                })) {
+                if (printDebug) {
+                    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends a masternode collateral that has a predefined "
+                             "withdrawal address\n", __func__, tx.GetHash().ToString());
+                }
+                return false;
+            }
+        }
     }
 
     return std::ranges::all_of(tx.vin, [&](const auto& in) {

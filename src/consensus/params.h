@@ -11,6 +11,7 @@
 #include <uint256.h>
 #include <llmq/params.h>
 
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <vector>
@@ -53,6 +54,34 @@ enum DeploymentPos : uint16_t {
     MAX_VERSION_BITS_DEPLOYMENTS
 };
 constexpr bool ValidDeployment(DeploymentPos dep) { return dep < MAX_VERSION_BITS_DEPLOYMENTS; }
+
+/** The post-quantum masternode rules, which DEPLOYMENT_PQAI activates. Chain parameters, not options. */
+struct PQMNParams {
+    //! Blocks from pqai's activation to the deadline, at which every masternode without its
+    //! lattice keys is banned. Mainnet and testnet: a placeholder (six weeks) until pqai's dates
+    //! are set, chosen then so that the deadline lands before pqai2's switch.
+    int deadlineDelayBlocks{24192};
+    //! Blocks after an operator lattice key is mined for which a masternode still authenticates
+    //! to its peers with its BLS key alone. Not a consensus rule.
+    int mnauthGraceBlocks{576};
+    //! Blocks after the block that first gave a collateral its withdrawal address from which
+    //! every spend of the collateral must pay it, and no InstantSend lock decides about it
+    int lockDelayBlocks{576};
+};
+
+/** The heights of the post-quantum masternode rules on a chain where pqai is active */
+struct PqmnSchedule {
+    int activation;
+    //! From here a registration carries the full set of lattice keys, and a masternode without
+    //! it is selected for no new quorum
+    int selection;
+    //! Here every masternode without its full set is banned
+    int deadline;
+
+    [[nodiscard]] bool KeysRequiredAt(int height) const { return height >= selection; }
+    [[nodiscard]] bool IsDeadline(int height) const { return height == deadline; }
+    [[nodiscard]] bool DeadlinePassedAt(int height) const { return height >= deadline; }
+};
 
 /**
  * Struct for each individual consensus rule change using BIP9.
@@ -222,6 +251,39 @@ struct Params {
     [[nodiscard]] uint64_t MaxBlockSizeCeiling() const
     {
         return AdaptiveBlockSizeCanActivate() ? adaptive_blocksize.CeilingBytes() : MAX_DIP0001_BLOCK_SIZE;
+    }
+
+    PQMNParams pqmn;
+    //! Whether DEPLOYMENT_PQAI can ever be active on this chain. Where it cannot, nothing of the
+    //! post-quantum masternode rules exists: type 19 is unknown and no payload is larger than it
+    //! ever was.
+    [[nodiscard]] bool PqmnCanActivate() const
+    {
+        return vDeployments[DEPLOYMENT_PQAI].nStartTime != BIP9Deployment::NEVER_ACTIVE;
+    }
+
+    //! The longest time, in blocks, from the block a quorum's members are selected at to the
+    //! last block at which that quorum, or for rotation a later one that still holds a quarter
+    //! selected then, may sign: over every quorum type of this chain, with two DKG intervals
+    //! added. The first is the DKG with its mining window and the offsets of selection and
+    //! signing. The second covers a DKG that fails and leaves the oldest quorum in use where
+    //! the longest-lived type has a long interval (mainnet, testnet); with the 24-block
+    //! intervals of regtest and devnets it is slack of some blocks only.
+    [[nodiscard]] int PqmnQuorumLifeBlocks() const
+    {
+        int life{0};
+        for (const LLMQParams& llmq : llmqs) {
+            const int cycles{(llmq.useRotation ? 4 : llmq.signingActiveQuorumCount) + 2};
+            life = std::max(life, llmq.dkgInterval * cycles);
+        }
+        return life;
+    }
+    //! The heights for an activation of pqai at `activation`. The selection height is one quorum
+    //! life before the deadline, so that at the ban the masternode is in no quorum that still signs.
+    [[nodiscard]] PqmnSchedule PqmnScheduleFrom(int activation) const
+    {
+        const int deadline{activation + pqmn.deadlineDelayBlocks};
+        return {activation, deadline - PqmnQuorumLifeBlocks(), deadline};
     }
 
     int DeploymentHeight(BuriedDeployment dep) const

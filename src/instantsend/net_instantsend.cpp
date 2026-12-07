@@ -11,6 +11,7 @@
 #include <cxxtimer.hpp>
 #include <evo/cbtx.h>
 #include <evo/snapshot_types.h>
+#include <evo/specialtxman.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
 #include <instantsend/signing.h>
@@ -24,6 +25,7 @@
 #include <util/thread.h>
 #include <validation.h>
 
+#include <algorithm>
 #include <chrono>
 #include <set>
 
@@ -575,9 +577,18 @@ void NetInstantSend::ClearConflicting(const Uint256HashMap<CTransactionRef>& to_
     }
 }
 
+std::function<bool(const COutPoint&)> NetInstantSend::LockedCollateralFilter() const
+{
+    LOCK(::cs_main);
+    const Chainstate& chainstate{m_chainman.ActiveChainstate()};
+    return chainstate.m_special_tx.LockedCollateralFilter(chainstate.m_chain.Tip());
+}
+
 void NetInstantSend::RemoveMempoolConflictsForLock(const uint256& hash, const instantsend::InstantSendLock& islock)
 {
     Uint256HashMap<CTransactionRef> toDelete;
+    // A lock with an input that is a collateral whose address binds the next block holds nothing back
+    if (const auto exempt{LockedCollateralFilter()}; exempt && std::ranges::any_of(islock.inputs, exempt)) return;
 
     {
         LOCK(m_mempool.cs);
@@ -691,9 +702,30 @@ void NetInstantSend::NotifyChainLock(const CBlockIndex* pindex, const std::share
 void NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock)
 {
     auto conflicts = m_is_manager.RetrieveISConflicts(islockHash, islock);
+    // A lock with an input that is a collateral whose withdrawal address binds a block decides
+    // nothing about that block. If the lowest conflict of the active chain is such a block, the
+    // lock is overridden there, as nodes that had it then removed it; otherwise its conflicts are
+    // judged as they always are.
+    bool overridden{false};
+    if (Params().GetConsensus().PqmnCanActivate()) {
+        LOCK(::cs_main);
+        Chainstate& chainstate{m_chainman.ActiveChainstate()};
+        const CBlockIndex* lowest{nullptr};
+        bool lowest_exempt{false};
+        std::erase_if(conflicts, [&](const auto& block) {
+            const auto exempt{chainstate.m_special_tx.LockedCollateralFilter(block.first->pprev)};
+            const bool is_exempt{exempt && std::ranges::any_of(islock.inputs, exempt)};
+            if (chainstate.m_chain.Contains(block.first) && (lowest == nullptr || block.first->nHeight < lowest->nHeight)) {
+                lowest = block.first;
+                lowest_exempt = is_exempt;
+            }
+            return is_exempt;
+        });
+        overridden = lowest_exempt;
+    }
 
     // Lets see if any of the conflicts was already mined into a ChainLocked block
-    bool hasChainLockedConflict = false;
+    bool hasChainLockedConflict = overridden;
     for (const auto& p : conflicts) {
         const auto* pindex = p.first;
         if (m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash())) {
