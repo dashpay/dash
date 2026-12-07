@@ -28,6 +28,22 @@ function(dash_configure_relic target)
   )
 endfunction()
 
+# Under sanitizers RELIC is built without the checks for unsigned wrap-around and for shifts of
+# the base: its word arithmetic does both on purpose, and the checks would call the sanitizer's
+# handler on every operation of the field. GCC has no unsigned checks. A source property, because
+# only that comes after core_interface's -fsanitize on the command line. Every other ASan and
+# UBSan check, signed overflow and shift-exponent included, stays on.
+if(SANITIZERS)
+  if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    set(BLS24_RELIC_NO_INTEGER_CHECKS -fno-sanitize=unsigned-integer-overflow,unsigned-shift-base,shift-base)
+  else()
+    set(BLS24_RELIC_NO_INTEGER_CHECKS -fno-sanitize=shift-base)
+  endif()
+endif()
+if(BLS24_RELIC_NO_INTEGER_CHECKS)
+  set_source_files_properties(${BLS24_RELIC_SOURCES} PROPERTIES COMPILE_OPTIONS "${BLS24_RELIC_NO_INTEGER_CHECKS}")
+endif()
+
 add_library(relic_bls24 STATIC EXCLUDE_FROM_ALL ${BLS24_RELIC_SOURCES})
 dash_configure_relic(relic_bls24)
 
@@ -54,8 +70,14 @@ if(BUILD_RELIC_TESTS)
   )
   dash_configure_relic(relic_bls24_tests_lib)
   target_compile_definitions(relic_bls24_tests_lib PUBLIC DASH_RELIC_TESTS)
+  if(BLS24_RELIC_NO_INTEGER_CHECKS)
+    set_source_files_properties(${BLS24_RELIC_TEST_SUPPORT_SOURCE} PROPERTIES COMPILE_OPTIONS "${BLS24_RELIC_NO_INTEGER_CHECKS}")
+  endif()
   foreach(_test IN LISTS BLS24_RELIC_TEST_NAMES)
     add_executable(relic_test_${_test} ${BLS24_SOURCE_DIR}/relic/test/test_${_test}.c)
+    if(BLS24_RELIC_NO_INTEGER_CHECKS)
+      set_source_files_properties(${BLS24_SOURCE_DIR}/relic/test/test_${_test}.c PROPERTIES COMPILE_OPTIONS "${BLS24_RELIC_NO_INTEGER_CHECKS}")
+    endif()
     target_link_libraries(relic_test_${_test} PRIVATE core_interface relic_bls24_tests_lib)
     target_compile_options(relic_test_${_test} PRIVATE -w)
     set_target_properties(relic_test_${_test} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
