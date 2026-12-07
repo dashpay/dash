@@ -52,6 +52,9 @@ struct CSporkDef
     std::string_view name;
 };
 
+// Default values used on test chains (testnet, devnet, regtest) when no signed
+// spork message has been received. Mainnet ignores these defaults and hardcodes
+// all spork values in CSporkManager::GetSporkValue().
 #define MAKE_SPORK_DEF(name, defaultValue) CSporkDef{name, defaultValue, #name}
 [[maybe_unused]] static constexpr std::array<CSporkDef, 5> sporkDefs = {
     MAKE_SPORK_DEF(SPORK_2_INSTANTSEND_ENABLED,            4070908800ULL), // OFF
@@ -63,8 +66,11 @@ struct CSporkDef
 #undef MAKE_SPORK_DEF
 
 /**
- * Sporks are network parameters used primarily to prevent forking and turn
- * on/off certain features. They are a soft consensus mechanism.
+ * Sporks are test-chain-only network parameters (`testnet`, `devnet`, `regtest`)
+ * used to toggle features during testing. On mainnet (`!Params().IsTestChain()`),
+ * sporks are not used: CSporkManager::GetSporkValue() returns hardcoded values
+ * (`SPORK_21_QUORUM_ALL_CONNECTED` = 1, all others = 0 / active), P2P `SPORK` and
+ * `GETSPORKS` messages are ignored, and `sporkupdate` is rejected.
  *
  * We use 2 main classes to manage the spork system.
  *
@@ -252,16 +258,17 @@ public:
     /**
      * IsSporkActive returns a bool for time-based sporks, and should be used
      * to determine whether the spork can be considered active or not.
-     * For value-based sporks such as SPORK_5_INSTANTSEND_MAX_VALUE, the spork
-     * value should not be considered a timestamp, but an integer value
-     * instead, and therefore this method doesn't make sense and should not be
-     * used.
+     * On mainnet this always returns true for all sporks (values are hardcoded).
+     * For non-timestamp integer sporks, inspect GetSporkValue() instead.
      */
     bool IsSporkActive(SporkId nSporkID) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     /**
-     * GetSporkValue returns the spork value given a Spork ID. If no active spork
-     * message has yet been received by the node, it returns the default value.
+     * GetSporkValue returns the spork value given a Spork ID.
+     * On mainnet, values are hardcoded (SPORK_21_QUORUM_ALL_CONNECTED = 1,
+     * all others = 0) and dynamic spork messages are ignored. On test chains,
+     * if no active spork message has yet been received by the node, it returns
+     * the default value from sporkDefs.
      */
     SporkValue GetSporkValue(SporkId nSporkID) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 

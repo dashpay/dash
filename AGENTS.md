@@ -64,7 +64,8 @@ not checks at all: return an error, `AbortNode()`, or `InitError()`.
 - `src/index/`, `src/interfaces/`, `src/node/`, `src/rpc/`, `src/wallet/` -
   subsystem code inherited mostly from Bitcoin Core.
 - `src/llmq/`, `src/masternode/`, `src/evo/`, `src/governance/`,
-  `src/coinjoin/`, `src/instantsend/`, `src/spork*` - Dash-specific systems.
+  `src/coinjoin/`, `src/instantsend/` - Dash-specific systems (`src/spork*` is
+  test-chain only; sporks are hardcoded on mainnet).
 - `src/test/`, `src/wallet/test/`, `src/qt/test/` - C++ unit tests.
 - `test/functional/` - Python functional tests for `dashd`.
 - `test/lint/` - static checks.
@@ -243,6 +244,12 @@ Be extra careful around:
   `doc/developer-notes.md`;
 - future DKG/quorum prediction, which must evaluate quorum availability at the
   relevant future work/cycle base instead of only the current tip;
+- sporks (`src/spork.*`): sporks are test-chain only (`testnet`, `devnet`,
+  `regtest`). On mainnet (`!Params().IsTestChain()`),
+  `CSporkManager::GetSporkValue()` hardcodes `SPORK_21_QUORUM_ALL_CONNECTED` to
+  `1` and all other sporks to `0` (active), while `SPORK`/`GETSPORKS` P2P
+  messages and `sporkupdate` are ignored/rejected. Do not treat dynamic spork
+  toggling or P2P spork messages as mainnet behavior or mainnet attack paths;
 - time, mocktime, scheduler, and interrupt/shutdown behavior.
 
 ## PR Hygiene
