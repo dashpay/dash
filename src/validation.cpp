@@ -2671,7 +2671,9 @@ bool Chainstate::IsBlockPayeeValid(const CBlock& block, const CBlockIndex* pinde
     const MnRewardEra era{GetMnRewardEraAfter(pindex->pprev, m_chainman)};
     if (!GetMasternodePayments(mn_list, pindex->pprev, payee, blockSubsidy, feeReward, era, consensus_params, voutMasternodePayments)) {
         LogPrintf("%s -- ERROR! Failed to get payees for block at height %s\n", __func__, nBlockHeight);
-        return true;
+        if (voutMasternodePayments.empty()) {
+            return true;
+        }
     }
 
     // With strict multiplicity (v24 active) each expected payment must be matched by a
