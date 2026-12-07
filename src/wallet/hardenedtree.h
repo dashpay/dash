@@ -38,7 +38,7 @@ public:
 
 private:
     Node() = default;
-    std::array<unsigned char, 64> m_bytes;
+    std::array<unsigned char, 64> m_bytes{};
 };
 
 //! HKDF-SHA256 (RFC 5869) with an empty salt: out.size() bytes of the expansion of ikm under info

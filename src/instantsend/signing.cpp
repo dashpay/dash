@@ -824,8 +824,6 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
                 return false;
             }
             own_vote_new[i] = std::ranges::none_of(own, [&](const auto& vote) { return vote.epoch == epoch; });
-        }
-        if (epochs) {
             const auto quorum{QuorumFor(id, *choice, llmqType)};
             if (quorum == nullptr) {
                 LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: no quorum may sign input %s now\n", __func__,

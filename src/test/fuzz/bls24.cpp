@@ -52,7 +52,8 @@ void CheckDecoding(Span<const uint8_t> buffer)
         assert(std::equal(buffer.begin(), buffer.end(), encoded.begin()));
         assert(point.IsInfinity() || bls24::InSubgroupByOrder(point));
         Point again;
-        assert(again.Decode(encoded) && again == point);
+        const bool decoded{again.Decode(encoded)};
+        assert(decoded && again == point);
         return;
     }
     assert(point.IsInfinity());
@@ -607,8 +608,10 @@ FUZZ_TARGET(bls24_revealed_shares, .init = initialize_bls24)
     // The factors are the node's own now, of 128 random bits: a wrong share passes once in 2^128 times
     assert(in_parts(revealed));
     assert(!in_parts(revealed_altered));
-    assert(RevealedSharesWorker().VerifyRevealedShares(member_ids, vvec, revealed) == distinct);
-    assert(!RevealedSharesWorker().VerifyRevealedShares(member_ids, vvec, revealed_altered));
+    const bool verified{RevealedSharesWorker().VerifyRevealedShares(member_ids, vvec, revealed)};
+    const bool verified_altered{RevealedSharesWorker().VerifyRevealedShares(member_ids, vvec, revealed_altered)};
+    assert(verified == distinct);
+    assert(!verified_altered);
 }
 
 FUZZ_TARGET(bls24_verify, .init = initialize_bls24)

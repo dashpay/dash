@@ -236,7 +236,7 @@ std::array<uint16_t, WOTS_TW_CHAIN_COUNT> WotsTwIndexes(const Node& message)
 
 Node WotsTwPubKeyGen(const Hasher& hs, const uint8_t* sk_seed, uint8_t layer, uint64_t tree, uint32_t keypair)
 {
-    uint8_t tips[WOTS_TW_CHAINS_SIZE];
+    uint8_t tips[WOTS_TW_CHAINS_SIZE]{};
     for (unsigned i = 0; i < WOTS_TW_CHAIN_COUNT; ++i) {
         Node sk = hs.Tweak(Adrs(layer, tree, SL_WOTS_TW_PRF, keypair, i), sk_seed, N);
         const Node tip = WotsTwChain(hs, sk, 0, WOTS_CHAIN_MAX, layer, tree, keypair, i);
@@ -261,7 +261,7 @@ Node WotsTwPubKeyFromSig(const Hasher& hs, const uint8_t* sig, const Node& messa
                          uint32_t keypair)
 {
     const auto indexes = WotsTwIndexes(message);
-    uint8_t tips[WOTS_TW_CHAINS_SIZE];
+    uint8_t tips[WOTS_TW_CHAINS_SIZE]{};
     for (unsigned i = 0; i < WOTS_TW_CHAIN_COUNT; ++i) {
         const Node tip = WotsTwChain(hs, ReadNode(sig + i * N), indexes[i], WOTS_CHAIN_MAX, layer, tree, keypair, i);
         std::memcpy(tips + i * N, tip.data(), N);
@@ -303,7 +303,7 @@ std::optional<std::array<uint16_t, WOTS_C_CHAIN_COUNT>> WotsCMapDigest(const Has
 Node WotsCPubKeyGen(const Hasher& hs, const uint8_t* sk_seed, uint8_t height, uint64_t index, bool balanced,
                     uint8_t depth)
 {
-    uint8_t tips[WOTS_C_CHAINS_SIZE];
+    uint8_t tips[WOTS_C_CHAINS_SIZE]{};
     for (unsigned i = 0; i < WOTS_C_CHAIN_COUNT; ++i) {
         Node sk = hs.Tweak(WotsCPrfAdrs(height, index, balanced, depth, i), sk_seed, N);
         const Node tip = WotsCChain(hs, sk, 0, WOTS_CHAIN_MAX, height, index, i);
@@ -337,7 +337,7 @@ std::optional<Node> WotsCPubKeyFromSig(const Hasher& hs, const uint8_t* sig, con
 {
     const auto indexes = WotsCMapDigest(hs, digest, height, index, ReadBE16(sig));
     if (!indexes) return std::nullopt;
-    uint8_t tips[WOTS_C_CHAINS_SIZE];
+    uint8_t tips[WOTS_C_CHAINS_SIZE]{};
     for (unsigned i = 0; i < WOTS_C_CHAIN_COUNT; ++i) {
         const Node tip = WotsCChain(hs, ReadNode(sig + 2 + i * N), (*indexes)[i], WOTS_CHAIN_MAX, height, index, i);
         std::memcpy(tips + i * N, tip.data(), N);
@@ -475,7 +475,7 @@ void ForsSign(const Hasher& hs, const uint8_t* digest, const uint8_t* sk_seed, u
 Node ForsPubKeyFromSig(const Hasher& hs, const uint8_t* sig, const uint8_t* digest, uint64_t tree, uint32_t keypair)
 {
     const auto index_set = Base2b<SPHX_FORS_COUNT>(digest, FORS_DIGEST_SIZE, SPHX_FORS_HEIGHT);
-    uint8_t roots[SPHX_FORS_COUNT * N];
+    uint8_t roots[SPHX_FORS_COUNT * N]{};
     for (unsigned i = 0; i < SPHX_FORS_COUNT; ++i) {
         const uint8_t* part{sig + i * N * (SPHX_FORS_HEIGHT + 1)};
         const uint32_t tree_index{(i << SPHX_FORS_HEIGHT) + index_set[i]};

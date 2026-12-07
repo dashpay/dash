@@ -164,7 +164,8 @@ void Recover(benchmark::Bench& bench, BLSCurve curve, size_t size, size_t thresh
         assert(ok);
     });
     CBLSSignature recovered;
-    assert(recovered.Recover(shares, ids) && recovered.VerifyInsecure(quorum.verification_vector[0], hash));
+    const bool recovered_ok{recovered.Recover(shares, ids) && recovered.VerifyInsecure(quorum.verification_vector[0], hash)};
+    assert(recovered_ok);
 }
 
 //! What one member does in the contribution phase of a DKG: a polynomial, its verification
@@ -205,8 +206,8 @@ void DkgVerifyJustification(benchmark::Bench& bench, BLSCurve curve, size_t size
         shares.push_back(quorum.Share(i));
     }
     std::vector<CBLSRevealedShares::Weight> weights(ids.size());
-    for (CBLSRevealedShares::Weight& weight : weights) {
-        GetRandBytes(weight);
+    for (size_t i = 0; i < weights.size(); ++i) {
+        GetRandBytes(weights[i]);
     }
     bench.minEpochIterations(1).run([&] {
         if (curve == BLSCurve::Bls24_509) {
@@ -251,8 +252,8 @@ void DkgVerifyJustification10InTwoParts(benchmark::Bench& bench, BLSCurve curve,
         shares.push_back(quorum.Share(i));
     }
     std::vector<CBLSRevealedShares::Weight> weights(ids.size());
-    for (CBLSRevealedShares::Weight& weight : weights) {
-        GetRandBytes(weight);
+    for (size_t i = 0; i < weights.size(); ++i) {
+        GetRandBytes(weights[i]);
     }
     bench.minEpochIterations(1).run([&] {
         const auto check{CBLSRevealedShares::Make(quorum.verification_vector, ids, shares, weights)};

@@ -125,11 +125,11 @@ constexpr uint32_t DIP9_PURPOSE{9};
 constexpr uint32_t PQ_PAYMENT_FEATURE{64};
 
 struct LeafDerivation {
-    uint32_t key_type;
+    uint32_t key_type{0};
     std::string_view tag;
     //! HKDF info of the expansion into the key-generation seed; empty: the 32 bytes are the key
     std::string_view expansion;
-    size_t seed_size;
+    size_t seed_size{0};
 };
 
 LeafDerivation LeafDerivationOf(uint8_t role)
@@ -316,7 +316,7 @@ void PQScriptPubKeyMan::RecordScheme()
     }
 }
 
-bool PQScriptPubKeyMan::BuildEntry(Entry& entry, PQAddressType type) const
+bool PQScriptPubKeyMan::BuildEntry(Entry& entry, PQAddressType type)
 {
     const PQKeyRecord& r{entry.record};
     std::vector<CScript> leaf_scripts;
@@ -367,7 +367,7 @@ void PQScriptPubKeyMan::IndexEntry(const KeyId& id, const Entry& entry)
     // whatever order the records are read: a copy further up takes nothing over, and a
     // payment to the address does not carry the wallet's next index up to it.
     const auto lowest_has{[&id](auto& map, const auto& key) {
-        const auto [it, is_new]{map.try_emplace(key, id)};
+        const auto [it, is_new] = map.try_emplace(key, id);
         if (!is_new && id < it->second) it->second = id;
     }};
     lowest_has(m_scripts, entry.script);

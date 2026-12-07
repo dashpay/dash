@@ -519,6 +519,7 @@ def reconnect_all(test):
     for n in test.nodes:
         test.wait_until(lambda n=n: n.getconnectioncount() == 0)
         n.setnetworkactive(True)
+
     # Masternodes connect to each other by themselves as well, and a second connection between
     # two of them is dropped once both authenticate: each pair is connected once, either way
     def connected(a, b):

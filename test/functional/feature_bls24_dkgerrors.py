@@ -28,7 +28,6 @@ from feature_bls24_quorums import (
     LLMQ_TEST_DIP0024_BLS24,
     LLMQ_TEST_PLATFORM_BLS24,
     PQAI_HEIGHT,
-    SWITCH_DELAY,
     V24_HEIGHT,
 )
 

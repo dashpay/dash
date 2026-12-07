@@ -162,7 +162,7 @@ RPCHelpMan pqgetwalletinfo()
 
     LOCK(pwallet->cs_wallet);
     UniValue result(UniValue::VOBJ);
-    PQScriptPubKeyMan* man{pwallet->GetPQScriptPubKeyMan()};
+    const PQScriptPubKeyMan* man{pwallet->GetPQScriptPubKeyMan()};
     // (a wallet that holds no mnemonic can have post-quantum addresses only if it has them already)
     result.pushKV("supported", man != nullptr && (man->RecordedSchemeNumber() || pwallet->HoldsMnemonicSeed()));
     if (!man) return result;

@@ -63,7 +63,7 @@ public:
         READWRITE(obj.proRegTxHash, obj.sig);
         bool has_bls24{obj.sigBls24.IsValid()};
         // The lattice signature of the operator may follow (CMNAuth::ProcessMessage reads it)
-        SER_READ(obj, has_bls24 = BLSTailIsBls24(s, pqmn::SigSerSizes(pqmn::Role::OPERATOR)));
+        if constexpr (decltype(ser_action)::ForRead()) has_bls24 = BLSTailIsBls24(s, pqmn::SigSerSizes(pqmn::Role::OPERATOR));
         if (has_bls24) {
             READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sigBls24), BLSScheme::Bls24));
         }

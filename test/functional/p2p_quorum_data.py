@@ -6,7 +6,6 @@
 import copy
 
 from test_framework.messages import (
-    CInv,
     CSigSharesInv,
     msg_getdata,
     msg_qdata,
