@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying file COPYING.
 #include <boost/test/unit_test.hpp>
 #include <algorithm>
+#include <arith_uint256.h>
 #include <chainlock/clsig.h>
 #include <chainparamsbase.h>
 #include <consensus/merkle.h>
@@ -677,5 +678,36 @@ BOOST_AUTO_TEST_CASE(positional_merkle_shape_and_mutation) {
     path.siblings.push_back(leaves[0]);
     BOOST_CHECK(!path.Verify(leaves[0], Hash(leaves[0], leaves[0])));
     BOOST_CHECK_THROW(llmq::ProofMerklePath::Build(leaves, 3), std::exception);
+
+    // A path covers a tree of up to MAX_PROOF_PATH_LEAVES leaves, and none of one more
+    leaves.resize(llmq::MAX_PROOF_PATH_LEAVES);
+    for (uint32_t i{0}; i < leaves.size(); ++i) leaves[i] = ArithToUint256(arith_uint256{i + 1});
+    root = ComputeMerkleRoot(leaves);
+    path = llmq::ProofMerklePath::Build(leaves, llmq::MAX_PROOF_PATH_LEAVES - 1);
+    BOOST_CHECK_EQUAL(path.siblings.size(), llmq::MAX_PROOF_PATH_SIBLINGS);
+    BOOST_CHECK(path.Verify(leaves.back(), root));
+    // One more leaf hangs beside that tree, below nodes that are each paired with themselves
+    const uint256 extra;
+    path = llmq::ProofMerklePath{llmq::MAX_PROOF_PATH_LEAVES, llmq::MAX_PROOF_PATH_LEAVES + 1, {}};
+    uint256 above{extra};
+    for (size_t i{0}; i < llmq::MAX_PROOF_PATH_SIBLINGS; ++i) {
+        path.siblings.push_back(above);
+        above = Hash(above, above);
+    }
+    path.siblings.push_back(root);
+    BOOST_CHECK(!path.Verify(extra, Hash(root, above)));
+    leaves.push_back(extra);
+    BOOST_CHECK_EXCEPTION(llmq::ProofMerklePath::Build(leaves, 0), std::runtime_error, HasReason{"merkle leaf count"});
+
+    // And a proof carries a path of up to MAX_PROOF_PATH_SIBLINGS siblings
+    auto proof = llmq::QuorumProofChain::Decode(ParseHex(TESTNET_PROOF));
+    proof.coinbase.path.siblings.resize(llmq::MAX_PROOF_PATH_SIBLINGS);
+    auto bytes = proof.Encode();
+    BOOST_CHECK_EQUAL(llmq::QuorumProofChain::Decode(bytes).coinbase.path.siblings.size(), llmq::MAX_PROOF_PATH_SIBLINGS);
+    ++bytes[bytes.size() - 32 * llmq::MAX_PROOF_PATH_SIBLINGS - 1];
+    bytes.resize(bytes.size() + 32);
+    BOOST_CHECK_EXCEPTION(llmq::QuorumProofChain::Decode(bytes), std::runtime_error, HasReason{"proof path length"});
+    proof.coinbase.path.siblings.emplace_back();
+    BOOST_CHECK_EXCEPTION(proof.Encode(), std::runtime_error, HasReason{"proof path limit"});
 }
 BOOST_AUTO_TEST_SUITE_END()
