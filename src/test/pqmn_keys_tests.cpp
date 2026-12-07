@@ -23,6 +23,7 @@
 #include <messagesigner.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
+#include <script/solver.h>
 #include <streams.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
@@ -479,6 +480,16 @@ BOOST_AUTO_TEST_CASE(the_consent_of_a_collateral_names_the_address_and_the_maste
                               message("main", "0b", "0c", 3, GetScriptForDestination(ScriptHash{uint160{std::vector<uint8_t>(20, 1)}}))}) {
         BOOST_CHECK(other != text);
     }
+    // A post-quantum address is named the same whatever the node takes post-quantum outputs for
+    const CScript pq_script{CScript{} << OP_2 << std::vector<uint8_t>(32, 0x11)};
+    const std::string pq_address{EncodeDestination(PQMerkleRoot{uint256{std::vector<uint8_t>(32, 0x11)}})};
+    const bool pq_known{ArePQOutputsKnown()};
+    for (const bool known : {false, true}) {
+        SetPQOutputsKnown(known);
+        const std::string pq_text{message("main", "0b", "0c", 3, pq_script)};
+        BOOST_CHECK_EQUAL(pq_text.substr(0, pq_address.size() + 1), pq_address + " ");
+    }
+    SetPQOutputsKnown(pq_known);
 }
 
 BOOST_AUTO_TEST_CASE(a_consent_signature_has_one_encoding)
@@ -768,6 +779,15 @@ BOOST_AUTO_TEST_CASE(withdrawal_scripts_key_sets_and_heights)
     BOOST_CHECK(!pqmn::IsLockDestination(CScript{} << OP_RETURN));
     BOOST_CHECK(!pqmn::IsLockDestination(CScript{} << OP_RETURN << std::vector<uint8_t>(20, 1)));
     BOOST_CHECK(!pqmn::IsLockDestination(CScript{} << OP_TRUE));
+    // A post-quantum output is one only on a chain that knows such outputs
+    const CScript pq_script{CScript{} << OP_2 << std::vector<uint8_t>(32, 0x11)};
+    const bool pq_known{ArePQOutputsKnown()};
+    SetPQOutputsKnown(false);
+    BOOST_CHECK(!pqmn::IsLockDestination(pq_script));
+    SetPQOutputsKnown(true);
+    BOOST_CHECK(pqmn::IsLockDestination(pq_script));
+    BOOST_CHECK(!pqmn::IsLockDestination(CScript{} << OP_2 << std::vector<uint8_t>(31, 0x11)));
+    SetPQOutputsKnown(pq_known);
 
     pqmn::CMnState pq;
     BOOST_CHECK(pq.IsNull() && !pq.HasFullSet(false) && !pq.HasFullSet(true) && !pq.HasPqOperatorKey());

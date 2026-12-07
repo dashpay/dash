@@ -2719,8 +2719,10 @@ bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pi
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-collateral");
         }
         // A collateral locked to its own script would be locked to the key the lock is there
-        // to take out of the picture
-        if (coin.out.scriptPubKey == ptx.scriptLock) {
+        // to take out of the picture; a post-quantum address waits for the block from which a
+        // masternode's entry may name post-quantum scripts
+        if (coin.out.scriptPubKey == ptx.scriptLock ||
+            (ptx.scriptLock.IsPayToMerkleRoot() && !rules.pq_mn_payouts)) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-withdrawal-address");
         }
         // Where a collateral may be paid is restricted with the consent of the key that

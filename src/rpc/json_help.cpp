@@ -198,7 +198,8 @@ static RPCResult PqStateHelp()
                  "collateral must pay"},
                 {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true,
                  "The script a spend of the collateral must pay"},
-                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it has one"},
+                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it is a key-hash or script-hash one"},
+                {RPCResult::Type::STR, "pqWithdrawalAddress", /*optional=*/true, "The same as a post-quantum Dash address, given instead of withdrawalAddress"},
                 {RPCResult::Type::NUM, "withdrawalAddressSetHeight", /*optional=*/true,
                  "The height of the block that first gave the collateral its address (a replacement keeps it)"},
                 {RPCResult::Type::NUM, "withdrawalAddressEffectiveHeight", /*optional=*/true,
@@ -346,7 +347,8 @@ RPCResult CProUpPqTx::GetJsonHelp(const std::string& key, bool optional)
                  "What becomes of the predefined withdrawal address: 0 nothing, 1 it is set or replaced"},
                 {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true,
                  "The script a spend of the collateral must pay"},
-                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it has one"},
+                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it is a key-hash or script-hash one"},
+                {RPCResult::Type::STR, "pqWithdrawalAddress", /*optional=*/true, "The same as a post-quantum Dash address, given instead of withdrawalAddress"},
                 GetRpcResult("inputsHash"),
             }};
 }

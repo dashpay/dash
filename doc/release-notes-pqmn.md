@@ -40,6 +40,13 @@ Once active:
   address (P2PKH); a shared masternode has no address. The consent publishes the collateral's
   public key: from then on the collateral is protected by the rule and not by the hash of its
   key.
+- A withdrawal address may also be a **post-quantum address**, from the block on which
+  masternode payout and collateral scripts may be post-quantum (`getpqinfo`
+  `masternode_payouts`): `pqai2` active and the masternode payout height reached, or the ECDSA
+  freeze locked in where the chain allows it. Under the freeze a withdrawal to a key-hash
+  address makes an output that is frozen when spent; one to a post-quantum address does not.
+  A move to such an address gives the new masternode a post-quantum collateral. The RPCs show
+  such an address as `pqWithdrawalAddress`, in place of `withdrawalAddress`.
 - One operator lattice key, or key on BLS24-509, is one masternode's: a transaction that would
   give a masternode a key that another masternode of the list has is invalid
   (`bad-protx-dup-key`). An operator of several masternodes makes a key for each, and a
@@ -204,7 +211,7 @@ fields and returns it. `protx register*` accepts `pqKeys`, `protx update_service
 Updated RPCs: `protx info`, `protx list` and `protx diff` show `state.pq` for a masternode
 with lattice data (`ownerKeyId`, `votingKeyId`, `operatorKeyId`, `operatorKeyHeight`,
 `pubKeyOperatorBls24`, `classicalAuthHeight`, `quorumExcluded`, `withdrawalAddressSet`,
-`withdrawalScript`, `withdrawalAddress`, `withdrawalAddressSetHeight`,
+`withdrawalScript`, `withdrawalAddress` or `pqWithdrawalAddress`, `withdrawalAddressSetHeight`,
 `withdrawalAddressEffectiveHeight`); `protx pq_status` shows the activation, selection and
 deadline heights once `pqai` is active; `getpeerinfo` has `verified_pq_operator_key` for a
 masternode peer that authenticated with its lattice key.

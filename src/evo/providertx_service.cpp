@@ -1364,7 +1364,7 @@ ProviderTxResult<interfaces::WithdrawalConsent> GetWithdrawalConsent(node::NodeC
     const CScript withdrawal_script{GetScriptForDestination(withdrawal_destination)};
     if (!pqmn::IsLockDestination(withdrawal_script) || withdrawal_script == coin_snapshot.collateral_coin->out.scriptPubKey) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
-                     "a withdrawal address is a key or script hash address other than the collateral's own");
+                     "a withdrawal address is a key hash, script hash or post-quantum address other than the collateral's own");
     }
     std::string message{pqmn::WithdrawalConsentMessage(Params().GetChainTypeString(), pro_tx_hash,
                                                        mn_snapshot.dmn->collateralOutpoint, withdrawal_script)};

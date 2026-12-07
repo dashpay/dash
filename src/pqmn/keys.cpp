@@ -313,7 +313,7 @@ UniValue CMnState::ToJson() const
     if (IsLocked()) {
         obj.pushKV("withdrawalScript", HexStr(scriptLock));
         if (CTxDestination dest; ExtractDestination(scriptLock, dest)) {
-            obj.pushKV("withdrawalAddress", EncodeDestination(dest));
+            obj.pushKV(IsLegacyAddressDestination(dest) ? "withdrawalAddress" : "pqWithdrawalAddress", EncodeDestination(dest));
         }
         obj.pushKV("withdrawalAddressSetHeight", lockSetHeight);
         obj.pushKV("withdrawalAddressEffectiveHeight", lockSetHeight + Params().GetConsensus().pqmn.lockDelayBlocks);
@@ -378,8 +378,12 @@ bool CanonicalizeConsentSignature(std::vector<uint8_t>& sig)
 std::string WithdrawalConsentMessage(const std::string& chain_name, const uint256& pro_tx_hash, const COutPoint& collateral,
                                      const CScript& withdrawal_script)
 {
+    // A post-quantum output is named from its bytes: the text a consensus check rebuilds does not
+    // depend on how this node's solver classifies the script
     CTxDestination dest;
-    const std::string address{ExtractDestination(withdrawal_script, dest) ? EncodeDestination(dest) : HexStr(withdrawal_script)};
+    const std::string address{withdrawal_script.IsPayToMerkleRoot()
+                                  ? EncodeDestination(PQMerkleRoot{uint256{MakeUCharSpan(withdrawal_script).subspan(2)}})
+                                  : ExtractDestination(withdrawal_script, dest) ? EncodeDestination(dest) : HexStr(withdrawal_script)};
     return strprintf("%s is the withdrawal address of Dash masternode %s (collateral %s:%u, chain %s)", address,
                      pro_tx_hash.ToString(), collateral.hash.ToString(), collateral.n, chain_name);
 }
@@ -390,6 +394,7 @@ bool IsLockDestination(const CScript& script)
     switch (Solver(script, solutions)) {
     case TxoutType::PUBKEYHASH:
     case TxoutType::SCRIPTHASH:
+    case TxoutType::PQ_MERKLEROOT:
         return true;
     default:
         return false;

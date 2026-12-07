@@ -369,9 +369,10 @@ public:
 [[nodiscard]] bool ShowsLatticePayloads();
 void SetShowsLatticePayloads(bool shows);
 
-/** Whether a script may be the destination a collateral is locked to: pay to public key hash
- *  or pay to script hash. Scripts that state their keys (pay to public key, bare multisig)
- *  are not: an address that is to outlast the collateral's key must not publish its own. */
+/** Whether a script may be the destination a collateral is locked to: pay to public key hash,
+ *  pay to script hash, or a post-quantum output on a chain that knows them (whether the chain
+ *  allows one yet is the caller's check). Scripts that state their keys (pay to public key, bare
+ *  multisig) are not: an address that is to outlast the collateral's key must not publish its own. */
 [[nodiscard]] bool IsLockDestination(const CScript& script);
 
 /** The text the key of a collateral signs, as a message, to consent to one withdrawal address

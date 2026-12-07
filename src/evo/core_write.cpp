@@ -424,7 +424,7 @@ UniValue CProUpPqTx::ToJson() const
     if (lockOp == static_cast<uint8_t>(pqmn::LockOp::SET)) {
         ret.pushKV("withdrawalScript", HexStr(scriptLock));
         if (CTxDestination dest; ExtractDestination(scriptLock, dest)) {
-            ret.pushKV("withdrawalAddress", EncodeDestination(dest));
+            ret.pushKV(IsLegacyAddressDestination(dest) ? "withdrawalAddress" : "pqWithdrawalAddress", EncodeDestination(dest));
         }
     }
     ret.pushKV("inputsHash", inputsHash.ToString());
