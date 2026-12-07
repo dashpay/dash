@@ -150,7 +150,7 @@ static RPCHelpMan verifytxoutproof()
 
             std::vector<uint256> vMatch;
             std::vector<unsigned int> vIndex;
-            if (merkleBlock.txn.ExtractMatches(vMatch, vIndex) != merkleBlock.header.hashMerkleRoot)
+            if (merkleBlock.txn.ExtractMatches(vMatch, vIndex, Params().GetConsensus().MaxBlockSizeCeiling()) != merkleBlock.header.hashMerkleRoot)
                 return res;
 
             ChainstateManager& chainman = EnsureAnyChainman(request.context);
