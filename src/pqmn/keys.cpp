@@ -313,7 +313,8 @@ UniValue CMnState::ToJson() const
     if (IsLocked()) {
         obj.pushKV("withdrawalScript", HexStr(scriptLock));
         if (CTxDestination dest; ExtractDestination(scriptLock, dest)) {
-            obj.pushKV(IsLegacyAddressDestination(dest) ? "withdrawalAddress" : "pqWithdrawalAddress", EncodeDestination(dest));
+            obj.pushKV("withdrawalAddress", EncodeDestination(dest));
+            if (!IsLegacyAddressDestination(dest)) obj.pushKV("pqWithdrawalAddress", EncodeDestination(dest));
         }
         obj.pushKV("withdrawalAddressSetHeight", lockSetHeight);
         obj.pushKV("withdrawalAddressEffectiveHeight", lockSetHeight + Params().GetConsensus().pqmn.lockDelayBlocks);
