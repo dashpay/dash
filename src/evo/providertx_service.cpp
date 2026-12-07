@@ -693,12 +693,22 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
         if (const auto* error{std::get_if<ProviderTxError>(&funded_result)}) return *error;
         tx = std::get<CMutableTransaction>(std::move(funded_result));
         CAmount value_in{0};
+        CTxOut old_collateral;
         {
             LOCK(::cs_main);
             const CCoinsViewCache& view{Assert(node.chainman)->ActiveChainstate().CoinsTip()};
             for (const auto& in : tx.vin) {
                 value_in += view.AccessCoin(in.prevout).out.nValue;
             }
+            old_collateral = view.AccessCoin(old_dmn.collateralOutpoint).out;
+        }
+        // The input that spends the old collateral, as the wallet would sign it; a key-hash input
+        // where the key is elsewhere. A post-quantum one is kilobytes, which only the wallet that
+        // holds its keys can tell.
+        const std::optional<int64_t> signed_input_size{wallet.getSignedInputSize(old_collateral)};
+        if (!signed_input_size && old_collateral.scriptPubKey.IsPayToMerkleRoot()) {
+            return Error(ProviderTxErrorCode::FUNDING_ERROR,
+                         "the wallet does not hold the keys of the post-quantum collateral, so the size of its input is not known");
         }
         CAmount value_out{0};
         for (const auto& out : tx.vout) {
@@ -706,8 +716,8 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
         }
         const CAmount fee{value_in - value_out};
         const size_t size{::GetSerializeSize(tx)};
-        // an input with its signature, and the output (a post-quantum one is longer)
-        const size_t added_bytes{148 + ::GetSerializeSize(CTxOut{collateral_amount, collateral_script})};
+        const size_t added_bytes{static_cast<size_t>(signed_input_size.value_or(148)) +
+                                 ::GetSerializeSize(CTxOut{collateral_amount, collateral_script})};
         const CAmount extra_fee{fee > 0 && size > 0 ? fee * static_cast<CAmount>(added_bytes) / static_cast<CAmount>(size) + 1 : 0};
         const CScript change_script{GetScriptForDestination(fund_destination)};
         const auto change{std::find_if(tx.vout.begin(), tx.vout.end(), [&](const CTxOut& output) {

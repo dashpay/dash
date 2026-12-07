@@ -839,6 +839,12 @@ public:
         return result;
     }
     CAmount getRequiredFee(unsigned int tx_bytes) override { return GetRequiredFee(*m_wallet, tx_bytes); }
+    std::optional<int64_t> getSignedInputSize(const CTxOut& txout) override
+    {
+        LOCK(m_wallet->cs_wallet);
+        const int size{CalculateMaximumSignedInputSize(txout, m_wallet.get(), /*coin_control=*/nullptr)};
+        return size < 0 ? std::nullopt : std::optional<int64_t>{size};
+    }
     CAmount getMinimumFee(unsigned int tx_bytes,
         const CCoinControl& coin_control,
         int* returned_target,
