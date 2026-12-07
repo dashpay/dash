@@ -4420,8 +4420,8 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
             pindex->nStatus |= BLOCK_FAILED_VALID;
             m_blockman.m_dirty_blockindex.insert(pindex);
             setBlockIndexCandidates.erase(pindex);
-            m_chainman.m_failed_blocks.insert(pindex);
         }
+        if (to_mark_failed->nStatus & BLOCK_FAILED_VALID) m_chainman.m_failed_blocks.insert(to_mark_failed);
 
         // If any new blocks somehow arrived while we were disconnecting
         // (above), then the pre-calculation of what should go into
@@ -4591,6 +4591,7 @@ void Chainstate::SetBlockFailureFlags(CBlockIndex* invalid_block)
         if (invalid_block != &block_index && block_index.GetAncestor(invalid_block->nHeight) == invalid_block) {
             block_index.nStatus = (block_index.nStatus & ~BLOCK_FAILED_VALID) | BLOCK_FAILED_CHILD;
             m_blockman.m_dirty_blockindex.insert(&block_index);
+            m_chainman.m_failed_blocks.erase(&block_index);
         }
     }
 }

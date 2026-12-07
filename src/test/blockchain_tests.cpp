@@ -5,11 +5,13 @@
 #include <boost/test/unit_test.hpp>
 
 #include <chain.h>
+#include <consensus/validation.h>
 #include <node/blockstorage.h>
 #include <rpc/blockchain.h>
 #include <sync.h>
 #include <test/util/setup_common.h>
 #include <util/string.h>
+#include <validation.h>
 
 #include <cstdlib>
 
@@ -143,6 +145,10 @@ BOOST_FIXTURE_TEST_CASE(invalidate_block, TestChain100Setup)
     m_node.chainman->ActiveChainstate().InvalidateBlock(state, orig_tip);
     WITH_LOCK(::cs_main, assert(orig_tip->nStatus & BLOCK_FAILED_CHILD));
     WITH_LOCK(::cs_main, assert((orig_tip->nStatus & BLOCK_FAILED_VALID) == 0));
+
+    // Dash: only the invalidated block is a failed root for header acceptance
+    WITH_LOCK(::cs_main, assert(m_node.chainman->m_failed_blocks.count(tip_to_invalidate) == 1));
+    WITH_LOCK(::cs_main, assert(m_node.chainman->m_failed_blocks.count(orig_tip) == 0));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
