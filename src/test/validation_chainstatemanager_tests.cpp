@@ -1073,24 +1073,37 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_stalled_chainlock_enforcement_stops, E
     MakeUndoNeedPreBaseList(*stalling);
 
     // A sibling of the tip, received before the ChainLock, at the height the
-    // ChainLock locks another block.
+    // ChainLock locks another block, plus an unvalidated header above the
+    // disconnecting tip so the stall has to drop m_best_header off that branch.
     BOOST_REQUIRE(chainman.ProcessNewBlock(std::make_shared<const CBlock>(sibling), /*force_processing=*/true,
                                            /*new_block=*/nullptr));
+    const CBlockIndex* mined_tip{SnapshotTip()};
+    CBlockHeader above_tip{mined_tip->GetBlockHeader()};
+    above_tip.hashPrevBlock = mined_tip->GetBlockHash();
+    above_tip.nTime = mined_tip->GetBlockTime() + 1;
+    above_tip.nNonce = 0;
+    while (!CheckProofOfWork(above_tip.GetHash(), above_tip.nBits, Params().GetConsensus())) {
+        ++above_tip.nNonce;
+    }
     CBlockHeader locked_second{locked_first.GetBlockHeader()};
     locked_second.hashPrevBlock = locked_first.GetHash();
     while (!CheckProofOfWork(locked_second.GetHash(), locked_second.nBits, Params().GetConsensus())) {
         ++locked_second.nNonce;
     }
     BlockValidationState state;
+    BOOST_REQUIRE(chainman.ProcessNewBlockHeaders({above_tip}, state));
     BOOST_REQUIRE(chainman.ProcessNewBlockHeaders({locked_first.GetBlockHeader(), locked_second}, state));
     CBlockIndex* sibling_index;
     const CBlockIndex* locked_index;
+    const CBlockIndex* above_tip_index;
     {
         LOCK(::cs_main);
         sibling_index = chainman.m_blockman.LookupBlockIndex(sibling.GetHash());
         locked_index = chainman.m_blockman.LookupBlockIndex(locked_second.GetHash());
+        above_tip_index = chainman.m_blockman.LookupBlockIndex(above_tip.GetHash());
+        BOOST_REQUIRE_EQUAL(chainman.m_best_header, above_tip_index);
     }
-    BOOST_REQUIRE(sibling_index && locked_index);
+    BOOST_REQUIRE(sibling_index && locked_index && above_tip_index);
     BOOST_REQUIRE_EQUAL(locked_index->nHeight, sibling_index->nHeight);
 
     constexpr const char* spork_key{"cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"};
@@ -1108,6 +1121,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_stalled_chainlock_enforcement_stops, E
         LOCK(::cs_main);
         BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), stalling);
         BOOST_CHECK_EQUAL(sibling_index->nStatus & BLOCK_FAILED_MASK, 0U);
+        BOOST_CHECK_EQUAL(chainman.m_best_header->nHeight, locked_index->nHeight);
     }
 
     // The next attempt to advance the chain finds the sibling invalid.
@@ -1117,11 +1131,148 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_stalled_chainlock_enforcement_stops, E
         LOCK(::cs_main);
         BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), stalling);
         BOOST_CHECK(sibling_index->nStatus & BLOCK_FAILED_VALID);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, locked_index);
     }
     chainman.CheckBlockIndex();
 
     m_node.chainlocks->ResetChainlock();
     BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_19_CHAINLOCKS_ENABLED, 4070908800).has_value());
+}
+
+//! Enforcing a ChainLock recalculates m_best_header whether the best header was
+//! stepped back with the disconnected tip, sat on unvalidated headers above the
+//! conflicting chain, or sat on a non-active conflicting header branch, while
+//! preserving a higher-work non-conflicting best header.
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_enforce_block_updates_best_header, TestChain100Setup)
+{
+    ChainstateManager& chainman{*Assert(m_node.chainman)};
+    Chainstate& active{chainman.ActiveChainstate()};
+    const CScript coinbase_script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
+    const CBlock block_template{CreateBlock({}, coinbase_script, active)};
+
+    const auto add_block = [&](const CBlockIndex& parent, uint32_t time_offset) {
+        CBlock block{block_template};
+        block.hashPrevBlock = parent.GetBlockHash();
+        block.nTime = std::max<uint32_t>(parent.GetBlockTime(), static_cast<uint32_t>(parent.GetMedianTimePast())) + time_offset;
+        CMutableTransaction coinbase{*block.vtx[0]};
+        coinbase.vin[0].scriptSig = CScript{} << (parent.nHeight + 1) << CScriptNum{static_cast<int64_t>(time_offset)};
+        block.vtx[0] = MakeTransactionRef(std::move(coinbase));
+        block.hashMerkleRoot = BlockMerkleRoot(block);
+        block.nNonce = 0;
+        while (!CheckProofOfWork(block.GetHash(), block.nBits, Params().GetConsensus())) {
+            ++block.nNonce;
+        }
+        BOOST_REQUIRE(chainman.ProcessNewBlock(std::make_shared<const CBlock>(block), /*force_processing=*/true,
+                                               /*new_block=*/nullptr));
+        const CBlockIndex* idx{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(block.GetHash()))};
+        BOOST_REQUIRE(idx);
+        return idx;
+    };
+
+    const auto add_header = [&](const CBlockIndex& parent, uint32_t time_offset) {
+        CBlockHeader header{parent.GetBlockHeader()};
+        header.hashPrevBlock = parent.GetBlockHash();
+        header.nTime = std::max<uint32_t>(parent.GetBlockTime(), static_cast<uint32_t>(parent.GetMedianTimePast())) + time_offset;
+        header.nNonce = 0;
+        while (!CheckProofOfWork(header.GetHash(), header.nBits, Params().GetConsensus())) {
+            ++header.nNonce;
+        }
+        BlockValidationState hdr_state;
+        BOOST_REQUIRE(chainman.ProcessNewBlockHeaders({header}, hdr_state));
+        const CBlockIndex* idx{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(header.GetHash()))};
+        BOOST_REQUIRE(idx);
+        return idx;
+    };
+
+    // Case 1: m_best_header is the active tip of the losing fork and is stepped
+    // back to the fork point during disconnection.
+    const CBlockIndex* fork1{WITH_LOCK(::cs_main, return active.m_chain.Tip())};
+    const CBlockIndex* b1{add_block(*fork1, 1)};
+    const CBlockIndex* b2{add_block(*b1, 1)};
+    const CBlockIndex* a1{add_block(*fork1, 2)};
+    const CBlockIndex* a2{add_block(*a1, 1)};
+    const CBlockIndex* a3{add_block(*a2, 1)};
+    {
+        LOCK(::cs_main);
+        BOOST_REQUIRE_EQUAL(active.m_chain.Tip(), a3);
+        BOOST_REQUIRE_EQUAL(chainman.m_best_header, a3);
+    }
+
+    BlockValidationState state;
+    active.EnforceBlock(state, b2);
+    BOOST_REQUIRE(active.ActivateBestChain(state));
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(active.m_chain.Tip(), b2);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, b2);
+    }
+
+    // Case 2: unvalidated headers sit above the losing active fork, so
+    // disconnecting the active blocks does not step m_best_header back.
+    const CBlockIndex* c1{add_block(*b2, 1)};
+    const CBlockIndex* c2{add_block(*c1, 1)};
+    const CBlockIndex* c3{add_header(*c2, 1)};
+    const CBlockIndex* c4{add_header(*c3, 1)};
+    const CBlockIndex* d1{add_block(*b2, 2)};
+    {
+        LOCK(::cs_main);
+        BOOST_REQUIRE_EQUAL(active.m_chain.Tip(), c2);
+        BOOST_REQUIRE_EQUAL(chainman.m_best_header, c4);
+    }
+
+    state = BlockValidationState();
+    active.EnforceBlock(state, d1);
+    BOOST_REQUIRE(active.ActivateBestChain(state));
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(active.m_chain.Tip(), d1);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, d1);
+    }
+
+    // Case 3: conflicting branch was never in the active chain (headers-only
+    // fork with more work than both the active chain and the enforced block).
+    const CBlockIndex* g1{add_block(*d1, 1)};
+    const CBlockIndex* g2{add_block(*g1, 1)};
+    const CBlockIndex* f1{add_block(*d1, 2)};
+    const CBlockIndex* e1{add_header(*d1, 3)};
+    const CBlockIndex* e2{add_header(*e1, 1)};
+    const CBlockIndex* e3{add_header(*e2, 1)};
+    {
+        LOCK(::cs_main);
+        BOOST_REQUIRE_EQUAL(active.m_chain.Tip(), g2);
+        BOOST_REQUIRE(f1->IsValid(BLOCK_VALID_TRANSACTIONS));
+        BOOST_REQUIRE_EQUAL(chainman.m_best_header, e3);
+    }
+
+    state = BlockValidationState();
+    active.EnforceBlock(state, f1);
+    BOOST_REQUIRE(active.ActivateBestChain(state));
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(active.m_chain.Tip(), f1);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, f1);
+    }
+
+    // Case 4 (negative): marking an unrelated lower-work sibling conflicting
+    // leaves a higher-work non-conflicting m_best_header intact.
+    const CBlockIndex* f2{add_header(*f1, 1)};
+    const CBlockIndex* f3{add_header(*f2, 1)};
+    const CBlockIndex* h2{add_header(*f1, 2)};
+    BOOST_REQUIRE(h2 != f2);
+    {
+        LOCK(::cs_main);
+        BOOST_REQUIRE_EQUAL(chainman.m_best_header, f3);
+    }
+
+    state = BlockValidationState();
+    active.EnforceBlock(state, f2);
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK(h2->nStatus & BLOCK_CONFLICT_CHAINLOCK);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, f3);
+    }
+
+    chainman.CheckBlockIndex();
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_reconsider_block_candidates, SnapshotTestSetup)
