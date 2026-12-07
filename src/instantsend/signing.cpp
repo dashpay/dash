@@ -575,7 +575,7 @@ void InstantSendSigner::HandleNewInstantSendLockRecoveredSig(const llmq::CRecove
         auto it = creatingInstantSendLocks.find(recoveredSig.getId());
         // A lock that was begun on one curve is made of a signature of that curve alone
         if (it == creatingInstantSendLocks.end() ||
-            it->second.nVersion != InstantSendLock::VersionFor(recoveredSig.getLlmqType())) {
+            it->second.nVersion != InstantSendLock::VersionFor(recoveredSig.getLlmqType(), it->second.epoch)) {
             return;
         }
 
@@ -860,7 +860,6 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx, Consensus
     if (IsProviderTx(tx)) return;
 
     InstantSendLock islock;
-    islock.nVersion = InstantSendLock::VersionFor(llmqType);
     islock.txid = tx.GetHash();
     islock.inputs = GetLockInputs(tx);
 
@@ -872,7 +871,6 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx, Consensus
         if (!recovered) return;
         candidate = *recovered;
         islock.epoch = candidate.epoch;
-        if (islock.epoch != EPOCH_DEVELOP) islock.nVersion = InstantSendLock::EPOCH_VERSION;
     } else {
         for (const auto& outpoint : islock.inputs) {
             auto id = GenInputLockRequestId(outpoint);
@@ -881,6 +879,8 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx, Consensus
             }
         }
     }
+
+    islock.nVersion = InstantSendLock::VersionFor(llmqType, islock.epoch);
 
     // The signatures for the inputs may have been asked for before the block that made a
     // retirement foreseeable. The lock is not signed after it.

@@ -805,7 +805,7 @@ BOOST_AUTO_TEST_CASE(coinbase_payload_version_6)
                             [](uint8_t b) { return b == 0; }));
 }
 
-BOOST_AUTO_TEST_CASE(instantsend_lock_version_2)
+BOOST_AUTO_TEST_CASE(instantsend_lock_version_3)
 {
     instantsend::InstantSendLock lock;
     lock.inputs = {COutPoint{InsecureRand256(), 0}, COutPoint{InsecureRand256(), 1}};
@@ -817,17 +817,19 @@ BOOST_AUTO_TEST_CASE(instantsend_lock_version_2)
     BOOST_CHECK_EQUAL(lock.nVersion, 1);
     const auto v1_bytes{RoundTrip(lock, without_sig + SIG_381)};
 
+    // Version 3: the epoch, which may be 0, and the 64 bytes of BLS24-509
     lock.nVersion = instantsend::InstantSendLock::BLS24_VERSION;
     const CBLSSignature sig{NewKey().Sign(lock.txid)};
     lock.sig.Set(sig);
-    const auto v2_bytes{RoundTrip(lock, without_sig + SIG)};
-    BOOST_CHECK_EQUAL(v2_bytes[0], 2);
-    BOOST_CHECK(Read<instantsend::InstantSendLock>(v2_bytes).sig.Get() == sig);
+    const auto v3_bytes{RoundTrip(lock, without_sig + 4 + SIG)};
+    BOOST_CHECK_EQUAL(v3_bytes[0], 3);
+    BOOST_CHECK(Read<instantsend::InstantSendLock>(v3_bytes).sig.Get() == sig);
+    BOOST_CHECK(Read<instantsend::InstantSendLock>(v3_bytes).HasKnownVersion());
     // The request a lock is signed for does not depend on its version
     BOOST_CHECK(Read<instantsend::InstantSendLock>(v1_bytes).GetRequestId() == lock.GetRequestId());
 
     // A lock that names the other version does not end where it should
-    std::vector<uint8_t> bad{v2_bytes};
+    std::vector<uint8_t> bad{v3_bytes};
     bad[0] = 1;
     BOOST_CHECK(!Reads<instantsend::InstantSendLock>(bad));
     bad = v1_bytes;
@@ -866,8 +868,10 @@ BOOST_AUTO_TEST_CASE(instantsend_lock_version_2)
         BOOST_CHECK(Consensus::Params::TakesInstantSendLock(true, switch_height, next_height));
     }
 
-    BOOST_CHECK_EQUAL(instantsend::InstantSendLock::VersionFor(BLS24_ROTATED_TYPE), 2);
-    BOOST_CHECK_EQUAL(instantsend::InstantSendLock::VersionFor(Consensus::LLMQType::LLMQ_TEST_DIP0024), 1);
+    BOOST_CHECK_EQUAL(instantsend::InstantSendLock::VersionFor(BLS24_ROTATED_TYPE, instantsend::EPOCH_DEVELOP), 3);
+    BOOST_CHECK_EQUAL(instantsend::InstantSendLock::VersionFor(BLS24_ROTATED_TYPE, instantsend::EPOCH_ECDSA_RETIREMENT), 3);
+    BOOST_CHECK_EQUAL(instantsend::InstantSendLock::VersionFor(Consensus::LLMQType::LLMQ_TEST_DIP0024, instantsend::EPOCH_DEVELOP), 1);
+    BOOST_CHECK_EQUAL(instantsend::InstantSendLock::VersionFor(Consensus::LLMQType::LLMQ_TEST_DIP0024, instantsend::EPOCH_ECDSA_RETIREMENT), 2);
 }
 
 BOOST_AUTO_TEST_CASE(ehf_signal_version_2)
