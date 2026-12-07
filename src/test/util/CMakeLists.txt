@@ -26,6 +26,7 @@ target_link_libraries(test_util
   PRIVATE
     core_interface
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
+    bls24
     blst
   PUBLIC
     univalue

@@ -45,6 +45,7 @@ target_link_libraries(bitcoin_wallet
     bitcoin_common
     leveldb
     secp256k1
+    bls24
     blst
     univalue
     Boost::headers

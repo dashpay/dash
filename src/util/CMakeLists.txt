@@ -59,6 +59,7 @@ target_link_libraries(bitcoin_util
     bitcoin_clientversion
     bitcoin_crypto
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
+    bls24
     blst
     univalue
     $<$<PLATFORM_ID:Windows>:ws2_32>

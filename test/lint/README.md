@@ -118,6 +118,7 @@ maintained:
 * for `src/crc32c`: https://github.com/bitcoin-core/crc32c-subtree.git (branch bitcoin-fork)
 * for `src/minisketch`: https://github.com/sipa/minisketch.git (branch master)
 * for `src/blst`: https://github.com/dashpay/blst.git (branch dash-subtree)
+* for `src/bls24`: https://github.com/PastaPastaPasta/dash.git (branch bls24/library), until https://github.com/dashpay/bls24.git exists
 * for `src/immer`: https://github.com/arximboldi/immer.git (branch master)
 
 To do so, add the upstream repository as remote:

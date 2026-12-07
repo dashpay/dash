@@ -1303,6 +1303,17 @@ Current subtrees include:
     bindings and unused assembly, and lets the C implementation (`-DENABLE_BLST_ASM=OFF`, as in the MSan build) build on
     64-bit targets; `src/blst/README.md` describes how to update it.
 
+- src/bls24
+  - Upstream at https://github.com/dashpay/bls24 ; maintained by Dash Core contributors. BLS signatures on the curve
+    BLS24-509: the encodings, the signature scheme, proofs of possession and the threshold operations, with the test
+    vectors and the reference script they are written by. Until that repository exists the subtree is taken from the
+    branch `bls24/library` of https://github.com/PastaPastaPasta/dash , which has the same content.
+  - It holds its curve arithmetic library, RELIC, at `src/bls24/relic` as a subtree of its own, from a fork branch
+    that trims https://github.com/relic-toolkit/relic and carries one patch (`src/bls24/VERSIONS`,
+    `src/bls24/relic/DASH-VENDORING.md`). No file under `src/bls24` is edited in this repository: a change to the
+    library or to RELIC is made there, and arrives with `git subtree pull --prefix src/bls24 <remote> <ref> --squash`.
+  - It is built by `cmake/bls24.cmake` from the library's own list of sources, with this project's flags.
+
 - src/immer
   - Upstream at https://github.com/arximboldi/immer ; provides the immutable containers used by the deterministic masternode list.
 
