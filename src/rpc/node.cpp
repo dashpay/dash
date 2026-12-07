@@ -153,7 +153,7 @@ static RPCHelpMan mnsync()
 }
 
 /*
-    Used for updating/reading spork settings on the network
+    Used for reading spork settings (hardcoded on mainnet; dynamic on test chains only)
 */
 static RPCHelpMan spork()
 {

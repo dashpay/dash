@@ -218,9 +218,9 @@ void ChainlockHandler::CheckActiveState()
     isEnabled = m_chainlocks.IsEnabled();
 
     if (!oldIsEnabled && isEnabled) {
-        // ChainLocks got activated just recently, but it's possible that it was already running before, leaving
-        // us with some stale values which we should not try to enforce anymore (there probably was a good reason
-        // to disable spork19)
+        // On test chains (sporks are hardcoded active on mainnet), ChainLocks can be toggled via
+        // SPORK_19_CHAINLOCKS_ENABLED. Clear any stale state left over from before it was disabled
+        // so we do not enforce outdated ChainLocks when re-enabled.
         LOCK(cs);
         m_chainlocks.ResetChainlock();
         lastNotifyChainLockBlockIndex = nullptr;

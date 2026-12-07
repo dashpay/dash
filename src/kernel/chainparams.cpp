@@ -330,6 +330,8 @@ public:
         nPoolMaxParticipants = 20;
         nFulfilledRequestExpireTime = 60*60; // fulfilled requests expire in 1 hour
 
+        // Unused on mainnet (sporks are hardcoded in CSporkManager::GetSporkValue);
+        // retained so init.cpp's default -sporkaddr validation still parses a valid mainnet address.
         strSporkAddress = "Xgtyuk76vhuFW2iT7UAiHgNdWXCf3J34wh";
 
         nCreditPoolPeriodBlocks = 576;
