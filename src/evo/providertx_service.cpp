@@ -361,11 +361,12 @@ std::optional<ProviderTxError> RequireV19ForOperatorSignature(const ChainSnapsho
     return std::nullopt;
 }
 
+//! From the switch the operator's BLS key signs nothing: its lattice key alone authorises (SignPqAuth)
 template <typename Payload>
-void SignPayload(const CMutableTransaction& tx, Payload& payload, const CBLSSecretKey& key)
+void SignPayload(const CMutableTransaction& tx, Payload& payload, const CBLSSecretKey& key, bool bls24_signing)
 {
     UpdateInputsHash(tx, payload);
-    payload.sig = key.Sign(::SerializeSigHash(payload));
+    if (!bls24_signing) payload.sig = key.Sign(::SerializeSigHash(payload));
 }
 
 //! From the switch no BLS key signs a service update, which is what gives a new operator the masternode's service:
@@ -389,6 +390,25 @@ std::optional<ProviderTxError> CheckOperatorKey(const CBLSSecretKey& key, const 
                      "the quorums on BLS24-509 sign: no BLS key authorises a provider transaction");
     }
     if (!key.IsValid() || key.GetPublicKey() != operator_key) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     "the operator key does not belong to the registered public key");
+    }
+    return std::nullopt;
+}
+
+//! The operator's keys that authorise its provider transaction in the next block: from the switch
+//! its lattice key alone (AuthorisesAfterRetirement), with the BLS key it is registered with still
+//! naming the operator
+std::optional<ProviderTxError> CheckOperatorAuthority(const CBLSSecretKey& key, const CDeterministicMNState& mn_state,
+                                                      bool bls24_signing)
+{
+    if (!bls24_signing) return CheckOperatorKey(key, mn_state, bls24_signing);
+    if (!mn_state.pq.HasOperatorKey()) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     "the quorums on BLS24-509 sign: only the operator's lattice key authorises a provider "
+                     "transaction, and the masternode has none");
+    }
+    if (!key.IsValid() || key.GetPublicKey() != mn_state.pubKeyOperator.Get()) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                      "the operator key does not belong to the registered public key");
     }
@@ -1106,7 +1126,7 @@ ProviderTxResult<ProviderTxSubmission> UpdateService(node::NodeContext& node, Wa
                      strprintf("masternode with proTxHash %s is not a %s", request.pro_tx_hash.ToString(),
                                GetMnType(request.type).description));
     }
-    if (auto error{CheckOperatorKey(request.operator_key, *dmn->pdmnState, chain_snapshot.bls24_signing)}) return *error;
+    if (auto error{CheckOperatorAuthority(request.operator_key, *dmn->pdmnState, chain_snapshot.bls24_signing)}) return *error;
 
     CProUpServTx payload;
     payload.proTxHash = request.pro_tx_hash;
@@ -1145,7 +1165,7 @@ ProviderTxResult<ProviderTxSubmission> UpdateService(node::NodeContext& node, Wa
     auto funded_result{Fund(wallet, std::move(tx), payload, fund_destination)};
     if (const auto* error{std::get_if<ProviderTxError>(&funded_result)}) return *error;
     tx = std::get<CMutableTransaction>(std::move(funded_result));
-    SignPayload(tx, payload, request.operator_key);
+    SignPayload(tx, payload, request.operator_key, chain_snapshot.bls24_signing);
     if (pq.HasOperatorKey()) {
         if (auto error{SignPqAuth(payload, payload.proTxHash, *request.pq_operator_key, payload.pqAuth)}) return *error;
     }
@@ -1269,7 +1289,7 @@ ProviderTxResult<ProviderTxSubmission> Revoke(node::NodeContext& node, Wallet& w
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                      strprintf("masternode %s not found", request.pro_tx_hash.ToString()));
     }
-    if (auto error{CheckOperatorKey(request.operator_key, *dmn->pdmnState, chain_snapshot.bls24_signing)}) return *error;
+    if (auto error{CheckOperatorAuthority(request.operator_key, *dmn->pdmnState, chain_snapshot.bls24_signing)}) return *error;
 
     CProUpRevTx payload;
     payload.proTxHash = request.pro_tx_hash;
@@ -1296,7 +1316,7 @@ ProviderTxResult<ProviderTxSubmission> Revoke(node::NodeContext& node, Wallet& w
     auto funded_result{Fund(wallet, std::move(tx), payload, fund_destination)};
     if (const auto* error{std::get_if<ProviderTxError>(&funded_result)}) return *error;
     tx = std::get<CMutableTransaction>(std::move(funded_result));
-    SignPayload(tx, payload, request.operator_key);
+    SignPayload(tx, payload, request.operator_key, chain_snapshot.bls24_signing);
     if (pq.HasOperatorKey()) {
         if (auto error{SignPqAuth(payload, payload.proTxHash, *request.pq_operator_key, payload.pqAuth)}) return *error;
     }
