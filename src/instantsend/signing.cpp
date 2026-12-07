@@ -332,7 +332,7 @@ bool InstantSendSigner::SpendsCollateralThroughUnsettledAncestor(const CTransact
         const COutPoint outpoint{todo.back()};
         todo.pop_back();
         // (a coin the chain holds from a final block needs no lookup of its transaction)
-        if (const Coin& coin{chainstate.CoinsTip().AccessCoin(outpoint)}; !coin.IsSpent() && int{coin.nHeight} <= final_height) {
+        if (const Coin& coin{chainstate.CoinsTip().AccessCoin(outpoint)}; !coin.IsSpent() && static_cast<int>(coin.nHeight) <= final_height) {
             continue;
         }
         const uint256& txid{outpoint.hash};
