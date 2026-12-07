@@ -42,6 +42,8 @@ class PQRetirementTest(BitcoinTestFramework):
             f"-vbparams=pqai2:0:9999999999:0:{WINDOW}:8:8:5:0",
             f"-pqretirementgrace={GRACE}",
             f"-pqtesttripwirekey={self.tripwire_key.get_pubkey().get_bytes().hex()}",
+            # the tripwire's bounties are P2PK outputs, which sendrawtransaction submits only with this
+            "-allowcreatepubkeyoutputs",
         ]
         self.extra_args = [self.pq_args] * 5
 

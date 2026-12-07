@@ -145,7 +145,8 @@ class PQBech32AddressTest(BitcoinTestFramework):
         self.log.info("With a schedule it is an address before the outputs are active, and nothing pays it yet")
         assert_equal(node.getpqinfo()["active"], False)
         described = {"isvalid": True, "address": PQ_ADDRESS, "scriptPubKey": PQ_SCRIPT, "isscript": True,
-                     "ispostquantum": True, "merkle_root": ROOT.hex()}
+                     "ispostquantum": True, "merkle_root": ROOT.hex(),
+                     "iswitness": True, "witness_version": 2, "witness_program": ROOT.hex()}
         for address in (PQ_ADDRESS, PQ_ADDRESS.upper()):
             assert_equal(node.validateaddress(address), described)
             assert_raises_rpc_error(-6, NOT_ACTIVE, node.sendtoaddress, address, 1)
