@@ -1856,7 +1856,11 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
     // not move its own there, so no snapshot is loaded until it is removed.
     {
         ASSERT_DEBUG_LOG("an earlier rejected snapshot chainstate is still at");
-        BOOST_CHECK(!CreateAndActivateUTXOSnapshot(this));
+        // The snapshot at the pinned base, so the load gets past the base checks.
+        AutoFile in{fsbridge::fopen(m_path_root / "test_snapshot.110.dat", "rb")};
+        SnapshotMetadata metadata{chainman_restarted.GetParams().MessageStart()};
+        in >> metadata;
+        BOOST_CHECK(!chainman_restarted.ActivateSnapshot(in, metadata, /*in_memory=*/false));
     }
 
     {
@@ -2044,9 +2048,10 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         if (tip->pprev) {
             active.m_chain.SetTip(*(tip->pprev));
         }
-        bool res = !!m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+        auto res{m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false)};
+        if (!res) LogPrintf("[snapshot] activation failed: %s\n", util::ErrorString(res).original);
         active.m_chain.SetTip(*tip);
-        return res;
+        return !!res;
     }
 
     //! Roll the chainstate and its Evo state back to genesis, as on a node
@@ -2129,7 +2134,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
         BOOST_CHECK(!LoadEvoSnapshot(path));
     }};
     const auto identity{[](auto&) {}};
-    refused("assumeutxo height in snapshot metadata not recognized", DumpEvoSnapshot());
+    refused("in snapshot metadata not recognized", DumpEvoSnapshot());
     PinTip();
     const AssumeutxoData pinned{*Params().AssumeutxoForHeight(BASE_HEIGHT)};
     const auto repin{[&](const EvoSnapshotHash& evo_hash, const uint256& blockhash) {
@@ -2139,7 +2144,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
     repin(EvoSnapshotHash{uint256::ZERO}, pinned.blockhash);
     refused("a DIP3-active base needs an evo section and a pinned evo hash", DumpEvoSnapshot());
     repin(pinned.evo_hash, uint256::ONE);
-    refused("assumeutxo data at height", DumpEvoSnapshot());
+    refused("in snapshot metadata not recognized", DumpEvoSnapshot());
     repin(pinned.evo_hash, pinned.blockhash);
     refused("a DIP3-active base needs an evo section and a pinned evo hash",
             DumpEvoSnapshot([](auto& section) { section.reset(); }));

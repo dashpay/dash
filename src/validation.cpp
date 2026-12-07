@@ -6660,6 +6660,7 @@ util::Result<void> ChainstateManager::ActivateSnapshot(
     int base_blockheight = metadata.m_base_blockheight;
 
     if (this->SnapshotBlockhash()) {
+        LogPrintf("[snapshot] can't activate a snapshot-based chainstate more than once\n");
         return util::Error{_("Can't activate a snapshot-based chainstate more than once")};
     }
 
@@ -6681,17 +6682,12 @@ util::Result<void> ChainstateManager::ActivateSnapshot(
                           base_blockhash.ToString())};
         }
 
-        bool start_block_invalid = snapshot_start_block->nStatus & BLOCK_FAILED_MASK;
-        if (start_block_invalid) {
-            return util::Error{strprintf(_("The base block header (%s) is part of an invalid chain."), base_blockhash.ToString())};
-        }
-
         auto mempool{m_active_chainstate->GetMempool()};
         if (mempool && mempool->size() > 0) {
             LogPrintf("[snapshot] can't activate a snapshot when mempool not empty\n");
             return util::Error{_("Can't activate a snapshot when mempool not empty.")};
         }
-        if (const auto refusal{SnapshotActivationRefusal(m_blockman.LookupBlockIndex(base_blockhash))}) {
+        if (const auto refusal{SnapshotActivationRefusal(snapshot_start_block)}) {
             LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
             return util::Error{Untranslated(*refusal)};
         }
@@ -6808,6 +6804,10 @@ util::Result<void> ChainstateManager::ActivateSnapshot(
             RouteEHFSignals(m_ibd_chainstate.get(), snapshot_chainstate.get());
         }
         populated = this->PopulateAndValidateSnapshot(*snapshot_chainstate, coins_file, metadata);
+    } catch (const evo::LocalStateError& e) {
+        // Evo state this node lacks, cannot read, or finds disagreeing with
+        // the section refuses the snapshot, as bad input does.
+        LogPrintf("[snapshot] refusing to load on a local Evo state error: %s\n", e.what());
     } catch (...) {
         // An exception leaves the same state behind as a refusal.
         load_exception = std::current_exception();
