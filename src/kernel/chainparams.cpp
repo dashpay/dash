@@ -1297,10 +1297,10 @@ public:
             {
                 // For use by test/functional/feature_assumeutxo.py
                 .height = 299,
-                .hash_serialized = AssumeutxoHash{uint256S("0xd7f46f9830ea11f1bfc565b08f63b66f09e1403b54c988ede40461cf0846fcba")},
-                .evo_hash = EvoSnapshotHash{uint256S("0x766c595e3e3ca858bf816573b70ce2bb6ae1997556173f3fe5c5bb72cb50c637")},
-                .nChainTx = 300,
-                .blockhash = uint256S("0x64ce3ab60754c7974ea472221fa9c7a04f2d193ba480d1ef61b5d12216b14760")
+                .hash_serialized = AssumeutxoHash{uint256S("0x2ee1812c676957d3ea0223ff45b2ade86c9e3fff43c6a2be26650ea53331eebf")},
+                .evo_hash = EvoSnapshotHash{uint256S("0xbbf56141a3674075027760a62350be3369ffaff0b069882217a9d7bfd6f31d6b")},
+                .nChainTx = 334,
+                .blockhash = uint256S("0x0851a2c4118a9177be8018a94df4f6d5206d90beba3619bddf7e0213e7779bc6")
             },
         };
         for (const auto& data : opts.assumeutxo_data) {
