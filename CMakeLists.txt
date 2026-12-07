@@ -169,7 +169,7 @@ if(WITH_ZMQ)
   find_package(ZeroMQ 4.0.0 MODULE REQUIRED)
 endif()
 
-option(WITH_ZSTD "Enable zstd compression of block and undo files." OFF)
+option(WITH_ZSTD "Enable zstd compression of block and undo files." ON)
 if(WITH_ZSTD)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(libzstd REQUIRED IMPORTED_TARGET libzstd>=1.4.0)

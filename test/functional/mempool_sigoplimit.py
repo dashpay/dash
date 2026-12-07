@@ -40,6 +40,7 @@ from test_framework.wallet import MiniWallet
 
 DEFAULT_BYTES_PER_SIGOP = 20  # default setting
 MAX_STANDARD_TX_SIZE = 100000  # Dash consensus tx size limit (after DIP0001)
+MAX_PUBKEYS_PER_MULTISIG = 20
 
 
 class BytesPerSigOpTest(BitcoinTestFramework):
@@ -141,8 +142,8 @@ class BytesPerSigOpTest(BitcoinTestFramework):
         # Separately, the parent tx is ok
         parent_individual_testres = self.nodes[0].testmempoolaccept([tx_parent.serialize().hex()])[0]
         assert parent_individual_testres["allowed"]
-        # Multisig is counted as MAX_PUBKEYS_PER_MULTISIG = 20 sigops
-        assert_equal(parent_individual_testres["vsize"], 5000 * 20)
+        max_multisig_vsize = MAX_PUBKEYS_PER_MULTISIG * 5000
+        assert_equal(parent_individual_testres["vsize"], max_multisig_vsize)
 
         # But together, it's exceeding limits in the *package* context. If sigops adjusted vsize wasn't being checked
         # here, it would get further in validation and give too-long-mempool-chain error instead.

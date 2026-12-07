@@ -23,6 +23,7 @@
 #include <primitives/transaction.h>
 #include <psbt.h>
 #include <util/translation.h>
+#include <validation.h>
 #include <wallet/coincontrol.h>
 #include <wallet/wallet.h> // for CRecipient
 
@@ -53,6 +54,13 @@ WalletModel::WalletModel(std::unique_ptr<interfaces::Wallet> wallet, ClientModel
     recentRequestsTableModel = new RecentRequestsTableModel(this);
 
     subscribeToCoreSignals();
+
+    // Follow the sync state from the tip notifications, as isInitialBlockDownload() would wait for cs_main
+    connect(&client_model, &ClientModel::numBlocksChanged, this,
+            [this](int, const QDateTime&, const QString&, double, SyncType synctype, SynchronizationState sync_state) {
+                if (synctype != SyncType::BLOCK_SYNC) return;
+                m_initial_sync = sync_state != SynchronizationState::POST_INIT;
+            });
 
     // Connect dust protection settings change to lock existing dust
     if (optionsModel) {
@@ -109,6 +117,10 @@ void WalletModel::pollBalanceChanged()
     if (node().shutdownRequested()) {
         return;
     }
+
+    // Balances change with almost every block during initial block download, poll them less often then
+    const std::chrono::milliseconds delay{m_initial_sync ? MODEL_UPDATE_DELAY_IBD : MODEL_UPDATE_DELAY};
+    if (timer->intervalAsDuration() != delay) timer->setInterval(delay);
 
     // Avoid recomputing wallet balances unless a TransactionChanged or
     // BlockTip notification was received.
@@ -264,8 +276,7 @@ WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransact
             setAddress.insert(rcp.address);
             ++nAddresses;
 
-            CScript scriptPubKey = GetScriptForDestination(DecodeDestination(rcp.address.toStdString()));
-            CRecipient recipient = {scriptPubKey, rcp.amount, rcp.fSubtractFeeFromAmount};
+            CRecipient recipient{DecodeDestination(rcp.address.toStdString()), rcp.amount, rcp.fSubtractFeeFromAmount};
             vecSend.push_back(recipient);
 
             total += rcp.amount;

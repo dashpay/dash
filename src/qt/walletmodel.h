@@ -184,6 +184,8 @@ private:
 
     bool fHaveWatchOnly;
     bool fForceCheckBalanceChanged{false};
+    //! Whether the node is in initial block download, from the last block tip notification
+    bool m_initial_sync{false};
 
     // Wallet has an options model for wallet-specific options
     // (transaction fee, for example)

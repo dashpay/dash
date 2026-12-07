@@ -542,7 +542,7 @@ struct SnapshotTestSetup : TestChain100Setup {
             chainman.ResetChainstates();
             m_node.llmq_ctx.reset();
             BOOST_CHECK_EQUAL(chainman.GetAll().size(), 0);
-            m_node.notifications = std::make_unique<KernelNotifications>(m_node.exit_status);
+            m_node.notifications = std::make_unique<KernelNotifications>(*Assert(m_node.shutdown), m_node.exit_status);
             const ChainstateManager::Options chainman_opts{
                 .chainparams = ::Params(),
                 .datadir = chainman.m_options.datadir,
@@ -559,7 +559,7 @@ struct SnapshotTestSetup : TestChain100Setup {
             // For robustness, ensure the old manager is destroyed before creating a
             // new one.
             m_node.chainman.reset();
-            m_node.chainman = std::make_unique<ChainstateManager>(m_node.kernel->interrupt, chainman_opts, blockman_opts);
+            m_node.chainman = std::make_unique<ChainstateManager>(*Assert(m_node.shutdown), chainman_opts, blockman_opts);
         }
         return *Assert(m_node.chainman);
     }
@@ -877,7 +877,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         BOOST_CHECK_EQUAL(index->nStatus & BLOCK_FAILED_MASK, 0U);
         BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), tip);
     }
-    BOOST_CHECK(!m_node.kernel->interrupt);
+    BOOST_CHECK(!*Assert(m_node.shutdown));
 
     // A tip body this node has but cannot read is not the block's fault
     // either: checking the block stops the node, as a block ConnectTip cannot
@@ -894,8 +894,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         BOOST_CHECK(read_state.IsError());
         BOOST_CHECK(!IsLocalEvoStateError(read_state));
         BOOST_CHECK_EQUAL(tip->nStatus & BLOCK_FAILED_MASK, 0U);
-        BOOST_CHECK(m_node.kernel->interrupt);
-        m_node.kernel->interrupt.reset();
+        BOOST_CHECK(*Assert(m_node.shutdown));
+        BOOST_CHECK(Assert(m_node.shutdown)->reset());
         tip->nFile = tip_file;
         tip->nStatus = pruned_status;
     }
@@ -914,8 +914,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         BOOST_REQUIRE(sibling_index);
         BOOST_CHECK_EQUAL(sibling_index->nStatus & BLOCK_FAILED_MASK, 0U);
         BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), tip);
-        BOOST_CHECK(m_node.kernel->interrupt);
-        m_node.kernel->interrupt.reset();
+        BOOST_CHECK(*Assert(m_node.shutdown));
+        BOOST_CHECK(Assert(m_node.shutdown)->reset());
         tip->nFile = tip_file;
         tip->nStatus = pruned_status;
     }
@@ -989,8 +989,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_stall_passes_over_stalled_branches
         ASSERT_DEBUG_LOG("Chainstate cannot advance yet");
         node::ImportBlocks(chainman, /*vImportFiles=*/{});
     }
-    BOOST_CHECK(!m_node.kernel->interrupt);
-    m_node.kernel->interrupt.reset();
+    BOOST_CHECK(!*Assert(m_node.shutdown));
+    BOOST_CHECK(Assert(m_node.shutdown)->reset());
 
     // Retrying cannot succeed before the snapshot's Evo state changes, so each
     // stalled block was validated once and every later attempt refused it
@@ -2464,8 +2464,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_checks_carried
     BOOST_CHECK(&chainman.ActiveChainstate() == &background);
     BOOST_CHECK(!chainman.ActiveEvo().origin.FromSnapshot());
     BOOST_CHECK(!AnyBlockFailed());
-    BOOST_CHECK(m_node.kernel->interrupt);
-    m_node.kernel->interrupt.reset();
+    BOOST_CHECK(*Assert(m_node.shutdown));
+    BOOST_CHECK(Assert(m_node.shutdown)->reset());
 }
 
 //! The honest run on a node that has only the headers: the snapshot chainstate
@@ -2505,7 +2505,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_honest_completion, EvoSna
     BOOST_CHECK_EQUAL(ui_mn_list_changed, 0);
 
     BOOST_CHECK(WITH_LOCK(::cs_main, return m_node.chainman->IsSnapshotValidated()));
-    BOOST_CHECK(!m_node.kernel->interrupt);
+    BOOST_CHECK(!*Assert(m_node.shutdown));
 
     SimulateNodeRestart();
     LoadVerifyActivateChainstate();
@@ -2701,7 +2701,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_needs_more_work_than_the_
         BOOST_CHECK(!node::FindSnapshotChainstateDir(data_dir));
         BOOST_CHECK(!fs::exists(data_dir / "chainstate_snapshot_INVALID"));
         BOOST_CHECK(!(Assert(chainman.m_blockman.LookupBlockIndex(base_hash))->nStatus & BLOCK_FAILED_MASK));
-        BOOST_CHECK(!m_node.kernel->interrupt);
+        BOOST_CHECK(!*Assert(m_node.shutdown));
     };
 
     // At the active tip.
@@ -2730,7 +2730,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_needs_more_work_than_the_
     const uint256 restarted_tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip()->GetBlockHash())};
     BOOST_REQUIRE(restarted_tip == sibling_hash || restarted_tip == base_hash);
     refused();
-    m_node.kernel->interrupt.reset();
+    BOOST_CHECK(Assert(m_node.shutdown)->reset());
 }
 
 //! What the switch refuses is refused before any coin is loaded too, and a

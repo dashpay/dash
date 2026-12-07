@@ -34,9 +34,9 @@
 #include <node/miner.h>
 #include <pow.h>
 #include <random.h>
-#include <shutdown.h>
 #include <streams.h>
 #include <util/helpers.h>
+#include <util/signalinterrupt.h>
 #include <util/strencodings.h>
 #include <util/vector.h>
 #include <validation.h>
@@ -1200,7 +1200,7 @@ struct PreV19RotationChainSetup : public RotationChainSetup {
         const int next{cycle + llmq_params.dkgInterval};
         MineTo(next);
         BOOST_REQUIRE_EQUAL(Tip()->nHeight, next);
-        BOOST_CHECK(!ShutdownRequested());
+        BOOST_CHECK(!*Assert(m_node.shutdown));
         BOOST_CHECK(Members(next, /*reset_cache=*/true) == members_144);
     }
 };
@@ -1226,18 +1226,19 @@ BOOST_FIXTURE_TEST_CASE(rotation_malformed_snapshot_stops_node, RotationChainSet
     std::atomic<int>& exit_status{m_node.exit_status};
     // A fatal error leaves a shutdown request, an exit status and a warning behind; don't let them outlive the test
     struct ShutdownStateCleanup {
+        util::SignalInterrupt& shutdown;
         std::atomic<int>& exit_status;
         ~ShutdownStateCleanup()
         {
-            AbortShutdown();
+            BOOST_CHECK(shutdown.reset());
             exit_status = EXIT_SUCCESS;
             SetMiscWarning({});
         }
-    } const cleanup{exit_status};
+    } const cleanup{*Assert(m_node.shutdown), exit_status};
     const auto expect_stopped = [&] {
-        BOOST_CHECK(ShutdownRequested());
+        BOOST_CHECK(*m_node.shutdown);
         BOOST_CHECK_EQUAL(exit_status.exchange(EXIT_SUCCESS), EXIT_FAILURE);
-        AbortShutdown();
+        BOOST_CHECK(m_node.shutdown->reset());
     };
     const auto expect_not_connected_nor_invalid = [&](const CBlock& block) {
         const int height{Tip()->nHeight};

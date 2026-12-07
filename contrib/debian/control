@@ -18,7 +18,8 @@ Build-Depends: debhelper,
  qttools5-dev-tools, qttools5-dev,
  libqrencode-dev,
  python3,
- libzmq3-dev
+ libzmq3-dev,
+ libzstd-dev (>= 1.4.0)
 Standards-Version: 3.9.2
 Homepage: https://www.dash.org/
 Vcs-Git: git://github.com/dashpay/dash.git

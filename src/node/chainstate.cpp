@@ -21,6 +21,7 @@
 #include <uint256.h>
 #include <util/fs.h>
 #include <util/fs_helpers.h>
+#include <util/signalinterrupt.h>
 #include <util/translation.h>
 #include <util/zstd.h>
 #include <validation.h>
@@ -126,7 +127,7 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
         }
     }
 
-    if (options.check_interrupt && options.check_interrupt()) return {ChainstateLoadStatus::INTERRUPTED, {}};
+    if (chainman.m_interrupt) return {ChainstateLoadStatus::INTERRUPTED, {}};
 
     bool separate_witness_files;
     try {
@@ -143,13 +144,13 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
     // Note that it also sets fReindex global based on the disk flag!
     // From here on, fReindex and options.reindex values may be different!
     if (!chainman.LoadBlockIndex()) {
-        if (options.check_interrupt && options.check_interrupt()) return {ChainstateLoadStatus::INTERRUPTED, {}};
+        if (chainman.m_interrupt) return {ChainstateLoadStatus::INTERRUPTED, {}};
         return {ChainstateLoadStatus::FAILURE, _("Error loading block database")};
     }
 
     // Migrate old synchronous index data from block index database
     // to async indexes in separate databases
-    if (!options.reindex && !chainman.m_blockman.m_block_tree_db->MigrateOldIndexData(options.data_dir, options.index_migration)) {
+    if (!options.reindex && !chainman.m_blockman.m_block_tree_db->MigrateOldIndexData(options.data_dir, options.index_migration, chainman.m_interrupt)) {
         return {ChainstateLoadStatus::FAILURE, _("Error loading block database")};
     }
 
@@ -403,7 +404,7 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
         // STATS_FAILED when shutdown is requested mid-way. That says nothing
         // about the snapshot, so report the interruption instead of telling
         // the user to discard a perfectly good snapshot.
-        if (options.check_interrupt && options.check_interrupt()) {
+        if (chainman.m_interrupt) {
             return {ChainstateLoadStatus::INTERRUPTED, {}};
         }
         return {ChainstateLoadStatus::FAILURE, _(

@@ -556,7 +556,7 @@ public:
         std::vector<CRecipient> recipients;
         recipients.reserve(tx.vout.size());
         for (const auto& output : tx.vout) {
-            recipients.push_back({output.scriptPubKey, output.nValue, /*fSubtractFeeFromAmount=*/false});
+            recipients.push_back({CNoDestination{output.scriptPubKey}, output.nValue, /*fSubtractFeeFromAmount=*/false});
         }
 
         CCoinControl coin_control;

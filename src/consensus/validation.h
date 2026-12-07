@@ -47,6 +47,8 @@ enum class TxValidationResult {
      * its witnesses.
      */
     TX_WITNESS_STRIPPED,
+    TX_RECONSIDERABLE,        //!< fails some policy, but might be acceptable if submitted in a (different) package
+    TX_UNKNOWN,               //!< transaction was not validated because package failed
 };
 
 /** A "reason" why a block was invalid, suitable for determining whether the

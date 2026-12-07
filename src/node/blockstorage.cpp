@@ -20,7 +20,6 @@
 #include <kernel/notifications_interface.h>
 #include <logging.h>
 #include <pow.h>
-#include <shutdown.h>
 #include <streams.h>
 #include <sync.h>
 #include <txdb.h>
@@ -179,12 +178,13 @@ bool BlockTreeDB::LoadBlockIndexGuts(const Consensus::Params& consensusParams, s
  *                       source entries without copying them (for stale legacy data)
  * @param index_name     Human-readable name for logging
  * @param batch_size     Maximum batch size before flushing
+ * @param interrupt      Interrupt checked before each batch to abort a long-running migration
  * @return               Number of source entries processed, -1 on error,
  *                       or -2 if shutdown was requested mid-migration
  */
 template <uint8_t DbKey, typename KeyType, typename ValueType>
 static int64_t MigrateIndex(BlockTreeDB& source_db, CDBWrapper* target_db,
-                            const char* index_name, size_t batch_size)
+                            const char* index_name, size_t batch_size, const util::SignalInterrupt& interrupt)
 {
     using KeyPair = std::pair<uint8_t, KeyType>;
 
@@ -207,7 +207,7 @@ static int64_t MigrateIndex(BlockTreeDB& source_db, CDBWrapper* target_db,
     while (pcursor->Valid()) {
         // Allow the user to abort a long-running migration without leaving
         // the source/target DBs in a half-applied state.
-        if (ShutdownRequested()) {
+        if (interrupt) {
             LogPrintf("Shutdown requested during %s migration, aborting before next batch\n", index_name);
             return -2;
         }
@@ -316,7 +316,7 @@ static bool TargetNeedsLocator(CDBWrapper& target_db)
     return !target_db.IsEmpty();
 }
 
-bool BlockTreeDB::MigrateOldIndexData(const fs::path& data_dir, const IndexMigrationOptions& options)
+bool BlockTreeDB::MigrateOldIndexData(const fs::path& data_dir, const IndexMigrationOptions& options, const util::SignalInterrupt& interrupt)
 {
     // Migrate old synchronous index data that was stored in the block index database
     // to new async indexes in separate databases under indexes/{timestampindex,spentindex,addressindex}/
@@ -404,7 +404,7 @@ bool BlockTreeDB::MigrateOldIndexData(const fs::path& data_dir, const IndexMigra
         // Pass nullptr to discard rather than copy if legacy data is stale.
         CDBWrapper* target = timestampindex_was_current ? &timestamp_db : nullptr;
         int64_t count = MigrateIndex<DB_TIMESTAMPINDEX, CTimestampIndexKey, bool>(
-            *this, target, "timestamp index", batch_size);
+            *this, target, "timestamp index", batch_size, interrupt);
         if (!handle_count(count, "timestamp index", __func__, timestampindex_was_current, total_count)) {
             return false;
         }
@@ -426,7 +426,7 @@ bool BlockTreeDB::MigrateOldIndexData(const fs::path& data_dir, const IndexMigra
 
         CDBWrapper* target = spentindex_was_current ? &spent_db : nullptr;
         int64_t count = MigrateIndex<DB_SPENTINDEX, CSpentIndexKey, CSpentIndexValue>(
-            *this, target, "spent index", batch_size);
+            *this, target, "spent index", batch_size, interrupt);
         if (!handle_count(count, "spent index", __func__, spentindex_was_current, total_count)) {
             return false;
         }
@@ -447,14 +447,14 @@ bool BlockTreeDB::MigrateOldIndexData(const fs::path& data_dir, const IndexMigra
 
         // Migrate address index (transaction history)
         int64_t address_count = MigrateIndex<DB_ADDRESSINDEX, CAddressIndexKey, CAmount>(
-            *this, target, "address index", batch_size);
+            *this, target, "address index", batch_size, interrupt);
         if (!handle_count(address_count, "address index", __func__, addressindex_was_current, total_count)) {
             return false;
         }
 
         // Migrate address unspent index
         int64_t unspent_count = MigrateIndex<DB_ADDRESSUNSPENTINDEX, CAddressUnspentKey, CAddressUnspentValue>(
-            *this, target, "address unspent index", batch_size);
+            *this, target, "address unspent index", batch_size, interrupt);
         if (!handle_count(unspent_count, "address unspent index", __func__, addressindex_was_current, total_count)) {
             return false;
         }
@@ -985,12 +985,12 @@ bool BlockManager::IsBlockPruned(const CBlockIndex& block) const
     return m_have_pruned && !(block.nStatus & BLOCK_HAVE_DATA) && (block.nTx > 0);
 }
 
-const CBlockIndex* BlockManager::GetFirstStoredBlock(const CBlockIndex& upper_block, const CBlockIndex* lower_block)
+const CBlockIndex* BlockManager::GetFirstBlock(const CBlockIndex& upper_block, uint32_t status_mask, const CBlockIndex* lower_block) const
 {
     AssertLockHeld(::cs_main);
     const CBlockIndex* last_block = &upper_block;
-    assert(last_block->nStatus & BLOCK_HAVE_DATA); // 'upper_block' must have data
-    while (last_block->pprev && (last_block->pprev->nStatus & BLOCK_HAVE_DATA)) {
+    assert((last_block->nStatus & status_mask) == status_mask); // 'upper_block' must satisfy the status mask
+    while (last_block->pprev && ((last_block->pprev->nStatus & status_mask) == status_mask)) {
         if (lower_block) {
             // Return if we reached the lower_block
             if (last_block == lower_block) return lower_block;
@@ -1007,7 +1007,7 @@ const CBlockIndex* BlockManager::GetFirstStoredBlock(const CBlockIndex& upper_bl
 bool BlockManager::CheckBlockDataAvailability(const CBlockIndex& upper_block, const CBlockIndex& lower_block)
 {
     if (!(upper_block.nStatus & BLOCK_HAVE_DATA)) return false;
-    return GetFirstStoredBlock(upper_block, &lower_block) == &lower_block;
+    return GetFirstBlock(upper_block, BLOCK_HAVE_DATA, &lower_block) == &lower_block;
 }
 
 // If we're using -prune with -reindex, then delete block files that will be ignored by the

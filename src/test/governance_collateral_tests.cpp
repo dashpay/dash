@@ -91,7 +91,7 @@ struct CollateralSetup : public TestChain100Setup {
         CreateIndex();
         BOOST_REQUIRE(index->Init());
         BOOST_REQUIRE(index->StartBackgroundSync());
-        IndexWaitSynced(*index);
+        IndexWaitSynced(*index, *Assert(m_node.shutdown));
     }
 
     //! The object hash leaves out the collateral hash, so every call returns the same proposal
@@ -224,7 +224,7 @@ BOOST_FIXTURE_TEST_CASE(sync_check_needs_only_blocks_above_the_resume_point, Tes
         GovCollateralIndex synced_index{interfaces::MakeChain(m_node), /*n_cache_size=*/1 << 20};
         BOOST_REQUIRE(synced_index.Init());
         BOOST_REQUIRE(synced_index.StartBackgroundSync());
-        IndexWaitSynced(synced_index);
+        IndexWaitSynced(synced_index, *Assert(m_node.shutdown));
         synced_index.Stop();
     }
     for (int i = 0; i < 3; ++i) {
@@ -257,7 +257,7 @@ BOOST_FIXTURE_TEST_CASE(sync_check_needs_only_blocks_above_the_resume_point, Tes
         GovCollateralIndex index{interfaces::MakeChain(m_node), /*n_cache_size=*/1 << 20};
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index);
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
         BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, 103);
         index.Stop();
     }
@@ -270,7 +270,7 @@ BOOST_FIXTURE_TEST_CASE(sync_check_needs_only_blocks_above_the_resume_point, Tes
         GovCollateralIndex index{interfaces::MakeChain(m_node), /*n_cache_size=*/1 << 20};
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
-        IndexWaitSynced(index);
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
         BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, 104);
         BOOST_REQUIRE(chainstate.InvalidateBlock(state, WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())));
         const CBlock replacement{CreateAndProcessBlock({}, CScript() << OP_TRUE)};

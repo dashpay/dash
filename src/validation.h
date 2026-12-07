@@ -146,7 +146,23 @@ double GuessVerificationProgress(const ChainTxData& data, const CBlockIndex* pin
 void PruneBlockFilesManual(Chainstate& active_chainstate, int nManualPruneHeight);
 
 /**
-* Validation result for a single transaction mempool acceptance.
+* Validation result for a transaction evaluated by MemPoolAccept (single or package).
+* Here are the expected fields and properties of a result depending on its ResultType, applicable to
+* results returned from package evaluation:
+*+--------------------------+----------------+-------------------+------------------+----------------+
+*| Field or property        |    VALID       |                 INVALID              |  MEMPOOL_ENTRY |
+*|                          |                |--------------------------------------|                |
+*|                          |                | TX_RECONSIDERABLE |     Other        |                |
+*+--------------------------+----------------+-------------------+------------------+----------------+
+*| txid in mempool?         | yes            | no                | no*              | yes            |
+*| m_state                  | yes, IsValid() | yes, IsInvalid()  | yes, IsInvalid() | yes, IsValid() |
+*| m_vsize                  | yes            | no                | no               | yes            |
+*| m_base_fees              | yes            | no                | no               | yes            |
+*| m_effective_feerate      | yes            | yes               | no               | no             |
+*| m_txids_fee_calculations | yes            | yes               | no               | no             |
+*+--------------------------+----------------+-------------------+------------------+----------------+
+* (*) Individual transaction acceptance doesn't return MEMPOOL_ENTRY. It returns INVALID, with the
+* error txn-already-in-mempool. In that case, the txid may be in the mempool for a TX_CONFLICT.
 */
 struct MempoolAcceptResult {
     /** Used to indicate the results of mempool validation. */
@@ -161,7 +177,6 @@ struct MempoolAcceptResult {
     /** Contains information about why the transaction failed. */
     const TxValidationState m_state;
 
-    // The following fields are only present when m_result_type = ResultType::VALID or MEMPOOL_ENTRY
     /** Size as used by the mempool, calculated using serialized size and sigops. */
     const std::optional<int64_t> m_vsize;
     /** Raw base fees in satoshis. */
@@ -170,7 +185,6 @@ struct MempoolAcceptResult {
      * using prioritisetransaction (i.e. modified fees). If this transaction was submitted as a
      * package, this is the package feerate, which may also include its descendants and/or
      * ancestors (see m_txids_fee_calculations below).
-     * Only present when m_result_type = ResultType::VALID.
      */
     const std::optional<CFeeRate> m_effective_feerate;
     /** Contains the txids of the transactions used for fee-related checks. Includes this
@@ -178,16 +192,22 @@ struct MempoolAcceptResult {
      * package. This is not necessarily equivalent to the list of transactions passed to
      * ProcessNewPackage().
      * Only present when m_result_type = ResultType::VALID. */
-    const std::optional<std::vector<uint256>> m_txids_fee_calculations;
+    const std::optional<std::vector<Txid>> m_txids_fee_calculations;
 
     static MempoolAcceptResult Failure(TxValidationState state) {
         return MempoolAcceptResult(state);
     }
 
+    static MempoolAcceptResult FeeFailure(TxValidationState state,
+                                          CFeeRate effective_feerate,
+                                          const std::vector<Txid>& txids_fee_calculations) {
+        return MempoolAcceptResult(state, effective_feerate, txids_fee_calculations);
+    }
+
     static MempoolAcceptResult Success(int64_t vsize,
                                        CAmount fees,
                                        CFeeRate effective_feerate,
-                                       const std::vector<uint256>& txids_fee_calculations) {
+                                       const std::vector<Txid>& txids_fee_calculations) {
         return MempoolAcceptResult(vsize, fees, effective_feerate, txids_fee_calculations);
     }
 
@@ -207,10 +227,19 @@ private:
     explicit MempoolAcceptResult(int64_t vsize,
                                  CAmount fees,
                                  CFeeRate effective_feerate,
-                                 const std::vector<uint256>& txids_fee_calculations)
+                                 const std::vector<Txid>& txids_fee_calculations)
         : m_result_type(ResultType::VALID),
         m_vsize{vsize},
         m_base_fees(fees),
+        m_effective_feerate(effective_feerate),
+        m_txids_fee_calculations(txids_fee_calculations) {}
+
+    /** Constructor for fee-related failure case */
+    explicit MempoolAcceptResult(TxValidationState state,
+                                 CFeeRate effective_feerate,
+                                 const std::vector<Txid>& txids_fee_calculations)
+        : m_result_type(ResultType::INVALID),
+        m_state(state),
         m_effective_feerate(effective_feerate),
         m_txids_fee_calculations(txids_fee_calculations) {}
 
