@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <evo/assetlocktx.h>
 #include <evo/creditpool.h>
+#include <evo/evodb.h>
 #include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
@@ -276,10 +277,26 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
 bool InstantSendSigner::IsLostToEcdsaRetirement(const CTransaction& tx) const
 {
     if (!pqsig::IsInstantSendCutoffAtTip()) return false;
+    {
+        LOCK(m_mempool.cs);
+        if (m_mempool.exists(tx.GetHash())) return m_mempool.LeavesAtEcdsaRetirement(tx.GetHash());
+    }
     // A lock made now for a transaction in a block outlives the block if it leaves the chain,
-    // and could then bind against a block for which ECDSA is retired: none is made.
-    LOCK(m_mempool.cs);
-    return !m_mempool.exists(tx.GetHash()) || m_mempool.LeavesAtEcdsaRetirement(tx.GetHash());
+    // and could then bind against a block for which ECDSA is retired: none is made, until the
+    // best ChainLock covers the block before the retirement. Every block above it that is not
+    // ChainLocked has ECDSA retired, and so does every transaction in one.
+    const CBlockIndex* const chainlocked{m_chainlocks.GetBestChainlockWithPindex().second};
+    LOCK(::cs_main);
+    const CBlockIndex* const tip{m_chainman.ActiveChain().Tip()};
+    if (chainlocked == nullptr || tip == nullptr || !m_chainman.ActiveChain().Contains(chainlocked)) return true;
+    try {
+        const auto state{GetPQRetirementState(tip, m_chainman)};
+        return !state.retirement_height || chainlocked->nHeight < *state.retirement_height - 1;
+    } catch (const evo::LocalStateError&) {
+        return true;
+    } catch (const EvoDbMissingStateError&) {
+        return true;
+    }
 }
 
 bool InstantSendSigner::ParentLockBindsOnceRetired(const uint256& parent) const

@@ -85,28 +85,32 @@ bool MasternodePayoutsAllowed(const RetirementState& state, int height, const Co
  * Whether the retirement lets an InstantSend lock of an epoch (instantsend/lock.h) bind the block
  * that `state` applies to, by the height at which the cycle of the quorum that signed it began in
  * that block's chain (nothing if it did not begin there). Every lock binds a block for which
- * ECDSA is not retired. Where it is retired, only a lock of an epoch other than 0 (the retirement
- * epoch, instantsend::EPOCH_ECDSA_RETIREMENT, or one another rule gives) of a quorum formed once
- * the retirement was set does: its cycle began at or after retirement_height minus the grace
- * period, and its masternodes lock no transaction that the retirement makes invalid. Another rule
- * may ask more of a lock of its own epochs.
+ * ECDSA is not retired. Where it is retired, only a lock of the new era of a quorum of the new era
+ * does. Its epoch is neither 0 nor an event epoch of era 0 (instantsend::EventEpochEra): it is the
+ * retirement epoch, instantsend::EPOCH_ECDSA_RETIREMENT, or one another rule gives from the
+ * tripwire proof on. Its quorum's cycle began at or after retirement_height minus the grace
+ * period, the proof, and its masternodes lock no transaction that the retirement makes invalid.
+ * Another rule may ask more of a lock of its own epochs.
  */
 bool LockBinds(const RetirementState& state, uint32_t epoch, std::optional<int> cycle_height, int retirement_grace);
 
 /**
- * Whether a lock of an epoch is forgotten where `state` is the tip's and the best ChainLock in the
- * active chain is at `chainlocked_height`: one of epoch 0 once that ChainLock is at or above the
- * retirement. Every block that a chain extending that ChainLock adds has ECDSA retired, so such a
- * lock binds none of them (LockBinds).
+ * Whether a lock is forgotten where `state` is the tip's and the best ChainLock in the active chain
+ * is at `chainlocked_height`: once that ChainLock is at or above the retirement, every lock that a
+ * quorum of the old era signed, one whose cycle began before the tripwire proof. That is every lock
+ * of epoch 0 and of an event epoch of era 0 (instantsend::EventEpochEra), which only such quorums
+ * sign, and every other whose quorum's cycle began at `cycle_height` in the active chain, if that
+ * is below the proof (nothing if it is not known). Every block that a chain extending that
+ * ChainLock adds has ECDSA retired, so such a lock binds none of them (LockBinds).
  */
-bool LockForgotten(const RetirementState& state, uint32_t epoch, std::optional<int> chainlocked_height);
+bool LockForgotten(const RetirementState& state, uint32_t epoch, std::optional<int> cycle_height, std::optional<int> chainlocked_height);
 
 /**
  * The revision of the post-quantum rules a block is connected under. It goes up with every
  * change to what these rules accept in a block, so that a node connects again the blocks that
  * a version with other rules connected.
  */
-inline constexpr int32_t PQ_RULES_REVISION{13}; // a change here needs a new row in the table of pq_script_tests.cpp
+inline constexpr int32_t PQ_RULES_REVISION{14}; // a change here needs a new row in the table of pq_script_tests.cpp
 
 /**
  * Identifies everything besides the chain that the post-quantum rules read when a block is
