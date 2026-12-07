@@ -156,7 +156,7 @@ BOOST_AUTO_TEST_CASE(sign_verify_and_malformed_input)
         for (const size_t pos : {size_t{0}, size_t{1}, sig.size() / 2, sig.size() - 1}) {
             for (int bit = 0; bit < 8; ++bit) {
                 auto bad{sig};
-                bad[pos] ^= uint8_t(1 << bit);
+                bad[pos] ^= static_cast<uint8_t>(1 << bit);
                 BOOST_CHECK(!MlDsaVerify(level, pubkey, msg, context, bad));
             }
         }

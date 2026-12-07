@@ -32,7 +32,7 @@ Node Node::Child(uint32_t index) const
 {
     Assume((index & HARDENED_BIT) == 0);
     const uint32_t number{index | HARDENED_BIT};
-    const unsigned char be[4]{uint8_t(number >> 24), uint8_t(number >> 16), uint8_t(number >> 8), uint8_t(number)};
+    const unsigned char be[4]{static_cast<uint8_t>(number >> 24), static_cast<uint8_t>(number >> 16), static_cast<uint8_t>(number >> 8), static_cast<uint8_t>(number)};
     const unsigned char zero{0};
     Node child;
     CHMAC_SHA512{ChainCode().data(), ChainCode().size()}

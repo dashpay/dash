@@ -168,7 +168,7 @@ void CheckSignVerifyAndMalformedInput()
     for (const size_t pos : {size_t{0}, size_t{1}, sig.size() / 2, sig.size() - 1}) {
         for (int bit = 0; bit < 8; ++bit) {
             auto bad{sig};
-            bad[pos] ^= uint8_t(1 << bit);
+            bad[pos] ^= static_cast<uint8_t>(1 << bit);
             BOOST_CHECK(!Set::Verify(msg, bad, pubkey));
         }
     }
