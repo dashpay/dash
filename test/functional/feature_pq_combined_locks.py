@@ -2,24 +2,21 @@
 # Copyright (c) 2026 The Dash Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""InstantSend locks under both rules of lock epochs: the retirement of ECDSA and the withdrawal
-address of a masternode collateral.
+"""InstantSend locks of masternode collaterals under the retirement of ECDSA, the one rule that
+gives locks epochs.
 
-A lock of a quorum whose cycle began before the retirement was set binds nothing from the
-retirement height R on. A lock of a spend of a collateral made before the block S that gives the
-collateral its address binds nothing from S + K on. A lock that is both binds nothing from the
-first of the two heights, and binds again only on a chain that is below both: a reorganisation
-to below one of the heights keeps it unbound while the chain is past the other. Each lock is
-forgotten once a ChainLock is past where it binds nothing, and a node that is given it later
-drops it.
+A spend of a collateral with another input is not locked. A spend of a collateral alone is
+locked as any other transaction. A lock of a quorum whose cycle began before the retirement was
+set binds nothing from the retirement height R on, binds again on a chain below R, and is
+forgotten once a ChainLock is past R; a node that is given it later drops it.
 
-The locks are seen through a coin each names besides the collateral: a block that spends it
-otherwise is refused while the lock binds. (A collateral is a key's coin, which no block spends
-from R on.)
-    P1  spends collateral 1 and a post-quantum coin f1; S1 + K < R
-    P2  spends collateral 2 and a post-quantum coin f2; R < S2 + K
-    A   spends a coin of a fallback address through its ECDSA leaf, which no newer quorum locks
-        again: its lock binds by the retirement rule alone
+A lock is seen through a block that spends a coin it names otherwise, which is refused while the
+lock binds. (No such block can be made for a collateral: a block that spends one changes the
+masternode list its coinbase commits to.)
+    P  spends collateral 1 and a post-quantum coin f1: not locked, so f1 is free
+    Q  spends collateral 2 alone: locked, forgotten with the others after R
+    A  spends a coin of a fallback address through its ECDSA leaf, which no newer quorum locks
+       again: its lock binds until R
 """
 
 from decimal import Decimal
@@ -28,7 +25,7 @@ from test_framework.authproxy import JSONRPCException
 from test_framework.key import ECKey
 from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut, from_hex, msg_isdlock
 from test_framework.p2p import P2PInterface
-from test_framework.pqmn import NoClockJumpInFlight, PqKey, PqMasternode, ROLE_OWNER, owner_update_raw, pqai_args
+from test_framework.pqmn import NoClockJumpInFlight, PqKey, PqMasternode, ROLE_OWNER, pqai_args
 from test_framework.script import CScript, LegacySignatureHash, SIGHASH_ALL
 from test_framework.script_util import key_to_p2pkh_script
 from test_framework.test_framework import DashTestFramework
@@ -36,7 +33,6 @@ from test_framework.util import assert_equal, assert_greater_than
 
 GRACE = 60
 PQMN_HEIGHT = 150
-K = 8
 # Not a masternode, not there when the locks are made, and does not ask for the others' mempools
 LATE = 2
 DROPPED = "forgotten, dropped"
@@ -137,6 +133,14 @@ class PQCombinedLocksTest(NoClockJumpInFlight, DashTestFramework):
         assert signed["complete"], signed.get("errors")
         return signed["hex"]
 
+    def collateral_alone(self, mn, address, fee=Decimal("0.001")):
+        """A payment of the masternode's collateral alone to the address"""
+        node = self.nodes[0]
+        raw = node.createrawtransaction([{"txid": mn.collateral_txid, "vout": mn.collateral_vout}], {address: Decimal(1000) - fee})
+        signed = node.signrawtransactionwithkey(raw, [mn.collateral_wif])
+        assert signed["complete"], signed.get("errors")
+        return signed["hex"]
+
     def locked_and_kept(self, raw):
         """Sends the transaction, waits until every node but the late one has its lock, and keeps
         it out of blocks"""
@@ -145,20 +149,6 @@ class PQCombinedLocksTest(NoClockJumpInFlight, DashTestFramework):
         self.wait_until(lambda: all(self.has_lock(n, txid) for n in self.others()), timeout=60)
         node.prioritisetransaction(txid, -COIN)
         return txid, node.getislocks([txid])[0]
-
-    def set_address(self, mn):
-        """Mines the block S that gives the collateral an address; returns S"""
-        node = self.nodes[0]
-        withdrawal = node.getnewaddress()
-        node.sendrawtransaction(owner_update_raw(node, node, mn, mn.owner_key, lock_address=withdrawal,
-                                                 consent=mn.sign_consent(withdrawal), fee=100000))
-        self.sync_mempools(self.others())
-        self.bump_mocktime(10 * 60 + 1)  # (a provider transaction is never locked: mined once it is old enough)
-        self.mine()
-        pq = mn.state(node)["pq"]
-        assert_equal(pq["withdrawalAddressSetHeight"], node.getblockcount())
-        assert_equal(pq["withdrawalAddressEffectiveHeight"], node.getblockcount() + K)
-        return node.getblockcount()
 
     def below(self, height, at, bound):
         """On the chain below the block at `height`, for the block after its tip: invalidated and
@@ -243,80 +233,57 @@ class PQCombinedLocksTest(NoClockJumpInFlight, DashTestFramework):
         self.prepare()
         self.merchant = self.nodes[1].getnewaddress()
 
-        self.log.info("Two masternodes with lattice owner keys; payments of their collaterals and of a fallback coin, locked by a quorum that predates any retirement")
+        self.log.info("Two masternodes with lattice owner keys; payments of their collaterals and of a fallback coin, by a quorum that predates any retirement")
         masternodes = []
         for port in (23001, 23002):
             mn = PqMasternode(self, node, node, port)
             mn.owner_key = PqKey(node, ROLE_OWNER)
             self.bury_tx(node, mn.pq_register({"owner": mn.owner_key.seed}))
             masternodes.append(mn)
-        f1, f2, a = self.pq_coin(), self.pq_coin(), self.pq_coin("fallback")
+        f1, a = self.pq_coin(), self.pq_coin("fallback")
         self.bump_mocktime(10 * 60 + 1)
         self.mine(2)  # every input is old enough for a lock
         late.setnetworkactive(False)
         self.wait_until(lambda: late.getconnectioncount() == 0)
-        p1, lock_p1 = self.locked_and_kept(self.collateral_payment(masternodes[0], f1))
-        p2, lock_p2 = self.locked_and_kept(self.collateral_payment(masternodes[1], f2))
+        q, lock_q = self.locked_and_kept(self.collateral_alone(masternodes[1], self.merchant))
         pay_a, lock_a = self.locked_and_kept(self.spend(a))
-        assert_equal(lock_a.get("epoch", 0), 0)
-        for lock in (lock_p1, lock_p2):
-            assert_greater_than(lock["epoch"], 0x7fffffff)  # the epoch of the collateral
-        assert_equal(len({lock_p1["epoch"], lock_p2["epoch"]}), 2)
-        self.spends_otherwise = {"f1": self.spend(f1, fee=0), "f2": self.spend(f2, fee=0)}
-        # (ChainLocks off: a reorganisation below each height comes next)
+        for lock in (lock_q, lock_a):
+            assert_equal(lock.get("epoch", 0), 0)
+
+        self.log.info("A spend of a collateral with another input is not locked")
+        p = node.sendrawtransaction(self.collateral_payment(masternodes[0], f1))
+        self.sync_mempools(self.others())
+        self.wait_until(lambda: any(self.count_logged(n, p, "spends a masternode collateral together with another input") for n in self.others()))
+        assert not any(self.has_lock(n, p) for n in self.others())
+        node.prioritisetransaction(p, -COIN)
+        self.spends_otherwise = {"f1": self.spend(f1, fee=0)}
+        # (ChainLocks off: a reorganisation below R comes next)
         self.set_chainlocks(False)
+        self.check(node.getblockcount() + 1, set())
 
-        self.log.info("Collateral 1 gets its address at S1: below S1 + K every lock binds, from it on P1's binds nothing")
-        s1 = self.set_address(masternodes[0])
-        self.check(s1 + 1, {"f1", "f2"})
-        self.mine_to(s1 + K - 2)
-        self.check(s1 + K - 1, {"f1", "f2"})
-        self.mine()
-        self.check(s1 + K, {"f2"})
-        self.log.info("... and binds again on a chain below S1 + K")
-        self.mine()
-        self.below(s1 + K - 1, s1 + K - 1, {"f1", "f2"})
-        self.check(s1 + K + 1, {"f2"})
-
-        self.log.info("Once a ChainLock is past S1 + K - 1 P1's lock is forgotten, and the late node drops it when it comes")
-        self.chainlock_tip()
-        self.wait_until(lambda: not any(self.has_lock(n, p1) for n in self.others()))
-        assert all(self.has_lock(n, p2) and self.has_lock(n, pay_a) for n in self.others())
-        self.bring_late_node()
-        self.given_late(lock_p1, p1)
-        self.set_chainlocks(False)
-
-        self.log.info("The tripwire proof sets the retirement at R; collateral 2 gets its address at S2, with R < S2 + K")
+        self.log.info("The tripwire proof sets the retirement at R; below it A's lock binds")
         self.spend_tripwire()
         r = node.getpqinfo()["retirement_height"]
         assert_equal(r, node.getblockcount() + GRACE)
         self.spends_otherwise["a"] = self.spend(a, fee=0)  # (through the post-quantum leaf, the retirement being foreseen)
-        self.mine_to(r - K + 2)
-        s2 = self.set_address(masternodes[1])
-        assert_equal(s2 + K, r + 3)
         self.mine_to(r - 2)
-        self.check(r - 1, {"f2", "a"})
+        self.check(r - 1, {"a"})
 
-        self.log.info("From R the older quorum's locks bind nothing: A's, and P2's before S2 + K")
+        self.log.info("From R the older quorum's locks bind nothing; on a chain below R they bind again")
         self.mine()
         self.check(r, set())
-        self.mine_to(s2 + K)
-        self.check(s2 + K + 1, set())
+        self.mine()
+        self.below(r - 1, r - 1, {"a"})
+        self.check(r + 1, set())
 
-        self.log.info("On a chain below S2 + K and past R, P2's lock still binds nothing, for the retirement")
-        self.below(r + 1, r + 1, set())
-        self.log.info("On a chain below R and past S1 + K, P2's and A's bind again, P1's still not, for its address")
-        self.below(r - 1, r - 1, {"f2", "a"})
-        self.check(s2 + K + 1, set())
-
-        self.log.info("Once a ChainLock is past R and S2 + K - 1 the remaining locks are forgotten, and the late node drops each when it comes")
+        self.log.info("Once a ChainLock is past R the locks are forgotten, and the late node drops each when it comes")
         self.chainlock_tip()
-        self.wait_until(lambda: not any(self.has_lock(n, txid) for n in self.others() for txid in (p2, pay_a)))
-        self.given_late(lock_p2, p2)
+        self.wait_until(lambda: not any(self.has_lock(n, txid) for n in self.others() for txid in (q, pay_a)))
+        self.bring_late_node()
+        self.given_late(lock_q, q)
         self.given_late(lock_a, pay_a)
         assert_equal(late.getbestblockhash(), node.getbestblockhash())
         self.check(node.getblockcount() + 1, set())
-
 
 if __name__ == '__main__':
     PQCombinedLocksTest().main()
