@@ -1974,19 +1974,6 @@ static bool ISLockBindsUnder(const uint256& cycle_hash, const CBlockIndex* pinde
     return pqsig::LockBinds(state, in_chain ? std::optional{cycle->nHeight} : std::nullopt, chainman.GetConsensus());
 }
 
-PQOutputsState GetPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
-{
-    AssertLockHeld(::cs_main);
-    try {
-        return GetPQRetirementState(pindexPrev, chainman).pq_active ? PQOutputsState::ACTIVE : PQOutputsState::INACTIVE;
-    } catch (const evo::LocalStateError&) {
-        // (what a snapshot chain state lacks: no std::exception)
-        return PQOutputsState::UNKNOWN;
-    } catch (const EvoDbMissingStateError&) {
-        return PQOutputsState::UNKNOWN;
-    }
-}
-
 bool ISLockBindsBlockAfter(const uint256& cycle_hash, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
     AssertLockHeld(::cs_main);

@@ -126,6 +126,19 @@ class PQAddressRPCTest(BitcoinTestFramework):
         """The file of a wallet of this node, which is in the directory for wallets if the node has one."""
         return next(path for path in (base / name / "wallet.dat" for base in (node.wallets_path, node.chain_path)) if path.exists())
 
+    def load_without_mnemonic(self, node, name):
+        """The warnings with which a descriptor wallet that holds the keys of the node's wallet, but no mnemonic, is loaded."""
+        node.createwallet(wallet_name=name, blank=True)
+        bare = node.get_wallet_rpc(name)
+        source = node.get_wallet_rpc(self.default_wallet_name)
+        imported = bare.importdescriptors([{"desc": d["desc"], "timestamp": "now", "active": True, "internal": d["internal"]}
+                                           for d in source.listdescriptors(True)["descriptors"] if d["active"]])
+        assert all(result["success"] for result in imported)
+        bare.unloadwallet()
+        warnings = node.loadwallet(name).get("warnings", [])
+        bare.unloadwallet()
+        return warnings
+
     def run_test(self):
         dormant, active, indexed = self.nodes
 
@@ -197,10 +210,16 @@ class PQAddressRPCTest(BitcoinTestFramework):
         # The wallet makes no post-quantum key before that, by any call
         assert_raises_rpc_error(-4, "Post-quantum outputs are not active on this chain", active.pqgetnewaddress)
         assert_raises_rpc_error(-4, "Post-quantum outputs are not active on this chain", active.pqkeypoolrefill, "shrincs", 3)
+        # A wallet without a mnemonic is loaded as before, with no word of post-quantum addresses
+        for node in (dormant, active):
+            assert_equal(self.load_without_mnemonic(node, "no_mnemonic"), [])
 
         self.log.info("With the outputs active, every RPC that takes an address takes this one or says why not")
         while not active.getpqinfo()["active"]:
             self.generate(active, 1, sync_fun=lambda: self.sync_blocks([active, indexed]))
+        # Now that wallet is told it can have none
+        assert any("mnemonic" in warning for warning in active.loadwallet("no_mnemonic")["warnings"])
+        active.unloadwallet("no_mnemonic")
         for node in (active, indexed):
             results = self.every_address_rpc(node, PQ_ADDRESS)
             self.sync_blocks([active, indexed])

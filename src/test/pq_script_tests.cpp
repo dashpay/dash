@@ -507,8 +507,9 @@ struct MissingSignals final : AbstractEHFManager {
 };
 
 template <typename Error>
-void CheckUnknownWithoutSignals(const CBlockIndex* tip, ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+void CheckWithoutSignals(const CBlockIndex* tip, ChainstateManager& chainman, WitnessRule expected) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
 {
+    BOOST_REQUIRE(ArePQOutputsKnown());
     MissingSignals<Error> missing;
     // (the node's manager is back however the checks end)
     const auto restore{[node_manager = AbstractEHFManager::getInstance().get()](void*) { AbstractEHFManager::SetInstance(node_manager); }};
@@ -521,8 +522,31 @@ void CheckUnknownWithoutSignals(const CBlockIndex* tip, ChainstateManager& chain
         thrown = true;
     }
     BOOST_CHECK(thrown);
-    BOOST_CHECK(GetPQOutputsState(tip, chainman) == PQOutputsState::UNKNOWN);
+    BOOST_CHECK(GetWitnessRule(tip, chainman) == expected);
 }
+
+//! A deployment that starts after every block of this chain
+struct PQStartsLaterSetup : TestChain100Setup {
+    PQStartsLaterSetup() : TestChain100Setup{ChainType::REGTEST, {"-vbparams=pqai2:9999999990:9999999999:0:10:8:8:5:1"}} {}
+};
+//! One that may be active only from a height above this chain's
+struct PQActiveHigherSetup : TestChain100Setup {
+    PQActiveHigherSetup() : TestChain100Setup{ChainType::REGTEST, {"-vbparams=pqai2:0:9999999999:1000:10:8:8:5:1"}} {}
+};
+//! One that has started, in windows of 10 blocks, and that no signal has started yet
+struct PQWindowsOfTenSetup : TestChain100Setup {
+    PQWindowsOfTenSetup() : TestChain100Setup{ChainType::REGTEST, {"-vbparams=pqai2:0:9999999999:0:10:8:8:5:1"}} {}
+};
+
+//! The signals up to a height, as a chain state that has connected the blocks up to it alone holds them
+struct SignalsUpTo final : AbstractEHFManager {
+    int height{0};
+    Signals GetSignalsStage(const CBlockIndex* const pindex) override
+    {
+        if (pindex != nullptr && pindex->nHeight > height) throw BlockDataUnavailableError{"no signals here"};
+        return {};
+    }
+};
 } // namespace
 
 BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_where_the_evo_state_cannot_tell, TestChain100Setup)
@@ -533,10 +557,47 @@ BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_where_the_evo_state_cannot_tell
     LOCK(::cs_main);
     ChainstateManager& chainman{*m_node.chainman};
     const CBlockIndex* const tip{chainman.ActiveChain().Tip()};
-    BOOST_CHECK(GetPQOutputsState(tip, chainman) == PQOutputsState::INACTIVE);
-    CheckUnknownWithoutSignals<BlockDataUnavailableError>(tip, chainman);
-    CheckUnknownWithoutSignals<EvoDbMissingStateError>(tip, chainman);
-    BOOST_CHECK(GetPQOutputsState(tip, chainman) == PQOutputsState::INACTIVE);
+    BOOST_CHECK(GetWitnessRule(tip, chainman) == WitnessRule::INACTIVE);
+    CheckWithoutSignals<BlockDataUnavailableError>(tip, chainman, WitnessRule::UNKNOWN);
+    CheckWithoutSignals<EvoDbMissingStateError>(tip, chainman, WitnessRule::UNKNOWN);
+    BOOST_CHECK(GetWitnessRule(tip, chainman) == WitnessRule::INACTIVE);
+}
+
+BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_before_the_start_time, PQStartsLaterSetup)
+{
+    // Without the signals the headers still show it: nothing is active before the start time
+    LOCK(::cs_main);
+    ChainstateManager& chainman{*m_node.chainman};
+    CheckWithoutSignals<BlockDataUnavailableError>(chainman.ActiveChain().Tip(), chainman, WitnessRule::INACTIVE);
+}
+
+BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_from_a_connected_block_below, PQWindowsOfTenSetup)
+{
+    // Where neither tells, the state after a connected block below does, for as many windows as
+    // the deployment needs to become active from it: three, from one waiting for its start
+    ChainstateManager& chainman{*m_node.chainman};
+    const CBlockIndex* const far{WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip())};
+    for (const auto& [connected, expected] : {std::pair{89, WitnessRule::INACTIVE}, std::pair{69, WitnessRule::UNKNOWN}}) {
+        BlockValidationState state;
+        BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, WITH_LOCK(::cs_main, return chainman.ActiveChain()[connected + 1])));
+        LOCK(::cs_main);
+        BOOST_REQUIRE_EQUAL(chainman.ActiveChain().Height(), connected);
+        SignalsUpTo signals;
+        signals.height = connected;
+        const auto restore{[node_manager = AbstractEHFManager::getInstance().get()](void*) { AbstractEHFManager::SetInstance(node_manager); }};
+        AbstractEHFManager::SetInstance(&signals);
+        const std::unique_ptr<void, decltype(restore)> restored{&signals, restore};
+        BOOST_CHECK_THROW(GetPQRetirementState(far, chainman), BlockDataUnavailableError);
+        BOOST_CHECK(GetWitnessRule(far, chainman) == expected);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(the_state_of_the_outputs_below_the_activation_height, PQActiveHigherSetup)
+{
+    // nor below the height from which the deployment may be active
+    LOCK(::cs_main);
+    ChainstateManager& chainman{*m_node.chainman};
+    CheckWithoutSignals<EvoDbMissingStateError>(chainman.ActiveChain().Tip(), chainman, WitnessRule::INACTIVE);
 }
 
 BOOST_AUTO_TEST_CASE(dip_test_vectors)

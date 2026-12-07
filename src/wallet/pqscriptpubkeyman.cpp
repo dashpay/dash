@@ -797,6 +797,8 @@ std::vector<std::string> PQScriptPubKeyMan::Warnings() const
 {
     LOCK(m_wallet_mutex);
     std::vector<std::string> out;
+    // A wallet without post-quantum addresses hears of them only once its chain has them active
+    if (!m_meta && !m_chain_state.active) return out;
     if (bilingual_str why; !MayMakeAddresses(why)) out.push_back(why.original);
     return out;
 }
