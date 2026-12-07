@@ -146,7 +146,7 @@ BASE_SCRIPTS = [
     'feature_pqmn_keys.py',
     'feature_pqmn_bls24_operator_key.py',
     'feature_pqmn_withdrawal_address.py',
-    'feature_pqmn_pq_collateral.py',
+    'feature_pqmn_pq_collateral.py --descriptors',
     'feature_pqmn_activation.py',
     'feature_pqmn_ehf_activation.py',
     'feature_pqmn_governance.py',
