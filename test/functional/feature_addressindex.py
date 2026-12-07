@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 from decimal import Decimal
 
-from test_framework.address import address_to_scriptpubkey, program_to_witness
+from test_framework.address import address_to_scriptpubkey, pq_root_to_address
 from test_framework.messages import (
     COutPoint,
     CTransaction,
@@ -462,7 +462,7 @@ class AddressIndexTest(BitcoinTestFramework):
         self.log.info("Before the activation an OP_2 <32 bytes> output is nobody's, in the index too")
         root = bytes(range(32, 64))
         script = "5220" + root.hex()
-        early = program_to_witness(2, root)
+        early = pq_root_to_address(root)
         assert_equal(node0.validateaddress(early)["scriptPubKey"], script)
         for node in indexed:
             assert_equal(self.answers(node, [early]), NOTHING)

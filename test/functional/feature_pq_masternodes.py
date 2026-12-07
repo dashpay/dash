@@ -197,7 +197,7 @@ class PQMasternodesTest(DashTestFramework):
         # "payee" keeps to the addresses it always held. For this one it is empty, as it is
         # for a script that has no address, and the address is in a field of its own.
         assert_equal([(p["payee"], p.get("pqPayee")) for p in template["superblock"]], [("", payee)])
-        assert payee.startswith("dsrt1z"), payee
+        assert payee.startswith("tdash1x"), payee
         assert all("pqPayee" not in p for p in template["masternode"]), template["masternode"]
         # Mining software that takes "payee" for an address and leaves out a payee it cannot
         # read makes a block that its own node refuses: the coinbase keeps what the payee was to get

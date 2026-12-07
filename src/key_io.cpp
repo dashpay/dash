@@ -20,9 +20,11 @@
 #include <utility>
 
 namespace {
-//! The programs that are Dash addresses: version 2 with the 32-byte Merkle root of a post-quantum output
-constexpr int PQ_MERKLEROOT_PROGRAM_VERSION{2};
-constexpr char BECH32_SEPARATOR{'1'};
+//! DIP-18's type bytes of Dash Core: 0x30 to 0x7f and 0xc0 to 0xc7
+bool IsCoreTypeByte(uint8_t type_byte)
+{
+    return (type_byte >= 0x30 && type_byte <= 0x7f) || (type_byte >= 0xc0 && type_byte <= 0xc7);
+}
 
 class DestinationEncoder
 {
@@ -48,32 +50,42 @@ public:
 
     std::string operator()(const PQMerkleRoot& id) const
     {
-        return EncodeProgramAddress(m_params.Bech32HRP(), PQ_MERKLEROOT_PROGRAM_VERSION, id);
+        return EncodeDip18Address(m_params.Bech32PlatformHRP(), DIP18_TYPE_BYTE_PQ_OUTPUT, id);
     }
 
     std::string operator()(const CNoDestination& no) const { return {}; }
     std::string operator()(const PubKeyDestination& pk) const { return {}; }
 };
 
-CTxDestination DecodeProgramDestination(const std::string& str, const CChainParams& params, std::string& error_str, std::vector<int>* error_locations)
+CTxDestination DecodeBech32mDestination(const std::string& str, const CChainParams& params, std::string& error_str, std::vector<int>* error_locations)
 {
-    const auto address{DecodeProgramAddress(str, params.Bech32HRP(), error_str, error_locations)};
-    if (!address) return CNoDestination();
+    // DIP-18's registry: a string whose type byte is Dash Core's is read here, any other as a Platform address
+    const std::string& hrp{params.Bech32PlatformHRP()};
+    const bech32::DecodeResult dec{bech32::Decode(str)};
+    const bool core_type{dec.hrp == hrp && dec.data.size() >= 2 && IsCoreTypeByte((dec.data[0] << 3) | (dec.data[1] >> 2))};
+    if (dec.encoding == bech32::Encoding::INVALID || dec.hrp != hrp || core_type) {
+        const auto address{DecodeDip18Address(str, hrp, error_str, error_locations)};
+        if (!address) return CNoDestination();
+        if (address->type_byte != DIP18_TYPE_BYTE_PQ_OUTPUT) {
+            error_str = strprintf("Reserved Dash Core address type (0x%02x)", address->type_byte);
+            return CNoDestination();
+        }
+        if (address->data.size() != uint256::size()) {
+            error_str = strprintf("Invalid payload length for a post-quantum address (%d bytes, must be %d)", 1 + address->data.size(), 1 + uint256::size());
+            return CNoDestination();
+        }
+        if (!ArePQOutputsKnown()) {
+            error_str = "Post-quantum addresses are not in use on this chain";
+            return CNoDestination();
+        }
+        return PQMerkleRoot(uint256(address->data));
+    }
 
-    if (address->version != PQ_MERKLEROOT_PROGRAM_VERSION) {
-        // An output of a version that no rule defines can be spent by anyone
-        error_str = strprintf("Unsupported Bech32m address program version (%d)", address->version);
-        return CNoDestination();
-    }
-    if (address->program.size() != uint256::size()) {
-        error_str = strprintf("Invalid program size for a version %d address (%d bytes, must be %d)", address->version, address->program.size(), uint256::size());
-        return CNoDestination();
-    }
-    if (!ArePQOutputsKnown()) {
-        error_str = "Post-quantum addresses are not in use on this chain";
-        return CNoDestination();
-    }
-    return PQMerkleRoot(uint256(address->program));
+    // Platform addresses never encode an L1 destination. Decode it anyway to tell the user why exactly it got rejected.
+    std::string platform_error_str;
+    const bool is_platform = IsValidPlatformDestination(DecodePlatformDestination(str, params, platform_error_str));
+    error_str = is_platform ? "This is a Dash Platform address, not a Dash Core address" : platform_error_str;
+    return CNoDestination();
 }
 
 CTxDestination DecodeDestination(const std::string& str, const CChainParams& params, std::string& error_str, std::vector<int>* error_locations)
@@ -82,12 +94,8 @@ CTxDestination DecodeDestination(const std::string& str, const CChainParams& par
     uint160 hash;
     error_str = "";
 
-    // A string under the Platform HRP is explained as a Platform address, as it always was.
-    // Neither it nor a string under the HRP of this chain's own Bech32m addresses is tried as
-    // Base58: no Base58 address begins like either.
-    const std::string lower{ToLower(str)};
-    const bool has_platform_hrp{lower.substr(0, params.Bech32PlatformHRP().size()) == params.Bech32PlatformHRP()};
-    const bool is_bech32{has_platform_hrp || lower.starts_with(params.Bech32HRP() + BECH32_SEPARATOR)};
+    // Note this will be false if it is a valid Bech32 address for a different network
+    bool is_bech32 = (ToLower(str.substr(0, params.Bech32PlatformHRP().size())) == params.Bech32PlatformHRP());
 
     if (!is_bech32 && DecodeBase58Check(str, data, 21)) {
         // base58-encoded Dash addresses.
@@ -119,7 +127,7 @@ CTxDestination DecodeDestination(const std::string& str, const CChainParams& par
     } else if (!is_bech32) {
         // An address of another network or of another coin: say so
         if (bech32::Decode(str).encoding != bech32::Encoding::INVALID) {
-            return DecodeProgramDestination(str, params, error_str, error_locations);
+            return DecodeBech32mDestination(str, params, error_str, error_locations);
         }
         // Try Base58 decoding without the checksum, using a much larger max length
         if (!DecodeBase58(str, data, 100)) {
@@ -130,21 +138,7 @@ CTxDestination DecodeDestination(const std::string& str, const CChainParams& par
         return CNoDestination();
     }
 
-    if (!has_platform_hrp) return DecodeProgramDestination(str, params, error_str, error_locations);
-
-    // A string using the Platform HRP can only be a DIP-18 Platform address, which never
-    // encodes an L1 destination. Decode it anyway to tell the user why exactly it got rejected.
-    std::string platform_error_str;
-    const bool is_platform = IsValidPlatformDestination(DecodePlatformDestination(str, params, platform_error_str));
-
-    // Perform Bech32 error location
-    auto res = bech32::LocateErrors(str);
-    error_str = res.first;
-    if (error_locations) *error_locations = std::move(res.second);
-    if (error_str.empty()) {
-        error_str = is_platform ? "This is a Dash Platform address, not a Dash Core address" : platform_error_str;
-    }
-    return CNoDestination();
+    return DecodeBech32mDestination(str, params, error_str, error_locations);
 }
 } // namespace
 
@@ -228,16 +222,19 @@ std::string EncodeExtKey(const CExtKey& key)
     return ret;
 }
 
-std::string EncodeProgramAddress(const std::string& hrp, int version, Span<const unsigned char> program)
+std::string EncodeDip18Address(const std::string& hrp, uint8_t type_byte, Span<const unsigned char> data)
 {
-    if (!Assume(version >= 1 && version <= 16 && program.size() >= 2 && program.size() <= 40)) return {};
-    std::vector<uint8_t> data{static_cast<uint8_t>(version)};
-    data.reserve(1 + (program.size() * 8 + 4) / 5);
-    ConvertBits<8, 5, true>([&](uint8_t value) { data.push_back(value); }, program.begin(), program.end());
-    return bech32::Encode(bech32::Encoding::BECH32M, hrp, data);
+    // BIP 173's 90 characters: the HRP, the separator, the data and six of checksum
+    if (!Assume(hrp.size() + 7 + ((1 + data.size()) * 8 + 4) / 5 <= 90)) return {};
+    std::vector<uint8_t> payload{type_byte};
+    payload.insert(payload.end(), data.begin(), data.end());
+    std::vector<uint8_t> values;
+    values.reserve((payload.size() * 8 + 4) / 5);
+    ConvertBits<8, 5, true>([&](uint8_t value) { values.push_back(value); }, payload.begin(), payload.end());
+    return bech32::Encode(bech32::Encoding::BECH32M, hrp, values);
 }
 
-std::optional<ProgramAddress> DecodeProgramAddress(const std::string& str, const std::string& hrp, std::string& error_str, std::vector<int>* error_locations)
+std::optional<Dip18Address> DecodeDip18Address(const std::string& str, const std::string& hrp, std::string& error_str, std::vector<int>* error_locations)
 {
     error_str.clear();
     const bech32::DecodeResult dec{bech32::Decode(str)};
@@ -251,34 +248,21 @@ std::optional<ProgramAddress> DecodeProgramAddress(const std::string& str, const
         error_str = strprintf("Invalid or unsupported prefix for Bech32m address (expected %s, got %s).", hrp, dec.hrp);
         return std::nullopt;
     }
-    if (dec.data.empty()) {
-        error_str = "Empty Bech32 data section";
-        return std::nullopt;
-    }
-    const int version{dec.data[0]};
-    if (version == 0) {
-        error_str = "Version 0 programs do not exist on Dash";
-        return std::nullopt;
-    }
     if (dec.encoding != bech32::Encoding::BECH32M) {
-        error_str = "Dash Core addresses require the Bech32m checksum";
+        error_str = "Dash Bech32m addresses require the Bech32m checksum";
         return std::nullopt;
     }
-    if (version > 16) {
-        error_str = "Invalid Bech32m address program version";
-        return std::nullopt;
-    }
-    std::vector<unsigned char> program;
-    program.reserve(((dec.data.size() - 1) * 5) / 8);
-    if (!ConvertBits<5, 8, false>([&](unsigned char byte) { program.push_back(byte); }, dec.data.begin() + 1, dec.data.end())) {
+    std::vector<unsigned char> payload;
+    payload.reserve((dec.data.size() * 5) / 8);
+    if (!ConvertBits<5, 8, false>([&](unsigned char byte) { payload.push_back(byte); }, dec.data.begin(), dec.data.end())) {
         error_str = "Invalid padding in Bech32m data section";
         return std::nullopt;
     }
-    if (program.size() < 2 || program.size() > 40) {
-        error_str = strprintf("Invalid Bech32m address program size (%d %s)", program.size(), program.size() == 1 ? "byte" : "bytes");
+    if (payload.empty()) {
+        error_str = "Empty Bech32m data section";
         return std::nullopt;
     }
-    return ProgramAddress{version, std::move(program)};
+    return Dip18Address{payload[0], std::vector<unsigned char>(payload.begin() + 1, payload.end())};
 }
 
 std::string EncodeDestination(const CTxDestination& dest)

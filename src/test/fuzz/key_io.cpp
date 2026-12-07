@@ -44,35 +44,33 @@ FUZZ_TARGET(key_io, .init = initialize_key_io)
     }
 }
 
-void initialize_program_address()
+void initialize_dip18_address()
 {
     SelectParams(ChainType::MAIN);
     SetPQOutputsKnown(true);
 }
 
-FUZZ_TARGET(program_address, .init = initialize_program_address)
+FUZZ_TARGET(dip18_address, .init = initialize_dip18_address)
 {
     FuzzedDataProvider provider{buffer.data(), buffer.size()};
-    const std::string hrp{provider.PickValueInArray<std::string>({"ds", "tds", "dsrt", "dash", "bc"})};
+    const std::string hrp{provider.PickValueInArray<std::string>({"dash", "tdash", "ds", "bc"})};
 
-    // What is encoded decodes to itself
-    const int version{provider.ConsumeIntegralInRange<int>(1, 16)};
-    const std::vector<unsigned char> program{provider.ConsumeBytes<unsigned char>(provider.ConsumeIntegralInRange<size_t>(2, 40))};
+    // What is encoded decodes to itself (within BIP 173's 90 characters)
+    const uint8_t type_byte{provider.ConsumeIntegral<uint8_t>()};
+    const std::vector<unsigned char> data{provider.ConsumeBytes<unsigned char>(provider.ConsumeIntegralInRange<size_t>(0, 40))};
     std::string error;
     std::vector<int> locations;
-    if (program.size() >= 2) {
-        const auto decoded{DecodeProgramAddress(EncodeProgramAddress(hrp, version, program), hrp, error, &locations)};
-        assert(decoded && decoded->version == version && decoded->program == program);
+    {
+        const auto decoded{DecodeDip18Address(EncodeDip18Address(hrp, type_byte, data), hrp, error, &locations)};
+        assert(decoded && decoded->type_byte == type_byte && decoded->data == data);
         assert(error.empty() && locations.empty());
     }
 
     // What decodes has one spelling but for its case, and what does not decode has a reason
     const std::string random_string{provider.ConsumeRemainingBytesAsString()};
-    if (const auto decoded{DecodeProgramAddress(random_string, hrp, error, &locations)}) {
+    if (const auto decoded{DecodeDip18Address(random_string, hrp, error, &locations)}) {
         assert(error.empty() && locations.empty());
-        assert(decoded->version >= 1 && decoded->version <= 16);
-        assert(decoded->program.size() >= 2 && decoded->program.size() <= 40);
-        assert(CaseInsensitiveEqual(EncodeProgramAddress(hrp, decoded->version, decoded->program), random_string));
+        assert(CaseInsensitiveEqual(EncodeDip18Address(hrp, decoded->type_byte, decoded->data), random_string));
     } else {
         assert(!error.empty());
         for (const int location : locations) {

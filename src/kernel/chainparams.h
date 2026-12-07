@@ -136,9 +136,6 @@ public:
     const std::vector<unsigned char>& Base58Prefix(Base58Type type) const { return base58Prefixes[type]; }
     /** DIP-18 Platform address bech32m HRP: "dash" on mainnet, "tdash" on test chains */
     const std::string& Bech32PlatformHRP() const { return bech32_platform_hrp; }
-    /** BIP 350 address HRP of Dash Core outputs: "ds" on mainnet, "tds" on testnet and devnets, "dsrt" on regtest.
-     *  Must not begin with Bech32PlatformHRP(): strings that do are read as Platform addresses. */
-    const std::string& Bech32HRP() const { return bech32_hrp; }
     int ExtCoinType() const { return nExtCoinType; }
     const std::vector<uint8_t>& FixedSeeds() const { return vFixedSeeds; }
     const CCheckpointData& Checkpoints() const { return checkpointData; }
@@ -322,7 +319,6 @@ protected:
     std::vector<std::string> vSeeds;
     std::vector<unsigned char> base58Prefixes[MAX_BASE58_TYPES];
     std::string bech32_platform_hrp;
-    std::string bech32_hrp;
     int nExtCoinType;
     ChainType m_chain_type;
     CBlock genesis;

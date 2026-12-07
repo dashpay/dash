@@ -3800,8 +3800,8 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
                                 "The wallet might had been created on a newer version.\n"
                                 "Please try running the latest software version.\n"), walletFile);
             return nullptr;
-        } else if (nLoadWalletRet == DBErrors::PQ_ADDRESS_IN_BASE58_FORM) {
-            error = strprintf(_("Error loading %s: the wallet names a post-quantum address in a Base58 form that only experimental builds wrote and that is no address any more.\n\n"
+        } else if (nLoadWalletRet == DBErrors::PQ_ADDRESS_IN_RETIRED_FORM) {
+            error = strprintf(_("Error loading %s: the wallet names a post-quantum address in a form that only experimental builds wrote (Base58, or Bech32m under ds, tds or dsrt) and that is no address any more.\n\n"
                                 "The wallet was not changed. Open it with the build that wrote it.\n"), walletFile);
             return nullptr;
         } else if (nLoadWalletRet == DBErrors::UNEXPECTED_LEGACY_ENTRY) {

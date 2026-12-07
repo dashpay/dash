@@ -357,7 +357,7 @@ bool validateBitcoinURI(const QString& uri)
 
 QString formatBitcoinURI(const SendCoinsRecipient &info)
 {
-    bool bech_32 = info.address.startsWith(QString::fromStdString(Params().Bech32HRP() + "1"));
+    bool bech_32 = info.address.startsWith(QString::fromStdString(Params().Bech32PlatformHRP() + "1"));
 
     QString ret = QString("dash:%1").arg(bech_32 ? info.address.toUpper() : info.address);
     int paramCount = 0;

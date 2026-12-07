@@ -4,8 +4,8 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Compute the fixed test vectors of the post-quantum outputs DIP.
 
-This follows the text of the DIP, and of BIP 350 for the addresses, which are
-the Bech32m form that replaces the DIP's Base58 one. It shares no code with
+This follows the text of the DIP, and of DIP-18 for the addresses (type byte
+0x30 and the root, the form that replaces the DIP's Base58 one). It shares no code with
 Dash Core. The unit test dip_test_vectors in src/test/pq_script_tests.cpp
 checks Dash Core against the values this prints, so a difference between the
 text and the code shows.
@@ -39,7 +39,7 @@ def ser_bytes(data):
 
 
 def bech32m(hrp, values):
-    """BIP 350: the human-readable part, the separator, the 5-bit values and their checksum."""
+    """Bech32m (BIP 350): the human-readable part, the separator, the 5-bit values and their checksum."""
     def polymod(vals):
         chk = 1
         for v in vals:
@@ -77,10 +77,10 @@ def output_script(root):
 
 
 def address(root, mainnet):
-    """Version 2, then the root in groups of five bits, the last one padded with zeros."""
-    bits = "".join(f"{byte:08b}" for byte in root)
+    """DIP-18: type byte 0x30 and the root, in groups of five bits, the last one padded with zeros."""
+    bits = "".join(f"{byte:08b}" for byte in b"\x30" + root)
     bits += "0" * (-len(bits) % 5)
-    return bech32m("ds" if mainnet else "tds", [2] + [int(bits[i:i + 5], 2) for i in range(0, len(bits), 5)])
+    return bech32m("dash" if mainnet else "tdash", [int(bits[i:i + 5], 2) for i in range(0, len(bits), 5)])
 
 
 def ser_output(amount, script):

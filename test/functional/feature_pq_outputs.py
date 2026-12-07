@@ -13,7 +13,7 @@ A wallet signs SHRINCS on its stateless path.
 
 from decimal import Decimal
 
-from test_framework.address import program_to_witness
+from test_framework.address import pq_root_to_address
 from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut, tx_from_hex, witness_commitment_script
 from test_framework.script import OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
@@ -79,7 +79,7 @@ class PQOutputsTest(BitcoinTestFramework):
         assert_raises_rpc_error(-4, "Post-quantum outputs are not active on this chain", node.pqgetnewaddress)
 
         root = bytes(range(32))
-        early_address = program_to_witness(2, root)
+        early_address = pq_root_to_address(root)
         validated = node.validateaddress(early_address)
         assert_equal(validated["isvalid"], True)
         assert_equal(validated["scriptPubKey"], "5220" + root.hex())
@@ -155,8 +155,8 @@ class PQOutputsTest(BitcoinTestFramework):
         self.log.info("Fund and spend an output of each address type")
         addresses = {t: node.pqgetnewaddress("", t) for t in ("shrincs", "slhdsa", "hybrid", "fallback", "shrincs-slhdsa", "mldsa", "mldsa-slhdsa")}
         for address in addresses.values():
-            assert address.startswith("dsrt1z")
-            assert_equal(len(address), 64)
+            assert address.startswith("tdash1x")
+            assert_equal(len(address), 65)
             assert_equal(node.getaddressinfo(address)["ismine"], True)
         wallet_info = node.pqgetwalletinfo()
         assert_equal(wallet_info["supported"], True)

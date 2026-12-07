@@ -99,34 +99,26 @@ def convertbits(data, frombits, tobits, pad=True):
     return ret
 
 
-def decode_segwit_address(hrp, addr):
-    """Decode a segwit address."""
-    encoding, hrpgot, data = bech32_decode(addr)
-    if hrpgot != hrp:
-        return (None, None)
-    decoded = convertbits(data[1:], 5, 8, False)
-    if decoded is None or len(decoded) < 2 or len(decoded) > 40:
-        return (None, None)
-    if data[0] > 16:
-        return (None, None)
-    if data[0] == 0 and len(decoded) != 20 and len(decoded) != 32:
-        return (None, None)
-    if (data[0] == 0 and encoding != Encoding.BECH32) or (data[0] != 0 and encoding != Encoding.BECH32M):
-        return (None, None)
-    return (data[0], decoded)
-
-
-def encode_segwit_address(hrp, witver, witprog):
-    """Encode a segwit address."""
-    encoding = Encoding.BECH32 if witver == 0 else Encoding.BECH32M
-    ret = bech32_encode(encoding, hrp, [witver] + convertbits(witprog, 8, 5))
-    if decode_segwit_address(hrp, ret) == (None, None):
-        return None
-    return ret
-
-
 DIP18_TYPE_P2PKH = 0xb0
 DIP18_TYPE_P2SH = 0x80
+# Dash Core's post-quantum output (OP_2 <32-byte Merkle root>): the type byte and the root
+DIP18_TYPE_PQ_OUTPUT = 0x30
+
+
+def encode_dip18_address(hrp, type_byte, data):
+    """Encode a DIP-18 bech32m address: a type byte and its data."""
+    return bech32_encode(Encoding.BECH32M, hrp, convertbits([type_byte] + list(data), 8, 5))
+
+
+def decode_dip18_address(hrp, addr):
+    """Decode a DIP-18 bech32m address. Returns (type_byte, data) or (None, None)."""
+    encoding, hrpgot, data = bech32_decode(addr)
+    if encoding != Encoding.BECH32M or hrpgot != hrp:
+        return (None, None)
+    payload = convertbits(data, 5, 8, pad=False)
+    if not payload:
+        return (None, None)
+    return (payload[0], bytes(payload[1:]))
 
 
 def encode_platform_p2pkh(hrp, keyhash):
@@ -160,16 +152,12 @@ def decode_platform_address(hrp, addr):
 
 
 class TestFrameworkScript(unittest.TestCase):
-    def test_segwit_encode_decode(self):
-        def test_python_bech32(addr):
-            hrp = addr[:4]
-            self.assertEqual(hrp, "dsrt")
-            (witver, witprog) = decode_segwit_address(hrp, addr)
-            self.assertEqual(encode_segwit_address(hrp, witver, witprog), addr)
-
-        # Post-quantum outputs: version 2 with a 32-byte Merkle root
-        test_python_bech32('dsrt1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sc02u38')
-        test_python_bech32('dsrt1zg6gqtpsx8xmsufcde7dhv6gsx7e9aw7vrpjv02tfgp7srrrkg94qvcw5m7')
+    def test_pq_encode_decode(self):
+        # Post-quantum outputs: type byte 0x30 and the 32-byte Merkle root
+        for hrp, addr in (('dash', 'dash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p735sl35'),
+                          ('tdash', 'tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl')):
+            self.assertEqual(decode_dip18_address(hrp, addr), (DIP18_TYPE_PQ_OUTPUT, bytes(range(32))))
+            self.assertEqual(encode_dip18_address(hrp, DIP18_TYPE_PQ_OUTPUT, bytes(range(32))), addr)
 
     def test_platform_encode_decode(self):
         def test_platform_roundtrip(hrp, addr, expected_type):

@@ -6,6 +6,7 @@
 #include <key_io.h>
 #include <script/descriptor.h>
 #include <script/solver.h>
+#include <util/strencodings.h>
 #include <wallet/test/util.h>
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
@@ -189,12 +190,14 @@ struct PQRegTestingSetup : TestingSetup {
     ~PQRegTestingSetup() { SetPQOutputsKnown(false); }
 };
 
-// Experimental builds before the Bech32m form wrote a post-quantum address in a Base58 form, which
-// is no address any more. A wallet that names one is not loaded, and not written.
-BOOST_FIXTURE_TEST_CASE(wallet_load_pq_address_in_base58_form, PQRegTestingSetup)
+// Experimental builds wrote a post-quantum address in a Base58 form and then in a Bech32m form under
+// HRPs of its own, neither of which is an address any more. A wallet that names one is not loaded,
+// and not written.
+BOOST_FIXTURE_TEST_CASE(wallet_load_pq_address_in_retired_form, PQRegTestingSetup)
 {
     const std::string base58_form{"Tq12EN9xqstnGC1yERpToDnNVamYYA1maGDR9RdcNHb5EyHrR88U"};
-    const std::string address{"dsrt1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sc02u38"};
+    const std::string bip350_form{"dsrt1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sc02u38"};
+    const std::string address{"tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl"};
     // Base58Check of 34 bytes under another prefix, and a string one character from the form
     const std::string other_prefix{"Xq2RrfSBvQJw4eQ6vSrQHQs7jPSvyc5fbr4iSNdjV99N7LVahLSd"};
     const std::string damaged{"Tq12EN9xqstnGC1yERpToDnNVamYYA1maGDR9RdcNHb5EyHrR88V"};
@@ -206,6 +209,7 @@ BOOST_FIXTURE_TEST_CASE(wallet_load_pq_address_in_base58_form, PQRegTestingSetup
     };
     BOOST_REQUIRE(std::holds_alternative<PQMerkleRoot>(DecodeDestination(address)));
     BOOST_CHECK(!IsValidDestination(DecodeDestination(base58_form)));
+    BOOST_CHECK(!IsValidDestination(DecodeDestination(bip350_form)));
 
     const auto with_checksum = [](const std::string& descriptor) { return descriptor + "#" + GetDescriptorChecksum(descriptor); };
     const auto load = [&](const std::function<void(DatabaseBatch&)>& write) {
@@ -231,24 +235,31 @@ BOOST_FIXTURE_TEST_CASE(wallet_load_pq_address_in_base58_form, PQRegTestingSetup
                                   std::make_pair(text, std::make_pair(uint64_t{1700000000}, std::make_pair(int32_t{0}, std::make_pair(int32_t{0}, int32_t{1}))))));
     };
 
-    // Each kind of record that holds an address as text
-    const std::function<void(DatabaseBatch&)> old_form[]{
-        [&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, base58_form), std::string{"label"})); },
-        [&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::PURPOSE, base58_form), std::string{"receive"})); },
-        [&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::DESTDATA, std::make_pair(base58_form, std::string{"used"})), std::string{"1"})); },
-        [&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::DESTDATA, std::make_pair(base58_form, std::string{"rr7"})), std::string{"request"})); },
-        [&](DatabaseBatch& batch) { descriptor_record(batch, with_checksum("addr(" + base58_form + ")")); },
-        [&](DatabaseBatch& batch) { descriptor_record(batch, "addr(" + base58_form + ")"); },
+    // Each kind of record that holds an address as text, with either form
+    const auto records_naming = [&](const std::string& form) {
+        return std::vector<std::function<void(DatabaseBatch&)>>{
+            [=](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, form), std::string{"label"})); },
+            [=](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::PURPOSE, form), std::string{"receive"})); },
+            [=](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::DESTDATA, std::make_pair(form, std::string{"used"})), std::string{"1"})); },
+            [=](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::DESTDATA, std::make_pair(form, std::string{"rr7"})), std::string{"request"})); },
+            [&, form](DatabaseBatch& batch) { descriptor_record(batch, with_checksum("addr(" + form + ")")); },
+            [&, form](DatabaseBatch& batch) { descriptor_record(batch, "addr(" + form + ")"); },
+        };
     };
-    for (const auto& write : old_form) {
-        BOOST_CHECK(load(write) == DBErrors::PQ_ADDRESS_IN_BASE58_FORM);
+    const auto old_form{records_naming(base58_form)};
+    for (const std::string& form : {base58_form, bip350_form, ToUpper(bip350_form), std::string{"ds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sk4e462"},
+                                    std::string{"tds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0shvtjt9"}}) {
+        for (const auto& write : records_naming(form)) {
+            BOOST_CHECK_MESSAGE(load(write) == DBErrors::PQ_ADDRESS_IN_RETIRED_FORM, form);
+        }
     }
-    BOOST_CHECK(load([&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, under_the_prefix(32)), std::string{"label"})); }) == DBErrors::PQ_ADDRESS_IN_BASE58_FORM);
+    BOOST_CHECK(load([&](DatabaseBatch& batch) { BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, under_the_prefix(32)), std::string{"label"})); }) == DBErrors::PQ_ADDRESS_IN_RETIRED_FORM);
 
-    // What is not of that form loads as it always did: an address of today's form, a label
-    // under a string that is no address of any form (the prefix on 31 and on 33 bytes
-    // included), a descriptor of another kind
+    // What is not of those forms loads as it always did: an address of today's form, a label
+    // under a string that is no address of any form (the prefix on 31 and on 33 bytes, and
+    // version 1 under the old HRP, included), a descriptor of another kind
     BOOST_CHECK(load([&](DatabaseBatch& batch) {
+        BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, std::string{"dsrt1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0ssjnnlv"}), std::string{"nothing"}));
         BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, address), std::string{"label"}));
         BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, other_prefix), std::string{"nothing"}));
         BOOST_REQUIRE(batch.Write(std::make_pair(DBKeys::NAME, damaged), std::string{"nothing"}));
@@ -265,6 +276,7 @@ BOOST_FIXTURE_TEST_CASE(wallet_load_pq_address_in_base58_form, PQRegTestingSetup
     SetPQOutputsKnown(false);
     BOOST_CHECK(load(old_form[0]) == DBErrors::LOAD_OK);
     BOOST_CHECK(load(old_form[4]) == DBErrors::UNKNOWN_DESCRIPTOR);
+    BOOST_CHECK(load(records_naming(bip350_form)[0]) == DBErrors::LOAD_OK);
     SetPQOutputsKnown(true);
 }
 

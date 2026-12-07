@@ -31,20 +31,24 @@ CTxDestination DecodeDestination(const std::string& str, std::string& error_msg,
 bool IsValidDestinationString(const std::string& str);
 bool IsValidDestinationString(const std::string& str, const CChainParams& params);
 
+//! DIP-18 type byte of a post-quantum output (OP_2 <32-byte Merkle root>), whose data is the root
+inline constexpr uint8_t DIP18_TYPE_BYTE_PQ_OUTPUT{0x30};
+
 /**
- * BIP 350 addresses: a human-readable part, the version of an output's program, and the program.
- * The script of such an address is OP_<version> <program>.
+ * DIP-18 Bech32m addresses: the network's HRP (Bech32PlatformHRP()) and a payload of a type byte
+ * and its data, in 5-bit groups. The type byte says whose address it is (DIP-18's registry):
+ * 0x00, 0x10, 0x80, 0xb0 and 0xd8 are Dash Platform's; 0x30 to 0x7f and 0xc0 to 0xc7 are Dash
+ * Core's. Of Core's, only DIP18_TYPE_BYTE_PQ_OUTPUT is assigned.
  *
- * The two functions know what BIP 350 knows of versions 1 to 16: the Bech32m checksum and
- * programs of 2 to 40 bytes. Version 0 and its Bech32 checksum do not exist on Dash. Which
- * programs are Dash addresses is for DecodeDestination to say.
+ * The two functions know only the encoding, within BIP 173's 90 characters. Which payloads are
+ * Dash Core addresses is for DecodeDestination to say.
  */
-struct ProgramAddress {
-    int version;
-    std::vector<unsigned char> program;
+struct Dip18Address {
+    uint8_t type_byte;
+    std::vector<unsigned char> data;
 };
-std::string EncodeProgramAddress(const std::string& hrp, int version, Span<const unsigned char> program);
-std::optional<ProgramAddress> DecodeProgramAddress(const std::string& str, const std::string& hrp, std::string& error_str, std::vector<int>* error_locations = nullptr);
+std::string EncodeDip18Address(const std::string& hrp, uint8_t type_byte, Span<const unsigned char> data);
+std::optional<Dip18Address> DecodeDip18Address(const std::string& str, const std::string& hrp, std::string& error_str, std::vector<int>* error_locations = nullptr);
 
 /**
  * DIP-18 Dash Platform addresses (bech32m).

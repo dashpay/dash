@@ -640,10 +640,10 @@ BOOST_AUTO_TEST_CASE(dip_test_vectors)
     for (size_t i = 0; i < counting.size(); ++i) counting[i] = static_cast<unsigned char>(i);
     const uint256 counting_root{counting};
     BOOST_CHECK_EQUAL(HexStr(pqsig::ScriptForMerkleRoot(counting_root)), "5220000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
-    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{counting_root}), "ds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sk4e462");
+    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{counting_root}), "dash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p735sl35");
 
     // From here on the values are those contrib/pqsig/gen_dip_vectors.py computes from the
-    // text of the DIP, and of BIP 350 for the addresses, with no code of ours.
+    // text of the DIP, and of DIP-18 for the addresses, with no code of ours.
     pqsig::TypedPubKey slhdsa_key{pqsig::KEY_TYPE_SLHDSA_SHA2_128S};
     for (unsigned char i = 1; i <= 32; ++i) slhdsa_key.push_back(i);
     pqsig::TypedPubKey shrincs_key{pqsig::KEY_TYPE_SHRINCS};
@@ -665,14 +665,14 @@ BOOST_AUTO_TEST_CASE(dip_test_vectors)
     const pqsig::ScriptTree one_leaf{SingleLeaf(leaf_a)};
     BOOST_CHECK(one_leaf.root == hash_a);
     BOOST_CHECK_EQUAL(HexStr(one_leaf.leaves[0].control), "d1");
-    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{one_leaf.root}), "ds1zg6gqtpsx8xmsufcde7dhv6gsx7e9aw7vrpjv02tfgp7srrrkg94qzzaasn");
+    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{one_leaf.root}), "dash1xprfqpvxqcumwr38ph8ekanfzqmmyh4mesvxf3afd9q86qvvweqk59ch2h6");
 
     const auto two_leaves{pqsig::BuildScriptTree({leaf_a, leaf_b})};
     BOOST_REQUIRE(two_leaves);
     BOOST_CHECK_EQUAL(HexStr(two_leaves->root), "b5f1d484fbbb53afdede90802432d51bf1d931318d98dd46f7791fe35a2d9d33");
     BOOST_CHECK_EQUAL(HexStr(two_leaves->leaves[0].control), "d1" + HexStr(hash_b));
     BOOST_CHECK_EQUAL(HexStr(two_leaves->leaves[1].control), "d1" + HexStr(hash_a));
-    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{two_leaves->root}), "ds1zkhcafp8mhdf6lhk7jzqzgvk4r0cajvf33kvd63hh0y07xk3dn5esl6yz6r");
+    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{two_leaves->root}), "dash1xz6lr4yylwa48t77m6ggqfpj65dlrkf3xxxe3h2x7au3lc669kwnx7pxwt2");
 
     // Signature hashes. Input 0 spends the one-leaf tree of leaf c, input 1 the two-leaf tree of
     // a and b; once in a plain transaction, once in one that carries a payload.
@@ -696,8 +696,8 @@ BOOST_AUTO_TEST_CASE(dip_test_vectors)
     BOOST_CHECK_EQUAL(sighash(1, hash_b, SIGHASH_ALL, pqsig::KEY_TYPE_SHRINCS), "da0a918b8c517eff99579fccd66962bf2236e90832e13dc2325efcb2138b337d");
 
     SelectParamsWithPQ(ChainType::TESTNET);
-    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{counting_root}), "tds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0shvtjt9");
-    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{one_leaf.root}), "tds1zg6gqtpsx8xmsufcde7dhv6gsx7e9aw7vrpjv02tfgp7srrrkg94qrm06pu");
+    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{counting_root}), "tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl");
+    BOOST_CHECK_EQUAL(EncodeDestination(PQMerkleRoot{one_leaf.root}), "tdash1xprfqpvxqcumwr38ph8ekanfzqmmyh4mesvxf3afd9q86qvvweqk56erfs3");
     SelectParamsWithPQ(ChainType::MAIN);
 }
 
@@ -724,17 +724,17 @@ BOOST_AUTO_TEST_CASE(output_type_and_address)
     BOOST_CHECK(GetScriptForDestination(dest) == spk);
 
     const std::string address{EncodeDestination(dest)};
-    BOOST_CHECK_EQUAL(address.substr(0, 4), "ds1z");
-    BOOST_CHECK_EQUAL(address.size(), 62U);
+    BOOST_CHECK_EQUAL(address.substr(0, 6), "dash1x");
+    BOOST_CHECK_EQUAL(address.size(), 64U);
     BOOST_CHECK(DecodeDestination(address) == dest);
     std::string mutated{address};
     mutated[10] = mutated[10] == 'a' ? 'b' : 'a';
     BOOST_CHECK(!IsValidDestination(DecodeDestination(mutated)));
 
-    // Regtest has another prefix, and an address of one network does not decode on the other.
+    // Regtest has testnet's prefix, and an address of one network does not decode on the other.
     SelectParamsWithPQ(ChainType::REGTEST);
     const std::string test_address{EncodeDestination(dest)};
-    BOOST_CHECK_EQUAL(test_address.substr(0, 6), "dsrt1z");
+    BOOST_CHECK_EQUAL(test_address.substr(0, 7), "tdash1x");
     BOOST_CHECK(DecodeDestination(test_address) == dest);
     BOOST_CHECK(!IsValidDestination(DecodeDestination(address)));
     SelectParamsWithPQ(ChainType::MAIN);

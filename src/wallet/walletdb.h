@@ -62,7 +62,7 @@ enum class DBErrors : int
     LOAD_FAIL = 7,
     UNEXPECTED_LEGACY_ENTRY = 8,
     CORRUPT = 9,
-    PQ_ADDRESS_IN_BASE58_FORM = 10,
+    PQ_ADDRESS_IN_RETIRED_FORM = 10,
 };
 
 namespace DBKeys {

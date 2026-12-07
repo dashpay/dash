@@ -11,6 +11,7 @@
 #include <wallet/walletdb.h>
 
 #include <base58.h>
+#include <bech32.h>
 #include <common/system.h>
 #include <governance/common.h>
 #include <key_io.h>
@@ -21,6 +22,7 @@
 #include <sync.h>
 #include <util/check.h>
 #include <util/fs.h>
+#include <util/strencodings.h>
 #include <util/time.h>
 #include <util/translation.h>
 #ifdef USE_BDB
@@ -34,11 +36,13 @@
 #include <wallet/wallet.h>
 #include <validation.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace wallet {
 namespace DBKeys {
@@ -1266,19 +1270,30 @@ static DBErrors LoadDashRecords(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIV
     return result;
 }
 
-//! Experimental builds before the Bech32m form wrote a post-quantum address as Base58Check of this prefix and the Merkle root
+//! Experimental builds wrote a post-quantum address as Base58Check of this prefix and the Merkle root, and later as
+//! BIP 350 version 2 with the root under one of these HRPs
 static constexpr std::array<unsigned char, 2> PQ_BASE58_ADDRESS_PREFIX{181, 91};
+static constexpr std::array<std::string_view, 3> PQ_BIP350_HRPS{"ds", "tds", "dsrt"};
 
-static bool IsPQAddressInBase58Form(const std::string& address)
+static bool IsPQAddressInRetiredForm(const std::string& address)
 {
     std::vector<unsigned char> data;
     const size_t size{PQ_BASE58_ADDRESS_PREFIX.size() + uint256::size()};
-    return DecodeBase58Check(address, data, size) && data.size() == size &&
-           std::equal(PQ_BASE58_ADDRESS_PREFIX.begin(), PQ_BASE58_ADDRESS_PREFIX.end(), data.begin());
+    if (DecodeBase58Check(address, data, size)) {
+        return data.size() == size && std::equal(PQ_BASE58_ADDRESS_PREFIX.begin(), PQ_BASE58_ADDRESS_PREFIX.end(), data.begin());
+    }
+    const bech32::DecodeResult dec{bech32::Decode(address)};
+    if (dec.encoding != bech32::Encoding::BECH32M || dec.data.empty() || dec.data[0] != 2 ||
+        std::find(PQ_BIP350_HRPS.begin(), PQ_BIP350_HRPS.end(), dec.hrp) == PQ_BIP350_HRPS.end()) {
+        return false;
+    }
+    std::vector<unsigned char> program;
+    return ConvertBits<5, 8, false>([&](unsigned char byte) { program.push_back(byte); }, dec.data.begin() + 1, dec.data.end()) &&
+           program.size() == uint256::size();
 }
 
-//! The records that name a post-quantum address in the Base58 form of experimental builds. Reads only.
-static int CountPQAddressesInBase58Form(DatabaseBatch& batch)
+//! The records that name a post-quantum address in a form of experimental builds. Reads only.
+static int CountPQAddressesInRetiredForm(DatabaseBatch& batch)
 {
     int count{0};
     const auto scan = [&](const std::string& type, const std::function<bool(DataStream& key, DataStream& value)>& names_one) {
@@ -1301,14 +1316,14 @@ static int CountPQAddressesInBase58Form(DatabaseBatch& batch)
         scan(type, [](DataStream& key, DataStream&) {
             std::string address;
             key >> address;
-            return IsPQAddressInBase58Form(address);
+            return IsPQAddressInRetiredForm(address);
         });
     }
     scan(DBKeys::WALLETDESCRIPTOR, [](DataStream&, DataStream& value) {
         std::string text;
         value >> text;
         const std::string body{text.substr(0, text.find('#'))};
-        return body.starts_with("addr(") && body.ends_with(")") && IsPQAddressInBase58Form(body.substr(5, body.size() - 6));
+        return body.starts_with("addr(") && body.ends_with(")") && IsPQAddressInRetiredForm(body.substr(5, body.size() - 6));
     });
     return count;
 }
@@ -1389,9 +1404,9 @@ DBErrors WalletBatch::LoadWallet(CWallet* pwallet)
 
         // Only a chain whose rules schedule post-quantum outputs has addresses of theirs
         if (ArePQOutputsKnown()) {
-            if (const int count{CountPQAddressesInBase58Form(*m_batch)}; count > 0) {
-                pwallet->WalletLogPrintf("Error: %d records name a post-quantum address in a Base58 form that only experimental builds wrote and that is no address any more. The wallet is not loaded and was not changed\n", count);
-                return DBErrors::PQ_ADDRESS_IN_BASE58_FORM;
+            if (const int count{CountPQAddressesInRetiredForm(*m_batch)}; count > 0) {
+                pwallet->WalletLogPrintf("Error: %d records name a post-quantum address in a form that only experimental builds wrote and that is no address any more. The wallet is not loaded and was not changed\n", count);
+                return DBErrors::PQ_ADDRESS_IN_RETIRED_FORM;
             }
         }
 

@@ -55,7 +55,7 @@ RPCHelpMan pqgetnewaddress()
             {"label", RPCArg::Type::STR, RPCArg::Default{""}, "The label for the address"},
             {"address_type", RPCArg::Type::STR, RPCArg::Default{"shrincs"}, TYPE_HELP},
         },
-        RPCResult{RPCResult::Type::STR, "address", "The new post-quantum Dash address"},
+        RPCResult{RPCResult::Type::STR, "address", "The new post-quantum Dash address: DIP-18 Bech32m, dash1x... on mainnet and tdash1x... on the test networks"},
         RPCExamples{HelpExampleCli("pqgetnewaddress", "") + HelpExampleCli("pqgetnewaddress", "\"\" hybrid")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {

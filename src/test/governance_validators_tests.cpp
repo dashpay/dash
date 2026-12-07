@@ -117,7 +117,7 @@ BOOST_AUTO_TEST_CASE(extreme_end_epoch_is_not_expired)
 // in upper case
 BOOST_AUTO_TEST_CASE(post_quantum_payment_address_has_one_spelling)
 {
-    const std::string address{"ds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sk4e462"};
+    const std::string address{"dash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p735sl35"};
     const auto validate = [](const std::string& payment_address) {
         UniValue proposal{UniValue::VOBJ};
         proposal.pushKV("end_epoch", 1491368400);
@@ -157,7 +157,9 @@ BOOST_AUTO_TEST_CASE(post_quantum_payment_address_has_one_spelling)
     // What a dialog makes of an address that was typed or read from a QR code
     BOOST_CHECK_EQUAL(governance::CanonicalPaymentAddress(ToUpper(address)), address);
     BOOST_CHECK_EQUAL(governance::CanonicalPaymentAddress(address), address);
-    for (const std::string& other : std::vector<std::string>{"XpG61qAVhdyN7AqVZQsHfJL7AEk4dPVinc", "XPG61QAVHDYN7AQVZQSHFJL7AEK4DPVINC", " " + address, "Ds" + address.substr(2), "not an address", ""}) {
+    for (const std::string& other :
+         std::vector<std::string>{"XpG61qAVhdyN7AqVZQsHfJL7AEk4dPVinc", "XPG61QAVHDYN7AQVZQSHFJL7AEK4DPVINC",
+                                  " " + address, "Da" + address.substr(2), "not an address", ""}) {
         BOOST_CHECK_EQUAL(governance::CanonicalPaymentAddress(other), other);
     }
 }

@@ -4,10 +4,12 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """The Bech32m form of a post-quantum address.
 
-A post-quantum output is OP_2 <32-byte root>, and its address is BIP 350's
-for that script under the chain's own prefix: "dsrt" on regtest. A node prints
-that form and no other, in lower case, and reads it in lower or upper case.
-Nothing but version 2 with 32 bytes is an address.
+A post-quantum output is OP_2 <32-byte root>, and its address is DIP-18 Bech32m
+under the network's HRP ("tdash" on regtest): type byte 0x30 and the root. A
+node prints that form and no other, in lower case, and reads it in lower or
+upper case. Of Dash Core's type bytes nothing but 0x30 with 32 bytes is an
+address; any other type byte is Platform's, and a Platform address is refused
+as it always was.
 
 On a chain without a schedule for the outputs the string is not an address.
 With a schedule it is one, and it can be paid once the outputs are active.
@@ -17,37 +19,41 @@ this form; this test is about the form.
 """
 
 import json
+import re
 import shutil
 import sqlite3
 import time
 from decimal import Decimal
 
-from test_framework.address import byte_to_base58, program_to_witness
+from test_framework.address import byte_to_base58, pq_root_to_address
 from test_framework.descriptors import descsum_create
-from test_framework.segwit_addr import Encoding, bech32_encode, convertbits, decode_segwit_address, encode_segwit_address
+from test_framework.segwit_addr import DIP18_TYPE_PQ_OUTPUT, Encoding, bech32_encode, convertbits, decode_dip18_address, encode_dip18_address
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.test_node import ErrorMatch
 from test_framework.util import assert_equal, assert_raises_rpc_error
 
 WINDOW = 10
 PQ_ARGS = [f"-vbparams=pqai2:0:9999999999:0:{WINDOW}:8:8:5:0"]
-HRP = "dsrt"
+HRP = "tdash"
 ROOT = bytes(range(32))
 PQ_SCRIPT = "5220" + ROOT.hex()
-# The vectors of the design note, which the reference code of BIP 350 gave
-PQ_ADDRESS = "dsrt1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sc02u38"
-PQ_ADDRESS_TESTNET = "tds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0shvtjt9"
-PQ_ADDRESS_MAINNET = "ds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sk4e462"
-# The Base58 form that test builds gave these addresses before: no address on any chain
+# The vectors of the DIP
+PQ_ADDRESS = "tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl"
+PQ_ADDRESS_MAINNET = "dash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p735sl35"
+# The forms that experimental builds gave these addresses before: Base58, and BIP 350 under HRPs of
+# their own. No address on any chain
 PQ_ADDRESS_BASE58 = byte_to_base58(bytes([91]) + ROOT, 181)
+PQ_ADDRESS_BIP350 = {"ds": "ds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sk4e462",
+                     "tds": "tds1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0shvtjt9",
+                     "dsrt": "dsrt1zqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sc02u38"}
 PLATFORM_ADDRESS = "tdash1krma5z3ttj75la4m93xcndna9ullamq9y5fzq2j7"
 NOT_IN_USE = "Post-quantum addresses are not in use on this chain"
 NOT_ACTIVE = "Post-quantum outputs are not active on this chain"
 
 
-def raw_address(version, program, *, encoding=Encoding.BECH32M, hrp=HRP):
+def raw_address(type_byte, data, *, encoding=Encoding.BECH32M, hrp=HRP):
     """A string that is well-formed down to its checksum, whatever it says."""
-    return bech32_encode(encoding, hrp, [version] + convertbits(list(program), 8, 5))
+    return bech32_encode(encoding, hrp, convertbits([type_byte] + list(data), 8, 5))
 
 
 def substituted(address, *positions):
@@ -80,47 +86,43 @@ class PQBech32AddressTest(BitcoinTestFramework):
 
     def check_malformed(self, node):
         """What is refused whatever the chain's rules say, and why."""
-        assert_equal(PQ_ADDRESS, program_to_witness(2, ROOT))
+        assert_equal(PQ_ADDRESS, pq_root_to_address(ROOT))
         self.check_invalid(node, substituted(PQ_ADDRESS, 30), "Invalid Bech32m checksum", [30])
         self.check_invalid(node, substituted(PQ_ADDRESS, 30, 58), "Invalid Bech32m checksum", [30, 58])
         self.check_invalid(node, substituted(PQ_ADDRESS, 30).upper(), "Invalid Bech32m checksum", [30])
         self.check_invalid(node, PQ_ADDRESS[:20] + PQ_ADDRESS[20].upper() + PQ_ADDRESS[21:], "Invalid character or mixed case", [20])
-        self.check_invalid(node, PQ_ADDRESS[:-1] + "b", "Invalid Base 32 character", [63])
+        self.check_invalid(node, PQ_ADDRESS[:-1] + "b", "Invalid Base 32 character", [64])
         # A character that is missing is found, though not where
-        assert_equal(node.validateaddress(PQ_ADDRESS[:5] + PQ_ADDRESS[6:])["error"], "Invalid checksum")
-        self.check_invalid(node, HRP + "1", "Invalid separator position", [4])
-        self.check_invalid(node, HRP + "1" + "q" * 86, "Bech32 string too long", [90])
-        # Version 2 with 32 bytes is the only address of this form
-        self.check_invalid(node, raw_address(0, ROOT), "Version 0 programs do not exist on Dash")
-        self.check_invalid(node, raw_address(0, ROOT[:20]), "Version 0 programs do not exist on Dash")
-        for version in (1, 3, 16):
-            self.check_invalid(node, raw_address(version, ROOT), f"Unsupported Bech32m address program version ({version})")
-        self.check_invalid(node, raw_address(17, ROOT), "Invalid Bech32m address program version")
-        self.check_invalid(node, raw_address(2, ROOT[:20]), "Invalid program size for a version 2 address (20 bytes, must be 32)")
-        self.check_invalid(node, raw_address(2, ROOT + b"\x00"), "Invalid program size for a version 2 address (33 bytes, must be 32)")
-        self.check_invalid(node, raw_address(2, ROOT[:1]), "Invalid Bech32m address program size (1 byte)")
-        self.check_invalid(node, raw_address(2, ROOT + ROOT[:9]), "Invalid Bech32m address program size (41 bytes)")
-        for encoding in (Encoding.BECH32, Encoding.BECH32M):
-            self.check_invalid(node, bech32_encode(encoding, HRP, []), "Empty Bech32 data section")
-        data = [2] + convertbits(list(ROOT), 8, 5)
+        assert_equal(node.validateaddress(PQ_ADDRESS[:6] + PQ_ADDRESS[7:])["error"], "Invalid checksum")
+        self.check_invalid(node, HRP + "1", "Invalid separator position", [5])
+        self.check_invalid(node, HRP + "1" + "q" * 85, "Bech32 string too long", [90])
+        # Of Dash Core's type bytes, 0x30 with 32 bytes is the only address
+        for type_byte in (0x31, 0x7f, 0xc0, 0xc7):
+            for data in (ROOT, ROOT[:20]):
+                self.check_invalid(node, raw_address(type_byte, data), f"Reserved Dash Core address type (0x{type_byte:02x})")
+        for data in (ROOT[:20], ROOT[:31], ROOT + b"\x00", b""):
+            self.check_invalid(node, raw_address(DIP18_TYPE_PQ_OUTPUT, data), f"Invalid payload length for a post-quantum address ({len(data) + 1} bytes, must be 33)")
+        self.check_invalid(node, raw_address(DIP18_TYPE_PQ_OUTPUT, ROOT, encoding=Encoding.BECH32), "Dash Bech32m addresses require the Bech32m checksum")
+        data = convertbits([DIP18_TYPE_PQ_OUTPUT] + list(ROOT), 8, 5)
         self.check_invalid(node, bech32_encode(Encoding.BECH32M, HRP, data[:-1] + [data[-1] | 1]), "Invalid padding in Bech32m data section")
-        self.check_invalid(node, bech32_encode(Encoding.BECH32M, HRP, data + [0, 0]), "Invalid padding in Bech32m data section")
-        # BIP 173's checksum is for version 0 alone
-        for version in (1, 2, 16):
-            self.check_invalid(node, raw_address(version, ROOT, encoding=Encoding.BECH32), "Dash Core addresses require the Bech32m checksum")
-        # Version 0 with it is what a library for another coin writes for OP_0 and 20 or 32 bytes
-        for program in (ROOT[:20], ROOT):
-            self.check_invalid(node, raw_address(0, program, encoding=Encoding.BECH32), "Version 0 programs do not exist on Dash")
-        # An address of another network, or of another coin
-        for address, hrp in ((PQ_ADDRESS_MAINNET, "ds"), (PQ_ADDRESS_TESTNET, "tds"),
-                             ("bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0", "bc")):
-            self.check_invalid(node, address, f"Invalid or unsupported prefix for Bech32m address (expected {HRP}, got {hrp}).")
-            self.check_invalid(node, address.upper(), f"Invalid or unsupported prefix for Bech32m address (expected {HRP}, got {hrp}).")
+        self.check_invalid(node, bech32_encode(Encoding.BECH32M, HRP, data + [0]), "Invalid padding in Bech32m data section")
+        # Platform's type bytes are Platform addresses, refused as they always were
+        for type_byte in (0x00, 0x10, 0x80, 0xb0, 0xd8):
+            self.check_invalid(node, raw_address(type_byte, ROOT), "Invalid Platform address payload length")
+            if type_byte in (0x80, 0xb0):
+                platform = node.validateaddress(raw_address(type_byte, ROOT[:20]))
+                assert_equal((platform["isvalid"], platform["isplatform"]), (True, True))
+            else:
+                self.check_invalid(node, raw_address(type_byte, ROOT[:20]), "Unknown DIP-18 type byte")
+        self.check_invalid(node, bech32_encode(Encoding.BECH32M, HRP, []), "Invalid Platform address payload length")
+        # An address of another network, of the forms of experimental builds, or of another coin
+        for address in (PQ_ADDRESS_MAINNET, *PQ_ADDRESS_BIP350.values(), "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"):
+            hrp = address[:address.index("1")]
+            for spelling in (address, address.upper()):
+                self.check_invalid(node, spelling, f"Invalid or unsupported prefix for Bech32m address (expected {HRP}, got {hrp}).")
         # A Platform address is one, and is not an address of this chain
         platform = node.validateaddress(PLATFORM_ADDRESS)
         assert_equal((platform["isvalid"], platform["isplatform"], platform["address"]), (True, True, PLATFORM_ADDRESS))
-        # The address that says what it pays in the same characters under Platform's prefix is not a Platform address
-        self.check_invalid(node, raw_address(2, ROOT, hrp="tdash"), "Invalid Platform address payload length")
 
     def run_test(self):
         dormant, node, other = self.nodes
@@ -168,20 +170,20 @@ class PQBech32AddressTest(BitcoinTestFramework):
             assert_equal(node.getdescriptorinfo(f"addr({address})")["descriptor"], descsum_create(f"addr({PQ_ADDRESS})"))
             assert_equal(node.deriveaddresses(descsum_create(f"addr({address})")), [PQ_ADDRESS])
         assert_equal(node.decodescript(PQ_SCRIPT)["address"], PQ_ADDRESS)
-        # The reference code of BIP 350 reads the address as the script says
-        assert_equal(decode_segwit_address(HRP, PQ_ADDRESS), (2, list(ROOT)))
+        # DIP-18's layout reads the address as the script says
+        assert_equal(decode_dip18_address(HRP, PQ_ADDRESS), (DIP18_TYPE_PQ_OUTPUT, ROOT))
 
         self.log.info("The wallet hands out addresses of this form for every kind of post-quantum output")
         own = {kind: node.pqgetnewaddress(kind, kind) for kind in ("shrincs", "slhdsa", "hybrid", "fallback", "shrincs-slhdsa")}
         for kind, address in own.items():
-            assert address.startswith(HRP + "1z") and address == address.lower(), address
-            assert_equal(len(address), 64)
+            assert address.startswith(HRP + "1x") and address == address.lower(), address
+            assert_equal(len(address), 65)
             info = node.getaddressinfo(address)
-            version, program = decode_segwit_address(HRP, address)
-            assert_equal(info["scriptPubKey"], "5220" + bytes(program).hex())
-            assert_equal((version, info["ismine"], info["address"], info["labels"]), (2, True, address, [kind]))
+            type_byte, root = decode_dip18_address(HRP, address)
+            assert_equal(info["scriptPubKey"], "5220" + root.hex())
+            assert_equal((type_byte, info["ismine"], info["address"], info["labels"]), (DIP18_TYPE_PQ_OUTPUT, True, address, [kind]))
             assert_equal(node.getaddressinfo(address.upper())["address"], address)
-            assert_equal(encode_segwit_address(HRP, version, program), address)
+            assert_equal(encode_dip18_address(HRP, type_byte, root), address)
             assert_equal(list(node.getaddressesbylabel(kind)), [address])
 
         self.log.info("Paying to it by every route, in either case")
@@ -202,7 +204,7 @@ class PQBech32AddressTest(BitcoinTestFramework):
         paid.append(node.sendrawtransaction(node.signrawtransactionwithwallet(change["hex"])["hex"]))
         for txid in paid:
             entry = node.gettransaction(txid, True, True)
-            assert all(detail["address"][0] in "y8" or detail["address"].startswith(HRP + "1z") for detail in entry["details"]), entry["details"]
+            assert all(detail["address"][0] in "y8" or detail["address"].startswith(HRP + "1x") for detail in entry["details"]), entry["details"]
             addresses = [out["scriptPubKey"].get("address") for out in entry["decoded"]["vout"]]
             assert (own["slhdsa"] if txid == paid[-1] else receiver) in addresses, addresses
         self.generate(node, 1, sync_fun=lambda: self.sync_blocks([node, other]))
@@ -270,12 +272,13 @@ class PQBech32AddressTest(BitcoinTestFramework):
         assert_equal(watching.listunspent(), [])
         assert_equal(watching.listdescriptors()["descriptors"][0]["desc"], descsum_create(f"addr({there})"))
 
-        self.log.info("The Base58 form that test builds once gave these addresses is no address")
+        self.log.info("The forms that experimental builds once gave these addresses are no address")
         self.check_invalid(node, PQ_ADDRESS_BASE58, "Invalid checksum or length of Base58 address (P2PKH or P2SH)")
-        assert_raises_rpc_error(-5, "Invalid Dash address", default.sendtoaddress, PQ_ADDRESS_BASE58, 1)
-        assert_raises_rpc_error(-5, "Address is not valid", node.getdescriptorinfo, f"addr({PQ_ADDRESS_BASE58})")
+        for old_form in (PQ_ADDRESS_BASE58, PQ_ADDRESS_BIP350["dsrt"]):
+            assert_raises_rpc_error(-5, "Invalid Dash address", default.sendtoaddress, old_form, 1)
+            assert_raises_rpc_error(-5, "Address is not valid", node.getdescriptorinfo, f"addr({old_form})")
 
-        self.log.info("A wallet that names an address in that form is not loaded, and the node says why")
+        self.log.info("A wallet that names an address in such a form is not loaded, and the node says why")
         node.createwallet(wallet_name="oldform", disable_private_keys=True)
         node.unloadwallet("oldform")
 
@@ -294,16 +297,17 @@ class PQBech32AddressTest(BitcoinTestFramework):
                 database.close()
         database = sqlite3.connect(wallet_dir / self.wallet_data_filename)
         database.execute("INSERT INTO main VALUES (?, ?)", (ser_string("name") + ser_string(PQ_ADDRESS_BASE58), ser_string("a label")))
+        database.execute("INSERT INTO main VALUES (?, ?)", (ser_string("name") + ser_string(PQ_ADDRESS_BIP350["dsrt"]), ser_string("a label")))
         database.commit()
         database.close()
         shutil.copytree(wallet_dir, wallets_dir(dormant) / "oldform")
         written = records()
-        cause = "names a post-quantum address in a Base58 form that only experimental builds wrote and that is no address any more"
+        cause = "names a post-quantum address in a form that only experimental builds wrote (Base58, or Bech32m under ds, tds or dsrt) and that is no address any more"
         assert_raises_rpc_error(-4, cause, node.loadwallet, "oldform")
         assert "oldform" not in node.listwallets()
         assert_equal(records(), written)
         self.stop_node(1)
-        node.assert_start_raises_init_error(self.extra_args[1] + ["-wallet=oldform"], cause, match=ErrorMatch.PARTIAL_REGEX)
+        node.assert_start_raises_init_error(self.extra_args[1] + ["-wallet=oldform"], re.escape(cause), match=ErrorMatch.PARTIAL_REGEX)
         assert_equal(records(), written)
         self.start_node(1, self.extra_args[1])
         self.connect_nodes(1, 2)
