@@ -662,7 +662,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_no_snapshot_while_a_signal_is_not_know
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_before_a_signal_can_count, PQNotYetStartedBySignalSetup)
 {
     ChainstateManager& chainman = *Assert(m_node.chainman);
-    BOOST_CHECK(LoadWithHeadersAlone());
+    BOOST_CHECK(CreateAndActivateUTXOSnapshot(this));
     BOOST_CHECK(chainman.IsSnapshotActive());
 }
 
