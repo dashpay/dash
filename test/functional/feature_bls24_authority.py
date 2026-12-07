@@ -425,14 +425,11 @@ class Bls24AuthorityTest(Bls24RolesTest):
 
     def test_lattice_operator_after_switch(self, node_wallet, node, evo_b, owner_seed, held, fees):
         self.log.info("From the switch the operator's lattice key alone authorises its service updates and revocations")
-        # Its node is not given the lattice key: its peers drop it at a random time, and again as the revocation
-        # removes its keys
-        others = [n for n in self.nodes if n.index != evo_b.nodeIdx]
         operator_seed = node_wallet.protx("pq_keygen", "operator", "")["seed"]
         node_wallet.protx("pq_register", evo_b.proTxHash,
                           {"operator": operator_seed, "operatorBls24": self.bls24_keys[evo_b.proTxHash]["seed"]},
                           "", owner_seed, fees[10])
-        self.mine(node, nodes=others)
+        self.mine(node)
         assert_equal(self.state(node, evo_b)["pq"]["operatorKeyId"], node_wallet.protx("pq_keygen", "operator", operator_seed)["keyId"])
         # Signed with the key of BLS12-381 alone, by a masternode that now has a lattice key
         self.refused(node, held["service_b"], "bad-protx-bls-sig-retired")
@@ -445,10 +442,11 @@ class Bls24AuthorityTest(Bls24RolesTest):
         # The field of the BLS signature is empty: its zero bytes
         assert bytes(SIG_SIZE_BLS12_381) in tx_from_hex(service).vExtraPayload
         node.sendrawtransaction(service)
-        self.mine(node, nodes=others)
+        self.mine(node)
         assert_equal(self.state(node, evo_b)["platformNodeID"], "%040x" % (evo_b.nodePort + 5))
         node_wallet.protx("revoke", evo_b.proTxHash, evo_b.keyOperator, 1, fees[13], True, operator_seed)
-        self.mine(node, nodes=others)
+        # The revocation clears its operator keys, for which its peers drop its node
+        self.mine(node, nodes=[n for n in self.nodes if n.index != evo_b.nodeIdx])
         assert_equal(self.state(node, evo_b)["revocationReason"], 1)
 
 

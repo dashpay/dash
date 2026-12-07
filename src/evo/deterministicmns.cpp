@@ -1222,6 +1222,15 @@ CDeterministicMNList CDeterministicMNManager::GetListAtChainTip()
     return GetListForBlockInternal(tipIndex);
 }
 
+CDeterministicMNList CDeterministicMNManager::GetListBelowChainTip(int depth)
+{
+    LOCK(cs);
+    if (!tipIndex || tipIndex->nHeight < depth) {
+        return {};
+    }
+    return GetListForBlockInternal(tipIndex->GetAncestor(tipIndex->nHeight - depth));
+}
+
 bool CDeterministicMNManager::IsProTxWithCollateral(const CTransactionRef& tx, uint32_t n)
 {
     if (!tx->IsSpecialTxVersion() || tx->nType != TRANSACTION_PROVIDER_REGISTER) {

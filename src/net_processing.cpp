@@ -4671,7 +4671,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         if (is_masternode && !pfrom.m_masternode_probe_connection) {
-            CMNAuth::PushMNAUTH(pfrom, m_connman, *Assert(m_nodeman), m_chainman.OperatorKeyRulesAtTip());
+            CMNAuth::PushMNAUTH(pfrom, m_connman, *Assert(m_nodeman), *m_chainman.ActiveEvo().dmnman, m_chainman.OperatorKeyRulesAtTip());
         }
 
         // Tell our peer we prefer to receive headers rather than inv's

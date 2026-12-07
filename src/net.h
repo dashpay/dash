@@ -844,6 +844,9 @@ public:
     std::atomic<bool> m_mnauth_unscored{false};
     // The peer authenticated as a masternode with its operator's lattice key as well
     std::atomic<bool> m_mnauth_pq_verified{false};
+    // The peer has the identity of a masternode by its key of BLS12-381 in the grace of the key on BLS24-509 its
+    // entry was given (CMNAuth::DropBlsOnlyPeers)
+    std::atomic<bool> m_mnauth_bls24_grace{false};
     // If 'true', we identified it as an intra-quorum relay connection
     std::atomic<bool> m_masternode_iqr_connection{false};
     // Whether the peer asked for transaction relay in its VERSION message (fRelay)

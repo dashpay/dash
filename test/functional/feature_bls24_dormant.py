@@ -13,7 +13,7 @@ this same test against that binary:
 
     DASHD=/path/to/develop/dashd test/functional/feature_bls24_dormant.py --write-observed=observed.json
 
-The entries of the InstantSend lock of version 3, in its layout of version 1's fields with a signature of 64 bytes,
+The entries of the InstantSend locks of versions 2 and 3, in version 1's layout with a signature of 64 or 96 bytes,
 were recorded the same way with develop 32d1e35ac54, which reads them as 342df2f4418 does.
 
 A difference is a place where the dormant code can be told from the code without it.
@@ -135,6 +135,20 @@ EXPECTED = json.loads(r"""
      "malformed governance vote"
     ]
    ],
+   "parse_exception": false,
+   "unknown_command": false
+  },
+  "isdlock_v2": {
+   "accounted_as": "isdlock",
+   "connected": true,
+   "misbehaving": [],
+   "parse_exception": true,
+   "unknown_command": false
+  },
+  "isdlock_v2_sig96": {
+   "accounted_as": "isdlock",
+   "connected": true,
+   "misbehaving": [],
    "parse_exception": false,
    "unknown_command": false
   },
@@ -608,6 +622,10 @@ class Bls24DormantTest(DashTestFramework):
             # The same versions in the layout of BLS12-381, for the type that exists
             "qfcommit_v5_bls12": (b"qfcommit", struct.pack("<HB", 5, LLMQ_TEST) + commitment_bls12),
             "qfcommit_v6_bls12": (b"qfcommit", struct.pack("<HB", 6, LLMQ_TEST) + commitment_bls12),
+            # An InstantSend lock of version 2, which no release signs: with a signature of 64 bytes, and with one of
+            # BLS12-381
+            "isdlock_v2": (b"isdlock", b"\x02" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + sig24),
+            "isdlock_v2_sig96": (b"isdlock", b"\x02" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + b"\x98" * SIG_BLS12_381),
             # An InstantSend lock of version 3, the version of BLS24-509: version 1's fields with a signature of 64 bytes;
             # and the same version with a signature of BLS12-381, which is what develop reads whatever the version says
             "isdlock_v3": (b"isdlock", b"\x03" + ser_compact_size(1) + outpoint + b"\x55" * 32 + tip_bytes + sig24),

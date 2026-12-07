@@ -2588,7 +2588,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         node.scheduler->scheduleEvery(
             [&node, &chainman] {
                 if (node.mn_sync->IsBlockchainSynced()) {
-                    CMNAuth::DropBlsOnlyPeers(*node.connman, chainman.ActiveEvo().dmnman->GetListAtChainTip());
+                    CDeterministicMNManager& dmnman{*chainman.ActiveEvo().dmnman};
+                    CMNAuth::DropBlsOnlyPeers(*node.connman, dmnman, dmnman.GetListAtChainTip(), chainman.OperatorKeyRulesAtTip());
                 }
             },
             std::chrono::seconds{5});

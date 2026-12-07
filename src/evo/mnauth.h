@@ -70,9 +70,11 @@ public:
     }
 
     //! key_rules: of the block after the sender's tip. Its signature of its key on BLS24-509 is sent once pqai2 is
-    //! active, which a node without the curve, or before it, would read as the start of the lattice signature.
+    //! active, which a node without the curve, or before it, would read as the start of the lattice signature. A
+    //! node that does not hold the key on BLS24-509 its entry was given in the last mnauth grace (the lattice
+    //! operator key's, pqmn::MnAuthRequiredHeight) signs with its key of BLS12-381 alone, until the switch.
     static void PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman,
-                           OperatorKeyRules key_rules);
+                           CDeterministicMNManager& dmnman, OperatorKeyRules key_rules);
 
     /**
      * @pre CMasternodeMetaMan's database must be successfully loaded before
@@ -90,8 +92,11 @@ public:
      *  height at which the key is required (pqmn::MnAuthRequiredHeight), and not before: until
      *  then its quorums keep their connections, however many masternodes registered their keys
      *  together. The masternode connects anew and authenticates with both keys; whoever had its
-     *  identity by the BLS key alone does not get it back. Called periodically. */
-    static void DropBlsOnlyPeers(CConnman& connman, const CDeterministicMNList& tip_mn_list);
+     *  identity by the BLS key alone does not get it back. So is a peer that has the identity by
+     *  its key of BLS12-381 in the grace of its key on BLS24-509, from the end of that grace or
+     *  from the switch. Called periodically. */
+    static void DropBlsOnlyPeers(CConnman& connman, CDeterministicMNManager& dmnman, const CDeterministicMNList& tip_mn_list,
+                                 OperatorKeyRules key_rules);
 };
 
 

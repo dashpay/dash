@@ -932,6 +932,8 @@ public:
         return GetListForBlockInternal(pindex);
     };
     CDeterministicMNList GetListAtChainTip() EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    //! The list `depth` blocks below the tip; an empty one where the chain is not that long
+    CDeterministicMNList GetListBelowChainTip(int depth) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     /** The table of lattice masternode keys (DEPLOYMENT_PQAI). The masternode list names each
      *  key by its identifier; the key itself is in the transaction that registered it, and is

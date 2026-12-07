@@ -1717,8 +1717,10 @@ class DashTestFramework(BitcoinTestFramework):
 
     def mine_bls24_key_changes(self, changed, miner=None, nodes=None):
         """Mines the mempool, in which the given masternodes set, replace or lose their operator
-        key on BLS24-509. A node drops a masternode whose key changed, for it to authenticate
-        with the key it has now: here that cuts it off the controller, which this undoes.
+        key on BLS24-509. A node drops a masternode whose key was replaced or cleared, for it to
+        authenticate with the key it has now; one given its first key keeps its connections by
+        its key of BLS12-381 in the grace of the new key, which its node, holding the key, ends
+        by connecting anew. Either cuts it off the controller, which this undoes.
         `nodes` are the nodes that take part, all of them if not given."""
         controller = self.nodes[0]
         miner = miner or controller
@@ -1726,10 +1728,19 @@ class DashTestFramework(BitcoinTestFramework):
         # registered key is none to its peers
         verified = {peer.get("verified_proregtx_hash") for peer in controller.getpeerinfo()}
         dropped = [mn for mn in changed if mn.proTxHash in verified]
+        first_keys = [mn for mn in dropped if self.bls24_operator_key(controller, mn.proTxHash) is None]
         self.sync_mempools(nodes)
         self.bump_mocktime(10 * 60 + 1)
-        with controller.assert_debug_log([f"Disconnecting MN {mn.proTxHash}" for mn in dropped], timeout=30):
+        with controller.assert_debug_log([f"Disconnecting MN {mn.proTxHash}" for mn in dropped if mn not in first_keys], timeout=30):
             block_hash = self.generate(miner, 1, sync_fun=self.no_op)[0]
+        for mn in first_keys:
+            mn_node = mn.get_node(self)
+            self.wait_until(lambda: mn_node.getbestblockhash() == block_hash)
+            for peer in mn_node.getpeerinfo():
+                try:
+                    mn_node.disconnectnode(nodeid=peer["id"])
+                except JSONRPCException:
+                    pass  # gone already
         address = f"127.0.0.1:{p2p_port(0)}"
         for mn in dropped:
             # Both ends have let go of the connection before it is made anew

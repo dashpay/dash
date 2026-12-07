@@ -453,7 +453,7 @@ void MemberKeysFirstUse(benchmark::Bench& bench, BLSCurve curve, size_t size, si
     BENCHMARK(BLS12381_##name, benchmark::PriorityLevel::HIGH)                                                   \
     BENCHMARK(BLS24509_##name, benchmark::PriorityLevel::HIGH)
 
-#define BLS_QUORUM_BENCH(name, function, size, threshold)                                                        \
+#define BLS_QUORUM_BENCH(name, function, size, threshold, priority)                                              \
     static void BLS12381_##name##_##threshold##of##size(benchmark::Bench& bench)                                 \
     {                                                                                                            \
         function(bench, BLSCurve::Bls12_381, size, threshold);                                                   \
@@ -463,13 +463,16 @@ void MemberKeysFirstUse(benchmark::Bench& bench, BLSCurve curve, size_t size, si
         bls24::SetEnabled(true);                                                                                 \
         function(bench, BLSCurve::Bls24_509, size, threshold);                                                   \
     }                                                                                                            \
-    BENCHMARK(BLS12381_##name##_##threshold##of##size, benchmark::PriorityLevel::HIGH)                           \
-    BENCHMARK(BLS24509_##name##_##threshold##of##size, benchmark::PriorityLevel::HIGH)
+    BENCHMARK(BLS12381_##name##_##threshold##of##size, priority)                                                 \
+    BENCHMARK(BLS24509_##name##_##threshold##of##size, priority)
 
-#define BLS_QUORUM_SHAPES(name, function)                                                                        \
-    BLS_QUORUM_BENCH(name, function, 60, 45)                                                                     \
-    BLS_QUORUM_BENCH(name, function, 100, 67)                                                                    \
-    BLS_QUORUM_BENCH(name, function, 400, 240)
+// The quorum of 400 is minutes of a sanitizer's time for some steps, and so is that of 100 for the heaviest: they run
+// with -priority-level=low or all. Every bench keeps the quorum of 60 in the high priority.
+#define BLS_QUORUM_SHAPES_WITH(name, function, priority_of_100)                                                  \
+    BLS_QUORUM_BENCH(name, function, 60, 45, benchmark::PriorityLevel::HIGH)                                     \
+    BLS_QUORUM_BENCH(name, function, 100, 67, priority_of_100)                                                   \
+    BLS_QUORUM_BENCH(name, function, 400, 240, benchmark::PriorityLevel::LOW)
+#define BLS_QUORUM_SHAPES(name, function) BLS_QUORUM_SHAPES_WITH(name, function, benchmark::PriorityLevel::HIGH)
 
 BLS_CURVE_BENCH(Sign, Sign)
 BLS_CURVE_BENCH(Verify, Verify)
@@ -492,5 +495,5 @@ BLS_QUORUM_SHAPES(CommitmentSignatures, CommitmentSignatures)
 BLS_QUORUM_SHAPES(CommitmentInBlock, CommitmentInBlock)
 BLS_QUORUM_SHAPES(MemberKeysFirstUse, MemberKeysFirstUse)
 BLS_QUORUM_SHAPES(DkgAggregateMembersSig, DkgAggregateMembersSig)
-BLS_QUORUM_SHAPES(DkgCheckCommitmentsSerial, DkgCheckCommitmentsSerial)
-BLS_QUORUM_SHAPES(DkgCheckCommitmentsOnPool, DkgCheckCommitmentsOnPool)
+BLS_QUORUM_SHAPES_WITH(DkgCheckCommitmentsSerial, DkgCheckCommitmentsSerial, benchmark::PriorityLevel::LOW)
+BLS_QUORUM_SHAPES_WITH(DkgCheckCommitmentsOnPool, DkgCheckCommitmentsOnPool, benchmark::PriorityLevel::LOW)
