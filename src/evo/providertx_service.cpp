@@ -706,9 +706,9 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
         }
         const CAmount fee{value_in - value_out};
         const size_t size{::GetSerializeSize(tx)};
-        // an input with its signature, and the output
-        static constexpr size_t ADDED_BYTES{148 + 34};
-        const CAmount extra_fee{fee > 0 && size > 0 ? fee * static_cast<CAmount>(ADDED_BYTES) / static_cast<CAmount>(size) + 1 : 0};
+        // an input with its signature, and the output (a post-quantum one is longer)
+        const size_t added_bytes{148 + ::GetSerializeSize(CTxOut{collateral_amount, collateral_script})};
+        const CAmount extra_fee{fee > 0 && size > 0 ? fee * static_cast<CAmount>(added_bytes) / static_cast<CAmount>(size) + 1 : 0};
         const CScript change_script{GetScriptForDestination(fund_destination)};
         const auto change{std::find_if(tx.vout.begin(), tx.vout.end(), [&](const CTxOut& output) {
             return output.scriptPubKey == change_script && output.nValue > extra_fee + 1000;
