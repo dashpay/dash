@@ -88,6 +88,7 @@ set(consensus_sources
   arith_uint256.cpp
   bls/bls.cpp
   bls/legacy.cpp
+  consensus/blocksize.cpp
   consensus/merkle.cpp
   consensus/tx_check.cpp
   hash.cpp

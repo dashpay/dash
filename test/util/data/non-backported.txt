@@ -12,6 +12,7 @@ src/chainlock/*.cpp
 src/chainlock/*.h
 src/coinjoin/*.cpp
 src/coinjoin/*.h
+src/consensus/blocksize.*
 src/ctpl_stl.h
 src/cxxtimer.hpp
 src/dsnotificationinterface.*
