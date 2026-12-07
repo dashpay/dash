@@ -936,6 +936,18 @@ public:
     //! A key that a snapshot of the Evo state carries for its masternode list
     bool SeedPqKey(pqmn::Role role, const std::vector<uint8_t>& pubkey);
 
+    /** Whether, on the chain of `pindex` and at or below it, a block ended the withdrawal address
+     *  of the masternode with this collateral while the address was in force: it spent the
+     *  collateral (no transaction clears an address, and a replacement keeps its height). Recorded
+     *  as a node connects the block, whatever InstantSend locks it has, so that what a lock binds
+     *  is a matter of the chain alone; a data directory that connected blocks with pqai active
+     *  before the record existed is refused at start (see CheckPqmnDataDirMark()). */
+    [[nodiscard]] bool LockEndedInForce(const COutPoint& collateral, gsl::not_null<const CBlockIndex*> pindex);
+    /** Whether this build kept the post-quantum records of the EvoDB from before pqai was active,
+     *  as LockEndedInForce() needs: false for a database an earlier build of the post-quantum
+     *  branch wrote. A build that connects a block marks the database. */
+    [[nodiscard]] bool CheckPqmnDataDirMark(bool pqai_active_at_tip);
+
     void SetListForBlockForTesting(const CDeterministicMNList& list) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
         LOCK(cs);
@@ -979,6 +991,9 @@ public:
 
 private:
     void CleanupCache(int nHeight) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    //! For LockEndedInForce(): inside the EvoDB transaction of the block
+    void RecordLocksEndedInForce(gsl::not_null<const CBlockIndex*> pindex, const CDeterministicMNList& oldList,
+                                 const CDeterministicMNListDiff& diff);
     CDeterministicMNList GetListForBlockInternal(gsl::not_null<const CBlockIndex*> pindex) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     // Helper methods for RecalculateAndRepairDiffs

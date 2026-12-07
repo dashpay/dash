@@ -53,6 +53,37 @@ bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::
     });
 }
 
+LockStanding GetLockStanding(const InstantSendLock& islock, const ChainstateManager& chainman,
+                             const chainlock::Chainlocks& chainlocks)
+{
+    if (!chainman.GetConsensus().PqmnCanActivate()) return LockStanding::BINDS;
+    const bool chainlocks_enabled{chainlocks.IsEnabled()};
+    const auto best_clsig{chainlocks.GetBestChainLock()};
+    LOCK(::cs_main);
+    const Chainstate& chainstate{chainman.ActiveChainstate()};
+    const auto binds_nothing_after = [&](const CBlockIndex* pindex) {
+        const auto binds_nothing{chainstate.m_special_tx.LockBindsNothingFilter(pindex)};
+        return binds_nothing && std::ranges::any_of(islock.inputs, binds_nothing);
+    };
+    const CBlockIndex* const tip{chainstate.m_chain.Tip()};
+    // As for the locks of mined transactions: with ChainLocks off, the block that deep is final too
+    const bool chainlocks_on{chainlocks_enabled && tip->pprev != nullptr &&
+                             tip->pprev->nHeight >= chainman.GetConsensus().DIP0008Height};
+    const CBlockIndex* final_block{
+        chainlocks_on ? nullptr : tip->GetAncestor(tip->nHeight - chainman.GetConsensus().nInstantSendKeepLock)};
+    if (!best_clsig.IsNull()) {
+        const CBlockIndex* const locked{chainman.m_blockman.LookupBlockIndex(best_clsig.getBlockHash())};
+        if (locked != nullptr && chainstate.m_chain.Contains(locked) &&
+            (final_block == nullptr || locked->nHeight > final_block->nHeight)) {
+            final_block = locked;
+        }
+    }
+    if (final_block != nullptr && binds_nothing_after(final_block)) return LockStanding::NOTHING_UNDER_CHAINLOCK;
+    if (binds_nothing_after(tip)) return LockStanding::NOTHING_AT_TIP;
+    const auto addressed{chainstate.m_special_tx.AddressedCollateralFilter(tip)};
+    return addressed && std::ranges::any_of(islock.inputs, addressed) ? LockStanding::ENDS_AHEAD : LockStanding::BINDS;
+}
+
 InstantSendSigner::InstantSendSigner(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks,
                                      llmq::CInstantSendManager& isman, llmq::CSigningManager& sigman,
                                      llmq::CSigSharesManager& shareman, llmq::CQuorumManager& qman,
@@ -164,7 +195,7 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
             if (m_isman.IsLocked(tx->GetHash())) {
                 continue;
             }
-            if (m_isman.GetConflictingLock(*tx) != nullptr) {
+            if (FindConflictingLock(*tx) != nullptr) {
                 // should not really happen as we have already filtered these out
                 continue;
             }
@@ -206,6 +237,22 @@ bool InstantSendSigner::ParentLockBindsOnceRetired(const uint256& parent) const
     if (lock == nullptr) return false;
     LOCK(::cs_main);
     return ISLockBindsOnceRetired(lock->cycleHash, m_chainman.ActiveChain().Tip(), m_chainman);
+}
+
+InstantSendLockPtr InstantSendSigner::FindConflictingLock(const CTransaction& tx)
+{
+    auto conflictingLock{m_isman.GetConflictingLock(tx)};
+    if (conflictingLock != nullptr && GetLockStanding(*conflictingLock, m_chainman, m_chainlocks) != LockStanding::BINDS) {
+        WITH_LOCK(cs_waiting_for_chainlock, m_waiting_for_chainlock.insert(tx.GetHash()));
+    }
+    return conflictingLock;
+}
+
+Uint256HashSet InstantSendSigner::TakeTxsWaitingForChainLock()
+{
+    Uint256HashSet waiting;
+    WITH_LOCK(cs_waiting_for_chainlock, waiting.swap(m_waiting_for_chainlock));
+    return waiting;
 }
 
 bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const
@@ -511,7 +558,7 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
         return;
     }
 
-    auto conflictingLock = m_isman.GetConflictingLock(tx);
+    auto conflictingLock = FindConflictingLock(tx);
     if (conflictingLock != nullptr) {
         auto conflictingLockHash = ::SerializeHash(*conflictingLock);
         LogPrintf("%s -- txid=%s: conflicts with islock %s, txid=%s\n", __func__, tx.GetHash().ToString(),

@@ -151,9 +151,7 @@ public:
      * stay until they expire.
      */
     std::vector<instantsend::InstantSendLockPtr> RemoveUnminedLocks(const DisregardLock& binds_nothing) EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache, !cs_pendingLocks);
-    //! `only_with`: if given, only locks with an input for which it holds are removed
-    void RemoveConflictingISLocksByTx(const CTransaction& tx, const std::function<bool(const COutPoint&)>& only_with = {})
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
+    void RemoveConflictingISLocksByTx(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
 
     /* Helpers for communications between CInstantSendManager & NetInstantSend */
     // This helper returns up to 32 pending locks and remove them from queue of pending
@@ -176,13 +174,14 @@ public:
     void AddPendingISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
-    /**
-     * Whether a lock that arrives is taken: not if it is known, or if a stored lock names its
-     * transaction or one of its inputs. A stored lock on an input that `pass_over` passes over
-     * does not refuse it, and `passed_over` says whether there was one.
-     */
+    //! A stored lock that does not refuse a lock that arrives
+    using PassOver = DisregardLock;
+    /** Whether a lock that arrives is taken: not if it is known, or if a stored lock names its
+     *  transaction or one of its inputs. A stored lock on an input that `pass_over` passes over
+     *  does not refuse it, and is added to `passed_over`. */
     bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from,
-                         const DisregardLock& pass_over = {}, bool* passed_over = nullptr) const;
+                         const PassOver& pass_over = {},
+                         std::vector<instantsend::InstantSendLockPtr>* passed_over = nullptr) const;
     /** Queues a lock that was held back to be verified and processed again. */
     void RequeueISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);

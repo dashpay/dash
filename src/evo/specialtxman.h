@@ -172,10 +172,15 @@ public:
                                    TxValidationState& state) const;
     /** Whether an input of `tx` is a collateral whose address binds the block after pindexPrev. */
     bool SpendsLockedCollateral(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev) const;
-    /** For the block after pindexPrev: which outpoints are collaterals whose address binds it. An
-     *  InstantSend lock decides nothing about such an input. Empty (no outpoint is) where
-     *  DEPLOYMENT_PQAI is not active. */
-    [[nodiscard]] std::function<bool(const COutPoint&)> LockedCollateralFilter(const CBlockIndex* pindexPrev) const;
+    /** For the block after pindexPrev: which inputs of an InstantSend lock make it bind nothing
+     *  there. A collateral whose address binds the block, and one whose address a block of this
+     *  chain ended while it was in force: a lock that decided nothing once decides nothing on
+     *  that chain again. Empty where DEPLOYMENT_PQAI is not active. Ask it only of the inputs of
+     *  a lock: it reads the EvoDB. */
+    [[nodiscard]] std::function<bool(const COutPoint&)> LockBindsNothingFilter(const CBlockIndex* pindexPrev) const;
+    /** Which outpoints are collaterals that have a withdrawal address in the list of pindex, in
+     *  force or not yet. Empty where DEPLOYMENT_PQAI is not active. */
+    [[nodiscard]] std::function<bool(const COutPoint&)> AddressedCollateralFilter(const CBlockIndex* pindex) const;
     /** Whether the deadline for lattice masternode keys applies to the block after pindexPrev. */
     bool PqmnDeadlinePassed(gsl::not_null<const CBlockIndex*> pindexPrev) const;
     /** The ChainLock certified by `pindex`'s coinbase. At the base of a snapshot
