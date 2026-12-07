@@ -15,6 +15,7 @@ from .address import address_to_scriptpubkey
 from .blocktools import create_block, create_coinbase
 from .messages import COIN, CBlock, CCbTx, CProRegTx, CTxOut, from_hex, hash256, ser_string, tx_from_hex
 from .script import OP_TRUE, CScript, hash160
+from .util import p2p_port
 
 ROLE_OWNER = 1
 ROLE_VOTING = 2
@@ -518,9 +519,16 @@ def reconnect_all(test):
     for n in test.nodes:
         test.wait_until(lambda n=n: n.getconnectioncount() == 0)
         n.setnetworkactive(True)
-    for i in range(1, len(test.nodes)):
-        for j in range(i):
-            test.connect_nodes(i, j)
+    # Masternodes connect to each other by themselves as well, and a second connection between
+    # two of them is dropped once both authenticate: each pair is connected once, either way
+    def connected(a, b):
+        return any(peer["addr"].endswith(f":{p2p_port(b)}") and peer["version"] != 0
+                   for peer in test.nodes[a].getpeerinfo())
+    pairs = [(i, j) for i in range(1, len(test.nodes)) for j in range(i)]
+    for i, j in pairs:
+        if not (connected(i, j) or connected(j, i)):
+            test.nodes[i].addnode(f"127.0.0.1:{p2p_port(j)}", "onetry")
+    test.wait_until(lambda: all(connected(i, j) or connected(j, i) for i, j in pairs))
 
 
 def rival_of_tip(node):

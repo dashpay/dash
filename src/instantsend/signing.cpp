@@ -13,6 +13,7 @@
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
 #include <index/txindex.h>
+#include <instantsend/collateral_rule.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
 #include <llmq/quorumsman.h>
@@ -31,6 +32,8 @@
 
 #include <algorithm>
 #include <ranges>
+#include <tuple>
+#include <utility>
 
 // Forward declaration to break dependency over node/transaction.h
 namespace node {
@@ -64,37 +67,6 @@ bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::
             return sigman.HasRecoveredSig(llmq_type, GenInputLockRequestId(outpoint, epoch), txid);
         });
     });
-}
-
-LockStanding GetLockStanding(const InstantSendLock& islock, const ChainstateManager& chainman,
-                             const chainlock::Chainlocks& chainlocks)
-{
-    if (!chainman.GetConsensus().PqmnCanActivate()) return LockStanding::BINDS;
-    const bool chainlocks_enabled{chainlocks.IsEnabled()};
-    const auto best_clsig{chainlocks.GetBestChainLock()};
-    LOCK(::cs_main);
-    const Chainstate& chainstate{chainman.ActiveChainstate()};
-    const auto binds_nothing_after = [&](const CBlockIndex* pindex) {
-        const auto binds_nothing{chainstate.m_special_tx.LockBindsNothingFilter(pindex)};
-        return binds_nothing && std::ranges::any_of(islock.inputs, binds_nothing);
-    };
-    const CBlockIndex* const tip{chainstate.m_chain.Tip()};
-    // As for the locks of mined transactions: with ChainLocks off, the block that deep is final too
-    const bool chainlocks_on{chainlocks_enabled && tip->pprev != nullptr &&
-                             tip->pprev->nHeight >= chainman.GetConsensus().DIP0008Height};
-    const CBlockIndex* final_block{
-        chainlocks_on ? nullptr : tip->GetAncestor(tip->nHeight - chainman.GetConsensus().nInstantSendKeepLock)};
-    if (!best_clsig.IsNull()) {
-        const CBlockIndex* const locked{chainman.m_blockman.LookupBlockIndex(best_clsig.getBlockHash())};
-        if (locked != nullptr && chainstate.m_chain.Contains(locked) &&
-            (final_block == nullptr || locked->nHeight > final_block->nHeight)) {
-            final_block = locked;
-        }
-    }
-    if (final_block != nullptr && binds_nothing_after(final_block)) return LockStanding::NOTHING_UNDER_CHAINLOCK;
-    if (binds_nothing_after(tip)) return LockStanding::NOTHING_AT_TIP;
-    const auto addressed{chainstate.m_special_tx.AddressedCollateralFilter(tip)};
-    return addressed && std::ranges::any_of(islock.inputs, addressed) ? LockStanding::ENDS_AHEAD : LockStanding::BINDS;
 }
 
 InstantSendSigner::InstantSendSigner(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks,
@@ -271,7 +243,7 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
             if (m_isman.CountsAsLocked(tx->GetHash())) {
                 continue;
             }
-            if (FindConflictingLock(*tx) != nullptr) {
+            if (m_isman.GetConflictingLock(*tx) != nullptr) {
                 // should not really happen as we have already filtered these out
                 continue;
             }
@@ -317,20 +289,67 @@ bool InstantSendSigner::ParentLockBindsOnceRetired(const uint256& parent) const
     });
 }
 
-InstantSendLockPtr InstantSendSigner::FindConflictingLock(const CTransaction& tx)
+std::pair<CTransactionRef, const CBlockIndex*> InstantSendSigner::FindInBlocksAbove(const uint256& txid, const CChain& chain,
+                                                                                   int final_height) const
 {
-    auto conflictingLock{m_isman.GetConflictingLock(tx)};
-    if (conflictingLock != nullptr && GetLockStanding(*conflictingLock, m_chainman, m_chainlocks) != LockStanding::BINDS) {
-        WITH_LOCK(cs_waiting_for_chainlock, m_waiting_for_chainlock.insert(tx.GetHash()));
+    AssertLockHeld(::cs_main);
+    const CBlockIndex* const tip{chain.Tip()};
+    for (const CBlockIndex* pindex{tip}; pindex != nullptr && pindex->nHeight > final_height &&
+                                         tip->nHeight - pindex->nHeight < MAX_UNSETTLED_BLOCKS_READ;
+         pindex = pindex->pprev) {
+        CBlock block;
+        if (!m_chainman.m_blockman.ReadBlockFromDisk(block, *pindex)) continue;
+        for (const auto& tx : block.vtx) {
+            if (tx->GetHash() == txid) return {tx, pindex};
+        }
     }
-    return conflictingLock;
+    return {nullptr, nullptr};
 }
 
-Uint256HashSet InstantSendSigner::TakeTxsWaitingForChainLock()
+bool InstantSendSigner::SpendsCollateralThroughUnsettledAncestor(const CTransaction& tx, Chainstate& chainstate,
+                                                                 int final_height) const
 {
-    Uint256HashSet waiting;
-    WITH_LOCK(cs_waiting_for_chainlock, waiting.swap(m_waiting_for_chainlock));
-    return waiting;
+    AssertLockHeld(::cs_main);
+    const CChain& chain{chainstate.m_chain};
+    CDeterministicMNManager& dmnman{chainstate.m_special_tx.DeterministicMNManager()};
+    const auto tip_list{dmnman.GetListForBlock(chain.Tip())};
+
+    // (a transaction with more unsettled ancestors than this is not locked)
+    constexpr size_t MAX_ANCESTORS{1000};
+    std::vector<COutPoint> todo;
+    todo.reserve(tx.vin.size());
+    for (const auto& in : tx.vin) todo.push_back(in.prevout);
+    Uint256HashSet seen;
+    LOCK(m_mempool.cs);
+    while (!todo.empty()) {
+        if (seen.size() > MAX_ANCESTORS) return true;
+        const COutPoint outpoint{todo.back()};
+        todo.pop_back();
+        // (a coin the chain holds from a final block needs no lookup of its transaction)
+        if (const Coin& coin{chainstate.CoinsTip().AccessCoin(outpoint)}; !coin.IsSpent() && int{coin.nHeight} <= final_height) {
+            continue;
+        }
+        const uint256& txid{outpoint.hash};
+        if (!seen.insert(txid).second) continue;
+        uint256 block_hash;
+        auto parent{GetTransaction(nullptr, &m_mempool, txid, block_hash, m_chainman.m_blockman)};
+        const CBlockIndex* mined_in{nullptr};
+        if (parent == nullptr) {
+            // The transaction index follows a block it has not reached yet: the blocks that are
+            // not final are few, and are read
+            std::tie(parent, mined_in) = FindInBlocksAbove(txid, chain, final_height);
+            if (parent == nullptr) continue;
+        } else if (!block_hash.IsNull()) {
+            mined_in = m_chainman.m_blockman.LookupBlockIndex(block_hash);
+            if (mined_in == nullptr || !chain.Contains(mined_in) || mined_in->nHeight <= final_height) continue;
+        }
+        const auto list{mined_in != nullptr ? dmnman.GetListForBlock(mined_in->pprev) : tip_list};
+        for (const auto& in : parent->vin) {
+            if (list.GetMNByCollateral(in.prevout) != nullptr) return true;
+            todo.push_back(in.prevout);
+        }
+    }
+    return false;
 }
 
 bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const
@@ -365,6 +384,9 @@ bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, co
         // tip's list: a lock made before the address is set binds only until the address takes
         // effect, and none is made from then on. (A spend that is mined has taken its masternode
         // out of the list: a lock on it is one on a mined transaction.)
+        // (the ChainLock first, then cs_main)
+        const bool chainlocks_enabled{m_chainlocks.IsEnabled()};
+        const CBlockIndex* best_chainlocked{m_chainlocks.GetBestChainlockWithPindex().second};
         LOCK(::cs_main);
         Chainstate& chainstate{m_chainman.ActiveChainstate()};
         const CBlockIndex* const tip{chainstate.m_chain.Tip()};
@@ -377,6 +399,34 @@ bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, co
                 if (printDebug) {
                     LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends a masternode collateral that has a predefined "
                              "withdrawal address\n", __func__, tx.GetHash().ToString());
+                }
+                return false;
+            }
+            // (a lock is signed under the epoch of one collateral: it would keep that epoch's votes on
+            // its other inputs once another collateral's address made it bind nothing)
+            if (std::ranges::count_if(tx.vin, [&](const auto& in) { return list.GetMNByCollateral(in.prevout) != nullptr; }) > 1) {
+                if (printDebug) {
+                    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends more than one masternode collateral\n", __func__,
+                             tx.GetHash().ToString());
+                }
+                return false;
+            }
+        }
+        // No lock for a transaction that builds on a spend of a masternode collateral that is
+        // unconfirmed or in a block that is not final: the lock of that spend may come to bind
+        // nothing once the collateral has an address, and one that builds on it would bind on by
+        // its own inputs
+        if (tip != nullptr) {
+            if (best_chainlocked != nullptr && !chainstate.m_chain.Contains(best_chainlocked)) best_chainlocked = nullptr;
+            const bool chainlocks_on{chainlocks_enabled && tip->pprev != nullptr && tip->pprev->nHeight >= params.DIP0008Height};
+            const CBlockIndex* const final_block{
+                instantsend::FinalBlock(tip, best_chainlocked, chainlocks_on, params.nInstantSendKeepLock)};
+            // (with no ChainLocked block yet, the blocks as deep as InstantSend keeps the locks of mined transactions)
+            const int final_height{final_block != nullptr ? final_block->nHeight : tip->nHeight - params.nInstantSendKeepLock};
+            if (SpendsCollateralThroughUnsettledAncestor(tx, chainstate, final_height)) {
+                if (printDebug) {
+                    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: an ancestor not yet final spends a masternode collateral\n",
+                             __func__, tx.GetHash().ToString());
                 }
                 return false;
             }
@@ -638,7 +688,7 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
         return;
     }
 
-    auto conflictingLock = FindConflictingLock(tx);
+    auto conflictingLock = m_isman.GetConflictingLock(tx);
     if (conflictingLock != nullptr) {
         auto conflictingLockHash = ::SerializeHash(*conflictingLock);
         LogPrintf("%s -- txid=%s: conflicts with islock %s, txid=%s\n", __func__, tx.GetHash().ToString(),

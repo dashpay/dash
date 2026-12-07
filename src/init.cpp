@@ -128,6 +128,7 @@
 #include <governance/governance.h>
 #include <governance/net_governance.h>
 #include <governance/superblock.h>
+#include <instantsend/collateral_rule.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/net_instantsend.h>
 #include <instantsend/signing.h>
@@ -2108,7 +2109,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
         node.chainman = std::make_unique<ChainstateManager>(node.kernel->interrupt, chainman_opts, blockman_opts);
         ChainstateManager& chainman = *node.chainman;
-        if (node.isman) pqsig::RegisterLockRule(*node.isman, node.chainman);
+        if (node.isman) {
+            pqsig::RegisterLockRule(*node.isman, node.chainman);
+            instantsend::RegisterCollateralLockRule(*node.isman, chainman, *node.chainlocks);
+        }
 
         node::ChainstateLoadOptions options;
         options.chainlocks = Assert(node.chainlocks.get());

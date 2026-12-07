@@ -673,20 +673,13 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // input of a mempool transaction can be found again. With ECDSA retired a lock may bind again
     // where the rules stay: the cycle of its quorum may be in one branch only.
     if (m_pq_rules_changed || GetPQRetirementState(m_chain.Tip(), m_chainman).ecdsa_retired) UpdateMempoolForPQRules();
-    // A lock that bound nothing at the old tip may bind the next block again (below S + K, or
-    // where the block that ended an address in force is gone): what spends one of its inputs
-    // otherwise leaves, as on a lock's arrival. A lock that binds nothing once ECDSA is retired is
-    // passed over here too (UpdateMempoolForPQRules has judged by it).
-    if (m_isman && m_chainman.GetConsensus().PqmnCanActivate()) {
-        const CBlockIndex* const tip{m_chain.Tip()};
-        const auto binds_nothing{m_special_tx.LockBindsNothingFilter(tip)};
-        const auto disregard_lock{[&](const instantsend::InstantSendLock& islock) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-            return !ISLockBindsBlockAfter(islock.cycleHash, tip, m_chainman) ||
-                   (binds_nothing && std::ranges::any_of(islock.inputs, binds_nothing));
-        }};
+    // A lock that bound nothing at the old tip may bind the next block again (instantsend/epochs.h):
+    // what spends one of its inputs otherwise leaves, as on a lock's arrival
+    if (m_isman && m_isman->Rules().EpochsPossible()) {
+        const auto binds_nothing{m_isman->Rules().BindsNothingAfter(m_chain.Tip())};
         std::vector<CTransactionRef> conflicting;
         for (const CTxMemPoolEntry& entry : m_mempool->mapTx) {
-            if (m_isman->ConflictingISLockIfAny(entry.GetTx(), disregard_lock)) conflicting.push_back(entry.GetSharedTx());
+            if (m_isman->ConflictingISLockIfAny(entry.GetTx(), binds_nothing)) conflicting.push_back(entry.GetSharedTx());
         }
         for (const CTransactionRef& tx : conflicting) {
             m_mempool->removeRecursive(*tx, MemPoolRemovalReason::CONFLICT);
@@ -3435,12 +3428,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     // DASH : CHECK TRANSACTIONS FOR INSTANTSEND
 
-    // An InstantSend lock with an input that is a masternode collateral whose withdrawal address
-    // binds this block, or whose address a block of this chain ended while in force, binds nothing
-    // in this block. Such a lock is passed over here, and no block removes it: below the block
-    // from which it binds nothing a chain can still go until a ChainLock covers that block.
     if (m_isman != nullptr && !m_chainman.IsInitialBlockDownload()) {
-        const auto lock_exempt{m_special_tx.LockBindsNothingFilter(pindex->pprev)};
         // Require other nodes to comply, send them some data in case they are missing it.
         const bool has_chainlock = m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash());
         // A lock that binds nothing in this block is passed over (instantsend/epochs.h)
