@@ -6,7 +6,7 @@
 #include <merkleblock.h>
 
 #include <hash.h>
-#include <consensus/consensus.h>
+#include <consensus/blocksize.h>
 
 
 std::vector<unsigned char> BitsToBytes(const std::vector<bool>& bits)
@@ -169,7 +169,7 @@ uint256 CPartialMerkleTree::ExtractMatches(std::vector<uint256> &vMatch, std::ve
     if (nTransactions == 0)
         return uint256();
     // check for excessively high numbers of transactions
-    if (nTransactions > MaxBlockSize() / 60) // 60 is the lower bound for the size of a serialized CTransaction
+    if (nTransactions > Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES / 60) // 60 is the lower bound for the size of a serialized CTransaction
         return uint256();
     // there can never be more hashes provided than one for every txid
     if (vHash.size() > nTransactions)
