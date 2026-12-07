@@ -291,7 +291,8 @@ private:
 
     /** The leaves a spend may use now, the preferred one first. */
     std::vector<pqsig::LeafSpend> SpendableLeaves(const KeyId& id) const;
-    bool SignPQ(Span<const unsigned char> typed_pubkey, const uint256& sighash, std::vector<unsigned char>& sig) const;
+    using SigningKey = std::vector<unsigned char, secure_allocator<unsigned char>>;
+    std::optional<SigningKey> DeriveSigningKey(const pqsig::TypedPubKey& typed) const;
     size_t SignatureSize(Span<const unsigned char> typed_pubkey) const;
     bool GetEcdsaKey(const CKeyID& keyid, CKey& key) const;
     bool GetEcdsaPubKey(const CKeyID& keyid, CPubKey& pubkey) const;

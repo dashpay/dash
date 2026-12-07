@@ -14,7 +14,6 @@ unsigned-integer-overflow:FuzzedDataProvider::ConsumeIntegralInRange
 unsigned-integer-overflow:leveldb/
 unsigned-integer-overflow:minisketch/
 unsigned-integer-overflow:relic/
-unsigned-integer-overflow:pqsig/slhdsa-c/
 unsigned-integer-overflow:secp256k1*
 unsigned-integer-overflow:test/fuzz/crypto_diff_fuzz_chacha20.cpp
 implicit-integer-sign-change:*/include/boost/
@@ -57,15 +56,10 @@ shift-base:smb_apply
 shift-base:smb_steps
 shift-base:SHA384_512ProcessMessageBlock
 shift-base:SHA224_256ProcessMessageBlock
-shift-base:pqsig/slhdsa-c/
 # Vendored immer's HAMT merge computes a bitmap shift past the hash width when
 # two keys share a full 64-bit hash. Only reachable through deliberately
 # colliding test keys (evo_snapshot_tests MN fixtures); harmless in immer.
 shift-base:immer/
-shift-base:pqsig/slhdsa-c/plat_local.h
-shift-base:pqsig/slhdsa-c/sha2_256.c
-shift-base:pqsig/slhdsa-c/sha2_512.c
-shift-base:pqsig/slhdsa-c/slh_dsa.c
 shift-base:secp256k1*
 shift-base:test/fuzz/crypto_diff_fuzz_chacha20.cpp
 # Unsigned integer overflow occurs when the result of an unsigned integer
