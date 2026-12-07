@@ -67,9 +67,9 @@ class EcdsaFreezeProTxTest(AssetLocksMixin, DashTestFramework):
         node.lockunspent(False, [{"txid": withdrawal_fee_coin["txid"], "vout": withdrawal_fee_coin["vout"]}])
 
         self.log.info("An ECDSA owner's key registration waiting in the mempool when the freeze activates leaves it")
+        self.bump_mocktime(FREEZE_START - self.mocktime, update_schedulers=False)
         waiting = waiting_mn.pq_register({"owner": PqKey(node, ROLE_OWNER).seed})
         self.sync_mempools()
-        self.bump_mocktime(FREEZE_START - self.mocktime, update_schedulers=False)
         while not node.getpqinfo()["ecdsa_freeze"]["active"]:
             self.bump_mocktime(1)
             self.generateblock(node, node.getnewaddress(), [])
