@@ -45,8 +45,8 @@ class AssumeutxoTest(BitcoinTestFramework):
     def setup_network(self):
         """Start with the nodes disconnected so that one can generate a snapshot
         including blocks the other hasn't yet seen."""
-        self.add_nodes(3)
-        self.start_nodes(extra_args=self.extra_args)
+        self.add_nodes(self.num_nodes, self.extra_args)
+        self.start_nodes()
 
     def import_descriptor(self, node, wallet_name, key, timestamp):
         import_request = [{"desc": descsum_create("pkh(" + key.pubkey + ")"),
