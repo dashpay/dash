@@ -117,6 +117,7 @@ src/test/util/llmq_tests.h
 src/test/util/masternode.*
 src/test/util/bls.h
 src/test/util/bls.cpp
+src/test/util/sanitizer.h
 src/test/governance*.cpp
 src/test/index_migration_tests.cpp
 src/test/instantsend_lockrules_tests.cpp

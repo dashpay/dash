@@ -16,6 +16,7 @@
 #include <script/script.h>
 #include <script/solver.h>
 #include <streams.h>
+#include <test/util/sanitizer.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
 #include <util/string.h>
@@ -225,12 +226,17 @@ BOOST_AUTO_TEST_CASE(addresses_derive_from_the_seed_alone)
     TestWallet same_seed{m_node.chain.get(), 1};
     TestWallet other_seed{m_node.chain.get(), 2};
     for (const PQAddressType type : PQ_ADDRESS_TYPES) {
+        // (key generation and signing take seconds under a sanitizer: there, the checks that
+        // repeat for every type run for the first alone)
+        const bool every_check{!UNDER_SANITIZER || type == PQ_ADDRESS_TYPES.front()};
         const CTxDestination first{a.NewAddress(type)};
-        const CTxDestination second{a.NewAddress(type)};
-        BOOST_CHECK(first != second);
         BOOST_CHECK(std::holds_alternative<PQMerkleRoot>(first));
         BOOST_CHECK(same_seed.NewAddress(type) == first);
-        BOOST_CHECK(same_seed.NewAddress(type) == second);
+        if (every_check) {
+            const CTxDestination second{a.NewAddress(type)};
+            BOOST_CHECK(first != second);
+            BOOST_CHECK(same_seed.NewAddress(type) == second);
+        }
         BOOST_CHECK(other_seed.NewAddress(type) != first);
         BOOST_CHECK_EQUAL(a.man.IsMine(first), ISMINE_SPENDABLE);
         BOOST_CHECK_EQUAL(other_seed.man.IsMine(first), ISMINE_NO);
@@ -239,11 +245,13 @@ BOOST_AUTO_TEST_CASE(addresses_derive_from_the_seed_alone)
         Spend spend{a.man, first};
         BOOST_CHECK(spend.complete);
         BOOST_CHECK(spend.Verifies());
-        // A wallet that only has the seed spends the same coins, statelessly
-        Spend from_seed{same_seed.man, first};
-        BOOST_CHECK(from_seed.Verifies());
-        // A wallet on another seed has nothing to sign with
-        BOOST_CHECK(!Spend(other_seed.man, first).complete);
+        if (every_check) {
+            // A wallet that only has the seed spends the same coins, statelessly
+            Spend from_seed{same_seed.man, first};
+            BOOST_CHECK(from_seed.Verifies());
+            // A wallet on another seed has nothing to sign with
+            BOOST_CHECK(!Spend(other_seed.man, first).complete);
+        }
     }
 
     // Each key of the first address of a type is the one of the hardened tree at

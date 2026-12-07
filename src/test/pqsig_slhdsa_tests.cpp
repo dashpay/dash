@@ -5,6 +5,7 @@
 #include <crypto/sha256.h>
 #include <pqsig/pqsig.h>
 #include <test/data/pqsig_slhdsa_acvp.json.h>
+#include <test/util/sanitizer.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
 
@@ -15,6 +16,9 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <set>
+#include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -63,8 +67,14 @@ BOOST_AUTO_TEST_CASE(acvp_siggen)
     const UniValue doc = ReadDoc();
     const UniValue& cases = doc["siggen"];
     BOOST_REQUIRE_EQUAL(cases.size(), 28U);
+    // (a signing takes seconds under a sanitizer: there, one case of each kind)
+    std::set<std::tuple<std::string, bool, bool>> kinds_seen;
     for (size_t i = 0; i < cases.size(); ++i) {
         const UniValue& c = cases[i];
+        if (UNDER_SANITIZER &&
+            !kinds_seen.emplace(c["interface"].get_str(), c["addrnd"].isNull(), c["context"].isNull() || c["context"].get_str().empty()).second) {
+            continue;
+        }
         const auto sk = ParseHex(c["sk"].get_str());
         const auto msg = ParseHex(c["message"].get_str());
         const auto addrnd = c["addrnd"].isNull() ? std::vector<uint8_t>{} : ParseHex(c["addrnd"].get_str());
