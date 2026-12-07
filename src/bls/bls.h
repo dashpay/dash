@@ -303,7 +303,7 @@ public:
     void AggregateInsecure(const CBLSPublicKey& o);
     static CBLSPublicKey AggregateInsecure(Span<CBLSPublicKey> pks);
 
-    void MulInsecure(const CBLSSecretKey& factor, size_t nbits = 256);
+    void MulInsecure(const CBLSSecretKey& factor);
 
     bool PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& id);
     bool DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk);
@@ -359,22 +359,10 @@ public:
     static CBLSSignature AggregateSecure(Span<CBLSSignature> sigs, Span<CBLSPublicKey> pks, const uint256& hash);
 
     void SubInsecure(const CBLSSignature& o);
-    void MulInsecure(const CBLSSecretKey& factor, size_t nbits = 256);
+    void MulInsecure(const CBLSSecretKey& factor);
     [[nodiscard]] bool VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash,
                                       const BLSScheme scheme = BLSScheme::Basic) const;
     [[nodiscard]] bool VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes) const;
-    /**
-     * Batch-verify (sig_i, pubKey_i, hash_i) triples using random nonzero weights of at most
-     * weight_nbits bits. Groups pairings by whichever of pubKey or hash has fewer distinct values
-     * and uses Pippenger multi-scalar multiplication so same-quorum batches (e.g. InstantSend
-     * locks and recovered signatures) need only one Miller loop per distinct quorum public key.
-     * Insecure against rogue public keys; callers must only pass trusted/quorum public keys.
-     */
-    [[nodiscard]] static bool VerifyInsecureWeightedBatch(Span<const CBLSSignature* const> sigs,
-                                                          Span<const CBLSPublicKey* const> pubKeys,
-                                                          Span<const uint256* const> hashes,
-                                                          Span<const CBLSSecretKey* const> weights,
-                                                          size_t weight_nbits = 128);
 
     [[nodiscard]] bool VerifySecureAggregated(Span<CBLSPublicKey> pks, const uint256& hash,
                                               BLSScheme scheme = BLSScheme::Basic) const;

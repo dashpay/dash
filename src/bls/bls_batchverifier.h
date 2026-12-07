@@ -35,9 +35,7 @@ private:
         uint256 msgHash;
         CBLSSignature sig;
         CBLSPublicKey pubKey;
-        //! Random 128-bit weight generated lazily when verifying multi-message batches
-        CBLSSecretKey weight;
-        //! Lazily populated weighted copies used only by VerifyBatchSecure
+        //! sig and pubKey multiplied by the same MakeBatchVerificationWeight()
         CBLSSignature weightedSig;
         CBLSPublicKey weightedPubKey;
     };
@@ -71,7 +69,12 @@ public:
     {
         assert(sig.IsValid() && pubKey.IsValid());
 
-        auto [it, inserted] = messages.emplace(msgId, Message{msgId, msgHash, sig, pubKey, {}, {}, {}});
+        auto [it, inserted] = messages.emplace(msgId, Message{msgId, msgHash, sig, pubKey, sig, pubKey});
+        if (inserted) {
+            const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
+            it->second.weightedSig.MulInsecure(weight);
+            it->second.weightedPubKey.MulInsecure(weight);
+        }
         messagesBySource[sourceId].emplace_back(it);
 
         if (subBatchSize != 0 && messages.size() >= subBatchSize) {
@@ -157,48 +160,48 @@ private:
 
     bool VerifyBatchInsecure(const std::map<uint256, std::vector<MessageMapIterator>>& byMessageHash)
     {
-        std::vector<const CBLSSignature*> sigs;
-        std::vector<const CBLSPublicKey*> pubKeys;
-        std::vector<const uint256*> msgHashes;
-        std::vector<const CBLSSecretKey*> weights;
+        std::vector<CBLSSignature> sigsToAggregate;
+        std::vector<uint256> msgHashes;
+        std::vector<CBLSPublicKey> pubKeys;
         std::set<MessageId> dups;
 
-        sigs.reserve(messages.size());
-        pubKeys.reserve(messages.size());
         msgHashes.reserve(messages.size());
-        weights.reserve(messages.size());
+        pubKeys.reserve(messages.size());
+        sigsToAggregate.reserve(messages.size());
 
+        std::vector<CBLSPublicKey> pubKeysToAggregate;
         for (const auto& [msgHash, vec_message_it] : byMessageHash) {
+            pubKeysToAggregate.clear();
+            pubKeysToAggregate.reserve(vec_message_it.size());
+
             for (const auto& msgIt : vec_message_it) {
-                auto& msg = msgIt->second;
+                const auto& msg = msgIt->second;
 
                 if (!dups.emplace(msg.msgId).second) {
                     continue;
                 }
 
-                sigs.push_back(&msg.sig);
-                pubKeys.push_back(&msg.pubKey);
-                msgHashes.push_back(&msg.msgHash);
-                weights.push_back(&msg.weight);
+                sigsToAggregate.push_back(msg.weightedSig);
+                pubKeysToAggregate.push_back(msg.weightedPubKey);
             }
+
+            CBLSPublicKey aggPubKey = CBLSPublicKey::AggregateInsecure(pubKeysToAggregate);
+
+            if (!aggPubKey.IsValid()) {
+                // only duplicates for this msgHash
+                continue;
+            }
+
+            msgHashes.emplace_back(msgHash);
+            pubKeys.emplace_back(aggPubKey);
         }
 
-        if (sigs.empty()) {
+        if (msgHashes.empty()) {
             return true;
         }
-        if (sigs.size() == 1) {
-            return sigs[0]->VerifyInsecure(*pubKeys[0], *msgHashes[0]);
-        }
 
-        for (const auto& [_, vec_message_it] : byMessageHash) {
-            for (const auto& msgIt : vec_message_it) {
-                if (!msgIt->second.weight.IsValid()) {
-                    msgIt->second.weight = MakeBatchVerificationWeight(rng);
-                }
-            }
-        }
-
-        return CBLSSignature::VerifyInsecureWeightedBatch(sigs, pubKeys, msgHashes, weights, /*weight_nbits=*/128);
+        CBLSSignature aggSig = CBLSSignature::AggregateInsecure(sigsToAggregate);
+        return aggSig.VerifyInsecureAggregated(pubKeys, msgHashes);
     }
 
     bool VerifyBatchSecure(std::map<uint256, std::vector<MessageMapIterator>>& byMessageHash)
@@ -226,15 +229,15 @@ private:
         pubKeys.reserve(messages.size());
         sigsToAggregate.reserve(messages.size());
 
-        std::vector<MessageMapIterator> selected;
-        selected.reserve(byMessageHash.size());
-
         for (auto it = byMessageHash.begin(); it != byMessageHash.end(); ) {
+            const auto& msgHash = it->first;
             auto& messageIts = it->second;
-            auto msgIt = messageIts.back();
+            const auto& msg = messageIts.back()->second;
 
-            if (dups.emplace(msgIt->second.msgId).second) {
-                selected.push_back(msgIt);
+            if (dups.emplace(msg.msgId).second) {
+                msgHashes.emplace_back(msgHash);
+                pubKeys.emplace_back(msg.weightedPubKey);
+                sigsToAggregate.push_back(msg.weightedSig);
             }
 
             messageIts.pop_back();
@@ -245,27 +248,7 @@ private:
             }
         }
 
-        assert(!selected.empty());
-        if (selected.size() == 1) {
-            const auto& msg = selected[0]->second;
-            return msg.sig.VerifyInsecure(msg.pubKey, msg.msgHash);
-        }
-
-        for (const auto& msgIt : selected) {
-            auto& msg = msgIt->second;
-            if (!msg.weightedSig.IsValid()) {
-                if (!msg.weight.IsValid()) {
-                    msg.weight = MakeBatchVerificationWeight(rng);
-                }
-                msg.weightedSig = msg.sig;
-                msg.weightedPubKey = msg.pubKey;
-                msg.weightedSig.MulInsecure(msg.weight, /*nbits=*/128);
-                msg.weightedPubKey.MulInsecure(msg.weight, /*nbits=*/128);
-            }
-            msgHashes.emplace_back(msg.msgHash);
-            pubKeys.emplace_back(msg.weightedPubKey);
-            sigsToAggregate.push_back(msg.weightedSig);
-        }
+        assert(!msgHashes.empty());
 
         CBLSSignature aggSig = CBLSSignature::AggregateInsecure(sigsToAggregate);
         return aggSig.VerifyInsecureAggregated(pubKeys, msgHashes);

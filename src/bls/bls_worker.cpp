@@ -511,7 +511,7 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
             }
             const CBLSSecretKey weight{MakeBatchVerificationWeight(rng, /*numBytes=*/8)};
             CBLSPublicKey pubKey{skShares[i].GetPublicKey()};
-            pubKey.MulInsecure(weight, /*nbits=*/64);
+            pubKey.MulInsecure(weight);
             pubKeys.emplace_back(pubKey);
             const bool first{aggVvec.empty()};
             for (size_t j = 0; j < vvec->size(); j++) {
@@ -519,7 +519,7 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
                 if (!coefficient.IsValid()) {
                     return false;
                 }
-                coefficient.MulInsecure(weight, /*nbits=*/64);
+                coefficient.MulInsecure(weight);
                 if (first) {
                     aggVvec.emplace_back(coefficient);
                 } else {
