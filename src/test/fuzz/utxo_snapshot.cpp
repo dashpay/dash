@@ -39,6 +39,7 @@ FUZZ_TARGET(utxo_snapshot, .init = initialize_chain)
 
     Assert(!chainman.SnapshotBlockhash());
 
+    // TODO: missing changes from bitcoin#30598: the metadata written here has no height (needs bitcoin#30329)
     {
         AutoFile outfile{fsbridge::fopen(snapshot_path, "wb")};
         const auto file_data{ConsumeRandomLengthByteVector(fuzzed_data_provider)};
