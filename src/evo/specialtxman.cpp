@@ -619,19 +619,30 @@ bool CSpecialTxProcessor::CheckSpecialTx(const CTransaction& tx, const CBlockInd
     return CheckSpecialTxInner(nullptr, tx, pindexPrev, rules, view, std::nullopt, check_sigs, state, check_pops);
 }
 
-std::function<bool(const COutPoint&)> CSpecialTxProcessor::EcdsaFreezeExemptFilter(gsl::not_null<const CBlockIndex*> pindexPrev) const
+//! The list whose withdrawal addresses in force exempt collaterals from the ECDSA freeze in the block
+//! after pindexPrev, where pqai is active. A collateral whose address is in force can only go there
+//! (CheckCollateralLockSpends), which its owner's lattice key chose. Consensus and the wallet both ask
+//! through here.
+static std::optional<CDeterministicMNList> FreezeExemptionList(const ChainstateManager& chainman, CDeterministicMNManager& dmnman,
+                                                               gsl::not_null<const CBlockIndex*> pindexPrev)
 {
-    // A collateral whose withdrawal address is in force can only go there (CheckCollateralLockSpends),
-    // which its owner's lattice key chose
-    if (!IsPqmnActiveAfter(pindexPrev, m_chainman)) return {};
-    return LockedCollateralFilterFor(m_dmnman.GetListForBlock(pindexPrev));
+    if (!IsPqmnActiveAfter(pindexPrev, chainman)) return std::nullopt;
+    return dmnman.GetListForBlock(pindexPrev);
 }
 
-// cppcheck-suppress functionStatic
+std::function<bool(const COutPoint&)> CSpecialTxProcessor::EcdsaFreezeExemptFilter(gsl::not_null<const CBlockIndex*> pindexPrev) const
+{
+    const auto list{FreezeExemptionList(m_chainman, m_dmnman, pindexPrev)};
+    if (!list) return {};
+    return LockedCollateralFilterFor(*list);
+}
+
 std::optional<CScript> CSpecialTxProcessor::EcdsaFreezeWithdrawalScript(gsl::not_null<const CBlockIndex*> pindexPrev,
                                                                         const COutPoint& outpoint) const
 {
-    return std::nullopt;
+    const auto list{FreezeExemptionList(m_chainman, m_dmnman, pindexPrev)};
+    if (!list || !LockedCollateralFilterFor(*list)(outpoint)) return std::nullopt;
+    return Assert(list->GetMNByCollateral(outpoint))->pdmnState->pq.scriptLock;
 }
 
 static void HandleQuorumCommitment(const llmq::CFinalCommitment& qc, const std::vector<CDeterministicMNCPtr>& members,
