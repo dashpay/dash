@@ -604,6 +604,10 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
     def test_v24_fork(self, node_wallet, node, pubkey):
         self.log.info("Testing asset unlock after 'v24' activation...")
         self.activate_by_name('v24', 750)
+        # The masternodes signal pqai as they signal v24, so the adaptive block size rules are in
+        # force for the next block too
+        assert softfork_active(node_wallet, 'pqai')
+        assert_equal(node.getblockchaininfo()["blocksizelimit"], 2000000)
         self.mempool_size = node_wallet.getmempoolinfo()['size']
         self.log.info(f'post-v24 height: {node.getblockcount()} credit: {self.get_credit_pool_balance()}')
 
@@ -622,6 +626,8 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         self.log.info(f"{txid_in_block} should not be mined")
         tip_hash = self.generate(node, 1)[0]
         assert txid_in_block not in node.getblock(tip_hash)['tx']
+        # A block mined under the adaptive block size rules commits to their state
+        assert_equal(node.getblock(tip_hash)["cbTx"]["version"], 5)
 
         # The block grew the pool by the Platform reward, which is withdrawable on top
         limit = self.check_v24_unlock_limit(node)
