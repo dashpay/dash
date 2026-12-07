@@ -795,11 +795,19 @@ BOOST_AUTO_TEST_CASE(withdrawal_scripts_key_sets_and_heights)
         stream << pq;
         stream >> decoded;
         BOOST_CHECK_EQUAL(decoded.lockSetHeight, 100);
+        // Half the pair is written field by field: the state's own serialization never writes it
+        const auto fields = [&](const CScript& script, int32_t height) {
+            DataStream s{};
+            s << pq.ownerKeyId << pq.votingKeyId << pq.operatorKeyId << script << pq.classicalAuthHeight
+              << pq.operatorKeyHeight << pq.quorumExcluded << pq.bls24OperatorKey << height;
+            return s;
+        };
+        DataStream whole{};
+        whole << pq;
+        const DataStream same{fields(pq.scriptLock, pq.lockSetHeight)};
+        BOOST_CHECK(std::ranges::equal(same, whole));
         for (const bool address : {true, false}) {
-            pqmn::CMnState half{pq};
-            if (address) half.lockSetHeight = -1; else half.scriptLock.clear();
-            DataStream bad{};
-            bad << half;
+            DataStream bad{address ? fields(pq.scriptLock, -1) : fields(CScript{}, pq.lockSetHeight)};
             pqmn::CMnState refused;
             BOOST_CHECK_THROW(bad >> refused, std::ios_base::failure);
         }
