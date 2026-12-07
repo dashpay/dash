@@ -144,10 +144,14 @@ unsigned int MaxProtocolMessageLength()
     return std::max<unsigned int>(MAX_PROTOCOL_MESSAGE_LENGTH, MaxBlockTotalSize(MaxBlockSize()) + 1024 * 1024);
 }
 
+bool CarriesABlock(std::string_view msg_type)
+{
+    return msg_type == NetMsgType::BLOCK || msg_type == NetMsgType::BLOCKTXN || msg_type == NetMsgType::CMPCTBLOCK;
+}
+
 unsigned int MaxProtocolMessageLength(std::string_view msg_type)
 {
-    const bool carries_a_block{msg_type == NetMsgType::BLOCK || msg_type == NetMsgType::BLOCKTXN || msg_type == NetMsgType::CMPCTBLOCK};
-    return carries_a_block ? MaxProtocolMessageLength() : MAX_PROTOCOL_MESSAGE_LENGTH;
+    return CarriesABlock(msg_type) ? MaxProtocolMessageLength() : MAX_PROTOCOL_MESSAGE_LENGTH;
 }
 
 size_t CSerializedNetMsg::GetMemoryUsage() const noexcept
@@ -777,10 +781,12 @@ int V1Transport::readHeader(Span<const uint8_t> msg_bytes)
         return -1;
     }
 
-    // reject messages larger than MAX_SIZE or what a message of this type may be: the larger of
-    // what the peer's handshake allows and what the witness rules of the chain need for the type
+    // reject messages larger than MAX_SIZE or what a message of this type may be: for one that
+    // carries a block the larger of what the peer's handshake allows and what the witness rules of
+    // the chain need, for any other what the witness rules allow it
+    const unsigned int type_limit{MaxMessageLength(hdr.GetCommand())};
     if (hdr.nMessageSize > MAX_SIZE ||
-        hdr.nMessageSize > std::max<unsigned int>(m_max_message_length, MaxMessageLength(hdr.GetCommand()))) {
+        hdr.nMessageSize > (CarriesABlock(hdr.GetCommand()) ? std::max<unsigned int>(m_max_message_length, type_limit) : type_limit)) {
         LogPrint(BCLog::NET, "Header error: Size too large (%s, %u bytes), peer=%d\n", SanitizeString(hdr.GetCommand()), hdr.nMessageSize, m_node_id);
         return -1;
     }
@@ -1380,9 +1386,10 @@ bool V2Transport::ProcessReceivedPacketBytes() noexcept
                 if (m_recv_decode_buffer.size() > 1 + CMessageHeader::COMMAND_SIZE + MAX_PROTOCOL_MESSAGE_LENGTH) {
                     Span<const uint8_t> contents{m_recv_decode_buffer};
                     const auto msg_type{GetMessageType(contents)};
-                    // ... or what the peer's handshake allows, if that is more
+                    // ... or, for a message that carries a block, what the peer's handshake allows, if that is more
                     const size_t handshake_limit{m_max_contents_len.load() - 1 - CMessageHeader::COMMAND_SIZE};
-                    if (!msg_type || contents.size() > std::max<size_t>(handshake_limit, MaxMessageLength(*msg_type))) {
+                    if (!msg_type || contents.size() > (CarriesABlock(*msg_type) ? std::max<size_t>(handshake_limit, MaxMessageLength(*msg_type))
+                                                                                  : MaxMessageLength(*msg_type))) {
                         LogPrint(BCLog::NET, "V2 transport error: message too large (%s, %u bytes), peer=%d\n", msg_type ? SanitizeString(*msg_type) : "of no known type", m_recv_decode_buffer.size(), m_nodeid);
                         return false;
                     }
