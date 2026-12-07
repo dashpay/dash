@@ -18,6 +18,7 @@
 #include <vector>
 
 class CBlockIndex;
+class Chainstate;
 class ChainstateManager;
 
 namespace Consensus {
@@ -90,11 +91,12 @@ private:
     bool ValidateIncomingISLock(const instantsend::InstantSendLock& islock, NodeId node_id);
     std::optional<int> ResolveCycleHeight(const uint256& cycle_hash);
     bool ValidateDeterministicCycleHeight(int cycle_height, const Consensus::LLMQParams& llmq_params, NodeId node_id);
-    const CBlockIndex* ChainLockedFloor() EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
+    const CBlockIndex* ChainLockedFloor(const Chainstate& chainstate) EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
     //! The quorums that llmq::IsQuorumReplaced() judges a lock's quorum against: those mined at or below the
     //! ChainLocked floor. No honest member signs with a quorum they replaced, and no block the node can still
     //! connect is at or below the floor. Empty while the node cannot tell.
-    std::vector<llmq::QuorumPosition> QuorumsAtChainLockedFloor(const Consensus::LLMQParams& llmq_params)
+    std::vector<llmq::QuorumPosition> QuorumsAtChainLockedFloor(const Chainstate& chainstate,
+                                                                const Consensus::LLMQParams& llmq_params)
         EXCLUSIVE_LOCKS_REQUIRED(!m_cl_floor_mutex);
 
     std::unique_ptr<BatchVerificationData> BuildVerificationBatch(const Consensus::LLMQParams& llmq_params,

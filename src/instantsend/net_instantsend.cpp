@@ -121,16 +121,16 @@ bool NetInstantSend::ValidateDeterministicCycleHeight(
     return false;
 }
 
-const CBlockIndex* NetInstantSend::ChainLockedFloor()
+const CBlockIndex* NetInstantSend::ChainLockedFloor(const Chainstate& chainstate)
 {
     // At start-up the best ChainLock is not known yet, but the tip's coinbase certifies one.
-    const CBlockIndex* seed_tip{WITH_LOCK(::cs_main, return m_chainman.ActiveTip())};
+    const CBlockIndex* seed_tip{WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())};
     if (WITH_LOCK(m_cl_floor_mutex, return m_cl_floor != nullptr || m_cl_seed_tried == seed_tip)) seed_tip = nullptr;
     const auto seed_cl{seed_tip != nullptr ? GetNonNullCoinbaseChainlock(m_chainman.m_blockman, seed_tip) : std::nullopt};
     const CBlockIndex* best_locked{m_chainlocks.GetBestChainlockWithPindex().second};
 
     LOCK2(::cs_main, m_cl_floor_mutex);
-    const CChain& chain = m_chainman.ActiveChain();
+    const CChain& chain = chainstate.m_chain;
     // Only a reorganisation below a ChainLock (invalidateblock) takes the floor off the active chain.
     if (m_cl_floor != nullptr && !chain.Contains(m_cl_floor)) m_cl_floor = chain.FindFork(m_cl_floor);
     const auto raise = [&](const CBlockIndex* locked) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, m_cl_floor_mutex) {
@@ -148,13 +148,14 @@ const CBlockIndex* NetInstantSend::ChainLockedFloor()
     return m_cl_floor;
 }
 
-std::vector<llmq::QuorumPosition> NetInstantSend::QuorumsAtChainLockedFloor(const Consensus::LLMQParams& llmq_params)
+std::vector<llmq::QuorumPosition> NetInstantSend::QuorumsAtChainLockedFloor(const Chainstate& chainstate,
+                                                                            const Consensus::LLMQParams& llmq_params)
 {
-    const CBlockIndex* chainlocked{ChainLockedFloor()};
+    const CBlockIndex* chainlocked{ChainLockedFloor(chainstate)};
     if (chainlocked == nullptr) return {};
     std::vector<llmq::CQuorumCPtr> newest;
     try {
-        newest = m_chainman.ActiveEvo().qman->ScanQuorums(llmq_params.type, chainlocked, llmq_params.keepOldConnections);
+        newest = chainstate.Evo().qman->ScanQuorums(llmq_params.type, chainlocked, llmq_params.keepOldConnections);
     } catch (const evo::LocalStateError&) {
         // This is an extra filter: when the node cannot tell, it takes the lock as before.
         return {};
@@ -178,7 +179,7 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
     const Chainstate& chainstate{*WITH_LOCK(::cs_main, return &m_chainman.ActiveChainstate())};
     const CChain& active_chain{chainstate.m_chain};
     // The banning pass only decides whether to score the peer, so retirement does not apply to it.
-    const auto final_quorums{ban ? std::vector<llmq::QuorumPosition>{} : QuorumsAtChainLockedFloor(llmq_params)};
+    const auto final_quorums{ban ? std::vector<llmq::QuorumPosition>{} : QuorumsAtChainLockedFloor(chainstate, llmq_params)};
 
     for (const auto& pending : pend) {
         const auto& hash = pending.islock_hash;

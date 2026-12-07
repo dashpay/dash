@@ -831,17 +831,24 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
             assert_equal(importer.getdeploymentinfo(h), node.getdeploymentinfo(h))
         self.assert_evo_state(importer)
 
-        self.log.info("The indexes follow the snapshot chain, and completion announced no historical block to InstantSend")
+        self.log.info("The indexes follow the snapshot chain, and after completion a lock of a quorum replaced at the ChainLocked tip is dropped")
         self.wait_until(lambda: importer.getindexinfo("txindex")["txindex"]["best_block_height"] == stall_height - 1)
         relay = importer.add_p2p_connection(LockRelay())
         relay_id = importer.getpeerinfo()[-1]["id"]
+        # The restart forgot this ChainLock. Without it the floor is the ChainLock in the tip's coinbase, which
+        # covers the last cycle's commitments only if node 0 had ChainLocked their block before mining on.
+        relay.announce(self.chainlock_clsig, 29)
+        self.wait_until(lambda: importer.getblockheader(self.chainlock["blockhash"])["chainlock"])
         cycle_islock_hash = f"{uint256_from_str(hash256(self.cycle_islock.serialize())):064x}"
-        with importer.assert_debug_log(expected_msgs=[f"islock={cycle_islock_hash}: processing islock, peer={relay_id}"],
-                                       unexpected_msgs=["Misbehaving", "verification failed"], timeout=10):
+        with importer.assert_debug_log(expected_msgs=[f"islock={cycle_islock_hash}: quorum retired, peer={relay_id}"],
+                                       unexpected_msgs=["Misbehaving", "cannot select a quorum",
+                                                        f"islock={cycle_islock_hash}: processing islock"],
+                                       timeout=10):
             relay.announce(self.cycle_islock, 31)
             relay.sync_with_ping()
             importer.syncwithvalidationinterfacequeue()
         assert relay.is_connected
+        assert not importer.getrawtransaction(f"{self.cycle_islock.txid:064x}", True)["instantlock_internal"]
         importer.disconnect_p2ps()
 
         self.log.info("A validated, unpromoted snapshot keeps a masternode key from starting")
