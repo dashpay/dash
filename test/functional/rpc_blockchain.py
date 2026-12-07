@@ -246,6 +246,32 @@ class BlockchainTest(BitcoinTestFramework):
                 },
                 'active': False
             },
+            'pqai': {
+                'type': 'bip9',
+                'bip9': {
+                    'start_time': 0,
+                    'timeout': 9223372036854775807,  # "pqai" does not have a timeout so is set to the max int64 value
+                    'min_activation_height': 0,
+                    'since': 0,
+                    'status': 'defined',
+                    'status_next': 'defined',
+                    'ehf': True,
+                },
+                'active': False
+            },
+            'pqai2': {
+                'type': 'bip9',
+                'bip9': {
+                    'start_time': 0,
+                    'timeout': 9223372036854775807,  # "pqai2" does not have a timeout so is set to the max int64 value
+                    'min_activation_height': 0,
+                    'since': 0,
+                    'status': 'defined',
+                    'status_next': 'defined',
+                    'ehf': True,
+                },
+                'active': False
+            },
             'testdummy': {
                 'type': 'bip9',
                 'bip9': {
