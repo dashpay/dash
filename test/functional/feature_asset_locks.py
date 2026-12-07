@@ -43,6 +43,7 @@ from test_framework.util import (
     assert_greater_than_or_equal,
     assert_raises,
     assert_raises_rpc_error,
+    softfork_active,
 )
 from test_framework.segwit_addr import encode_platform_p2pkh
 from test_framework.wallet_util import generate_keypair
@@ -178,6 +179,11 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         self.test_signing_quorum_age(node_wallet, node, pubkey)
         self.test_withdrawal_limits(node_wallet, node, pubkey)
         self.test_asset_unlock_v2(node_wallet, node, pubkey)
+        # The masternodes signal pqai, which is active from height 750: the adaptive block size rules are in
+        # force by now, and a block mined under them commits to their state
+        assert softfork_active(node_wallet, 'pqai')
+        assert_equal(node.getblockchaininfo()["blocksizelimit"], 2000000)
+        assert_equal(node.getblock(node.getbestblockhash())["cbTx"]["version"], 5)
         self.test_non_standard(node_wallet, node, pubkey)
         self.test_replay_after_crash(node_wallet, node, pubkey)
 
