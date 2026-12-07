@@ -1161,7 +1161,7 @@ void CSigSharesManager::CollectSigSharesToAnnounce(std::unordered_map<NodeId, Ui
     sigSharesQueuedToAnnounce.Clear();
 }
 
-bool CSigSharesManager::SendMessages()
+bool CSigSharesManager::SendMessages(bool own_shares_only)
 {
     std::unordered_map<NodeId, Uint256HashMap<CSigSharesInv>> sigSharesToRequest;
     std::unordered_map<NodeId, Uint256HashMap<CBatchedSigShares>> sigShareBatchesToSend;
@@ -1192,10 +1192,13 @@ bool CSigSharesManager::SendMessages()
 
     const CConnman::NodesSnapshot snap{m_connman, /* cond = */ CConnman::FullyConnectedOnly};
     {
+        m_own_share_unsent = false;
         LOCK(cs);
-        CollectSigSharesToRequest(sigSharesToRequest);
-        CollectSigSharesToSend(sigShareBatchesToSend);
-        CollectSigSharesToAnnounce(sigSharesToAnnounce);
+        if (!own_shares_only) {
+            CollectSigSharesToRequest(sigSharesToRequest);
+            CollectSigSharesToSend(sigShareBatchesToSend);
+            CollectSigSharesToAnnounce(sigSharesToAnnounce);
+        }
         CollectSigSharesToSendConcentrated(sigSharesToSend, snap.Nodes());
 
         for (auto& [nodeId, sigShareMap] : sigSharesToRequest) {
@@ -1535,6 +1538,16 @@ std::vector<PendingSignatureData> CSigSharesManager::DispatchPendingSigns()
 
 std::shared_ptr<CRecoveredSig> CSigSharesManager::SignAndProcessSingleShare(PendingSignatureData work)
 {
+    // Our shares go to their recovery members once no sign request is left, so that the shares of one burst share
+    // the messages they would have shared after waiting for the send interval.
+    const struct SignFinished {
+        CSigSharesManager& self;
+        ~SignFinished()
+        {
+            if (--self.m_signs_unfinished == 0 && self.m_own_share_unsent) self.m_send_wakeup.Notify();
+        }
+    } finished{*this};
+
     auto opt_sigShare = CreateSigShare(*work.quorum, work.id, work.msgHash);
 
     if (opt_sigShare.has_value() && opt_sigShare->sigShare.Get().IsValid()) {
@@ -1548,6 +1561,8 @@ std::shared_ptr<CRecoveredSig> CSigSharesManager::SignAndProcessSingleShare(Pend
                 LogPrint(BCLog::LLMQ_SIGS, /* Continued */
                          "CSigSharesManager::%s -- signing session ended, not pushing own sigShare. signHash=%s\n",
                          __func__, signHash.ToString());
+            } else {
+                m_own_share_unsent = true;
             }
         }
         return rs;
@@ -1557,8 +1572,12 @@ std::shared_ptr<CRecoveredSig> CSigSharesManager::SignAndProcessSingleShare(Pend
 
 void CSigSharesManager::AsyncSign(CQuorumCPtr quorum, const uint256& id, const uint256& msgHash)
 {
-    LOCK(cs_pendingSigns);
-    pendingSigns.emplace_back(std::move(quorum), id, msgHash);
+    {
+        LOCK(cs_pendingSigns);
+        pendingSigns.emplace_back(std::move(quorum), id, msgHash);
+        ++m_signs_unfinished;
+    }
+    m_dispatch_wakeup.Notify();
 }
 
 std::optional<CSigShare> CSigSharesManager::CreateSigShareForSingleMember(const CQuorum& quorum, const uint256& id, const uint256& msgHash) const

@@ -17,6 +17,7 @@
 #include <serialize.h>
 #include <sync.h>
 #include <uint256.h>
+#include <util/threadinterrupt.h>
 #include <util/time.h>
 
 #include <atomic>
@@ -544,6 +545,13 @@ private:
     CleanupThrottler<NodeClock> cleanupThrottler;
     std::atomic<uint32_t> recoveredSigsCounter{0};
 
+    WorkWakeup m_dispatch_wakeup;
+    WorkWakeup m_send_wakeup;
+    //! Sign requests that are queued or being signed
+    std::atomic<int> m_signs_unfinished{0};
+    //! Our own share for a recovery member was queued and no send pass has collected it yet
+    std::atomic<bool> m_own_share_unsent{false};
+
 public:
     CSigSharesManager() = delete;
     CSigSharesManager(const CSigSharesManager&) = delete;
@@ -630,7 +638,10 @@ private:
 
 public:
     void Cleanup() EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    bool SendMessages() EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    bool SendMessages(bool own_shares_only = false) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+
+    WorkWakeup& DispatchWakeup() { return m_dispatch_wakeup; }
+    WorkWakeup& SendWakeup() { return m_send_wakeup; }
 
     // Dispatcher functions
     std::vector<PendingSignatureData> DispatchPendingSigns() EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingSigns);
