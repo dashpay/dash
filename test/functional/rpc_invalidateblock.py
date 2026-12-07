@@ -72,6 +72,16 @@ class InvalidateTest(BitcoinTestFramework):
         assert_equal(self.nodes[0].getbestblockhash(), besthash_n0)
         assert_equal(self.nodes[0].getblockchaininfo()["headers"], self.nodes[0].getblockchaininfo()["blocks"])
 
+        self.log.info("Invalidate block 2 again when the longer fork's tip is also the best header")
+        self.nodes[0].reconsiderblock(badhash)
+        self.nodes[0].invalidateblock(block.hash)
+        assert_equal(self.nodes[0].getblockcount(), 6)
+        assert_equal(self.nodes[0].getblockchaininfo()["headers"], 6)
+        self.nodes[0].invalidateblock(badhash)
+        assert_equal(self.nodes[0].getblockcount(), 4)
+        assert_equal(self.nodes[0].getbestblockhash(), besthash_n0)
+        assert_equal(self.nodes[0].getblockchaininfo()["headers"], self.nodes[0].getblockchaininfo()["blocks"])
+
         self.log.info("Make sure we won't reorg to a lower work chain:")
         self.connect_nodes( 1, 2)
         self.log.info("Sync node 2 to node 1 so both have 6 blocks")
