@@ -50,6 +50,58 @@ bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     return (txout.nValue < GetDustThreshold(txout, dustRelayFeeIn));
 }
 
+CAmount GetCoinAgeCredit(CAmount value, int confirmations)
+{
+    if (value <= 0 || confirmations <= 0) return 0;
+    value = std::min(value, MAX_MONEY);
+    // value * confirmations can exceed 64 bits, so the whole and fractional parts are divided separately
+    const CAmount credit{value / COIN_AGE_CREDIT_BLOCKS * confirmations +
+                         value % COIN_AGE_CREDIT_BLOCKS * confirmations / COIN_AGE_CREDIT_BLOCKS};
+    return std::min(credit, MAX_MONEY);
+}
+
+CAmount GetCoinAgeCredit(const std::vector<CTxIn>& vin, const CCoinsViewCache& inputs, int tip_height)
+{
+    CAmount credit{0};
+    if (tip_height < 0) return credit;
+    for (const CTxIn& txin : vin) {
+        const Coin& coin{inputs.AccessCoin(txin.prevout)};
+        if (coin.IsSpent() || coin.nHeight > static_cast<uint32_t>(tip_height)) continue;
+        const int confirmations{tip_height - static_cast<int>(coin.nHeight) + 1};
+        credit = std::min(credit + GetCoinAgeCredit(coin.out.nValue, confirmations), MAX_MONEY);
+    }
+    return credit;
+}
+
+CAmount GetMinRelayFee(const CFeeRate& min_relay_feerate, const CFeeRate& coin_age_feerate, uint32_t tx_size,
+                       const std::vector<CTxOut>& vout, CAmount coin_age_credit)
+{
+    const CAmount full_fee{min_relay_feerate.GetFee(tx_size)};
+    const CAmount lowest_fee{coin_age_feerate.GetFee(tx_size)};
+    if (lowest_fee >= full_fee) return full_fee;
+
+    int64_t small_output_bytes{0};
+    for (const CTxOut& txout : vout) {
+        if (txout.nValue >= COIN_AGE_FULL_OUTPUT_VALUE) continue;
+        const CAmount missing_value{COIN_AGE_FULL_OUTPUT_VALUE - std::max<CAmount>(txout.nValue, 0)};
+        small_output_bytes += static_cast<int64_t>(GetSerializeSize(txout)) * missing_value;
+    }
+    small_output_bytes = std::min<int64_t>((small_output_bytes + COIN_AGE_FULL_OUTPUT_VALUE - 1) / COIN_AGE_FULL_OUTPUT_VALUE, tx_size);
+
+    const CFeeRate discount_feerate{min_relay_feerate.GetFeePerK() - coin_age_feerate.GetFeePerK()};
+    const CAmount max_discount{full_fee - lowest_fee - discount_feerate.GetFee(small_output_bytes)};
+    return full_fee - std::clamp<CAmount>(coin_age_credit, 0, std::max<CAmount>(max_discount, 0));
+}
+
+bool IsCoinJoinCollateral(const CTransaction& tx, const CCoinsViewCache& inputs)
+{
+    if (tx.vin.size() != 1 || tx.vout.size() != 1 || tx.nType != TRANSACTION_NORMAL) return false;
+    const CTxOut& txout{tx.vout[0]};
+    if (!txout.scriptPubKey.IsPayToPublicKeyHash() && !txout.scriptPubKey.IsUnspendable()) return false;
+    const CAmount input_value{inputs.AccessCoin(tx.vin[0].prevout).out.nValue};
+    return input_value <= MAX_COINJOIN_COLLATERAL_VALUE && input_value - txout.nValue >= COINJOIN_COLLATERAL_FEE;
+}
+
 bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType, bool pq_active)
 {
     std::vector<std::vector<unsigned char> > vSolutions;

@@ -177,6 +177,7 @@ BASE_SCRIPTS = [
     'feature_llmq_is_retired_quorum.py', # NOTE: needs dash_hash to pass
     'feature_dip4_coinbasemerkleroots.py', # NOTE: needs dash_hash to pass
     'feature_mnehf.py', # NOTE: needs dash_hash to pass
+    'feature_relay_fee_activation.py', # NOTE: needs dash_hash to pass
     'feature_evo_shares_activation.py', # NOTE: needs dash_hash to pass
     'feature_masternode_params.py', # NOTE: needs dash_hash to pass
     'feature_masternode_params_devnet.py', # NOTE: needs dash_hash to pass
@@ -463,6 +464,7 @@ BASE_SCRIPTS = [
     'mempool_unbroadcast.py',
     'mempool_compatibility.py',
     'mempool_dust.py',
+    'mempool_coin_age_relayfee.py',
     'mempool_sigoplimit.py',
     'rpc_deriveaddresses.py',
     'rpc_deriveaddresses.py --usecli',

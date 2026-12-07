@@ -699,8 +699,9 @@ UniValue MempoolInfoToJSON(const CTxMemPool& pool, const llmq::CInstantSendManag
     ret.pushKV("usage", (int64_t)pool.DynamicMemoryUsage());
     ret.pushKV("total_fee", ValueFromAmount(pool.GetTotalFee()));
     ret.pushKV("maxmempool", pool.m_max_size_bytes);
-    ret.pushKV("mempoolminfee", ValueFromAmount(std::max(pool.GetMinFee(), pool.m_min_relay_feerate).GetFeePerK()));
-    ret.pushKV("minrelaytxfee", ValueFromAmount(pool.m_min_relay_feerate.GetFeePerK()));
+    ret.pushKV("mempoolminfee", ValueFromAmount(std::max(pool.GetMinFee(), pool.MinRelayFeeRate()).GetFeePerK()));
+    ret.pushKV("minrelaytxfee", ValueFromAmount(pool.MinRelayFeeRate().GetFeePerK()));
+    ret.pushKV("agedcoinrelayfee", ValueFromAmount(pool.CoinAgeRelayFeeRate().GetFeePerK()));
     ret.pushKV("incrementalrelayfee", ValueFromAmount(pool.m_incremental_relay_feerate.GetFeePerK()));
     ret.pushKV("instantsendminfee", ValueFromAmount(pool.GetInstantSendMinFee().GetFeePerK()));
     ret.pushKV("instantsendlocks", isman.GetInstantSendLockCount());
@@ -723,8 +724,9 @@ static RPCHelpMan getmempoolinfo()
                 {RPCResult::Type::NUM, "usage", "Total memory usage for the mempool"},
                 {RPCResult::Type::STR_AMOUNT, "total_fee", "Total fees for the mempool in " + CURRENCY_UNIT + ", ignoring modified fees through prioritisetransaction"},
                 {RPCResult::Type::NUM, "maxmempool", "Maximum memory usage for the mempool"},
-                {RPCResult::Type::STR_AMOUNT, "mempoolminfee", "Minimum fee rate in " + CURRENCY_UNIT + "/kB for tx to be accepted. Is the maximum of minrelaytxfee and minimum mempool fee"},
-                {RPCResult::Type::STR_AMOUNT, "minrelaytxfee", "Current minimum relay fee for transactions"},
+                {RPCResult::Type::STR_AMOUNT, "mempoolminfee", "Minimum fee rate in " + CURRENCY_UNIT + "/kB for tx to be accepted, before the coin age discount. Is the maximum of minrelaytxfee and minimum mempool fee"},
+                {RPCResult::Type::STR_AMOUNT, "minrelaytxfee", "Current minimum relay fee for transactions, before the coin age discount"},
+                {RPCResult::Type::STR_AMOUNT, "agedcoinrelayfee", "Lowest relay fee coin age discounts minrelaytxfee to"},
                 {RPCResult::Type::NUM, "incrementalrelayfee", "minimum fee rate increment for mempool limiting in " + CURRENCY_UNIT + "/kB"},
                 {RPCResult::Type::STR_AMOUNT, "instantsendminfee", "Minimum fee rate in " + CURRENCY_UNIT + "/kB for a masternode with this mempool to sign an InstantSend lock for an unconfirmed tx. It rises as locked txs take up more of the mempool. While they take up more than half of the mempool, or 250 MB if that is less, no lock is signed until they are mined"},
                 {RPCResult::Type::NUM, "instantsendlocks", "Number of unconfirmed InstantSend locks"},

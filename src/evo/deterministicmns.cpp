@@ -191,19 +191,19 @@ CDeterministicMNCPtr CDeterministicMNList::GetMNPayee(gsl::not_null<const CBlock
     const bool isMNRewardReallocation{DeploymentActiveAfter(pindexPrev, Params().GetConsensus(), Consensus::DEPLOYMENT_MN_RR)};
     // EvoNodes are rewarded 4 blocks in a row until MNRewardReallocation (Platform release)
     // For optimization purposes we also check if v19 active to avoid loop over all masternodes
-    CDeterministicMNCPtr best = nullptr;
     if (isv19Active && !isMNRewardReallocation) {
-        ForEachMNShared(/*onlyValid=*/true, [&](const auto& dmn) {
+        // A valid MN paid at nHeight has a payee key of at least nHeight, so it is in this tail of the queue
+        for (auto it = std::lower_bound(m_payee_queue.begin(), m_payee_queue.end(), PayeeKey{nHeight, uint256{}});
+             it != m_payee_queue.end(); ++it) {
+            const auto dmn = GetMN(it->proTxHash);
             if (dmn->pdmnState->nLastPaidHeight == nHeight) {
                 // We found the last MN Payee.
                 // If the last payee is an EvoNode, we need to check its consecutive payments and pay him again if needed
                 if (dmn->nType == MnType::Evo && dmn->pdmnState->nConsecutivePayments < dmn_types::Evo.voting_weight) {
-                    best = dmn;
+                    return dmn;
                 }
             }
-        });
-
-        if (best != nullptr) return best;
+        }
 
         // Note: If the last payee was a regular MN or if the payee is an EvoNode that was removed from the mnList then that's fine.
         // We can proceed with classic MN payee selection

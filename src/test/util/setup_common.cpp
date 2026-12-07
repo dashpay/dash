@@ -850,7 +850,7 @@ void TestChainSetup::MockMempoolMinFee(const CFeeRate& target_feerate)
     // ...otherwise the transaction's feerate will need to be negative.
     assert(target_feerate > m_node.mempool->m_incremental_relay_feerate);
     // ...otherwise this is not meaningful. The feerate policy uses the maximum of both feerates.
-    assert(target_feerate > m_node.mempool->m_min_relay_feerate);
+    assert(target_feerate > m_node.mempool->MinRelayFeeRate());
 
     // Manually create an invalid transaction. Manually set the fee in the CTxMemPoolEntry to
     // achieve the exact target feerate.

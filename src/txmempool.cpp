@@ -413,6 +413,8 @@ CTxMemPool::CTxMemPool(const Options& opts)
       m_expiry{opts.expiry},
       m_incremental_relay_feerate{opts.incremental_relay_feerate},
       m_min_relay_feerate{opts.min_relay_feerate},
+      m_signalled_min_relay_feerate{opts.signalled_min_relay_feerate},
+      m_coin_age_relay_feerate{opts.coin_age_relay_feerate},
       m_dust_relay_feerate{opts.dust_relay_feerate},
       m_permit_bare_multisig{opts.permit_bare_multisig},
       m_max_datacarrier_bytes{opts.max_datacarrier_bytes},
@@ -2394,7 +2396,8 @@ CFeeRate CTxMemPool::GetInstantSendMinFee() const
 {
     AssertLockHeld(cs);
     const uint64_t multiplier{GetLockFeeMultiplier(m_pinned_usage, m_lock_fee_start_bytes, m_lock_fee_step_bytes)};
-    return CFeeRate{m_min_relay_feerate.GetFeePerK() * static_cast<CAmount>(multiplier)};
+    // Coin age discounts the fee of a relayed transaction down to this rate, and it is locked like any other
+    return CFeeRate{CoinAgeRelayFeeRate().GetFeePerK() * static_cast<CAmount>(multiplier)};
 }
 
 void CTxMemPool::PinInstantSendLocked(const uint256& txid)

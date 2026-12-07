@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 class CCoinsViewCache;
 class CFeeRate;
@@ -50,9 +51,11 @@ static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
  * only increase the dust limit after prior releases were already not creating
  * outputs below the new threshold */
 static constexpr unsigned int DUST_RELAY_TX_FEE{3000};
-/** Default for -minrelaytxfee, minimum relay fee for transactions */
+/** Default for -minrelaytxfee, minimum relay fee for transactions, until the EHF signal of relay_fee is mined */
 static constexpr unsigned int DEFAULT_MIN_RELAY_TX_FEE{1000};
-/** A masternode signs InstantSend locks for mempool transactions paying the minimum relay fee until
+/** Default for -minrelaytxfee from the block on that has the EHF signal of relay_fee */
+static constexpr unsigned int DEFAULT_SIGNALLED_MIN_RELAY_TX_FEE{100000};
+/** A masternode signs InstantSend locks for mempool transactions paying -agedcoinrelayfee until
  *  locked transactions take up this many bytes of its mempool's memory (for a small payment almost
  *  five times its serialized size, for a large transaction a little more than it)... */
 static constexpr uint64_t MEMPOOL_LOCK_FEE_START_BYTES{24'000'000};
@@ -60,6 +63,17 @@ static constexpr uint64_t MEMPOOL_LOCK_FEE_START_BYTES{24'000'000};
 static constexpr uint64_t MEMPOOL_LOCK_FEE_STEP_BYTES{24'000'000};
 /** ...up to this many times */
 static constexpr uint64_t MEMPOOL_LOCK_FEE_MAX_DOUBLINGS{10};
+/** Default for -agedcoinrelayfee, the lowest fee rate coin age discounts -minrelaytxfee to */
+static constexpr unsigned int DEFAULT_COIN_AGE_RELAY_TX_FEE{1000};
+/** A spent coin earns its own value in fee credit over this many confirmations. 1 DASH earns 22,500 duffs per day
+ *  (576 blocks), which is the discount of one payment with one input and two outputs. */
+static constexpr int64_t COIN_AGE_CREDIT_BLOCKS{2560000};
+/** The bytes of an output worth less than this are discounted only in proportion to its value */
+static constexpr CAmount COIN_AGE_FULL_OUTPUT_VALUE{COIN / 1000};
+/** The fee a CoinJoin collateral pays, CoinJoin::GetCollateralAmount() */
+static constexpr CAmount COINJOIN_COLLATERAL_FEE{10000};
+/** The most the input of a CoinJoin collateral is worth, CoinJoin::GetMaxCollateralAmount() */
+static constexpr CAmount MAX_COINJOIN_COLLATERAL_VALUE{4 * COINJOIN_COLLATERAL_FEE};
 /** Default for -limitancestorcount, max number of in-mempool ancestors */
 static constexpr unsigned int DEFAULT_ANCESTOR_LIMIT{25};
 /** Default for -limitancestorsize, maximum kilobytes of tx + all in-mempool ancestors */
@@ -148,6 +162,29 @@ std::optional<std::string> GetPubKeyOutputType(const CScript& script);
 /** The type of the first output of tx that shows its public keys before it is spent, if any */
 std::optional<std::string> GetPubKeyOutputType(const CTransaction& tx);
 
+/** Fee credit a spent coin has earned: value * confirmations / COIN_AGE_CREDIT_BLOCKS, at most MAX_MONEY. */
+CAmount GetCoinAgeCredit(CAmount value, int confirmations);
+
+/** Sum of GetCoinAgeCredit() over the coins vin spends. Coins that are missing or still in the mempool earn nothing. */
+CAmount GetCoinAgeCredit(const std::vector<CTxIn>& vin, const CCoinsViewCache& inputs, int tip_height);
+
+/**
+ * Lowest fee a transaction of tx_size bytes is relayed for.
+ *
+ * The fee at min_relay_feerate is reduced by the coin age credit of the inputs, but not below
+ * the fee at coin_age_feerate. The bytes of outputs worth less than COIN_AGE_FULL_OUTPUT_VALUE
+ * stay at min_relay_feerate in proportion to how far below it they are.
+ */
+CAmount GetMinRelayFee(const CFeeRate& min_relay_feerate, const CFeeRate& coin_age_feerate, uint32_t tx_size,
+                       const std::vector<CTxOut>& vout, CAmount coin_age_credit);
+
+/**
+ * Whether tx is what CCoinJoinClientSession::CreateCollateralTransaction() builds: one input of at most
+ * MAX_COINJOIN_COLLATERAL_VALUE, one output, a fee of COINJOIN_COLLATERAL_FEE or more. Such a transaction
+ * is relayed at -agedcoinrelayfee whatever the age of its input.
+ */
+bool IsCoinJoinCollateral(const CTransaction& tx, const CCoinsViewCache& inputs);
+
 
 // Changing the default transaction version requires a two step process: first
 // adapting relay policy by bumping TX_MAX_STANDARD_VERSION, and then later
@@ -182,7 +219,7 @@ static inline int64_t GetVirtualTransactionInputSize(const CTxIn& tx)
     return GetVirtualTransactionInputSize(tx, 0, 0);
 }
 
-/** The multiple of the minimum relay fee a mempool transaction has to pay to be InstantSend-locked while
+/** The multiple of -agedcoinrelayfee a mempool transaction has to pay to be InstantSend-locked while
  *  locked transactions take up pinned_usage bytes of the mempool: 1 below start_bytes, then doubling at
  *  start_bytes and every step_bytes after it, at most MEMPOOL_LOCK_FEE_MAX_DOUBLINGS times. */
 uint64_t GetLockFeeMultiplier(uint64_t pinned_usage, uint64_t start_bytes, uint64_t step_bytes);

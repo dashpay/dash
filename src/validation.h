@@ -836,6 +836,11 @@ public:
     /** Update the chain tip based on database information, i.e. CoinsTip()'s best block. */
     bool LoadChainTip() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
+    /** Tell the mempool, if this chainstate has it, whether the EHF signal of relay_fee has been mined in the
+     *  tip or before it. Masternodes sign that signal, and the default minimum relay fee rises with it. The
+     *  deployment itself activates nothing. Needs the tip's EHF signals in the EvoDB. */
+    void UpdateRelayFeeSignalled() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
     //! Dictates whether we need to flush the cache to disk or not.
     //!
     //! @return the state of the size of the coins cache.

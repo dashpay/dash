@@ -282,6 +282,11 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
         }
     }
 
+    // The EHF signals of every tip can be read now
+    for (Chainstate* chainstate : chainman.GetAll()) {
+        chainstate->UpdateRelayFeeSignalled();
+    }
+
     // Now that chainstates are loaded and we're able to flush to
     // disk, rebalance the coins caches to desired levels based
     // on the condition of each chainstate.

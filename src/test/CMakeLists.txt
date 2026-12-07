@@ -42,6 +42,7 @@ add_executable(test_bitcoin
   coinjoin_dstxmanager_tests.cpp
   coinjoin_inouts_tests.cpp
   coinjoin_queue_tests.cpp
+  coin_age_relayfee_tests.cpp
   coins_tests.cpp
   coinscachepair_tests.cpp
   coinstatsindex_tests.cpp

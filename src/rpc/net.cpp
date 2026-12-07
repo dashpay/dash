@@ -671,7 +671,8 @@ static RPCHelpMan getnetworkinfo()
                                 {RPCResult::Type::BOOL, "proxy_randomize_credentials", "Whether randomized credentials are used"},
                             }},
                         }},
-                        {RPCResult::Type::NUM, "relayfee", "minimum relay fee for transactions in " + CURRENCY_UNIT + "/kB"},
+                        {RPCResult::Type::NUM, "relayfee", "minimum relay fee for transactions in " + CURRENCY_UNIT + "/kB, before the coin age discount"},
+                        {RPCResult::Type::NUM, "agedcoinrelayfee", "lowest relay fee coin age discounts relayfee to, in " + CURRENCY_UNIT + "/kB"},
                         {RPCResult::Type::NUM, "incrementalfee", "minimum fee increment for mempool limiting in " + CURRENCY_UNIT + "/kB"},
                         {RPCResult::Type::ARR, "localaddresses", "list of local addresses",
                         {
@@ -730,7 +731,8 @@ static RPCHelpMan getnetworkinfo()
     obj.pushKV("networks",      GetNetworksInfo());
     if (node.mempool) {
         // Those fields can be deprecated, to be replaced by the getmempoolinfo fields
-        obj.pushKV("relayfee", ValueFromAmount(node.mempool->m_min_relay_feerate.GetFeePerK()));
+        obj.pushKV("relayfee", ValueFromAmount(node.mempool->MinRelayFeeRate().GetFeePerK()));
+        obj.pushKV("agedcoinrelayfee", ValueFromAmount(node.mempool->CoinAgeRelayFeeRate().GetFeePerK()));
         obj.pushKV("incrementalfee", ValueFromAmount(node.mempool->m_incremental_relay_feerate.GetFeePerK()));
     }
     UniValue localAddresses(UniValue::VARR);

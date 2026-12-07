@@ -465,7 +465,14 @@ public:
     const uint64_t m_lock_fee_step_bytes;
     const std::chrono::seconds m_expiry;
     const CFeeRate m_incremental_relay_feerate;
+
+private:
     const CFeeRate m_min_relay_feerate;
+    const CFeeRate m_signalled_min_relay_feerate;
+    const CFeeRate m_coin_age_relay_feerate;
+    std::atomic<bool> m_relay_fee_signalled{false};
+
+public:
     const CFeeRate m_dust_relay_feerate;
     const bool m_permit_bare_multisig;
     const std::optional<unsigned> m_max_datacarrier_bytes;
@@ -745,8 +752,19 @@ public:
         AssertLockHeld(cs);
         return m_pinned_usage;
     }
+    /** -minrelaytxfee. Its default rises in the block that has the EHF signal of relay_fee, see SetRelayFeeSignalled(). */
+    CFeeRate MinRelayFeeRate() const
+    {
+        return m_relay_fee_signalled ? m_signalled_min_relay_feerate : m_min_relay_feerate;
+    }
+    /** -agedcoinrelayfee, the lowest fee rate coin age discounts MinRelayFeeRate() to */
+    CFeeRate CoinAgeRelayFeeRate() const { return std::min(m_coin_age_relay_feerate, MinRelayFeeRate()); }
+    /** Whether the chain the mempool follows has the EHF signal of relay_fee at its tip */
+    void SetRelayFeeSignalled(bool signalled) { m_relay_fee_signalled = signalled; }
+
     /** The feerate a transaction in this mempool has to pay for a masternode to sign an InstantSend lock
-     *  for it: the minimum relay fee times GetLockFeeMultiplier() of the locked transactions' usage. */
+     *  for it: the lowest fee rate coin age discounts the minimum relay fee to, times GetLockFeeMultiplier()
+     *  of the locked transactions' usage. */
     CFeeRate GetInstantSendMinFee() const EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     /**

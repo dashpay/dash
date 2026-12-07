@@ -24,6 +24,7 @@ static std::vector<std::string> StricterFor(const std::vector<std::string>& args
     for (const auto& arg : args) argv.push_back(arg.c_str());
     std::string error;
     argsman.AddArg("-minrelaytxfee", "", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
+    argsman.AddArg("-agedcoinrelayfee", "", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-incrementalrelayfee", "", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-dustrelayfee", "", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-datacarrier", "", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
@@ -48,8 +49,8 @@ BOOST_AUTO_TEST_CASE(default_relay_policy_is_not_stricter)
 
 BOOST_AUTO_TEST_CASE(looser_relay_policy_is_not_stricter)
 {
-    BOOST_CHECK(StricterFor({"-minrelaytxfee=0.000001", "-limitancestorcount=50", "-datacarriersize=160",
-                             "-maxmempool=501", "-mempoolexpiry=337"})
+    BOOST_CHECK(StricterFor({"-minrelaytxfee=0.000001", "-agedcoinrelayfee=0.000001", "-limitancestorcount=50",
+                             "-datacarriersize=160", "-maxmempool=501", "-mempoolexpiry=337"})
                     .empty());
 }
 
@@ -57,6 +58,9 @@ BOOST_AUTO_TEST_CASE(each_stricter_relay_option_is_reported)
 {
     using V = std::vector<std::string>;
     BOOST_CHECK(StricterFor({"-minrelaytxfee=0.001"}) == V{"-minrelaytxfee"});
+    BOOST_CHECK(StricterFor({"-agedcoinrelayfee=0.0001"}) == V{"-agedcoinrelayfee"});
+    // The discount can't end above -minrelaytxfee, so lowering that one still loosens the policy
+    BOOST_CHECK(StricterFor({"-agedcoinrelayfee=0.0001", "-minrelaytxfee=0.00001"}).empty());
     BOOST_CHECK(StricterFor({"-incrementalrelayfee=0.001"}) == V{"-incrementalrelayfee"});
     BOOST_CHECK(StricterFor({"-dustrelayfee=0.001"}) == V{"-dustrelayfee"});
     BOOST_CHECK(StricterFor({"-datacarrier=0"}) == V{"-datacarrier/-datacarriersize"});

@@ -14,11 +14,12 @@
 #include <chainparams.h>
 #include <common/system.h>
 #include <deploymentstatus.h>
+#include <policy/policy.h>
+#include <tinyformat.h>
 #include <txmempool.h>
 #include <util/moneystr.h>
 #include <util/translation.h>
 #include <validation.h>
-#include <tinyformat.h>
 
 #include <ranges>
 #include <string>
@@ -491,6 +492,10 @@ bool CoinJoin::IsCollateralValid(ChainstateManager& chainman, const llmq::CInsta
         }
         nValueIn += coin.out.nValue;
     }
+
+    static_assert(GetCollateralAmount() == COINJOIN_COLLATERAL_FEE &&
+                      GetMaxCollateralAmount() == MAX_COINJOIN_COLLATERAL_VALUE,
+                  "IsCoinJoinCollateral() has to recognise the collaterals accepted here");
 
     //collateral transactions are required to pay out a small fee to the miners
     if (nValueIn - nValueOut < GetCollateralAmount()) {

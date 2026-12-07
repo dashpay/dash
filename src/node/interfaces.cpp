@@ -1719,7 +1719,7 @@ public:
     CFeeRate relayMinFee() override
     {
         if (!m_node.mempool) return CFeeRate{DEFAULT_MIN_RELAY_TX_FEE};
-        return m_node.mempool->m_min_relay_feerate;
+        return m_node.mempool->MinRelayFeeRate();
     }
     CFeeRate relayIncrementalFee() override
     {

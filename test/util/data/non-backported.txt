@@ -96,6 +96,7 @@ src/test/blocksize_tests.cpp
 src/test/bls_*.cpp
 src/test/bls24_llmq_tests.cpp
 src/test/bls24_tests.cpp
+src/test/coin_age_relayfee_tests.cpp
 src/test/coinjoin_*.cpp
 src/test/dip0020opcodes_tests.cpp
 src/test/dip14_tests.cpp
