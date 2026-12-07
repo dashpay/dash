@@ -6,6 +6,7 @@
 #include <rpc/server_util.h>
 
 #include <banman.h>
+#include <index/base.h>
 #include <net_processing.h>
 #include <node/context.h>
 #include <policy/fees.h>
@@ -138,6 +139,22 @@ void EnsureEvoHistoryAvailable(const ChainstateManager& chainman, std::string_vi
     if (height && *height > base->nHeight) return;
     throw JSONRPCError(RPC_MISC_ERROR,
                        strprintf("%s is unavailable until assumeutxo background validation completes", what));
+}
+
+void EnsureIndexCoversActiveChain(const ChainstateManager& chainman, const BaseIndex& index, std::string_view name)
+{
+    const IndexSummary summary{index.GetSummary()};
+    LOCK(::cs_main);
+    if (!chainman.IsSnapshotActive()) return;
+    if (!chainman.IsSnapshotValidated()) {
+        throw JSONRPCError(RPC_MISC_ERROR,
+                           strprintf("%s is unavailable until assumeutxo background validation completes", name));
+    }
+    const CBlockIndex* tip{chainman.ActiveChain().Tip()};
+    const CBlockIndex* best{chainman.m_blockman.LookupBlockIndex(summary.best_block_hash)};
+    if (tip && (!best || best->GetAncestor(tip->nHeight) != tip)) {
+        throw JSONRPCError(RPC_MISC_ERROR, strprintf("%s is syncing. Current height: %d", name, summary.best_block_height));
+    }
 }
 
 LLMQContext& EnsureAnyLLMQContext(const CoreContext& context)

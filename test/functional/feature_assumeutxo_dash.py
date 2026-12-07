@@ -3,7 +3,8 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-"""Check the Dash evo section dumptxoutset appends to a UTXO snapshot.
+"""Check the Dash evo section dumptxoutset appends to a UTXO snapshot, and the
+nodes that do not load a snapshot.
 
 On a chain with rotating quorums, the section carries the rotation quarters
 the planner derives from the carried commitments and the base's cycle, the
@@ -13,9 +14,16 @@ the section bytes in the file.
 """
 
 import hashlib
+from shutil import rmtree
 
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import assert_equal
+from test_framework.test_node import ErrorMatch
+from test_framework.util import (
+    assert_equal,
+    assert_raises_rpc_error,
+    initialize_datadir,
+    write_config,
+)
 
 EVO_MARKER = b"DASHEVO\x00"
 LLMQ_TEST_DIP0024 = 103
@@ -70,6 +78,10 @@ class AssumeutxoDashTest(DashTestFramework):
         # N's work block is mined but no quarter or commitment references it.
         assert_equal(rotating["bootstrap_work"], [h + CYCLE])
 
+        self.test_masternode_refusals()
+        self.test_plain_node_refusals()
+        self.test_index_snapshot_node()
+
     def cycle_of(self, height):
         return height - height % CYCLE
 
@@ -115,7 +127,151 @@ class AssumeutxoDashTest(DashTestFramework):
         # the same section.
         self.sync_blocks()
         assert_equal(self.nodes[1].dumptxoutset(filename)["evo"]["hash"], evo["hash"])
+        self.snapshot = result
         return evo
+
+    def snapshot_pin(self):
+        s = self.snapshot
+        return f"-assumeutxodata={s['base_height']}:{s['txoutset_hash']}:{s['evo']['hash']}:{s['nchaintx']}:{s['base_hash']}"
+
+    def fake_snapshot_chainstate(self, node):
+        """A snapshot chainstate directory as a load leaves it, for the startup checks."""
+        snapshot_dir = node.chain_path / "chainstate_snapshot"
+        snapshot_dir.mkdir()
+        (snapshot_dir / "base_blockhash").write_bytes(bytes.fromhex(self.snapshot["base_hash"])[::-1])
+        return snapshot_dir
+
+    def add_headers_node(self, extra_args):
+        """A node that has the headers up to the snapshot base but no blocks."""
+        i = len(self.nodes)
+        initialize_datadir(self.options.tmpdir, i, self.chain, self.disable_autoconnect)
+        self.add_nodes(1)
+        self.start_node(i, extra_args=[*self.extra_args[0], self.snapshot_pin(), *extra_args])
+        node = self.nodes[i]
+        source = self.nodes[0]
+        for height in range(1, self.snapshot["base_height"] + 1):
+            node.submitheader(source.getblock(source.getblockhash(height), 0))
+        return i
+
+    def test_plain_node_refusals(self):
+        prune_args = ["-prune=1", "-fastprune", "-txindex=0"]
+        i = self.add_headers_node(prune_args)
+        node = self.nodes[i]
+        base_hash = self.snapshot["base_hash"]
+
+        self.log.info("A pruned node does not load a snapshot")
+        with node.assert_debug_log([f"[snapshot] refusing to activate snapshot {base_hash}: pruning is enabled"]):
+            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", node.loadtxoutset, self.snapshot["path"])
+        assert_equal(len(node.getchainstates()["chainstates"]), 1)
+
+        self.log.info("A node does not start with -prune while a snapshot chainstate is in use")
+        self.stop_node(i)
+        snapshot_dir = self.fake_snapshot_chainstate(node)
+        node.assert_start_raises_init_error(
+            extra_args=[*self.extra_args[0], self.snapshot_pin(), *prune_args],
+            expected_msg="Error: An assumeutxo snapshot chainstate is in use, which pruning would break.",
+            match=ErrorMatch.PARTIAL_REGEX)
+        rmtree(snapshot_dir)
+
+        self.log.info("A node watching quorums does not load a snapshot")
+        watch_args = [*self.extra_args[0], self.snapshot_pin(), "-watchquorums"]
+        self.start_node(i, extra_args=watch_args)
+        with node.assert_debug_log([f"[snapshot] refusing to activate snapshot {base_hash}: the node is a masternode or watches quorums"]):
+            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", node.loadtxoutset, self.snapshot["path"])
+
+        self.log.info("A node watching quorums does not start while a snapshot chainstate is in use")
+        self.stop_node(i)
+        snapshot_dir = self.fake_snapshot_chainstate(node)
+        node.assert_start_raises_init_error(
+            extra_args=watch_args,
+            expected_msg="Error: An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on.",
+            match=ErrorMatch.PARTIAL_REGEX)
+        rmtree(snapshot_dir)
+
+        self.log.info("-assumeutxodata is regtest-only")
+        conf_file = node.datadir_path / "dash.conf"
+        existing_paths = set(node.datadir_path.iterdir())
+        pin = self.snapshot_pin().removeprefix("-")
+        for chain_name in ["", "testnet3", "devnet"]:
+            write_config(conf_file, n=i, chain=chain_name, extra_config=f"{pin}\n")
+            node.assert_start_raises_init_error(expected_msg="Error: -assumeutxodata is only available on regtest.")
+        # Remove the chain dirs the failed starts created, as feature_config_args.py does.
+        for path in set(node.datadir_path.iterdir()) - existing_paths:
+            if path.is_dir():
+                rmtree(path)
+
+    def test_index_snapshot_node(self):
+        node0 = self.nodes[0]
+        indexes = ["-addressindex=1", "-spentindex=1", "-timestampindex=1"]
+
+        self.log.info("A node with the address, spent and timestamp indexes loads the snapshot")
+        i = self.add_headers_node(indexes)
+        node = self.nodes[i]
+        loaded = node.loadtxoutset(self.snapshot["path"])
+        assert_equal(loaded["base_height"], self.snapshot["base_height"])
+
+        self.log.info("Until background validation completes, their RPCs refuse to answer")
+        coinbase = node0.getblock(node0.getblockhash(1), 2)["tx"][0]
+        query = {"addresses": [coinbase["vout"][0]["scriptPubKey"]["address"]]}
+        for rpc in ("getaddressbalance", "getaddresstxids", "getaddressdeltas", "getaddressutxos"):
+            assert_raises_rpc_error(-1, "Address index is unavailable until assumeutxo background validation completes",
+                                    getattr(node, rpc), query)
+        assert_raises_rpc_error(-1, "Spent index is unavailable until assumeutxo background validation completes",
+                                node.getspentinfo, {"txid": coinbase["txid"], "index": 0})
+        assert_raises_rpc_error(-1, "Timestamp index is unavailable until assumeutxo background validation completes",
+                                node.getblockhashes, 2**31 - 1, 0)
+
+        # A node with the same indexes that syncs normally, to compare with.
+        ref_i = len(self.nodes)
+        initialize_datadir(self.options.tmpdir, ref_i, self.chain, self.disable_autoconnect)
+        self.add_nodes(1)
+        self.start_node(ref_i, extra_args=[*self.extra_args[0], *indexes])
+        ref = self.nodes[ref_i]
+        self.connect_nodes(i, 0)
+        self.connect_nodes(ref_i, 0)
+        self.wait_until(lambda: len(node.getchainstates()["chainstates"]) == 1)
+        self.sync_blocks([node0, node, ref])
+        for n in (node, ref):
+            self.wait_until(lambda: all(v["synced"] for v in n.getindexinfo().values()))
+
+        self.log.info("After background validation they answer as on a node that synced normally")
+        tip = node0.getblockcount()
+        blocks = [node0.getblock(node0.getblockhash(height), 2) for height in range(1, tip + 1)]
+        addresses = sorted({out["scriptPubKey"]["address"] for block in blocks for tx in block["tx"]
+                            for out in tx["vout"] if "address" in out["scriptPubKey"]})
+        spent = [{"txid": vin["txid"], "index": vin["vout"]} for block in blocks for tx in block["tx"]
+                 for vin in tx["vin"] if "txid" in vin]
+        assert len(spent) > 0
+        query = {"addresses": addresses}
+        for rpc in ("getaddressbalance", "getaddresstxids", "getaddressdeltas", "getaddressutxos"):
+            assert_equal(getattr(node, rpc)(query), getattr(ref, rpc)(query))
+        for key in spent:
+            assert_equal(node.getspentinfo(key), ref.getspentinfo(key))
+        first = blocks[0]["time"]
+        last = blocks[-1]["time"]
+        assert_equal(node.getblockhashes(last + 1, first), ref.getblockhashes(last + 1, first))
+
+    def test_masternode_refusals(self):
+        mn = self.mninfo[0]
+        node = mn.get_node(self)
+        base_hash = self.snapshot["base_hash"]
+
+        self.log.info("A masternode does not load a snapshot")
+        self.stop_node(mn.nodeIdx)
+        self.start_masternode(mn, [self.snapshot_pin()])
+        with node.assert_debug_log([f"[snapshot] refusing to activate snapshot {base_hash}: the node is a masternode or watches quorums"]):
+            assert_raises_rpc_error(-32603, "Unable to load UTXO snapshot", node.loadtxoutset, self.snapshot["path"])
+        assert_equal(len(node.getchainstates()["chainstates"]), 1)
+
+        self.log.info("A masternode does not start while a snapshot chainstate is in use")
+        self.stop_node(mn.nodeIdx)
+        snapshot_dir = self.fake_snapshot_chainstate(node)
+        node.assert_start_raises_init_error(
+            extra_args=self._masternode_start_args(mn),
+            expected_msg="Error: An assumeutxo snapshot chainstate is in use, which a masternode cannot run on.",
+            match=ErrorMatch.PARTIAL_REGEX)
+        rmtree(snapshot_dir)
+        self.start_masternode(mn)
 
 
 if __name__ == "__main__":

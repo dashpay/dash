@@ -489,7 +489,7 @@ TestingSetup::TestingSetup(
     m_node.dstxman = std::make_unique<CDSTXManager>(*Assert(m_node.chainlocks));
 #ifdef ENABLE_WALLET
     // The test suite doesn't use masternode mode, so we may initialize it
-    m_node.cj_walletman = CJWalletManager::make(*m_node.chainman, *m_node.chainman->ActiveEvo().dmnman, *m_node.mn_metaman, *m_node.mempool,
+    m_node.cj_walletman = CJWalletManager::make(*m_node.chainman, *m_node.mn_metaman, *m_node.mempool,
                                                 *m_node.mn_sync, *m_node.isman, /*relay_txes=*/true);
     assert(m_node.cj_walletman);
 

@@ -5,6 +5,7 @@
 #include <governance/governance.h>
 
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <flat-database.h>
 #include <governance/common.h>
 #include <governance/object.h>
@@ -144,13 +145,11 @@ GovernanceStore::GovernanceStore() :
 
 CGovernanceManager::CGovernanceManager(const fs::path& data_dir, CMasternodeMetaMan& mn_metaman,
                                        const ChainstateManager& chainman, governance::SuperblockManager& superblocks,
-                                       CDeterministicMNManager& dmnman, CMasternodeSync& mn_sync,
-                                       const governance::CollateralSource* collateral) :
+                                       CMasternodeSync& mn_sync, const governance::CollateralSource* collateral) :
     m_db{std::make_unique<db_type>(data_dir, "governance.dat", "magicGovernanceCache")},
     m_mn_metaman{mn_metaman},
     m_chainman{chainman},
     m_superblocks{superblocks},
-    m_dmnman{dmnman},
     m_mn_sync{mn_sync},
     m_collateral{collateral},
     cmapVoteToObject{MAX_CACHE_SIZE},
@@ -207,7 +206,7 @@ void CGovernanceManager::RelayVote(const CGovernanceVote& vote)
         return;
     }
 
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     auto dmn = tip_mn_list.GetMNByCollateral(vote.GetMasternodeOutpoint());
     if (!dmn) {
         return;
@@ -325,7 +324,7 @@ bool CGovernanceManager::ProcessObject(const std::string& peer_str, const uint25
     std::string strError;
     // CHECK OBJECT AGAINST LOCAL BLOCKCHAIN
 
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     bool fMissingConfirmations = false;
     bool fIsValid = govobj.IsValidLocally(tip_mn_list, m_chainman, m_collateral, strError, fMissingConfirmations, true);
 
@@ -338,7 +337,7 @@ bool CGovernanceManager::ProcessObject(const std::string& peer_str, const uint25
         return true;
     }
 
-    if (!fIsValid && govobj.LacksLatticeKey(tip_mn_list, m_dmnman)) {
+    if (!fIsValid && govobj.LacksLatticeKey(tip_mn_list, *m_chainman.ActiveEvo().dmnman)) {
         LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- lattice operator key of the masternode of %s not known, strError = %s\n",
                  strHash, strError);
         return true;
@@ -372,14 +371,14 @@ void CGovernanceManager::CheckOrphanVotes(const std::shared_ptr<CGovernanceObjec
     ScopedLockBool guard(cs_store, fRateChecksEnabled, false);
 
     const auto now{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now())};
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     for (const auto& orphan_vote : orphan_votes) {
         const auto& vote = orphan_vote.vote;
         bool fRemove = false;
         CGovernanceException e;
         if (orphan_vote.expiration < now) {
             fRemove = true;
-        } else if (govobj->ProcessVote(m_mn_metaman, fRateChecksEnabled, tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), vote, e, &m_dmnman)) {
+        } else if (govobj->ProcessVote(m_mn_metaman, fRateChecksEnabled, tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), vote, e, m_chainman.ActiveEvo().dmnman.get())) {
             if (cmapVoteToObject.Insert(vote.GetHash(), govobj)) {
                 RelayVote(vote);
             }
@@ -400,7 +399,7 @@ void CGovernanceManager::AddGovernanceObjectInternal(CGovernanceObject& insert_o
     uint256 nHash = insert_obj.GetHash();
     std::string strHash = nHash.ToString();
 
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
 
     // UPDATE CACHED VARIABLES FOR THIS OBJECT AND ADD IT TO OUR MANAGED DATA
 
@@ -494,7 +493,7 @@ void CGovernanceManager::CheckAndRemove()
 
     LogPrint(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean\n");
 
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
 
     {
     LOCK2(::cs_main, cs_store);
@@ -648,7 +647,7 @@ std::vector<CGovernanceVote> CGovernanceManager::GetCurrentVotes(const uint256& 
     if (it == mapObjects.end()) return vecResult;
     const auto& govobj = *Assert(it->second);
 
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     std::map<COutPoint, CDeterministicMNCPtr> mapMasternodes;
     if (mnCollateralOutpointFilter.IsNull()) {
         tip_mn_list.ForEachMNShared(/*onlyValid=*/false,
@@ -750,7 +749,7 @@ std::vector<CInv> CGovernanceManager::GetSyncableVoteInvs(const uint256& nProp, 
     }
 
     std::vector<CInv> invs;
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     const OperatorKeyRules key_rules{m_chainman.OperatorKeyRulesAtTip()};
 
     const auto& govobj = *Assert(it->second);
@@ -764,7 +763,7 @@ std::vector<CInv> CGovernanceManager::GetSyncableVoteInvs(const uint256& nProp, 
 
         bool onlyVotingKeyAllowed = govobj.GetObjectType() == GovernanceObject::PROPOSAL && vote.GetSignal() == VOTE_SIGNAL_FUNDING;
 
-        if (filter.contains(nVoteHash) || !vote.IsValid(tip_mn_list, onlyVotingKeyAllowed, key_rules, &m_dmnman)) {
+        if (filter.contains(nVoteHash) || !vote.IsValid(tip_mn_list, onlyVotingKeyAllowed, key_rules, m_chainman.ActiveEvo().dmnman.get())) {
             return;
         }
         invs.emplace_back(MSG_GOVERNANCE_OBJECT_VOTE, nVoteHash);
@@ -908,7 +907,7 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
     hashToRequest = uint256{};
 
     LOCK(cs_store);
-    const auto tip_mn_list{m_dmnman.GetListAtChainTip()};
+    const auto tip_mn_list{m_chainman.ActiveEvo().dmnman->GetListAtChainTip()};
     uint256 nHashVote = vote.GetHash();
     uint256 nHashGovobj = vote.GetParentHash();
 
@@ -920,7 +919,7 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
 
     auto it = mapObjects.find(nHashGovobj);
     if (it == mapObjects.end()) {
-        if (!vote.IsValidForUnknownParent(tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), &m_dmnman)) {
+        if (!vote.IsValidForUnknownParent(tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), m_chainman.ActiveEvo().dmnman.get())) {
             std::string msg{strprintf("CGovernanceManager::%s -- Invalid vote for unknown parent object %s, MN outpoint = %s, vote hash = %s",
                 __func__, nHashGovobj.ToString(), vote.GetMasternodeOutpoint().ToStringShort(), nHashVote.ToString())};
             LogPrint(BCLog::GOBJECT, "%s\n", msg);
@@ -929,7 +928,7 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
             const auto voter{tip_mn_list.GetMNByCollateral(vote.GetMasternodeOutpoint())};
             const bool no_operator_key{voter != nullptr && vote.GetSignatureSize() != CGovernanceVote::COMPACT_SIG_SIZE &&
                                        voter->pdmnState->OperatorSigningKey(m_chainman.OperatorKeyRulesAtTip()) == nullptr};
-            exception = vote.LacksLatticeKey(tip_mn_list, &m_dmnman)
+            exception = vote.LacksLatticeKey(tip_mn_list, m_chainman.ActiveEvo().dmnman.get())
                             ? CGovernanceException(msg, GOVERNANCE_EXCEPTION_WARNING)
                             : CGovernanceException(msg, GOVERNANCE_EXCEPTION_PERMANENT_ERROR, no_operator_key ? 0 : 20);
             return false;
@@ -942,7 +941,7 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
         if (InsertOrphanVote(IsLatticeSigned(vote) ? cmmapOrphanVotesLattice : cmmapOrphanVotes, tip_mn_list,
                              m_chainman.OperatorKeyRulesAtTip(),
                              governance::OrphanVote{vote, Now<NodeSeconds>() + GOVERNANCE_ORPHAN_EXPIRATION_TIME},
-                             &m_dmnman)) {
+                             m_chainman.ActiveEvo().dmnman.get())) {
             hashToRequest = nHashGovobj; // Caller should request this object
         }
         LogPrint(BCLog::GOBJECT, "%s\n", msg);
@@ -957,7 +956,7 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
         return false;
     }
 
-    bool fOk = govobj.ProcessVote(m_mn_metaman, fRateChecksEnabled, tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), vote, exception, &m_dmnman);
+    bool fOk = govobj.ProcessVote(m_mn_metaman, fRateChecksEnabled, tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), vote, exception, m_chainman.ActiveEvo().dmnman.get());
     if (fOk) {
         fOk = cmapVoteToObject.Insert(nHashVote, it->second);
     }
@@ -981,7 +980,7 @@ void CGovernanceManager::CheckPostponedObjects()
         std::string strError;
         bool fMissingConfirmations;
         if (govobj.IsCollateralValid(m_collateral, m_chainman, strError, fMissingConfirmations)) {
-            if (govobj.IsValidLocally(m_dmnman.GetListAtChainTip(), m_chainman, /*collateral=*/nullptr, strError, false)) {
+            if (govobj.IsValidLocally(m_chainman.ActiveEvo().dmnman->GetListAtChainTip(), m_chainman, /*collateral=*/nullptr, strError, false)) {
                 AddGovernanceObjectInternal(govobj, "<postponed>");
             } else {
                 LogPrint(BCLog::GOBJECT, "CGovernanceManager::CheckPostponedObjects -- %s invalid\n", nHash.ToString());
@@ -1051,7 +1050,7 @@ CBloomFilter CGovernanceManager::GetVoteBloomFilter(const uint256& nHash) const
     return filter;
 }
 
-CDeterministicMNManager& CGovernanceManager::GetMNManager() { return m_dmnman; }
+CDeterministicMNManager& CGovernanceManager::GetMNManager() { return *m_chainman.ActiveEvo().dmnman; }
 
 OperatorKeyRules CGovernanceManager::OperatorKeyRulesAtTip() const { return m_chainman.OperatorKeyRulesAtTip(); }
 
@@ -1239,7 +1238,7 @@ void CGovernanceManager::UpdatedBlockTip(const CBlockIndex* pindex)
 
     CheckPostponedObjects();
 
-    m_superblocks.ExecuteBestSuperblock(m_dmnman.GetListAtChainTip(), pindex->nHeight);
+    m_superblocks.ExecuteBestSuperblock(m_chainman.ActiveEvo().dmnman->GetListAtChainTip(), pindex->nHeight);
 }
 
 std::vector<uint256> CGovernanceManager::GetOrphanVoteObjectHashes()
@@ -1290,7 +1289,7 @@ void CGovernanceManager::RemoveInvalidVotes()
         return;
     }
 
-    const auto tip_mn_list = m_dmnman.GetListAtChainTip();
+    const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     auto diff = lastMNListForVotingKeys->BuildDiff(tip_mn_list);
 
     std::vector<COutPoint> changedKeyMNs;
@@ -1326,7 +1325,7 @@ void CGovernanceManager::RemoveInvalidVotes()
 
     for (const auto& outpoint : changedKeyMNs) {
         for (auto& [_, govobj] : mapObjects) {
-            auto removed = Assert(govobj)->RemoveInvalidVotes(tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), outpoint, &m_dmnman);
+            auto removed = Assert(govobj)->RemoveInvalidVotes(tip_mn_list, m_chainman.OperatorKeyRulesAtTip(), outpoint, m_chainman.ActiveEvo().dmnman.get());
             if (removed.empty()) {
                 continue;
             }

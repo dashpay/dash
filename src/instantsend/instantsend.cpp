@@ -296,6 +296,12 @@ std::vector<std::pair<uint256, instantsend::InstantSendLockPtr>> CInstantSendMan
     return stored;
 }
 
+void CInstantSendManager::RemovePendingNoTxLock(const uint256& hash)
+{
+    LOCK(cs_pendingLocks);
+    pendingNoTxInstantSendLocks.erase(hash);
+}
+
 void CInstantSendManager::TransactionIsRemoved(const CTransactionRef& tx)
 {
     if (!instantsend::HasLockInputs(*tx)) {

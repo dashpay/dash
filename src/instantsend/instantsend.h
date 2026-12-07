@@ -223,6 +223,8 @@ public:
      */
     std::vector<std::pair<uint256, instantsend::InstantSendLockPtr>> StoreWaitingConflictsOf(const instantsend::InstantSendLock& islock)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks, !cs_height_cache);
+    //! Forget a lock that waits for its transaction.
+    void RemovePendingNoTxLock(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
     bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from) const;
     /** Whether the stored lock keeps the lock from being stored: one of its epoch, not forgotten, of its transaction or an input of it */

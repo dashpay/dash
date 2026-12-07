@@ -25,6 +25,7 @@
 #include <node/interface_ui.h>
 #include <pqsig/retirement.h>
 #include <txmempool.h>
+#include <util/signalinterrupt.h>
 #include <util/thread.h>
 #include <validation.h>
 
@@ -154,7 +155,7 @@ std::vector<llmq::QuorumPosition> NetInstantSend::QuorumsAtChainLockedFloor(cons
     if (chainlocked == nullptr) return {};
     std::vector<llmq::CQuorumCPtr> newest;
     try {
-        newest = m_qman.ScanQuorums(llmq_params.type, chainlocked, llmq_params.keepOldConnections);
+        newest = m_chainman.ActiveEvo().qman->ScanQuorums(llmq_params.type, chainlocked, llmq_params.keepOldConnections);
     } catch (const evo::LocalStateError&) {
         // This is an extra filter: when the node cannot tell, it takes the lock as before.
         return {};
@@ -173,7 +174,10 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
 {
     auto data = std::make_unique<BatchVerificationData>();
 
-    const CChain& active_chain = *WITH_LOCK(::cs_main, return &m_chainman.ActiveChain());
+    // The start block and the quorum manager come from one chainstate, also if a
+    // snapshot activation switches the active one while the batch is built.
+    const Chainstate& chainstate{*WITH_LOCK(::cs_main, return &m_chainman.ActiveChainstate())};
+    const CChain& active_chain{chainstate.m_chain};
     // The banning pass only decides whether to score the peer, so retirement does not apply to it.
     const auto final_quorums{ban ? std::vector<llmq::QuorumPosition>{} : QuorumsAtChainLockedFloor(llmq_params)};
 
@@ -199,7 +203,7 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
 
         auto id = islock->GetRequestId();
 
-        auto cycleHeightOpt = GetBlockHeight(m_is_manager, m_chainman.ActiveChainstate(), islock->cycleHash);
+        auto cycleHeightOpt = GetBlockHeight(m_is_manager, chainstate, islock->cycleHash);
         if (!cycleHeightOpt) {
             data->batchVerifier.badSources.emplace(nodeId);
             continue;
@@ -216,10 +220,11 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
             pindex_start = llmq::SelectQuorumForSigningStartBlock(active_chain, sign_height, signOffset);
         }
         // For RegTest non-rotating quorum cycleHash has directly quorum hash
+        const llmq::CQuorumManager& qman{*chainstate.Evo().qman};
         llmq::CQuorumCPtr quorum;
         try {
-            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, m_qman, id, pindex_start)
-                                             : m_qman.GetQuorum(llmq_params.type, islock->cycleHash);
+            quorum = llmq_params.useRotation ? llmq::SelectQuorumForSigning(llmq_params, qman, id, pindex_start)
+                                             : qman.GetQuorum(llmq_params.type, islock->cycleHash);
         } catch (const evo::LocalStateError& e) {
             // A snapshot chainstate lacks the quorums of a cycle far below its base: that says nothing about
             // the lock or the peer, so the lock is dropped without a score.
@@ -662,7 +667,7 @@ bool NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
     // We don't need the recovered sigs for the inputs anymore. This prevents unnecessary propagation of these sigs.
     // We only need the ISLOCK from now on to detect conflicts
     TruncateRecoveredSigsForInputs(*islock);
-    ResolveBlockConflicts(hash, *islock, held_beside);
+    if (!ResolveBlockConflicts(hash, *islock, held_beside)) return false;
     // (forgotten under views made since it was checked, it would otherwise stay until what is
     // forgotten changes again)
     const bool removed{epochs && stored && m_is_manager.RemoveIfForgotten(hash, *islock)};
@@ -671,7 +676,7 @@ bool NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
         for (const auto& [waiting_hash, waiting] : m_is_manager.StoreWaitingConflictsOf(*islock)) {
             LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: held beside islock=%s\n", __func__,
                      waiting->txid.ToString(), waiting_hash.ToString(), hash.ToString());
-            ResolveBlockConflicts(waiting_hash, *waiting, /*held_beside=*/true);
+            if (!ResolveBlockConflicts(waiting_hash, *waiting, /*held_beside=*/true)) continue;
             if (const auto arrived{m_mempool.get(waiting->txid)}) TakeHeldLock(arrived, waiting_hash, waiting);
         }
     }
@@ -878,8 +883,12 @@ void NetInstantSend::TransactionRemovedFromMempool(const CTransactionRef& tx, Me
     m_is_manager.TransactionIsRemoved(tx);
 }
 
-void NetInstantSend::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
+void NetInstantSend::BlockConnected(ChainstateRole role, const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
 {
+    // Only the active chainstate's blocks concern this subscriber.
+    if (role == ChainstateRole::BACKGROUND) {
+        return;
+    }
     if (!m_is_manager.IsInstantSendEnabled()) {
         return;
     }
@@ -936,7 +945,7 @@ void NetInstantSend::NotifyChainLock(const CBlockIndex* pindex, const std::share
     AfterEpochViews();
 }
 
-void NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock, bool held_beside)
+bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock, bool held_beside)
 {
     auto conflicts = m_is_manager.RetrieveISConflicts(islockHash, islock);
     if (held_beside) {
@@ -948,6 +957,22 @@ void NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
         // A block the lock does not bind is no conflict of it, as ConnectBlock decides
         LOCK(::cs_main);
         std::erase_if(conflicts, [&](const auto& p) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return !m_is_manager.Rules().Binds(islock, p.first->pprev); });
+    }
+    if (conflicts.empty()) return true;
+
+    // Until a snapshot chainstate is validated in the background, it does not
+    // move away from blocks it cannot fully check: the chain wins and the lock
+    // is discarded, stored or still waiting for its transaction, so it is
+    // neither applied, announced nor relayed. A peer that asked for it since
+    // it was stored may still have been sent it. This holds for a ChainLocked
+    // conflict too.
+    if (m_chainman.IsSnapshotActiveAndUnvalidated()) {
+        LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: conflicting blocks are kept before snapshot "
+                  "validation completes, discarding the lock\n",
+                  __func__, islock.txid.ToString(), islockHash.ToString());
+        m_is_manager.RemoveConflictingLock(islockHash, islock);
+        m_is_manager.RemovePendingNoTxLock(islockHash);
+        return false;
     }
 
     // Lets see if any of the conflicts was already mined into a ChainLocked block
@@ -968,8 +993,20 @@ void NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
         LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: at least one conflicted TX already got a ChainLock\n",
                   __func__, islock.txid.ToString(), islockHash.ToString());
         m_is_manager.RemoveConflictingLock(islockHash, islock);
-        return;
+        return true;
     }
+
+    // A pruned node that cannot undo a block because block data it needs was
+    // pruned stalls instead of moving away from it: the lock stays, and its
+    // conflicts are given up on. A node that cannot read a block is shutting
+    // down.
+    const auto give_up{[&](const BlockValidationState& state) {
+        if (IsLocalEvoStateError(state)) return true;
+        if (m_chainman.m_interrupt) return false;
+        // This should not have happened and we are in a state were it's not safe to continue anymore
+        assert(false);
+        return false;
+    }};
 
     bool hasTxForLock = m_is_manager.HasTxForLock(islockHash);
 
@@ -983,28 +1020,29 @@ void NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
         BlockValidationState state;
         // need non-const pointer
         auto pindex2 = WITH_LOCK(::cs_main, return m_chainman.ActiveChainstate().m_blockman.LookupBlockIndex(pindex->GetBlockHash()));
-        if (!m_chainman.ActiveChainstate().InvalidateBlock(state, pindex2)) {
-            LogPrintf("NetInstantSend::%s -- InvalidateBlock failed: %s\n", __func__, state.ToString());
-            // This should not have happened and we are in a state were it's not safe to continue anymore
-            assert(false);
-        }
-        if (hasTxForLock) {
-            activateBestChain = true;
-        } else {
+        const bool invalidated{m_chainman.ActiveChainstate().InvalidateBlock(state, pindex2)};
+        if (!hasTxForLock) {
+            // Without the locked transaction the invalidation is only temporary,
+            // also when it stopped partway.
             LogPrintf("NetInstantSend::%s -- resetting block %s\n", __func__, pindex2->GetBlockHash().ToString());
             LOCK(::cs_main);
             m_chainman.ActiveChainstate().ResetBlockFailureFlags(pindex2);
         }
+        if (!invalidated) {
+            LogPrintf("NetInstantSend::%s -- InvalidateBlock failed: %s\n", __func__, state.ToString());
+            return give_up(state);
+        }
+        if (hasTxForLock) activateBestChain = true;
     }
 
     if (activateBestChain) {
         BlockValidationState state;
         if (!m_chainman.ActiveChainstate().ActivateBestChain(state)) {
             LogPrintf("NetInstantSend::%s -- ActivateBestChain failed: %s\n", __func__, state.ToString());
-            // This should not have happened and we are in a state were it's not safe to continue anymore
-            assert(false);
+            return give_up(state);
         }
     }
+    return true;
 }
 
 std::unordered_map<const CBlockIndex*, Uint256HashMap<CTransactionRef>> NetInstantSend::MinedConflictsAboveChainLock(

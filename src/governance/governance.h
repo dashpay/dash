@@ -260,7 +260,6 @@ private:
     CMasternodeMetaMan& m_mn_metaman;
     const ChainstateManager& m_chainman;
     governance::SuperblockManager& m_superblocks;
-    CDeterministicMNManager& m_dmnman;
     CMasternodeSync& m_mn_sync;
     //! Null on a node that can't look up proposal collateral
     const governance::CollateralSource* const m_collateral;
@@ -283,7 +282,7 @@ public:
     CGovernanceManager(const CGovernanceManager&) = delete;
     CGovernanceManager& operator=(const CGovernanceManager&) = delete;
     explicit CGovernanceManager(const fs::path& data_dir, CMasternodeMetaMan& mn_metaman, const ChainstateManager& chainman,
-                                governance::SuperblockManager& superblocks, CDeterministicMNManager& dmnman,
+                                governance::SuperblockManager& superblocks,
                                 CMasternodeSync& mn_sync, const governance::CollateralSource* collateral);
     ~CGovernanceManager();
 

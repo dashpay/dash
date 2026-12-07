@@ -17,6 +17,7 @@
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
 #include <primitives/transaction.h>
+#include <protocol.h>
 #include <script/solver.h>
 #include <spork.h>
 #include <streams.h>
@@ -25,6 +26,7 @@
 #include <util/strencodings.h>
 #include <validation.h>
 
+#include <optional>
 #include <string_view>
 
 #include <boost/test/unit_test.hpp>
@@ -128,6 +130,38 @@ BOOST_FIXTURE_TEST_CASE(locked_tx_keeps_its_lock_and_its_place_in_the_mempool, T
     const auto stored = isman.GetInstantSendLockByTxid(tx->GetHash());
     BOOST_REQUIRE(stored);
     BOOST_CHECK(::SerializeHash(*stored) == islock_hash);
+}
+
+//! A lock discarded for a block it conflicts with, whether stored or still
+//! waiting for its transaction, is no longer served, and is not requested again.
+BOOST_FIXTURE_TEST_CASE(discarded_lock_is_not_served, TestChain100Setup)
+{
+    constexpr const char* REGTEST_SPORK_PRIVKEY{"cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"};
+    BOOST_REQUIRE(m_node.sporkman->SetSporkAddress(Params().SporkAddress()));
+    BOOST_REQUIRE(m_node.sporkman->SetPrivKey(REGTEST_SPORK_PRIVKEY));
+    BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_2_INSTANTSEND_ENABLED, 0).has_value());
+
+    auto& isman = *m_node.isman;
+    for (const bool stored : {true, false}) {
+        auto islock = std::make_shared<instantsend::InstantSendLock>();
+        islock->txid = GetRandHash();
+        islock->inputs = {COutPoint{GetRandHash(), 0}};
+        const uint256 hash{::SerializeHash(*islock)};
+        if (stored) {
+            isman.WriteNewISLock(hash, islock, /*minedHeight=*/std::nullopt);
+        } else {
+            isman.AddPendingISLock(hash, islock, /*from=*/0);
+        }
+        instantsend::InstantSendLock served;
+        BOOST_REQUIRE(isman.GetInstantSendLockByHash(hash, served));
+        BOOST_CHECK_EQUAL(isman.HasTxForLock(hash), stored);
+
+        isman.RemoveConflictingLock(hash, *islock);
+        isman.RemovePendingNoTxLock(hash);
+        BOOST_CHECK(!isman.GetInstantSendLockByHash(hash, served));
+        BOOST_CHECK(isman.HasTxForLock(hash));
+        BOOST_CHECK(isman.AlreadyHave(CInv{MSG_ISDLOCK, hash}));
+    }
 }
 
 uint256 CalculateRequestId(const std::vector<COutPoint>& inputs)
@@ -381,8 +415,7 @@ BOOST_FIXTURE_TEST_CASE(nonlocked_ordinary_tx_released_on_mempool_removal, TestC
 {
     auto& isman = *m_node.isman;
     auto net = std::make_shared<NetInstantSend>(m_node.peerman.get(), isman, nullptr, *m_node.llmq_ctx->sigman,
-                                                *m_node.chainman->ActiveEvo().qman, *m_node.chainlocks, *m_node.chainman,
-                                                *m_node.mempool, *m_node.mn_sync);
+                                                *m_node.chainlocks, *m_node.chainman, *m_node.mempool, *m_node.mn_sync);
     RegisterSharedValidationInterface(net);
     const auto unregister = interfaces::MakeCleanupHandler([&] { UnregisterSharedValidationInterface(net); });
     for (const bool expire : {true, false}) {
