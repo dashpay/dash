@@ -26,6 +26,8 @@ class WalletCoinJoinMixingTest(DashTestFramework):
         # per wallet keeps both participants in the same masternode queue.
         mixing_args = ["-debug=coinjoin", "-createwalletbackups=1", "-keypool=400", "-coinjoinsessions=1"]
         extra_args = [["-debug=coinjoin"], mixing_args, mixing_args] + [["-debug=coinjoin"]] * MASTERNODES
+        # -minrelaytxfee is the signalled default here, which other tests run below
+        extra_args = [args + ["-minrelaytxfee=0.001"] for args in extra_args]
         self.set_dash_test_params(3 + MASTERNODES, MASTERNODES, extra_args=extra_args)
 
     def skip_test_if_missing_module(self):

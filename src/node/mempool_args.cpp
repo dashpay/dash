@@ -61,13 +61,32 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& argsman, con
         if (std::optional<CAmount> min_relay_feerate = ParseMoney(argsman.GetArg("-minrelaytxfee", ""))) {
             // High fee check is done afterward in CWallet::Create()
             mempool_opts.min_relay_feerate = CFeeRate{min_relay_feerate.value()};
+            // A fee rate that is set applies whether or not the EHF signal of relay_fee has been mined
+            mempool_opts.signalled_min_relay_feerate = mempool_opts.min_relay_feerate;
         } else {
             return AmountErrMsg("minrelaytxfee", argsman.GetArg("-minrelaytxfee", ""));
         }
     } else if (mempool_opts.incremental_relay_feerate > mempool_opts.min_relay_feerate) {
         // Allow only setting incremental fee to control both
         mempool_opts.min_relay_feerate = mempool_opts.incremental_relay_feerate;
+        mempool_opts.signalled_min_relay_feerate = std::max(mempool_opts.signalled_min_relay_feerate, mempool_opts.min_relay_feerate);
         LogPrintf("Increasing minrelaytxfee to %s to match incrementalrelayfee\n", mempool_opts.min_relay_feerate.ToString());
+    }
+
+    if (argsman.IsArgSet("-agedcoinrelayfee")) {
+        if (std::optional<CAmount> parsed = ParseMoney(argsman.GetArg("-agedcoinrelayfee", ""))) {
+            mempool_opts.coin_age_relay_feerate = CFeeRate{parsed.value()};
+        } else {
+            return AmountErrMsg("agedcoinrelayfee", argsman.GetArg("-agedcoinrelayfee", ""));
+        }
+    } else if (mempool_opts.incremental_relay_feerate > mempool_opts.coin_age_relay_feerate) {
+        mempool_opts.coin_age_relay_feerate = mempool_opts.incremental_relay_feerate;
+        LogPrintf("Increasing agedcoinrelayfee to %s to match incrementalrelayfee\n", mempool_opts.coin_age_relay_feerate.ToString());
+    }
+    // Until the EHF signal of relay_fee is mined the mempool holds it to the lower min_relay_feerate
+    if (mempool_opts.coin_age_relay_feerate > mempool_opts.signalled_min_relay_feerate) {
+        mempool_opts.coin_age_relay_feerate = mempool_opts.signalled_min_relay_feerate;
+        LogPrintf("Lowering agedcoinrelayfee to %s to match minrelaytxfee\n", mempool_opts.coin_age_relay_feerate.ToString());
     }
 
     // Feerate used to define dust.  Shouldn't be changed lightly as old
@@ -121,8 +140,9 @@ std::vector<std::string> GetStricterThanDefaultRelayPolicy(const MemPoolOptions&
     // -incrementalrelayfee also raises the minimum relay fee unless -minrelaytxfee is set explicitly.
     if (mempool_opts.incremental_relay_feerate > defaults.incremental_relay_feerate) {
         stricter.emplace_back("-incrementalrelayfee");
-    } else if (mempool_opts.min_relay_feerate > defaults.min_relay_feerate) {
-        stricter.emplace_back("-minrelaytxfee");
+    } else {
+        if (mempool_opts.min_relay_feerate > defaults.min_relay_feerate) stricter.emplace_back("-minrelaytxfee");
+        if (mempool_opts.coin_age_relay_feerate > defaults.coin_age_relay_feerate) stricter.emplace_back("-agedcoinrelayfee");
     }
     if (mempool_opts.dust_relay_feerate > defaults.dust_relay_feerate) stricter.emplace_back("-dustrelayfee");
     if (mempool_opts.max_datacarrier_bytes.value_or(0) < defaults.max_datacarrier_bytes.value_or(0)) {
