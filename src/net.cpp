@@ -4433,7 +4433,7 @@ std::vector<NodeId> CConnman::GetMasternodeQuorumNodes(Consensus::LLMQType llmqT
     auto IsMasternodeQuorumNode = [&](const CNode* n) {
         if (n->fDisconnect) return false;
         const auto h = n->GetVerifiedProRegTxHash();
-        return n->qwatch || (!h.IsNull() && proRegTxHashes.contains(h));
+        return n->IsQuorumWatcher() || (!h.IsNull() && proRegTxHashes.contains(h));
     };
 
     for (NodeId id : m_nodes

@@ -1415,6 +1415,21 @@ void CTxMemPool::removeExpiredAssetUnlock(int nBlockHeight)
     }
 }
 
+void CTxMemPool::removeInvalidMNHFSignals(const std::function<bool(const CTransaction&)>& invalid)
+{
+    AssertLockHeld(cs);
+    std::vector<CTransactionRef> entries;
+    for (const auto& entry : mapTx) {
+        const CTransaction& tx = entry.GetTx();
+        if (tx.IsSpecialTxVersion() && tx.nType == TRANSACTION_MNHF_SIGNAL && invalid(tx)) {
+            entries.push_back(entry.GetSharedTx());
+        }
+    }
+    for (const auto& tx : entries) {
+        removeRecursive(*tx, MemPoolRemovalReason::EXPIRY);
+    }
+}
+
 void CTxMemPool::check(const CCoinsViewCache& active_coins_tip, int64_t spendheight) const
 {
     if (m_check_ratio == 0) return;

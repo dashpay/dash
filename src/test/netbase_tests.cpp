@@ -606,6 +606,11 @@ BOOST_AUTO_TEST_CASE(netpermissions_test)
     BOOST_CHECK(std::find(strings.begin(), strings.end(), "mempool") != strings.end());
     BOOST_CHECK(std::find(strings.begin(), strings.end(), "download") != strings.end());
     BOOST_CHECK(std::find(strings.begin(), strings.end(), "addr") != strings.end());
+
+    BOOST_CHECK(NetWhitelistPermissions::TryParse("qwatch@1.2.3.4", whitelistPermissions, connection_direction, error));
+    BOOST_CHECK_EQUAL(whitelistPermissions.m_flags, NetPermissionFlags::QuorumWatch);
+    BOOST_CHECK(NetPermissions::ToStrings(NetPermissionFlags::QuorumWatch) == std::vector<std::string>{"qwatch"});
+    BOOST_CHECK(!NetPermissions::HasFlag(NetPermissionFlags::All, NetPermissionFlags::QuorumWatch));
 }
 
 BOOST_AUTO_TEST_CASE(netbase_dont_resolve_strings_with_embedded_nul_characters)

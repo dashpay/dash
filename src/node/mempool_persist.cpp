@@ -11,6 +11,7 @@
 #include <serialize.h>
 #include <streams.h>
 #include <sync.h>
+#include <tinyformat.h>
 #include <txmempool.h>
 #include <uint256.h>
 #include <util/fs.h>
@@ -50,6 +51,7 @@ bool LoadMempool(CTxMemPool& pool, const fs::path& load_path, Chainstate& active
     int64_t count = 0;
     int64_t expired = 0;
     int64_t failed = 0;
+    int64_t refused = 0;
     int64_t already_there = 0;
     int64_t unbroadcast = 0;
     const auto now{NodeClock::now()};
@@ -80,6 +82,12 @@ bool LoadMempool(CTxMemPool& pool, const fs::path& load_path, Chainstate& active
             file >> TX_NO_WITNESS(tx);
             file >> nTime;
             file >> nFeeDelta;
+
+            if (opts.refuse && opts.refuse(*tx)) {
+                ++refused;
+                if (active_chainstate.m_chainman.m_interrupt) return false;
+                continue;
+            }
 
             if (opts.use_current_time) {
                 nTime = TicksSinceEpoch<std::chrono::seconds>(now);
@@ -135,7 +143,7 @@ bool LoadMempool(CTxMemPool& pool, const fs::path& load_path, Chainstate& active
         return false;
     }
 
-    LogPrintf("Imported mempool transactions from disk: %i succeeded, %i failed, %i expired, %i already there, %i waiting for initial broadcast\n", count, failed, expired, already_there, unbroadcast);
+    LogPrintf("Imported mempool transactions from disk: %i succeeded, %i failed, %i expired, %i already there, %i waiting for initial broadcast%s\n", count, failed, expired, already_there, unbroadcast, opts.refuse ? strprintf(", %i refused", refused) : "");
     return true;
 }
 

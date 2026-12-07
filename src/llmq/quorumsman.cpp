@@ -662,7 +662,7 @@ DataRequestRegistration CQuorumManager::RegisterDataRequest(const CQuorumDataReq
         }
         const auto count_it = m_inbound_request_counts.find(key.proRegTx);
         if (count_it != m_inbound_request_counts.end() && count_it->second >= MAX_INBOUND_DATA_REQUESTS_PER_REQUESTER) {
-            // All unauthenticated qwatch peers share the null identity, so exhaustion of that
+            // All quorum watchers that are not masternodes share the null identity, so exhaustion of that
             // budget is not attributable to the connection that happened to arrive last.
             return key.proRegTx.IsNull() ? DataRequestRegistration::CapacityExhausted
                                          : DataRequestRegistration::RequesterLimitExceeded;

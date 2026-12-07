@@ -350,7 +350,7 @@ void RelayInvToParticipants(const CDKGSession& session, const CConnman& connman,
 
     std::stringstream ss2;
     connman.ForEachNode([&](const CNode* pnode) {
-        if (pnode->qwatch ||
+        if (pnode->IsQuorumWatcher() ||
             (!pnode->GetVerifiedProRegTxHash().IsNull() && (relayMembers.count(pnode->GetVerifiedProRegTxHash()) != 0))) {
             peerman.PeerPushInventory(pnode->GetId(), inv);
         }
@@ -531,8 +531,8 @@ void NetDKG::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStrea
 
     // Pushed DKG messages (QCONTRIB/QCOMPLAINT/QJUSTIFICATION/QPCOMMITMENT) retain
     // attacker-controlled payloads, so they must originate from an MNAuth-verified
-    // masternode. qwatch is unauthenticated (any peer can set it via QWATCH) and is
-    // only meaningful for pull/observation paths; it must not bypass this gate.
+    // masternode. A quorum watcher need not be one: watching is only meaningful
+    // for pull/observation paths, and must not bypass this gate.
     // Read once: the same value keys the retention quota below
     const uint256 sender_protx = pfrom.GetVerifiedProRegTxHash();
     if (sender_protx.IsNull()) {
@@ -708,6 +708,8 @@ bool NetDKG::ProcessGetData(CNode& pfrom, const CInv& inv)
     // below rather than merely short-circuiting them. It costs no coverage: the
     // Get* calls return false by construction in observer mode.
     if (m_active == nullptr) return false;
+    // Their hashes are announced only to verified masternodes and quorum watchers
+    if (pfrom.GetVerifiedProRegTxHash().IsNull() && !pfrom.IsQuorumWatcher()) return false;
 
     switch (inv.type) {
     case MSG_QUORUM_CONTRIB: {

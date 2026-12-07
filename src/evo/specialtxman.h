@@ -60,6 +60,8 @@ struct SpecialTxRules {
     bool evo_shares{false};
     //! A masternode's primary addresses need not be IPv4
     bool ipv4_optional{false};
+    //! An EHF signal must be signed by one of the keepOldConnections newest quorums of llmqTypeMnhf (DEPLOYMENT_PQAI)
+    bool ehf_recent_quorum{false};
     //! Scheme for operator signatures in provider transactions. Commitment signatures are derived
     //! by the quorum block processor from BLSSchemeAfter.
     BLSScheme bls_scheme{BLSScheme::Basic};

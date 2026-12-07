@@ -1032,6 +1032,11 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     for (const auto& recipient : vecSend)
     {
         CTxOut txout(recipient.nAmount, GetScriptForDestination(recipient.dest));
+        if (!wallet.m_allow_create_pubkey_outputs) {
+            if (const auto type{GetPubKeyOutputType(txout.scriptPubKey)}) {
+                return util::Error{strprintf(_("Transaction would create a %s output, which shows its public key before it is spent (-allowcreatepubkeyoutputs)"), *type)};
+            }
+        }
 
         // Include the fee cost for outputs.
         coin_selection_params.tx_noinputs_size += ::GetSerializeSize(txout);

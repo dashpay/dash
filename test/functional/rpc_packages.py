@@ -12,6 +12,7 @@ from test_framework.messages import (
     tx_from_hex,
 )
 from test_framework.p2p import P2PTxInvStore
+from test_framework.script_util import key_to_p2pk_script
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
@@ -23,6 +24,7 @@ from test_framework.wallet import (
     DEFAULT_FEE,
     MiniWallet,
 )
+from test_framework.wallet_util import generate_keypair
 
 
 MAX_PACKAGE_COUNT = 25
@@ -361,6 +363,17 @@ class RPCPackagesTest(BitcoinTestFramework):
             node.submitpackage, [chain_hex[0]] * (MAX_PACKAGE_COUNT + 1)
         )
 
+        self.log.info("Submitpackage and testmempoolaccept refuse a P2PK output by default")
+        parent, child = self.wallet.create_self_transfer_chain(chain_length=2)
+        child["tx"].vout[0].scriptPubKey = key_to_p2pk_script(generate_keypair()[1])
+        package_hex = [parent["hex"], child["tx"].serialize().hex()]
+        testres = node.testmempoolaccept(package_hex)
+        assert testres[0]["allowed"]
+        assert_equal(testres[1], {"txid": child["tx"].rehash(), "allowed": False, "reject-reason": "p2pk"})
+        assert_raises_rpc_error(-26, f"p2pk: transaction {child['tx'].hash} creates", node.submitpackage, package_hex)
+        assert parent["txid"] not in node.getrawmempool()
+        self.restart_node(0, extra_args=["-allowcreatepubkeyoutputs=1"])
+        assert all(res["allowed"] for res in node.testmempoolaccept(package_hex))
 
 if __name__ == "__main__":
     RPCPackagesTest().main()

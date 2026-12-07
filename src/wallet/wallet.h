@@ -16,6 +16,7 @@
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <logging.h>
 #include <policy/feerate.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <psbt.h>
 #include <saltedhasher.h>
@@ -964,6 +965,8 @@ public:
     /** Allow Coin Selection to pick unconfirmed UTXOs that were sent from our own wallet if it
      * cannot fund the transaction otherwise. */
     bool m_spend_zero_conf_change{DEFAULT_SPEND_ZEROCONF_CHANGE};
+    /** Create transactions that pay to P2PK or bare multisig outputs (-allowcreatepubkeyoutputs) */
+    bool m_allow_create_pubkey_outputs{DEFAULT_ALLOW_CREATE_PUBKEY_OUTPUTS};
     bool m_allow_fallback_fee{true}; //!< will be false if -fallbackfee=0
     CFeeRate m_min_fee{DEFAULT_TRANSACTION_MINFEE}; //!< Override with -mintxfee
     /**

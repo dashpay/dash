@@ -7,6 +7,7 @@
 from copy import deepcopy
 from decimal import Decimal
 import math
+import shutil
 
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.messages import (
@@ -31,6 +32,7 @@ from test_framework.script import (
     sign_input,
 )
 from test_framework.script_util import (
+    key_to_p2pk_script,
     keys_to_multisig_script,
     MIN_STANDARD_TX_SIZE,
     script_to_p2sh_script,
@@ -47,7 +49,7 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 1
         self.extra_args = [[
-            '-txindex','-permitbaremultisig=0', '-testactivationheight=dip0001@2000',
+            '-txindex','-permitbaremultisig=0', '-testactivationheight=dip0001@2000', '-allowcreatepubkeyoutputs=1',
         ]] * self.num_nodes
         self.supports_cli = False
 
@@ -408,6 +410,68 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
             rawtxs=[tx_spend.serialize().hex()],
             maxfeerate=0,
         )
+
+        self.log.info('With the default -allowcreatepubkeyoutputs=0 a node refuses to submit P2PK and bare multisig outputs')
+        _, pubkey = generate_keypair()
+        p2pk_tx = self.wallet.create_self_transfer()['tx']
+        p2pk_tx.vout[0].scriptPubKey = key_to_p2pk_script(pubkey)
+        multisig_tx = self.wallet.create_self_transfer()['tx']
+        multisig_tx.vout[0].scriptPubKey = keys_to_multisig_script([pubkey] * 3, k=1)
+        orphan_tx = deepcopy(p2pk_tx)
+        orphan_tx.vin[0].prevout.hash = 0xff
+        known_tx = self.wallet.create_self_transfer()['tx']
+        known_tx.vout[0].scriptPubKey = key_to_p2pk_script(pubkey)
+        assert node.testmempoolaccept([p2pk_tx.serialize().hex()])[0]['allowed']
+        node.sendrawtransaction(known_tx.serialize().hex())
+        self.mempool_size = 1
+        # Without -permitbaremultisig=0, which would refuse bare multisig in the mempool with the same reason
+        refusing_args = ['-txindex', '-testactivationheight=dip0001@2000']
+        self.restart_node(0, extra_args=refusing_args)
+        for tx, reason in [(p2pk_tx, 'p2pk'), (multisig_tx, 'bare-multisig'), (orphan_tx, 'p2pk')]:
+            self.check_mempool_result(
+                result_expected=[{'txid': tx.rehash(), 'allowed': False, 'reject-reason': reason}],
+                rawtxs=[tx.serialize().hex()],
+            )
+            assert_raises_rpc_error(-26, f"{reason}: transaction {tx.hash} creates", node.sendrawtransaction, tx.serialize().hex())
+        self.check_mempool_result(
+            result_expected=[{'txid': tx_spend.rehash(), 'allowed': True, 'vsize': tx_spend.get_vsize(), 'fees': { 'base': Decimal('0.00000700')}}],
+            rawtxs=[tx_spend.serialize().hex()],
+            maxfeerate=0,
+        )
+
+        self.log.info('A transaction that already exists is not refused')
+        self.check_mempool_result(
+            result_expected=[{'txid': known_tx.rehash(), 'allowed': False, 'reject-reason': 'txn-already-in-mempool'}],
+            rawtxs=[known_tx.serialize().hex()],
+        )
+        assert_equal(node.sendrawtransaction(known_tx.serialize().hex()), known_tx.hash)
+        self.generate(node, 1)
+        self.mempool_size = 0
+        self.check_mempool_result(
+            result_expected=[{'txid': known_tx.hash, 'allowed': False, 'reject-reason': 'txn-already-known'}],
+            rawtxs=[known_tx.serialize().hex()],
+        )
+        assert_raises_rpc_error(-27, 'Transaction already in block chain', node.sendrawtransaction, known_tx.serialize().hex())
+
+        self.log.info('importmempool refuses them too, while loading mempool.dat at start-up does not')
+        import_tx = self.wallet.create_self_transfer()['tx']
+        import_tx.vout[0].scriptPubKey = key_to_p2pk_script(pubkey)
+        import_tx.rehash()
+        self.restart_node(0, extra_args=refusing_args + ['-allowcreatepubkeyoutputs=1'])
+        node.sendrawtransaction(import_tx.serialize().hex())
+        import_path = node.chain_path / 'import.dat'
+        shutil.copyfile(node.savemempool()['filename'], import_path)
+        self.restart_node(0, extra_args=refusing_args)
+        self.wait_until(lambda: node.getmempoolinfo()['loaded'])
+        assert import_tx.hash in node.getrawmempool()
+        self.restart_node(0, extra_args=refusing_args + ['-persistmempool=0'])
+        assert_equal(node.getrawmempool(), [])
+        with node.assert_debug_log(['0 succeeded, 0 failed, 0 expired, 0 already there, 0 waiting for initial broadcast, 1 refused']):
+            node.importmempool(import_path)
+        assert_equal(node.getrawmempool(), [])
+        self.restart_node(0, extra_args=refusing_args + ['-persistmempool=0', '-allowcreatepubkeyoutputs=1'])
+        node.importmempool(import_path)
+        assert_equal(node.getrawmempool(), [import_tx.hash])
 
 if __name__ == '__main__':
     MempoolAcceptanceTest().main()

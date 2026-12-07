@@ -53,6 +53,7 @@ class BIP66Test(BitcoinTestFramework):
         self.extra_args = [[
             f'-testactivationheight=dersig@{DERSIG_HEIGHT}',
             '-par=1',  # Use only one script thread to get the exact log msg for testing
+            '-allowcreatepubkeyoutputs=1',  # spends are built on P2PK outputs created through sendrawtransaction
             '-dip3params=9000:9000',
             '-testactivationheight=v20@9000', # due to changes in CbTx
             '-testactivationheight=mn_rr@9000', # due to changes in CbTx

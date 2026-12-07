@@ -12,8 +12,9 @@ Checks LLMQs based ChainLocks
 
 from io import BytesIO
 
-from test_framework.messages import CBlock, CCbTx
+from test_framework.messages import CBlock, CCbTx, msg_tx, tx_from_hex
 from test_framework.p2p import P2PInterface
+from test_framework.script_util import key_to_p2pk_script, keys_to_multisig_script
 from test_framework.test_framework import DashTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, force_finish_mnsync
 
@@ -93,6 +94,8 @@ class LLMQChainLocksTest(DashTestFramework):
 
         self.log.info("Assert that a block below the tip is chainlocked")
         assert self.nodes[0].getblock(self.nodes[0].getblockhash(1))['chainlock']
+
+        self.test_pubkey_outputs_from_a_peer()
 
         self.log.info(f"Test submitchainlock for too high block")
         assert_raises_rpc_error(-1, f"No quorum found. Current tip height: {self.nodes[1].getblockcount()}", self.nodes[1].submitchainlock, '0000000000000000000000000000000000000000000000000000000000000000', 'a5c69505b5744524c9ed6551d8a57dc520728ea013496f46baa8a73df96bfd3c86e474396d747a4af11aaef10b17dbe80498b6a2fe81938fe917a3fedf651361bfe5367c800d23d3125820e6ee5b42189f0043be94ce27e73ea13620c9ef6064', self.nodes[1].getblockcount() + 300)
@@ -305,6 +308,28 @@ class LLMQChainLocksTest(DashTestFramework):
 
         self.log.info("Test bestCLHeightDiff restrictions")
         self.test_bestCLHeightDiff()
+
+    def test_pubkey_outputs_from_a_peer(self):
+        self.log.info("P2PK and bare multisig transactions from a peer are relayed, templated, locked and ChainLocked by nodes that refuse to submit them")
+        node = self.nodes[0]
+        for kind in ("p2pk", "bare-multisig"):
+            pubkey = bytes.fromhex(node.getaddressinfo(node.getnewaddress())['pubkey'])
+            funded = node.fundrawtransaction(node.createrawtransaction([], {node.getnewaddress(): 1}), {"changePosition": 1, "feeRate": 0.001})
+            tx = tx_from_hex(funded['hex'])
+            # The new output script is larger than the P2PKH one the fee was computed for
+            tx.vout[0].scriptPubKey = key_to_p2pk_script(pubkey) if kind == "p2pk" else keys_to_multisig_script([pubkey], k=1)
+            raw = node.signrawtransactionwithwallet(tx.serialize().hex())['hex']
+            txid = tx_from_hex(raw).rehash()
+            for n in self.nodes:
+                assert_raises_rpc_error(-26, f"{kind}: transaction {txid} creates", n.sendrawtransaction, raw)
+
+            self.nodes[1].add_p2p_connection(P2PInterface()).send_and_ping(msg_tx(tx_from_hex(raw)))
+            self.wait_for_instantlock(txid)
+            assert txid in [t['hash'] for t in self.nodes[2].getblocktemplate()['transactions']]
+            block = self.generate(self.nodes[2], 1)[0]
+            assert txid in node.getblock(block)['tx']
+            self.wait_for_chainlocked_block_all_nodes(block)
+            self.nodes[1].disconnect_p2ps()
 
     def create_chained_txs(self, node, amount):
         txid = node.sendtoaddress(node.getnewaddress(), amount)

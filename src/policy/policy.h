@@ -13,6 +13,7 @@
 #include <script/solver.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 class CCoinsViewCache;
@@ -37,6 +38,8 @@ static constexpr unsigned int DEFAULT_INCREMENTAL_RELAY_FEE{1000};
 static constexpr unsigned int DEFAULT_BYTES_PER_SIGOP{20};
 /** Default for -permitbaremultisig */
 static constexpr bool DEFAULT_PERMIT_BAREMULTISIG{true};
+/** Default for -allowcreatepubkeyoutputs */
+static constexpr bool DEFAULT_ALLOW_CREATE_PUBKEY_OUTPUTS{false};
 /** The maximum size of a standard ScriptSig */
 static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
 /** Min feerate for defining dust.
@@ -118,6 +121,11 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFee);
 bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFee);
 
 bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType);
+
+/** "p2pk" or "bare-multisig" if the script is an output that shows its public keys before it is spent */
+std::optional<std::string> GetPubKeyOutputType(const CScript& script);
+/** The type of the first output of tx that shows its public keys before it is spent, if any */
+std::optional<std::string> GetPubKeyOutputType(const CTransaction& tx);
 
 
 // Changing the default transaction version requires a two step process: first

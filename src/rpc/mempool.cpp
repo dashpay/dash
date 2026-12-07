@@ -14,6 +14,8 @@
 #include <instantsend/instantsend.h>
 #include <kernel/mempool_entry.h>
 #include <node/mempool_persist_args.h>
+#include <node/transaction.h>
+#include <policy/policy.h>
 #include <policy/settings.h>
 #include <primitives/transaction.h>
 #include <rpc/server.h>
@@ -28,9 +30,13 @@
 #include <util/time.h>
 #include <validation.h>
 
+#include <optional>
+#include <string>
 #include <utility>
 
 using node::DumpMempool;
+using node::GetSubmitRefusal;
+using node::SubmitRefusalMessage;
 
 using node::DEFAULT_MAX_RAW_TX_FEE_RATE;
 using node::MempoolPath;
@@ -89,6 +95,10 @@ RPCHelpMan sendrawtransaction()
             }
 
             CTransactionRef tx(MakeTransactionRef(std::move(mtx)));
+            NodeContext& node = EnsureAnyNodeContext(request.context);
+            if (const auto refusal{GetSubmitRefusal(node, *tx)}) {
+                throw JSONRPCError(RPC_TRANSACTION_REJECTED, SubmitRefusalMessage(*tx, *refusal));
+            }
 
             const CFeeRate max_raw_tx_fee_rate{ParseFeeRate(self.Arg<UniValue>(1))};
 
@@ -99,7 +109,6 @@ RPCHelpMan sendrawtransaction()
             if (!request.params[3].isNull()) bypass_limits = request.params[3].get_bool();
             bilingual_str err_string;
             AssertLockNotHeld(cs_main);
-            NodeContext& node = EnsureAnyNodeContext(request.context);
             const TransactionError err = BroadcastTransaction(node, tx, err_string, max_raw_tx_fee, /*relay=*/true, /*wait_callback=*/true, bypass_limits);
             if (TransactionError::OK != err) {
                 throw JSONRPCTransactionError(err, err_string.original);
@@ -207,6 +216,15 @@ static RPCHelpMan testmempoolaccept()
                 if (package_result.m_state.GetResult() == PackageValidationResult::PCKG_POLICY ||
                     package_result.m_state.GetResult() == PackageValidationResult::PCKG_MEMPOOL_ERROR) {
                     result_inner.pushKV("package-error", package_result.m_state.GetRejectReason());
+                }
+                // sendrawtransaction refuses these before any other check
+                const auto refusal{exit_early ? std::nullopt : GetSubmitRefusal(node, *tx)};
+                if (refusal) {
+                    result_inner.pushKV("allowed", false);
+                    result_inner.pushKV("reject-reason", *refusal);
+                    rpc_result.push_back(result_inner);
+                    exit_early = true;
+                    continue;
                 }
                 auto it = package_result.m_tx_results.find(tx->GetHash());
                 if (exit_early || it == package_result.m_tx_results.end()) {
@@ -732,6 +750,7 @@ static RPCHelpMan importmempool()
     return RPCHelpMan{
         "importmempool",
         "Import a mempool.dat file and attempt to add its contents to the mempool.\n"
+        "Transactions that create P2PK or bare multisig outputs are not imported unless -allowcreatepubkeyoutputs=1.\n"
         "Warning: Importing untrusted files is dangerous, especially if metadata from the file is taken over.",
         {
             {"filepath", RPCArg::Type::STR, RPCArg::Optional::NO, "The mempool file"},
@@ -776,6 +795,7 @@ static RPCHelpMan importmempool()
                 .use_current_time = use_current_time.isNull() ? true : use_current_time.get_bool(),
                 .apply_fee_delta_priority = apply_fee_delta.isNull() ? false : apply_fee_delta.get_bool(),
                 .apply_unbroadcast_set = apply_unbroadcast.isNull() ? false : apply_unbroadcast.get_bool(),
+                .refuse = [&node](const CTransaction& tx) { return GetSubmitRefusal(node, tx).has_value(); },
             };
 
             if (!node::LoadMempool(mempool, load_path, chainstate, std::move(opts))) {
@@ -888,6 +908,11 @@ static RPCHelpMan submitpackage()
             }
 
             NodeContext& node = EnsureAnyNodeContext(request.context);
+            for (const auto& tx : txns) {
+                if (const auto refusal{GetSubmitRefusal(node, *tx)}) {
+                    throw JSONRPCError(RPC_TRANSACTION_REJECTED, SubmitRefusalMessage(*tx, *refusal));
+                }
+            }
             CTxMemPool& mempool = EnsureMemPool(node);
             Chainstate& chainstate = EnsureChainman(node).ActiveChainstate();
             const auto package_result = WITH_LOCK(::cs_main, return ProcessNewPackage(chainstate, mempool, txns, /*test_accept=*/ false));

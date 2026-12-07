@@ -8,6 +8,7 @@ import struct
 from io import BytesIO
 
 from test_framework.messages import (
+    COIN,
     CMnEhf,
     CTransaction,
     hash256,
@@ -19,6 +20,7 @@ from test_framework.test_framework import (
 )
 from test_framework.util import (
     assert_equal,
+    assert_raises_rpc_error,
     get_bip9_details,
 )
 from test_framework.wallet_util import generate_keypair
@@ -28,10 +30,13 @@ class MnehfTest(DashTestFramework):
         self.add_wallet_options(parser)
 
     def set_test_params(self):
-        # testdummy starts as NEVER_ACTIVE, run_test opens its signalling window later
-        extra_args = [["-vbparams=testdummy:-2:999999999999:0:4:4:4:5:1", "-persistmempool=0"]] * 2
+        # testdummy and pqai start as NEVER_ACTIVE, run_test opens their signalling windows later
+        extra_args = [["-vbparams=testdummy:-2:999999999999:0:4:4:4:5:1", "-persistmempool=0",
+                       "-vbparams=pqai:-2:999999999999:0:4:4:4:5:1"]] * 2
         # One masternode is enough: the EHF signal only needs a recovered signature of any quorum
         self.set_dash_test_params(2, 1, extra_args=extra_args)
+        # (it schedules pqai itself)
+        self.allow_pqai = True
         self.set_dash_llmq_test_params(1, 1)
 
     def skip_test_if_missing_module(self):
@@ -245,6 +250,105 @@ class MnehfTest(DashTestFramework):
         self.check_fork('locked_in')
         self.generate(self.nodes[1], 4, sync_fun=self.sync_blocks)
         self.check_fork('active')
+
+        self.test_pqai_recent_quorum()
+
+    def test_pqai_recent_quorum(self):
+        node = self.nodes[0]
+        _, pubkey = generate_keypair()
+        early = self.create_mnehf(25, pubkey)
+        late = self.create_mnehf(26, pubkey)
+        # keepOldConnections of llmq_test is 3: the quorum that signed both is no longer among the newest
+        for _ in range(3):
+            self.mine_quorum_single_member()
+
+        self.log.info("Open pqai's signalling window; its own EHF signal is signed and mined before the rule applies")
+        for args in self.extra_args:
+            args[:] = [a for a in args if not a.startswith("-vbparams=pqai:")] + ["-vbparams=pqai:0:999999999999:0:4:4:4:5:1"]
+        self.restart_all_nodes()
+        mn_node = self.mninfo[0].get_node(self)
+        # The masternode signs on start-up or on a new tip; empty blocks give it new tips without mining the signal
+        for _ in range(10):
+            try:
+                self.wait_until(lambda: len(self.ehf_signals_in_mempool(mn_node, 16)) == 1, timeout=5)
+                break
+            except AssertionError:
+                self.generateblock(node, "raw(51)", [])
+        pqai_signal = self.ehf_signals_in_mempool(mn_node, 16)[0]
+        if pqai_signal not in node.getrawmempool():
+            node.sendrawtransaction(hexstring=mn_node.getrawtransaction(pqai_signal), maxfeerate=0)
+        early_txid = self.send_tx(early)
+        late_txid = self.send_tx(late)
+        self.generateblock(node, "raw(51)", [pqai_signal])
+
+        def pqai():
+            return get_bip9_details(node, 'pqai')
+
+        self.log.info("Before activation a signal of a quorum that is no longer recent is mined")
+        early_block = self.generateblock(node, "raw(51)", [early_txid])['hash']
+        assert early_txid in node.getblock(early_block)['tx']
+        # pqai's window is 4 blocks: defined, started, locked_in, active
+        for _ in range(16):
+            if pqai()['status_next'] == 'active':
+                break
+            assert late_txid in node.getrawmempool()
+            self.generateblock(node, "raw(51)", [])
+        assert_equal(pqai()['status_next'], 'active')
+
+        self.log.info("The block after which the rule is in force removes such a signal from the mempool")
+        assert late_txid not in node.getrawmempool()
+
+        self.log.info("From activation the same kind of signal is refused, in the mempool and in a block")
+        assert_raises_rpc_error(-26, "bad-mnhf-inactive-quorum", self.send_tx, late)
+        assert_raises_rpc_error(-25, "bad-mnhf-inactive-quorum", self.generateblock, node, "raw(51)", [late.serialize().hex()])
+
+        self.log.info("A signal of a recent quorum is still mined")
+        # Not bit 26: members do not sign a second message for a request id they already signed
+        fresh_txid = self.send_tx(self.create_mnehf(24, pubkey))
+        self.log.info("It stays in the mempool across the blocks that mine the next quorum")
+        # Kept out of block templates meanwhile
+        node.prioritisetransaction(fresh_txid, -2 * COIN)
+        self.mine_quorum_single_member()
+        assert fresh_txid in node.getrawmempool()
+        node.prioritisetransaction(fresh_txid, 2 * COIN)
+        fresh_block = self.generate(node, 1)[0]
+        assert fresh_txid in node.getblock(fresh_block)['tx']
+
+        self.log.info("Blocks mined before activation stay valid")
+        self.restart_node(0, extra_args=self.extra_args[0] + ["-reindex"])
+        self.connect_nodes(0, 1)
+        self.wait_until(lambda: node.getbestblockhash() == fresh_block)
+        assert early_txid in node.getblock(early_block)['tx']
+
+        self.test_resign_stale_signal()
+
+    def test_resign_stale_signal(self):
+        node = self.nodes[0]
+        mn_node = self.mninfo[0].get_node(self)
+        self.log.info("Members sign again a request whose stored signature is from a quorum that is no longer recent")
+        # Old enough for the recovered signatures of the earlier signals of bit 28 to be cleaned up
+        self.bump_mocktime(int(60 * 60 * 24 * 14), update_schedulers=False)
+        self.generate(node, 1)
+        start_time = self.mocktime + 600
+        self.restart_all_nodes(params=[start_time, start_time + 1000000])
+        _, pubkey = generate_keypair()
+        stored = CMnEhf()
+        stored.deserialize(BytesIO(self.create_mnehf(28, pubkey).vExtraPayload))
+        for _ in range(3):
+            self.mine_quorum_single_member()
+        assert_equal(self.ehf_signals_in_mempool(mn_node, 28), [])
+
+        self.bump_mocktime(600, update_schedulers=False)
+        with mn_node.assert_debug_log(["is no longer valid, signing again"]):
+            while node.getblockheader(node.getbestblockhash())['mediantime'] < start_time:
+                self.generate(node, 1)
+            self.wait_until(lambda: len(self.ehf_signals_in_mempool(mn_node, 28)) == 1)
+        txid = self.ehf_signals_in_mempool(mn_node, 28)[0]
+        signal = mn_node.getrawtransaction(txid, True)['mnhfTx']['signal']
+        assert signal['quorumHash'] != format(stored.quorumHash, '064x')
+        self.sync_mempools()
+        block = self.generate(node, 1)[0]
+        assert txid in node.getblock(block)['tx']
 
 if __name__ == '__main__':
     MnehfTest().main()
