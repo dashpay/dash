@@ -2,7 +2,7 @@
   "suite": "bls24-509",
   "format": 1,
   "generator": "reference/reference.py --vectors",
-  "generator_sha256": "106fe44257d2fb181420f5a960a0162ca25a91e9c3039fdfd2b58cf7ddc3e409",
+  "generator_sha256": "0a300b720eb1963608084afa709f3f29c82c9a501e67fb4be7aeb762b589e87d",
   "reasons": [
     "wrong_size",
     "not_compressed",
@@ -52,7 +52,7 @@
   },
   "other_files": {
     "bls24_vectors.json": {
-      "sha256": "18322cea18603f1281198c17e590e2398f7f8d575fcefb31b03048002bbd4ecf"
+      "sha256": "6646dac2dd2da2d45f7fa7ba28f1e498ad13df9ccceab33de5fc60587c070c56"
     }
   }
 }

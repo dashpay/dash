@@ -160,7 +160,7 @@ vendors the directory and checks the hashes.
 **The suite is frozen** (format 1, 270 cases). The SHA-256 of `MANIFEST.json` is
 
 ```
-4c06839c1b42e7cd38cc648b123ecf4946ac84214c97737a27ac07a23e03cdc6
+e7d54e5120961304b49433c96fee2a8aaf98f4a96ea23943686ced80f804dd01
 ```
 
 No byte of any file under `vectors/` changes except by a dated amendment listed
@@ -173,6 +173,7 @@ it is changed on purpose.
 |---|---|---|
 | 2026-12-06 | `50e649de0074570beb10adaf43130c5689c65aab1d835359999851aab4fefebd` | Frozen. Reproduced from the inputs by the reference script, by this library, and by an implementation in Rust that shares no code with either |
 | 2026-12-06 | `4c06839c1b42e7cd38cc648b123ecf4946ac84214c97737a27ac07a23e03cdc6` | Amendment: the InstantSend lock of `bls24_vectors.json` is version 3 (the epoch, four bytes little-endian, after the cycle hash, then the signature), given in epochs 0, 1 and `0x80000005`; in every epoch but 0 its request ids end in the epoch. The seven files of the suite are unchanged |
+| 2026-12-06 | `e7d54e5120961304b49433c96fee2a8aaf98f4a96ea23943686ced80f804dd01` | Amendment: lock epochs are removed. The InstantSend lock of `bls24_vectors.json` is version 3 with the fields of version 1 (inputs, transaction id, cycle hash) and a 64-byte signature, one lock under `instantsend_locks`, with the request ids of version 1. The seven files of the suite are unchanged |
 
 - **Who writes them.** `reference/reference.py --vectors vectors`, a program in
   plain integers that shares no code with RELIC or with `src/`.

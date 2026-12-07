@@ -1204,38 +1204,19 @@ def further_vectors():
     return out
 
 
-def input_lock_request_id(outpoint, epoch):
-    """The request id of one input of an InstantSend lock in an epoch: SHA256d(ser("inlock") || outpoint), with the
-    epoch as four bytes little-endian appended in every epoch but 0."""
-    return sha256d(ser_string(b"inlock") + outpoint + (epoch.to_bytes(4, "little") if epoch else b""))
+def input_lock_request_id(outpoint):
+    """The request id of one input of an InstantSend lock: SHA256d(ser("inlock") || outpoint)."""
+    return sha256d(ser_string(b"inlock") + outpoint)
 
 
-def lock_request_id(outpoints, epoch):
-    """The request id of an InstantSend lock in an epoch: SHA256d(ser("islock") || ser(inputs)), with the epoch
-    appended as for an input."""
-    return sha256d(ser_string(b"islock") + compact_size(len(outpoints)) + b"".join(outpoints) +
-                   (epoch.to_bytes(4, "little") if epoch else b""))
-
-
-# The request ids of the InstantSend lock epochs mechanism's own vectors: the input with transaction hash 0x00..01
-# (the byte 01 first as serialised) and index 3, in RPC order (byte-reversed): input id, then the id of a lock of it
-_EPOCH_ID_VECTORS = {
-    0: ("b9c1baac5a326be96416bfa2221345d4207e501efad9fb4a4527ae82af9a4724",
-        "15b1a05f1a90e68d3c16960b739e2709e9926d994622de290705a14ff07fb2ee"),
-    1: ("730812752de9bf9db6b3907735370ec376b96c2ee2c08835f765e85ff1d6436a",
-        "cbc3400f7180d5d7b1af92026f14eec2e98d386d07c3435c1551892e3111ae46"),
-    0x80000005: ("09302e6ed2c23f85ee7890068e4267617f29773b4426774a1445a217a82ca57c",
-                 "389098131b1826b7d8864da258425e2c02bf311e23cf717777b7dcc84a7a6b51"),
-}
-_EPOCH_OUTPOINT = bytes([1]) + bytes(31) + (3).to_bytes(4, "little")
-for _epoch, (_input_id, _lock_id) in _EPOCH_ID_VECTORS.items():
-    assert input_lock_request_id(_EPOCH_OUTPOINT, _epoch)[::-1].hex() == _input_id
-    assert lock_request_id([_EPOCH_OUTPOINT], _epoch)[::-1].hex() == _lock_id
+def lock_request_id(outpoints):
+    """The request id of an InstantSend lock: SHA256d(ser("islock") || ser(inputs))."""
+    return sha256d(ser_string(b"islock") + compact_size(len(outpoints)) + b"".join(outpoints))
 
 
 def message_vectors():
     """What a quorum on BLS24-509 signs and how the signed objects are serialised: the ChainLock, the InstantSend locks
-    of version 3 in three epochs, the final commitment of versions 5 and 6, the coinbase payload of version 5, the asset unlock of
+    of version 3, the final commitment of versions 5 and 6, the coinbase payload of version 5, the asset unlock of
     version 3, the EHF signal of version 2 and the recovered signature. The quorum's key is the fourth test key;
     the quorum types are testnet's (117 ChainLocks and EHF, 118 InstantSend, 119 Platform)."""
     def g1(point):
@@ -1259,26 +1240,21 @@ def message_vectors():
                         "sign_hash": signed.hex(), "signature": chainlock_signature.hex(), "clsigbls24": message.hex(),
                         "inventory_hash": sha256d(message).hex()}
 
-    # InstantSend locks, version 3: the epoch after the cycle hash, then the signature. In epoch 0 the request ids are
-    # those of version 1; in any other epoch both end in the epoch, four bytes little-endian. Epochs 0, 1 and one
-    # per-event epoch (high bit set).
+    # InstantSend lock, version 3: the fields of version 1 with a signature on BLS24-509
     inputs = [(test_hash(b"input 0"), 0), (test_hash(b"input 1"), 1)]
     txid, cycle_hash = test_hash(b"txid"), test_hash(b"cycle hash")
     outpoints = [input_txid + index.to_bytes(4, "little") for input_txid, index in inputs]
-    out["instantsend_locks"] = []
-    for epoch in (0, 1, 0x80000005):
-        request_id = lock_request_id(outpoints, epoch)
-        signed = sign_hash(118, quorum_hash, request_id, txid)
-        lock_signature = encode(sign(quorum_secret, signed), 64)
-        message = (b"\x03" + compact_size(len(outpoints)) + b"".join(outpoints) + txid + cycle_hash +
-                   epoch.to_bytes(4, "little") + lock_signature)
-        out["instantsend_locks"].append({
-            "llmq_type": 118, "version": 3, "epoch": epoch,
-            "inputs": [{"txid": input_txid.hex(), "index": index} for input_txid, index in inputs],
-            "txid": txid.hex(), "cycle_hash": cycle_hash.hex(), "request_id": request_id.hex(),
-            "input_request_ids": [input_lock_request_id(outpoint, epoch).hex() for outpoint in outpoints],
-            "sign_hash": signed.hex(), "signature": lock_signature.hex(), "isdlock": message.hex(),
-            "inventory_hash": sha256d(message).hex()})
+    request_id = lock_request_id(outpoints)
+    signed = sign_hash(118, quorum_hash, request_id, txid)
+    lock_signature = encode(sign(quorum_secret, signed), 64)
+    message = b"\x03" + compact_size(len(outpoints)) + b"".join(outpoints) + txid + cycle_hash + lock_signature
+    out["instantsend_locks"] = [{
+        "llmq_type": 118, "version": 3,
+        "inputs": [{"txid": input_txid.hex(), "index": index} for input_txid, index in inputs],
+        "txid": txid.hex(), "cycle_hash": cycle_hash.hex(), "request_id": request_id.hex(),
+        "input_request_ids": [input_lock_request_id(outpoint).hex() for outpoint in outpoints],
+        "sign_hash": signed.hex(), "signature": lock_signature.hex(), "isdlock": message.hex(),
+        "inventory_hash": sha256d(message).hex()}]
 
     # Final commitments: version 5 of a type that does not rotate, version 6 of one that does. The members' operator
     # keys are the four test keys in their order; the members' signature is the sum of the signers' signatures.
@@ -1498,13 +1474,11 @@ def message_markdown(messages):
                    f"request id = {chainlock['request_id']}", f"sign hash = {chainlock['sign_hash']}", f"signature = {chainlock['signature']}",
                    f"clsigbls24 = {chainlock['clsigbls24']}", f"inventory hash = {chainlock['inventory_hash']}")]
     out += ["", "**InstantSend lock, version 3.** An input is the 32 bytes of a transaction id and the index of the output as four",
-            "bytes little-endian. In epoch 0 the request id of the lock is `SHA256d(6, \"islock\", count, inputs)` and that of",
-            "one input `SHA256d(6, \"inlock\", input)`; in any other epoch both have the epoch, four bytes little-endian,",
-            "appended. The message hash is the transaction id. The `isdlock` message is the version 3, the count, the inputs, the",
-            "transaction id, the cycle hash, the epoch as four bytes little-endian (any value, 0 included) and the 64 bytes of",
-            "the signature. The same lock in epochs 0, 1 and 0x80000005:"]
+            "bytes little-endian. The request id of the lock is `SHA256d(6, \"islock\", count, inputs)`, that of one input",
+            "`SHA256d(6, \"inlock\", input)`; the message hash is the transaction id. The `isdlock` message is the version 3, the",
+            "count, the inputs, the transaction id, the cycle hash and the 64 bytes of the signature."]
     for lock in messages["instantsend_locks"]:
-        lines = [f"type = {lock['llmq_type']}", f"epoch = {lock['epoch']:#x}"]
+        lines = [f"type = {lock['llmq_type']}"]
         for index, lock_input in enumerate(lock["inputs"]):
             lines += [f"input {index} = {lock_input['txid']} : {lock_input['index']}", f"input {index} request id = {lock['input_request_ids'][index]}"]
         lines += [f"txid = {lock['txid']}", f"cycle hash = {lock['cycle_hash']}", f"request id = {lock['request_id']}",
