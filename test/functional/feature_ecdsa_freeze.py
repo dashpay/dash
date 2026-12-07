@@ -325,7 +325,8 @@ class EcdsaFreezeTest(AssetLocksMixin, DashTestFramework):
         mn = self.collateral_mn
         withdrawal, elsewhere = node.pqgetnewaddress(), node.getnewaddress()
         # (the fee comes from a coin of no more than 100 DASH, which the freeze does not apply to)
-        fee_coin = next(u for u in node.listunspent() if 1 < u["amount"] <= 100 and u["spendable"])
+        # (and not the masternode's own, which pays for its provider transactions)
+        fee_coin = next(u for u in node.listunspent() if 1 < u["amount"] <= 100 and u["spendable"] and u["address"] != mn.fee_address)
         node.lockunspent(False, [{"txid": fee_coin["txid"], "vout": fee_coin["vout"]}])
 
         def pay(address):

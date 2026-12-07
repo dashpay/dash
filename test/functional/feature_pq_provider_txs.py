@@ -138,6 +138,8 @@ class PQProviderTxsTest(BitcoinTestFramework):
         node.reconsiderblock(gate_block)
         assert_equal(node.getbestblockhash(), tip)
         assert_equal(node.getpqinfo()["masternode_payouts"], True)
+        # (the wallet would send it again on its own, at a time of its choosing)
+        node.abandontransaction(waiting)
         self.connect_nodes(0, 1)
         pq_collateral = node.pqgetnewaddress()
         pq_mn, pq_mn_bls = self.register(pq_collateral, pq_payout, self.funded_address(1001), port=20002)
