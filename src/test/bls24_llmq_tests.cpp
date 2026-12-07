@@ -335,7 +335,10 @@ BOOST_AUTO_TEST_CASE(pqai2_and_the_types_go_together)
     // A test may have it active from a height, with no signal
     CChainParams::RegTestOptions at_height;
     at_height.bls24.pqai2_activation_height = 37;
-    BOOST_CHECK_EQUAL(CChainParams::RegTest(at_height)->GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2].nFixedActivationHeight, 37);
+    const auto fixed_params{CChainParams::RegTest(at_height)};
+    const auto& fixed{fixed_params->GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2]};
+    BOOST_CHECK_EQUAL(fixed.nFixedActivationHeight, 37);
+    BOOST_CHECK(!fixed.useEHF);
 
     // A test may keep the deployment from starting, as the test framework does unless a test asks for it: the types
     // are there and take no role

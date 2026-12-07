@@ -208,6 +208,7 @@ void CChainParams::ApplyBls24Options(const Bls24Options& opts)
         auto& deployment{consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2]};
         deployment.nStartTime = 0;
         deployment.nFixedActivationHeight = *opts.pqai2_activation_height;
+        deployment.useEHF = false;
         LogPrintf("Setting pqai2 to activate at height %d\n", *opts.pqai2_activation_height);
     }
     if (opts.min_key_percent) {

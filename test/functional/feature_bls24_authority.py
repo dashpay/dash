@@ -425,11 +425,14 @@ class Bls24AuthorityTest(Bls24RolesTest):
 
     def test_lattice_operator_after_switch(self, node_wallet, node, evo_b, owner_seed, held, fees):
         self.log.info("From the switch the operator's lattice key alone authorises its service updates and revocations")
+        # Its node is not given the lattice key: its peers drop it at a random time, and again as the revocation
+        # removes its keys
+        others = [n for n in self.nodes if n.index != evo_b.nodeIdx]
         operator_seed = node_wallet.protx("pq_keygen", "operator", "")["seed"]
         node_wallet.protx("pq_register", evo_b.proTxHash,
                           {"operator": operator_seed, "operatorBls24": self.bls24_keys[evo_b.proTxHash]["seed"]},
                           "", owner_seed, fees[10])
-        self.mine(node)
+        self.mine(node, nodes=others)
         assert_equal(self.state(node, evo_b)["pq"]["operatorKeyId"], node_wallet.protx("pq_keygen", "operator", operator_seed)["keyId"])
         # Signed with the key of BLS12-381 alone, by a masternode that now has a lattice key
         self.refused(node, held["service_b"], "bad-protx-bls-sig-retired")
@@ -442,19 +445,10 @@ class Bls24AuthorityTest(Bls24RolesTest):
         # The field of the BLS signature is empty: its zero bytes
         assert bytes(SIG_SIZE_BLS12_381) in tx_from_hex(service).vExtraPayload
         node.sendrawtransaction(service)
-        self.mine(node)
+        self.mine(node, nodes=others)
         assert_equal(self.state(node, evo_b)["platformNodeID"], "%040x" % (evo_b.nodePort + 5))
         node_wallet.protx("revoke", evo_b.proTxHash, evo_b.keyOperator, 1, fees[13], True, operator_seed)
-        # The revocation clears its operator keys, the one on BLS24-509 with them: the controller drops it, or it
-        # lets go of the controller first
-        self.sync_mempools()
-        self.bump_mocktime(10 * 60 + 1)
-        self.generate(node, 1, sync_fun=self.no_op)
-        controller_addr = f"127.0.0.1:{p2p_port(0)}"
-        self.wait_until(lambda: not any(peer.get("verified_proregtx_hash") == evo_b.proTxHash for peer in self.nodes[0].getpeerinfo()))
-        self.wait_until(lambda: not any(peer["addr"] == controller_addr for peer in evo_b.get_node(self).getpeerinfo()))
-        self.connect_nodes(evo_b.nodeIdx, 0)
-        self.sync_blocks()
+        self.mine(node, nodes=others)
         assert_equal(self.state(node, evo_b)["revocationReason"], 1)
 
 

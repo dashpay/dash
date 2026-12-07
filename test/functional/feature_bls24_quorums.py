@@ -372,6 +372,8 @@ class Bls24QuorumsTest(DashTestFramework):
         info = node.getdeploymentinfo()["deployments"]["pqai2"]
         assert_equal(info["type"], "bip9")
         assert_equal(info["bip9"]["status"], "defined")
+        # Its height is fixed: masternodes sign no signal for it, which a late peer would keep in its mempool
+        assert not info["bip9"]["ehf"]
         assert not info["active"]
         assert "signing_height" not in info
 
@@ -695,8 +697,10 @@ class Bls24QuorumsTest(DashTestFramework):
 
         self.log.info("The deciding block: the quorums of BLS12-381 still sign")
         self.generate(node, 1, sync_fun=lambda: self.sync_blocks(connected))
-        self.switch_height = node.getdeploymentinfo()["deployments"]["pqai2"]["signing_height"]
+        info = node.getdeploymentinfo()["deployments"]["pqai2"]
+        self.switch_height = info["signing_height"]
         assert_equal(self.switch_height, decision_height + DKG_INTERVAL)
+        assert "ehf_height" not in info["bip9"]
         txid = self.pay_from_confirmed(node.getnewaddress(), 1)
         self.wait_for_instantlock(txid, nodes=connected)
         lock = node.getislocks([txid])[0]
