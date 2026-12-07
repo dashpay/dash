@@ -499,6 +499,7 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
     // let a batch with an invalid contribution pass with a probability of at most 2^-64.
     bool VerifyWeightedBatch(const BatchState& batchState) const
     {
+        static constexpr size_t WEIGHT_BYTES{8};
         FastRandomContext rng;
         std::vector<CBLSPublicKey> aggVvec;
         std::vector<CBLSPublicKey> pubKeys;
@@ -509,9 +510,9 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
                 (!aggVvec.empty() && vvec->size() != aggVvec.size())) {
                 return false;
             }
-            const CBLSSecretKey weight{MakeBatchVerificationWeight(rng, /*numBytes=*/8)};
+            const CBLSSecretKey weight{MakeBatchVerificationWeight(rng, WEIGHT_BYTES)};
             CBLSPublicKey pubKey{skShares[i].GetPublicKey()};
-            pubKey.MulInsecure(weight);
+            pubKey.MulInsecure(weight, WEIGHT_BYTES * 8);
             pubKeys.emplace_back(pubKey);
             const bool first{aggVvec.empty()};
             for (size_t j = 0; j < vvec->size(); j++) {
@@ -519,7 +520,7 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
                 if (!coefficient.IsValid()) {
                     return false;
                 }
-                coefficient.MulInsecure(weight);
+                coefficient.MulInsecure(weight, WEIGHT_BYTES * 8);
                 if (first) {
                     aggVvec.emplace_back(coefficient);
                 } else {
