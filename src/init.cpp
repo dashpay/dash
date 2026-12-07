@@ -2586,11 +2586,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     }, std::chrono::minutes{1});
     if (chainparams.GetConsensus().PqmnCanActivate()) {
         node.scheduler->scheduleEvery(
-            [&node, &chainman] {
-                if (node.mn_sync->IsBlockchainSynced()) {
-                    CDeterministicMNManager& dmnman{*chainman.ActiveEvo().dmnman};
-                    CMNAuth::DropBlsOnlyPeers(*node.connman, dmnman, dmnman.GetListAtChainTip(), chainman.OperatorKeyRulesAtTip());
-                }
+            [&connman = *node.connman, &mn_sync = *node.mn_sync, &chainman] {
+                if (!mn_sync.IsBlockchainSynced()) return;
+                // The active chainstate's, which a snapshot changes
+                CDeterministicMNManager& dmnman{*chainman.ActiveEvo().dmnman};
+                CMNAuth::DropBlsOnlyPeers(connman, dmnman, dmnman.GetListAtChainTip(), chainman.OperatorKeyRulesAtTip());
             },
             std::chrono::seconds{5});
     }
