@@ -31,6 +31,7 @@ class PqmnDeadlineRotationTest(NoClockJumpInFlight, DashTestFramework):
 
     def set_test_params(self):
         self.set_dash_test_params(7, 6, extra_args=[["-vbparams=testdummy:999999999999:999999999999"]] * 7)
+        self.allow_pqai = True
         self.set_dash_llmq_test_params(4, 4)
 
     def skip_test_if_missing_module(self):

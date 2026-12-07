@@ -30,6 +30,7 @@ class PqmnDeadlineTest(NoClockJumpInFlight, DashTestFramework):
     def set_test_params(self):
         self.set_dash_test_params(3, 2, [["-llmqtestinstantsenddip0024=llmq_test_instantsend"]] * 3, evo_count=4)
         self.mn_rr_height = 320
+        self.allow_pqai = True
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
