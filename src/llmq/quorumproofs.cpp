@@ -5,6 +5,7 @@
 #include <chain.h>
 #include <chainlock/clsig.h>
 #include <chainparams.h>
+#include <consensus/blocksize.h>
 #include <consensus/merkle.h>
 #include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
@@ -30,6 +31,9 @@
 namespace llmq {
 // Eight-byte, versioned wire identifier: DASH + Network Compact + format 02.
 static constexpr std::array<char, 8> PROOF_MAGIC{'D', 'A', 'S', 'H', 'N', 'C', '0', '2'};
+
+// 60 bytes is the smallest transaction valid in a block: one input and one output with empty scripts
+static_assert(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES / 60 <= MAX_PROOF_PATH_LEAVES);
 
 // Keys bind immutable verification inputs or an exact block history. Checkpoint
 // membership, heights, ancestry and roots are still checked on every request.
@@ -84,7 +88,7 @@ static std::vector<unsigned char> ReadBlob(DataStream& in, size_t limit)
 
 static void WritePath(DataStream& out, const ProofMerklePath& path)
 {
-    Require(path.siblings.size() <= 17, "proof path limit");
+    Require(path.siblings.size() <= MAX_PROOF_PATH_SIBLINGS, "proof path limit");
     out << path.index << path.count << static_cast<uint8_t>(path.siblings.size());
     for (const auto& hash : path.siblings) out << hash;
 }
@@ -94,7 +98,7 @@ static ProofMerklePath ReadPath(DataStream& in)
     ProofMerklePath path;
     uint8_t size;
     in >> path.index >> path.count >> size;
-    Require(size <= 17 && size_t{size} * 32 <= in.size(), "proof path length");
+    Require(size <= MAX_PROOF_PATH_SIBLINGS && size_t{size} * 32 <= in.size(), "proof path length");
     path.siblings.resize(size);
     for (auto& hash : path.siblings) in >> hash;
     return path;
@@ -257,7 +261,8 @@ static CoinbasePayload Coinbase(const ProofTransaction& proof, const ProofCertif
 
 bool ProofMerklePath::Verify(uint256 leaf, const uint256& root) const
 {
-    if (count == 0 || count > 100000 || index >= count || siblings.size() > 17) return false;
+    if (count == 0 || count > MAX_PROOF_PATH_LEAVES || index >= count) return false;
+    if (siblings.size() > MAX_PROOF_PATH_SIBLINGS) return false;
     uint32_t width = count;
     uint32_t position = index;
     for (const auto& sibling : siblings) {
@@ -273,7 +278,8 @@ bool ProofMerklePath::Verify(uint256 leaf, const uint256& root) const
 
 ProofMerklePath ProofMerklePath::Build(const std::vector<uint256>& leaves, uint32_t index)
 {
-    Require(index < leaves.size() && leaves.size() <= std::numeric_limits<uint32_t>::max(), "merkle index");
+    Require(leaves.size() <= MAX_PROOF_PATH_LEAVES, "merkle leaf count");
+    Require(index < leaves.size(), "merkle index");
     ProofMerklePath path{index, static_cast<uint32_t>(leaves.size()), {}};
     auto layer = leaves;
     while (layer.size() > 1) {
