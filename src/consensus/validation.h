@@ -165,6 +165,16 @@ static inline int64_t GetBlockWeight(const CBlock& block)
 {
     return ::GetSerializeSize(TX_NO_WITNESS(block)) * (WITNESS_SCALE_FACTOR - 1) + ::GetSerializeSize(TX_WITH_WITNESS(block));
 }
+/** The virtual size: the weight over WITNESS_SCALE_FACTOR, rounded up. Where transactions carry no
+ *  witness it is the serialized size. The adaptive block size limit bounds it. */
+static inline int64_t GetTransactionVirtualSize(const CTransaction& tx)
+{
+    return (GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+}
+static inline int64_t GetBlockVirtualSize(const CBlock& block)
+{
+    return (GetBlockWeight(block) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+}
 static inline int64_t GetTransactionInputWeight(const CTxIn& txin)
 {
     // scriptWitness size is added here because witnesses and txins are split up in segwit serialization.

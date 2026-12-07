@@ -391,9 +391,14 @@ bool HasAllWitnesses(const CBlock& block)
     return std::all_of(block.vtx.begin(), block.vtx.end(), [](const CTransactionRef& tx) { return GetWitnessForm(*tx) == WitnessForm::COMPLETE; });
 }
 
+static uint64_t BlockSizeLimitOnArrival(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool dip0001_active)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
 BlockCostLimits GetBlockCostLimits(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
-    return BlockCostLimitsForSize(MaxBlockSize(DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0001)));
+    AssertLockHeld(::cs_main);
+    const bool dip0001_active{DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0001)};
+    return BlockCostLimitsForSize(BlockSizeLimitOnArrival(pindexPrev, chainman, dip0001_active));
 }
 
 // Returns the script flags which should be checked for a given block
@@ -3180,6 +3185,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
 
     uint64_t max_block_sigops{MaxBlockSigOps(fDIP0001Active_context)};
+    // The block's own size limit where ContextualCheckBlock may have held it to the largest limit
+    // any block can have (its parent was not connected): the limit bounds the virtual size, and
+    // so the weight, and the witnesses' limit follows from it
+    std::optional<uint64_t> own_size_limit;
     if (special_tx_rules.adaptive_blocksize) {
         const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, special_tx_rules, fJustCheck, state)};
         if (!size_limit) {
@@ -3188,11 +3197,18 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             return false;
         }
         max_block_sigops = Consensus::BlockSigOpsLimit(*size_limit);
-    } else if (params.GetConsensus().AdaptiveBlockSizeCanActivate() &&
-               ::GetSerializeSize(block) > MaxBlockSize(fDIP0001Active_context)) {
-        // ContextualCheckBlock held the block to the largest limit any block can have
-        LogError("ConnectBlock(DASH): block %s is larger than the limit\n", pindex->GetBlockHash().ToString());
-        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
+        own_size_limit = *size_limit;
+    } else if (params.GetConsensus().AdaptiveBlockSizeCanActivate()) {
+        own_size_limit = MaxBlockSize(fDIP0001Active_context);
+        if (static_cast<uint64_t>(GetBlockVirtualSize(block)) > *own_size_limit) {
+            LogError("ConnectBlock(DASH): block %s is larger than the limit\n", pindex->GetBlockHash().ToString());
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
+        }
+    }
+    if (own_size_limit && GetWitnessRule(pindex->pprev, m_chainman) == WitnessRule::ACTIVE &&
+        GetBlockWitnessSize(block) > BlockCostLimitsForSize(*own_size_limit).max_witness_size) {
+        LogError("ConnectBlock(DASH): the witnesses of block %s are larger than the limit\n", pindex->GetBlockHash().ToString());
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-witness-length", "witness size limit failed");
     }
 
     // MUST process special txes before updating UTXO to ensure consistency between mempool and block processing

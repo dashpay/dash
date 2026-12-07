@@ -181,7 +181,7 @@ uint64_t CalcBlockSizeCounted(const CBlock& block)
 {
     uint64_t counted{0};
     for (size_t i{1}; i < block.vtx.size(); ++i) {
-        counted += block.vtx[i]->GetTotalSize();
+        counted += GetTransactionVirtualSize(*block.vtx[i]);
     }
     return counted;
 }
