@@ -133,6 +133,7 @@ class BlockchainTest(BitcoinTestFramework):
         keys = [
             'bestblockhash',
             'blocks',
+            'blocksizelimit',
             'chain',
             'chainwork',
             'difficulty',
@@ -155,6 +156,8 @@ class BlockchainTest(BitcoinTestFramework):
 
         # size_on_disk should be > 0
         assert_greater_than(res['size_on_disk'], 0)
+
+        assert_equal(res['blocksizelimit'], 2000000)
 
         # pruneheight should be greater or equal to 0
         assert_greater_than_or_equal(res['pruneheight'], 0)
