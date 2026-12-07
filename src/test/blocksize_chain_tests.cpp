@@ -11,6 +11,7 @@
 #include <deploymentstatus.h>
 #include <evo/cbtx.h>
 #include <evo/evochainstate.h>
+#include <evo/evodb.h>
 #include <evo/specialtx.h>
 #include <net.h>
 #include <node/blockstorage.h>
@@ -209,7 +210,10 @@ struct AdaptiveBlockSizeSetup : public TestChainSetup {
 
     void MineTo(int height)
     {
-        while (Height() < height) CreateAndProcessBlock({}, m_script);
+        while (Height() < height) {
+            const CBlock block{CreateAndProcessBlock({}, m_script)};
+            BOOST_REQUIRE(Tip()->GetBlockHash() == block.GetHash());
+        }
     }
 
     void Invalidate(const CBlockIndex* index)
@@ -626,6 +630,31 @@ BOOST_AUTO_TEST_CASE(parent_without_block_data)
     m_coins = fork_coins;
     BOOST_CHECK(Process(BlockOfSize(m_coins, BlockSizeLimit(state))));
     BOOST_CHECK_GT(LimitAfter(Tip()), BlockSizeLimit(state));
+}
+
+//! A commitment that the chainstate has to have and does not is an error of this node: the next
+//! block is neither connected nor marked invalid
+BOOST_AUTO_TEST_CASE(missing_commitment)
+{
+    MineTo(ACTIVATION_HEIGHT + 2);
+    const CBlockIndex* const tip{Tip()};
+    const CBlock block{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+    {
+        LOCK(::cs_main);
+        CEvoDB& evodb{*Chainman().ActiveEvo().evodb};
+        auto tx{evodb.BeginTransaction()};
+        evodb.Erase(std::make_pair(std::string{"bsz_c"}, tip->GetBlockHash()));
+        tx->Commit();
+    }
+
+    BOOST_CHECK_THROW(StateAfter(tip), EvoDbMissingStateError);
+    BOOST_CHECK(Validity(block).find("is missing") != std::string::npos);
+    BOOST_CHECK(!Process(block));
+    BOOST_CHECK(Tip() == tip);
+    LOCK(::cs_main);
+    const CBlockIndex* const index{Chainman().m_blockman.LookupBlockIndex(block.GetHash())};
+    BOOST_REQUIRE(index != nullptr);
+    BOOST_CHECK(!(index->nStatus & BLOCK_FAILED_MASK));
 }
 
 //! Whether pqai is active after a block follows from the masternode signals up to it, which a node

@@ -66,7 +66,7 @@ void CheckStateBounds(const AdaptiveBlockSizeParams& params, const BlockSizeStat
     BOOST_REQUIRE_GE(state.control, params.control_floor);
     BOOST_REQUIRE_LE(state.control, params.ceiling - params.buffer_floor);
     BOOST_REQUIRE_GE(state.buffer, params.buffer_floor);
-    BOOST_REQUIRE_LE(state.control + state.buffer, params.ceiling);
+    BOOST_REQUIRE_LE(state.buffer, params.ceiling - state.control);
     BOOST_REQUIRE_GE(BlockSizeLimit(state), params.FloorBytes());
     BOOST_REQUIRE_LE(BlockSizeLimit(state), params.CeilingBytes());
 }
@@ -142,6 +142,7 @@ BOOST_AUTO_TEST_CASE(mainnet_parameters)
     BOOST_CHECK_EQUAL(BlockSizeLimit(state), 2'017'058U);
     previous_limit = BlockSizeLimit(state);
     for (; BlockSizeLimit(state) < params.CeilingBytes(); ++blocks) {
+        BOOST_REQUIRE_LT(blocks, 207'912);
         state = NextBlockSizeState(params, state, BlockSizeLimit(state));
         BOOST_REQUIRE_GE(BlockSizeLimit(state), previous_limit);
         // No block raises the limit by more than a 66,000th: 0.88% in a day

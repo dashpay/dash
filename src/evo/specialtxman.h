@@ -212,7 +212,7 @@ public:
     Consensus::BlockSizeState GetBlockSizeState(const CBlockIndex* pindexPrev, bool parent_commits) const;
     /** Check a block the adaptive rules are in force for against them: the state and the counted
      *  size its coinbase commits to, and its size. Returns the block's size limit, or nullopt
-     *  with `state` invalid. */
+     *  with `state` invalid, or in error if this chainstate lacks the parent's commitment. */
     std::optional<uint64_t> CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
                                            bool parent_commits, BlockValidationState& state) const;
     //! Where the chain stands with the switch to the quorums on BLS24-509, as the block after

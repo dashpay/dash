@@ -141,7 +141,14 @@ Consensus::BlockSizeState CSpecialTxProcessor::GetBlockSizeState(const CBlockInd
 std::optional<uint64_t> CSpecialTxProcessor::CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
                                                             bool parent_commits, BlockValidationState& state) const
 {
-    const Consensus::BlockSizeState expected{GetBlockSizeState(pindex->pprev, parent_commits)};
+    Consensus::BlockSizeState expected;
+    try {
+        expected = GetBlockSizeState(pindex->pprev, parent_commits);
+    } catch (const EvoDbInconsistencyError& e) {
+        // Not a property of the block: fail without marking it invalid
+        state.Error(e.what());
+        return std::nullopt;
+    }
 
     const auto cbtx{block.vtx.empty() ? std::nullopt : DecodeCbTxPayload(*block.vtx[0])};
     if (!cbtx) {
