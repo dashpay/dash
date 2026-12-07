@@ -19,8 +19,9 @@ struct AdaptiveBlockSizeParams {
     static constexpr uint64_t ZETA_DENOMINATOR{128};
     //! A block may hold limit / SIGOPS_DIVISOR signature operations, as MaxBlockSigOps() has it
     static constexpr uint64_t SIGOPS_DIVISOR{50};
-    //! Largest ceiling a chain may configure, in bytes: one block must fit one serialized object
-    static constexpr uint64_t MAX_CEILING_BYTES{32'000'000};
+    //! Largest ceiling a chain may configure, in bytes: a block at it, with the most witness data a
+    //! block may carry (4 MB) and the framing of its message, must fit one serialized object
+    static constexpr uint64_t MAX_CEILING_BYTES{16'000'000};
     //! What a full block does not count: the miner stops this far short of the limit
     static constexpr uint64_t FULL_BLOCK_MARGIN{2'000};
 
