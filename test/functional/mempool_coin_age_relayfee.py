@@ -56,9 +56,10 @@ class CoinAgeRelayFeeTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 2
         # node1 is a miner that leaves discounted transactions out of its blocks
+        # (the CoinJoin collateral case funds itself through a P2PK output)
         self.extra_args = [
-            ["-minrelaytxfee=0.001"],
-            ["-minrelaytxfee=0.001", "-blockmintxfee=0.001"],
+            ["-minrelaytxfee=0.001", "-allowcreatepubkeyoutputs=1"],
+            ["-minrelaytxfee=0.001", "-blockmintxfee=0.001", "-allowcreatepubkeyoutputs=1"],
         ]
 
     def coin(self, tx, vout):
