@@ -23,15 +23,19 @@
 #include <deploymentstatus.h>
 #include <governance/superblock.h>
 #include <interfaces/mining.h>
+#include <addresstype.h>
 #include <key_io.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/context.h>
+#include <evo/cbtx.h>
 #include <evo/evodb.h>
+#include <evo/specialtx.h>
 #include <masternode/sync.h>
 #include <net.h>
 #include <node/context.h>
 #include <node/miner.h>
 #include <pow.h>
+#include <pqsig/rules.h>
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
 #include <rpc/server.h>
@@ -291,6 +295,10 @@ static RPCHelpMan generatetoaddress()
     if (!IsValidDestination(destination)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Invalid address");
     }
+    // Before activation such an output can be spent by anyone
+    if (std::holds_alternative<PQMerkleRoot>(destination) && !pqsig::AreOutputsActiveAtTip()) {
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Post-quantum outputs are not active on this chain");
+    }
 
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     Mining& miner = EnsureMining(node);
@@ -339,6 +347,9 @@ static RPCHelpMan generateblock()
         const auto destination = DecodeDestination(address_or_descriptor);
         if (!IsValidDestination(destination)) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Invalid address or descriptor");
+        }
+        if (std::holds_alternative<PQMerkleRoot>(destination) && !pqsig::AreOutputsActiveAtTip()) {
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Post-quantum outputs are not active on this chain");
         }
 
         coinbase_script = GetScriptForDestination(destination);
@@ -390,6 +401,12 @@ static RPCHelpMan generateblock()
 
     // Add transactions
     block.vtx.insert(block.vtx.end(), txs.begin(), txs.end());
+    if (auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)}; cbtx && cbtx->HasBlockSizeState()) {
+        cbtx->blockSizeCounted = CalcBlockSizeCounted(block);
+        CMutableTransaction coinbase{*block.vtx[0]};
+        SetTxPayload(coinbase, *cbtx);
+        block.vtx[0] = MakeTransactionRef(std::move(coinbase));
+    }
 
     {
         BlockValidationState state;
@@ -409,7 +426,7 @@ static RPCHelpMan generateblock()
     obj.pushKV("hash", block_out->GetHash().GetHex());
     if (!process_new_block) {
         DataStream block_ser;
-        block_ser << TX_NO_WITNESS(*block_out);
+        block_ser << TX_WITH_WITNESS(*block_out);
         obj.pushKV("hex", HexStr(block_ser));
     }
     return obj;
@@ -661,6 +678,7 @@ static RPCHelpMan getblocktemplate()
                         }},
                         {RPCResult::Type::NUM, "fee", "difference in value between transaction inputs and outputs (in duffs); for coinbase transactions, this is a negative Number of the total collected block fees (ie, not including the block subsidy); if key is not present, fee is unknown and clients MUST NOT assume there isn't one"},
                         {RPCResult::Type::NUM, "sigops", "total number of SigOps, as counted for purposes of block limits; if key is not present, sigop count is unknown and clients MUST NOT assume there aren't any"},
+                        {RPCResult::Type::NUM, "weight", /*optional=*/true, "total transaction weight, as counted for purposes of block limits; present once transactions may have witnesses, which \"data\" then includes while \"hash\" stays the transaction id"},
                     }},
                 }},
                 {RPCResult::Type::OBJ_DYN, "coinbaseaux", "data that should be included in the coinbase's scriptSig content",
@@ -678,6 +696,8 @@ static RPCHelpMan getblocktemplate()
                 {RPCResult::Type::STR_HEX, "noncerange", "A range of valid nonces"},
                 {RPCResult::Type::NUM, "sigoplimit", "limit of sigops in blocks"},
                 {RPCResult::Type::NUM, "sizelimit", "limit of block size"},
+                {RPCResult::Type::NUM, "weightlimit", /*optional=*/true, "limit of block weight, once transactions may have witnesses; sizelimit then bounds the virtual size of the block (weight / 4)"},
+                {RPCResult::Type::NUM, "witnesslimit", /*optional=*/true, "limit of the bytes of the witnesses of a block, once transactions may have witnesses"},
                 {RPCResult::Type::NUM_TIME, "curtime", "current timestamp in " + UNIX_EPOCH_TIME},
                 {RPCResult::Type::STR, "bits", "compressed target of next block"},
                 {RPCResult::Type::STR, "previousbits", "compressed target of current highest block"},
@@ -687,6 +707,7 @@ static RPCHelpMan getblocktemplate()
                         {RPCResult::Type::OBJ, "", "",
                             {
                                 {RPCResult::Type::STR_HEX, "payee", "payee address"},
+                                {RPCResult::Type::STR, "pqPayee", /*optional=*/true, "payee address if it is a post-quantum one; payee is empty then, and script is what the coinbase has to pay"},
                                 {RPCResult::Type::STR_HEX, "script", "payee scriptPubKey"},
                                 {RPCResult::Type::NUM, "amount", "required amount to pay"},
                             }},
@@ -698,6 +719,7 @@ static RPCHelpMan getblocktemplate()
                         {RPCResult::Type::OBJ, "", "",
                             {
                                 {RPCResult::Type::STR_HEX, "payee", "payee address"},
+                                {RPCResult::Type::STR, "pqPayee", /*optional=*/true, "payee address if it is a post-quantum one; payee is empty then, and script is what the coinbase has to pay"},
                                 {RPCResult::Type::STR_HEX, "script", "payee scriptPubKey"},
                                 {RPCResult::Type::NUM, "amount", "required amount to pay"},
                             }},
@@ -859,7 +881,13 @@ static RPCHelpMan getblocktemplate()
     static CBlockIndex* pindexPrev;
     static int64_t time_start;
     static std::unique_ptr<CBlockTemplate> pblocktemplate;
+    // A transaction with a witness is in the template only for a client that names the rule
+    // "pqai2": its "data" is then not what its "hash" is the hash of, and software that does
+    // not know that would build a block with another Merkle root. Others get the rest.
+    static bool template_has_witness_txs;
+    const bool client_knows_witnesses{setClientRules.count(VersionBitsDeploymentInfo[Consensus::DEPLOYMENT_PQAI2].name) > 0};
     if (!pindexPrev || pindexPrev->GetBlockHash() != tip ||
+        template_has_witness_txs != client_knows_witnesses ||
         (miner.getTransactionsUpdated() != nTransactionsUpdatedLast && GetTime() - time_start > 5))
     {
         // Clear pindexPrev so future calls make a new block, despite any failures from here on
@@ -873,13 +901,14 @@ static RPCHelpMan getblocktemplate()
         // Create new block
         CScript scriptDummy = CScript() << OP_TRUE;
         EnsureLLMQContext(node);
-        pblocktemplate = miner.createNewBlock(scriptDummy);
+        pblocktemplate = miner.createNewBlock(scriptDummy, /*use_mempool=*/true, /*include_witness_txs=*/client_knows_witnesses);
         if (!pblocktemplate) {
             throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");
         }
 
         // Need to update only after we know createNewBlock succeeded
         pindexPrev = pindexPrevNew;
+        template_has_witness_txs = client_knows_witnesses;
     }
     CHECK_NONFATAL(pindexPrev);
     CBlock* pblock = &pblocktemplate->block; // pointer for convenience
@@ -892,6 +921,7 @@ static RPCHelpMan getblocktemplate()
 
     UniValue transactions(UniValue::VARR);
     std::map<uint256, int64_t> setTxIndex;
+    const bool witness_active{GetPQState(pindexPrev, chainman).pq_active};
     int i = 0;
     for (const auto& it : pblock->vtx) {
         const CTransaction& tx = *it;
@@ -918,6 +948,9 @@ static RPCHelpMan getblocktemplate()
         int index_in_template = i - 1;
         entry.pushKV("fee", pblocktemplate->vTxFees[index_in_template]);
         entry.pushKV("sigops", pblocktemplate->vTxSigOps[index_in_template]);
+        if (witness_active) {
+            entry.pushKV("weight", GetTransactionWeight(tx));
+        }
 
         transactions.push_back(std::move(entry));
     }
@@ -981,7 +1014,6 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("vbavailable", std::move(vbavailable));
     result.pushKV("vbrequired", int(0));
 
-    const bool fDIP0001Active_context{DeploymentActiveAfter(pindexPrev, consensusParams, Consensus::DEPLOYMENT_DIP0001)};
     result.pushKV("previousblockhash", pblock->hashPrevBlock.GetHex());
     result.pushKV("transactions", std::move(transactions));
     result.pushKV("coinbaseaux", std::move(aux));
@@ -991,8 +1023,14 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("mintime", (int64_t)pindexPrev->GetMedianTimePast()+1);
     result.pushKV("mutable", std::move(aMutable));
     result.pushKV("noncerange", "00000000ffffffff");
-    result.pushKV("sigoplimit", (int64_t)MaxBlockSigOps(fDIP0001Active_context));
-    result.pushKV("sizelimit", (int64_t)MaxBlockSize(fDIP0001Active_context));
+    const uint64_t block_size_limit{GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate())};
+    result.pushKV("sigoplimit", int64_t(Consensus::BlockSigOpsLimit(block_size_limit)));
+    result.pushKV("sizelimit", int64_t(block_size_limit));
+    if (witness_active) {
+        const BlockCostLimits cost_limits{GetBlockCostLimits(pindexPrev, chainman)};
+        result.pushKV("weightlimit", (int64_t)cost_limits.max_weight);
+        result.pushKV("witnesslimit", (int64_t)cost_limits.max_witness_size);
+    }
     result.pushKV("curtime", pblock->GetBlockTime());
     result.pushKV("bits", strprintf("%08x", pblock->nBits));
     result.pushKV("previousbits", strprintf("%08x", pblocktemplate->nPrevBits));
@@ -1004,7 +1042,11 @@ static RPCHelpMan getblocktemplate()
         ExtractDestination(txout.scriptPubKey, dest);
 
         UniValue obj(UniValue::VOBJ);
-        obj.pushKV("payee", EncodeDestination(dest).c_str());
+        // "payee" keeps to the addresses it always held. For a post-quantum payee it is empty,
+        // as it is for any script that has no address, and "script" says what to pay.
+        const bool post_quantum{std::holds_alternative<PQMerkleRoot>(dest)};
+        obj.pushKV("payee", post_quantum ? "" : EncodeDestination(dest).c_str());
+        if (post_quantum) obj.pushKV("pqPayee", EncodeDestination(dest));
         obj.pushKV("script", HexStr(txout.scriptPubKey));
         obj.pushKV("amount", txout.nValue);
         masternodeObj.push_back(obj);
@@ -1020,7 +1062,9 @@ static RPCHelpMan getblocktemplate()
             UniValue entry(UniValue::VOBJ);
             CTxDestination dest;
             ExtractDestination(txout.scriptPubKey, dest);
-            entry.pushKV("payee", EncodeDestination(dest).c_str());
+            const bool post_quantum{std::holds_alternative<PQMerkleRoot>(dest)};
+            entry.pushKV("payee", post_quantum ? "" : EncodeDestination(dest).c_str());
+            if (post_quantum) entry.pushKV("pqPayee", EncodeDestination(dest));
             entry.pushKV("script", HexStr(txout.scriptPubKey));
             entry.pushKV("amount", txout.nValue);
             superblockObjArray.push_back(entry);

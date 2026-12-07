@@ -21,6 +21,7 @@
 class CBlock;
 class CBlockIndex;
 class CChain;
+class ChainstateManager;
 class Chainstate;
 class CCoinsView;
 namespace chainlock { class Chainlocks; }

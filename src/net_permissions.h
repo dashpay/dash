@@ -39,6 +39,8 @@ enum class NetPermissionFlags : uint32_t {
     // Can request addrs without hitting a privacy-preserving cache, and send us
     // unlimited amounts of addrs.
     Addr = (1U << 7),
+    // A QWATCH from this peer makes it a quorum watcher. Not part of All: watching hands out DKG messages
+    QuorumWatch = (1U << 8),
 
     // True if the user did not specifically set fine-grained permissions with
     // the -whitebind or -whitelist configuration options.

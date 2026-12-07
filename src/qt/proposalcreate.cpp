@@ -105,7 +105,7 @@ void ProposalCreate::buildJsonAndHex()
 
     UniValue o(UniValue::VOBJ);
     o.pushKV("name", m_ui->editName->text().toStdString());
-    o.pushKV("payment_address", m_ui->editPayAddr->text().toStdString());
+    o.pushKV("payment_address", governance::CanonicalPaymentAddress(m_ui->editPayAddr->text().toStdString()));
     UniValue amount;
     amount.setNumStr(FormatMoney(m_ui->paymentAmount->value()));
     o.pushKV("payment_amount", amount);

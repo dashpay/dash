@@ -10,6 +10,7 @@
 #include <primitives/block.h>
 #include <txmempool.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdint.h>
@@ -154,14 +155,21 @@ private:
 
     // Information on the current status of the block
     uint64_t nBlockSize;
+    //! The bytes of the witnesses of the transactions in the block, and what they may add up to
+    uint64_t nBlockWitnessSize;
+    uint64_t m_max_witness_size{0};
     uint64_t nBlockTx;
     unsigned int nBlockSigOps;
+    //! What the block's checks of lattice and BLS24-509 keys cost (PqKeyCheckCost())
+    int64_t nBlockPqKeyCheckCost;
     CAmount nFees;
     std::unordered_set<uint256, SaltedTxidHasher> inBlock;
 
     // Chain context for the block
     int nHeight;
     int64_t m_lock_time_cutoff;
+    //! Whether the ECDSA freeze makes a mempool transaction invalid in this block
+    std::function<bool(const CTxMemPoolEntry&)> m_ecdsa_frozen;
 
     Chainstate& m_chainstate;
     CEvoDB& m_evoDb;
@@ -176,11 +184,17 @@ public:
     struct Options {
         // Configuration parameters for the block size
         mutable size_t nBlockMaxSize{DEFAULT_BLOCK_MAX_SIZE};
+        //! Whether nBlockMaxSize is the operator's own cap. Without one, block assembly follows
+        //! the block size limit where the adaptive block size rules are in force.
+        bool block_max_size_set{false};
         mutable size_t nBlockMaxSigOps{0};
         CFeeRate blockMinFeeRate{DEFAULT_BLOCK_MIN_TX_FEE};
         // Whether to call TestBlockValidity() at the end of CreateNewBlock().
         bool test_block_validity{true};
         bool print_modified_fee{DEFAULT_PRINT_MODIFIED_FEE};
+        // Whether transactions with witnesses go into the block. They do not for a
+        // getblocktemplate client that has not said that it knows them.
+        bool include_witness_txs{true};
     };
 
     explicit BlockAssembler(Chainstate& chainstate, const node::NodeContext& node, const CTxMemPool* mempool, const Options& options);
@@ -224,6 +238,10 @@ private:
       * These checks should always succeed, and they're here
       * only as an extra check in case of suboptimal node configuration */
     bool TestPackageTransactions(const CTxMemPool::setEntries& package) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Whether the checks of lattice and BLS24-509 keys of the transactions of `package` and
+     *  `extra` fit the block's budget for them */
+    [[nodiscard]] bool FitsPqKeyCheckBudget(const CTxMemPool::setEntries& package,
+                                            const CTxMemPool::setEntries& extra = {}) const;
     /** Sort the package in an order that is valid to appear in a block */
     void SortForBlock(const CTxMemPool::setEntries& package, std::vector<CTxMemPool::txiter>& sortedEntries);
 };

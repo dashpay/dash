@@ -79,14 +79,18 @@ public:
     void UpdateTxFirstSeenMap(const Uint256HashSet& tx, const int64_t& time) EXCLUSIVE_LOCKS_REQUIRED(!cs);
     size_t SeenChainLockCacheSizeForTesting() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
+    /** At start: takes the best ChainLock that the tip's coinbase carries, as if received (before anything asks for the best ChainLock) */
+    void RestoreBestChainLock(const llmq::CQuorumManager& qman) EXCLUSIVE_LOCKS_REQUIRED(!cs);
     [[nodiscard]] MessageProcessingResult ProcessCoinbaseChainLock(const CBlock& block, const CBlockIndex* pindex,
                                                                    const llmq::CQuorumManager& qman)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
+    //! @param[out] signature_refused Set if the signature was verified against a quorum and refused: not
+    //!             where this node has no quorum for the height, which a node that is behind has not
     [[nodiscard]] MessageProcessingResult ProcessNewChainLock(NodeId from, const chainlock::ChainLockSig& clsig,
-                                                              const llmq::CQuorumManager& qman,
-
-                                                              const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+                                                              const llmq::CQuorumManager& qman, const uint256& hash,
+                                                              bool* signature_refused = nullptr)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 public:
     void CheckActiveState() EXCLUSIVE_LOCKS_REQUIRED(!cs);

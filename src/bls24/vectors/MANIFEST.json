@@ -1,0 +1,58 @@
+{
+  "suite": "bls24-509",
+  "format": 1,
+  "generator": "reference/reference.py --vectors",
+  "generator_sha256": "0a300b720eb1963608084afa709f3f29c82c9a501e67fb4be7aeb762b589e87d",
+  "reasons": [
+    "wrong_size",
+    "not_compressed",
+    "infinity_with_sign",
+    "infinity_not_zero",
+    "coordinate_not_below_p",
+    "not_on_curve",
+    "not_in_subgroup",
+    "is_infinity",
+    "secret_zero",
+    "secret_not_below_r",
+    "id_zero",
+    "id_repeated",
+    "message_repeated",
+    "not_verified",
+    "seed_too_short"
+  ],
+  "files": {
+    "curve.json": {
+      "sha256": "a7d21ceedd56b061c23a48499fb9c5c715eeff0fc20b18fe641bb110c097e2b2",
+      "cases": 13
+    },
+    "encoding.json": {
+      "sha256": "d4df362cb80c9c89e8a650c6111c67f9bd1812a930b10024d601ed5425c4b7af",
+      "cases": 90
+    },
+    "hash_to_curve.json": {
+      "sha256": "5736d41d5299ac95a04b21b1c07204b6b3d9efe4370a092f47829709dbb315dd",
+      "cases": 10
+    },
+    "keys.json": {
+      "sha256": "175f06aecfa02e65726278180d2683850ed7ce15a629f0afe868d769d8c5cd2c",
+      "cases": 16
+    },
+    "signatures.json": {
+      "sha256": "0da35d526370e3b33b8af8ab7fc5a80ce74964e729af9005b9f1774135cc222d",
+      "cases": 38
+    },
+    "aggregation.json": {
+      "sha256": "b18dbffc748f4b6d50afa4bc7307b5f6fb9e94ac8c084d4fcaf7d46b0c50c8f9",
+      "cases": 28
+    },
+    "threshold.json": {
+      "sha256": "2ef1d10f8cee133fc3f195096423ad648f85db9b3f3fca3c016f36fd324c6683",
+      "cases": 75
+    }
+  },
+  "other_files": {
+    "bls24_vectors.json": {
+      "sha256": "6646dac2dd2da2d45f7fa7ba28f1e498ad13df9ccceab33de5fc60587c070c56"
+    }
+  }
+}

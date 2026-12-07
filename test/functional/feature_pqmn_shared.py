@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 The Dash Core developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+"""Lattice keys of a shared masternode. It has no owner key of any kind, so the operator's key
+is the one lattice key it can have: its operator sets it with its BLS key and replaces it with
+the key itself, and a change of operator by the share owners removes it."""
+
+from test_framework.messages import COIN, tx_from_hex
+from test_framework.pqmn import (
+    pqai_args,
+    NoClockJumpInFlight,
+    ANCHOR_PROTX,
+    ANCHOR_REGISTRATION,
+    AUTH_ECDSA_OWNER,
+    CProUpPqTx,
+    PqKey,
+    ROLE_OPERATOR,
+    ROLE_OWNER,
+    TX_TYPE_PROUPPQ,
+    block_with,
+    hash_to_bytes,
+    inputs_hash,
+    make_special_tx,
+    registration_anchor,
+    ser_proregtx_pq_section,
+)
+from test_framework.address import address_to_scriptpubkey
+from test_framework.test_framework import DashTestFramework
+from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port, softfork_active
+
+PQMN_HEIGHT = 130
+
+
+class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
+    def add_options(self, parser):
+        self.add_wallet_options(parser)
+
+    def set_test_params(self):
+        self.set_dash_test_params(2, 0, extra_args=[[
+            pqai_args(PQMN_HEIGHT),
+            f"-vbparams=v24:{self.mocktime}:999999999999:0:10:8:6:5:0",
+        ]] * 2)
+
+    def skip_test_if_missing_module(self):
+        self.skip_if_no_wallet()
+
+    def mine(self, count=1):
+        self.bump_mocktime(10 * 60 + 1)
+        self.generate(self.nodes[0], count, sync_fun=self.no_op)
+
+    def fee_address(self):
+        address = self.nodes[0].getnewaddress()
+        self.nodes[0].sendtoaddress(address, 1)
+        self.mine()
+        return address
+
+    def prepared_registration(self, port, operator_pubkey, fee_rate=0.0001):
+        """(raw transaction with the consent of both share owners, voting address)"""
+        node = self.nodes[0]
+        funded = tx_from_hex(node.fundrawtransaction(node.createrawtransaction([], {node.getnewaddress(): 1000}),
+                                                     {"feeRate": fee_rate})["hex"])
+        funded.vout = [out for out in funded.vout if out.nValue != 1000 * COIN]
+        shares = [{"amount": amount * COIN, "refundAddress": node.getnewaddress(), "ownerAddress": node.getnewaddress()}
+                  for amount in (600, 400)]
+        voting_address = node.getnewaddress()
+        prepared = node.protx("shared_register_prepare", funded.serialize().hex(), shares, f"127.0.0.1:{p2p_port(port)}",
+                              operator_pubkey, voting_address, 0, 30, 50 * COIN)
+        signatures = node.protx("shared_sign", prepared["tx"])["signatures"]
+        return node.protx("shared_combine", prepared["tx"], signatures), voting_address
+
+    def with_keys(self, raw_tx, keys):
+        """The registration with a lattice section its share owners did not see"""
+        tx = tx_from_hex(raw_tx)
+        tx.vExtraPayload += ser_proregtx_pq_section(keys)
+        signed = self.nodes[0].signrawtransactionwithwallet(tx.serialize().hex())
+        assert signed["complete"]
+        return signed["hex"]
+
+    def run_test(self):
+        node = self.nodes[0]
+        while not softfork_active(node, "v24"):
+            self.mine(10)
+        if node.getblockcount() <= PQMN_HEIGHT:
+            self.mine(PQMN_HEIGHT - node.getblockcount() + 1)
+        assert node.getdeploymentinfo()["deployments"]["pqai"]["active"]
+
+        self.log.info("A shared masternode is registered as it always was")
+        bls = node.bls("generate")
+        raw, _ = self.prepared_registration(5, bls["public"])
+        signed = node.signrawtransactionwithwallet(raw)
+        assert signed["complete"]
+        pro_tx_hash = node.sendrawtransaction(signed["hex"])
+        self.mine()
+        state = node.protx("info", pro_tx_hash)["state"]
+        assert "pq" not in state
+        status = node.protx("pq_status")
+        assert_equal((status["total"], status["operatorKey"], status["fullSet"]), (1, 0, 0))
+
+        self.log.info("It has no owner key, so nobody registers an owner key or a withdrawal address for it")
+        owner_key = PqKey(node, ROLE_OWNER)
+        anchor = hash_to_bytes(pro_tx_hash)
+        for lock_op, script in ((0, b""), (1, address_to_scriptpubkey(node.getnewaddress()))):
+            payload = CProUpPqTx(pro_tx_hash, AUTH_ECDSA_OWNER, keys=[owner_key.entry(node, ANCHOR_PROTX, anchor)],
+                                 lock_op=lock_op, script_lock=script)
+            payload.vchSig = b"\x1f" + b"\x01" * 64
+            if lock_op == 1:
+                payload.collateralSig = payload.vchSig  # an address comes with a consent: of the right size here, so that who signs is what is judged
+
+            def unsigned_payload(tx, payload=payload):
+                payload.inputsHash = inputs_hash(tx)
+                return payload.serialize()
+
+            raw = make_special_tx(node, TX_TYPE_PROUPPQ, unsigned_payload)
+            assert_raises_rpc_error(-26, "bad-protx-pq-auth", node.sendrawtransaction, raw)
+            assert_equal(node.submitblock(block_with(node, raw)), "bad-protx-pq-auth")
+        assert_raises_rpc_error(None, "", node.protx, "pq_register", pro_tx_hash, {"owner": owner_key.seed}, "", "",
+                                self.fee_address(), True)
+
+        self.log.info("Its operator sets the lattice operator key with its BLS key, and that is every key it needs")
+        operator_key = PqKey(node, ROLE_OPERATOR)
+        node.protx("pq_register_operator", pro_tx_hash, bls["secret"], operator_key.seed, "", self.fee_address(), True)
+        self.mine()
+        first_key_height = node.getblockcount()
+        assert_equal(node.protx("info", pro_tx_hash)["state"]["pq"],
+                     {"operatorKeyId": operator_key.key_id_hex, "operatorKeyHeight": first_key_height,
+                      "classicalAuthHeight": first_key_height, "withdrawalAddressSet": False})
+        status = node.protx("pq_status")
+        assert_equal((status["operatorKey"], status["ownerKey"], status["fullSet"]), (1, 0, 1))
+
+        self.log.info("... and cannot replace it with its BLS key once it is set: the share owners reset the operator")
+        replacement = PqKey(node, ROLE_OPERATOR)
+        assert_raises_rpc_error(-8, "the operator's keys are set already", node.protx, "pq_register_operator", pro_tx_hash,
+                                bls["secret"], replacement.seed, "", self.fee_address(), True)
+
+        self.log.info("The share owners change the operator: the lattice key of the old one goes with its BLS key")
+        new_bls = node.bls("generate")
+        prepared = node.protx("shared_update_registrar_prepare", pro_tx_hash, new_bls["public"], "", self.fee_address())
+        signatures = node.protx("shared_sign", prepared["tx"])["signatures"]
+        node.sendrawtransaction(node.protx("shared_combine", prepared["tx"], signatures))
+        self.mine()
+        state = node.protx("info", pro_tx_hash)["state"]
+        assert_equal(state["pubKeyOperator"], new_bls["public"])
+        # what is left says when ECDSA keys last decided about the operator's lattice key
+        assert_equal(state["pq"], {"classicalAuthHeight": node.getblockcount(), "withdrawalAddressSet": False})
+        assert_equal(node.protx("pq_status")["fullSet"], 0)
+        assert_raises_rpc_error(None, "", node.protx, "pq_register_operator", pro_tx_hash, bls["secret"],
+                                operator_key.seed, "", self.fee_address(), True)
+        node.protx("pq_register_operator", pro_tx_hash, new_bls["secret"], operator_key.seed, "", self.fee_address(), True)
+        self.mine()
+        assert_equal(node.protx("info", pro_tx_hash)["state"]["pq"]["operatorKeyId"], operator_key.key_id_hex)
+
+        self.log.info("A registration of a shared masternode carries no owner or voting key")
+        second_bls = node.bls("generate")
+        raw, voting_address = self.prepared_registration(6, second_bls["public"], fee_rate=0.0003)
+        voting_key_id = address_to_scriptpubkey(voting_address)[3:23]
+        anchor = registration_anchor(b"\x00" * 20, bytes.fromhex(second_bls["public"]), voting_key_id)
+        with_owner = self.with_keys(raw, [owner_key.entry(node, ANCHOR_REGISTRATION, anchor)])
+        assert_raises_rpc_error(-26, "bad-protx-pq-shared", node.sendrawtransaction, with_owner)
+        assert_equal(node.submitblock(block_with(node, with_owner)), "bad-protx-pq-shared")
+
+        self.log.info("... and an operator key only if the share owners consented to it")
+        with_operator = self.with_keys(raw, [replacement.entry(node, ANCHOR_REGISTRATION, anchor)])
+        assert_raises_rpc_error(-26, "bad-protx-shares-sig", node.sendrawtransaction, with_operator)
+        assert_equal(node.submitblock(block_with(node, with_operator)), "bad-protx-shares-sig")
+
+        self.connect_nodes(0, 1)
+        self.sync_blocks()
+        assert_equal(self.nodes[1].protx("info", pro_tx_hash)["state"], node.protx("info", pro_tx_hash)["state"])
+
+
+if __name__ == '__main__':
+    PqmnSharedTest().main()

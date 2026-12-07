@@ -39,7 +39,7 @@ const std::map<std::string, RPCResult> RPCRESULT_MAP{{
         {RPCResult::Type::ARR, "platform_https", /*optional=*/true, "Addresses used for Platform HTTPS API",
             {{RPCResult::Type::STR, "address", ""}}},
     }}},
-    RESULT_MAP_ENTRY("collateralAddress", RPCResult::Type::STR, "Dash address used for collateral"),
+    RESULT_MAP_ENTRY("collateralAddress", RPCResult::Type::STR, "Dash address used for collateral, of whatever type the script has"),
     RESULT_MAP_ENTRY("collateralHash", RPCResult::Type::STR_HEX, "Collateral transaction hash"),
     RESULT_MAP_ENTRY("collateralIndex", RPCResult::Type::NUM, "Collateral transaction output index"),
     RESULT_MAP_ENTRY("consecutivePayments", RPCResult::Type::NUM, "Consecutive payments masternode has received in payment cycle"),
@@ -52,23 +52,27 @@ const std::map<std::string, RPCResult> RPCRESULT_MAP{{
     RESULT_MAP_ENTRY("memberIndex", RPCResult::Type::NUM, "Quorum member index"),
     RESULT_MAP_ENTRY("merkleRootMNList", RPCResult::Type::STR_HEX, "Merkle root of the masternode list"),
     RESULT_MAP_ENTRY("merkleRootQuorums", RPCResult::Type::STR_HEX, "Merkle root of the quorum list"),
-    RESULT_MAP_ENTRY("operatorPayoutAddress", RPCResult::Type::STR, "Dash address used for operator reward payments"),
+    RESULT_MAP_ENTRY("operatorPayoutAddress", RPCResult::Type::STR, "Dash address used for operator reward payments, of whatever type the script has"),
     RESULT_MAP_ENTRY("operatorReward", RPCResult::Type::NUM, "Fraction in % of reward shared with the operator between 0 and 100"),
     RESULT_MAP_ENTRY("outpoint", RPCResult::Type::STR_HEX,"The outpoint of the masternode"),
     RESULT_MAP_ENTRY("ownerAddress", RPCResult::Type::STR, "Dash address used for payee updates and proposal voting"),
-    RESULT_MAP_ENTRY("payoutAddress", RPCResult::Type::STR, "Dash address used for masternode reward payments"),
+    RESULT_MAP_ENTRY("payoutAddress", RPCResult::Type::STR, "Dash address used for masternode reward payments, of whatever type the script has"),
     {"payouts",
         {RPCResult::Type::ARR, "payouts", "Owner masternode reward payout shares",
     {
         {RPCResult::Type::OBJ, "", "",
         {
-            {RPCResult::Type::STR, "address", "Dash address used for this owner payout"},
+            {RPCResult::Type::STR, "address", "Dash address used for this owner payout, of whatever type the script has"},
+            {RPCResult::Type::STR, "pqAddress", /*optional=*/true, "Post-quantum Dash address used for this owner payout, the same as address (only for a post-quantum address)"},
             {RPCResult::Type::STR_HEX, "script", "Owner payout scriptPubKey"},
             {RPCResult::Type::NUM, "reward", "Owner payout share in basis points"},
         }},
     }}},
     RESULT_MAP_ENTRY("platformHTTPPort", RPCResult::Type::NUM, "TCP port of Platform HTTP API (DEPRECATED, returned only if config option -deprecatedrpc=service is passed)"),
     RESULT_MAP_ENTRY("platformNodeID", RPCResult::Type::STR_HEX, "Node ID derived from P2P public key for Platform P2P"),
+    RESULT_MAP_ENTRY("pqCollateralAddress", RPCResult::Type::STR, "Post-quantum Dash address used for collateral, the same as collateralAddress (only for a post-quantum address)"),
+    RESULT_MAP_ENTRY("pqOperatorPayoutAddress", RPCResult::Type::STR, "Post-quantum Dash address used for operator reward payments, the same as operatorPayoutAddress (only for a post-quantum address)"),
+    RESULT_MAP_ENTRY("pqPayoutAddress", RPCResult::Type::STR, "Post-quantum Dash address used for masternode reward payments, the same as payoutAddress (only for a post-quantum address)"),
     RESULT_MAP_ENTRY("platformP2PPort", RPCResult::Type::NUM, "TCP port of Platform P2P (DEPRECATED, returned only if config option -deprecatedrpc=service is passed)"),
     RESULT_MAP_ENTRY("PoSeBanHeight", RPCResult::Type::NUM, "Height masternode was banned for Proof of Service violations"),
     RESULT_MAP_ENTRY("PoSePenalty", RPCResult::Type::NUM, "Proof of Service penalty score"),
@@ -141,6 +145,7 @@ RPCResult CAssetUnlockPayload::GetJsonHelp(const std::string& key, bool optional
         {RPCResult::Type::NUM, "requestedHeight", "Payment chain block height known by Platform when signing the withdrawal"},
         GetRpcResult("quorumHash"),
         GetRpcResult("quorumSig"),
+        {RPCResult::Type::NUM, "scheme", /*optional=*/true, "From version 3: what signed the withdrawal, 1 for a quorum on BLS24-509 (quorumSig is then 64 bytes long)"},
     }};
 }
 
@@ -153,13 +158,69 @@ RPCResult CCbTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("merkleRootMNList"),
         GetRpcResult("merkleRootQuorums", /*optional=*/true),
         {RPCResult::Type::NUM, "bestCLHeightDiff", /*optional=*/true, "Blocks between the current block and the last known block with a ChainLock"},
-        {RPCResult::Type::STR_HEX, "bestCLSignature", /*optional=*/true, "Best ChainLock signature known by the miner"},
+        {RPCResult::Type::STR_HEX, "bestCLSignature", /*optional=*/true, "Best ChainLock signature known by the miner, if it is one of BLS12-381. Zeros when the best ChainLock is of another scheme, which bestCLProof then holds"},
+        {RPCResult::Type::NUM, "bestCLScheme", /*optional=*/true, "The scheme of the best ChainLock: 0 for BLS12-381 (bestCLSignature), 1 for BLS24-509 (bestCLProof)"},
+        {RPCResult::Type::STR_HEX, "bestCLProof", /*optional=*/true, "The best ChainLock's signature when it is of a scheme other than BLS12-381, empty otherwise"},
+        {RPCResult::Type::NUM, "bls24SwitchHeight", /*optional=*/true, "The height from which the quorums on BLS24-509 sign, 0 while the chain has not decided it"},
         {RPCResult::Type::NUM, "creditPoolBalance", /*optional=*/true, "Balance in the Platform credit pool"},
         {RPCResult::Type::STR_HEX, "merkleRootAssetUnlocks", /*optional=*/true, "Merkle root of the instance hashes of the block's version 2 asset unlock transactions"},
+        {RPCResult::Type::NUM, "blockSizeControl", /*optional=*/true, "Control state of the adaptive block size limit the block is mined under, in 1/256 byte"},
+        {RPCResult::Type::NUM, "blockSizeBuffer", /*optional=*/true, "Buffer state of the adaptive block size limit the block is mined under, in 1/256 byte"},
+        {RPCResult::Type::NUM, "blockSizeCounted", /*optional=*/true, "Size of the block's transactions other than the coinbase, in bytes: their virtual size (weight / 4) once transactions may have witnesses"},
     }};
 }
 
 // CDeterministicMN::ToJson() defined in rpc/evo.cpp
+//! `pq` in a masternode state or state diff: present once the masternode has a post-quantum key or a locked collateral
+static RPCResult PqStateHelp()
+{
+    return {RPCResult::Type::OBJ,
+            "pq",
+            /*optional=*/true,
+            "Lattice (ML-DSA) keys, the operator's key on BLS24-509 and the predefined withdrawal address of the masternode",
+            {
+                {RPCResult::Type::STR_HEX, "ownerKeyId", /*optional=*/true, "Identifier of the ML-DSA-65 owner key"},
+                {RPCResult::Type::STR_HEX, "votingKeyId", /*optional=*/true, "Identifier of the ML-DSA-44 voting key"},
+                {RPCResult::Type::STR_HEX, "operatorKeyId", /*optional=*/true, "Identifier of the ML-DSA-65 operator key"},
+                {RPCResult::Type::NUM, "operatorKeyHeight", /*optional=*/true,
+                 "The height of the block that set the operator key"},
+                {RPCResult::Type::STR_HEX, "pubKeyOperatorBls24", /*optional=*/true,
+                 "The operator's key on BLS24-509: on a network with that curve, the key the masternode is operated "
+                 "with and acts with in its quorums"},
+                {RPCResult::Type::NUM, "classicalAuthHeight",
+                 "The height of the last block in which the owner key or an operator key of the masternode was "
+                 "set or removed without a lattice key of the masternode signing for it (-1: never)"},
+                {RPCResult::Type::BOOL, "quorumExcluded", /*optional=*/true,
+                 "Present and true from the selection height on while the masternode lacks a lattice key: it is "
+                 "selected for no new quorum"},
+                {RPCResult::Type::BOOL, "withdrawalAddressSet",
+                 "Whether the masternode has a predefined withdrawal address: the one address a spend of the "
+                 "collateral must pay"},
+                {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true,
+                 "The script a spend of the collateral must pay"},
+                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, post-quantum or not"},
+                {RPCResult::Type::STR, "pqWithdrawalAddress", /*optional=*/true, "The same as withdrawalAddress, where that is a post-quantum address"},
+                {RPCResult::Type::NUM, "withdrawalAddressSetHeight", /*optional=*/true,
+                 "The height of the block that first gave the collateral its address (a replacement keeps it)"},
+                {RPCResult::Type::NUM, "withdrawalAddressEffectiveHeight", /*optional=*/true,
+                 "From this height every spend of the collateral must pay the address, and no InstantSend lock "
+                 "binds a spend of it"},
+            }};
+}
+
+static RPCResult PqKeyEntriesHelp(bool optional)
+{
+    return {RPCResult::Type::ARR, "pqKeys", optional, "Lattice keys the transaction registers",
+    {
+        {RPCResult::Type::OBJ, "", "",
+        {
+            {RPCResult::Type::STR, "role", "owner, voting, operator or operatorBls24"},
+            {RPCResult::Type::STR_HEX, "keyId", /*optional=*/true, "Identifier of the key"},
+            {RPCResult::Type::STR_HEX, "publicKey", /*optional=*/true, "The key"},
+        }},
+    }};
+}
+
 RPCResult CDeterministicMN::GetJsonHelp(const std::string& key, bool optional)
 {
     return {RPCResult::Type::OBJ, key, optional, key.empty() ? "" : "The masternode's details",
@@ -169,6 +230,7 @@ RPCResult CDeterministicMN::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("collateralHash"),
         GetRpcResult("collateralIndex"),
         GetRpcResult("collateralAddress", /*optional=*/true),
+        GetRpcResult("pqCollateralAddress", /*optional=*/true),
         GetRpcResult("operatorReward"),
         CDeterministicMNState::GetJsonHelp(/*key=*/"state", /*optional=*/false),
     }};
@@ -194,12 +256,15 @@ RPCResult CDeterministicMNState::GetJsonHelp(const std::string& key, bool option
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("shares", /*optional=*/true),
         GetRpcResult("earlyPeriodBlocks", /*optional=*/true),
         GetRpcResult("earlyPenalty", /*optional=*/true),
         GetRpcResult("pubKeyOperator"),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        PqStateHelp(),
+        GetRpcResult("pqOperatorPayoutAddress", /*optional=*/true),
     }};
 }
 
@@ -221,16 +286,19 @@ RPCResult CDeterministicMNStateDiff::GetJsonHelp(const std::string& key, bool op
         GetRpcResult("ownerAddress", /*optional=*/true),
         GetRpcResult("votingAddress", /*optional=*/true),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("shares", /*optional=*/true),
         GetRpcResult("earlyPeriodBlocks", /*optional=*/true),
         GetRpcResult("earlyPenalty", /*optional=*/true),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        GetRpcResult("pqOperatorPayoutAddress", /*optional=*/true),
         GetRpcResult("pubKeyOperator", /*optional=*/true),
         GetRpcResult("platformNodeID", /*optional=*/true),
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("addresses", /*optional=*/true),
+        PqStateHelp(),
     }};
 }
 
@@ -247,6 +315,7 @@ RPCResult CProRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("ownerAddress", /*optional=*/true),
         GetRpcResult("votingAddress"),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("shares", /*optional=*/true),
         GetRpcResult("earlyPeriodBlocks", /*optional=*/true),
@@ -257,7 +326,31 @@ RPCResult CProRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("inputsHash"),
+        PqKeyEntriesHelp(/*optional=*/true),
+        {RPCResult::Type::STR_HEX, "pqMoveAuthKeyId", /*optional=*/true, "Identifier of the lattice owner key of the masternode whose collateral this registration takes over"},
     }};
+}
+
+RPCResult CProUpPqTx::GetJsonHelp(const std::string& key, bool optional)
+{
+    return {RPCResult::Type::OBJ,
+            key,
+            optional,
+            key.empty() ? "" : "The masternode lattice key and predefined withdrawal address special transaction",
+            {
+                GetRpcResult("version"),
+                GetRpcResult("proTxHash"),
+                {RPCResult::Type::NUM, "auth",
+                 "Who authorises: 1 the ECDSA owner key, 2 the lattice owner key, 3 the operator"},
+                PqKeyEntriesHelp(/*optional=*/false),
+                {RPCResult::Type::NUM, "withdrawalOp",
+                 "What becomes of the predefined withdrawal address: 0 nothing, 1 it is set or replaced"},
+                {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true,
+                 "The script a spend of the collateral must pay"},
+                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, post-quantum or not"},
+                {RPCResult::Type::STR, "pqWithdrawalAddress", /*optional=*/true, "The same as withdrawalAddress, where that is a post-quantum address"},
+                GetRpcResult("inputsHash"),
+            }};
 }
 
 RPCResult CProUpRegTx::GetJsonHelp(const std::string& key, bool optional)
@@ -268,6 +361,7 @@ RPCResult CProUpRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("proTxHash"),
         GetRpcResult("votingAddress"),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("pubKeyOperator"),
         GetRpcResult("inputsHash"),
@@ -331,6 +425,7 @@ RPCResult CProUpServTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("service", /*optional=*/true),
         GetRpcResult("addresses"),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        GetRpcResult("pqOperatorPayoutAddress", /*optional=*/true),
         GetRpcResult("platformNodeID", /*optional=*/true),
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
@@ -384,9 +479,11 @@ RPCResult CSimplifiedMNListEntry::GetJsonHelp(const std::string& key, bool optio
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("platformNodeID", /*optional=*/true),
         GetRpcResult("payoutAddress", /*optional=*/true),
+        GetRpcResult("pqPayoutAddress", /*optional=*/true),
         GetRpcResult("payouts", /*optional=*/true),
         GetRpcResult("shares", /*optional=*/true),
         GetRpcResult("operatorPayoutAddress", /*optional=*/true),
+        GetRpcResult("pqOperatorPayoutAddress", /*optional=*/true),
     }};
 }
 
@@ -396,7 +493,7 @@ RPCResult MNHFTx::GetJsonHelp(const std::string& key, bool optional)
     {
         {RPCResult::Type::NUM, "versionBit", "Version bit associated with the hard fork"},
         GetRpcResult("quorumHash"),
-        {RPCResult::Type::STR_HEX, "sig", "BLS signature by a quorum public key"},
+        {RPCResult::Type::STR_HEX, "sig", "BLS signature by a quorum public key: 96 bytes of BLS12-381 in a signal of version 1, 64 bytes of BLS24-509 in one of version 2"},
     }};
 }
 

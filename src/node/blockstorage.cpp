@@ -47,6 +47,9 @@ static constexpr uint8_t DB_FLAG{'F'};
 static constexpr uint8_t DB_REINDEX_FLAG{'R'};
 static constexpr uint8_t DB_LAST_BLOCK{'l'};
 static constexpr uint8_t DB_BEST_BLOCK{'B'};
+// A test version that kept witnesses in wit?????.dat wrote this key (beside the files' info
+// under 'w', and the flag "prunedwitnessfiles")
+static constexpr uint8_t DB_LAST_WITNESS_FILE{'W'};
 // Keys used in previous version that might still be found in the DB:
 // BlockTreeDB::DB_TXINDEX_BLOCK{'T'};
 // BlockTreeDB::DB_TXINDEX{'t'}
@@ -80,6 +83,12 @@ void BlockTreeDB::ReadReindexing(bool& fReindexing)
 bool BlockTreeDB::ReadLastBlockFile(int& nFile)
 {
     return Read(DB_LAST_BLOCK, nFile);
+}
+
+bool BlockTreeDB::HasSeparateWitnessFiles()
+{
+    bool dropped_witnesses{false};
+    return Exists(DB_LAST_WITNESS_FILE) || (ReadFlag("prunedwitnessfiles", dropped_witnesses) && dropped_witnesses);
 }
 
 bool BlockTreeDB::WriteBatchSync(const std::vector<std::pair<int, const CBlockFileInfo*>>& fileInfo, int nLastFile, const std::vector<const CBlockIndex*>& blockinfo)
@@ -828,6 +837,25 @@ bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockha
     return true;
 }
 
+void BlockManager::ClearPQChecks(const CChain& chain, int from_height)
+{
+    AssertLockHeld(::cs_main);
+    for (auto& [hash, block_index] : m_block_index) {
+        if (!(block_index.nStatus & (BLOCK_PQ_DRAFT_MARK | BLOCK_PQ_CHECKED))) continue;
+        if (block_index.nHeight < from_height && chain.Contains(&block_index)) continue;
+        block_index.nStatus &= ~(BLOCK_PQ_DRAFT_MARK | BLOCK_PQ_CHECKED);
+        m_dirty_blockindex.insert(&block_index);
+    }
+}
+
+void BlockManager::SetPQChecked(CBlockIndex& block_index)
+{
+    AssertLockHeld(::cs_main);
+    if (block_index.nStatus & BLOCK_PQ_CHECKED) return;
+    block_index.nStatus |= BLOCK_PQ_CHECKED;
+    m_dirty_blockindex.insert(&block_index);
+}
+
 bool BlockManager::WriteBlockIndexDB()
 {
     AssertLockHeld(::cs_main);
@@ -892,6 +920,7 @@ bool BlockManager::LoadBlockIndexDB(const std::optional<uint256>& snapshot_block
         }
     }
 
+    m_block_tree_db->ReadFlag("forgotblockdata", m_have_forgotten_block_data);
     {
         // Initialize the blockfile cursors.
         LOCK(cs_LastBlockFile);
@@ -1308,7 +1337,7 @@ void BlockManager::UpdateBlockInfo(const CBlock& block, unsigned int nHeight, co
 
     // Update the file information with the current block.
     // The stored record may be smaller than the serialized block.
-    unsigned int added_size = ::GetSerializeSize(TX_NO_WITNESS(block));
+    unsigned int added_size = ::GetSerializeSize(TX_WITH_WITNESS(block));
     if (const auto stored{StoredBlockSizeField(pos)}) {
         added_size = *stored & BLOCK_RECORD_SIZE_MASK;
         if (*stored & BLOCK_RECORD_COMPRESSED) m_have_compressed_records = true;
@@ -1391,7 +1420,7 @@ static std::pair<DataStream, uint32_t> BuildRecordPayload(DataStream data, int l
 static std::pair<DataStream, uint32_t> BuildBlockRecordPayload(const CBlock& block, int level)
 {
     DataStream ss;
-    ss << TX_NO_WITNESS(block);
+    ss << TX_WITH_WITNESS(block);
     return BuildRecordPayload(std::move(ss), level);
 }
 
@@ -1470,10 +1499,15 @@ static uint32_t ReadRecordSizeField(AutoFile& filein)
     return size_field;
 }
 
-util::ZstdFileReader OpenRecordPayload(AutoFile& filein)
+unsigned int MaxBlockRecordSize(uint64_t max_block_size)
+{
+    return IsTxWitnessKnown() ? MaxBlockTotalSize(max_block_size) : max_block_size;
+}
+
+util::ZstdFileReader OpenRecordPayload(AutoFile& filein, uint64_t max_block_size)
 {
     const uint32_t size_field{ReadRecordSizeField(filein)};
-    return {filein, size_field & BLOCK_RECORD_SIZE_MASK, (size_field & BLOCK_RECORD_COMPRESSED) != 0, MaxBlockSize()};
+    return {filein, size_field & BLOCK_RECORD_SIZE_MASK, (size_field & BLOCK_RECORD_COMPRESSED) != 0, MaxBlockRecordSize(max_block_size)};
 }
 
 std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const
@@ -1489,8 +1523,8 @@ std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const Flat
 
     // Read block
     try {
-        util::ZstdFileReader block_in{OpenRecordPayload(filein)};
-        block_in >> TX_NO_WITNESS(block);
+        util::ZstdFileReader block_in{OpenRecordPayload(filein, GetConsensus().MaxBlockSizeCeiling())};
+        block_in >> TX_WITH_WITNESS_STORED(block);
     } catch (const std::exception& e) {
         LogError("ReadBlockFromDisk: Deserialize or I/O error - %s at %s\n", e.what(), pos.ToString());
         return std::nullopt;
@@ -1519,6 +1553,27 @@ bool BlockManager::ReadBlockFromDisk(CBlock& block, const CBlockIndex& index) co
         return false;
     }
     return true;
+}
+
+void BlockManager::ForgetBlockData(CBlockIndex& index)
+{
+    AssertLockHeld(::cs_main);
+    // From here on the index has a block that was received and has no data, as after pruning
+    if (!m_have_forgotten_block_data) {
+        m_block_tree_db->WriteFlag("forgotblockdata", true);
+        m_have_forgotten_block_data = true;
+    }
+    // (as where a block file is pruned)
+    auto range{m_blocks_unlinked.equal_range(index.pprev)};
+    while (range.first != range.second) {
+        auto it{range.first++};
+        if (it->second == &index) m_blocks_unlinked.erase(it);
+    }
+    index.nStatus &= ~(BLOCK_HAVE_DATA | BLOCK_HAVE_UNDO);
+    index.nFile = 0;
+    index.nDataPos = 0;
+    index.nUndoPos = 0;
+    m_dirty_blockindex.insert(&index);
 }
 
 std::optional<uint32_t> BlockManager::StoredBlockSizeField(const FlatFilePos& pos) const

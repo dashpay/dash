@@ -125,6 +125,9 @@ class LLMQRotationShortQuartersTest(DashTestFramework):
         """(cycle, index) -> (members, aborted) of the DKG the logging masternode initialized"""
         result = {}
         for entry in self.dkg_scanner.scan():
+            # llmq_test_dip0024_bls24 initializes sessions of its own (with no members while pqai2 is inactive)
+            if "QuorumDKG(type=llmq_test_dip0024," not in entry:
+                continue
             m = DKG_COMPOSITION.search(entry)
             assert m is not None, entry
             members = [self.prefixes[p] for p in split_prefixes(m.group(3), "|")]

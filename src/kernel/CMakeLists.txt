@@ -12,6 +12,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../bech32.cpp
   ../blockfilter.cpp
   ../bls/bls.cpp
+  ../bls/bls24_enabled.cpp
   ../bls/bls_worker.cpp
   ../bls/legacy.cpp
   ../chain.cpp
@@ -25,6 +26,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../common/config.cpp
   ../common/settings.cpp
   ../compressor.cpp
+  ../consensus/blocksize.cpp
   ../consensus/merkle.cpp
   ../consensus/tx_check.cpp
   ../consensus/tx_verify.cpp
@@ -55,6 +57,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../hash.cpp
   ../index/addressindex_util.cpp
   ../instantsend/db.cpp
+  ../instantsend/lockrules.cpp
   ../instantsend/instantsend.cpp
   ../instantsend/lock.cpp
   chain.cpp
@@ -93,6 +96,13 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../policy/policy.cpp
   ../policy/settings.cpp
   ../pow.cpp
+  ../pqmn/bls24_seam.cpp
+  ../pqmn/keys.cpp
+  ../pqsig/mldsa65.cpp
+  ../pqsig/pqscript.cpp
+  ../pqsig/pqsig.cpp
+  ../pqsig/rules.cpp
+  ../pqsig/shrincs.cpp
   ../primitives/block.cpp
   ../primitives/transaction.cpp
   ../protocol.cpp
@@ -155,8 +165,13 @@ target_link_libraries(bitcoinkernel
   PUBLIC
     $<TARGET_NAME_IF_EXISTS:PkgConfig::libzstd>
     Boost::headers
+    bls24
     blst
+    dash_pqmn
     leveldb
     univalue
     secp256k1
+    slhdsa_c
+    dash_mldsa44
+    dash_mldsa65
 )

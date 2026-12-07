@@ -33,6 +33,7 @@ static constexpr uint8_t PSBT_IN_SIGHASH = 0x03;
 static constexpr uint8_t PSBT_IN_REDEEMSCRIPT = 0x04;
 static constexpr uint8_t PSBT_IN_BIP32_DERIVATION = 0x06;
 static constexpr uint8_t PSBT_IN_SCRIPTSIG = 0x07;
+static constexpr uint8_t PSBT_IN_SCRIPTWITNESS = 0x08;
 static constexpr uint8_t PSBT_IN_RIPEMD160 = 0x0A;
 static constexpr uint8_t PSBT_IN_SHA256 = 0x0B;
 static constexpr uint8_t PSBT_IN_HASH160 = 0x0C;
@@ -167,6 +168,7 @@ struct PSBTInput
     CTransactionRef non_witness_utxo;
     CScript redeem_script;
     CScript final_script_sig;
+    CScriptWitness final_script_witness;
     std::map<CPubKey, KeyOriginInfo> hd_keypaths;
     std::map<CKeyID, SigPair> partial_sigs;
     std::map<uint160, std::vector<unsigned char>> ripemd160_preimages;
@@ -191,7 +193,7 @@ struct PSBTInput
             SerializeToVector(s, TX_NO_WITNESS(non_witness_utxo));
         }
 
-        if (final_script_sig.empty()) {
+        if (final_script_sig.empty() && final_script_witness.IsNull()) {
             // Write any partial signatures
             for (const auto& sig_pair : partial_sigs) {
                 SerializeToVector(s, CompactSizeWriter(PSBT_IN_PARTIAL_SIG), Span{sig_pair.second.first});
@@ -242,6 +244,11 @@ struct PSBTInput
         if (!final_script_sig.empty()) {
             SerializeToVector(s, CompactSizeWriter(PSBT_IN_SCRIPTSIG));
             s << final_script_sig;
+        }
+        // write script witness
+        if (!final_script_witness.IsNull()) {
+            SerializeToVector(s, CompactSizeWriter(PSBT_IN_SCRIPTWITNESS));
+            SerializeToVector(s, final_script_witness.stack);
         }
 
         // Write proprietary things
@@ -349,6 +356,26 @@ struct PSBTInput
                         throw std::ios_base::failure("Final scriptSig key is more than one byte type");
                     }
                     s >> final_script_sig;
+                    break;
+                }
+                case PSBT_IN_SCRIPTWITNESS:
+                {
+                    // The final witness of an input, where there are witnesses and the key
+                    // is the type alone. Anything else is what it always was: a field this
+                    // software does not know, kept as it is.
+                    if (IsTxWitnessKnown() && key.size() == 1) {
+                        if (!key_lookup.emplace(key).second) {
+                            throw std::ios_base::failure("Duplicate Key, input final scriptWitness already provided");
+                        }
+                        UnserializeFromVector(s, final_script_witness.stack);
+                        break;
+                    }
+                    if (unknown.count(key) > 0) {
+                        throw std::ios_base::failure("Duplicate Key, key for unknown value already provided");
+                    }
+                    std::vector<unsigned char> val_bytes;
+                    s >> val_bytes;
+                    unknown.emplace(std::move(key), std::move(val_bytes));
                     break;
                 }
                 case PSBT_IN_RIPEMD160:
@@ -729,8 +756,8 @@ struct PartiallySignedTransaction
                     tx = std::move(mtx);
                     // Make sure that all scriptSigs are empty
                     for (const CTxIn& txin : tx->vin) {
-                        if (!txin.scriptSig.empty()) {
-                            throw std::ios_base::failure("Unsigned tx does not have empty scriptSigs.");
+                        if (!txin.scriptSig.empty() || !txin.scriptWitness.IsNull()) {
+                            throw std::ios_base::failure("Unsigned tx does not have empty scriptSigs and scriptWitnesses.");
                         }
                     }
                     break;

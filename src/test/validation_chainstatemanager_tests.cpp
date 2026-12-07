@@ -571,6 +571,132 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_activate_snapshot, SnapshotTestSetup)
     this->SetupSnapshot();
 }
 
+//! Every block of an active chain from the activation of post-quantum outputs on is recorded as
+//! connected under the post-quantum rules. A snapshot carries no such record for the blocks below
+//! its base, so a snapshot of a chain on which post-quantum outputs are active is refused. The chain is the
+//! one chainstatemanager_activate_snapshot loads a snapshot of.
+struct PQSnapshotTestSetup : TestChain100Setup {
+    PQSnapshotTestSetup() : TestChain100Setup{
+                                ChainType::REGTEST,
+                                {"-vbparams=pqai2:-1:9999999999:0:10:8:8:5:0"},
+                                /*coins_db_in_memory=*/false,
+                                /*block_tree_db_in_memory=*/false,
+                                /*dash_dbs_in_memory=*/false,
+                            }
+    {
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_no_snapshot_with_post_quantum_outputs, PQSnapshotTestSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    mineBlocks(10);
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveHeight()), 110);
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return GetPQState(chainman.ActiveChain().Tip(), chainman).pq_active));
+    BOOST_CHECK(!CreateAndActivateUTXOSnapshot(this));
+    BOOST_CHECK(!chainman.SnapshotBlockhash());
+    BOOST_CHECK(!chainman.IsSnapshotActive());
+}
+
+//! Where a signal of the masternodes starts the deployment, whether post-quantum outputs are
+//! active after a block is on record only once the block is connected, and a snapshot is
+//! loaded by a node that has the headers of its base alone. Such a node says what headers
+//! show: nothing can be active before the start time. From then on it does not know, and
+//! refuses.
+struct PQSignalSnapshotTestSetup : TestChain100Setup {
+    explicit PQSignalSnapshotTestSetup(const char* schedule)
+        : TestChain100Setup{
+              ChainType::REGTEST,
+              {schedule},
+              /*coins_db_in_memory=*/false,
+              /*block_tree_db_in_memory=*/false,
+              /*dash_dbs_in_memory=*/false,
+          }
+    {
+        mineBlocks(10);
+    }
+
+    //! The snapshot of this chain, given to a node that has the headers alone and on whose
+    //! chain signals of the masternodes are read from the first block on.
+    bool LoadWithHeadersAlone()
+    {
+        Consensus::Params& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
+        struct V20HeightRestore {
+            Consensus::Params& params;
+            const int height;
+            ~V20HeightRestore() { params.V20Height = height; }
+        } v20_restore{consensus, consensus.V20Height};
+        return CreateAndActivateUTXOSnapshot(
+            this, [&](AutoFile&, SnapshotMetadata&) { consensus.V20Height = 1; }, /*reset_chainstate=*/true);
+    }
+};
+struct PQStartedBySignalSetup : PQSignalSnapshotTestSetup {
+    PQStartedBySignalSetup() : PQSignalSnapshotTestSetup{"-vbparams=pqai2:0:9999999999:0:10:8:8:5:1"} {}
+};
+struct PQNotYetStartedBySignalSetup : PQSignalSnapshotTestSetup {
+    PQNotYetStartedBySignalSetup() : PQSignalSnapshotTestSetup{"-vbparams=pqai2:9999999990:9999999999:0:10:8:8:5:1"} {}
+};
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_where_a_signal_starts_post_quantum_outputs, PQStartedBySignalSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    // A node that has connected the base knows that nothing is active. (No signal was mined,
+    // and signals are not read on this chain yet: what this shows is that the plain path
+    // loads a snapshot where the deployment waits for one.)
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return GetWitnessRule(chainman.ActiveChain().Tip(), chainman)) == WitnessRule::INACTIVE);
+    BOOST_CHECK(CreateAndActivateUTXOSnapshot(this));
+    BOOST_CHECK(chainman.IsSnapshotActive());
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_no_snapshot_while_a_signal_is_not_known, PQStartedBySignalSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    {
+        ASSERT_DEBUG_LOG("whether post-quantum outputs are active at its base cannot be read");
+        BOOST_CHECK(!LoadWithHeadersAlone());
+    }
+    BOOST_CHECK(!chainman.SnapshotBlockhash());
+    BOOST_CHECK(!chainman.IsSnapshotActive());
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_before_a_signal_can_count, PQNotYetStartedBySignalSetup)
+{
+    ChainstateManager& chainman = *Assert(m_node.chainman);
+    BOOST_CHECK(CreateAndActivateUTXOSnapshot(this));
+    BOOST_CHECK(chainman.IsSnapshotActive());
+}
+
+//! The chain of SnapshotTestSetup with the bls24 deployment active from a height
+struct Bls24SnapshotTestSetup : TestChain100Setup {
+    explicit Bls24SnapshotTestSetup(const char* activation) : TestChain100Setup{ChainType::REGTEST, {activation}}
+    {
+        mineBlocks(10);
+    }
+    bool LoadSnapshot()
+    {
+        return CreateAndActivateUTXOSnapshot(this, NoMalleation, /*reset_chainstate=*/false, /*in_memory_chainstate=*/true);
+    }
+};
+struct Bls24AboveSnapshotBaseSetup : Bls24SnapshotTestSetup {
+    Bls24AboveSnapshotBaseSetup() : Bls24SnapshotTestSetup{"-testactivationheight=pqai2@112"} {}
+};
+struct Bls24AtSnapshotBaseSetup : Bls24SnapshotTestSetup {
+    Bls24AtSnapshotBaseSetup() : Bls24SnapshotTestSetup{"-testactivationheight=pqai2@111"} {}
+};
+
+//! A snapshot carries nothing of the switch to BLS24-509: none is loaded whose base is followed
+//! by a block of the deployment
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_base_before_bls24, Bls24AboveSnapshotBaseSetup)
+{
+    BOOST_CHECK(LoadSnapshot());
+}
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_base_with_bls24_active, Bls24AtSnapshotBaseSetup)
+{
+    BOOST_CHECK(!LoadSnapshot());
+    BOOST_CHECK(!Assert(m_node.chainman)->SnapshotBlockhash());
+}
+
 //! A snapshot whose base's chain has an invalid block, or a block that conflicts
 //! with a ChainLock, is refused.
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_refused_on_bad_base_chain, SnapshotTestSetup)

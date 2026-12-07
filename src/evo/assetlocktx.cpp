@@ -106,14 +106,21 @@ std::string CAssetLockPayload::ToString() const
 template <typename ScanQuorums, typename GetQuorum>
 static bool VerifyAssetUnlockSig(const CAssetUnlockPayload& payload, ScanQuorums&& scan_quorums,
                                  GetQuorum&& get_quorum, const uint256& msgHash,
-                                 gsl::not_null<const CBlockIndex*> pindexTip, TxValidationState& state, bool check_sigs)
+                                 gsl::not_null<const CBlockIndex*> pindexTip, TxValidationState& state, bool check_sigs,
+                                 bool bls24_signing)
 {
     // That quourm hash must be active at `requestHeight`,
     // and at the quorumHash must be active in either the current or previous quorum cycle
     // and the sig must validate against that specific quorumHash.
 
 
-    Consensus::LLMQType llmqType = Params().GetConsensus().llmqTypePlatform;
+    const Consensus::LLMQType llmqType{Params().GetConsensus().PlatformType(bls24_signing)};
+    // One Platform quorum type signs the withdrawals of a block, and the version of the payload
+    // follows its curve. Which type signs depends on the height, so a withdrawal of the other
+    // version is one an honest peer at another height relays.
+    if (payload.IsBls24() != Params().GetConsensus().PlatformOnBls24(bls24_signing)) {
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-assetunlock-scheme");
+    }
 
     const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
     assert(llmq_params_opt.has_value());
@@ -158,32 +165,31 @@ static bool VerifyAssetUnlockSig(const CAssetUnlockPayload& payload, ScanQuorums
 
 bool CAssetUnlockPayload::VerifySig(const llmq::CQuorumManager& qman, const uint256& msgHash,
                                     gsl::not_null<const CBlockIndex*> pindexTip, TxValidationState& state,
-                                    bool check_sigs) const
+                                    bool check_sigs, bool bls24_signing) const
 {
     return VerifyAssetUnlockSig(*this, [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) {
         return qman.ScanQuorums(llmq_type, pindex, count);
     }, [&](Consensus::LLMQType llmq_type, const uint256& quorum_hash) {
         return qman.GetQuorum(llmq_type, quorum_hash);
-    }, msgHash, pindexTip, state, check_sigs);
+    }, msgHash, pindexTip, state, check_sigs, bls24_signing);
 }
 
 bool CAssetUnlockPayload::VerifySig(const llmq::CQuorumManager& qman, const CChain& chain, const uint256& msgHash,
                                     gsl::not_null<const CBlockIndex*> pindexTip, TxValidationState& state,
-                                    bool check_sigs) const
+                                    bool check_sigs, bool bls24_signing) const
 {
     AssertLockHeld(::cs_main);
     return VerifyAssetUnlockSig(*this, [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) NO_THREAD_SAFETY_ANALYSIS {
         return qman.ScanQuorums(llmq_type, pindex, count, chain);
     }, [&](Consensus::LLMQType llmq_type, const uint256& quorum_hash) NO_THREAD_SAFETY_ANALYSIS {
         return qman.GetQuorum(llmq_type, quorum_hash, chain);
-    }, msgHash, pindexTip, state, check_sigs);
+    }, msgHash, pindexTip, state, check_sigs, bls24_signing);
 }
 
 template <typename VerifySig>
 static bool CheckAssetUnlockTxImpl(const BlockManager& blockman, VerifySig&& verify_sig, const CTransaction& tx,
-                                   gsl::not_null<const CBlockIndex*> pindexPrev,
-                                   const std::optional<CRangesSet>& indexes, bool is_v24_active,
-                                   TxValidationState& state)
+                                   gsl::not_null<const CBlockIndex*> pindexPrev, const std::optional<CRangesSet>& indexes,
+                                   bool is_v24_active, TxValidationState& state, bool bls24_active)
 {
     // Some checks depends from blockchain status also, such as `known indexes` and `withdrawal limits`
     // They are omitted here and done by CCreditPool
@@ -204,13 +210,22 @@ static bool CheckAssetUnlockTxImpl(const BlockManager& blockman, VerifySig&& ver
     // deliberately NOT re-checked here: this function has no v24 activation status available, and
     // an unconditional rejection would diverge from pre-activation consensus and split the chain.
 
+    if (!bls24_active && !tx.vExtraPayload.empty() && tx.vExtraPayload[0] >= CAssetUnlockPayload::SCHEME_VERSION) {
+        // Until the deployment is active a payload of this version is refused for the reason it
+        // is refused for without the curve, where it is read as the payload of the versions
+        // before: it does not parse unless it has their size, and then its version is not known
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL,
+                             tx.vExtraPayload.size() == CAssetUnlockPayload::BLS12_381_PAYLOAD_SIZE
+                                 ? "bad-assetunlocktx-version"
+                                 : "bad-assetunlocktx-payload");
+    }
     const auto opt_assetUnlockTx = GetTxPayload<CAssetUnlockPayload>(tx);
     if (!opt_assetUnlockTx) {
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-assetunlocktx-payload");
     }
     auto& assetUnlockTx = *opt_assetUnlockTx;
 
-    if (assetUnlockTx.getVersion() == 0 || assetUnlockTx.getVersion() > CAssetUnlockPayload::CURRENT_VERSION) {
+    if (assetUnlockTx.getVersion() == 0 || assetUnlockTx.getVersion() > CAssetUnlockPayload::SCHEME_VERSION) {
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-assetunlocktx-version");
     }
     if (!is_v24_active && assetUnlockTx.getVersion() > CAssetUnlockPayload::INITIAL_VERSION) {
@@ -239,24 +254,31 @@ static bool CheckAssetUnlockTxImpl(const BlockManager& blockman, VerifySig&& ver
 
 bool CheckAssetUnlockTx(const BlockManager& blockman, const llmq::CQuorumManager& qman, const CTransaction& tx,
                         gsl::not_null<const CBlockIndex*> pindexPrev, const std::optional<CRangesSet>& indexes,
-                        bool is_v24_active, TxValidationState& state, bool check_sigs)
+                        bool is_v24_active, TxValidationState& state, bool check_sigs, bool bls24_signing,
+                        bool bls24_active)
 {
-    return CheckAssetUnlockTxImpl(blockman, [&](const CAssetUnlockPayload& payload, const uint256& msg_hash,
-                                                const CBlockIndex* pindex, TxValidationState& tx_state) {
-        return payload.VerifySig(qman, msg_hash, pindex, tx_state, check_sigs);
-    }, tx, pindexPrev, indexes, is_v24_active, state);
+    return CheckAssetUnlockTxImpl(
+        blockman,
+        [&](const CAssetUnlockPayload& payload, const uint256& msg_hash, const CBlockIndex* pindex,
+            TxValidationState& tx_state) {
+            return payload.VerifySig(qman, msg_hash, pindex, tx_state, check_sigs, bls24_signing);
+        },
+        tx, pindexPrev, indexes, is_v24_active, state, bls24_active);
 }
 
 bool CheckAssetUnlockTx(const BlockManager& blockman, const llmq::CQuorumManager& qman, const CChain& chain,
                         const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
                         const std::optional<CRangesSet>& indexes, bool is_v24_active, TxValidationState& state,
-                        bool check_sigs)
+                        bool check_sigs, bool bls24_signing, bool bls24_active)
 {
     AssertLockHeld(::cs_main);
-    return CheckAssetUnlockTxImpl(blockman, [&](const CAssetUnlockPayload& payload, const uint256& msg_hash,
-                                                const CBlockIndex* pindex, TxValidationState& tx_state) NO_THREAD_SAFETY_ANALYSIS {
-        return payload.VerifySig(qman, chain, msg_hash, pindex, tx_state, check_sigs);
-    }, tx, pindexPrev, indexes, is_v24_active, state);
+    return CheckAssetUnlockTxImpl(
+        blockman,
+        [&](const CAssetUnlockPayload& payload, const uint256& msg_hash, const CBlockIndex* pindex,
+            TxValidationState& tx_state) NO_THREAD_SAFETY_ANALYSIS {
+            return payload.VerifySig(qman, chain, msg_hash, pindex, tx_state, check_sigs, bls24_signing);
+        },
+        tx, pindexPrev, indexes, is_v24_active, state, bls24_active);
 }
 
 bool GetAssetUnlockFee(const CTransaction& tx, CAmount& txfee, TxValidationState& state)

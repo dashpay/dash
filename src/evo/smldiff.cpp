@@ -19,6 +19,8 @@
 #include <univalue.h>
 #include <validation.h>
 
+#include <algorithm>
+
 
 // Forward declaration
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex);
@@ -114,7 +116,44 @@ bool CSimplifiedMNListDiff::BuildQuorumChainlockInfo(const llmq::CQuorumManager&
         }
     }
 
+    // A signature of BLS24-509 has no place in the fixed 96 bytes of version 1
+    if (std::ranges::any_of(quorumsCLSigs, [](const auto& entry) { return entry.first.IsBls24(); })) {
+        nVersion = CLSIG_SCHEME_VERSION;
+    }
+
     return true;
+}
+
+CSimplifiedMNListDiff::CLSigEntries CSimplifiedMNListDiff::GetCLSigEntries() const
+{
+    CLSigEntries entries;
+    entries.reserve(quorumsCLSigs.size());
+    for (const auto& [sig, indexes] : quorumsCLSigs) {
+        // No ChainLock is written as it is in version 1: the 96 zeros of the scheme of BLS12-381
+        const BLSScheme scheme{sig.IsBls24() ? BLSScheme::Bls24 : BLSScheme::Basic};
+        entries.emplace_back(uint8_t{sig.IsBls24()}, std::make_pair(sig.ToByteVector(scheme), indexes));
+    }
+    return entries;
+}
+
+void CSimplifiedMNListDiff::SetCLSigEntries(const CLSigEntries& entries)
+{
+    quorumsCLSigs.clear();
+    for (const auto& [scheme_id, entry] : entries) {
+        const auto& [proof, indexes] = entry;
+        if (scheme_id > 1) throw std::ios_base::failure("unknown ChainLock scheme");
+        const BLSScheme scheme{scheme_id == 1 ? BLSScheme::Bls24 : BLSScheme::Basic};
+        if (proof.size() != CBLSSignature::SizeFor(scheme)) {
+            throw std::ios_base::failure("ChainLock signature of the wrong size");
+        }
+        CBLSSignature sig;
+        sig.SetBytes(proof, scheme);
+        // Zeros stand for no ChainLock, as in version 1. Anything else has to be a signature.
+        if (!sig.IsValid() && std::ranges::any_of(proof, [](uint8_t b) { return b != 0; })) {
+            throw std::ios_base::failure("ChainLock signature that is none");
+        }
+        quorumsCLSigs[sig].insert(indexes.begin(), indexes.end());
+    }
 }
 
 CSimplifiedMNListDiff BuildSimplifiedDiff(const CDeterministicMNList& from, const CDeterministicMNList& to, bool extended)

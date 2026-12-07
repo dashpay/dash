@@ -22,7 +22,8 @@ struct Dersig100Setup : public TestChain100Setup {
 bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
                        const CCoinsViewCache& inputs, unsigned int flags, bool cacheSigStore,
                        bool cacheFullScriptStore, PrecomputedTransactionData& txdata,
-                       std::vector<CScriptCheck>* pvChecks) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+                       std::vector<CScriptCheck>* pvChecks, const EcdsaFreeze* freeze = nullptr,
+                       std::vector<COutPoint>* ecdsa_only_large_inputs = nullptr) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
 BOOST_AUTO_TEST_SUITE(txvalidationcache_tests)
 
@@ -129,6 +130,10 @@ static void ValidateCheckInputsForAllFlags(const CTransaction &tx, uint32_t fail
 
         // Randomly selects flag combinations
         uint32_t test_flags = (uint32_t) insecure_rand.randrange((SCRIPT_VERIFY_END_MARKER - 1) << 1);
+
+        // The transactions here are authorised by ECDSA alone, which this flag rejects by
+        // design. pq_script_tests covers it.
+        test_flags &= ~SCRIPT_VERIFY_ECDSA_FROZEN;
 
         // Filter out incompatible flag choices
         if ((test_flags & SCRIPT_VERIFY_CLEANSTACK)) {

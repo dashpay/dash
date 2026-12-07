@@ -14,12 +14,15 @@
 #include <addrdb.h>
 #include <addrman.h>
 #include <banman.h>
+#include <bls/bls24_enabled.h>
+#include <chainparams.h>
 #include <clientversion.h>
 #include <common/args.h>
 #include <common/netif.h>
 #include <common/system.h>
 #include <compat/compat.h>
 #include <consensus/consensus.h>
+#include <primitives/transaction.h>
 #include <crypto/sha256.h>
 #include <i2p.h>
 #include <key.h>
@@ -135,6 +138,25 @@ bool fListen = true;
 GlobalMutex g_maplocalhost_mutex;
 std::map<CNetAddr, LocalServiceInfo> mapLocalHost GUARDED_BY(g_maplocalhost_mutex);
 std::string strSubVersion;
+
+unsigned int MaxProtocolMessageLength()
+{
+    if (!IsTxWitnessKnown()) return MAX_PROTOCOL_MESSAGE_LENGTH;
+    // The largest block any rule of the chain allows, with its witnesses, and a mebibyte for what a
+    // message puts around it
+    const uint64_t ceiling{Params().GetConsensus().MaxBlockSizeCeiling()};
+    return std::max<unsigned int>(MAX_PROTOCOL_MESSAGE_LENGTH, MaxBlockTotalSize(static_cast<unsigned int>(ceiling)) + 1024 * 1024);
+}
+
+bool CarriesABlock(std::string_view msg_type)
+{
+    return msg_type == NetMsgType::BLOCK || msg_type == NetMsgType::BLOCKTXN || msg_type == NetMsgType::CMPCTBLOCK;
+}
+
+unsigned int MaxProtocolMessageLength(std::string_view msg_type)
+{
+    return CarriesABlock(msg_type) ? MaxProtocolMessageLength() : MAX_PROTOCOL_MESSAGE_LENGTH;
+}
 
 size_t CSerializedNetMsg::GetMemoryUsage() const noexcept
 {
@@ -668,6 +690,7 @@ void CNode::CopyStats(CNodeStats& stats) const
     {
         LOCK(cs_mnauth);
         X(verifiedProRegTxHash);
+        stats.m_mnauth_pq_verified = m_mnauth_pq_verified.load();
         X(verifiedPubKeyHash);
     }
     X(m_masternode_connection);
@@ -682,6 +705,7 @@ bool CNode::ReceiveMsgBytes(Span<const uint8_t> msg_bytes, bool& complete)
     LOCK(cs_vRecv);
     m_last_recv = std::chrono::duration_cast<std::chrono::seconds>(time);
     nRecvBytes += msg_bytes.size();
+    if (fSuccessfullyConnected) m_transport->HandshakeCompleted();
     while (msg_bytes.size() > 0) {
         // absorb network data
         if (!m_transport->ReceivedBytes(msg_bytes)) {
@@ -761,8 +785,9 @@ int V1Transport::readHeader(Span<const uint8_t> msg_bytes)
         return -1;
     }
 
-    // reject messages larger than MAX_SIZE or MAX_PROTOCOL_MESSAGE_LENGTH
-    if (hdr.nMessageSize > MAX_SIZE || hdr.nMessageSize > MAX_PROTOCOL_MESSAGE_LENGTH) {
+    // reject messages larger than MAX_SIZE or what a message of this type may be: for one that
+    // carries a block, what the witness rules of the chain need once the handshake is complete
+    if (hdr.nMessageSize > MAX_SIZE || hdr.nMessageSize > MaxMessageLength(hdr.GetCommand())) {
         LogPrint(BCLog::NET, "Header error: Size too large (%s, %u bytes), peer=%d\n", SanitizeString(hdr.GetCommand()), hdr.nMessageSize, m_node_id);
         return -1;
     }
@@ -1328,7 +1353,9 @@ bool V2Transport::ProcessReceivedPacketBytes() noexcept
     if (m_recv_buffer.size() == BIP324Cipher::LENGTH_LEN) {
         // Length descriptor received.
         m_recv_len = m_cipher.DecryptLength(MakeByteSpan(m_recv_buffer));
-        if (m_recv_len > MAX_CONTENTS_LEN) {
+        // What a message may be now: one that carries a block may be larger than MAX_CONTENTS_LEN
+        if (m_recv_len > std::max<size_t>(MAX_CONTENTS_LEN, 1 + CMessageHeader::COMMAND_SIZE +
+                                                                std::min<size_t>(MAX_SIZE, MaxMessageLength(std::nullopt)))) {
             LogPrint(BCLog::NET, "V2 transport error: packet too large (%u bytes), peer=%d\n", m_recv_len, m_nodeid);
             return false;
         }
@@ -1362,7 +1389,19 @@ bool V2Transport::ProcessReceivedPacketBytes() noexcept
                 SetReceiveState(RecvState::APP);
                 break;
             case RecvState::APP:
-                // Application message decrypted correctly. It can be extracted using GetMessage().
+                // Application message decrypted correctly. A packet longer than any could be
+                // before blocks had witnesses was let in because a block may be that long,
+                // and only now is it known what it carries: the limit of its type is applied
+                // here, as the other transport applies it when it has read the header.
+                if (m_recv_decode_buffer.size() > 1 + CMessageHeader::COMMAND_SIZE + MAX_PROTOCOL_MESSAGE_LENGTH) {
+                    Span<const uint8_t> contents{m_recv_decode_buffer};
+                    const auto msg_type{GetMessageType(contents)};
+                    if (!msg_type || contents.size() > MaxMessageLength(*msg_type)) {
+                        LogPrint(BCLog::NET, "V2 transport error: message too large (%s, %u bytes), peer=%d\n", msg_type ? SanitizeString(*msg_type) : "of no known type", m_recv_decode_buffer.size(), m_nodeid);
+                        return false;
+                    }
+                }
+                // It can be extracted using GetMessage().
                 SetReceiveState(RecvState::APP_READY);
                 break;
             default:
@@ -2265,6 +2304,7 @@ void CConnman::CalculateNumConnectionsChangedStats()
     mapMsgTypeSize mapRecvBytesMsgStats;
     mapMsgTypeSize mapSentBytesMsgStats;
     for (const auto& msg : ALL_NET_MESSAGE_TYPES) {
+        if (!bls24::Enabled() && NetMessageNeedsBls24(msg)) continue;
         mapRecvBytesMsgStats[msg] = 0;
         mapSentBytesMsgStats[msg] = 0;
     }
@@ -2294,6 +2334,7 @@ void CConnman::CalculateNumConnectionsChangedStats()
             ::g_stats_client->timing("peers.ping_us", last_ping_time, 1.0f);
     }
     for (const auto& msg : ALL_NET_MESSAGE_TYPES) {
+        if (!bls24::Enabled() && NetMessageNeedsBls24(msg)) continue;
         ::g_stats_client->gauge("bandwidth.message." + msg + ".totalBytesReceived", mapRecvBytesMsgStats[msg], 1.0f);
         ::g_stats_client->gauge("bandwidth.message." + msg + ".totalBytesSent", mapSentBytesMsgStats[msg], 1.0f);
     }
@@ -4471,7 +4512,7 @@ std::vector<NodeId> CConnman::GetMasternodeQuorumNodes(Consensus::LLMQType llmqT
     auto IsMasternodeQuorumNode = [&](const CNode* n) {
         if (n->fDisconnect) return false;
         const auto h = n->GetVerifiedProRegTxHash();
-        return n->qwatch || (!h.IsNull() && proRegTxHashes.contains(h));
+        return n->IsQuorumWatcher() || (!h.IsNull() && proRegTxHashes.contains(h));
     };
 
     for (NodeId id : m_nodes
@@ -4809,6 +4850,7 @@ CNode::CNode(NodeId idIn,
     if (inbound_onion) assert(conn_type_in == ConnectionType::INBOUND);
 
     for (const auto& msg : ALL_NET_MESSAGE_TYPES) {
+        if (!bls24::Enabled() && NetMessageNeedsBls24(msg)) continue;
         mapRecvBytesPerMsgType[msg] = 0;
     }
     mapRecvBytesPerMsgType[NET_MESSAGE_TYPE_OTHER] = 0;

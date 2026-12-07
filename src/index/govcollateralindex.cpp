@@ -18,11 +18,12 @@ constexpr uint8_t DB_GOVCOLLATERAL{'g'};
 
 namespace {
 //! The transactions of a block that can pay for a proposal, with their collateral summaries
-std::vector<std::pair<uint256, governance::CollateralInfo>> GetCollaterals(const CBlock& block, const uint256& block_hash)
+std::vector<std::pair<uint256, governance::CollateralInfo>> GetCollaterals(const CBlock& block, const uint256& block_hash,
+                                                                           bool pq_outputs = false)
 {
     std::vector<std::pair<uint256, governance::CollateralInfo>> collaterals;
     for (const auto& tx : block.vtx) {
-        auto info{governance::GetCollateralInfo(*tx, block_hash)};
+        auto info{governance::GetCollateralInfo(*tx, block_hash, pq_outputs)};
         // Smaller burns can never pay for a proposal
         std::erase_if(info.burns, [](const auto& burn) { return burn.second < GOVERNANCE_PROPOSAL_FEE_TX; });
         if (!info.burns.empty()) {
@@ -94,7 +95,11 @@ bool GovCollateralIndex::CustomAppend(const interfaces::BlockInfo& block)
     if (block.height == 0) return true;
 
     assert(block.data);
-    const auto collaterals{GetCollaterals(*block.data, block.hash)};
+    const bool pq_outputs{WITH_LOCK(::cs_main, {
+        const CBlockIndex* pindex{m_chainstate->m_blockman.LookupBlockIndex(block.hash)};
+        return pindex != nullptr && GetPQState(pindex->pprev, m_chainstate->m_chainman).pq_active;
+    })};
+    const auto collaterals{GetCollaterals(*block.data, block.hash, pq_outputs)};
     return collaterals.empty() || m_db->WriteCollaterals(collaterals);
 }
 

@@ -12,11 +12,13 @@ add_executable(bench_bitcoin
   bech32.cpp
   bip324_ecdh.cpp
   bls.cpp
+  bls_curves.cpp
   bls_dkg.cpp
   bls_pubkey_agg.cpp
   block_assemble.cpp
   blockencodings.cpp
   blockfilter_index.cpp
+  blocksize.cpp
   ccoins_caching.cpp
   chacha20.cpp
   checkblock.cpp
@@ -44,10 +46,12 @@ add_executable(bench_bitcoin
   poly1305.cpp
   pool.cpp
   pow_hash.cpp
+  pqmn.cpp
   prevector.cpp
   readblock.cpp
   rollingbloom.cpp
   rpc_blockchain.cpp
+  pq_sig.cpp
   rpc_mempool.cpp
   streams_findbyte.cpp
   strencodings.cpp
@@ -68,6 +72,7 @@ target_link_libraries(bench_bitcoin
   test_util
   bitcoin_node
   Boost::headers
+  bls24
   blst
   leveldb
 )

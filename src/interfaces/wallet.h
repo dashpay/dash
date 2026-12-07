@@ -394,6 +394,9 @@ public:
     //! Get required fee.
     virtual CAmount getRequiredFee(unsigned int tx_bytes) = 0;
 
+    //! The size of an input that spends `txout`, signed as this wallet would sign it; nullopt if it cannot.
+    virtual std::optional<int64_t> getSignedInputSize(const CTxOut& txout) = 0;
+
     //! Get minimum fee.
     virtual CAmount getMinimumFee(unsigned int tx_bytes,
         const wallet::CCoinControl& coin_control,

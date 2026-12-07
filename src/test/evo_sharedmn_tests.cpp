@@ -66,7 +66,7 @@ BOOST_AUTO_TEST_CASE(shared_collateral_template_spendable_at_script_layer)
     // The template must evaluate true with an empty scriptSig under standard
     // flags (including CLEANSTACK); all spend protection is consensus-level.
     ScriptError err;
-    BOOST_CHECK(VerifyScript(CScript(), SharedCollateralScript(), STANDARD_SCRIPT_VERIFY_FLAGS,
+    BOOST_CHECK(VerifyScript(CScript(), SharedCollateralScript(), nullptr, STANDARD_SCRIPT_VERIFY_FLAGS,
                              BaseSignatureChecker(), &err));
     BOOST_CHECK_EQUAL(err, SCRIPT_ERR_OK);
 }

@@ -50,6 +50,7 @@ class AssetLocksMixin:
                 "-whitelist=127.0.0.1",
                 "-llmqtestinstantsenddip0024=llmq_test_instantsend",
                 "-acceptnonstdtxn=1",
+                "-allowcreatepubkeyoutputs=1",  # asset locks here pay their change to P2PK
         ] + extra_args] * 2, evo_count=2)
 
     def add_options(self, parser):

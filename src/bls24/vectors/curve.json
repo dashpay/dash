@@ -1,0 +1,198 @@
+{
+  "file": "curve",
+  "description": "The curve by its seed and what follows from it, and the two generators by value. No standard fixes generators for this curve: an implementation takes them from here.",
+  "groups": [
+    {
+      "name": "constants",
+      "operation": "constant",
+      "description": "A constant by its name. Numbers are big-endian hex: of 64 bytes for an element of F_p, of 52 for a number modulo r. F_p2 = F_p[u]/(u^2 + 1), F_p4 = F_p2[v]/(v^2 - (1 + u)); an element (c0 + c1*u) + (c2 + c3*u)*v of F_p4 is the list [c0, c1, c2, c3]. E: y^2 = x^3 + 1 over F_p, and the twist E': y^2 = x^3 + b' over F_p4.",
+      "cases": [
+        {
+          "id": "curve/constants/00",
+          "description": "the seed x of the curve, which is negative: its absolute value",
+          "input": {
+            "name": "x"
+          },
+          "output": {
+            "negative": true,
+            "magnitude": "000800000ffff801"
+          }
+        },
+        {
+          "id": "curve/constants/01",
+          "description": "the field modulus p = (x - 1)^2 * r / 3 + x",
+          "input": {
+            "name": "p"
+          },
+          "output": {
+            "value": "155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ab"
+          }
+        },
+        {
+          "id": "curve/constants/02",
+          "description": "the group order r = x^8 - x^4 + 1",
+          "input": {
+            "name": "r"
+          },
+          "output": {
+            "value": "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe001"
+          }
+        },
+        {
+          "id": "curve/constants/03",
+          "description": "the cofactor of G1 in E(F_p), (x - 1)^2 / 3",
+          "input": {
+            "name": "h"
+          },
+          "output": {
+            "value": "155555aaaa805fffaac0154aac"
+          }
+        },
+        {
+          "id": "curve/constants/04",
+          "description": "the cofactor of G2 in E'(F_p4), #E'(F_p4) / r: 1,626 bits, 204 bytes. The point is one of E' outside G2: times h2 * r it is the point at infinity, times r it is not",
+          "input": {
+            "name": "h2",
+            "point": "88c4783ea34d6d073dd91bea47f8e77bfc202df4a35244f6e027ba87f8f12909b5b251d292258242fa127de2442a9cb9fda7c78914df3a7dc5ae0b75373ef35802521bed272640e48cdef7855724f86b73eb00ad070fdfc6518bf6148e3f61c66a25d886a73e49ccb1c9cc8af4af8c459450f431c931ff44250f49882fc3335c1016d5b032c6bc504b401f63b896154e910a417aaf855f683dc173e41d224494991b6eb7e534eb241721142b4fc3d6908381447dbfbffc00d04a4c1b7cb38b2708c6a249634099999d8ab7eda58fa3d298da55c683c66953a0cb068b6d9909b6d11843c3ce906f1389f4426399e185ddfa4303f6fe3b81cfab0caa815685d136"
+          },
+          "output": {
+            "value": "032916e9e0188e2252da44f42f6dc0e90a66e8c7afa49d50688a07f362ba18a01f6d9317009d55daf8cfa9159e35e2736da6417b31c8550dfc6cd766340d92ab85d629676e78e12d5e76ab9fac536661eea6615242264e5f6b46eba0f95191cd226b0cb144cec686a846de323cbe0244a3b6e5ffe49bd01599f13ad869ff3da2e5551fd9c2d885ef8fb95eb7ffd5460ec84fa36a569bcb5bbbc5a21b025ceceead08540c0accb87d9136ecb9c2cedc2d465831d76ac3551ee87bca06b751c18699a1424ff71e791eb953fa79"
+          }
+        },
+        {
+          "id": "curve/constants/05",
+          "description": "the factor 1 - x that the message mapping clears the cofactor with",
+          "input": {
+            "name": "h_eff"
+          },
+          "output": {
+            "value": "000800000ffff802"
+          }
+        },
+        {
+          "id": "curve/constants/06",
+          "description": "b' of the twist",
+          "input": {
+            "name": "twist_b"
+          },
+          "output": {
+            "value": [
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+              "0aaaab7fff9ce54dfe76f95a7ce0767b65c56424ae8c3f4619750081f008485db13742dfbe0c507867e5ae3038dd69e97731de83b746c980509e88c6dc5fe956",
+              "0aaaab7fff9ce54dfe76f95a7ce0767b65c56424ae8c3f4619750081f008485db13742dfbe0c507867e5ae3038dd69e97731de83b746c980509e88c6dc5fe955"
+            ]
+          }
+        },
+        {
+          "id": "curve/constants/07",
+          "description": "the generator of G1: its coordinates and its encoding",
+          "input": {
+            "name": "g1_generator"
+          },
+          "output": {
+            "x": "118f08cec4c82dcaa9c240b50ec60aaff53da181abb24f4f1bb96c09c696da1ffb1794746cf9a0582e5ed2ecb5689c3d57a6140ee29d099619c455279c82e2d3",
+            "y": "086b48a4539e514dbd0754cfe03ddd7a76f9b894af4f84f523d34d14880e62b69e0bf48700be85cf53e15ba009df292e06f4512eb44eb6d3c8be9388e23bed96",
+            "encoded": "918f08cec4c82dcaa9c240b50ec60aaff53da181abb24f4f1bb96c09c696da1ffb1794746cf9a0582e5ed2ecb5689c3d57a6140ee29d099619c455279c82e2d3"
+          }
+        },
+        {
+          "id": "curve/constants/08",
+          "description": "the generator of G2, a point of the twist: its coordinates and its encoding",
+          "input": {
+            "name": "g2_generator"
+          },
+          "output": {
+            "x": [
+              "0927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb",
+              "11382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f",
+              "122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e75",
+              "0eff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2"
+            ],
+            "y": [
+              "083eec575faaca96314a20b6f0304968ddb92c3e2547797b366a74c633c9d35bc52ca825cb1f026e5ea2f022db7d391cf0eeebde10be091bb957691d86fcf59c",
+              "0e2d3654331c73f199d85b944aba15483c7af9777aa75eb71883281ccb50b06c87cdb93717be728509dbc323191747996d4373e80c9a86e84bd094d3f07a6222",
+              "02524e0f4325868a6ddca6ad2bbab86de591215578610d034c30474ed2ef75c8a24b6c1fa06796bff421ffbb99039ac007977b29c657836fe0560a5377ffbf9f",
+              "0ea98163611e033550f5221eecc454cb6ad046bd547c25d4b75ada44137c794b8a9b2f2d908c573ea3568fc3467c28960fab660e49df297363f3dca0c7e1d77b"
+            ],
+            "encoded": "aeff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e7511382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f0927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb"
+          }
+        }
+      ]
+    },
+    {
+      "name": "g1_order",
+      "operation": "g1_weighted_sum",
+      "description": "The generator of G1 times r and times r - 1",
+      "cases": [
+        {
+          "id": "curve/g1_order/00",
+          "description": "r times the generator is the point at infinity",
+          "input": {
+            "points": [
+              "918f08cec4c82dcaa9c240b50ec60aaff53da181abb24f4f1bb96c09c696da1ffb1794746cf9a0582e5ed2ecb5689c3d57a6140ee29d099619c455279c82e2d3"
+            ],
+            "factors": [
+              "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe001"
+            ]
+          },
+          "output": {
+            "point": "c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "id": "curve/g1_order/01",
+          "description": "r - 1 times the generator is its negative",
+          "input": {
+            "points": [
+              "918f08cec4c82dcaa9c240b50ec60aaff53da181abb24f4f1bb96c09c696da1ffb1794746cf9a0582e5ed2ecb5689c3d57a6140ee29d099619c455279c82e2d3"
+            ],
+            "factors": [
+              "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe000"
+            ]
+          },
+          "output": {
+            "point": "b18f08cec4c82dcaa9c240b50ec60aaff53da181abb24f4f1bb96c09c696da1ffb1794746cf9a0582e5ed2ecb5689c3d57a6140ee29d099619c455279c82e2d3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "g2_order",
+      "operation": "g2_weighted_sum",
+      "description": "The generator of G2 times r and times r - 1",
+      "cases": [
+        {
+          "id": "curve/g2_order/00",
+          "description": "r times the generator is the point at infinity",
+          "input": {
+            "points": [
+              "aeff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e7511382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f0927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb"
+            ],
+            "factors": [
+              "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe001"
+            ]
+          },
+          "output": {
+            "point": "c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "id": "curve/g2_order/01",
+          "description": "r - 1 times the generator is its negative",
+          "input": {
+            "points": [
+              "aeff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e7511382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f0927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb"
+            ],
+            "factors": [
+              "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe000"
+            ]
+          },
+          "output": {
+            "point": "8eff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e7511382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f0927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb"
+          }
+        }
+      ]
+    }
+  ]
+}

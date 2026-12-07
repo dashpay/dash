@@ -21,10 +21,12 @@ implicit-integer-sign-change:*/new_allocator.h
 implicit-integer-sign-change:blst/
 implicit-integer-sign-change:crc32c/
 implicit-integer-sign-change:minisketch/
+implicit-integer-sign-change:relic/
 implicit-integer-sign-change:secp256k1*
 implicit-signed-integer-truncation:*/include/c++/
 implicit-signed-integer-truncation:blst/
 implicit-signed-integer-truncation:leveldb/
+implicit-signed-integer-truncation,implicit-integer-sign-change:relic/
 implicit-signed-integer-truncation:secp256k1*
 implicit-signed-integer-truncation,implicit-integer-sign-change:secp256k1_modinv64_posdivsteps_62_var
 implicit-unsigned-integer-truncation:*/include/c++/
@@ -37,6 +39,7 @@ shift-base:*/include/c++/
 shift-base:blst/
 shift-base:leveldb/
 shift-base:minisketch/
+shift-base:pqattest/mldsa-native/
 # Vendored immer's HAMT merge computes a bitmap shift past the hash width when
 # two keys share a full 64-bit hash. Only reachable through deliberately
 # colliding test keys (evo_snapshot_tests MN fixtures); harmless in immer.

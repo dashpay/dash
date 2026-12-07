@@ -6,6 +6,8 @@
 
 #include <chainparams.h>
 
+#include <bls24/bls24.h>
+
 #include <llmq/params.h>
 #include <util/std23.h>
 
@@ -16,6 +18,7 @@
 #include <consensus/params.h>
 #include <deploymentinfo.h>
 #include <logging.h>
+#include <script/solver.h>
 #include <tinyformat.h>
 #include <util/chaintype.h>
 #include <util/strencodings.h>
@@ -24,9 +27,34 @@
 #include <cassert>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <vector>
+
+static void ReadRegTestAdaptiveBlockSizeArgs(const ArgsManager& args,
+                                             std::optional<CChainParams::AdaptiveBlockSizeOptions>& options)
+{
+    if (!args.IsArgSet("-adaptiveblocksizeparams")) return;
+
+    const std::string arg{args.GetArg("-adaptiveblocksizeparams", "")};
+    const std::vector<std::string> fields{SplitString(arg, ':')};
+    CChainParams::AdaptiveBlockSizeOptions parsed{};
+    const auto read_field = [&](size_t pos, std::optional<uint64_t>& out) {
+        uint64_t value;
+        if (!ParseUInt64(fields[pos], &value)) return false;
+        out = value;
+        return true;
+    };
+    if (fields.size() != 3 || !read_field(0, parsed.ceiling_bytes) || !read_field(1, parsed.gamma_reciprocal) ||
+        !read_field(2, parsed.theta_reciprocal) || !parsed.IsValid()) {
+        throw std::runtime_error(strprintf("Invalid -adaptiveblocksizeparams=<ceiling>:<gammareciprocal>:<thetareciprocal> (%s): "
+                                           "the ceiling is between 2000000 and %d bytes and the reciprocals are at least 1 and not so large that a full block could not move the limit",
+                                           arg, Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES));
+    }
+    LogPrintf("Setting adaptive block size parameters to %s\n", arg);
+    options = parsed;
+}
 
 static void ReadRegTestActivationArgs(const ArgsManager& args, CChainParams::RegTestOptions& options)
 {
@@ -45,6 +73,8 @@ static void ReadRegTestActivationArgs(const ArgsManager& args, CChainParams::Reg
         const auto deployment_name{arg.substr(0, found)};
         if (const auto buried_deployment = GetBuriedDeployment(deployment_name)) {
             options.activation_heights[*buried_deployment] = height;
+        } else if (deployment_name == "pqai2") {
+            options.bls24.pqai2_activation_height = height;
         } else {
             throw std::runtime_error(strprintf("Invalid name (%s) for -testactivationheight=name@height.", arg));
         }
@@ -115,6 +145,23 @@ static void ReadRegTestActivationArgs(const ArgsManager& args, CChainParams::Reg
         if (!found) {
             throw std::runtime_error(strprintf("Invalid deployment (%s)", vDeploymentParams[0]));
         }
+    }
+}
+
+/** Post-quantum output settings, which a devnet and a regtest take alike. */
+static void ReadPQArgs(const ArgsManager& args, CChainParams::PQOptions& options)
+{
+    if (args.IsArgSet("-pqmnpayoutswithfreeze")) {
+        options.masternode_payouts_with_freeze = args.GetBoolArg("-pqmnpayoutswithfreeze", true);
+        LogPrintf("Setting pqmnpayoutswithfreeze=%d\n", *options.masternode_payouts_with_freeze);
+    }
+    if (args.IsArgSet("-pqmnpayoutheight")) {
+        const int64_t height{args.GetIntArg("-pqmnpayoutheight", 0)};
+        if (height < 0 || height >= std::numeric_limits<int>::max()) {
+            throw std::runtime_error(strprintf("Invalid -pqmnpayoutheight (%d)", height));
+        }
+        options.masternode_payout_height = static_cast<int>(height);
+        LogPrintf("Setting pqmnpayoutheight=%d\n", height);
     }
 }
 
@@ -215,6 +262,20 @@ static void ReadRegTestLLMQInstantSendDIP0024Args(const ArgsManager& args, CChai
     options.llmq_dip0024_instantsend = args.GetArg("-llmqtestinstantsenddip0024", "");
 }
 
+static void ReadBls24Args(const ArgsManager& args, CChainParams::Bls24Options& options)
+{
+    if (args.IsArgSet("-bls24minkeypercent")) {
+        options.min_key_percent = args.GetIntArg("-bls24minkeypercent", 0);
+    }
+    if (args.IsArgSet("-llmqinstantsenddip0024bls24")) {
+        options.llmq_dip0024_instantsend = args.GetArg("-llmqinstantsenddip0024bls24", "");
+    }
+    if (args.IsArgSet("-llmqplatformbls24")) {
+        options.llmq_platform = args.GetArg("-llmqplatformbls24", "");
+    }
+    options.dkg_pose = args.GetArgs("-bls24dkgpose");
+}
+
 static void ReadRegTestAssumeutxoArgs(const ArgsManager& args, CChainParams::RegTestOptions& options)
 {
     for (const std::string& arg : args.GetArgs("-assumeutxodata")) {
@@ -246,6 +307,7 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
     if (auto value = args.GetBoolArg("-fastprune")) options.fastprune = *value;
 
     ReadRegTestActivationArgs(args, options);
+    ReadPQArgs(args, options.pq);
     ReadRegTestDIP3Args(args, options);
     ReadRegTestBudgetArgs(args, options);
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST);
@@ -253,6 +315,16 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST_PLATFORM);
     ReadRegTestLLMQTestArgs(args, options, Consensus::LLMQType::LLMQ_TEST_DIP0024);
     ReadRegTestLLMQInstantSendDIP0024Args(args, options);
+    ReadRegTestAdaptiveBlockSizeArgs(args, options.adaptive_blocksize);
+    ReadBls24Args(args, options.bls24);
+    if (const auto arg{args.GetArg("-testcheckpoint")}) {
+        const auto parts{SplitString(*arg, ':')};
+        const auto height{parts.size() == 2 ? ToIntegral<int>(parts[0]) : std::nullopt};
+        if (!height || *height < 1 || !IsHex(parts[1]) || parts[1].size() != 64) {
+            throw std::runtime_error(strprintf("Invalid format (%s) for -testcheckpoint=<height>:<hash>.", *arg));
+        }
+        options.checkpoint = {*height, uint256S(parts[1])};
+    }
     ReadRegTestAssumeutxoArgs(args, options);
 }
 
@@ -334,6 +406,7 @@ void ReadDevNetArgs(const ArgsManager& args, CChainParams::DevNetOptions& option
     }
     ReadDevNetLLMQDevnetParamsArgs(args, options);
     ReadDevNetPowTargetSpacingArgs(args, options);
+    ReadPQArgs(args, options.pq);
 }
 
 static std::unique_ptr<const CChainParams> globalChainParams;
@@ -368,20 +441,29 @@ void SelectParams(const ChainType chain)
 {
     SelectBaseParams(chain);
     globalChainParams = CreateChainParams(gArgs, chain);
+    bls24::SetEnabled(globalChainParams->GetConsensus().HasBls24Quorums());
+    SetPQOutputsKnown(globalChainParams->GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE);
 }
 
 void SetupChainParamsOptions(ArgsManager& argsman)
 {
     SetupChainParamsBaseOptions(argsman);
 
+    argsman.AddArg("-bls24minkeypercent=<n>", "Share of the valid masternodes, in percent, that must have registered an operator key on BLS24-509 before a quorum on that curve forms and before the switch is decided (default: 80; regtest-only, for tests)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-bls24dkgpose=<quorum name>:<height|+blocks>", "The height from which a mined commitment of this quorum type on BLS24-509 PoSe-penalises the members it leaves out, a negative height for never, or +<blocks> for that many blocks after the switch that the chain decides. Whatever the height, such a commitment penalises no one before the quorums on BLS24-509 sign. May be given for several types. (default: from the start for the devnet and regtest types, never for the others; regtest-only, for tests)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-llmqinstantsenddip0024bls24=<quorum name>", "The quorum on BLS24-509 that takes over InstantSend, or \"none\". (default: llmq_test_dip0024_bls24; regtest-only, for tests)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-llmqplatformbls24=<quorum name>", "The quorum on BLS24-509 that takes over Platform, or \"none\". (default: llmq_test_platform_bls24; regtest-only, for tests)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-assumeutxodata=<height>:<hash_serialized>:<evo_hash>:<nchaintx>:<blockhash>", "Add an exact AssumeUTXO snapshot authorization (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-budgetparams=<masternode>:<budget>:<superblock>", "Override masternode, budget and superblock start heights (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-dip3params=<activation>:<enforcement>", "Override DIP3 activation and enforcement heights (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-adaptiveblocksizeparams=<ceiling>:<gammareciprocal>:<thetareciprocal>", "Override the ceiling in bytes and the reciprocals of the per-block rates of the control value and the buffer of the adaptive block size limit, which comes into force with the pqai deployment (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DISALLOW_NEGATION | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-highsubsidyblocks=<n>", "The number of blocks with a higher than normal subsidy to mine at the start of a chain. Block after that height will have fixed subsidy base. (default: 0, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-highsubsidyfactor=<n>", "The factor to multiply the normal block subsidy by while in the highsubsidyblocks window of a chain (default: 1, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqchainlocks=<quorum name>", "Override the default LLMQ type used for ChainLocks. Allows using ChainLocks with smaller LLMQs. (default: llmq_devnet, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqdevnetparams=<size>:<threshold>", "Override the default LLMQ size for the LLMQ_DEVNET quorum (devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqinstantsenddip0024=<quorum name>", "Override the default LLMQ type used for InstantSendDIP0024. (default: llmq_devnet_dip0024, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-pqmnpayoutswithfreeze", "Whether masternode payout scripts may be post-quantum outputs from the moment the ECDSA freeze is locked in, whatever -pqmnpayoutheight says (default: 1; devnet and regtest only, refused elsewhere: a test of a chain that opens payouts only at their height)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-pqmnpayoutheight=<n>", "Height from which masternode payout scripts may be post-quantum outputs (default: never; devnet and regtest only, refused elsewhere: a test of the payouts before and after that height)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqplatform=<quorum name>", "Override the default LLMQ type used for Platform. (default: llmq_devnet_platform, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqmnhf=<quorum name>", "Override the default LLMQ type used for EHF. (default: llmq_devnet, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-llmqtestinstantsenddip0024=<quorum name>", "Override the default LLMQ type used for InstantSendDIP0024. Used mainly to test Platform. (default: llmq_test_dip0024, regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
@@ -391,7 +473,8 @@ void SetupChainParamsOptions(ArgsManager& argsman)
     argsman.AddArg("-llmqtestplatformparams=<size>:<threshold>", "Override the default LLMQ size for the LLMQ_TEST_PLATFORM quorum (default: 3:2, regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-minimumdifficultyblocks=<n>", "The number of blocks that can be mined with the minimum difficulty at the start of a chain (default: 0, devnet-only)", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-powtargetspacing=<n>", "Override the default PowTargetSpacing value in seconds (default: 2.5 minutes, devnet-only)", ArgsManager::ALLOW_ANY | ArgsManager::DISALLOW_NEGATION, OptionsCategory::CHAINPARAMS);
-    argsman.AddArg("-testactivationheight=name@height.", "Set the activation height of 'name' (bip147, bip34, dersig, cltv, csv, brr, dip0001, dip0008, dip0024, v19, v20, mn_rr, ipv4_optional). (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-testcheckpoint=<height>:<hash>", "A checkpoint of the chain at this block, as a release has for the blocks before it. (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-testactivationheight=name@height.", "Set the activation height of 'name' (bip147, bip34, dersig, cltv, csv, brr, dip0001, dip0008, dip0024, v19, v20, mn_rr, ipv4_optional, pqai2). (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-vbparams=<deployment>:<start>:<end>(:min_activation_height(:<window>:<threshold/thresholdstart>(:<thresholdmin>:<falloffcoeff>:<mnactivation>)))",
                  "Use given start/end times and min_activation_height for specified version bits deployment (regtest-only). "
                  "Specifying window, threshold/thresholdstart, thresholdmin, falloffcoeff and mnactivation is optional.", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);

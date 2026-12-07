@@ -65,7 +65,8 @@ static CAmount GetReceived(const CWallet& wallet, const UniValue& params, bool b
         {
             continue;
         }
-        if (depth < min_depth && !(fAddLocked && wallet.IsTxLockedByInstantSend(wtx))) continue;
+        if (depth < min_depth && !(fAddLocked && wallet.IsTxFinalByInstantSend(wtx))) continue;
+        if (wallet.IsLostToEcdsaFreeze(wtx)) continue;
 
         for (const CTxOut& txout : wtx.tx->vout) {
             if (std::find(output_scripts.begin(), output_scripts.end(), txout.scriptPubKey) != output_scripts.end()) {
@@ -588,6 +589,7 @@ RPCHelpMan listunspent()
                             {RPCResult::Type::STR_AMOUNT, "ancestorfees", /*optional=*/true, "The total fees of in-mempool ancestors (including this one) with fee deltas used for mining priority in " + CURRENCY_ATOM + " (if transaction is in the mempool)"},
                             {RPCResult::Type::STR_HEX, "redeemScript", /*optional=*/true, "The redeem script if the output script is P2SH"},
                             {RPCResult::Type::BOOL, "spendable", "Whether we have the private keys to spend this output"},
+                            {RPCResult::Type::STR, "not_spendable_reason", /*optional=*/true, "For an output at a post-quantum address that this version cannot sign for: why not"},
                             {RPCResult::Type::BOOL, "solvable", "Whether we know how to spend this output, ignoring the lack of keys"},
                             {RPCResult::Type::STR, "desc", /*optional=*/true, "(only when solvable) A descriptor for spending this output"},
                             {RPCResult::Type::BOOL, "reused", /* optional*/ true, "(only present if avoid_reuse is set) Whether this output is reused/dirty (sent to an address that was previously spent from)"},
@@ -754,6 +756,11 @@ RPCHelpMan listunspent()
             }
         }
         entry.pushKV("spendable", out.spendable);
+        if (!out.spendable) {
+            if (const auto reason{pwallet->PQCannotSignReason(scriptPubKey)}) {
+                entry.pushKV("not_spendable_reason", strprintf("This version cannot sign for this post-quantum address: %s", *reason));
+            }
+        }
         entry.pushKV("solvable", out.solvable);
         if (out.solvable) {
             std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKey);

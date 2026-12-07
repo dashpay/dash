@@ -12,6 +12,15 @@
 
 class CDeterministicMN;
 
+/** Which of an operator's BLS keys signs for it in a block (CDeterministicMNState::OperatorSigningKey), by the
+ *  state of pqai2 for that block. */
+struct OperatorKeyRules {
+    //! pqai2 is active: a key on BLS24-509 (role 4 of the key entries) is the key the masternode is operated with
+    bool bls24_active{false};
+    //! The quorums on BLS24-509 sign: a masternode without such a key has no operator signature
+    bool bls24_signing{false};
+};
+
 using CDeterministicMNCPtr = std::shared_ptr<const CDeterministicMN>;
 
 namespace ProTxVersion {

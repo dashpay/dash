@@ -140,9 +140,11 @@ class InvalidMessagesTest(BitcoinTestFramework):
     def test_size(self):
         self.log.info("Test message with oversized payload disconnects peer")
         conn = self.nodes[0].add_p2p_connection(P2PDataStore())
+        # A v2 packet may be as long as a block with its witnesses after the handshake: one that
+        # carries anything else is refused once its type is known
         error_msg = (
-            ['V2 transport error: packet too large (3145742 bytes)'] if self.options.v2transport
-            else ['Header error: Size too large (badmsg, 3145729 bytes)']
+            [f'V2 transport error: message too large (of no known type, {MAX_PROTOCOL_MESSAGE_LENGTH + 14} bytes)'] if self.options.v2transport
+            else [f'Header error: Size too large (badmsg, {MAX_PROTOCOL_MESSAGE_LENGTH + 1} bytes)']
         )
         with self.nodes[0].assert_debug_log(error_msg):
             msg = msg_unrecognized(str_data="d"*(VALID_DATA_LIMIT + 1))

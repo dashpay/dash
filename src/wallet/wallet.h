@@ -16,6 +16,7 @@
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <logging.h>
 #include <policy/feerate.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <psbt.h>
 #include <saltedhasher.h>
@@ -37,6 +38,7 @@
 #include <wallet/db.h>
 #include <wallet/coinselection.h>
 #include <external_signer.h>
+#include <wallet/pqscriptpubkeyman.h>
 #include <wallet/scriptpubkeyman.h>
 #include <wallet/transaction.h>
 #include <wallet/types.h>
@@ -544,6 +546,22 @@ private:
     // ScriptPubKeyMan::GetID. In many cases it will be the hash of an internal structure
     std::map<uint256, std::unique_ptr<ScriptPubKeyMan>> m_spk_managers;
 
+    // The keys of the post-quantum addresses. Kept apart from m_spk_managers, whose members
+    // are all descriptors in a descriptor wallet, and reached through m_cached_spks like them.
+    std::unique_ptr<PQScriptPubKeyMan> m_pq_spk_man GUARDED_BY(cs_wallet);
+    //! Transactions that AbandonLostToEcdsaFreeze put aside, as far as this session knows
+    //! of them: all of them once the wallet is loaded.
+    std::set<uint256> m_abandoned_for_ecdsa_freeze GUARDED_BY(cs_wallet);
+    //! Whether the ECDSA freeze applied when the wallet last followed the chain (FollowEcdsaFreeze)
+    bool m_pq_freeze_seen GUARDED_BY(cs_wallet){false};
+    //! The ECDSA freeze applied when the wallet looked, and the wallet has not yet heard of every block up to the node's tip (FollowEcdsaFreeze)
+    bool m_pq_asks_about_unconfirmed GUARDED_BY(cs_wallet){false};
+    //! The wallet's transactions that a block held which was disconnected since the wallet
+    //! last was where the node is
+    std::set<uint256> m_pq_left_a_block GUARDED_BY(cs_wallet);
+    // What the chain last said about post-quantum outputs and the ECDSA freeze.
+    PQChainState m_pq_chain_state GUARDED_BY(cs_wallet);
+
     // Appends spk managers into the main 'm_spk_managers'.
     // Must be the only method adding data to it.
     void AddScriptPubKeyMan(const uint256& id, std::unique_ptr<ScriptPubKeyMan> spkm_man);
@@ -572,6 +590,8 @@ private:
     PlatformKeyStatus GetPlatformKeySource(const ScriptPubKeyMan*& source) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     PlatformKeyStatus DerivePlatformKey(const PlatformKeyRequest& request, platformkeys::ExtKey256& out) const
         EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    //! The BIP39 seed of the mnemonic behind the root key of the wallet's descriptors
+    PlatformKeyStatus GetMnemonicSeed(SecureVector& seed) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     PlatformKeyStatus DerivePlatformKey(const platformkeys::Path& path, platformkeys::ExtKey256& out) const
         EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     PlatformKeyStatus DeriveOperatorKeys(uint32_t first, uint32_t count, std::vector<CBLSSecretKey>& out) const
@@ -708,6 +728,54 @@ public:
     int GetTxDepthInMainChain(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     bool IsTxLockedByInstantSend(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /**
+     * Whether the transaction has an InstantSend lock that says what a lock is relied on for:
+     * that the transaction will be mined. The lock of a transaction that the freeze of
+     * ECDSA takes with it does not say that. It still binds the inputs, which is what
+     * IsTxLockedByInstantSend() is asked for, until the freeze applies; from then on the
+     * wallet does not report it (IsTxLockedByInstantSend()).
+     */
+    bool IsTxFinalByInstantSend(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /**
+     * Whether the ECDSA freeze, which is foreseen or here, makes this
+     * unconfirmed transaction invalid, or may do so. Nothing that rests on the transaction
+     * being mined holds then: not an InstantSend lock, and not that its change is our own.
+     */
+    bool MayBeLostToEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /**
+     * Whether the ECDSA freeze applies and this transaction is in no block and not in the node's
+     * mempool: no block can hold it, or the node does not have it. It is not money received at
+     * any number of confirmations, zero included, and no lock is reported for it.
+     */
+    bool IsLostToEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /**
+     * Put aside, as an abandoned one is, a transaction that no block can hold now that the ECDSA
+     * freeze applies, and what spends from it. Why it was put aside is recorded with it. Not one
+     * whose InstantSend lock still binds its inputs: those stay spent by it.
+     */
+    void AbandonLostToEcdsaFreeze(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Whether the transaction is abandoned, and was for the ECDSA freeze. */
+    bool IsAbandonedForEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /**
+     * On a chain where the ECDSA freeze does not apply, what AbandonLostToEcdsaFreeze put aside is a
+     * payment again: a reorganisation has undone the freeze. It is taken up again and
+     * sent to the node, which may not take it yet (it may not be final on the shorter chain).
+     * Why it was put aside stays on record until it is in a block, so that it
+     * is put aside anew if the chain applies the freeze anew before that. Called at every block that
+     * is connected or disconnected.
+     */
+    void ReviveLostToEcdsaFreeze() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Whether the last block the wallet was told of is the node's tip: during a reorganisation the wallet hears of the blocks one by one, after the node has made it. */
+    bool HasHeardOfNodeTip() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** What a block that is connected or disconnected means for the wallet's payments that rest on ECDSA: taken up if the freeze is undone, put aside if it is there again. */
+    void FollowEcdsaFreeze() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /**
+     * After a reorganisation: asks the node about the wallet's transactions that a
+     * disconnected block held, once the wallet has heard of every block up to the node's tip.
+     */
+    void AskAboutWhatLeftABlock() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Whether an unconfirmed transaction that this one spends from, directly or not, is refused by the node because the ECDSA freeze applies. */
+    bool SpendsFromLostToEcdsaFreeze(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool IsTxChainLocked(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     /**
@@ -875,6 +943,8 @@ public:
     };
     ScanResult ScanForWalletTransactions(const uint256& start_block, int start_height, std::optional<int> max_height, const WalletRescanReserver& reserver, bool fUpdate, const bool save_progress);
     void transactionRemovedFromMempool(const CTransactionRef& tx, MemPoolRemovalReason reason) override;
+    /** For a script of one of this wallet's post-quantum addresses that this version cannot sign for: why not. */
+    std::optional<std::string> PQCannotSignReason(const CScript& script) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /** Set the next time this wallet should resend transactions to 1-3hours from now, ~2 hours on average. */
     void SetNextResend() { m_next_resend = GetDefaultNextResend(); }
     /** Return true if all conditions for periodically resending transactions are met. */
@@ -964,6 +1034,8 @@ public:
     /** Allow Coin Selection to pick unconfirmed UTXOs that were sent from our own wallet if it
      * cannot fund the transaction otherwise. */
     bool m_spend_zero_conf_change{DEFAULT_SPEND_ZEROCONF_CHANGE};
+    /** Create transactions that pay to P2PK or bare multisig outputs (-allowcreatepubkeyoutputs) */
+    bool m_allow_create_pubkey_outputs{DEFAULT_ALLOW_CREATE_PUBKEY_OUTPUTS};
     bool m_allow_fallback_fee{true}; //!< will be false if -fallbackfee=0
     CFeeRate m_min_fee{DEFAULT_TRANSACTION_MINFEE}; //!< Override with -mintxfee
     /**
@@ -1264,6 +1336,23 @@ public:
 
     /** Upgrade the wallet */
     bool UpgradeWallet(int version, bilingual_str& error);
+
+    //! Create the manager of the post-quantum addresses if this wallet can have one: a descriptor
+    //! wallet with private keys. Returns it, or nullptr. Used while loading.
+    PQScriptPubKeyMan* SetupPQScriptPubKeyMan() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    //! The manager of the post-quantum addresses, set up on first use in a wallet that could
+    //! not have one when it was loaded, or nullptr.
+    PQScriptPubKeyMan* GetPQScriptPubKeyMan() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    //! The manager if the wallet has one already
+    PQScriptPubKeyMan* PeekPQScriptPubKeyMan() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) { return m_pq_spk_man.get(); }
+    //! Ask the chain about post-quantum outputs and the ECDSA freeze, and remember it.
+    void RefreshPQChainState() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    PQChainState GetPQChainState() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) { return m_pq_chain_state; }
+    //! Whether change should go to a post-quantum address: always once the ECDSA freeze
+    //! is locked in, as change to an ECDSA address could be frozen by the time it confirms.
+    bool WantsPQChange() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    //! Whether the mnemonic seed of the wallet's root key has words to give once the wallet is unlocked
+    bool HoldsMnemonicSeed() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     //! Returns all unique ScriptPubKeyMans in m_internal_spk_managers and m_external_spk_managers
     std::set<ScriptPubKeyMan*> GetActiveScriptPubKeyMans() const;

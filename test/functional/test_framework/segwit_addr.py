@@ -101,6 +101,24 @@ def convertbits(data, frombits, tobits, pad=True):
 
 DIP18_TYPE_P2PKH = 0xb0
 DIP18_TYPE_P2SH = 0x80
+# Dash Core's post-quantum output (OP_2 <32-byte Merkle root>): the type byte and the root
+DIP18_TYPE_PQ_OUTPUT = 0x30
+
+
+def encode_dip18_address(hrp, type_byte, data):
+    """Encode a DIP-18 bech32m address: a type byte and its data."""
+    return bech32_encode(Encoding.BECH32M, hrp, convertbits([type_byte] + list(data), 8, 5))
+
+
+def decode_dip18_address(hrp, addr):
+    """Decode a DIP-18 bech32m address. Returns (type_byte, data) or (None, None)."""
+    encoding, hrpgot, data = bech32_decode(addr)
+    if encoding != Encoding.BECH32M or hrpgot != hrp:
+        return (None, None)
+    payload = convertbits(data, 5, 8, pad=False)
+    if not payload:
+        return (None, None)
+    return (payload[0], bytes(payload[1:]))
 
 
 def encode_platform_p2pkh(hrp, keyhash):
@@ -134,6 +152,13 @@ def decode_platform_address(hrp, addr):
 
 
 class TestFrameworkScript(unittest.TestCase):
+    def test_pq_encode_decode(self):
+        # Post-quantum outputs: type byte 0x30 and the 32-byte Merkle root
+        for hrp, addr in (('dash', 'dash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p735sl35'),
+                          ('tdash', 'tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl')):
+            self.assertEqual(decode_dip18_address(hrp, addr), (DIP18_TYPE_PQ_OUTPUT, bytes(range(32))))
+            self.assertEqual(encode_dip18_address(hrp, DIP18_TYPE_PQ_OUTPUT, bytes(range(32))), addr)
+
     def test_platform_encode_decode(self):
         def test_platform_roundtrip(hrp, addr, expected_type):
             typ, payload = decode_platform_address(hrp, addr)

@@ -118,7 +118,7 @@ BOOST_AUTO_TEST_CASE(extreme_timestamp_is_rejected_without_overflow)
     CGovernanceVote vote;
     vote.SetTime(std::numeric_limits<int64_t>::max());
 
-    BOOST_CHECK(!vote.IsValid(CDeterministicMNList{}, /*useVotingKey=*/false));
+    BOOST_CHECK(!vote.IsValid(CDeterministicMNList{}, /*useVotingKey=*/false, /*key_rules=*/OperatorKeyRules{}));
 }
 
 BOOST_AUTO_TEST_CASE(chrono_cache_times_preserve_disk_encoding)

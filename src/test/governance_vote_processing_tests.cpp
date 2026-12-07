@@ -342,7 +342,7 @@ BOOST_AUTO_TEST_CASE(orphan_vote_is_cached_and_applied_when_parent_arrives)
     // Guard: the orphan gate rejects a vote it cannot verify against the masternode list, so if
     // the masternode or its signature were not recognized every check below would fail at once.
     // Requiring validity up front turns that diffuse failure into one pointed at the setup.
-    BOOST_REQUIRE(vote.IsValid(tip_mn_list(), /*useVotingKey=*/true));
+    BOOST_REQUIRE(vote.IsValid(tip_mn_list(), /*useVotingKey=*/true, /*key_rules=*/OperatorKeyRules{}));
 
     CGovernanceException exception;
     uint256 hash_to_request;
@@ -372,7 +372,7 @@ BOOST_AUTO_TEST_CASE(orphan_vote_is_cached_and_applied_when_parent_arrives)
         CGovernanceVote served_vote;
         serialized_vote >> GOVERNANCE_NETWORK(served_vote);
         BOOST_CHECK_EQUAL(served_vote.GetHash(), vote.GetHash());
-        BOOST_CHECK(served_vote.IsValid(tip_mn_list(), /*useVotingKey=*/true));
+        BOOST_CHECK(served_vote.IsValid(tip_mn_list(), /*useVotingKey=*/true, /*key_rules=*/OperatorKeyRules{}));
         BOOST_CHECK(serialized_vote.empty());
     }
 
@@ -402,7 +402,7 @@ BOOST_AUTO_TEST_CASE(orphan_funding_votes_from_multiple_masternodes_are_applied)
     SignWithVotingKey(second_vote, second_voting_key);
 
     for (const auto& vote : {first_vote, second_vote, second_vote}) {
-        BOOST_REQUIRE(vote.IsValid(tip_mn_list(), /*useVotingKey=*/true));
+        BOOST_REQUIRE(vote.IsValid(tip_mn_list(), /*useVotingKey=*/true, /*key_rules=*/OperatorKeyRules{}));
         CGovernanceException exception;
         uint256 hash_to_request;
         BOOST_CHECK(!govman.ProcessVote(vote, exception, hash_to_request));
@@ -507,11 +507,11 @@ BOOST_AUTO_TEST_CASE(old_key_orphan_does_not_suppress_a_current_key_vote)
     SetTxPayload(tx, update);
     SignTransaction(tx, spent, coinbaseKey);
     MineBlock({tx});
-    BOOST_REQUIRE(!old_vote.IsValid(tip_mn_list(), /*useVotingKey=*/true));
+    BOOST_REQUIRE(!old_vote.IsValid(tip_mn_list(), /*useVotingKey=*/true, /*key_rules=*/OperatorKeyRules{}));
 
     CGovernanceVote current_vote{MakeVote(parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES, 1s)};
     SignWithVotingKey(current_vote, new_voting_key);
-    BOOST_REQUIRE(current_vote.IsValid(tip_mn_list(), /*useVotingKey=*/true));
+    BOOST_REQUIRE(current_vote.IsValid(tip_mn_list(), /*useVotingKey=*/true, /*key_rules=*/OperatorKeyRules{}));
     BOOST_CHECK(!govman.ProcessVote(current_vote, exception, hash_to_request));
     BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 0);
     const uint256 collateral_hash{ConfirmProposalCollateral(parent_hash)};
@@ -658,7 +658,9 @@ BOOST_AUTO_TEST_CASE(proposal_funding_votes_require_the_voting_key)
     // Operator key on a funding vote: valid BLS signature, wrong key for this signal.
     CGovernanceVote funding_by_operator{MakeVote(parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES)};
     SignWithOperatorKey(funding_by_operator, mn_operator_key);
-    BOOST_REQUIRE(funding_by_operator.IsValid(tip_mn_list(), /*useVotingKey=*/false));
+    BOOST_REQUIRE(funding_by_operator.IsValid(tip_mn_list(), /*useVotingKey=*/false, /*key_rules=*/OperatorKeyRules{}));
+    // Once the quorums on BLS24-509 sign, an operator without a key on that curve has no signature at all
+    BOOST_CHECK(!funding_by_operator.IsValid(tip_mn_list(), /*useVotingKey=*/false, /*key_rules=*/OperatorKeyRules{.bls24_active = true, .bls24_signing = true}));
 
     CGovernanceException exception;
     uint256 hash_to_request;
@@ -680,6 +682,16 @@ BOOST_AUTO_TEST_CASE(proposal_funding_votes_require_the_voting_key)
     // Operator key on a non-funding signal: accepted and counted.
     CGovernanceVote valid_by_operator{MakeVote(parent_hash, VOTE_SIGNAL_VALID, VOTE_OUTCOME_YES)};
     SignWithOperatorKey(valid_by_operator, mn_operator_key);
+
+    // Where the quorums on BLS24-509 sign, the same vote by a masternode without a key on that curve is not
+    // taken, and its sender, which may be a block behind, is not scored for it
+    {
+        CGovernanceObject copy{proposal};
+        CGovernanceException no_key_exception;
+        BOOST_CHECK(!copy.ProcessVote(*m_node.mn_metaman, /*fRateChecksEnabled=*/false, tip_mn_list(),
+                                      /*key_rules=*/OperatorKeyRules{.bls24_active = true, .bls24_signing = true}, valid_by_operator, no_key_exception));
+        BOOST_CHECK_EQUAL(no_key_exception.GetNodePenalty(), 0);
+    }
 
     CGovernanceException valid_exception;
     BOOST_CHECK(govman.ProcessVote(valid_by_operator, valid_exception, hash_to_request));

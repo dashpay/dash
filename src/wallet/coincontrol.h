@@ -37,6 +37,11 @@ public:
     //! If true, the selection process can add extra unselected inputs from the wallet
     //! while requires all selected inputs be used
     bool m_allow_other_inputs = true;
+    //! The transaction that is being made may get an input with a witness. Every input is then
+    //! allowed the byte it has in such a transaction, and the transaction its marker. Set by the
+    //! wallet while it creates a transaction; a transaction that cannot get such an input is
+    //! sized as it always was, to the byte.
+    bool m_witness_possible = false;
     //! Includes watch only addresses which are solvable
     bool fAllowWatchOnly = false;
     //! Override automatic min/max checks on fee, m_feerate must be set if true

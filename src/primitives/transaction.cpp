@@ -15,8 +15,15 @@
 #include <util/strencodings.h>
 #include <util/transaction_identifier.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <stdexcept>
+
+static std::atomic<bool> g_tx_witness_known{false};
+
+void SetTxWitnessKnown(bool known) { g_tx_witness_known = known; }
+bool IsTxWitnessKnown() { return g_tx_witness_known; }
 
 std::string COutPoint::ToString() const
 {
@@ -81,8 +88,14 @@ namespace {
 template <typename TxType>
 uint256 ComputeStableUnlockHash(const TxType& tx)
 {
+    if (tx.vExtraPayload.size() != ASSET_UNLOCK_PAYLOAD_SIZE) {
+        // Version 3, whose signing info has no one size: it is left out instead of zeroed
+        CMutableTransaction cut{tx};
+        cut.vExtraPayload.resize(ASSET_UNLOCK_PREFIX_SIZE);
+        return (HashWriter{} << TX_NO_WITNESS(cut)).GetHash();
+    }
     DataStream ss{};
-    ss << tx;
+    ss << TX_NO_WITNESS(tx);
     std::fill(ss.end() - ASSET_UNLOCK_QUORUM_INFO_SIZE, ss.end(), std::byte{0});
     return Hash(ss);
 }
@@ -124,8 +137,15 @@ uint256 CTransaction::GetInstanceHash() const
     return hash.ToUint256();
 }
 
-CTransaction::CTransaction(const CMutableTransaction& tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nType(tx.nType), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), hash{ComputeHash()} {}
-CTransaction::CTransaction(CMutableTransaction&& tx) : vin(std::move(tx.vin)), vout(std::move(tx.vout)), nVersion(tx.nVersion), nType(tx.nType), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), hash{ComputeHash()} {}
+bool CTransaction::ComputeHasWitness() const
+{
+    return std::any_of(vin.begin(), vin.end(), [](const auto& input) {
+        return !input.scriptWitness.IsNull();
+    });
+}
+
+CTransaction::CTransaction(const CMutableTransaction& tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nType(tx.nType), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), m_has_witness{ComputeHasWitness()}, hash{ComputeHash()} {}
+CTransaction::CTransaction(CMutableTransaction&& tx) : vin(std::move(tx.vin)), vout(std::move(tx.vout)), nVersion(tx.nVersion), nType(tx.nType), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), m_has_witness{ComputeHasWitness()}, hash{ComputeHash()} {}
 
 CAmount CTransaction::GetValueOut() const
 {
@@ -140,6 +160,11 @@ CAmount CTransaction::GetValueOut() const
 }
 
 unsigned int CTransaction::GetTotalSize() const
+{
+    return ::GetSerializeSize(TX_WITH_WITNESS(*this));
+}
+
+unsigned int CTransaction::GetBaseSize() const
 {
     return ::GetSerializeSize(TX_NO_WITNESS(*this));
 }

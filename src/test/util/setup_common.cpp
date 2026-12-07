@@ -286,6 +286,9 @@ BasicTestingSetup::~BasicTestingSetup()
 {
     m_node.kernel.reset();
     SetMockTime(0s); // Reset mocktime for following tests
+    // The state of the post-quantum rules at the tip is the process's: a chain of this test that
+    // activated them must not leave them active for the next test
+    pqsig::SetStateAtTip(pqsig::PQState{});
     LogInstance().DisconnectTestLogger();
     // Close the disk-backed databases before deleting their data directory.
     m_node.isman.reset();
@@ -708,6 +711,9 @@ CBlock TestChainSetup::CreateBlock(const std::vector<CMutableTransaction>& txns,
         }
         if (cbTx->nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {
             cbTx->merkleRootAssetUnlocks = CalcCbTxMerkleRootAssetUnlocks(block);
+        }
+        if (cbTx->HasBlockSizeState()) {
+            cbTx->blockSizeCounted = CalcBlockSizeCounted(block);
         }
         CMutableTransaction tmpTx{*block.vtx[0]};
         SetTxPayload(tmpTx, *cbTx);

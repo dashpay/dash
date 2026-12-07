@@ -65,6 +65,7 @@ fn lint_std_filesystem() -> LintResult {
             "std::filesystem",
             "--",
             "./src/",
+            ":(exclude)src/bls24/",
             ":(exclude)src/ipc/libmultiprocess/",
             ":(exclude)src/util/fs.h",
         ])

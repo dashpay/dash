@@ -8,6 +8,7 @@
 #include <chainparams.h>
 #include <deploymentstatus.h>
 #include <evo/deterministicmns.h>
+#include <pqmn/keys.h>
 #include <logging.h>
 #include <net.h>
 #include <netbase.h>
@@ -177,6 +178,10 @@ void CActiveMasternodeManager::UpdatedBlockTip(const CBlockIndex* pindexNew, con
 {
     if (!DeploymentDIP0003Enforced(pindexNew->nHeight, Params().GetConsensus())) return;
 
+    if (const PqKeyStatus pq_status{GetPqKeyStatus()}; !fInitialDownload && pq_status.Missing()) {
+        LogPrintf("WARNING: operator lattice key %s\n", pq_status.ToString());
+    }
+
     const auto [cur_state, cur_protx_hash] = WITH_READ_LOCK(cs, return std::make_pair(m_state, m_protx_hash));
     if (cur_state == MasternodeState::READY) {
         CDeterministicMNList oldMNList;
@@ -280,7 +285,9 @@ template <template <typename> class EncryptedObj, typename Obj>
 [[nodiscard]] bool CActiveMasternodeManager::Decrypt(const EncryptedObj<Obj>& obj, size_t idx, Obj& ret_obj) const
 {
     AssertLockNotHeld(cs);
-    return WITH_READ_LOCK(cs, return obj.Decrypt(idx, m_operator_sk, ret_obj));
+    // With the key of the curve the object was encrypted on
+    READ_LOCK(cs);
+    return obj.Decrypt(idx, obj.curve == BLSCurve::Bls24_509 ? m_operator_sk_bls24 : m_operator_sk, ret_obj);
 }
 template bool CActiveMasternodeManager::Decrypt(const CBLSIESEncryptedObject<CBLSSecretKey>& obj, size_t idx,
                                                 CBLSSecretKey& ret_obj) const;
@@ -293,9 +300,102 @@ template bool CActiveMasternodeManager::Decrypt(const CBLSIESMultiRecipientObjec
     return WITH_READ_LOCK(cs, return m_operator_sk.Sign(hash));
 }
 
-[[nodiscard]] std::vector<uint8_t> CActiveMasternodeManager::SignBasic(const uint256& hash) const
+[[nodiscard]] CBLSSignature CActiveMasternodeManager::Sign(const uint256& hash, bool bls24) const
 {
     AssertLockNotHeld(cs);
+    READ_LOCK(cs);
+    return bls24 ? m_operator_sk_bls24.Sign(hash) : m_operator_sk.Sign(hash);
+}
+
+void CActiveMasternodeManager::SetBls24OperatorKey(const CBLSSecretKey& sk)
+{
+    AssertLockNotHeld(cs);
+    if (!Assume(sk.IsValid() && sk.IsBls24())) return;
+    LOCK(cs);
+    m_operator_sk_bls24 = sk;
+    m_operator_pk_bls24 = sk.GetPublicKey();
+    LogPrintf("MASTERNODE:\n  blsPubKeyOperator bls24: %s\n", m_operator_pk_bls24.ToString());
+}
+
+bool CActiveMasternodeManager::HasBls24OperatorKey() const
+{
+    AssertLockNotHeld(cs);
+    READ_LOCK(cs);
+    return m_operator_sk_bls24.IsValid();
+}
+
+CBLSPublicKey CActiveMasternodeManager::GetPubKey(bool bls24) const
+{
+    AssertLockNotHeld(cs);
+    READ_LOCK(cs);
+    return bls24 ? m_operator_pk_bls24 : m_operator_pk;
+}
+
+bool CActiveMasternodeManager::SignsForOperator(OperatorKeyRules key_rules) const
+{
+    AssertLockNotHeld(cs);
+    const auto me{m_dmnman.GetListAtChainTip().GetMN(GetProTxHash())};
+    if (!me) return !key_rules.bls24_signing;
+    const CBLSPublicKey* const key{me->pdmnState->OperatorSigningKey(key_rules)};
+    if (key == nullptr) return false;
+    return !key->IsBls24() || (HasBls24OperatorKey() && *key == GetPubKey(/*bls24=*/true));
+}
+
+void CActiveMasternodeManager::SetPqOperatorKey(pqmn::CSecretKey key)
+{
+    LogPrintf("MASTERNODE:\n  lattice operator key id: %s\n", key.GetKeyId().ToString());
+    m_pq_operator_key = std::make_shared<const pqmn::CSecretKey>(std::move(key));
+}
+
+CActiveMasternodeManager::PqKeyStatus CActiveMasternodeManager::GetPqKeyStatus() const
+{
+    AssertLockNotHeld(cs);
+    PqKeyStatus status;
+    if (m_pq_operator_key) status.configured = m_pq_operator_key->GetKeyId();
+    const uint256 pro_tx_hash{GetProTxHash()};
+    if (pro_tx_hash.IsNull()) return status;
+    if (const auto dmn{m_dmnman.GetListAtChainTip().GetMN(pro_tx_hash)}; dmn && dmn->pdmnState->pq.HasOperatorKey()) {
+        status.registered = dmn->pdmnState->pq.operatorKeyId;
+        status.required_height = pqmn::MnAuthRequiredHeight(dmn->pdmnState->pq.operatorKeyHeight,
+                                                            Params().GetConsensus().pqmn.mnauthGraceBlocks);
+    }
+    return status;
+}
+
+std::string CActiveMasternodeManager::PqKeyStatus::ToString() const
+{
+    if (registered.IsNull()) return configured.IsNull() ? "none" : "configured, not registered";
+    if (registered == configured) return "ok";
+    return strprintf("%s: this masternode is registered with the operator lattice key %s; start the node with that "
+                     "key's seed (-masternodepqkey) before block %d, from which its peers do not authenticate it "
+                     "without, and it takes part in no quorum",
+                     configured.IsNull() ? "MISSING" : "MISMATCH", registered.ToString(), required_height);
+}
+
+std::vector<uint8_t> CActiveMasternodeManager::SignPq(const uint256& message) const
+{
+    AssertLockNotHeld(cs);
+    if (!m_pq_operator_key) return {};
+    const uint256 pro_tx_hash{GetProTxHash()};
+    if (pro_tx_hash.IsNull()) return {};
+    const auto dmn{m_dmnman.GetListAtChainTip().GetMN(pro_tx_hash)};
+    if (!dmn || dmn->pdmnState->pq.operatorKeyId != m_pq_operator_key->GetKeyId()) return {};
+    std::vector<uint8_t> sig;
+    if (!m_pq_operator_key->Sign(message, sig)) return {};
+    return sig;
+}
+
+[[nodiscard]] std::vector<uint8_t> CActiveMasternodeManager::SignBasic(const uint256& hash, OperatorKeyRules key_rules) const
+{
+    AssertLockNotHeld(cs);
+    // A masternode that has registered an operator key on BLS24-509 is known by that key once pqai2 is active
+    if (key_rules.bls24_active && HasBls24OperatorKey()) {
+        const auto me{m_dmnman.GetListAtChainTip().GetMN(GetProTxHash())};
+        const CBLSPublicKey pubkey{GetPubKey(/*bls24=*/true)};
+        if (me && me->pdmnState->HasBls24OperatorKey() && me->pdmnState->Bls24OperatorKey() == pubkey) {
+            return Sign(hash, /*bls24=*/true).ToByteVector(BLSScheme::Bls24);
+        }
+    }
     auto sig = Sign(hash);
     assert(sig.IsValid());
     return sig.ToByteVector();

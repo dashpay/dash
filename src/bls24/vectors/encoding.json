@@ -1,0 +1,922 @@
+{
+  "file": "encoding",
+  "description": "Encodings of points and of secret keys: what decodes, and everything a decoder has to refuse with the reason. A point is its abscissa, big-endian, with three flags in the highest bits of the first byte: 0x80 always, 0x40 for the point at infinity, 0x20 for the larger ordinate.",
+  "groups": [
+    {
+      "name": "g1_decode",
+      "operation": "g1_check",
+      "description": "Whether the bytes are the encoding of a point of the group, the point at infinity included",
+      "cases": [
+        {
+          "id": "encoding/g1_decode/00",
+          "description": "the generator",
+          "input": {
+            "encoding": "918f08cec4c82dcaa9c240b50ec60aaff53da181abb24f4f1bb96c09c696da1ffb1794746cf9a0582e5ed2ecb5689c3d57a6140ee29d099619c455279c82e2d3"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g1_decode/01",
+          "description": "a point of the group",
+          "input": {
+            "encoding": "ac8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g1_decode/02",
+          "description": "the same abscissa with the other ordinate",
+          "input": {
+            "encoding": "8c8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g1_decode/03",
+          "description": "the point at infinity",
+          "input": {
+            "encoding": "c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "output": {
+            "infinity": true
+          }
+        },
+        {
+          "id": "encoding/g1_decode/04",
+          "description": "all bytes zero",
+          "input": {
+            "encoding": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_decode/05",
+          "description": "one byte short",
+          "input": {
+            "encoding": "ac8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc31"
+          },
+          "valid": false,
+          "reason": "wrong_size"
+        },
+        {
+          "id": "encoding/g1_decode/06",
+          "description": "one byte long",
+          "input": {
+            "encoding": "ac8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc315800"
+          },
+          "valid": false,
+          "reason": "wrong_size"
+        },
+        {
+          "id": "encoding/g1_decode/07",
+          "description": "the point at infinity with a bit of the abscissa",
+          "input": {
+            "encoding": "c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "valid": false,
+          "reason": "infinity_not_zero"
+        },
+        {
+          "id": "encoding/g1_decode/08",
+          "description": "the abscissa is p",
+          "input": {
+            "encoding": "b55556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ab"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g1_decode/09",
+          "description": "the abscissa is p + 1",
+          "input": {
+            "encoding": "b55556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ac"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g1_decode/10",
+          "description": "the abscissa is 2^509 - 1",
+          "input": {
+            "encoding": "bfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g1_decode/11",
+          "description": "no point of the curve has this abscissa",
+          "input": {
+            "encoding": "80000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "valid": false,
+          "reason": "not_on_curve"
+        },
+        {
+          "id": "encoding/g1_decode/12",
+          "description": "a point of the curve outside the group",
+          "input": {
+            "encoding": "a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002"
+          },
+          "valid": false,
+          "reason": "not_in_subgroup"
+        },
+        {
+          "id": "encoding/g1_decode/13",
+          "description": "a point with the ordinate zero, which has order two",
+          "input": {
+            "encoding": "955556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2aa"
+          },
+          "valid": false,
+          "reason": "not_in_subgroup"
+        },
+        {
+          "id": "encoding/g1_decode/14",
+          "description": "the same with the sign bit",
+          "input": {
+            "encoding": "b55556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2aa"
+          },
+          "valid": false,
+          "reason": "not_in_subgroup"
+        }
+      ]
+    },
+    {
+      "name": "g1_flags",
+      "operation": "g1_check",
+      "description": "Every combination of the three flag bits, on the abscissa of a point of the group and on an abscissa of zero",
+      "cases": [
+        {
+          "id": "encoding/g1_flags/00",
+          "description": "flags 000 (0x00) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "0c8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_flags/01",
+          "description": "flags 001 (0x20) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "2c8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_flags/02",
+          "description": "flags 010 (0x40) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "4c8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_flags/03",
+          "description": "flags 011 (0x60) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "6c8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_flags/04",
+          "description": "flags 100 (0x80) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "8c8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g1_flags/05",
+          "description": "flags 101 (0xa0) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "ac8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g1_flags/06",
+          "description": "flags 110 (0xc0) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "cc8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "valid": false,
+          "reason": "infinity_not_zero"
+        },
+        {
+          "id": "encoding/g1_flags/07",
+          "description": "flags 111 (0xe0) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "ec8aca9d3566af0075fd271fff76a0cf943513a8ca6ab8e0aed0390997e5d3eafc0d8b29b25f370b0730a3c5d0fa47f705bc266b91cf5254921795c846dc3158"
+          },
+          "valid": false,
+          "reason": "infinity_with_sign"
+        },
+        {
+          "id": "encoding/g1_flags/08",
+          "description": "flags 000 (0x00) on an abscissa of zero",
+          "input": {
+            "encoding": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_flags/09",
+          "description": "flags 001 (0x20) on an abscissa of zero",
+          "input": {
+            "encoding": "20000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_flags/10",
+          "description": "flags 010 (0x40) on an abscissa of zero",
+          "input": {
+            "encoding": "40000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_flags/11",
+          "description": "flags 011 (0x60) on an abscissa of zero",
+          "input": {
+            "encoding": "60000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g1_flags/12",
+          "description": "flags 100 (0x80) on an abscissa of zero",
+          "input": {
+            "encoding": "80000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_in_subgroup"
+        },
+        {
+          "id": "encoding/g1_flags/13",
+          "description": "flags 101 (0xa0) on an abscissa of zero",
+          "input": {
+            "encoding": "a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_in_subgroup"
+        },
+        {
+          "id": "encoding/g1_flags/14",
+          "description": "flags 110 (0xc0) on an abscissa of zero",
+          "input": {
+            "encoding": "c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "output": {
+            "infinity": true
+          }
+        },
+        {
+          "id": "encoding/g1_flags/15",
+          "description": "flags 111 (0xe0) on an abscissa of zero",
+          "input": {
+            "encoding": "e0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "infinity_with_sign"
+        }
+      ]
+    },
+    {
+      "name": "g2_decode",
+      "operation": "g2_check",
+      "description": "Whether the bytes are the encoding of a point of the group, the point at infinity included",
+      "cases": [
+        {
+          "id": "encoding/g2_decode/00",
+          "description": "the generator",
+          "input": {
+            "encoding": "aeff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e7511382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f0927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g2_decode/01",
+          "description": "a point of the group",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g2_decode/02",
+          "description": "the same abscissa with the other ordinate",
+          "input": {
+            "encoding": "8d6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g2_decode/03",
+          "description": "the point at infinity",
+          "input": {
+            "encoding": "c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "output": {
+            "infinity": true
+          }
+        },
+        {
+          "id": "encoding/g2_decode/04",
+          "description": "all bytes zero",
+          "input": {
+            "encoding": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_decode/05",
+          "description": "one byte short",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d"
+          },
+          "valid": false,
+          "reason": "wrong_size"
+        },
+        {
+          "id": "encoding/g2_decode/06",
+          "description": "one byte long",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d8400"
+          },
+          "valid": false,
+          "reason": "wrong_size"
+        },
+        {
+          "id": "encoding/g2_decode/07",
+          "description": "the point at infinity with a bit of the abscissa",
+          "input": {
+            "encoding": "c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "valid": false,
+          "reason": "infinity_not_zero"
+        },
+        {
+          "id": "encoding/g2_decode/08",
+          "description": "the coordinate c3 is p",
+          "input": {
+            "encoding": "b55556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ab06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/09",
+          "description": "the coordinate c3 is p + 1",
+          "input": {
+            "encoding": "b55556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ac06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/10",
+          "description": "the coordinate c3 is 2^509 - 1",
+          "input": {
+            "encoding": "bfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/11",
+          "description": "the coordinate c2 is p",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ab13b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/12",
+          "description": "the coordinate c2 is p + 1",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ac13b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/13",
+          "description": "the coordinate c2 is 2^509 - 1",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff13b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/14",
+          "description": "the coordinate c2 has its highest bit set",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef86ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/15",
+          "description": "the coordinate c1 is p",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c5155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ab1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/16",
+          "description": "the coordinate c1 is p + 1",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c5155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ac1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/17",
+          "description": "the coordinate c1 is 2^509 - 1",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c51fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/18",
+          "description": "the coordinate c1 has its highest bit set",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c593b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/19",
+          "description": "the coordinate c0 is p",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ab"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/20",
+          "description": "the coordinate c0 is p + 1",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2ac"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/21",
+          "description": "the coordinate c0 is 2^509 - 1",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/22",
+          "description": "the coordinate c0 has its highest bit set",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f9294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "coordinate_not_below_p"
+        },
+        {
+          "id": "encoding/g2_decode/23",
+          "description": "no point of the curve has this abscissa",
+          "input": {
+            "encoding": "80000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "valid": false,
+          "reason": "not_on_curve"
+        },
+        {
+          "id": "encoding/g2_decode/24",
+          "description": "a point of the curve outside the group",
+          "input": {
+            "encoding": "a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002"
+          },
+          "valid": false,
+          "reason": "not_in_subgroup"
+        },
+        {
+          "id": "encoding/g2_decode/25",
+          "description": "the generator in the coordinate order before the freeze, lowest first",
+          "input": {
+            "encoding": "a927879267500f31e123685dfe56521992d6d0eede96f7efa385466503c9ac6bb88ba1fa43b53e8b98e9e7834feb83e1854ef3dc869fc9d41939ff7a1a3b90bb11382fdd19d128c8c8c5cee368ef3897d40035d21bc430b57262479dc3ea06277c7680ace462dc3780e9140845d431e550106f15748785d7796a1063cff2ca7f122dbc587bbf831b166c137a1d87a5b3236f3a14022bbf90ca7ed890d3fd516e5b5196c7cbb4d77f10ceb26e17a6c9b6bb259bdb5dccf3a5c4bd8cda65154e750eff036115647bc93867f07af4b118021e1a6f14b13133571643b1066e1528811644e97e22cc6b9da44b6bba7d573230e4744d30aa22dd5c826606f4770590b2"
+          },
+          "valid": false,
+          "reason": "not_in_subgroup"
+        }
+      ]
+    },
+    {
+      "name": "g2_flags",
+      "operation": "g2_check",
+      "description": "Every combination of the three flag bits, on the abscissa of a point of the group and on an abscissa of zero",
+      "cases": [
+        {
+          "id": "encoding/g2_flags/00",
+          "description": "flags 000 (0x00) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "0d6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_flags/01",
+          "description": "flags 001 (0x20) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "2d6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_flags/02",
+          "description": "flags 010 (0x40) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "4d6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_flags/03",
+          "description": "flags 011 (0x60) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "6d6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_flags/04",
+          "description": "flags 100 (0x80) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "8d6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g2_flags/05",
+          "description": "flags 101 (0xa0) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "ad6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "output": {
+            "infinity": false
+          }
+        },
+        {
+          "id": "encoding/g2_flags/06",
+          "description": "flags 110 (0xc0) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "cd6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "infinity_not_zero"
+        },
+        {
+          "id": "encoding/g2_flags/07",
+          "description": "flags 111 (0xe0) on the abscissa of a point of the group",
+          "input": {
+            "encoding": "ed6702972dbb60a941fda39b9e22b26da648c748501e8ac6860ace5bc6ceb97bd8eb8a1f898eb87cc638e62d92d8af40f37f05724c2d2d8d0b21f70d07cb35ef06ed184b5af9057ae4d09911ad07e60b6a0af8db046643e2698cb9c4ac15662e12540f40d25f1872b94632684649f4c938eddaad3ac341fded8b61637de3a6c513b767779b46a874a0c01c64d4762575dbdb0c2e8b8149cb8d3b0b1b8605d1f2645271a75a130b565cd5ef05c51807702b3f07a2042a149c61add5fc6c3ebe3f1294b105be9bc19c2cfefc76552a1b6edde50a0ce111f0aa70a1608516a8a63933e4e6aca988bde5ff93c14a88bbb1a008231ddc1077fdf85e89e7b0115e1d84"
+          },
+          "valid": false,
+          "reason": "infinity_with_sign"
+        },
+        {
+          "id": "encoding/g2_flags/08",
+          "description": "flags 000 (0x00) on an abscissa of zero",
+          "input": {
+            "encoding": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_flags/09",
+          "description": "flags 001 (0x20) on an abscissa of zero",
+          "input": {
+            "encoding": "20000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_flags/10",
+          "description": "flags 010 (0x40) on an abscissa of zero",
+          "input": {
+            "encoding": "40000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_flags/11",
+          "description": "flags 011 (0x60) on an abscissa of zero",
+          "input": {
+            "encoding": "60000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_compressed"
+        },
+        {
+          "id": "encoding/g2_flags/12",
+          "description": "flags 100 (0x80) on an abscissa of zero",
+          "input": {
+            "encoding": "80000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_on_curve"
+        },
+        {
+          "id": "encoding/g2_flags/13",
+          "description": "flags 101 (0xa0) on an abscissa of zero",
+          "input": {
+            "encoding": "a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "not_on_curve"
+        },
+        {
+          "id": "encoding/g2_flags/14",
+          "description": "flags 110 (0xc0) on an abscissa of zero",
+          "input": {
+            "encoding": "c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "output": {
+            "infinity": true
+          }
+        },
+        {
+          "id": "encoding/g2_flags/15",
+          "description": "flags 111 (0xe0) on an abscissa of zero",
+          "input": {
+            "encoding": "e0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "infinity_with_sign"
+        }
+      ]
+    },
+    {
+      "name": "g2_sign_of_ordinate",
+      "operation": "g2_sign_of_ordinate",
+      "description": "Which ordinate the sign bit selects when the highest coordinates of the ordinate are zero: the highest coordinate that is not zero decides, and it is the larger one when it is above (p - 1) / 2. The points are on the twist and outside the group, so that no decoder of keys accepts them; each is given with its sum with the generator of G2, which shows the ordinate that was taken.",
+      "cases": [
+        {
+          "id": "encoding/g2_sign_of_ordinate/00",
+          "description": "an ordinate with 1 of its four coordinates not zero, the smaller one",
+          "input": {
+            "encoding": "8a44a32b69e1ab9f0a2213aeb4bbd330fbd47688cf31d67707c6495b1825e91ed6a78c871b521b142b0a2844e3d4bbf4c391e4dfa1161f97bc94fba78b29e91a11c378c7f591b90befff974cfcbf6658d5b68444a6d1bb2fff116547ef8cf6b92e1e27157f3c1a3f622156af17832e16ad3b13908d1be3ce52fd0a4453f3693c045b6c9f3456aedf9e15b31cab94fd54d3a3be8f2f2af5437a108b80863fabeb2e7fb937f43e9202d0c949d075003c00631027b2943f7b7d81892babb41f4c44145b3e46c40c39592d91aac8e07caea4fd2bd483580190cbe3a24eadb205316339590a17cdf231208ccb74fd6f05c6a115f3c929ff8dd5c911c5d2e560eb241e"
+          },
+          "output": {
+            "sum_with_generator": "95517847697a06ae778abce2660c0a33b3b6e2103e8db4763d667a0e27f60e72e3f0b9984658fbecb33bb8b53c8a45a5a341d05b58d2c35c4b1a0b950cfc6e0402c076a24ed6222088f5095d1fd69791c387c6a3e6730dee4a792d1535d9cd0d3023875a28ac9b08ee4e2eb2217f76c84d66483e56e03a2e3b5ba62eb34e3dfc02aa8cf9a77bf5467987516cd3952355c96e7ac540b01a59c2a69d02bef2ed1624d008fde2fa50e459cdba1dfaea51ef34b32c8c981bd5045612a275b05a218a0fd6364f14a3bad980b2338b235b3e650d18d6ded29bf3fff4337f14c32c4262b9a7c90f0db72a5a2fd0700f691501844a51a9c32aec1f8d80d669e7eb38740a"
+          },
+          "reference_only": {
+            "y": [
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+            ]
+          }
+        },
+        {
+          "id": "encoding/g2_sign_of_ordinate/01",
+          "description": "an ordinate with 1 of its four coordinates not zero, the larger one",
+          "input": {
+            "encoding": "aaebde25a167ccfce97f491ff2730b6637ad240c46c42446f312a865e7132a4104e365f507dbc3182353ae0fa98ca95b1a13662a795e55e8a37880ebd12827e0042bbd49925f000c83beac631a7e8cc933ec30828d28cbf4398a780d659ac6e104f3b3425fa66d14e7e305cb8950b808b938df5d87127be301376578422b546c02ad51abceb0fcc15193073acb5e4b97cf242e7e4ab0679ac7c03805f86627949ebfc7321374cbb0b66f16a897028226605b48f73b5c169f690bd3330f5d2a01056676e3e79fd8a286f815cb1ce878fbd68f00e1bc3e4df2b7e84c3ff735626c33b0fc45aa03b018afa078ec25530787b94721db1ed7e3ebec6ca4f366f7c740"
+          },
+          "output": {
+            "sum_with_generator": "8612b648928b9e2a95d8f0a2d99d8d902efd83c1eff1ef823eb6f41b0a16caa77416ae6bf4d143762942fd76102eeac44f137455759d158e49a703b8d60c523a035bab8385a4097d7c04472cb04d53c6188e2dd22e0df66af92c431c8d4bcfed4ee286082bd55e2312570ae7095e583f557c45e74b927cdbcd25edfd598e7b2d099e2fa401aed000adf5f63da2b590f161dbbced0458cc00a902f260e192e86e43081ca4e89012493275eecadbd888b19a0c9243d8d95d3555b501d4bdfb2bc8023a4e17e02ce92bb0f6a4c4ff9b3872fc46d6272915fc208fa887b8b9c78f38e7fbfc9e23dbc8ac2eee198fae1592205dbb5e18f6502fcbe591eb1c4d617fcf"
+          },
+          "reference_only": {
+            "y": [
+              "155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2a6",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+            ]
+          }
+        },
+        {
+          "id": "encoding/g2_sign_of_ordinate/02",
+          "description": "an ordinate with 2 of its four coordinates not zero, the smaller one",
+          "input": {
+            "encoding": "83924b5ffabdd2a027a4f966b45f635d6ec7ad92f8a61da3789225dafefbcd62e1acdade7c24c3f6bce79702328e0319947a5d83062780cc2539308f4c415bfb06d776f38b836266e10279365fd61cc0645266c890de6412637d58e2cebcb2f092a026188bfc71f2d2aaede377707a1eebb09387b0b4f5c0c679027f188d7725054b72c8b85ba2a997c9782ef481b65c9aee3d838dc7c633906f257921b797dbe4939e49f9bb21b57547e7cf2f5c849eb331a5ba8cff5e33c31ac67da949267108f36546675c42c3bea7cc4a40cb5ba179551312a61505e7841cb44dc2d6d79d0639fa1165995c96789071833c2a350812cdb44b593a8263e67472343829bfa7"
+          },
+          "output": {
+            "sum_with_generator": "915c475821785ae26d1f2956ff63f95d0298be32726a82c460f3f3a7d63cb097f3a68c2a6da3c1e1b80b9d575c929dcef68c549d8d36bcbeb0178c2c95b7d70b1076d284c47219e2a28e5113538fa71a52711d864b76af00c233b405443604b8cd335590d8aa0f63ea5a253b39f8d5492fe32619e5311a8f94f453d962922f4014fb1b6a43c5f1a88d9df5498526cae0bc4c8363f8af7dcbedc034bd0f8a0203eaba3d5e678265e531f22cb3942e774314f378616dc3bd9fc0311cb06481164002a200f67db0897d65cfd6ab642cda94c5dc18bb95e99c1e98c23c1e00fde09442e4fa0fbad1c1f1194aa775d4090cba94d3fd7b4a2b524a599cc3e3d44c7a5a"
+          },
+          "reference_only": {
+            "y": [
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000013",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+            ]
+          }
+        },
+        {
+          "id": "encoding/g2_sign_of_ordinate/03",
+          "description": "an ordinate with 2 of its four coordinates not zero, the larger one",
+          "input": {
+            "encoding": "a8a75f1aaa84d93e55dd6c32ce7780619a081a82590a438cbe57bbda9719594e7f2fec27d49a93f4e32906af471da1f6cdc699dee16938ea7b2c724510f971ad08c249d2a64ae71bafddb0e431376f6c2cbb690f461ee12524bcf4f4b9d92d134a2de18a7a8383d60de65fca0289387eff33353e3ad8d3912e62c264f22b18ed1163fa452337aba0a9108a120b65670ce2b93923aec1669776d0893e57345aa158240bd6975e5c164cec67728e5d193e09b79a7a5dbaa7f71b054083253d1f7606ebd567245a62cfb403c6e46700f304d65500bd323379fbd48010968902788b694df62a49056b46ab8e2a1e638fa0cdf683c54957e6f34aea6f186dda75fddc"
+          },
+          "output": {
+            "sum_with_generator": "a1e5dac74d1d8db427878c3c4200b63a23d0e0afeaeffbff0458d00a00fd4285911724ebb969e72192662c6fffc25330543bfb4711f4f7d61ee57670970f1e6b0bcd33ac97a16f514f1deaea1d4d195e5abcccabd6d32fed2ee50726673c3a12a12fc54dde1651b5d13432fa0c3e0762fe427ab931cf95e3e0e62f9ae95f548d0fbd0ea538d6e95ada4f5534d60420dc1ae7fff6d6eb29c3e682d65ef1572e19fe5a633047387320072bd200ad6a6b309b782c8edb96f20478ac544f4be292240247101502692c9b6c34fcb247bde975a0f0b8c8f37f8e4398985a2d8a0a64973fe62777d7ad2f95400d971ed7d933ef88a864ef296c6f2bd9fccb305d98adf0"
+          },
+          "reference_only": {
+            "y": [
+              "155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2a5",
+              "155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd294",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+            ]
+          }
+        },
+        {
+          "id": "encoding/g2_sign_of_ordinate/04",
+          "description": "an ordinate with 3 of its four coordinates not zero, the smaller one",
+          "input": {
+            "encoding": "8e8765898e760e228854784694ed1e0a9890e9472f60c7af8d8104d11b809a939a26b314719b3817b2f38db49bdbac5fd3eb4d81c798ebb84c044566c97ad3c907c4b75b19af0a978f9aba681a64c160d53a2e5e1467f496acab4ae7b4f87b41ab65ce8bce592ae7a3ea900a18eebe5678633fd114449dc5de1aee714d74a9230d949cccb7683a9e649c8568cafb1f15d0d4e4ace2bf2a427f1fea240bce42b82612577bbef98840e412b652fb3161aff594252ac657a34e467b2d33418953ab072800efed509c6c28b7af144e12958e2961db14136af98a14334db7bafbcef6e565ff15eb3165816d08a1e6ae4bbf4a92e36d7468c2cf6fb9b7ad444d86e429"
+          },
+          "output": {
+            "sum_with_generator": "af0aee812b62b91facbb2b7f02f64ba00b74678e7fbb07c1097d6e1d798ca4a52b0c6db32e168692433cf41fa0aa51587067bb80bc6418bf263bc64ce3fce2a3057fd792c31d7e131f69718d4db16032eb11a3153d6b09bde1d9c2e30eac5d2f1d47578387cf9468240f51142a857267c4305cc27f917dd30b472f6d4e936ece0f8e9515ce0e5c991dae9c84a5a5e3b40fdeb814679188a2f094e08c002f191a8a8183176c2841fcea2abdc2b54fdaddfb852f9eed92b918bf35b8a058e41e1d1051a3940a8fd35ec50c671f4cdb25008986c502d74e0212c0a67f6632b0f2a8e361be74e9adeca0fb1e181129da836ae3b0967ff7b12e34e339d53453ecaaa0"
+          },
+          "reference_only": {
+            "y": [
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000015",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000026",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+            ]
+          }
+        },
+        {
+          "id": "encoding/g2_sign_of_ordinate/05",
+          "description": "an ordinate with 3 of its four coordinates not zero, the larger one",
+          "input": {
+            "encoding": "b1f7813422374f723f05fec2d3ba5ee405b88ddb776d45bdb152e012637c6c812ab54fd6a3ed17970120ca5fec51061ada28916d091925cba807002baa2a3e7b0764dae7d4ac79bdbac17bd58cfabc23e992304df0c44610f62b6ef5d3ca765c00a18c8d52eb718e718b13fd0fb3beb7f00178da5d4820ab9990c0c6545a812f12bb85cc5480aba71d4ddd45512ab755c1fe1fa88b13806bac4cac778633e4536dc58dd1e875815c9dd70f94ae7ef5ebacf50e4f3334fd7503926000711b3cba05bb01be934731352f940a1bbb2dd6e5d1bd2dc28af5c0e42f0756d5b9ae1b04a501b3404a139083bfcbc62b24edd644777996b3f25b45d012f3a1c2a7cd813c"
+          },
+          "output": {
+            "sum_with_generator": "8fdeed791ba59f2ec2c49464ed470bc94624fab4d9ecadcf75697e5183bbb4759c89192c2dd1e9a066bd8b198f5cc2e58658c9fea92ef42d354837805d12c67709d623d6eba4e8a90f61789277bd1e76f10a1a133ca75f3547c082afee4d075fa19e656cbb325fa97ce4572b49d2f8954c74fe57995466c4cb770af078b116a60e1142838352bbbfd1f5a9ae22ad73e45358de2fc71e07777b75abd2f1d822ffda1b67232bf62acacf2febc261d8a967b56d0f5205352c26d581e504fc8b768f0589971859faf6a5e301f24d78bc29cc6897de867eb0bd9f51ecc442ac320bdccd588bdc613c95d4e11bc38d74414b91632aa1a84e28d33c32a91c63cd874524"
+          },
+          "reference_only": {
+            "y": [
+              "155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd2a0",
+              "155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd28f",
+              "155556ffff39ca9bfcedf2b4f9c0ecf6cb8ac8495d187e8c32ea0103e01090bb626e85bf7c18a0f0cfcb5c6071bad3d2ee63bd076e8d9300a13d118db8bfd27e",
+              "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "secret_key",
+      "operation": "secret_key_check",
+      "description": "A secret key is 52 bytes: a number above zero and below the group order",
+      "cases": [
+        {
+          "id": "encoding/secret_key/00",
+          "description": "one",
+          "input": {
+            "secret": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "output": {}
+        },
+        {
+          "id": "encoding/secret_key/01",
+          "description": "two",
+          "input": {
+            "secret": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002"
+          },
+          "output": {}
+        },
+        {
+          "id": "encoding/secret_key/02",
+          "description": "the group order less one",
+          "input": {
+            "secret": "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe000"
+          },
+          "output": {}
+        },
+        {
+          "id": "encoding/secret_key/03",
+          "description": "a hashed value",
+          "input": {
+            "secret": "00d4ddd14bee191aecceab6ad208a8fcb31bea4b0b71925a15c7de5d448fc9d22f35c51843171825ca4fa88b88f04328f7a9e613"
+          },
+          "output": {}
+        },
+        {
+          "id": "encoding/secret_key/04",
+          "description": "zero",
+          "input": {
+            "secret": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "secret_zero"
+        },
+        {
+          "id": "encoding/secret_key/05",
+          "description": "the group order",
+          "input": {
+            "secret": "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe001"
+          },
+          "valid": false,
+          "reason": "secret_not_below_r"
+        },
+        {
+          "id": "encoding/secret_key/06",
+          "description": "the group order and one",
+          "input": {
+            "secret": "0100000ffff870ff91ce195db5b6f3ebd1e08c94c9e193b724ed58b907ff7c311a80d7cabc647746ae3ecb627c943998457fe002"
+          },
+          "valid": false,
+          "reason": "secret_not_below_r"
+        },
+        {
+          "id": "encoding/secret_key/07",
+          "description": "2^409, the first number of more bits than the order",
+          "input": {
+            "secret": "02000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "valid": false,
+          "reason": "secret_not_below_r"
+        },
+        {
+          "id": "encoding/secret_key/08",
+          "description": "all bits set",
+          "input": {
+            "secret": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          "valid": false,
+          "reason": "secret_not_below_r"
+        },
+        {
+          "id": "encoding/secret_key/09",
+          "description": "51 bytes",
+          "input": {
+            "secret": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "valid": false,
+          "reason": "wrong_size"
+        },
+        {
+          "id": "encoding/secret_key/10",
+          "description": "53 bytes",
+          "input": {
+            "secret": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "valid": false,
+          "reason": "wrong_size"
+        }
+      ]
+    }
+  ]
+}

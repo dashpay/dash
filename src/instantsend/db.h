@@ -37,6 +37,8 @@ private:
     static constexpr int CURRENT_VERSION{1};
 
     int best_confirmed_height GUARDED_BY(cs_db){0};
+    //! Whether a lock rule can forget locks (see instantsend/lockrules.h): a lock may then be stored while a forgotten one on its inputs waits to be deleted
+    bool m_forgetting GUARDED_BY(cs_db){false};
 
     std::unique_ptr<CDBWrapper> db GUARDED_BY(cs_db){nullptr};
     mutable Uint256LruHashMap<InstantSendLockPtr, 10000> islockCache GUARDED_BY(cs_db);
@@ -87,6 +89,9 @@ private:
 public:
     explicit CInstantSendDb(const util::DbWrapperParams& db_params);
     ~CInstantSendDb();
+
+    /** Whether a lock rule can apply on this chain (see instantsend/lockrules.h) */
+    void SetForgetting(bool forgetting) EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
 
     /**
      * This method is called when an InstantSend Lock is processed and adds the lock to the database
@@ -152,6 +157,10 @@ public:
      * @return IS Lock Pointer associated with that input.
      */
     InstantSendLockPtr GetInstantSendLockByInput(const COutPoint& outpoint) const EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
+    /** Every stored lock, with its hash */
+    std::vector<std::pair<uint256, InstantSendLockPtr>> GetAllInstantSendLocks() const EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
+    /** Removes the lock alone, none that builds on it, and remembers its hash as an archived one (nHeight: the tip's) */
+    void RemoveInstantSendLockAlone(const uint256& hash, const InstantSendLock& islock, int nHeight) EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
     /**
      * Called when a ChainLock invalidated a IS Lock, removes any chained/children IS Locks and the invalidated IS Lock
      * @param islockHash IS Lock hash which has been invalidated

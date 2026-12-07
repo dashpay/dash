@@ -7,6 +7,7 @@
 
 #include <bls/bls.h>
 #include <consensus/consensus.h>
+#include <llmq/params.h>
 #include <serialize.h>
 #include <uint256.h>
 
@@ -21,6 +22,9 @@ class CTransaction;
 namespace instantsend {
 struct InstantSendLock {
     static constexpr uint8_t CURRENT_VERSION{1};
+    //! Version 1's fields with a signature of 64 bytes by a quorum on BLS24-509. Known only on a network with the
+    //! curve; the version of every lock once the quorums on that curve sign.
+    static constexpr uint8_t BLS24_VERSION{3};
     // An islock pins the same outpoints as the locked transaction's inputs, so it can
     // never carry more inputs than a consensus-valid transaction. Such a transaction must
     // fit in a block (MaxBlockSize()) and each transaction input (CTxIn) serializes to at
@@ -45,7 +49,18 @@ struct InstantSendLock {
         READWRITE(obj.inputs);
         READWRITE(obj.txid);
         READWRITE(obj.cycleHash);
-        READWRITE(obj.sig);
+        READWRITE(BLSEncoded(const_cast<CBLSLazySignature&>(obj.sig), obj.GetBLSScheme()));
+    }
+
+    [[nodiscard]] BLSScheme GetBLSScheme() const
+    {
+        // On a network without BLS24-509 version 3 is read as an unknown version always was
+        return bls24::Enabled() && nVersion == BLS24_VERSION ? BLSScheme::Bls24 : BLSScheme::Basic;
+    }
+    //! The version of a lock signed by a quorum of this type
+    [[nodiscard]] static uint8_t VersionFor(Consensus::LLMQType type)
+    {
+        return Consensus::IsBls24LLMQ(type) ? BLS24_VERSION : CURRENT_VERSION;
     }
 
     uint256 GetRequestId() const;

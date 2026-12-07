@@ -362,14 +362,22 @@ def get_rpc_proxy(url: str, node_number: int, *, timeout: Optional[int]=None, co
     return coverage.AuthServiceProxyWrapper(proxy, url, coverage_logfile)
 
 
+# Ports a test never hands out: dashd may bind the regtest default onion service target, and it
+# warns on stderr when asked to listen on a port it considers bad (IsBadPort in src/netbase.cpp,
+# doc/p2p-bad-ports.md), which a range of PORT_RANGE ports from PORT_MIN reaches
+AVOIDED_PORTS = (REGTEST_ONION_TARGET_PORT,
+                 1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566,
+                 6665, 6666, 6667, 6668, 6669, 6697, 8332, 8333, 10080, 18332, 18333)
+
+
 def _port(n, range_index):
     assert n <= MAX_NODES
     range_start = PORT_MIN + range_index * PORT_RANGE
-    port = range_start + n + (MAX_NODES * PortSeed.n) % (PORT_RANGE - 1 - MAX_NODES)
-    # dashd may bind the regtest default onion service target, so never hand it out.
-    # No port seed and node index reach the last port of a range, so it can't collide.
-    if port == REGTEST_ONION_TARGET_PORT:
-        port = range_start + PORT_RANGE - 1
+    # No port seed and node index reach the last len(AVOIDED_PORTS) ports of a range: an avoided
+    # port is moved to one of them, so it can't collide
+    port = range_start + n + (MAX_NODES * PortSeed.n) % (PORT_RANGE - len(AVOIDED_PORTS) - MAX_NODES)
+    if port in AVOIDED_PORTS:
+        port = range_start + PORT_RANGE - 1 - AVOIDED_PORTS.index(port)
     return port
 
 

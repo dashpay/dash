@@ -128,6 +128,20 @@ enum BlockStatus : uint32_t {
 
     BLOCK_STATUS_RESERVED    =   256, //!< Unused flag that was previously set on assumeutxo snapshot blocks and their
                                       //!< ancestors before they were validated, and unset when they were validated.
+
+    /**
+     * Set by an earlier draft of the post-quantum rules on test networks, and
+     * cleared with BLOCK_PQ_CHECKED. Nothing reads it.
+     */
+    BLOCK_PQ_DRAFT_MARK      =   512,
+
+    /**
+     * A version with the post-quantum rules has connected this block as the tip
+     * of a chain, under the parameters the block index records. A version
+     * without them never sets this, for a block it connects or otherwise, and
+     * keeps it as it finds it.
+     */
+    BLOCK_PQ_CHECKED         =  1024,
 };
 
 /** The block chain is a tree shaped structure starting with the

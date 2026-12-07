@@ -12,20 +12,28 @@
 #include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
+#include <evo/evodb.h>
 #include <index/txindex.h>
+#include <instantsend/collateral_rule.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signing_shares.h>
+#include <llmq/utils.h>
 #include <logging.h>
 #include <masternode/sync.h>
+#include <pqmn/deployment.h>
+#include <pqsig/rules.h>
 #include <spork.h>
+#include <txmempool.h>
 #include <util/check.h>
 #include <util/helpers.h>
 #include <validation.h>
 
 #include <algorithm>
 #include <ranges>
+#include <tuple>
+#include <utility>
 
 // Forward declaration to break dependency over node/transaction.h
 namespace node {
@@ -43,10 +51,16 @@ bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::
     if (!isman.IsInstantSendEnabled()) return false;
     const uint256& txid{tx.GetHash()};
     if (isman.IsLocked(txid) || isman.IsWaitingForTx(txid)) return true;
-    const auto llmq_type{params.llmqTypeDIP0024InstantSend};
-    if (llmq_type == Consensus::LLMQType::LLMQ_NONE || !HasLockInputs(tx)) return false;
+    if (params.llmqTypeDIP0024InstantSend == Consensus::LLMQType::LLMQ_NONE || !HasLockInputs(tx)) return false;
+    // Of the quorums of either curve that sign locks
+    std::vector<Consensus::LLMQType> types{params.llmqTypeDIP0024InstantSend};
+    if (const auto bls24{params.InstantSendType(/*bls24_signing=*/true)}; bls24 != Consensus::LLMQType::LLMQ_NONE && bls24 != types.front()) {
+        types.push_back(bls24);
+    }
     return std::ranges::any_of(GetLockInputs(tx), [&](const COutPoint& outpoint) {
-        return sigman.HasRecoveredSig(llmq_type, GenInputLockRequestId(outpoint), txid);
+        return std::ranges::any_of(types, [&](Consensus::LLMQType type) {
+            return sigman.HasRecoveredSig(type, GenInputLockRequestId(outpoint), txid);
+        });
     });
 }
 
@@ -99,7 +113,7 @@ llmq::RecoveredSigResult InstantSendSigner::HandleNewRecoveredSig(const llmq::CR
         return std::monostate{};
     }
 
-    if (Params().GetConsensus().llmqTypeDIP0024InstantSend == Consensus::LLMQType::LLMQ_NONE) {
+    if (!Params().GetConsensus().IsInstantSendType(recoveredSig.getLlmqType())) {
         return std::monostate{};
     }
 
@@ -142,10 +156,12 @@ void InstantSendSigner::HandleNewInputLockRecoveredSig(const llmq::CRecoveredSig
         }
     }
 
-    TrySignInstantSendLock(*tx);
+    const Consensus::LLMQType llmqType{
+        llmq::GetInstantSendType(m_chainman, WITH_LOCK(::cs_main, return m_chainman.ActiveTip()))};
+    if (llmqType != Consensus::LLMQType::LLMQ_NONE) TrySignInstantSendLock(*tx, llmqType);
 }
 
-void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactionRef>& retryTxs)
+void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactionRef>& retryTxs, bool retroactive)
 {
     if (!m_isman.IsInstantSendEnabled()) {
         return;
@@ -158,7 +174,7 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
                 // we're already in the middle of locking this one
                 continue;
             }
-            if (m_isman.IsLocked(tx->GetHash())) {
+            if (m_isman.CountsAsLocked(tx->GetHash())) {
                 continue;
             }
             if (m_isman.GetConflictingLock(*tx) != nullptr) {
@@ -176,7 +192,7 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
             LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: retrying to lock\n", __func__, tx->GetHash().ToString());
         }
 
-        ProcessTx(*tx, false, Params().GetConsensus());
+        ProcessTx(*tx, retroactive, Params().GetConsensus());
         retryCount++;
     }
 
@@ -185,8 +201,101 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
     }
 }
 
+std::pair<CTransactionRef, const CBlockIndex*> InstantSendSigner::FindInBlocksAbove(const uint256& txid, const CChain& chain,
+                                                                                   int final_height) const
+{
+    AssertLockHeld(::cs_main);
+    const CBlockIndex* const tip{chain.Tip()};
+    for (const CBlockIndex* pindex{tip}; pindex != nullptr && pindex->nHeight > final_height &&
+                                         tip->nHeight - pindex->nHeight < MAX_UNSETTLED_BLOCKS_READ;
+         pindex = pindex->pprev) {
+        CBlock block;
+        if (!m_chainman.m_blockman.ReadBlockFromDisk(block, *pindex)) continue;
+        for (const auto& tx : block.vtx) {
+            if (tx->GetHash() == txid) return {tx, pindex};
+        }
+    }
+    return {nullptr, nullptr};
+}
+
+bool InstantSendSigner::SpendsCollateralThroughUnsettledAncestor(const CTransaction& tx, Chainstate& chainstate,
+                                                                 int final_height) const
+{
+    AssertLockHeld(::cs_main);
+    const CChain& chain{chainstate.m_chain};
+    CDeterministicMNManager& dmnman{chainstate.m_special_tx.DeterministicMNManager()};
+    const auto tip_list{dmnman.GetListForBlock(chain.Tip())};
+
+    // (a transaction with more unsettled ancestors than this is not locked)
+    constexpr size_t MAX_ANCESTORS{1000};
+    std::vector<COutPoint> todo;
+    todo.reserve(tx.vin.size());
+    for (const auto& in : tx.vin) todo.push_back(in.prevout);
+    Uint256HashSet seen;
+    LOCK(m_mempool.cs);
+    while (!todo.empty()) {
+        if (seen.size() > MAX_ANCESTORS) return true;
+        const COutPoint outpoint{todo.back()};
+        todo.pop_back();
+        // (a coin the chain holds from a final block needs no lookup of its transaction)
+        if (const Coin& coin{chainstate.CoinsTip().AccessCoin(outpoint)}; !coin.IsSpent() && static_cast<int>(coin.nHeight) <= final_height) {
+            continue;
+        }
+        const uint256& txid{outpoint.hash};
+        if (!seen.insert(txid).second) continue;
+        uint256 block_hash;
+        auto parent{GetTransaction(nullptr, &m_mempool, txid, block_hash, m_chainman.m_blockman)};
+        const CBlockIndex* mined_in{nullptr};
+        if (parent == nullptr) {
+            // The transaction index follows a block it has not reached yet: the blocks that are
+            // not final are few, and are read
+            std::tie(parent, mined_in) = FindInBlocksAbove(txid, chain, final_height);
+            if (parent == nullptr) continue;
+        } else if (!block_hash.IsNull()) {
+            mined_in = m_chainman.m_blockman.LookupBlockIndex(block_hash);
+            if (mined_in == nullptr || !chain.Contains(mined_in) || mined_in->nHeight <= final_height) continue;
+        }
+        CDeterministicMNList list;
+        try {
+            list = mined_in != nullptr ? dmnman.GetListForBlock(mined_in->pprev) : tip_list;
+        } catch (const evo::LocalStateError&) {
+            // (a block at the base of a snapshot chainstate: no list to tell, so no lock)
+            return true;
+        } catch (const EvoDbMissingStateError&) {
+            return true;
+        }
+        for (const auto& in : parent->vin) {
+            if (list.GetMNByCollateral(in.prevout) != nullptr) return true;
+            todo.push_back(in.prevout);
+        }
+    }
+    return false;
+}
+
+bool InstantSendSigner::IsLostToEcdsaFreeze(const CTransaction& tx) const
+{
+    if (!pqsig::IsFreezeLockedInAtTip()) return false;
+    LOCK(::cs_main);
+    const CBlockIndex* const tip{m_chainman.ActiveChain().Tip()};
+    if (tip == nullptr) return false;
+    const auto exempt{m_chainman.ActiveChainstate().m_special_tx.EcdsaFreezeExemptFilter(gsl::not_null{tip})};
+    LOCK(m_mempool.cs);
+    return m_mempool.LeavesAtEcdsaFreeze(tx.GetHash(), exempt);
+}
+
 bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const
 {
+    // A lock tells the recipient that the payment is final. Once the ECDSA freeze is locked in
+    // that is not true of a transaction in the mempool that it makes invalid, nor of one that
+    // spends from such a transaction there: if no block takes them before the activation, none
+    // ever can. A transaction in a block is locked as before.
+    if (IsLostToEcdsaFreeze(tx)) {
+        if (printDebug) {
+            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: not locked, the ECDSA freeze is locked in and makes it invalid\n", __func__,
+                     tx.GetHash().ToString());
+        }
+        return false;
+    }
     if (tx.IsPlatformTransfer()) {
         return CheckCanLockAssetUnlock(tx, printDebug);
     }
@@ -200,6 +309,59 @@ bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, co
     if (tx.vin.empty()) {
         // can't lock TXs without inputs (e.g. quorum commitments)
         return false;
+    }
+    if (params.PqmnCanActivate()) {
+        // No lock for a spend of a masternode collateral that has a withdrawal address in the
+        // tip's list: a lock made before the address is set binds only until the address takes
+        // effect, and none is made from then on. (A spend that is mined has taken its masternode
+        // out of the list: a lock on it is one on a mined transaction.)
+        // (the ChainLock first, then cs_main)
+        const bool chainlocks_enabled{m_chainlocks.IsEnabled()};
+        const CBlockIndex* best_chainlocked{m_chainlocks.GetBestChainlockWithPindex().second};
+        LOCK(::cs_main);
+        Chainstate& chainstate{m_chainman.ActiveChainstate()};
+        const CBlockIndex* const tip{chainstate.m_chain.Tip()};
+        if (tip != nullptr && IsPqmnActiveAfter(tip, m_chainman)) {
+            const auto list{chainstate.m_special_tx.DeterministicMNManager().GetListForBlock(tip)};
+            if (std::ranges::any_of(tx.vin, [&](const auto& in) {
+                    const auto dmn{list.GetMNByCollateral(in.prevout)};
+                    return dmn != nullptr && dmn->pdmnState->pq.IsLocked();
+                })) {
+                if (printDebug) {
+                    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends a masternode collateral that has a predefined "
+                             "withdrawal address\n", __func__, tx.GetHash().ToString());
+                }
+                return false;
+            }
+            // No lock for a spend of a listed collateral with any other input: a lock that may come to
+            // bind nothing holds no other coin, so every lock that conflicts with it spends the
+            // collateral too and develop's vote check settles which is made
+            if (tx.vin.size() > 1 &&
+                std::ranges::any_of(tx.vin, [&](const auto& in) { return list.GetMNByCollateral(in.prevout) != nullptr; })) {
+                if (printDebug) {
+                    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends a masternode collateral together with another input\n",
+                             __func__, tx.GetHash().ToString());
+                }
+                return false;
+            }
+            // No lock for a transaction that builds on a spend of a masternode collateral that is
+            // unconfirmed or in a block that is not final: the lock of that spend may come to bind
+            // nothing once the collateral has an address, and one that builds on it would bind on by
+            // its own inputs
+            if (best_chainlocked != nullptr && !chainstate.m_chain.Contains(best_chainlocked)) best_chainlocked = nullptr;
+            const bool chainlocks_on{chainlocks_enabled && tip->pprev != nullptr && tip->pprev->nHeight >= params.DIP0008Height};
+            const CBlockIndex* const final_block{
+                instantsend::FinalBlock(tip, best_chainlocked, chainlocks_on, params.nInstantSendKeepLock)};
+            // (with no ChainLocked block yet, the blocks as deep as InstantSend keeps the locks of mined transactions)
+            const int final_height{final_block != nullptr ? final_block->nHeight : tip->nHeight - params.nInstantSendKeepLock};
+            if (SpendsCollateralThroughUnsettledAncestor(tx, chainstate, final_height)) {
+                if (printDebug) {
+                    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: an ancestor not yet final spends a masternode collateral\n",
+                             __func__, tx.GetHash().ToString());
+                }
+                return false;
+            }
+        }
     }
 
     return std::ranges::all_of(tx.vin, [&](const auto& in) {
@@ -271,7 +433,7 @@ bool InstantSendSigner::CheckCanLock(const COutPoint& outpoint, bool printDebug,
 {
     int nInstantSendConfirmationsRequired = params.nInstantSendConfirmationsRequired;
 
-    if (m_isman.IsLocked(outpoint.hash)) {
+    if (m_isman.CountsAsLocked(outpoint.hash)) {
         // if prevout was ix locked, allow locking of descendants (no matter if prevout is in mempool or already mined)
         return true;
     }
@@ -342,7 +504,9 @@ void InstantSendSigner::HandleNewInstantSendLockRecoveredSig(const llmq::CRecove
     {
         LOCK(cs_creating);
         auto it = creatingInstantSendLocks.find(recoveredSig.getId());
-        if (it == creatingInstantSendLocks.end()) {
+        // A lock that was begun on one curve is made of a signature of that curve alone
+        if (it == creatingInstantSendLocks.end() ||
+            it->second.nVersion != InstantSendLock::VersionFor(recoveredSig.getLlmqType())) {
             return;
         }
 
@@ -469,6 +633,14 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
     // block after we retroactively locked all transactions.
     if (!IsInstantSendMempoolSigningEnabled() && !fRetroactive) return;
 
+    const Consensus::LLMQType llmqType{
+        llmq::GetInstantSendType(m_chainman, WITH_LOCK(::cs_main, return m_chainman.ActiveTip()))};
+    if (llmqType == Consensus::LLMQType::LLMQ_NONE) {
+        LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: no lock is signed in the blocks before the switch to BLS24-509\n",
+                 __func__, tx.GetHash().ToString());
+        return;
+    }
+
     // A mined transaction takes up none of the mempool and is always locked. One whose lock had
     // to wait for its parent's is retried without fRetroactive.
     const bool mined{!m_mempool.exists(tx.GetHash()) && m_isman.IsMinedNonLocked(tx.GetHash())};
@@ -492,13 +664,13 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
         }
     }
 
-    if (!TrySignInputLocks(tx, fRetroactive, params.llmqTypeDIP0024InstantSend, params)) {
+    if (!TrySignInputLocks(tx, fRetroactive, llmqType, params)) {
         return;
     }
 
     // We might have received all input locks before we got the corresponding TX. In this case, we have to sign the
     // islock now instead of waiting for the input locks.
-    TrySignInstantSendLock(tx);
+    TrySignInstantSendLock(tx, llmqType);
 }
 
 bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroactive, Consensus::LLMQType llmqType,
@@ -514,7 +686,7 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
         ids.emplace_back(id);
 
         uint256 otherTxHash;
-        if (m_sigman.GetVoteForId(params.llmqTypeDIP0024InstantSend, id, otherTxHash)) {
+        if (m_sigman.GetVoteForId(llmqType, id, otherTxHash)) {
             if (otherTxHash != tx.GetHash()) {
                 LogPrintf("%s -- txid=%s: input %s is conflicting with previous vote for tx %s\n", __func__,
                           tx.GetHash().ToString(), outpoint.ToStringShort(), otherTxHash.ToString());
@@ -524,10 +696,21 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
         }
 
         // don't even try the actual signing if any input is conflicting
-        if (m_sigman.IsConflicting(params.llmqTypeDIP0024InstantSend, id, tx.GetHash())) {
+        if (m_sigman.IsConflicting(llmqType, id, tx.GetHash())) {
             LogPrintf("%s -- txid=%s: m_sigman.IsConflicting returned true. id=%s\n", __func__, tx.GetHash().ToString(),
                       id.ToString());
             return false;
+        }
+
+        // An input that the quorums of BLS12-381 voted or locked for another transaction is not voted for again
+        // by those of BLS24-509: one lock per input, across the switch
+        if (const Consensus::LLMQType before{params.llmqTypeDIP0024InstantSend}; before != llmqType) {
+            if ((m_sigman.GetVoteForId(before, id, otherTxHash) && otherTxHash != tx.GetHash()) ||
+                m_sigman.IsConflicting(before, id, tx.GetHash())) {
+                LogPrintf("%s -- txid=%s: input %s is conflicting with a vote or lock of the quorum type that signed before\n",
+                          __func__, tx.GetHash().ToString(), outpoint.ToStringShort());
+                return false;
+            }
         }
     }
     if (!fRetroactive && alreadyVotedCount == ids.size()) {
@@ -554,11 +737,9 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
     return true;
 }
 
-void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
+void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx, Consensus::LLMQType llmqType)
 {
     if (IsProviderTx(tx)) return;
-
-    const auto llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
 
     InstantSendLock islock;
     islock.txid = tx.GetHash();
@@ -570,6 +751,12 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
             return;
         }
     }
+
+    // The signatures for the inputs may have been asked for before the freeze was locked in. The
+    // lock is not signed after that.
+    if (IsLostToEcdsaFreeze(tx)) return;
+
+    islock.nVersion = InstantSendLock::VersionFor(llmqType);
 
     LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: got all recovered sigs, creating InstantSendLock\n", __func__,
              tx.GetHash().ToString());
@@ -589,11 +776,14 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
 
     {
         LOCK(cs_creating);
-        auto e = creatingInstantSendLocks.emplace(id, std::move(islock));
-        if (!e.second) {
-            return;
+        auto [it, inserted] = creatingInstantSendLocks.try_emplace(id, islock);
+        if (!inserted) {
+            if (it->second.nVersion == islock.nVersion) return;
+            // Begun on the curve that signed before the switch, whose quorums sign no more
+            txToCreatingInstantSendLocks.erase(it->second.txid);
+            it->second = std::move(islock);
         }
-        txToCreatingInstantSendLocks.emplace(tx.GetHash(), &e.first->second);
+        txToCreatingInstantSendLocks.insert_or_assign(tx.GetHash(), &it->second);
     }
 
     if (llmq::CRecoveredSig recovered_sig; m_sigman.GetRecoveredSigForId(llmqType, id, recovered_sig)) {

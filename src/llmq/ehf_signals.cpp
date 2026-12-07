@@ -11,10 +11,14 @@
 #include <index/txindex.h> // g_txindex
 #include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
+#include <llmq/signing.h>
 #include <llmq/signing_shares.h>
+#include <llmq/utils.h>
 #include <primitives/transaction.h>
 #include <validation.h>
 #include <versionbits.h>
+
+#include <algorithm>
 
 namespace llmq {
 CEHFSignalsHandler::CEHFSignalsHandler(ChainstateManager& chainman, CMNHFManager& mnhfman, CSigningManager& sigman,
@@ -53,6 +57,8 @@ void CEHFSignalsHandler::UpdatedBlockTip(const CBlockIndex* const pindexNew)
         // v24 follows evo_shares without signing it; a later release signs it once Platform supports
         // EvoNode shares and payouts
         if (pos == Consensus::DEPLOYMENT_EVO_SHARES) continue;
+        // v25.1 follows ecdsa_freeze without signing it; a later release signs it
+        if (pos == Consensus::DEPLOYMENT_ECDSA_FREEZE) continue;
         // IsValidMNActivation() is permissive for validation (it accepts bits of NEVER_ACTIVE deployments
         // and bits outside of any window), so only sign inside the deployment's own start/timeout window
         if (!IsSignalWindowOpen(deployment, time_past)) continue;
@@ -65,21 +71,35 @@ void CEHFSignalsHandler::UpdatedBlockTip(const CBlockIndex* const pindexNew)
 
 void CEHFSignalsHandler::trySignEHFSignal(int bit, const CBlockIndex* const pindex)
 {
+    // The signal is for the block after this tip, which decides the quorum type that signs it
+    const Consensus::LLMQType llmqType{GetMnhfType(m_chainman, pindex)};
     MNHFTxPayload mnhfPayload;
+    if (Consensus::IsBls24LLMQ(llmqType)) mnhfPayload.nVersion = MNHFTxPayload::BLS24_VERSION;
     mnhfPayload.signal.versionBit = bit;
     const uint256 requestId = mnhfPayload.GetRequestId();
 
-    const Consensus::LLMQType& llmqType = Params().GetConsensus().llmqTypeMnhf;
     const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
         return;
     }
-    if (sigman.HasRecoveredSigForId(llmqType, requestId)) {
+    // Once DEPLOYMENT_PQAI is active a signal is valid only while its quorum is among the keepOldConnections
+    // newest; a signal that missed that deadline is signed again.
+    CRecoveredSig stored;
+    const bool stale{DeploymentActiveAfter(pindex, m_chainman, Consensus::DEPLOYMENT_PQAI) &&
+                     sigman.GetRecoveredSigById(llmqType, requestId, stored) &&
+                     std::ranges::none_of(qman.ScanQuorums(llmqType, pindex, llmq_params_opt->keepOldConnections),
+                                          [&](const auto& q) { return q->qc->quorumHash == stored.getQuorumHash(); })};
+    if (!stale && sigman.HasRecoveredSigForId(llmqType, requestId)) {
         WITH_LOCK(cs, ids.insert(requestId));
 
         LogPrint(BCLog::EHF, "CEHFSignalsHandler::trySignEHFSignal: already signed bit=%d at height=%d id=%s\n", bit, pindex->nHeight, requestId.ToString());
         // no need to sign same message one more time
         return;
+    }
+    if (stale) {
+        LogPrint(BCLog::EHF, "CEHFSignalsHandler::trySignEHFSignal: signal of bit=%d by quorum %s is no longer valid, signing again at height=%d\n",
+                 bit, stored.getQuorumHash().ToString(), pindex->nHeight);
+        sigman.TruncateRecoveredSig(llmqType, requestId);
     }
 
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &m_chainman.ActiveChain());
@@ -110,6 +130,7 @@ RecoveredSigResult CEHFSignalsHandler::HandleNewRecoveredSig(const CRecoveredSig
 
     const auto ehfSignals = m_mnhfman.GetSignalsStage(WITH_LOCK(::cs_main, return m_chainman.ActiveTip()));
     MNHFTxPayload mnhfPayload;
+    if (Consensus::IsBls24LLMQ(recoveredSig.getLlmqType())) mnhfPayload.nVersion = MNHFTxPayload::BLS24_VERSION;
     for (const auto& deployment : Params().GetConsensus().vDeployments) {
         // skip deployments that do not use dip0023 or that have already been mined
         if (!deployment.useEHF || ehfSignals.find(deployment.bit) != ehfSignals.end()) continue;

@@ -29,6 +29,13 @@
 #include <type_traits>
 
 namespace {
+/** `field` holds the address whatever its type; `pq_field` repeats a post-quantum one */
+void PushAddress(UniValue& obj, const std::string& field, const std::string& pq_field, const CTxDestination& dest)
+{
+    obj.pushKV(field, EncodeDestination(dest));
+    if (!IsLegacyAddressDestination(dest)) obj.pushKV(pq_field, EncodeDestination(dest));
+}
+
 /** Identical to IsDeprecatedRPCEnabled("service"). For use outside of RPC code */
 bool IsServiceDeprecatedRPCEnabled()
 {
@@ -133,6 +140,9 @@ UniValue CAssetUnlockPayload::ToJson() const
     ret.pushKV("requestedHeight", requestedHeight);
     ret.pushKV("quorumHash", quorumHash.ToString());
     ret.pushKV("quorumSig", quorumSig.ToString());
+    if (nVersion >= SCHEME_VERSION) {
+        ret.pushKV("scheme", scheme);
+    }
     return ret;
 }
 
@@ -146,10 +156,25 @@ UniValue CCbTx::ToJson() const
         ret.pushKV("merkleRootQuorums", merkleRootQuorums.ToString());
         if (nVersion >= CCbTx::Version::CLSIG_AND_BALANCE) {
             ret.pushKV("bestCLHeightDiff", bestCLHeightDiff);
-            ret.pushKV("bestCLSignature", bestCLSignature.ToString());
+            // The field of BLS12-381 as it is in the payload: zeros next to a ChainLock of another scheme
+            const CBLSSignature& best_sig{bestCLSignature.Get()};
+            ret.pushKV("bestCLSignature", (best_sig.IsValid() && best_sig.IsBls24() ? CBLSSignature{} : best_sig).ToString(BLSScheme::Basic));
             ret.pushKV("creditPoolBalance", ValueFromAmount(creditPoolBalance));
             if (nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {
                 ret.pushKV("merkleRootAssetUnlocks", merkleRootAssetUnlocks.ToString());
+                if (nVersion >= CCbTx::Version::BLOCK_SIZE_STATE) {
+                    ret.pushKV("blockSizeControl", blockSizeControl);
+                    ret.pushKV("blockSizeBuffer", blockSizeBuffer);
+                    ret.pushKV("blockSizeCounted", blockSizeCounted);
+                }
+            }
+            if (nVersion >= CCbTx::Version::CLSIG_SCHEME) {
+                uint8_t scheme;
+                std::vector<uint8_t> proof;
+                GetChainLockProof(scheme, proof);
+                ret.pushKV("bestCLScheme", scheme);
+                ret.pushKV("bestCLProof", HexStr(proof));
+                ret.pushKV("bls24SwitchHeight", bls24SwitchHeight);
             }
         }
     }
@@ -191,11 +216,14 @@ UniValue CDeterministicMNState::ToJson(MnType nType) const
     } else if (nVersion >= ProTxVersion::ExtAddr) {
         obj.pushKV("payouts", PayoutListToJson(payouts));
     } else if (ExtractDestination(scriptPayout, dest)) {
-        obj.pushKV("payoutAddress", EncodeDestination(dest));
+        PushAddress(obj, "payoutAddress", "pqPayoutAddress", dest);
     }
     obj.pushKV("pubKeyOperator", OperatorKey().ToString());
     if (ExtractDestination(scriptOperatorPayout, dest)) {
-        obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+        PushAddress(obj, "operatorPayoutAddress", "pqOperatorPayoutAddress", dest);
+    }
+    if (!pq.IsNull()) {
+        obj.pushKV("pq", pq.ToJson());
     }
     return obj;
 }
@@ -241,7 +269,7 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
     if (fields & Field_scriptPayout) {
         CTxDestination dest;
         if (ExtractDestination(state.scriptPayout, dest)) {
-            obj.pushKV("payoutAddress", EncodeDestination(dest));
+            PushAddress(obj, "payoutAddress", "pqPayoutAddress", dest);
         }
     }
     if (fields & Field_payouts) {
@@ -259,7 +287,7 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
     if (fields & Field_scriptOperatorPayout) {
         CTxDestination dest;
         if (ExtractDestination(state.scriptOperatorPayout, dest)) {
-            obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+            PushAddress(obj, "operatorPayoutAddress", "pqOperatorPayoutAddress", dest);
         }
     }
     if (fields & Field_pubKeyOperator) {
@@ -319,7 +347,27 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
             obj.pushKV("addresses", netInfoObj);
         }
     }
+    if (fields & Field_pq) {
+        obj.pushKV("pq", state.pq.ToJson());
+    }
     return obj;
+}
+
+//! The keys a payload registers: for each its role and its identifier. The key itself is in
+//! the payload's bytes and in the node's key table.
+static UniValue PqKeyEntriesToJson(const std::vector<pqmn::CKeyEntry>& keys)
+{
+    UniValue arr(UniValue::VARR);
+    for (const auto& key : keys) {
+        UniValue obj(UniValue::VOBJ);
+        obj.pushKV("role", pqmn::IsValidRole(key.role) ? std::string{pqmn::RoleName(key.GetRole())} : "unknown");
+        if (key.IsWellFormed()) {
+            obj.pushKV("keyId", key.GetKeyId().ToString());
+            obj.pushKV("publicKey", HexStr(key.pubKey));
+        }
+        arr.push_back(obj);
+    }
+    return arr;
 }
 
 UniValue CProRegTx::ToJson() const
@@ -344,7 +392,7 @@ UniValue CProRegTx::ToJson() const
     } else if (nVersion >= ProTxVersion::ExtAddr) {
         ret.pushKV("payouts", PayoutListToJson(payouts));
     } else if (CTxDestination dest; ExtractDestination(scriptPayout, dest)) {
-        ret.pushKV("payoutAddress", EncodeDestination(dest));
+        PushAddress(ret, "payoutAddress", "pqPayoutAddress", dest);
     }
     ret.pushKV("pubKeyOperator", OperatorKey().ToString());
     ret.pushKV("operatorReward", static_cast<double>(nOperatorReward) / 100);
@@ -353,6 +401,31 @@ UniValue CProRegTx::ToJson() const
         if (IsServiceDeprecatedRPCEnabled()) {
             ret.pushKV("platformP2PPort", GetPlatformPort</*is_p2p=*/true>(*this));
             ret.pushKV("platformHTTPPort", GetPlatformPort</*is_p2p=*/false>(*this));
+        }
+    }
+    ret.pushKV("inputsHash", inputsHash.ToString());
+    if (!pqKeys.empty()) {
+        ret.pushKV("pqKeys", PqKeyEntriesToJson(pqKeys));
+    }
+    if (!pqMoveAuth.IsNull()) {
+        ret.pushKV("pqMoveAuthKeyId", pqmn::KeyId(pqmn::Role::OWNER, pqMoveAuth.pubKey)->ToString());
+    }
+    return ret;
+}
+
+UniValue CProUpPqTx::ToJson() const
+{
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("version", nVersion);
+    ret.pushKV("proTxHash", proTxHash.ToString());
+    ret.pushKV("auth", nAuth);
+    ret.pushKV("pqKeys", PqKeyEntriesToJson(keys));
+    ret.pushKV("withdrawalOp", lockOp);
+    if (lockOp == static_cast<uint8_t>(pqmn::LockOp::SET)) {
+        ret.pushKV("withdrawalScript", HexStr(scriptLock));
+        if (CTxDestination dest; ExtractDestination(scriptLock, dest)) {
+            ret.pushKV("withdrawalAddress", EncodeDestination(dest));
+            if (!IsLegacyAddressDestination(dest)) ret.pushKV("pqWithdrawalAddress", EncodeDestination(dest));
         }
     }
     ret.pushKV("inputsHash", inputsHash.ToString());
@@ -368,7 +441,7 @@ UniValue CProUpRegTx::ToJson() const
     if (nVersion >= ProTxVersion::ExtAddr) {
         ret.pushKV("payouts", PayoutListToJson(payouts));
     } else if (CTxDestination dest; ExtractDestination(scriptPayout, dest)) {
-        ret.pushKV("payoutAddress", EncodeDestination(dest));
+        PushAddress(ret, "payoutAddress", "pqPayoutAddress", dest);
     }
     ret.pushKV("pubKeyOperator", OperatorKey().ToString());
     ret.pushKV("inputsHash", inputsHash.ToString());
@@ -431,7 +504,7 @@ UniValue CProUpServTx::ToJson() const
     }
     ret.pushKV("addresses", GetNetInfoWithLegacyFields(*this, nType));
     if (CTxDestination dest; ExtractDestination(scriptOperatorPayout, dest)) {
-        ret.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+        PushAddress(ret, "operatorPayoutAddress", "pqOperatorPayoutAddress", dest);
     }
     if (nType == MnType::Evo) {
         ret.pushKV("platformNodeID", platformNodeID.ToString());
@@ -533,13 +606,13 @@ UniValue CSimplifiedMNListEntry::ToJson(bool extended) const
         if (nVersion >= ProTxVersion::ExtAddr) {
             obj.pushKV("payouts", PayoutListToJson(payouts));
         } else if (ExtractDestination(scriptPayout, dest)) {
-            obj.pushKV("payoutAddress", EncodeDestination(dest));
+            PushAddress(obj, "payoutAddress", "pqPayoutAddress", dest);
         }
         if (!shares.empty()) {
             obj.pushKV("shares", ShareListToJson(shares));
         }
         if (ExtractDestination(scriptOperatorPayout, dest)) {
-            obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+            PushAddress(obj, "operatorPayoutAddress", "pqOperatorPayoutAddress", dest);
         }
     }
     return obj;

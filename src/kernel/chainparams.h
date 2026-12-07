@@ -168,7 +168,6 @@ public:
     const std::string& SporkAddress() const { return strSporkAddress; }
     int CreditPoolPeriodBlocks() const { return nCreditPoolPeriodBlocks; }
     [[nodiscard]] std::optional<Consensus::LLMQParams> GetLLMQ(Consensus::LLMQType llmqType) const;
-
     /**
      * VersionBitsParameters holds activation parameters
      *
@@ -213,6 +212,47 @@ public:
     };
 
     /**
+     * AdaptiveBlockSizeOptions holds the regtest-only rates and ceiling of the adaptive block size
+     * limit, so that a test can move the limit in a few blocks. The rules come into force with
+     * DEPLOYMENT_PQAI, v20 and v24 on every chain.
+     */
+    struct AdaptiveBlockSizeOptions {
+        std::optional<uint64_t> ceiling_bytes{};
+        std::optional<uint64_t> gamma_reciprocal{};
+        std::optional<uint64_t> theta_reciprocal{};
+
+        //! Whether a chain can be built from these values
+        [[nodiscard]] bool IsValid() const;
+    };
+
+    /**
+     * Startup parameters of the quorums on BLS24-509, for the chains that can turn them on.
+     */
+    //! Regtest only, for tests that cannot run without them (no Platform or InstantSend quorum of the curve, the
+    //! share of keys, the PoSe height of a type): every other network has the values of its own parameters
+    struct Bls24Options {
+        //! -testactivationheight=pqai2@<height>: active from that height, with no signal
+        std::optional<int> pqai2_activation_height{};
+        //! Share of the valid masternodes, in percent, that must hold a key on BLS24-509
+        std::optional<int> min_key_percent{};
+        //! Names of the BLS24-509 quorums that take over InstantSend and Platform, or "none" to leave the role
+        //! with its BLS12-381 quorum
+        std::optional<std::string> llmq_dip0024_instantsend{};
+        std::optional<std::string> llmq_platform{};
+        //! "<quorum name>:<height>" for each quorum type on BLS24-509 whose mined commitments penalise
+        //! the members they leave out from that height, or not at all if the height is negative
+        std::vector<std::string> dkg_pose{};
+    };
+
+    /**
+     * PQOptions holds the post-quantum output settings a devnet or regtest can override.
+     */
+    struct PQOptions {
+        std::optional<int> masternode_payout_height{};
+        std::optional<bool> masternode_payouts_with_freeze{};
+    };
+
+    /**
      * DevNetOptions holds configurations for creating a devnet CChainParams.
      */
     struct DevNetOptions {
@@ -229,6 +269,7 @@ public:
         std::optional<std::string> llmq_platform{};
         std::optional<std::string> llmq_mnhf{};
         std::optional<LLMQParameters> llmq_devnet_parameters{};
+        PQOptions pq{};
     };
 
     /**
@@ -237,6 +278,7 @@ public:
     struct RegTestOptions {
         std::unordered_map<Consensus::DeploymentPos, VersionBitsParameters> version_bits_parameters{};
         std::unordered_map<Consensus::BuriedDeployment, int> activation_heights{};
+        PQOptions pq{};
         bool fastprune{false};
         std::optional<DIP3Parameters> dip3_parameters{};
         std::optional<BudgetParameters> budget_parameters{};
@@ -244,6 +286,10 @@ public:
         std::unordered_map<Consensus::LLMQType, LLMQParameters> llmq_test_parameters{};
         //! Name of the LLMQ to use for InstantSend (DIP0024)
         std::optional<std::string> llmq_dip0024_instantsend{};
+        std::optional<AdaptiveBlockSizeOptions> adaptive_blocksize{};
+        Bls24Options bls24{};
+        //! A checkpoint above the genesis block, for the rules that read the last checkpoint of a release
+        std::optional<std::pair<int, uint256>> checkpoint{};
         //! Extra exact snapshot authorizations
         std::vector<AssumeutxoData> assumeutxo_data{};
     };
@@ -255,6 +301,9 @@ public:
 
 protected:
     CChainParams() {}
+
+    void UpdateAdaptiveBlockSize(const std::optional<AdaptiveBlockSizeOptions>& opts);
+    void ApplyPQOptions(const PQOptions& opts);
 
     Consensus::Params consensus;
     MessageStartChars pchMessageStart;
@@ -293,6 +342,8 @@ protected:
     int nCreditPoolPeriodBlocks;
 
     void AddLLMQ(Consensus::LLMQType llmqType);
+    //! Applies the test parameters of regtest
+    void ApplyBls24Options(const Bls24Options& opts);
 };
 
 std::optional<ChainType> GetNetworkForMagic(const MessageStartChars& pchMessageStart);

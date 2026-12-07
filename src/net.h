@@ -48,6 +48,7 @@
 #include <memory>
 #include <optional>
 #include <queue>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
@@ -78,8 +79,23 @@ static constexpr auto FEELER_INTERVAL = 2min;
 static const unsigned int MAX_INV_SZ = 50000;
 /** Run the extra block-relay-only connection loop once every 5 minutes. **/
 static constexpr auto EXTRA_BLOCK_RELAY_ONLY_PEER_INTERVAL = 5min;
-/** Maximum length of incoming protocol messages (no message over 3 MiB is currently acceptable). */
-static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 3 * 1024 * 1024;
+/** Maximum length of incoming protocol messages: a block at the largest block size limit a chain
+ *  may have, with room for what else a message that carries one holds. */
+static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 9 * 1024 * 1024;
+static_assert(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES + 1024 * 1024 <= MAX_PROTOCOL_MESSAGE_LENGTH);
+/**
+ * Maximum length of an incoming protocol message of the given type on this chain. On a chain whose
+ * rules schedule witnesses a block with its witnesses can be larger than
+ * MAX_PROTOCOL_MESSAGE_LENGTH, and a node is sent such blocks long before its own tip reaches the
+ * rule that allows them. Only the messages that carry a block or its transactions may be that
+ * large, and only from a peer that has completed the handshake.
+ */
+unsigned int MaxProtocolMessageLength(std::string_view msg_type);
+/** Whether a message of this type carries a block or the transactions of one: only these may be
+ *  larger than MAX_PROTOCOL_MESSAGE_LENGTH. */
+bool CarriesABlock(std::string_view msg_type);
+/** The largest that MaxProtocolMessageLength() is for any type. */
+unsigned int MaxProtocolMessageLength();
 /** Maximum length of the user agent string in `version` message */
 static const unsigned int MAX_SUBVERSION_LENGTH = 256;
 /** Maximum number of automatic outgoing nodes over which we'll relay everything (blocks, tx, addrs, etc) */
@@ -260,6 +276,8 @@ public:
     // Network the peer connected through
     Network m_network;
     uint32_t m_mapped_as;
+    // Authenticated as a masternode with its operator's lattice key as well
+    bool m_mnauth_pq_verified{false};
     // In case this is a verified MN, this value is the proTx of the MN
     uint256 verifiedProRegTxHash;
     // In case this is a verified MN, this value is the hashed operator pubkey of the MN
@@ -301,6 +319,20 @@ public:
 class Transport {
 public:
     virtual ~Transport() {}
+
+    /** The peer has completed the handshake: from here it may send the messages that are as large as a block. */
+    virtual void HandshakeCompleted() noexcept { m_handshake_completed = true; }
+
+protected:
+    /** The largest message of this type (of any type, if none is given) that the peer may send now. */
+    unsigned int MaxMessageLength(std::optional<std::string_view> msg_type) const noexcept
+    {
+        if (!m_handshake_completed) return MAX_PROTOCOL_MESSAGE_LENGTH;
+        return msg_type ? MaxProtocolMessageLength(*msg_type) : MaxProtocolMessageLength();
+    }
+    std::atomic<bool> m_handshake_completed{false};
+
+public:
 
     struct Info
     {
@@ -700,6 +732,11 @@ public:
     V2Transport(NodeId nodeid, bool initiating, const CKey& key, Span<const std::byte> ent32, std::vector<uint8_t> garbage) noexcept;
 
     // Receive side functions.
+    void HandshakeCompleted() noexcept override
+    {
+        Transport::HandshakeCompleted();
+        m_v1_fallback.HandshakeCompleted();
+    }
     bool ReceivedMessageComplete() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
     bool ReceivedBytes(Span<const uint8_t>& msg_bytes) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex, !m_send_mutex);
     CNetMessage GetReceivedMessage(std::chrono::microseconds time, bool& reject_message) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
@@ -801,6 +838,15 @@ public:
      * after PROBE_WAIT_INTERVAL seconds since m_connected
      */
     std::atomic<bool> m_masternode_probe_connection{false};
+    //! An MNAUTH of this peer named a masternode whose key is on BLS24-509: the one such message of a connection
+    std::atomic<bool> m_mnauth_named_bls24_key{false};
+    // A MNAUTH of this peer was read that left it unauthenticated and unscored: no second one is read
+    std::atomic<bool> m_mnauth_unscored{false};
+    // The peer authenticated as a masternode with its operator's lattice key as well
+    std::atomic<bool> m_mnauth_pq_verified{false};
+    // The peer has the identity of a masternode by its key of BLS12-381 in the grace of the key on BLS24-509 its
+    // entry was given (CMNAuth::DropBlsOnlyPeers)
+    std::atomic<bool> m_mnauth_bls24_grace{false};
     // If 'true', we identified it as an intra-quorum relay connection
     std::atomic<bool> m_masternode_iqr_connection{false};
     // Whether the peer asked for transaction relay in its VERSION message (fRelay)
@@ -984,7 +1030,7 @@ public:
     // If true, we will send him CoinJoin queue messages
     std::atomic<bool> fSendDSQueue{false};
 
-    // If true, we will send him all quorum related messages, even if he is not a member of our quorums
+    // Set when the peer sent QWATCH; it only counts through IsQuorumWatcher()
     std::atomic<bool> qwatch{false};
 
     bool IsBlockRelayOnly() const;
@@ -1083,6 +1129,12 @@ public:
     uint256 GetVerifiedProRegTxHash() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
         LOCK(cs_mnauth);
         return verifiedProRegTxHash;
+    }
+
+    //! A peer that asked to watch our quorums and is a verified masternode or was given the qwatch permission:
+    //! we send it all quorum related messages, even if it is not a member of our quorums
+    bool IsQuorumWatcher() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
+        return qwatch && (HasPermission(NetPermissionFlags::QuorumWatch) || !GetVerifiedProRegTxHash().IsNull());
     }
 
     uint256 GetVerifiedPubKeyHash() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
@@ -2076,6 +2128,7 @@ inline bool IsQuorumPriorityMessage(const std::string& msg_type)
     // LLMQ signing/data messages
     if (msg_type == NetMsgType::QSIGSHARE ||
         msg_type == NetMsgType::QBSIGSHARES ||
+        msg_type == NetMsgType::QBSIGSHARESBLS24 ||
         msg_type == NetMsgType::QSIGSHARESINV ||
         msg_type == NetMsgType::QGETSIGSHARES ||
         msg_type == NetMsgType::QSIGSESANN ||
@@ -2084,6 +2137,7 @@ inline bool IsQuorumPriorityMessage(const std::string& msg_type)
     }
     // High-level lock messages (ChainLocks, InstantSend locks)
     if (msg_type == NetMsgType::CLSIG ||
+        msg_type == NetMsgType::CLSIGBLS24 ||
         msg_type == NetMsgType::ISDLOCK) {
         return true;
     }

@@ -92,6 +92,40 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Using OP_CODESEPARATOR";
         case SCRIPT_ERR_SIG_FINDANDDELETE:
             return "Signature is found in scriptCode";
+        case SCRIPT_ERR_PQ_SPEND_STACK:
+            return "Post-quantum spend needs a leaf script and a control block";
+        case SCRIPT_ERR_PQ_CONTROL_SIZE:
+            return "Invalid post-quantum control block";
+        case SCRIPT_ERR_PQ_ROOT_MISMATCH:
+            return "Leaf script does not match the committed Merkle root";
+        case SCRIPT_ERR_PQ_OPCODE:
+            return "Opcode not available in a post-quantum leaf script";
+        case SCRIPT_ERR_PQ_MINIMALIF:
+            return "OP_IF/NOTIF argument must be minimal in a post-quantum leaf script";
+        case SCRIPT_ERR_PQ_SIG_SIZE:
+            return "Invalid signature size for the public key type";
+        case SCRIPT_ERR_PQ_SIG:
+            return "Invalid signature in a post-quantum leaf script";
+        case SCRIPT_ERR_PQ_VALIDATION_BUDGET:
+            return "Too many signature checks for the size of the post-quantum spend";
+        case SCRIPT_ERR_DISCOURAGE_UPGRADABLE_PQ_LEAF_VERSION:
+            return "Post-quantum leaf version reserved for upgrades";
+        case SCRIPT_ERR_DISCOURAGE_UPGRADABLE_PQ_KEY_TYPE:
+            return "Public key type reserved for upgrades";
+        case SCRIPT_ERR_DISCOURAGE_DENSE_PQ_CHECKS:
+            return "More ECDSA signature checks than a standard post-quantum spend of its size makes";
+        case SCRIPT_ERR_ECDSA_FROZEN:
+            return "Spend of more than 100 DASH relies on ECDSA alone after the ECDSA freeze";
+        case SCRIPT_ERR_WITNESS_UNEXPECTED:
+            return "Witness provided for non-witness script";
+        case SCRIPT_ERR_WITNESS_COMMITMENT:
+            return "The scriptSig of a witness program spend is not a commitment to its witness";
+        case SCRIPT_ERR_WITNESS_MISSING:
+            return "Witness missing";
+        case SCRIPT_ERR_WITNESS_MISMATCH:
+            return "Witness does not match the commitment in the scriptSig";
+        case SCRIPT_ERR_WITNESS_SIZE:
+            return "Witness size limit exceeded";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

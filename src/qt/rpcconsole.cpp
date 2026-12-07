@@ -80,16 +80,17 @@ namespace {
 
 // don't add private key handling cmd's to the history
 const QStringList historyFilter = QStringList()
-    << "importprivkey"
-    << "importmulti"
-    << "sethdseed"
-    << "signmessagewithprivkey"
-    << "signrawtransactionwithkey"
-    << "upgradetohd"
-    << "walletpassphrase"
-    << "walletpassphrasechange"
-    << "encryptwallet";
-
+                                  << "gobject" // vote-many and vote-alias take the seed of a lattice voting key
+                                  << "importprivkey"
+                                  << "importmulti"
+                                  << "sethdseed"
+                                  << "protx" // the pq_* commands and the updates take seeds of lattice keys
+                                  << "signmessagewithprivkey"
+                                  << "signrawtransactionwithkey"
+                                  << "upgradetohd"
+                                  << "walletpassphrase"
+                                  << "walletpassphrasechange"
+                                  << "encryptwallet";
 }
 
 /* Object for executing console RPC commands in a separate thread.

@@ -84,6 +84,44 @@ class PlatformBanMessagesTest(DashTestFramework):
         self.dynamically_evo_update_service(evo_info_0)
         assert not self.check_banned(self.mninfo[0])
 
+        # The revived mn-0 must be confirmed below the next cycle's work block to be a member again
+        self.generate(node, 10, sync_fun=self.no_op)
+        late = self.create_ban(self.mninfo[1])
+        # Signed now for a height the chain reaches only after newer quorums replaced the signer
+        stale = self.create_ban(self.mninfo[2], requested_height=node.getblockcount() + 110)
+        for _ in range(4):
+            self.mine_quorum(llmq_type_name='llmq_test_platform', llmq_type=106)
+        assert node.getblockcount() <= stale.requested_height
+        self.generate(node, max(0, stale.requested_height - node.getblockcount()), sync_fun=self.no_op)
+        assert node.getblockcount() - late.requested_height < 576
+
+        self.log.info("A ban whose quorum was recent at its requested height is taken even after newer quorums")
+        with node.assert_debug_log(["forward message to other nodes"]):
+            node.add_p2p_connection(P2PInterface()).send_and_ping(late)
+
+        self.log.info("A ban whose quorum was recent neither at its requested height nor at the tip is not taken")
+        stale_hash = hash256(stale.serialize()[:-96])[::-1].hex()
+        with node.assert_debug_log([f"PLATFORMBAN -- hash: {stale_hash} protx_hash: {self.mninfo[2].proTxHash} quorum_hash"],
+                                   unexpected_msgs=["forward message to other nodes", "Misbehaving"]):
+            node.add_p2p_connection(P2PInterface()).send_and_ping(stale)
+
+        self.log.info("A refused ban sent again is dropped before its signature is verified")
+        with node.assert_debug_log([], unexpected_msgs=[f"PLATFORMBAN -- hash: {stale_hash}"]):
+            node.add_p2p_connection(P2PInterface()).send_and_ping(stale)
+
+    def create_ban(self, mn, requested_height=None):
+        node = self.nodes[0]
+        msg = msg_platformban()
+        msg.protx_hash = int(mn.proTxHash, 16)
+        msg.requested_height = node.getblockcount() if requested_height is None else requested_height
+        request_id_buf = ser_string(b"PlatformPoSeBan") + ser_uint256(msg.protx_hash) + msg.requested_height.to_bytes(4, "little")
+        request_id = hash256(request_id_buf)[::-1].hex()
+        quorum_hash = self.mninfo[0].get_node(self).quorum("selectquorum", 106, request_id)["quorumHash"]
+        msg.quorum_hash = int(quorum_hash, 16)
+        recsig = self.get_recovered_sig(request_id, format(msg.calc_sha256(), '064x'), llmq_type=106, use_platformsign=True)
+        msg.sig = bytearray.fromhex(recsig["sig"])
+        return msg
+
 
 if __name__ == '__main__':
     PlatformBanMessagesTest().main()

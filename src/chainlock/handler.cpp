@@ -14,6 +14,7 @@
 #include <evo/specialtx.h>
 #include <instantsend/instantsend.h>
 #include <llmq/quorumsman.h>
+#include <llmq/utils.h>
 #include <masternode/sync.h>
 #include <msg_result.h>
 #include <node/interface_ui.h>
@@ -107,6 +108,23 @@ void ChainlockHandler::UpdateTxFirstSeenMap(const Uint256HashSet& tx, const int6
     }
 }
 
+void ChainlockHandler::RestoreBestChainLock(const llmq::CQuorumManager& qman)
+{
+    if (!m_chainlocks.IsEnabled()) return;
+    const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Tip())};
+    if (tip == nullptr) return;
+    std::optional<chainlock::ChainLockSig> clsig;
+    try {
+        chainlock::CoinbaseChainLockReader reader{tip, m_chainman.m_blockman};
+        if (const auto carried{reader.Read(tip->nHeight)}) clsig = carried->Signed();
+    } catch (const std::runtime_error& e) {
+        LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- cannot read the tip's ChainLock: %s\n", __func__, e.what());
+    }
+    if (!clsig) return;
+    LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- restoring %s\n", __func__, clsig->ToString());
+    (void)ProcessNewChainLock(/*from=*/-1, *clsig, qman, ::SerializeHash(*clsig));
+}
+
 MessageProcessingResult ChainlockHandler::ProcessCoinbaseChainLock(const CBlock& block, const CBlockIndex* pindex,
                                                                    const llmq::CQuorumManager& qman)
 {
@@ -137,7 +155,8 @@ MessageProcessingResult ChainlockHandler::ProcessCoinbaseChainLock(const CBlock&
 }
 
 MessageProcessingResult ChainlockHandler::ProcessNewChainLock(const NodeId from, const chainlock::ChainLockSig& clsig,
-                                                              const llmq::CQuorumManager& qman, const uint256& hash)
+                                                              const llmq::CQuorumManager& qman, const uint256& hash,
+                                                              bool* signature_refused)
 {
     CheckActiveState();
 
@@ -157,12 +176,30 @@ MessageProcessingResult ChainlockHandler::ProcessNewChainLock(const NodeId from,
         }
     }
 
+    // Only a node that has no ChainLock above the checkpoint yet gets here with such a one: a node that syncs, which
+    // would hold on to the block it names before it has the header of the checkpoint
+    if (const auto& checkpoints{m_chainman.GetParams().Checkpoints().mapCheckpoints};
+        m_chainman.GetConsensus().HasBls24Quorums() && !checkpoints.empty() &&
+        clsig.IsSupersededByCheckpoint(checkpoints.rbegin()->first)) {
+        LogPrint(BCLog::CHAINLOCKS,
+                 "ChainlockHandler::%s -- CLSIG of BLS12-381 at or below the last checkpoint (%s), peer=%d\n", __func__,
+                 clsig.ToString(), from);
+        return {};
+    }
+
     const CBlockIndex* pindex_start = WITH_LOCK(::cs_main,
         return llmq::SelectQuorumForSigningStartBlock(m_chainman.ActiveChain(), clsig.getHeight()));
-    if (const auto ret = chainlock::VerifyChainLock(Params().GetConsensus(), qman, clsig, pindex_start);
+    const Consensus::LLMQType clsig_type{llmq::GetChainLockQuorumType(m_chainman, pindex_start, clsig.getHeight())};
+    if (const auto ret = chainlock::VerifyChainLock(clsig_type, qman, clsig, pindex_start);
         ret != llmq::VerifyRecSigStatus::Valid) {
         LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- invalid CLSIG (%s), status=%d peer=%d\n", __func__,
                  clsig.ToString(), std23::to_underlying(ret), from);
+        // "Invalid" is also the answer for a signature of the curve that does not sign at this height as far as
+        // this node knows, which is refused by its size
+        if (signature_refused != nullptr) {
+            *signature_refused = ret == llmq::VerifyRecSigStatus::Invalid &&
+                                 clsig.getSig().IsBls24() == Consensus::IsBls24LLMQ(clsig_type);
+        }
         if (from != -1) {
             return MisbehavingError{10};
         }

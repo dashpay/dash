@@ -79,8 +79,9 @@ bool ValidateCommitmentAgainstChain(const MinedQuorumCommitment& entry, const Ch
         mined_index->nHeight % params.dkgInterval > params.dkgMiningWindowEnd)
         return false;
     const uint16_t expected_version{
-        llmq::CFinalCommitment::GetVersion(rotation_enabled, DeploymentActiveAfter(quorum_index, chainman.GetConsensus(),
-                                                                                   Consensus::DEPLOYMENT_V19))};
+        llmq::CFinalCommitment::GetVersion(params, rotation_enabled,
+                                           DeploymentActiveAfter(quorum_index, chainman.GetConsensus(),
+                                                                 Consensus::DEPLOYMENT_V19))};
     return entry.commitment.nVersion == expected_version && entry.commitment.VerifySizes(params);
 }
 
@@ -159,6 +160,14 @@ bool ContextUnchangedUntil(const ChainstateManager& chainman, const CBlockIndex*
     }
     if ((base_height >= consensus.DIP0024QuorumsHeight) != (target_height >= consensus.DIP0024QuorumsHeight)) {
         return false;
+    }
+    // The heights of the post-quantum masternode rules, once pqai is active (its activation is
+    // a version bit state, which the loop below covers): what a registration must carry, and
+    // which masternodes are banned
+    if (const auto schedule{PqmnScheduleAfter(base_index, chainman)}) {
+        for (const int height : {schedule->selection, schedule->deadline}) {
+            if ((base_height + 1 >= height) != (target_height + 1 >= height)) return false;
+        }
     }
     for (int pos{0}; pos < Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++pos) {
         const auto dep{static_cast<Consensus::DeploymentPos>(pos)};
@@ -241,34 +250,40 @@ bool CheckScanCoverage(const EvoSnapshot& snapshot, const ChainstateManager& cha
     };
     std::vector<Request> requests;
     // Without v20 at B + 1 its CbTx carries no ChainLock to verify.
-    const auto chainlocks{chainman.GetParams().GetLLMQ(consensus.llmqTypeChainLocks)};
-    if (chainlocks && DeploymentActiveAfter(base_index, consensus, Consensus::DEPLOYMENT_V20)) {
-        // B + 1 may certify any height from the base's certified one on; with
-        // no certificate at the base, any height at all.
-        int first_height{0};
-        if (const auto cbtx{snapshot.base_coinbase ? DecodeCbTxPayload(*snapshot.base_coinbase) : std::nullopt};
-            cbtx && cbtx->nVersion >= CCbTx::Version::CLSIG_AND_BALANCE && cbtx->bestCLSignature.Get().IsValid() &&
-            cbtx->bestCLHeightDiff < static_cast<uint32_t>(base_index->nHeight)) {
-            first_height = base_index->nHeight - static_cast<int>(cbtx->bestCLHeightDiff) - 1;
-        }
-        // With a fixed type and count, coverage only grows with the cutoff,
-        // and the cutoff with the start. So only the first start of each
-        // context (enablement and whether the scan is empty by genesis) needs
-        // proving.
-        std::optional<std::pair<bool, bool>> context;
-        for (int height{std::max(first_height, llmq::SIGN_HEIGHT_OFFSET)}; height <= base_index->nHeight; ++height) {
-            const CBlockIndex* start{base_index->GetAncestor(height - llmq::SIGN_HEIGHT_OFFSET)};
-            const bool enabled{chainman.IsQuorumTypeEnabled(chainlocks->type, start)};
-            const std::pair<bool, bool> current{enabled, enabled && llmq::NormalizeScanStart(*chainlocks, start)};
-            if (context == current) continue;
-            context = current;
-            if (current.second) {
-                requests.push_back({chainlocks->type, start, static_cast<size_t>(chainlocks->signingActiveQuorumCount)});
+    // A ChainLock is signed by the type of its height: the one on BLS24-509 from the height at which
+    // those sign. Each is asked for where it is enabled.
+    for (const Consensus::LLMQType chainlocks_type : {consensus.llmqTypeChainLocks, consensus.llmqTypeChainLocksBls24}) {
+        const auto chainlocks{chainman.GetParams().GetLLMQ(chainlocks_type)};
+        if (chainlocks && DeploymentActiveAfter(base_index, consensus, Consensus::DEPLOYMENT_V20)) {
+            // B + 1 may certify any height from the base's certified one on; with
+            // no certificate at the base, any height at all.
+            int first_height{0};
+            if (const auto cbtx{snapshot.base_coinbase ? DecodeCbTxPayload(*snapshot.base_coinbase) : std::nullopt};
+                cbtx && cbtx->nVersion >= CCbTx::Version::CLSIG_AND_BALANCE && cbtx->bestCLSignature.Get().IsValid() &&
+                cbtx->bestCLHeightDiff < static_cast<uint32_t>(base_index->nHeight)) {
+                first_height = base_index->nHeight - static_cast<int>(cbtx->bestCLHeightDiff) - 1;
+            }
+            // With a fixed type and count, coverage only grows with the cutoff,
+            // and the cutoff with the start. So only the first start of each
+            // context (enablement and whether the scan is empty by genesis) needs
+            // proving.
+            std::optional<std::pair<bool, bool>> context;
+            for (int height{std::max(first_height, llmq::SIGN_HEIGHT_OFFSET)}; height <= base_index->nHeight; ++height) {
+                const CBlockIndex* start{base_index->GetAncestor(height - llmq::SIGN_HEIGHT_OFFSET)};
+                const bool enabled{chainman.IsQuorumTypeEnabled(chainlocks->type, start)};
+                const std::pair<bool, bool> current{enabled, enabled && llmq::NormalizeScanStart(*chainlocks, start)};
+                if (context == current) continue;
+                context = current;
+                if (current.second) {
+                    requests.push_back({chainlocks->type, start, static_cast<size_t>(chainlocks->signingActiveQuorumCount)});
+                }
             }
         }
     }
-    if (const auto platform{chainman.GetParams().GetLLMQ(consensus.llmqTypePlatform)}) {
-        requests.push_back({platform->type, base_index, static_cast<size_t>(platform->signingActiveQuorumCount) + 1});
+    for (const Consensus::LLMQType platform_type : {consensus.llmqTypePlatform, consensus.llmqTypePlatformBls24}) {
+        if (const auto platform{chainman.GetParams().GetLLMQ(platform_type)}) {
+            requests.push_back({platform->type, base_index, static_cast<size_t>(platform->signingActiveQuorumCount) + 1});
+        }
     }
 
     std::map<Consensus::LLMQType, std::vector<std::vector<std::pair<int, const CBlockIndex*>>>> carried;
@@ -696,6 +711,15 @@ bool BuildEvoSnapshot(const CChainParams& chainparams, const ChainstateManager& 
     result.quorums = CanonicallySortedCopy(std::move(result.quorums));
     result.historical_mn_list_diffs = CanonicallySortedCopy(std::move(result.historical_mn_list_diffs));
     result.quorum_modifiers = CanonicallySortedCopy(std::move(result.quorum_modifiers));
+    for (const auto& [key_id, role] : LatticeKeyIdsOf(result.mn_list)) {
+        const auto pubkey{dmnman.GetPqKey(key_id)};
+        if (pubkey == nullptr) {
+            error = strprintf("no lattice key %s for the base masternode list", key_id.ToString());
+            return fail(EvoSectionFailure::MISSING_INPUT);
+        }
+        result.lattice_keys.push_back({static_cast<uint8_t>(role), *pubkey});
+    }
+    result.version = result.WireVersion();
     try {
         result.Validate();
     } catch (const std::exception& e) {
@@ -857,7 +881,7 @@ bool ValidateEvoSnapshotAgainstChain(const EvoSnapshot& snapshot, const Chainsta
             // that needs such a cycle is unsupported. This catches the first
             // no-store path only; the pin covers the other (no member added).
             if (llmq::utils::IsLegacyRotationCycle(consensus, *cycle) &&
-                historical->second.GetCounts().enabled() < static_cast<size_t>(params.size / 4)) {
+                historical->second.GetCounts().selectable() < static_cast<size_t>(params.size / 4)) {
                 return fail("evo rotation quarter carried for a cycle the ordinary computation leaves without one");
             }
         }
@@ -952,6 +976,10 @@ bool SeedEvoSnapshotState(const EvoSnapshot& snapshot, CSpecialTxProcessor& spec
     if (!dmnman.SeedListForBlock(snapshot.mn_list)) return fail("failed to seed the base MN list");
     for (const auto& [_, list] : historical_lists) {
         if (!dmnman.SeedListForBlock(list)) return fail("failed to seed a historical MN list");
+    }
+    for (const auto& key : snapshot.lattice_keys) {
+        if (!dmnman.SeedPqKey(static_cast<pqmn::Role>(key.role), key.pubkey))
+            return fail("failed to seed a lattice key");
     }
     for (const auto& modifier : snapshot.quorum_modifiers) {
         if (!qsnapman.SeedQuorumModifier(modifier.llmq_type, modifier.work_block_hash, modifier.modifier)) {

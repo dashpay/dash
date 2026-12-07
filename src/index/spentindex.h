@@ -36,7 +36,7 @@ protected:
         explicit DB(size_t n_cache_size, bool f_memory = false, bool f_wipe = false);
 
         /// Write a batch of spent index entries
-        bool WriteBatch(const std::vector<CSpentIndexEntry>& entries);
+        bool WriteBatch(const std::vector<CSpentIndexEntry>& entries, const std::optional<PQTip>& pq_tip);
 
         /// Read spent information for a specific output
         bool ReadSpentIndex(const CSpentIndexKey& key, CSpentIndexValue& value);
@@ -54,6 +54,7 @@ protected:
     /// SpentIndex cannot work with pruned nodes as it requires UTXO data
     bool AllowPrune() const override { return false; }
     bool WritesEagerly() const override { return true; }
+    bool TracksPQTip() const override { return true; }
 
 public:
     /// Constructs a new SpentIndex.

@@ -7,6 +7,7 @@
 
 #include <instantsend/db.h>
 #include <instantsend/lock.h>
+#include <instantsend/lockrules.h>
 
 #include <net_types.h>
 #include <protocol.h>
@@ -15,6 +16,8 @@
 #include <threadsafety.h>
 #include <unordered_lru_cache.h>
 
+#include <atomic>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -37,6 +40,11 @@ struct PendingISLockFromPeer {
     InstantSendLockPtr islock;
     //! Verified and announced while it waited for its transaction, so peers may still request it
     bool verified{false};
+    //! Of BLS24-509, from a peer that proved no key of a valid masternode: few of one such peer are verified together
+    bool limited{false};
+    //! The valid masternode whose key the peer proved, if it proved one. What is counted for the source of a lock
+    //! of BLS24-509, and held against it, is counted for the masternode on whatever connection it comes back.
+    uint256 masternode{};
 };
 
 struct PendingISLockEntry : PendingISLockFromPeer {
@@ -56,6 +64,9 @@ class CInstantSendManager
 private:
     instantsend::CInstantSendDb db;
     CSporkManager& spork_manager;
+    instantsend::LockRules m_rules;
+    //! Set by RulesChanged, taken by whoever makes the rules' views (TakeRulesChanged)
+    std::atomic<bool> m_rules_changed{false};
 
     // Hard ceiling on the number of peer-supplied InstantSend locks retained in each of
     // the pending queues -- pendingInstantSendLocks (received, not yet BLS-verified) and
@@ -64,12 +75,31 @@ private:
     // never triggers legitimately, but it bounds memory if a peer floods locks faster than
     // they can be processed.
     static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS{1024};
+    //! Locks are verified in batches of up to 32, and a batch that fails is verified again by peer and against
+    //! the quorums of the cycle before. On BLS24-509 a lock in a batch costs 54 M instructions against 12 M on
+    //! BLS12-381, so a batch takes two unverified locks of a peer that proved no masternode key and leaves its
+    //! others for the next: what 32 that fail cost on BLS12-381. A valid masternode has eight, one group of the
+    //! batch verifier.
+    static constexpr size_t MAX_BLS24_LOCKS_OF_OUTSIDER_IN_BATCH{2};
+    static constexpr size_t MAX_BLS24_LOCKS_OF_MASTERNODE_IN_BATCH{8};
+    //! Unverified locks of BLS24-509 that one source has in the queue: a sixteenth of it, so that no source fills
+    //! it. A lock that finds no room is not taken, and is asked for again from another peer.
+    static constexpr size_t MAX_PENDING_BLS24_LOCKS_OF_SOURCE{MAX_PENDING_INSTANTSEND_LOCKS / 16};
+    //! How long nothing of BLS24-509 is taken from a source whose lock was refused on its own signature
+    static constexpr int64_t BLS24_DISCREDIT_SECONDS{60};
+    //! The source of a lock: the masternode, or the connection of a peer that proved none
+    using Source = std::pair<uint256, NodeId>;
+    static Source SourceOf(const instantsend::PendingISLockFromPeer& pending)
+    {
+        return pending.masternode.IsNull() ? Source{uint256{}, pending.node_id} : Source{pending.masternode, -1};
+    }
 
     mutable Mutex cs_pendingLocks;
     // Incoming and not verified yet
     Uint256HashMap<instantsend::PendingISLockFromPeer> pendingInstantSendLocks GUARDED_BY(cs_pendingLocks);
     // Tried to verify but there is no tx yet
     Uint256HashMap<instantsend::PendingISLockFromPeer> pendingNoTxInstantSendLocks GUARDED_BY(cs_pendingLocks);
+    std::map<Source, int64_t> m_discredited_until GUARDED_BY(cs_pendingLocks);
     // Regtest-only: when false, FetchPendingLocks() hands out nothing so tests can queue a deterministic batch
     bool m_fetch_pending_active GUARDED_BY(cs_pendingLocks){true};
 
@@ -104,6 +134,17 @@ public:
     explicit CInstantSendManager(CSporkManager& sporkman, const util::DbWrapperParams& db_params);
     ~CInstantSendManager();
 
+    using DisregardLock = instantsend::LockRules::DisregardLock;
+    /** The rules under which a stored lock may stop binding; after registering any, call RulesChanged() */
+    instantsend::LockRules& Rules() { return m_rules; }
+    const instantsend::LockRules& Rules() const { return m_rules; }
+    /** The views are made anew and the stored locks scanned for forgotten ones (NetInstantSend), whenever rules are registered */
+    void RulesChanged();
+    /** Whether rules were registered since this was last asked */
+    bool TakeRulesChanged() { return m_rules_changed.exchange(false); }
+    /** Every stored lock, and every lock that waits for its transaction, that the rules forget, goes, if what they forget changed (LockRules::TakeForgetScan; tipHeight: for its archive entry) */
+    std::vector<instantsend::InstantSendLockPtr> RemoveForgottenLocks(int tipHeight) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+
     void AddNonLockedTx(const CTransactionRef& tx, const CBlockIndex* pindexMined)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked, !cs_pendingLocks, !cs_timingsTxSeen);
     void RemoveNonLockedTx(const uint256& txid, bool retryChildren, bool keepMined = false)
@@ -120,20 +161,39 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked, !cs_pendingLocks);
     bool HasTxForLock(const uint256& islockHash) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
+    /** Whether a lock of the transaction is stored (where a rule applies, one that is not forgotten) */
     bool IsLocked(const uint256& txHash) const;
-    bool IsWaitingForTx(const uint256& txHash) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
-    instantsend::InstantSendLockPtr GetConflictingLock(const CTransaction& tx) const;
-    std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> ConflictingISLockIfAny(const CTransaction& tx) const;
+    /** Whether a stored lock of the transaction binds the block built on the tip: what counts as locked for the wallet, the RPCs, miners and signers */
+    bool CountsAsLocked(const uint256& txHash) const;
+    /** Whether a stored lock of the transaction settles it for a ChainLock (LockRules::SettlesForChainLock): asked by the ChainLock signer only */
+    bool SettlesForChainLock(const uint256& txHash) const;
+    /** Whether a lock of the transaction waits for it, not forgotten and not passed over by `disregard` */
+    bool IsWaitingForTx(const uint256& txHash, const DisregardLock& disregard = {}) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    /** A stored lock of another transaction on an input of tx, neither forgotten nor passed over by `disregard` */
+    instantsend::InstantSendLockPtr GetConflictingLock(const CTransaction& tx, const DisregardLock& disregard = {}) const;
+    std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> ConflictingISLockIfAny(
+        const CTransaction& tx, const DisregardLock& disregard = {}) const;
     void RemoveConflictingISLocksByTx(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
 
     /* Helpers for communications between CInstantSendManager & NetInstantSend */
     // This helper returns up to 32 pending locks and remove them from queue of pending
     [[nodiscard]] instantsend::PendingState FetchPendingLocks() EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
-    void EnqueueInstantSendLock(NodeId from, const uint256& hash, std::shared_ptr<instantsend::InstantSendLock> islock)
+    //! `limited`, `masternode`: see PendingISLockFromPeer. False if the queue is full, or the source's share of
+    //! it: the lock is not known then, and is taken from whoever announces it next.
+    bool EnqueueInstantSendLock(NodeId from, const uint256& hash, std::shared_ptr<instantsend::InstantSendLock> islock,
+                                bool limited = false, const uint256& masternode = {})
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    //! A lock of BLS24-509 of this source was verified against the quorum of its own cycle and refused: no honest
+    //! peer relays such a lock. For BLS24_DISCREDIT_SECONDS nothing of the curve is taken from the source, and what
+    //! it has waiting, unverified, is dropped.
+    void DiscreditSource(const instantsend::PendingISLockFromPeer& of) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    [[nodiscard]] bool IsDiscredited(NodeId from, const uint256& masternode) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     void SetFetchPendingActive(bool active) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     /** The tracked transactions that are neither locked nor mined */
     [[nodiscard]] std::vector<CTransactionRef> GetUnminedNonLockedTxs() const EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
+    /** The tracked transactions that are mined and not locked */
+    [[nodiscard]] std::vector<CTransactionRef> GetMinedNonLockedTxs() const EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
     /** Whether a tracked transaction that is not locked is mined */
     [[nodiscard]] bool IsMinedNonLocked(const uint256& txid) const EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
     /** Stop retrying to lock a transaction, which stays tracked */
@@ -144,8 +204,12 @@ public:
     void RemoveBlockISLocks(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex);
     void WriteBlockISLocks(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex);
     void WriteNewISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, std::optional<int> minedHeight);
-    void AddPendingISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
+    /** Parks a verified lock until its transaction arrives; false if the queue is full */
+    [[nodiscard]] bool AddPendingISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    /** Removes the lock by itself if the rules forget it (one may be forgotten from a view made after it was checked) */
+    [[nodiscard]] bool RemoveIfForgotten(const uint256& hash, const instantsend::InstantSendLock& islock)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
     //! Forget a lock that waits for its transaction.
     void RemovePendingNoTxLock(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 

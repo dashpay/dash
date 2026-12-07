@@ -55,7 +55,9 @@ std::vector<CGovernanceVote> CGovernanceObjectVoteFile::GetVotes() const
     return {listVotes.begin(), listVotes.end()};
 }
 
-std::set<uint256> CGovernanceObjectVoteFile::RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& outpointMasternode, bool fProposal)
+std::set<uint256> CGovernanceObjectVoteFile::RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, OperatorKeyRules key_rules,
+                                                                 const COutPoint& outpointMasternode, bool fProposal,
+                                                                 CDeterministicMNManager* pq_keys)
 {
     std::set<uint256> removedVotes;
 
@@ -63,7 +65,7 @@ std::set<uint256> CGovernanceObjectVoteFile::RemoveInvalidVotes(const CDetermini
     while (it != listVotes.end()) {
         if (it->GetMasternodeOutpoint() == outpointMasternode) {
             bool useVotingKey = fProposal && (it->GetSignal() == VOTE_SIGNAL_FUNDING);
-            if (!it->IsValid(tip_mn_list, useVotingKey)) {
+            if (!it->IsValid(tip_mn_list, useVotingKey, key_rules, pq_keys)) {
                 removedVotes.emplace(it->GetHash());
                 --nMemoryVotes;
                 mapVoteIndex.erase(it->GetHash());

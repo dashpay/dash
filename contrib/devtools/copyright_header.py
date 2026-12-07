@@ -36,6 +36,7 @@ EXCLUDE_COMPILED = re.compile('|'.join([fnmatch.translate(m) for m in EXCLUDE]))
 EXCLUDE_DIRS = [
     # git subtrees
     "src/blst/",
+    "src/bls24/",
     "src/crc32c/",
     "src/crypto/ctaes/",
     "src/gsl/",
@@ -43,6 +44,8 @@ EXCLUDE_DIRS = [
     "src/ipc/libmultiprocess/",
     "src/leveldb/",
     "src/minisketch",
+    "src/pqattest/mldsa-native/",
+    "src/pqsig/slhdsa-c/",
     "src/secp256k1/",
 ]
 

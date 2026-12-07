@@ -7,6 +7,7 @@
 
 #include <consensus/amount.h>
 #include <instantsend/lock.h>
+#include <kernel/cs_main.h>
 #include <llmq/signing.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
@@ -15,7 +16,11 @@
 
 #include <atomic>
 #include <optional>
+#include <utility>
 
+class CBlockIndex;
+class CChain;
+class Chainstate;
 class CMasternodeSync;
 class ChainstateManager;
 class CSporkManager;
@@ -98,7 +103,7 @@ public:
     [[nodiscard]] llmq::RecoveredSigResult HandleNewRecoveredSig(const llmq::CRecoveredSig& recoveredSig) override
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
 
-    void ProcessPendingRetryLockTxs(const std::vector<CTransactionRef>& retryTxs)
+    void ProcessPendingRetryLockTxs(const std::vector<CTransactionRef>& retryTxs, bool retroactive = false)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
     void ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
@@ -110,7 +115,23 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
 
 private:
+    /**
+     * Whether the ECDSA freeze is locked in and the transaction gets no lock for it: one in the
+     * mempool that leaves it once the freeze applies, by the mempool's record of it and of what
+     * it spends from there. A transaction that is not in the mempool, such as one in a block, is
+     * not refused here.
+     */
+    [[nodiscard]] bool IsLostToEcdsaFreeze(const CTransaction& tx) const;
     [[nodiscard]] bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const;
+    //! A transaction of a block of `chain` above `final_height`, and that block
+    [[nodiscard]] std::pair<CTransactionRef, const CBlockIndex*> FindInBlocksAbove(const uint256& txid, const CChain& chain,
+                                                                                 int final_height) const
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Whether an ancestor of `tx` in the mempool, or in a block above `final_height`, spends the
+    //! collateral of a masternode listed before it
+    [[nodiscard]] bool SpendsCollateralThroughUnsettledAncestor(const CTransaction& tx, Chainstate& chainstate,
+                                                                int final_height) const
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     [[nodiscard]] bool CheckCanLock(const COutPoint& outpoint, bool printDebug, const uint256& txHash,
                                     const Consensus::Params& params) const;
     /** Whether an asset unlock may be locked: a version 2 instance that is minable in the next
@@ -134,7 +155,7 @@ private:
     [[nodiscard]] bool TrySignInputLocks(const CTransaction& tx, bool allowResigning, Consensus::LLMQType llmqType,
                                          const Consensus::Params& params)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_input_requests);
-    void TrySignInstantSendLock(const CTransaction& tx)
+    void TrySignInstantSendLock(const CTransaction& tx, Consensus::LLMQType llmqType)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating);
 };
 } // namespace instantsend

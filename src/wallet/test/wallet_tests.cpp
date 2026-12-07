@@ -1997,6 +1997,7 @@ BOOST_FIXTURE_TEST_CASE(MempoolRemovalInvalidatesAnonymizableTally, ListCoinsTes
 BOOST_FIXTURE_TEST_CASE(AbandonedSpendReleasesItsInputs, ListCoinsTestingSetup)
 {
     LOCK(wallet->cs_wallet);
+    wallet->m_allow_create_pubkey_outputs = true;
 
     CoinsResult before{AvailableCoins(*wallet)};
     BOOST_CHECK(before.Size() > 0);
@@ -2036,6 +2037,7 @@ BOOST_FIXTURE_TEST_CASE(AbandonedSpendReleasesItsInputs, ListCoinsTestingSetup)
 
 BOOST_FIXTURE_TEST_CASE(ConflictedDescendantReactivationReconcilesInputs, ListCoinsTestingSetup)
 {
+    wallet->m_allow_create_pubkey_outputs = true;
     const CScript wallet_script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
     auto created{CreateTransaction(*wallet, {CRecipient{CNoDestination{wallet_script}, 1 * COIN, /*fSubtractFeeFromAmount=*/false}},
                                    RANDOM_CHANGE_POSITION, CCoinControl{})};
