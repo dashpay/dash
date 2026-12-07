@@ -613,6 +613,7 @@ BOOST_FIXTURE_TEST_CASE(two_rules_compose_whatever_order_they_were_registered_in
     using instantsend::EVENT_RULE_COLLATERAL;
     const auto epochs_of = [](const std::vector<EpochCandidate>& candidates) {
         std::vector<uint32_t> epochs;
+        epochs.reserve(candidates.size());
         for (const auto& candidate : candidates) epochs.push_back(candidate.epoch);
         return epochs;
     };

@@ -153,6 +153,7 @@ bool LockRules::TakeForgetScan()
         return false;
     }
     std::vector<std::optional<uint256>> states;
+    states.reserve(views.size());
     for (const auto& view : views) states.push_back(view->ForgetState());
     const bool known{std::ranges::all_of(states, [](const auto& state) { return state.has_value(); })};
     LOCK(m_mutex);

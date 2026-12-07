@@ -800,6 +800,7 @@ BOOST_AUTO_TEST_CASE(leaf_script_and_tree_helpers)
     // Every leaf of trees of 1 to 9 leaves proves the root through its control block.
     for (size_t count = 1; count <= 9; ++count) {
         std::vector<CScript> scripts;
+        scripts.reserve(count);
         for (size_t i = 0; i < count; ++i) scripts.push_back(CScript{} << static_cast<int64_t>(i + 100) << OP_DROP << OP_TRUE);
         const auto tree = pqsig::BuildScriptTree(scripts);
         BOOST_REQUIRE(tree.has_value());
