@@ -817,6 +817,15 @@ void NetInstantSend::SynchronousUpdatedBlockTip(const CBlockIndex* pindexNew, co
     if (m_is_manager.Rules().EpochsPossible()) WITH_LOCK(::cs_main, RefreshEpochViews());
 }
 
+void NetInstantSend::InitializeCurrentBlockTip(const CBlockIndex* tip, bool ibd)
+{
+    if (!m_is_manager.Rules().EpochsPossible()) return;
+    // (an import connects its blocks before this; a view made while blocks were connected in
+    // initial block download may be empty, and a lock may come before the next block)
+    WITH_LOCK(::cs_main, RefreshEpochViews());
+    AfterEpochViews();
+}
+
 void NetInstantSend::RefreshEpochViews()
 {
     AssertLockHeld(::cs_main);

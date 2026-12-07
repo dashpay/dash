@@ -180,7 +180,7 @@ class PQMixedQuorumsTest(DashTestFramework):
                 self.generate(node, 1, sync_fun=self.sync_blocks)
             cycle_base = node.getblockcount()
             self.bump_mocktime(1)
-            self.generate(node, 1)  # cycle_base + 1 (quorumIndex=1 init)
+            self.generate(node, 1, sync_fun=self.sync_blocks)  # cycle_base + 1 (quorumIndex=1 init)
             time.sleep(1.5)
 
             # Inspect dkgstatus across all 12 MNs to find members of session 0 and session 1
