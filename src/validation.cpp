@@ -896,7 +896,8 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_CONFLICT_LOCK, "tx-txlock-conflict");
     }
 
-    if (m_isman && m_isman->IsWaitingForTx(hash)) {
+    const bool is_waiting_for_tx{m_isman && m_isman->IsWaitingForTx(hash)};
+    if (is_waiting_for_tx) {
         m_pool.removeConflicts(tx);
         m_pool.removeProTxConflicts(tx, m_active_chainstate.m_chain.Tip());
         m_pool.removeAssetUnlockConflicts(tx);
@@ -1056,7 +1057,9 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     // inputs, outputs, or fee
     if (!tx.IsSpecialTxVersion() || tx.nType != TRANSACTION_MNHF_SIGNAL) {
         if (!bypass_limits) {
-            if (const CAmount min_relay_fee{MinRelayFee(tx, ws)}; ws.m_modified_fees < min_relay_fee) {
+            if (const CAmount min_relay_fee{MinRelayFee(tx, ws)};
+                ws.m_modified_fees < min_relay_fee &&
+                !(is_waiting_for_tx || (m_isman && m_isman->IsLocked(hash)))) {
                 // Even though this is a fee-related failure, this result is TX_MEMPOOL_POLICY, not
                 // TX_RECONSIDERABLE, because it cannot be bypassed using package validation.
                 return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met",
