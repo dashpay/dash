@@ -1,5 +1,5 @@
 // Copyright (c) 2009-2010 Satoshi Nakamoto
-// Copyright (c) 2009-2022 The Bitcoin Core developers
+// Copyright (c) 2009-present The Bitcoin Core developers
 // Copyright (c) 2014-2025 The Dash Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
@@ -2444,8 +2444,9 @@ void Chainstate::InvalidChainFound(CBlockIndex* pindexNew)
     if (!m_chainman.m_best_invalid || pindexNew->nChainWork > m_chainman.m_best_invalid->nChainWork) {
         m_chainman.m_best_invalid = pindexNew;
     }
+    SetBlockFailureFlags(pindexNew);
     if (m_chainman.m_best_header != nullptr && m_chainman.m_best_header->GetAncestor(pindexNew->nHeight) == pindexNew) {
-        m_chainman.m_best_header = m_chain.Tip();
+        m_chainman.RecalculateBestHeader();
     }
 
     LogPrintf("%s: invalid block=%s  height=%d  log2_work=%f  date=%s\n", __func__,
@@ -4502,6 +4503,11 @@ Chainstate::MostWorkChain Chainstate::FindMostWorkChain()
         reach_usable_blocks.insert(path.begin(), path.end());
         return false;
     }};
+    // Until a restart promotes it, a snapshot chainstate lacks the Evo state
+    // below its base to follow a chain that forks there, so such chains stay
+    // candidates for after the promotion.
+    const CBlockIndex* snapshot_base{SnapshotBase()};
+    const bool keep_snapshot_base{snapshot_base && m_chain.Contains(snapshot_base)};
     do {
         CBlockIndex *pindexNew = nullptr;
 
@@ -4509,6 +4515,7 @@ Chainstate::MostWorkChain Chainstate::FindMostWorkChain()
         // out of reach stay candidates for when the stall ends, unless their
         // chain is unusable anyway: the walk below removes those.
         for (auto it{setBlockIndexCandidates.rbegin()}; it != setBlockIndexCandidates.rend(); ++it) {
+            if (keep_snapshot_base && (*it)->GetAncestor(snapshot_base->nHeight) != snapshot_base) continue;
             const CBlockIndex* obstruction{stall_obstructing(*it)};
             if (obstruction == nullptr || reaches_unusable_block(*it)) {
                 pindexNew = *it;
@@ -4910,8 +4917,8 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
             //
             // This cannot be done while holding cs_main (within
             // MaybeCompleteSnapshotValidation) or a cs_main deadlock will occur.
-            if (m_chainman.restart_indexes) {
-                m_chainman.restart_indexes();
+            if (m_chainman.snapshot_download_completed) {
+                m_chainman.snapshot_download_completed();
             }
             break;
         }
@@ -4980,6 +4987,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
     CBlockIndex* to_mark_failed = pindex;
     bool pindex_was_in_chain = false;
     bool stalled{false};
+    bool displaced_best_header{false};
     int disconnected = 0;
 
     // We do not allow ActivateBestChain() to run while InvalidateBlock() is
@@ -5044,6 +5052,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         if (pindex == m_chainman.m_best_header) {
             m_chainman.m_best_invalid = m_chainman.m_best_header;
             m_chainman.m_best_header = m_chainman.m_best_header->pprev;
+            displaced_best_header = true;
         }
 
         // ActivateBestChain considers blocks already in m_chain
@@ -5071,6 +5080,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         if (pindexOldTip == m_chainman.m_best_header) {
             m_chainman.m_best_invalid = m_chainman.m_best_header;
             m_chainman.m_best_header = m_chainman.m_best_header->pprev;
+            displaced_best_header = true;
         }
 
         // We immediately mark the disconnected blocks as invalid.
@@ -5082,7 +5092,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         m_blockman.m_dirty_blockindex.insert(invalid_walk_tip);
         setBlockIndexCandidates.erase(invalid_walk_tip);
         setBlockIndexCandidates.insert(invalid_walk_tip->pprev);
-        if (invalid_walk_tip->pprev == to_mark_failed && (to_mark_failed->nStatus & BLOCK_FAILED_VALID)) {
+        if (invalid_walk_tip == to_mark_failed->pprev && (to_mark_failed->nStatus & BLOCK_FAILED_VALID)) {
             // We only want to mark the last disconnected block as BLOCK_FAILED_VALID; its children
             // need to be BLOCK_FAILED_CHILD instead.
             to_mark_failed->nStatus = (to_mark_failed->nStatus ^ BLOCK_FAILED_VALID) | BLOCK_FAILED_CHILD;
@@ -5114,11 +5124,13 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
             return false;
         }
 
-        // Mark pindex (or the last disconnected block) as invalid, even when it never was in the main chain
-        to_mark_failed->nStatus |= BLOCK_FAILED_VALID;
-        m_blockman.m_dirty_blockindex.insert(to_mark_failed);
-        setBlockIndexCandidates.erase(to_mark_failed);
-        m_chainman.m_failed_blocks.insert(to_mark_failed);
+        // Mark pindex as invalid if it never was in the main chain
+        if (!pindex_was_in_chain && !(pindex->nStatus & BLOCK_FAILED_MASK)) {
+            pindex->nStatus |= BLOCK_FAILED_VALID;
+            m_blockman.m_dirty_blockindex.insert(pindex);
+            setBlockIndexCandidates.erase(pindex);
+        }
+        if (to_mark_failed->nStatus & BLOCK_FAILED_VALID) m_chainman.m_failed_blocks.insert(to_mark_failed);
 
         // If any new blocks somehow arrived while we were disconnecting
         // (above), then the pre-calculation of what should go into
@@ -5134,6 +5146,10 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         }
 
         InvalidChainFound(to_mark_failed);
+        // Stepping the best header back while disconnecting leaves it on the
+        // parent of the invalidated block, which InvalidChainFound() does not
+        // treat as displaced: the best valid header may be on another branch.
+        if (displaced_best_header) m_chainman.RecalculateBestHeader();
         if (this == &m_chainman.ActiveChainstate()) {
             GetMainSignals().SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
             GetMainSignals().UpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
@@ -5276,6 +5292,19 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
     return !stalled;
 }
 
+void Chainstate::SetBlockFailureFlags(CBlockIndex* invalid_block)
+{
+    AssertLockHeld(cs_main);
+
+    for (auto& [_, block_index] : m_blockman.m_block_index) {
+        if (invalid_block != &block_index && block_index.GetAncestor(invalid_block->nHeight) == invalid_block) {
+            block_index.nStatus = (block_index.nStatus & ~BLOCK_FAILED_VALID) | BLOCK_FAILED_CHILD;
+            m_blockman.m_dirty_blockindex.insert(&block_index);
+            m_chainman.m_failed_blocks.erase(&block_index);
+        }
+    }
+}
+
 void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlocks) {
     AssertLockHeld(cs_main);
 
@@ -5355,6 +5384,10 @@ void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlo
             chainstate->TryAddBlockIndexCandidate(reconsidered);
         }
     }
+
+    // Dash: here and not in the reconsiderblock RPC, as InstantSend and
+    // ChainLock enforcement clear failure flags through this function too.
+    m_chainman.RecalculateBestHeader();
 }
 
 void Chainstate::RestoreBlockIndexCandidates()
@@ -7111,7 +7144,7 @@ void ChainstateManager::CheckBlockIndex()
                     // and the transactions were not pruned (pindexFirstMissing
                     // is null), it is a potential candidate. The check
                     // excludes pruned blocks, because if any blocks were
-                    // pruned between pindex the current chain tip, pindex will
+                    // pruned between pindex and the current chain tip, pindex will
                     // only temporarily be added to setBlockIndexCandidates,
                     // before being moved to m_blocks_unlinked. This check
                     // could be improved to verify that if all blocks between
@@ -7301,9 +7334,8 @@ double GuessVerificationProgress(const ChainTxData& data, const CBlockIndex *pin
     if (pindex == nullptr)
         return 0.0;
 
-    if (!Assume(pindex->nChainTx > 0)) {
-        LogWarning("Internal bug detected: block %d has unset nChainTx (%s %s). Please report this issue here: %s\n",
-                   pindex->nHeight, PACKAGE_NAME, FormatFullVersion(), PACKAGE_BUGREPORT);
+    if (pindex->nChainTx == 0) {
+        LogDebug(BCLog::VALIDATION, "Block %d has unset nChainTx. Unable to estimate verification progress.\n", pindex->nHeight);
         return 0.0;
     }
 
@@ -7472,7 +7504,7 @@ bool DeleteSnapshotChainstateFromDisk(const fs::path& data_dir)
     return DeleteCoinsDBFromDisk(*snapshot_datadir, /*is_snapshot=*/true);
 }
 
-bool ChainstateManager::ActivateSnapshot(
+util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
         AutoFile& coins_file,
         const SnapshotMetadata& metadata,
         bool in_memory)
@@ -7481,19 +7513,40 @@ bool ChainstateManager::ActivateSnapshot(
 
     if (this->SnapshotBlockhash()) {
         LogPrintf("[snapshot] can't activate a snapshot-based chainstate more than once\n");
-        return false;
+        return util::Error{Untranslated("Can't activate a snapshot-based chainstate more than once")};
     }
+
+    CBlockIndex* snapshot_start_block{};
 
     {
         LOCK(::cs_main);
+
+        if (!GetParams().AssumeutxoForBlockhash(base_blockhash).has_value()) {
+            auto available_heights = GetParams().GetAvailableSnapshotHeights();
+            std::string heights_formatted = Join(available_heights, ", ", [&](const auto& i) { return ToString(i); });
+            return util::Error{strprintf(Untranslated("assumeutxo block hash in snapshot metadata not recognized (hash: %s). The following snapshot heights are available: %s"),
+                base_blockhash.ToString(),
+                heights_formatted)};
+        }
+
+        snapshot_start_block = m_blockman.LookupBlockIndex(base_blockhash);
+        if (!snapshot_start_block) {
+            return util::Error{strprintf(Untranslated("The base block header (%s) must appear in the headers chain. Make sure all headers are syncing, and call loadtxoutset again"),
+                          base_blockhash.ToString())};
+        }
+
         auto mempool{m_active_chainstate->GetMempool()};
         if (mempool && mempool->size() > 0) {
             LogPrintf("[snapshot] can't activate a snapshot when mempool not empty\n");
-            return false;
+            return util::Error{Untranslated("Can't activate a snapshot when mempool not empty")};
         }
-        if (const auto refusal{SnapshotActivationRefusal(m_blockman.LookupBlockIndex(base_blockhash))}) {
+        if (const auto refusal{SnapshotActivationRefusal(snapshot_start_block)}) {
             LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
-            return false;
+            return util::Error{Untranslated(*refusal)};
+        }
+
+        if (!m_best_header || m_best_header->GetAncestor(snapshot_start_block->nHeight) != snapshot_start_block) {
+            return util::Error{Untranslated("A forked headers-chain with more work than the chain with the snapshot base block header exists. Please proceed to sync without AssumeUtxo.")};
         }
     }
 
@@ -7506,7 +7559,8 @@ bool ChainstateManager::ActivateSnapshot(
         LogPrintf("[snapshot] refusing to activate snapshot %s: an earlier rejected snapshot "
                   "chainstate is still at %s; remove it (after reporting) before loading another snapshot\n",
                   base_blockhash.ToString(), fs::PathToString(rejected_dir));
-        return false;
+        return util::Error{strprintf(Untranslated("An earlier rejected snapshot chainstate is still at %s; remove it (after reporting) before loading another snapshot"),
+                                     fs::PathToString(rejected_dir))};
     }
 
     int64_t current_coinsdb_cache_size{0};
@@ -7560,8 +7614,8 @@ bool ChainstateManager::ActivateSnapshot(
     }
 
     std::exception_ptr load_exception;
-    auto cleanup_bad_snapshot = [&](const char* reason) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-        LogPrintf("[snapshot] activation failed - %s\n", reason);
+    auto cleanup_bad_snapshot = [&](bilingual_str reason) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        LogPrintf("[snapshot] activation failed - %s\n", reason.original);
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
         // Deployment states may have been derived from the rejected section.
         m_versionbitscache.Clear();
@@ -7593,9 +7647,10 @@ bool ChainstateManager::ActivateSnapshot(
         }
         if (load_exception) std::rethrow_exception(load_exception);
         if (rebalance_exception) std::rethrow_exception(rebalance_exception);
-        return false;
+        return util::Error{std::move(reason)};
     };
 
+    bilingual_str population_failure;
     bool populated{false};
     try {
         {
@@ -7606,14 +7661,23 @@ bool ChainstateManager::ActivateSnapshot(
             snapshot_chainstate->SnapshotBase();
             RouteEHFSignals(m_ibd_chainstate.get(), snapshot_chainstate.get());
         }
-        populated = this->PopulateAndValidateSnapshot(*snapshot_chainstate, coins_file, metadata);
+        if (auto res{this->PopulateAndValidateSnapshot(*snapshot_chainstate, coins_file, metadata)}; res) {
+            populated = true;
+        } else {
+            population_failure = strprintf(Untranslated("Population failed: %s"), util::ErrorString(res));
+        }
+    } catch (const evo::LocalStateError& e) {
+        // Evo state this node lacks, cannot read, or finds disagreeing with
+        // the section refuses the snapshot, as bad input does.
+        LogPrintf("[snapshot] refusing to load on a local Evo state error: %s\n", e.what());
+        population_failure = strprintf(Untranslated("Population failed: local Evo state error: %s"), e.what());
     } catch (...) {
         // An exception leaves the same state behind as a refusal.
         load_exception = std::current_exception();
     }
     if (!populated) {
         LOCK(::cs_main);
-        return cleanup_bad_snapshot("population failed");
+        return cleanup_bad_snapshot(population_failure);
     }
 
     LOCK(::cs_main);  // cs_main required for rest of snapshot activation.
@@ -7622,11 +7686,11 @@ bool ChainstateManager::ActivateSnapshot(
     // work chain than the active chainstate; a user could have loaded a snapshot
     // very late in the IBD process, and we wouldn't want to load a useless chainstate.
     if (!SnapshotHasMoreWork(*Assert(ActiveTip()), *Assert(snapshot_chainstate->m_chain.Tip()))) {
-        return cleanup_bad_snapshot("work does not exceed active chainstate");
+        return cleanup_bad_snapshot(Untranslated("work does not exceed active chainstate"));
     }
     // The active chainstate kept running while the snapshot was prepared.
     if (const auto refusal{SnapshotActivationRefusal(snapshot_chainstate->m_chain.Tip())}) {
-        return cleanup_bad_snapshot(refusal->c_str());
+        return cleanup_bad_snapshot(Untranslated(*refusal));
     }
     // If not in-memory, persist the base blockhash for use during subsequent
     // initialization.
@@ -7638,7 +7702,7 @@ bool ChainstateManager::ActivateSnapshot(
             load_exception = std::current_exception();
         }
         if (!written) {
-            return cleanup_bad_snapshot("could not write base blockhash");
+            return cleanup_bad_snapshot(Untranslated("could not write base blockhash"));
         }
     }
 
@@ -7690,7 +7754,7 @@ bool ChainstateManager::ActivateSnapshot(
         m_snapshot_chainstate->CoinsTip().DynamicMemoryUsage() / (1000 * 1000));
 
     this->MaybeRebalanceCaches();
-    return true;
+    return snapshot_start_block;
 }
 
 bool ChainstateManager::SnapshotHasMoreWork(const CBlockIndex& active_tip, const CBlockIndex& base)
@@ -7758,7 +7822,7 @@ static void SnapshotUTXOHashBreakpoint(const util::SignalInterrupt& interrupt)
     if (interrupt) throw StopHashingException();
 }
 
-bool ChainstateManager::PopulateAndValidateSnapshot(
+util::Result<void> ChainstateManager::PopulateAndValidateSnapshot(
     Chainstate& snapshot_chainstate,
     AutoFile& coins_file,
     const SnapshotMetadata& metadata)
@@ -7774,98 +7838,102 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     if (!snapshot_start_block) {
         // Needed for ComputeUTXOStats to determine the
         // height and to avoid a crash when base_blockhash.IsNull()
-        LogPrintf("[snapshot] Did not find snapshot start blockheader %s\n",
-                  base_blockhash.ToString());
-        return false;
+        return util::Error{strprintf(Untranslated("Did not find snapshot start blockheader %s"),
+                  base_blockhash.ToString())};
     }
 
     int base_height = snapshot_start_block->nHeight;
     const auto& maybe_au_data = GetParams().AssumeutxoForHeight(base_height);
 
     if (!maybe_au_data) {
-        LogPrintf("[snapshot] assumeutxo height in snapshot metadata not recognized "
-                  "(%d) - refusing to load snapshot\n", base_height);
-        return false;
+        return util::Error{strprintf(Untranslated("Assumeutxo height in snapshot metadata not recognized "
+                  "(%d) - refusing to load snapshot"), base_height)};
     }
 
     const AssumeutxoData& au_data = *maybe_au_data;
     if (au_data.blockhash != base_blockhash) {
-        LogPrintf("[snapshot] assumeutxo data at height %d is for block %s, not %s - refusing to load snapshot\n",
-                  base_height, au_data.blockhash.ToString(), base_blockhash.ToString());
-        return false;
+        return util::Error{strprintf(Untranslated("Assumeutxo data at height %d is for block %s, not %s - refusing to load snapshot"),
+                  base_height, au_data.blockhash.ToString(), base_blockhash.ToString())};
     }
 
     // This work comparison is a duplicate check with the one performed later in
     // ActivateSnapshot(), but is done so that we avoid doing the long work of staging
     // a snapshot that isn't actually usable.
     if (WITH_LOCK(::cs_main, return !SnapshotHasMoreWork(*Assert(ActiveTip()), *snapshot_start_block))) {
-        LogPrintf("[snapshot] activation failed - work does not exceed active chainstate\n");
-        return false;
+        return util::Error{Untranslated("Work does not exceed active chainstate")};
     }
 
-    COutPoint outpoint;
-    Coin coin;
     const uint64_t coins_count = metadata.m_coins_count;
     uint64_t coins_left = metadata.m_coins_count;
 
-    LogPrintf("[snapshot] loading coins from snapshot %s\n", base_blockhash.ToString());
+    LogPrintf("[snapshot] loading %d coins from snapshot %s\n", coins_left, base_blockhash.ToString());
     int64_t coins_processed{0};
 
     while (coins_left > 0) {
         try {
-            coins_file >> outpoint;
-            coins_file >> coin;
+            uint256 txid;
+            coins_file >> txid;
+            size_t coins_per_txid{0};
+            coins_per_txid = ReadCompactSize(coins_file);
+
+            if (coins_per_txid > coins_left) {
+                return util::Error{Untranslated("Mismatch in coins count in snapshot metadata and actual snapshot data")};
+            }
+
+            for (size_t i = 0; i < coins_per_txid; i++) {
+                COutPoint outpoint;
+                Coin coin;
+                outpoint.n = static_cast<uint32_t>(ReadCompactSize(coins_file));
+                outpoint.hash = txid;
+                coins_file >> coin;
+                if (coin.nHeight > base_height ||
+                    outpoint.n >= std::numeric_limits<decltype(outpoint.n)>::max() // Avoid integer wrap-around in coinstats.cpp:ApplyHash
+                ) {
+                    return util::Error{strprintf(Untranslated("Bad snapshot data after deserializing %d coins"),
+                              coins_count - coins_left)};
+                }
+                if (!MoneyRange(coin.out.nValue)) {
+                    return util::Error{strprintf(Untranslated("Bad snapshot data after deserializing %d coins - bad tx out value"),
+                              coins_count - coins_left)};
+                }
+                coins_cache.EmplaceCoinInternalDANGER(std::move(outpoint), std::move(coin));
+
+                --coins_left;
+                ++coins_processed;
+
+                if (coins_processed % 1000000 == 0) {
+                    LogPrintf("[snapshot] %d coins loaded (%.2f%%, %.2f MB)\n",
+                        coins_processed,
+                        static_cast<float>(coins_processed) * 100 / static_cast<float>(coins_count),
+                        coins_cache.DynamicMemoryUsage() / (1000 * 1000));
+                }
+
+                // Batch write and flush (if we need to) every so often.
+                //
+                // If our average Coin size is roughly 41 bytes, checking every 120,000 coins
+                // means <5MB of memory imprecision.
+                if (coins_processed % 120000 == 0) {
+                    if (m_interrupt) {
+                        return util::Error{Untranslated("Aborting after an interrupt was requested")};
+                    }
+
+                    const auto snapshot_cache_state = WITH_LOCK(::cs_main,
+                        return snapshot_chainstate.GetCoinsCacheSizeState());
+
+                    if (snapshot_cache_state >= CoinsCacheSizeState::CRITICAL) {
+                        // This is a hack - we don't know what the actual best block is, but that
+                        // doesn't matter for the purposes of flushing the cache here. We'll set this
+                        // to its correct value (`base_blockhash`) below after the coins are loaded.
+                        coins_cache.SetBestBlock(GetRandHash());
+
+                        // No need to acquire cs_main since this chainstate isn't being used yet.
+                        FlushSnapshotToDisk(coins_cache, /*snapshot_loaded=*/false);
+                    }
+                }
+            }
         } catch (const std::ios_base::failure&) {
-            LogPrintf("[snapshot] bad snapshot format or truncated snapshot after deserializing %d coins\n",
-                      coins_count - coins_left);
-            return false;
-        }
-        if (coin.nHeight > base_height ||
-            outpoint.n >= std::numeric_limits<decltype(outpoint.n)>::max() // Avoid integer wrap-around in coinstats.cpp:ApplyHash
-        ) {
-            LogPrintf("[snapshot] bad snapshot data after deserializing %d coins\n",
-                      coins_count - coins_left);
-            return false;
-        }
-        if (!MoneyRange(coin.out.nValue)) {
-            LogPrintf("[snapshot] bad snapshot data after deserializing %d coins - bad tx out value\n",
-                      coins_count - coins_left);
-            return false;
-        }
-
-        coins_cache.EmplaceCoinInternalDANGER(std::move(outpoint), std::move(coin));
-
-        --coins_left;
-        ++coins_processed;
-
-        if (coins_processed % 1000000 == 0) {
-            LogPrintf("[snapshot] %d coins loaded (%.2f%%, %.2f MB)\n",
-                coins_processed,
-                static_cast<float>(coins_processed) * 100 / static_cast<float>(coins_count),
-                coins_cache.DynamicMemoryUsage() / (1000 * 1000));
-        }
-
-        // Batch write and flush (if we need to) every so often.
-        //
-        // If our average Coin size is roughly 41 bytes, checking every 120,000 coins
-        // means <5MB of memory imprecision.
-        if (coins_processed % 120000 == 0) {
-            if (m_interrupt) {
-                return false;
-            }
-
-            const auto snapshot_cache_state = WITH_LOCK(::cs_main,
-                return snapshot_chainstate.GetCoinsCacheSizeState());
-
-            if (snapshot_cache_state >= CoinsCacheSizeState::CRITICAL) {
-                // This is a hack - we don't know what the actual best block is, but that
-                // doesn't matter for the purposes of flushing the cache here. We'll set this
-                // to its correct value (`base_blockhash`) below after the coins are loaded.
-                coins_cache.SetBestBlock(GetRandHash());
-
-                // No need to acquire cs_main since this chainstate isn't being used yet.
-                FlushSnapshotToDisk(coins_cache, /*snapshot_loaded=*/false);
-            }
+            return util::Error{strprintf(Untranslated("Bad snapshot format or truncated snapshot after deserializing %d coins"),
+                      coins_processed)};
         }
     }
 
@@ -7887,32 +7955,27 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
             if (evo_marker != evo::EVO_SNAPSHOT_MARKER) throw std::ios_base::failure("no evo section marker");
             evo_file >> evo_snapshot.emplace();
             if (evo_file.size() > 0) {
-                LogPrintf("[snapshot] bad snapshot - data left over after the evo section\n");
-                return false;
+                return util::Error{Untranslated("Bad snapshot - data left over after the evo section")};
             }
         }
     } catch (const std::ios_base::failure& e) {
-        LogPrintf("[snapshot] bad snapshot - coins left over after deserializing %d coins, or a bad evo section: %s\n",
-                  coins_count, e.what());
-        return false;
+        return util::Error{strprintf(Untranslated("Bad snapshot - coins left over after deserializing %d coins, or a bad evo section: %s"),
+                  coins_count, e.what())};
     }
     // Once DIP3 is active the snapshot chainstate needs the carried Evo state,
     // and only a reviewed, non-null pin may authorize it. The pin never comes
     // from the file.
     const bool dip3_base{DeploymentActiveAt(*snapshot_start_block, GetConsensus(), Consensus::DEPLOYMENT_DIP0003)};
     if (dip3_base && (!evo_snapshot || au_data.evo_hash == EvoSnapshotHash{uint256::ZERO})) {
-        LogPrintf("[snapshot] refusing to load: a DIP3-active base needs an evo section and a pinned evo hash\n");
-        return false;
+        return util::Error{Untranslated("A DIP3-active base needs an evo section and a pinned evo hash")};
     }
     if (!evo_snapshot && au_data.evo_hash != EvoSnapshotHash{uint256::ZERO}) {
-        LogPrintf("[snapshot] the pinned evo section is missing - refusing to load snapshot\n");
-        return false;
+        return util::Error{Untranslated("The pinned evo section is missing")};
     }
     if (evo_snapshot && (dip3_base || au_data.evo_hash != EvoSnapshotHash{uint256::ZERO})) {
         if (const EvoSnapshotHash evo_hash{evo::GetEvoSnapshotHash(*evo_snapshot)}; evo_hash != au_data.evo_hash) {
-            LogPrintf("[snapshot] bad evo section hash: expected %s, got %s\n", au_data.evo_hash.ToString(),
-                      evo_hash.ToString());
-            return false;
+            return util::Error{strprintf(Untranslated("Bad evo section hash: expected %s, got %s"), au_data.evo_hash.ToString(),
+                      evo_hash.ToString())};
         }
     }
 
@@ -7936,18 +7999,16 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
         maybe_stats = ComputeUTXOStats(
             CoinStatsHashType::HASH_SERIALIZED, snapshot_coinsdb, m_blockman, [&interrupt = m_interrupt] { SnapshotUTXOHashBreakpoint(interrupt); });
     } catch (StopHashingException const&) {
-        return false;
+        return util::Error{Untranslated("Aborting after an interrupt was requested")};
     }
     if (!maybe_stats.has_value()) {
-        LogPrintf("[snapshot] failed to generate coins stats\n");
-        return false;
+        return util::Error{Untranslated("Failed to generate coins stats")};
     }
 
     // Assert that the deserialized chainstate contents match the expected assumeutxo value.
     if (AssumeutxoHash{maybe_stats->hashSerialized} != au_data.hash_serialized) {
-        LogPrintf("[snapshot] bad snapshot content hash: expected %s, got %s\n",
-            au_data.hash_serialized.ToString(), maybe_stats->hashSerialized.ToString());
-        return false;
+        return util::Error{strprintf(Untranslated("Bad snapshot content hash: expected %s, got %s"),
+            au_data.hash_serialized.ToString(), maybe_stats->hashSerialized.ToString())};
     }
 
     snapshot_chainstate.m_chain.SetTip(*snapshot_start_block);
@@ -7964,8 +8025,7 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     if (evo_snapshot &&
         (evo_snapshot->base_block_hash != base_blockhash || evo_snapshot->mn_list.GetBlockHash() != base_blockhash ||
          evo_snapshot->mn_list.GetHeightForSnapshotCodec() != base_height)) {
-        LogPrintf("[snapshot] bad snapshot - the evo section is not for the snapshot base\n");
-        return false;
+        return util::Error{Untranslated("Bad snapshot - the evo section is not for the snapshot base")};
     }
 
     // The snapshot chainstate's Evo state starts at the base block with what
@@ -7977,16 +8037,14 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
             std::string evo_error;
             if (!evo::SeedEvoSnapshotState(*evo_snapshot, snapshot_chainstate.m_special_tx, m_blockman,
                                            snapshot_start_block, evo_error)) {
-                LogPrintf("[snapshot] failed to seed the evo section: %s\n", evo_error);
-                return false;
+                return util::Error{strprintf(Untranslated("Failed to seed the evo section: %s"), evo_error)};
             }
         }
         snapshot_chainstate.m_evoDb.WriteBestBlock(base_blockhash);
         db_tx->Commit();
     }
     if (!snapshot_chainstate.m_evoDb.CommitRootTransaction(/*sync=*/true)) {
-        LogPrintf("[snapshot] failed to commit the snapshot EvoDB\n");
-        return false;
+        return util::Error{Untranslated("Failed to commit the snapshot EvoDB")};
     }
     // Check the section against the chain as export did, but reading the
     // seeded state: deployment state at or below the base needs the carried
@@ -7995,12 +8053,10 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
         std::string evo_error;
         try {
             if (!evo::PreflightEvoSnapshot(*evo_snapshot, *this, snapshot_start_block, evo_error)) {
-                LogPrintf("[snapshot] bad evo section for the chain: %s\n", evo_error);
-                return false;
+                return util::Error{strprintf(Untranslated("Bad evo section for the chain: %s"), evo_error)};
             }
         } catch (const evo::LocalStateError& e) {
-            LogPrintf("[snapshot] the evo section cannot be checked against the chain: %s\n", e.what());
-            return false;
+            return util::Error{strprintf(Untranslated("The evo section cannot be checked against the chain: %s"), e.what())};
         }
     }
     // A snapshot carries neither the marks of the post-quantum tripwire, which are made when blocks are connected,
@@ -8018,16 +8074,14 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
     case WitnessRule::INACTIVE:
         break;
     case WitnessRule::ACTIVE:
-        LogPrintf("[snapshot] pqai2 is active at the base of the snapshot (%d): post-quantum outputs are active, and the "
-                  "snapshot carries neither the state of the post-quantum tripwire nor the switch to BLS24-509 - "
-                  "refusing to load snapshot\n",
-                  base_height);
-        return false;
+        return util::Error{strprintf(Untranslated("pqai2 is active at the base of the snapshot (%d): post-quantum outputs are "
+                                                  "active, and the snapshot carries neither the state of the post-quantum "
+                                                  "tripwire nor the switch to BLS24-509 - refusing to load snapshot"),
+                                     base_height)};
     case WitnessRule::UNKNOWN:
-        LogPrintf("[snapshot] refusing a snapshot: whether post-quantum outputs are active at its base cannot be read "
-                  "(pqai2), and if they are it carries neither the state of the post-quantum tripwire nor the switch "
-                  "to BLS24-509\n");
-        return false;
+        return util::Error{Untranslated("Refusing a snapshot: whether post-quantum outputs are active at its base cannot be "
+                                        "read (pqai2), and if they are it carries neither the state of the post-quantum "
+                                        "tripwire nor the switch to BLS24-509")};
     }
     // Before activation, compute from the seeded state alone every quorum the
     // snapshot chainstate may need at or right after the base.
@@ -8035,8 +8089,7 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
         std::string evo_error;
         if (!evo::DryRunEvoSnapshot(*evo_snapshot, *this, snapshot_chainstate.m_special_tx, snapshot_start_block,
                                     evo_error)) {
-            LogPrintf("[snapshot] %s\n", evo_error.empty() ? "evo snapshot dry run failed" : evo_error);
-            return false;
+            return util::Error{Untranslated(evo_error.empty() ? "Evo snapshot dry run failed" : evo_error)};
         }
     }
 
@@ -8051,11 +8104,12 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
         case PQOutputsState::INACTIVE:
             break;
         case PQOutputsState::ACTIVE:
-            LogPrintf("[snapshot] refusing a snapshot of a chain on which post-quantum outputs are active: its blocks were not connected under the post-quantum rules here\n");
-            return false;
+            return util::Error{Untranslated("Refusing a snapshot of a chain on which post-quantum outputs are active: its "
+                                            "blocks were not connected under the post-quantum rules here")};
         case PQOutputsState::UNKNOWN:
-            LogPrintf("[snapshot] refusing a snapshot: whether post-quantum outputs are active at its base cannot be read, and if they are its blocks were not connected under the post-quantum rules here\n");
-            return false;
+            return util::Error{Untranslated("Refusing a snapshot: whether post-quantum outputs are active at its base cannot "
+                                            "be read, and if they are its blocks were not connected under the post-quantum "
+                                            "rules here")};
         }
     }
 
@@ -8085,7 +8139,7 @@ bool ChainstateManager::PopulateAndValidateSnapshot(
 
     LogPrintf("[snapshot] validated snapshot (%.2f MB)\n",
         coins_cache.DynamicMemoryUsage() / (1000 * 1000));
-    return true;
+    return {};
 }
 
 // Currently, this function holds cs_main for its duration, which could be for
@@ -8878,6 +8932,27 @@ std::optional<int> ChainstateManager::GetSnapshotBaseHeight() const
 {
     const CBlockIndex* base = this->GetSnapshotBaseBlock();
     return base ? std::make_optional(base->nHeight) : std::nullopt;
+}
+
+void ChainstateManager::RecalculateBestHeader()
+{
+    AssertLockHeld(cs_main);
+    m_best_header = ActiveChain().Tip();
+    // Dash: a ChainLock conflict is marked on the blocks that were connected,
+    // not on every header building on them, so a candidate's ancestors are
+    // checked as well.
+    constexpr auto excluded_flags{BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK};
+    const auto usable = [&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        for (; block && !ActiveChain().Contains(block); block = block->pprev) {
+            if (block->nStatus & excluded_flags) return false;
+        }
+        return true;
+    };
+    for (auto& entry : m_blockman.m_block_index) {
+        if (m_best_header->nChainWork < entry.second.nChainWork && usable(&entry.second)) {
+            m_best_header = &entry.second;
+        }
+    }
 }
 
 bool ChainstateManager::ValidatedSnapshotCleanup()

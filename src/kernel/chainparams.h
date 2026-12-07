@@ -102,6 +102,7 @@ public:
     uint16_t GetDefaultPort() const { return nDefaultPort; }
     uint16_t GetDefaultPlatformP2PPort() const { return nDefaultPlatformP2PPort; }
     uint16_t GetDefaultPlatformHTTPPort() const { return nDefaultPlatformHTTPPort; }
+    std::vector<int> GetAvailableSnapshotHeights() const;
 
     const CBlock& GenesisBlock() const { return genesis; }
     const CBlock& DevNetGenesisBlock() const { return devnetGenesis; }
@@ -348,5 +349,7 @@ protected:
     //! Applies the test parameters of regtest
     void ApplyBls24Options(const Bls24Options& opts);
 };
+
+std::optional<ChainType> GetNetworkForMagic(const MessageStartChars& pchMessageStart);
 
 #endif // BITCOIN_KERNEL_CHAINPARAMS_H

@@ -375,10 +375,13 @@ struct SnapshotTestSetup : TestChain100Setup {
                 // A UTXO is missing but count is correct
                 metadata.m_coins_count -= 1;
 
-                COutPoint outpoint;
+                uint256 txid;
+                auto_infile >> txid;
+                // coins size
+                (void)ReadCompactSize(auto_infile);
+                // vout index
+                (void)ReadCompactSize(auto_infile);
                 Coin coin;
-
-                auto_infile >> outpoint;
                 auto_infile >> coin;
         }));
 
@@ -710,7 +713,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_refused_on_bad_base_chain, Sn
     }
     const auto activate{[&] {
         AutoFile in{fsbridge::fopen(snapshot_path, "rb")};
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{chainman.GetParams().MessageStart()};
         in >> metadata;
         return chainman.ActivateSnapshot(in, metadata, /*in_memory=*/false);
     }};
@@ -775,7 +778,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_refused_at_equal_work, Snapsh
     }
 
     AutoFile in{fsbridge::fopen(snapshot_path, "rb")};
-    SnapshotMetadata metadata;
+    SnapshotMetadata metadata{chainman.GetParams().MessageStart()};
     in >> metadata;
     BOOST_CHECK(!chainman.ActivateSnapshot(in, metadata, /*in_memory=*/false));
     BOOST_CHECK(!chainman.SnapshotBlockhash());
@@ -1979,7 +1982,11 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
     // not move its own there, so no snapshot is loaded until it is removed.
     {
         ASSERT_DEBUG_LOG("an earlier rejected snapshot chainstate is still at");
-        BOOST_CHECK(!CreateAndActivateUTXOSnapshot(this));
+        // The snapshot at the pinned base, so the load gets past the base checks.
+        AutoFile in{fsbridge::fopen(m_path_root / "test_snapshot.110.dat", "rb")};
+        SnapshotMetadata metadata{chainman_restarted.GetParams().MessageStart()};
+        in >> metadata;
+        BOOST_CHECK(!chainman_restarted.ActivateSnapshot(in, metadata, /*in_memory=*/false));
     }
 
     {
@@ -2119,15 +2126,21 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
             CreateUTXOSnapshot(m_node, m_node.chainman->ActiveChainstate(), out, path, path);
         }
         if (!mutate) return path;
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{m_node.chainman->GetParams().MessageStart()};
         std::vector<std::pair<COutPoint, Coin>> coins;
         std::optional<evo::EvoSnapshot> section;
         {
             AutoFile in{fsbridge::fopen(path, "rb")};
             in >> metadata;
-            coins.resize(metadata.m_coins_count);
-            for (auto& [outpoint, coin] : coins)
-                in >> outpoint >> coin;
+            while (coins.size() < metadata.m_coins_count) {
+                uint256 txid;
+                in >> txid;
+                for (uint64_t outputs{ReadCompactSize(in)}; outputs > 0; --outputs) {
+                    auto& [outpoint, coin] = coins.emplace_back();
+                    outpoint = COutPoint{txid, static_cast<uint32_t>(ReadCompactSize(in))};
+                    in >> coin;
+                }
+            }
             uint64_t marker;
             in >> marker;
             evo::EvoSnapshotFileReader{in} >> section.emplace();
@@ -2135,8 +2148,16 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         mutate(section);
         AutoFile out{fsbridge::fopen(path, "wb")};
         out << metadata;
-        for (const auto& [outpoint, coin] : coins)
-            out << outpoint << coin;
+        for (size_t i{0}; i < coins.size();) {
+            size_t end{i};
+            while (end < coins.size() && coins[end].first.hash == coins[i].first.hash) ++end;
+            out << coins[i].first.hash;
+            WriteCompactSize(out, end - i);
+            for (; i < end; ++i) {
+                WriteCompactSize(out, coins[i].first.n);
+                out << coins[i].second;
+            }
+        }
         if (section) out << evo::EVO_SNAPSHOT_MARKER << *section;
         return path;
     }
@@ -2144,7 +2165,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
     bool LoadEvoSnapshot(const fs::path& path)
     {
         AutoFile in{fsbridge::fopen(path, "rb")};
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{m_node.chainman->GetParams().MessageStart()};
         in >> metadata;
         // Disconnect a block so that the snapshot chainstate will be ahead, as
         // CreateAndActivateUTXOSnapshot() does.
@@ -2153,9 +2174,10 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         if (tip->pprev) {
             active.m_chain.SetTip(*(tip->pprev));
         }
-        bool res = m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
+        auto res{m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false)};
+        if (!res) LogPrintf("[snapshot] activation failed: %s\n", util::ErrorString(res).original);
         active.m_chain.SetTip(*tip);
-        return res;
+        return !!res;
     }
 
     //! Roll the chainstate and its Evo state back to genesis, as on a node
@@ -2238,7 +2260,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
         BOOST_CHECK(!LoadEvoSnapshot(path));
     }};
     const auto identity{[](auto&) {}};
-    refused("assumeutxo height in snapshot metadata not recognized", DumpEvoSnapshot());
+    refused("in snapshot metadata not recognized", DumpEvoSnapshot());
     PinTip();
     const AssumeutxoData pinned{*Params().AssumeutxoForHeight(BASE_HEIGHT)};
     const auto repin{[&](const EvoSnapshotHash& evo_hash, const uint256& blockhash) {
@@ -2246,13 +2268,13 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
         m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, evo_hash, pinned.nChainTx, blockhash});
     }};
     repin(EvoSnapshotHash{uint256::ZERO}, pinned.blockhash);
-    refused("a DIP3-active base needs an evo section and a pinned evo hash", DumpEvoSnapshot());
+    refused("A DIP3-active base needs an evo section and a pinned evo hash", DumpEvoSnapshot());
     repin(pinned.evo_hash, uint256::ONE);
-    refused("assumeutxo data at height", DumpEvoSnapshot());
+    refused("in snapshot metadata not recognized", DumpEvoSnapshot());
     repin(pinned.evo_hash, pinned.blockhash);
-    refused("a DIP3-active base needs an evo section and a pinned evo hash",
+    refused("A DIP3-active base needs an evo section and a pinned evo hash",
             DumpEvoSnapshot([](auto& section) { section.reset(); }));
-    refused("bad evo section hash", DumpEvoSnapshot([](auto& section) { section->credit_pool.currentLimit += 1; }));
+    refused("Bad evo section hash", DumpEvoSnapshot([](auto& section) { section->credit_pool.currentLimit += 1; }));
     // A byte after the section, or a partial marker after the coins.
     for (const bool keep_section : {true, false}) {
         const fs::path path{DumpEvoSnapshot([keep_section](auto& section) {
@@ -2304,7 +2326,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
     m_pin.reset();
     m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, unproven_hash, pinned.nChainTx, pinned.blockhash});
     {
-        ASSERT_DEBUG_LOG("bad evo section for the chain");
+        ASSERT_DEBUG_LOG("Bad evo section for the chain");
         BOOST_CHECK(!LoadEvoSnapshot(unproven));
         LOCK(::cs_main);
         const CBlockIndex* base{chainman.m_blockman.LookupBlockIndex(pinned.blockhash)};
@@ -2679,7 +2701,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_needs_more_work_than_the_
     // Without the fixture's hiding of the tip, as the loader activates.
     const auto load = [&] {
         AutoFile in{fsbridge::fopen(snapshot, "rb")};
-        SnapshotMetadata metadata;
+        SnapshotMetadata metadata{m_node.chainman->GetParams().MessageStart()};
         in >> metadata;
         return !!m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false);
     };
