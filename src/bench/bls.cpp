@@ -429,6 +429,23 @@ static void BLS_BatchVerifier_100(benchmark::Bench& bench)
     });
 }
 
+//! A batch of signatures as the DKG verifies the messages of a phase: one message of each of many members
+static void BLS_VerifyWeightedBatchInsecure_100(benchmark::Bench& bench)
+{
+    std::vector<CBLSPublicKey> pubKeys;
+    std::vector<CBLSSecretKey> secKeys;
+    std::vector<CBLSSignature> sigs;
+    std::vector<uint256> msgHashes;
+    std::vector<bool> invalid;
+    BuildTestVectors(bench.output() ? 100 : 2, 0, pubKeys, secKeys, sigs, msgHashes, invalid);
+
+    FastRandomContext rng;
+    bench.run([&] {
+        const bool valid{VerifyWeightedBatchInsecure(sigs, pubKeys, msgHashes, rng)};
+        assert(valid);
+    });
+}
+
 //! The recovery of a threshold signature from the shares of as many members as it takes
 static void BLS_Recover(benchmark::Bench& bench, size_t threshold)
 {
@@ -514,6 +531,7 @@ BENCHMARK(BLS_PubKey_SetBytes, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Signature_SetBytes, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_SignatureAggregate_1000, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_BatchVerifier_100, benchmark::PriorityLevel::HIGH)
+BENCHMARK(BLS_VerifyWeightedBatchInsecure_100, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Recover_45, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Recover_240, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_AggregateSecure_400, benchmark::PriorityLevel::HIGH)

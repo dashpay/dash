@@ -26,6 +26,30 @@ inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng, size_t 
     return CBLSSecretKey{bytes};
 }
 
+//! Whether every signature is the one of its public key for its message hash, checked as a single aggregate in
+//! which each signature and its key are weighted by MakeBatchVerificationWeight(). The signatures and the keys
+//! must be valid and the message hashes distinct. Only for keys known to be owned: a rogue key is not detected.
+inline bool VerifyWeightedBatchInsecure(Span<const CBLSSignature> sigs, Span<const CBLSPublicKey> pubKeys,
+                                        Span<uint256> msgHashes, FastRandomContext& rng)
+{
+    assert(!sigs.empty() && sigs.size() == pubKeys.size() && sigs.size() == msgHashes.size());
+    CBLSSignature aggSig;
+    std::vector<CBLSPublicKey> weightedPubKeys;
+    weightedPubKeys.reserve(sigs.size());
+    for (size_t i = 0; i < sigs.size(); i++) {
+        const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
+        CBLSSignature weightedSig{sigs[i]};
+        weightedSig.MulInsecure(weight);
+        weightedPubKeys.emplace_back(pubKeys[i]).MulInsecure(weight);
+        if (i == 0) {
+            aggSig = weightedSig;
+        } else {
+            aggSig.AggregateInsecure(weightedSig);
+        }
+    }
+    return aggSig.VerifyInsecureAggregated(weightedPubKeys, msgHashes);
+}
+
 template<typename SourceId, typename MessageId>
 class CBLSBatchVerifier
 {
