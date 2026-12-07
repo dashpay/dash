@@ -2002,9 +2002,15 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         {
             AutoFile in{fsbridge::fopen(path, "rb")};
             in >> metadata;
-            coins.resize(metadata.m_coins_count);
-            for (auto& [outpoint, coin] : coins)
-                in >> outpoint >> coin;
+            while (coins.size() < metadata.m_coins_count) {
+                uint256 txid;
+                in >> txid;
+                for (uint64_t outputs{ReadCompactSize(in)}; outputs > 0; --outputs) {
+                    auto& [outpoint, coin] = coins.emplace_back();
+                    outpoint = COutPoint{txid, static_cast<uint32_t>(ReadCompactSize(in))};
+                    in >> coin;
+                }
+            }
             uint64_t marker;
             in >> marker;
             evo::EvoSnapshotFileReader{in} >> section.emplace();
@@ -2012,8 +2018,16 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         mutate(section);
         AutoFile out{fsbridge::fopen(path, "wb")};
         out << metadata;
-        for (const auto& [outpoint, coin] : coins)
-            out << outpoint << coin;
+        for (size_t i{0}; i < coins.size();) {
+            size_t end{i};
+            while (end < coins.size() && coins[end].first.hash == coins[i].first.hash) ++end;
+            out << coins[i].first.hash;
+            WriteCompactSize(out, end - i);
+            for (; i < end; ++i) {
+                WriteCompactSize(out, coins[i].first.n);
+                out << coins[i].second;
+            }
+        }
         if (section) out << evo::EVO_SNAPSHOT_MARKER << *section;
         return path;
     }
