@@ -85,6 +85,8 @@ src/stacktraces.*
 src/stats/*.cpp
 src/stats/*.h
 src/test/block_reward_reallocation_tests.cpp
+src/test/blocksize_chain_tests.cpp
+src/test/blocksize_tests.cpp
 src/test/bls_*.cpp
 src/test/coin_age_relayfee_tests.cpp
 src/test/coinjoin_*.cpp
