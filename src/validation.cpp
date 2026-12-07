@@ -6826,6 +6826,7 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
         return util::Error{std::move(reason)};
     };
 
+    // TODO: missing changes from bitcoin#30497: upstream calls PopulateAndValidateSnapshot() with no try block around it
     bilingual_str population_failure;
     bool populated{false};
     try {
@@ -7122,6 +7123,7 @@ util::Result<void> ChainstateManager::PopulateAndValidateSnapshot(
 
     // The coins are followed by nothing (a UTXO-only file) or by the evo
     // section: [marker][EvoSnapshot], with nothing after it.
+    // TODO: missing changes from bitcoin#29612, bitcoin#30497: the probe for coins left over and its own error
     std::optional<evo::EvoSnapshot> evo_snapshot;
     try {
         evo::EvoSnapshotFileReader evo_file{coins_file};

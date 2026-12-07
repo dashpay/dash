@@ -145,6 +145,7 @@ class AssumeutxoTest(BitcoinTestFramework):
                 f.write(valid_snapshot_contents[:43])
                 f.write((valid_num_coins + off).to_bytes(8, "little"))
                 f.write(valid_snapshot_contents[43 + 8:])
+            # TODO: missing changes from bitcoin#30497: "Bad snapshot format or truncated snapshot after deserializing 299 coins."
             # The evo section follows the coins, so one coin too many is read from it as a
             # group of coins whose count exceeds the coins left.
             expected_error(msg="Bad snapshot - coins left over after deserializing 298 coins" if off == -1 else "Mismatch in coins count in snapshot metadata and actual snapshot data.")
@@ -159,6 +160,7 @@ class AssumeutxoTest(BitcoinTestFramework):
         cases = [
             # (content, offset, wrong_hash, custom_message)
             [b"\xff" * 32, 0, "4f487b5e28ca9240251279703bf1002c45a7090312aa199cb86c04648536987d", None],  # wrong outpoint hash
+            # TODO: missing changes from bitcoin#30497: "Bad snapshot format or truncated snapshot after deserializing 1 coins."
             [(2).to_bytes(1, "little"), 32, None, "Bad snapshot data after deserializing 3 coins."],  # wrong txid coins count
             [b"\xfd\xff\xff", 32, None, "Mismatch in coins count in snapshot metadata and actual snapshot data"],  # txid coins count exceeds coins left
             [b"\x01", 33, "2904693a7c3d127042007ef6be4eb6dbd8728621ae97354374a0226cdb543f0c", None],  # wrong outpoint index
