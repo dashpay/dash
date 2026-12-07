@@ -182,7 +182,7 @@ class PqmnPqCollateralTest(NoClockJumpInFlight, DashTestFramework):
         for pro_tx_hash, collateral in registered.values():
             info = node.protx("info", pro_tx_hash)
             assert_equal(info["pqCollateralAddress"], collateral)
-            assert "collateralAddress" not in info
+            assert_equal(info["collateralAddress"], collateral)
         self.log.info("... and its owner updates it as any other")
         pro_tx_hash = registered["shrincs"][0]
         new_payout = wallet.pqgetnewaddress()
