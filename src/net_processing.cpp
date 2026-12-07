@@ -85,6 +85,10 @@
 /** Maximum number of in-flight object requests from a peer. It is not a hard limit, but the
  *  threshold at which point the OVERLOADED_PEER_OBJECT_DELAY kicks in. */
 static constexpr int32_t MAX_PEER_OBJECT_REQUEST_IN_FLIGHT = 100;
+/** Higher overload threshold for LLMQ lock and recovered-signature inventory so bursts of
+ *  in-flight transaction or governance requests do not stall lock propagation by
+ *  OVERLOADED_PEER_OBJECT_DELAY, while keeping per-peer in-flight requests bounded. */
+static constexpr int32_t MAX_PEER_LLMQ_REQUEST_IN_FLIGHT = 2 * MAX_PEER_OBJECT_REQUEST_IN_FLIGHT;
 /** Maximum number of announced objects from a peer.
  *  Unlike Bitcoin, this is not reduced to 5000: governance vote sync legitimately announces up to
  *  MAX_INV_SZ objects from a single peer (see CGovernanceManager). */
@@ -1795,11 +1799,15 @@ bool PeerManagerImpl::AddObjectAnnouncement(const CNode& node, const CInv& inv, 
     //     CoinJoin metadata) and the Dash-specific consensus types -- are never delayed, and
     //     neither is anything in masternode mode. This matches the pre-txrequest Dash behavior.
     //   - OVERLOADED_PEER_OBJECT_DELAY for announcements from peers which have at least
-    //     MAX_PEER_OBJECT_REQUEST_IN_FLIGHT requests in flight.
+    //     MAX_PEER_OBJECT_REQUEST_IN_FLIGHT requests in flight, or MAX_PEER_LLMQ_REQUEST_IN_FLIGHT
+    //     for LLMQ lock and recovered-signature invs so bursts of in-flight transaction requests do
+    //     not stall lock propagation by 2s while still bounding per-peer in-flight load.
     const bool preferred = state->fPreferredDownload;
     auto delay{0us};
     if (inv.IsMsgTx() && !preferred && m_nodeman == nullptr) delay += NONPREF_PEER_TX_DELAY;
-    const bool overloaded = m_object_request.CountInFlight(node.GetId()) >= MAX_PEER_OBJECT_REQUEST_IN_FLIGHT;
+    const bool is_llmq_lock_inv = inv.type == MSG_ISDLOCK || inv.type == MSG_CLSIG || inv.type == MSG_QUORUM_RECOVERED_SIG;
+    const size_t overload_limit = is_llmq_lock_inv ? MAX_PEER_LLMQ_REQUEST_IN_FLIGHT : MAX_PEER_OBJECT_REQUEST_IN_FLIGHT;
+    const bool overloaded = m_object_request.CountInFlight(node.GetId()) >= overload_limit;
     if (overloaded) delay += OVERLOADED_PEER_OBJECT_DELAY;
 
     m_object_request.ReceivedInv(node.GetId(), inv, preferred, current_time + delay);
@@ -2693,6 +2701,10 @@ void PeerManagerImpl::AskPeersForTransaction(const uint256& txid)
             }
         }
     }
+    if (peersToAsk.empty()) {
+        return;
+    }
+    bool asked{false};
     {
         LOCK(cs_main);
         const auto current_time{GetTime<std::chrono::microseconds>()};
@@ -2714,7 +2726,11 @@ void PeerManagerImpl::AskPeersForTransaction(const uint256& txid)
 
             WITH_LOCK(m_object_request_mutex,
                       m_object_request.ReceivedInv(peer->m_id, CInv(MSG_TX, txid), /*preferred=*/true, current_time));
+            asked = true;
         }
+    }
+    if (asked) {
+        m_connman.WakeMessageHandler();
     }
 }
 

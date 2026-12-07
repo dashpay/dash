@@ -8,6 +8,8 @@ Test transaction download behavior
 
 from test_framework.messages import (
     CInv,
+    MSG_CLSIG,
+    MSG_QUORUM_RECOVERED_SIG,
     MSG_TX,
     MSG_TYPE_MASK,
     msg_inv,
@@ -28,10 +30,13 @@ class TestP2PConn(P2PInterface):
     def __init__(self):
         super().__init__()
         self.tx_getdata_count = 0
+        self.requested_invs = set()
 
     def on_getdata(self, message):
         for i in message.inv:
-            if i.type & MSG_TYPE_MASK == MSG_TX:
+            inv_type = i.type & MSG_TYPE_MASK
+            self.requested_invs.add((inv_type, i.hash))
+            if inv_type == MSG_TX:
                 self.tx_getdata_count += 1
 
 
@@ -40,6 +45,7 @@ GETDATA_TX_INTERVAL = 60  # seconds
 NONPREF_PEER_TX_DELAY = 2  # seconds
 OVERLOADED_PEER_OBJECT_DELAY = 2  # seconds
 MAX_PEER_OBJECT_REQUEST_IN_FLIGHT = 100
+MAX_PEER_LLMQ_REQUEST_IN_FLIGHT = 2 * MAX_PEER_OBJECT_REQUEST_IN_FLIGHT
 
 # Python test constants
 NUM_INBOUND = 10
@@ -129,7 +135,14 @@ class TxDownloadTest(BitcoinTestFramework):
         p.wait_until(lambda: p.tx_getdata_count >= MAX_PEER_OBJECT_REQUEST_IN_FLIGHT)
         for i in range(MAX_PEER_OBJECT_REQUEST_IN_FLIGHT, len(txids)):
             p.send_message(msg_inv([CInv(t=MSG_TX, h=txids[i])]))
+        llmq_invs = [
+            (MSG_CLSIG, 0xdead02),
+            (MSG_QUORUM_RECOVERED_SIG, 0xdead03),
+        ]
+        p.send_message(msg_inv([CInv(t=inv_type, h=inv_hash) for inv_type, inv_hash in llmq_invs]))
         p.sync_with_ping()
+        # LLMQ lock/recsig invs still have headroom between MAX_PEER_OBJECT_REQUEST_IN_FLIGHT and MAX_PEER_LLMQ_REQUEST_IN_FLIGHT
+        p.wait_until(lambda: all(item in p.requested_invs for item in llmq_invs), timeout=5)
         self.log.info("No more than {} requests should be seen within {} seconds after announcement".format(MAX_PEER_OBJECT_REQUEST_IN_FLIGHT, NONPREF_PEER_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY - 1))
         self.bump_mocktime(NONPREF_PEER_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY - 1)
         p.sync_with_ping()
@@ -138,6 +151,27 @@ class TxDownloadTest(BitcoinTestFramework):
         self.log.info("If we wait {} seconds after announcement, we should eventually get more requests".format(NONPREF_PEER_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY))
         self.bump_mocktime(1)
         p.wait_until(lambda: p.tx_getdata_count == len(txids))
+
+        # Verify LLMQ lock/recsig invs are still bounded at MAX_PEER_LLMQ_REQUEST_IN_FLIGHT
+        p_llmq = self.nodes[0].add_p2p_connection(TestP2PConn())
+        fill_invs = [(MSG_QUORUM_RECOVERED_SIG, 0xee0000 + i) for i in range(MAX_PEER_LLMQ_REQUEST_IN_FLIGHT)]
+        p_llmq.send_message(msg_inv([CInv(t=inv_type, h=inv_hash) for inv_type, inv_hash in fill_invs]))
+        p_llmq.sync_with_ping()
+        p_llmq.wait_until(lambda: all(item in p_llmq.requested_invs for item in fill_invs), timeout=10)
+        capped_invs = [
+            (MSG_CLSIG, 0xeeffff),
+            (MSG_QUORUM_RECOVERED_SIG, 0xeefffe),
+        ]
+        p_llmq.send_message(msg_inv([CInv(t=inv_type, h=inv_hash) for inv_type, inv_hash in capped_invs]))
+        p_llmq.sync_with_ping()
+        self.bump_mocktime(OVERLOADED_PEER_OBJECT_DELAY - 1)
+        p_llmq.sync_with_ping()
+        with p2p_lock:
+            assert all(item not in p_llmq.requested_invs for item in capped_invs)
+        self.bump_mocktime(1)
+        p_llmq.wait_until(lambda: all(item in p_llmq.requested_invs for item in capped_invs), timeout=5)
+        p_llmq.peer_disconnect()
+        p_llmq.wait_for_disconnect()
 
     def test_expiry_fallback(self):
         self.log.info('Check that expiry will select another peer for download')

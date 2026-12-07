@@ -65,6 +65,9 @@ MSG_DSTX = 16
 MSG_GOVERNANCE_OBJECT = 17
 MSG_GOVERNANCE_OBJECT_VOTE = 18
 MSG_CMPCT_BLOCK = 20
+MSG_QUORUM_RECOVERED_SIG = 28
+MSG_CLSIG = 29
+MSG_ISDLOCK = 31
 MSG_ASSET_UNLOCK = 34
 MSG_TYPE_MASK = 0xffffffff >> 2
 
@@ -413,6 +416,9 @@ class CInv:
         MSG_GOVERNANCE_OBJECT: "Governance Object",
         MSG_GOVERNANCE_OBJECT_VOTE: "Governance Vote",
         MSG_CMPCT_BLOCK: "CompactBlock",
+        MSG_QUORUM_RECOVERED_SIG: "Quorum Recovered Sig",
+        MSG_CLSIG: "ChainLock",
+        MSG_ISDLOCK: "InstantSend Lock",
         MSG_ASSET_UNLOCK: "Asset Unlock",
     }
 
