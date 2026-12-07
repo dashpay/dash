@@ -666,7 +666,6 @@ bool NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
         // The lock then comes back through here, this time with its transaction.
         if (const auto arrived{m_mempool.get(islock->txid)}; arrived && m_is_manager.AttachISLockToTx(arrived)) return true;
     }
-    const bool found_transaction{tx != nullptr};
 
     // This will also add children TXs to pendingRetryTxs
     m_is_manager.RemoveNonLockedTx(islock->txid, true);
@@ -909,7 +908,6 @@ void NetInstantSend::BlockConnected(const std::shared_ptr<const CBlock>& pblock,
         }
     }
     m_is_manager.WriteBlockISLocks(pblock, pindex);
-    RefreshLocksThatBindNothing();
 }
 
 void NetInstantSend::BlockDisconnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindexDisconnected)
@@ -917,7 +915,6 @@ void NetInstantSend::BlockDisconnected(const std::shared_ptr<const CBlock>& pblo
     m_is_manager.CacheDisconnectBlock(pindexDisconnected);
     m_is_manager.CacheTipHeight(pindexDisconnected->pprev);
     m_is_manager.RemoveBlockISLocks(pblock, pindexDisconnected);
-    RefreshLocksThatBindNothing();
 }
 
 void NetInstantSend::NotifyChainLock(const CBlockIndex* pindex, const std::shared_ptr<const chainlock::ChainLockSig>& clsig)
@@ -1004,24 +1001,6 @@ void NetInstantSend::TruncateRecoveredSigsForInputs(const instantsend::InstantSe
         // The votes on the inputs of a lock are of the quorum type that signed the lock
         m_sigman.TruncateRecoveredSig(InstantSendTypeOf(islock), id);
     }
-}
-
-void NetInstantSend::ReleaseInputs(const std::vector<instantsend::InstantSendLockPtr>& forgotten)
-{
-    // A masternode voted on each input, and on the lock, for the forgotten transaction, which would
-    // keep it from voting for another until the votes expire; it may vote again, for any
-    Uint256HashMap<uint256> txid_by_request;
-    for (const auto& islock : forgotten) {
-        const Uint256HashSet input_ids{GetIdsFromLockable(islock->inputs)};
-        for (const auto& id : input_ids) txid_by_request.emplace(id, islock->txid);
-        txid_by_request.emplace(islock->GetRequestId(), islock->txid);
-        if (m_signer) {
-            m_signer->ClearInputsFromQueue(input_ids);
-            m_signer->ClearLockFromQueue(islock);
-        }
-    }
-    if (txid_by_request.empty()) return;
-    m_sigman.ForgetSigning(Params().GetConsensus().llmqTypeDIP0024InstantSend, txid_by_request);
 }
 
 void NetInstantSend::HandleFullyConfirmedBlock(const CBlockIndex* pindex)

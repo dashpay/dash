@@ -114,9 +114,6 @@ private:
     std::unordered_map<COutPoint, uint256, SaltedOutpointHasher> nonLockedTxsByOutpoints GUARDED_BY(cs_nonLocked);
 
     mutable Mutex cs_pendingRetry;
-    mutable Mutex cs_bind_nothing;
-    //! Transactions in no block whose lock binds nothing after the tip (SetLocksThatBindNothing)
-    Uint256HashSet m_locks_that_bind_nothing GUARDED_BY(cs_bind_nothing);
     Uint256HashSet pendingRetryTxs GUARDED_BY(cs_pendingRetry);
 
     mutable Mutex cs_timingsTxSeen;
@@ -206,17 +203,7 @@ public:
     void AddPendingISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
-    //! A stored lock that does not refuse a lock that arrives
-    using PassOver = DisregardLock;
-    /** Whether a lock that arrives is taken: not if it is known, or if a stored lock names its
-     *  transaction or one of its inputs. A stored lock on an input that `pass_over` passes over
-     *  does not refuse it, and is added to `passed_over`. */
-    bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from,
-                         const PassOver& pass_over = {},
-                         std::vector<instantsend::InstantSendLockPtr>* passed_over = nullptr) const;
-    /** Queues a lock that was held back to be verified and processed again. */
-    void RequeueISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from) const;
 
     bool AlreadyHave(const CInv& inv) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     bool GetInstantSendLockByHash(const uint256& hash, instantsend::InstantSendLock& ret) const

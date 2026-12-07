@@ -11,6 +11,7 @@
 #include <crypto/sha256.h>
 #include <deploymentstatus.h>
 #include <hash.h>
+#include <instantsend/lock.h>
 #include <script/interpreter.h>
 #include <script/solver.h>
 #include <versionbits.h>
@@ -91,10 +92,17 @@ RetirementState GetRetirementState(const CBlockIndex* pindexPrev, const Consensu
     return state;
 }
 
-bool LockBinds(const RetirementState& state, std::optional<int> cycle_height, const Consensus::Params& params)
+bool LockBinds(const RetirementState& state, uint32_t epoch, std::optional<int> cycle_height, int retirement_grace)
 {
     if (!state.ecdsa_retired) return true;
-    return cycle_height.has_value() && state.retirement_height.has_value() && *cycle_height >= *state.retirement_height - params.nPQRetirementGrace;
+    return epoch != instantsend::EPOCH_DEVELOP && cycle_height.has_value() && state.retirement_height.has_value() &&
+           *cycle_height >= *state.retirement_height - retirement_grace;
+}
+
+bool LockForgotten(const RetirementState& state, uint32_t epoch, std::optional<int> chainlocked_height)
+{
+    return epoch == instantsend::EPOCH_DEVELOP && state.retirement_height.has_value() && chainlocked_height.has_value() &&
+           *chainlocked_height >= *state.retirement_height;
 }
 
 bool MasternodePayoutsAllowed(const RetirementState& state, int height, const Consensus::Params& params)

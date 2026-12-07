@@ -25,13 +25,15 @@ from decimal import Decimal
 from test_framework.address import program_to_witness
 from test_framework.authproxy import JSONRPCException
 from test_framework.descriptors import descsum_create
-from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut
+from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut, hash256, msg_isdlock
+from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet_util import generate_keypair
 
 WINDOW = 10
 PQ_ARGS = [f"-vbparams=pqai2:0:9999999999:0:{WINDOW}:8:8:5:0"]
+SPORK_KEY = "-sporkkey=cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"
 ROOT = bytes(range(32))
 PQ_SCRIPT = "5220" + ROOT.hex()
 # The address of ROOT on regtest: version 2 and the Merkle root, in Bech32m
@@ -47,7 +49,8 @@ class PQAddressRPCTest(BitcoinTestFramework):
         # Node 0 runs with no post-quantum option at all. Nodes 1 and 2 schedule the outputs,
         # node 2 with the indexes that take addresses.
         # (the first node's chain can never activate pqai2: mainnet and testnet as they are)
-        self.extra_args = [["-vbparams=pqai2:-2:0"], PQ_ARGS, PQ_ARGS + ["-addressindex", "-spentindex", "-timestampindex", "-txindex", "-reindex"]]
+        # (the first two may turn InstantSend on)
+        self.extra_args = [["-vbparams=pqai2:-2:0", SPORK_KEY], PQ_ARGS + [SPORK_KEY], PQ_ARGS + ["-addressindex", "-spentindex", "-timestampindex", "-txindex", "-reindex"]]
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
@@ -184,6 +187,32 @@ class PQAddressRPCTest(BitcoinTestFramework):
         # A legacy address gets the errors it always got from the address index RPCs
         assert_raises_rpc_error(-1, "Address index is not enabled", dormant.getaddressbalance, dormant.getnewaddress())
         assert_equal(dormant.getblockcount(), 200)
+
+        self.log.info("An InstantSend lock of an epoch other than 0 is ignored without a schedule, and taken up with one")
+        # Such a lock exists only where post-quantum outputs can activate (the retirement epoch).
+        # Its signature is checked only after this: either node takes up the lock of epoch 0.
+        genesis = int(dormant.getblockhash(0), 16)
+        inputs = [COutPoint(int("22" * 32, 16), 0)]
+        of_epoch_0 = msg_isdlock(1, inputs, int("33" * 32, 16), genesis, b"\x01" * 96)
+        of_epoch_1 = msg_isdlock(2, inputs, int("33" * 32, 16), genesis, b"\x01" * 96, epoch=1)
+
+        def lock_hash(lock):
+            return hash256(lock.serialize())[::-1].hex()
+
+        for node, takes_epoch_1 in ((dormant, False), (active, True)):
+            node.sporkupdate("SPORK_2_INSTANTSEND_ENABLED", 0)
+            self.wait_until(lambda: node.spork("show")["SPORK_2_INSTANTSEND_ENABLED"] == 0)
+            taken = [f"islock={lock_hash(of_epoch_0)}: received islock"]
+            ignored = []
+            (taken if takes_epoch_1 else ignored).append(f"islock={lock_hash(of_epoch_1)}: received islock")
+            with node.assert_debug_log(taken, unexpected_msgs=ignored, timeout=10):
+                peer = node.add_p2p_connection(P2PInterface())
+                peer.send_message(of_epoch_1)
+                peer.send_and_ping(of_epoch_0)
+            node.disconnect_p2ps()
+            # (off again: with no masternodes to lock them, payments would wait to be mined)
+            node.sporkupdate("SPORK_2_INSTANTSEND_ENABLED", 4070908800)
+            self.wait_until(lambda: node.spork("show")["SPORK_2_INSTANTSEND_ENABLED"] == 4070908800)
 
         self.log.info("With a schedule the address is one before activation, and the wallet does not pay it yet")
         assert_equal(active.getpqinfo()["active"], False)

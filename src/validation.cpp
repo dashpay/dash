@@ -2039,28 +2039,28 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptPackage(const Package& package, 
 
 } // anon namespace
 
-static bool ISLockBindsUnder(const uint256& cycle_hash, const CBlockIndex* pindexPrev, const ChainstateManager& chainman,
+static bool ISLockBindsUnder(const instantsend::InstantSendLock& islock, const CBlockIndex* pindexPrev, const ChainstateManager& chainman,
                              const pqsig::RetirementState& state) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
 {
     if (!state.ecdsa_retired) return true;
-    const CBlockIndex* const cycle{chainman.m_blockman.LookupBlockIndex(cycle_hash)};
+    const CBlockIndex* const cycle{chainman.m_blockman.LookupBlockIndex(islock.cycleHash)};
     const bool in_chain{cycle != nullptr && pindexPrev->GetAncestor(cycle->nHeight) == cycle};
-    return pqsig::LockBinds(state, in_chain ? std::optional{cycle->nHeight} : std::nullopt, chainman.GetConsensus());
+    return pqsig::LockBinds(state, islock.epoch, in_chain ? std::optional{cycle->nHeight} : std::nullopt, chainman.GetConsensus().nPQRetirementGrace);
 }
 
-bool ISLockBindsBlockAfter(const uint256& cycle_hash, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+bool ISLockBindsBlockAfter(const instantsend::InstantSendLock& islock, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
     AssertLockHeld(::cs_main);
-    return ISLockBindsUnder(cycle_hash, pindexPrev, chainman, GetPQRetirementState(pindexPrev, chainman));
+    return ISLockBindsUnder(islock, pindexPrev, chainman, GetPQRetirementState(pindexPrev, chainman));
 }
 
-bool ISLockBindsOnceRetired(const uint256& cycle_hash, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+bool ISLockBindsOnceRetired(const instantsend::InstantSendLock& islock, const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
     AssertLockHeld(::cs_main);
     pqsig::RetirementState state{GetPQRetirementState(pindexPrev, chainman)};
     if (!state.retirement_height) return true;
     state.ecdsa_retired = true;
-    return ISLockBindsUnder(cycle_hash, pindexPrev, chainman, state);
+    return ISLockBindsUnder(islock, pindexPrev, chainman, state);
 }
 
 MempoolAcceptResult AcceptToMemoryPool(Chainstate& active_chainstate, const CTransactionRef& tx,
@@ -4163,8 +4163,8 @@ void Chainstate::UpdateMempoolForPQRules()
     //  - Provider transactions are judged by rules that name these states, and with ECDSA
     //    retired an asset unlock is invalid.
     //  - A lock that bound nothing when a transaction that conflicts with it was accepted may
-    //    bind the next block (ISLockBindsBlockAfter): below the retirement, with an earlier one,
-    //    or where the cycle of its quorum is in this branch only.
+    //    bind the next block (the InstantSend lock rules): below the retirement, with an earlier
+    //    one, or where the cycle of its quorum is in this branch only.
     //
     // This runs once the mempool is consistent with the tip again.
     m_pq_rules_changed = false;
@@ -4172,13 +4172,7 @@ void Chainstate::UpdateMempoolForPQRules()
     const pqsig::RetirementState pq_state{GetPQRetirementState(tip, m_chainman)};
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(tip, m_chainman)};
 
-    // As MemPoolAccept::PreChecks passes over a lock that binds nothing under the lattice-key
-    // rules (LockBindsNothingFilter)
-    const auto binds_nothing{m_special_tx.LockBindsNothingFilter(tip)};
-    const auto disregard_lock{[&](const instantsend::InstantSendLock& islock) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-        return !ISLockBindsUnder(islock.cycleHash, tip, m_chainman, pq_state) ||
-               (binds_nothing && std::ranges::any_of(islock.inputs, binds_nothing));
-    }};
+    const auto disregard_lock{m_isman ? m_isman->Rules().BindsNothingAfter(tip) : nullptr};
 
     std::vector<CTransactionRef> rejected;
     std::vector<CTransactionRef> conflicting;

@@ -168,9 +168,7 @@ instantsend::PendingState CInstantSendManager::FetchPendingLocks()
     return ret;
 }
 
-bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from,
-                                          const PassOver& pass_over,
-                                          std::vector<instantsend::InstantSendLockPtr>* passed_over) const
+bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from) const
 {
     if (db.KnownInstantSendLock(hash)) {
         return false;
@@ -195,12 +193,6 @@ bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend
         }
     }
     return true;
-}
-
-void CInstantSendManager::RequeueISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
-{
-    LOCK(cs_pendingLocks);
-    pendingInstantSendLocks.try_emplace(hash, instantsend::PendingISLockFromPeer{from, islock});
 }
 
 void CInstantSendManager::WriteNewISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock,
@@ -620,26 +612,6 @@ std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> CInstantSend
     const auto islock = GetConflictingLock(tx, disregard);
     if (!islock) return std::nullopt;
     return std::make_pair(::SerializeHash(*islock), islock->txid);
-}
-
-std::vector<instantsend::InstantSendLockPtr> CInstantSendManager::RemoveUnminedLocks(const DisregardLock& binds_nothing)
-{
-    std::vector<instantsend::InstantSendLockPtr> removed;
-    for (const auto& islock : db.UnminedLocks()) {
-        if (!binds_nothing(*islock)) continue;
-        // It may have gone with a lock that was removed before it in this loop
-        const uint256 hash{db.GetInstantSendLockHashByTxid(islock->txid)};
-        if (hash.IsNull()) continue;
-        RemoveConflictingLock(hash, *islock);
-        removed.push_back(islock);
-    }
-    LOCK(cs_pendingLocks);
-    std::erase_if(pendingNoTxInstantSendLocks, [&](const auto& waiting) {
-        if (!binds_nothing(*waiting.second.islock)) return false;
-        removed.push_back(waiting.second.islock);
-        return true;
-    });
-    return removed;
 }
 
 void CInstantSendManager::RemoveConflictingISLocksByTx(const CTransaction& tx)

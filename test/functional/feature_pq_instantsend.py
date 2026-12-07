@@ -39,6 +39,7 @@ GRACE = 12
 RETIRED = "mandatory-script-verify-flag-failed (Spend relies on ECDSA alone after ECDSA was retired)"
 QUORUM_RETIRED = "bad-assetunlocktx-retired"
 NOT_LOCKED = "not locked, a retirement of ECDSA-only spending is foreseen"
+NO_QUORUM = "no quorum may sign it now"
 
 
 class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
@@ -131,6 +132,12 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
     def view(self, wallet, txid):
         tx = wallet.gettransaction(txid)
         return {key: tx[key] for key in ("confirmations", "instantlock", "trusted")}
+
+    def masternodes(self):
+        return [mn.get_node(self) for mn in self.mninfo]
+
+    def logged(self, n, txid, text):
+        return any(f"txid={txid}" in line and text in line for line in n.debug_log_path.read_text(encoding="utf-8").splitlines())
 
     def has_lock(self, n, txid):
         return n.getislocks([txid])[0] != "None"
@@ -340,6 +347,15 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
         for txid in (late, late_mixed):
             assert_equal(node.testmempoolaccept([node.gettransaction(txid)["hex"]])[0]["reject-reason"], RETIRED)
 
+        self.log.info("A node restarted here, before any ChainLock, holds the locks of the payments and counts none of them, from its start on")
+        self.restart_node(0)
+        for i in range(1, len(self.nodes)):
+            self.connect_nodes(0, i)
+        for txid in (late_pq, later_pq):
+            assert node.getislocks([txid])[0] != "None"
+            assert_equal(node.getmempoolentry(txid)["instantlock"], "false")
+            assert_equal(node.getrawtransaction(txid, True)["instantlock"], False)
+
         self.log.info("What the wallets show: such a payment is put aside, with a lock or without, and is money received at no depth")
         for txid in locked_before + (late, late_mixed, child):
             assert_equal(self.view(receiver, txid), {"confirmations": 0, "instantlock": False, "trusted": False})
@@ -379,15 +395,16 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
             assert not any(txid in n.getrawmempool() for txid in locked_before)
             assert respent in n.getrawmempool()
             peer.peer_disconnect()
-        # A quorum signs for an input once. The coin that was in a locked payment is spent without
-        # a lock, and is in a block when it has waited like any payment without one; a coin of a
-        # payment that never had a lock is locked as ever, by a quorum from before the retirement
-        # here: the nodes hold its lock, which binds no block from now on, and count it as none.
+        # The coin that was in a locked payment is spent without a lock: the old lock still names
+        # it. A coin of a payment that never had a lock is not locked either: from the retirement
+        # on only a quorum formed after the proof signs a lock, and none has formed here. No quorum
+        # from before signs one that would bind nothing.
         again = self.pay([late_mixed_pq_coin], receiver_address, 1)
         self.bump_mocktime(30)
         self.sync_mempools()
-        self.wait_until(lambda: all(n.getislocks([again])[0] != "None" for n in holders))
+        self.wait_until(lambda: any(self.logged(mn, again, NO_QUORUM) for mn in self.masternodes()), timeout=30)
         for txid in (again, respent):
+            assert_equal([n.getislocks([txid])[0] for n in holders], ["None"] * 3)
             assert_equal([n.getrawtransaction(txid, True)["instantlock"] for n in holders], [False] * 3)
 
         self.log.info("A wallet that was not there finds out when it is loaded, and has its post-quantum coins back")
@@ -422,9 +439,12 @@ class PQInstantSendTest(AssetLocksMixin, DashTestFramework):
         sent = restored.send(outputs={receiver_address: 1}, options={"inputs": [untouched], "add_inputs": False})
         assert sent["complete"]
         self.sync_mempools()
-        # (locked by a quorum from before the retirement, as everything here: held, counted as none)
+        # (no quorum signs it, as above)
         self.bump_mocktime(30)
-        self.wait_until(lambda: all(n.getislocks([sent["txid"]])[0] != "None" for n in holders))
+        self.wait_until(lambda: any(self.logged(mn, sent["txid"], NO_QUORUM) for mn in self.masternodes()), timeout=30)
+        assert all(n.getislocks([sent["txid"]])[0] == "None" for n in holders)
+        # (mined once it has waited like any payment without a lock)
+        self.bump_mocktime(10 * 60 + 1)
         self.generate(node, 1)
         assert_equal(restored.gettransaction(sent["txid"])["confirmations"], 1)
         self.nodes[1].unloadwallet("restored")
