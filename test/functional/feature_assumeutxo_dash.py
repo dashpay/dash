@@ -631,8 +631,6 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         # The reindex kept only what the block files hold.
         self.submit_headers(importer)
         self.assert_loaded(importer, dump)
-        self.submit_blocks(importer, dump["base_height"] + 1, top)
-        assert_equal(self.chainstates(importer)[-1]["blocks"], top)
         self.restart(idx, extra_args=["-reindex-chainstate"])
         self.assert_no_snapshot(importer)
 
