@@ -344,19 +344,29 @@ bool CSigSharesManager::ProcessMessageSigShares(const CNode& pfrom, const CSigSh
         return true;
     }
 
-    LOCK(cs);
-    auto& nodeState = nodeStates[pfrom.GetId()];
-    auto* session = nodeState.GetSessionByRecvId(inv.sessionId);
-    if (session == nullptr) {
-        return true;
-    }
-    if (msg_type == NetMsgType::QSIGSHARESINV) {
-        session->announced.Merge(inv);
-    } else { // msg_type == NetMsgType::QGETSIGSHARES
-        session->requested.Merge(inv);
-    }
+    bool added_send_work{false};
+    {
+        LOCK(cs);
+        auto& nodeState = nodeStates[pfrom.GetId()];
+        auto* session = nodeState.GetSessionByRecvId(inv.sessionId);
+        if (session == nullptr) {
+            return true;
+        }
+        if (msg_type == NetMsgType::QSIGSHARESINV) {
+            const size_t before = session->announced.CountSet();
+            session->announced.Merge(inv);
+            added_send_work = session->announced.CountSet() > before;
+        } else { // msg_type == NetMsgType::QGETSIGSHARES
+            const size_t before = session->requested.CountSet();
+            session->requested.Merge(inv);
+            added_send_work = session->requested.CountSet() > before;
+        }
 
-    session->knows.Merge(inv);
+        session->knows.Merge(inv);
+    }
+    if (added_send_work && !IsAllMembersConnectedEnabled(sessionInfo.llmqType, m_sporkman)) {
+        NotifyPendingSend();
+    }
     return true;
 }
 
@@ -453,12 +463,20 @@ bool CSigSharesManager::ProcessMessageBatchedSigShares(const CNode& pfrom, const
         return true;
     }
 
-    LOCK(cs);
-    auto& nodeState = nodeStates[pfrom.GetId()];
-    for (const auto& s : sigSharesToProcess) {
-        if (!TryAddPendingIncomingSigShare(pfrom.GetId(), nodeState, s)) {
-            ReleaseRequestForDroppedSigShare(sigSharesRequested, pfrom.GetId(), nodeState, s.GetKey());
+    bool added_any{false};
+    {
+        LOCK(cs);
+        auto& nodeState = nodeStates[pfrom.GetId()];
+        for (const auto& s : sigSharesToProcess) {
+            if (TryAddPendingIncomingSigShare(pfrom.GetId(), nodeState, s)) {
+                added_any = true;
+            } else {
+                ReleaseRequestForDroppedSigShare(sigSharesRequested, pfrom.GetId(), nodeState, s.GetKey());
+            }
         }
+    }
+    if (added_any) {
+        NotifyPendingDispatch();
     }
     return true;
 }
@@ -508,8 +526,11 @@ bool CSigSharesManager::ProcessMessageSigShare(NodeId fromId, const CSigShare& s
         }
 
         auto& nodeState = nodeStates[fromId];
-        TryAddPendingIncomingSigShare(fromId, nodeState, sigShare);
+        if (!TryAddPendingIncomingSigShare(fromId, nodeState, sigShare)) {
+            return true;
+        }
     }
+    NotifyPendingDispatch();
 
     LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- signHash=%s, id=%s, msgHash=%s, member=%d, node=%d\n", __func__,
              signHash.ToString(), sigShare.getId().ToString(), sigShare.getMsgHash().ToString(), sigShare.getQuorumMember(), fromId);
@@ -695,6 +716,9 @@ std::shared_ptr<CRecoveredSig> CSigSharesManager::ProcessSigShare(const CSigShar
         if (sigShareCount >= static_cast<size_t>(quorum->params.threshold)) {
             canTryRecovery = true;
         }
+    }
+    if (!isAllMembersConnectedEnabled) {
+        NotifyPendingSend();
     }
     if (!canTryRecovery) return nullptr;
 
@@ -1560,8 +1584,11 @@ std::shared_ptr<CRecoveredSig> CSigSharesManager::SignAndProcessSingleShare(Pend
 
         if (IsAllMembersConnectedEnabled(work.quorum->params.type, m_sporkman)) {
             const uint256 signHash{sigShare.GetSignHash()};
-            LOCK(cs);
-            signedSessions[signHash] = CSignedSession{std::move(sigShare), work.quorum};
+            {
+                LOCK(cs);
+                signedSessions[signHash] = CSignedSession{std::move(sigShare), work.quorum};
+            }
+            NotifyPendingSend();
         }
         return rs;
     }
@@ -1570,8 +1597,53 @@ std::shared_ptr<CRecoveredSig> CSigSharesManager::SignAndProcessSingleShare(Pend
 
 void CSigSharesManager::AsyncSign(CQuorumCPtr quorum, const uint256& id, const uint256& msgHash)
 {
-    LOCK(cs_pendingSigns);
-    pendingSigns.emplace_back(std::move(quorum), id, msgHash);
+    {
+        LOCK(cs_pendingSigns);
+        pendingSigns.emplace_back(std::move(quorum), id, msgHash);
+    }
+    NotifyPendingDispatch();
+}
+
+void CSigSharesManager::NotifyPendingDispatch()
+{
+    m_dispatch_wakeup.Notify();
+}
+
+void CSigSharesManager::ClearPendingDispatch()
+{
+    m_dispatch_wakeup.Clear();
+}
+
+bool CSigSharesManager::WaitForPendingDispatch(std::chrono::milliseconds timeout)
+{
+    return m_dispatch_wakeup.Wait(timeout);
+}
+
+void CSigSharesManager::NotifyPendingSend()
+{
+    m_send_wakeup.Notify();
+}
+
+void CSigSharesManager::ClearPendingSend()
+{
+    m_send_wakeup.Clear();
+}
+
+bool CSigSharesManager::WaitForPendingSend(std::chrono::milliseconds timeout)
+{
+    return m_send_wakeup.Wait(timeout);
+}
+
+void CSigSharesManager::InterruptPendingWork()
+{
+    m_dispatch_wakeup.Interrupt();
+    m_send_wakeup.Interrupt();
+}
+
+void CSigSharesManager::ResetPendingWorkInterrupt()
+{
+    m_dispatch_wakeup.ResetInterrupt();
+    m_send_wakeup.ResetInterrupt();
 }
 
 std::optional<CSigShare> CSigSharesManager::CreateSigShareForSingleMember(const CQuorum& quorum, const uint256& id, const uint256& msgHash) const
@@ -1659,23 +1731,30 @@ void CSigSharesManager::ForceReAnnouncement(const CQuorum& quorum, Consensus::LL
         return;
     }
 
-    LOCK(cs);
-    auto signHash = SignHash(llmqType, quorum.qc->quorumHash, id, msgHash).Get();
-    if (const auto *const sigs = sigShares.GetAllForSignHash(signHash)) {
-        for (const auto& [quorumMemberIndex, _] : *sigs) {
-            // re-announce every sigshare to every node
-            sigSharesQueuedToAnnounce.Add(std::make_pair(signHash, quorumMemberIndex), true);
+    bool queued{false};
+    {
+        LOCK(cs);
+        auto signHash = SignHash(llmqType, quorum.qc->quorumHash, id, msgHash).Get();
+        if (const auto *const sigs = sigShares.GetAllForSignHash(signHash)) {
+            for (const auto& [quorumMemberIndex, _] : *sigs) {
+                // re-announce every sigshare to every node
+                sigSharesQueuedToAnnounce.Add(std::make_pair(signHash, quorumMemberIndex), true);
+                queued = true;
+            }
+        }
+        for (auto& [_, nodeState] : nodeStates) {
+            auto* session = nodeState.GetSessionBySignHash(signHash);
+            if (session == nullptr) {
+                continue;
+            }
+            // pretend that the other node doesn't know about any shares so that we re-announce everything
+            session->knows.SetAll(false);
+            // we need to use a new session id as we don't know if the other node has run into a timeout already
+            session->sendSessionId = UNINITIALIZED_SESSION_ID;
         }
     }
-    for (auto& [_, nodeState] : nodeStates) {
-        auto* session = nodeState.GetSessionBySignHash(signHash);
-        if (session == nullptr) {
-            continue;
-        }
-        // pretend that the other node doesn't know about any shares so that we re-announce everything
-        session->knows.SetAll(false);
-        // we need to use a new session id as we don't know if the other node has run into a timeout already
-        session->sendSessionId = UNINITIALIZED_SESSION_ID;
+    if (queued) {
+        NotifyPendingSend();
     }
 }
 

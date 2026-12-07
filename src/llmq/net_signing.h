@@ -60,7 +60,7 @@ protected:
     // NetSigning
     void Start() override;
     void Stop() override;
-    void Interrupt() override { workInterrupt(); };
+    void Interrupt() override;
 
 private:
     void WorkThreadSigning();

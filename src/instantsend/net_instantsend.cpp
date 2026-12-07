@@ -22,6 +22,7 @@
 #include <node/interface_ui.h>
 #include <util/signalinterrupt.h>
 #include <util/thread.h>
+#include <util/time.h>
 #include <validation.h>
 
 #include <chrono>
@@ -372,7 +373,14 @@ void NetInstantSend::Start()
         assert(false);
     }
 
+    m_is_manager.ResetPendingWorkInterrupt();
     workThread = std::thread(&util::TraceThread, "isman", [this] { WorkThreadMain(); });
+}
+
+void NetInstantSend::Interrupt()
+{
+    workInterrupt();
+    m_is_manager.InterruptPendingWork();
 }
 
 void NetInstantSend::Stop()
@@ -510,22 +518,44 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
 
 void NetInstantSend::WorkThreadMain()
 {
+    auto next_retry_time = SteadyClock::time_point{};
     while (!workInterrupt) {
+        m_is_manager.ClearPendingWork();
+        const bool is_enabled = m_is_manager.IsInstantSendEnabled();
         bool fMoreWork = [&]() -> bool {
-            if (!m_is_manager.IsInstantSendEnabled()) return false;
+            if (!is_enabled) return false;
 
             auto [more_work, locks] = m_is_manager.FetchPendingLocks();
             if (!locks.empty()) {
                 ProcessPendingISLocks(std::move(locks));
             }
             if (m_signer) {
-                m_signer->ProcessPendingRetryLockTxs(m_is_manager.PrepareTxToRetry());
+                const auto now = SteadyClock::now();
+                // Process newly queued retries immediately, but pace retained retries at
+                // WORK_THREAD_SLEEP_INTERVAL so unrelated lock arrivals or a chain-dependent
+                // verification rejection (e.g. short reorg) cannot spin the worker thread.
+                if (m_is_manager.ConsumePendingRetry() || now >= next_retry_time) {
+                    m_signer->ProcessPendingRetryLockTxs(m_is_manager.PrepareTxToRetry());
+                    next_retry_time = SteadyClock::now() + WORK_THREAD_SLEEP_INTERVAL;
+                }
             }
             return more_work;
         }();
 
-        if (!fMoreWork && !workInterrupt.sleep_for(WORK_THREAD_SLEEP_INTERVAL)) {
-            return;
+        if (!fMoreWork) {
+            auto wait_for = WORK_THREAD_SLEEP_INTERVAL;
+            if (is_enabled && m_signer && m_is_manager.HasPendingRetries()) {
+                const auto now = SteadyClock::now();
+                if (next_retry_time <= now) {
+                    wait_for = 0ms;
+                } else {
+                    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(next_retry_time - now) + 1ms;
+                    wait_for = std::min(wait_for, remaining);
+                }
+            }
+            if (!m_is_manager.WaitForPendingWork(wait_for)) {
+                return;
+            }
         }
     }
 }

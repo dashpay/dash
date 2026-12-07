@@ -3798,7 +3798,11 @@ void CConnman::ThreadMessageHandler()
 
         WAIT_LOCK(mutexMsgProc, lock);
         if (!fMoreWork) {
-            condMsgProc.wait_until(lock, std::chrono::steady_clock::now() + std::chrono::milliseconds(100), [this]() EXCLUSIVE_LOCKS_REQUIRED(mutexMsgProc) { return fMsgProcWake; });
+            auto wait_until = SteadyClock::now() + 100ms;
+            if (fSkipSendMessagesForMasternodes) {
+                wait_until = std::min(wait_until, nLastSendMessagesTimeMasternodes + 100ms);
+            }
+            condMsgProc.wait_until(lock, wait_until, [this]() EXCLUSIVE_LOCKS_REQUIRED(mutexMsgProc) { return fMsgProcWake; });
         }
         fMsgProcWake = false;
     }

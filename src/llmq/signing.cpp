@@ -518,31 +518,34 @@ void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<
     LogPrint(BCLog::LLMQ, "CSigningManager::%s -- signHash=%s, id=%s, msgHash=%s, node=%d\n", __func__,
              recoveredSig->buildSignHash().ToString(), recoveredSig->getId().ToString(), recoveredSig->getMsgHash().ToString(), from);
 
-    LOCK(cs_pending);
-    if (pendingReconstructedRecoveredSigs.count(recoveredSig->GetHash())) {
-        // no need to perform full verification
-        LogPrint(BCLog::LLMQ, "CSigningManager::%s -- already pending reconstructed sig, signHash=%s, id=%s, msgHash=%s, node=%d\n", __func__,
-                 recoveredSig->buildSignHash().ToString(), recoveredSig->getId().ToString(), recoveredSig->getMsgHash().ToString(), from);
-        return;
-    }
+    {
+        LOCK(cs_pending);
+        if (pendingReconstructedRecoveredSigs.count(recoveredSig->GetHash())) {
+            // no need to perform full verification
+            LogPrint(BCLog::LLMQ, "CSigningManager::%s -- already pending reconstructed sig, signHash=%s, id=%s, msgHash=%s, node=%d\n", __func__,
+                     recoveredSig->buildSignHash().ToString(), recoveredSig->getId().ToString(), recoveredSig->getMsgHash().ToString(), from);
+            return;
+        }
 
-    // Backpressure: bound the pending queue so a peer cannot enqueue faster than we drain and
-    // exhaust memory. Drop silently (no misbehaviour) — verification is deferred to a single
-    // worker thread, so an honest peer can legitimately outrun the drain during a burst.
-    if (pendingRecoveredSigsCount >= MAX_PENDING_RECSIGS_TOTAL) {
-        LogPrint(BCLog::LLMQ, "CSigningManager::%s -- global pending recovered sigs cap reached (%d), dropping sig from node=%d\n",
-                 __func__, MAX_PENDING_RECSIGS_TOTAL, from);
-        return;
-    }
-    if (auto it = pendingRecoveredSigs.find(from);
-        it != pendingRecoveredSigs.end() && it->second.size() >= MAX_PENDING_RECSIGS_PER_NODE) {
-        LogPrint(BCLog::LLMQ, "CSigningManager::%s -- per-node pending recovered sigs cap reached (%d), dropping sig from node=%d\n",
-                 __func__, MAX_PENDING_RECSIGS_PER_NODE, from);
-        return;
-    }
+        // Backpressure: bound the pending queue so a peer cannot enqueue faster than we drain and
+        // exhaust memory. Drop silently (no misbehaviour) — verification is deferred to a single
+        // worker thread, so an honest peer can legitimately outrun the drain during a burst.
+        if (pendingRecoveredSigsCount >= MAX_PENDING_RECSIGS_TOTAL) {
+            LogPrint(BCLog::LLMQ, "CSigningManager::%s -- global pending recovered sigs cap reached (%d), dropping sig from node=%d\n",
+                     __func__, MAX_PENDING_RECSIGS_TOTAL, from);
+            return;
+        }
+        if (auto it = pendingRecoveredSigs.find(from);
+            it != pendingRecoveredSigs.end() && it->second.size() >= MAX_PENDING_RECSIGS_PER_NODE) {
+            LogPrint(BCLog::LLMQ, "CSigningManager::%s -- per-node pending recovered sigs cap reached (%d), dropping sig from node=%d\n",
+                     __func__, MAX_PENDING_RECSIGS_PER_NODE, from);
+            return;
+        }
 
-    pendingRecoveredSigs[from].emplace_back(std::move(recoveredSig));
-    ++pendingRecoveredSigsCount;
+        pendingRecoveredSigs[from].emplace_back(std::move(recoveredSig));
+        ++pendingRecoveredSigsCount;
+    }
+    NotifyPendingWork();
 }
 
 void CSigningManager::RemoveNode(NodeId node_id)
@@ -694,8 +697,36 @@ std::vector<CRecoveredSigsListener*> CSigningManager::GetListeners() const
 
 void CSigningManager::PushReconstructedRecoveredSig(const std::shared_ptr<const llmq::CRecoveredSig>& recoveredSig)
 {
-    LOCK(cs_pending);
-    pendingReconstructedRecoveredSigs.emplace(std::piecewise_construct, std::forward_as_tuple(recoveredSig->GetHash()), std::forward_as_tuple(recoveredSig));
+    {
+        LOCK(cs_pending);
+        pendingReconstructedRecoveredSigs.emplace(std::piecewise_construct, std::forward_as_tuple(recoveredSig->GetHash()), std::forward_as_tuple(recoveredSig));
+    }
+    NotifyPendingWork();
+}
+
+void CSigningManager::NotifyPendingWork()
+{
+    m_wakeup.Notify();
+}
+
+void CSigningManager::ClearPendingWork()
+{
+    m_wakeup.Clear();
+}
+
+bool CSigningManager::WaitForPendingWork(std::chrono::milliseconds timeout)
+{
+    return m_wakeup.Wait(timeout);
+}
+
+void CSigningManager::InterruptPendingWork()
+{
+    m_wakeup.Interrupt();
+}
+
+void CSigningManager::ResetPendingWorkInterrupt()
+{
+    m_wakeup.ResetInterrupt();
 }
 
 void CSigningManager::TruncateRecoveredSig(Consensus::LLMQType llmqType, const uint256& id)

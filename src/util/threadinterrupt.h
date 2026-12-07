@@ -39,4 +39,52 @@ private:
     std::atomic<bool> flag;
 };
 
+/**
+ * Lightweight condition-variable signal for worker threads that sleep until
+ * pending work is queued, a timeout expires, or shutdown interrupts the wait.
+ */
+class WorkWakeup
+{
+    Mutex m_mutex;
+    std::condition_variable m_cv;
+    bool m_pending GUARDED_BY(m_mutex){false};
+    bool m_interrupted GUARDED_BY(m_mutex){false};
+
+public:
+    void Notify() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    {
+        {
+            LOCK(m_mutex);
+            m_pending = true;
+        }
+        m_cv.notify_one();
+    }
+    void Clear() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    {
+        LOCK(m_mutex);
+        m_pending = false;
+    }
+    bool Wait(std::chrono::milliseconds timeout) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    {
+        WAIT_LOCK(m_mutex, lock);
+        m_cv.wait_for(lock, timeout, [this]() EXCLUSIVE_LOCKS_REQUIRED(m_mutex) {
+            return m_pending || m_interrupted;
+        });
+        return !m_interrupted;
+    }
+    void Interrupt() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    {
+        {
+            LOCK(m_mutex);
+            m_interrupted = true;
+        }
+        m_cv.notify_all();
+    }
+    void ResetInterrupt() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    {
+        LOCK(m_mutex);
+        m_interrupted = false;
+    }
+};
+
 #endif // BITCOIN_UTIL_THREADINTERRUPT_H

@@ -61,7 +61,7 @@ public:
 
     void Start() override;
     void Stop() override;
-    void Interrupt() override { workInterrupt(); };
+    void Interrupt() override;
 
     void WorkThreadMain();
 

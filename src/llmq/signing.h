@@ -13,7 +13,9 @@
 #include <saltedhasher.h>
 #include <sync.h>
 #include <unordered_lru_cache.h>
+#include <util/threadinterrupt.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -203,6 +205,8 @@ private:
     mutable Mutex cs_listeners;
     std::vector<CRecoveredSigsListener*> recoveredSigsListeners GUARDED_BY(cs_listeners);
 
+    WorkWakeup m_wakeup;
+
 public:
     CSigningManager() = delete;
     CSigningManager(const CSigningManager&) = delete;
@@ -229,6 +233,12 @@ public:
     void TruncateRecoveredSig(Consensus::LLMQType llmqType, const uint256& id);
 
     // Used by NetSigning:
+    void NotifyPendingWork();
+    void ClearPendingWork();
+    bool WaitForPendingWork(std::chrono::milliseconds timeout);
+    void InterruptPendingWork();
+    void ResetPendingWorkInterrupt();
+
     [[nodiscard]] Uint256HashMap<std::shared_ptr<const CRecoveredSig>> FetchPendingReconstructed()
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
     [[nodiscard]] bool CollectPendingRecoveredSigsToVerify(
