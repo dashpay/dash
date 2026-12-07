@@ -749,12 +749,12 @@ BOOST_AUTO_TEST_CASE(standardness_and_dust)
     BOOST_CHECK_EQUAL(reason, "scriptsig-not-pushonly");
     // A transaction is standard by its weight: a witness byte counts a quarter
     tx.vin[0].scriptWitness.stack.assign(49, valtype(7990, 1));
-    tx.vin[0].scriptWitness.stack.push_back(valtype(7700, 1));
+    tx.vin[0].scriptWitness.stack.emplace_back(7700, 1);
     tx.vin[0].scriptSig = WitnessCommitmentScript(tx.vin[0].scriptWitness);
     BOOST_CHECK_GT(::GetSerializeSize(TX_WITH_WITNESS(tx)), 399'000U);
     BOOST_CHECK_LT(GetTransactionWeight(CTransaction{tx}), MAX_STANDARD_TX_WEIGHT);
     BOOST_CHECK(IsStandardTx(CTransaction{tx}, std::nullopt, true, rate, reason, /*pq_active=*/true));
-    tx.vin[0].scriptWitness.stack.push_back(valtype(1000, 1));
+    tx.vin[0].scriptWitness.stack.emplace_back(1000, 1);
     BOOST_CHECK(!IsStandardTx(CTransaction{tx}, std::nullopt, true, rate, reason, /*pq_active=*/true));
     BOOST_CHECK_EQUAL(reason, "tx-size");
     tx.vin[0].scriptWitness.SetNull();
