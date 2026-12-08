@@ -207,7 +207,10 @@ public:
         consensus.MN_RRHeight = 2128896; // 0000000000000009a9696da93d3807eb14eb00a4ff449206d689156a21b27f26
         consensus.WithdrawalsHeight = 2201472; // 00000000000000210518749e17c00b035a2a4982c906236c28c41ea2231bf7ef
         consensus.IPv4OptionalHeight = std::numeric_limits<int>::max(); // Not scheduled
-        consensus.MinBIP9WarningHeight = 2201472 + 2016; // withdrawals activation height + miner confirmation window
+        // TODO(bury-v24): placeholder until v24 activates on mainnet. v24 locks in at 2584512 and becomes
+        // active at 2588544; confirm the height and add the activation block hash before merging.
+        consensus.V24Height = 2588544;
+        consensus.MinBIP9WarningHeight = 2588544 + 2016; // v24 activation height + miner confirmation window
         consensus.powLimit = uint256S("00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 20
         consensus.nPowTargetTimespan = 24 * 60 * 60; // Dash: 1 day
         consensus.nPowTargetSpacing = 2.5 * 60; // Dash: 2.5 minutes
@@ -221,15 +224,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
-
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nStartTime = 1794182400;     // Monday, November 9, 2026 0:00:00
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nTimeout = 1857340800;       // Thursday, November 9, 2028 0:00:00
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nWindowSize = 4032;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nThresholdStart = 3226;     // 80% of 4032
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nThresholdMin = 2420;       // 60% of 4032
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nFalloffCoeff = 5;          // this corresponds to 10 periods
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].useEHF = true;
 
         consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES].bit = 14;
         consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES].nStartTime = 1794182400;     // Monday, November 9, 2026 0:00:00
@@ -444,7 +438,8 @@ public:
         consensus.MN_RRHeight = 1066900; // 000000d05d445958a9a4ad6bdc0f4bfb25af124b2326060703373ff2d3b397e9
         consensus.WithdrawalsHeight = 1148500; // 000000212a6fec2ee2af040c6d7a176360b154cbaa998888170cfd9ae7dd632d
         consensus.IPv4OptionalHeight = 0; // Version 3 ProTxs without IPv4 primary addresses are already mined
-        consensus.MinBIP9WarningHeight = 1148500 + 2016;  // withdrawals activation height + miner confirmation window
+        consensus.V24Height = 1578000; // 0000009c0b6cbd13862a8049d0a117a4210ae6eeb90d8022cd2276e875fe639c
+        consensus.MinBIP9WarningHeight = 1578000 + 2016;  // v24 activation height + miner confirmation window
         consensus.powLimit = uint256S("00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 20
         consensus.nPowTargetTimespan = 24 * 60 * 60; // Dash: 1 day
         consensus.nPowTargetSpacing = 2.5 * 60; // Dash: 2.5 minutes
@@ -458,15 +453,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
-
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nStartTime = 1790208000;     // Thursday, September 24, 2026 0:00:00
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nWindowSize = 100;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nThresholdStart = 80;       // 80% of 100
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nThresholdMin = 60;         // 60% of 100
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nFalloffCoeff = 5;          // this corresponds to 10 periods
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].useEHF = true;
 
         consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES].bit = 14;
         consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES].nStartTime = 1790208000;     // Thursday, September 24, 2026 0:00:00
@@ -668,7 +654,8 @@ public:
         consensus.MN_RRHeight = 2;   // MN_RR activated immediately on devnet
         consensus.WithdrawalsHeight = 2;   // withdrawals activated immediately on devnet
         consensus.IPv4OptionalHeight = 0;  // same as testnet
-        consensus.MinBIP9WarningHeight = 2 + 2016; // withdrawals activation height + miner confirmation window
+        consensus.V24Height = 2;           // v24 activated immediately on devnet
+        consensus.MinBIP9WarningHeight = 2 + 2016; // v24 activation height + miner confirmation window
         consensus.powLimit = uint256S("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 1
         consensus.nPowTargetTimespan = 24 * 60 * 60; // Dash: 1 day
         consensus.nPowTargetSpacing = 2.5 * 60; // Dash: 2.5 minutes
@@ -682,15 +669,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
-
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nStartTime = 1751328000;    // July 1, 2025
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nWindowSize = 120;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nThresholdStart = 96;       // 80% of 120
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nThresholdMin = 72;         // 60% of 120
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nFalloffCoeff = 5;          // this corresponds to 10 periods
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].useEHF = true;
 
         consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES].bit = 14;
         consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES].nStartTime = 1751328000;    // July 1, 2025
@@ -978,6 +956,7 @@ public:
         consensus.MN_RRHeight = consensus.V20Height; // MN_RR does not really have effect before v20 activation
         consensus.WithdrawalsHeight = 600;
         consensus.IPv4OptionalHeight = std::numeric_limits<int>::max(); // see -testactivationheight
+        consensus.V24Height = consensus.V20Height; // Moving v20 does not move v24; see -testactivationheight
         consensus.MinBIP9WarningHeight = 0;
         consensus.powLimit = uint256S("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 1
         consensus.nPowTargetTimespan = 24 * 60 * 60; // Dash: 1 day
@@ -993,15 +972,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = 0;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
-
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nStartTime = 0;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nWindowSize = 250;
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nThresholdStart = 250 / 5 * 4;     // 80% of window size
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nThresholdMin = 250 / 5 * 3;       // 60% of window size
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].nFalloffCoeff = 5;                 // this corresponds to 10 periods
-        consensus.vDeployments[Consensus::DEPLOYMENT_V24].useEHF = true;
 
         consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES].bit = 14;
         consensus.vDeployments[Consensus::DEPLOYMENT_EVO_SHARES].nStartTime = 0;
@@ -1210,6 +1180,9 @@ private:
                 break;
             case Consensus::BuriedDeployment::DEPLOYMENT_IPV4_OPTIONAL:
                 consensus.IPv4OptionalHeight = int{height};
+                break;
+            case Consensus::BuriedDeployment::DEPLOYMENT_V24:
+                consensus.V24Height = int{height};
                 break;
             } // no default case, so the compiler can warn about missing cases
         }

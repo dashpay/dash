@@ -477,25 +477,35 @@ BOOST_AUTO_TEST_CASE(versionbits_computeblockversion)
     }
 }
 
-BOOST_AUTO_TEST_CASE(evo_shares_follows_v24)
+BOOST_AUTO_TEST_CASE(evo_shares_matches_v24_release)
 {
-    // evo_shares lifts restrictions that v24 introduces. Its consensus parameters ship in v24 and must
-    // stay identical in the release that signals for it, so they mirror v24's on every network.
-    for (const auto& chain_name : {ChainType::MAIN, ChainType::TESTNET, ChainType::DEVNET,
-                                   ChainType::REGTEST}) {
-        BOOST_TEST_MESSAGE(ChainTypeToString(chain_name));
-        const auto chainParams = CreateChainParams(*m_node.args, chain_name);
-        const auto& v24{chainParams->GetConsensus().vDeployments[Consensus::DEPLOYMENT_V24]};
+    // evo_shares lifts restrictions that v24 introduces. Its consensus parameters shipped in v24 (with the
+    // same values as the now buried v24 deployment) and must stay identical in the release that signals for it.
+    struct Expected {
+        ChainType chain;
+        int64_t start_time;
+        int64_t timeout;
+        int64_t window_size;
+        int64_t threshold_start;
+        int64_t threshold_min;
+    };
+    constexpr auto NO_TIMEOUT{Consensus::BIP9Deployment::NO_TIMEOUT};
+    for (const auto& expected : {Expected{ChainType::MAIN, 1794182400, 1857340800, 4032, 3226, 2420},
+                                 Expected{ChainType::TESTNET, 1790208000, NO_TIMEOUT, 100, 80, 60},
+                                 Expected{ChainType::DEVNET, 1751328000, NO_TIMEOUT, 120, 96, 72},
+                                 Expected{ChainType::REGTEST, 0, NO_TIMEOUT, 250, 200, 150}}) {
+        BOOST_TEST_MESSAGE(ChainTypeToString(expected.chain));
+        const auto chainParams = CreateChainParams(*m_node.args, expected.chain);
         const auto& evo_shares{chainParams->GetConsensus().vDeployments[Consensus::DEPLOYMENT_EVO_SHARES]};
         BOOST_CHECK_EQUAL(evo_shares.bit, 14);
-        BOOST_CHECK_EQUAL(evo_shares.nStartTime, v24.nStartTime);
-        BOOST_CHECK_EQUAL(evo_shares.nTimeout, v24.nTimeout);
-        BOOST_CHECK_EQUAL(evo_shares.min_activation_height, v24.min_activation_height);
-        BOOST_CHECK_EQUAL(evo_shares.nWindowSize, v24.nWindowSize);
-        BOOST_CHECK_EQUAL(evo_shares.nThresholdStart, v24.nThresholdStart);
-        BOOST_CHECK_EQUAL(evo_shares.nThresholdMin, v24.nThresholdMin);
-        BOOST_CHECK_EQUAL(evo_shares.nFalloffCoeff, v24.nFalloffCoeff);
-        BOOST_CHECK(evo_shares.useEHF && v24.useEHF);
+        BOOST_CHECK_EQUAL(evo_shares.nStartTime, expected.start_time);
+        BOOST_CHECK_EQUAL(evo_shares.nTimeout, expected.timeout);
+        BOOST_CHECK_EQUAL(evo_shares.min_activation_height, 0);
+        BOOST_CHECK_EQUAL(evo_shares.nWindowSize, expected.window_size);
+        BOOST_CHECK_EQUAL(evo_shares.nThresholdStart, expected.threshold_start);
+        BOOST_CHECK_EQUAL(evo_shares.nThresholdMin, expected.threshold_min);
+        BOOST_CHECK_EQUAL(evo_shares.nFalloffCoeff, 5);
+        BOOST_CHECK(evo_shares.useEHF);
     }
 }
 

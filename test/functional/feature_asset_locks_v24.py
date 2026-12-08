@@ -66,11 +66,8 @@ class InvListener(P2PInterface):
 
 class AssetLocksV24Test(AssetLocksMixin, DashTestFramework):
     def set_test_params(self):
-        # v24 is miner-activated here: the 250-block EHF window of the shipped deployment would
-        # cost minutes of mining, and the scenarios do not depend on how the fork was signalled
-        self.set_asset_locks_test_params([
-            f"-vbparams=v24:0:999999999999:{V24_ACTIVATION_HEIGHT}:10:8:6:5:0",
-        ])
+        self.set_asset_locks_test_params()
+        self.v24_height = V24_ACTIVATION_HEIGHT
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()

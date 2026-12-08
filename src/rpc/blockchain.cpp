@@ -1706,11 +1706,11 @@ UniValue DeploymentInfo(const CBlockIndex* blockindex, const CMNHFManager::Signa
                          Consensus::DEPLOYMENT_V20,
                          Consensus::DEPLOYMENT_MN_RR,
                          Consensus::DEPLOYMENT_WITHDRAWALS,
+                         Consensus::DEPLOYMENT_V24,
                         }) {
         SoftForkDescPushBack(blockindex, softforks, chainman, deploy);
     }
     for (auto ehf_deploy : { /* sorted by activation block */
-                             Consensus::DEPLOYMENT_V24,
                              Consensus::DEPLOYMENT_EVO_SHARES,
                              Consensus::DEPLOYMENT_RELAY_FEE,
                              Consensus::DEPLOYMENT_PQAI,

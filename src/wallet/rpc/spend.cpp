@@ -24,7 +24,7 @@
 #include <map>
 
 namespace wallet {
-std::vector<CRecipient> CreateRecipients(interfaces::Chain& chain, const UniValue& address_amounts, const UniValue& subtract_fee_outputs)
+std::vector<CRecipient> CreateRecipients(const UniValue& address_amounts, const UniValue& subtract_fee_outputs)
 {
     std::vector<CRecipient> recipients;
     // A Platform address and a base58 address can encode the same hash, so recipients
@@ -42,12 +42,6 @@ std::vector<CRecipient> CreateRecipients(interfaces::Chain& chain, const UniValu
             if (!IsValidPlatformDestination(platform_dest)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,
                                    strprintf("Invalid Dash address: %s (%s)", address, error_msg));
-            }
-            if (!chain.isV24Active()) {
-                throw JSONRPCError(RPC_INVALID_PARAMETER,
-                                   strprintf("Invalid param for %s, paying a Platform address requires an asset lock "
-                                             "transaction of version 2, which is only valid after v24 activation",
-                                             address));
             }
             script_pub_key = GetScriptForPlatformDestination(platform_dest);
         } else {
@@ -326,7 +320,7 @@ RPCHelpMan sendtoaddress()
         subtractFeeFromAmount.push_back(address);
     }
 
-    std::vector<CRecipient> recipients = CreateRecipients(pwallet->chain(), address_amounts, subtractFeeFromAmount);
+    std::vector<CRecipient> recipients = CreateRecipients(address_amounts, subtractFeeFromAmount);
     const bool verbose{request.params[11].isNull() ? false : request.params[11].get_bool()};
 
     return SendMoney(*pwallet, coin_control, recipients, mapValue, verbose);
@@ -425,7 +419,7 @@ RPCHelpMan sendmany()
 
     SetFeeEstimateMode(*pwallet, coin_control, /*conf_target=*/request.params[8], /*estimate_mode=*/request.params[9], /*fee_rate=*/request.params[10], /*override_min_fee=*/false);
 
-    std::vector<CRecipient> recipients = CreateRecipients(pwallet->chain(), sendTo, subtractFeeFromAmount);
+    std::vector<CRecipient> recipients = CreateRecipients(sendTo, subtractFeeFromAmount);
     const bool verbose{request.params[11].isNull() ? false : request.params[11].get_bool()};
 
     return SendMoney(*pwallet, coin_control, recipients, std::move(mapValue), verbose);

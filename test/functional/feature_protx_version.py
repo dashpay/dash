@@ -35,13 +35,12 @@ class ProTxVersionTest(DashTestFramework):
         self.extra_args = [[
             '-deprecatedrpc=legacy_mn',
             '-testactivationheight=v19@200',
-            # Wide enough a window that v24 does not activate on its own during the body of this
-            # test; it is activated explicitly at the end.
-            f'-vbparams=v24:{self.mocktime}:999999999999:350:10:8:6:5:0',
         ]] * 2
         self.set_dash_test_params(2, 1, evo_count=2, extra_args=self.extra_args)
         # regtest requires v20 not earlier than v19
         self.delay_v20_and_mn_rr(200)
+        # Late enough that v24 is not active during the body of this test; it is activated at the end
+        self.v24_height = 350
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()

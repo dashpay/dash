@@ -582,7 +582,7 @@ TestChainSetup::TestChainSetup(
             /*TestChainDIP3BeforeActivationSetup=*/
             {  107, uint256S("0x40233e79ab24bc7c3e5686ac2b63915e15e1b1deecc3d0919f7ec32a9433fdfb") },
             /*TestChainV24SignalBeforeV19Setup=*/
-            {  124, uint256S("0x010f3b969b5fc666c0bc6d50fb351ab992855534e009fb9754bf674200f3325e") },
+            {  124, uint256S("0x3f02f1053a1add75c5a50c02aaef89834b21b5ebdafbde426d3277e34c54a5e3") },
             /*TestChainDIP3BeforeActivationSetup=*/
             {  430, uint256S("0x0bcefaa33fec56cd84d05d0e76cd6a78badcc20f627d91903646de6a07930a14") },
             /*TestChainBRRBeforeActivationSetup=*/

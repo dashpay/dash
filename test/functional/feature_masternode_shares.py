@@ -36,9 +36,9 @@ from test_framework.util import (
 )
 from test_framework.wallet_util import bytes_to_wif, generate_keypair, get_generate_key
 
-# Keep the earliest activation height above the ~119 blocks the framework setup mines, so
-# run_test starts with v24 locked in but not yet active and can exercise pre-activation rules
-V24_MIN_ACTIVATION_HEIGHT = 250
+# Keep the activation height above the ~119 blocks the framework setup mines, so run_test
+# starts with v24 not yet active and can exercise pre-activation rules
+V24_ACTIVATION_HEIGHT = 250
 # Above the ~1300 blocks the regular shared masternode checks mine, which run before evo_shares
 # activates
 EVO_SHARES_MIN_ACTIVATION_HEIGHT = 2000
@@ -88,9 +88,9 @@ class MasternodeSharesTest(DashTestFramework):
     def set_test_params(self):
         # evo_shares is activated by miners here; as shipped, masternodes do not sign it
         self.set_dash_test_params(2, 0, extra_args=[[
-            f"-vbparams=v24:{self.mocktime}:999999999999:{V24_MIN_ACTIVATION_HEIGHT}:10:8:6:5:0",
             f"-vbparams=evo_shares:{self.mocktime}:999999999999:{EVO_SHARES_MIN_ACTIVATION_HEIGHT}:10:8:6:5:0",
         ]] * 2)
+        self.v24_height = V24_ACTIVATION_HEIGHT
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()

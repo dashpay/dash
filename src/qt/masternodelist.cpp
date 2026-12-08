@@ -195,20 +195,11 @@ void MasternodeList::changeEvent(QEvent* event)
 
 void MasternodeList::setClientModel(ClientModel* model)
 {
-    if (clientModel != nullptr) {
-        disconnect(clientModel, &ClientModel::numBlocksChanged, this, nullptr);
-        disconnect(clientModel, &ClientModel::masternodeListChanged, this, nullptr);
-    }
     this->clientModel = model;
     updateRegistrationAvailability();
     if (!clientModel) {
         return;
     }
-    // Whether a masternode can be registered at all depends on the tip: a
-    // wallet opened before v24 activates must not keep the shared masternode
-    // button disabled until its models happen to be re-set
-    connect(clientModel, &ClientModel::numBlocksChanged, this, &MasternodeList::updateRegistrationAvailability);
-    connect(clientModel, &ClientModel::masternodeListChanged, this, &MasternodeList::updateRegistrationAvailability);
     m_feed = clientModel->feedMasternode();
     if (m_feed) {
         connect(m_feed, &MasternodeFeed::dataReady, this, &MasternodeList::updateMasternodeList);
@@ -252,20 +243,13 @@ void MasternodeList::updateRegistrationAvailability()
         ui->btnRegisterMasternode->setToolTip(tr("Register a new masternode or EvoNode using this wallet"));
     }
 
-    // isV24Active() takes cs_main and this runs on every block; activation is
-    // monotonic, so ask only until it is
-    if (!m_v24_active && clientModel != nullptr) m_v24_active = clientModel->node().isV24Active();
-    const bool v24_active{clientModel != nullptr && m_v24_active};
-    const bool can_shared{can_register && v24_active};
-    ui->btnSharedMasternode->setEnabled(can_shared);
+    ui->btnSharedMasternode->setEnabled(can_register);
     if (walletModel == nullptr) {
         ui->btnSharedMasternode->setToolTip(tr("Managing shared masternodes requires a wallet."));
     } else if (walletModel->wallet().privateKeysDisabled()) {
         ui->btnSharedMasternode->setToolTip(tr("Managing shared masternodes requires a wallet with private keys."));
     } else if (clientModel == nullptr) {
         ui->btnSharedMasternode->setToolTip(tr("Shared masternode management is unavailable until the node is ready."));
-    } else if (!v24_active) {
-        ui->btnSharedMasternode->setToolTip(tr("Shared masternodes require the v24 hard fork, which is not active on this network yet."));
     } else {
         ui->btnSharedMasternode->setToolTip(tr("Create or continue a multi-party shared masternode registration session"));
     }
