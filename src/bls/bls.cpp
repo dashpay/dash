@@ -16,6 +16,7 @@
 #include <array>
 #include <cassert>
 #include <cstring>
+#include <numeric>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -167,46 +168,51 @@ std::vector<blst_scalar> SecureAggregationFactors(const std::vector<PublicKeyByt
 void ToAffine(blst_p1_affine* dst, const blst_p1* const* points, size_t n) { blst_p1s_to_affine(dst, points, n); }
 void ToAffine(blst_p2_affine* dst, const blst_p2* const* points, size_t n) { blst_p2s_to_affine(dst, points, n); }
 
-void Pippenger(blst_p1& sum, const blst_p1_affine* const* points, size_t n, const uint8_t* const* scalars)
+void Pippenger(blst_p1& sum, const blst_p1_affine* const* points, size_t n, const uint8_t* const* scalars, size_t bits = 256)
 {
     std::vector<limb_t> scratch(blst_p1s_mult_pippenger_scratch_sizeof(n) / sizeof(limb_t) + 1);
-    blst_p1s_mult_pippenger(&sum, points, n, scalars, 256, scratch.data());
+    blst_p1s_mult_pippenger(&sum, points, n, scalars, bits, scratch.data());
 }
 
-void Pippenger(blst_p2& sum, const blst_p2_affine* const* points, size_t n, const uint8_t* const* scalars)
+void Pippenger(blst_p2& sum, const blst_p2_affine* const* points, size_t n, const uint8_t* const* scalars, size_t bits = 256)
 {
     std::vector<limb_t> scratch(blst_p2s_mult_pippenger_scratch_sizeof(n) / sizeof(limb_t) + 1);
-    blst_p2s_mult_pippenger(&sum, points, n, scalars, 256, scratch.data());
+    blst_p2s_mult_pippenger(&sum, points, n, scalars, bits, scratch.data());
 }
 
 //! The sum of every point multiplied by its factor, computed all at once, which takes a fraction of the time
 //! of the multiplications one by one. Only for points of the subgroup, where a factor counts modulo the group
 //! order, and for factors that are no secret.
 template <typename Point, typename Affine>
-Point WeightedSumOf(const std::vector<const Point*>& points, const std::vector<blst_scalar>& factors)
+Point WeightedSumOf(const std::vector<const Point*>& points, const std::vector<blst_scalar>& factors, size_t bits = 256)
 {
     assert(!points.empty() && points.size() == factors.size());
+    assert(bits > 0 && bits % 8 == 0 && bits <= 256);
     std::vector<Affine> affine(points.size());
     ToAffine(affine.data(), points.data(), points.size());
 
-    // blst reads an array that follows its first element when the next pointer is null
+    // blst reads a contiguous array of (bits / 8)-byte scalars if scalars[1] == nullptr,
+    // which does not match sizeof(blst_scalar) when bits < 256. Pass explicit pointers instead.
     const Affine* const affine_arg[]{affine.data(), nullptr};
-    const uint8_t* const factors_arg[]{factors[0].b, nullptr};
-    static_assert(sizeof(blst_scalar) == 32);
+    std::vector<const uint8_t*> factor_ptrs;
+    factor_ptrs.reserve(factors.size());
+    for (const auto& f : factors) {
+        factor_ptrs.push_back(f.b);
+    }
 
     Point sum;
-    Pippenger(sum, affine_arg, points.size(), factors_arg);
+    Pippenger(sum, affine_arg, points.size(), factor_ptrs.data(), bits);
     return sum;
 }
 
-blst_p1 WeightedSum(const std::vector<const blst_p1*>& points, const std::vector<blst_scalar>& factors)
+blst_p1 WeightedSum(const std::vector<const blst_p1*>& points, const std::vector<blst_scalar>& factors, size_t bits = 256)
 {
-    return WeightedSumOf<blst_p1, blst_p1_affine>(points, factors);
+    return WeightedSumOf<blst_p1, blst_p1_affine>(points, factors, bits);
 }
 
-blst_p2 WeightedSum(const std::vector<const blst_p2*>& points, const std::vector<blst_scalar>& factors)
+blst_p2 WeightedSum(const std::vector<const blst_p2*>& points, const std::vector<blst_scalar>& factors, size_t bits = 256)
 {
-    return WeightedSumOf<blst_p2, blst_p2_affine>(points, factors);
+    return WeightedSumOf<blst_p2, blst_p2_affine>(points, factors, bits);
 }
 
 //! The points that objects hold, as WeightedSum() takes them
@@ -576,6 +582,121 @@ bool CBLSSignature::VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<u
     }
     return check.Verify();
 }
+
+#ifndef BUILD_BITCOIN_INTERNAL
+bool CBLSSignature::VerifyInsecureBatch(Span<const CBLSSignature* const> sigs,
+                                        Span<const CBLSPublicKey* const> pubKeys,
+                                        Span<const uint256* const> hashes,
+                                        FastRandomContext& rng)
+{
+    const size_t n{sigs.size()};
+    assert(pubKeys.size() == n && hashes.size() == n);
+    if (n == 0) {
+        return true;
+    }
+    if (n == 1) {
+        return sigs[0]->VerifyInsecure(*pubKeys[0], *hashes[0]);
+    }
+
+    static constexpr size_t WEIGHT_BITS{BLS_BATCH_WEIGHT_BYTES * 8};
+
+    std::vector<const blst_p2*> sig_pts;
+    std::vector<blst_scalar> factors;
+    sig_pts.reserve(n);
+    factors.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+        if (!sigs[i]->IsValid() || !IsKeyOrSignature(sigs[i]->impl) || !pubKeys[i]->IsValid()) {
+            return false;
+        }
+        sig_pts.push_back(&sigs[i]->impl);
+        const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
+        factors.push_back(Scalar(weight.impl));
+    }
+
+    // Count distinct hashes first (cheap uint256 sort) and distinct public keys
+    // (checking subgroup membership once per distinct key).
+    std::vector<size_t> by_hash(n);
+    std::iota(by_hash.begin(), by_hash.end(), 0);
+    std::sort(by_hash.begin(), by_hash.end(), [&](size_t a, size_t b) {
+        return *hashes[a] < *hashes[b];
+    });
+    size_t unique_hashes{1};
+    for (size_t i = 1; i < n; ++i) {
+        if (*hashes[by_hash[i]] != *hashes[by_hash[i - 1]]) ++unique_hashes;
+    }
+
+    std::vector<size_t> by_pk(n);
+    std::iota(by_pk.begin(), by_pk.end(), 0);
+    std::sort(by_pk.begin(), by_pk.end(), [&](size_t a, size_t b) {
+        return pubKeys[a]->GetHash() < pubKeys[b]->GetHash();
+    });
+    size_t unique_pks{0};
+    for (size_t i = 0; i < n; ++i) {
+        if (i == 0 || *pubKeys[by_pk[i]] != *pubKeys[by_pk[i - 1]]) {
+            if (!IsKeyOrSignature(pubKeys[by_pk[i]]->impl)) {
+                return false;
+            }
+            ++unique_pks;
+        }
+    }
+
+    const blst_p2 agg_sig{WeightedSum(sig_pts, factors, WEIGHT_BITS)};
+    if (blst_p2_is_inf(&agg_sig)) {
+        return false;
+    }
+
+    // Group pairings by whichever of pubKey or hash has fewer distinct entries to
+    // minimize the number of pairing terms:
+    //   - Same pubKey (e.g. InstantSend locks / recsigs): e(pk, sum(w_i * H(m_i)))
+    //   - Same hash   (e.g. LLMQ sig shares):             e(sum(w_i * pk_i), H(m))
+    PairingProduct product;
+    product.Add(BLS12_381_NEG_G1, agg_sig);
+
+    if (unique_pks < unique_hashes) {
+        std::vector<blst_p2> hash_pts;
+        std::vector<const blst_p2*> group_pts;
+        std::vector<blst_scalar> group_factors;
+        for (size_t i = 0; i < n;) {
+            size_t j{i + 1};
+            while (j < n && *pubKeys[by_pk[j]] == *pubKeys[by_pk[i]]) ++j;
+            hash_pts.clear();
+            hash_pts.reserve(j - i);
+            group_pts.clear();
+            group_pts.reserve(j - i);
+            group_factors.clear();
+            group_factors.reserve(j - i);
+            for (size_t k = i; k < j; ++k) {
+                const size_t idx{by_pk[k]};
+                hash_pts.push_back(HashToG2(*hashes[idx], BLSScheme::Basic));
+                group_pts.push_back(&hash_pts.back());
+                group_factors.push_back(factors[idx]);
+            }
+            product.Add(pubKeys[by_pk[i]]->impl, WeightedSum(group_pts, group_factors, WEIGHT_BITS));
+            i = j;
+        }
+    } else {
+        std::vector<const blst_p1*> group_pts;
+        std::vector<blst_scalar> group_factors;
+        for (size_t i = 0; i < n;) {
+            size_t j{i + 1};
+            while (j < n && *hashes[by_hash[j]] == *hashes[by_hash[i]]) ++j;
+            group_pts.clear();
+            group_pts.reserve(j - i);
+            group_factors.clear();
+            group_factors.reserve(j - i);
+            for (size_t k = i; k < j; ++k) {
+                const size_t idx{by_hash[k]};
+                group_pts.push_back(&pubKeys[idx]->impl);
+                group_factors.push_back(factors[idx]);
+            }
+            product.Add(WeightedSum(group_pts, group_factors, WEIGHT_BITS), HashToG2(*hashes[by_hash[i]], BLSScheme::Basic));
+            i = j;
+        }
+    }
+
+    return product.IsOne();
+}
+#endif
 
 bool CBLSSignature::VerifySecureAggregated(Span<CBLSPublicKey> pks, const uint256& hash, const BLSScheme scheme) const
 {

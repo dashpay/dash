@@ -7,6 +7,7 @@
 
 #include <bls/scheme.h>
 #include <hash.h>
+#include <random.h>
 #include <serialize.h>
 #include <span.h>
 #include <support/allocators/secure.h>
@@ -15,6 +16,7 @@
 
 #include <blst.h>
 
+#include <algorithm>
 #include <array>
 #include <mutex>
 #include <ranges>
@@ -339,6 +341,22 @@ struct BLSEncoded {
     [[nodiscard]] std::string ToString() const { return obj.ToString(scheme); }
 };
 
+//! The size of the weights of a batch of signatures
+constexpr size_t BLS_BATCH_WEIGHT_BYTES{16};
+
+//! A secret random nonzero scalar of numBytes bytes (at most 16, so well below the group order). Weighting each
+//! signature and its public key by one makes errors in several signatures unable to cancel out in an aggregate.
+inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng, size_t numBytes = BLS_BATCH_WEIGHT_BYTES)
+{
+    assert(numBytes > 0 && numBytes <= 16);
+    std::array<uint8_t, BLS_CURVE_SECKEY_SIZE> bytes{};
+    do {
+        const uint256 rand{rng.rand256()};
+        std::copy(rand.begin(), rand.begin() + numBytes, bytes.end() - numBytes);
+    } while (std::all_of(bytes.begin(), bytes.end(), [](uint8_t b) { return b == 0; }));
+    return CBLSSecretKey{bytes};
+}
+
 class CBLSSignature : public CBLSWrapper<blst_p2, BLS_CURVE_SIG_SIZE, CBLSSignature>
 {
     friend class CBLSSecretKey;
@@ -366,6 +384,20 @@ public:
     [[nodiscard]] bool VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash,
                                       const BLSScheme scheme = BLSScheme::Basic) const;
     [[nodiscard]] bool VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes) const;
+#ifndef BUILD_BITCOIN_INTERNAL
+    /**
+     * Batch-verify (sig_i, pubKey_i, hash_i) triples using fresh 128-bit random nonzero weights
+     * sampled from rng. Groups pairings by whichever of pubKey or hash has fewer distinct entries
+     * and uses Pippenger multi-scalar multiplication so same-quorum batches (e.g. InstantSend
+     * locks and recovered signatures) need only one pairing term per distinct quorum public key.
+     * Insecure against rogue public keys; callers must only pass trusted/quorum keys (or distinct
+     * message hashes).
+     */
+    [[nodiscard]] static bool VerifyInsecureBatch(Span<const CBLSSignature* const> sigs,
+                                                  Span<const CBLSPublicKey* const> pubKeys,
+                                                  Span<const uint256* const> hashes,
+                                                  FastRandomContext& rng);
+#endif
 
     [[nodiscard]] bool VerifySecureAggregated(Span<CBLSPublicKey> pks, const uint256& hash,
                                               BLSScheme scheme = BLSScheme::Basic) const;
