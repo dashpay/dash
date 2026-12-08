@@ -37,6 +37,7 @@
 #include <QDebug>
 #include <QObject>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <functional>
@@ -104,6 +105,11 @@ int main(int argc, char* argv[])
     setenv("QT_STYLE_OVERRIDE", "fusion", 0 /* overwrite */);
 #endif
 
+
+    // Keep the GUI settings out of the user's config, where concurrent test runs would overwrite each other's.
+    QTemporaryDir settings_dir;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_dir.path());
 
     QCoreApplication::setOrganizationName(QAPP_ORG_NAME);
     QCoreApplication::setApplicationName(QAPP_APP_NAME_DEFAULT "-test");
