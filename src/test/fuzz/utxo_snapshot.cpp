@@ -23,6 +23,8 @@ const std::vector<std::shared_ptr<CBlock>>* g_chain;
 
 void initialize_chain()
 {
+    // GetBlockSubsidyInner() reads the global chain params.
+    SelectParams(ChainType::REGTEST);
     const auto params{CreateChainParams(ArgsManager{}, ChainType::REGTEST)};
     static const auto chain{CreateBlockChain(2 * COINBASE_MATURITY, *params)};
     g_chain = &chain;
