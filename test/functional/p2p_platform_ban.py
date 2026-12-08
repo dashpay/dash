@@ -9,7 +9,10 @@ from test_framework.p2p import (
     P2PInterface,
 )
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import wait_until_helper_internal
+from test_framework.util import (
+    assert_equal,
+    wait_until_helper_internal,
+)
 
 
 class PlatformBanMessagesTest(DashTestFramework):
@@ -44,21 +47,11 @@ class PlatformBanMessagesTest(DashTestFramework):
 
         self.mine_quorum(llmq_type_name='llmq_test_platform', llmq_type=106)
 
-        self.log.info("Create and sign platform-ban message for mn-0")
-        msg = msg_platformban()
-        msg.protx_hash = int(self.mninfo[0].proTxHash, 16)
-        msg.requested_height = node.getblockcount()
-
-        request_id_buf = ser_string(b"PlatformPoSeBan") + ser_uint256(msg.protx_hash) + msg.requested_height.to_bytes(4, "little")
-        request_id = hash256(request_id_buf)[::-1].hex()
-
-        quorum_hash = self.mninfo[1].get_node(self).quorum("selectquorum", 106, request_id)["quorumHash"]
-        msg.quorum_hash = int(quorum_hash, 16)
-
-        msg_hash = format(msg.calc_sha256(), '064x')
-
-        recsig = self.get_recovered_sig(request_id, msg_hash, llmq_type=106, use_platformsign=True)
-        msg.sig = bytearray.fromhex(recsig["sig"])
+        self.log.info("Create and sign platform-ban messages")
+        msg = self.create_ban(self.mninfo[0], node.getblockcount())
+        # Signed by the same quorum: four newer quorums are mined below the later height
+        late = self.create_ban(self.mninfo[1], msg.requested_height)
+        stale = self.create_ban(self.mninfo[2], msg.requested_height + 110)
 
         self.log.info("Platform ban message is created and signed")
         p2p_node2 = self.mninfo[2].get_node(self).add_p2p_connection(P2PInterface())
@@ -81,8 +74,51 @@ class PlatformBanMessagesTest(DashTestFramework):
         self.mine_quorum(llmq_type_name='llmq_test_platform', expected_members=2, expected_connections=1, expected_contributions=2, expected_commitments=2, llmq_type=106, mninfos_valid=mninfos_valid)
         assert self.check_banned(self.mninfo[0])
 
+        for _ in range(2):
+            self.mine_quorum(llmq_type_name='llmq_test_platform', expected_members=2, expected_connections=1, expected_contributions=2, expected_commitments=2, llmq_type=106, mninfos_valid=mninfos_valid)
+        self.generate(node, stale.requested_height - node.getblockcount(), sync_fun=self.no_op)
+        newest_quorums = node.quorum("list", 4)["llmq_test_platform"]
+        assert f"{stale.quorum_hash:064x}" not in newest_quorums
+
+        self.log.info("A ban signed by a quorum that had retired by the signed height is not taken")
+        with node.assert_debug_log([], unexpected_msgs=["Misbehaving"]):
+            p2p_node.send_and_ping(stale)
+        assert not self.is_platform_banned(self.mninfo[2])
+
+        self.log.info("A ban signed by a quorum that has retired since the signed height is still taken")
+        assert_equal(late.quorum_hash, stale.quorum_hash)
+        p2p_node.send_and_ping(late)
+        assert self.is_platform_banned(self.mninfo[1])
+
+        self.log.info("A ban signed by a current quorum for a height before that quorum was mined is not taken")
+        early = self.create_ban(self.mninfo[2], late.requested_height)
+        assert f"{early.quorum_hash:064x}" in newest_quorums
+        with node.assert_debug_log([], unexpected_msgs=["Misbehaving"]):
+            p2p_node.send_and_ping(early)
+        assert not self.is_platform_banned(self.mninfo[2])
+
         self.dynamically_evo_update_service(evo_info_0)
         assert not self.check_banned(self.mninfo[0])
+
+    def is_platform_banned(self, mn):
+        return self.nodes[0].protx('info', mn.proTxHash)['metaInfo']['is_platform_banned']
+
+    def create_ban(self, mn, requested_height):
+        msg = msg_platformban()
+        msg.protx_hash = int(mn.proTxHash, 16)
+        msg.requested_height = requested_height
+
+        request_id_buf = ser_string(b"PlatformPoSeBan") + ser_uint256(msg.protx_hash) + msg.requested_height.to_bytes(4, "little")
+        request_id = hash256(request_id_buf)[::-1].hex()
+
+        quorum_hash = self.mninfo[1].get_node(self).quorum("selectquorum", 106, request_id)["quorumHash"]
+        msg.quorum_hash = int(quorum_hash, 16)
+
+        msg_hash = format(msg.calc_sha256(), '064x')
+
+        recsig = self.get_recovered_sig(request_id, msg_hash, llmq_type=106, use_platformsign=True)
+        msg.sig = bytearray.fromhex(recsig["sig"])
+        return msg
 
 
 if __name__ == '__main__':
