@@ -21,7 +21,6 @@
 #include <dbwrapper.h>
 #include <logging.h>
 #include <util/thread.h>
-#include <util/time.h>
 #include <validation.h>
 
 #include <bls/bls_worker.h>
@@ -41,7 +40,6 @@
 #include <uint256.h>
 #include <unordered_lru_cache.h>
 #include <util/fs.h>
-#include <util/threadinterrupt.h>
 
 #include <algorithm>
 #include <cmath>
@@ -69,14 +67,14 @@ CQuorumManager::CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& 
     AssertLockHeld(::cs_main);
     mapQuorumsCache.Init(m_chainman.GetConsensus(), /*limit_by_connections=*/false);
     MigrateOldQuorumDB(_evoDb);
-    m_cache_interrupt.reset();
     m_cache_thread = std::thread(&util::TraceThread, "q-cache", [this] { CacheWarmingThreadMain(); });
 }
 
 CQuorumManager::~CQuorumManager()
 {
     if (m_cache_thread.joinable()) {
-        m_cache_interrupt();
+        WITH_LOCK(m_cache_cs, m_cache_stop = true);
+        m_cache_cv.notify_all();
         m_cache_thread.join();
     }
 }
@@ -735,19 +733,16 @@ void CQuorumManager::WriteContributions(const CQuorumPtr& quorum) const
 
 void CQuorumManager::CacheWarmingThreadMain() const
 {
-    while (!m_cache_interrupt) {
+    while (!m_cache_stop) {
         CQuorumCPtr pQuorum;
         {
-            LOCK(m_cache_cs);
-            if (!m_cache_queue.empty()) {
-                pQuorum = std::move(m_cache_queue.front());
-                m_cache_queue.pop_front();
-            };
-        }
-
-        if (!pQuorum) {
-            m_cache_interrupt.sleep_for(std::chrono::milliseconds(100));
-            continue;
+            WAIT_LOCK(m_cache_cs, lock);
+            while (!m_cache_stop && m_cache_queue.empty()) {
+                m_cache_cv.wait(lock);
+            }
+            if (m_cache_stop) break;
+            pQuorum = std::move(m_cache_queue.front());
+            m_cache_queue.pop_front();
         }
 
         cxxtimer::Timer t(true);
@@ -757,7 +752,7 @@ void CQuorumManager::CacheWarmingThreadMain() const
 
         // when then later some other thread tries to get keys, it will be much faster
         for (const auto i : util::irange(pQuorum->members.size())) {
-            if (m_cache_interrupt) {
+            if (m_cache_stop) {
                 break;
             }
             if (pQuorum->qc->validMembers[i]) {
@@ -774,8 +769,8 @@ void CQuorumManager::CacheWarmingThreadMain() const
 void CQuorumManager::QueueQuorumForWarming(CQuorumCPtr pQuorum) const
 {
     if (pQuorum->HasVerificationVector()) {
-        LOCK(m_cache_cs);
-        m_cache_queue.push_back(std::move(pQuorum));
+        WITH_LOCK(m_cache_cs, m_cache_queue.push_back(std::move(pQuorum)));
+        m_cache_cv.notify_one();
     }
 }
 
