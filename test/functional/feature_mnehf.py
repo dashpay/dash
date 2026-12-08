@@ -15,6 +15,7 @@ from test_framework.test_framework import (
 )
 from test_framework.util import (
     assert_equal,
+    assert_raises_rpc_error,
     get_bip9_details,
 )
 
@@ -186,10 +187,9 @@ class MnehfTest(DashTestFramework):
         self.log.info("Testing duplicate EHF signal with same bit")
         # Same quorum as the original signal: a quorum member never signs the same request id twice,
         # so only an identical payload gets its (already existing) recovered signature
-        ehf_tx_duplicate = self.send_tx(self.create_mnehf(28, quorumHash=format(mnehf_payload.quorumHash, '064x')))
-        tip_blockhash = self.generate(node, 1, sync_fun=lambda: self.sync_blocks())[0]
-        block = node.getblock(tip_blockhash)
-        assert ehf_tx_duplicate in node.getrawmempool() and ehf_tx_duplicate not in block['tx']
+        ehf_tx_duplicate = self.create_mnehf(28, quorumHash=format(mnehf_payload.quorumHash, '064x'))
+        assert_raises_rpc_error(-26, "bad-mnhf-duplicate", self.send_tx, ehf_tx_duplicate)
+        assert_equal(node.getrawmempool(), [])
 
         self.log.info("Testing EHF signal with same bit but with newer start time")
         self.bump_mocktime(int(60 * 60 * 24 * 14), update_schedulers=False)
