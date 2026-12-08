@@ -21,7 +21,6 @@
 #include <serialize.h>
 #include <uint256.h>
 
-#include <univalue.h>
 
 #include <array>
 #include <ios>
@@ -34,6 +33,7 @@
 #include <vector>
 
 class SigHashWriter;
+class UniValue;
 
 struct RPCResult;
 

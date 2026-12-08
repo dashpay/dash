@@ -12,8 +12,6 @@
 #include <serialize.h>
 #include <uint256.h>
 
-#include <univalue.h>
-
 #include <optional>
 #include <stdint.h>
 #include <string>
@@ -24,6 +22,7 @@ class BlockValidationState;
 class CBlock;
 class CBlockIndex;
 class TxValidationState;
+class UniValue;
 struct RPCResult;
 
 namespace Consensus {
