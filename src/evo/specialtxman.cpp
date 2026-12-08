@@ -48,7 +48,6 @@ CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager&
     m_chainman(chainman),
     m_blockman{blockman},
     m_consensus_params{consensus_params},
-    m_notifications{notifications},
     m_chainlocks{chainlocks},
     m_qman{qman}
 {
@@ -944,6 +943,11 @@ void CSpecialTxProcessor::ResetPlatformBans(const CBlock& block, const CBlockInd
 
 void CSpecialTxProcessor::DiscardDeterministicMNBlock(const uint256& block_hash) { m_dmnman.DiscardBlock(block_hash); }
 
+void CSpecialTxProcessor::DiscardDeterministicMNBlocks(const CBlockIndex* pindex, const CBlockIndex* pindex_below)
+{
+    m_dmnman.DiscardBlocks(pindex, pindex_below);
+}
+
 bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const CChain& chain, const CBlock& block,
                                                    const CBlockIndex* pindex, SpecialTxRules rules,
                                                    const CCoinsViewCache& view, CAmount blockSubsidy, bool fJustCheck,
@@ -1069,7 +1073,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
             }
             mn_list.SetBlockHash(pindex->GetBlockHash());
 
-            if (!fJustCheck && !m_dmnman.ProcessBlock(pindex, state, updatesRet.old_list, mn_list, updatesRet, m_notifications)) {
+            if (!fJustCheck && !m_dmnman.ProcessBlock(pindex, state, updatesRet.old_list, mn_list, updatesRet)) {
                 // pass the state returned by the function above
                 return false;
             }

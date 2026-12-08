@@ -37,9 +37,6 @@ class CBlock;
 class CBlockIndex;
 class CCoinsViewCache;
 class ChainstateManager;
-namespace kernel {
-class Notifications;
-} // namespace kernel
 namespace node {
 class BlockManager;
 } // namespace node
@@ -889,8 +886,7 @@ public:
     ~CDeterministicMNManager();
 
     bool ProcessBlock(gsl::not_null<const CBlockIndex*> pindex, BlockValidationState& state,
-                      const CDeterministicMNList& oldList, const CDeterministicMNList& newList, MNListUpdates& updatesRet,
-                      kernel::Notifications& notifications)
+                      const CDeterministicMNList& oldList, const CDeterministicMNList& newList, MNListUpdates& updatesRet)
         EXCLUSIVE_LOCKS_REQUIRED(!cs, ::cs_main);
     bool UndoBlock(gsl::not_null<const CBlockIndex*> pindex, MNListUpdates& updatesRet) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
@@ -898,6 +894,9 @@ public:
     void ResetPlatformBans(const CBlock& block, const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     /** Drop candidate state whose EvoDB transaction was rolled back. */
     void DiscardBlock(const uint256& block_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    /** DiscardBlock() for a block and its ancestors above pindex_below, in one step so that no
+     *  lookup in between combines a discarded block's stored records with one still cached. */
+    void DiscardBlocks(const CBlockIndex* pindex, const CBlockIndex* pindex_below) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     void UpdatedBlockTip(gsl::not_null<const CBlockIndex*> pindex) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
