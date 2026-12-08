@@ -13,9 +13,12 @@
 #include <map>
 #include <vector>
 
+//! The size of the weights of a batch of signatures
+constexpr size_t BLS_BATCH_WEIGHT_BYTES{16};
+
 //! A secret random nonzero scalar of numBytes bytes (at most 16, so well below the group order). Weighting each
 //! signature and its public key by one makes errors in several signatures unable to cancel out in an aggregate.
-inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng, size_t numBytes = 16)
+inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng, size_t numBytes = BLS_BATCH_WEIGHT_BYTES)
 {
     assert(numBytes > 0 && numBytes <= 16);
     std::array<uint8_t, BLS_CURVE_SECKEY_SIZE> bytes{};
@@ -26,12 +29,36 @@ inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng, size_t 
     return CBLSSecretKey{bytes};
 }
 
+//! Whether every signature is the one of its public key for its message hash, checked as a single aggregate in
+//! which each signature and its key are weighted by MakeBatchVerificationWeight(). The signatures and the keys
+//! must be valid and the message hashes distinct. Only for keys known to be owned: a rogue key is not detected.
+inline bool VerifyWeightedBatchInsecure(Span<const CBLSSignature> sigs, Span<const CBLSPublicKey> pubKeys,
+                                        Span<uint256> msgHashes, FastRandomContext& rng)
+{
+    assert(!sigs.empty() && sigs.size() == pubKeys.size() && sigs.size() == msgHashes.size());
+    CBLSSignature aggSig;
+    std::vector<CBLSPublicKey> weightedPubKeys;
+    weightedPubKeys.reserve(sigs.size());
+    for (size_t i = 0; i < sigs.size(); i++) {
+        const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
+        CBLSSignature weightedSig{sigs[i]};
+        weightedSig.MulInsecure(weight, BLS_BATCH_WEIGHT_BYTES * 8);
+        weightedPubKeys.emplace_back(pubKeys[i]).MulInsecure(weight, BLS_BATCH_WEIGHT_BYTES * 8);
+        if (i == 0) {
+            aggSig = weightedSig;
+        } else {
+            aggSig.AggregateInsecure(weightedSig);
+        }
+    }
+    return aggSig.VerifyInsecureAggregated(weightedPubKeys, msgHashes);
+}
+
 template<typename SourceId, typename MessageId>
 class CBLSBatchVerifier
 {
 private:
     struct Message {
-        MessageId msgId;
+        MessageId msgId{};
         uint256 msgHash;
         CBLSSignature sig;
         CBLSPublicKey pubKey;
@@ -72,8 +99,8 @@ public:
         auto [it, inserted] = messages.emplace(msgId, Message{msgId, msgHash, sig, pubKey, sig, pubKey});
         if (inserted) {
             const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
-            it->second.weightedSig.MulInsecure(weight);
-            it->second.weightedPubKey.MulInsecure(weight);
+            it->second.weightedSig.MulInsecure(weight, BLS_BATCH_WEIGHT_BYTES * 8);
+            it->second.weightedPubKey.MulInsecure(weight, BLS_BATCH_WEIGHT_BYTES * 8);
         }
         messagesBySource[sourceId].emplace_back(it);
 

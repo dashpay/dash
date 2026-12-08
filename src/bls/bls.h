@@ -303,7 +303,9 @@ public:
     void AggregateInsecure(const CBLSPublicKey& o);
     static CBLSPublicKey AggregateInsecure(Span<CBLSPublicKey> pks);
 
-    void MulInsecure(const CBLSSecretKey& factor);
+    //! A factor known to be below 2^factor_bits is multiplied by in less time. The bits above are not read.
+    //! factor_bits is a multiple of 8.
+    void MulInsecure(const CBLSSecretKey& factor, size_t factor_bits = 256);
 
     bool PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& id);
     bool DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk);
@@ -359,7 +361,8 @@ public:
     static CBLSSignature AggregateSecure(Span<CBLSSignature> sigs, Span<CBLSPublicKey> pks, const uint256& hash);
 
     void SubInsecure(const CBLSSignature& o);
-    void MulInsecure(const CBLSSecretKey& factor);
+    //! As CBLSPublicKey::MulInsecure()
+    void MulInsecure(const CBLSSecretKey& factor, size_t factor_bits = 256);
     [[nodiscard]] bool VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash,
                                       const BLSScheme scheme = BLSScheme::Basic) const;
     [[nodiscard]] bool VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes) const;

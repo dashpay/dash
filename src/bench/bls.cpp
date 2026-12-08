@@ -4,6 +4,7 @@
 
 #include <bench/bench.h>
 
+#include <bls/bls_batchverifier.h>
 #include <bls/bls_worker.h>
 #include <llmq/options_args.h>
 
@@ -403,6 +404,48 @@ static void BLS_SignatureAggregate_1000(benchmark::Bench& bench)
     bench.run([&] { ankerl::nanobench::doNotOptimizeAway(CBLSSignature::AggregateInsecure(sigs)); });
 }
 
+//! A batch of signatures as CSigSharesManager verifies them: the shares of many members for a few messages
+static void BLS_BatchVerifier_100(benchmark::Bench& bench)
+{
+    const size_t count{bench.output() ? size_t{100} : size_t{2}};
+    const std::array<uint256, 4> messages{GetRandHash(), GetRandHash(), GetRandHash(), GetRandHash()};
+    std::vector<CBLSPublicKey> pubKeys;
+    std::vector<CBLSSignature> sigs;
+    std::vector<uint256> msgHashes;
+    for (size_t i = 0; i < count; i++) {
+        const CBLSSecretKey sk{NewSecretKey()};
+        pubKeys.push_back(sk.GetPublicKey());
+        msgHashes.push_back(messages[i % messages.size()]);
+        sigs.push_back(sk.Sign(msgHashes.back()));
+    }
+
+    bench.run([&] {
+        CBLSBatchVerifier<int, size_t> verifier{/*_secureVerification=*/false, /*_perMessageFallback=*/true};
+        for (size_t i = 0; i < sigs.size(); i++) {
+            verifier.PushMessage(/*sourceId=*/i % 8, /*msgId=*/i, msgHashes[i], sigs[i], pubKeys[i]);
+        }
+        verifier.Verify();
+        assert(verifier.badSources.empty());
+    });
+}
+
+//! A batch of signatures as the DKG verifies the messages of a phase: one message of each of many members
+static void BLS_VerifyWeightedBatchInsecure_100(benchmark::Bench& bench)
+{
+    std::vector<CBLSPublicKey> pubKeys;
+    std::vector<CBLSSecretKey> secKeys;
+    std::vector<CBLSSignature> sigs;
+    std::vector<uint256> msgHashes;
+    std::vector<bool> invalid;
+    BuildTestVectors(bench.output() ? 100 : 2, 0, pubKeys, secKeys, sigs, msgHashes, invalid);
+
+    FastRandomContext rng;
+    bench.run([&] {
+        const bool valid{VerifyWeightedBatchInsecure(sigs, pubKeys, msgHashes, rng)};
+        assert(valid);
+    });
+}
+
 //! The recovery of a threshold signature from the shares of as many members as it takes
 static void BLS_Recover(benchmark::Bench& bench, size_t threshold)
 {
@@ -487,6 +530,8 @@ BENCHMARK(BLS_Signature_ToBytes, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_PubKey_SetBytes, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Signature_SetBytes, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_SignatureAggregate_1000, benchmark::PriorityLevel::HIGH)
+BENCHMARK(BLS_BatchVerifier_100, benchmark::PriorityLevel::HIGH)
+BENCHMARK(BLS_VerifyWeightedBatchInsecure_100, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Recover_45, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Recover_240, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_AggregateSecure_400, benchmark::PriorityLevel::HIGH)
