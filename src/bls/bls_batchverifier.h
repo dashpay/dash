@@ -50,7 +50,6 @@ private:
 
     bool secureVerification;
     bool perMessageFallback;
-    size_t subBatchSize;
 
     MessageMap messages;
     MessagesBySourceMap messagesBySource;
@@ -62,10 +61,9 @@ public:
     std::set<MessageId> badMessages;
 
 public:
-    CBLSBatchVerifier(bool _secureVerification, bool _perMessageFallback, size_t _subBatchSize = 0) :
+    CBLSBatchVerifier(bool _secureVerification, bool _perMessageFallback) :
             secureVerification(_secureVerification),
-            perMessageFallback(_perMessageFallback),
-            subBatchSize(_subBatchSize)
+            perMessageFallback(_perMessageFallback)
     {
     }
 
@@ -75,11 +73,6 @@ public:
 
         auto [it, inserted] = messages.emplace(msgId, Message{msgId, msgHash, sig, pubKey});
         messagesBySource[sourceId].emplace_back(it);
-
-        if (subBatchSize != 0 && messages.size() >= subBatchSize) {
-            Verify();
-            ClearMessages();
-        }
     }
 
     void ClearMessages()

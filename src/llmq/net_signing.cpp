@@ -229,8 +229,8 @@ bool NetSigning::ProcessPendingRecoveredSigs()
     std::unordered_map<NodeId, std::list<std::shared_ptr<const CRecoveredSig>>> recSigsByNode;
     std::unordered_map<std::pair<Consensus::LLMQType, uint256>, CBLSPublicKey, StaticSaltedHasher> pubkeys;
 
-    const size_t nMaxBatchSize{32};
-    bool more_work = m_sig_manager.CollectPendingRecoveredSigsToVerify(nMaxBatchSize, recSigsByNode, pubkeys);
+    constexpr size_t MAX_UNIQUE_SESSIONS{64};
+    bool more_work = m_sig_manager.CollectPendingRecoveredSigsToVerify(MAX_UNIQUE_SESSIONS, recSigsByNode, pubkeys);
     if (recSigsByNode.empty()) {
         return false;
     }
