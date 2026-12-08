@@ -123,9 +123,10 @@ public:
     /**
      * Write immutable block-derived data, accepting an identical existing value.
      * V must have canonical serialization: its bytes must be a pure function of
-     * its logical content. Audited call-site types are CDeterministicMNListDiff,
-     * CDeterministicMNList, AbstractEHFManager::Signals, the mined-commitment
-     * pair, and CCreditPool.
+     * its logical content. Audited call-site types are
+     * AbstractEHFManager::Signals, the mined-commitment pair, and CCreditPool.
+     * Masternode lists and their diffs are not: they carry ids that depend on
+     * how the node derived the parent list.
      */
     template <typename K, typename V>
     bool WriteDerived(const K& key, const V& value) EXCLUSIVE_LOCKS_REQUIRED(!cs)

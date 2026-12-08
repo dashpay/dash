@@ -109,7 +109,6 @@ private:
     const ChainstateManager& m_chainman;
     const node::BlockManager& m_blockman;
     const Consensus::Params& m_consensus_params;
-    kernel::Notifications& m_notifications;
     const chainlock::Chainlocks& m_chainlocks;
     const llmq::CQuorumManager& m_qman;
 
@@ -172,6 +171,7 @@ public:
 
     void ResetPlatformBans(const CBlock& block, const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     void DiscardDeterministicMNBlock(const uint256& block_hash);
+    void DiscardDeterministicMNBlocks(const CBlockIndex* pindex, const CBlockIndex* pindex_below);
 
 private:
     friend class CMNListBuilder;
