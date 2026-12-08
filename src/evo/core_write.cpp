@@ -12,6 +12,7 @@
 #include <evo/simplifiedmns.h>
 #include <evo/smldiff.h>
 #include <llmq/commitment.h>
+#include <masternode/meta.h>
 #include <util/std23.h>
 
 #include <addresstype.h>
@@ -32,6 +33,7 @@
 #include <uint256.h>
 #include <util/check.h>
 #include <util/strencodings.h>
+#include <util/time.h>
 
 #include <univalue.h>
 
@@ -60,6 +62,63 @@ std::string GetDeprecatedServiceField(const Obj& obj)
     return CHECK_NONFATAL(obj.netInfo)->GetPrimary().ToStringAddrPort();
 }
 } // anonymous namespace
+
+UniValue PayoutListToJson(const MasternodePayoutShares& payouts)
+{
+    UniValue ret(UniValue::VARR);
+    for (const auto& payout : payouts) {
+        UniValue obj(UniValue::VOBJ);
+        // Payout scripts are required to be P2PKH or P2SH (see IsPayoutListTriviallyValid), so a
+        // destination can always be extracted and the address is always present.
+        CTxDestination dest;
+        ExtractDestination(payout.scriptPayout, dest);
+        obj.pushKV("address", EncodeDestination(dest));
+        obj.pushKV("script", HexStr(payout.scriptPayout));
+        obj.pushKV("reward", payout.reward);
+        ret.push_back(obj);
+    }
+    return ret;
+}
+
+UniValue ShareListToJson(const CollateralShares& shares)
+{
+    UniValue ret(UniValue::VARR);
+    for (const auto& share : shares) {
+        UniValue obj(UniValue::VOBJ);
+        obj.pushKV("amount", share.amount);
+        // Refund and reward scripts are required to be P2PKH or P2SH (see IsShareListTriviallyValid),
+        // so a destination can always be extracted and the addresses are always present.
+        CTxDestination refund_dest;
+        ExtractDestination(share.scriptRefund, refund_dest);
+        obj.pushKV("refundAddress", EncodeDestination(refund_dest));
+        obj.pushKV("refundScript", HexStr(share.scriptRefund));
+        CTxDestination reward_dest;
+        ExtractDestination(share.RewardScript(), reward_dest);
+        obj.pushKV("rewardAddress", EncodeDestination(reward_dest));
+        obj.pushKV("rewardScript", HexStr(share.RewardScript()));
+        obj.pushKV("ownerAddress", EncodeDestination(PKHash(share.keyIDOwner)));
+        ret.push_back(obj);
+    }
+    return ret;
+}
+
+UniValue CMasternodeMetaInfo::ToJson() const
+{
+    int64_t now = GetTime<std::chrono::seconds>().count();
+
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("lastDSQ", m_last_dsq);
+    ret.pushKV("mixingTxCount", m_mixing_tx_count);
+    ret.pushKV("outboundAttemptCount", outboundAttemptCount);
+    ret.pushKV("lastOutboundAttempt", lastOutboundAttempt);
+    ret.pushKV("lastOutboundAttemptElapsed", now - lastOutboundAttempt);
+    ret.pushKV("lastOutboundSuccess", lastOutboundSuccess);
+    ret.pushKV("lastOutboundSuccessElapsed", now - lastOutboundSuccess);
+    ret.pushKV("is_platform_banned", m_platform_ban);
+    ret.pushKV("platform_ban_height_updated", m_platform_ban_updated);
+
+    return ret;
+}
 
 template <typename Obj>
 UniValue GetNetInfoWithLegacyFields(const Obj& obj, const MnType& type)
