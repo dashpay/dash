@@ -713,7 +713,8 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
         LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: at least one conflicted TX already got a ChainLock\n",
                   __func__, islock.txid.ToString(), islockHash.ToString());
         m_is_manager.RemoveConflictingLock(islockHash, islock);
-        return true;
+        m_is_manager.RemovePendingNoTxLock(islockHash);
+        return false;
     }
 
     // A pruned node that cannot undo a block because block data it needs was
