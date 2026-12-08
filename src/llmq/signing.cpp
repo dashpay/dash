@@ -39,9 +39,12 @@ CRecoveredSigsDb::~CRecoveredSigsDb() = default;
 
 bool CRecoveredSigsDb::HasRecoveredSig(Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash) const
 {
-    if (llmqType == Params().GetConsensus().llmqTypePlatform &&
-        db->Exists(std::make_tuple(std::string("rs_m"), llmqType, id, msgHash))) {
-        return true;
+    if (llmqType == Params().GetConsensus().llmqTypePlatform) {
+        if (db->Exists(std::make_tuple(std::string("rs_m"), llmqType, id, msgHash))) {
+            return true;
+        }
+    } else if (!HasRecoveredSigForId(llmqType, id)) {
+        return false;
     }
     auto k = std::make_tuple(std::string("rs_r"), llmqType, id, msgHash);
     return db->Exists(k);
@@ -127,6 +130,9 @@ bool CRecoveredSigsDb::GetRecoveredSigByHash(const uint256& hash, CRecoveredSig&
 
 bool CRecoveredSigsDb::GetRecoveredSigById(Consensus::LLMQType llmqType, const uint256& id, CRecoveredSig& ret) const
 {
+    if (!HasRecoveredSigForId(llmqType, id)) {
+        return false;
+    }
     return ReadRecoveredSig(llmqType, id, ret);
 }
 
@@ -139,6 +145,8 @@ bool CRecoveredSigsDb::GetRecoveredSig(Consensus::LLMQType llmqType, const uint2
             return GetRecoveredSigByHash(hash, ret);
         }
         // Retain access to signatures written before Platform records were keyed by message.
+    } else if (!HasRecoveredSigForId(llmqType, id)) {
+        return false;
     }
     return ReadRecoveredSig(llmqType, id, ret) && ret.getMsgHash() == msgHash;
 }
@@ -187,14 +195,22 @@ void CRecoveredSigsDb::WriteRecoveredSig(const llmq::CRecoveredSig& recSig)
     hasSigForHashCache.insert(recSig.GetHash(), true);
 }
 
-void CRecoveredSigsDb::RemoveRecoveredSig(CDBBatch& batch, Consensus::LLMQType llmqType, const uint256& id)
+bool CRecoveredSigsDb::RemoveRecoveredSig(CDBBatch& batch, Consensus::LLMQType llmqType, const uint256& id)
 {
     AssertLockHeld(cs_cache);
+    const auto cacheKey = std::make_pair(llmqType, id);
+    if (bool has_sig{false}; hasSigForIdCache.get(cacheKey, has_sig) && !has_sig) {
+        return false;
+    }
     CRecoveredSig recSig;
-    if (!ReadRecoveredSig(llmqType, id, recSig)) return;
+    if (!ReadRecoveredSig(llmqType, id, recSig)) {
+        hasSigForIdCache.insert(cacheKey, false);
+        return false;
+    }
     batch.Erase(std::make_tuple(std::string("rs_r"), llmqType, id));
     batch.Erase(std::make_tuple(std::string("rs_r"), llmqType, id, recSig.getMsgHash()));
-    hasSigForIdCache.erase(std::make_pair(llmqType, id));
+    hasSigForIdCache.insert(cacheKey, false);
+    return true;
 }
 
 // Remove the recovered sig itself and all keys required to get from id -> recSig
@@ -203,9 +219,13 @@ void CRecoveredSigsDb::RemoveRecoveredSig(CDBBatch& batch, Consensus::LLMQType l
 void CRecoveredSigsDb::TruncateRecoveredSig(Consensus::LLMQType llmqType, const uint256& id)
 {
     LOCK(cs_cache);
+    if (bool has_sig{false}; hasSigForIdCache.get(std::make_pair(llmqType, id), has_sig) && !has_sig) {
+        return;
+    }
     CDBBatch batch(*db);
-    RemoveRecoveredSig(batch, llmqType, id);
-    db->WriteBatch(batch);
+    if (RemoveRecoveredSig(batch, llmqType, id)) {
+        db->WriteBatch(batch);
+    }
 }
 
 void CRecoveredSigsDb::CleanupOldPlatformSigs(int64_t maxAge)

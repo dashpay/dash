@@ -81,8 +81,10 @@ void CInstantSendDb::WriteNewInstantSendLock(const uint256& hash, const InstantS
 
     islockCache.insert(hash, islock);
     txidCache.insert(islock->txid, hash);
+    missingTxidCache.erase(islock->txid);
     for (const auto& in : islock->inputs) {
         outpointCache.insert(in, hash);
+        missingOutpointCache.erase(in);
     }
 }
 
@@ -325,12 +327,17 @@ uint256 CInstantSendDb::GetInstantSendLockHashByTxidInternal(const uint256& txid
 {
     AssertLockHeld(cs_db);
     uint256 islockHash;
-    if (!txidCache.get(txid, islockHash)) {
-        if (!db->Read(std::make_tuple(DB_HASH_BY_TXID, txid), islockHash)) {
-            return {};
-        }
-        txidCache.insert(txid, islockHash);
+    if (txidCache.get(txid, islockHash)) {
+        return islockHash;
     }
+    if (missingTxidCache.exists(txid)) {
+        return {};
+    }
+    if (!db->Read(std::make_tuple(DB_HASH_BY_TXID, txid), islockHash)) {
+        missingTxidCache.insert(txid, true);
+        return {};
+    }
+    txidCache.insert(txid, islockHash);
     return islockHash;
 }
 
@@ -345,7 +352,11 @@ InstantSendLockPtr CInstantSendDb::GetInstantSendLockByInput(const COutPoint& ou
     LOCK(cs_db);
     uint256 islockHash;
     if (!outpointCache.get(outpoint, islockHash)) {
+        if (missingOutpointCache.exists(outpoint)) {
+            return nullptr;
+        }
         if (!db->Read(std::make_tuple(DB_HASH_BY_OUTPOINT, outpoint), islockHash)) {
+            missingOutpointCache.insert(outpoint, true);
             return nullptr;
         }
         outpointCache.insert(outpoint, islockHash);
