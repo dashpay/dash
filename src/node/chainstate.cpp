@@ -311,6 +311,7 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
                 _("Failed to remove the snapshot chainstate directory. Remove it manually before restarting.")};
     }
 
+    // TODO: missing changes from bitcoin#29726: ChainstateManager::DeleteSnapshotChainstate() and its mempool handover
     // Load a chain created from a UTXO snapshot, if any exist.
     //
     // Upstream detects the snapshot chainstate first and then removes it with

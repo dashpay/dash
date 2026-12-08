@@ -4287,6 +4287,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
     CBlockIndex* to_mark_failed = pindex;
     bool pindex_was_in_chain = false;
     bool stalled{false};
+    // TODO: missing changes from bitcoin#30666: upstream needs no flag, InvalidChainFound() recalculates the best header
     bool displaced_best_header{false};
     int disconnected = 0;
 
@@ -4685,6 +4686,7 @@ void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlo
         }
     }
 
+    // TODO: missing changes from bitcoin#30666: upstream calls RecalculateBestHeader() in the reconsiderblock RPC
     // Dash: here and not in the reconsiderblock RPC, as InstantSend and
     // ChainLock enforcement clear failure flags through this function too.
     m_chainman.RecalculateBestHeader();
@@ -6694,7 +6696,6 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
     uint256 base_blockhash = metadata.m_base_blockhash;
 
     if (this->SnapshotBlockhash()) {
-        LogPrintf("[snapshot] can't activate a snapshot-based chainstate more than once\n");
         return util::Error{Untranslated("Can't activate a snapshot-based chainstate more than once")};
     }
 
@@ -6719,9 +6720,9 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
 
         auto mempool{m_active_chainstate->GetMempool()};
         if (mempool && mempool->size() > 0) {
-            LogPrintf("[snapshot] can't activate a snapshot when mempool not empty\n");
             return util::Error{Untranslated("Can't activate a snapshot when mempool not empty")};
         }
+        // TODO: missing changes from bitcoin#30267: the start_block_invalid check and its "is part of an invalid chain" error
         if (const auto refusal{SnapshotActivationRefusal(snapshot_start_block)}) {
             LogPrintf("[snapshot] refusing to activate snapshot %s: %s\n", base_blockhash.ToString(), *refusal);
             return util::Error{Untranslated(*refusal)};
@@ -6797,7 +6798,6 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
 
     std::exception_ptr load_exception;
     auto cleanup_bad_snapshot = [&](bilingual_str reason) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-        LogPrintf("[snapshot] activation failed - %s\n", reason.original);
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
         // Deployment states may have been derived from the rejected section.
         m_versionbitscache.Clear();
@@ -6832,6 +6832,7 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
         return util::Error{std::move(reason)};
     };
 
+    // TODO: missing changes from bitcoin#30497: upstream calls PopulateAndValidateSnapshot() with no try block around it
     bilingual_str population_failure;
     bool populated{false};
     try {
@@ -7128,6 +7129,7 @@ util::Result<void> ChainstateManager::PopulateAndValidateSnapshot(
 
     // The coins are followed by nothing (a UTXO-only file) or by the evo
     // section: [marker][EvoSnapshot], with nothing after it.
+    // TODO: missing changes from bitcoin#29612, bitcoin#30497: the probe for coins left over and its own error
     std::optional<evo::EvoSnapshot> evo_snapshot;
     try {
         evo::EvoSnapshotFileReader evo_file{coins_file};
@@ -7885,6 +7887,7 @@ void ChainstateManager::RecalculateBestHeader()
     // Dash: a ChainLock conflict is marked on the blocks that were connected,
     // not on every header building on them, so a candidate's ancestors are
     // checked as well.
+    // TODO: missing changes from bitcoin#30666: upstream checks only the BLOCK_FAILED_MASK of each entry
     constexpr auto excluded_flags{BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK};
     const auto usable = [&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         for (; block && !ActiveChain().Contains(block); block = block->pprev) {

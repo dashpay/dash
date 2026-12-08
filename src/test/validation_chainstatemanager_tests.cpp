@@ -2668,7 +2668,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_refused_when_loaded, EvoS
         LOCK2(::cs_main, m_node.mempool->cs);
         m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.FromTx(tx));
     }
-    refused_at_load("can't activate a snapshot when mempool not empty");
+    refused_at_load("Can't activate a snapshot when mempool not empty");
     WITH_LOCK(m_node.mempool->cs, m_node.mempool->removeRecursive(*tx, MemPoolRemovalReason::MANUAL));
 
     // The chainstate of a snapshot rejected earlier is still on disk.
