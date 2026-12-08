@@ -1445,9 +1445,9 @@ void CSigSharesManager::Cleanup()
                               __func__, signHash.ToString(), oneSigShare.getId().ToString(),
                               oneSigShare.getMsgHash().ToString(), count, strMissingMembers);
             } else {
-                LogPrintLevel(BCLog::LLMQ_SIGS, BCLog::Level::Info,
-                              "CSigSharesManager::%s -- signing session timed out. signHash=%s, sigShareCount=%d\n",
-                              __func__, signHash.ToString(), count);
+                LogPrint(BCLog::LLMQ_SIGS,
+                         "CSigSharesManager::%s -- signing session timed out. signHash=%s, sigShareCount=0\n", __func__,
+                         signHash.ToString());
             }
             RemoveSigSharesForSession(signHash);
         }
