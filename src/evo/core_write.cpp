@@ -16,6 +16,7 @@
 
 #include <addresstype.h>
 #include <bls/bls.h>
+#include <chainparams.h>
 #include <common/args.h>
 #include <core_io.h>
 #include <evo/specialtx.h>
@@ -23,6 +24,7 @@
 #include <key_io.h>
 #include <merkleblock.h>
 #include <netaddress.h>
+#include <netbase.h>
 #include <primitives/transaction.h>
 #include <span.h>
 #include <streams.h>
@@ -34,6 +36,7 @@
 #include <univalue.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -580,4 +583,78 @@ UniValue MNHFTxPayload::ToJson() const
     ret.pushKV("version", nVersion);
     ret.pushKV("signal", signal.ToJson());
     return ret;
+}
+
+namespace {
+constexpr std::string_view SAFE_CHARS_IPV4{"1234567890."};
+constexpr std::string_view SAFE_CHARS_IPV4_6{"abcdefABCDEF1234567890.:[]"};
+constexpr std::string_view SAFE_CHARS_RFC1035{"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-"};
+constexpr std::array<std::string_view, 2> TLDS_PRIVACY{".i2p", ".onion"};
+
+bool MatchCharsFilter(std::string_view input, std::string_view filter)
+{
+    return std::all_of(input.begin(), input.end(), [&filter](char c) { return filter.find(c) != std::string_view::npos; });
+}
+
+bool HasPrivacySuffix(std::string_view addr)
+{
+    return std::any_of(TLDS_PRIVACY.begin(), TLDS_PRIVACY.end(), [&addr](std::string_view tld) { return addr.ends_with(tld); });
+}
+} // anonymous namespace
+
+NetInfoStatus NetInfoInterface::AddEntry(const NetInfoPurpose purpose, const std::string& service)
+{
+    if (!CanStorePlatform()) {
+        // MnNetInfo: one IPv4 address, the port defaults to the network's
+        if (purpose != NetInfoPurpose::CORE_P2P || !IsEmpty()) {
+            return NetInfoStatus::MaxLimit;
+        }
+
+        std::string addr;
+        uint16_t port{Params().GetDefaultPort()};
+        SplitHostPort(service, port, addr);
+        // Contains invalid characters, unlikely to pass Lookup(), fast-fail
+        if (!MatchCharsFilter(addr, SAFE_CHARS_IPV4)) {
+            return NetInfoStatus::BadInput;
+        }
+
+        if (auto service_opt{Lookup(addr, /*portDefault=*/port, /*fAllowLookup=*/false)}) {
+            return AddEntry(purpose, NetInfoEntry{*service_opt});
+        }
+        return NetInfoStatus::BadInput;
+    }
+
+    if (!IsValidPurpose(purpose)) {
+        return NetInfoStatus::MaxLimit;
+    }
+
+    // We don't allow assuming ports, so we set the default value to 0 so that if no port is specified
+    // it uses a fallback value of 0, which will return a NetInfoStatus::BadPort
+    std::string addr;
+    uint16_t port{0};
+    SplitHostPort(service, port, addr);
+
+    if (!MatchCharsFilter(addr, SAFE_CHARS_IPV4_6)) {
+        if (!MatchCharsFilter(addr, SAFE_CHARS_RFC1035)) {
+            // Neither IP:port safe nor domain-safe, we can safely assume it's bad input
+            return NetInfoStatus::BadInput;
+        }
+
+        // Not IP:port safe but domain safe
+        if (HasPrivacySuffix(addr)) {
+            // Special domain, try storing it as CService
+            if (CNetAddr netaddr; netaddr.SetSpecial(addr)) {
+                return AddEntry(purpose, NetInfoEntry{CService{netaddr, port}});
+            }
+        } else if (DomainPort domain; domain.Set(addr, port) == DomainPort::Status::Success) {
+            return AddEntry(purpose, NetInfoEntry{domain});
+        }
+        return NetInfoStatus::BadInput; /* CNetAddr::SetSpecial() or DomainPort::Set() failed */
+    }
+
+    // IP:port safe, try to parse it as IP:port
+    if (auto service_opt{Lookup(addr, /*portDefault=*/port, /*fAllowLookup=*/false)}) {
+        return AddEntry(purpose, NetInfoEntry{MaybeFlipIPv6toCJDNS(*service_opt)});
+    }
+    return NetInfoStatus::BadInput; /* Lookup() failed */
 }
