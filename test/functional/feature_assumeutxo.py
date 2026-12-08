@@ -247,8 +247,7 @@ class AssumeutxoTest(BitcoinTestFramework):
             block_hash = node.getblockhash(height)
             node.invalidateblock(block_hash)
             assert_equal(node.getblockcount(), height - 1)
-            # TODO: missing changes from bitcoin#30267: "The base block header (...) is part of an invalid chain."
-            msg = "in the snapshot base's chain is invalid or conflicts with a ChainLock"
+            msg = "Unable to load UTXO snapshot: The base block header (0851a2c4118a9177be8018a94df4f6d5206d90beba3619bddf7e0213e7779bc6) is part of an invalid chain."
             assert_raises_rpc_error(-32603, msg, node.loadtxoutset, dump_output_path)
             node.reconsiderblock(block_hash)
 
