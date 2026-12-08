@@ -248,10 +248,9 @@ void Multiply(blst_p2& out, const blst_p2& point, const blst_scalar& scalar, siz
 }
 
 //! Whether a number has no bits set above its lowest ones
-bool FitsIn(const blst_scalar& scalar, size_t bits)
+bool FitsIn(const blst_scalar& scalar, BLSFactorBits bits)
 {
-    assert(bits % 8 == 0 && bits <= 256);
-    return std::all_of(scalar.b + bits / 8, std::end(scalar.b), [](uint8_t byte) { return byte == 0; });
+    return std::all_of(scalar.b + bits.count / 8, std::end(scalar.b), [](uint8_t byte) { return byte == 0; });
 }
 } // namespace
 
@@ -458,10 +457,10 @@ bool CBLSPublicKey::PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& _id)
     return true;
 }
 
-void CBLSPublicKey::MulInsecure(const CBLSSecretKey& factor, size_t factor_bits)
+void CBLSPublicKey::MulInsecure(const CBLSSecretKey& factor, BLSFactorBits factor_bits)
 {
     assert(IsValid() && factor.IsValid() && FitsIn(Scalar(factor.impl), factor_bits));
-    Multiply(impl, impl, Scalar(factor.impl), factor_bits);
+    Multiply(impl, impl, Scalar(factor.impl), factor_bits.count);
     cachedHash.SetNull();
 }
 
@@ -529,10 +528,10 @@ void CBLSSignature::SubInsecure(const CBLSSignature& o)
     cachedHash.SetNull();
 }
 
-void CBLSSignature::MulInsecure(const CBLSSecretKey& factor, size_t factor_bits)
+void CBLSSignature::MulInsecure(const CBLSSecretKey& factor, BLSFactorBits factor_bits)
 {
     assert(IsValid() && factor.IsValid() && FitsIn(Scalar(factor.impl), factor_bits));
-    Multiply(impl, impl, Scalar(factor.impl), factor_bits);
+    Multiply(impl, impl, Scalar(factor.impl), factor_bits.count);
     cachedHash.SetNull();
 }
 

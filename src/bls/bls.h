@@ -287,6 +287,18 @@ public:
 
 static_assert(!BLSSetBytesTakesScheme<CBLSSecretKey>);
 
+//! How many of the lowest bits of a factor a multiplication reads: a whole number of bytes, at most the 32 of
+//! a scalar. Any other count does not compile.
+struct BLSFactorBits {
+    const size_t count;
+    // cppcheck-suppress noExplicitConstructor
+    consteval BLSFactorBits(size_t bits) :
+        count{bits}
+    {
+        if (bits % 8 != 0 || bits > 256) throw "a factor is read by whole bytes, at most 32 of them";
+    }
+};
+
 class CBLSPublicKey : public CBLSWrapper<blst_p1, BLS_CURVE_PUBKEY_SIZE, CBLSPublicKey>
 {
     friend class CBLSSecretKey;
@@ -304,8 +316,7 @@ public:
     static CBLSPublicKey AggregateInsecure(Span<CBLSPublicKey> pks);
 
     //! A factor known to be below 2^factor_bits is multiplied by in less time. The bits above are not read.
-    //! factor_bits is a multiple of 8.
-    void MulInsecure(const CBLSSecretKey& factor, size_t factor_bits = 256);
+    void MulInsecure(const CBLSSecretKey& factor, BLSFactorBits factor_bits = 256);
 
     bool PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& id);
     bool DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk);
@@ -362,7 +373,7 @@ public:
 
     void SubInsecure(const CBLSSignature& o);
     //! As CBLSPublicKey::MulInsecure()
-    void MulInsecure(const CBLSSecretKey& factor, size_t factor_bits = 256);
+    void MulInsecure(const CBLSSecretKey& factor, BLSFactorBits factor_bits = 256);
     [[nodiscard]] bool VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash,
                                       const BLSScheme scheme = BLSScheme::Basic) const;
     [[nodiscard]] bool VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes) const;
