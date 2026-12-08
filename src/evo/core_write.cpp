@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -62,6 +63,33 @@ std::string GetDeprecatedServiceField(const Obj& obj)
     return CHECK_NONFATAL(obj.netInfo)->GetPrimary().ToStringAddrPort();
 }
 } // anonymous namespace
+
+UniValue ArrFromService(const CService& addr)
+{
+    UniValue obj(UniValue::VARR);
+    obj.push_back(addr.ToStringAddrPort());
+    return obj;
+}
+
+UniValue NetInfoInterface::ToJson(std::optional<NetInfoPurpose> purpose_opt) const
+{
+    // Report only a subset of all addresses if supplied a purpose code
+    if (purpose_opt) {
+        UniValue arr(UniValue::VARR);
+        for (const auto& entry : GetEntries(purpose_opt)) {
+            arr.push_back(entry.ToStringAddrPort());
+        }
+        return arr;
+    }
+
+    UniValue ret(UniValue::VOBJ);
+    for (const auto purpose : {NetInfoPurpose::CORE_P2P, NetInfoPurpose::PLATFORM_P2P, NetInfoPurpose::PLATFORM_HTTPS}) {
+        if (HasEntries(purpose)) {
+            ret.pushKV(PurposeToString(purpose).data(), ToJson(purpose));
+        }
+    }
+    return ret;
+}
 
 UniValue PayoutListToJson(const MasternodePayoutShares& payouts)
 {

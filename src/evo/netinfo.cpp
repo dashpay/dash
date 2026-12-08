@@ -15,7 +15,6 @@
 #include <util/strencodings.h>
 #include <util/string.h>
 
-#include <univalue.h>
 
 #include <algorithm>
 #include <array>
@@ -100,13 +99,6 @@ const CChainParams& MainParams()
 {
     std::call_once(g_main_params_flag, [&]() { g_main_params = CChainParams::Main(); });
     return *Assert(g_main_params);
-}
-
-UniValue ArrFromService(const CService& addr)
-{
-    UniValue obj(UniValue::VARR);
-    obj.push_back(addr.ToStringAddrPort());
-    return obj;
 }
 
 DomainPort::Status DomainPort::ValidateDomain(const std::string& addr)
@@ -367,23 +359,6 @@ NetInfoStatus MnNetInfo::Validate() const
     return ValidateService(GetPrimary());
 }
 
-UniValue MnNetInfo::ToJson(std::optional<NetInfoPurpose> purpose_opt) const
-{
-    if (purpose_opt) {
-        UniValue arr(UniValue::VARR);
-        for (const auto& entry : GetEntries(purpose_opt)) {
-            arr.push_back(entry.ToStringAddrPort());
-        }
-        return arr;
-    }
-
-    UniValue ret{UniValue::VOBJ};
-    if (!IsEmpty()) {
-        ret.pushKV(PurposeToString(NetInfoPurpose::CORE_P2P).data(), ArrFromService(GetPrimary()));
-    }
-    return ret;
-}
-
 std::string MnNetInfo::ToString() const
 {
     return IsEmpty() ? "MnNetInfo()"
@@ -603,28 +578,6 @@ NetInfoStatus ExtNetInfo::Validate() const
         }
     }
     return NetInfoStatus::Success;
-}
-
-UniValue ExtNetInfo::ToJson(std::optional<NetInfoPurpose> purpose_opt) const
-{
-    // Report only a subset of all addresses if supplied a purpose code
-    if (purpose_opt) {
-        UniValue arr(UniValue::VARR);
-        for (const auto& entry : GetEntries(purpose_opt)) {
-            arr.push_back(entry.ToStringAddrPort());
-        }
-        return arr;
-    }
-
-    UniValue ret(UniValue::VOBJ);
-    for (const auto& [purpose, entries] : m_data) {
-        UniValue arr(UniValue::VARR);
-        for (const auto& entry : entries) {
-            arr.push_back(entry.ToStringAddrPort());
-        }
-        ret.pushKV(PurposeToString(purpose).data(), arr);
-    }
-    return ret;
 }
 
 std::string ExtNetInfo::ToString() const
