@@ -27,6 +27,8 @@ protected:
 
 private:
     const std::unique_ptr<DB> m_db;
+    //! The chainstate m_synced describes: Init() rebinds m_chainstate before it recomputes m_synced
+    const Chainstate* m_synced_chainstate GUARDED_BY(::cs_main){nullptr};
 
     bool AllowPrune() const override { return true; }
 

@@ -46,6 +46,29 @@ BOOST_AUTO_TEST_CASE(test_assumeutxo)
     const auto out110_2 = *params->AssumeutxoForBlockhash(uint256S("0x729bcb1479ff9f4968439f0276bd76bcb2de0f0720b7a16f383321f6a41cb238"));
     BOOST_CHECK_EQUAL(out110_2.hash_serialized.ToString(), "ffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f");
     BOOST_CHECK_EQUAL(out110_2.nChainTx, 111U);
+
+    const auto check_pin = [&](ChainType chain, int height, const std::string& blockhash, const std::string& utxo_hash,
+                               const std::string& evo_hash, unsigned int chain_tx) {
+        const auto net_params = CreateChainParams(*m_node.args, chain);
+        BOOST_CHECK(net_params->GetAvailableSnapshotHeights() == std::vector<int>{height});
+        const auto by_height = net_params->AssumeutxoForHeight(height);
+        BOOST_REQUIRE(by_height);
+        BOOST_CHECK_EQUAL(by_height->blockhash.ToString(), blockhash);
+        BOOST_CHECK_EQUAL(by_height->hash_serialized.ToString(), utxo_hash);
+        BOOST_CHECK_EQUAL(by_height->evo_hash.ToString(), evo_hash);
+        BOOST_CHECK_EQUAL(by_height->nChainTx, chain_tx);
+        const auto by_hash = net_params->AssumeutxoForBlockhash(uint256S(blockhash));
+        BOOST_REQUIRE(by_hash);
+        BOOST_CHECK_EQUAL(by_hash->height, height);
+        BOOST_CHECK(!net_params->AssumeutxoForHeight(height - 1));
+        BOOST_CHECK(!net_params->AssumeutxoForHeight(height + 1));
+    };
+    check_pin(ChainType::MAIN, 2579482, "000000000000001cfbe4751211d7e753bab093e5d63de1fa947cf20714a0e727",
+              "9f04690bf3ef7a4917eace719ac558cd6896a8bd22e905a74f19d76ce83d5811",
+              "5fe390df978e8e5ac259e02a0b0690a6e3a757f45177025cf5f4d864e59ebc6e", 71739012U);
+    check_pin(ChainType::TESTNET, 1599687, "0000006e4b85a1f38f3224ead2865de8e7f29d98229b58b00a1b1bedab624872",
+              "4ba6fb243e38624fac1f2f434027b381c3cdf900f3da981e996d113be148d772",
+              "574ddf5486e18f81998b2a49a37b7ba9562ac4e134d14a7225bdd04b0c1b4afd", 9019675U);
 }
 
 BOOST_AUTO_TEST_CASE(utxo_set_hash_commits_coin_height_and_coinbase)

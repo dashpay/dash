@@ -14,7 +14,4 @@ document (<https://github.com/dashpay/dash/blob/master/doc/design/assumeutxo.md>
 
 `getchainstates` has been added to aid in monitoring the assumeutxo sync process.
 
-Both are hidden and available on regtest only, as no other network has an
-assumeutxo snapshot yet.
-
 A pruned node and a masternode cannot load a snapshot.
