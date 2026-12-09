@@ -74,10 +74,10 @@ void CMasternodeUtils::DoMaintenance(CConnman& connman, CDeterministicMNManager&
         });
         if (fFound) return; // do NOT disconnect mixing masternodes
         if (fLogIPs) {
-            LogPrint(BCLog::NET_NETCONN, "Closing Masternode connection: peer=%d, addr=%s\n", pnode->GetId(),
+            LogDebug(BCLog::NET_NETCONN, "Closing Masternode connection: peer=%d, addr=%s\n", pnode->GetId(),
                      pnode->addr.ToStringAddrPort());
         } else {
-            LogPrint(BCLog::NET_NETCONN, "Closing Masternode connection: peer=%d\n", pnode->GetId());
+            LogDebug(BCLog::NET_NETCONN, "Closing Masternode connection: peer=%d\n", pnode->GetId());
         }
         pnode->fDisconnect = true;
     });

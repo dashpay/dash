@@ -66,7 +66,7 @@ Uint256HashMap<std::pair<int, int>> SelectSigningHistoryVotes(const SigningRecor
         }
     }
     if (!votes.empty() && candidates.size() - votes.size() < min_size) {
-        LogPrint(BCLog::LLMQ_DKG,
+        LogDebug(BCLog::LLMQ_DKG,
                  "%s -- dropping %d signing-history votes: they would leave %d of %d members, below minSize %d\n",
                  __func__, votes.size(), candidates.size() - votes.size(), candidates.size(), min_size);
         votes.clear();
@@ -338,7 +338,7 @@ void ActiveDKGSession::VerifyConnectionAndMinProtoVersions(CConnman& connman) co
     const auto signing_records = m_qblockman.GetSigningRecords(
         m_quorum_base_block_index->GetAncestor(base_height - base_height % params.dkgInterval), SIGNING_HISTORY_WINDOW);
     if (!signing_records) {
-        LogPrint(BCLog::LLMQ_DKG, "ActiveDKGSession::%s -- signing history unavailable, skipping signing-history check\n", __func__);
+        LogDebug(BCLog::LLMQ_DKG, "ActiveDKGSession::%s -- signing history unavailable, skipping signing-history check\n", __func__);
     }
     bool fShouldAllMembersBeConnected = IsAllMembersConnectedEnabled(params.type, m_sporkman);
     for (const auto& m : members) {

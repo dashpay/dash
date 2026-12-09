@@ -149,7 +149,7 @@ Uint256HashMap<InstantSendLockPtr> CInstantSendDb::RemoveConfirmedInstantSendLoc
 {
     LOCK(cs_db);
     if (nUntilHeight <= best_confirmed_height) {
-        LogPrint(BCLog::ALL, "CInstantSendDb::%s -- Attempting to confirm height %d, however we've already confirmed height %d. This should never happen.\n", __func__,
+        LogDebug(BCLog::ALL, "CInstantSendDb::%s -- Attempting to confirm height %d, however we've already confirmed height %d. This should never happen.\n", __func__,
                  nUntilHeight, best_confirmed_height);
         return {};
     }

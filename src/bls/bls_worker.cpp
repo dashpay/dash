@@ -715,7 +715,7 @@ void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVeri
         // fails only if its own share is inconsistent with its own vvec, so a member that
         // placed a colliding coefficient is caught on its own while the honest members it
         // collided with verify normally.
-        LogPrint(BCLog::LLMQ_DKG, "CBLSWorker::%s -- batch verification-vector check failed; verifying %d contributions individually\n",
+        LogDebug(BCLog::LLMQ_DKG, "CBLSWorker::%s -- batch verification-vector check failed; verifying %d contributions individually\n",
                   __func__, vvecs.size());
         std::vector<std::future<bool>> futures;
         futures.reserve(vvecs.size());

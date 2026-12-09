@@ -95,7 +95,7 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
     auto [qcHashes, qcIndexedHashes] = retVal.value();
 
     const auto nTime2{SteadyClock::now()}; nTimeMined += nTime2 - nTime1;
-    LogPrint(BCLog::BENCHMARK, "            - GetQcHashes: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime2 - nTime1), Ticks<SecondsDouble>(nTimeMined));
+    LogDebug(BCLog::BENCHMARK, "            - GetQcHashes: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime2 - nTime1), Ticks<SecondsDouble>(nTimeMined));
 
     // now add the commitments from the current block, which are not returned by GetMinedAndActiveCommitmentsUntilBlock
     // due to the use of pindexPrev (we don't have the tip index here)
@@ -155,13 +155,13 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
     std::sort(vec_hashes_final.begin(), vec_hashes_final.end());
 
     const auto nTime3{SteadyClock::now()}; nTimeLoop += nTime3 - nTime2;
-    LogPrint(BCLog::BENCHMARK, "            - Loop: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime3 - nTime2), Ticks<SecondsDouble>(nTimeLoop));
+    LogDebug(BCLog::BENCHMARK, "            - Loop: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime3 - nTime2), Ticks<SecondsDouble>(nTimeLoop));
 
     bool mutated = false;
     merkleRootRet = ComputeMerkleRoot(vec_hashes_final, &mutated);
 
     const auto nTime4{SteadyClock::now()}; nTimeMerkle += nTime4 - nTime3;
-    LogPrint(BCLog::BENCHMARK, "            - ComputeMerkleRoot: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime4 - nTime3), Ticks<SecondsDouble>(nTimeMerkle));
+    LogDebug(BCLog::BENCHMARK, "            - ComputeMerkleRoot: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime4 - nTime3), Ticks<SecondsDouble>(nTimeMerkle));
 
     if (mutated) {
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "mutated-calc-cbtx-quorummerkleroot");

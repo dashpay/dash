@@ -71,7 +71,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
                 throw std::ios_base::failure("QSIGSHARE vector size too large");
             }
         } catch (const std::ios_base::failure& e) {
-            LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
+            LogDebug(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
                      __func__, msg_type, pfrom.GetId(), e.what());
             BanNode(pfrom.GetId());
             throw;
@@ -84,7 +84,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
             // so an unknown type would default-construct a zero-capacity cache and abort the node.
             // The sibling handlers (QSIGREC, QSIGSESANN, QFCOMMITMENT, QGETDATA) gate the same way.
             if (!Params().GetLLMQ(sigShare.getLlmqType()).has_value()) {
-                LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- invalid llmqType[%d] from peer=%d\n", __func__,
+                LogDebug(BCLog::LLMQ_SIGS, "NetSigning::%s -- invalid llmqType[%d] from peer=%d\n", __func__,
                          std23::to_underlying(sigShare.getLlmqType()), pfrom.GetId());
                 BanNode(pfrom.GetId());
                 return;
@@ -102,7 +102,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
                 throw std::ios_base::failure("QSIGSESANN vector size too large");
             }
         } catch (const std::ios_base::failure& e) {
-            LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
+            LogDebug(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
                      __func__, msg_type, pfrom.GetId(), e.what());
             BanNode(pfrom.GetId());
             throw;
@@ -120,7 +120,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
                 throw std::ios_base::failure("QSIGSHARESINV vector size too large");
             }
         } catch (const std::ios_base::failure& e) {
-            LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
+            LogDebug(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
                      __func__, msg_type, pfrom.GetId(), e.what());
             BanNode(pfrom.GetId());
             throw;
@@ -136,7 +136,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
         try {
             msgs = UnserializeBatchedSigShares(vRecv);
         } catch (const std::ios_base::failure& e) {
-            LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
+            LogDebug(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
                      __func__, msg_type, pfrom.GetId(), e.what());
             BanNode(pfrom.GetId());
             throw;
@@ -258,13 +258,13 @@ bool NetSigning::ProcessPendingRecoveredSigs()
     batchVerifier.Verify();
     verifyTimer.stop();
 
-    LogPrint(BCLog::LLMQ, "NetSigning::%s -- verified recovered sig(s). count=%d, vt=%d, nodes=%d\n", __func__,
+    LogDebug(BCLog::LLMQ, "NetSigning::%s -- verified recovered sig(s). count=%d, vt=%d, nodes=%d\n", __func__,
              verifyCount, verifyTimer.count(), recSigsByNode.size());
 
     Uint256HashSet processed;
     for (const auto& [nodeId, v] : recSigsByNode) {
         if (batchVerifier.badSources.count(nodeId)) {
-            LogPrint(BCLog::LLMQ, "NetSigning::%s -- invalid recSig from other node, banning peer=%d\n", __func__, nodeId);
+            LogDebug(BCLog::LLMQ, "NetSigning::%s -- invalid recSig from other node, banning peer=%d\n", __func__, nodeId);
             BanNode(nodeId, /*mark_shares_banned=*/false);
             continue;
         }
@@ -442,12 +442,12 @@ void NetSigning::ProcessPendingSigShares(
     batchVerifier.Verify();
     verifyTimer.stop();
 
-    LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- verified sig shares. count=%d, pt=%d, vt=%d, nodes=%d\n", __func__,
+    LogDebug(BCLog::LLMQ_SIGS, "NetSigning::%s -- verified sig shares. count=%d, pt=%d, vt=%d, nodes=%d\n", __func__,
              verifyCount, prepareTimer.count(), verifyTimer.count(), sigSharesByNodes.size());
 
     for (const auto& [nodeId, v] : sigSharesByNodes) {
         if (batchVerifier.badSources.count(nodeId) != 0) {
-            LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- invalid sig shares from other node, banning peer=%d\n",
+            LogDebug(BCLog::LLMQ_SIGS, "NetSigning::%s -- invalid sig shares from other node, banning peer=%d\n",
                      __func__, nodeId);
             // this will also cause re-requesting of the shares that were sent by this node
             BanNode(nodeId);

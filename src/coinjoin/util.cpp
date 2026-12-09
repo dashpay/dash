@@ -58,7 +58,7 @@ CScript CKeyHolderStorage::AddKey(CWallet* pwallet)
 
     LOCK(cs_storage);
     storage.emplace_back(std::move(keyHolderPtr));
-    LogPrint(BCLog::COINJOIN, "CKeyHolderStorage::%s -- storage size %lld\n", __func__, storage.size());
+    LogDebug(BCLog::COINJOIN, "CKeyHolderStorage::%s -- storage size %lld\n", __func__, storage.size());
     return script;
 }
 
@@ -75,7 +75,7 @@ void CKeyHolderStorage::KeepAll()
         for (const auto& key : tmp) {
             key->KeepKey();
         }
-        LogPrint(BCLog::COINJOIN, "CKeyHolderStorage::%s -- %lld keys kept\n", __func__, tmp.size());
+        LogDebug(BCLog::COINJOIN, "CKeyHolderStorage::%s -- %lld keys kept\n", __func__, tmp.size());
     }
 }
 
@@ -92,7 +92,7 @@ void CKeyHolderStorage::ReturnAll()
         for (const auto& key : tmp) {
             key->ReturnKey();
         }
-        LogPrint(BCLog::COINJOIN, "CKeyHolderStorage::%s -- %lld keys returned\n", __func__, tmp.size());
+        LogDebug(BCLog::COINJOIN, "CKeyHolderStorage::%s -- %lld keys returned\n", __func__, tmp.size());
     }
 }
 

@@ -459,7 +459,7 @@ static RPCHelpMan masternode_payments()
         const CDeterministicMNList mn_list{dmnman.GetListForBlock(pindex->pprev)};
         if (!GetMasternodePayments(mn_list, pindex->pprev, mn_list.GetMNPayee(pindex->pprev), blockSubsidy, nBlockFees,
                                    mn_reward_era, Params().GetConsensus(), voutMasternodePayments)) {
-            LogPrint(BCLog::MNPAYMENTS, "%s -- No masternode to pay (MN list probably empty)\n", self.m_name);
+            LogDebug(BCLog::MNPAYMENTS, "%s -- No masternode to pay (MN list probably empty)\n", self.m_name);
         }
 
         UniValue blockObj(UniValue::VOBJ);

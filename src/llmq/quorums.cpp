@@ -62,16 +62,16 @@ void DataCleanupHelper(CDBWrapper& db, const Uint256HashSet& skip_list, bool com
 
         db.WriteBatch(batch);
 
-        LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- %s removed %d\n", __func__, prefix, count);
+        LogDebug(BCLog::LLMQ, "CQuorumManager::%s -- %s removed %d\n", __func__, prefix, count);
     }
 
     pcursor.reset();
 
     if (compact) {
         // Avoid using this on regular cleanups, use on db migrations only
-        LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- compact start\n", __func__);
+        LogDebug(BCLog::LLMQ, "CQuorumManager::%s -- compact start\n", __func__);
         db.CompactFull();
-        LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- compact end\n", __func__);
+        LogDebug(BCLog::LLMQ, "CQuorumManager::%s -- compact end\n", __func__);
     }
 }
 

@@ -174,12 +174,12 @@ bool CGovernanceVote::CheckSignature(const CKeyID& keyID) const
     if (Params().GetChainType() == ChainType::TESTNET) {
         valid = CHashSigner::VerifyHash(sigHash, keyID, vchSig, strError);
         if (!valid) {
-            LogPrint(BCLog::GOBJECT, "CGovernanceVote::IsValid -- VerifyHash() failed, error: %s\n", strError);
+            LogDebug(BCLog::GOBJECT, "CGovernanceVote::IsValid -- VerifyHash() failed, error: %s\n", strError);
         }
     } else {
         valid = CMessageSigner::VerifyMessage(keyID, vchSig, GetSignatureString(), strError);
         if (!valid) {
-            LogPrint(BCLog::GOBJECT, "CGovernanceVote::IsValid -- VerifyMessage() failed, error: %s\n", strError);
+            LogDebug(BCLog::GOBJECT, "CGovernanceVote::IsValid -- VerifyMessage() failed, error: %s\n", strError);
         }
     }
 
@@ -199,7 +199,7 @@ bool CGovernanceVote::CheckSignature(const CBLSPublicKey& pubKey) const
     sig.SetBytes(vchSig);
     const bool valid{sig.VerifyInsecure(pubKey, sigHash)};
     if (!valid) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceVote::CheckSignature -- VerifyInsecure() failed\n");
+        LogDebug(BCLog::GOBJECT, "CGovernanceVote::CheckSignature -- VerifyInsecure() failed\n");
     }
 
     m_sig_memo.Store(fingerprint, valid);
@@ -210,25 +210,25 @@ bool CGovernanceVote::IsValid(const CDeterministicMNList& tip_mn_list, bool useV
 {
     const auto max_time{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now() + 1h)};
     if (Time() > max_time) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceVote::IsValid -- vote is too far ahead of current time - %s - nTime %lli - Max Time %lli\n", GetHash().ToString(), nTime, TicksSinceEpoch<std::chrono::seconds>(max_time));
+        LogDebug(BCLog::GOBJECT, "CGovernanceVote::IsValid -- vote is too far ahead of current time - %s - nTime %lli - Max Time %lli\n", GetHash().ToString(), nTime, TicksSinceEpoch<std::chrono::seconds>(max_time));
         return false;
     }
 
     if (nVoteSignal < VOTE_SIGNAL_NONE || nVoteSignal >= VOTE_SIGNAL_UNKNOWN) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceVote::IsValid -- Client attempted to vote on invalid signal(%d) - %s\n",
+        LogDebug(BCLog::GOBJECT, "CGovernanceVote::IsValid -- Client attempted to vote on invalid signal(%d) - %s\n",
                  nVoteSignal, GetHash().ToString());
         return false;
     }
 
     if (nVoteOutcome < VOTE_OUTCOME_NONE || nVoteOutcome >= VOTE_OUTCOME_UNKNOWN) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceVote::IsValid -- Client attempted to vote on invalid outcome(%d) - %s\n",
+        LogDebug(BCLog::GOBJECT, "CGovernanceVote::IsValid -- Client attempted to vote on invalid outcome(%d) - %s\n",
                  nVoteOutcome, GetHash().ToString());
         return false;
     }
 
     auto dmn = tip_mn_list.GetMNByCollateral(masternodeOutpoint);
     if (!dmn) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceVote::IsValid -- Unknown Masternode - %s\n", masternodeOutpoint.ToStringShort());
+        LogDebug(BCLog::GOBJECT, "CGovernanceVote::IsValid -- Unknown Masternode - %s\n", masternodeOutpoint.ToStringShort());
         return false;
     }
 

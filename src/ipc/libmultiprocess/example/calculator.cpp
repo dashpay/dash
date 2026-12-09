@@ -33,7 +33,7 @@ public:
     }
 };
 
-static void LogPrint(bool raise, const std::string& message)
+static void LogDebug(bool raise, const std::string& message)
 {
     if (raise) throw std::runtime_error(message);
     std::ofstream("debug.log", std::ios_base::app) << message << std::endl;
@@ -50,7 +50,7 @@ int main(int argc, char** argv)
         std::cerr << argv[1] << " is not a number or is larger than an int\n";
         return 1;
     }
-    mp::EventLoop loop("mpcalculator", LogPrint);
+    mp::EventLoop loop("mpcalculator", LogDebug);
     std::unique_ptr<Init> init = std::make_unique<InitImpl>();
     mp::ServeStream<InitInterface>(loop, fd, *init);
     loop.loop();

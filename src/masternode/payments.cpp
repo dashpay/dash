@@ -141,7 +141,7 @@ bool IsSuperblockValid(const SuperblockStatus& superblock, const CTransaction& t
     int nPayments = payments.size();
     int nMinerAndMasternodePayments = nOutputs - nPayments;
 
-    LogPrint(BCLog::GOBJECT, "%s -- nOutputs = %d, nPayments = %d\n", __func__, nOutputs, nPayments);
+    LogDebug(BCLog::GOBJECT, "%s -- nOutputs = %d, nPayments = %d\n", __func__, nOutputs, nPayments);
 
     // We require an exact match (including order) between the expected
     // superblock payments and the payments actually in the block.
@@ -231,11 +231,11 @@ bool GetMasternodePayments(const CDeterministicMNList& mn_list, const CBlockInde
 
         assert(MoneyRange(masternodeReward));
 
-        LogPrint(BCLog::MNPAYMENTS, "%s -- MN reward %lld reallocated to credit pool\n", __func__, platformReward);
+        LogDebug(BCLog::MNPAYMENTS, "%s -- MN reward %lld reallocated to credit pool\n", __func__, platformReward);
         voutMasternodePaymentsRet.emplace_back(platformReward, CScript() << OP_RETURN);
     }
     if (mn_list.GetAllMNsCount() == 0) {
-        LogPrint(BCLog::MNPAYMENTS, "%s -- no masternode registered to receive a payment\n", __func__);
+        LogDebug(BCLog::MNPAYMENTS, "%s -- no masternode registered to receive a payment\n", __func__);
         return true;
     }
     if (!dmnPayee) {

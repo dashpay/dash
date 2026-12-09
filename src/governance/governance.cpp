@@ -152,7 +152,7 @@ void CGovernanceManager::RelayObject(const CGovernanceObject& obj)
 {
     AssertLockNotHeld(cs_relay);
     if (!m_mn_sync.IsSynced()) {
-        LogPrint(BCLog::GOBJECT, "%s -- won't relay until fully synced\n", __func__);
+        LogDebug(BCLog::GOBJECT, "%s -- won't relay until fully synced\n", __func__);
         return;
     }
 
@@ -164,7 +164,7 @@ void CGovernanceManager::RelayVote(const CGovernanceVote& vote)
 {
     AssertLockNotHeld(cs_relay);
     if (!m_mn_sync.IsSynced()) {
-        LogPrint(BCLog::GOBJECT, "%s -- won't relay until fully synced\n", __func__);
+        LogDebug(BCLog::GOBJECT, "%s -- won't relay until fully synced\n", __func__);
         return;
     }
 
@@ -272,13 +272,13 @@ bool CGovernanceManager::ProcessObject(const std::string& peer_str, const uint25
 
     if (mapObjects.count(nHash) || mapPostponedObjects.count(nHash) || mapErasedGovernanceObjects.count(nHash)) {
         // TODO - print error code? what if it's GOVOBJ_ERROR_IMMATURE?
-        LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Received already seen object: %s\n", strHash);
+        LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Received already seen object: %s\n", strHash);
         return true;
     }
 
     bool fRateCheckBypassed = false;
     if (!MasternodeRateCheck(govobj, true, false, fRateCheckBypassed)) {
-        LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- masternode rate check failed - %s - (current block height %d) \n",
+        LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- masternode rate check failed - %s - (current block height %d) \n",
                  strHash, nCachedBlockHeight.load());
         return true;
     }
@@ -292,7 +292,7 @@ bool CGovernanceManager::ProcessObject(const std::string& peer_str, const uint25
 
     bool unused_rcb;
     if (fRateCheckBypassed && fIsValid && !MasternodeRateCheck(govobj, true, true, unused_rcb)) {
-        LogPrint(BCLog::GOBJECT,
+        LogDebug(BCLog::GOBJECT,
                  "MNGOVERNANCEOBJECT -- masternode rate check failed (after signature verification) - %s - (current "
                  "block height %d)\n",
                  strHash, nCachedBlockHeight.load());
@@ -305,7 +305,7 @@ bool CGovernanceManager::ProcessObject(const std::string& peer_str, const uint25
             LogPrintf("MNGOVERNANCEOBJECT -- Not enough fee confirmations for: %s, strError = %s\n", strHash, strError);
             return true;
         } else {
-            LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Governance object is invalid - %s\n", strError);
+            LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Governance object is invalid - %s\n", strError);
             return false;
         }
     }
@@ -365,11 +365,11 @@ void CGovernanceManager::AddGovernanceObjectInternal(CGovernanceObject& insert_o
     // MAKE SURE THIS OBJECT IS OK
 
     if (!insert_obj.IsValidLocally(tip_mn_list, m_chainman, m_collateral, strError, true)) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- invalid governance object - %s - (nCachedBlockHeight %d) \n", strError, nCachedBlockHeight);
+        LogDebug(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- invalid governance object - %s - (nCachedBlockHeight %d) \n", strError, nCachedBlockHeight);
         return;
     }
 
-    LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- Adding object: hash = %s, type = %d\n", nHash.ToString(),
+    LogDebug(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- Adding object: hash = %s, type = %d\n", nHash.ToString(),
              std23::to_underlying(insert_obj.GetObjectType()));
 
     // INSERT INTO OUR GOVERNANCE OBJECT MEMORY
@@ -377,14 +377,14 @@ void CGovernanceManager::AddGovernanceObjectInternal(CGovernanceObject& insert_o
     auto [emplace_ret, emplace_status] = mapObjects.emplace(nHash, std::make_shared<CGovernanceObject>(insert_obj));
 
     if (!emplace_status) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- already have governance object %s\n", nHash.ToString());
+        LogDebug(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- already have governance object %s\n", nHash.ToString());
         return;
     }
 
     // SHOULD WE ADD THIS OBJECT TO ANY OTHER MANAGERS?
 
     auto& [_, govobj] = *emplace_ret;
-    LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- Before trigger block, GetDataAsPlainString = %s, nObjectType = %d\n",
+    LogDebug(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- Before trigger block, GetDataAsPlainString = %s, nObjectType = %d\n",
                 Assert(govobj)->GetDataAsPlainString(), std23::to_underlying(govobj->GetObjectType()));
 
     // Count the attempt before AddTrigger can reject it: MasternodeRateCheck allows any
@@ -393,7 +393,7 @@ void CGovernanceManager::AddGovernanceObjectInternal(CGovernanceObject& insert_o
     MasternodeRateUpdate(*govobj);
 
     if (govobj->GetObjectType() == GovernanceObject::TRIGGER && !m_superblocks.AddTrigger(govobj, nCachedBlockHeight)) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- undo adding invalid trigger object: hash = %s\n", nHash.ToString());
+        LogDebug(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- undo adding invalid trigger object: hash = %s\n", nHash.ToString());
         govobj->PrepareDeletion(GetTime<std::chrono::seconds>().count());
         return;
     }
@@ -403,7 +403,7 @@ void CGovernanceManager::AddGovernanceObjectInternal(CGovernanceObject& insert_o
     // undid and marked for deletion.
     ScheduleTriggerRelay(*govobj);
 
-    LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- %s new, received from peer %s\n", strHash, peer_str);
+    LogDebug(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- %s new, received from peer %s\n", strHash, peer_str);
     RelayObject(*govobj);
 
     m_mn_sync.BumpAssetLastTime("CGovernanceManager::AddGovernanceObject");
@@ -446,7 +446,7 @@ void CGovernanceManager::CheckAndRemove()
     // Return on initial sync, spammed the debug.log and provided no use
     if (!m_mn_sync.IsBlockchainSynced()) return;
 
-    LogPrint(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean\n");
+    LogDebug(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean\n");
 
     const auto tip_mn_list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
 
@@ -481,11 +481,11 @@ void CGovernanceManager::CheckAndRemove()
         const int64_t nDeletionTime{pObj->GetDeletionTime()};
         const auto nTimeSinceDeletion = nNow - std::chrono::seconds{nDeletionTime};
 
-        LogPrint(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean -- Checking object for deletion: %s, deletion time = %d, time since deletion = %d, delete flag = %d, expired flag = %d\n",
+        LogDebug(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean -- Checking object for deletion: %s, deletion time = %d, time since deletion = %d, delete flag = %d, expired flag = %d\n",
             strHash, nDeletionTime, nTimeSinceDeletion.count(), fCachedDelete, fExpired);
 
         if ((fCachedDelete || fExpired) && (nTimeSinceDeletion >= GOVERNANCE_DELETION_DELAY)) {
-            LogPrint(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean -- erase obj %s\n", nHash.ToString());
+            LogDebug(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean -- erase obj %s\n", nHash.ToString());
             m_mn_metaman.RemoveGovernanceObject(pObj->GetHash());
 
             // Remove vote references
@@ -521,7 +521,7 @@ void CGovernanceManager::CheckAndRemove()
             if (pObj->GetObjectType() == GovernanceObject::PROPOSAL) {
                 std::string strValidationError;
                 if (!governance::ValidateProposal(pObj->GetDataAsHexString(), strValidationError)) {
-                    LogPrint(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean -- set for deletion expired obj %s\n", strHash);
+                    LogDebug(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean -- set for deletion expired obj %s\n", strHash);
                     pObj->PrepareDeletion(nNow.count());
                 }
             }
@@ -540,7 +540,7 @@ void CGovernanceManager::CheckAndRemove()
 
     }
 
-    LogPrint(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean -- %s\n", ToString());
+    LogDebug(BCLog::GOBJECT, "CGovernanceManager::UpdateCachesAndClean -- %s\n", ToString());
 }
 
 std::vector<CInv> CGovernanceManager::FetchRelayInventory()
@@ -661,26 +661,26 @@ bool CGovernanceManager::ConfirmInventoryRequest(const CInv& inv)
 
     LOCK(cs_store);
 
-    LogPrint(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest inv = %s\n", inv.ToString());
+    LogDebug(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest inv = %s\n", inv.ToString());
 
     // First check if we've already recorded this object
     switch (inv.type) {
     case MSG_GOVERNANCE_OBJECT: {
         if (mapObjects.count(inv.hash) == 1 || mapPostponedObjects.count(inv.hash) == 1) {
-            LogPrint(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest already have governance object, returning false\n");
+            LogDebug(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest already have governance object, returning false\n");
             return false;
         }
         break;
     }
     case MSG_GOVERNANCE_OBJECT_VOTE: {
         if (cmapVoteToObject.HasKey(inv.hash)) {
-            LogPrint(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest already have governance vote, returning false\n");
+            LogDebug(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest already have governance vote, returning false\n");
             return false;
         }
         break;
     }
     default:
-        LogPrint(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest unknown type, returning false\n");
+        LogDebug(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest unknown type, returning false\n");
         return false;
     }
 
@@ -800,13 +800,13 @@ bool CGovernanceManager::MasternodeRateCheck(const CGovernanceObject& govobj, bo
     std::string strHash = govobj.GetHash().ToString();
 
     if (timestamp < now - 2 * superblock_cycle) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceManager::MasternodeRateCheck -- object %s rejected due to too old timestamp, masternode = %s, timestamp = %d, current time = %d\n",
+        LogDebug(BCLog::GOBJECT, "CGovernanceManager::MasternodeRateCheck -- object %s rejected due to too old timestamp, masternode = %s, timestamp = %d, current time = %d\n",
             strHash, masternodeOutpoint.ToStringShort(), govobj.GetCreationTime(), TicksSinceEpoch<std::chrono::seconds>(now));
         return false;
     }
 
     if (timestamp > now + MAX_TIME_FUTURE_DEVIATION) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceManager::MasternodeRateCheck -- object %s rejected due to too new (future) timestamp, masternode = %s, timestamp = %d, current time = %d\n",
+        LogDebug(BCLog::GOBJECT, "CGovernanceManager::MasternodeRateCheck -- object %s rejected due to too new (future) timestamp, masternode = %s, timestamp = %d, current time = %d\n",
             strHash, masternodeOutpoint.ToStringShort(), govobj.GetCreationTime(), TicksSinceEpoch<std::chrono::seconds>(now));
         return false;
     }
@@ -832,7 +832,7 @@ bool CGovernanceManager::MasternodeRateCheck(const CGovernanceObject& govobj, bo
         return true;
     }
 
-    LogPrint(BCLog::GOBJECT, "CGovernanceManager::MasternodeRateCheck -- Rate too high: object hash = %s, masternode = %s, object timestamp = %d, rate = %f, max rate = %f\n",
+    LogDebug(BCLog::GOBJECT, "CGovernanceManager::MasternodeRateCheck -- Rate too high: object hash = %s, masternode = %s, object timestamp = %d, rate = %f, max rate = %f\n",
         strHash, masternodeOutpoint.ToStringShort(), govobj.GetCreationTime(), dRate, dMaxRate);
 
     if (fUpdateFailStatus) {
@@ -866,7 +866,7 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
     uint256 nHashGovobj = vote.GetParentHash();
 
     if (cmapVoteToObject.HasKey(nHashVote)) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceObject::%s -- skipping known valid vote %s for object %s\n", __func__,
+        LogDebug(BCLog::GOBJECT, "CGovernanceObject::%s -- skipping known valid vote %s for object %s\n", __func__,
             nHashVote.ToString(), nHashGovobj.ToString());
         return false;
     }
@@ -876,7 +876,7 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
         if (!vote.IsValidForUnknownParent(tip_mn_list)) {
             std::string msg{strprintf("CGovernanceManager::%s -- Invalid vote for unknown parent object %s, MN outpoint = %s, vote hash = %s",
                 __func__, nHashGovobj.ToString(), vote.GetMasternodeOutpoint().ToStringShort(), nHashVote.ToString())};
-            LogPrint(BCLog::GOBJECT, "%s\n", msg);
+            LogDebug(BCLog::GOBJECT, "%s\n", msg);
             exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_PERMANENT_ERROR, 20);
             return false;
         }
@@ -889,14 +889,14 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
                              governance::OrphanVote{vote, Now<NodeSeconds>() + GOVERNANCE_ORPHAN_EXPIRATION_TIME})) {
             hashToRequest = nHashGovobj; // Caller should request this object
         }
-        LogPrint(BCLog::GOBJECT, "%s\n", msg);
+        LogDebug(BCLog::GOBJECT, "%s\n", msg);
         return false;
     }
 
     auto& govobj = *Assert(it->second);
 
     if (govobj.IsSetCachedDelete() || govobj.IsSetExpired()) {
-        LogPrint(BCLog::GOBJECT, "CGovernanceObject::%s -- ignoring vote for expired or deleted object, hash = %s\n",
+        LogDebug(BCLog::GOBJECT, "CGovernanceObject::%s -- ignoring vote for expired or deleted object, hash = %s\n",
             __func__, nHashGovobj.ToString());
         return false;
     }
@@ -928,7 +928,7 @@ void CGovernanceManager::CheckPostponedObjects()
             if (govobj.IsValidLocally(m_chainman.ActiveEvo().dmnman->GetListAtChainTip(), m_chainman, /*collateral=*/nullptr, strError, false)) {
                 AddGovernanceObjectInternal(govobj, "<postponed>");
             } else {
-                LogPrint(BCLog::GOBJECT, "CGovernanceManager::CheckPostponedObjects -- %s invalid\n", nHash.ToString());
+                LogDebug(BCLog::GOBJECT, "CGovernanceManager::CheckPostponedObjects -- %s invalid\n", nHash.ToString());
             }
 
         } else if (fMissingConfirmations) {
@@ -959,7 +959,7 @@ void CGovernanceManager::CheckPostponedObjects()
 
             if (fValid) {
                 if (fReady) {
-                    LogPrint(BCLog::GOBJECT, "CGovernanceManager::CheckPostponedObjects -- additional relay: hash = %s\n", govobj.GetHash().ToString());
+                    LogDebug(BCLog::GOBJECT, "CGovernanceManager::CheckPostponedObjects -- additional relay: hash = %s\n", govobj.GetHash().ToString());
                     RelayObject(govobj);
                 } else {
                     it++;
@@ -968,7 +968,7 @@ void CGovernanceManager::CheckPostponedObjects()
             }
 
         } else {
-            LogPrint(BCLog::GOBJECT, "CGovernanceManager::CheckPostponedObjects -- additional relay of unknown object: %s\n", it->ToString());
+            LogDebug(BCLog::GOBJECT, "CGovernanceManager::CheckPostponedObjects -- additional relay of unknown object: %s\n", it->ToString());
         }
 
         setAdditionalRelayObjects.erase(it++);
@@ -1071,7 +1071,7 @@ void GovernanceStore::Clear()
 void CGovernanceManager::Clear()
 {
     AssertLockNotHeld(cs_store);
-    LogPrint(BCLog::GOBJECT, "Governance object manager was cleared\n");
+    LogDebug(BCLog::GOBJECT, "Governance object manager was cleared\n");
     GovernanceStore::Clear();
     nTimeLastDiff = 0;
     nCachedBlockHeight = 0;
@@ -1161,7 +1161,7 @@ void CGovernanceManager::UpdatedBlockTip(const CBlockIndex* pindex)
     }
 
     nCachedBlockHeight = pindex->nHeight;
-    LogPrint(BCLog::GOBJECT, "CGovernanceManager::UpdatedBlockTip -- nCachedBlockHeight: %d\n", nCachedBlockHeight.load());
+    LogDebug(BCLog::GOBJECT, "CGovernanceManager::UpdatedBlockTip -- nCachedBlockHeight: %d\n", nCachedBlockHeight.load());
 
     LOCK2(::cs_main, cs_store);
     if (DeploymentDIP0003Enforced(pindex->nHeight, Params().GetConsensus())) {

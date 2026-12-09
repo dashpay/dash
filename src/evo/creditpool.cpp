@@ -264,7 +264,7 @@ CCreditPool CCreditPoolManager::ConstructCreditPool(const gsl::not_null<const CB
     }
 
     if (currentLimit != 0 || latelyUnlocked > 0 || blockData.credit_pool > 0) {
-        LogPrint(BCLog::CREDITPOOL,
+        LogDebug(BCLog::CREDITPOOL,
                  "CCreditPoolManager: asset unlock limits on height: %d locked: %d.%08d limit: %d.%08d "
                  "unlocked-in-window: %d.%08d locked-at-window-start: %d.%08d\n",
                  block_index->nHeight, blockData.credit_pool / COIN, blockData.credit_pool % COIN, currentLimit / COIN,
@@ -500,7 +500,7 @@ std::optional<CCreditPoolDiff> GetCreditPoolDiffForBlock(CCreditPoolManager& cpo
 {
     try {
         const CCreditPool creditPool = cpoolman.GetCreditPool(pindexPrev);
-        LogPrint(BCLog::CREDITPOOL, "%s: CCreditPool is %s\n", __func__, creditPool.ToString());
+        LogDebug(BCLog::CREDITPOOL, "%s: CCreditPool is %s\n", __func__, creditPool.ToString());
         CCreditPoolDiff creditPoolDiff(creditPool, pindexPrev, consensusParams, blockSubsidy);
         for (size_t i = 1; i < block.vtx.size(); ++i) {
             const auto& tx = *block.vtx[i];

@@ -267,7 +267,7 @@ MessageProcessingResult CJWalletManagerImpl::ProcessDSQueue(NodeId from, CConnma
             if (m_queueman->HasQueue(q.GetHash())) return true;
             if (m_queueman->HasQueueFromMasternode(q.masternodeOutpoint, q.fReady)) {
                 // no way the same mn can send another dsq with the same readiness this soon
-                LogPrint(BCLog::COINJOIN,
+                LogDebug(BCLog::COINJOIN,
                          "DSQUEUE -- Peer %d is sending WAY too many dsq messages for a masternode with collateral %s\n",
                          from, q.masternodeOutpoint.ToStringShort());
                 return true;
@@ -285,18 +285,18 @@ MessageProcessingResult CJWalletManagerImpl::ProcessDSQueue(NodeId from, CConnma
         if (dsq.fReady && ForAnyCJClientMan([&connman, &dmn](CCoinJoinClientManager& clientman) {
                 return clientman.TrySubmitDenominate(dmn->proTxHash, connman);
             })) {
-            LogPrint(BCLog::COINJOIN, "DSQUEUE -- CoinJoin queue is ready, masternode=%s, queue=%s\n",
+            LogDebug(BCLog::COINJOIN, "DSQUEUE -- CoinJoin queue is ready, masternode=%s, queue=%s\n",
                      dmn->proTxHash.ToString(), dsq.ToString());
             return ret;
         } else {
             if (m_mn_metaman.IsMixingThresholdExceeded(dmn->proTxHash, tip_mn_list.GetCounts().enabled())) {
-                LogPrint(BCLog::COINJOIN, "DSQUEUE -- Masternode %s is sending too many dsq messages\n",
+                LogDebug(BCLog::COINJOIN, "DSQUEUE -- Masternode %s is sending too many dsq messages\n",
                          dmn->proTxHash.ToString());
                 return ret;
             }
             m_mn_metaman.AllowMixing(dmn->proTxHash);
 
-            LogPrint(BCLog::COINJOIN, "DSQUEUE -- new CoinJoin queue, masternode=%s, queue=%s\n",
+            LogDebug(BCLog::COINJOIN, "DSQUEUE -- new CoinJoin queue, masternode=%s, queue=%s\n",
                      dmn->proTxHash.ToString(), dsq.ToString());
 
             ForAnyCJClientMan(

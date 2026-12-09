@@ -226,14 +226,14 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
         }
 
         if (request.GetError() != CQuorumDataRequest::Errors::NONE) {
-            LogPrint(BCLog::LLMQ, "NetQuorum::%s -- %s: Error %d (%s), from peer=%d\n", __func__, msg_type, request.GetError(), request.GetErrorString(), pfrom.GetId());
+            LogDebug(BCLog::LLMQ, "NetQuorum::%s -- %s: Error %d (%s), from peer=%d\n", __func__, msg_type, request.GetError(), request.GetErrorString(), pfrom.GetId());
             return;
         }
 
         CQuorumPtr pQuorum = m_chainman.ActiveEvo().qman->GetCachedMutableQuorum(request.GetLLMQType(), request.GetQuorumHash());
         if (!pQuorum) {
             // Don't bump score because we asked for it
-            LogPrint(BCLog::LLMQ, "NetQuorum::%s -- %s: Quorum not found, from peer=%d\n", __func__, msg_type, pfrom.GetId());
+            LogDebug(BCLog::LLMQ, "NetQuorum::%s -- %s: Quorum not found, from peer=%d\n", __func__, msg_type, pfrom.GetId());
             return;
         }
 
@@ -310,14 +310,14 @@ bool NetQuorum::ProcessContribQDATA(const CNode& pfrom, DataStream& vRecv,
 
     auto vvec = quorum.GetVerificationVector();
     if (!vvec || vvec->size() != static_cast<size_t>(quorum.params.threshold)) {
-        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- %s: No valid quorum verification vector available, from peer=%d\n",
+        LogDebug(BCLog::LLMQ, "NetQuorum::%s -- %s: No valid quorum verification vector available, from peer=%d\n",
                  __func__, NetMsgType::QDATA, pfrom.GetId());
         return false;
     }
 
     int memberIdx = quorum.GetMemberIndex(request.GetProTxHash());
     if (memberIdx == -1) {
-        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- %s: Not a member of the quorum, from peer=%d\n",
+        LogDebug(BCLog::LLMQ, "NetQuorum::%s -- %s: Not a member of the quorum, from peer=%d\n",
                  __func__, NetMsgType::QDATA, pfrom.GetId());
         return false;
     }
@@ -362,7 +362,7 @@ DataRequestStatus NetQuorum::RequestQuorumData(CNode& peer, const CQuorum& quoru
         return m_chainman.ActiveEvo().qman->GetDataRequestStatus(peer.GetVerifiedProRegTxHash(), /*we_requested=*/true,
                                            quorum.m_quorum_base_block_index->GetBlockHash(), quorum.qc->llmqType);
     }
-    LogPrint(BCLog::LLMQ, "NetQuorum::%s -- sending QGETDATA quorumHash[%s] llmqType[%d] proRegTx[%s]\n", __func__,
+    LogDebug(BCLog::LLMQ, "NetQuorum::%s -- sending QGETDATA quorumHash[%s] llmqType[%d] proRegTx[%s]\n", __func__,
              key.quorumHash.ToString(), std23::to_underlying(key.llmqType), key.proRegTx.ToString());
 
     m_connman.PushMessage(&peer, NetMsg::Make(NetMsgType::QGETDATA, request));
@@ -418,13 +418,13 @@ Uint256HashSet NetQuorum::GetQuorumsToDelete(const Consensus::LLMQParams& llmqPa
                 connmanQuorumsToDelete.erase(curDkgBlock);
             }
         }
-        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] keeping mn quorum connections for rotated quorums: [%s]\n",
+        LogDebug(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] keeping mn quorum connections for rotated quorums: [%s]\n",
                  __func__, std23::to_underlying(llmqParams.type), pindexNew->nHeight, ss.str());
     } else {
         int curDkgHeight = pindexNew->nHeight - (pindexNew->nHeight % llmqParams.dkgInterval);
         auto curDkgBlock = pindexNew->GetAncestor(curDkgHeight)->GetBlockHash();
         connmanQuorumsToDelete.erase(curDkgBlock);
-        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] keeping mn quorum connections for quorum: [%d:%s]\n",
+        LogDebug(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] keeping mn quorum connections for quorum: [%d:%s]\n",
                  __func__, std23::to_underlying(llmqParams.type), pindexNew->nHeight, curDkgHeight, curDkgBlock.ToString());
     }
 
@@ -452,7 +452,7 @@ void NetQuorum::CheckQuorumConnections(const Consensus::LLMQParams& llmqParams,
                                            /*is_masternode=*/is_masternode,
                                            /*quorums_watch=*/is_masternode ? m_role->IsWatching() : true)) {
             if (deletableQuorums.erase(quorum->qc->quorumHash) > 0) {
-                LogPrint(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] keeping mn quorum connections for quorum: [%d:%s]\n",
+                LogDebug(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] keeping mn quorum connections for quorum: [%d:%s]\n",
                          __func__, std23::to_underlying(llmqParams.type), pindexNew->nHeight,
                          quorum->m_quorum_base_block_index->nHeight,
                          quorum->m_quorum_base_block_index->GetBlockHash().ToString());
@@ -467,7 +467,7 @@ void NetQuorum::CheckQuorumConnections(const Consensus::LLMQParams& llmqParams,
             }
             if (!connections.empty()) {
                 if (!m_connman.HasMasternodeQuorumNodes(llmqParams.type, quorum->m_quorum_base_block_index->GetBlockHash())) {
-                    LogPrint(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] adding mn inter-quorum connections for quorum: [%d:%s]\n",
+                    LogDebug(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] adding mn inter-quorum connections for quorum: [%d:%s]\n",
                              __func__, std23::to_underlying(llmqParams.type), pindexNew->nHeight,
                              quorum->m_quorum_base_block_index->nHeight,
                              quorum->m_quorum_base_block_index->GetBlockHash().ToString());
@@ -477,7 +477,7 @@ void NetQuorum::CheckQuorumConnections(const Consensus::LLMQParams& llmqParams,
                                                               quorum->m_quorum_base_block_index->GetBlockHash(), connections);
                 }
                 if (deletableQuorums.erase(quorum->qc->quorumHash) > 0) {
-                    LogPrint(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] keeping mn inter-quorum connections for quorum: [%d:%s]\n",
+                    LogDebug(BCLog::LLMQ, "NetQuorum::%s -- llmqType[%d] h[%d] keeping mn inter-quorum connections for quorum: [%d:%s]\n",
                              __func__, std23::to_underlying(llmqParams.type), pindexNew->nHeight,
                              quorum->m_quorum_base_block_index->nHeight,
                              quorum->m_quorum_base_block_index->GetBlockHash().ToString());
@@ -487,7 +487,7 @@ void NetQuorum::CheckQuorumConnections(const Consensus::LLMQParams& llmqParams,
     }
 
     for (const auto& quorumHash : deletableQuorums) {
-        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- removing masternodes quorum connections for quorum %s:\n",
+        LogDebug(BCLog::LLMQ, "NetQuorum::%s -- removing masternodes quorum connections for quorum %s:\n",
                  __func__, quorumHash.ToString());
         m_connman.RemoveMasternodeQuorumNodes(llmqParams.type, quorumHash);
     }
@@ -500,7 +500,7 @@ void NetQuorum::TriggerQuorumDataRecoveryThreads(gsl::not_null<const CBlockIndex
     const bool is_masternode = m_role->IsMasternode();
     const uint256 proTxHash = is_masternode ? m_role->GetProTxHash() : uint256{};
 
-    LogPrint(BCLog::LLMQ, "NetQuorum::%s -- Process block %s as protx_hash=%s\n", __func__, block_index->GetBlockHash().ToString(), proTxHash.ToString());
+    LogDebug(BCLog::LLMQ, "NetQuorum::%s -- Process block %s as protx_hash=%s\n", __func__, block_index->GetBlockHash().ToString(), proTxHash.ToString());
 
     for (const auto& params : Params().GetConsensus().llmqs) {
         auto vecQuorums = m_chainman.ActiveEvo().qman->ScanQuorums(params.type, block_index, params.keepOldConnections);
@@ -520,7 +520,7 @@ void NetQuorum::TriggerQuorumDataRecoveryThreads(gsl::not_null<const CBlockIndex
                 if (nDataMask != 0) {
                     StartSkShareRecoveryThread(block_index, std::move(pQuorum), nDataMask);
                 } else {
-                    LogPrint(BCLog::LLMQ, "NetQuorum::%s -- No data needed from (%d, %s) at height %d\n", __func__,
+                    LogDebug(BCLog::LLMQ, "NetQuorum::%s -- No data needed from (%d, %s) at height %d\n", __func__,
                              std23::to_underlying(pQuorum->qc->llmqType), pQuorum->qc->quorumHash.ToString(),
                              block_index->nHeight);
                 }
@@ -543,7 +543,7 @@ void NetQuorum::DataRecoveryThread(CQuorumCPtr pQuorum, uint16_t data_mask, cons
 
     auto printLog = [&](const std::string& strMessage) {
         const std::string strMember{pCurrentMemberHash == nullptr ? "nullptr" : pCurrentMemberHash->ToString()};
-        LogPrint(BCLog::LLMQ, "NetQuorum::DataRecoveryThread -- %s - for llmqType %d, quorumHash %s, nDataMask (%d/%d), pCurrentMemberHash %s, nTries %d\n",
+        LogDebug(BCLog::LLMQ, "NetQuorum::DataRecoveryThread -- %s - for llmqType %d, quorumHash %s, nDataMask (%d/%d), pCurrentMemberHash %s, nTries %d\n",
                  strMessage, std23::to_underlying(pQuorum->qc->llmqType), pQuorum->qc->quorumHash.ToString(),
                  nDataMask, data_mask, strMember, nTries);
     };
@@ -638,7 +638,7 @@ void NetQuorum::StartVvecSyncThread(CQuorumCPtr pQuorum) const
 {
     if (pQuorum->qc->validMembers.empty()) return;
     if (!pQuorum->TryClaimRecovery()) {
-        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- Already running\n", __func__);
+        LogDebug(BCLog::LLMQ, "NetQuorum::%s -- Already running\n", __func__);
         return;
     }
 
@@ -661,7 +661,7 @@ void NetQuorum::TryStartVvecSyncThread(gsl::not_null<const CBlockIndex*> block_i
     if ((fSyncForTypeEnabled && fSyncCurrent) && !pQuorum->HasVerificationVector()) {
         StartVvecSyncThread(std::move(pQuorum));
     } else {
-        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- No data needed from (%d, %s) at height %d\n", __func__,
+        LogDebug(BCLog::LLMQ, "NetQuorum::%s -- No data needed from (%d, %s) at height %d\n", __func__,
                  std23::to_underlying(pQuorum->qc->llmqType), pQuorum->qc->quorumHash.ToString(), block_index->nHeight);
     }
 }
@@ -672,7 +672,7 @@ void NetQuorum::StartSkShareRecoveryThread(gsl::not_null<const CBlockIndex*> pIn
     if (pQuorum->qc->validMembers.empty()) return;
 
     if (!pQuorum->TryClaimRecovery()) {
-        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- Already running\n", __func__);
+        LogDebug(BCLog::LLMQ, "NetQuorum::%s -- Already running\n", __func__);
         return;
     }
 
@@ -719,7 +719,7 @@ void NetQuorum::StartCleanupOldQuorumDataThread(gsl::not_null<const CBlockIndex*
     }
 
     cxxtimer::Timer t(/*start=*/true);
-    LogPrint(BCLog::LLMQ, "NetQuorum::%s -- start\n", __func__);
+    LogDebug(BCLog::LLMQ, "NetQuorum::%s -- start\n", __func__);
 
     // do not block the caller thread
     workerPool.push([pIndex, t, this](int threadId) {
@@ -756,7 +756,7 @@ void NetQuorum::StartCleanupOldQuorumDataThread(gsl::not_null<const CBlockIndex*
             m_chainman.ActiveEvo().qman->CleanupOldQuorumData(dbKeysToSkip);
         }
 
-        LogPrint(BCLog::LLMQ, "NetQuorum::StartCleanupOldQuorumDataThread -- done. time=%d\n", t.count());
+        LogDebug(BCLog::LLMQ, "NetQuorum::StartCleanupOldQuorumDataThread -- done. time=%d\n", t.count());
     });
 }
 
@@ -780,7 +780,7 @@ bool EnsureQuorumConnections(const Consensus::LLMQParams& llmqParams, CConnman& 
         return false;
     }
 
-    LogPrint(BCLog::NET_NETCONN, "%s -- isMember=%d for quorum %s:\n", __func__, isMember,
+    LogDebug(BCLog::NET_NETCONN, "%s -- isMember=%d for quorum %s:\n", __func__, isMember,
              util_params.m_base_index->GetBlockHash().ToString());
 
     Uint256HashSet connections;
@@ -821,7 +821,7 @@ bool EnsureQuorumConnections(const Consensus::LLMQParams& llmqParams, CConnman& 
                                           dmn->pdmnState->netInfo->GetPrimary().ToStringAddrPort());
                 }
             }
-            LogPrint(BCLog::NET_NETCONN, debugMsg.c_str());
+            LogDebug(BCLog::NET_NETCONN, debugMsg.c_str());
         }
         connman.SetMasternodeQuorumNodes(llmqParams.type, util_params.m_base_index->GetBlockHash(), connections);
     }

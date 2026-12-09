@@ -40,7 +40,7 @@ void SyncManager::SendGovernanceObjectSyncRequest(CNode* pnode, const uint256& n
 {
     if (!pnode) return;
 
-    LogPrint(BCLog::GOBJECT, "SyncManager::%s -- nHash %s peer=%d\n", __func__, nHash.ToString(), pnode->GetId());
+    LogDebug(BCLog::GOBJECT, "SyncManager::%s -- nHash %s peer=%d\n", __func__, nHash.ToString(), pnode->GetId());
 
     CBloomFilter filter = fUseFilter ? m_gov_manager.GetVoteBloomFilter(nHash) : CBloomFilter{};
 
@@ -87,7 +87,7 @@ int SyncManager::RequestGovernanceObjectVotes(const std::vector<CNode*>& vNodesC
 
     if (vTriggerObjHashes.empty() && vOtherObjHashes.empty()) return -2;
 
-    LogPrint(BCLog::GOBJECT, "%s -- start: vTriggerObjHashes %d vOtherObjHashes %d mapAskedRecently %d\n", __func__,
+    LogDebug(BCLog::GOBJECT, "%s -- start: vTriggerObjHashes %d vOtherObjHashes %d mapAskedRecently %d\n", __func__,
              vTriggerObjHashes.size(), vOtherObjHashes.size(), mapAskedRecently.size());
 
     Shuffle(vTriggerObjHashes.begin(), vTriggerObjHashes.end(), FastRandomContext());
@@ -128,7 +128,7 @@ int SyncManager::RequestGovernanceObjectVotes(const std::vector<CNode*>& vNodesC
         }
         if (!fAsked) i--;
     }
-    LogPrint(BCLog::GOBJECT, "%s -- end: vTriggerObjHashes %d vOtherObjHashes %d mapAskedRecently %d\n", __func__,
+    LogDebug(BCLog::GOBJECT, "%s -- end: vTriggerObjHashes %d vOtherObjHashes %d mapAskedRecently %d\n", __func__,
              vTriggerObjHashes.size(), vOtherObjHashes.size(), mapAskedRecently.size());
 
     return int(vTriggerObjHashes.size() + vOtherObjHashes.size());
@@ -171,7 +171,7 @@ void SyncManager::ProcessTick()
     int attempt = m_node_sync.GetAttempt();
     int asset_id = m_node_sync.GetAssetID();
     double nSyncProgress = double(attempt + (asset_id - 1) * 8) / (8 * 4);
-    LogPrint(BCLog::MNSYNC, "Sync Tick -- nTick %d asset_id %d nTriedPeerCount %d nSyncProgress %f\n", nTick, asset_id,
+    LogDebug(BCLog::MNSYNC, "Sync Tick -- nTick %d asset_id %d nTriedPeerCount %d nSyncProgress %f\n", nTick, asset_id,
              attempt, nSyncProgress);
     uiInterface.NotifyAdditionalDataSyncProgressChanged(nSyncProgress);
 
@@ -223,7 +223,7 @@ void SyncManager::ProcessTick()
                             if (!pNodeTmp->IsInboundConn() && !fRequestedEarlier && !pNodeTmp->IsBlockRelayOnly()) {
                                 m_netfulfilledman.AddFulfilledRequest(pNodeTmp->addr, "mempool-sync");
                                 m_connman.PushMessage(pNodeTmp, NetMsg::Make(NetMsgType::MEMPOOL));
-                                LogPrint(BCLog::MNSYNC,
+                                LogDebug(BCLog::MNSYNC,
                                          "Sync Tick -- nTick %d asset_id %d -- syncing mempool from peer=%d\n", nTick,
                                          asset_id, pNodeTmp->GetId());
                             }
@@ -244,12 +244,12 @@ void SyncManager::ProcessTick()
                     m_node_sync.BumpAssetLastTime("SyncManager::ProcessTick");
                     return;
                 }
-                LogPrint(BCLog::GOBJECT, "Sync Tick -- nTick %d asset_id %d last_bump %lld GetTime() %lld diff %lld\n",
+                LogDebug(BCLog::GOBJECT, "Sync Tick -- nTick %d asset_id %d last_bump %lld GetTime() %lld diff %lld\n",
                          nTick, asset_id, m_node_sync.GetLastBump(), GetTime(), GetTime() - m_node_sync.GetLastBump());
 
                 // check for timeout first
                 if (GetTime() - m_node_sync.GetLastBump() > MASTERNODE_SYNC_TIMEOUT_SECONDS) {
-                    LogPrint(BCLog::MNSYNC, "Sync Tick -- nTick %d asset_id %d -- timeout\n", nTick, asset_id);
+                    LogDebug(BCLog::MNSYNC, "Sync Tick -- nTick %d asset_id %d -- timeout\n", nTick, asset_id);
                     if (attempt == 0) {
                         LogPrintf("Sync Tick -- WARNING: failed to sync %s\n", m_node_sync.GetAssetName());
                         // it's kind of ok to skip this for now, hopefully we'll catch up later?
@@ -331,7 +331,7 @@ void SyncManager::ProcessMessage(CNode& peer, const std::string& msg_type, DataS
     int nCount;
     vRecv >> nItemID >> nCount;
 
-    LogPrint(BCLog::MNSYNC, "SYNCSTATUSCOUNT -- got inventory count: nItemID=%d  nCount=%d  peer=%d\n", nItemID, nCount, peer.GetId());
+    LogDebug(BCLog::MNSYNC, "SYNCSTATUSCOUNT -- got inventory count: nItemID=%d  nCount=%d  peer=%d\n", nItemID, nCount, peer.GetId());
 }
 
 void NodeSyncNotifierImpl::SyncReset()

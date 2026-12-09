@@ -296,7 +296,7 @@ static RPCHelpMan gobject_prepare()
     // -- send the tx to the network
     wallet->CommitTransaction(tx, {}, {});
 
-    LogPrint(BCLog::GOBJECT, "gobject_prepare -- GetDataAsPlainString = %s, hash = %s, txid = %s\n",
+    LogDebug(BCLog::GOBJECT, "gobject_prepare -- GetDataAsPlainString = %s, hash = %s, txid = %s\n",
                 govobj.GetDataAsPlainString(), govobj.GetHash().ToString(), tx->GetHash().ToString());
 
     return tx->GetHash().ToString();
@@ -385,12 +385,12 @@ static RPCHelpMan gobject_submit()
     if (node.active_ctx) {
         const auto& mn_activeman{*node.active_ctx->nodeman};
         const bool fMnFound = mnList.HasValidMNByCollateral(mn_activeman.GetOutPoint());
-        LogPrint(BCLog::GOBJECT,
+        LogDebug(BCLog::GOBJECT,
                  "gobject_submit -- pubKeyOperator = %s, outpoint = %s, params.size() = %lld, fMnFound = %d\n",
                  mn_activeman.GetPubKey().ToString(), mn_activeman.GetOutPoint().ToStringShort(), request.params.size(),
                  fMnFound);
     } else {
-        LogPrint(BCLog::GOBJECT, "gobject_submit -- pubKeyOperator = N/A, outpoint = N/A, params.size() = %lld, fMnFound = %d\n",
+        LogDebug(BCLog::GOBJECT, "gobject_submit -- pubKeyOperator = N/A, outpoint = N/A, params.size() = %lld, fMnFound = %d\n",
                  request.params.size(),
                  false);
     }
@@ -417,7 +417,7 @@ static RPCHelpMan gobject_submit()
 
     CGovernanceObject govobj(hashParent, nRevision, nTime, txidFee, strDataHex);
 
-    LogPrint(BCLog::GOBJECT, "gobject_submit -- GetDataAsPlainString = %s, hash = %s, txid = %s\n",
+    LogDebug(BCLog::GOBJECT, "gobject_submit -- GetDataAsPlainString = %s, hash = %s, txid = %s\n",
                 govobj.GetDataAsPlainString(), govobj.GetHash().ToString(), txidFee.ToString());
 
     if (govobj.GetObjectType() == GovernanceObject::TRIGGER) {

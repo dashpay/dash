@@ -132,12 +132,12 @@ std::vector<CompactTallyItem> CWallet::SelectCoinsGroupedByAddresses(bool fSkipD
     // This should only be used if nMaxOupointsPerAddress was NOT specified.
     if (nMaxOupointsPerAddress == -1 && fAnonymizable && fSkipUnconfirmed) {
         if (fSkipDenominated && fAnonymizableTallyCachedNonDenom) {
-            LogPrint(BCLog::SELECTCOINS, "SelectCoinsGroupedByAddresses - using cache for non-denom inputs %d\n",
+            LogDebug(BCLog::SELECTCOINS, "SelectCoinsGroupedByAddresses - using cache for non-denom inputs %d\n",
                      vecAnonymizableTallyCachedNonDenom.size());
             return vecAnonymizableTallyCachedNonDenom;
         }
         if (!fSkipDenominated && fAnonymizableTallyCached) {
-            LogPrint(BCLog::SELECTCOINS, "SelectCoinsGroupedByAddresses - using cache for all inputs %d\n",
+            LogDebug(BCLog::SELECTCOINS, "SelectCoinsGroupedByAddresses - using cache for all inputs %d\n",
                      vecAnonymizableTallyCached.size());
             return vecAnonymizableTallyCached;
         }
@@ -223,7 +223,7 @@ std::vector<CompactTallyItem> CWallet::SelectCoinsGroupedByAddresses(bool fSkipD
         for (const auto& item : vecTallyRet) {
             strMessage += strprintf("  %s %f\n", EncodeDestination(item.txdest), static_cast<float>(item.nAmount) / COIN);
         }
-        LogPrint(BCLog::SELECTCOINS, "%s", strMessage); // NOLINT(bitcoin-unterminated-logprintf)
+        LogDebug(BCLog::SELECTCOINS, "%s", strMessage); // NOLINT(bitcoin-unterminated-logprintf)
     }
 
     return vecTallyRet;

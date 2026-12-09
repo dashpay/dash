@@ -86,7 +86,7 @@ bool CSporkManager::IsValidSpork(const CSporkMessage& spork) const
 {
     const auto max_time{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now() + 2h)};
     if (spork.TimeSigned() > max_time) {
-        LogPrint(BCLog::SPORK, "CSporkManager::%s -- ERROR: too far into the future\n", __func__);
+        LogDebug(BCLog::SPORK, "CSporkManager::%s -- ERROR: too far into the future\n", __func__);
         return false;
     }
 
@@ -94,7 +94,7 @@ bool CSporkManager::IsValidSpork(const CSporkMessage& spork) const
     // this runs for every spork message received from any peer, before it is scored as misbehaving.
     const CKeyID pubKeyId{WITH_LOCK(cs, return sporkPubKeyID)};
     if (pubKeyId.IsNull() || !spork.CheckSignature(pubKeyId)) {
-        LogPrint(BCLog::SPORK, "CSporkManager::%s -- ERROR: invalid signature\n", __func__);
+        LogDebug(BCLog::SPORK, "CSporkManager::%s -- ERROR: invalid signature\n", __func__);
         return false;
     }
     return true;
@@ -109,7 +109,7 @@ bool CSporkManager::ProcessSpork(const CSporkMessage& spork, std::string_view pe
     LOCK(cs); // make sure to not lock this together with cs_main
     if (auto it = mapSporksActive.find(spork.nSporkID); it != mapSporksActive.end()) {
         if (it->second.nTimeSigned >= spork.nTimeSigned) {
-            LogPrint(BCLog::SPORK, "%s seen\n", strLogMsg);
+            LogDebug(BCLog::SPORK, "%s seen\n", strLogMsg);
             return false;
         }
         LogPrintf("%s updated\n", strLogMsg);
@@ -201,7 +201,7 @@ SporkValue CSporkManager::GetSporkValue(SporkId nSporkID) const
                                           [&nSporkID](const auto& sporkDef) { return sporkDef.sporkId == nSporkID; })) {
         return optSpork->defaultValue;
     } else {
-        LogPrint(BCLog::SPORK, "CSporkManager::GetSporkValue -- Unknown Spork ID %d\n", nSporkID);
+        LogDebug(BCLog::SPORK, "CSporkManager::GetSporkValue -- Unknown Spork ID %d\n", nSporkID);
         return -1;
     }
 }
@@ -213,7 +213,7 @@ SporkId CSporkManager::GetSporkIDByName(std::string_view strName)
         return optSpork->sporkId;
     }
 
-    LogPrint(BCLog::SPORK, "CSporkManager::GetSporkIDByName -- Unknown Spork name '%s'\n", strName);
+    LogDebug(BCLog::SPORK, "CSporkManager::GetSporkIDByName -- Unknown Spork name '%s'\n", strName);
     return SPORK_INVALID;
 }
 
@@ -311,7 +311,7 @@ bool CSporkMessage::Sign(const CKey& key)
 bool CSporkMessage::CheckSignature(const CKeyID& pubKeyId) const
 {
     if (std::string strError; !CHashSigner::VerifyHash(GetSignatureHash(), pubKeyId, vchSig, strError)) {
-        LogPrint(BCLog::SPORK, "CSporkMessage::CheckSignature -- VerifyHash() failed, error: %s\n", strError);
+        LogDebug(BCLog::SPORK, "CSporkMessage::CheckSignature -- VerifyHash() failed, error: %s\n", strError);
         return false;
     }
 

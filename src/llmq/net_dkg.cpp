@@ -386,15 +386,15 @@ std::shared_ptr<Message> DeserializeCheckedDKGMessage(DataStream& ds, const Cons
     try {
         ds >> *msg;
     } catch (...) {
-        LogPrint(BCLog::LLMQ_DKG, "%s -- failed to deserialize message, peer=%d\n", __func__, nodeId);
+        LogDebug(BCLog::LLMQ_DKG, "%s -- failed to deserialize message, peer=%d\n", __func__, nodeId);
         return nullptr;
     }
     if (!ds.empty()) {
-        LogPrint(BCLog::LLMQ_DKG, "%s -- failed to deserialize message, peer=%d\n", __func__, nodeId);
+        LogDebug(BCLog::LLMQ_DKG, "%s -- failed to deserialize message, peer=%d\n", __func__, nodeId);
         return nullptr;
     }
     if (!CheckDKGMessageStructure(*msg, params)) {
-        LogPrint(BCLog::LLMQ_DKG, "%s -- message failed structure check, peer=%d\n", __func__, nodeId);
+        LogDebug(BCLog::LLMQ_DKG, "%s -- message failed structure check, peer=%d\n", __func__, nodeId);
         return nullptr;
     }
     return msg;
@@ -422,10 +422,10 @@ bool ProcessPendingMessageBatch(const CConnman& connman, CDKGSession& session, c
         bool ban = false;
         if (!session.PreVerifyMessage(*msg, ban)) {
             if (ban) {
-                LogPrint(BCLog::LLMQ_DKG, "%s -- banning node due to failed preverification, peer=%d\n", __func__, nodeId);
+                LogDebug(BCLog::LLMQ_DKG, "%s -- banning node due to failed preverification, peer=%d\n", __func__, nodeId);
                 peerman.PeerMisbehaving(nodeId, 100);
             }
-            LogPrint(BCLog::LLMQ_DKG, "%s -- skipping message due to failed preverification, peer=%d\n", __func__, nodeId);
+            LogDebug(BCLog::LLMQ_DKG, "%s -- skipping message due to failed preverification, peer=%d\n", __func__, nodeId);
             continue;
         }
         preverifiedMessages.emplace_back(nodeId, std::move(msg));
@@ -437,7 +437,7 @@ bool ProcessPendingMessageBatch(const CConnman& connman, CDKGSession& session, c
     auto badNodes = BatchVerifyMessageSigs(session, preverifiedMessages);
     if (!badNodes.empty()) {
         for (auto nodeId : badNodes) {
-            LogPrint(BCLog::LLMQ_DKG, "%s -- failed to verify signature, peer=%d\n", __func__, nodeId);
+            LogDebug(BCLog::LLMQ_DKG, "%s -- failed to verify signature, peer=%d\n", __func__, nodeId);
             peerman.PeerMisbehaving(nodeId, 100);
         }
     }
@@ -525,7 +525,7 @@ void NetDKG::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStrea
     // quorum-data path; retaining round messages here would only create
     // process-lifetime state.
     if (m_active == nullptr) {
-        LogPrint(BCLog::LLMQ_DKG, "NetDKG -- ignoring %s in observer mode\n", msg_type);
+        LogDebug(BCLog::LLMQ_DKG, "NetDKG -- ignoring %s in observer mode\n", msg_type);
         return;
     }
 
@@ -644,7 +644,7 @@ void NetDKG::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStrea
     const CInv inv{static_cast<uint32_t>(inv_type), hash};
     if (WITH_LOCK(::cs_main, return m_peer_manager->PeerConsumeGetDataResponse(from, inv)) ==
         GetDataResponse::UNREQUESTED) {
-        LogPrint(BCLog::LLMQ_DKG, "NetDKG -- received unrequested %s %s, peer=%d\n", msg_type, hash.ToString(), from);
+        LogDebug(BCLog::LLMQ_DKG, "NetDKG -- received unrequested %s %s, peer=%d\n", msg_type, hash.ToString(), from);
         m_peer_manager->PeerMisbehaving(from, UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE, "unrequested DKG message");
         return;
     }
@@ -785,12 +785,12 @@ void NetDKG::PhaseHandlerThread(ActiveDKGSessionHandler& handler)
 {
     while (!handler.IsStopRequested()) {
         try {
-            LogPrint(BCLog::LLMQ_DKG, "NetDKG::%s -- %s qi[%d] - starting HandleDKGRound\n", __func__,
+            LogDebug(BCLog::LLMQ_DKG, "NetDKG::%s -- %s qi[%d] - starting HandleDKGRound\n", __func__,
                      handler.params.name, handler.QuorumIndex());
             HandleDKGRound(handler);
         } catch (AbortPhaseException& e) {
             m_active->dkgdbgman.MarkAborted(handler.params.type, handler.QuorumIndex());
-            LogPrint(BCLog::LLMQ_DKG, "NetDKG::%s -- %s qi[%d] - aborted current DKG session\n", __func__,
+            LogDebug(BCLog::LLMQ_DKG, "NetDKG::%s -- %s qi[%d] - aborted current DKG session\n", __func__,
                      handler.params.name, handler.QuorumIndex());
         }
     }
@@ -836,7 +836,7 @@ static void AddQuorumProbeConnections(const Consensus::LLMQParams& llmqParams, C
                                           dmn->pdmnState->netInfo->GetPrimary().ToStringAddrPort());
                 }
             }
-            LogPrint(BCLog::NET_NETCONN, debugMsg.c_str());
+            LogDebug(BCLog::NET_NETCONN, debugMsg.c_str());
         }
         connman.AddPendingProbeConnections(probeConnections);
     }

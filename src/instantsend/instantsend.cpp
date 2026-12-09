@@ -40,7 +40,7 @@ void CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& has
             return 0;
         }();
         ::g_stats_client->timing("islock_ms", time_diff);
-        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock took %dms\n", __func__,
+        LogDebug(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock took %dms\n", __func__,
                  islock->txid.ToString(), time_diff);
     }
 
@@ -48,7 +48,7 @@ void CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& has
     if (pendingInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS) {
         // Drop instead of growing the queue without bound. A peer cannot pin
         // unbounded memory with unverified islocks; honest islocks are re-relayed.
-        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full (%d), dropping islock=%s peer=%d\n",
+        LogDebug(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full (%d), dropping islock=%s peer=%d\n",
                  __func__, pendingInstantSendLocks.size(), hash.ToString(), from);
         return;
     }
@@ -130,7 +130,7 @@ void CInstantSendManager::AddPendingISLock(const uint256& hash, const instantsen
         // Bound this queue too: a malicious quorum could otherwise mint valid islocks
         // for transactions that never arrive, growing it without limit.
         // Honest islocks are re-relayed, so dropping under flood is not fatal.
-        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- no-tx pending islock queue full (%d), dropping islock=%s peer=%d\n",
+        LogDebug(BCLog::INSTANTSEND, "CInstantSendManager::%s -- no-tx pending islock queue full (%d), dropping islock=%s peer=%d\n",
                  __func__, pendingNoTxInstantSendLocks.size(), hash.ToString(), from);
         return;
     }
@@ -174,7 +174,7 @@ instantsend::InstantSendLockPtr CInstantSendManager::AttachISLockToTx(const CTra
         if (it->second.islock->txid != tx->GetHash()) continue;
 
         // we received an islock earlier, let's put it back into pending and verify/lock
-        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__,
+        LogDebug(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__,
                  tx->GetHash().ToString(), it->first.ToString());
         auto islock = it->second.islock;
         // A copy that a peer sent meanwhile may already be queued.
@@ -213,7 +213,7 @@ void CInstantSendManager::AddNonLockedTx(const CTransactionRef& tx, const CBlock
         timingsTxSeen.try_emplace(tx->GetHash(), SteadyClock::now());
     }
 
-    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, pindexMined=%s\n", __func__,
+    LogDebug(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, pindexMined=%s\n", __func__,
              tx->GetHash().ToString(), pindexMined ? pindexMined->GetBlockHash().ToString() : "");
 }
 
@@ -261,7 +261,7 @@ void CInstantSendManager::RemoveNonLockedTx(const uint256& txid, bool retryChild
     // A tx that is no longer tracked won't be locked, so its seen time would never be consumed
     WITH_LOCK(cs_timingsTxSeen, timingsTxSeen.erase(txid));
 
-    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, retryChildren=%d, retryChildrenCount=%d\n",
+    LogDebug(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, retryChildren=%d, retryChildrenCount=%d\n",
              __func__, txid.ToString(), retryChildren, retryChildrenCount);
 }
 
@@ -450,7 +450,7 @@ bool CInstantSendManager::IsWaitingForTx(const uint256& txHash) const
     auto it = pendingNoTxInstantSendLocks.begin();
     while (it != pendingNoTxInstantSendLocks.end()) {
         if (it->second.islock->txid == txHash) {
-            LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__, txHash.ToString(),
+            LogDebug(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__, txHash.ToString(),
                      it->first.ToString());
             return true;
         }
