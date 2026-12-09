@@ -51,7 +51,7 @@ uint256 CCoinJoinQueue::GetHash() const { return SerializeHash(*this); }
 bool CCoinJoinQueue::CheckSignature(const CBLSPublicKey& blsPubKey) const
 {
     if (!CBLSSignature(Span{vchSig}).VerifyInsecure(blsPubKey, GetSignatureHash())) {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinQueue::CheckSignature -- VerifyInsecure() failed\n");
+        LogDebug(BCLog::COINJOIN, "CCoinJoinQueue::CheckSignature -- VerifyInsecure() failed\n");
         return false;
     }
 
@@ -84,7 +84,7 @@ uint256 CCoinJoinBroadcastTx::GetSignatureHash() const
 bool CCoinJoinBroadcastTx::CheckSignature(const CBLSPublicKey& blsPubKey) const
 {
     if (!CBLSSignature(Span{vchSig}).VerifyInsecure(blsPubKey, GetSignatureHash())) {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinBroadcastTx::CheckSignature -- VerifyInsecure() failed\n");
+        LogDebug(BCLog::COINJOIN, "CCoinJoinBroadcastTx::CheckSignature -- VerifyInsecure() failed\n");
         return false;
     }
 
@@ -184,7 +184,7 @@ void CoinJoinQueueManager::CheckQueue()
     auto it = vecCoinJoinQueue.begin();
     while (it != vecCoinJoinQueue.end()) {
         if (it->IsTimeOutOfBounds()) {
-            LogPrint(BCLog::COINJOIN, "CoinJoinQueueManager::%s -- Removing a queue (%s)\n", __func__, it->ToString());
+            LogDebug(BCLog::COINJOIN, "CoinJoinQueueManager::%s -- Removing a queue (%s)\n", __func__, it->ToString());
             it = vecCoinJoinQueue.erase(it);
         } else {
             ++it;
@@ -295,14 +295,14 @@ bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const ll
         }
     } else {
         // Pre-V24: only standard entries allowed
-        LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: inputs vs outputs size mismatch! %d vs %d\n", __func__, vin.size(), vout.size());
+        LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: inputs vs outputs size mismatch! %d vs %d\n", __func__, vin.size(), vout.size());
         nMessageIDRet = ERR_SIZE_MISMATCH;
         if (fConsumeCollateralRet) *fConsumeCollateralRet = true;
         return false;
     }
 
     if (entryType == EntryType::INVALID) {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: invalid entry structure! %d inputs, %d outputs\n", __func__, vin.size(), vout.size());
+        LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: invalid entry structure! %d inputs, %d outputs\n", __func__, vin.size(), vout.size());
         nMessageIDRet = ERR_SIZE_MISMATCH;
         if (fConsumeCollateralRet) *fConsumeCollateralRet = true;
         return false;
@@ -337,21 +337,21 @@ bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const ll
         const int nDenom = CoinJoin::AmountToDenomination(txout.nValue);
 
         if (nDenom != nExpectedDenom && (nLargerDenom == 0 || nDenom != nLargerDenom)) {
-            LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::IsValidInOuts -- ERROR: incompatible denom %d (%s) != expected %d (%s)\n",
+            LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::IsValidInOuts -- ERROR: incompatible denom %d (%s) != expected %d (%s)\n",
                     nDenom, CoinJoin::DenominationToString(nDenom), nExpectedDenom, CoinJoin::DenominationToString(nExpectedDenom));
             nMessageIDRet = ERR_DENOM;
             if (fConsumeCollateralRet) *fConsumeCollateralRet = true;
             return false;
         }
         if (!txout.scriptPubKey.IsPayToPublicKeyHash()) {
-            LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::IsValidInOuts -- ERROR: invalid script! scriptPubKey=%s\n", ScriptToAsmStr(txout.scriptPubKey));
+            LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::IsValidInOuts -- ERROR: invalid script! scriptPubKey=%s\n", ScriptToAsmStr(txout.scriptPubKey));
             nMessageIDRet = ERR_INVALID_SCRIPT;
             if (fConsumeCollateralRet) *fConsumeCollateralRet = true;
             return false;
         }
         // Check for duplicate scripts across all inputs and outputs (privacy requirement)
         if (!setScripPubKeys.insert(txout.scriptPubKey).second) {
-            LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::IsValidInOuts -- ERROR: already have this script! scriptPubKey=%s\n", ScriptToAsmStr(txout.scriptPubKey));
+            LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::IsValidInOuts -- ERROR: already have this script! scriptPubKey=%s\n", ScriptToAsmStr(txout.scriptPubKey));
             nMessageIDRet = ERR_ALREADY_HAVE;
             if (fConsumeCollateralRet) *fConsumeCollateralRet = true;
             return false;
@@ -377,10 +377,10 @@ bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const ll
     CCoinsViewMemPool viewMemPool(&active_chainstate.CoinsTip(), mempool);
 
     for (const auto& txin : vin) {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- txin=%s\n", __func__, txin.ToString());
+        LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- txin=%s\n", __func__, txin.ToString());
 
         if (txin.prevout.IsNull()) {
-            LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: invalid input!\n", __func__);
+            LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: invalid input!\n", __func__);
             nMessageIDRet = ERR_INVALID_INPUT;
             if (fConsumeCollateralRet) *fConsumeCollateralRet = true;
             return false;
@@ -389,7 +389,7 @@ bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const ll
         Coin coin;
         if (!viewMemPool.GetCoin(txin.prevout, coin) || coin.IsSpent() ||
             (coin.nHeight == MEMPOOL_HEIGHT && !isman.IsLocked(txin.prevout.hash))) {
-            LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: missing, spent or non-locked mempool input! txin=%s\n", __func__, txin.ToString());
+            LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: missing, spent or non-locked mempool input! txin=%s\n", __func__, txin.ToString());
             nMessageIDRet = ERR_MISSING_TX;
             return false;
         }
@@ -408,14 +408,14 @@ bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const ll
     // Value sum must match: inputs == outputs (no fees in CoinJoin)
     // This holds for standard mixing (same denom) and promotion/demotion (value preserved)
     if (nFees != 0) {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: non-zero fees! fees: %lld\n", __func__, nFees);
+        LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: non-zero fees! fees: %lld\n", __func__, nFees);
         nMessageIDRet = ERR_FEES;
         return false;
     }
 
     if (entryType == EntryType::FINAL_TX &&
         !CoinJoin::ValidateFinalTxComposition(vin.size(), vout.size(), nLargerInputs, nLargerOutputs)) {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: inconsistent final tx composition! %d/%d total, %d/%d larger denom inputs/outputs\n",
+        LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- ERROR: inconsistent final tx composition! %d/%d total, %d/%d larger denom inputs/outputs\n",
                  __func__, vin.size(), vout.size(), nLargerInputs, nLargerOutputs);
         nMessageIDRet = ERR_SIZE_MISMATCH;
         return false;
@@ -426,7 +426,7 @@ bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const ll
         pDenomCountsRet->outputs = vout.size() - nLargerOutputs;
     }
 
-    LogPrint(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- Valid %s entry: %d inputs, %d outputs\n",
+    LogDebug(BCLog::COINJOIN, "CCoinJoinBaseSession::%s -- Valid %s entry: %d inputs, %d outputs\n",
              __func__,
              entryType == EntryType::PROMOTION   ? "PROMOTION" :
              entryType == EntryType::DEMOTION    ? "DEMOTION" :
@@ -471,7 +471,7 @@ bool CoinJoin::IsCollateralValid(ChainstateManager& chainman, const llmq::CInsta
         nValueOut += txout.nValue;
 
         if (!txout.scriptPubKey.IsPayToPublicKeyHash() && !txout.scriptPubKey.IsUnspendable()) {
-            LogPrint(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- Invalid Script, txCollateral=%s", txCollateral.ToString()); // NOLINT(bitcoin-unterminated-logprintf)
+            LogDebug(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- Invalid Script, txCollateral=%s", txCollateral.ToString()); // NOLINT(bitcoin-unterminated-logprintf)
             return false;
         }
     }
@@ -483,7 +483,7 @@ bool CoinJoin::IsCollateralValid(ChainstateManager& chainman, const llmq::CInsta
         Coin coin;
         if (!viewMemPool.GetCoin(txin.prevout, coin) || coin.IsSpent() ||
             (coin.nHeight == MEMPOOL_HEIGHT && !isman.IsLocked(txin.prevout.hash))) {
-            LogPrint(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- missing, spent or non-locked mempool input! txin=%s\n", txin.ToString());
+            LogDebug(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- missing, spent or non-locked mempool input! txin=%s\n", txin.ToString());
             return false;
         }
         nValueIn += coin.out.nValue;
@@ -495,14 +495,14 @@ bool CoinJoin::IsCollateralValid(ChainstateManager& chainman, const llmq::CInsta
 
     //collateral transactions are required to pay out a small fee to the miners
     if (nValueIn - nValueOut < GetCollateralAmount()) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- did not include enough fees in transaction: fees: %d, txCollateral=%s", nValueOut - nValueIn, txCollateral.ToString()); // NOLINT(bitcoin-unterminated-logprintf)
+        LogDebug(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- did not include enough fees in transaction: fees: %d, txCollateral=%s", nValueOut - nValueIn, txCollateral.ToString()); // NOLINT(bitcoin-unterminated-logprintf)
         return false;
     }
 
-    LogPrint(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- %s", txCollateral.ToString()); // NOLINT(bitcoin-unterminated-logprintf)
+    LogDebug(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- %s", txCollateral.ToString()); // NOLINT(bitcoin-unterminated-logprintf)
 
     if (!ATMPIfSaneFee(chainman, MakeTransactionRef(txCollateral), /*test_accept=*/true)) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- didn't pass ATMPIfSaneFee()\n");
+        LogDebug(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- didn't pass ATMPIfSaneFee()\n");
         return false;
     }
 
@@ -599,7 +599,7 @@ void CDSTXManager::CheckDSTXes(const CBlockIndex* pindex)
             ++it;
         }
     }
-    LogPrint(BCLog::COINJOIN, "CoinJoin::CheckDSTXes -- mapDSTX.size()=%llu\n", mapDSTX.size());
+    LogDebug(BCLog::COINJOIN, "CoinJoin::CheckDSTXes -- mapDSTX.size()=%llu\n", mapDSTX.size());
 }
 
 void CDSTXManager::UpdatedBlockTip(const CBlockIndex* pindex)
@@ -626,7 +626,7 @@ void CDSTXManager::UpdateDSTXConfirmedHeight(const CTransactionRef& tx, std::opt
     }
 
     it->second.SetConfirmedHeight(nHeight);
-    LogPrint(BCLog::COINJOIN, "CDSTXManager::%s -- txid=%s, nHeight=%d\n", __func__, tx->GetHash().ToString(), nHeight.value_or(-1));
+    LogDebug(BCLog::COINJOIN, "CDSTXManager::%s -- txid=%s, nHeight=%d\n", __func__, tx->GetHash().ToString(), nHeight.value_or(-1));
 }
 
 void CDSTXManager::TransactionAddedToMempool(const CTransactionRef& tx)
@@ -667,7 +667,7 @@ bool CoinJoin::ValidatePromotionEntry(const std::vector<CTxIn>& vecTxIn, const s
 
     // Check input count
     if (vecTxIn.size() != size_t{PROMOTION_RATIO}) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: wrong input count %zu, expected %d\n",
+        LogDebug(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: wrong input count %zu, expected %d\n",
                 vecTxIn.size(), PROMOTION_RATIO);
         nMessageIDRet = ERR_SIZE_MISMATCH;
         return false;
@@ -675,7 +675,7 @@ bool CoinJoin::ValidatePromotionEntry(const std::vector<CTxIn>& vecTxIn, const s
 
     // Check output count
     if (vecTxOut.size() != 1) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: wrong output count %zu, expected 1\n",
+        LogDebug(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: wrong output count %zu, expected 1\n",
                 vecTxOut.size());
         nMessageIDRet = ERR_SIZE_MISMATCH;
         return false;
@@ -684,7 +684,7 @@ bool CoinJoin::ValidatePromotionEntry(const std::vector<CTxIn>& vecTxIn, const s
     // Get the larger adjacent denomination
     const int nLargerDenom = GetLargerAdjacentDenom(nSessionDenom);
     if (nLargerDenom == 0) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: no larger adjacent denom for %s\n",
+        LogDebug(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: no larger adjacent denom for %s\n",
                 DenominationToString(nSessionDenom));
         nMessageIDRet = ERR_DENOM;
         return false;
@@ -693,7 +693,7 @@ bool CoinJoin::ValidatePromotionEntry(const std::vector<CTxIn>& vecTxIn, const s
     // Validate output is at larger denomination
     const int nOutputDenom = AmountToDenomination(vecTxOut[0].nValue);
     if (nOutputDenom != nLargerDenom) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: output denom %s != expected %s\n",
+        LogDebug(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: output denom %s != expected %s\n",
                 DenominationToString(nOutputDenom), DenominationToString(nLargerDenom));
         nMessageIDRet = ERR_DENOM;
         return false;
@@ -701,7 +701,7 @@ bool CoinJoin::ValidatePromotionEntry(const std::vector<CTxIn>& vecTxIn, const s
 
     // Validate output is P2PKH
     if (!vecTxOut[0].scriptPubKey.IsPayToPublicKeyHash()) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: output is not P2PKH\n");
+        LogDebug(BCLog::COINJOIN, "CoinJoin::ValidatePromotionEntry -- ERROR: output is not P2PKH\n");
         nMessageIDRet = ERR_INVALID_SCRIPT;
         return false;
     }
@@ -718,7 +718,7 @@ bool CoinJoin::ValidateDemotionEntry(const std::vector<CTxIn>& vecTxIn, const st
 
     // Check input count
     if (vecTxIn.size() != 1) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: wrong input count %zu, expected 1\n",
+        LogDebug(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: wrong input count %zu, expected 1\n",
                 vecTxIn.size());
         nMessageIDRet = ERR_SIZE_MISMATCH;
         return false;
@@ -726,7 +726,7 @@ bool CoinJoin::ValidateDemotionEntry(const std::vector<CTxIn>& vecTxIn, const st
 
     // Check output count
     if (vecTxOut.size() != size_t{PROMOTION_RATIO}) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: wrong output count %zu, expected %d\n",
+        LogDebug(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: wrong output count %zu, expected %d\n",
                 vecTxOut.size(), PROMOTION_RATIO);
         nMessageIDRet = ERR_SIZE_MISMATCH;
         return false;
@@ -734,7 +734,7 @@ bool CoinJoin::ValidateDemotionEntry(const std::vector<CTxIn>& vecTxIn, const st
 
     // The input has to come from the larger adjacent denomination
     if (GetLargerAdjacentDenom(nSessionDenom) == 0) {
-        LogPrint(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: no larger adjacent denom for %s\n",
+        LogDebug(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: no larger adjacent denom for %s\n",
                 DenominationToString(nSessionDenom));
         nMessageIDRet = ERR_DENOM;
         return false;
@@ -744,13 +744,13 @@ bool CoinJoin::ValidateDemotionEntry(const std::vector<CTxIn>& vecTxIn, const st
     for (const auto& txout : vecTxOut) {
         const int nDenom = AmountToDenomination(txout.nValue);
         if (nDenom != nSessionDenom) {
-            LogPrint(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: output denom %s != session denom %s\n",
+            LogDebug(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: output denom %s != session denom %s\n",
                     DenominationToString(nDenom), DenominationToString(nSessionDenom));
             nMessageIDRet = ERR_DENOM;
             return false;
         }
         if (!txout.scriptPubKey.IsPayToPublicKeyHash()) {
-            LogPrint(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: output is not P2PKH\n");
+            LogDebug(BCLog::COINJOIN, "CoinJoin::ValidateDemotionEntry -- ERROR: output is not P2PKH\n");
             nMessageIDRet = ERR_INVALID_SCRIPT;
             return false;
         }
@@ -778,7 +778,7 @@ CoinJoin::DSQueueValidation CoinJoin::ValidateDSQueue(CCoinJoinQueue& dsq, const
                                                       const std::function<bool(const CCoinJoinQueue&)>& is_duplicate)
 {
     if (!IsValidDenomination(dsq.nDenom)) {
-        LogPrint(BCLog::COINJOIN, "DSQUEUE -- invalid denomination %d\n", dsq.nDenom);
+        LogDebug(BCLog::COINJOIN, "DSQUEUE -- invalid denomination %d\n", dsq.nDenom);
         return {.misbehavior = 10};
     }
 
@@ -796,7 +796,7 @@ CoinJoin::DSQueueValidation CoinJoin::ValidateDSQueue(CCoinJoinQueue& dsq, const
 
     if (is_duplicate(dsq)) return {};
 
-    LogPrint(BCLog::COINJOIN, "DSQUEUE -- %s new\n", dsq.ToString());
+    LogDebug(BCLog::COINJOIN, "DSQUEUE -- %s new\n", dsq.ToString());
 
     if (dsq.IsTimeOutOfBounds()) return {};
 

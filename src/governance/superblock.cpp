@@ -83,7 +83,7 @@ CSuperblock::CSuperblock(const CGovernanceObject& govObj, uint256& nHash) :
     nStatus(SeenObjectStatus::Unknown),
     vecPayments()
 {
-    LogPrint(BCLog::GOBJECT, "CSuperblock -- Constructor govobj: %s, nObjectType = %d\n", govObj.GetDataAsPlainString(),
+    LogDebug(BCLog::GOBJECT, "CSuperblock -- Constructor govobj: %s, nObjectType = %d\n", govObj.GetDataAsPlainString(),
              std23::to_underlying(govObj.GetObjectType()));
 
     if (govObj.GetObjectType() != GovernanceObject::TRIGGER) {
@@ -105,7 +105,7 @@ CSuperblock::CSuperblock(const CGovernanceObject& govObj, uint256& nHash) :
     std::string strProposalHashes = obj["proposal_hashes"].get_str();
     ParsePaymentSchedule(strAddresses, strAmounts, strProposalHashes);
 
-    LogPrint(BCLog::GOBJECT, "CSuperblock -- nBlockHeight = %d, strAddresses = %s, strAmounts = %s, vecPayments.size() = %d\n",
+    LogDebug(BCLog::GOBJECT, "CSuperblock -- nBlockHeight = %d, strAddresses = %s, strAmounts = %s, vecPayments.size() = %d\n",
         nBlockHeight, strAddresses, strAmounts, vecPayments.size());
 }
 
@@ -195,7 +195,7 @@ void CSuperblock::ParsePaymentSchedule(const std::string& strPaymentAddresses, c
             throw std::runtime_error(msg);
         }
 
-        LogPrint(BCLog::GOBJECT,
+        LogDebug(BCLog::GOBJECT,
                  "CSuperblock::%s -- i = %d, amount string = %s, nAmount = %lld, proposalHash = %s\n", __func__,
                  i, vecPaymentAmounts[i], nAmount, proposalHash.ToString());
 
@@ -242,17 +242,17 @@ bool CSuperblock::IsExpired(int heightToTest) const
 
     int nExpirationBlock = nBlockHeight + nExpirationBlocks;
 
-    LogPrint(BCLog::GOBJECT, "CSuperblock::IsExpired -- nBlockHeight = %d, nExpirationBlock = %d\n", nBlockHeight, nExpirationBlock);
+    LogDebug(BCLog::GOBJECT, "CSuperblock::IsExpired -- nBlockHeight = %d, nExpirationBlock = %d\n", nBlockHeight, nExpirationBlock);
 
     if (heightToTest > nExpirationBlock) {
-        LogPrint(BCLog::GOBJECT, "CSuperblock::IsExpired -- Outdated trigger found\n");
+        LogDebug(BCLog::GOBJECT, "CSuperblock::IsExpired -- Outdated trigger found\n");
         return true;
     }
 
     if (Params().GetChainType() != ChainType::MAIN) {
         // NOTE: this can happen on testnet/devnets due to reorgs, should never happen on mainnet
         if (heightToTest + Params().GetConsensus().nSuperblockCycle * 2 < nBlockHeight) {
-            LogPrint(BCLog::GOBJECT, "CSuperblock::IsExpired -- Trigger is too far into the future\n");
+            LogDebug(BCLog::GOBJECT, "CSuperblock::IsExpired -- Trigger is too far into the future\n");
             return true;
         }
     }
@@ -357,7 +357,7 @@ bool SuperblockManager::AddTrigger(std::shared_ptr<CGovernanceObject> obj, int c
 
     LOCK(cs_sb);
     if (m_triggers.contains(nHash)) {
-        LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- Already have hash, nHash = %s, size = %s\n", __func__,
+        LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- Already have hash, nHash = %s, size = %s\n", __func__,
                  nHash.GetHex(), m_triggers.size());
         return false;
     }
@@ -390,31 +390,31 @@ void SuperblockManager::Clean(int cachedHeight)
     AssertLockNotHeld(cs_sb);
     LOCK(cs_sb);
 
-    LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- m_triggers.size() = %d\n", __func__, m_triggers.size());
+    LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- m_triggers.size() = %d\n", __func__, m_triggers.size());
 
     for (auto it = m_triggers.begin(); it != m_triggers.end();) {
         bool remove = false;
         const auto& [sb, obj] = it->second;
 
         if (!sb) {
-            LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- nullptr superblock\n", __func__);
+            LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- nullptr superblock\n", __func__);
             remove = true;
         } else {
             if (!obj || obj->GetObjectType() != GovernanceObject::TRIGGER) {
-                LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- Unknown or non-trigger superblock\n", __func__);
+                LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- Unknown or non-trigger superblock\n", __func__);
                 sb->SetStatus(SeenObjectStatus::ErrorInvalid);
             }
-            LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- superblock status = %d\n", __func__,
+            LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- superblock status = %d\n", __func__,
                      std23::to_underlying(sb->GetStatus()));
             switch (sb->GetStatus()) {
             case SeenObjectStatus::ErrorInvalid:
             case SeenObjectStatus::Unknown:
-                LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- Unknown or invalid trigger found\n", __func__);
+                LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- Unknown or invalid trigger found\n", __func__);
                 remove = true;
                 break;
             case SeenObjectStatus::Valid:
             case SeenObjectStatus::Executed:
-                LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- Valid trigger found\n", __func__);
+                LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- Valid trigger found\n", __func__);
                 if (sb->IsExpired(cachedHeight)) {
                     if (obj) obj->SetExpired();
                     remove = true;
@@ -424,7 +424,7 @@ void SuperblockManager::Clean(int cachedHeight)
                 break;
             }
         }
-        LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- %smarked for removal\n", __func__, remove ? "" : "NOT ");
+        LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- %smarked for removal\n", __func__, remove ? "" : "NOT ");
 
         if (remove) {
             std::string strDataAsPlainString = "nullptr";
@@ -432,7 +432,7 @@ void SuperblockManager::Clean(int cachedHeight)
                 strDataAsPlainString = obj->GetDataAsPlainString();
                 obj->PrepareDeletion(GetTime<std::chrono::seconds>().count());
             }
-            LogPrint(BCLog::GOBJECT, "SuperblockManager::%s -- Removing trigger object %s\n", __func__,
+            LogDebug(BCLog::GOBJECT, "SuperblockManager::%s -- Removing trigger object %s\n", __func__,
                      strDataAsPlainString);
             it = m_triggers.erase(it);
         } else {
@@ -493,12 +493,12 @@ bool SuperblockManager::GetBestSuperblockInternal(const CDeterministicMNList& ti
 bool SuperblockManager::IsSuperblockTriggeredInternal(const CDeterministicMNList& tip_mn_list, int nBlockHeight)
 {
     AssertLockHeld(cs_sb);
-    LogPrint(BCLog::GOBJECT, "IsSuperblockTriggered -- Start nBlockHeight = %d\n", nBlockHeight);
+    LogDebug(BCLog::GOBJECT, "IsSuperblockTriggered -- Start nBlockHeight = %d\n", nBlockHeight);
     if (!CSuperblock::IsValidBlockHeight(nBlockHeight)) {
         return false;
     }
 
-    LogPrint(BCLog::GOBJECT, "IsSuperblockTriggered -- m_triggers.size() = %d\n", m_triggers.size());
+    LogDebug(BCLog::GOBJECT, "IsSuperblockTriggered -- m_triggers.size() = %d\n", m_triggers.size());
 
     for (const auto& [_, entry] : m_triggers) {
         if (!entry.sb) {
@@ -510,10 +510,10 @@ bool SuperblockManager::IsSuperblockTriggeredInternal(const CDeterministicMNList
             continue;
         }
 
-        LogPrint(BCLog::GOBJECT, "IsSuperblockTriggered -- data = %s\n", entry.obj->GetDataAsPlainString());
+        LogDebug(BCLog::GOBJECT, "IsSuperblockTriggered -- data = %s\n", entry.obj->GetDataAsPlainString());
 
         if (nBlockHeight != entry.sb->GetBlockHeight()) {
-            LogPrint(BCLog::GOBJECT,
+            LogDebug(BCLog::GOBJECT,
                      "IsSuperblockTriggered -- block height doesn't match nBlockHeight = %d, blockStart = %d, "
                      "continuing\n",
                      nBlockHeight, entry.sb->GetBlockHeight());
@@ -523,10 +523,10 @@ bool SuperblockManager::IsSuperblockTriggeredInternal(const CDeterministicMNList
         entry.obj->UpdateSentinelVariables(tip_mn_list);
 
         if (entry.obj->IsSetCachedFunding()) {
-            LogPrint(BCLog::GOBJECT, "IsSuperblockTriggered -- fCacheFunding = true, returning true\n");
+            LogDebug(BCLog::GOBJECT, "IsSuperblockTriggered -- fCacheFunding = true, returning true\n");
             return true;
         } else {
-            LogPrint(BCLog::GOBJECT, "IsSuperblockTriggered -- fCacheFunding = false, continuing\n");
+            LogDebug(BCLog::GOBJECT, "IsSuperblockTriggered -- fCacheFunding = false, continuing\n");
         }
     }
 
@@ -547,7 +547,7 @@ SuperblockStatus SuperblockManager::GetStatus(const CDeterministicMNList& tip_mn
     }
     CSuperblock_sptr pSuperblock;
     if (!GetBestSuperblockInternal(tip_mn_list, pSuperblock, nBlockHeight)) {
-        LogPrint(BCLog::GOBJECT, "%s -- Can't find superblock for height %d\n", __func__, nBlockHeight);
+        LogDebug(BCLog::GOBJECT, "%s -- Can't find superblock for height %d\n", __func__, nBlockHeight);
         return ret;
     }
     ret.state = SuperblockStatus::State::Triggered;
@@ -564,10 +564,10 @@ SuperblockStatus SuperblockManager::GetStatus(const CDeterministicMNList& tip_mn
             CTxDestination dest;
             ExtractDestination(payment.script, dest);
 
-            LogPrint(BCLog::GOBJECT, "%s -- NEW Superblock: output %d (addr %s, amount %d.%08d)\n", __func__,
+            LogDebug(BCLog::GOBJECT, "%s -- NEW Superblock: output %d (addr %s, amount %d.%08d)\n", __func__,
                      i, EncodeDestination(dest), payment.nAmount / COIN, payment.nAmount % COIN);
         } else {
-            LogPrint(BCLog::GOBJECT, "%s -- Payment not found\n", __func__);
+            LogDebug(BCLog::GOBJECT, "%s -- Payment not found\n", __func__);
         }
     }
 

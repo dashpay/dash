@@ -125,7 +125,7 @@ bool CalcCbTxMerkleRootMNList(uint256& merkleRootRet, gsl::not_null<std::shared_
 
         const auto nTime2{SteadyClock::now()};
         nTimeMerkle += nTime2 - nTime1;
-        LogPrint(BCLog::BENCHMARK, "            - CalcMerkleRoot: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime2 - nTime1),
+        LogDebug(BCLog::BENCHMARK, "            - CalcMerkleRoot: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime2 - nTime1),
                  Ticks<SecondsDouble>(nTimeMerkle));
 
         cached_sml = sml;

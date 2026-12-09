@@ -47,7 +47,7 @@ void NetGovernance::Schedule(CScheduler& scheduler)
             // Request governance objects for orphan votes
             auto vecOrphanHashes = m_gov_manager.GetOrphanVoteObjectHashes();
             if (!vecOrphanHashes.empty()) {
-                LogPrint(BCLog::GOBJECT, "NetGovernance::Schedule -- requesting %d orphan objects\n",
+                LogDebug(BCLog::GOBJECT, "NetGovernance::Schedule -- requesting %d orphan objects\n",
                          vecOrphanHashes.size());
                 const CConnman::NodesSnapshot snap{m_connman, CConnman::FullyConnectedOnly};
                 for (const uint256& nHash : vecOrphanHashes) {
@@ -110,7 +110,7 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
             return;
         }
 
-        LogPrint(BCLog::GOBJECT, "MNGOVERNANCESYNC -- syncing governance objects to our peer %s\n", peer.GetLogString());
+        LogDebug(BCLog::GOBJECT, "MNGOVERNANCESYNC -- syncing governance objects to our peer %s\n", peer.GetLogString());
         const bool full_sync{nProp == uint256()};
         const bool object_fetch{!full_sync && IsEmptyBloomFilter(filter)};
         // Nonzero govsync with an empty filter is used to retry missing-object
@@ -124,7 +124,7 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
         assert(m_netfulfilledman.IsValid());
         if (track_request && m_netfulfilledman.HasFulfilledRequest(peer.addr, fulfilled_request)) {
             // Asking for the same governance data multiple times in a short period of time is no good
-            LogPrint(BCLog::GOBJECT, "MNGOVERNANCESYNC -- peer already asked me for %s\n",
+            LogDebug(BCLog::GOBJECT, "MNGOVERNANCESYNC -- peer already asked me for %s\n",
                      full_sync ? "the list" : strprintf("votes for %s", nProp.ToString()));
             m_peer_manager->PeerMisbehaving(peer.GetId(), 20);
             return;
@@ -144,7 +144,7 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
         if (full_sync) {
             // Full sync of all governance objects
             auto invs = m_gov_manager.GetSyncableObjectInvs();
-            LogPrint(BCLog::GOBJECT, "MNGOVERNANCESYNC -- syncing %d objects to peer=%d\n", invs.size(), peer.GetId());
+            LogDebug(BCLog::GOBJECT, "MNGOVERNANCESYNC -- syncing %d objects to peer=%d\n", invs.size(), peer.GetId());
 
             m_connman.PushMessage(&peer, NetMsg::Make(NetMsgType::SYNCSTATUSCOUNT, MASTERNODE_SYNC_GOVOBJ,
                                                        static_cast<int>(invs.size())));
@@ -154,7 +154,7 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
         } else {
             // Sync votes for a specific governance object
             auto invs = m_gov_manager.GetSyncableVoteInvs(nProp, filter);
-            LogPrint(BCLog::GOBJECT, "MNGOVERNANCESYNC -- syncing %d votes for %s to peer=%d\n", invs.size(),
+            LogDebug(BCLog::GOBJECT, "MNGOVERNANCESYNC -- syncing %d votes for %s to peer=%d\n", invs.size(),
                      nProp.ToString(), peer.GetId());
 
             m_connman.PushMessage(&peer, NetMsg::Make(NetMsgType::SYNCSTATUSCOUNT, MASTERNODE_SYNC_GOVOBJ_VOTE,
@@ -174,7 +174,7 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
 
         std::string strHash = nHash.ToString();
 
-        LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Received object: %s\n", strHash);
+        LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Received object: %s\n", strHash);
 
         // Only accept an object if this peer announced it or we requested it from this peer. The
         // net-layer per-peer request tracker is the authorization source (already bounded), so no
@@ -183,7 +183,7 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
         const bool announced_or_requested = WITH_LOCK(
             ::cs_main, return m_peer_manager->PeerConsumeObjectRequest(peer.GetId(), CInv{MSG_GOVERNANCE_OBJECT, nHash}));
         if (!announced_or_requested) {
-            LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Received unrequested object: %s\n", strHash);
+            LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Received unrequested object: %s\n", strHash);
             return;
         }
 
@@ -212,12 +212,12 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
 
         // Ignore such messages until masternode list is synced
         if (!m_node_sync.IsBlockchainSynced()) {
-            LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECTVOTE -- masternode list not synced\n");
+            LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECTVOTE -- masternode list not synced\n");
             return;
         }
 
         const auto tip_mn_list = m_gov_manager.GetMNManager().GetListAtChainTip();
-        LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECTVOTE -- Received vote: %s\n", vote.ToString(tip_mn_list));
+        LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECTVOTE -- Received vote: %s\n", vote.ToString(tip_mn_list));
 
         std::string strHash = nHash.ToString();
 
@@ -228,7 +228,7 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
             ::cs_main,
             return m_peer_manager->PeerConsumeObjectRequest(peer.GetId(), CInv{MSG_GOVERNANCE_OBJECT_VOTE, nHash}));
         if (!announced_or_requested) {
-            LogPrint(BCLog::GOBJECT,
+            LogDebug(BCLog::GOBJECT,
                      "MNGOVERNANCEOBJECTVOTE -- Received unrequested vote object: %s, hash: %s, peer = %d\n",
                      vote.ToString(tip_mn_list), strHash, peer.GetId());
             return;
@@ -237,12 +237,12 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
         CGovernanceException exception;
         uint256 hashToRequest;
         if (m_gov_manager.ProcessVote(vote, exception, hashToRequest)) {
-            LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECTVOTE -- %s new\n", strHash);
+            LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECTVOTE -- %s new\n", strHash);
             WITH_LOCK(::cs_main, m_peer_manager->PeerForgetObjectRequest(CInv{MSG_GOVERNANCE_OBJECT_VOTE, nHash}));
             m_node_sync.BumpAssetLastTime("MNGOVERNANCEOBJECTVOTE");
 
             if (!m_node_sync.IsSynced()) {
-                LogPrint(BCLog::GOBJECT, "%s -- won't relay until fully synced\n", __func__);
+                LogDebug(BCLog::GOBJECT, "%s -- won't relay until fully synced\n", __func__);
                 return;
             }
             auto dmn = tip_mn_list.GetMNByCollateral(vote.GetMasternodeOutpoint());
@@ -253,7 +253,7 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
             // TODO: figure out why immediate sending of inventory doesn't work here!
             // m_peer_manager->PeerRelayInv(CInv{MSG_GOVERNANCE_OBJECT_VOTE, nHash});
         } else {
-            LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECTVOTE -- Rejected vote, error = %s\n", exception.what());
+            LogDebug(BCLog::GOBJECT, "MNGOVERNANCEOBJECTVOTE -- Rejected vote, error = %s\n", exception.what());
             if (hashToRequest != uint256()) {
                 // Orphan vote - request the missing governance object
                 CBloomFilter filter; // Empty filter - we just want the object, not votes

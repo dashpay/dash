@@ -383,7 +383,7 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     if (fileVotes.HasVote(vote.GetHash())) {
         // nothing to do here, not an error
         std::string msg{strprintf("CGovernanceObject::%s -- Already known valid vote", __func__)};
-        LogPrint(BCLog::GOBJECT, "%s\n", msg);
+        LogDebug(BCLog::GOBJECT, "%s\n", msg);
         exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_NONE);
         return false;
     }
@@ -399,14 +399,14 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     vote_signal_enum_t eSignal = vote.GetSignal();
     if (eSignal == VOTE_SIGNAL_NONE) {
         std::string msg{strprintf("CGovernanceObject::%s -- Vote signal: none", __func__)};
-        LogPrint(BCLog::GOBJECT, "%s\n", msg);
+        LogDebug(BCLog::GOBJECT, "%s\n", msg);
         exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_WARNING);
         return false;
     }
     if (eSignal < VOTE_SIGNAL_NONE || eSignal >= VOTE_SIGNAL_UNKNOWN) {
         std::string msg{strprintf("CGovernanceObject::%s -- Unsupported vote signal: %s", __func__,
             CGovernanceVoting::ConvertSignalToString(vote.GetSignal()))};
-        LogPrint(BCLog::GOBJECT, "%s\n", msg);
+        LogDebug(BCLog::GOBJECT, "%s\n", msg);
         exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_PERMANENT_ERROR, 20);
         return false;
     }
@@ -420,7 +420,7 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     // Reject obsolete votes
     if (vote.GetTimestamp() < currentInstance.nCreationTime) {
         std::string msg{strprintf("CGovernanceObject::%s -- Obsolete vote", __func__)};
-        LogPrint(BCLog::GOBJECT, "%s\n", msg);
+        LogDebug(BCLog::GOBJECT, "%s\n", msg);
         exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_NONE);
         return false;
     } else if (vote.GetTimestamp() == currentInstance.nCreationTime) {
@@ -431,12 +431,12 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
             // This is an arbitrary comparison, we have to agree on some way
             // to pick the "winning" vote.
             msg += ", rejected";
-            LogPrint(BCLog::GOBJECT, "%s\n", msg);
+            LogDebug(BCLog::GOBJECT, "%s\n", msg);
             exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_NONE);
             return false;
         }
         msg += ", accepted";
-        LogPrint(BCLog::GOBJECT, "%s\n", msg);
+        LogDebug(BCLog::GOBJECT, "%s\n", msg);
     }
 
     auto vote_time_update{currentInstance.last_update};
@@ -447,7 +447,7 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
                                       "governance object hash = %s, last update = %d, current time = %d",
                 __func__, vote.GetMasternodeOutpoint().ToStringShort(), GetHash().ToString(),
                 TicksSinceEpoch<std::chrono::seconds>(currentInstance.last_update), TicksSinceEpoch<std::chrono::seconds>(now))};
-            LogPrint(BCLog::GOBJECT, "%s\n", msg);
+            LogDebug(BCLog::GOBJECT, "%s\n", msg);
             exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_TEMPORARY_ERROR);
             return false;
         }
@@ -461,7 +461,7 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
         std::string msg{strprintf("CGovernanceObject::%s -- Invalid vote, MN outpoint = %s, governance object hash = %s, "
                                   "vote hash = %s",
             __func__, vote.GetMasternodeOutpoint().ToStringShort(), GetHash().ToString(), vote.GetHash().ToString())};
-        LogPrint(BCLog::GOBJECT, "%s\n", msg);
+        LogDebug(BCLog::GOBJECT, "%s\n", msg);
         exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_PERMANENT_ERROR, 20);
         return false;
     }
@@ -625,7 +625,7 @@ void CGovernanceObject::LoadData()
         // ATTEMPT TO LOAD JSON STRING FROM VCHDATA
         UniValue objResult(UniValue::VOBJ);
         GetData(objResult);
-        LogPrint(BCLog::GOBJECT, "CGovernanceObject::LoadData -- GetDataAsPlainString = %s\n", GetDataAsPlainString());
+        LogDebug(BCLog::GOBJECT, "CGovernanceObject::LoadData -- GetDataAsPlainString = %s\n", GetDataAsPlainString());
         UniValue obj = GetJSONObject();
         m_obj.type = GovernanceObject(obj["type"].getInt<int>());
     } catch (std::exception& e) {

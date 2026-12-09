@@ -135,7 +135,7 @@ void InstantSendSigner::HandleNewInputLockRecoveredSig(const llmq::CRecoveredSig
     if (LogAcceptDebug(BCLog::INSTANTSEND)) {
         for (const auto& outpoint : GetLockInputs(*tx)) {
             if (GenInputLockRequestId(outpoint) == recoveredSig.getId()) {
-                LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: got recovered sig for input %s\n", __func__,
+                LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: got recovered sig for input %s\n", __func__,
                          txid.ToString(), outpoint.ToStringShort());
                 break;
             }
@@ -173,7 +173,7 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
             if (!CheckCanLock(*tx, false, Params().GetConsensus())) {
                 continue;
             }
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: retrying to lock\n", __func__, tx->GetHash().ToString());
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: retrying to lock\n", __func__, tx->GetHash().ToString());
         }
 
         ProcessTx(*tx, false, Params().GetConsensus());
@@ -181,7 +181,7 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
     }
 
     if (retryCount != 0) {
-        LogPrint(BCLog::INSTANTSEND, "%s -- retried %d TXs.\n", __func__, retryCount);
+        LogDebug(BCLog::INSTANTSEND, "%s -- retried %d TXs.\n", __func__, retryCount);
     }
 }
 
@@ -192,7 +192,7 @@ bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, co
     }
     if (IsProviderTx(tx)) {
         if (printDebug) {
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: provider txs are not locked\n", __func__,
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: provider txs are not locked\n", __func__,
                      tx.GetHash().ToString());
         }
         return false;
@@ -211,7 +211,7 @@ bool InstantSendSigner::CheckCanLockAssetUnlock(const CTransaction& tx, bool pri
 {
     const auto log_refusal = [&](std::string_view reason) {
         if (printDebug) {
-            LogPrint(BCLog::INSTANTSEND, "CheckCanLockAssetUnlock -- txid=%s: asset unlock not lockable: %s\n",
+            LogDebug(BCLog::INSTANTSEND, "CheckCanLockAssetUnlock -- txid=%s: asset unlock not lockable: %s\n",
                      tx.GetHash().ToString(), reason);
         }
         return false;
@@ -279,7 +279,7 @@ bool InstantSendSigner::CheckCanLock(const COutPoint& outpoint, bool printDebug,
     auto mempoolTx = m_mempool.get(outpoint.hash);
     if (mempoolTx) {
         if (printDebug) {
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: parent mempool TX %s is not locked\n", __func__,
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: parent mempool TX %s is not locked\n", __func__,
                      txHash.ToString(), outpoint.hash.ToString());
         }
         return false;
@@ -290,7 +290,7 @@ bool InstantSendSigner::CheckCanLock(const COutPoint& outpoint, bool printDebug,
     // this relies on enabled txindex and won't work if we ever try to remove the requirement for txindex for masternodes
     if (!tx || hashBlock.IsNull()) {
         if (printDebug) {
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: failed to find parent TX %s in mined block\n", __func__, txHash.ToString(),
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: failed to find parent TX %s in mined block\n", __func__, txHash.ToString(),
                      outpoint.hash.ToString());
         }
         return false;
@@ -303,7 +303,7 @@ bool InstantSendSigner::CheckCanLock(const COutPoint& outpoint, bool printDebug,
         const CBlockIndex* pindex = WITH_LOCK(::cs_main, return m_chainman.m_blockman.LookupBlockIndex(hashBlock));
         if (pindex == nullptr) {
             if (printDebug) {
-                LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: failed to determine mined height for parent TX %s\n",
+                LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: failed to determine mined height for parent TX %s\n",
                          __func__, txHash.ToString(), outpoint.hash.ToString());
             }
             return false;
@@ -316,7 +316,7 @@ bool InstantSendSigner::CheckCanLock(const COutPoint& outpoint, bool printDebug,
 
     if (tipHeight < blockHeight) {
         if (printDebug) {
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: cached tip height %d is below block height %d for parent TX %s\n",
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: cached tip height %d is below block height %d for parent TX %s\n",
                      __func__, txHash.ToString(), tipHeight, blockHeight, outpoint.hash.ToString());
         }
         return false;
@@ -326,7 +326,7 @@ bool InstantSendSigner::CheckCanLock(const COutPoint& outpoint, bool printDebug,
 
     if (nTxAge < nInstantSendConfirmationsRequired && !m_chainlocks.HasChainLock(blockHeight, hashBlock)) {
         if (printDebug) {
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: outpoint %s too new and not ChainLocked. nTxAge=%d, nInstantSendConfirmationsRequired=%d\n", __func__,
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: outpoint %s too new and not ChainLocked. nTxAge=%d, nInstantSendConfirmationsRequired=%d\n", __func__,
                      txHash.ToString(), outpoint.ToStringShort(), nTxAge, nInstantSendConfirmationsRequired);
         }
         return false;
@@ -451,7 +451,7 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
     }
 
     if (!CheckCanLock(tx, true, params)) {
-        LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: CheckCanLock returned false\n", __func__, tx.GetHash().ToString());
+        LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: CheckCanLock returned false\n", __func__, tx.GetHash().ToString());
         return;
     }
 
@@ -477,14 +477,14 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
         // A transaction left out here is offered again once the feerate asked falls (see
         // LockFeeFloorFell), so it need not be retried until then
         if (!lock_fee) {
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: not signing, locked transactions take up half of the mempool\n",
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: not signing, locked transactions take up half of the mempool\n",
                      __func__, tx.GetHash().ToString());
             RecordSkippedLockFee(MAX_MONEY);
             m_isman.RemovePendingRetry(tx.GetHash());
             return;
         }
         if (!PaysLockFee(tx, *lock_fee)) {
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: not signing, pays less than %s\n", __func__,
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: not signing, pays less than %s\n", __func__,
                      tx.GetHash().ToString(), lock_fee->ToString());
             RecordSkippedLockFee(lock_fee->GetFeePerK());
             m_isman.RemovePendingRetry(tx.GetHash());
@@ -531,22 +531,22 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
         }
     }
     if (!fRetroactive && alreadyVotedCount == ids.size()) {
-        LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: already voted on all inputs, bailing out\n", __func__,
+        LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: already voted on all inputs, bailing out\n", __func__,
                  tx.GetHash().ToString());
         return true;
     }
 
-    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: trying to vote on %d inputs\n", __func__, tx.GetHash().ToString(),
+    LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: trying to vote on %d inputs\n", __func__, tx.GetHash().ToString(),
              inputs.size());
 
     for (const auto i : util::irange(inputs.size())) {
         const auto& outpoint = inputs[i];
         auto& id = ids[i];
         WITH_LOCK(cs_input_requests, inputRequestIds.emplace(id));
-        LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: trying to vote on input %s with id %s. fRetroactive=%d\n",
+        LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: trying to vote on input %s with id %s. fRetroactive=%d\n",
                  __func__, tx.GetHash().ToString(), outpoint.ToStringShort(), id.ToString(), fRetroactive);
         if (m_shareman.AsyncSignIfMember(llmqType, id, tx.GetHash(), {}, fRetroactive)) {
-            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: voted on input %s with id %s\n", __func__,
+            LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: voted on input %s with id %s\n", __func__,
                      tx.GetHash().ToString(), outpoint.ToStringShort(), id.ToString());
         }
     }
@@ -571,7 +571,7 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
         }
     }
 
-    LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: got all recovered sigs, creating InstantSendLock\n", __func__,
+    LogDebug(BCLog::INSTANTSEND, "%s -- txid=%s: got all recovered sigs, creating InstantSendLock\n", __func__,
              tx.GetHash().ToString());
 
     auto id = islock.GetRequestId();
@@ -582,7 +582,7 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
     const auto quorum = llmq::SelectQuorumForSigning(llmq_params_opt.value(), active_chain, m_qman, id);
 
     if (!quorum) {
-        LogPrint(BCLog::INSTANTSEND, "%s -- failed to select quorum. islock id=%s, txid=%s\n", __func__, id.ToString(),
+        LogDebug(BCLog::INSTANTSEND, "%s -- failed to select quorum. islock id=%s, txid=%s\n", __func__, id.ToString(),
                  tx.GetHash().ToString());
         return;
     }

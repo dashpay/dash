@@ -723,7 +723,7 @@ util::Result<SelectionResult> KnapsackSolver(std::vector<OutputGroup>& groups, c
 
     // try to find nondenom first to prevent unneeded spending of mixed coins
     for (unsigned int tryDenom = tryDenomStart; tryDenom < 2; tryDenom++) {
-        LogPrint(BCLog::SELECTCOINS, "tryDenom: %d\n", tryDenom);
+        LogDebug(BCLog::SELECTCOINS, "tryDenom: %d\n", tryDenom);
         applicable_groups.clear();
         nTotalLower = 0;
         for (const OutputGroup& group : groups) {
@@ -804,7 +804,7 @@ util::Result<SelectionResult> KnapsackSolver(std::vector<OutputGroup>& groups, c
             result.AddInput(*lowest_larger);
         }
 
-        LogPrint(BCLog::SELECTCOINS, "%stotal %s\n", log_message, FormatMoney(nBest));
+        LogDebug(BCLog::SELECTCOINS, "%stotal %s\n", log_message, FormatMoney(nBest));
     }
 
     // There is no change in PS, so we know the fee beforehand,

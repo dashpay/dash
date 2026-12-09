@@ -30,7 +30,7 @@ static auto Spawn(mp::EventLoop& loop, const std::string& process_argv0, const s
     return std::make_tuple(mp::ConnectStream<InitInterface>(loop, fd), pid);
 }
 
-static void LogPrint(bool raise, const std::string& message)
+static void LogDebug(bool raise, const std::string& message)
 {
     if (raise) throw std::runtime_error(message);
     std::ofstream("debug.log", std::ios_base::app) << message << std::endl;
@@ -45,7 +45,7 @@ int main(int argc, char** argv)
 
     std::promise<mp::EventLoop*> promise;
     std::thread loop_thread([&] {
-        mp::EventLoop loop("mpexample", LogPrint);
+        mp::EventLoop loop("mpexample", LogDebug);
         promise.set_value(&loop);
         loop.loop();
     });

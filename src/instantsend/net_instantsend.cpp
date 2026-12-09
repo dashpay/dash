@@ -195,7 +195,7 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
         } catch (const evo::LocalStateError& e) {
             // A snapshot chainstate lacks the quorums of a cycle far below its base: that says nothing about
             // the lock or the peer, so the lock is dropped without a score.
-            LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: cannot select a quorum: %s\n",
+            LogDebug(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: cannot select a quorum: %s\n",
                      __func__, islock->txid.ToString(), hash.ToString(), e.what());
             continue;
         }
@@ -210,7 +210,7 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
             instantsend::GetCycleHash(*quorum->m_quorum_base_block_index, dkgInterval) != islock->cycleHash) {
             // Left unchecked, so it is dropped without a score or a retry: peers that predate this check accept
             // and relay such locks.
-            LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: noncanonical cycleHash, peer=%d\n",
+            LogDebug(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: noncanonical cycleHash, peer=%d\n",
                      __func__, islock->txid.ToString(), hash.ToString(), nodeId);
             continue;
         }
@@ -259,7 +259,7 @@ Uint256HashSet NetInstantSend::ApplyVerificationResults(
 
         // A lock whose own signature was checked keeps its result when another lock from the same peer fails
         if (message_bad || !data.checked.count(hash)) {
-            LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: verification failed, peer=%d\n",
+            LogDebug(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: verification failed, peer=%d\n",
                      __func__, islock->txid.ToString(), hash.ToString(), nodeId);
             if (ban && source_bad && penalized.emplace(nodeId).second) {
                 // Let's not be too harsh, as the peer might simply be unlucky and might have sent us
@@ -283,7 +283,7 @@ Uint256HashSet NetInstantSend::ApplyVerificationResults(
         if (it != data.recSigs.end()) {
             auto recSig = std::make_shared<llmq::CRecoveredSig>(std::move(it->second));
             if (!m_sigman.HasRecoveredSigForId(llmq_params.type, recSig->getId())) {
-                LogPrint(BCLog::INSTANTSEND,
+                LogDebug(BCLog::INSTANTSEND,
                          "NetInstantSend::%s -- txid=%s, islock=%s: "
                          "passing reconstructed recSig to signing mgr, peer=%d\n",
                          __func__, islock->txid.ToString(), hash.ToString(), nodeId);
@@ -356,7 +356,7 @@ void NetInstantSend::ProcessMessage(CNode& pfrom, const std::string& msg_type, D
     }
 
     if (!m_is_manager.AlreadyHave(CInv{MSG_ISDLOCK, hash})) {
-        LogPrint(BCLog::INSTANTSEND, "NetInstantSend -- ISDLOCK txid=%s, islock=%s: received islock, peer=%d\n",
+        LogDebug(BCLog::INSTANTSEND, "NetInstantSend -- ISDLOCK txid=%s, islock=%s: received islock, peer=%d\n",
                  islock->txid.ToString(), hash.ToString(), from);
 
         m_is_manager.EnqueueInstantSendLock(from, hash, std::move(islock));
@@ -398,7 +398,7 @@ Uint256HashSet NetInstantSend::ProcessPendingInstantSendLocks(
     batch->batchVerifier.Verify();
     verifyTimer.stop();
 
-    LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- verified locks. count=%d, alreadyVerified=%d, vt=%d, nodes=%d\n",
+    LogDebug(BCLog::INSTANTSEND, "NetInstantSend::%s -- verified locks. count=%d, alreadyVerified=%d, vt=%d, nodes=%d\n",
              __func__, batch->verifyCount, batch->alreadyVerified,
              verifyTimer.count(), batch->batchVerifier.GetUniqueSourceCount());
 
@@ -417,7 +417,7 @@ void NetInstantSend::ProcessPendingISLocks(std::vector<instantsend::PendingISLoc
     // First check against the current active set and don't ban
     auto bad_is_locks = ProcessPendingInstantSendLocks(llmq_params, /*signOffset=*/0, /*ban=*/false, locks_to_process);
     if (!bad_is_locks.empty()) {
-        LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- doing verification on old active set\n", __func__);
+        LogDebug(BCLog::INSTANTSEND, "NetInstantSend::%s -- doing verification on old active set\n", __func__);
 
         // filter out valid IS locks from "pend" - keep only bad ones
         std::vector<instantsend::PendingISLockEntry> still_pending;
@@ -437,7 +437,7 @@ void NetInstantSend::ProcessPendingISLocks(std::vector<instantsend::PendingISLoc
 
 void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, const instantsend::InstantSendLockPtr& islock)
 {
-    LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: processing islock, peer=%d\n", __func__,
+    LogDebug(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: processing islock, peer=%d\n", __func__,
              islock->txid.ToString(), hash.ToString(), from);
 
     if (m_signer) {
@@ -466,7 +466,7 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
         // Let's see if the TX that was locked by this islock is already mined in a ChainLocked block. If yes,
         // we can simply ignore the islock, as the ChainLock implies locking of all TXs in that chain
         if (minedHeight.has_value() && m_chainlocks.HasChainLock(*minedHeight, hashBlock)) {
-            LogPrint(BCLog::INSTANTSEND,
+            LogDebug(BCLog::INSTANTSEND,
                      "NetInstantSend::%s -- txlock=%s, islock=%s: dropping islock as it already got a "
                      "ChainLock in block %s, peer=%d\n",
                      __func__, islock->txid.ToString(), hash.ToString(), hashBlock.ToString(), from);
@@ -492,7 +492,7 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
 
     if (found_transaction) {
         RemoveMempoolConflictsForLock(hash, *islock);
-        LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- notify about lock %s for tx %s\n", __func__,
+        LogDebug(BCLog::INSTANTSEND, "NetInstantSend::%s -- notify about lock %s for tx %s\n", __func__,
                  hash.ToString(), tx->GetHash().ToString());
         GetMainSignals().NotifyTransactionLock(tx, islock);
         // bump m_mempool counter to make sure newly locked txes are picked up by getblocktemplate
@@ -785,7 +785,7 @@ void NetInstantSend::HandleFullyConfirmedBlock(const CBlockIndex* pindex)
 
     auto removeISLocks = m_is_manager.RemoveConfirmedInstantSendLocks(pindex);
     for (const auto& [islockHash, islock] : removeISLocks) {
-        LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: removed islock as it got fully confirmed\n",
+        LogDebug(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: removed islock as it got fully confirmed\n",
                  __func__, islock->txid.ToString(), islockHash.ToString());
 
         // And we don't need the recovered sig for the ISLOCK anymore, as the block in which it got mined is considered

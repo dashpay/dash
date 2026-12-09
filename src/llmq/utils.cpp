@@ -258,7 +258,7 @@ std::optional<std::vector<QuorumMembers>> GetQuorumQuarterMembersBySnapshot(cons
     }
 
     if (LogAcceptDebug(BCLog::LLMQ)) {
-        LogPrint(BCLog::LLMQ, "%s h[%d] from[%d] sortedCombinedMns[%s]\n", __func__,
+        LogDebug(BCLog::LLMQ, "%s h[%d] from[%d] sortedCombinedMns[%s]\n", __func__,
                  pCycleQuorumBaseBlockIndex->nHeight, nHeight, ToString(sortedCombinedMns));
     }
 
@@ -337,7 +337,7 @@ void BuildQuorumSnapshot(const Consensus::LLMQParams& llmqParams, const CDetermi
     quorumSnapshot.activeQuorumMembers.resize(allMnsTotal);
     auto sortedAllMns = CalculateQuorum(allMns, modifier);
 
-    LogPrint(BCLog::LLMQ, "BuildQuorumSnapshot h[%d] numMns[%d]\n", pCycleQuorumBaseBlockIndex->nHeight,
+    LogDebug(BCLog::LLMQ, "BuildQuorumSnapshot h[%d] numMns[%d]\n", pCycleQuorumBaseBlockIndex->nHeight,
              allMnsTotal);
 
     std::fill(quorumSnapshot.activeQuorumMembers.begin(), quorumSnapshot.activeQuorumMembers.end(), false);
@@ -427,7 +427,7 @@ std::optional<std::vector<QuorumMembers>> BuildNewQuorumQuarterMembers(const Con
     }
 
     if (LogAcceptDebug(BCLog::LLMQ)) {
-        LogPrint(BCLog::LLMQ, "%s h[%d] sortedCombinedMns[%s]\n", __func__, cycleBaseHeight,
+        LogDebug(BCLog::LLMQ, "%s h[%d] sortedCombinedMns[%s]\n", __func__, cycleBaseHeight,
                  ToString(sortedCombinedMnsList));
     }
 
@@ -546,7 +546,7 @@ std::vector<QuorumMembers> ComputeQuorumMembersByQuarterRotation(const Consensus
             std::move(quarter.begin(), quarter.end(), std::back_inserter(quorumMembers[i]));
         }
         if (LogAcceptDebug(BCLog::LLMQ)) {
-            LogPrint(BCLog::LLMQ, "QuorumComposition h[%d] i[%d]: [%s]\n", cycleBaseHeight, i,
+            LogDebug(BCLog::LLMQ, "QuorumComposition h[%d] i[%d]: [%s]\n", cycleBaseHeight, i,
                      ToString(quorumMembers[i]));
         }
     }
@@ -817,17 +817,17 @@ bool BlsCheck::operator()()
 {
     if (m_pubkeys.size() > 1) {
         if (!m_sig.VerifySecureAggregated(m_pubkeys, m_msg_hash, m_scheme)) {
-            LogPrint(BCLog::LLMQ, "%s\n", m_id_string);
+            LogDebug(BCLog::LLMQ, "%s\n", m_id_string);
             return false;
         }
     } else if (m_pubkeys.size() == 1) {
         if (!m_sig.VerifyInsecure(m_pubkeys.back(), m_msg_hash, m_scheme)) {
-            LogPrint(BCLog::LLMQ, "%s\n", m_id_string);
+            LogDebug(BCLog::LLMQ, "%s\n", m_id_string);
             return false;
         }
     } else {
         // we should not get there ever
-        LogPrint(BCLog::LLMQ, "%s - no public keys are provided\n", m_id_string);
+        LogDebug(BCLog::LLMQ, "%s - no public keys are provided\n", m_id_string);
         return false;
     }
     return true;
@@ -864,7 +864,7 @@ std::vector<std::array<QuorumMembers, 4>> ComputeRotationQuarters(const Consensu
     const bool step_walk{cycle_base == nullptr || !IsLegacyRotationCycle(chainman.GetConsensus(), *cycle_base)};
 
     CDeterministicMNList allMns = util_params.m_dmnman.GetListForBlock(pWorkBlockIndex);
-    LogPrint(BCLog::LLMQ, "ComputeQuorumMembersByQuarterRotation llmqType[%d] nHeight[%d] allMns[%d]\n",
+    LogDebug(BCLog::LLMQ, "ComputeQuorumMembersByQuarterRotation llmqType[%d] nHeight[%d] allMns[%d]\n",
              std23::to_underlying(llmqParams.type), cycleBaseHeight, allMns.GetCounts().enabled());
 
     PreviousQuorumQuarters previousQuarters(nQuorums);
@@ -929,7 +929,7 @@ std::vector<std::array<QuorumMembers, 4>> ComputeRotationQuarters(const Consensu
                 ss << strprintf(" %dCmns[%s]", cycle, ToString(prev_cycles[cycle]->m_members[i]));
             }
             ss << strprintf(" new[%s]", ToString((*newQuarterMembers)[i]));
-            LogPrint(BCLog::LLMQ, "QuarterComposition h[%d] i[%d]:%s\n", cycleBaseHeight, i, ss.str());
+            LogDebug(BCLog::LLMQ, "QuarterComposition h[%d] i[%d]:%s\n", cycleBaseHeight, i, ss.str());
         }
     }
 

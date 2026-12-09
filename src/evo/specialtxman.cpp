@@ -852,7 +852,7 @@ bool CSpecialTxProcessor::FinishListForBlock(const CBlock& block, gsl::not_null<
         if (dmn->nType == MnType::Evo && !isMNRewardReallocation) {
             ++newState->nConsecutivePayments;
             if (debugLogs) {
-                LogPrint(BCLog::MNPAYMENTS, "%s -- MN %s is an EvoNode, bumping nConsecutivePayments to %d\n", __func__,
+                LogDebug(BCLog::MNPAYMENTS, "%s -- MN %s is an EvoNode, bumping nConsecutivePayments to %d\n", __func__,
                          dmn->proTxHash.ToString(), newState->nConsecutivePayments);
             }
         }
@@ -864,7 +864,7 @@ bool CSpecialTxProcessor::FinishListForBlock(const CBlock& block, gsl::not_null<
         if (dmn->nType != MnType::Evo) continue;
         if (payee != nullptr && dmn->proTxHash == payee->proTxHash && !isMNRewardReallocation) continue;
         if (debugLogs) {
-            LogPrint(BCLog::MNPAYMENTS, "FinishListForBlock -- MN %s, reset nConsecutivePayments %d->0\n",
+            LogDebug(BCLog::MNPAYMENTS, "FinishListForBlock -- MN %s, reset nConsecutivePayments %d->0\n",
                      dmn->proTxHash.ToString(), dmn->pdmnState->nConsecutivePayments);
         }
         auto newState = std::make_shared<CDeterministicMNState>(*dmn->pdmnState);
@@ -995,13 +995,13 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
         const auto nTime2{SteadyClock::now()};
         nTimePayload += nTime2 - nTime1;
-        LogPrint(BCLog::BENCHMARK, "      - GetTxPayload: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime2 - nTime1),
+        LogDebug(BCLog::BENCHMARK, "      - GetTxPayload: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime2 - nTime1),
                  Ticks<SecondsDouble>(nTimePayload));
 
         CRangesSet indexes;
         if (DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_V20)) {
             CCreditPool creditPool{m_cpoolman->GetCreditPool(pindex->pprev)};
-            LogPrint(BCLog::CREDITPOOL, "CSpecialTxProcessor::%s -- CCreditPool is %s\n", __func__, creditPool.ToString());
+            LogDebug(BCLog::CREDITPOOL, "CSpecialTxProcessor::%s -- CCreditPool is %s\n", __func__, creditPool.ToString());
             indexes = std::move(creditPool.indexes);
         }
 
@@ -1032,7 +1032,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
         const auto nTime3{SteadyClock::now()};
         nTimeLoop += nTime3 - nTime2;
-        LogPrint(BCLog::BENCHMARK, "      - Loop: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime3 - nTime2), Ticks<SecondsDouble>(nTimeLoop));
+        LogDebug(BCLog::BENCHMARK, "      - Loop: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime3 - nTime2), Ticks<SecondsDouble>(nTimeLoop));
 
         if (opt_cbTx.has_value()) {
             if (!CheckCreditPoolDiffForBlock(block, pindex, *opt_cbTx, blockSubsidy, state)) {
@@ -1048,7 +1048,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
         const auto nTime4{SteadyClock::now()};
         nTimeCreditPool += nTime4 - nTime3;
-        LogPrint(BCLog::BENCHMARK, "      - CheckCreditPoolDiffForBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime4 - nTime3),
+        LogDebug(BCLog::BENCHMARK, "      - CheckCreditPoolDiffForBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime4 - nTime3),
                  Ticks<SecondsDouble>(nTimeCreditPool));
 
         if (!m_qblockman.ProcessBlock(chainstate, block, pindex, state, fJustCheck, fCheckCbTxMerkleRoots)) {
@@ -1058,7 +1058,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
         const auto nTime5{SteadyClock::now()};
         nTimeQuorum += nTime5 - nTime4;
-        LogPrint(BCLog::BENCHMARK, "      - m_qblockman.ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime5 - nTime4),
+        LogDebug(BCLog::BENCHMARK, "      - m_qblockman.ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime5 - nTime4),
                  Ticks<SecondsDouble>(nTimeQuorum));
 
         CDeterministicMNList mn_list;
@@ -1081,7 +1081,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
         const auto nTime6{SteadyClock::now()};
         nTimeDMN += nTime6 - nTime5;
-        LogPrint(BCLog::BENCHMARK, "      - m_dmnman.ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime6 - nTime5),
+        LogDebug(BCLog::BENCHMARK, "      - m_dmnman.ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime6 - nTime5),
                  Ticks<SecondsDouble>(nTimeDMN));
 
         if (opt_cbTx.has_value()) {
@@ -1100,7 +1100,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
             const auto nTime6_1{SteadyClock::now()};
             nTimeMerkleMNL += nTime6_1 - nTime6;
-            LogPrint(BCLog::BENCHMARK, "      - CalcCbTxMerkleRootMNList: %.2fms [%.2fs]\n",
+            LogDebug(BCLog::BENCHMARK, "      - CalcCbTxMerkleRootMNList: %.2fms [%.2fs]\n",
                      Ticks<MillisecondsDouble>(nTime6_1 - nTime6), Ticks<SecondsDouble>(nTimeMerkleMNL));
 
             if (opt_cbTx->nVersion >= CCbTx::Version::MERKLE_ROOT_QUORUMS) {
@@ -1117,7 +1117,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
             const auto nTime6_2{SteadyClock::now()};
             nTimeMerkleQuorums += nTime6_2 - nTime6_1;
 
-            LogPrint(BCLog::BENCHMARK, "      - CalcCbTxMerkleRootQuorums: %.2fms [%.2fs]\n",
+            LogDebug(BCLog::BENCHMARK, "      - CalcCbTxMerkleRootQuorums: %.2fms [%.2fs]\n",
                      Ticks<MillisecondsDouble>(nTime6_2 - nTime6_1), Ticks<SecondsDouble>(nTimeMerkleQuorums));
 
             if (!CheckCbTxBestChainlock(*opt_cbTx, pindex, m_consensus_params, chain, m_qman, m_chainlocks, *this, state)) {
@@ -1127,7 +1127,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
             const auto nTime6_3{SteadyClock::now()};
             nTimeCbTxCL += nTime6_3 - nTime6_2;
-            LogPrint(BCLog::BENCHMARK, "      - CheckCbTxBestChainlock: %.2fms [%.2fs]\n",
+            LogDebug(BCLog::BENCHMARK, "      - CheckCbTxBestChainlock: %.2fms [%.2fs]\n",
                      Ticks<MillisecondsDouble>(nTime6_3 - nTime6_2), Ticks<SecondsDouble>(nTimeCbTxCL));
         }
 
@@ -1140,7 +1140,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
         const auto nTime8{SteadyClock::now()};
         nTimeMnehf += nTime8 - nTime7;
-        LogPrint(BCLog::BENCHMARK, "      - m_mnhfman->ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime8 - nTime7),
+        LogDebug(BCLog::BENCHMARK, "      - m_mnhfman->ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime8 - nTime7),
                  Ticks<SecondsDouble>(nTimeMnehf));
     } catch (const EvoDbInconsistencyError& e) {
         // Local EvoDB inconsistency detected below (missing or mismatched

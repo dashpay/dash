@@ -922,7 +922,7 @@ void CDeterministicMNManager::ResetPlatformBans(const CBlock& block, const CBloc
         const auto pro_tx = GetTxPayload<CProUpServTx>(tx);
         if (!pro_tx) continue;
         if (!m_mn_metaman.ResetPlatformBan(pro_tx->proTxHash, index.nHeight)) {
-            LogPrint(BCLog::LLMQ, "%s -- MN %s is failed to Platform revived at height %d\n", __func__,
+            LogDebug(BCLog::LLMQ, "%s -- MN %s is failed to Platform revived at height %d\n", __func__,
                      pro_tx->proTxHash.ToString(), index.nHeight);
         }
     }

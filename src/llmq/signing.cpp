@@ -381,7 +381,7 @@ void CRecoveredSigsDb::CleanupOldRecoveredSigs(int64_t maxAge)
         }
     }
     db->WriteBatch(batch);
-    LogPrint(BCLog::LLMQ, "CRecoveredSigsDb::%s -- deleted %d entries\n", __func__, removed);
+    LogDebug(BCLog::LLMQ, "CRecoveredSigsDb::%s -- deleted %d entries\n", __func__, removed);
 }
 
 bool CRecoveredSigsDb::HasVotedOnId(Consensus::LLMQType llmqType, const uint256& id) const
@@ -446,7 +446,7 @@ void CRecoveredSigsDb::CleanupOldVotes(int64_t maxAge)
 
     db->WriteBatch(batch);
 
-    LogPrint(BCLog::LLMQ, "CRecoveredSigsDb::%d -- deleted %d entries\n", __func__, cnt);
+    LogDebug(BCLog::LLMQ, "CRecoveredSigsDb::%d -- deleted %d entries\n", __func__, cnt);
 }
 
 //////////////////
@@ -510,18 +510,18 @@ void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<
     auto quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmq_type, quorum_hash);
     if (!quorum) {
         // Active per ScanQuorums but no longer materializable (e.g. reorg); not peer-controlled, so no score.
-        LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not found\n", __func__,
+        LogDebug(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not found\n", __func__,
                  quorum_hash.ToString());
         return;
     }
 
-    LogPrint(BCLog::LLMQ, "CSigningManager::%s -- signHash=%s, id=%s, msgHash=%s, node=%d\n", __func__,
+    LogDebug(BCLog::LLMQ, "CSigningManager::%s -- signHash=%s, id=%s, msgHash=%s, node=%d\n", __func__,
              recoveredSig->buildSignHash().ToString(), recoveredSig->getId().ToString(), recoveredSig->getMsgHash().ToString(), from);
 
     LOCK(cs_pending);
     if (pendingReconstructedRecoveredSigs.count(recoveredSig->GetHash())) {
         // no need to perform full verification
-        LogPrint(BCLog::LLMQ, "CSigningManager::%s -- already pending reconstructed sig, signHash=%s, id=%s, msgHash=%s, node=%d\n", __func__,
+        LogDebug(BCLog::LLMQ, "CSigningManager::%s -- already pending reconstructed sig, signHash=%s, id=%s, msgHash=%s, node=%d\n", __func__,
                  recoveredSig->buildSignHash().ToString(), recoveredSig->getId().ToString(), recoveredSig->getMsgHash().ToString(), from);
         return;
     }
@@ -530,13 +530,13 @@ void CSigningManager::VerifyAndProcessRecoveredSig(NodeId from, std::shared_ptr<
     // exhaust memory. Drop silently (no misbehaviour) — verification is deferred to a single
     // worker thread, so an honest peer can legitimately outrun the drain during a burst.
     if (pendingRecoveredSigsCount >= MAX_PENDING_RECSIGS_TOTAL) {
-        LogPrint(BCLog::LLMQ, "CSigningManager::%s -- global pending recovered sigs cap reached (%d), dropping sig from node=%d\n",
+        LogDebug(BCLog::LLMQ, "CSigningManager::%s -- global pending recovered sigs cap reached (%d), dropping sig from node=%d\n",
                  __func__, MAX_PENDING_RECSIGS_TOTAL, from);
         return;
     }
     if (auto it = pendingRecoveredSigs.find(from);
         it != pendingRecoveredSigs.end() && it->second.size() >= MAX_PENDING_RECSIGS_PER_NODE) {
-        LogPrint(BCLog::LLMQ, "CSigningManager::%s -- per-node pending recovered sigs cap reached (%d), dropping sig from node=%d\n",
+        LogDebug(BCLog::LLMQ, "CSigningManager::%s -- per-node pending recovered sigs cap reached (%d), dropping sig from node=%d\n",
                  __func__, MAX_PENDING_RECSIGS_PER_NODE, from);
         return;
     }
@@ -618,19 +618,19 @@ bool CSigningManager::CollectPendingRecoveredSigsToVerify(
                     active = quorum && IsQuorumActive(llmqType, *m_chainman.ActiveEvo().qman, quorum->qc->quorumHash);
                 } catch (const evo::LocalStateError& e) {
                     // A snapshot chainstate cannot tell: the signature is dropped without a score.
-                    LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s cannot be checked: %s, node=%d\n", __func__,
+                    LogDebug(BCLog::LLMQ, "CSigningManager::%s -- quorum %s cannot be checked: %s, node=%d\n", __func__,
                               recSig->getQuorumHash().ToString(), e.what(), nodeId);
                     it = v.erase(it);
                     continue;
                 }
                 if (!quorum) {
-                    LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not found, node=%d\n", __func__,
+                    LogDebug(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not found, node=%d\n", __func__,
                               recSig->getQuorumHash().ToString(), nodeId);
                     it = v.erase(it);
                     continue;
                 }
                 if (!active) {
-                    LogPrint(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not active anymore, node=%d\n", __func__,
+                    LogDebug(BCLog::LLMQ, "CSigningManager::%s -- quorum %s not active anymore, node=%d\n", __func__,
                               recSig->getQuorumHash().ToString(), nodeId);
                     it = v.erase(it);
                     continue;
@@ -664,7 +664,7 @@ bool CSigningManager::ProcessRecoveredSig(const std::shared_ptr<const CRecovered
 
     auto signHash = recoveredSig->buildSignHash();
 
-    LogPrint(BCLog::LLMQ, "CSigningManager::%s -- valid recSig. signHash=%s, id=%s, msgHash=%s\n", __func__,
+    LogDebug(BCLog::LLMQ, "CSigningManager::%s -- valid recSig. signHash=%s, id=%s, msgHash=%s\n", __func__,
             signHash.ToString(), recoveredSig->getId().ToString(), recoveredSig->getMsgHash().ToString());
 
     if (llmqType == Params().GetConsensus().llmqTypePlatform) {

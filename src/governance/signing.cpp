@@ -46,7 +46,7 @@ std::optional<const CSuperblock> GovernanceSigner::CreateSuperblockCandidate(int
 
     const auto approvedProposals = m_govman.GetApprovedProposals(m_dmnman.GetListAtChainTip());
     if (approvedProposals.empty()) {
-        LogPrint(BCLog::GOBJECT, "%s -- nHeight:%d empty approvedProposals\n", __func__, nHeight);
+        LogDebug(BCLog::GOBJECT, "%s -- nHeight:%d empty approvedProposals\n", __func__, nHeight);
         return std::nullopt;
     }
 
@@ -71,7 +71,7 @@ std::optional<const CSuperblock> GovernanceSigner::CreateSuperblockCandidate(int
         try {
             nAmount = ParsePaymentAmount(jproposal["payment_amount"].getValStr());
         } catch (const std::runtime_error& e) {
-            LogPrint(BCLog::GOBJECT, "%s -- nHeight:%d Skipping payment exception:%s\n", __func__, nHeight, e.what());
+            LogDebug(BCLog::GOBJECT, "%s -- nHeight:%d Skipping payment exception:%s\n", __func__, nHeight, e.what());
             continue;
         }
 
@@ -87,12 +87,12 @@ std::optional<const CSuperblock> GovernanceSigner::CreateSuperblockCandidate(int
 
         // Skip proposals if the SB isn't within the proposal time window
         if (SBEpochTime < windowStart) {
-            LogPrint(BCLog::GOBJECT, "%s -- nHeight:%d SB:%d windowStart:%d\n", __func__, nHeight, SBEpochTime,
+            LogDebug(BCLog::GOBJECT, "%s -- nHeight:%d SB:%d windowStart:%d\n", __func__, nHeight, SBEpochTime,
                      windowStart);
             continue;
         }
         if (SBEpochTime > windowEnd) {
-            LogPrint(BCLog::GOBJECT, "%s -- nHeight:%d SB:%d windowEnd:%d\n", __func__, nHeight, SBEpochTime, windowEnd);
+            LogDebug(BCLog::GOBJECT, "%s -- nHeight:%d SB:%d windowEnd:%d\n", __func__, nHeight, SBEpochTime, windowEnd);
             continue;
         }
 
@@ -105,7 +105,7 @@ std::optional<const CSuperblock> GovernanceSigner::CreateSuperblockCandidate(int
 
     // No proposals made the cut
     if (payments.empty()) {
-        LogPrint(BCLog::GOBJECT, "%s -- CreateSuperblockCandidate nHeight:%d empty payments\n", __func__, nHeight);
+        LogDebug(BCLog::GOBJECT, "%s -- CreateSuperblockCandidate nHeight:%d empty payments\n", __func__, nHeight);
         return std::nullopt;
     }
 
@@ -145,18 +145,18 @@ std::optional<const CGovernanceObject> GovernanceSigner::CreateGovernanceTrigger
         // trigger attempt. Any other exception means local EvoDB/list
         // corruption and must not be hidden, so it deliberately stays
         // unhandled.
-        LogPrint(BCLog::GOBJECT, "%s -- masternode list unavailable: %s\n", __func__, e.what());
+        LogDebug(BCLog::GOBJECT, "%s -- masternode list unavailable: %s\n", __func__, e.what());
         return std::nullopt;
     }
     const auto mn_payees = mnList.GetProjectedMNPayees(tip);
 
     if (mn_payees.empty()) {
-        LogPrint(BCLog::GOBJECT, "%s -- payee list is empty\n", __func__);
+        LogDebug(BCLog::GOBJECT, "%s -- payee list is empty\n", __func__);
         return std::nullopt;
     }
 
     if (mn_payees.front()->proTxHash != m_mn_activeman.GetProTxHash()) {
-        LogPrint(BCLog::GOBJECT, "%s -- we are not the payee, skipping\n", __func__);
+        LogDebug(BCLog::GOBJECT, "%s -- we are not the payee, skipping\n", __func__);
         return std::nullopt;
     }
     gov_sb.SetMasternodeOutpoint(m_mn_activeman.GetOutPoint());
@@ -164,12 +164,12 @@ std::optional<const CGovernanceObject> GovernanceSigner::CreateGovernanceTrigger
 
     if (std::string strError;
         !gov_sb.IsValidLocally(m_dmnman.GetListAtChainTip(), m_chainman, m_govman.GetCollateralSource(), strError, true)) {
-        LogPrint(BCLog::GOBJECT, "%s -- Created trigger is invalid:%s\n", __func__, strError);
+        LogDebug(BCLog::GOBJECT, "%s -- Created trigger is invalid:%s\n", __func__, strError);
         return std::nullopt;
     }
 
     if (!m_govman.MasternodeRateCheck(gov_sb)) {
-        LogPrint(BCLog::GOBJECT, "%s -- Trigger rejected because of rate check failure hash(%s)\n", __func__,
+        LogDebug(BCLog::GOBJECT, "%s -- Trigger rejected because of rate check failure hash(%s)\n", __func__,
                  gov_sb.GetHash().ToString());
         return std::nullopt;
     }
@@ -203,7 +203,7 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
                     if (voteInstancePair.second.eOutcome == VOTE_OUTCOME_YES) {
                         votedFundingYesTrigger = FundingTriggerVote{gov_sb_hash, superblock_height.value()};
                     }
-                    LogPrint(BCLog::GOBJECT,
+                    LogDebug(BCLog::GOBJECT,
                              "%s -- Not voting YES-FUNDING for trigger:%s, we voted %s for it already\n", strFunc,
                              gov_sb_hash.ToString(),
                              CGovernanceVoting::ConvertOutcomeToString(voteInstancePair.second.eOutcome));
@@ -215,11 +215,11 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
         if (!voted_already) {
             // No previous VOTE_SIGNAL_FUNDING was found, vote now
             if (VoteFundingTrigger(gov_sb_hash, VOTE_OUTCOME_YES)) {
-                LogPrint(BCLog::GOBJECT, "%s -- Voting YES-FUNDING for new trigger:%s success\n", __func__,
+                LogDebug(BCLog::GOBJECT, "%s -- Voting YES-FUNDING for new trigger:%s success\n", __func__,
                          gov_sb_hash.ToString());
                 votedFundingYesTrigger = FundingTriggerVote{gov_sb_hash, superblock_height.value()};
             } else {
-                LogPrint(BCLog::GOBJECT, "%s -- Voting YES-FUNDING for new trigger:%s failed\n", __func__,
+                LogDebug(BCLog::GOBJECT, "%s -- Voting YES-FUNDING for new trigger:%s failed\n", __func__,
                          gov_sb_hash.ToString());
                 // this should never happen, bail out
                 return;
@@ -229,7 +229,7 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
 
     if (superblock_height.has_value() && !trigger_opt.has_value() &&
         nHeight + NO_VOTE_DEADLINE_BLOCKS < superblock_height.value()) {
-        LogPrint(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING at height:%d, waiting for a trigger for superblock:%d\n",
+        LogDebug(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING at height:%d, waiting for a trigger for superblock:%d\n",
                  __func__, nHeight, superblock_height.value());
         return;
     }
@@ -239,7 +239,7 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
     for (const auto& trigger : activeTriggers) {
         auto govobj = m_govman.FindGovernanceObject(trigger->GetGovernanceObjHash());
         if (!govobj) {
-            LogPrint(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING for unknown trigger %s\n", __func__,
+            LogDebug(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING for unknown trigger %s\n", __func__,
                      trigger->GetGovernanceObjHash().ToString());
             continue;
         }
@@ -247,19 +247,19 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
         const uint256 trigger_hash = govobj->GetHash();
         if (trigger->GetBlockHeight() <= m_govman.GetCachedBlockHeight()) {
             // ignore triggers from the past
-            LogPrint(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING for outdated trigger:%s\n", __func__,
+            LogDebug(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING for outdated trigger:%s\n", __func__,
                      trigger_hash.ToString());
             continue;
         }
         if (nHeight < trigger->GetBlockHeight() - Params().GetConsensus().nSuperblockMaturityWindow) {
             // We can't build a candidate for this trigger's superblock yet, so we have nothing to compare it to
-            LogPrint(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING for trigger:%s, its maturity window has not started\n",
+            LogDebug(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING for trigger:%s, its maturity window has not started\n",
                      __func__, trigger_hash.ToString());
             continue;
         }
         if (votedFundingYesTrigger.has_value() && trigger_hash == votedFundingYesTrigger->hash) {
             // Skip actual trigger
-            LogPrint(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING for trigger:%s, we voted yes for it already\n",
+            LogDebug(BCLog::GOBJECT, "%s -- Not voting NO-FUNDING for trigger:%s, we voted yes for it already\n",
                      __func__, trigger_hash.ToString());
             continue;
         }
@@ -267,7 +267,7 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
             const auto& strFunc = __func__;
             if (std::ranges::any_of(voteRecord.mapInstances, [&](const auto& voteInstancePair) {
                     if (voteInstancePair.first == VOTE_SIGNAL_FUNDING) {
-                        LogPrint(BCLog::GOBJECT,
+                        LogDebug(BCLog::GOBJECT,
                                  "%s -- Not voting NO-FUNDING for trigger:%s, we voted %s for it already\n", strFunc,
                                  trigger_hash.ToString(),
                                  CGovernanceVoting::ConvertOutcomeToString(voteInstancePair.second.eOutcome));
@@ -279,11 +279,11 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
             }
         }
         if (!VoteFundingTrigger(trigger_hash, VOTE_OUTCOME_NO)) {
-            LogPrint(BCLog::GOBJECT, "%s -- Voting NO-FUNDING for trigger:%s failed\n", __func__, trigger_hash.ToString());
+            LogDebug(BCLog::GOBJECT, "%s -- Voting NO-FUNDING for trigger:%s failed\n", __func__, trigger_hash.ToString());
             // failing here is ok-ish
             continue;
         }
-        LogPrint(BCLog::GOBJECT, "%s -- Voting NO-FUNDING for trigger:%s success\n", __func__, trigger_hash.ToString());
+        LogDebug(BCLog::GOBJECT, "%s -- Voting NO-FUNDING for trigger:%s success\n", __func__, trigger_hash.ToString());
     }
 }
 
@@ -295,7 +295,7 @@ bool GovernanceSigner::VoteFundingTrigger(const uint256& nHash, const vote_outco
 
     CGovernanceException exception;
     if (!m_govman.ProcessVoteAndRelay(vote, exception)) {
-        LogPrint(BCLog::GOBJECT, "%s -- Vote FUNDING %d for trigger:%s failed:%s\n", __func__, outcome,
+        LogDebug(BCLog::GOBJECT, "%s -- Vote FUNDING %d for trigger:%s failed:%s\n", __func__, outcome,
                  nHash.ToString(), exception.what());
         return false;
     }

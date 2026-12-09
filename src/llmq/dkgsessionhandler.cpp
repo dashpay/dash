@@ -33,7 +33,7 @@ void CDKGPendingMessages::PushPendingMessage(NodeId from, const uint256& sender_
 
     // Check duplicates before the quota so resent hashes don't burn budget
     if (seenMessages.count(hash) != 0) {
-        LogPrint(BCLog::LLMQ_DKG, "CDKGPendingMessages::%s -- already seen %s, peer=%d\n", __func__, hash.ToString(), from);
+        LogDebug(BCLog::LLMQ_DKG, "CDKGPendingMessages::%s -- already seen %s, peer=%d\n", __func__, hash.ToString(), from);
         return;
     }
 
@@ -45,7 +45,7 @@ void CDKGPendingMessages::PushPendingMessage(NodeId from, const uint256& sender_
     auto& count = messagesPerProTx[sender_protx];
     if (count >= maxMessagesPerProTx) {
         // TODO ban?
-        LogPrint(BCLog::LLMQ_DKG, "CDKGPendingMessages::%s -- too many messages from %s, peer=%d\n", __func__,
+        LogDebug(BCLog::LLMQ_DKG, "CDKGPendingMessages::%s -- too many messages from %s, peer=%d\n", __func__,
                  sender_protx.ToString(), from);
         return;
     }
