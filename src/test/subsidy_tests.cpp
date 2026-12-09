@@ -9,6 +9,8 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <limits>
+
 BOOST_FIXTURE_TEST_SUITE(subsidy_tests, TestingSetup)
 
 BOOST_AUTO_TEST_CASE(block_subsidy_test)
@@ -95,6 +97,20 @@ BOOST_AUTO_TEST_CASE(block_subsidy_test)
     nPrevHeight = 420480;
     nSubsidy = GetBlockSubsidyInner(nPrevBits, nPrevHeight, chainParams->GetConsensus(), /*fV20Active=*/ true);
     BOOST_CHECK_EQUAL(nSubsidy, 344897960ULL); // 431122450 * 0.8
+}
+
+BOOST_AUTO_TEST_CASE(superblock_limit_near_max_height_test)
+{
+    const auto test_params = CreateChainParams(*m_node.args, ChainType::TESTNET);
+    const auto& consensus = test_params->GetConsensus();
+    const int last_halving_height{std::numeric_limits<int>::max() / consensus.nSubsidyHalvingInterval *
+                                  consensus.nSubsidyHalvingInterval};
+    const int first_superblock{(last_halving_height / consensus.nSuperblockCycle + 1) * consensus.nSuperblockCycle};
+    const CAmount expected{GetSuperblockPaymentsLimit(first_superblock, consensus)};
+    BOOST_CHECK_GT(expected, 0);
+    for (const int height : {2147483592, 2147483616, 2147483640}) {
+        BOOST_CHECK_EQUAL(GetSuperblockPaymentsLimit(height, consensus), expected);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
