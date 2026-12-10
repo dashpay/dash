@@ -188,7 +188,9 @@ class QuorumDataMessagesTest(DashTestFramework):
         self.add_wallet_options(parser)
 
     def set_test_params(self):
-        extra_args = [["-llmq-data-recovery=0", "-deprecatedrpc=banscore"]] * 4
+        extra_args = [["-llmq-data-recovery=0", "-deprecatedrpc=banscore"] for _ in range(4)]
+        # Only the third masternode lets the test's connections watch its quorums
+        extra_args[3].append("-whitelist=qwatch@127.0.0.1")
         self.set_dash_test_params(4, 3, extra_args=extra_args)
 
     def skip_test_if_missing_module(self):
@@ -459,6 +461,17 @@ class QuorumDataMessagesTest(DashTestFramework):
         # Test that QWATCH connections are also allowed to query data but all
         # QWATCH connections share one request limit slot
         def test_qwatch_connections():
+            self.log.info("Test that QWATCH from a peer without the qwatch permission is ignored")
+            force_request_expire()
+            p2p_mn2 = p2p_connection(mn2.get_node(self))
+            id_p2p_mn2 = get_p2p_id(mn2.get_node(self))
+            p2p_mn2.send_message(msg_qwatch())
+            # Refused, but not scored: before the permission existed such an observer could ask
+            with mn2.get_node(self).assert_debug_log([f"QGETDATA refused: peer={id_p2p_mn2} may not watch quorums"]):
+                p2p_mn2.test_qgetdata(qgetdata_all, response_expected=False)
+            wait_for_banscore(mn2.get_node(self), id_p2p_mn2, 0)
+            mn2.get_node(self).disconnect_p2ps()
+
             self.log.info("Test QWATCH connections")
             force_request_expire()
             p2p_mn3_1 = p2p_connection(mn3.get_node(self), uacomment_m3_1)
@@ -467,6 +480,7 @@ class QuorumDataMessagesTest(DashTestFramework):
             id_p2p_mn3_2 = get_p2p_id(mn3.get_node(self), uacomment_m3_2)
             assert id_p2p_mn3_1 != id_p2p_mn3_2
 
+            assert "qwatch" in next(p for p in mn3.get_node(self).getpeerinfo() if p["id"] == id_p2p_mn3_1)["permissions"]
             # Send QWATCH for both connections
             p2p_mn3_1.send_message(msg_qwatch())
             p2p_mn3_2.send_message(msg_qwatch())

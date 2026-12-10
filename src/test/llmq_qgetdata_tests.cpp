@@ -10,6 +10,7 @@
 #include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
 #include <net.h>
+#include <net_permissions.h>
 #include <net_processing.h>
 #include <node/connection_types.h>
 #include <node/protocol_version.h>
@@ -83,11 +84,12 @@ std::unique_ptr<CNode> MakePeer(NodeId id)
                                       /*addrBindIn=*/CAddress{},
                                       /*addrNameIn=*/std::string{},
                                       /*conn_type_in=*/ConnectionType::INBOUND,
-                                      /*inbound_onion=*/false)};
+                                      /*inbound_onion=*/false,
+                                      CNodeOptions{.permission_flags = NetPermissionFlags::QuorumWatch})};
     peer->nVersion = PROTOCOL_VERSION;
     peer->SetCommonVersion(PROTOCOL_VERSION);
     peer->fSuccessfullyConnected = true;
-    // Unauthenticated QWATCH path: any peer can set this flag and then send QGETDATA.
+    // A watcher that is not a masternode: it sent QWATCH and was given the qwatch permission.
     peer->qwatch = true;
     return peer;
 }
