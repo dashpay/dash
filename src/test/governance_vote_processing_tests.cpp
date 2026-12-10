@@ -6,7 +6,9 @@
 #include <bls/bls.h>
 #include <consensus/amount.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmnstate.h>
 #include <evo/evochainstate.h>
+#include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
 #include <governance/governance.h>
@@ -591,6 +593,72 @@ BOOST_AUTO_TEST_CASE(unsigned_and_unknown_masternode_votes_are_rejected)
     BOOST_REQUIRE(stored != nullptr);
     BOOST_CHECK_EQUAL(stored->GetAbsoluteYesCount(tip_mn_list(), VOTE_SIGNAL_FUNDING), 0);
     BOOST_CHECK_EQUAL(stored->GetAbsoluteYesCount(tip_mn_list(), VOTE_SIGNAL_VALID), 0);
+}
+
+BOOST_AUTO_TEST_CASE(netinfo_entries_cannot_vote_as_collateral)
+{
+    // A Tor or I2P entry serializes to the same 36 bytes as a collateral outpoint, so each one
+    // used to answer GetMNByCollateral() for a made-up outpoint and cast one more vote.
+    CKey voting_key;
+    voting_key.MakeNewKey(true);
+    CBLSSecretKey operator_key;
+    operator_key.MakeNewKey();
+
+    auto state = std::make_shared<CDeterministicMNState>();
+    state->nVersion = ProTxVersion::ExtAddr;
+    state->netInfo = NetInfoInterface::MakeNetInfo(state->nVersion);
+    for (const auto& entry : {"1.1.1.1:9999", "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion:9999",
+                              "udhdrtrcetjm5sxzskjyr5ztpeszydbh4dpl3pl4utgqqw2v4jna.b32.i2p:0"}) {
+        BOOST_REQUIRE_EQUAL(state->netInfo->AddEntry(NetInfoPurpose::CORE_P2P, entry), NetInfoStatus::Success);
+    }
+    state->keyIDOwner = voting_key.GetPubKey().GetID();
+    state->keyIDVoting = voting_key.GetPubKey().GetID();
+    state->pubKeyOperator.Set(operator_key.GetPublicKey());
+
+    auto dmn = std::make_shared<CDeterministicMN>(/*_internalId=*/0, MnType::Regular);
+    dmn->proTxHash = uint256S("aa");
+    dmn->collateralOutpoint = COutPoint{uint256S("bb"), 0};
+    dmn->pdmnState = state;
+    CDeterministicMNList mn_list{uint256::ONE, /*_height=*/1, /*_totalRegisteredCount=*/1};
+    mn_list.AddMN(dmn);
+
+    std::vector<COutPoint> aliases;
+    for (const auto& entry : state->netInfo->GetEntries()) {
+        const auto service{entry.GetAddrPort()};
+        if (!service || service->IsAddrV1Compatible()) continue;
+        DataStream ss{};
+        ss << CNetAddr::V2(*service);
+        BOOST_REQUIRE_EQUAL(ss.size(), 36U);
+        COutPoint alias;
+        ss >> alias;
+        BOOST_REQUIRE(alias != dmn->collateralOutpoint);
+        BOOST_REQUIRE(mn_list.GetMNReplacedByCollateral(alias) == dmn);
+        aliases.push_back(alias);
+    }
+    BOOST_REQUIRE_EQUAL(aliases.size(), 2U);
+
+    CGovernanceObject proposal{MakeProposal(uint256::ONE)};
+    CGovernanceException exception;
+    auto vote_from = [&](const COutPoint& outpoint) {
+        CGovernanceVote vote{outpoint, proposal.GetHash(), VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
+        vote.SetTime(NodeClock::now());
+        SignWithVotingKey(vote, voting_key);
+        return proposal.ProcessVote(*m_node.mn_metaman, /*fRateChecksEnabled=*/false, mn_list, vote, exception);
+    };
+
+    BOOST_CHECK(vote_from(dmn->collateralOutpoint));
+    for (const auto& alias : aliases) {
+        // Nodes before v24.0.6 accept and relay these votes, so the relayer is not penalized.
+        BOOST_CHECK(mn_list.IsCollateralAlias(alias));
+        BOOST_CHECK(!vote_from(alias));
+        BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 0);
+    }
+    const COutPoint unknown{uint256S("cc"), 0};
+    BOOST_CHECK(!mn_list.IsCollateralAlias(unknown));
+    BOOST_CHECK(!mn_list.IsCollateralAlias(dmn->collateralOutpoint));
+    BOOST_CHECK(!vote_from(unknown));
+    BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 20);
+    BOOST_CHECK_EQUAL(proposal.GetAbsoluteYesCount(mn_list, VOTE_SIGNAL_FUNDING), 1);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_signature_does_not_suppress_valid_vote)

@@ -83,6 +83,7 @@ public:
     int GetAttempt() const { return nTriedPeerCount; }
     void BumpAttempt() { ++nTriedPeerCount; }
     void BumpAssetLastTime(const std::string& strFuncName);
+    void ResetAssetStartTime();
     int64_t GetLastBump() const { return nTimeLastBumped; }
     int64_t GetAssetStartTime() const { return nTimeAssetSyncStarted; }
     std::string GetAssetName() const;
