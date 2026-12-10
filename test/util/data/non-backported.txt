@@ -4,6 +4,7 @@ src/batchedlogger.*
 src/bench/blockfilter_index.cpp
 src/bench/blocksize.cpp
 src/bench/bls*.cpp
+src/bench/mldsa.cpp
 src/bench/net_processing.cpp
 src/bls/*.cpp
 src/bls/*.h
