@@ -14,6 +14,7 @@
 #include <evo/smldiff.h>
 #include <llmq/commitment.h>
 #include <masternode/meta.h>
+#include <pqmn/keys.h>
 #include <util/std23.h>
 
 #include <addresstype.h>
@@ -308,6 +309,29 @@ std::string CDeterministicMNState::ToString() const
                      nRevocationReason, EncodeDestination(PKHash(keyIDOwner)), OperatorKey().ToString(),
                      EncodeDestination(PKHash(keyIDVoting)), netInfo->ToString(), payoutAddress, payoutList,
                      operatorPayoutAddress);
+}
+
+UniValue pqmn::CMnState::ToJson() const
+{
+    UniValue obj(UniValue::VOBJ);
+    if (!ownerKeyId.IsNull()) obj.pushKV("ownerKeyId", ownerKeyId.ToString());
+    if (!votingKeyId.IsNull()) obj.pushKV("votingKeyId", votingKeyId.ToString());
+    if (!operatorKeyId.IsNull()) {
+        obj.pushKV("operatorKeyId", operatorKeyId.ToString());
+        obj.pushKV("operatorKeyHeight", operatorKeyHeight);
+    }
+    if (!bls24OperatorKey.empty()) obj.pushKV("pubKeyOperatorBls24", HexStr(bls24OperatorKey));
+    obj.pushKV("classicalAuthHeight", classicalAuthHeight);
+    if (quorumExcluded) obj.pushKV("quorumExcluded", true);
+    obj.pushKV("withdrawalAddressSet", !withdrawalScript.empty());
+    if (!withdrawalScript.empty()) {
+        obj.pushKV("withdrawalScript", HexStr(withdrawalScript));
+        if (CTxDestination dest; ExtractDestination(withdrawalScript, dest)) {
+            obj.pushKV("withdrawalAddress", EncodeDestination(dest));
+        }
+        obj.pushKV("withdrawalAddressSetHeight", lockSetHeight);
+    }
+    return obj;
 }
 
 UniValue CDeterministicMNState::ToJson(MnType nType) const
