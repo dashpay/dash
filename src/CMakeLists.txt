@@ -629,6 +629,21 @@ if(BUILD_FUZZ_BINARY)
   add_subdirectory(test/fuzz)
 endif()
 
+if(BUILD_TESTS)
+  # An installed binary that contains the BLS24-509 library contains RELIC and
+  # the RFC 4634 SHA-2 code, whose notices have to come with it.
+  install(FILES
+      bls24/COPYING
+      bls24/LICENSES.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24
+  )
+  install(FILES
+      bls24/relic/COPYRIGHT
+      bls24/relic/LICENSE.Apache-2.0
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24/relic
+  )
+endif()
+
 
 install(TARGETS ${installable_targets}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
