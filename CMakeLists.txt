@@ -827,6 +827,7 @@ include(cmake/crc32c.cmake)
 include(cmake/leveldb.cmake)
 include(cmake/minisketch.cmake)
 include(cmake/blst.cmake)
+include(cmake/mldsa.cmake)
 add_subdirectory(src)
 
 include(cmake/tests.cmake)

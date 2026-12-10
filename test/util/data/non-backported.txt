@@ -36,6 +36,8 @@ src/llmq/*.h
 src/masternode/*.cpp
 src/masternode/*.h
 src/messagesigner.*
+src/mldsa/*.cpp
+src/mldsa/*.h
 src/netfulfilledman.*
 src/protocol_ser_params.h
 src/qt/clientfeeds.*
