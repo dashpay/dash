@@ -320,6 +320,11 @@ static bool VerifySigSharesInv(Consensus::LLMQType llmqType, const CSigSharesInv
 
 bool CSigSharesManager::ProcessMessageSigShares(const CNode& pfrom, const CSigSharesInv& inv, const std::string& msg_type)
 {
+    // Shares are relayed only to verified masternodes and quorum watchers, so only they may request them
+    if (msg_type == NetMsgType::QGETSIGSHARES && pfrom.GetVerifiedProRegTxHash().IsNull() && !pfrom.IsQuorumWatcher()) {
+        return true;
+    }
+
     CSigSharesNodeState::SessionInfo sessionInfo;
     if (!GetSessionInfoByRecvId(pfrom.GetId(), inv.sessionId, sessionInfo)) {
         return true;

@@ -71,6 +71,8 @@ from test_framework.messages import (
     msg_ping,
     msg_platformban,
     msg_pong,
+    msg_qbsigs,
+    msg_qcontrib,
     msg_qdata,
     msg_qgetdata,
     msg_qsendrecsigs,
@@ -177,9 +179,9 @@ MESSAGEMAP = {
     b"mnlistdiff": msg_mnlistdiff,
     b"notfound": msg_notfound,
     b"platformban": msg_platformban,
-    b"qbsigs": None,
+    b"qbsigs": msg_qbsigs,
     b"qcomplaint": None,
-    b"qcontrib": None,
+    b"qcontrib": msg_qcontrib,
     b"qdata": msg_qdata,
     b"qfcommit": None,
     b"qgetdata": msg_qgetdata,
@@ -637,6 +639,8 @@ class P2PInterface(P2PConnection):
     def on_qgetdata(self, message): pass
     def on_qdata(self, message): pass
     def on_qsendrecsigs(self, message): pass
+    def on_qbsigs(self, message): pass
+    def on_qcontrib(self, message): pass
     def on_qwatch(self, message): pass
 
     def on_verack(self, message): pass

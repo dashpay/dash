@@ -695,6 +695,8 @@ bool NetDKG::ProcessGetData(CNode& pfrom, const CInv& inv)
     // below rather than merely short-circuiting them. It costs no coverage: the
     // Get* calls return false by construction in observer mode.
     if (m_active == nullptr) return false;
+    // Their hashes are announced only to verified masternodes and quorum watchers
+    if (pfrom.GetVerifiedProRegTxHash().IsNull() && !pfrom.IsQuorumWatcher()) return false;
 
     switch (inv.type) {
     case MSG_QUORUM_CONTRIB: {

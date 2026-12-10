@@ -4,16 +4,23 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 import copy
+import random
 
 from test_framework.messages import (
+    CSigSesAnn,
     CSigSharesInv,
+    hash256,
+    msg_getdata,
     msg_qdata,
     msg_qgetdata,
+    msg_qgetsigs,
+    msg_qsigsesann,
     msg_qsigsinv,
     msg_qwatch,
     ser_compact_size,
     ser_uint256,
     ser_vector,
+    uint256_from_str,
 )
 from test_framework.p2p import (
     p2p_lock,
@@ -572,7 +579,101 @@ class QuorumDataMessagesTest(DashTestFramework):
         test_rpc_quorum_getdata_protx_hash()
         test_qgetdata_rejects_requester_error()
         test_qsigshares_inv_oom()
+        self.test_dkg_getdata_gate(mn2, mn3)
+        self.test_sigshare_request_gate(mn3)
 
+    def test_dkg_getdata_gate(self, mn2, mn3):
+        self.log.info("DKG messages are announced and served to quorum watchers, and not to other peers")
+
+        class DKGPeer(P2PInterface):
+            def __init__(self, plain=None):
+                super().__init__()
+                self.plain = plain
+                self.requested = []
+                self.announced = []
+                self.not_found = []
+                self.served = []
+
+            def on_inv(self, message):
+                # Ask the plain peer first: it is refused while the contribution is servable
+                wanted = [inv for inv in message.inv if inv.type == 23]
+                self.announced += [inv.hash for inv in wanted]
+                if self.plain is not None and wanted:
+                    self.requested += [inv.hash for inv in wanted]
+                    self.plain.send_message(msg_getdata(wanted))
+                    self.send_message(msg_getdata(wanted))
+
+            def on_notfound(self, message):
+                self.not_found += [inv.hash for inv in message.vec]
+
+            def on_qcontrib(self, message):
+                self.served.append(uint256_from_str(hash256(message.payload)))
+
+        unpermitted = mn2.get_node(self).add_p2p_connection(DKGPeer())
+        unpermitted.send_and_ping(msg_qwatch())
+        plain = mn3.get_node(self).add_p2p_connection(DKGPeer())
+        watcher = mn3.get_node(self).add_p2p_connection(DKGPeer(plain))
+        watcher.send_and_ping(msg_qwatch())
+
+        # Start a DKG and leave it in the contribution phase: contributions are served only until it ends
+        cycle_length = 24
+        self.move_blocks(self.nodes, cycle_length - self.nodes[0].getblockcount() % cycle_length)
+        quorum_hash = self.nodes[0].getbestblockhash()
+        self.wait_for_quorum_phase(quorum_hash, 1, self.llmq_size, None, 0, self.mninfo)
+        self.wait_for_quorum_connections(quorum_hash, self.llmq_size - 1, self.mninfo, wait_proc=lambda: self.bump_mocktime(1))
+        self.move_blocks(self.nodes, 2)
+        watcher.wait_until(lambda: len(watcher.served) == self.llmq_size)
+        for peer in (watcher, plain, unpermitted):
+            peer.sync_with_ping()
+        with p2p_lock:
+            hashes = list(watcher.requested)
+            assert_equal(sorted(watcher.served), sorted(hashes))
+            assert_equal(watcher.not_found, [])
+            # The same masternode refuses the peer that did not send QWATCH
+            assert_equal(plain.announced, [])
+            assert_equal(plain.message_count["qcontrib"], 0)
+            assert_equal(sorted(plain.not_found), sorted(hashes))
+            # A peer that sent QWATCH without the permission is announced nothing
+            assert_equal(unpermitted.announced, [])
+        mn2.get_node(self).disconnect_p2ps()
+        mn3.get_node(self).disconnect_p2ps()
+
+    def test_sigshare_request_gate(self, mn3):
+        self.log.info("Signature shares are served on request to quorum watchers, and not to other peers")
+        node = mn3.get_node(self)
+        plain = node.add_p2p_connection(P2PInterface())
+        watcher = node.add_p2p_connection(P2PInterface())
+        watcher.send_and_ping(msg_qwatch())
+
+        request_id = "%064x" % random.getrandbits(256)
+        msg_hash = "%064x" % random.getrandbits(256)
+        quorum_hash = node.quorum("selectquorum", 100, request_id)["quorumHash"]
+        members = [m["proTxHash"] for m in node.quorum("info", 100, quorum_hash)["members"]]
+        ann = msg_qsigsesann([CSigSesAnn(1, 100, int(quorum_hash, 16), int(request_id, 16), int(msg_hash, 16))])
+        get = msg_qgetsigs([CSigSharesInv(1, self.llmq_size, [members.index(mn3.proTxHash)])])
+        # A single share is below the threshold, so nothing is recovered and the share stays servable
+        assert node.quorum("sign", 100, request_id, msg_hash)
+
+        def request(peer):
+            peer.send_message(ann)
+            peer.send_and_ping(get)
+
+        def served(count):
+            request(plain)
+            request(watcher)
+            with p2p_lock:
+                return watcher.message_count["qbsigs"] >= count
+
+        # The first message shows the share exists. Of the next three at most one is unsolicited, so two are replies
+        # sent in separate rounds, and the plain peer's request was pending in the earlier one.
+        self.wait_until(lambda: served(1))
+        with p2p_lock:
+            seen = watcher.message_count["qbsigs"]
+        self.wait_until(lambda: served(seen + 3))
+        plain.sync_with_ping()
+        with p2p_lock:
+            assert_equal(plain.message_count["qbsigs"], 0)
+        node.disconnect_p2ps()
 
 if __name__ == '__main__':
     QuorumDataMessagesTest().main()

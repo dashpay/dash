@@ -102,6 +102,15 @@ def hash256(s):
 def dashhash(s):
     return dash_hash.getPoWHash(s)
 
+def ser_varint(n):
+    """Serialize a non-negative integer as the node's VARINT (VarIntMode::DEFAULT)."""
+    r = [n & 0x7f]
+    while n > 0x7f:
+        n = (n >> 7) - 1
+        r.append((n & 0x7f) | 0x80)
+    return bytes(reversed(r))
+
+
 def ser_compact_size(l):
     r = b""
     if l < 253:
@@ -2603,19 +2612,22 @@ class msg_platformban:
 
 
 class CSigSharesInv:
-    __slots__ = ("session_id", "inv_size")
+    __slots__ = ("session_id", "inv_size", "set_bits")
 
-    def __init__(self, session_id=0, inv_size=0):
+    def __init__(self, session_id=0, inv_size=0, set_bits=()):
         self.session_id = session_id
         self.inv_size = inv_size
+        self.set_bits = set_bits
 
     def serialize(self):
-        # sessionId is a VARINT and the trailing 0 is the AUTOBITSET VarInt
-        # stopper; for the small values used here both match ser_compact_size.
-        r = ser_compact_size(self.session_id)
+        r = ser_varint(self.session_id)
         r += ser_compact_size(self.inv_size)
         r += b"\x01"  # AUTOBITSET: select the VarInts bitset encoding
-        r += b"\x00"  # VarInt stopper: empty bitset, no set bits
+        last = None
+        for i in sorted(self.set_bits):
+            r += ser_varint(i + 1 if last is None else i - last)
+            last = i
+        r += ser_varint(0)  # stopper
         return r
 
     def __repr__(self):
@@ -2634,6 +2646,70 @@ class msg_qsigsinv:
 
     def __repr__(self):
         return "msg_qsigsinv(invs=%d)" % len(self.invs)
+
+
+class CSigSesAnn:
+    __slots__ = ("session_id", "llmq_type", "quorum_hash", "id", "msg_hash")
+
+    def __init__(self, session_id=0, llmq_type=0, quorum_hash=0, id=0, msg_hash=0):
+        self.session_id = session_id
+        self.llmq_type = llmq_type
+        self.quorum_hash = quorum_hash
+        self.id = id
+        self.msg_hash = msg_hash
+
+    def serialize(self):
+        r = ser_varint(self.session_id)
+        r += self.llmq_type.to_bytes(1, "little")
+        r += ser_uint256(self.quorum_hash)
+        r += ser_uint256(self.id)
+        r += ser_uint256(self.msg_hash)
+        return r
+
+
+class msg_qsigsesann:
+    __slots__ = ("anns",)
+    msgtype = b"qsigsesann"
+
+    def __init__(self, anns=None):
+        self.anns = anns if anns is not None else []
+
+    def serialize(self):
+        return ser_vector(self.anns)
+
+    def __repr__(self):
+        return "msg_qsigsesann(anns=%d)" % len(self.anns)
+
+
+class msg_qgetsigs:
+    __slots__ = ("invs",)
+    msgtype = b"qgetsigs"
+
+    def __init__(self, invs=None):
+        self.invs = invs if invs is not None else []
+
+    def serialize(self):
+        return ser_vector(self.invs)
+
+    def __repr__(self):
+        return "msg_qgetsigs(invs=%d)" % len(self.invs)
+
+
+class msg_qbsigs:
+    __slots__ = ("payload",)
+    msgtype = b"qbsigs"
+
+    def __init__(self):
+        self.payload = b""
+
+    def deserialize(self, f):
+        self.payload = f.read()
+
+    def serialize(self):
+        return self.payload
+
+    def __repr__(self):
+        return "msg_qbsigs()"
 
 
 class msg_qsigshare:
@@ -2670,6 +2746,23 @@ class msg_qsendrecsigs:
 
     def __repr__(self):
         return f"msg_qsendrecsigs(wants_recsigs={self.wants_recsigs})"
+
+
+class msg_qcontrib:
+    __slots__ = ("payload",)
+    msgtype = b"qcontrib"
+
+    def __init__(self):
+        self.payload = b""
+
+    def deserialize(self, f):
+        self.payload = f.read()
+
+    def serialize(self):
+        return self.payload
+
+    def __repr__(self):
+        return "msg_qcontrib()"
 
 
 class msg_qwatch:
