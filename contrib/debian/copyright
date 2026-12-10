@@ -32,6 +32,46 @@ Copyright: Supranational LLC
 License: Apache-2.0
 Comment: Site: https://github.com/supranational/blst
 
+Files: src/bls24/relic/*
+Copyright: RELIC Authors
+License: Apache-2.0
+Comment: Site: https://github.com/relic-toolkit/relic
+         RELIC is dual-licensed Apache-2.0 or LGPL-2.1-or-later and is used
+         here under Apache-2.0. Its SHA-2 code, BLAKE2 reference code and
+         bit-count helpers carry their own terms, in the stanzas below and in
+         src/bls24/LICENSES.md.
+
+Files: src/bls24/relic/src/md/sha.h
+       src/bls24/relic/src/md/sha_private.h
+       src/bls24/relic/src/md/sha224-256.c
+       src/bls24/relic/src/md/sha384-512.c
+Copyright: 2006, The Internet Society
+License: RFC-4634
+Comment: The SHA-2 sample code of RFC 4634, Section 8, as RELIC ships it.
+
+Files: src/bls24/relic/src/md/blake2.h
+       src/bls24/relic/src/md/blake2-impl.h
+       src/bls24/relic/src/md/blake2s-ref.c
+Copyright: 2012, Samuel Neves <sneves@dei.uc.pt>
+License: Apache-2.0
+Comment: The BLAKE2 reference code. Its headers offer CC0-1.0, the OpenSSL
+         licence or Apache-2.0, at the user's option; it is used here under
+         Apache-2.0.
+
+Files: src/bls24/relic/src/md/blake2_COPYING
+Copyright: Creative Commons Corporation
+License: public-domain
+Comment: The legal text of CC0 1.0 Universal, as the BLAKE2 reference code
+         ships it. Creative Commons dedicates the text of its legal tools to
+         the public domain.
+
+Files: src/bls24/relic/src/arch/lzcnt.inc
+       src/bls24/relic/src/arch/tzcnt.inc
+Copyright: David Reid <mackron@gmail.com>
+License: public-domain
+Comment: Dedicated to the public domain under the Unlicense, whose text each
+         file carries; tzcnt.inc also names MIT-0 as an alternative.
+
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a
@@ -83,6 +123,20 @@ Comment:
 
 License: public-domain
  This work is in the public domain.
+
+License: RFC-4634
+ Permission is granted for all uses, commercial and non-commercial, of
+ the sample code found in Section 8.  Royalty free license to use,
+ copy, modify and distribute the software found in Section 8 is
+ granted, provided that this document is identified in all material
+ mentioning or referencing this software, and provided that
+ redistributed derivative works do not contain misleading author or
+ version information.
+ .
+ The authors make no representations concerning either the
+ merchantability of this software or the suitability of this software
+ for any particular purpose.  It is provided "as is" without express
+ or implied warranty of any kind.
 
 License: Apache-2.0
  Licensed under the Apache License, Version 2.0 (the "License");
