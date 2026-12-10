@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <addresstype.h>
 #include <chainparams.h>
 #include <consensus/consensus.h>
 #include <evo/assetlocktx.h>
@@ -84,7 +85,8 @@ BOOST_FIXTURE_TEST_CASE(locked_tx_keeps_its_lock_and_its_place_in_the_mempool, T
     const auto& coinbase = m_coinbase_txns[0];
     const auto tx = MakeTransactionRef(
         CreateValidMempoolTransaction(coinbase, /*input_vout=*/0, /*input_height=*/1, coinbaseKey,
-                                      GetScriptForRawPubKey(coinbaseKey.GetPubKey()), coinbase->vout[0].nValue - 1000,
+                                      GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())),
+                                      coinbase->vout[0].nValue - 1000,
                                       /*submit=*/false));
     const auto make_lock = [&](const uint256& txid) {
         auto islock = std::make_shared<instantsend::InstantSendLock>();
@@ -137,7 +139,7 @@ BOOST_FIXTURE_TEST_CASE(locked_tx_keeps_its_lock_and_its_place_in_the_mempool, T
     BOOST_REQUIRE(accept());
     const auto young_tx = MakeTransactionRef(
         CreateValidMempoolTransaction(tx, /*input_vout=*/0, /*input_height=*/101, coinbaseKey,
-                                      GetScriptForRawPubKey(coinbaseKey.GetPubKey()), tx->vout[0].nValue - 1000,
+                                      GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())), tx->vout[0].nValue - 1000,
                                       /*submit=*/false));
     const auto accept_tx = [&](const CTransactionRef& target) {
         return WITH_LOCK(cs_main, return m_node.chainman->ProcessTransaction(target));
@@ -476,7 +478,7 @@ BOOST_FIXTURE_TEST_CASE(nonlocked_ordinary_tx_released_on_mempool_removal, TestC
     const auto unregister = interfaces::MakeCleanupHandler([&] { UnregisterSharedValidationInterface(net); });
     for (const bool expire : {true, false}) {
         auto mtx = CreateValidMempoolTransaction(m_coinbase_txns.front(), 0, 1, coinbaseKey,
-                                                 GetScriptForRawPubKey(coinbaseKey.GetPubKey()),
+                                                 GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())),
                                                  m_coinbase_txns.front()->vout[0].nValue - (expire ? 1000 : 2000));
         const auto tx = WITH_LOCK(m_node.mempool->cs, return m_node.mempool->get(mtx.GetHash()));
         BOOST_REQUIRE(tx);

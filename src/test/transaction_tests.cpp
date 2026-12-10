@@ -586,6 +586,18 @@ BOOST_AUTO_TEST_CASE(test_IsStandard)
 
     g_bare_multi = false;
     CheckIsNotStandard(t, "bare-multisig");
+
+    // P2PK outputs are not standard under either -permitbaremultisig setting, while spending one is
+    for (const bool compressed : {true, false}) {
+        t.vout[0].scriptPubKey = GetScriptForRawPubKey(GenerateRandomKey(compressed).GetPubKey());
+        g_bare_multi = true;
+        CheckIsNotStandard(t, "p2pk");
+        g_bare_multi = false;
+        CheckIsNotStandard(t, "p2pk");
+    }
+    t.vout[0].scriptPubKey = GetScriptForDestination(PKHash(key.GetPubKey()));
+    CheckIsStandard(t);
+    BOOST_CHECK(AreInputsStandard(CTransaction{t}, coins));
     g_bare_multi = DEFAULT_PERMIT_BAREMULTISIG;
 }
 

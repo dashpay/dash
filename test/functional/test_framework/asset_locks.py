@@ -27,7 +27,6 @@ from test_framework.script import (
     OP_RETURN,
 )
 from test_framework.script_util import (
-    key_to_p2pk_script,
     key_to_p2pkh_script,
 )
 from test_framework.util import (
@@ -74,7 +73,7 @@ class AssetLocksMixin:
         remaining = sum(int(COIN * c['amount']) for c in coins) - tiny_amount - amount
 
         tx_output_ret = CTxOut(amount, CScript([OP_RETURN, b""]))
-        tx_output = CTxOut(remaining, key_to_p2pk_script(pubkey))
+        tx_output = CTxOut(remaining, key_to_p2pkh_script(pubkey))
 
         lock_tx = CTransaction()
         lock_tx.vin = inputs
@@ -95,7 +94,7 @@ class AssetLocksMixin:
         node_wallet = self.nodes[0]
         mninfo = self.mninfo
         assert_greater_than(int(withdrawal), fee)
-        tx_output = CTxOut(int(withdrawal) - fee, key_to_p2pk_script(pubkey))
+        tx_output = CTxOut(int(withdrawal) - fee, key_to_p2pkh_script(pubkey))
 
         request_id = self.create_assetunlock_request_id(index)
 

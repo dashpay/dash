@@ -98,7 +98,8 @@ class OrphanHandlingTest(BitcoinTestFramework):
         # parent that is already in a block (the node can serve it from the index), so confirmed
         # parents would never be requested. Turn it off to exercise the orphan parent fetching
         # logic the same way upstream does.
-        self.extra_args = [["-txindex=0"]]
+        # The MiniWallet in RAW_P2PK mode creates P2PK outputs, which are nonstandard.
+        self.extra_args = [["-txindex=0", "-acceptnonstdtxn=1"]]
 
     def create_parent_and_child(self):
         """Create package with 1 parent and 1 child, normal fees (no cpfp)."""

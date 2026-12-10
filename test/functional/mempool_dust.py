@@ -15,7 +15,6 @@ from test_framework.script import (
     OP_TRUE,
 )
 from test_framework.script_util import (
-    key_to_p2pk_script,
     key_to_p2pkh_script,
     keys_to_multisig_script,
     script_to_p2sh_script,
@@ -75,8 +74,6 @@ class DustRelayFeeTest(BitcoinTestFramework):
         _, pubkey = generate_keypair(compressed=True)
 
         output_scripts = (
-            (key_to_p2pk_script(uncompressed_pubkey),          "P2PK (uncompressed)"),
-            (key_to_p2pk_script(pubkey),                       "P2PK (compressed)"),
             (key_to_p2pkh_script(pubkey),                      "P2PKH"),
             (script_to_p2sh_script(CScript([OP_TRUE])),        "P2SH"),
             # largest possible output script considered standard

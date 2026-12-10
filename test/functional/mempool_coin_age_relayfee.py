@@ -57,7 +57,7 @@ class CoinAgeRelayFeeTest(BitcoinTestFramework):
         self.num_nodes = 2
         # node1 is a miner that leaves discounted transactions out of its blocks
         self.extra_args = [
-            ["-minrelaytxfee=0.001"],
+            ["-minrelaytxfee=0.001", "-acceptnonstdtxn=1"],  # the CoinJoin collateral checks fund and pay P2PK outputs
             ["-minrelaytxfee=0.001", "-blockmintxfee=0.001"],
         ]
 
