@@ -53,6 +53,8 @@ void CEHFSignalsHandler::UpdatedBlockTip(const CBlockIndex* const pindexNew)
         // v24 follows evo_shares without signing it; a later release signs it once Platform supports
         // EvoNode shares and payouts
         if (pos == Consensus::DEPLOYMENT_EVO_SHARES) continue;
+        // ecdsa_freeze is followed without being signed; a later release signs it if ECDSA has to be retired
+        if (pos == Consensus::DEPLOYMENT_ECDSA_FREEZE) continue;
         // IsValidMNActivation() is permissive for validation (it accepts bits of NEVER_ACTIVE deployments
         // and bits outside of any window), so only sign inside the deployment's own start/timeout window
         if (!IsSignalWindowOpen(deployment, time_past)) continue;
