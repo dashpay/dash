@@ -38,6 +38,10 @@ static const int MAX_SCRIPT_SIZE = 10000;
 // Maximum number of values on script interpreter stack
 static const int MAX_STACK_SIZE = 1000;
 
+// The scriptSig of an input that has a witness is OP_RETURN and a push of the hash of the witness
+static const size_t WITNESS_HASH_SIZE = 32;
+static const size_t WITNESS_COMMITMENT_SIZE = 2 + WITNESS_HASH_SIZE;
+
 // Threshold for nLockTime: below this value it is interpreted as block number,
 // otherwise as UNIX timestamp.
 static const unsigned int LOCKTIME_THRESHOLD = 500000000; // Tue Nov  5 00:53:20 1985 UTC
@@ -521,6 +525,9 @@ public:
     bool IsPayToPublicKeyHash() const;
 
     bool IsPayToScriptHash() const;
+
+    /** OP_RETURN followed by a 32-byte push and nothing else: the scriptSig of an input that has a witness. */
+    bool IsWitnessCommitment() const;
 
     /** Used for obsolete pay-to-pubkey addresses indexing. */
     bool IsPayToPublicKey() const;
