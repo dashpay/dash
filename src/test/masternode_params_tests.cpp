@@ -50,7 +50,7 @@ BOOST_AUTO_TEST_CASE(default_relay_policy_is_not_stricter)
 BOOST_AUTO_TEST_CASE(looser_relay_policy_is_not_stricter)
 {
     BOOST_CHECK(StricterFor({"-minrelaytxfee=0.000001", "-agedcoinrelayfee=0.000001", "-limitancestorcount=50",
-                             "-datacarriersize=160", "-maxmempool=501", "-mempoolexpiry=337"})
+                             "-datacarriersize=160", "-maxmempool=501", "-mempoolexpiry=337", "-permitbaremultisig=1"})
                     .empty());
 }
 
@@ -66,7 +66,6 @@ BOOST_AUTO_TEST_CASE(each_stricter_relay_option_is_reported)
     BOOST_CHECK(StricterFor({"-datacarrier=0"}) == V{"-datacarrier/-datacarriersize"});
     // An asset lock carries a two-byte OP_RETURN, which a smaller limit makes nonstandard.
     BOOST_CHECK(StricterFor({"-datacarriersize=1"}) == V{"-datacarrier/-datacarriersize"});
-    BOOST_CHECK(StricterFor({"-permitbaremultisig=0"}) == V{"-permitbaremultisig"});
     BOOST_CHECK(StricterFor({"-limitancestorcount=5"}) == V{"-limitancestorcount"});
     BOOST_CHECK(StricterFor({"-limitancestorsize=50"}) == V{"-limitancestorsize"});
     BOOST_CHECK(StricterFor({"-limitdescendantcount=5"}) == V{"-limitdescendantcount"});

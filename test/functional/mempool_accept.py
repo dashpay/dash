@@ -48,7 +48,7 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 1
         self.extra_args = [[
-            '-txindex','-permitbaremultisig=0', '-testactivationheight=dip0001@2000',
+            '-txindex', '-testactivationheight=dip0001@2000',
         ]] * self.num_nodes
         self.supports_cli = False
 
