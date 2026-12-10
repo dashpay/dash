@@ -4054,8 +4054,9 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
         return ret;
     }
     static constexpr int PLATFORM_BAN_WINDOW_BLOCKS = 576;
-    int tipHeight = WITH_LOCK(cs_main, return m_chainman.ActiveChainstate().m_chain.Height());
-    if (tipHeight < ban_msg.m_requested_height || tipHeight - PLATFORM_BAN_WINDOW_BLOCKS > ban_msg.m_requested_height) {
+    const auto [tipHeight, requested_block] = WITH_LOCK(
+        cs_main, return std::make_pair(m_chainman.ActiveHeight(), m_chainman.ActiveChain()[ban_msg.m_requested_height]));
+    if (requested_block == nullptr || tipHeight - PLATFORM_BAN_WINDOW_BLOCKS > ban_msg.m_requested_height) {
         // m_requested_height is inside the range [TipHeight - PLATFORM_BAN_WINDOW_BLOCKS - 5, TipHeight + 5]
         LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s unexpected height: %d tip: %d\n", hash.ToString(), ban_msg.m_protx_hash.ToString(), ban_msg.m_requested_height, tipHeight);
         if (tipHeight + 5 < ban_msg.m_requested_height || tipHeight - PLATFORM_BAN_WINDOW_BLOCKS - 5 > ban_msg.m_requested_height) {
@@ -4068,12 +4069,27 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
     }
 
     Consensus::LLMQType llmq_type = m_chainparams.GetConsensus().llmqTypePlatform;
-    auto quorum = m_chainman.ActiveEvo().qman->GetQuorum(llmq_type, ban_msg.m_quorum_hash);
-    if (!quorum) {
-        LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s missing quorum_hash: %s llmq_type: %d\n", hash.ToString(), ban_msg.m_protx_hash.ToString(), ban_msg.m_quorum_hash.ToString(), std23::to_underlying(llmq_type));
-        ret.m_error = MisbehavingError{100};
+    // DIP-0031: the signing quorum must exist at the signed height, so one that had retired by then is refused.
+    const auto signing_quorums = m_chainman.ActiveEvo().qman->ScanQuorums(
+        llmq_type, requested_block, llmq::PlatformEligibleQuorumCount(*Assert(m_chainparams.GetLLMQ(llmq_type))));
+    const auto it = std::ranges::find_if(signing_quorums,
+                                         [&](const auto& q) { return q->qc->quorumHash == ban_msg.m_quorum_hash; });
+    if (it == signing_quorums.end()) {
+        if (!llmq::CQuorumManager::HasQuorum(llmq_type, *m_chainman.ActiveEvo().quorum_block_processor,
+                                             ban_msg.m_quorum_hash)) {
+            LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s missing quorum_hash: %s llmq_type: %d\n", hash.ToString(),
+                      ban_msg.m_protx_hash.ToString(), ban_msg.m_quorum_hash.ToString(), std23::to_underlying(llmq_type));
+            ret.m_error = MisbehavingError{100};
+            return ret;
+        }
+        // Not scored: peers that predate this check accept and relay a ban signed by any mined quorum.
+        LogPrint(BCLog::NET,
+                 "PLATFORMBAN -- hash: %s protx_hash: %s quorum_hash: %s is not a signing quorum at height: %d\n",
+                 hash.ToString(), ban_msg.m_protx_hash.ToString(), ban_msg.m_quorum_hash.ToString(),
+                 ban_msg.m_requested_height);
         return ret;
     }
+    const auto& quorum = *it;
 
     const std::string PLATFORM_BAN_REQUESTID_PREFIX = "PlatformPoSeBan";
     const auto data = std::make_pair(ban_msg.m_protx_hash, ban_msg.m_requested_height);
