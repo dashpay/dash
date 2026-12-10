@@ -8,12 +8,15 @@ v24 follows evo_shares without signing it, so on a real network it stays inactiv
 release signs it. Until then an EvoNode keeps a single owner payout. The test first runs the
 deployment as shipped (masternode-activated), then lets miners activate it (-vbparams with EHF
 disabled) to check the restriction lifts.
+
+ecdsa_freeze is followed the same way: the first scenario also checks that masternodes do not sign it.
 """
 
 from test_framework.test_framework import DashTestFramework, MasternodeInfo, p2p_port
 from test_framework.util import assert_equal, get_bip9_details, softfork_active
 
 EVO_SHARES_BIT = 14
+ECDSA_FREEZE_BIT = 18
 TESTDUMMY_BIT = 28
 V24_MIN_ACTIVATION_HEIGHT = 200
 
@@ -29,7 +32,7 @@ class EvoSharesActivationTest(DashTestFramework):
     def set_test_params(self):
         extra_args = [[
             f"-vbparams=v24:{self.mocktime}:999999999999:{V24_MIN_ACTIVATION_HEIGHT}:10:8:6:5:0",
-            # A deployment masternodes do sign, to show that the evo_shares check below is not vacuous
+            # A deployment masternodes do sign, to show that the not-signed checks below are not vacuous
             "-vbparams=testdummy:0:999999999999:0:4:4:4:5:1",
             "-persistmempool=0",
         ] for _ in range(2)]
@@ -45,17 +48,20 @@ class EvoSharesActivationTest(DashTestFramework):
                 if node.getrawtransaction(txid, True).get("mnhfTx", {}).get("signal", {}).get("versionBit") == version_bit]
 
     def test_not_signed(self):
-        self.log.info("Masternodes sign other deployments but not evo_shares")
+        self.log.info("Masternodes sign other deployments but not evo_shares or ecdsa_freeze")
         node = self.nodes[0]
         mn_node = self.mninfo[0].get_node(self)
         self.mine_quorum_single_member()
         with mn_node.assert_debug_log(expected_msgs=[f"bit={TESTDUMMY_BIT} at height"],
-                                      unexpected_msgs=[f"bit={EVO_SHARES_BIT} at height"]):
+                                      unexpected_msgs=[f"bit={EVO_SHARES_BIT} at height",
+                                                       f"bit={ECDSA_FREEZE_BIT} at height"]):
             self.generate(node, 1, sync_fun=self.sync_blocks)
             self.wait_until(lambda: len(self.mnhf_signals_in_mempool(mn_node, TESTDUMMY_BIT)) == 1)
         assert_equal(self.mnhf_signals_in_mempool(mn_node, EVO_SHARES_BIT), [])
+        assert_equal(self.mnhf_signals_in_mempool(mn_node, ECDSA_FREEZE_BIT), [])
         self.generate(mn_node, 1, sync_fun=self.sync_blocks)
         assert_equal(get_bip9_details(node, "evo_shares")["status"], "defined")
+        assert_equal(get_bip9_details(node, "ecdsa_freeze")["status"], "defined")
 
     @staticmethod
     def evonode_platform_args(evo):
