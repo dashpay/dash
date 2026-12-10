@@ -11,6 +11,7 @@
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/types.h>
+#include <pqmn/keys.h>
 #include <pubkey.h>
 #include <script/script.h>
 #include <serialize.h>
@@ -83,6 +84,13 @@ public:
     uint16_t platformP2PPort{0};
     uint16_t platformHTTPPort{0};
 
+    //! Identifiers of the masternode's post-quantum keys and its predefined withdrawal address (DEPLOYMENT_PQAI)
+    pqmn::CMnState pq;
+
+    //! Set in the stored nVersion of a state whose `pq` is not null, which then follows the
+    //! other fields. A state without it is stored as it always was.
+    static constexpr int PQ_STATE_FLAG{1 << 18};
+
 public:
     CDeterministicMNState() = default;
     explicit CDeterministicMNState(const CProRegTx& proTx) :
@@ -106,8 +114,11 @@ public:
 
     SERIALIZE_METHODS(CDeterministicMNState, obj)
     {
+        int stored_version{0};
+        SER_WRITE(obj, stored_version = obj.nVersion | (obj.pq.IsNull() ? 0 : PQ_STATE_FLAG));
+        READWRITE(stored_version);
+        SER_READ(obj, obj.nVersion = stored_version & ~PQ_STATE_FLAG);
         READWRITE(
-            obj.nVersion,
             obj.nRegisteredHeight,
             obj.nLastPaidHeight,
             obj.nConsecutivePayments,
@@ -135,6 +146,12 @@ public:
             READWRITE(
             obj.platformP2PPort,
             obj.platformHTTPPort);
+        }
+        if (stored_version & PQ_STATE_FLAG) {
+            READWRITE(obj.pq);
+            if (obj.pq.IsNull()) throw std::ios_base::failure("post-quantum state flag set without data");
+        } else {
+            SER_READ(obj, obj.pq = pqmn::CMnState{});
         }
     }
 
@@ -215,6 +232,7 @@ public:
         Field_shares = 0x100000,
         Field_nEarlyPeriodBlocks = 0x200000,
         Field_nEarlyPenalty = 0x400000,
+        Field_pq = 0x4000000,
     };
 
 private:
@@ -250,7 +268,8 @@ private:
         DMN_STATE_MEMBER(nConsecutivePayments),
         DMN_STATE_MEMBER(platformNodeID),
         DMN_STATE_MEMBER(platformP2PPort),
-        DMN_STATE_MEMBER(platformHTTPPort)
+        DMN_STATE_MEMBER(platformHTTPPort),
+        DMN_STATE_MEMBER(pq)
     );
 #undef DMN_STATE_MEMBER
 
