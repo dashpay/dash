@@ -46,6 +46,7 @@ enum DeploymentPos : uint16_t {
     DEPLOYMENT_EVO_SHARES,  // Deployment of EvoNode shared collateral and multiple owner payouts
     DEPLOYMENT_RELAY_FEE,   // The default minimum relay fee rises in the block that has this deployment's EHF signal; activation changes nothing
     DEPLOYMENT_PQAI,        // Deployment of post-quantum / post-AI hardening
+    DEPLOYMENT_PQAI2,       // Deployment of the second set of post-quantum / post-AI changes
     // NOTE: Also add new deployments to VersionBitsDeploymentInfo in deploymentinfo.cpp
     MAX_VERSION_BITS_DEPLOYMENTS
 };
