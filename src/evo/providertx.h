@@ -16,6 +16,7 @@
 #include <consensus/validation.h>
 #include <key_io.h>
 #include <netaddress.h>
+#include <pqmn/keys.h>
 #include <pubkey.h>
 
 #include <gsl/pointers.h>
@@ -171,6 +172,22 @@ public:
     CAmount nEarlyPenalty{0};
     uint256 inputsHash; // replay protection
     std::vector<unsigned char> vchSig;
+
+    /** What may follow the fields a registration always had (DEPLOYMENT_PQAI): the post-quantum
+     *  keys the masternode is registered with, which are signed for, and the signature of the
+     *  lattice owner key of the masternode whose collateral the registration spends. */
+    struct PqSection {
+        std::vector<pqmn::CKeyEntry> keys;
+        pqmn::CAuth moveAuth;
+        [[nodiscard]] bool IsNull() const { return keys.empty() && moveAuth.IsNull(); }
+        SERIALIZE_METHODS(PqSection, obj)
+        {
+            READWRITE(Using<pqmn::KeyEntriesFormatter>(obj.keys));
+            if (!std::is_same_v<Stream, SigHashWriter>) {
+                READWRITE(obj.moveAuth);
+            }
+        }
+    };
 
     SERIALIZE_METHODS(CProRegTx, obj)
     {
@@ -564,6 +581,53 @@ public:
      * Use `Check*Tx` or GetValidatedPayload<T> helper for full validation
      */
     bool IsTriviallyValid(TxValidationState& state) const;
+};
+
+/** Sets or replaces a masternode's post-quantum keys and its predefined withdrawal address (DEPLOYMENT_PQAI). */
+class CProUpPqTx
+{
+public:
+    static constexpr auto SPECIALTX_TYPE = TRANSACTION_PROVIDER_UPDATE_PQ;
+    static constexpr uint16_t CURRENT_VERSION = 1;
+
+    enum Auth : uint8_t {
+        AUTH_ECDSA_OWNER = 1, //!< keyIDOwner, to give the masternode its first lattice owner key
+        AUTH_PQ_OWNER = 2,    //!< the lattice owner key
+        AUTH_OPERATOR = 3,    //!< the operator's BLS key, while it has no post-quantum key
+    };
+
+    uint16_t nVersion{CURRENT_VERSION};
+    uint256 proTxHash;
+    uint8_t nAuth{0};
+    std::vector<pqmn::CKeyEntry> keys;
+    uint8_t withdrawalOp{0};
+    //! Only with withdrawalOp == pqmn::WithdrawalOp::SET
+    CScript withdrawalScript;
+    //! Only with withdrawalOp == pqmn::WithdrawalOp::SET: the message signature of the collateral's key
+    std::vector<unsigned char> vchCollateralSig;
+    uint256 inputsHash; // replay protection
+    std::vector<unsigned char> vchSig; //!< compact ECDSA (AUTH_ECDSA_OWNER) or BLS (AUTH_OPERATOR)
+    pqmn::CAuth pqAuth;                //!< lattice signature (AUTH_PQ_OWNER)
+
+    SERIALIZE_METHODS(CProUpPqTx, obj)
+    {
+        READWRITE(obj.nVersion);
+        if (obj.nVersion != CURRENT_VERSION) {
+            // unknown version, bail out early
+            return;
+        }
+        READWRITE(obj.proTxHash, obj.nAuth, Using<pqmn::KeyEntriesFormatter>(obj.keys), obj.withdrawalOp);
+        if (obj.withdrawalOp == static_cast<uint8_t>(pqmn::WithdrawalOp::SET)) {
+            READWRITE(obj.withdrawalScript, obj.vchCollateralSig);
+        } else {
+            SER_READ(obj, obj.withdrawalScript.clear());
+            SER_READ(obj, obj.vchCollateralSig.clear());
+        }
+        READWRITE(obj.inputsHash);
+        if (!std::is_same_v<Stream, SigHashWriter>) {
+            READWRITE(obj.vchSig, obj.pqAuth);
+        }
+    }
 };
 
 template <typename ProTx>
