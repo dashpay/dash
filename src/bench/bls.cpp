@@ -429,6 +429,32 @@ static void BLS_BatchVerifier_100(benchmark::Bench& bench)
     });
 }
 
+//! A batch of signatures as InstantSend verifies them: many messages signed by a few quorums
+static void BLS_BatchVerifier_SamePubKey_64(benchmark::Bench& bench)
+{
+    const size_t count{bench.output() ? size_t{64} : size_t{2}};
+    const std::array<CBLSSecretKey, 2> quorumKeys{NewSecretKey(), NewSecretKey()};
+    const std::array<CBLSPublicKey, 2> quorumPubKeys{quorumKeys[0].GetPublicKey(), quorumKeys[1].GetPublicKey()};
+    std::vector<CBLSPublicKey> pubKeys;
+    std::vector<CBLSSignature> sigs;
+    std::vector<uint256> msgHashes;
+    for (size_t i = 0; i < count; i++) {
+        const size_t q{i % quorumKeys.size()};
+        pubKeys.push_back(quorumPubKeys[q]);
+        msgHashes.push_back(GetRandHash());
+        sigs.push_back(quorumKeys[q].Sign(msgHashes.back()));
+    }
+
+    bench.run([&] {
+        CBLSBatchVerifier<int, size_t> verifier{/*_secureVerification=*/false, /*_perMessageFallback=*/true};
+        for (size_t i = 0; i < sigs.size(); i++) {
+            verifier.PushMessage(/*sourceId=*/i % 8, /*msgId=*/i, msgHashes[i], sigs[i], pubKeys[i]);
+        }
+        verifier.Verify();
+        assert(verifier.badSources.empty());
+    });
+}
+
 //! A batch of signatures as the DKG verifies the messages of a phase: one message of each of many members
 static void BLS_VerifyWeightedBatchInsecure_100(benchmark::Bench& bench)
 {
@@ -531,6 +557,7 @@ BENCHMARK(BLS_PubKey_SetBytes, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Signature_SetBytes, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_SignatureAggregate_1000, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_BatchVerifier_100, benchmark::PriorityLevel::HIGH)
+BENCHMARK(BLS_BatchVerifier_SamePubKey_64, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_VerifyWeightedBatchInsecure_100, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Recover_45, benchmark::PriorityLevel::HIGH)
 BENCHMARK(BLS_Recover_240, benchmark::PriorityLevel::HIGH)
