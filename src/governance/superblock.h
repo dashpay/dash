@@ -134,6 +134,10 @@ ProposalWindow EstimateProposalWindow(int first_superblock, int payments, int su
 int CountRemainingPayments(const ProposalWindow& window, int next_superblock, int superblock_cycle, int ref_height,
                            int64_t ref_time);
 
+/** Payments a proposal's window was built for: every superblock, past or future, estimated to lie inside it. */
+int CountRequestedPayments(const ProposalWindow& window, int next_superblock, int superblock_cycle, int ref_height,
+                           int64_t ref_time);
+
 /**
  * Owns the set of active superblock triggers. Trigger lifecycle is fully
  * owned here; CGovernanceManager pushes new TRIGGER objects in via

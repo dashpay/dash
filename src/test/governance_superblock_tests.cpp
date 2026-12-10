@@ -128,7 +128,8 @@ BOOST_AUTO_TEST_CASE(isvalid_payments_must_fit_the_limit)
 
 // The masternode building a trigger estimates the superblock's time from its own height and clock, within the last
 // maturity window before the superblock, and accepts a proposal whose window is at most two hours off that estimate.
-// Counting from any superblock, the payments left in the window are the chosen superblocks not yet behind it.
+// Counting from any superblock, the payments left in the window are the chosen superblocks not yet behind it, and
+// the payments requested are all of them.
 BOOST_AUTO_TEST_CASE(proposal_window_holds_exactly_the_chosen_superblocks)
 {
     const int cycle{16616};
@@ -162,6 +163,9 @@ BOOST_AUTO_TEST_CASE(proposal_window_holds_exactly_the_chosen_superblocks)
                             BOOST_CHECK_EQUAL(governance::CountRemainingPayments(window, superblock, cycle,
                                                                                  trigger_height, trigger_time),
                                               payments - std::max(n, 0));
+                            BOOST_CHECK_EQUAL(governance::CountRequestedPayments(window, superblock, cycle,
+                                                                                 trigger_height, trigger_time),
+                                              payments);
                         }
                     }
                 }
@@ -181,6 +185,22 @@ BOOST_AUTO_TEST_CASE(proposal_window_holds_exactly_the_chosen_superblocks)
                                                           std::numeric_limits<int64_t>::max()},
                                                          next_superblock, cycle, tip, now),
                       (std::numeric_limits<int>::max() - next_superblock) / cycle);
+
+    const int mainnet_cycle{16616};
+    const int mainnet_superblock{156 * mainnet_cycle};
+    const int64_t mainnet_superblock_time{governance::EstimateBlockTime(mainnet_superblock, tip, now)};
+    const governance::ProposalWindow gov_dashhq_one_payment{mainnet_superblock_time - 2'612'040 / 2,
+                                                            mainnet_superblock_time + 2'612'040 / 2};
+    for (const int offset : {-mainnet_cycle, 0, mainnet_cycle}) {
+        const int height{mainnet_superblock + offset};
+        const int next{mainnet_superblock + (offset < 0 ? 0 : mainnet_cycle)};
+        BOOST_CHECK_EQUAL(governance::CountRequestedPayments(gov_dashhq_one_payment, next, mainnet_cycle, height,
+                                                             governance::EstimateBlockTime(height, tip, now)),
+                          1);
+    }
+    BOOST_CHECK_EQUAL(governance::CountRequestedPayments({now, now + cycle_seconds}, next_superblock,
+                                                         /*superblock_cycle=*/0, tip, now),
+                      0);
     BOOST_CHECK_EQUAL(
         governance::CountRemainingPayments({std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max()},
                                            /*next_superblock=*/0, /*superblock_cycle=*/1, /*ref_height=*/0, now),

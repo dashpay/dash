@@ -348,6 +348,13 @@ int CountRemainingPayments(const ProposalWindow& window, int next_superblock, in
     return static_cast<int>(std::max<std::ptrdiff_t>(0, last - first));
 }
 
+int CountRequestedPayments(const ProposalWindow& window, int next_superblock, int superblock_cycle, int ref_height,
+                           int64_t ref_time)
+{
+    if (superblock_cycle <= 0 || next_superblock < 0) return 0;
+    return CountRemainingPayments(window, next_superblock % superblock_cycle, superblock_cycle, ref_height, ref_time);
+}
+
 bool SuperblockManager::AddTrigger(std::shared_ptr<CGovernanceObject> obj, int cachedHeight)
 {
     AssertLockNotHeld(cs_sb);
