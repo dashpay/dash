@@ -2,6 +2,8 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <evo/dmnstate.h>
+#include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
 #include <pqmn/keys.h>
@@ -10,6 +12,8 @@
 #include <streams.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
+
+#include <univalue.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -87,6 +91,21 @@ struct WithTrailingAuth {
     }
 };
 
+CDeterministicMNState MakeState(uint16_t version = ProTxVersion::BasicBLS)
+{
+    CDeterministicMNState state;
+    state.nVersion = version;
+    state.netInfo = NetInfoInterface::MakeNetInfo(version);
+    return state;
+}
+
+int32_t StoredVersion(const DataStream& serialized_state)
+{
+    DataStream ds{serialized_state};
+    int32_t version;
+    ds >> version;
+    return version;
+}
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(pqmn_keys_tests, BasicTestingSetup)
@@ -245,6 +264,117 @@ BOOST_AUTO_TEST_CASE(trailing_section_is_absent_when_null_and_refused_when_empty
     section.keys.clear();
     section.moveAuth = MakeAuth(9);
     BOOST_CHECK(!section.IsNull());
+}
+
+BOOST_AUTO_TEST_CASE(masternode_state_is_stored_as_before_without_a_pq_record)
+{
+    for (const uint16_t version : {ProTxVersion::BasicBLS, ProTxVersion::ExtAddr}) {
+        const CDeterministicMNState plain{MakeState(version)};
+        DataStream plain_encoded{};
+        plain_encoded << plain;
+        BOOST_CHECK_EQUAL(StoredVersion(plain_encoded), plain.nVersion);
+
+        CDeterministicMNState with_keys{plain};
+        with_keys.pq.ownerKeyId = uint256::ONE;
+        with_keys.pq.operatorKeyId = uint256::TWO;
+        with_keys.pq.operatorKeyHeight = 123;
+        with_keys.pq.classicalAuthHeight = 120;
+        DataStream with_keys_encoded{};
+        with_keys_encoded << with_keys;
+        BOOST_CHECK_EQUAL(StoredVersion(with_keys_encoded), plain.nVersion | CDeterministicMNState::PQ_STATE_FLAG);
+        BOOST_CHECK_EQUAL(with_keys_encoded.size(), plain_encoded.size() + 111);
+        CDeterministicMNState decoded;
+        with_keys_encoded >> decoded;
+        BOOST_CHECK(with_keys_encoded.empty());
+        BOOST_CHECK_EQUAL(decoded.nVersion, plain.nVersion);
+        BOOST_CHECK(decoded.pq == with_keys.pq);
+        BOOST_CHECK(RoundTrip(plain).pq.IsNull());
+
+        // The flag without a record that says something
+        DataStream flag_only{};
+        flag_only << (plain.nVersion | CDeterministicMNState::PQ_STATE_FLAG);
+        flag_only.write(MakeByteSpan(plain_encoded).subspan(4));
+        flag_only << pqmn::CMnState{};
+        BOOST_CHECK_THROW(flag_only >> decoded, std::ios_base::failure);
+    }
+
+    const auto decodes = [](const pqmn::CMnState& pq) {
+        DataStream ds{};
+        ds << pq;
+        pqmn::CMnState out;
+        try {
+            ds >> out;
+        } catch (const std::ios_base::failure&) {
+            return false;
+        }
+        return out == pq;
+    };
+    pqmn::CMnState pq;
+    pq.withdrawalScript = CScript() << OP_TRUE;
+    BOOST_CHECK(!decodes(pq));
+    pq.lockSetHeight = 100;
+    BOOST_CHECK(decodes(pq));
+    pq.withdrawalScript.clear();
+    BOOST_CHECK(!decodes(pq));
+    pq.lockSetHeight = -2;
+    BOOST_CHECK(!decodes(pq));
+    pq.lockSetHeight = -1;
+    pq.bls24OperatorKey.assign(pqmn::BLS24_OPERATOR_KEY_SIZE, 0x44);
+    BOOST_CHECK(decodes(pq));
+    BOOST_CHECK_EQUAL(::GetSerializeSize(pq), 111U + 2 + pqmn::BLS24_OPERATOR_KEY_SIZE);
+    pq.bls24OperatorKey.pop_back();
+    BOOST_CHECK(!decodes(pq));
+}
+
+BOOST_AUTO_TEST_CASE(masternode_state_diff_and_json_carry_the_pq_record)
+{
+    const CDeterministicMNState before{MakeState()};
+    CDeterministicMNState after{before};
+    after.pq.votingKeyId = uint256::ONE;
+    after.pq.withdrawalScript = CScript() << OP_HASH160 << std::vector<uint8_t>(20, 0x77) << OP_EQUAL;
+    after.pq.lockSetHeight = 55;
+
+    BOOST_CHECK_EQUAL(CDeterministicMNStateDiff(before, before).fields & CDeterministicMNStateDiff::Field_pq, 0U);
+    const CDeterministicMNStateDiff diff{before, after};
+    BOOST_CHECK_EQUAL(diff.fields, uint32_t{CDeterministicMNStateDiff::Field_pq});
+    const CDeterministicMNStateDiff decoded{RoundTrip(diff)};
+    BOOST_CHECK_EQUAL(decoded.fields, diff.fields);
+    CDeterministicMNState applied{before};
+    decoded.ApplyToState(applied);
+    BOOST_CHECK(applied.pq == after.pq);
+
+    // With the fields whose encoding depends on the version
+    CDeterministicMNState raised{MakeState(ProTxVersion::ExtAddr)};
+    raised.pq = after.pq;
+    const CDeterministicMNStateDiff raising_diff{before, raised};
+    BOOST_CHECK_EQUAL(raising_diff.fields,
+                      uint32_t{CDeterministicMNStateDiff::Field_nVersion | CDeterministicMNStateDiff::Field_netInfo |
+                               CDeterministicMNStateDiff::Field_pq});
+    CDeterministicMNState raised_applied{before};
+    RoundTrip(raising_diff).ApplyToState(raised_applied);
+    BOOST_CHECK_EQUAL(raised_applied.nVersion, raised.nVersion);
+    BOOST_CHECK(raised_applied.pq == after.pq);
+
+    BOOST_CHECK(!before.ToJson(MnType::Regular).exists("pq"));
+    const UniValue pq{after.ToJson(MnType::Regular)["pq"]};
+    BOOST_CHECK_EQUAL(pq["votingKeyId"].get_str(), uint256::ONE.ToString());
+    BOOST_CHECK(!pq.exists("ownerKeyId"));
+    BOOST_CHECK(!pq.exists("operatorKeyId"));
+    BOOST_CHECK_EQUAL(pq["classicalAuthHeight"].getInt<int>(), -1);
+    BOOST_CHECK(pq["withdrawalAddressSet"].get_bool());
+    BOOST_CHECK_EQUAL(pq["withdrawalScript"].get_str(), "a914" + std::string(40, '7') + "87");
+    BOOST_CHECK(pq.exists("withdrawalAddress"));
+    BOOST_CHECK_EQUAL(pq["withdrawalAddressSetHeight"].getInt<int>(), 55);
+    BOOST_CHECK_EQUAL(diff.ToJson(MnType::Regular)["pq"].write(), pq.write());
+
+    // A diff that takes the last of it away says so
+    const CDeterministicMNStateDiff clearing_diff{after, before};
+    BOOST_CHECK_EQUAL(clearing_diff.fields, uint32_t{CDeterministicMNStateDiff::Field_pq});
+    BOOST_CHECK_EQUAL(clearing_diff.ToJson(MnType::Regular)["pq"].write(),
+                      R"({"classicalAuthHeight":-1,"withdrawalAddressSet":false})");
+    CDeterministicMNState cleared{after};
+    clearing_diff.ApplyToState(cleared);
+    BOOST_CHECK(cleared.pq.IsNull());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
