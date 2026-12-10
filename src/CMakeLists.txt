@@ -633,7 +633,7 @@ if(BUILD_FUZZ_BINARY)
   add_subdirectory(test/fuzz)
 endif()
 
-if(BUILD_TESTS)
+if(BUILD_BENCH OR BUILD_TESTS)
   # An installed binary that contains the BLS24-509 library contains RELIC and
   # the RFC 4634 SHA-2 code, whose notices have to come with it.
   install(FILES
