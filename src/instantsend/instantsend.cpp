@@ -24,7 +24,14 @@ CInstantSendManager::~CInstantSendManager() = default;
 
 bool ShouldReportISLockTiming() { return g_stats_client->active() || LogAcceptDebug(BCLog::INSTANTSEND); }
 
-void CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& hash,
+namespace {
+size_t EstimatePendingISLockBytes(const instantsend::InstantSendLock& islock)
+{
+    return sizeof(instantsend::InstantSendLock) + islock.inputs.size() * sizeof(COutPoint);
+}
+} // anonymous namespace
+
+bool CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& hash,
                                                  std::shared_ptr<instantsend::InstantSendLock> islock)
 {
     if (ShouldReportISLockTiming()) {
@@ -45,14 +52,21 @@ void CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& has
     }
 
     LOCK(cs_pendingLocks);
-    if (pendingInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS) {
+    if (pendingInstantSendLocks.count(hash)) {
+        return false;
+    }
+    const size_t lock_bytes = EstimatePendingISLockBytes(*islock);
+    if (pendingInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS ||
+        m_pending_islocks_bytes + lock_bytes > MAX_PENDING_INSTANTSEND_LOCKS_BYTES) {
         // Drop instead of growing the queue without bound. A peer cannot pin
         // unbounded memory with unverified islocks; honest islocks are re-relayed.
-        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full (%d), dropping islock=%s peer=%d\n",
-                 __func__, pendingInstantSendLocks.size(), hash.ToString(), from);
-        return;
+        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full (count=%d, bytes=%d), dropping islock=%s peer=%d\n",
+                 __func__, pendingInstantSendLocks.size(), m_pending_islocks_bytes, hash.ToString(), from);
+        return false;
     }
     pendingInstantSendLocks.emplace(hash, instantsend::PendingISLockFromPeer{from, std::move(islock)});
+    m_pending_islocks_bytes += lock_bytes;
+    return true;
 }
 
 void CInstantSendManager::SetFetchPendingActive(bool active)
@@ -80,6 +94,7 @@ instantsend::PendingState CInstantSendManager::FetchPendingLocks()
             ret.m_pending_work = true;
             break;
         }
+        m_pending_islocks_bytes -= std::min(m_pending_islocks_bytes, EstimatePendingISLockBytes(*pending.islock));
         ret.m_pending_is.push_back(instantsend::PendingISLockEntry{std::move(pending), islockHash});
         removed.emplace_back(islockHash);
     }
@@ -178,7 +193,11 @@ instantsend::InstantSendLockPtr CInstantSendManager::AttachISLockToTx(const CTra
                  tx->GetHash().ToString(), it->first.ToString());
         auto islock = it->second.islock;
         // A copy that a peer sent meanwhile may already be queued.
-        pendingInstantSendLocks.try_emplace(it->first, it->second).first->second.verified = true;
+        auto [entry_it, inserted] = pendingInstantSendLocks.try_emplace(it->first, it->second);
+        if (inserted) {
+            m_pending_islocks_bytes += EstimatePendingISLockBytes(*islock);
+        }
+        entry_it->second.verified = true;
         pendingNoTxInstantSendLocks.erase(it);
         return islock;
     }
@@ -329,8 +348,8 @@ void CInstantSendManager::TryEmplacePendingLock(const uint256& hash, const NodeI
 {
     if (db.KnownInstantSendLock(hash)) return;
     LOCK(cs_pendingLocks);
-    if (!pendingInstantSendLocks.count(hash)) {
-        pendingInstantSendLocks.emplace(hash, instantsend::PendingISLockFromPeer{id, islock});
+    if (auto [_, inserted] = pendingInstantSendLocks.try_emplace(hash, instantsend::PendingISLockFromPeer{id, islock}); inserted) {
+        m_pending_islocks_bytes += EstimatePendingISLockBytes(*islock);
     }
 }
 

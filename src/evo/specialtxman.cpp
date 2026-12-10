@@ -209,7 +209,8 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
     };
 
     auto best_clsig = chainlocks.GetBestChainLock();
-    if (best_clsig.getHeight() == pindex->nHeight - 1 && cbTx.bestCLHeightDiff == 0 &&
+    if (pindex->pprev != nullptr && best_clsig.getHeight() == pindex->nHeight - 1 && cbTx.bestCLHeightDiff == 0 &&
+        best_clsig.getBlockHash() == pindex->pprev->GetBlockHash() &&
         cbtx_sig == best_clsig.getSig()) {
         // matches our best clsig which still hold values for the previous block
         remember(/*verified_here=*/false);
@@ -253,11 +254,6 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-cldiff");
         }
         int curBlockCoinbaseCLHeight = pindex->nHeight - static_cast<int>(cbTx.bestCLHeightDiff) - 1;
-        if (best_clsig.getHeight() == curBlockCoinbaseCLHeight && best_clsig.getSig() == cbtx_sig) {
-            // matches our best (but outdated) clsig, no need to verify it again
-            remember(/*verified_here=*/false);
-            return true;
-        }
         // The previous block's coinbase chainlock was verified by this process; carried into this
         // block with the offset grown by one it names the same height, block and signature.
         if (prev_verified_here && prevBlockCoinbaseChainlock.has_value() &&
@@ -273,6 +269,13 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-cldiff-ancestor");
         }
         uint256 curBlockCoinbaseCLBlockHash = pAncestor->GetBlockHash();
+        if (best_clsig.getHeight() == curBlockCoinbaseCLHeight &&
+            best_clsig.getBlockHash() == curBlockCoinbaseCLBlockHash &&
+            best_clsig.getSig() == cbtx_sig) {
+            // matches our best (but outdated) clsig, no need to verify it again
+            remember(/*verified_here=*/false);
+            return true;
+        }
         chainlock::ChainLockSig clsig{curBlockCoinbaseCLHeight, curBlockCoinbaseCLBlockHash, cbtx_sig};
         llmq::VerifyRecSigStatus ret = chainlock::VerifyChainLock(consensus_params, chain, qman, clsig);
         if (ret != llmq::VerifyRecSigStatus::Valid) {
@@ -466,7 +469,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             }
         }
 
-        auto replacedDmn = newList.GetMNByCollateral(dmn->collateralOutpoint);
+        auto replacedDmn = newList.GetMNReplacedByCollateral(dmn->collateralOutpoint);
         if (replacedDmn != nullptr) {
             // This might only happen with a ProRegTx that refers an external collateral
             // In that case the new ProRegTx will replace the old one. This means the old one is removed

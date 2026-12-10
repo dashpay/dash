@@ -2511,7 +2511,7 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Chainst
 
 bool Chainstate::IsSuperblockValidationRequired(const CBlockIndex* const pindex) const
 {
-    if (m_chainlocks.GetBestChainLockHeight() >= pindex->nHeight) {
+    if (m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash())) {
         LogPrint(BCLog::MNPAYMENTS, "%s -- validation of chainlocked block=%s is skipped\n", __func__, pindex->GetBlockHash().ToString());
         return false;
     }

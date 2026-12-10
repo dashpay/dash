@@ -50,6 +50,12 @@ void CMasternodeSync::BumpAssetLastTime(const std::string& strFuncName)
     LogPrint(BCLog::MNSYNC, "CMasternodeSync::BumpAssetLastTime -- %s\n", strFuncName);
 }
 
+void CMasternodeSync::ResetAssetStartTime()
+{
+    if (IsSynced()) return;
+    nTimeAssetSyncStarted = GetTime();
+}
+
 std::string CMasternodeSync::GetAssetName() const
 {
     switch(nCurrentAsset)
