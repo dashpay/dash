@@ -32,6 +32,20 @@ Copyright: Supranational LLC
 License: Apache-2.0
 Comment: Site: https://github.com/supranational/blst
 
+Files: src/mldsa-native/*
+Copyright: The mldsa-native project authors
+           The mlkem-native project authors
+License: Expat
+Comment: Site: https://github.com/pq-code-package/mldsa-native
+         mldsa-native is offered under Apache-2.0, ISC or MIT at the user's
+         option and is used here under MIT. src/mldsa-native/LICENSE has the
+         notice and is installed with the programs.
+
+Files: src/mldsa-native/README.md
+       src/mldsa-native/mldsa/README.md
+Copyright: The mldsa-native project authors
+License: CC-BY-4.0
+
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a
@@ -94,3 +108,8 @@ License: Apache-2.0
  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  See the License for the specific language governing permissions and
  limitations under the License.
+
+License: CC-BY-4.0
+ This work is licensed under the Creative Commons Attribution 4.0
+ International License. To view a copy of this license, visit
+ https://creativecommons.org/licenses/by/4.0/
