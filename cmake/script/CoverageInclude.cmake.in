@@ -40,6 +40,7 @@ list(APPEND LCOV_FILTER_COMMAND -p "src/blst/")
 list(APPEND LCOV_FILTER_COMMAND -p "src/bench/")
 list(APPEND LCOV_FILTER_COMMAND -p "src/crypto/ctaes")
 list(APPEND LCOV_FILTER_COMMAND -p "src/minisketch")
+list(APPEND LCOV_FILTER_COMMAND -p "src/mldsa-native/")
 list(APPEND LCOV_FILTER_COMMAND -p "src/secp256k1")
 list(APPEND LCOV_FILTER_COMMAND -p "depends")
 
