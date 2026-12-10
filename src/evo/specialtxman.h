@@ -64,6 +64,8 @@ struct SpecialTxRules {
     bool ipv4_optional{false};
     //! Version the coinbase payload has to have
     CCbTx::Version cbtx_version{CCbTx::Version::MERKLE_ROOT_MNLIST};
+    //! An EHF signal must be signed by one of the keepOldConnections newest quorums of llmqTypeMnhf (DEPLOYMENT_PQAI)
+    bool ehf_recent_quorum{false};
     //! Scheme for operator signatures in provider transactions. Commitment signatures are derived
     //! by the quorum block processor from BLSSchemeAfter.
     BLSScheme bls_scheme{BLSScheme::Basic};

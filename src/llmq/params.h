@@ -108,6 +108,8 @@ struct LLMQParams {
     // Used for intra-quorum communication. This is the number of quorums for which we should keep old connections.
     // For non-rotated quorums it should be at least one more than the active quorums set.
     // For rotated quorums it should be equal to 2 x active quorums set.
+    // Consensus for llmqTypeMnhf: once DEPLOYMENT_PQAI is active, an EHF signal is valid only from one of this many
+    // newest quorums, so changing it there changes block validity.
     int keepOldConnections{0};
 
     // The number of quorums for which we should keep keys. Usually it's equal to signingActiveQuorumCount * 2.
