@@ -1929,7 +1929,8 @@ static std::pair<CAmount, CAmount> GetBlockSubsidyHelper(int nPrevBits, int nPre
     CAmount nSubsidy = nSubsidyBase * COIN;
 
     // yearly decline of production by ~7.1% per year, projected ~18M coins max by year 2050+.
-    for (int i = consensusParams.nSubsidyHalvingInterval; i <= nPrevHeight; i += consensusParams.nSubsidyHalvingInterval) {
+    const int nReductions{nPrevHeight / consensusParams.nSubsidyHalvingInterval};
+    for (int i = 0; i < nReductions; ++i) {
         nSubsidy -= nSubsidy/14;
     }
 
