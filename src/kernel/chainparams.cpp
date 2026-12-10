@@ -1080,12 +1080,20 @@ public:
         };
 
         m_assumeutxo_data = {
-            {
+            {   // For use by unit tests
                 .height = 110,
                 .hash_serialized = AssumeutxoHash{uint256S("0xffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f")},
                 .evo_hash = EvoSnapshotHash{uint256{}},
                 .nChainTx = 111,
                 .blockhash = uint256S("0x729bcb1479ff9f4968439f0276bd76bcb2de0f0720b7a16f383321f6a41cb238")
+            },
+            {
+                // For use by fuzz target src/test/fuzz/utxo_snapshot.cpp
+                .height = 200,
+                .hash_serialized = AssumeutxoHash{uint256S("0xeaa975cadf53ad93bafdd04dd8c58e42bea527534594305836c8a684f9cc8c5b")},
+                .evo_hash = EvoSnapshotHash{uint256{}},
+                .nChainTx = 201,
+                .blockhash = uint256S("0x2188a7af6c25473f23e766094fd17d982cd116f26c7d256bccc7fcdf23f7e11d"),
             },
             {
                 // For use by test/functional/feature_assumeutxo.py
