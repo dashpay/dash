@@ -917,6 +917,19 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
 
     const CCoinsViewCache& coins_cache = m_active_chainstate.CoinsTip();
 
+    // MNHF signals have no inputs or outputs, so no coin check can detect that this signal's bit
+    // was already mined. A peer may relay it just before we connect the block mining it, and the
+    // next block cannot include it, so admitting it would leave it in the mempool unmined.
+    if (const auto bit = extractEHFSignal(tx)) {
+        try {
+            if (m_special_tx.m_mnhfman->GetSignalsStage(m_active_chainstate.m_chain.Tip()).contains(*bit)) {
+                return state.Invalid(TxValidationResult::TX_CONFLICT, "bad-mnhf-duplicate");
+            }
+        } catch (const EvoDbInconsistencyError& e) {
+            return state.Error(e.what());
+        }
+    }
+
     // Asset unlocks have no inputs, so the missing-inputs check below cannot detect that this
     // withdrawal was already mined - and a coin check is not reliable either, since the outputs
     // may have been spent in the very block that mined it. The credit pool's mined-index set is
@@ -3637,6 +3650,28 @@ public:
     }
 };
 
+/** Remove the pool's other signals for every bit this block mined. MNHF signals have no inputs for
+ *  removeForBlock() to find a conflict on, and no later block can include them. */
+static void RemoveMinedMNHFSignals(CTxMemPool& pool, const CBlock& block) EXCLUSIVE_LOCKS_REQUIRED(pool.cs)
+{
+    std::set<uint8_t> mined_bits;
+    for (const auto& tx : block.vtx) {
+        if (const auto bit{extractEHFSignal(*tx)}) mined_bits.insert(*bit);
+    }
+    if (mined_bits.empty()) return;
+
+    std::vector<CTransactionRef> stale;
+    for (const auto& entry : pool.mapTx) {
+        if (const auto bit{extractEHFSignal(entry.GetTx())}; bit && mined_bits.contains(*bit)) {
+            stale.push_back(entry.GetSharedTx());
+        }
+    }
+    for (const auto& tx : stale) {
+        pool.ClearPrioritisation(tx->GetHash());
+        pool.removeRecursive(*tx, MemPoolRemovalReason::CONFLICT);
+    }
+}
+
 /**
  * Connect a new block to m_chain. pblock is either nullptr or a pointer to a CBlock
  * corresponding to pindexNew, to bypass loading it again from disk.
@@ -3724,6 +3759,7 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
     if (m_mempool) {
         m_mempool->removeForBlock(blockConnecting.vtx, pindexNew->nHeight, pindexNew->pprev);
         m_mempool->removeExpiredAssetUnlock(pindexNew->nHeight);
+        RemoveMinedMNHFSignals(*m_mempool, blockConnecting);
         disconnectpool.removeForBlock(blockConnecting.vtx);
     }
     // Update m_chain & related variables.
