@@ -112,6 +112,7 @@ src/test/fuzz/dkg_message_framing.cpp
 src/test/fuzz/governance_dash.cpp
 src/test/fuzz/instantsend_dash.cpp
 src/test/fuzz/llmq_messages.cpp
+src/test/fuzz/mldsa.cpp
 src/test/fuzz/netinfo_dash.cpp
 src/test/fuzz/process_message_dash.cpp
 src/test/fuzz/quorum_proofs.cpp
