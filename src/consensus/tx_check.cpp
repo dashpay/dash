@@ -7,8 +7,12 @@
 #include <consensus/tx_check.h>
 
 #include <consensus/amount.h>
+#include <hash.h>
 #include <primitives/transaction.h>
 #include <consensus/validation.h>
+#include <script/script.h>
+#include <span.h>
+#include <uint256.h>
 
 bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
 {
@@ -71,4 +75,39 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
     }
 
     return true;
+}
+
+uint256 ComputeWitnessHash(const CScriptWitness& witness)
+{
+    static const HashWriter HASHER_WITNESS{TaggedHash("Dash/witness")};
+    return (HashWriter{HASHER_WITNESS} << witness.stack).GetSHA256();
+}
+
+CScript WitnessCommitmentScript(const CScriptWitness& witness)
+{
+    return CScript{} << OP_RETURN << ToByteVector(ComputeWitnessHash(witness));
+}
+
+WitnessForm GetWitnessForm(const CTransaction& tx)
+{
+    if (tx.IsCoinBase() || !TxMayHaveWitness(tx.nType)) {
+        return tx.HasWitness() ? WitnessForm::MALFORMED : WitnessForm::COMPLETE;
+    }
+    static const CScript EMPTY_WITNESS_COMMITMENT{WitnessCommitmentScript(CScriptWitness{})};
+    bool stripped{false};
+    bool malformed{false};
+    for (const CTxIn& txin : tx.vin) {
+        // No witness is a witness left out, so no copy of the transaction meets a commitment to one without items
+        if (txin.scriptSig == EMPTY_WITNESS_COMMITMENT) return WitnessForm::EMPTY_COMMITMENT;
+        const bool has_witness{!txin.scriptWitness.IsNull()};
+        if (!txin.scriptSig.IsWitnessCommitment()) {
+            malformed |= has_witness;
+        } else if (!has_witness) {
+            stripped = true;
+        } else {
+            malformed |= ComputeWitnessHash(txin.scriptWitness) != uint256{Span{txin.scriptSig}.last(WITNESS_HASH_SIZE)};
+        }
+    }
+    if (malformed) return WitnessForm::MALFORMED;
+    return stripped ? WitnessForm::STRIPPED : WitnessForm::COMPLETE;
 }
