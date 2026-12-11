@@ -43,6 +43,7 @@ EXCLUDE_DIRS = [
     "src/ipc/libmultiprocess/",
     "src/leveldb/",
     "src/minisketch",
+    "src/mldsa-native/",
     "src/secp256k1/",
 ]
 

@@ -118,6 +118,16 @@ BASE_SCRIPTS = [
     'feature_llmq_chainlocks_automatic.py', # NOTE: needs dash_hash to pass
     'feature_quorum_proof_chain.py',
     'feature_masternode_payout_shares.py',
+    'feature_pqmn_attacker.py',
+    'feature_pqmn_keys.py',
+    'feature_pqmn_withdrawal_address.py',
+    'feature_pqmn_activation.py',
+    'feature_pqmn_ehf_activation.py',
+    'feature_pqmn_shared.py',
+    'feature_pqmn_dormancy.py',
+    'feature_pqmn_consent.py',
+    'feature_pqmn_mempool.py',
+    'feature_pqmn_operator_key_unique.py',
     'feature_masternode_shares.py',
     'feature_llmq_signing.py --spork21', # NOTE: needs dash_hash to pass
     'feature_llmq_simplepose_capabilities.py --disable-spork23', # NOTE: needs dash_hash to pass
