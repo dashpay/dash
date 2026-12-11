@@ -16,6 +16,7 @@ from .address import address_to_scriptpubkey
 from .blocktools import create_block, create_coinbase
 from .messages import COIN, CBlock, CProRegTx, CTxOut, from_hex, hash256, ser_string, tx_from_hex
 from .script import OP_TRUE, CScript, hash160
+from .util import p2p_port
 
 ROLE_OWNER = 1
 ROLE_VOTING = 2
@@ -71,6 +72,23 @@ def pop_message(chain_id, role, anchor_type, anchor, kid):
 
 def protx_message(chain_id, role, tx_type, pro_tx_hash, sig_hash):
     return _tagged("DashPQMN/protx/v1", chain_id, role, tx_type.to_bytes(2, "little") + pro_tx_hash + sig_hash)
+
+
+def vote_message(chain_id, role, pro_tx_hash, vote_sig_hash):
+    return _tagged("DashPQMN/vote/v1", chain_id, role, pro_tx_hash + vote_sig_hash)
+
+
+def gobject_message(chain_id, pro_tx_hash, object_sig_hash):
+    return _tagged("DashPQMN/gobject/v1", chain_id, ROLE_OPERATOR, pro_tx_hash + object_sig_hash)
+
+
+def mnauth_message(chain_id, pro_tx_hash, sign_hash):
+    return _tagged("DashPQMN/mnauth/v1", chain_id, ROLE_OPERATOR, pro_tx_hash + sign_hash)
+
+
+def mnauth_required_height(operator_key_height, grace_blocks):
+    """The height from which a masternode's peers ask for its operator lattice key"""
+    return operator_key_height + grace_blocks
 
 
 def registration_anchor(key_id_owner, bls_operator_key, key_id_voting):
@@ -149,6 +167,10 @@ class PqKey:
         """`pro_tx_hash` and `sig_hash` as they are serialized"""
         return self.sign(node, "protx", {"txType": tx_type, "proTxHash": pro_tx_hash[::-1].hex(), "sigHash": sig_hash[::-1].hex()},
                          protx_message(self.chain_id, self.role, tx_type, pro_tx_hash, sig_hash))
+
+    def sign_vote(self, node, pro_tx_hash, vote_sig_hash):
+        return self.sign(node, "vote", {"proTxHash": pro_tx_hash[::-1].hex(), "sigHash": vote_sig_hash[::-1].hex()},
+                         vote_message(self.chain_id, self.role, pro_tx_hash, vote_sig_hash))
 
     def entry(self, node, anchor_type, anchor):
         """role || key || proof of possession"""
@@ -481,6 +503,27 @@ def registration_with_keys(node, bank, keys):
     signed = bank.signrawtransactionwithwallet(tx.serialize().hex())
     assert signed["complete"]
     return signed["hex"]
+
+
+def reconnect_all(test):
+    """Closes every connection and connects the nodes to each other again: a connection made
+    once a masternode's operator lattice key is mined authenticates with it from the start."""
+    for n in test.nodes:
+        n.setnetworkactive(False)
+    for n in test.nodes:
+        test.wait_until(lambda n=n: n.getconnectioncount() == 0)
+        n.setnetworkactive(True)
+
+    # Masternodes connect to each other by themselves as well, and a second connection between
+    # two of them is dropped once both authenticate: each pair is connected once, either way
+    def connected(a, b):
+        return any(peer["addr"].endswith(f":{p2p_port(b)}") and peer["version"] != 0
+                   for peer in test.nodes[a].getpeerinfo())
+    pairs = [(i, j) for i in range(1, len(test.nodes)) for j in range(i)]
+    for i, j in pairs:
+        if not (connected(i, j) or connected(j, i)):
+            test.nodes[i].addnode(f"127.0.0.1:{p2p_port(j)}", "onetry")
+    test.wait_until(lambda: all(connected(i, j) or connected(j, i) for i, j in pairs))
 
 
 def rival_of_tip(node):

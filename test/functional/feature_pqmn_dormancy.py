@@ -10,7 +10,10 @@ Node 0 has no parameter of the deployment, node 1 has an activation height far a
 and each binary is started once on a data directory the other one wrote.
 """
 
-from test_framework.messages import tx_from_hex
+import struct
+
+from test_framework.messages import msg_generic, ser_string, tx_from_hex
+from test_framework.p2p import P2PInterface
 from test_framework.pqmn import (
     NoClockJumpInFlight,
     PqKey,
@@ -60,6 +63,11 @@ class PqmnDormancyTest(NoClockJumpInFlight, DashTestFramework):
         except Exception as e:  # noqa: BLE001
             mempool = e.error["message"]
         return mempool, n.submitblock(block_with(self.nodes[0], raw_tx, time_offset=1 + self.nodes.index(n)))
+
+    def vote_with_signature_of(self, size):
+        """A governance vote as it is on the wire, with a signature of `size` bytes"""
+        return (b"\x01" * 32 + struct.pack("<I", 0) + b"\x02" * 32 + struct.pack("<iiq", 1, 1, self.mocktime)
+                + ser_string(b"\x03" * size))
 
     def run_test(self):
         node, scheduled, by_bit = self.nodes
@@ -159,6 +167,22 @@ class PqmnDormancyTest(NoClockJumpInFlight, DashTestFramework):
             assert n.submitblock(rival.serialize().hex()) in (None, "inconclusive", "duplicate")
             assert_equal(n.submitblock(child), "bad-txns-payload-oversize")
         self.generate(node, 1)
+
+        self.log.info("A vote with a signature of a lattice key's size is the malformed message it always was")
+        for n in nodes:
+            for size in (97, 3309, 3405):
+                peer = n.add_p2p_connection(P2PInterface())
+                if n in (scheduled, by_bit) and size != 97:
+                    # ... except where the chain will have lattice keys: there it is ahead of its
+                    # time, and a peer that may be a block further is not punished for it
+                    with n.assert_debug_log([], unexpected_msgs=["malformed governance vote"]):
+                        peer.send_message(msg_generic(b"govobjvote", self.vote_with_signature_of(size)))
+                        peer.sync_with_ping()
+                    assert_equal(n.gobject("count")["votes"], 0)
+                    continue
+                with n.assert_debug_log(["malformed governance vote"]):
+                    peer.send_message(msg_generic(b"govobjvote", self.vote_with_signature_of(size)))
+                    peer.wait_for_disconnect()
 
         if develop:
             self.log.info("Each binary runs on the data directory the other one wrote")

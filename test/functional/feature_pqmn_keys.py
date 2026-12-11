@@ -72,7 +72,7 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         info = node.getdeploymentinfo()["deployments"]["pqai"]
         assert_equal((info["type"], info["active"]), ("bip9", False))
         mn = PqMasternode(self, bank, wallet, 21001)
-        fees = fund_fee_addresses(self, bank, wallet, 12)
+        fees = fund_fee_addresses(self, bank, wallet, 16)
         owner_key = PqKey(node, ROLE_OWNER)
         voting_key = PqKey(node, ROLE_VOTING)
         operator_key = PqKey(node, ROLE_OPERATOR)
@@ -170,16 +170,27 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         assert_raises_rpc_error(-8, "the operator's keys are set already", mn.pq_register_operator, PqKey(node, ROLE_OPERATOR).seed)
         # set by a lattice key: the last change by an elliptic curve key is still the bootstrap
         assert_equal(mn.state(node)["pq"]["classicalAuthHeight"], height_of(node, bootstrap))
-        self.log.info("The operator's BLS key still signs alone what the operator signs, and a lattice signature has no place there")
-        with_lattice_signature = lambda p: p + ser_pq_auth(operator_key.pubkey, bytes(PQ_AUTH_SIZE[ROLE_OPERATOR] - 6 - len(operator_key.pubkey)))  # noqa: E731
-        assert_equal(node.submitblock(block_with(node, rewrite_payload(wallet, stale_service, with_lattice_signature))),
-                     "bad-protx-pq-auth")
-        self.bury(node.sendrawtransaction(stale_service))
+        self.log.info("From then on the operator signs with both its keys")
+        assert_rejected(node, stale_service, "bad-protx-pq-auth")
+        assert_raises_rpc_error(-8, "its seed is needed to sign", wallet.protx, "update_service", mn.pro_tx_hash,
+                                ["127.0.0.1:21011"], mn.bls["secret"], "", fees[5])
+        signed = wallet.protx("update_service", mn.pro_tx_hash, ["127.0.0.1:21011"], mn.bls["secret"], "", fees[5], False,
+                              operator_key.seed)
+        size = PQ_AUTH_SIZE[ROLE_OPERATOR]
+        assert_rejected(node, rewrite_payload(wallet, signed, lambda p: p[:-size]), "bad-protx-pq-auth")
+        assert_rejected(node, rewrite_payload(wallet, signed, flip_last_byte), "bad-protx-pq-sig")
+        self.bury(node.sendrawtransaction(signed))
         assert_equal(mn.state(node)["addresses"]["core_p2p"], ["127.0.0.1:21011"])
 
-        self.log.info("The owner replaces the operator's key")
+        self.log.info("The owner replaces the operator's key, and the key it replaces signs nothing behind that in the same block")
         owner_set_key = PqKey(node, ROLE_OPERATOR)
-        self.bury(mn.pq_register({"operator": owner_set_key.seed}, owner_key.seed))
+        replace = mn.pq_register({"operator": owner_set_key.seed}, owner_key.seed, fee_address=fees[14])
+        by_replaced = wallet.protx("update_service", mn.pro_tx_hash, ["127.0.0.1:21015"], mn.bls["secret"], "", fees[15], False,
+                                   operator_key.seed)
+        assert_equal(node.submitblock(block_with(node, replace, by_replaced)), "bad-protx-pq-auth")
+        revoked_by_replaced = wallet.protx("revoke", mn.pro_tx_hash, mn.bls["secret"], 1, fees[15], False, operator_key.seed)
+        assert_equal(node.submitblock(block_with(node, replace, revoked_by_replaced)), "bad-protx-pq-auth")
+        self.bury(node.sendrawtransaction(replace))
         assert_equal(mn.state(node)["pq"]["operatorKeyId"], owner_set_key.key_id_hex)
         operator_key = owner_set_key
 
@@ -195,12 +206,10 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
 
         assert_rejected(node, taking_operator_key(fee=100000), "bad-protx-pq-key-reuse")
 
-        self.log.info("A revocation takes the operator's lattice key with it")
-        revocation = wallet.protx("revoke", mn.pro_tx_hash, mn.bls["secret"], 1, fees[6])
-        self.bury(revocation)
+        self.log.info("A revocation is signed with both keys and takes the operator's lattice key with it")
+        assert_raises_rpc_error(-8, "its seed is needed to sign", wallet.protx, "revoke", mn.pro_tx_hash, mn.bls["secret"], 1, fees[6])
+        self.bury(wallet.protx("revoke", mn.pro_tx_hash, mn.bls["secret"], 1, fees[6], True, operator_key.seed))
         assert "operatorKeyId" not in mn.state(node)["pq"]
-        # ... by the BLS key alone: the last change of its keys that no lattice key signed
-        assert_equal(mn.state(node)["pq"]["classicalAuthHeight"], height_of(node, revocation))
         assert_equal(mn.state(node)["pq"]["ownerKeyId"], owner_key.key_id_hex)
         assert mn.state(node)["PoSeBanHeight"] > 0
 
@@ -208,7 +217,11 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         mn.bls = wallet.bls("generate")
         self.bury(wallet.protx("update_registrar", mn.pro_tx_hash, mn.bls["public"], "", "", fees[7], True, owner_key.seed))
         assert "operatorKeyId" not in mn.state(node)["pq"]
-        self.bury(wallet.protx("update_service", mn.pro_tx_hash, ["127.0.0.1:21012"], mn.bls["secret"], "", fees[8]))
+        self.log.info("... and its BLS key signs alone: a lattice signature has no place next to it")
+        service = wallet.protx("update_service", mn.pro_tx_hash, ["127.0.0.1:21012"], mn.bls["secret"], "", fees[8], False)
+        with_lattice_signature = lambda p: p + ser_pq_auth(operator_key.pubkey, bytes(PQ_AUTH_SIZE[ROLE_OPERATOR] - 6 - len(operator_key.pubkey)))  # noqa: E731
+        assert_equal(node.submitblock(block_with(node, rewrite_payload(wallet, service, with_lattice_signature))), "bad-protx-pq-auth")
+        self.bury(node.sendrawtransaction(service))
         assert_equal(mn.state(node)["PoSeBanHeight"], -1)
         self.log.info("... and sets its first key with its BLS key, though the masternode has a lattice owner key")
         by_operator = mn.pq_register_operator(operator_key.seed, fee_address=fees[9])
@@ -220,6 +233,16 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         mn.bls = wallet.bls("generate")
         self.bury(wallet.protx("update_registrar", mn.pro_tx_hash, mn.bls["public"], "", "", fees[7], True, owner_key.seed))
         assert "operatorKeyId" not in mn.state(node)["pq"]
+        self.log.info("... and what an operator's BLS key signed for the list before a block counts for nothing behind its "
+                      "replacement in that block, with or without a lattice key")
+        replaced_bls, mn.bls = mn.bls, wallet.bls("generate")
+        replace = wallet.protx("update_registrar", mn.pro_tx_hash, mn.bls["public"], "", "", fees[12], False, owner_key.seed)
+        by_replaced = wallet.protx("update_service", mn.pro_tx_hash, ["127.0.0.1:21014"], replaced_bls["secret"], "", fees[13], False)
+        assert_equal(node.submitblock(block_with(node, replace, by_replaced)), "bad-protx-sig")
+        revoked_by_replaced = wallet.protx("revoke", mn.pro_tx_hash, replaced_bls["secret"], 1, fees[13], False)
+        assert_equal(node.submitblock(block_with(node, replace, revoked_by_replaced)), "bad-protx-sig")
+        self.bury(node.sendrawtransaction(replace))
+        assert_raises_rpc_error(-26, "bad-protx-sig", node.sendrawtransaction, by_replaced)
 
         self.log.info("While a masternode has no lattice owner key, its operator sets its first lattice key with its BLS key")
         legacy = PqMasternode(self, bank, wallet, 21004)
@@ -280,7 +303,10 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         assert_equal([k["keyId"] for k in raw["proRegTx"]["pqKeys"]], [key.key_id_hex for key in keys.values()])
         assert_raises_rpc_error(-8, "its seed is needed to sign", wallet.protx, "update_registrar", born.pro_tx_hash, "",
                                 new_voting_address, "", born.fee_address)
-        self.bury(wallet.protx("update_service", born.pro_tx_hash, ["127.0.0.1:21013"], born.bls["secret"], "", born.fee_address))
+        assert_raises_rpc_error(-8, "its seed is needed to sign", wallet.protx, "update_service", born.pro_tx_hash,
+                                ["127.0.0.1:21013"], born.bls["secret"], "", born.fee_address)
+        self.bury(wallet.protx("update_service", born.pro_tx_hash, ["127.0.0.1:21013"], born.bls["secret"], "", born.fee_address,
+                               True, keys["operator"].seed))
 
         self.log.info("A proof of possession is for one masternode")
         other = PqMasternode.__new__(PqMasternode)
