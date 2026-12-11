@@ -100,7 +100,7 @@ public:
  * plus the target cycles and the tip, so no request can usefully carry more than ~101 bases.
  * Shipping clients send far fewer: DashSync sends one, dashj at most six, dash-spv at most
  * one. Without a limit the wire format allows MAX_PROTOCOL_MESSAGE_LENGTH / sizeof(uint256)
- * = 294912 entries, each of which costs a block-index lookup under cs_main. */
+ * = 393216 entries, each of which costs a block-index lookup under cs_main. */
 static constexpr size_t MAX_BASE_BLOCK_HASHES{4096};
 
 class CGetQuorumRotationInfo
