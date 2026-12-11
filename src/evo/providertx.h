@@ -16,6 +16,7 @@
 #include <consensus/validation.h>
 #include <key_io.h>
 #include <netaddress.h>
+#include <pqmn/keys.h>
 #include <pubkey.h>
 
 #include <gsl/pointers.h>
@@ -171,6 +172,28 @@ public:
     CAmount nEarlyPenalty{0};
     uint256 inputsHash; // replay protection
     std::vector<unsigned char> vchSig;
+    //! Post-quantum keys the masternode is registered with (DEPLOYMENT_PQAI). Part of the signed payload.
+    std::vector<pqmn::CKeyEntry> pqKeys;
+    //! Signature of the lattice owner key of the masternode whose collateral this registration
+    //! spends. Not part of the signed payload.
+    pqmn::CAuth pqMoveAuth;
+    [[nodiscard]] bool HasPqSection() const { return !pqKeys.empty() || !pqMoveAuth.IsNull(); }
+
+    /** What may follow the fields a registration always had (DEPLOYMENT_PQAI): the post-quantum
+     *  keys the masternode is registered with, which are signed for, and the signature of the
+     *  lattice owner key of the masternode whose collateral the registration spends. */
+    struct PqSection {
+        std::vector<pqmn::CKeyEntry> keys;
+        pqmn::CAuth moveAuth;
+        [[nodiscard]] bool IsNull() const { return keys.empty() && moveAuth.IsNull(); }
+        SERIALIZE_METHODS(PqSection, obj)
+        {
+            READWRITE(Using<pqmn::KeyEntriesFormatter>(obj.keys));
+            if (!std::is_same_v<Stream, SigHashWriter>) {
+                READWRITE(obj.moveAuth);
+            }
+        }
+    };
 
     SERIALIZE_METHODS(CProRegTx, obj)
     {
@@ -230,6 +253,14 @@ public:
         }
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(obj.vchSig);
+            PqSection pq;
+            SER_WRITE(obj, pq.keys = obj.pqKeys);
+            SER_WRITE(obj, pq.moveAuth = obj.pqMoveAuth);
+            pqmn::SerTrailingSection(s, pq, ser_action);
+            SER_READ(obj, obj.pqKeys = std::move(pq.keys));
+            SER_READ(obj, obj.pqMoveAuth = std::move(pq.moveAuth));
+        } else if (!obj.pqKeys.empty()) {
+            READWRITE(Using<pqmn::KeyEntriesFormatter>(obj.pqKeys));
         }
     }
 
@@ -272,6 +303,8 @@ public:
     CScript scriptOperatorPayout;
     uint256 inputsHash; // replay protection
     CBLSSignature sig;
+    //! Signature of the operator's lattice key next to `sig` (DEPLOYMENT_PQAI); absent from the encoding when null
+    pqmn::CAuth pqAuth;
 
     SERIALIZE_METHODS(CProUpServTx, obj)
     {
@@ -305,6 +338,7 @@ public:
         }
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            pqmn::SerTrailingSection(s, obj.pqAuth, ser_action);
         }
     }
 
@@ -339,6 +373,8 @@ public:
     MasternodePayoutShares payouts;
     uint256 inputsHash; // replay protection
     std::vector<unsigned char> vchSig;
+    //! Signature of the owner's lattice key in place of `vchSig` (DEPLOYMENT_PQAI); absent from the encoding when null
+    pqmn::CAuth pqAuth;
 
     SERIALIZE_METHODS(CProUpRegTx, obj)
     {
@@ -371,6 +407,7 @@ public:
             READWRITE(
                     obj.vchSig
             );
+            pqmn::SerTrailingSection(s, obj.pqAuth, ser_action);
         }
     }
 
@@ -405,6 +442,8 @@ public:
     uint16_t nReason{REASON_NOT_SPECIFIED};
     uint256 inputsHash; // replay protection
     CBLSSignature sig;
+    //! Signature of the operator's lattice key next to `sig` (DEPLOYMENT_PQAI); absent from the encoding when null
+    pqmn::CAuth pqAuth;
 
     SERIALIZE_METHODS(CProUpRevTx, obj)
     {
@@ -423,6 +462,7 @@ public:
         );
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(BLSEncoded(const_cast<CBLSSignature&>(obj.sig), ProTxVersion::GetBLSScheme(obj.nVersion)));
+            pqmn::SerTrailingSection(s, obj.pqAuth, ser_action);
         }
     }
 
@@ -562,6 +602,64 @@ public:
     /**
      * Note: this check validates only some trivial consensus rules
      * Use `Check*Tx` or GetValidatedPayload<T> helper for full validation
+     */
+    bool IsTriviallyValid(TxValidationState& state) const;
+};
+
+/** Sets or replaces a masternode's post-quantum keys and its predefined withdrawal address (DEPLOYMENT_PQAI). */
+class CProUpPqTx
+{
+public:
+    static constexpr auto SPECIALTX_TYPE = TRANSACTION_PROVIDER_UPDATE_PQ;
+    static constexpr uint16_t CURRENT_VERSION = 1;
+
+    enum Auth : uint8_t {
+        AUTH_ECDSA_OWNER = 1, //!< keyIDOwner, to give the masternode its first lattice owner key
+        AUTH_PQ_OWNER = 2,    //!< the lattice owner key
+        AUTH_OPERATOR = 3,    //!< the operator's BLS key, while it has no post-quantum key
+    };
+
+    uint16_t nVersion{CURRENT_VERSION};
+    uint256 proTxHash;
+    uint8_t nAuth{0};
+    std::vector<pqmn::CKeyEntry> keys;
+    uint8_t withdrawalOp{0};
+    //! Only with withdrawalOp == pqmn::WithdrawalOp::SET
+    CScript withdrawalScript;
+    //! Only with withdrawalOp == pqmn::WithdrawalOp::SET: the message signature of the collateral's key
+    std::vector<unsigned char> vchCollateralSig;
+    uint256 inputsHash; // replay protection
+    std::vector<unsigned char> vchSig; //!< compact ECDSA (AUTH_ECDSA_OWNER) or BLS (AUTH_OPERATOR)
+    pqmn::CAuth pqAuth;                //!< lattice signature (AUTH_PQ_OWNER)
+
+    SERIALIZE_METHODS(CProUpPqTx, obj)
+    {
+        READWRITE(obj.nVersion);
+        if (obj.nVersion != CURRENT_VERSION) {
+            // unknown version, bail out early
+            return;
+        }
+        READWRITE(obj.proTxHash, obj.nAuth, Using<pqmn::KeyEntriesFormatter>(obj.keys), obj.withdrawalOp);
+        if (obj.withdrawalOp == static_cast<uint8_t>(pqmn::WithdrawalOp::SET)) {
+            READWRITE(obj.withdrawalScript, obj.vchCollateralSig);
+        } else {
+            SER_READ(obj, obj.withdrawalScript.clear());
+            SER_READ(obj, obj.vchCollateralSig.clear());
+        }
+        READWRITE(obj.inputsHash);
+        if (!std::is_same_v<Stream, SigHashWriter>) {
+            READWRITE(obj.vchSig, obj.pqAuth);
+        }
+    }
+
+    std::string ToString() const;
+
+    [[nodiscard]] static RPCResult GetJsonHelp(const std::string& key, bool optional);
+    [[nodiscard]] UniValue ToJson() const;
+
+    /**
+     * Note: this check validates only some trivial consensus rules
+     * Use `CheckProUpPqTx` or GetValidatedPayload<T> helper for full validation
      */
     bool IsTriviallyValid(TxValidationState& state) const;
 };

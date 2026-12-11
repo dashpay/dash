@@ -192,6 +192,9 @@ protected:
     //   value - expiration time for deleted objects
     std::map<uint256, int64_t> mapErasedGovernanceObjects GUARDED_BY(cs_store);
     vote_cmm_t cmmapOrphanVotes GUARDED_BY(cs_store);
+    //! Orphan votes with lattice signatures, which are many times larger: bounded apart from
+    //! the others, and not written to disk
+    vote_cmm_t cmmapOrphanVotesLattice GUARDED_BY(cs_store);
     txout_m_t mapLastMasternodeObject GUARDED_BY(cs_store);
     // used to check for changed voting keys
     std::shared_ptr<CDeterministicMNList> lastMNListForVotingKeys GUARDED_BY(cs_store);
@@ -263,6 +266,8 @@ private:
     int64_t nTimeLastDiff{0};
     // keep track of current block height
     std::atomic<int> nCachedBlockHeight{0};
+    //! Whether masternodes can have lattice keys in the block after the tip
+    std::atomic<bool> m_lattice_signatures{false};
     object_ref_cm_t cmapVoteToObject;
     std::map<uint256, std::shared_ptr<CGovernanceObject>> mapPostponedObjects;
     std::set<uint256> setAdditionalRelayObjects;
@@ -297,6 +302,12 @@ public:
 
     // Getters/Setters
     int GetCachedBlockHeight() const { return nCachedBlockHeight; }
+    /** Whether votes and objects with the signatures of lattice keys are read from the network.
+     *  Until masternodes can have such keys they are malformed, as they always were. */
+    bool AcceptsLatticeSignatures() const { return m_lattice_signatures; }
+    /** Whether this chain can ever have them. Where it can, nodes disagree for a moment at the
+     *  activation about whether they are valid yet, and a peer is not penalised for one. */
+    bool CanHaveLatticeSignatures() const;
     int64_t GetLastDiffTime() const { return nTimeLastDiff; }
     std::vector<CGovernanceVote> GetCurrentVotes(const uint256& nParentHash, const COutPoint& mnCollateralOutpointFilter) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_store);
@@ -323,10 +334,16 @@ public:
     // Notification interface trigger
     void UpdatedBlockTip(const CBlockIndex* pindex)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_store, !cs_relay);
+    //! Whether lattice signatures are accepted follows every change of the tip, also one that only
+    //! disconnects blocks and one during the initial download
+    void UpdateLatticeSignatures(const CBlockIndex* pindex);
 
     // Signer interface
     bool MasternodeRateCheck(const CGovernanceObject& govobj, bool fUpdateFailStatus = false)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_store);
+    /** Where a trigger counts for a superblock only if the keys its masternode has signed it
+     *  (AcceptsLatticeSignatures()), one that the keys at the tip did not sign is passed over:
+     *  the caller then makes another in its place. */
     std::shared_ptr<CGovernanceObject> FindGovernanceObjectByDataHash(const uint256& nDataHash)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_store);
     std::vector<std::shared_ptr<const CGovernanceObject>> GetApprovedProposals(const CDeterministicMNList& tip_mn_list)
