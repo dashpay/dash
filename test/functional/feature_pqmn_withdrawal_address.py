@@ -187,14 +187,20 @@ class PqmnWithdrawalAddressTest(NoClockJumpInFlight, DashTestFramework):
         to_d2 = spend_collaterals(bank, [mn], {d2: 1000})
         change_to_d2 = owner_update_raw(node, bank, mn, mn.owner_key, lock_address=d2, consent=mn.sign_consent(d2))
         assert_equal(node.submitblock(block_with(node, change_to_d2, to_d2)), "bad-collateral-withdrawal-address")
-        self.log.info("... so a spend to the destination before it is valid next to the change, whichever comes first in the block")
+        self.log.info("... so a spend to the destination before it is valid next to the change, whichever comes first in the block "
+                      "(a mempool holds only the first of the two: InstantSend counts the change as a spend of the collateral)")
         for masternode, fee_address, spend_first in ((same, fees[4], True), (twin, fees[14], False)):
-            spend = node.sendrawtransaction(spend_collaterals(bank, [masternode], {d1: 1000}))
-            change = node.sendrawtransaction(masternode.pq_set_withdrawal_address(
+            spend_raw = spend_collaterals(bank, [masternode], {d1: 1000})
+            spend = node.sendrawtransaction(spend_raw)
+            assert_raises_rpc_error(-26, "protx-dup", node.sendrawtransaction, masternode.pq_set_withdrawal_address(
                 masternode.owner_key.seed, d2, masternode.sign_consent(d2), fee_address=fee_address))
-            if not spend_first:
-                node.prioritisetransaction(change, 10 * COIN)
-            self.bury(spend)
+            change_raw = owner_update_raw(node, bank, masternode, masternode.owner_key, lock_address=d2,
+                                          consent=masternode.sign_consent(d2))
+            change = txid_of(change_raw)
+            self.bump_mocktime(10 * 60 + 1)  # (the template, whose coinbase the block takes, has the spend once it is old enough)
+            assert_equal(node.submitblock(block_with(node, *([spend_raw, change_raw] if spend_first else [change_raw, spend_raw]))),
+                         None)
+            self.sync_blocks()
             assert_equal(node.getrawmempool(), [])
             in_block = node.getblock(node.getbestblockhash())["tx"]
             assert_equal(in_block.index(spend) < in_block.index(change), spend_first)
@@ -221,7 +227,9 @@ class PqmnWithdrawalAddressTest(NoClockJumpInFlight, DashTestFramework):
         assert_equal(mn.state(node)["pq"]["withdrawalAddress"], d1)
         mempool = node.getrawmempool()
         assert spend_txid not in mempool
-        assert txid_of(change_to_d2) in mempool
+        # (blocks are undone one at a time: the spend came back first, valid behind the change, and
+        # held the collateral when the change came back, which the mempool then refused)
+        assert txid_of(change_to_d2) not in mempool
         assert_rejected(node, to_d2, "bad-collateral-withdrawal-address")
         node.reconsiderblock(change_block)
         assert not mn.listed(node)
