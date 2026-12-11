@@ -228,6 +228,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   key_io.cpp
   llmq/core_write.cpp
   merkleblock.cpp
+  mldsa/mldsa65.cpp
   net_permissions.cpp
   net_types.cpp
   netaddress.cpp
@@ -235,6 +236,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   outputtype.cpp
   policy/feerate.cpp
   policy/policy.cpp
+  pqmn/keys.cpp
   protocol.cpp
   psbt.cpp
   rpc/external_signer.cpp
@@ -257,6 +259,7 @@ target_link_libraries(bitcoin_common
     bitcoin_util
     univalue
     blst
+    mldsa65
     secp256k1
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
     $<TARGET_NAME_IF_EXISTS:USDT::headers>
@@ -634,6 +637,12 @@ install(TARGETS ${installable_targets}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 unset(installable_targets)
+
+# Programs that verify or make ML-DSA signatures contain mldsa-native, whose
+# licence asks for its notice in every copy.
+install(FILES ${PROJECT_SOURCE_DIR}/src/mldsa-native/LICENSE
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/mldsa-native
+)
 
 if(INSTALL_MAN)
   # TODO: these stubs are no longer needed. man pages should be generated at install time.
