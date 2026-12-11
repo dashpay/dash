@@ -21,6 +21,7 @@
 #include <node/context.h>
 #include <node/transaction.h>
 #include <policy/policy.h>
+#include <pqmn/signing.h>
 #include <sync.h>
 #include <util/check.h>
 #include <util/message.h>
@@ -51,6 +52,7 @@ using interfaces::PreparedSharedRegistration;
 using interfaces::ProviderNetInfo;
 using interfaces::ProviderPayout;
 using interfaces::ProviderPlatformEndpoints;
+using interfaces::ProviderPqUpdateRequest;
 using interfaces::ProviderRegistrationRequest;
 using interfaces::ProviderRevokeRequest;
 using interfaces::ProviderTxError;
@@ -115,6 +117,14 @@ bool IPv4OptionalActive(node::NodeContext& node)
     auto& chainman{*Assert(node.chainman)};
     LOCK(::cs_main);
     return DeploymentActiveAfter(chainman.ActiveChain().Tip(), chainman, Consensus::DEPLOYMENT_IPV4_OPTIONAL);
+}
+
+bool PqmnActive(node::NodeContext& node)
+{
+    AssertLockNotHeld(::cs_main);
+    auto& chainman{*Assert(node.chainman)};
+    LOCK(::cs_main);
+    return IsPqmnActiveAfter(chainman.ActiveChain().Tip(), chainman);
 }
 
 struct ChainSnapshot {
@@ -362,6 +372,43 @@ void SignPayload(const CMutableTransaction& tx, Payload& payload, const CBLSSecr
     payload.sig = key.Sign(::SerializeSigHash(payload));
 }
 
+//! A lattice signature of the right size for `role`, to be replaced once the transaction is
+//! funded: what is signed covers the inputs, and what funding costs depends on the size
+pqmn::CAuth PlaceholderPqAuth(pqmn::Role role)
+{
+    pqmn::CAuth auth;
+    auth.pubKey.assign(*Assert(pqmn::RolePubKeySize(role)), 0);
+    auth.sig.assign(*Assert(pqmn::RoleSigSize(role)), 0);
+    return auth;
+}
+
+//! The lattice signature of `key` over a payload whose inputsHash is set
+template <typename Payload>
+std::optional<ProviderTxError> SignPqAuth(const Payload& payload, const uint256& pro_tx_hash,
+                                          const pqmn::CSecretKey& key, pqmn::CAuth& auth)
+{
+    auto made{key.MakeAuth(pqmn::ProTxMessage(pqmn::ChainId(Params().GetConsensus()), key.GetRole(),
+                                              Payload::SPECIALTX_TYPE, pro_tx_hash, ::SerializeSigHash(payload)))};
+    if (!made) return Error(ProviderTxErrorCode::INTERNAL_ERROR, "failed to sign with the lattice key");
+    auth = std::move(*made);
+    return std::nullopt;
+}
+
+//! The lattice key a masternode's state names for a role must be the one the caller holds
+std::optional<ProviderTxError> RequirePqKey(const std::optional<pqmn::CSecretKey>& key, pqmn::Role role,
+                                            const uint256& key_id, std::string_view what)
+{
+    if (!key || key->GetRole() != role) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     strprintf("the masternode has a lattice %s key: its seed is needed to sign", what));
+    }
+    if (key->GetKeyId() != key_id) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     strprintf("the lattice %s key does not belong to the registered key id %s", what, key_id.ToString()));
+    }
+    return std::nullopt;
+}
+
 using MutableTxResult = std::variant<CMutableTransaction, ProviderTxError>;
 
 template <typename Payload>
@@ -558,6 +605,14 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
                                          IPv4OptionalActive(node))}) {
         return *error;
     }
+
+    if (!request.pq_keys.empty() && !PqmnActive(node)) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     "lattice keys cannot be registered before the pqai deployment is active");
+    }
+    payload.pqKeys = request.pq_keys;
+    std::sort(payload.pqKeys.begin(), payload.pqKeys.end(),
+              [](const pqmn::CKeyEntry& a, const pqmn::CKeyEntry& b) { return a.role < b.role; });
 
     const CTxDestination fund_destination{request.fee_source.value_or(request.payouts.front().destination)};
     if (std::holds_alternative<FundProviderCollateral>(request.collateral)) {
@@ -921,7 +976,7 @@ ProviderTxResult<ProviderTxSubmission> SubmitRegistration(node::NodeContext& nod
         return Error(ProviderTxErrorCode::INVALID_PARAMETER, "transaction not a ProRegTx");
     }
     auto payload{GetTxPayload<CProRegTx>(tx)};
-    if (!payload) {
+    if (!payload || (payload->HasPqSection() && !PqmnActive(node))) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER, "transaction payload not deserializable");
     }
     if (!payload->vchSig.empty()) {
@@ -1061,6 +1116,22 @@ ProviderTxResult<ProviderTxSubmission> UpdateRegistrar(node::NodeContext& node, 
     }
     payload.scriptPayout = payload.payouts.front().scriptPayout;
 
+    CMutableTransaction tx;
+    tx.nVersion = 3;
+    tx.nType = TRANSACTION_PROVIDER_UPDATE_REGISTRAR;
+    if (const pqmn::CMnState& pq{dmn->pdmnState->pq}; pq.HasOwnerKey()) {
+        // The owner of this masternode signs with its lattice key and with nothing else
+        if (auto error{RequirePqKey(request.pq_owner_key, pqmn::Role::OWNER, pq.ownerKeyId, "owner")}) return *error;
+        payload.pqAuth = PlaceholderPqAuth(pqmn::Role::OWNER);
+        auto funded_result{Fund(wallet, std::move(tx), payload, request.fee_source.value_or(payout_destination))};
+        if (const auto* error{std::get_if<ProviderTxError>(&funded_result)}) return *error;
+        tx = std::get<CMutableTransaction>(std::move(funded_result));
+        UpdateInputsHash(tx, payload);
+        if (auto error{SignPqAuth(payload, payload.proTxHash, *request.pq_owner_key, payload.pqAuth)}) return *error;
+        SetTxPayload(tx, payload);
+        return Finish(node, wallet, tx, request.submit);
+    }
+
     if (!wallet.isSpendable(GetScriptForDestination(PKHash{dmn->pdmnState->keyIDOwner}))) {
         // Wallet-side condition, but CONSENSUS_REJECTED is used deliberately so the
         // RPC layer keeps throwing the legacy error code -1 for this failure.
@@ -1069,9 +1140,6 @@ ProviderTxResult<ProviderTxSubmission> UpdateRegistrar(node::NodeContext& node, 
                                EncodeDestination(PKHash{dmn->pdmnState->keyIDOwner})));
     }
 
-    CMutableTransaction tx;
-    tx.nVersion = 3;
-    tx.nType = TRANSACTION_PROVIDER_UPDATE_REGISTRAR;
     payload.vchSig.resize(CPubKey::COMPACT_SIGNATURE_SIZE);
     auto funded_result{Fund(wallet, std::move(tx), payload, request.fee_source.value_or(payout_destination))};
     if (const auto* error{std::get_if<ProviderTxError>(&funded_result)}) return *error;
@@ -1126,6 +1194,136 @@ ProviderTxResult<ProviderTxSubmission> Revoke(node::NodeContext& node, Wallet& w
     SignPayload(tx, payload, request.operator_key);
     SetTxPayload(tx, payload);
     return Finish(node, wallet, tx, request.submit);
+}
+
+namespace {
+//! What a caller is told who has not shown the seed of the lattice owner key a masternode has
+std::string ForeignOwnerKeyText(const pqmn::CMnState& pq, bool seed_given)
+{
+    return strprintf("the masternode has the lattice owner key %s, and %s. A first "
+                     "lattice owner key is set by the masternode's ECDSA owner key or at its registration, and block "
+                     "%d is the last in which an elliptic curve key decided about this masternode's post-quantum keys. "
+                     "If you did not register that key, register the masternode anew on its collateral",
+                     pq.ownerKeyId.ToString(),
+                     seed_given ? "the seed given is another key's" : "its seed was not given (ownerSeed)",
+                     pq.classicalAuthHeight);
+}
+} // namespace
+
+ProviderTxResult<ProviderTxSubmission> UpdatePq(node::NodeContext& node, Wallet& wallet,
+                                                const ProviderPqUpdateRequest& request)
+{
+    if (auto error{CheckDestination(request.fee_source, "fee source")}) return *error;
+    const ChainSnapshot chain_snapshot{SnapshotChain(node, request.pro_tx_hash, std::nullopt)};
+    if (auto error{CheckWallet(wallet)}) return *error;
+    const auto& dmn{chain_snapshot.dmn};
+    if (!dmn) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     strprintf("masternode %s not found", request.pro_tx_hash.ToString()));
+    }
+    const CDeterministicMNState& mn_state{*dmn->pdmnState};
+    const pqmn::CMnState& pq{mn_state.pq};
+
+    CProUpPqTx payload;
+    payload.proTxHash = request.pro_tx_hash;
+    payload.keys = request.keys;
+    std::sort(payload.keys.begin(), payload.keys.end(),
+              [](const pqmn::CKeyEntry& a, const pqmn::CKeyEntry& b) { return a.role < b.role; });
+    CTxDestination fund_destination;
+    if (request.operator_bls_key) {
+        if (!request.operator_bls_key->IsValid() ||
+            request.operator_bls_key->GetPublicKey() != mn_state.pubKeyOperator.Get()) {
+            return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                         "the operator key does not belong to the registered public key");
+        }
+        if (auto error{RequireV19ForOperatorSignature(chain_snapshot)}) return *error;
+        if (pq.HasOperatorKey()) {
+            return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                         mn_state.IsShared()
+                             ? "the operator's keys are set already: they change only when the share owners appoint "
+                               "an operator again or the operator revokes, which clears them"
+                             : "the operator's keys are set already: only the owner replaces or adds to them (protx "
+                               "pq_register with the public keys and the proofs of possession from protx pq_pop)");
+        }
+        payload.nAuth = CProUpPqTx::AUTH_OPERATOR;
+        payload.vchSig.resize(CBLSSignature::SerSize);
+        if (auto error{ResolveFeeSource(request.fee_source, mn_state.scriptOperatorPayout, mn_state,
+                                        "masternode has no default fee source; specify feeSourceAddress",
+                                        fund_destination)}) {
+            return *error;
+        }
+    } else {
+        if (pq.HasOwnerKey()) {
+            if (!request.owner_key)
+                return Error(ProviderTxErrorCode::INVALID_PARAMETER, ForeignOwnerKeyText(pq, false));
+            if (auto error{RequirePqKey(request.owner_key, pqmn::Role::OWNER, pq.ownerKeyId, "owner")}) return *error;
+            payload.nAuth = CProUpPqTx::AUTH_PQ_OWNER;
+            payload.pqAuth = PlaceholderPqAuth(pqmn::Role::OWNER);
+        } else {
+            if (mn_state.IsShared()) {
+                return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                             "a shared masternode has no owner key: its operator registers its post-quantum keys "
+                             "with its BLS key while it has none");
+            }
+            if (!wallet.isSpendable(GetScriptForDestination(PKHash{mn_state.keyIDOwner}))) {
+                return Error(ProviderTxErrorCode::CONSENSUS_REJECTED,
+                             strprintf("Private key for owner address %s not found in your wallet",
+                                       EncodeDestination(PKHash{mn_state.keyIDOwner})));
+            }
+            payload.nAuth = CProUpPqTx::AUTH_ECDSA_OWNER;
+            payload.vchSig.resize(CPubKey::COMPACT_SIGNATURE_SIZE);
+        }
+        if (auto error{ResolveFeeSource(request.fee_source, CScript{}, mn_state,
+                                        "masternode has no default fee source; specify feeSourceAddress",
+                                        fund_destination)}) {
+            return *error;
+        }
+    }
+
+    CMutableTransaction tx;
+    tx.nVersion = 3;
+    tx.nType = TRANSACTION_PROVIDER_UPDATE_PQ;
+    auto funded_result{Fund(wallet, std::move(tx), payload, fund_destination)};
+    if (const auto* error{std::get_if<ProviderTxError>(&funded_result)}) return *error;
+    tx = std::get<CMutableTransaction>(std::move(funded_result));
+    UpdateInputsHash(tx, payload);
+    switch (payload.nAuth) {
+    case CProUpPqTx::AUTH_ECDSA_OWNER:
+        if (auto error{SignPayload(tx, payload, mn_state.keyIDOwner, wallet)}) return *error;
+        break;
+    case CProUpPqTx::AUTH_PQ_OWNER:
+        if (auto error{SignPqAuth(payload, payload.proTxHash, *request.owner_key, payload.pqAuth)}) return *error;
+        break;
+    case CProUpPqTx::AUTH_OPERATOR:
+        payload.vchSig = request.operator_bls_key->Sign(::SerializeSigHash(payload)).ToByteVector();
+        break;
+    }
+    SetTxPayload(tx, payload);
+    auto result{Finish(node, wallet, tx, request.submit)};
+    if (auto* submission{std::get_if<ProviderTxSubmission>(&result)}) {
+        // what the masternode still rests on an elliptic curve key for, once this is mined
+        const bool bootstrap{payload.nAuth == CProUpPqTx::AUTH_ECDSA_OWNER};
+        const auto sets = [&](pqmn::Role role) { return pqmn::FindKeyEntry(payload.keys, role) != nullptr; };
+        if (bootstrap && pq.HasOperatorKey() && !sets(pqmn::Role::OPERATOR)) {
+            submission->warnings.push_back(
+                strprintf("this removes the operator lattice key %s, which the operator registered with its BLS key "
+                          "alone: name it "
+                          "under \"operator\" with its proof of possession (protx pq_pop) to keep it",
+                          pq.operatorKeyId.ToString()));
+        }
+        if (payload.nAuth != CProUpPqTx::AUTH_OPERATOR) {
+            if (!sets(pqmn::Role::OPERATOR) && (bootstrap || !pq.HasOperatorKey())) {
+                submission->warnings.emplace_back(
+                    "the masternode has no operator lattice key: its BLS operator key alone "
+                    "still changes its service and operator payout and revokes it");
+            }
+            if (!sets(pqmn::Role::VOTING) && !pq.HasVotingKey()) {
+                submission->warnings.emplace_back(
+                    "the masternode has no lattice voting key: its ECDSA voting key still votes for it");
+            }
+        }
+    }
+    return result;
 }
 
 ProviderTxResult<PreparedSharedRegistration> PrepareSharedRegistration(node::NodeContext& node,
@@ -1246,7 +1444,7 @@ ProviderTxResult<SharedSignResult> SignShared(node::NodeContext& node, Wallet& w
     uint256 sign_hash;
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
         const auto payload{GetTxPayload<CProRegTx>(tx)};
-        if (!payload || !payload->IsShared()) {
+        if (!payload || !payload->IsShared() || (payload->HasPqSection() && !PqmnActive(node))) {
             return Error(ProviderTxErrorCode::INVALID_PARAMETER, "transaction is not a shared masternode registration");
         }
         if (auto error{check_time_lock("registration")}) return *error;
@@ -1328,7 +1526,7 @@ ProviderTxResult<ProviderTxSubmission> CombineShared(node::NodeContext& node, Wa
     CMutableTransaction tx{*request.tx};
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
         auto payload{GetTxPayload<CProRegTx>(tx)};
-        if (!payload || !payload->IsShared()) {
+        if (!payload || !payload->IsShared() || (payload->HasPqSection() && !PqmnActive(node))) {
             return Error(ProviderTxErrorCode::INVALID_PARAMETER, "transaction is not a shared masternode registration");
         }
         if (request.submit) {
