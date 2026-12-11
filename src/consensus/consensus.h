@@ -49,6 +49,12 @@ constexpr BlockCostLimits BlockCostLimitsForSize(uint64_t max_block_size)
     const uint64_t witness_size{max_block_size * MAX_BLOCK_WITNESS_SIZE_FACTOR};
     return {max_block_size * WITNESS_SCALE_FACTOR, witness_size < MAX_BLOCK_WITNESS_SIZE ? witness_size : MAX_BLOCK_WITNESS_SIZE};
 }
+/** The most bytes a block that keeps the cost limits of max_block_size has with its witnesses:
+ *  each byte of witness takes a quarter of a byte from what the rest of the block may have. */
+constexpr uint64_t MaxBlockSerializedSize(uint64_t max_block_size)
+{
+    return max_block_size + BlockCostLimitsForSize(max_block_size).max_witness_size * (WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+}
 /** The maximum allowed size of version 3 extra payload */
 static const unsigned int MAX_TX_EXTRA_PAYLOAD = 10000;
 /** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */
