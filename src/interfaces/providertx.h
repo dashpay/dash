@@ -146,6 +146,8 @@ struct ProviderUpdateServiceRequest {
     std::optional<CTxDestination> operator_payout;
     std::optional<CTxDestination> fee_source;
     bool submit{true};
+    //! The operator's lattice key, for a masternode that has one
+    std::optional<pqmn::CSecretKey> pq_operator_key;
 };
 
 struct ProviderUpdateRegistrarRequest {
@@ -168,6 +170,8 @@ struct ProviderRevokeRequest {
     uint16_t reason{0};
     std::optional<CTxDestination> fee_source;
     bool submit{true};
+    //! The operator's lattice key, for a masternode that has one
+    std::optional<pqmn::CSecretKey> pq_operator_key;
 };
 
 //! A ProUpPqTx: lattice keys for a masternode and the lock of its collateral
