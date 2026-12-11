@@ -669,9 +669,32 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_is_sent_to_a_peer_that_read
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(block_assembly_leaves_out_transactions_with_witnesses, WitnessChainSetup)
+BOOST_FIXTURE_TEST_CASE(block_assembly_keeps_the_limits_on_witnesses, WitnessChainSetup)
 {
-    MineTo(WITNESS_HEIGHT);
+    auto [split, coins]{Split(m_coins[2], 43, m_script)};
+    const CBlock funding{CreateAndProcessBlock({split}, m_script)};
+    BOOST_REQUIRE(funding.GetHash() == Tip()->GetBlockHash());
+    MineTo(WITNESS_HEIGHT - 2);
+
+    const auto add{[&](const CMutableTransaction& tx, CAmount fee = 10'000) {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        TestMemPoolEntryHelper entry;
+        m_node.mempool->addUnchecked(entry.Fee(fee).FromTx(tx));
+    }};
+    // (a transaction with a witness fails for its script, so the block is not given the check a
+    // new block is given)
+    const auto assemble{[&](bool include_witnesses = true) {
+        node::BlockAssembler::Options options;
+        options.test_block_validity = false;
+        options.include_witnesses = include_witnesses;
+        return node::BlockAssembler{Chainman().ActiveChainstate(), m_node, m_node.mempool.get(), options}
+            .CreateNewBlock(m_script)
+            ->block;
+    }};
+    const auto has{[](const CBlock& block, const CMutableTransaction& tx) {
+        return std::ranges::any_of(block.vtx, [&tx](const CTransactionRef& in) { return in->GetHash() == tx.GetHash(); });
+    }};
+
     const CMutableTransaction with_witness{WitnessSpend({m_coins[0]}, {Witness(100)})};
     CMutableTransaction child;
     child.vin.emplace_back(COutPoint{with_witness.GetHash(), 0});
@@ -679,23 +702,47 @@ BOOST_FIXTURE_TEST_CASE(block_assembly_leaves_out_transactions_with_witnesses, W
     // (its signature leaves the outputs free, so that it can pay the fee its entry says)
     CMutableTransaction plain{Filler(m_coins[1], 300)};
     plain.vout[0].nValue -= 10'000;
-    {
-        LOCK2(::cs_main, m_node.mempool->cs);
-        TestMemPoolEntryHelper entry;
-        for (const CMutableTransaction& tx : {with_witness, child, plain}) {
-            m_node.mempool->addUnchecked(entry.Fee(10'000).FromTx(tx));
-        }
+    for (const CMutableTransaction& tx : {with_witness, child, plain})
+        add(tx);
+
+    // Witnesses are not active for the next block: a transaction with one, which a
+    // reorganisation can leave in the mempool, stays out with what spends it
+    CBlock block{assemble()};
+    BOOST_CHECK(has(block, plain));
+    BOOST_CHECK(!has(block, with_witness) && !has(block, child));
+
+    // They are for the block after it, where they go to whoever takes them
+    MineTo(WITNESS_HEIGHT - 1);
+    block = assemble();
+    BOOST_CHECK(has(block, plain) && has(block, with_witness) && has(block, child));
+    BOOST_CHECK_EQUAL(GetBlockWitnessSize(block), 102U);
+    block = assemble(/*include_witnesses=*/false);
+    BOOST_CHECK(has(block, plain));
+    BOOST_CHECK(!has(block, with_witness) && !has(block, child));
+
+    // The witnesses of a block add up to at most 4,000,000 bytes, each transaction's with the two
+    // bytes that say it has any: a block is filled to the byte
+    std::vector<CMutableTransaction> large;
+    large.push_back(WitnessSpend({coins[0], coins[1]}, {Witness(60'000), Witness(59'876)}));
+    for (size_t i{0}; i < 10; ++i) {
+        const std::vector<Utxo> spent{coins.begin() + 2 + 4 * i, coins.begin() + 6 + 4 * i};
+        large.push_back(WitnessSpend(spent, std::vector<std::vector<valtype>>(4, Witness(97'000))));
     }
-    // (were one of the two in the block, it would not pass the check a new block is given)
-    node::BlockAssembler::Options options;
-    const CBlock block{node::BlockAssembler{Chainman().ActiveChainstate(), m_node, m_node.mempool.get(), options}
-                           .CreateNewBlock(m_script)
-                           ->block};
-    const auto has{[&block](const CMutableTransaction& tx) {
-        return std::ranges::any_of(block.vtx, [&tx](const CTransactionRef& in) { return in->GetHash() == tx.GetHash(); });
-    }};
-    BOOST_CHECK(has(plain));
-    BOOST_CHECK(!has(with_witness) && !has(child));
+    // (at a fee rate that block assembly takes; no block is mined from here on)
+    for (const CMutableTransaction& tx : large)
+        add(tx, COIN);
+    block = assemble();
+    BOOST_CHECK(std::ranges::all_of(large, [&](const CMutableTransaction& tx) { return has(block, tx); }));
+    BOOST_CHECK_EQUAL(GetBlockWitnessSize(block), MAX_BLOCK_WITNESS_SIZE);
+    // and takes no witness more: the transaction that pays least for its size stays out, with
+    // what spends it
+    const CMutableTransaction one_more{WitnessSpend({coins[42]}, {Witness(50)})};
+    add(one_more, COIN);
+    block = assemble();
+    BOOST_CHECK(has(block, one_more));
+    BOOST_CHECK(std::ranges::all_of(large, [&](const CMutableTransaction& tx) { return has(block, tx); }));
+    BOOST_CHECK(!has(block, with_witness) && !has(block, child));
+    BOOST_CHECK_EQUAL(GetBlockWitnessSize(block), MAX_BLOCK_WITNESS_SIZE - 102 + 52);
 }
 
 BOOST_FIXTURE_TEST_CASE(an_orphan_counts_with_its_witnesses, WitnessChainSetup)

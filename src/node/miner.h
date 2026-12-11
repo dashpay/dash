@@ -154,6 +154,7 @@ private:
 
     // Information on the current status of the block
     uint64_t nBlockSize;
+    uint64_t nBlockWitnessSize;
     uint64_t nBlockTx;
     unsigned int nBlockSigOps;
     CAmount nFees;
@@ -162,6 +163,10 @@ private:
     // Chain context for the block
     int nHeight;
     int64_t m_lock_time_cutoff;
+    //! Whether witnesses are active for the block, and what the witnesses of its transactions
+    //! may add up to
+    bool m_witness_active{false};
+    uint64_t m_max_witness_size{0};
 
     Chainstate& m_chainstate;
     CEvoDB& m_evoDb;
@@ -183,6 +188,8 @@ public:
         CFeeRate blockMinFeeRate{DEFAULT_BLOCK_MIN_TX_FEE};
         // Whether to call TestBlockValidity() at the end of CreateNewBlock().
         bool test_block_validity{true};
+        //! Whether the block may have transactions with witnesses, where witnesses are active for it
+        bool include_witnesses{true};
         bool print_modified_fee{DEFAULT_PRINT_MODIFIED_FEE};
     };
 
@@ -221,11 +228,12 @@ private:
     /** Remove confirmed (inBlock) entries from given set */
     void onlyUnconfirmed(CTxMemPool::setEntries& testSet);
     /** Test if a new package would "fit" in the block */
-    bool TestPackage(uint64_t packageSize, unsigned int packageSigOps) const;
+    bool TestPackage(uint64_t packageSize, unsigned int packageSigOps, uint64_t package_witness_size = 0) const;
     /** Perform checks on each transaction in a package:
       * locktime
       * These checks should always succeed, and they're here
-      * only as an extra check in case of suboptimal node configuration */
+      * only as an extra check in case of suboptimal node configuration.
+      * A transaction with witnesses fails where the block may have none. */
     bool TestPackageTransactions(const CTxMemPool::setEntries& package) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     /** Sort the package in an order that is valid to appear in a block */
     void SortForBlock(const CTxMemPool::setEntries& package, std::vector<CTxMemPool::txiter>& sortedEntries);

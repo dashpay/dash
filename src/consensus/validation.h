@@ -190,6 +190,11 @@ static inline uint64_t GetBlockVirtualSize(const CBlock& block)
 {
     return WeightToVirtualSize(GetBlockWeight(block));
 }
+//! What a transaction adds to the witness bytes of its block
+static inline uint64_t GetTransactionWitnessSize(const CTransaction& tx)
+{
+    return ::GetSerializeSize(TX_WITH_WITNESS(tx)) - ::GetSerializeSize(TX_NO_WITNESS(tx));
+}
 static inline uint64_t GetBlockWitnessSize(const CBlock& block)
 {
     return ::GetSerializeSize(TX_WITH_WITNESS(block)) - ::GetSerializeSize(TX_NO_WITNESS(block));
