@@ -45,6 +45,7 @@ private:
     bool m_is_broadcast{true};
     CAmount m_paymentAmount{0};
     int m_block_height{0};
+    int64_t m_block_time{0};
     int m_collateral_confs{0};
     interfaces::GOV::GovernanceInfo m_gov_info;
     interfaces::GOV::Votes m_votes;

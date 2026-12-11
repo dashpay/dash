@@ -11,7 +11,6 @@
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
 
-#include <chainparams.h>
 #include <interfaces/node.h>
 
 #include <univalue.h>
@@ -50,6 +49,7 @@ Proposal::Proposal(ClientModel& client_model, const CGovernanceObject& govObj,
                    bool is_broadcast) :
     m_is_broadcast{is_broadcast},
     m_block_height{client_model.getNumBlocks()},
+    m_block_time{client_model.node().getLastBlockTime()},
     m_collateral_confs{collateral_confs},
     m_gov_info{govInfo},
     m_date_collateral{QDateTime::fromSecsSinceEpoch(govObj.GetCreationTime())},
@@ -108,10 +108,9 @@ int Proposal::paymentsRequested() const
     if (!m_startDate.isValid() || !m_endDate.isValid()) {
         return 1;
     }
-    const auto& consensus_params = Params().GetConsensus();
-    const int64_t superblock_cycle = consensus_params.nPowTargetSpacing * consensus_params.nSuperblockCycle;
-    const int64_t proposal_duration = m_endDate.toSecsSinceEpoch() - m_startDate.toSecsSinceEpoch();
-    return std::max<int>(1, ((proposal_duration + superblock_cycle - 1) / superblock_cycle));
+    return governance::CountRequestedPayments({m_startDate.toSecsSinceEpoch(), m_endDate.toSecsSinceEpoch()},
+                                              m_gov_info.nextsuperblock, m_gov_info.superblockcycle, m_block_height,
+                                              m_block_time);
 }
 
 int Proposal::paymentsRemaining() const
