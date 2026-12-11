@@ -31,6 +31,7 @@
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <saltedhasher.h>
+#include <script/script.h>
 #include <span.h>
 #include <stats/client.h>
 #include <streams.h>
@@ -1811,4 +1812,49 @@ std::shared_ptr<const std::vector<uint8_t>> CDeterministicMNManager::GetPqKey(co
     std::vector<uint8_t> pubkey;
     if (!m_evoDb.Read(std::make_pair(DB_PQ_KEY, key_id), pubkey)) return nullptr;
     return std::make_shared<const std::vector<uint8_t>>(std::move(pubkey));
+}
+
+//! Whether the list after which a block comes has this outpoint as a collateral whose address
+//! binds the block's spends
+static bool LockInForceAfter(const CDeterministicMNList& list, const COutPoint& outpoint,
+                             const Consensus::Params& consensus_params)
+{
+    const auto dmn{list.GetMNByCollateral(outpoint)};
+    return dmn != nullptr &&
+           dmn->pdmnState->pq.IsLockInForceAt(list.GetHeight() + 1, consensus_params.pqmn.lockDelayBlocks);
+}
+
+bool CheckCollateralLockSpends(const CTransaction& tx, const CDeterministicMNList& prev_list,
+                               const Consensus::Params& consensus_params, TxValidationState& state)
+{
+    if (tx.IsCoinBase()) return true;
+    // Per destination, what the locked collaterals among the inputs are worth
+    std::map<CScript, CAmount> owed;
+    for (const auto& in : tx.vin) {
+        if (!LockInForceAfter(prev_list, in.prevout, consensus_params)) continue;
+        const auto dmn{prev_list.GetMNByCollateral(in.prevout)};
+        owed[dmn->pdmnState->pq.withdrawalScript] += GetMnType(dmn->nType).collat_amount;
+    }
+    if (owed.empty()) return true;
+    for (const auto& out : tx.vout) {
+        if (const auto it{owed.find(out.scriptPubKey)}; it != owed.end()) it->second -= out.nValue;
+    }
+    if (std::ranges::any_of(owed, [](const auto& entry) { return entry.second > 0; })) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-collateral-withdrawal-address");
+    }
+    return true;
+}
+
+bool SpendsLockedCollateral(const CTransaction& tx, const CDeterministicMNList& mn_list,
+                            const Consensus::Params& consensus_params)
+{
+    return std::ranges::any_of(tx.vin,
+                               [&](const CTxIn& in) { return LockInForceAfter(mn_list, in.prevout, consensus_params); });
+}
+
+bool MoveKeepsWithdrawalAddress(const CTransaction& tx, uint32_t collateral_index, const pqmn::CMnState& pq,
+                                const CDeterministicMNList& prev_list, const Consensus::Params& consensus_params)
+{
+    if (!pq.IsLockInForceAt(prev_list.GetHeight() + 1, consensus_params.pqmn.lockDelayBlocks)) return true;
+    return collateral_index < tx.vout.size() && tx.vout[collateral_index].scriptPubKey == pq.withdrawalScript;
 }

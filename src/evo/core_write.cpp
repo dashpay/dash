@@ -332,6 +332,7 @@ UniValue pqmn::CMnState::ToJson() const
             obj.pushKV("withdrawalAddress", EncodeDestination(dest));
         }
         obj.pushKV("withdrawalAddressSetHeight", lockSetHeight);
+        obj.pushKV("withdrawalAddressEffectiveHeight", lockSetHeight + Params().GetConsensus().pqmn.lockDelayBlocks);
     }
     return obj;
 }

@@ -21,6 +21,7 @@
 #include <script/script.h>
 #include <serialize.h>
 #include <uint256.h>
+#include <util/chaintype.h>
 
 
 #include <array>
@@ -113,6 +114,9 @@ template<class T>
                                        bool check_payout_collateral_reuse, TxValidationState& state);
 /** Base58 address of a P2PKH or P2SH destination, with mainnet's prefixes or with those all test chains share */
 [[nodiscard]] std::string EncodeBase58Address(const CTxDestination& dest, bool is_test_chain);
+/** The text the key of a collateral signs, as a message, to consent to one withdrawal address for it */
+[[nodiscard]] std::string WithdrawalConsentMessage(ChainType chain, const uint256& pro_tx_hash, const COutPoint& collateral,
+                                                   const CScript& withdrawal_script);
 [[nodiscard]] std::string PayoutListToString(const MasternodePayoutShares& payouts, bool is_test_chain);
 [[nodiscard]] UniValue PayoutListToJson(const MasternodePayoutShares& payouts);
 

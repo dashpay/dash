@@ -16,6 +16,7 @@
 #include <gsl/pointers.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <sync.h>
+#include <util/chaintype.h>
 
 #include <memory>
 #include <optional>
@@ -69,8 +70,12 @@ struct SpecialTxRules {
     //! Scheme for operator signatures in provider transactions. Commitment signatures are derived
     //! by the quorum block processor from BLSSchemeAfter.
     BLSScheme bls_scheme{BLSScheme::Basic};
-    //! DEPLOYMENT_PQAI: lattice masternode keys
+    //! DEPLOYMENT_PQAI: lattice masternode keys and the collateral lock
     bool pqmn{false};
+    //! The block is applied again to coins that may already hold what later blocks did
+    //! (Chainstate::RollforwardBlock). What a rule reads from a coin it was judged by when the
+    //! block was first connected.
+    bool coins_replayed{false};
 };
 
 /** The ChainLock a block's coinbase certifies, as far as this node can tell. */
@@ -117,6 +122,7 @@ private:
     const ChainstateManager& m_chainman;
     const node::BlockManager& m_blockman;
     const Consensus::Params& m_consensus_params;
+    const ChainType m_chain_type;
     const chainlock::Chainlocks& m_chainlocks;
     const llmq::CQuorumManager& m_qman;
 
@@ -124,13 +130,13 @@ public:
     explicit CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,
                                  llmq::CQuorumBlockProcessor& qblockman, llmq::CQuorumSnapshotManager& qsnapman,
                                  const ChainstateManager& chainman, const node::BlockManager& blockman,
-                                 const Consensus::Params& consensus_params, kernel::Notifications& notifications,
-                                 const chainlock::Chainlocks& chainlocks, const llmq::CQuorumManager& qman,
-                                 const evo::StateOrigin& origin = evo::GenesisOrigin());
+                                 const Consensus::Params& consensus_params, ChainType chain_type,
+                                 kernel::Notifications& notifications, const chainlock::Chainlocks& chainlocks,
+                                 const llmq::CQuorumManager& qman, const evo::StateOrigin& origin = evo::GenesisOrigin());
     ~CSpecialTxProcessor();
 
-    /** `check_pops`: false where the proofs of possession are checked apart, after everything
-     *  else (CheckPqProofs()) */
+    /** `check_pops`: false where the proofs of possession and the signature of a move are
+     *  checked apart, after everything else (CheckPqProofs(), CheckMoveSignature()) */
     bool CheckSpecialTx(const CTransaction& tx, const CBlockIndex* pindexPrev, SpecialTxRules rules,
                         const CCoinsViewCache& view, bool check_sigs, TxValidationState& state, bool check_pops = true)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -158,6 +164,17 @@ public:
                               BlockValidationState& state, CDeterministicMNList& mnListRet,
                               CDeterministicMNCPtr* payeeRet = nullptr);
 
+    /** CheckCollateralLockSpends() against the masternode list of pindexPrev: for a
+     *  transaction that would be in the block after it. */
+    bool CheckCollateralLockSpends(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
+                                   TxValidationState& state) const;
+    /** Whether an input of `tx` is a collateral whose address binds the block after pindexPrev. */
+    bool SpendsLockedCollateral(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev) const;
+    /** The signature a registration carries for the collateral it takes over
+     *  (CProRegTx::pqMoveAuth), by the lattice owner key of the masternode that the list of
+     *  pindexPrev has on that collateral. True for every other transaction. */
+    bool CheckMoveSignature(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
+                            TxValidationState& state) const;
     /** The ChainLock certified by `pindex`'s coinbase. At the base of a snapshot
      *  chainstate it comes from the carried coinbase. Without the block's data a
      *  snapshot chainstate answers UNAVAILABLE; one validated from genesis keeps
@@ -206,8 +223,8 @@ private:
     CDeterministicMNList BeginListForBlock(gsl::not_null<const CBlockIndex*> pindexPrev,
                                            const CDeterministicMNList& prevList) const;
     bool ApplyTxToList(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, bool is_v24_active,
-                       const CCoinsViewCache& view, bool debugLogs, CDeterministicMNList& newList,
-                       BlockValidationState& state) const;
+                       const CDeterministicMNList& prevList, const CCoinsViewCache& view, bool debugLogs,
+                       CDeterministicMNList& newList, BlockValidationState& state) const;
     bool FinishListForBlock(const CBlock& block, gsl::not_null<const CBlockIndex*> pindexPrev,
                             const CDeterministicMNList& prevList, const CDeterministicMNCPtr& payee, bool debugLogs,
                             CDeterministicMNList newList, BlockValidationState& state,
@@ -279,8 +296,8 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
                      const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
                      TxValidationState& state, bool check_sigs);
 bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
-                    const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
-                    TxValidationState& state, bool check_sigs, bool check_pops = true);
+                    const CCoinsViewCache& view, const Consensus::Params& consensus_params, ChainType chain,
+                    SpecialTxRules rules, TxValidationState& state, bool check_sigs, bool check_pops = true);
 /** The proofs of possession of the key entries of a ProRegTx or a ProUpPqTx, which depend on the
  *  transaction alone. The mempool checks them last, once the inputs' scripts verify. */
 bool CheckPqProofs(const CTransaction& tx, const Consensus::Params& consensus_params, TxValidationState& state);
