@@ -104,6 +104,7 @@ add_executable(test_bitcoin
   miner_tests.cpp
   miniscript_tests.cpp
   minisketch_tests.cpp
+  mldsa_tests.cpp
   multisig_tests.cpp
   net_peer_connection_tests.cpp
   net_peer_eviction_tests.cpp
@@ -184,6 +185,7 @@ target_json_data_sources(test_bitcoin
 )
 target_json_data_sources(test_bitcoin
   data/bip39_vectors.json
+  data/mldsa65_acvp.json
   data/proposals_invalid.json
   data/proposals_valid.json
   data/trivially_invalid.json
