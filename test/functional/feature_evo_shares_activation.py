@@ -16,6 +16,7 @@ from test_framework.test_framework import DashTestFramework, MasternodeInfo, p2p
 from test_framework.util import assert_equal, get_bip9_details, softfork_active
 
 EVO_SHARES_BIT = 14
+PQAI2_BIT = 17
 ECDSA_FREEZE_BIT = 18
 TESTDUMMY_BIT = 28
 V24_MIN_ACTIVATION_HEIGHT = 200
@@ -48,18 +49,20 @@ class EvoSharesActivationTest(DashTestFramework):
                 if node.getrawtransaction(txid, True).get("mnhfTx", {}).get("signal", {}).get("versionBit") == version_bit]
 
     def test_not_signed(self):
-        self.log.info("Masternodes sign other deployments but not evo_shares or ecdsa_freeze")
+        self.log.info("Masternodes sign other deployments, pqai2 among them, but not evo_shares or ecdsa_freeze")
         node = self.nodes[0]
         mn_node = self.mninfo[0].get_node(self)
         self.mine_quorum_single_member()
-        with mn_node.assert_debug_log(expected_msgs=[f"bit={TESTDUMMY_BIT} at height"],
+        with mn_node.assert_debug_log(expected_msgs=[f"bit={TESTDUMMY_BIT} at height", f"bit={PQAI2_BIT} at height"],
                                       unexpected_msgs=[f"bit={EVO_SHARES_BIT} at height",
                                                        f"bit={ECDSA_FREEZE_BIT} at height"]):
             self.generate(node, 1, sync_fun=self.sync_blocks)
             self.wait_until(lambda: len(self.mnhf_signals_in_mempool(mn_node, TESTDUMMY_BIT)) == 1)
+            self.wait_until(lambda: len(self.mnhf_signals_in_mempool(mn_node, PQAI2_BIT)) == 1)
         assert_equal(self.mnhf_signals_in_mempool(mn_node, EVO_SHARES_BIT), [])
         assert_equal(self.mnhf_signals_in_mempool(mn_node, ECDSA_FREEZE_BIT), [])
         self.generate(mn_node, 1, sync_fun=self.sync_blocks)
+        assert_equal(get_bip9_details(node, "pqai2")["ehf_height"], node.getblockcount())
         assert_equal(get_bip9_details(node, "evo_shares")["status"], "defined")
         assert_equal(get_bip9_details(node, "ecdsa_freeze")["status"], "defined")
 
