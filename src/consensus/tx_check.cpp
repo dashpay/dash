@@ -14,6 +14,8 @@
 #include <span.h>
 #include <uint256.h>
 
+#include <algorithm>
+
 bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
 {
     bool allowEmptyTxIn = false;
@@ -111,4 +113,34 @@ WitnessForm GetWitnessForm(const CTransaction& tx)
     }
     if (malformed) return WitnessForm::MALFORMED;
     return stripped ? WitnessForm::STRIPPED : WitnessForm::COMPLETE;
+}
+
+bool CheckTransactionWitness(const CTransaction& tx, TxValidationState& state, bool witness_active)
+{
+    if (!witness_active) {
+        if (tx.HasWitness()) return state.Invalid(TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-premature");
+        return true;
+    }
+    switch (GetWitnessForm(tx)) {
+    case WitnessForm::COMPLETE:
+        break;
+    case WitnessForm::STRIPPED:
+        return state.Invalid(TxValidationResult::TX_WITNESS_STRIPPED, "bad-witness-missing");
+    case WitnessForm::MALFORMED:
+        return state.Invalid(TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-commitment");
+    case WitnessForm::EMPTY_COMMITMENT:
+        // Unlike a stripped or malformed copy, this is no other transaction's copy: the id commits to it
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-witness-commitment-empty");
+    }
+    for (const CTxIn& txin : tx.vin) {
+        const auto& stack{txin.scriptWitness.stack};
+        if (stack.size() > MAX_STACK_SIZE || ::GetSerializeSize(stack) > MAX_WITNESS_SIZE ||
+            std::any_of(stack.begin(), stack.end(), [](const auto& item) { return item.size() > MAX_WITNESS_ITEM_SIZE; })) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-witness-size");
+        }
+    }
+    if (GetTransactionWeight(tx) > MAX_TX_WEIGHT) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-overweight");
+    }
+    return true;
 }
