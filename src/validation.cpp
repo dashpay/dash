@@ -2150,6 +2150,10 @@ void Chainstate::ConflictingChainFound(CBlockIndex* pindexNew)
 
     ::g_stats_client->inc("warnings.ConflictingChainFound", 1.0f);
 
+    if (m_chainman.m_best_header != nullptr && m_chainman.m_best_header->GetAncestor(pindexNew->nHeight) == pindexNew) {
+        m_chainman.RecalculateBestHeader();
+    }
+
     LogPrintf("%s: conflicting block=%s  height=%d  log2_work=%f  date=%s\n", __func__,
       pindexNew->GetBlockHash().ToString(), pindexNew->nHeight,
       log(pindexNew->nChainWork.getdouble())/log(2.0), FormatISO8601DateTime(pindexNew->GetBlockTime()));
@@ -4554,11 +4558,14 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
 
     bool pindex_was_in_chain = false;
     bool stalled{false};
+    bool displaced_best_header{false};
     CBlockIndex *conflicting_walk_tip = m_chain.Tip();
+    CBlockIndex* lowest_conflicting{pindex};
     CBlockIndex* const best_header{m_chainman.m_best_header};
 
     if (pindex == m_chainman.m_best_header) {
         m_chainman.m_best_header = m_chainman.m_best_header->pprev;
+        displaced_best_header = true;
     }
 
     {
@@ -4587,6 +4594,7 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
         }
         if (pindexOldTip == m_chainman.m_best_header) {
             m_chainman.m_best_header = m_chainman.m_best_header->pprev;
+            displaced_best_header = true;
         }
     }
 
@@ -4595,6 +4603,7 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
     while (pindex_was_in_chain && conflicting_walk_tip != pindex && conflicting_walk_tip != m_chain.Tip()) {
         conflicting_walk_tip->nStatus |= BLOCK_CONFLICT_CHAINLOCK;
         setBlockIndexCandidates.erase(conflicting_walk_tip);
+        lowest_conflicting = conflicting_walk_tip;
         conflicting_walk_tip = conflicting_walk_tip->pprev;
     }
 
@@ -4620,6 +4629,15 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
     }
 
     if (!stalled) ConflictingChainFound(pindex);
+    // Stepping the best header back while disconnecting leaves it on the parent
+    // of the conflicting block, which ConflictingChainFound() does not treat as
+    // displaced; a stall partway back skips ConflictingChainFound() while
+    // leaving the already-disconnected blocks conflicting.
+    if (displaced_best_header ||
+        (stalled && m_chainman.m_best_header != nullptr &&
+         m_chainman.m_best_header->GetAncestor(lowest_conflicting->nHeight) == lowest_conflicting)) {
+        m_chainman.RecalculateBestHeader();
+    }
     if (this == &m_chainman.ActiveChainstate()) {
         GetMainSignals().SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
         GetMainSignals().UpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
@@ -7940,7 +7958,7 @@ void ChainstateManager::RecalculateBestHeader()
         return true;
     };
     for (auto& entry : m_blockman.m_block_index) {
-        if (m_best_header->nChainWork < entry.second.nChainWork && usable(&entry.second)) {
+        if ((!m_best_header || m_best_header->nChainWork < entry.second.nChainWork) && usable(&entry.second)) {
             m_best_header = &entry.second;
         }
     }
