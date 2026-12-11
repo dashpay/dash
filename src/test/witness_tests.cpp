@@ -22,6 +22,7 @@
 
 #include <ios>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -333,6 +334,57 @@ BOOST_AUTO_TEST_CASE(malformed_extended_serializations_are_refused)
            << COMPACTSIZE(uint64_t{MAX_STACK_SIZE} + 1);
         BOOST_CHECK_EXCEPTION(read(ss), std::ios_base::failure, HasReason("Vector length limit exceeded"));
     }
+    {
+        // A reader with a bound on witness bytes stops at the count of the witness that passes it:
+        // no item of the second witness is read, and nothing comes off the bound for it
+        CMutableTransaction wide;
+        wide.vin.resize(3);
+        for (CTxIn& in : wide.vin)
+            in.scriptWitness.stack.resize(MAX_STACK_SIZE);
+        wide.vout.emplace_back(1, P2PKH);
+        const uint64_t witness_size{::GetSerializeSize(wide.vin[0].scriptWitness.stack)};
+        BOOST_CHECK_EQUAL(witness_size, 3U + MAX_STACK_SIZE);
+        uint64_t budget{2 * witness_size - 1};
+        const TransactionSerParams bounded{.allow_witness = true, .witness_budget = &budget};
+        DataStream ss;
+        ss << TX_WITH_WITNESS(wide);
+        CMutableTransaction out;
+        BOOST_CHECK_EXCEPTION(ss >> bounded(out), std::ios_base::failure, HasReason("Witness size limit exceeded"));
+        BOOST_CHECK_EQUAL(ss.size(), MAX_STACK_SIZE + witness_size + sizeof(wide.nLockTime));
+        BOOST_CHECK_EQUAL(budget, witness_size - 1);
+        BOOST_CHECK(out.vin[1].scriptWitness.IsNull());
+    }
+    {
+        // What an item declares as its length comes off the bound before its bytes are read: an
+        // item that declares more than is left is refused although its bytes are not there, and
+        // with one byte more the read fails where the bytes end. The byte of an item's length
+        // comes off with the count, also for an item without bytes.
+        const auto refused = [&](uint64_t first, uint64_t second, uint64_t budget) {
+            DataStream ss;
+            ss << int32_t{3} << uint8_t{0} << uint8_t{1} << tx.vin << tx.vout << COMPACTSIZE(uint64_t{2})
+               << valtype(first) << COMPACTSIZE(second);
+            const TransactionSerParams bounded{.allow_witness = true, .witness_budget = &budget};
+            CMutableTransaction out;
+            try {
+                ss >> bounded(out);
+            } catch (const std::ios_base::failure& e) {
+                const bool by_bound{HasReason("Witness size limit exceeded")(e)};
+                BOOST_CHECK(by_bound || HasReason("end of data")(e));
+                return std::make_pair(by_bound, budget);
+            }
+            BOOST_ERROR("read a transaction that is not whole");
+            return std::make_pair(false, budget);
+        };
+        // one byte for the count, 11 for the first item, 3 + 300 for the second
+        BOOST_CHECK(refused(10, 300, 314) == std::make_pair(true, uint64_t{301}));
+        BOOST_CHECK(refused(10, 300, 315) == std::make_pair(false, uint64_t{0}));
+        BOOST_CHECK(refused(10, 0, 12) == std::make_pair(true, uint64_t{9}));
+        BOOST_CHECK(refused(10, 0, 13) == std::make_pair(false, uint64_t{0}));
+        // However much an item declares and however little is left: one of as many bytes as are
+        // made room for at a time, or of the largest size there is, is refused at its length
+        BOOST_CHECK(refused(10, 5'000'000, 20) == std::make_pair(true, uint64_t{7}));
+        BOOST_CHECK(refused(0, MAX_SIZE, 4) == std::make_pair(true, uint64_t{1}));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(types_without_spending_inputs_are_never_extended)
@@ -399,6 +451,21 @@ BOOST_AUTO_TEST_CASE(block_serialization_follows_the_form)
     BOOST_CHECK(ReadsWhole(extended, TX_WITH_WITNESS(read)));
     BOOST_CHECK(Ser(TX_WITH_WITNESS(read)) == extended);
     BOOST_CHECK(read.vtx[1]->HasWitness() && read.vtx[2]->HasWitness());
+
+    // A bound on witness bytes holds for the whole of what is read: the witnesses of both
+    // transactions, without marker and flag, come off it, and one byte too few refuses the block
+    const uint64_t witness_size{(951U - 309U - 2U) + (5957U - 119U - 2U)};
+    uint64_t budget{witness_size + 10};
+    const TransactionSerParams bounded{.allow_witness = true, .witness_budget = &budget};
+    CBlock within;
+    BOOST_CHECK(ReadsWhole(extended, bounded(within)));
+    BOOST_CHECK(Ser(TX_WITH_WITNESS(within)) == extended);
+    BOOST_CHECK_EQUAL(budget, 10U);
+    budget = witness_size - 1;
+    BOOST_CHECK_EXCEPTION(ReadsWhole(extended, bounded(within)), std::ios_base::failure,
+                          HasReason("Witness size limit exceeded"));
+    budget = 0;
+    BOOST_CHECK(ReadsWhole(base, bounded(within)));
 
     CBlock stripped;
     BOOST_CHECK(ReadsWhole(base, TX_WITH_WITNESS(stripped)));

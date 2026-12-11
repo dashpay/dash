@@ -72,6 +72,22 @@ FUZZ_TARGET(witness_transaction)
     const auto again{ReadTransaction(read_again, TX_WITH_WITNESS)};
     assert(again && read_again.size() == whole.size() && Bytes(TX_WITH_WITNESS(*again)) == whole);
 
+    // A reader that bounds the witness bytes it takes reads exactly the transactions whose witnesses fit
+    // (the count of an input without a witness is a byte of them)
+    uint64_t witness_size{0};
+    for (const CTxIn& txin : tx.vin) {
+        witness_size += ::GetSerializeSize(txin.scriptWitness.stack);
+    }
+    if (tx.HasWitness()) {
+        uint64_t budget{witness_size};
+        Span<const uint8_t> read_bounded{whole};
+        const auto bounded{ReadTransaction(read_bounded, {.allow_witness = true, .witness_budget = &budget})};
+        assert(bounded && budget == 0 && Bytes(TX_WITH_WITNESS(*bounded)) == whole);
+        budget = witness_size - 1;
+        const auto over_bound{ReadTransaction(read_bounded, {.allow_witness = true, .witness_budget = &budget})};
+        assert(!over_bound);
+    }
+
     // A copy without its witnesses has the id of the transaction
     CMutableTransaction stripped{*mtx};
     for (CTxIn& txin : stripped.vin)
