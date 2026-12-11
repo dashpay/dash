@@ -42,4 +42,13 @@ enum class WitnessForm {
 /** A function of the transaction alone. A stripped copy has the txid of the complete transaction. */
 WitnessForm GetWitnessForm(const CTransaction& tx);
 
+/**
+ * The rules about the witnesses of a transaction that need nothing of the coins it spends, given
+ * whether witnesses are active for the block it is in or would be in. A stripped copy fails with
+ * TX_WITNESS_STRIPPED, a malformed one and a witness before witnesses are active with
+ * TX_WITNESS_MUTATED: the transaction may be valid under the same id with other witnesses or
+ * none, so the id must not be remembered as invalid.
+ */
+bool CheckTransactionWitness(const CTransaction& tx, TxValidationState& state, bool witness_active);
+
 #endif // BITCOIN_CONSENSUS_TX_CHECK_H
