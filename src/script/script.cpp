@@ -226,6 +226,11 @@ bool CScript::IsPayToScriptHash() const
             (*this)[22] == OP_EQUAL);
 }
 
+bool CScript::IsWitnessCommitment() const
+{
+    return size() == WITNESS_COMMITMENT_SIZE && (*this)[0] == OP_RETURN && (*this)[1] == WITNESS_HASH_SIZE;
+}
+
 bool CScript::IsPayToPublicKey() const
 {
     // Test for pay-to-pubkey CScript with both
