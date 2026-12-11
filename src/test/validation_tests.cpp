@@ -41,11 +41,11 @@ BOOST_AUTO_TEST_CASE(test_assumeutxo)
 
     const auto out110 = *params->AssumeutxoForHeight(110);
     BOOST_CHECK_EQUAL(out110.hash_serialized.ToString(), "ffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f");
-    BOOST_CHECK_EQUAL(out110.nChainTx, 111U);
+    BOOST_CHECK_EQUAL(out110.m_chain_tx_count, 111U);
 
     const auto out110_2 = *params->AssumeutxoForBlockhash(uint256S("0x729bcb1479ff9f4968439f0276bd76bcb2de0f0720b7a16f383321f6a41cb238"));
     BOOST_CHECK_EQUAL(out110_2.hash_serialized.ToString(), "ffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f");
-    BOOST_CHECK_EQUAL(out110_2.nChainTx, 111U);
+    BOOST_CHECK_EQUAL(out110_2.m_chain_tx_count, 111U);
 
     const auto check_pin = [&](ChainType chain, int height, const std::string& blockhash, const std::string& utxo_hash,
                                const std::string& evo_hash, unsigned int chain_tx) {
@@ -56,7 +56,7 @@ BOOST_AUTO_TEST_CASE(test_assumeutxo)
         BOOST_CHECK_EQUAL(by_height->blockhash.ToString(), blockhash);
         BOOST_CHECK_EQUAL(by_height->hash_serialized.ToString(), utxo_hash);
         BOOST_CHECK_EQUAL(by_height->evo_hash.ToString(), evo_hash);
-        BOOST_CHECK_EQUAL(by_height->nChainTx, chain_tx);
+        BOOST_CHECK_EQUAL(by_height->m_chain_tx_count, chain_tx);
         const auto by_hash = net_params->AssumeutxoForBlockhash(uint256S(blockhash));
         BOOST_REQUIRE(by_hash);
         BOOST_CHECK_EQUAL(by_hash->height, height);
@@ -118,7 +118,7 @@ BOOST_AUTO_TEST_CASE(assumeutxodata_option)
     BOOST_REQUIRE(entry);
     BOOST_CHECK_EQUAL(entry->hash_serialized.ToString(), utxo_hash);
     BOOST_CHECK_EQUAL(entry->evo_hash.ToString(), evo_hash);
-    BOOST_CHECK_EQUAL(entry->nChainTx, 230U);
+    BOOST_CHECK_EQUAL(entry->m_chain_tx_count, 230U);
     BOOST_CHECK_EQUAL(entry->blockhash.ToString(), block_hash);
     // The built-in entries stay.
     BOOST_CHECK(params->AssumeutxoForHeight(110));

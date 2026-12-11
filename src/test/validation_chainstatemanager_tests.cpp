@@ -444,7 +444,7 @@ struct SnapshotTestSetup : TestChain100Setup {
         const auto& au_data = ::Params().AssumeutxoForHeight(snapshot_height);
         const CBlockIndex* tip = WITH_LOCK(chainman.GetMutex(), return chainman.ActiveTip());
 
-        BOOST_CHECK_EQUAL(tip->nChainTx, au_data->nChainTx);
+        BOOST_CHECK_EQUAL(tip->m_chain_tx_count, au_data->m_chain_tx_count);
 
         // Make some assertions about the both chainstates. These checks ensure the
         // legacy chainstate hasn't changed and that the newly created chainstate
@@ -1232,7 +1232,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, TestChain100Setup)
         if (i < last_assumed_valid_idx && i >= assumed_valid_start_idx) {
             index->nStatus = BlockStatus::BLOCK_VALID_TREE;
             index->nTx = 0;
-            index->nChainTx = 0;
+            index->m_chain_tx_count = 0;
         }
 
         ++num_indexes;
@@ -1987,7 +1987,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
                                                    m_node.chainman->m_blockman)};
         m_pin.emplace(base->nHeight, AssumeutxoData{base->nHeight, AssumeutxoHash{stats.hashSerialized},
                                                     EvoSnapshotHash{evo::GetEvoSnapshotHash(*pinned)},
-                                                    static_cast<unsigned int>(base->nChainTx), base->GetBlockHash()});
+                                                    base->m_chain_tx_count, base->GetBlockHash()});
     }
 
     //! Dump the active chainstate and apply `mutate` to its evo section
@@ -2095,7 +2095,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         for (CBlockIndex* index{orig_tip}; index && index != chainstate.m_chain.Tip(); index = index->pprev) {
             index->nStatus = BLOCK_VALID_TREE;
             index->nTx = 0;
-            index->nChainTx = 0;
+            index->m_chain_tx_count = 0;
             index->nSequenceId = 0;
         }
     }
@@ -2139,7 +2139,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
     const AssumeutxoData pinned{*Params().AssumeutxoForHeight(BASE_HEIGHT)};
     const auto repin{[&](const EvoSnapshotHash& evo_hash, const uint256& blockhash) {
         m_pin.reset();
-        m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, evo_hash, pinned.nChainTx, blockhash});
+        m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, evo_hash, pinned.m_chain_tx_count, blockhash});
     }};
     repin(EvoSnapshotHash{uint256::ZERO}, pinned.blockhash);
     refused("A DIP3-active base needs an evo section and a pinned evo hash", DumpEvoSnapshot());
@@ -2198,14 +2198,14 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
 
     // A section refused after its pin matched leaves the block index alone.
     m_pin.reset();
-    m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, unproven_hash, pinned.nChainTx, pinned.blockhash});
+    m_pin.emplace(BASE_HEIGHT, AssumeutxoData{BASE_HEIGHT, pinned.hash_serialized, unproven_hash, pinned.m_chain_tx_count, pinned.blockhash});
     {
         ASSERT_DEBUG_LOG("Bad evo section for the chain");
         BOOST_CHECK(!LoadEvoSnapshot(unproven));
         LOCK(::cs_main);
         const CBlockIndex* base{chainman.m_blockman.LookupBlockIndex(pinned.blockhash)};
         BOOST_CHECK_EQUAL(base->nTx, 0U);
-        BOOST_CHECK_EQUAL(base->nChainTx, 0U);
+        BOOST_CHECK_EQUAL(base->m_chain_tx_count, 0U);
     }
     m_pin.reset();
     m_pin.emplace(BASE_HEIGHT, pinned);

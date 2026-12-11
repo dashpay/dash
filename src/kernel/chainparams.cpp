@@ -386,7 +386,7 @@ public:
                 .height = 2579482,
                 .hash_serialized = AssumeutxoHash{uint256S("0x9f04690bf3ef7a4917eace719ac558cd6896a8bd22e905a74f19d76ce83d5811")},
                 .evo_hash = EvoSnapshotHash{uint256S("0x5fe390df978e8e5ac259e02a0b0690a6e3a757f45177025cf5f4d864e59ebc6e")},
-                .nChainTx = 71739012,
+                .m_chain_tx_count = 71739012,
                 .blockhash = uint256S("0x000000000000001cfbe4751211d7e753bab093e5d63de1fa947cf20714a0e727"),
             },
         };
@@ -609,7 +609,7 @@ public:
                 .height = 1599687,
                 .hash_serialized = AssumeutxoHash{uint256S("0x4ba6fb243e38624fac1f2f434027b381c3cdf900f3da981e996d113be148d772")},
                 .evo_hash = EvoSnapshotHash{uint256S("0x574ddf5486e18f81998b2a49a37b7ba9562ac4e134d14a7225bdd04b0c1b4afd")},
-                .nChainTx = 9019675,
+                .m_chain_tx_count = 9019675,
                 .blockhash = uint256S("0x0000006e4b85a1f38f3224ead2865de8e7f29d98229b58b00a1b1bedab624872"),
             },
         };
@@ -1080,19 +1080,27 @@ public:
         };
 
         m_assumeutxo_data = {
-            {
+            {   // For use by unit tests
                 .height = 110,
                 .hash_serialized = AssumeutxoHash{uint256S("0xffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f")},
                 .evo_hash = EvoSnapshotHash{uint256{}},
-                .nChainTx = 111,
+                .m_chain_tx_count = 111,
                 .blockhash = uint256S("0x729bcb1479ff9f4968439f0276bd76bcb2de0f0720b7a16f383321f6a41cb238")
+            },
+            {
+                // For use by fuzz target src/test/fuzz/utxo_snapshot.cpp
+                .height = 200,
+                .hash_serialized = AssumeutxoHash{uint256S("0xeaa975cadf53ad93bafdd04dd8c58e42bea527534594305836c8a684f9cc8c5b")},
+                .evo_hash = EvoSnapshotHash{uint256{}},
+                .m_chain_tx_count = 201,
+                .blockhash = uint256S("0x2188a7af6c25473f23e766094fd17d982cd116f26c7d256bccc7fcdf23f7e11d"),
             },
             {
                 // For use by test/functional/feature_assumeutxo.py
                 .height = 299,
                 .hash_serialized = AssumeutxoHash{uint256S("0x2ee1812c676957d3ea0223ff45b2ade86c9e3fff43c6a2be26650ea53331eebf")},
                 .evo_hash = EvoSnapshotHash{uint256S("0xbbf56141a3674075027760a62350be3369ffaff0b069882217a9d7bfd6f31d6b")},
-                .nChainTx = 334,
+                .m_chain_tx_count = 334,
                 .blockhash = uint256S("0x0851a2c4118a9177be8018a94df4f6d5206d90beba3619bddf7e0213e7779bc6")
             },
         };
