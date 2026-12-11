@@ -15,5 +15,6 @@ P2P and network changes
 - Spending existing P2PK and bare multisig outputs is not affected, and neither are coinbase outputs. Block
   validity does not change: blocks that contain such transactions are valid as before.
 
-- Transactions of these kinds in a `mempool.dat` written by an earlier version are dropped when the mempool is
-  loaded at start-up.
+- A `mempool.dat` written by an earlier version is loaded under the node's current policy: transactions of these
+  kinds are dropped at start-up unless the node still accepts them (`-permitbaremultisig=1` for bare multisig
+  outputs, `-acceptnonstdtxn=1` on test networks for both).
