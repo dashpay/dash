@@ -12,27 +12,38 @@
 #include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
+#include <core_memusage.h>
 #include <deploymentstatus.h>
 #include <evo/cbtx.h>
 #include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
 #include <flatfile.h>
+#include <kernel/mempool_entry.h>
+#include <memusage.h>
 #include <node/blockstorage.h>
+#include <node/miner.h>
+#include <policy/feerate.h>
+#include <policy/policy.h>
 #include <pow.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <random.h>
 #include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <streams.h>
 #include <test/util/setup_common.h>
+#include <test/util/txmempool.h>
+#include <txmempool.h>
+#include <txorphanage.h>
 #include <util/chaintype.h>
 #include <validation.h>
 #include <validationinterface.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -49,6 +60,7 @@ using Utxo = std::pair<COutPoint, CAmount>;
 constexpr int WITNESS_HEIGHT{160};
 //! How a block is refused for a script that fails
 const std::string SCRIPT_FAILURE{"block-validation-failed"};
+const std::string TX_SCRIPT_FAILURE{"mandatory-script-verify-flag-failed (OP_RETURN was encountered)"};
 
 //! What the node made of a block it was given
 struct Outcome {
@@ -408,6 +420,153 @@ BOOST_FIXTURE_TEST_CASE(copies_of_a_block_before_and_after_activation, WitnessCh
     BOOST_CHECK_EQUAL(Validity(Block({WitnessSpend({m_coins[3]}, {Witness(MAX_WITNESS_SIZE)})})), SCRIPT_FAILURE);
     BOOST_CHECK_EQUAL(Validity(Block({WitnessSpend({m_coins[3]}, {Witness(MAX_WITNESS_SIZE + 1)})})),
                       "bad-witness-size");
+}
+
+BOOST_FIXTURE_TEST_CASE(the_mempool_tells_copies_from_the_transaction, WitnessChainSetup)
+{
+    const auto accept{[&](const CMutableTransaction& tx) {
+        LOCK(::cs_main);
+        return Chainman().ProcessTransaction(MakeTransactionRef(tx)).m_state;
+    }};
+    const CMutableTransaction spend{WitnessSpend({m_coins[0]}, {Witness(100)})};
+    CMutableTransaction other{spend};
+    other.vin[0].scriptWitness.stack = Witness(101);
+
+    MineTo(WITNESS_HEIGHT - 2);
+    TxValidationState state{accept(spend)};
+    BOOST_CHECK(state.GetResult() == TxValidationResult::TX_WITNESS_PREMATURE);
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-witness-premature");
+    state = accept(Stripped(spend));
+    BOOST_CHECK(state.GetResult() == TxValidationResult::TX_CONSENSUS);
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), TX_SCRIPT_FAILURE);
+
+    MineTo(WITNESS_HEIGHT - 1);
+    state = accept(Stripped(spend));
+    BOOST_CHECK(state.GetResult() == TxValidationResult::TX_WITNESS_STRIPPED);
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-witness-missing");
+    state = accept(other);
+    BOOST_CHECK(state.GetResult() == TxValidationResult::TX_WITNESS_MUTATED);
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-witness-commitment");
+    // The transaction itself keeps the rules about witnesses and fails for its script
+    state = accept(spend);
+    BOOST_CHECK(state.GetResult() == TxValidationResult::TX_CONSENSUS);
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), TX_SCRIPT_FAILURE);
+
+    // The witness of an input that spends OP_2 <32 bytes> counts against the signature operations
+    // of the transaction, and no other does
+    auto [root_tx, roots]{Split(m_coins[1], 2, CScript{} << OP_2 << valtype(32, 7))};
+    auto [plain_tx, plain]{Split(m_coins[2], 2, m_script)};
+    const CBlock funding{CreateAndProcessBlock({root_tx, plain_tx}, m_script)};
+    BOOST_REQUIRE(funding.GetHash() == Tip()->GetBlockHash());
+    const std::vector<valtype> many{valtype(MAX_STANDARD_TX_SIGOPS + 1, OP_CHECKSIG), valtype{0xd1}};
+    state = accept(WitnessSpend({roots[0]}, {many}));
+    BOOST_CHECK(state.GetResult() == TxValidationResult::TX_NOT_STANDARD);
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-too-many-sigops");
+    state = accept(WitnessSpend({plain[0]}, {many}));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), TX_SCRIPT_FAILURE);
+}
+
+BOOST_FIXTURE_TEST_CASE(block_assembly_leaves_out_transactions_with_witnesses, WitnessChainSetup)
+{
+    MineTo(WITNESS_HEIGHT);
+    const CMutableTransaction with_witness{WitnessSpend({m_coins[0]}, {Witness(100)})};
+    CMutableTransaction child;
+    child.vin.emplace_back(COutPoint{with_witness.GetHash(), 0});
+    child.vout.emplace_back(with_witness.vout[0].nValue - 10'000, m_script);
+    // (its signature leaves the outputs free, so that it can pay the fee its entry says)
+    CMutableTransaction plain{Filler(m_coins[1], 300)};
+    plain.vout[0].nValue -= 10'000;
+    {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        TestMemPoolEntryHelper entry;
+        for (const CMutableTransaction& tx : {with_witness, child, plain}) {
+            m_node.mempool->addUnchecked(entry.Fee(10'000).FromTx(tx));
+        }
+    }
+    // (were one of the two in the block, it would not pass the check a new block is given)
+    node::BlockAssembler::Options options;
+    const CBlock block{node::BlockAssembler{Chainman().ActiveChainstate(), m_node, m_node.mempool.get(), options}
+                           .CreateNewBlock(m_script)
+                           ->block};
+    const auto has{[&block](const CMutableTransaction& tx) {
+        return std::ranges::any_of(block.vtx, [&tx](const CTransactionRef& in) { return in->GetHash() == tx.GetHash(); });
+    }};
+    BOOST_CHECK(has(plain));
+    BOOST_CHECK(!has(with_witness) && !has(child));
+}
+
+BOOST_FIXTURE_TEST_CASE(an_orphan_counts_with_its_witnesses, WitnessChainSetup)
+{
+    constexpr size_t WITNESS_SIZE{25'000};
+    CMutableTransaction orphan{WitnessSpend({{COutPoint{uint256::ONE, 0}, COIN}}, {Witness(WITNESS_SIZE)})};
+    TxOrphanage orphanage;
+    FastRandomContext rng{/*fDeterministic=*/true};
+    BOOST_REQUIRE(orphanage.AddTx(MakeTransactionRef(orphan), /*peer=*/0));
+    orphanage.LimitOrphans(WITNESS_SIZE + ::GetSerializeSize(TX_NO_WITNESS(orphan)) + 1000, rng);
+    BOOST_CHECK_EQUAL(orphanage.Size(), 1U);
+    orphanage.LimitOrphans(WITNESS_SIZE, rng);
+    BOOST_CHECK_EQUAL(orphanage.Size(), 0U);
+
+    // and for the memory it takes, where its witness takes more of that than bytes
+    orphan = WitnessSpend({{COutPoint{uint256::ONE, 0}, COIN}}, {std::vector<valtype>(MAX_STACK_SIZE, valtype{1})});
+    BOOST_REQUIRE(orphanage.AddTx(MakeTransactionRef(orphan), /*peer=*/0));
+    orphanage.LimitOrphans(10 * ::GetSerializeSize(TX_WITH_WITNESS(orphan)), rng);
+    BOOST_CHECK_EQUAL(orphanage.Size(), 0U);
+    // with its payload
+    orphan.nVersion = 3;
+    orphan.nType = TRANSACTION_ASSET_LOCK;
+    orphan.vExtraPayload.assign(50'000, 0);
+    const size_t memory{RecursiveDynamicUsage(CTransaction{orphan}) + memusage::DynamicUsage(orphan.vExtraPayload)};
+    BOOST_REQUIRE_GT(memory - orphan.vExtraPayload.size(), ::GetSerializeSize(TX_WITH_WITNESS(orphan)));
+    BOOST_REQUIRE(orphanage.AddTx(MakeTransactionRef(orphan), /*peer=*/0));
+    orphanage.LimitOrphans(memory, rng);
+    BOOST_CHECK_EQUAL(orphanage.Size(), 1U);
+    orphanage.LimitOrphans(memory - 1, rng);
+    BOOST_CHECK_EQUAL(orphanage.Size(), 0U);
+
+    // An orphan may be as large as a transaction with witnesses may be, and no larger
+    const std::vector<Utxo> coins(5, Utxo{COutPoint{uint256::ONE, 0}, COIN});
+    CMutableTransaction large{WitnessSpend(coins, std::vector<std::vector<valtype>>(5, Witness(WITNESS_SIZE)))};
+    BOOST_REQUIRE_GT(::GetSerializeSize(TX_WITH_WITNESS(large)), MAX_STANDARD_TX_SIZE);
+    BOOST_CHECK(orphanage.AddTx(MakeTransactionRef(large), /*peer=*/0));
+    const std::vector<Utxo> more(20, Utxo{COutPoint{uint256::ONE, 0}, COIN});
+    large = WitnessSpend(more, std::vector<std::vector<valtype>>(20, Witness(WITNESS_SIZE)));
+    BOOST_REQUIRE_GT(GetTransactionWeight(CTransaction{large}), MAX_TX_WEIGHT);
+    BOOST_CHECK(!orphanage.AddTx(MakeTransactionRef(large), /*peer=*/0));
+}
+
+BOOST_FIXTURE_TEST_CASE(relay_policy_for_inputs_with_witnesses, WitnessChainSetup)
+{
+    const auto reason{[](const CMutableTransaction& tx) {
+        std::string why;
+        return IsStandardTx(CTransaction{tx}, MAX_OP_RETURN_RELAY, /*permit_bare_multisig=*/true,
+                            CFeeRate{DUST_RELAY_TX_FEE}, why)
+                   ? std::string{}
+                   : why;
+    }};
+    // An input that has a witness commits to it where a signature goes. Without the witness
+    // that is no script of pushes.
+    const CMutableTransaction spend{WitnessSpend({m_coins[0]}, {Witness(MAX_STANDARD_WITNESS_SIZE)})};
+    BOOST_CHECK_EQUAL(reason(spend), "");
+    BOOST_CHECK_EQUAL(reason(Stripped(spend)), "scriptsig-not-pushonly");
+    BOOST_CHECK_EQUAL(reason(WitnessSpend({m_coins[0]}, {Witness(MAX_STANDARD_WITNESS_SIZE + 1)})), "witness-size");
+
+    // Sizes for fees and limits are virtual sizes: a byte of witness counts a quarter
+    const CTransaction tx{spend};
+    const int64_t base{static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(tx)))};
+    const int64_t total{static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(tx)))};
+    BOOST_REQUIRE_GT(total, base + MAX_STANDARD_WITNESS_SIZE);
+    BOOST_CHECK_EQUAL(GetVirtualTransactionSize(tx), (3 * base + total + 3) / 4);
+    BOOST_CHECK_EQUAL(GetVirtualTransactionSize(CTransaction{Stripped(spend)}), base);
+    const CTxMemPoolEntry entry{MakeTransactionRef(spend),
+                                /*fee=*/10'000,
+                                /*time=*/0,
+                                /*entry_height=*/1,
+                                /*entry_sequence=*/0,
+                                /*spends_coinbase=*/false,
+                                /*sigops_count=*/0,
+                                LockPoints{}};
+    BOOST_CHECK_EQUAL(entry.GetTxSize(), GetVirtualTransactionSize(tx));
 }
 
 BOOST_FIXTURE_TEST_CASE(another_copy_of_a_stored_block_is_not_connected, WitnessChainSetup)
