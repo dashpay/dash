@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <addresstype.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
@@ -11,9 +12,12 @@
 #include <core_io.h>
 #include <crypto/sha256.h>
 #include <hash.h>
+#include <key.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
 #include <serialize.h>
 #include <span.h>
 #include <streams.h>
@@ -22,12 +26,14 @@
 #include <univalue.h>
 #include <util/chaintype.h>
 #include <util/strencodings.h>
+#include <util/translation.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <ios>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1001,6 +1007,49 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_decoded_where_witnesses_are_scheduled, Reg
     coinbase.vin[0].scriptWitness.SetNull();
     coinbase.vin[0].scriptSig = stripped.vin[0].scriptSig;
     BOOST_CHECK(!Decoded(coinbase)["vin"][0].exists("witness_missing"));
+}
+
+BOOST_AUTO_TEST_CASE(signing_leaves_an_input_with_a_witness_alone)
+{
+    const CKey key{GenerateRandomKey()};
+    FillableSigningProvider keystore;
+    BOOST_REQUIRE(keystore.AddKey(key));
+    const CScript spent_script{GetScriptForDestination(PKHash{key.GetPubKey()})};
+
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{Sha("ordinary"), 0});
+    tx.vin.emplace_back(COutPoint{Sha("witness"), 0});
+    tx.vin.emplace_back(COutPoint{Sha("stripped"), 0});
+    SetWitness(tx.vin[1], {valtype{1, 2}});
+    SetWitness(tx.vin[2], {valtype{3}});
+    tx.vin[2].scriptWitness.SetNull();
+    tx.vout.emplace_back(1, P2PKH);
+    std::map<COutPoint, Coin> coins;
+    for (const CTxIn& txin : tx.vin) {
+        coins.emplace(txin.prevout, Coin{CTxOut{COIN, spent_script}, /*nHeightIn=*/1, /*fCoinBaseIn=*/false});
+    }
+
+    CMutableTransaction signed_tx{tx};
+    std::map<int, bilingual_str> errors;
+    BOOST_CHECK(!SignTransaction(signed_tx, &keystore, coins, SIGHASH_ALL, errors));
+    BOOST_CHECK(!signed_tx.vin[0].scriptSig.empty());
+    BOOST_CHECK_EQUAL(errors.count(0), 0U);
+    BOOST_CHECK_EQUAL(errors.size(), 2U);
+    for (const int i : {1, 2}) {
+        BOOST_CHECK(errors.count(i));
+        BOOST_CHECK(signed_tx.vin[i].scriptSig == tx.vin[i].scriptSig);
+        BOOST_CHECK(signed_tx.vin[i].scriptWitness.stack == tx.vin[i].scriptWitness.stack);
+    }
+
+    // A witness on an input whose scriptSig commits to none is reported, although the scriptSig
+    // is a signature that verifies, and is left where it is
+    const CScript signature{signed_tx.vin[0].scriptSig};
+    signed_tx.vin[0].scriptWitness.stack = {valtype{9}};
+    errors.clear();
+    BOOST_CHECK(!SignTransaction(signed_tx, &keystore, coins, SIGHASH_ALL, errors));
+    BOOST_CHECK(errors.count(0));
+    BOOST_CHECK(signed_tx.vin[0].scriptSig == signature);
+    BOOST_CHECK(signed_tx.vin[0].scriptWitness.stack == std::vector<valtype>{valtype{9}});
 }
 
 BOOST_AUTO_TEST_SUITE_END()

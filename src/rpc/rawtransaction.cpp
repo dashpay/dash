@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <coins.h>
 #include <consensus/amount.h>
+#include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <core_io.h>
@@ -61,6 +62,7 @@
 #include <llmq/commitment.h>
 #include <util/helpers.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <numeric>
 
@@ -1023,7 +1025,9 @@ static RPCHelpMan combinerawtransaction()
     return RPCHelpMan{"combinerawtransaction",
                 "\nCombine multiple partially signed transactions into one transaction.\n"
                 "The combined transaction may be another partially signed transaction or a \n"
-                "fully signed transaction.",
+                "fully signed transaction.\n"
+                "Where one of them has a witness, they must not differ but in their scriptSigs and witnesses,\n"
+                "and an input with a witness is taken whole from them, with an error where they unlock it differently.",
                 {
                     {"txs", RPCArg::Type::ARR, RPCArg::Optional::NO, "The of hex strings of partially signed transactions",
                         {
@@ -1044,13 +1048,34 @@ static RPCHelpMan combinerawtransaction()
     std::vector<CMutableTransaction> txVariants(txs.size());
 
     for (unsigned int idx = 0; idx < txs.size(); idx++) {
-        if (!DecodeHexTx(txVariants[idx], txs[idx].get_str())) {
+        if (!DecodeHexTxWithWitnesses(txVariants[idx], txs[idx].get_str())) {
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed for tx %d. Make sure the tx has at least one input.", idx));
         }
     }
 
     if (txVariants.empty()) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Missing transactions");
+    }
+
+    // A witness cannot be checked here, so one is only taken from the same transaction
+    const auto has_witness_data{[](const CMutableTransaction& tx) {
+        return std::any_of(tx.vin.begin(), tx.vin.end(), [](const CTxIn& txin) { return !txin.scriptWitness.IsNull() || txin.scriptSig.IsWitnessCommitment(); });
+    }};
+    const bool witness_data{std::any_of(txVariants.begin(), txVariants.end(), has_witness_data)};
+    if (witness_data) {
+        const auto unsigned_hash{[](CMutableTransaction tx) {
+            for (CTxIn& txin : tx.vin) {
+                txin.scriptSig.clear();
+                txin.scriptWitness.SetNull();
+            }
+            return tx.GetHash();
+        }};
+        const uint256 first{unsigned_hash(txVariants[0])};
+        for (unsigned int idx = 1; idx < txVariants.size(); idx++) {
+            if (unsigned_hash(txVariants[idx]) != first) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Transaction %d differs from transaction 0 in more than its scriptSigs and witnesses", idx));
+            }
+        }
     }
 
     // mergedTx will end up with all the signatures; it
@@ -1086,6 +1111,25 @@ static RPCHelpMan combinerawtransaction()
         if (coin.IsSpent()) {
             throw JSONRPCError(RPC_VERIFY_ERROR, "Input not found or already spent");
         }
+        const auto complete{witness_data ? std::find_if(txVariants.begin(), txVariants.end(), [&](const CMutableTransaction& txv) {
+            const CTxIn& other{txv.vin[i]};
+            return !other.scriptWitness.IsNull() && other.scriptSig == WitnessCommitmentScript(other.scriptWitness);
+        }) : txVariants.end()};
+        if (complete != txVariants.end()) {
+            const CTxIn& whole{complete->vin[i]};
+            for (const CMutableTransaction& txv : txVariants) {
+                const CTxIn& other{txv.vin[i]};
+                // A witness that came without its commitment stands for that commitment
+                const CScript unlocking{other.scriptSig.empty() && !other.scriptWitness.IsNull() ? WitnessCommitmentScript(other.scriptWitness) : other.scriptSig};
+                if (!unlocking.empty() && unlocking != whole.scriptSig) {
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Input %u is unlocked differently in the given transactions", i));
+                }
+            }
+            txin.scriptSig = whole.scriptSig;
+            txin.scriptWitness = whole.scriptWitness;
+            continue;
+        }
+        if (!txin.scriptWitness.IsNull() || txin.scriptSig.IsWitnessCommitment()) continue;
         SignatureData sigdata;
 
         // ... and merge in other signatures:
@@ -1166,7 +1210,7 @@ static RPCHelpMan signrawtransactionwithkey()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     CMutableTransaction mtx;
-    if (!DecodeHexTx(mtx, request.params[0].get_str())) {
+    if (!DecodeHexTxWithWitnesses(mtx, request.params[0].get_str())) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed. Make sure the tx has at least one input.");
     }
 
