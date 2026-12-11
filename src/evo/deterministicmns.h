@@ -926,6 +926,8 @@ public:
                                      const Consensus::Params& consensus_params,
                                      const evo::StateOrigin& origin = evo::GenesisOrigin());
 
+    [[nodiscard]] const Consensus::Params& ConsensusParams() const { return m_consensus_params; }
+
     /** Store a full list for a snapshot chainstate, inside its open EvoDB
      *  transaction. */
     bool SeedListForBlock(const CDeterministicMNList& list) EXCLUSIVE_LOCKS_REQUIRED(!cs);
