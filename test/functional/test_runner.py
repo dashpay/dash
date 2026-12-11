@@ -121,6 +121,9 @@ BASE_SCRIPTS = [
     'feature_pqmn_attacker.py',
     'feature_pqmn_keys.py',
     'feature_pqmn_withdrawal_address.py',
+    'feature_pqmn_instantsend.py', # NOTE: needs dash_hash to pass
+    'feature_pqmn_instantsend.py --v2transport', # NOTE: needs dash_hash to pass
+    'feature_pqmn_instantsend_signing.py', # NOTE: needs dash_hash to pass
     'feature_pqmn_activation.py',
     'feature_pqmn_ehf_activation.py',
     'feature_pqmn_shared.py',
