@@ -98,7 +98,8 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
                                const llmq::CQuorumBlockProcessor& quorum_block_processor, uint256& merkleRootRet,
                                BlockValidationState& state);
 uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block);
-/** What CCbTx::blockSizeCounted of the block's coinbase has to be */
+/** What CCbTx::blockSizeCounted of the block's coinbase has to be: the sum of the virtual sizes of
+ *  the block's transactions but the coinbase, which for a transaction without a witness is its size */
 uint64_t CalcBlockSizeCounted(const CBlock& block);
 
 /** Decode a coinbase's CbTx payload; nothing may follow it. The ChainLock

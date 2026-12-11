@@ -174,5 +174,19 @@ static inline int64_t GetBlockWeight(const CBlock& block)
 {
     return static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(block))) * (WITNESS_SCALE_FACTOR - 1) + static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(block)));
 }
+/** A weight in units of WITNESS_SCALE_FACTOR, rounded up: what the block size limit measures. The
+ *  virtual size of a transaction or block without witnesses is its serialized size. */
+static inline uint64_t WeightToVirtualSize(int64_t weight)
+{
+    return (static_cast<uint64_t>(weight) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+}
+static inline uint64_t GetBlockVirtualSize(const CBlock& block)
+{
+    return WeightToVirtualSize(GetBlockWeight(block));
+}
+static inline uint64_t GetBlockWitnessSize(const CBlock& block)
+{
+    return ::GetSerializeSize(TX_WITH_WITNESS(block)) - ::GetSerializeSize(TX_NO_WITNESS(block));
+}
 
 #endif // BITCOIN_CONSENSUS_VALIDATION_H

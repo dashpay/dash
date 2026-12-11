@@ -2897,6 +2897,26 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     const CAmount blockSubsidy = GetBlockSubsidy(pindex, params.GetConsensus());
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
 
+    // Of a block for which witnesses are active, or may be, AcceptBlock stores complete copies
+    // only: every witness is the one its input commits to. One that came with witnesses before it
+    // was known whether they are active is judged here. Where they are not, its commitments fail
+    // as scripts, so no copy of the block is valid to a node that checks its scripts.
+    const bool witness_active{DeploymentActiveAt(*pindex, m_chainman, Consensus::DEPLOYMENT_PQAI2)};
+    for (const auto& tx : block.vtx) {
+        TxValidationState tx_state;
+        if (CheckTransactionWitness(*tx, tx_state, witness_active)) continue;
+        if (tx_state.GetResult() != TxValidationResult::TX_CONSENSUS && GetWitnessForm(*tx) != WitnessForm::COMPLETE) {
+            // No copy that AcceptBlock stores: the file is damaged, or an earlier version of
+            // this software, which did not know witnesses, stored the block
+            return FatalError(m_chainman.GetNotifications(), state,
+                              strprintf("The stored copy of block %s lacks a witness or has one that is not the block's", pindex->GetBlockHash().ToString()),
+                              _("A stored block lacks a witness or has one that is not its own. Restart with -reindex to fetch the block again."));
+        }
+        LogError("%s: CheckTransactionWitness: %s, %s\n", __func__, tx->GetHash().ToString(), tx_state.ToString());
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, tx_state.GetRejectReason(), tx_state.GetDebugMessage());
+    }
+
+    uint64_t max_block_size{MaxBlockSize(fDIP0001Active_context)};
     uint64_t max_block_sigops{MaxBlockSigOps(fDIP0001Active_context)};
     if (special_tx_rules.adaptive_blocksize) {
         const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, CommitsToBlockSize(pindex->pprev, m_chainman), state)};
@@ -2905,11 +2925,16 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
                      pindex->GetBlockHash().ToString(), state.ToString());
             return false;
         }
+        max_block_size = *size_limit;
         max_block_sigops = Consensus::BlockSigOpsLimit(*size_limit);
-    } else if (::GetSerializeSize(block) > MaxBlockSize(fDIP0001Active_context)) {
+    } else if (GetBlockVirtualSize(block) > max_block_size) {
         // ContextualCheckBlock may have held the block to the ceiling
         LogError("ConnectBlock(DASH): block %s is larger than the limit\n", pindex->GetBlockHash().ToString());
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
+    }
+    if (witness_active && GetBlockWitnessSize(block) > BlockCostLimitsForSize(max_block_size).max_witness_size) {
+        LogError("ConnectBlock(DASH): the witnesses of block %s are larger than the limit\n", pindex->GetBlockHash().ToString());
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-witness-length", "witness size limit failed");
     }
 
     // MUST process special txes before updating UTXO to ensure consistency between mempool and block processing
@@ -2983,6 +3008,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         // * legacy (always)
         // * p2sh (when P2SH enabled in flags and excludes coinbase)
         nSigOps += GetTransactionSigOpCount(tx, view, flags);
+        if (witness_active) nSigOps += GetWitnessSigOpCount(tx, view);
         if (nSigOps > max_block_sigops) {
             LogPrintf("ERROR: ConnectBlock(): too many sigops\n");
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-sigops");
@@ -5089,6 +5115,89 @@ static uint64_t MaxBlockSizeOnArrival(const CBlockIndex* pindexPrev, const Chain
     return chainman.GetConsensus().MaxBlockSizeCeiling();
 }
 
+WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    const Consensus::Params& params{chainman.GetConsensus()};
+    if (pindexPrev == nullptr || !DeploymentEnabled(params, Consensus::DEPLOYMENT_PQAI2)) return WitnessRule::INACTIVE;
+
+    const auto state_after{[&](const CBlockIndex* prev) -> std::optional<ThresholdState> {
+        try {
+            return chainman.VersionBitsCacheFor(prev).State(prev, params, Consensus::DEPLOYMENT_PQAI2);
+        } catch (const EvoDbMissingStateError&) {
+            // No signal record for the block: this node has not connected it
+        } catch (const evo::LocalStateError&) {
+            // Nor one a snapshot chainstate could derive
+        }
+        return std::nullopt;
+    }};
+    if (const auto state{state_after(pindexPrev)}) {
+        return *state == ThresholdState::ACTIVE ? WitnessRule::ACTIVE : WitnessRule::INACTIVE;
+    }
+
+    // What the headers show: the deployment does not start before its start time, and its state
+    // changes at the end of a window, to active only from the height it may be active from
+    const Consensus::BIP9Deployment& deployment{params.vDeployments[Consensus::DEPLOYMENT_PQAI2]};
+    const int period{static_cast<int>(deployment.nWindowSize ? deployment.nWindowSize : params.nMinerConfirmationWindow)};
+    const auto window_end{[period](const CBlockIndex* prev) { return prev->nHeight - ((prev->nHeight + 1) % period); }};
+    if (pindexPrev->GetMedianTimePast() < deployment.nStartTime || window_end(pindexPrev) + 1 < deployment.min_activation_height) {
+        return WitnessRule::INACTIVE;
+    }
+    // And what follows from the state after an ancestor that this node has connected, on the
+    // active chain or on a branch it left: one step (started, locked in, active) at the end of a
+    // window. The ancestors of a block that was connected were connected too, so the closest one
+    // is looked for by halving. Where a block among them was marked invalid since, the one that
+    // is found may be another: less follows from one further down, and nothing else.
+    const auto closest_ancestor{[&](int below, const auto& holds) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        int closest{-1};
+        for (int above{below}; above - closest > 1;) {
+            const int middle{closest + (above - closest) / 2};
+            if (holds(pindexPrev->GetAncestor(middle))) {
+                closest = middle;
+            } else {
+                above = middle;
+            }
+        }
+        return closest < 0 ? static_cast<const CBlockIndex*>(nullptr) : pindexPrev->GetAncestor(closest);
+    }};
+    const CBlockIndex* connected{closest_ancestor(pindexPrev->nHeight + 1, [&](const CBlockIndex* ancestor) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        return ancestor->IsValid(BLOCK_VALID_SCRIPTS) || chainman.ActiveChain().Contains(ancestor);
+    })};
+    auto connected_state{connected ? state_after(connected) : std::nullopt};
+    if (connected && !connected_state) {
+        // A chainstate that is rebuilt (-reindex-chainstate) starts without the records, and the
+        // blocks keep their marks: the records are then looked for themselves. One is written
+        // when a block is connected, after that of its parent, and none is removed on its own.
+        connected = closest_ancestor(connected->nHeight, [&](const CBlockIndex* ancestor) { return state_after(ancestor).has_value(); });
+        if (connected) connected_state = state_after(connected);
+    }
+    if (!connected_state) return WitnessRule::UNKNOWN;
+    const int steps{(window_end(pindexPrev) - window_end(connected)) / period};
+    switch (*connected_state) {
+    case ThresholdState::ACTIVE:
+        return WitnessRule::ACTIVE;
+    case ThresholdState::FAILED:
+        return WitnessRule::INACTIVE;
+    case ThresholdState::LOCKED_IN:
+        // From here on the headers decide
+        return steps >= 1 ? WitnessRule::ACTIVE : WitnessRule::INACTIVE;
+    case ThresholdState::STARTED:
+        return steps < 2 ? WitnessRule::INACTIVE : WitnessRule::UNKNOWN;
+    case ThresholdState::DEFINED:
+        return steps < 3 ? WitnessRule::INACTIVE : WitnessRule::UNKNOWN;
+    }
+    return WitnessRule::UNKNOWN;
+}
+
+/** Whether a transaction of the block has a witness or an input that commits to one */
+static bool HasWitnessOrCommitment(const CBlock& block)
+{
+    return std::ranges::any_of(block.vtx, [](const CTransactionRef& tx) {
+        return tx->HasWitness() || (!tx->IsCoinBase() && TxMayHaveWitness(tx->nType) &&
+                                    std::ranges::any_of(tx->vin, [](const CTxIn& txin) { return txin.scriptSig.IsWitnessCommitment(); }));
+    });
+}
+
 /** NOTE: This function is not currently invoked by ConnectBlock(), so we
  *  should consider upgrade issues if we change which consensus rules are
  *  enforced in this function (eg by adding a new consensus rule). See comment
@@ -5115,10 +5224,35 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     bool fDIP0001Active_context = DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0001);
     bool fDIP0003Active_context = DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003);
 
+    // Whether witnesses are the block's is a question about the bytes that came: a copy that
+    // lacks one or has another is not held against the block. Where it is not known yet whether
+    // witnesses are active, a block with neither a witness nor a commitment to one is judged the
+    // same under both answers. Any other is held to the rules with witnesses, nothing it fails is
+    // held against the block, and ConnectBlock judges the copy that is kept.
+    const WitnessRule witness_rule{GetWitnessRule(pindexPrev, chainman)};
+    const bool undecided{witness_rule == WitnessRule::UNKNOWN && HasWitnessOrCommitment(block)};
+    const bool witness_active{witness_rule == WitnessRule::ACTIVE || undecided};
+    const BlockValidationResult consensus{undecided ? BlockValidationResult::BLOCK_UNDECIDED : BlockValidationResult::BLOCK_CONSENSUS};
+    for (const auto& tx : block.vtx) {
+        TxValidationState tx_state;
+        if (!CheckTransactionWitness(*tx, tx_state, witness_active)) {
+            BlockValidationResult result{consensus};
+            if (tx_state.GetResult() == TxValidationResult::TX_WITNESS_STRIPPED) {
+                result = BlockValidationResult::BLOCK_UNDECIDED;
+            } else if (tx_state.GetResult() == TxValidationResult::TX_WITNESS_MUTATED) {
+                result = BlockValidationResult::BLOCK_MUTATED;
+            }
+            return state.Invalid(result, tx_state.GetRejectReason(),
+                                 strprintf("Witness check failed (tx hash %s) %s", tx->GetHash().ToString(), tx_state.GetDebugMessage()));
+        }
+    }
+
     // Size limits
     const uint64_t nMaxBlockSize{MaxBlockSizeOnArrival(pindexPrev, chainman, fDIP0001Active_context)};
-    if (block.vtx.empty() || block.vtx.size() > nMaxBlockSize || ::GetSerializeSize(block) > nMaxBlockSize)
-        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
+    if (block.vtx.empty() || block.vtx.size() > nMaxBlockSize || GetBlockVirtualSize(block) > nMaxBlockSize)
+        return state.Invalid(consensus, "bad-blk-length", "size limits failed");
+    if (witness_active && GetBlockWitnessSize(block) > BlockCostLimitsForSize(nMaxBlockSize).max_witness_size)
+        return state.Invalid(consensus, "bad-blk-witness-length", "witness size limit failed");
 
     // Check that all transactions are finalized and not over-sized
     // Also count sigops
@@ -5387,7 +5521,8 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
 
     if (!CheckBlock(block, state, params.GetConsensus(), true, true, &hash) ||
         !ContextualCheckBlock(block, state, *this, pindex->pprev)) {
-        if (state.IsInvalid() && state.GetResult() != BlockValidationResult::BLOCK_MUTATED) {
+        if (state.IsInvalid() && state.GetResult() != BlockValidationResult::BLOCK_MUTATED &&
+            state.GetResult() != BlockValidationResult::BLOCK_UNDECIDED) {
             pindex->nStatus |= BLOCK_FAILED_VALID;
             m_blockman.m_dirty_blockindex.insert(pindex);
         }
@@ -5443,8 +5578,12 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
 {
     AssertLockNotHeld(cs_main);
 
+    // The copy that AcceptBlock checked and stored. Another copy of a block the node has may
+    // differ from it in its witnesses, and is not what is connected.
+    std::shared_ptr<const CBlock> stored_block;
     {
         CBlockIndex *pindex = nullptr;
+        bool stored{false};
         if (new_block) *new_block = false;
         BlockValidationState state;
 
@@ -5460,7 +5599,9 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
         bool ret = CheckBlock(*block, state, GetConsensus());
         if (ret) {
             // Store to disk
-            ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, new_block);
+            ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, &stored);
+            if (new_block) *new_block = stored;
+            if (stored) stored_block = block;
         }
         if (!ret) {
             GetMainSignals().BlockChecked(*block, state);
@@ -5473,7 +5614,7 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
 
     BlockValidationState state; // Only used to report errors, not invalidity - ignore it
     bool activation_failure{false};
-    if (!ActiveChainstate().ActivateBestChain(state, block)) {
+    if (!ActiveChainstate().ActivateBestChain(state, stored_block)) {
         LogError("%s: ActivateBestChain failed (%s)\n", __func__, state.ToString());
         // A stalled active chainstate must not stop the background chainstate.
         if (!IsLocalEvoStateError(state)) return false;
@@ -5482,7 +5623,7 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
 
     Chainstate* bg_chain{WITH_LOCK(cs_main, return BackgroundSyncInProgress() ? m_ibd_chainstate.get() : nullptr)};
     BlockValidationState bg_state;
-    if (bg_chain && !bg_chain->ActivateBestChain(bg_state, block)) {
+    if (bg_chain && !bg_chain->ActivateBestChain(bg_state, stored_block)) {
         LogError("%s: [background] ActivateBestChain failed (%s)\n", __func__, bg_state.ToString());
         return false;
     }
@@ -6031,7 +6172,7 @@ void ChainstateManager::LoadExternalBlockFile(
     int nLoaded = 0;
     int skipped_compressed{0};
     try {
-        const unsigned int nMaxBlockSize = params.GetConsensus().MaxBlockSizeCeiling();
+        const unsigned int nMaxBlockSize = params.GetConsensus().MaxBlockSerializedSizeCeiling();
         BufferedFile blkdat{file_in, 2 * nMaxBlockSize, nMaxBlockSize + 8};
         // nRewind indicates where to resume scanning in case something goes wrong,
         // such as a block fails to deserialize.
@@ -6112,11 +6253,15 @@ void ChainstateManager::LoadExternalBlockFile(
                     if (!pindex || (pindex->nStatus & BLOCK_HAVE_DATA) == 0) {
                         // This block can be processed immediately; deserialize it.
                         pblock = std::make_shared<CBlock>();
-                        SpanReader{MakeUCharSpan(block_data)} >> TX_NO_WITNESS(*pblock);
+                        SpanReader{MakeUCharSpan(block_data)} >> TxReadParams(params.GetConsensus())(*pblock);
 
                         BlockValidationState state;
                         if (AcceptBlock(pblock, state, nullptr, true, dbp, nullptr, &hash)) {
                             nLoaded++;
+                        } else if (DeploymentEnabled(*this, Consensus::DEPLOYMENT_PQAI2)) {
+                            // (a copy that was refused is not the one to connect, should the
+                            // block be stored from elsewhere in the meantime)
+                            pblock.reset();
                         }
                         if (state.IsError()) {
                             break;
