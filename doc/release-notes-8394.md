@@ -78,7 +78,17 @@ P2P and network changes
 Mining
 ------
 
-- Block assembly leaves out transactions with witnesses.
+- Where `pqai2` is active for a block, block assembly takes transactions with witnesses and
+  keeps the block within the limit on the witnesses of a block, 4,000,000 bytes, as well as
+  within the block size limit, which bounds virtual size there, as does `-blockmaxsize`.
+- Block assembly takes what the header and the coinbase of a block need off the size and the
+  signature operations of the block before it chooses transactions, on every network. It sets
+  aside 1,000 bytes and 100 signature operations for them as before, and more where a coinbase
+  takes more, as that of a superblock with many payments does.
+- `getblocktemplate` includes transactions with witnesses only for a client that names the rule
+  `pqai2` in its request. `data` of a transaction with witnesses is its serialization with them,
+  and a template that has such a transaction names the rule as `!pqai2` in `rules`.
+  Where `pqai2` is active for the block, the template has `weightlimit`, four times `sizelimit`.
 
 Updated RPCs
 ------------
