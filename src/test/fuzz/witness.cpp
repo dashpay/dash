@@ -116,4 +116,33 @@ FUZZ_TARGET(witness_transaction)
     const WitnessForm expected_stripped{expected_form(stripped)};
     assert(GetWitnessForm(tx) == expected);
     assert(GetWitnessForm(CTransaction{stripped}) == expected_stripped);
+
+    // Before witnesses are active a transaction is refused for a witness and for nothing else
+    TxValidationState inactive;
+    assert(CheckTransactionWitness(tx, inactive, /*witness_active=*/false) == !tx.HasWitness());
+    // Once they are, only a complete copy passes, and a copy that is not complete is never held against the id
+    TxValidationState active;
+    const bool passes{CheckTransactionWitness(tx, active, /*witness_active=*/true)};
+    switch (GetWitnessForm(tx)) {
+    case WitnessForm::COMPLETE:
+        assert(passes || active.GetResult() == TxValidationResult::TX_CONSENSUS);
+        break;
+    case WitnessForm::STRIPPED:
+        assert(!passes && active.GetResult() == TxValidationResult::TX_WITNESS_STRIPPED);
+        break;
+    case WitnessForm::MALFORMED:
+        assert(!passes && active.GetResult() == TxValidationResult::TX_WITNESS_MUTATED);
+        break;
+    case WitnessForm::EMPTY_COMMITMENT:
+        assert(!passes && active.GetResult() == TxValidationResult::TX_CONSENSUS);
+        assert(active.GetRejectReason() == "bad-txns-witness-commitment-empty");
+        break;
+    }
+    if (passes) assert(GetTransactionWeight(tx) <= MAX_TX_WEIGHT);
+    for (const CTxIn& txin : tx.vin) {
+        const unsigned int checks{CountWitnessLeafSigChecks(txin.scriptWitness)};
+        assert(GetWitnessSigOpCount(txin.scriptWitness) ==
+               checks + ::GetSerializeSize(txin.scriptWitness.stack) / WITNESS_BYTES_PER_SIGOP);
+        if (txin.scriptWitness.stack.size() < 2) assert(checks == 0);
+    }
 }
