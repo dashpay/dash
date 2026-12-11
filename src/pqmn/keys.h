@@ -6,6 +6,7 @@
 #define BITCOIN_PQMN_KEYS_H
 
 #include <mldsa/mldsa65.h>
+#include <primitives/transaction.h>
 #include <script/script.h>
 #include <serialize.h>
 #include <span.h>
@@ -147,6 +148,7 @@ enum class WithdrawalOp : uint8_t {
     NONE = 0,
     SET = 1, //!< set an address, or replace the one that is set
 };
+[[nodiscard]] constexpr bool IsValidWithdrawalOp(uint8_t value) { return value <= 1; }
 
 /** What a masternode's state holds of its post-quantum keys and its predefined withdrawal address. */
 class CMnState
@@ -204,11 +206,31 @@ public:
         operatorKeyHeight = -1;
         bls24OperatorKey.clear();
     }
+    [[nodiscard]] bool IsLocked() const { return !withdrawalScript.empty(); }
+    //! Whether a spend of the collateral in a block at `height` must pay the address
+    [[nodiscard]] bool IsLockInForceAt(int height, int delay_blocks) const
+    {
+        return IsLocked() && int64_t{height} >= int64_t{lockSetHeight} + delay_blocks;
+    }
 
     [[nodiscard]] UniValue ToJson() const;
 
     friend bool operator==(const CMnState& a, const CMnState& b) = default;
 };
+
+/** Whether a script may be a predefined withdrawal address: pay to public key hash or pay to script hash. */
+[[nodiscard]] bool IsLockDestination(const CScript& script);
+
+/** The text the key of a collateral signs, as a message, to consent to one withdrawal address for it. */
+[[nodiscard]] std::string WithdrawalConsentMessage(const std::string& chain_name, const uint256& pro_tx_hash,
+                                                   const COutPoint& collateral, const CScript& withdrawal_script);
+
+/** Whether a consent's signature is in the one encoding that is valid: 65 bytes, a header byte
+ *  from 27 to 34 and S in the lower half of the group's order. */
+[[nodiscard]] bool IsCanonicalConsentSignature(Span<const uint8_t> sig);
+/** Brings a 65-byte message signature that recovers a key under any of those encodings into
+ *  the valid one, for the same key. False, and nothing changed, for another size. */
+bool CanonicalizeConsentSignature(std::vector<uint8_t>& sig);
 
 } // namespace pqmn
 

@@ -550,14 +550,26 @@ bool CProUpPqTx::IsTriviallyValid(TxValidationState& state) const
     if (nVersion != CURRENT_VERSION) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-version");
     }
-    if (withdrawalOp != static_cast<uint8_t>(pqmn::WithdrawalOp::NONE) || !vchCollateralSig.empty()) {
+    if (!pqmn::IsValidWithdrawalOp(withdrawalOp)) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-withdrawal");
     }
-    if (keys.empty()) {
+    const auto withdrawal_op{static_cast<pqmn::WithdrawalOp>(withdrawalOp)};
+    if (keys.empty() && withdrawal_op == pqmn::WithdrawalOp::NONE) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-empty");
     }
     if (!pqmn::AreKeyEntriesWellFormed(keys)) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-key");
+    }
+    if (withdrawal_op == pqmn::WithdrawalOp::SET && !pqmn::IsLockDestination(withdrawalScript)) {
+        return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-withdrawal-address");
+    }
+    // An address is set with the consent of the collateral's key to that address, every time
+    if (vchCollateralSig.size() != (withdrawal_op == pqmn::WithdrawalOp::SET ? CPubKey::COMPACT_SIGNATURE_SIZE : 0)) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-withdrawal-consent");
+    }
+    // ... in the one encoding a consent's signature has
+    if (withdrawal_op == pqmn::WithdrawalOp::SET && !pqmn::IsCanonicalConsentSignature(vchCollateralSig)) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-withdrawal-consent");
     }
     // Each way to authorise has its signatures and nothing else, so that a transaction has one
     // encoding per meaning
@@ -566,6 +578,7 @@ bool CProUpPqTx::IsTriviallyValid(TxValidationState& state) const
     };
     switch (nAuth) {
     case AUTH_ECDSA_OWNER:
+        // gives the masternode its first lattice owner key, and may commit a destination with it
         if (vchSig.size() != CPubKey::COMPACT_SIGNATURE_SIZE || !pqAuth.IsNull()) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-auth");
         }
@@ -577,7 +590,8 @@ bool CProUpPqTx::IsTriviallyValid(TxValidationState& state) const
         break;
     case AUTH_OPERATOR:
         // An operator sets its own keys and nothing else, with its BLS12-381 key alone
-        if (vchSig.size() != CBLSSignature::SerSize || !pqAuth.IsNull() ||
+        if (vchSig.size() != CBLSSignature::SerSize || keys.empty() || withdrawal_op != pqmn::WithdrawalOp::NONE ||
+            !pqAuth.IsNull() ||
             std::ranges::any_of(keys, [](const pqmn::CKeyEntry& key) { return key.GetRole() != pqmn::Role::OPERATOR; })) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-auth");
         }
