@@ -3673,6 +3673,23 @@ static void RemoveMinedMNHFSignals(CTxMemPool& pool, const CBlock& block) EXCLUS
     }
 }
 
+/** Remove the pool's signals for which invalid() returns true, with their descendants. */
+template <typename Invalid>
+static void RemoveInvalidMNHFSignals(CTxMemPool& pool, Invalid&& invalid) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, pool.cs)
+{
+    std::vector<CTransactionRef> stale;
+    for (const auto& entry : pool.mapTx) {
+        const CTransaction& tx{entry.GetTx()};
+        if (tx.IsSpecialTxVersion() && tx.nType == TRANSACTION_MNHF_SIGNAL && invalid(tx)) {
+            stale.push_back(entry.GetSharedTx());
+        }
+    }
+    for (const auto& tx : stale) {
+        pool.ClearPrioritisation(tx->GetHash());
+        pool.removeRecursive(*tx, MemPoolRemovalReason::EXPIRY);
+    }
+}
+
 /**
  * Connect a new block to m_chain. pblock is either nullptr or a pointer to a CBlock
  * corresponding to pindexNew, to bypass loading it again from disk.
@@ -4037,6 +4054,19 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
         // If any blocks were disconnected, disconnectpool may be non empty.  Add
         // any disconnected transactions back to the mempool.
         MaybeUpdateMempoolForReorg(disconnectpool, true);
+    }
+    const CBlockIndex* tip{m_chain.Tip()};
+    if (m_mempool && tip != pindexOldTip && DeploymentActiveAfter(tip, m_chainman, Consensus::DEPLOYMENT_PQAI)) {
+        // A signal whose quorum stopped being recent can no longer be mined
+        const SpecialTxRules rules{GetSpecialTxRules(tip, m_chainman)};
+        RemoveInvalidMNHFSignals(*m_mempool, [&](const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+            try {
+                TxValidationState tx_state;
+                return !m_special_tx.CheckSpecialTx(tx, tip, rules, CoinsTip(), /*check_sigs=*/false, tx_state);
+            } catch (const evo::LocalStateError&) {
+                return false;
+            }
+        });
     }
     if (m_mempool) m_mempool->check(this->CoinsTip(), this->m_chain.Height() + 1);
 
@@ -7794,6 +7824,7 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
         .v24 = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24),
         .evo_shares = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_EVO_SHARES),
         .ipv4_optional = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_IPV4_OPTIONAL),
+        .ehf_recent_quorum = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI),
         .bls_scheme = BLSSchemeAfter(pindexPrev, chainman.GetConsensus()),
     };
 }

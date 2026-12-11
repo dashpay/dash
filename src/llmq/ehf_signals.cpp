@@ -11,10 +11,13 @@
 #include <index/txindex.h> // g_txindex
 #include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
+#include <llmq/signing.h>
 #include <llmq/signing_shares.h>
 #include <primitives/transaction.h>
 #include <validation.h>
 #include <versionbits.h>
+
+#include <algorithm>
 
 namespace llmq {
 CEHFSignalsHandler::CEHFSignalsHandler(ChainstateManager& chainman, CMNHFManager& mnhfman, CSigningManager& sigman,
@@ -74,12 +77,26 @@ void CEHFSignalsHandler::trySignEHFSignal(int bit, const CBlockIndex* const pind
     if (!llmq_params_opt.has_value()) {
         return;
     }
-    if (sigman.HasRecoveredSigForId(llmqType, requestId)) {
+    // Once DEPLOYMENT_PQAI is active a signal is valid only while its quorum is among the keepOldConnections
+    // newest; a signal that missed that deadline is signed again. pindex may lag the chain the replacement
+    // quorum is selected from, so the stored signal is judged at the current tip.
+    const CBlockIndex* const tip{WITH_LOCK(::cs_main, return m_chainman.ActiveTip())};
+    CRecoveredSig stored;
+    const bool stale{DeploymentActiveAfter(tip, m_chainman, Consensus::DEPLOYMENT_PQAI) &&
+                     sigman.GetRecoveredSigForId(llmqType, requestId, stored) &&
+                     std::ranges::none_of(qman.ScanQuorums(llmqType, tip, llmq_params_opt->keepOldConnections),
+                                          [&](const auto& q) { return q->qc->quorumHash == stored.getQuorumHash(); })};
+    if (!stale && sigman.HasRecoveredSigForId(llmqType, requestId)) {
         WITH_LOCK(cs, ids.insert(requestId));
 
         LogPrint(BCLog::EHF, "CEHFSignalsHandler::trySignEHFSignal: already signed bit=%d at height=%d id=%s\n", bit, pindex->nHeight, requestId.ToString());
         // no need to sign same message one more time
         return;
+    }
+    if (stale) {
+        LogPrint(BCLog::EHF, "CEHFSignalsHandler::trySignEHFSignal: signal of bit=%d by quorum %s is no longer valid, signing again at height=%d\n",
+                 bit, stored.getQuorumHash().ToString(), tip->nHeight);
+        sigman.TruncateRecoveredSig(llmqType, requestId);
     }
 
     const CChain& active_chain = *WITH_LOCK(::cs_main, return &m_chainman.ActiveChain());
