@@ -7,6 +7,7 @@
 
 #include <coins.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <core_io.h>
 #include <interfaces/chain.h>
 #include <key_io.h>
@@ -285,4 +286,10 @@ void SignTransactionResultToJSON(CMutableTransaction& mtx, bool complete, const 
         }
         result.pushKV("errors", std::move(vErrors));
     }
+}
+
+bool DecodeHexTxWithWitnesses(CMutableTransaction& tx, const std::string& hex_tx, bool witnesses_scheduled)
+{
+    uint64_t witness_budget{MAX_TX_WEIGHT};
+    return DecodeHexTx(tx, hex_tx, TransactionSerParams{.allow_witness = witnesses_scheduled, .witness_budget = &witness_budget});
 }

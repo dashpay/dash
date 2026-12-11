@@ -949,7 +949,7 @@ static RPCHelpMan decoderawtransaction()
 {
     CMutableTransaction mtx;
 
-    if (!DecodeHexTx(mtx, request.params[0].get_str()))
+    if (!DecodeHexTxWithWitnesses(mtx, request.params[0].get_str(), DeploymentEnabled(EnsureAnyChainman(request.context), Consensus::DEPLOYMENT_PQAI2)))
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed");
 
     UniValue result(UniValue::VOBJ);

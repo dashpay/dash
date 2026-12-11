@@ -38,6 +38,7 @@
 #include <primitives/transaction.h>
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
+#include <rpc/rawtransaction_util.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
@@ -352,6 +353,7 @@ static RPCHelpMan generateblock()
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     Mining& miner = EnsureMining(node);
     const CTxMemPool& mempool = EnsureMemPool(node);
+    const bool witnesses_scheduled{DeploymentEnabled(EnsureChainman(node), Consensus::DEPLOYMENT_PQAI2)};
 
     std::vector<CTransactionRef> txs;
     const auto raw_txs_or_txids = request.params[1].get_array();
@@ -369,7 +371,7 @@ static RPCHelpMan generateblock()
 
             txs.emplace_back(tx);
 
-        } else if (DecodeHexTx(mtx, str)) {
+        } else if (DecodeHexTxWithWitnesses(mtx, str, witnesses_scheduled)) {
             txs.push_back(MakeTransactionRef(std::move(mtx)));
 
         } else {
@@ -420,7 +422,7 @@ static RPCHelpMan generateblock()
     obj.pushKV("hash", block_out->GetHash().GetHex());
     if (!process_new_block) {
         DataStream block_ser;
-        block_ser << TX_NO_WITNESS(*block_out);
+        block_ser << TX_WITH_WITNESS(*block_out);
         obj.pushKV("hex", HexStr(block_ser));
     }
     return obj;

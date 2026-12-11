@@ -16,6 +16,7 @@
 #include <node/mempool_persist_args.h>
 #include <policy/settings.h>
 #include <primitives/transaction.h>
+#include <rpc/rawtransaction_util.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
@@ -75,7 +76,7 @@ RPCHelpMan sendrawtransaction()
             const CAmount max_burn_amount = request.params[4].isNull() ? 0 : AmountFromValue(request.params[4]);
 
             CMutableTransaction mtx;
-            if (!DecodeHexTx(mtx, request.params[0].get_str())) {
+            if (!DecodeHexTxWithWitnesses(mtx, request.params[0].get_str(), DeploymentEnabled(EnsureAnyChainman(request.context), Consensus::DEPLOYMENT_PQAI2))) {
                 throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed. Make sure the tx has at least one input.");
             }
 
@@ -173,11 +174,12 @@ static RPCHelpMan testmempoolaccept()
 
             const CFeeRate max_raw_tx_fee_rate{ParseFeeRate(self.Arg<UniValue>(1))};
 
+            const bool witnesses_scheduled{DeploymentEnabled(EnsureAnyChainman(request.context), Consensus::DEPLOYMENT_PQAI2)};
             std::vector<CTransactionRef> txns;
             txns.reserve(raw_transactions.size());
             for (const auto& rawtx : raw_transactions.getValues()) {
                 CMutableTransaction mtx;
-                if (!DecodeHexTx(mtx, rawtx.get_str())) {
+                if (!DecodeHexTxWithWitnesses(mtx, rawtx.get_str(), witnesses_scheduled)) {
                     throw JSONRPCError(RPC_DESERIALIZATION_ERROR,
                                        "TX decode failed: " + rawtx.get_str() + " Make sure the tx has at least one input.");
                 }
@@ -875,11 +877,12 @@ static RPCHelpMan submitpackage()
                                    "Array must contain between 2 and " + ToString(MAX_PACKAGE_COUNT) + " transactions.");
             }
 
+            const bool witnesses_scheduled{DeploymentEnabled(EnsureAnyChainman(request.context), Consensus::DEPLOYMENT_PQAI2)};
             std::vector<CTransactionRef> txns;
             txns.reserve(raw_transactions.size());
             for (const auto& rawtx : raw_transactions.getValues()) {
                 CMutableTransaction mtx;
-                if (!DecodeHexTx(mtx, rawtx.get_str())) {
+                if (!DecodeHexTxWithWitnesses(mtx, rawtx.get_str(), witnesses_scheduled)) {
                     throw JSONRPCError(RPC_DESERIALIZATION_ERROR,
                                        "TX decode failed: " + rawtx.get_str() + " Make sure the tx has at least one input.");
                 }
