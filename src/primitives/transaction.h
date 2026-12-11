@@ -231,6 +231,10 @@ struct CMutableTransaction;
 
 struct TransactionSerParams {
     const bool allow_witness;
+    //! The serialized bytes of witnesses a reader may still take, lowered as witnesses are read,
+    //! also by a read that fails. A transaction whose witnesses need more does not decode. The
+    //! marker and the flag of a transaction are not counted. Null where a reader sets no bound.
+    uint64_t* const witness_budget{nullptr};
     SER_PARAMS_OPFUNC
 };
 static constexpr TransactionSerParams TX_WITH_WITNESS{.allow_witness = true};
@@ -445,6 +449,36 @@ constexpr bool TxMayHaveWitness(uint16_t nType)
 }
 
 /**
+ * Reads the witness of one input. Where the reader bounds the witness bytes it takes, what the
+ * witness serializes to comes off the bound before memory is taken for it: an item count with one
+ * byte for each item before the items, and the declared length of an item before its bytes.
+ */
+template <typename Stream>
+void UnserializeWitness(Stream& s, std::vector<std::vector<unsigned char>>& stack, uint64_t* budget)
+{
+    const auto take = [budget](uint64_t size) {
+        if (budget == nullptr) return;
+        if (size > *budget) throw std::ios_base::failure("Witness size limit exceeded");
+        *budget -= size;
+    };
+    stack.clear();
+    const auto count{static_cast<size_t>(ReadCompactSize(s))};
+    if (count > MAX_STACK_SIZE) throw std::ios_base::failure("Vector length limit exceeded");
+    take(GetSizeOfCompactSize(count) + count);
+    stack.resize(count);
+    for (std::vector<unsigned char>& item : stack) {
+        const auto size{static_cast<size_t>(ReadCompactSize(s))};
+        take(GetSizeOfCompactSize(size) - 1 + size);
+        for (size_t read{0}; read < size;) {
+            const size_t chunk{std::min<size_t>(size - read, MAX_VECTOR_ALLOCATE)};
+            item.resize(read + chunk);
+            s.read(AsWritableBytes(Span{&item[read], chunk}));
+            read += chunk;
+        }
+    }
+}
+
+/**
  * Basic transaction serialization format:
  * - int32_t nVersion | nType << 16
  * - std::vector<CTxIn> vin
@@ -492,7 +526,7 @@ void UnserializeTransaction(TxType& tx, Stream& s, const TransactionSerParams& p
         /* The witness flag is present, and we support witnesses. */
         flags ^= 1;
         for (CTxIn& txin : tx.vin) {
-            s >> LIMITED_VECTOR(txin.scriptWitness.stack, MAX_STACK_SIZE);
+            UnserializeWitness(s, txin.scriptWitness.stack, params.witness_budget);
         }
         if (!tx.HasWitness()) {
             /* It's illegal to encode witnesses when all witness stacks are empty. */
