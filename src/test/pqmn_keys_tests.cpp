@@ -2,12 +2,16 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <arith_uint256.h>
 #include <chainparams.h>
 #include <consensus/params.h>
 #include <evo/dmnstate.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
+#include <key.h>
+#include <key_io.h>
+#include <messagesigner.h>
 #include <pqmn/keys.h>
 #include <pqmn/signing.h>
 #include <script/script.h>
@@ -15,11 +19,13 @@
 #include <streams.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
+#include <util/strencodings.h>
 
 #include <univalue.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <ios>
 #include <numeric>
@@ -461,6 +467,55 @@ BOOST_AUTO_TEST_CASE(proof_of_possession_and_authorisation_verify_only_for_what_
     BOOST_CHECK(!pqmn::VerifyAuth(*auth, pqmn::Role::OWNER, uint256{}, message));
     BOOST_CHECK(!pqmn::VerifyAuth(pqmn::CAuth{}, pqmn::Role::OWNER, owner->GetKeyId(), message));
     BOOST_CHECK(!pqmn::Verify(static_cast<pqmn::Role>(4), auth->pubKey, message, auth->sig));
+}
+
+BOOST_FIXTURE_TEST_CASE(withdrawal_consent_has_the_specified_text_and_one_encoding, RegTestingSetup)
+{
+    const CTxDestination withdrawal{DecodeDestination("yhozmHU7FQB5jjRzpHw2erMSpDUmQgQNo6")};
+    const CTxDestination collateral{DecodeDestination("yXQsTFfMUkAa7j9TeKQXn8woS8umNDzGPn")};
+    BOOST_REQUIRE(IsValidDestination(withdrawal) && std::holds_alternative<PKHash>(collateral));
+    // The masternode and the transaction of its collateral as RPCs print them
+    const std::string text{pqmn::WithdrawalConsentMessage(
+        "regtest", uint256S("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"),
+        COutPoint{uint256S("2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40"), 1},
+        GetScriptForDestination(withdrawal))};
+    BOOST_CHECK_EQUAL(text, "yhozmHU7FQB5jjRzpHw2erMSpDUmQgQNo6 is the withdrawal address of Dash masternode "
+                            "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20 (collateral "
+                            "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40:1, chain regtest)");
+
+    const std::vector<uint8_t> sig{
+        ParseHex("209e0e5ecf9f3d0c950ff0ca382e0dafac2c46fa2d950b4da615436671e9762faa260208b0b093c1d40916a416bd36a126"
+                 "a4ef0e31532a304acc6ba63467d50529")};
+    CKey key;
+    const std::vector<uint8_t> secret(32, 1);
+    key.Set(secret.begin(), secret.end(), /*fCompressedIn=*/true);
+    std::vector<uint8_t> signed_here;
+    BOOST_REQUIRE(CMessageSigner::SignMessage(text, signed_here, key));
+    BOOST_CHECK_EQUAL(HexStr(signed_here), HexStr(sig));
+    const CKeyID collateral_key{ToKeyID(std::get<PKHash>(collateral))};
+    std::string error;
+    BOOST_CHECK(pqmn::IsCanonicalConsentSignature(sig));
+    BOOST_CHECK(CMessageSigner::VerifyMessage(collateral_key, sig, text, error));
+
+    // The same signature with S in the upper half recovers the same key and is not the valid encoding
+    const arith_uint256 order{UintToArith256(uint256S("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"))};
+    uint256 s;
+    std::reverse_copy(sig.end() - 32, sig.end(), s.begin());
+    const uint256 high_s{ArithToUint256(order - UintToArith256(s))};
+    std::vector<uint8_t> other{sig};
+    std::reverse_copy(high_s.begin(), high_s.end(), other.end() - 32);
+    other[0] = 27 + ((other[0] - 27) ^ 1);
+    BOOST_CHECK(CMessageSigner::VerifyMessage(collateral_key, other, text, error));
+    BOOST_CHECK(!pqmn::IsCanonicalConsentSignature(other));
+    BOOST_CHECK(pqmn::CanonicalizeConsentSignature(other));
+    BOOST_CHECK(other == sig);
+
+    std::vector<uint8_t> wrong_header{sig};
+    wrong_header[0] = 35;
+    BOOST_CHECK(!pqmn::IsCanonicalConsentSignature(wrong_header));
+    BOOST_CHECK(!pqmn::IsCanonicalConsentSignature(Span{sig}.first(64)));
+    std::vector<uint8_t> shorter{sig.begin(), sig.end() - 1};
+    BOOST_CHECK(!pqmn::CanonicalizeConsentSignature(shorter));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
