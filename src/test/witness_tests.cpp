@@ -2,9 +2,11 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/tx_check.h>
+#include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <crypto/sha256.h>
 #include <hash.h>
@@ -621,6 +623,219 @@ BOOST_AUTO_TEST_CASE(witness_form)
     BOOST_CHECK(form(coinbase) == WitnessForm::COMPLETE);
     coinbase.vin[0].scriptWitness.stack = stack;
     BOOST_CHECK(form(coinbase) == WitnessForm::MALFORMED);
+}
+
+BOOST_AUTO_TEST_CASE(witness_sigops_match_the_dip_vectors)
+{
+    struct Vector {
+        std::vector<valtype> stack;
+        size_t size;
+        unsigned int opcodes;
+        unsigned int sigops;
+    };
+    const auto leaf_after_zeros{[](size_t zeros, unsigned char opcode) {
+        return std::vector<valtype>{valtype(zeros, 0), valtype{opcode}, valtype{0xd1}};
+    }};
+    const Vector vectors[]{
+        {{}, 1, 0, 0},
+        {{ParseHex("acacac")}, 5, 0, 0},
+        {{ParseHex("acacad"), ParseHex("d1")}, 7, 3, 3},
+        {{ParseHex("acacad"), ParseHex("c1")}, 7, 3, 3},
+        {{ParseHex("acacad"), valtype{}}, 6, 3, 3},
+        {{ParseHex("00"), ParseHex("ac4c05acac"), ParseHex("d1")}, 11, 1, 1},
+        {{ParseHex("02acadac"), ParseHex("d1")}, 8, 1, 1},
+        {{ParseHex("63ac67ad68"), ParseHex("d1")}, 9, 2, 2},
+        {{ParseHex("aeafbabb"), ParseHex("d1")}, 8, 0, 0},
+        {{ParseHex("bcbdbebf"), ParseHex("d1")}, 8, 4, 4},
+        {{ParseHex("c0ac"), ParseHex("d1")}, 6, 1, 1},
+        {leaf_after_zeros(391, 0x51), 399, 0, 0},
+        {leaf_after_zeros(392, 0x51), 400, 0, 1},
+        {leaf_after_zeros(791, 0xac), 799, 1, 2},
+        {leaf_after_zeros(792, 0xac), 800, 1, 3},
+        // the count by size needs no leaf
+        {{valtype(396, 0xac)}, 400, 0, 1},
+        // not in the DIP: the count is not bounded by the operations a script may execute
+        {{valtype(300, 0xac), valtype{0xd1}}, 306, 300, 300},
+    };
+    for (const Vector& v : vectors) {
+        CScriptWitness witness;
+        witness.stack = v.stack;
+        BOOST_CHECK_EQUAL(::GetSerializeSize(witness.stack), v.size);
+        BOOST_CHECK_EQUAL(CountWitnessLeafSigChecks(witness), v.opcodes);
+        BOOST_CHECK_EQUAL(GetWitnessSigOpCount(witness), v.sigops);
+    }
+
+    // Only the witnesses of inputs that spend an output OP_2 <32 bytes> count
+    const valtype root(32, 7);
+    const CScript merkle_root_output{CScript{} << OP_2 << root};
+    BOOST_CHECK(merkle_root_output.IsPayToMerkleRoot());
+    BOOST_CHECK(!(CScript{} << OP_1 << root).IsPayToMerkleRoot());
+    BOOST_CHECK(!(CScript{} << OP_2 << valtype(31, 7)).IsPayToMerkleRoot());
+    BOOST_CHECK(!(CScript{} << OP_2 << root << OP_0).IsPayToMerkleRoot());
+    BOOST_CHECK(!P2PKH.IsPayToMerkleRoot());
+    for (const size_t pos : {size_t{0}, size_t{1}}) {
+        valtype other{merkle_root_output.begin(), merkle_root_output.end()};
+        other[pos] ^= 1;
+        BOOST_CHECK_EQUAL(other.size(), 34U);
+        BOOST_CHECK(!CScript(other.begin(), other.end()).IsPayToMerkleRoot());
+    }
+
+    CCoinsView dummy;
+    CCoinsViewCache coins{&dummy};
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    tx.vin.emplace_back(COutPoint{uint256::ONE, 1});
+    tx.vin.emplace_back(COutPoint{uint256::ONE, 2});
+    coins.AddCoin(tx.vin[0].prevout, Coin{CTxOut{1, merkle_root_output}, 1, false}, false);
+    coins.AddCoin(tx.vin[1].prevout, Coin{CTxOut{1, P2PKH}, 1, false}, false);
+    coins.AddCoin(tx.vin[2].prevout, Coin{CTxOut{1, merkle_root_output}, 1, false}, false);
+    SetWitness(tx.vin[0], leaf_after_zeros(792, 0xac));
+    SetWitness(tx.vin[1], leaf_after_zeros(792, 0xac));
+    SetWitness(tx.vin[2], {ParseHex("bcbdbebf"), ParseHex("d1")});
+    BOOST_CHECK_EQUAL(GetWitnessSigOpCount(CTransaction{tx}, coins), 3U + 4U);
+}
+
+BOOST_AUTO_TEST_CASE(transaction_witness_rules)
+{
+    const auto check{[](const CMutableTransaction& tx, bool witness_active) {
+        TxValidationState state;
+        const bool ok{CheckTransactionWitness(CTransaction{tx}, state, witness_active)};
+        BOOST_CHECK_EQUAL(ok, state.IsValid());
+        return state;
+    }};
+    const auto fails{[&check](const CMutableTransaction& tx, TxValidationResult result, const std::string& reason) {
+        const TxValidationState state{check(tx, /*witness_active=*/true)};
+        BOOST_CHECK_MESSAGE(state.GetResult() == result && state.GetRejectReason() == reason,
+                            "expected " << reason << ", got " << state.ToString());
+    }};
+
+    CMutableTransaction legacy;
+    legacy.vin.emplace_back(COutPoint{uint256::ONE, 0}, CScript{} << valtype(72, 1));
+    legacy.vout.emplace_back(1, P2PKH);
+    BOOST_CHECK(check(legacy, false).IsValid());
+    BOOST_CHECK(check(legacy, true).IsValid());
+
+    const CMutableTransaction with_witness{LegacyAndWitnessInput()};
+    BOOST_CHECK(check(with_witness, true).IsValid());
+    {
+        // Before witnesses are active a witness is refused, as a copy and not by its id
+        const TxValidationState state{check(with_witness, false)};
+        BOOST_CHECK(state.GetResult() == TxValidationResult::TX_WITNESS_MUTATED);
+        BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-witness-premature");
+        // and what commits to one without having it is left to the scripts, as it always was
+        CMutableTransaction stripped{with_witness};
+        stripped.vin[1].scriptWitness.SetNull();
+        BOOST_CHECK(check(stripped, false).IsValid());
+        CMutableTransaction empty{with_witness};
+        SetWitness(empty.vin[1], {});
+        BOOST_CHECK(check(empty, false).IsValid());
+    }
+    {
+        CMutableTransaction stripped{with_witness};
+        stripped.vin[1].scriptWitness.SetNull();
+        fails(stripped, TxValidationResult::TX_WITNESS_STRIPPED, "bad-witness-missing");
+    }
+    {
+        CMutableTransaction other_witness{with_witness};
+        other_witness.vin[1].scriptWitness.stack[0][0] ^= 1;
+        fails(other_witness, TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-commitment");
+        CMutableTransaction uncommitted{with_witness};
+        uncommitted.vin[0].scriptWitness.stack = {valtype{1}};
+        fails(uncommitted, TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-commitment");
+    }
+    {
+        // A commitment to a witness without items is invalid by the id, with or without other witnesses
+        CMutableTransaction empty{with_witness};
+        empty.vin[0].scriptSig = WitnessCommitmentScript(CScriptWitness{});
+        fails(empty, TxValidationResult::TX_CONSENSUS, "bad-txns-witness-commitment-empty");
+        empty.vin[1].scriptWitness.SetNull();
+        fails(empty, TxValidationResult::TX_CONSENSUS, "bad-txns-witness-commitment-empty");
+    }
+
+    // The limits of a witness: 1,000 items, 16,225 bytes an item, 100,000 bytes serialized
+    const auto with_stack{[&](const std::vector<valtype>& stack) {
+        CMutableTransaction tx{with_witness};
+        SetWitness(tx.vin[1], stack);
+        return tx;
+    }};
+    BOOST_CHECK(check(with_stack(std::vector<valtype>(1000, valtype{1})), true).IsValid());
+    fails(with_stack(std::vector<valtype>(1001, valtype{1})), TxValidationResult::TX_CONSENSUS, "bad-witness-size");
+    BOOST_CHECK(check(with_stack({valtype(16225, 1), valtype{2}}), true).IsValid());
+    fails(with_stack({valtype(16226, 1), valtype{2}}), TxValidationResult::TX_CONSENSUS, "bad-witness-size");
+
+    // A witness of seven items, six of them of 16,225 bytes, whose serialization has the given size
+    const auto witness_of_size{[](size_t size) {
+        std::vector<valtype> stack(6, valtype(16225, 1));
+        stack.emplace_back(size - (1 + 6 * (3 + 16225)) - 3, 1);
+        BOOST_CHECK_EQUAL(::GetSerializeSize(stack), size);
+        return stack;
+    }};
+    {
+        // The limits are those of the transaction's own witnesses: a copy with another witness, however large, or
+        // without one, is a malformed or a stripped copy and says nothing of the id
+        CMutableTransaction oversized{with_stack({valtype(16226, 1), valtype{2}})};
+        oversized.vin[1].scriptSig = with_witness.vin[1].scriptSig;
+        fails(oversized, TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-commitment");
+        oversized = with_stack({valtype(16226, 1), valtype{2}});
+        oversized.vin[1].scriptWitness.SetNull();
+        fails(oversized, TxValidationResult::TX_WITNESS_STRIPPED, "bad-witness-missing");
+    }
+    BOOST_CHECK(check(with_stack(witness_of_size(100000)), true).IsValid());
+    fails(with_stack(witness_of_size(100001)), TxValidationResult::TX_CONSENSUS, "bad-witness-size");
+    {
+        // Weight: four inputs of 75 bytes each, one output, and witnesses that bring it to 400,000 and to one more
+        CMutableTransaction heavy;
+        heavy.vout.emplace_back(1, P2PKH);
+        for (uint32_t i = 0; i < 4; ++i) {
+            heavy.vin.emplace_back(COutPoint{uint256::ONE, i});
+            SetWitness(heavy.vin.back(), witness_of_size(i < 2 ? 99655 : 99656));
+        }
+        BOOST_CHECK_EQUAL(GetTransactionWeight(CTransaction{heavy}), 400000);
+        BOOST_CHECK(check(heavy, true).IsValid());
+        SetWitness(heavy.vin[0], witness_of_size(99656));
+        BOOST_CHECK_EQUAL(GetTransactionWeight(CTransaction{heavy}), 400001);
+        fails(heavy, TxValidationResult::TX_CONSENSUS, "bad-txns-overweight");
+        heavy.vin[3].scriptWitness.SetNull();
+        fails(heavy, TxValidationResult::TX_WITNESS_STRIPPED, "bad-witness-missing");
+    }
+
+    // A coinbase has no witness
+    CMutableTransaction coinbase;
+    coinbase.vin.emplace_back(COutPoint{}, CScript{} << 1 << OP_0);
+    coinbase.vout.emplace_back(1, P2PKH);
+    BOOST_CHECK(check(coinbase, true).IsValid());
+    coinbase.vin[0].scriptWitness.stack = {valtype{1}};
+    fails(coinbase, TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-commitment");
+    // and its scriptSig is not read as a commitment
+    coinbase.vin[0].scriptWitness.SetNull();
+    coinbase.vin[0].scriptSig = WitnessCommitmentScript(CScriptWitness{});
+    BOOST_CHECK(check(coinbase, true).IsValid());
+
+    // Nor has a transaction of a type that is never in the extended serialization, whatever its inputs say
+    for (const uint16_t type :
+         {TRANSACTION_COINBASE, TRANSACTION_QUORUM_COMMITMENT, TRANSACTION_MNHF_SIGNAL, TRANSACTION_ASSET_UNLOCK}) {
+        CMutableTransaction exempt{OneWitnessInput()};
+        exempt.nType = type;
+        fails(exempt, TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-commitment");
+        exempt.vin[0].scriptWitness.SetNull();
+        BOOST_CHECK(check(exempt, true).IsValid());
+    }
+}
+
+BOOST_AUTO_TEST_CASE(block_cost_limits)
+{
+    struct Case {
+        uint64_t block_size;
+        uint64_t max_weight;
+        uint64_t max_witness_size;
+    };
+    for (const Case& c : {Case{1000000, 4000000, 2000000}, Case{2000000, 8000000, 4000000}, Case{2000001, 8000004, 4000000},
+                          Case{8000000, 32000000, 4000000}, Case{uint64_t{1} << 31, uint64_t{1} << 33, 4000000}}) {
+        const BlockCostLimits limits{BlockCostLimitsForSize(c.block_size)};
+        BOOST_CHECK_EQUAL(limits.max_weight, c.max_weight);
+        BOOST_CHECK_EQUAL(limits.max_witness_size, c.max_witness_size);
+    }
+    BOOST_CHECK_EQUAL(BlockCostLimitsForSize(MAX_DIP0001_BLOCK_SIZE).max_weight, 8000000U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
