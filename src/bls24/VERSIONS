@@ -1,0 +1,27 @@
+# What this tree is made of. One "name value" pair a line; CI checks the
+# lines it can check against the tree.
+
+library 0.1.0
+# Not tagged. MAJOR changes when a byte of an existing vector changes.
+
+relic_subtree_commit 506008245a6fdbeb889ec41f342430021bfb58f8
+# relic/ is a git subtree of the dash-subtree branch of the RELIC fork at this
+# commit: upstream's history up to the base, a commit that removes the files
+# the library does not use, and the patches below.
+relic_upstream https://github.com/relic-toolkit/relic
+relic_upstream_base 0.8.0 97db921bf8cbf9221742c7655c5099b1741cb286
+relic_trim_commit 30e4b2013a8f5688eedd1aaac5fcecc3bcd68846
+relic_patch 63e357276c9f4cdcfe08b5f22ca2330e6ea35693 core: no default context when DASH_RELIC_NO_DEFAULT_CTX is defined
+relic_patch 57f44dba6929e275d284753e007fa378b9c8a02a label: prefix the hash code of src/md
+relic_patch 506008245a6fdbeb889ec41f342430021bfb58f8 alloc: include <alloca.h> only where alloca() is called
+
+vectors_suite bls24-509 format 2
+vectors_manifest_sha256 5274d1ef4b1b8fd74890e957624da2c1819323dd2cb27d6406d4a7b553aa02c7
+# SHA-256 of vectors/MANIFEST.json, which has the SHA-256 of every vector file.
+vectors_frozen 5274d1ef4b1b8fd74890e957624da2c1819323dd2cb27d6406d4a7b553aa02c7
+# The suite is frozen at this manifest: no byte under vectors/ changes in format 2 except by a dated
+# amendment in the README. Format 1 (the generator of G2 that RELIC 0.8.0 has, KeyGen over SHA-384) ended
+# at e7d54e5120961304b49433c96fee2a8aaf98f4a96ea23943686ced80f804dd01.
+
+kat_transcript_sha256 af379fbd31912edfa5725c0ca472e5d36b85ee80287873c353c20133616629ce
+# SHA-256 of what `kat --transcript` prints, the same on every host (kat/transcript.sha256).

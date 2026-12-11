@@ -1,0 +1,31 @@
+# Suppressions for a build with -fsanitize=undefined,integer, used as
+#   UBSAN_OPTIONS=suppressions=contrib/ubsan.supp:print_stacktrace=1:halt_on_error=1:report_error_type=1
+#
+# -fsanitize=integer reports arithmetic that is defined and often unintended:
+# unsigned wrap-around and implicit conversions that change a value. RELIC's
+# multiple precision arithmetic is built on both.
+unsigned-integer-overflow:relic/
+implicit-integer-sign-change:relic/
+implicit-signed-integer-truncation:relic/
+implicit-signed-integer-truncation,implicit-integer-sign-change:relic/
+implicit-unsigned-integer-truncation:relic/
+# RELIC shifts bits out of the top of unsigned words: digits of a number (dig_t) and
+# the 32-bit halves of SHA-384's rotations. That is defined, and -fsanitize=integer reports it
+# under the name of the undefined shift of a signed value, so only the functions that do it are
+# listed: a shift of a signed value anywhere in relic/ is still reported.
+shift-base:bn_lsh1_low
+shift-base:bn_lshb_low
+shift-base:fp_is_zero
+shift-base:inv_apply
+shift-base:inv_steps
+shift-base:smb_apply
+shift-base:smb_steps
+shift-base:SHA384_512ProcessMessageBlock
+# The same in SHA-256, which the library does not use and the test programs do, for their inputs
+shift-base:SHA224_256ProcessMessageBlock
+# The standard library
+unsigned-integer-overflow:*/include/c++/
+implicit-integer-sign-change:*/include/c++/
+implicit-signed-integer-truncation:*/include/c++/
+implicit-unsigned-integer-truncation:*/include/c++/
+shift-base:*/include/c++/
