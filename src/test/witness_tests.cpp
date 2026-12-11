@@ -2,22 +2,27 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
+#include <core_io.h>
 #include <crypto/sha256.h>
 #include <hash.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <rpc/server.h>
 #include <script/script.h>
 #include <serialize.h>
 #include <span.h>
 #include <streams.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
+#include <univalue.h>
+#include <util/chaintype.h>
 #include <util/strencodings.h>
 
 #include <boost/test/unit_test.hpp>
@@ -132,6 +137,21 @@ CMutableTransaction OneWitnessInput()
 int64_t VirtualSize(const CTransaction& tx)
 {
     return (GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+}
+
+//! A chain that schedules the deployment that activates witnesses
+struct RegTestBasicSetup : public BasicTestingSetup {
+    RegTestBasicSetup() :
+        BasicTestingSetup{ChainType::REGTEST}
+    {
+    }
+};
+
+UniValue Decoded(const CMutableTransaction& tx, TxWitnessView witness_view = TxWitnessView::SHOWN)
+{
+    UniValue shown{UniValue::VOBJ};
+    TxToUniv(CTransaction{tx}, /*block_hash=*/uint256{}, shown, /*include_hex=*/true, witness_view);
+    return shown;
 }
 } // namespace
 
@@ -836,6 +856,155 @@ BOOST_AUTO_TEST_CASE(block_cost_limits)
         BOOST_CHECK_EQUAL(limits.max_witness_size, c.max_witness_size);
     }
     BOOST_CHECK_EQUAL(BlockCostLimitsForSize(MAX_DIP0001_BLOCK_SIZE).max_weight, 8000000U);
+}
+
+BOOST_AUTO_TEST_CASE(a_transaction_in_hex)
+{
+    const CMutableTransaction with_witness{OneWitnessInput()};
+    CMutableTransaction stripped{with_witness};
+    stripped.vin[0].scriptWitness.SetNull();
+    const std::string whole_hex{HexStr(Ser(TX_WITH_WITNESS(with_witness)))};
+    const std::string stripped_hex{HexStr(Ser(TX_NO_WITNESS(with_witness)))};
+    BOOST_REQUIRE(whole_hex != stripped_hex);
+
+    // A transaction is written as it is, or without its witnesses
+    BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{with_witness}), whole_hex);
+    BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{with_witness}, /*without_witness=*/true), stripped_hex);
+    BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{stripped}), stripped_hex);
+
+    // and read in the form that the reader names: the one without witnesses unless it says otherwise
+    CMutableTransaction read;
+    BOOST_CHECK(!DecodeHexTx(read, whole_hex));
+    BOOST_CHECK(!DecodeHexTx(read, whole_hex, TX_NO_WITNESS));
+    BOOST_REQUIRE(DecodeHexTx(read, whole_hex, TX_WITH_WITNESS));
+    BOOST_CHECK(read.vin[0].scriptWitness.stack == with_witness.vin[0].scriptWitness.stack);
+    BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{read}), whole_hex);
+    for (const auto& params : {TX_NO_WITNESS, TX_WITH_WITNESS}) {
+        CMutableTransaction copy;
+        BOOST_REQUIRE(DecodeHexTx(copy, stripped_hex, params));
+        BOOST_CHECK(copy.vin[0].scriptWitness.IsNull());
+        BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{copy}), stripped_hex);
+    }
+
+    // with no more witness bytes than the reader allows
+    const uint64_t witness_size{::GetSerializeSize(with_witness.vin[0].scriptWitness.stack)};
+    for (const auto& [allowed, reads] : {std::pair{witness_size, true}, std::pair{witness_size - 1, false}}) {
+        uint64_t budget{allowed};
+        CMutableTransaction copy;
+        BOOST_CHECK_EQUAL(DecodeHexTx(copy, whole_hex,
+                                      TransactionSerParams{.allow_witness = true, .witness_budget = &budget}),
+                          reads);
+        if (reads) BOOST_CHECK_EQUAL(budget, 0U);
+    }
+
+    // A transaction without inputs and with one output begins as the form with witnesses does,
+    // and is read as what it is
+    CMutableTransaction no_inputs;
+    no_inputs.vout.emplace_back(1, P2PKH);
+    const std::string no_inputs_hex{EncodeHexTx(CTransaction{no_inputs})};
+    BOOST_CHECK_EQUAL(no_inputs_hex.substr(8, 4), "0001");
+    for (const auto& params : {TX_NO_WITNESS, TX_WITH_WITNESS}) {
+        CMutableTransaction copy;
+        BOOST_REQUIRE(DecodeHexTx(copy, no_inputs_hex, params));
+        BOOST_CHECK(copy.vin.empty());
+        BOOST_CHECK(copy.vout == no_inputs.vout);
+    }
+    BOOST_CHECK(!DecodeHexTx(read, whole_hex + "00", TX_WITH_WITNESS));
+    BOOST_CHECK(!DecodeHexTx(read, "zz", TX_WITH_WITNESS));
+
+    // Bytes that are both the form with witnesses of a transaction with one input and a
+    // transaction without inputs, which has what follows the first bytes as the script of its one
+    // output, are read as the one whose scripts are scripts, and as the first if both are or
+    // neither is
+    const auto both_forms{[](const CScript& script_pub_key, uint32_t sequence) {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(COutPoint{uint256{}, 0}, CScript{}, sequence);
+        SetWitness(tx.vin[0], {valtype{}});
+        tx.vout.emplace_back(1, script_pub_key);
+        valtype bytes{Ser(TX_WITH_WITNESS(tx))};
+        // The eighth byte of the hash of the outpoint, after version and type, the two counts
+        // and the amount, is the length of that script, which ends before the lock time
+        constexpr size_t LENGTH_POS{4 + 2 + 8};
+        bytes[LENGTH_POS] = static_cast<unsigned char>(bytes.size() - LENGTH_POS - 1 - sizeof(tx.nLockTime));
+        return HexStr(bytes);
+    }};
+    const CScript no_script{CScript{} << OP_INVALIDOPCODE};
+    for (const auto& [hex, inputs] : {std::pair{both_forms(P2PKH, 0), 1U}, std::pair{both_forms(no_script, 0), 0U},
+                                      std::pair{both_forms(no_script, CTxIn::SEQUENCE_FINAL), 1U}}) {
+        CMutableTransaction copy;
+        BOOST_REQUIRE(DecodeHexTx(copy, hex, TX_WITH_WITNESS));
+        BOOST_CHECK_EQUAL(copy.vin.size(), inputs);
+        BOOST_CHECK_EQUAL(HexStr(Ser(inputs ? TX_WITH_WITNESS(copy) : TX_NO_WITNESS(copy))), hex);
+        BOOST_REQUIRE(DecodeHexTx(copy, hex, TX_NO_WITNESS));
+        BOOST_CHECK(copy.vin.empty());
+    }
+
+    // On a chain that does not schedule witnesses a decoded transaction has no field for them
+    BOOST_CHECK(RPCTxWitnessView(Params().GetConsensus()) == TxWitnessView::NONE);
+    const UniValue shown{Decoded(stripped, TxWitnessView::NONE)};
+    BOOST_CHECK(!shown.exists("vsize"));
+    BOOST_CHECK(!shown.exists("weight"));
+    BOOST_CHECK(!shown["vin"][0].exists("witness_missing"));
+    BOOST_CHECK_EQUAL(shown["hex"].get_str(), stripped_hex);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_transaction_decoded_where_witnesses_are_scheduled, RegTestBasicSetup)
+{
+    const CMutableTransaction with_witness{OneWitnessInput()};
+    const CTransaction tx{with_witness};
+    const std::string whole_hex{EncodeHexTx(tx)};
+    const std::string stripped_hex{EncodeHexTx(tx, /*without_witness=*/true)};
+
+    // Its sizes and its witness are shown whichever form the hex has
+    BOOST_CHECK(RPCTxWitnessView(Params().GetConsensus()) == TxWitnessView::SHOWN_HEX_WITHOUT);
+    for (const TxWitnessView witness_view : {TxWitnessView::SHOWN, TxWitnessView::SHOWN_HEX_WITHOUT}) {
+        const UniValue shown{Decoded(with_witness, witness_view)};
+        BOOST_CHECK_EQUAL(shown["size"].getInt<int64_t>(), static_cast<int64_t>(whole_hex.size() / 2));
+        BOOST_CHECK_EQUAL(shown["weight"].getInt<int64_t>(), GetTransactionWeight(tx));
+        BOOST_CHECK_EQUAL(shown["weight"].getInt<int64_t>(),
+                          static_cast<int64_t>(3 * stripped_hex.size() / 2 + whole_hex.size() / 2));
+        BOOST_CHECK_EQUAL(shown["vsize"].getInt<int64_t>(), VirtualSize(tx));
+        const UniValue& witness{shown["vin"][0]["txinwitness"]};
+        BOOST_REQUIRE_EQUAL(witness.size(), with_witness.vin[0].scriptWitness.stack.size());
+        for (size_t i{0}; i < witness.size(); ++i) {
+            BOOST_CHECK_EQUAL(witness[i].get_str(), HexStr(with_witness.vin[0].scriptWitness.stack[i]));
+        }
+        BOOST_CHECK(!shown["vin"][0].exists("witness_missing"));
+        BOOST_CHECK_EQUAL(shown["hex"].get_str(), witness_view == TxWitnessView::SHOWN_HEX_WITHOUT ? stripped_hex : whole_hex);
+    }
+
+    // A copy without the witness that its input commits to is shown as one
+    CMutableTransaction stripped{with_witness};
+    stripped.vin[0].scriptWitness.SetNull();
+    UniValue shown{Decoded(stripped)};
+    BOOST_CHECK(shown["vin"][0]["witness_missing"].get_bool());
+    BOOST_CHECK(!shown["vin"][0].exists("txinwitness"));
+    BOOST_CHECK_EQUAL(shown["vsize"].getInt<int64_t>(), shown["size"].getInt<int64_t>());
+    BOOST_CHECK_EQUAL(shown["weight"].getInt<int64_t>(), 4 * shown["size"].getInt<int64_t>());
+
+    // and an input that commits to nothing has neither field
+    stripped.vin[0].scriptSig = CScript{} << valtype(71, 0x30) << valtype(33, 0x02);
+    shown = Decoded(stripped);
+    BOOST_CHECK(!shown["vin"][0].exists("witness_missing"));
+    BOOST_CHECK(!shown["vin"][0].exists("txinwitness"));
+
+    // A transaction of a type that has no witnesses lacks none, and a witness is shown where
+    // there is one, also in a coinbase
+    stripped = with_witness;
+    stripped.vin[0].scriptWitness.SetNull();
+    stripped.nVersion = 3;
+    stripped.nType = TRANSACTION_ASSET_UNLOCK;
+    BOOST_CHECK(!Decoded(stripped)["vin"][0].exists("witness_missing"));
+    CMutableTransaction coinbase;
+    coinbase.vin.emplace_back(COutPoint{}, CScript{} << 1 << OP_0);
+    coinbase.vin[0].scriptWitness.stack = {valtype{7}};
+    coinbase.vout.emplace_back(1, P2PKH);
+    shown = Decoded(coinbase);
+    BOOST_REQUIRE(shown["vin"][0].exists("coinbase"));
+    BOOST_CHECK_EQUAL(shown["vin"][0]["txinwitness"][0].get_str(), "07");
+    coinbase.vin[0].scriptWitness.SetNull();
+    coinbase.vin[0].scriptSig = stripped.vin[0].scriptSig;
+    BOOST_CHECK(!Decoded(coinbase)["vin"][0].exists("witness_missing"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

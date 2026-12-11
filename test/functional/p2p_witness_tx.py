@@ -17,6 +17,7 @@ It shows what a node does with the copies it is sent:
   for the transaction whole, once, and a peer that does not is not penalised;
 - a copy with another witness is not held against the txid either, and its sender is dropped;
 - a message with more witness bytes than the weight of a transaction may be is not decoded;
+- a transaction that is given over RPC is read with its witnesses and judged the same way;
 - the transaction itself keeps the rules about witnesses and fails for its script.
 """
 
@@ -43,7 +44,7 @@ from test_framework.messages import (
 from test_framework.p2p import P2PInterface, p2p_lock
 from test_framework.script import CScript, OP_TRUE, witness_commitment_script
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
 
 # Witnesses are active from this height, by miners' signals
@@ -243,6 +244,29 @@ class WitnessTxTest(BitcoinTestFramework):
         with node.assert_debug_log(["transaction with a witness that is not its own"], unexpected_msgs=["Witness size limit exceeded"]):
             bad.send_message(msg_tx(with_witness_of(MAX_TX_WEIGHT)))
             bad.wait_for_disconnect()
+
+        self.log.info("A transaction that is given over RPC is read with its witnesses, and judged as one from a peer")
+        whole, stripped = txs[3].serialize_with_witness(), txs[3].serialize_without_witness()
+        weight = 3 * len(stripped) + len(whole)
+        decoded = node.decoderawtransaction(whole.hex())
+        assert_equal(decoded["txid"], txs[3].hash)
+        assert_equal([decoded["size"], decoded["vsize"], decoded["weight"]], [len(whole), (weight + 3) // 4, weight])
+        assert_equal(decoded["vin"][0]["txinwitness"], [item.hex() for item in STACK])
+        assert "witness_missing" not in decoded["vin"][0]
+        # A copy without the witness is shown as one
+        decoded = node.decoderawtransaction(stripped.hex())
+        assert_equal(decoded["txid"], txs[3].hash)
+        assert_equal([decoded["size"], decoded["vsize"], decoded["weight"]], [len(stripped), len(stripped), 4 * len(stripped)])
+        assert_equal(decoded["vin"][0]["witness_missing"], True)
+        assert "txinwitness" not in decoded["vin"][0]
+        for tx_hex, reason in ((whole.hex(), SCRIPT_FAILURE), (stripped.hex(), "bad-witness-missing")):
+            assert_equal(node.testmempoolaccept([tx_hex])[0]["reject-reason"], reason)
+            assert_raises_rpc_error(-26, reason, node.sendrawtransaction, tx_hex)
+        # No more witness bytes are read than the weight of a transaction may be
+        over = with_witness_of(MAX_TX_WEIGHT + 1).serialize_with_witness().hex()
+        for call, argument in ((node.decoderawtransaction, over), (node.sendrawtransaction, over), (node.testmempoolaccept, [over])):
+            assert_raises_rpc_error(-22, "TX decode failed", call, argument)
+        assert_equal(node.decoderawtransaction(with_witness_of(MAX_TX_WEIGHT).serialize_with_witness().hex())["txid"], txs[3].hash)
 
         self.log.info("The parent of an orphan is asked for with the flag")
         orphan = CTransaction()
