@@ -88,7 +88,9 @@ Mining
 - `getblocktemplate` includes transactions with witnesses only for a client that names the rule
   `pqai2` in its request. `data` of a transaction with witnesses is its serialization with them,
   and a template that has such a transaction names the rule as `!pqai2` in `rules`.
-  Where `pqai2` is active for the block, the template has `weightlimit`, four times `sizelimit`.
+  Where `pqai2` is active for the block, the template has `weightlimit`, four times `sizelimit`,
+  and `witnesslimit`, the bytes of witnesses the block may have (twice `sizelimit`, at most
+  4,000,000).
 
 Updated RPCs
 ------------
