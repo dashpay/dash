@@ -2297,10 +2297,10 @@ static RPCHelpMan getblockstats()
             RPCResult::Type::OBJ, "", "",
             {
                 {RPCResult::Type::NUM, "avgfee", /*optional=*/true, "Average fee in the block"},
-                {RPCResult::Type::NUM, "avgfeerate", /*optional=*/true, "Average feerate (in duffs per byte)"},
+                {RPCResult::Type::NUM, "avgfeerate", /*optional=*/true, "Average feerate (in duffs per virtual byte)"},
                 {RPCResult::Type::NUM, "avgtxsize", /*optional=*/true, "Average transaction size"},
                 {RPCResult::Type::STR_HEX, "blockhash", /*optional=*/true, "The block hash (to check for potential reorgs)"},
-                {RPCResult::Type::ARR_FIXED, "feerate_percentiles", /*optional=*/true, "Feerates at the 10th, 25th, 50th, 75th, and 90th percentile size unit (in duffs per byte)",
+                {RPCResult::Type::ARR_FIXED, "feerate_percentiles", /*optional=*/true, "Feerates at the 10th, 25th, 50th, 75th, and 90th percentile virtual size unit (in duffs per virtual byte)",
                 {
                     {RPCResult::Type::NUM, "10th_percentile_feerate", "The 10th percentile feerate"},
                     {RPCResult::Type::NUM, "25th_percentile_feerate", "The 25th percentile feerate"},
@@ -2379,6 +2379,7 @@ static RPCHelpMan getblockstats()
     int64_t mintxsize = MaxBlockSize();
     int64_t outputs = 0;
     int64_t total_size = 0;
+    int64_t total_vsize = 0;
     int64_t utxos = 0;
     int64_t utxo_size_inc = 0;
     int64_t utxo_size_inc_actual = 0;
@@ -2417,9 +2418,12 @@ static RPCHelpMan getblockstats()
         total_out += tx_total_out; // Don't count coinbase reward
 
         int64_t tx_size = 0;
+        int64_t tx_vsize = 0;
         if (do_calculate_size) {
 
             tx_size = tx->GetTotalSize();
+            tx_vsize = WeightToVirtualSize(GetTransactionWeight(*tx));
+            total_vsize += tx_vsize;
             if (do_mediantxsize) {
                 txsize_array.push_back(tx_size);
             }
@@ -2456,9 +2460,9 @@ static RPCHelpMan getblockstats()
             minfee = std::min(minfee, txfee);
             totalfee += txfee;
 
-            CAmount feerate = tx_size ? txfee / tx_size : 0;
+            CAmount feerate = tx_vsize ? txfee / tx_vsize : 0;
             if (do_feerate_percentiles) {
-                feerate_array.emplace_back(feerate, tx_size);
+                feerate_array.emplace_back(feerate, tx_vsize);
             }
             maxfeerate = std::max(maxfeerate, feerate);
             minfeerate = std::min(minfeerate, feerate);
@@ -2466,7 +2470,7 @@ static RPCHelpMan getblockstats()
     }
 
     CAmount feerate_percentiles[NUM_GETBLOCKSTATS_PERCENTILES] = { 0 };
-    CalculatePercentilesBySize(feerate_percentiles, feerate_array, total_size);
+    CalculatePercentilesBySize(feerate_percentiles, feerate_array, total_vsize);
 
     UniValue feerates_res(UniValue::VARR);
     for (int64_t i = 0; i < NUM_GETBLOCKSTATS_PERCENTILES; i++) {
@@ -2475,7 +2479,7 @@ static RPCHelpMan getblockstats()
 
     UniValue ret_all(UniValue::VOBJ);
     ret_all.pushKV("avgfee", (block.vtx.size() > 1) ? totalfee / (block.vtx.size() - 1) : 0);
-    ret_all.pushKV("avgfeerate", total_size ? totalfee / total_size : 0); // Unit: sat/byte
+    ret_all.pushKV("avgfeerate", total_vsize ? totalfee / total_vsize : 0); // Unit: sat/vbyte
     ret_all.pushKV("avgtxsize", (block.vtx.size() > 1) ? total_size / (block.vtx.size() - 1) : 0);
     ret_all.pushKV("blockhash", pindex.GetBlockHash().GetHex());
     ret_all.pushKV("feerate_percentiles", std::move(feerates_res));
