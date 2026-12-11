@@ -27,6 +27,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <ios>
 #include <memory>
@@ -237,6 +238,54 @@ BOOST_AUTO_TEST_CASE(proup_pq_tx_round_trips_and_signs_everything_but_its_signat
     BOOST_CHECK(!GetTxPayload<CProUpPqTx>(other_version_payload));
     other_version_payload.pop_back();
     BOOST_CHECK(GetTxPayload<CProUpPqTx>(other_version_payload));
+}
+
+BOOST_AUTO_TEST_CASE(proup_pq_tx_is_trivially_valid_with_one_encoding_per_authorisation)
+{
+    CProUpPqTx valid;
+    valid.proTxHash = uint256::ONE;
+    valid.nAuth = CProUpPqTx::AUTH_PQ_OWNER;
+    valid.keys = {MakeEntry(pqmn::Role::OWNER, 1), MakeEntry(pqmn::Role::VOTING, 2)};
+    valid.pqAuth = MakeAuth(7);
+    CProUpPqTx by_operator{valid};
+    by_operator.nAuth = CProUpPqTx::AUTH_OPERATOR;
+    by_operator.keys = {MakeEntry(pqmn::Role::OPERATOR, 3)};
+    by_operator.pqAuth = {};
+    by_operator.vchSig.assign(CBLSSignature::SerSize, 1);
+    for (const CProUpPqTx& ptx : {valid, by_operator}) {
+        TxValidationState state;
+        BOOST_CHECK(ptx.IsTriviallyValid(state));
+    }
+
+    using Change = std::function<void(CProUpPqTx&)>;
+    for (const auto& [change, reason] : std::initializer_list<std::pair<Change, std::string>>{
+             {[](CProUpPqTx& p) { p.nVersion = CProUpPqTx::CURRENT_VERSION + 1; }, "bad-protx-version"},
+             {[](CProUpPqTx& p) { p.withdrawalOp = 2; }, "bad-protx-pq-withdrawal"},
+             {[](CProUpPqTx& p) { p.keys.clear(); }, "bad-protx-pq-empty"},
+             {[](CProUpPqTx& p) { std::swap(p.keys[0], p.keys[1]); }, "bad-protx-pq-key"},
+             {[](CProUpPqTx& p) { p.keys[1] = p.keys[0]; }, "bad-protx-pq-key"},
+             {[](CProUpPqTx& p) { p.keys[1].pop.pop_back(); }, "bad-protx-pq-key"},
+             {[](CProUpPqTx& p) { p.vchSig.assign(CPubKey::COMPACT_SIGNATURE_SIZE, 1); }, "bad-protx-pq-auth"},
+             {[](CProUpPqTx& p) { p.pqAuth.sig.pop_back(); }, "bad-protx-pq-auth"},
+             {[](CProUpPqTx& p) {
+                  p.nAuth = CProUpPqTx::AUTH_ECDSA_OWNER;
+                  p.vchSig.assign(CPubKey::COMPACT_SIGNATURE_SIZE, 1);
+              },
+              "bad-protx-pq-auth"},
+             {[](CProUpPqTx& p) {
+                  p.nAuth = CProUpPqTx::AUTH_OPERATOR;
+                  p.pqAuth = {};
+                  p.vchSig.assign(CBLSSignature::SerSize, 1);
+              },
+              "bad-protx-pq-auth"},
+             {[](CProUpPqTx& p) { p.nAuth = 9; }, "bad-protx-pq-auth"},
+         }) {
+        CProUpPqTx ptx{valid};
+        change(ptx);
+        TxValidationState state;
+        BOOST_CHECK(!ptx.IsTriviallyValid(state));
+        BOOST_CHECK_EQUAL(state.GetRejectReason(), reason);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(trailing_section_is_absent_when_null_and_refused_when_empty)
