@@ -17,6 +17,7 @@
 #include <univalue.h>
 
 #include <algorithm>
+#include <limits>
 
 namespace pqmn {
 
@@ -75,6 +76,19 @@ std::optional<uint256> KeyId(Role role, Span<const uint8_t> public_key)
 {
     if (!IsValidRole(static_cast<uint8_t>(role))) return std::nullopt;
     return KeyId(ALGORITHM_ID_ML_DSA_65, public_key);
+}
+
+int32_t MnAuthRequiredHeight(int32_t operator_key_height, int32_t grace_blocks)
+{
+    return static_cast<int32_t>(std::min<int64_t>(int64_t{operator_key_height} + grace_blocks, std::numeric_limits<int32_t>::max()));
+}
+
+int32_t MnAuthReauthHeight(int32_t operator_key_height, int32_t grace_blocks, const uint256& pro_tx_hash, int send)
+{
+    const int64_t spread{std::max<int64_t>(grace_blocks / 4, 1)};
+    const int64_t offset{1 + static_cast<int64_t>(pro_tx_hash.GetUint64(0) % static_cast<uint64_t>(spread))};
+    return static_cast<int32_t>(std::min<int64_t>(int64_t{operator_key_height} + offset + send * spread,
+                                                  std::numeric_limits<int32_t>::max()));
 }
 
 const CKeyEntry* FindKeyEntry(const std::vector<CKeyEntry>& keys, Role role)
