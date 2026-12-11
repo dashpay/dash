@@ -7148,7 +7148,7 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
     auto cleanup_bad_snapshot = [&](bilingual_str reason) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
         // Deployment states may have been derived from the rejected section.
-        m_versionbitscache.Clear();
+        ClearDeploymentStates();
         std::exception_ptr rebalance_exception;
         try {
             this->MaybeRebalanceCaches();
@@ -7738,7 +7738,7 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
         assert(this->IsUsable(m_ibd_chainstate.get()));
         // Deployment states above the base came from the snapshot's signals.
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
-        m_versionbitscache.Clear();
+        ClearDeploymentStates();
         // Its candidates held only the base and its ancestors.
         m_ibd_chainstate->RestoreBlockIndexCandidates();
 
@@ -8118,8 +8118,44 @@ bool IsPqmnActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& c
     return chainman.GetConsensus().PqmnCanActivate() && DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI);
 }
 
+std::optional<Consensus::PqmnSchedule> PqmnScheduleAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    if (!IsPqmnActiveAfter(pindexPrev, chainman)) return std::nullopt;
+    return chainman.GetConsensus().PqmnScheduleFrom(chainman.PqmnActivationHeight(pindexPrev));
+}
+
+void ChainstateManager::ClearDeploymentStates()
+{
+    m_versionbitscache.Clear();
+    LOCK(m_pqmn_activation_mutex);
+    m_pqmn_activation_parent[0] = nullptr;
+}
+
+int ChainstateManager::PqmnActivationHeight(const CBlockIndex* pindexPrev) const
+{
+    // The block after none is the genesis block: active for it, the deployment is active from it
+    if (pindexPrev == nullptr) return 0;
+    const size_t slot{m_ehf_router.BackgroundHolds(pindexPrev) ? size_t{1} : size_t{0}};
+    {
+        LOCK(m_pqmn_activation_mutex);
+        if (const CBlockIndex* parent{m_pqmn_activation_parent[slot]};
+            parent != nullptr && pindexPrev->GetAncestor(parent->nHeight) == parent) {
+            return parent->nHeight + 1;
+        }
+    }
+    const int since{
+        VersionBitsCacheFor(pindexPrev).StateSinceHeight(pindexPrev, GetConsensus(), Consensus::DEPLOYMENT_PQAI)};
+    if (const CBlockIndex* parent{pindexPrev->GetAncestor(since - 1)}) {
+        LOCK(m_pqmn_activation_mutex);
+        m_pqmn_activation_parent[slot] = parent;
+    }
+    return since;
+}
+
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
+    const int height{pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1};
+    const auto schedule{PqmnScheduleAfter(pindexPrev, chainman)};
     const bool v24{DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24)};
     return SpecialTxRules{
         .v24 = v24,
@@ -8128,7 +8164,8 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
         .cbtx_version = CbTxVersionAfter(pindexPrev, chainman, v24),
         .ehf_recent_quorum = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI),
         .bls_scheme = BLSSchemeAfter(pindexPrev, chainman.GetConsensus()),
-        .pqmn = IsPqmnActiveAfter(pindexPrev, chainman),
+        .pqmn = schedule.has_value(),
+        .pqmn_keys_required = schedule && schedule->KeysRequiredAt(height),
     };
 }
 

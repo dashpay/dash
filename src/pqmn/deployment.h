@@ -5,6 +5,10 @@
 #ifndef BITCOIN_PQMN_DEPLOYMENT_H
 #define BITCOIN_PQMN_DEPLOYMENT_H
 
+#include <consensus/params.h>
+
+#include <optional>
+
 class CBlockIndex;
 class ChainstateManager;
 
@@ -12,5 +16,7 @@ class ChainstateManager;
  *  block after pindexPrev. Defined in validation.cpp, next to the other deployment queries that
  *  need the chainstate manager. */
 bool IsPqmnActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+/** The heights of the rules for the block after pindexPrev, where pqai is active for it */
+std::optional<Consensus::PqmnSchedule> PqmnScheduleAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 
 #endif // BITCOIN_PQMN_DEPLOYMENT_H
