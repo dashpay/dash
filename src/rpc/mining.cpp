@@ -14,6 +14,7 @@
 #include <chainparamsbase.h>
 #include <common/system.h>
 #include <consensus/amount.h>
+#include <consensus/blocksize.h>
 #include <consensus/consensus.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
@@ -34,6 +35,7 @@
 #include <node/context.h>
 #include <node/miner.h>
 #include <pow.h>
+#include <primitives/transaction.h>
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
 #include <rpc/server.h>
@@ -54,6 +56,7 @@
 #include <validationinterface.h>
 
 #include <memory>
+#include <optional>
 #include <stdint.h>
 
 using node::BlockAssembler;
@@ -579,6 +582,16 @@ static RPCHelpMan getprioritisedtransactions()
 }
 
 
+/** Reads a block in the form of the chain. Where that is with witnesses, a block that is longer
+ *  than any block can be, or whose witnesses take more bytes than those of any, is not read. */
+static bool DecodeBlock(CBlock& block, const std::string& hex, const Consensus::Params& params)
+{
+    uint64_t witness_budget{MAX_BLOCK_WITNESS_SIZE};
+    const TransactionSerParams ser_params{TxReadParams(params, &witness_budget)};
+    if (ser_params.allow_witness && hex.size() / 2 > MaxBlockSerializedSize(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES)) return false;
+    return DecodeHexBlk(block, hex, ser_params);
+}
+
 // NOTE: Assumes a conclusive result; if result is inconclusive, it must be handled by caller
 static UniValue BIP22ValidationResult(const BlockValidationState& state)
 {
@@ -725,6 +738,15 @@ static RPCHelpMan getblocktemplate()
 
     ChainstateManager& chainman = EnsureChainman(node);
     Mining& miner = EnsureMining(node);
+    // The block of a proposal is read before cs_main is taken
+    std::optional<CBlock> proposal;
+    if (request.params[0].isObject() && request.params[0].find_value("mode").isStr() && request.params[0].find_value("mode").get_str() == "proposal") {
+        const UniValue& dataval = request.params[0].find_value("data");
+        if (!dataval.isStr())
+            throw JSONRPCError(RPC_TYPE_ERROR, "Missing data String key for proposal");
+        if (!DecodeBlock(proposal.emplace(), dataval.get_str(), chainman.GetConsensus()))
+            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
+    }
     LOCK(cs_main);
     uint256 tip{CHECK_NONFATAL(miner.getTipHash()).value()};
 
@@ -748,14 +770,7 @@ static RPCHelpMan getblocktemplate()
 
         if (strMode == "proposal")
         {
-            const UniValue& dataval = oparam.find_value("data");
-            if (!dataval.isStr())
-                throw JSONRPCError(RPC_TYPE_ERROR, "Missing data String key for proposal");
-
-            CBlock block;
-            if (!DecodeHexBlk(block, dataval.get_str()))
-                throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
-
+            const CBlock& block{*CHECK_NONFATAL(proposal)};
             uint256 hash = block.GetHash();
             const CBlockIndex* pindex = chainman.m_blockman.LookupBlockIndex(hash);
             if (pindex) {
@@ -1083,9 +1098,10 @@ static RPCHelpMan submitblock()
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
     std::shared_ptr<CBlock> blockptr = std::make_shared<CBlock>();
     CBlock& block = *blockptr;
-    if (!DecodeHexBlk(block, request.params[0].get_str())) {
+    if (!DecodeBlock(block, request.params[0].get_str(), chainman.GetConsensus())) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
     }
 
@@ -1093,7 +1109,6 @@ static RPCHelpMan submitblock()
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block does not start with a coinbase");
     }
 
-    ChainstateManager& chainman = EnsureAnyChainman(request.context);
     uint256 hash = block.GetHash();
     {
         LOCK(cs_main);
