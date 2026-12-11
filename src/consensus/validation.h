@@ -37,6 +37,17 @@ enum class TxValidationResult {
     TX_CONFLICT_LOCK,         //!< conflicts with InstantSend lock
     TX_MEMPOOL_POLICY,        //!< violated mempool's fee/size/descendant/etc limits
     TX_NO_MEMPOOL,            //!< this node does not have a mempool so can't validate the transaction
+    /**
+     * A witness of the transaction does not match the commitment in its input, stands where there
+     * is no commitment, or comes before witnesses are active. The transaction may be valid under
+     * the same id without these witnesses or with others.
+     */
+    TX_WITNESS_MUTATED,
+    /**
+     * An input of the transaction commits to a witness that is not there. The transaction may be
+     * valid under the same id with its witnesses.
+     */
+    TX_WITNESS_STRIPPED,
     TX_RECONSIDERABLE,        //!< fails some policy, but might be acceptable if submitted in a (different) package
     TX_UNKNOWN,               //!< transaction was not validated because package failed
 };
