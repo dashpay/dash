@@ -36,6 +36,9 @@ class Object
 {
 public:
     static constexpr size_t MAX_SIGNATURE_SIZE{96};
+    //! Of a masternode whose entry names a lattice operator key: its BLS signature followed
+    //! by the ML-DSA-65 signature of that key. Read only by UnserializeWithLatticeSignature().
+    static constexpr size_t MAX_LATTICE_SIGNATURE_SIZE{MAX_SIGNATURE_SIZE + 3309};
 
     Object() = default;
 
@@ -85,6 +88,15 @@ public:
         if (!std::is_same_v<Stream, SigHashWriter>) {
             READWRITE(LIMITED_VECTOR(obj.vchSig, MAX_SIGNATURE_SIZE));
         }
+    }
+
+    /** The same object, read where a signature can be that of both operator keys: from disk,
+     *  and from the network on a chain where masternodes can have lattice keys. */
+    template <typename Stream>
+    void UnserializeWithLatticeSignature(Stream& s)
+    {
+        s >> hashParent >> revision >> time >> collateralHash >> vchData >> type >> masternodeOutpoint;
+        s >> LIMITED_VECTOR(vchSig, MAX_LATTICE_SIGNATURE_SIZE);
     }
 };
 } // namespace Governance

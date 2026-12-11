@@ -213,6 +213,8 @@ public:
     {
         return HasOperatorKey() && (operatorKeyId == ownerKeyId || operatorKeyId == votingKeyId);
     }
+    //! Null for a role this state has no key of
+    [[nodiscard]] const uint256& KeyIdOf(Role role) const;
     //! `height`: of the block that sets the key (kept for the operator's key). False, and
     //! nothing set, for a role this state has no key of.
     [[nodiscard]] bool SetKeyId(Role role, const uint256& key_id, int32_t height);

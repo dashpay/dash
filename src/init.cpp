@@ -2060,7 +2060,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     ChainstateManager::Options chainman_opts{
         .chainparams = chainparams,
         .datadir = args.GetDataDirNet(),
-        .superblock_status = [&sbman = *node.sbman](const CDeterministicMNList& mn_list, int height) { return sbman.GetStatus(mn_list, height); },
+        .superblock_status = [&sbman = *node.sbman](const CDeterministicMNList& mn_list, int height, CDeterministicMNManager* signers) { return sbman.GetStatus(mn_list, height, signers); },
         .mn_sync = node.mn_sync.get(),
         .instantsend_evidence = [&node, &consensus = chainparams.GetConsensus()](const CTransaction& tx) {
             return node.isman && node.llmq_ctx &&

@@ -9,6 +9,8 @@
 #include <evo/dmn_types.h>
 #include <masternode/sync.h>
 #include <messagesigner.h>
+#include <pqmn/keys.h>
+#include <pqmn/signing.h>
 #include <pubkey.h>
 
 #include <chainparams.h>
@@ -18,6 +20,8 @@
 
 static_assert(CGovernanceVote::COMPACT_SIG_SIZE == CPubKey::COMPACT_SIGNATURE_SIZE);
 static_assert(CGovernanceVote::BLS_SIG_SIZE == CBLSSignature::SerSize);
+static_assert(CGovernanceVote::LATTICE_VOTING_SIG_SIZE == pqmn::RoleSigSize(pqmn::Role::VOTING));
+static_assert(CGovernanceVote::LATTICE_OPERATOR_SIG_SIZE == CGovernanceVote::BLS_SIG_SIZE + *pqmn::RoleSigSize(pqmn::Role::OPERATOR));
 
 namespace {
 //! Hash the inputs that determine the verification result. Dropping any of them
@@ -206,7 +210,7 @@ bool CGovernanceVote::CheckSignature(const CBLSPublicKey& pubKey) const
     return valid;
 }
 
-bool CGovernanceVote::IsValid(const CDeterministicMNList& tip_mn_list, bool useVotingKey) const
+bool CGovernanceVote::IsValid(const CDeterministicMNList& tip_mn_list, bool useVotingKey, CDeterministicMNManager* pq_keys) const
 {
     const auto max_time{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now() + 1h)};
     if (Time() > max_time) {
@@ -232,19 +236,96 @@ bool CGovernanceVote::IsValid(const CDeterministicMNList& tip_mn_list, bool useV
         return false;
     }
 
+    return IsSignedBy(*dmn, useVotingKey, pq_keys);
+}
+
+bool CGovernanceVote::IsSignedBy(const CDeterministicMN& dmn, bool useVotingKey, CDeterministicMNManager* pq_keys) const
+{
+    // Which key signs is decided by the masternode's entry, not by what the signature looks
+    // like: with a lattice key in the entry, the key it stands next to signs no vote alone
+    const pqmn::CMnState& pq{dmn.pdmnState->pq};
     if (useVotingKey) {
-        return CheckSignature(dmn->pdmnState->keyIDVoting);
+        if (pq.HasVotingKey()) return CheckLatticeSignature(dmn, pqmn::Role::VOTING, pq_keys);
+        return CheckSignature(dmn.pdmnState->keyIDVoting);
     } else {
-        return CheckSignature(dmn->pdmnState->pubKeyOperator.Get());
+        if (pq.HasOperatorKey()) return CheckLatticeSignature(dmn, pqmn::Role::OPERATOR, pq_keys);
+        return CheckSignature(dmn.pdmnState->pubKeyOperator.Get());
     }
 }
 
-bool CGovernanceVote::IsValidForUnknownParent(const CDeterministicMNList& tip_mn_list) const
+bool CGovernanceVote::IsSignedForOtherKeys(const CDeterministicMNList& tip_mn_list, std::optional<bool> use_voting_key) const
 {
-    if (nVoteSignal == VOTE_SIGNAL_FUNDING && IsValid(tip_mn_list, /*useVotingKey=*/true)) {
+    const auto dmn{tip_mn_list.GetMNByCollateral(masternodeOutpoint)};
+    if (!dmn) return false;
+    const pqmn::CMnState& pq{dmn->pdmnState->pq};
+    const bool voting_key{use_voting_key.value_or(true)}, operator_key{!use_voting_key.value_or(false)};
+    switch (vchSig.size()) {
+    case COMPACT_SIG_SIZE:
+        return voting_key && pq.HasVotingKey();
+    case LATTICE_VOTING_SIG_SIZE:
+        return voting_key && !pq.HasVotingKey();
+    case BLS_SIG_SIZE:
+        return operator_key && pq.HasOperatorKey();
+    case LATTICE_OPERATOR_SIG_SIZE:
+        return operator_key && !pq.HasOperatorKey();
+    }
+    return false;
+}
+
+bool CGovernanceVote::CheckLatticeSignature(const CDeterministicMN& dmn, pqmn::Role role, CDeterministicMNManager* pq_keys) const
+{
+    const bool with_bls{role == pqmn::Role::OPERATOR};
+    const size_t bls_size{with_bls ? BLS_SIG_SIZE : 0};
+    const auto lattice_size{pqmn::RoleSigSize(role)};
+    if (!lattice_size || vchSig.size() != bls_size + *lattice_size) return false;
+
+    const uint256& key_id{dmn.pdmnState->pq.KeyIdOf(role)};
+    const uint256 sigHash{GetSignatureHash()};
+    HashWriter fingerprint_writer{};
+    fingerprint_writer << static_cast<uint8_t>(role) << key_id << dmn.proTxHash << sigHash << vchSig;
+    if (with_bls) fingerprint_writer.write(MakeByteSpan(dmn.pdmnState->pubKeyOperator.Get().ToBytes()));
+    const uint256 fingerprint{fingerprint_writer.GetHash()};
+    if (const auto memoised{m_sig_memo.Lookup(fingerprint)}) {
+        return *memoised;
+    }
+
+    const auto key{pq_keys != nullptr ? pq_keys->GetPqKey(key_id) : nullptr};
+    if (key == nullptr) {
+        // Not a verdict on the vote: the key is in a block this node has not read
+        LogPrint(BCLog::GOBJECT, "CGovernanceVote::%s -- lattice key %s not known\n", __func__, key_id.ToString());
+        return false;
+    }
+
+    const Span<const uint8_t> sig{vchSig};
+    bool valid{pqmn::Verify(role, *key, pqmn::VoteMessage(pqmn::ChainId(Params().GetConsensus()), role, dmn.proTxHash, sigHash),
+                            sig.subspan(bls_size))};
+    if (valid && with_bls) {
+        CBLSSignature bls_sig;
+        bls_sig.SetBytes(sig.first(BLS_SIG_SIZE));
+        valid = bls_sig.VerifyInsecure(dmn.pdmnState->pubKeyOperator.Get(), sigHash);
+    }
+    if (!valid) {
+        LogPrint(BCLog::GOBJECT, "CGovernanceVote::%s -- verification failed\n", __func__);
+    }
+    m_sig_memo.Store(fingerprint, valid);
+    return valid;
+}
+
+bool CGovernanceVote::LacksLatticeKey(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager* pq_keys) const
+{
+    const auto dmn{tip_mn_list.GetMNByCollateral(masternodeOutpoint)};
+    if (!dmn || pq_keys == nullptr) return false;
+    const pqmn::CMnState& pq{dmn->pdmnState->pq};
+    return (pq.HasVotingKey() && pq_keys->GetPqKey(pq.votingKeyId) == nullptr) ||
+           (pq.HasOperatorKey() && pq_keys->GetPqKey(pq.operatorKeyId) == nullptr);
+}
+
+bool CGovernanceVote::IsValidForUnknownParent(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager* pq_keys) const
+{
+    if (nVoteSignal == VOTE_SIGNAL_FUNDING && IsValid(tip_mn_list, /*useVotingKey=*/true, pq_keys)) {
         return true;
     }
-    return IsValid(tip_mn_list, /*useVotingKey=*/false);
+    return IsValid(tip_mn_list, /*useVotingKey=*/false, pq_keys);
 }
 
 

@@ -99,6 +99,20 @@ const CKeyEntry* FindKeyEntry(const std::vector<CKeyEntry>& keys, Role role)
     return nullptr;
 }
 
+const uint256& CMnState::KeyIdOf(Role role) const
+{
+    static const uint256 none{};
+    switch (role) {
+    case Role::OWNER:
+        return ownerKeyId;
+    case Role::VOTING:
+        return votingKeyId;
+    case Role::OPERATOR:
+        return operatorKeyId;
+    }
+    return none;
+}
+
 bool CMnState::SetKeyId(Role role, const uint256& key_id, int32_t height)
 {
     switch (role) {
