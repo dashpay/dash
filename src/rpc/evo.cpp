@@ -342,6 +342,40 @@ static CBLSSecretKey ParseBLSSecretKey(const std::string& hexKey, const std::str
     return secKey;
 }
 
+[[noreturn]] static void ThrowProviderTxError(const interfaces::ProviderTxError& provider_error)
+{
+    using interfaces::ProviderTxErrorCode;
+    switch (provider_error.code) {
+    case ProviderTxErrorCode::INVALID_PARAMETER:
+        throw JSONRPCError(RPC_INVALID_PARAMETER, provider_error.message.original);
+    case ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY:
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, provider_error.message.original);
+    case ProviderTxErrorCode::FUNDING_ERROR:
+        // Preserve the historical protx RPC error code while exposing a useful typed category.
+        throw JSONRPCError(RPC_INTERNAL_ERROR, provider_error.message.original);
+    case ProviderTxErrorCode::WALLET_ERROR:
+        throw JSONRPCError(RPC_WALLET_ERROR, provider_error.message.original);
+    case ProviderTxErrorCode::WALLET_UNLOCK_NEEDED:
+        throw JSONRPCError(RPC_WALLET_UNLOCK_NEEDED, provider_error.message.original);
+    case ProviderTxErrorCode::INTERNAL_ERROR:
+        throw JSONRPCError(RPC_INTERNAL_ERROR, provider_error.message.original);
+    case ProviderTxErrorCode::VERIFY_ERROR:
+        throw JSONRPCError(RPC_VERIFY_ERROR, provider_error.message.original);
+    case ProviderTxErrorCode::CONSENSUS_REJECTED:
+        throw std::runtime_error(provider_error.message.original);
+    case ProviderTxErrorCode::BROADCAST_ERROR:
+        throw JSONRPCTransactionError(*CHECK_NONFATAL(provider_error.transaction_error), provider_error.message.original);
+    }
+    NONFATAL_UNREACHABLE();
+}
+
+template <typename T>
+static T UnwrapOrThrow(interfaces::ProviderTxResult<T> result)
+{
+    if (const auto* error{std::get_if<interfaces::ProviderTxError>(&result)}) ThrowProviderTxError(*error);
+    return std::get<T>(std::move(result));
+}
+
 #ifdef ENABLE_WALLET
 // The shared-masternode helpers and RPCs below all feed into wallet-gated signing (protx
 // shared_sign / shared_dissolve), so they are only compiled with wallet support.
@@ -482,43 +516,9 @@ static std::unique_ptr<interfaces::Wallet> MakeWalletInterface(const NodeContext
     return interfaces::MakeWallet(*CHECK_NONFATAL(wallet_loader->context()), wallet);
 }
 
-[[noreturn]] static void ThrowProviderTxError(const interfaces::ProviderTxError& provider_error)
-{
-    using interfaces::ProviderTxErrorCode;
-    switch (provider_error.code) {
-    case ProviderTxErrorCode::INVALID_PARAMETER:
-        throw JSONRPCError(RPC_INVALID_PARAMETER, provider_error.message.original);
-    case ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY:
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, provider_error.message.original);
-    case ProviderTxErrorCode::FUNDING_ERROR:
-        // Preserve the historical protx RPC error code while exposing a useful typed category.
-        throw JSONRPCError(RPC_INTERNAL_ERROR, provider_error.message.original);
-    case ProviderTxErrorCode::WALLET_ERROR:
-        throw JSONRPCError(RPC_WALLET_ERROR, provider_error.message.original);
-    case ProviderTxErrorCode::WALLET_UNLOCK_NEEDED:
-        throw JSONRPCError(RPC_WALLET_UNLOCK_NEEDED, provider_error.message.original);
-    case ProviderTxErrorCode::INTERNAL_ERROR:
-        throw JSONRPCError(RPC_INTERNAL_ERROR, provider_error.message.original);
-    case ProviderTxErrorCode::VERIFY_ERROR:
-        throw JSONRPCError(RPC_VERIFY_ERROR, provider_error.message.original);
-    case ProviderTxErrorCode::CONSENSUS_REJECTED:
-        throw std::runtime_error(provider_error.message.original);
-    case ProviderTxErrorCode::BROADCAST_ERROR:
-        throw JSONRPCTransactionError(*CHECK_NONFATAL(provider_error.transaction_error), provider_error.message.original);
-    }
-    NONFATAL_UNREACHABLE();
-}
-
 static std::string SubmissionToString(const interfaces::ProviderTxSubmission& submission)
 {
     return submission.submitted ? submission.tx->GetHash().GetHex() : EncodeHexTx(*submission.tx);
-}
-
-template <typename T>
-static T UnwrapOrThrow(interfaces::ProviderTxResult<T> result)
-{
-    if (const auto* error{std::get_if<interfaces::ProviderTxError>(&result)}) ThrowProviderTxError(*error);
-    return std::get<T>(std::move(result));
 }
 
 static std::optional<CTxDestination> ParseFeeSource(const UniValue& param)
@@ -2858,26 +2858,6 @@ static RPCHelpMan protx_pq_status()
     };
 }
 
-#ifdef ENABLE_WALLET
-static RPCArg PqCollateralSigArg()
-{
-    return {"collateralSig", RPCArg::Type::STR, RPCArg::Default{""},
-            "The consent to the withdrawal address: the signature of the collateral's key over the message of\n"
-            "\"protx pq_withdrawal_consent\" for that address, as \"signmessage\" or a hardware wallet returns it.\n"
-            "Without it the wallet signs, if it has the key and the seed of the masternode's lattice owner key\n"
-            "was given in this call."};
-}
-
-static std::vector<unsigned char> ParsePqCollateralSig(const UniValue& value)
-{
-    if (value.isNull() || value.get_str().empty()) return {};
-    auto decoded{DecodeBase64(value.get_str())};
-    if (!decoded || decoded->size() != CPubKey::COMPACT_SIGNATURE_SIZE) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "collateralSig must be a message signature in base64");
-    }
-    return *decoded;
-}
-
 static RPCHelpMan protx_pq_withdrawal_consent()
 {
     return RPCHelpMan{
@@ -2920,6 +2900,26 @@ static RPCHelpMan protx_pq_withdrawal_consent()
             return result;
         },
     };
+}
+
+#ifdef ENABLE_WALLET
+static RPCArg PqCollateralSigArg()
+{
+    return {"collateralSig", RPCArg::Type::STR, RPCArg::Default{""},
+            "The consent to the withdrawal address: the signature of the collateral's key over the message of\n"
+            "\"protx pq_withdrawal_consent\" for that address, as \"signmessage\" or a hardware wallet returns it.\n"
+            "Without it the wallet signs, if it has the key and the seed of the masternode's lattice owner key\n"
+            "was given in this call."};
+}
+
+static std::vector<unsigned char> ParsePqCollateralSig(const UniValue& value)
+{
+    if (value.isNull() || value.get_str().empty()) return {};
+    auto decoded{DecodeBase64(value.get_str())};
+    if (!decoded || decoded->size() != CPubKey::COMPACT_SIGNATURE_SIZE) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "collateralSig must be a message signature in base64");
+    }
+    return *decoded;
 }
 
 static RPCResult PqSubmitResult()
@@ -3221,8 +3221,8 @@ static RPCHelpMan protx_help()
         "  pq_key                   - Return a registered lattice key by its identifier\n"
         "  pq_status                - Count the masternodes with lattice keys and a predefined withdrawal address,\n"
         "                             and show the heights from which the keys are required\n"
-#ifdef ENABLE_WALLET
         "  pq_withdrawal_consent    - Return the message the key of a collateral signs to consent to a withdrawal address\n"
+#ifdef ENABLE_WALLET
         "  pq_register              - Create and send a ProUpPqTx: set lattice keys and the predefined withdrawal address\n"
         "  pq_register_operator     - Create and send a ProUpPqTx with which an operator sets its lattice key\n"
         "  pq_set_withdrawal_address - Create and send a ProUpPqTx that sets or replaces the predefined withdrawal address\n"
@@ -3503,7 +3503,6 @@ Span<const CRPCCommand> GetWalletEvoRPCCommands()
         {"evo", &protx_shared_dissolve_prepare},
         {"evo", &protx_shared_update_share},
         {"evo", &protx_shared_update_registrar_prepare},
-        {"evo", &protx_pq_withdrawal_consent},
         {"evo", &protx_pq_register},
         {"evo", &protx_pq_register_operator},
         {"evo", &protx_pq_set_withdrawal_address},
@@ -3534,6 +3533,7 @@ void RegisterEvoRPCCommands(CRPCTable& t)
         {"evo", &protx_pq_sign},
         {"evo", &protx_pq_key},
         {"evo", &protx_pq_status},
+        {"evo", &protx_pq_withdrawal_consent},
         {"hidden", &evodb_verify},
         {"hidden", &evodb_repair},
     };

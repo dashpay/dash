@@ -135,7 +135,8 @@ Once `pqai` is active, the owner of a masternode with a lattice owner key can gi
       <address> is the withdrawal address of Dash masternode <proTxHash> (collateral <txid>:<n>, chain <main|test|devnet|regtest>)
 
   `protx pq_withdrawal_consent <proTxHash> <address>` prints it, with the address whose key
-  signs and the SHA-256 of the text. The lattice owner key signs the transaction as well:
+  signs and the SHA-256 of the text, also on a node without a wallet. The lattice owner key
+  signs the transaction as well:
   neither key sets an address without the other. The signature has one valid encoding (a
   header byte from 27 to 34 and the lower of the two values of S); the commands bring a
   signature that a device made in another encoding into it. The collateral must be an ordinary

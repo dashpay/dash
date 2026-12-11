@@ -273,6 +273,11 @@ class PqmnConsentTest(NoClockJumpInFlight, DashTestFramework):
         self.sync_blocks()
         assert_equal(self.nodes[1].getbestblockhash(), node.getbestblockhash())
 
+        self.log.info("The text to sign comes from a node without a wallet as well")
+        text = bank.protx("pq_withdrawal_consent", mn.pro_tx_hash, a1, third_key.seed)
+        self.restart_node(1, extra_args=self.extra_args[1] + ["-disablewallet"])
+        assert_equal(self.nodes[1].protx("pq_withdrawal_consent", mn.pro_tx_hash, a1, third_key.seed), text)
+
 
 if __name__ == '__main__':
     PqmnConsentTest().main()
