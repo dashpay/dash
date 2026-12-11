@@ -90,6 +90,8 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         assert_raises_rpc_error(-8, "lattice keys cannot be registered before the pqai deployment is active",
                                 PqMasternode.__init__, early, self, bank, wallet, 21009, {"owner": owner_key.seed})
         assert_equal(node.protx("pq_status")["active"], False)
+        assert_raises_rpc_error(-8, "a withdrawal address cannot be set before the pqai deployment is active", wallet.protx,
+                                "pq_withdrawal_consent", mn.pro_tx_hash, wallet.getnewaddress())
 
         self.generate(node, PQMN_HEIGHT - node.getblockcount() - 2)
         assert_equal(node.getdeploymentinfo()["deployments"]["pqai"]["active"], False)
@@ -108,6 +110,9 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
 
         self.log.info("The first lattice owner key: the one thing the ECDSA owner key does about lattice keys")
         assert_raises_rpc_error(None, "bad-protx-pq-bootstrap", mn.pq_register, {"voting": voting_key.seed})
+        unowned_address = wallet.getnewaddress()
+        assert_raises_rpc_error(None, "bad-protx-pq-bootstrap", mn.pq_register, {"voting": voting_key.seed}, fee_address=fees[3],
+                                lock_address=unowned_address, consent=mn.consent(unowned_address))
         bootstrap = mn.pq_register({"owner": owner_key.seed, "voting": voting_key.seed})
         self.bury(bootstrap)
         state = mn.state(node)
@@ -263,7 +268,8 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         self.bury(named.pq_register({"owner": second_owner_key.seed, "voting": named_voting_key.seed,
                                      "operator": {"publicKey": operator_pop["publicKey"], "pop": operator_pop["pop"]}}))
         assert_equal(named.state(node)["pq"]["operatorKeyId"], first_operator_key.key_id_hex)
-        assert_equal(named.warnings, [])
+        assert_equal(named.warnings, ["the masternode has no predefined withdrawal address: the key of its collateral alone "
+                                      "spends the collateral and replaces the registration"])
 
         self.log.info("A registration can carry the keys: then no ECDSA owner key ever signs for the masternode")
         keys = {"owner": PqKey(node, ROLE_OWNER), "voting": PqKey(node, ROLE_VOTING), "operator": PqKey(node, ROLE_OPERATOR)}
@@ -297,7 +303,8 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
                 assert_equal(node.testmempoolaccept([raw])[0]["allowed"], True)
         status = node.protx("pq_status")
         assert_equal(status, {"active": True, "height": node.getblockcount(), "activationHeight": PQMN_HEIGHT, "total": 5,
-                              "valid": status["valid"], "ownerKey": 5, "votingKey": 3, "operatorKey": 3})
+                              "valid": status["valid"], "ownerKey": 5, "votingKey": 3, "operatorKey": 3,
+                              "withWithdrawalAddress": 0})
 
         self.log.info("A block that is disconnected takes its keys with it; connected again it brings them back")
         tip_state = mn.state(node)

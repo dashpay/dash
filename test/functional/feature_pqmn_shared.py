@@ -109,19 +109,23 @@ class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
         status = node.protx("pq_status")
         assert_equal((status["total"], status["operatorKey"]), (1, 0))
 
-        self.log.info("It has no owner key, so nobody registers an owner key for it")
+        self.log.info("It has no owner key, so nobody registers an owner key or a withdrawal address for it")
         owner_key = PqKey(node, ROLE_OWNER)
         anchor = hash_to_bytes(pro_tx_hash)
-        payload = CProUpPqTx(pro_tx_hash, AUTH_ECDSA_OWNER, keys=[owner_key.entry(node, ANCHOR_PROTX, anchor)])
-        payload.vchSig = b"\x1f" + b"\x01" * 64
+        for lock_op, script in ((0, b""), (1, address_to_scriptpubkey(node.getnewaddress()))):
+            payload = CProUpPqTx(pro_tx_hash, AUTH_ECDSA_OWNER, keys=[owner_key.entry(node, ANCHOR_PROTX, anchor)],
+                                 lock_op=lock_op, script_lock=script)
+            payload.vchSig = b"\x1f" + b"\x01" * 64
+            if lock_op == 1:
+                payload.collateralSig = payload.vchSig  # an address comes with a consent: of the right size here, so that who signs is what is judged
 
-        def unsigned_payload(tx):
-            payload.inputsHash = inputs_hash(tx)
-            return payload.serialize()
+            def unsigned_payload(tx, payload=payload):
+                payload.inputsHash = inputs_hash(tx)
+                return payload.serialize()
 
-        raw = make_special_tx(node, TX_TYPE_PROUPPQ, unsigned_payload)
-        assert_raises_rpc_error(-26, "bad-protx-pq-auth", node.sendrawtransaction, raw)
-        assert_equal(node.submitblock(block_with(node, raw)), "bad-protx-pq-auth")
+            raw = make_special_tx(node, TX_TYPE_PROUPPQ, unsigned_payload)
+            assert_raises_rpc_error(-26, "bad-protx-pq-auth", node.sendrawtransaction, raw)
+            assert_equal(node.submitblock(block_with(node, raw)), "bad-protx-pq-auth")
         assert_raises_rpc_error(None, "", node.protx, "pq_register", pro_tx_hash, {"owner": owner_key.seed}, "",
                                 self.fee_address(), True)
 
