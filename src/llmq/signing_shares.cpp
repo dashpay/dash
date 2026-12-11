@@ -611,12 +611,13 @@ bool CSigSharesManager::CollectPendingSigSharesToVerify(
             }
 
             auto quorum = qman.GetQuorum(llmqType, sigShare.getQuorumHash());
-            // Despite constructing a convenience map, we assume that the quorum *must* be present.
-            // The absence of it might indicate an inconsistent internal state, so we should report
-            // nothing instead of reporting flawed data.
-            if (!quorum) {
-                LogPrintf("%s: ERROR! Unexpected missing quorum with llmqType=%d, quorumHash=%s\n", __func__,
-                          std23::to_underlying(llmqType), sigShare.getQuorumHash().ToString());
+            // Despite constructing a convenience map, we assume that the quorum *must* be present and
+            // hold its verification vector. The absence of either might indicate an inconsistent
+            // internal state, so we should report nothing instead of reporting flawed data.
+            if (!quorum || !quorum->HasVerificationVector()) {
+                LogPrintf("%s: ERROR! Unexpected missing quorum or verification vector with llmqType=%d, "
+                          "quorumHash=%s\n",
+                          __func__, std23::to_underlying(llmqType), sigShare.getQuorumHash().ToString());
                 retSigShares.clear();
                 retQuorums.clear();
                 return false;
@@ -1444,9 +1445,9 @@ void CSigSharesManager::Cleanup()
                               __func__, signHash.ToString(), oneSigShare.getId().ToString(),
                               oneSigShare.getMsgHash().ToString(), count, strMissingMembers);
             } else {
-                LogPrintLevel(BCLog::LLMQ_SIGS, BCLog::Level::Info,
-                              "CSigSharesManager::%s -- signing session timed out. signHash=%s, sigShareCount=%d\n",
-                              __func__, signHash.ToString(), count);
+                LogPrint(BCLog::LLMQ_SIGS,
+                         "CSigSharesManager::%s -- signing session timed out. signHash=%s, sigShareCount=0\n", __func__,
+                         signHash.ToString());
             }
             RemoveSigSharesForSession(signHash);
         }
