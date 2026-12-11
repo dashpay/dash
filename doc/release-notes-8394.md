@@ -108,7 +108,41 @@ Updated RPCs
   more than 400,000 bytes are read, which is more than a transaction may have. A copy without a
   witness that an input commits to is refused by the mempool as `bad-witness-missing`. The
   `hex` that `generateblock` returns for a block that it does not submit has the witnesses of
-  its transactions. The other calls that take a transaction in hex read it without witnesses.
+  its transactions. So do `signrawtransactionwithkey`, `signrawtransactionwithwallet`,
+  `combinerawtransaction`, `converttopsbt`, `importprunedfunds` and `simulaterawtransaction`.
+  The other calls that take a transaction in hex read it without witnesses.
+- `signrawtransactionwithkey`, `signrawtransactionwithwallet` and `combinerawtransaction` return
+  a transaction with the witnesses it was given, and leave an input that has a witness, or whose
+  scriptSig commits to one, as it is: they cannot sign such an input. The two signing calls
+  report it in `errors` with the error its script fails with, or, where its scriptSig is not a
+  commitment, as an input with a witness that its scriptSig does not commit to, and sign the
+  other inputs as before. Until now its scriptSig was replaced, which changed the transaction
+  id. Where one of its transactions has a witness or a commitment to one, `combinerawtransaction`
+  requires all of them to be the same transaction but for their scriptSigs and witnesses. It
+  takes an input with its scriptSig and witness from a transaction in which the scriptSig commits
+  to the witness, and fails, naming the input, where another of them has another scriptSig for
+  that input or another witness that came without its commitment.
+- `converttopsbt` refuses a transaction whose inputs have witnesses unless `permitsigdata` is
+  set, and then removes them with the scriptSigs.
+- A PSBT input may have a final witness (`PSBT_IN_FINAL_SCRIPTWITNESS`, key type `0x08`, of
+  BIP 174), which `decodepsbt` shows as `final_scriptwitness`, `combinepsbt` merges and
+  `finalizepsbt`, `walletprocesspsbt` and `descriptorprocesspsbt` put on the input of the
+  transaction they return, whose `hex` has its witnesses. Such an input needs the commitment to
+  its witness as its final scriptSig; where a PSBT has the witness alone, finalizing adds it. A
+  PSBT is not read where an input has a final witness and another final scriptSig, a final
+  scriptSig that is a commitment and no final witness, or a final witness in a transaction of a
+  type that cannot have one. Final witnesses are read as a transaction's are: no more than 1,000
+  items each and 400,000 bytes over all inputs. `combinepsbt` fails where both PSBTs have
+  final data for an input and their final witnesses differ. An input with a final
+  witness counts as signed for `walletprocesspsbt` and `descriptorprocesspsbt` once the
+  transaction it spends is found, and `analyzepsbt` gives it as final once its final scriptSig is
+  the commitment. The spent transaction of an input (`PSBT_IN_NON_WITNESS_UTXO`) may be given
+  with its witnesses, of which no more than 400,000 bytes are read; it is kept and written
+  without them. PSBTs are read the same on every chain: an input field of type `0x08`, which was
+  kept as an unknown field, is now the final witness.
+- `importprunedfunds` refuses a transaction whose witnesses do not match it. It takes one without
+  the witnesses that its inputs commit to, which the wallet replaces with the whole transaction
+  when it sees it. It fails where the wallet cannot write the transaction.
 - Where `pqai2` is scheduled, a decoded transaction (`getrawtransaction`, `decoderawtransaction`,
   `getblock` with verbosity 2 or 3, and the JSON format of REST) has `vsize` and `weight`, and
   `size` counts its witnesses. An input shows its witness as `txinwitness`, and an input that
@@ -119,18 +153,33 @@ Updated RPCs
 - `getblockfrompeer` fails with "Peer does not send witnesses" for a peer below protocol version
   70243 and a block that has to come with its witnesses, or for which the node cannot tell yet.
 
+Wallet
+------
+
+- A wallet stores a transaction with its witnesses, so that it still has them after a restart.
+  A wallet that held a transaction without its witnesses, as earlier versions stored it,
+  replaces it with the whole transaction when it sees it again, in the mempool, in a block or in
+  a rescan, also the rescan of `importwallet`.
+- Before the first transaction with witnesses is written to a wallet, the wallet gets the flag
+  `witness_txs` (bit 48), which earlier versions do not know: they refuse to load such a wallet.
+  Versions up to 24.0 report it as "Wallet corrupted", with "Unknown non-tolerable wallet flags
+  found" in the log; the wallet is not damaged and loads in this version. A wallet that never
+  held a transaction with a witness is written as before and can be opened by earlier versions.
+  A wallet that holds a transaction with witnesses without the flag gets it when it is loaded.
+  The flag cannot be set or removed with `setwalletflag`.
+
 Command-line options
 --------------------
 
 - `-rpcserialversion` (default 0) sets the form of the transactions and blocks that RPC and REST
   return in hex or binary: without witnesses (0) or with them (1). It applies to
   `getrawtransaction`, `getrawtransactionmulti`, `getspecialtxes`, `getblock` and to the `tx` and
-  `block` endpoints of REST, also to the `hex` field of a decoded transaction. `gettransaction`
-  of the wallet and the copy of a raw transaction in the GUI give the form without witnesses
-  whatever the option is. The form without witnesses is the one that software from before
-  witnesses reads, and gives the same transaction ids; it is not what `sendrawtransaction` takes
-  for a transaction that has a witness. Nothing differs between the two where no transaction has
-  a witness.
+  `block` endpoints of REST, also to the `hex` field of a decoded transaction, and to the `hex`
+  of `gettransaction` of the wallet. The copy of a raw transaction in the GUI gives the form
+  without witnesses whatever the option is. The form without witnesses is the one that software
+  from before witnesses reads, and gives the same transaction ids; it is not what
+  `sendrawtransaction` takes for a transaction that has a witness. Nothing differs between the
+  two where no transaction has a witness.
 - `-zmqserialversion` (default 0) does the same for the ZMQ topics that publish a serialized
   transaction or block. With 1, a subscriber to `rawtxlocksig` or `rawchainlocksig` has to read
   the form with witnesses to find the lock that follows the transaction or block.
