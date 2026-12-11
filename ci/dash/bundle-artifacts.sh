@@ -44,9 +44,19 @@ if [ "${VERB}" = "create" ]; then
     ".libs"
     # Test binaries that only the unit tests, run before bundling, need
     "src/bench/bench_dash"
+    "src/bench/bench_dash.exe"
     "src/qt/test/test_dash-qt"
+    "src/qt/test/test_dash-qt.exe"
+    "src/test/bls24_kat"
+    "src/test/bls24_kat.exe"
+    "src/test/bls24_unit_tests"
+    "src/test/bls24_unit_tests.exe"
+    "src/test/bls24_vector_tests"
+    "src/test/bls24_vector_tests.exe"
     "src/test/fuzz/fuzz"
+    "src/test/fuzz/fuzz.exe"
     "src/test/test_dash"
+    "src/test/test_dash.exe"
   )
   if [ "${BUILD_TARGET}" = "linux64_multiprocess" ]; then
     # The lint job consumes the compilation database and generated sources.
