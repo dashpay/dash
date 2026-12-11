@@ -220,6 +220,14 @@ struct Params {
     //! message or a stored record before the block's own limit is known
     [[nodiscard]] uint64_t MaxBlockSizeCeiling() const { return adaptive_blocksize.CeilingBytes(); }
 
+    //! Whether DEPLOYMENT_PQAI can ever be active on this chain. Where it cannot, nothing of the
+    //! post-quantum masternode rules exists: type 19 is unknown and no payload is larger than it
+    //! ever was.
+    [[nodiscard]] bool PqmnCanActivate() const
+    {
+        return vDeployments[DEPLOYMENT_PQAI].nStartTime != BIP9Deployment::NEVER_ACTIVE;
+    }
+
     int DeploymentHeight(BuriedDeployment dep) const
     {
         switch (dep) {

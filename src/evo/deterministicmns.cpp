@@ -33,6 +33,7 @@
 static const std::string DB_LIST_SNAPSHOT = "dmn_S3";
 static const std::string DB_LIST_DIFF = "dmn_D4";        // Bumped for nVersion-first format
 static const std::string DB_LIST_DIFF_LEGACY = "dmn_D3"; // Legacy format key
+static const std::string DB_PQ_KEY = "dmn_PQ";
 static const std::string DB_LIST_REPAIRED = "dmn_R1";
 
 uint64_t CDeterministicMN::GetInternalId() const
@@ -529,6 +530,12 @@ void CDeterministicMNList::AddMN(const CDeterministicMNCPtr& dmn, bool fBumpTota
         throw(std::runtime_error(strprintf("%s: Can't add a masternode %s with a duplicate pubKeyOperator=%s", __func__,
                                            dmn->proTxHash.ToString(), dmn->pdmnState->OperatorKey().ToString())));
     }
+    if (const uint256& pq_operator{dmn->pdmnState->pq.operatorKeyId};
+        !pq_operator.IsNull() && !AddUniqueProperty(*dmn, PqOperatorKeySlot{pq_operator})) {
+        mnUniquePropertyMap = mnUniquePropertyMapSaved;
+        throw(std::runtime_error(strprintf("%s: Can't add a masternode %s with a duplicate operator lattice key %s",
+                                           __func__, dmn->proTxHash.ToString(), pq_operator.ToString())));
+    }
 
     if (dmn->nType == MnType::Evo) {
         if (dmn->pdmnState->platformNodeID != uint160() && !AddUniqueProperty(*dmn, dmn->pdmnState->platformNodeID)) {
@@ -619,6 +626,12 @@ void CDeterministicMNList::UpdateMN(const CDeterministicMN& oldDmn, const std::s
         mnUniquePropertyMap = mnUniquePropertyMapSaved;
         throw(std::runtime_error(strprintf("%s: Can't update a masternode %s with a duplicate pubKeyOperator=%s",
                                            __func__, oldDmn.proTxHash.ToString(), pdmnState->OperatorKey().ToString())));
+    }
+    if (!UpdateUniqueProperty(*dmn, PqOperatorKeySlot{oldState->pq.operatorKeyId},
+                              PqOperatorKeySlot{pdmnState->pq.operatorKeyId})) {
+        mnUniquePropertyMap = mnUniquePropertyMapSaved;
+        throw(std::runtime_error(strprintf("%s: Can't update a masternode %s with a duplicate operator lattice key %s",
+                                           __func__, oldDmn.proTxHash.ToString(), pdmnState->pq.operatorKeyId.ToString())));
     }
     if (dmn->nType == MnType::Evo) {
         if (!UpdateUniqueProperty(*dmn, oldState->platformNodeID, pdmnState->platformNodeID)) {
@@ -729,6 +742,12 @@ void CDeterministicMNList::RemoveMN(const uint256& proTxHash)
         mnUniquePropertyMap = mnUniquePropertyMapSaved;
         throw(std::runtime_error(strprintf("%s: Can't delete a masternode %s with a pubKeyOperator=%s", __func__,
                                            proTxHash.ToString(), dmn->pdmnState->OperatorKey().ToString())));
+    }
+    if (const uint256& pq_operator{dmn->pdmnState->pq.operatorKeyId};
+        !pq_operator.IsNull() && !DeleteUniqueProperty(*dmn, PqOperatorKeySlot{pq_operator})) {
+        mnUniquePropertyMap = mnUniquePropertyMapSaved;
+        throw(std::runtime_error(strprintf("%s: Can't delete a masternode %s with the operator lattice key %s",
+                                           __func__, proTxHash.ToString(), pq_operator.ToString())));
     }
 
     if (dmn->nType == MnType::Evo) {
@@ -1730,4 +1749,42 @@ void CDeterministicMNManager::WriteRepairedDiffs(
 
     LogPrintf("CDeterministicMNManager::%s -- Successfully repaired %d diffs (caches cleared)\n", __func__,
               recalculated_diffs.size());
+}
+
+void CDeterministicMNManager::StorePqKeys(const CTransaction& tx)
+{
+    if (!tx.IsSpecialTxVersion()) return;
+    const std::vector<pqmn::CKeyEntry>* keys{nullptr};
+    std::optional<CProRegTx> reg_tx;
+    std::optional<CProUpPqTx> up_tx;
+    if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
+        if ((reg_tx = GetTxPayload<CProRegTx>(tx))) keys = &reg_tx->pqKeys;
+    } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+        if ((up_tx = GetTxPayload<CProUpPqTx>(tx))) keys = &up_tx->keys;
+    }
+    if (keys == nullptr) return;
+    for (const auto& key : *keys) {
+        if (!key.IsWellFormed()) continue;
+        const uint256 key_id{key.GetKeyId()};
+        // An identical entry may be there from another branch or another masternode
+        if (!m_evoDb.Exists(std::make_pair(DB_PQ_KEY, key_id))) {
+            m_evoDb.Write(std::make_pair(DB_PQ_KEY, key_id), key.pubKey);
+        }
+    }
+}
+
+bool CDeterministicMNManager::SeedPqKey(pqmn::Role role, const std::vector<uint8_t>& pubkey)
+{
+    const auto key_id{pqmn::KeyId(role, pubkey)};
+    if (!key_id || !Assume(m_evoDb.HasActiveTransaction())) return false;
+    m_evoDb.Write(std::make_pair(DB_PQ_KEY, *key_id), pubkey);
+    return true;
+}
+
+std::shared_ptr<const std::vector<uint8_t>> CDeterministicMNManager::GetPqKey(const uint256& key_id)
+{
+    if (key_id.IsNull()) return nullptr;
+    std::vector<uint8_t> pubkey;
+    if (!m_evoDb.Read(std::make_pair(DB_PQ_KEY, key_id), pubkey)) return nullptr;
+    return std::make_shared<const std::vector<uint8_t>>(std::move(pubkey));
 }
