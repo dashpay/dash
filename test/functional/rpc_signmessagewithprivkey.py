@@ -28,6 +28,9 @@ class SignMessagesWithPrivTest(BitcoinTestFramework):
     def run_test(self):
         message = 'This is just a test message'
 
+        self.log.info('test that the help warns that a signature reveals the public key')
+        assert 'The signature reveals the public key of the address' in self.nodes[0].help('signmessagewithprivkey')
+
         self.log.info('test signing with priv_key')
         priv_key = 'cU4zhap7nPJAWeMFu4j6jLrfPmqakDAzy8zn8Fhb3oEevdm4e5Lc'
         expected_signature = 'ICzMhjIUmmXcPWy2+9nw01zQMawo+s5FIy6F7VMkL+TmIeNq1j3AMEuw075os29kh5KYLbysKkDlDD+EAqERBd4='
