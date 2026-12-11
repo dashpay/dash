@@ -14,12 +14,15 @@
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
 #include <instantsend/signing.h>
+#include <kernel/notifications_interface.h>
 #include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
 #include <masternode/sync.h>
 #include <node/interface_ui.h>
+#include <shutdown.h>
+#include <tinyformat.h>
 #include <util/signalinterrupt.h>
 #include <util/thread.h>
 #include <validation.h>
@@ -249,6 +252,9 @@ Uint256HashSet NetInstantSend::ApplyVerificationResults(
     std::set<NodeId> penalized;
 
     for (const auto& pending : pend) {
+        // The node is stopping, possibly because resolving a block conflict failed
+        if (ShutdownRequested()) break;
+
         const auto& hash = pending.islock_hash;
         auto nodeId = pending.node_id;
         const auto& islock = pending.islock;
@@ -720,12 +726,12 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
     // A pruned node that cannot undo a block because block data it needs was
     // pruned stalls instead of moving away from it: the lock stays, and its
     // conflicts are given up on. A node that cannot read a block is shutting
-    // down.
+    // down. Any other failure stops the node through a fatal error.
     const auto give_up{[&](const BlockValidationState& state) {
         if (IsLocalEvoStateError(state)) return true;
         if (m_chainman.m_interrupt) return false;
-        // This should not have happened and we are in a state were it's not safe to continue anymore
-        assert(false);
+        m_chainman.GetNotifications().fatalError(
+            strprintf("NetInstantSend::ResolveBlockConflicts -- resolving a block conflict failed: %s", state.ToString()));
         return false;
     }};
 
