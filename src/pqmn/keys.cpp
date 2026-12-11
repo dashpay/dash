@@ -7,9 +7,12 @@
 #include <addresstype.h>
 #include <hash.h>
 #include <key_io.h>
+#include <tinyformat.h>
 #include <util/strencodings.h>
 
 #include <univalue.h>
+
+#include <algorithm>
 
 namespace pqmn {
 
@@ -53,6 +56,45 @@ UniValue CMnState::ToJson() const
         obj.pushKV("withdrawalAddressSetHeight", lockSetHeight);
     }
     return obj;
+}
+
+std::optional<Role> RoleFromName(std::string_view name)
+{
+    if (name == "owner") return Role::OWNER;
+    if (name == "voting") return Role::VOTING;
+    if (name == "operator") return Role::OPERATOR;
+    return std::nullopt;
+}
+
+std::optional<uint256> KeyId(Role role, Span<const uint8_t> public_key)
+{
+    if (!IsValidRole(static_cast<uint8_t>(role))) return std::nullopt;
+    return KeyId(ALGORITHM_ID_ML_DSA_65, public_key);
+}
+
+const CKeyEntry* FindKeyEntry(const std::vector<CKeyEntry>& keys, Role role)
+{
+    for (const auto& entry : keys) {
+        if (entry.role == static_cast<uint8_t>(role)) return &entry;
+    }
+    return nullptr;
+}
+
+bool CMnState::SetKeyId(Role role, const uint256& key_id, int32_t height)
+{
+    switch (role) {
+    case Role::OWNER:
+        ownerKeyId = key_id;
+        return true;
+    case Role::VOTING:
+        votingKeyId = key_id;
+        return true;
+    case Role::OPERATOR:
+        operatorKeyId = key_id;
+        operatorKeyHeight = height;
+        return true;
+    }
+    return false;
 }
 
 } // namespace pqmn
