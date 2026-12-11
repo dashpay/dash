@@ -15,6 +15,9 @@ namespace pqmn {
 namespace {
 constexpr std::string_view PURPOSE_POP{"DashPQMN/pop/v1"};
 constexpr std::string_view PURPOSE_PROTX{"DashPQMN/protx/v1"};
+constexpr std::string_view PURPOSE_VOTE{"DashPQMN/vote/v1"};
+constexpr std::string_view PURPOSE_GOBJECT{"DashPQMN/gobject/v1"};
+constexpr std::string_view PURPOSE_MNAUTH{"DashPQMN/mnauth/v1"};
 
 //! The FIPS 204 context string of every signature a key of this role makes
 Span<const uint8_t> RoleContext(Role role)
@@ -78,6 +81,21 @@ uint256 ProTxMessage(const uint256& chain_id, Role role, uint16_t tx_type, const
                      const uint256& sig_hash)
 {
     return (Tagged(PURPOSE_PROTX, chain_id, role) << tx_type << pro_tx_hash << sig_hash).GetHash();
+}
+
+uint256 VoteMessage(const uint256& chain_id, Role role, const uint256& pro_tx_hash, const uint256& vote_sig_hash)
+{
+    return (Tagged(PURPOSE_VOTE, chain_id, role) << pro_tx_hash << vote_sig_hash).GetHash();
+}
+
+uint256 GovernanceObjectMessage(const uint256& chain_id, const uint256& pro_tx_hash, const uint256& object_sig_hash)
+{
+    return (Tagged(PURPOSE_GOBJECT, chain_id, Role::OPERATOR) << pro_tx_hash << object_sig_hash).GetHash();
+}
+
+uint256 MnAuthMessage(const uint256& chain_id, const uint256& pro_tx_hash, const uint256& sign_hash)
+{
+    return (Tagged(PURPOSE_MNAUTH, chain_id, Role::OPERATOR) << pro_tx_hash << sign_hash).GetHash();
 }
 
 bool Verify(Role role, Span<const uint8_t> public_key, const uint256& message, Span<const uint8_t> signature)

@@ -42,7 +42,11 @@ enum class Anchor : uint8_t {
                                  const uint256& key_id);
 [[nodiscard]] uint256 ProTxMessage(const uint256& chain_id, Role role, uint16_t tx_type, const uint256& pro_tx_hash,
                                    const uint256& sig_hash);
-
+[[nodiscard]] uint256 VoteMessage(const uint256& chain_id, Role role, const uint256& pro_tx_hash,
+                                  const uint256& vote_sig_hash);
+[[nodiscard]] uint256 GovernanceObjectMessage(const uint256& chain_id, const uint256& pro_tx_hash,
+                                              const uint256& object_sig_hash);
+[[nodiscard]] uint256 MnAuthMessage(const uint256& chain_id, const uint256& pro_tx_hash, const uint256& sign_hash);
 
 /** Whether `signature` is the signature of the key of `role` over `message`. Wrong sizes fail. */
 [[nodiscard]] bool Verify(Role role, Span<const uint8_t> public_key, const uint256& message, Span<const uint8_t> signature);
