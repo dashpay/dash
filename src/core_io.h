@@ -39,6 +39,12 @@ enum class TxVerbosity {
 CScript ParseScript(const std::string& s);
 std::string ScriptToAsmStr(const CScript& script, const bool fAttemptSighashDecode = false);
 [[nodiscard]] bool DecodeHexTx(CMutableTransaction& tx, const std::string& hex_tx);
+/**
+ * As above, in the form that @p params name. Where they allow witnesses, a transaction is read in
+ * the form with them, and in the form without where that is what the hex holds: a transaction
+ * without inputs and with one output begins as the form with witnesses does.
+ */
+[[nodiscard]] bool DecodeHexTx(CMutableTransaction& tx, const std::string& hex_tx, const TransactionSerParams& params);
 [[nodiscard]] bool DecodeHexBlk(CBlock&, const std::string& strHexBlk);
 [[nodiscard]] bool DecodeHexBlk(CBlock&, const std::string& strHexBlk, const TransactionSerParams& params);
 bool DecodeHexBlockHeader(CBlockHeader&, const std::string& hex_header);

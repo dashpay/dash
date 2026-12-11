@@ -51,6 +51,12 @@ std::vector<std::pair<CTxDestination, CAmount>> ParseOutputs(const UniValue& out
 /** Normalize, parse, and add outputs to the transaction */
 void AddOutputs(CMutableTransaction& rawTx, const UniValue& outputs_in);
 
+/**
+ * Read a transaction that a caller gives in hex: with its witnesses on a chain that schedules
+ * them, of which no more are read than a transaction may have.
+ */
+[[nodiscard]] bool DecodeHexTxWithWitnesses(CMutableTransaction& tx, const std::string& hex_tx);
+
 /** Create a transaction from univalue parameters */
 CMutableTransaction ConstructTransaction(const UniValue& inputs_in, const UniValue& outputs_in, const UniValue& locktime);
 
