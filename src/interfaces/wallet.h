@@ -87,7 +87,7 @@ enum class CoinLockResult {
 class Wallet
 {
 public:
-    virtual ~Wallet() {}
+    virtual ~Wallet() = default;
 
     //! Mark wallet as dirty
     virtual void markDirty() = 0;
