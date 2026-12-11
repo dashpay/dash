@@ -339,6 +339,10 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
         if (const auto opt_proTx = GetTxPayload<CProUpSharedRegTx>(tx)) {
             entry.pushKV("proUpSharedRegTx", opt_proTx->ToJson());
         }
+    } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+        if (const auto opt_proTx = GetTxPayload<CProUpPqTx>(tx)) {
+            entry.pushKV("proUpPqTx", opt_proTx->ToJson());
+        }
     }
 
     if (have_undo) {

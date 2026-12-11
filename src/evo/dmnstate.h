@@ -17,6 +17,7 @@
 #include <serialize.h>
 #include <span.h>
 #include <uint256.h>
+#include <util/check.h>
 #include <util/helpers.h>
 
 #include <array>
@@ -108,6 +109,11 @@ public:
         platformP2PPort(proTx.platformP2PPort),
         platformHTTPPort(proTx.platformHTTPPort)
     {
+        for (const auto& key : proTx.pqKeys) {
+            // the block that registers it sets the height; the registration's check refused a key of any other role
+            const bool held{pq.SetKeyId(key.GetRole(), key.GetKeyId(), /*height=*/-1)};
+            Assume(held);
+        }
     }
     template <typename Stream>
     CDeterministicMNState(deserialize_type, Stream& s) { s >> *this; }
@@ -159,6 +165,7 @@ public:
     {
         nVersion = ProTxVersion::LegacyBLS;
         pubKeyOperator = CBLSLazyPublicKey();
+        pq.ClearOperatorKey();
         netInfo = NetInfoInterface::MakeNetInfo(nVersion);
         scriptOperatorPayout = CScript();
         nRevocationReason = CProUpRevTx::REASON_NOT_SPECIFIED;
