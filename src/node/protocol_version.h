@@ -74,7 +74,7 @@ static const int COINJOIN_REBALANCE_VERSION = 70241;
 static const int ASSET_UNLOCK_INV_VERSION = 70242;
 
 //! On a chain that schedules the deployment that activates witnesses, peers at or above this
-//! version read blocks with witnesses and send them when asked with MSG_WITNESS_FLAG
+//! version read transactions and blocks with witnesses and send them when asked with MSG_WITNESS_FLAG
 static const int WITNESS_VERSION = 70243;
 
 #endif // BITCOIN_NODE_PROTOCOL_VERSION_H

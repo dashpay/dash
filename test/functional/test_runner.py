@@ -180,6 +180,8 @@ BASE_SCRIPTS = [
     'wallet_dash_rpcs.py --legacy-wallet',
     'wallet_dash_rpcs.py --descriptors',
     'p2p_tx_download.py',
+    'p2p_witness_tx.py',
+    'p2p_witness_tx.py --v2transport',
     'wallet_avoidreuse.py --legacy-wallet',
     'wallet_avoidreuse.py --descriptors',
     'feature_abortnode.py',
