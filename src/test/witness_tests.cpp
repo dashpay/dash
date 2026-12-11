@@ -20,6 +20,8 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <ios>
 #include <string>
 #include <utility>
@@ -245,6 +247,7 @@ BOOST_AUTO_TEST_CASE(extended_serialization_matches_the_dip_vectors)
             const CTransaction read{deserialize, TX_WITH_WITNESS, ss};
             BOOST_CHECK(ss.empty());
             BOOST_CHECK(read.GetHash() == tx.GetHash());
+            BOOST_REQUIRE_EQUAL(read.vin.size(), tx.vin.size());
             for (size_t i = 0; i < tx.vin.size(); ++i) {
                 BOOST_CHECK(read.vin[i].scriptWitness.stack == tx.vin[i].scriptWitness.stack);
             }
@@ -286,8 +289,14 @@ BOOST_AUTO_TEST_CASE(extended_serialization_matches_the_dip_vectors)
     CMutableTransaction read;
     BOOST_CHECK(ReadsWhole(bytes, TX_WITH_WITNESS(read)));
     BOOST_CHECK(read.vExtraPayload == special.vExtraPayload);
+    BOOST_REQUIRE_EQUAL(read.vin.size(), special.vin.size());
     BOOST_CHECK(read.vin[1].scriptWitness.stack == special.vin[1].scriptWitness.stack);
     BOOST_CHECK(read.GetHash() == special.GetHash());
+    // An object that is read into keeps nothing of the transaction it held
+    const CMutableTransaction plain{LegacyAndWitnessInput()};
+    BOOST_CHECK(ReadsWhole(Ser(TX_WITH_WITNESS(plain)), TX_WITH_WITNESS(read)));
+    BOOST_CHECK(read.vExtraPayload.empty());
+    BOOST_CHECK(read.GetHash() == plain.GetHash());
 }
 
 BOOST_AUTO_TEST_CASE(malformed_extended_serializations_are_refused)
@@ -352,6 +361,7 @@ BOOST_AUTO_TEST_CASE(malformed_extended_serializations_are_refused)
         BOOST_CHECK_EXCEPTION(ss >> bounded(out), std::ios_base::failure, HasReason("Witness size limit exceeded"));
         BOOST_CHECK_EQUAL(ss.size(), MAX_STACK_SIZE + witness_size + sizeof(wide.nLockTime));
         BOOST_CHECK_EQUAL(budget, witness_size - 1);
+        BOOST_REQUIRE_EQUAL(out.vin.size(), wide.vin.size());
         BOOST_CHECK(out.vin[1].scriptWitness.IsNull());
     }
     {
@@ -450,6 +460,7 @@ BOOST_AUTO_TEST_CASE(block_serialization_follows_the_form)
     CBlock read;
     BOOST_CHECK(ReadsWhole(extended, TX_WITH_WITNESS(read)));
     BOOST_CHECK(Ser(TX_WITH_WITNESS(read)) == extended);
+    BOOST_REQUIRE_EQUAL(read.vtx.size(), block.vtx.size());
     BOOST_CHECK(read.vtx[1]->HasWitness() && read.vtx[2]->HasWitness());
 
     // A bound on witness bytes holds for the whole of what is read: the witnesses of both
@@ -470,6 +481,7 @@ BOOST_AUTO_TEST_CASE(block_serialization_follows_the_form)
     CBlock stripped;
     BOOST_CHECK(ReadsWhole(base, TX_WITH_WITNESS(stripped)));
     BOOST_CHECK(Ser(TX_WITH_WITNESS(stripped)) == base);
+    BOOST_REQUIRE_EQUAL(stripped.vtx.size(), block.vtx.size());
     for (size_t i = 0; i < block.vtx.size(); ++i) {
         BOOST_CHECK(stripped.vtx[i]->GetHash() == block.vtx[i]->GetHash());
     }
