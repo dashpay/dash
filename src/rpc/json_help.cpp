@@ -180,6 +180,19 @@ static RPCResult PqStateHelp()
 }
 
 // CDeterministicMN::ToJson() defined in rpc/evo.cpp
+static RPCResult PqKeyEntriesHelp(bool optional)
+{
+    return {RPCResult::Type::ARR, "pqKeys", optional, "Lattice keys the transaction registers",
+    {
+        {RPCResult::Type::OBJ, "", "",
+        {
+            {RPCResult::Type::STR, "role", "owner, voting or operator"},
+            {RPCResult::Type::STR_HEX, "keyId", /*optional=*/true, "Identifier of the key"},
+            {RPCResult::Type::STR_HEX, "publicKey", /*optional=*/true, "The key"},
+        }},
+    }};
+}
+
 RPCResult CDeterministicMN::GetJsonHelp(const std::string& key, bool optional)
 {
     return {RPCResult::Type::OBJ, key, optional, key.empty() ? "" : "The masternode's details",
@@ -279,7 +292,30 @@ RPCResult CProRegTx::GetJsonHelp(const std::string& key, bool optional)
         GetRpcResult("platformP2PPort", /*optional=*/true),
         GetRpcResult("platformHTTPPort", /*optional=*/true),
         GetRpcResult("inputsHash"),
+        PqKeyEntriesHelp(/*optional=*/true),
+        {RPCResult::Type::STR_HEX, "pqMoveAuthKeyId", /*optional=*/true, "Identifier of the lattice owner key of the masternode whose collateral this registration takes over"},
     }};
+}
+
+RPCResult CProUpPqTx::GetJsonHelp(const std::string& key, bool optional)
+{
+    return {RPCResult::Type::OBJ,
+            key,
+            optional,
+            key.empty() ? "" : "The masternode lattice key and predefined withdrawal address special transaction",
+            {
+                GetRpcResult("version"),
+                GetRpcResult("proTxHash"),
+                {RPCResult::Type::NUM, "auth",
+                 "Who authorises: 1 the ECDSA owner key, 2 the lattice owner key, 3 the operator"},
+                PqKeyEntriesHelp(/*optional=*/false),
+                {RPCResult::Type::NUM, "withdrawalOp",
+                 "What becomes of the predefined withdrawal address: 0 nothing, 1 it is set or replaced"},
+                {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true,
+                 "The script a spend of the collateral must pay"},
+                {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it has one"},
+                GetRpcResult("inputsHash"),
+            }};
 }
 
 RPCResult CProUpRegTx::GetJsonHelp(const std::string& key, bool optional)

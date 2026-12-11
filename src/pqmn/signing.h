@@ -8,11 +8,13 @@
 #include <mldsa/mldsa65.h>
 #include <pqmn/keys.h>
 #include <span.h>
+#include <support/allocators/secure.h>
 #include <uint256.h>
 
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace Consensus {
 struct Params;
@@ -41,6 +43,7 @@ enum class Anchor : uint8_t {
 [[nodiscard]] uint256 ProTxMessage(const uint256& chain_id, Role role, uint16_t tx_type, const uint256& pro_tx_hash,
                                    const uint256& sig_hash);
 
+
 /** Whether `signature` is the signature of the key of `role` over `message`. Wrong sizes fail. */
 [[nodiscard]] bool Verify(Role role, Span<const uint8_t> public_key, const uint256& message, Span<const uint8_t> signature);
 /** Whether a well-formed entry proves possession of its key for the anchor. */
@@ -54,12 +57,17 @@ class CSecretKey
     Role m_role;
     mldsa65::SecretKey m_key;
     uint256 m_key_id;
+    std::vector<uint8_t, secure_allocator<uint8_t>> m_seed;
 
-    CSecretKey(Role role, mldsa65::SecretKey&& key);
+    CSecretKey(Role role, mldsa65::SecretKey&& key, Span<const uint8_t> seed);
 
 public:
     /** The key of a 32-byte seed. Nothing for a seed of another size. */
     [[nodiscard]] static std::optional<CSecretKey> FromSeed(Role role, Span<const uint8_t> seed);
+    /** A key from 32 fresh random bytes. */
+    [[nodiscard]] static CSecretKey Generate(Role role);
+    [[nodiscard]] const std::vector<uint8_t, secure_allocator<uint8_t>>& Seed() const { return m_seed; }
+    [[nodiscard]] std::vector<uint8_t> PubKey() const { return {GetPublicKey().begin(), GetPublicKey().end()}; }
 
     [[nodiscard]] Role GetRole() const { return m_role; }
     [[nodiscard]] const mldsa65::PublicKey& GetPublicKey() const { return m_key.GetPublicKey(); }
@@ -73,6 +81,9 @@ public:
     /** The key with its signature over a message. */
     [[nodiscard]] std::optional<CAuth> MakeAuth(const uint256& message) const;
 };
+
+/** A secret key from its seed in hex (64 characters), or nothing. */
+[[nodiscard]] std::optional<CSecretKey> SecretKeyFromHex(Role role, std::string_view hex);
 
 } // namespace pqmn
 

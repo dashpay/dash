@@ -6,6 +6,10 @@
 
 #include <consensus/params.h>
 #include <hash.h>
+#include <random.h>
+#include <support/allocators/secure.h>
+#include <util/check.h>
+#include <util/strencodings.h>
 
 namespace pqmn {
 namespace {
@@ -96,11 +100,19 @@ bool VerifyAuth(const CAuth& auth, Role role, const uint256& key_id, const uint2
     return KeyId(ALGORITHM_ID_ML_DSA_65, auth.pubKey) == key_id && Verify(role, auth.pubKey, message, auth.sig);
 }
 
-CSecretKey::CSecretKey(Role role, mldsa65::SecretKey&& key) :
+CSecretKey::CSecretKey(Role role, mldsa65::SecretKey&& key, Span<const uint8_t> seed) :
     m_role{role},
     m_key{std::move(key)},
-    m_key_id{KeyId(ALGORITHM_ID_ML_DSA_65, m_key.GetPublicKey())}
+    m_key_id{KeyId(ALGORITHM_ID_ML_DSA_65, m_key.GetPublicKey())},
+    m_seed{seed.begin(), seed.end()}
 {
+}
+
+CSecretKey CSecretKey::Generate(Role role)
+{
+    std::vector<uint8_t, secure_allocator<uint8_t>> seed(mldsa65::SEED_SIZE);
+    GetStrongRandBytes(seed);
+    return std::move(*Assert(FromSeed(role, seed)));
 }
 
 std::optional<CSecretKey> CSecretKey::FromSeed(Role role, Span<const uint8_t> seed)
@@ -108,7 +120,7 @@ std::optional<CSecretKey> CSecretKey::FromSeed(Role role, Span<const uint8_t> se
     if (!IsValidRole(static_cast<uint8_t>(role))) return std::nullopt;
     auto key{mldsa65::SecretKey::FromSeed(seed)};
     if (!key) return std::nullopt;
-    return CSecretKey{role, std::move(*key)};
+    return CSecretKey{role, std::move(*key), seed};
 }
 
 std::optional<mldsa65::Signature> CSecretKey::Sign(const uint256& message) const
@@ -135,6 +147,16 @@ std::optional<CAuth> CSecretKey::MakeAuth(const uint256& message) const
     auth.pubKey.assign(GetPublicKey().begin(), GetPublicKey().end());
     auth.sig.assign(sig->begin(), sig->end());
     return auth;
+}
+
+std::optional<CSecretKey> SecretKeyFromHex(Role role, std::string_view hex)
+{
+    if (hex.size() != 2 * mldsa65::SEED_SIZE || !IsHex(hex)) return std::nullopt;
+    std::vector<uint8_t, secure_allocator<uint8_t>> seed(mldsa65::SEED_SIZE);
+    for (size_t i{0}; i < seed.size(); ++i) {
+        seed[i] = static_cast<uint8_t>((HexDigit(hex[2 * i]) << 4) | HexDigit(hex[2 * i + 1]));
+    }
+    return CSecretKey::FromSeed(role, seed);
 }
 
 } // namespace pqmn

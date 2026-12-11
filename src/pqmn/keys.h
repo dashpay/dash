@@ -15,6 +15,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <ios>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 class UniValue;
@@ -31,6 +34,16 @@ enum class Role : uint8_t {
 };
 
 [[nodiscard]] constexpr bool IsValidRole(uint8_t value) { return value >= 1 && value <= 3; }
+[[nodiscard]] std::optional<Role> RoleFromName(std::string_view name);
+//! Nothing for a role this code does not know, so that every size compared with it is refused
+[[nodiscard]] constexpr std::optional<size_t> RolePubKeySize(Role role)
+{
+    return IsValidRole(static_cast<uint8_t>(role)) ? std::optional<size_t>{mldsa65::PUBLIC_KEY_SIZE} : std::nullopt;
+}
+[[nodiscard]] constexpr std::optional<size_t> RoleSigSize(Role role)
+{
+    return IsValidRole(static_cast<uint8_t>(role)) ? std::optional<size_t>{mldsa65::SIGNATURE_SIZE} : std::nullopt;
+}
 
 //! The algorithm id of an ML-DSA-65 public key in a key identifier
 inline constexpr uint8_t ALGORITHM_ID_ML_DSA_65{1};
@@ -40,6 +53,8 @@ inline constexpr size_t BLS24_OPERATOR_KEY_SIZE{256};
 
 /** SHA256d(algorithm id || CompactSize(len) || public key). */
 [[nodiscard]] uint256 KeyId(uint8_t algorithm_id, Span<const uint8_t> public_key);
+//! Nothing for a role this code does not know
+[[nodiscard]] std::optional<uint256> KeyId(Role role, Span<const uint8_t> public_key);
 
 /** A key as it is registered: role, public key, proof of possession. A role that is not known
  *  and a key or proof of another size than its algorithm's can be read and written, and are
@@ -65,6 +80,7 @@ public:
 
 //! Every entry well formed and the roles strictly ascending, so that no role is there twice
 [[nodiscard]] bool AreKeyEntriesWellFormed(const std::vector<CKeyEntry>& keys);
+[[nodiscard]] const CKeyEntry* FindKeyEntry(const std::vector<CKeyEntry>& keys, Role role);
 
 /** The key entries of a payload: a count of one byte and the entries. */
 struct KeyEntriesFormatter {
@@ -171,6 +187,23 @@ public:
     }
 
     [[nodiscard]] bool IsNull() const { return *this == CMnState{}; }
+    [[nodiscard]] bool HasOwnerKey() const { return !ownerKeyId.IsNull(); }
+    [[nodiscard]] bool HasVotingKey() const { return !votingKeyId.IsNull(); }
+    [[nodiscard]] bool HasOperatorKey() const { return !operatorKeyId.IsNull(); }
+    //! The key the operator's server holds, named as the owner's or the voting key, which are kept off it
+    [[nodiscard]] bool OperatorKeyIsReused() const
+    {
+        return HasOperatorKey() && (operatorKeyId == ownerKeyId || operatorKeyId == votingKeyId);
+    }
+    //! `height`: of the block that sets the key (kept for the operator's key). False, and
+    //! nothing set, for a role this state has no key of.
+    [[nodiscard]] bool SetKeyId(Role role, const uint256& key_id, int32_t height);
+    void ClearOperatorKey()
+    {
+        operatorKeyId.SetNull();
+        operatorKeyHeight = -1;
+        bls24OperatorKey.clear();
+    }
 
     [[nodiscard]] UniValue ToJson() const;
 

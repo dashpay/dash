@@ -12,6 +12,7 @@
 #include <evo/simplifiedmns.h>
 #include <evo/smldiff.h>
 #include <llmq/commitment.h>
+#include <pqmn/signing.h>
 #include <util/std23.h>
 
 #include <addresstype.h>
@@ -328,6 +329,23 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
     return obj;
 }
 
+//! The keys a payload registers: for each its role and its identifier. The key itself is in
+//! the payload's bytes and in the node's key table.
+static UniValue PqKeyEntriesToJson(const std::vector<pqmn::CKeyEntry>& keys)
+{
+    UniValue arr(UniValue::VARR);
+    for (const auto& key : keys) {
+        UniValue obj(UniValue::VOBJ);
+        obj.pushKV("role", pqmn::IsValidRole(key.role) ? std::string{pqmn::RoleName(key.GetRole())} : "unknown");
+        if (key.IsWellFormed()) {
+            obj.pushKV("keyId", key.GetKeyId().ToString());
+            obj.pushKV("publicKey", HexStr(key.pubKey));
+        }
+        arr.push_back(obj);
+    }
+    return arr;
+}
+
 UniValue CProRegTx::ToJson() const
 {
     UniValue ret(UniValue::VOBJ);
@@ -359,6 +377,30 @@ UniValue CProRegTx::ToJson() const
         if (IsServiceDeprecatedRPCEnabled()) {
             ret.pushKV("platformP2PPort", GetPlatformPort</*is_p2p=*/true>(*this));
             ret.pushKV("platformHTTPPort", GetPlatformPort</*is_p2p=*/false>(*this));
+        }
+    }
+    ret.pushKV("inputsHash", inputsHash.ToString());
+    if (!pqKeys.empty()) {
+        ret.pushKV("pqKeys", PqKeyEntriesToJson(pqKeys));
+    }
+    if (!pqMoveAuth.IsNull()) {
+        ret.pushKV("pqMoveAuthKeyId", pqmn::KeyId(pqmn::Role::OWNER, pqMoveAuth.pubKey)->ToString());
+    }
+    return ret;
+}
+
+UniValue CProUpPqTx::ToJson() const
+{
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("version", nVersion);
+    ret.pushKV("proTxHash", proTxHash.ToString());
+    ret.pushKV("auth", nAuth);
+    ret.pushKV("pqKeys", PqKeyEntriesToJson(keys));
+    ret.pushKV("withdrawalOp", withdrawalOp);
+    if (withdrawalOp == static_cast<uint8_t>(pqmn::WithdrawalOp::SET)) {
+        ret.pushKV("withdrawalScript", HexStr(withdrawalScript));
+        if (CTxDestination dest; ExtractDestination(withdrawalScript, dest)) {
+            ret.pushKV("withdrawalAddress", EncodeDestination(dest));
         }
     }
     ret.pushKV("inputsHash", inputsHash.ToString());
