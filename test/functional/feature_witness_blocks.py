@@ -527,11 +527,17 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_equal(node.submitblock(early.serialize(with_witness=False).hex()), "block-validation-failed")
         assert_equal(self.tip_status(node, early), ["invalid"])
         self.test_compact_block_before_activation(stack)
+        assert "weightlimit" not in node.getblocktemplate({"rules": ["pqai2"]})
 
         self.log.info("Once they are active a copy without the witness or with another is not the block")
         self.extend(self.next_block())
         assert_equal(node.submitblock(self.blocks[-1].serialize().hex()), None)
         assert_equal(node.getdeploymentinfo()["deployments"]["pqai2"]["active"], True)
+        # A block template names the rule and the limit on weight, whether or not the client takes witnesses
+        for request in ({"rules": ["pqai2"]}, {}):
+            template = node.getblocktemplate(request)
+            assert "pqai2" in template["rules"]
+            assert_equal(template["weightlimit"], 4 * template["sizelimit"])
 
         self.test_block_stored_without_witnesses(stack)
 
