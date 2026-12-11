@@ -53,6 +53,9 @@ constexpr bool ValidDeployment(DeploymentPos dep) { return dep < MAX_VERSION_BIT
 
 /** The post-quantum masternode rules, which DEPLOYMENT_PQAI activates. Chain parameters, not options. */
 struct PQMNParams {
+    //! Blocks after an operator lattice key is mined for which a masternode still authenticates
+    //! to its peers with its BLS key alone. Not a consensus rule.
+    int mnauthGraceBlocks{576};
     //! Blocks after the block that first gave a collateral its withdrawal address from which
     //! every spend of the collateral must pay it
     int lockDelayBlocks{576};

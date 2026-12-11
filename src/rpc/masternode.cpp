@@ -186,6 +186,18 @@ static RPCHelpMan masternode_status()
                 GetRpcResult("collateralHash", /*optional=*/true),
                 GetRpcResult("collateralIndex", /*optional=*/true),
                 CDeterministicMNState::GetJsonHelp(/*key=*/"dmnState", /*optional=*/true),
+                {RPCResult::Type::OBJ, "pqOperatorKey", /*optional=*/true,
+                 "The operator's lattice key: present when the masternode's entry names one or the node was started "
+                 "with one",
+                 {
+                     {RPCResult::Type::STR_HEX, "registeredKeyId", /*optional=*/true, "The key the masternode's entry names"},
+                     {RPCResult::Type::NUM, "requiredFromHeight", /*optional=*/true,
+                      "The height from which peers ask for that key's signature"},
+                     {RPCResult::Type::STR_HEX, "configuredKeyId", /*optional=*/true,
+                      "The key the node was started with (-masternodepqkey)"},
+                     {RPCResult::Type::BOOL, "missing", "Whether the entry names a key the node does not hold"},
+                     {RPCResult::Type::STR, "status", "The same in words"},
+                 }},
                 {RPCResult::Type::STR, "state", "Masternode state (human-readable string)"},
                 {RPCResult::Type::STR, "status", "Masternode status (human-readable string, based on current state)"},
             }
@@ -211,6 +223,18 @@ static RPCHelpMan masternode_status()
         mnObj.pushKV("collateralHash", dmn->collateralOutpoint.hash.ToString());
         mnObj.pushKV("collateralIndex", dmn->collateralOutpoint.n);
         mnObj.pushKV("dmnState", dmn->pdmnState->ToJson(dmn->nType));
+    }
+    if (const auto pq_status{mn_activeman.GetPqKeyStatus()};
+        !pq_status.registered.IsNull() || !pq_status.configured.IsNull()) {
+        UniValue pq(UniValue::VOBJ);
+        if (!pq_status.registered.IsNull()) {
+            pq.pushKV("registeredKeyId", pq_status.registered.ToString());
+            pq.pushKV("requiredFromHeight", pq_status.required_height);
+        }
+        if (!pq_status.configured.IsNull()) pq.pushKV("configuredKeyId", pq_status.configured.ToString());
+        pq.pushKV("missing", pq_status.Missing());
+        pq.pushKV("status", pq_status.ToString());
+        mnObj.pushKV("pqOperatorKey", pq);
     }
     mnObj.pushKV("state", mn_activeman.GetStateString());
     mnObj.pushKV("status", mn_activeman.GetStatus());

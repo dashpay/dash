@@ -57,6 +57,22 @@ inline constexpr size_t BLS24_OPERATOR_KEY_SIZE{256};
 //! Nothing for a role this code does not know
 [[nodiscard]] std::optional<uint256> KeyId(Role role, Span<const uint8_t> public_key);
 
+/** The height from which the peers of a masternode ask for the signature of its operator
+ *  lattice key: the grace after the block that gave it the key. */
+[[nodiscard]] int32_t MnAuthRequiredHeight(int32_t operator_key_height, int32_t grace_blocks);
+
+//! How many MNAUTH messages that add the signature of its operator lattice key a masternode sends
+//! a peer to which it authenticated with its BLS key alone
+static constexpr int MNAUTH_REAUTH_SENDS{3};
+
+/** The height from which a masternode that authenticated to a peer with its BLS key alone sends
+ *  the `send`-th (from 0) MNAUTH that adds the signature of its operator lattice key: the first
+ *  after the block that gave it the key, in the first quarter of the grace, at an offset its
+ *  `pro_tx_hash` gives, and each further one a quarter of the grace (at least a block) later, for
+ *  a peer that had not connected that block when an earlier one arrived. */
+[[nodiscard]] int32_t MnAuthReauthHeight(int32_t operator_key_height, int32_t grace_blocks, const uint256& pro_tx_hash,
+                                         int send = 0);
+
 /** A key as it is registered: role, public key, proof of possession. A role that is not known
  *  and a key or proof of another size than its algorithm's can be read and written, and are
  *  not well formed. */
