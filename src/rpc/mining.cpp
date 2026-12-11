@@ -702,6 +702,7 @@ static RPCHelpMan getblocktemplate()
                 {RPCResult::Type::NUM, "sigoplimit", "limit of sigops in blocks"},
                 {RPCResult::Type::NUM, "sizelimit", "limit of block size, in virtual size where the block may have witnesses"},
                 {RPCResult::Type::NUM, "weightlimit", /*optional=*/true, "limit of block weight, where the block may have witnesses"},
+                {RPCResult::Type::NUM, "witnesslimit", /*optional=*/true, "limit of the bytes that witnesses add to the block (its size with them less its size without), where the block may have witnesses"},
                 {RPCResult::Type::NUM_TIME, "curtime", "current timestamp in " + UNIX_EPOCH_TIME},
                 {RPCResult::Type::STR, "bits", "compressed target of next block"},
                 {RPCResult::Type::STR, "previousbits", "compressed target of current highest block"},
@@ -1034,7 +1035,9 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("sigoplimit", int64_t(Consensus::BlockSigOpsLimit(block_size_limit)));
     result.pushKV("sizelimit", int64_t(block_size_limit));
     if (DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2)) {
-        result.pushKV("weightlimit", int64_t(BlockCostLimitsForSize(block_size_limit).max_weight));
+        const BlockCostLimits cost_limits{BlockCostLimitsForSize(block_size_limit)};
+        result.pushKV("weightlimit", int64_t(cost_limits.max_weight));
+        result.pushKV("witnesslimit", int64_t(cost_limits.max_witness_size));
     }
     result.pushKV("curtime", pblock->GetBlockTime());
     result.pushKV("bits", strprintf("%08x", pblock->nBits));
