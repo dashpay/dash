@@ -14,7 +14,9 @@
 #include <sync.h>
 #include <threadsafety.h>
 #include <unordered_lru_cache.h>
+#include <util/threadinterrupt.h>
 
+#include <chrono>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -89,6 +91,7 @@ private:
 
     mutable Mutex cs_pendingRetry;
     Uint256HashSet pendingRetryTxs GUARDED_BY(cs_pendingRetry);
+    bool m_retry_pending GUARDED_BY(cs_pendingRetry){false};
 
     mutable Mutex cs_timingsTxSeen;
     Uint256HashMap<SteadyClock::time_point> timingsTxSeen GUARDED_BY(cs_timingsTxSeen);
@@ -98,6 +101,8 @@ private:
     mutable unordered_lru_cache<uint256, int, StaticSaltedHasher, MAX_BLOCK_HEIGHT_CACHE> m_cached_block_heights
         GUARDED_BY(cs_height_cache);
     mutable int m_cached_tip_height GUARDED_BY(cs_height_cache){-1};
+
+    WorkWakeup m_wakeup;
 
 public:
     CInstantSendManager() = delete;
@@ -129,6 +134,12 @@ public:
     void RemoveConflictingISLocksByTx(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
 
     /* Helpers for communications between CInstantSendManager & NetInstantSend */
+    void NotifyPendingWork();
+    void ClearPendingWork();
+    bool WaitForPendingWork(std::chrono::milliseconds timeout);
+    void InterruptPendingWork();
+    void ResetPendingWorkInterrupt();
+
     // This helper returns a bounded batch of pending locks and removes them from the pending queue
     [[nodiscard]] instantsend::PendingState FetchPendingLocks() EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     bool EnqueueInstantSendLock(NodeId from, const uint256& hash, std::shared_ptr<instantsend::InstantSendLock> islock)
@@ -140,6 +151,8 @@ public:
     [[nodiscard]] bool IsMinedNonLocked(const uint256& txid) const EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
     /** Stop retrying to lock a transaction, which stays tracked */
     void RemovePendingRetry(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingRetry);
+    [[nodiscard]] bool ConsumePendingRetry() EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingRetry);
+    [[nodiscard]] bool HasPendingRetries() const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingRetry);
     [[nodiscard]] std::vector<CTransactionRef> PrepareTxToRetry()
         EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked, !cs_pendingRetry);
 

@@ -1303,7 +1303,9 @@ static bool PeerReconstructsISLockFromRecsig(const CNode& pnode, const Peer& pee
     return peer.m_wants_recsigs && !pnode.GetVerifiedProRegTxHash().IsNull();
 }
 
-static void PushInv(Peer& peer, const CInv& inv)
+//! Queue an inventory item for announcement to a peer. Returns true if a non-transaction
+//! inventory item was appended to vInventoryOtherToSend (eligible for immediate sending).
+static bool PushInv(Peer& peer, const CInv& inv)
 {
     auto inv_relay = peer.GetInvRelay();
     assert(inv_relay);
@@ -1311,7 +1313,7 @@ static void PushInv(Peer& peer, const CInv& inv)
     ASSERT_IF_DEBUG(inv.type != MSG_BLOCK);
     if (inv.type == MSG_BLOCK) {
         LogPrintf("%s -- WARNING: using PushInv for BLOCK inv, peer=%d\n", __func__, peer.m_id);
-        return;
+        return false;
     }
 
     LOCK(inv_relay->m_tx_inventory_mutex);
@@ -1320,18 +1322,19 @@ static void PushInv(Peer& peer, const CInv& inv)
     // otherwise at risk of leaking to a spy, if the spy is able to
     // distinguish transactions received during the handshake from the rest
     // in the announcement.
-    if ((inv.type == MSG_TX || inv.type == MSG_DSTX) && inv_relay->m_next_inv_send_time == 0s) return;
+    if ((inv.type == MSG_TX || inv.type == MSG_DSTX) && inv_relay->m_next_inv_send_time == 0s) return false;
 
     if (inv_relay->m_tx_inventory_known_filter.contains(inv.hash)) {
         LogPrint(BCLog::NET, "%s -- skipping known inv: %s peer=%d\n", __func__, inv.ToString(), peer.m_id);
-        return;
+        return false;
     }
     LogPrint(BCLog::NET, "%s -- adding new inv: %s peer=%d\n", __func__, inv.ToString(), peer.m_id);
     if (inv.type == MSG_TX || inv.type == MSG_DSTX) {
         inv_relay->m_tx_inventory_to_send.insert(inv.hash);
-        return;
+        return false;
     }
     inv_relay->vInventoryOtherToSend.push_back(inv);
+    return true;
 }
 
 std::chrono::microseconds PeerManagerImpl::NextInvToInbounds(std::chrono::microseconds now,
@@ -2749,11 +2752,14 @@ void PeerManagerImpl::PushInventory(NodeId nodeid, const CInv& inv)
     PeerRef peer = GetPeerRef(nodeid);
     if (peer == nullptr)
         return;
-    PushInv(*peer, inv);
+    if (PushInv(*peer, inv)) {
+        m_connman.WakeMessageHandler();
+    }
 }
 
 void PeerManagerImpl::RelayInv(const CInv& inv, const int minProtoVersion)
 {
+    bool pushed{false};
     // TODO: Migrate to iteration through m_peer_map
     m_connman.ForEachNode([&](CNode* pnode) {
         if (pnode->nVersion < minProtoVersion || !pnode->CanRelay())
@@ -2761,17 +2767,22 @@ void PeerManagerImpl::RelayInv(const CInv& inv, const int minProtoVersion)
 
         PeerRef peer = GetPeerRef(pnode->GetId());
         if (peer == nullptr) return;
-        PushInv(*peer, inv);
+        pushed |= PushInv(*peer, inv);
     });
+    if (pushed) m_connman.WakeMessageHandler();
 }
 
 void PeerManagerImpl::RelayInv(const CInv& inv)
 {
-    READ_LOCK(m_peer_mutex);
-    for (const auto& [_, peer] : m_peer_map) {
-        if (!peer->GetInvRelay()) continue;
-        PushInv(*peer, inv);
+    bool pushed{false};
+    {
+        READ_LOCK(m_peer_mutex);
+        for (const auto& [_, peer] : m_peer_map) {
+            if (!peer->GetInvRelay()) continue;
+            pushed |= PushInv(*peer, inv);
+        }
     }
+    if (pushed) m_connman.WakeMessageHandler();
 }
 
 void PeerManagerImpl::RelayDSQ(const CCoinJoinQueue& queue)
@@ -2803,6 +2814,7 @@ void PeerManagerImpl::RelayDSQ(const CCoinJoinQueue& queue)
 
 void PeerManagerImpl::RelayInvFiltered(const CInv& inv, const CTransaction& relatedTx)
 {
+    bool pushed{false};
     // TODO: Migrate to iteration through m_peer_map
     m_connman.ForEachNode([&](CNode* pnode) {
         if (!pnode->CanRelay()) return;
@@ -2829,12 +2841,14 @@ void PeerManagerImpl::RelayInvFiltered(const CInv& inv, const CTransaction& rela
                      inv.ToString(), peer->m_id);
             return;
         }
-        PushInv(*peer, inv);
+        pushed |= PushInv(*peer, inv);
     });
+    if (pushed) m_connman.WakeMessageHandler();
 }
 
 void PeerManagerImpl::RelayInvFiltered(const CInv& inv, const uint256& relatedTxHash)
 {
+    bool pushed{false};
     // TODO: Migrate to iteration through m_peer_map
     m_connman.ForEachNode([&](CNode* pnode) {
         PeerRef peer = GetPeerRef(pnode->GetId());
@@ -2859,8 +2873,9 @@ void PeerManagerImpl::RelayInvFiltered(const CInv& inv, const uint256& relatedTx
                      inv.ToString(), peer->m_id);
             return;
         }
-        PushInv(*peer, inv);
+        pushed |= PushInv(*peer, inv);
     });
+    if (pushed) m_connman.WakeMessageHandler();
 }
 
 void PeerManagerImpl::RelayTransaction(const uint256& txid)
@@ -2895,12 +2910,16 @@ void PeerManagerImpl::RelayRecoveredSig(const llmq::CRecoveredSig& sig, bool pro
         return;
     }
     const CInv inv{MSG_QUORUM_RECOVERED_SIG, sig.GetHash()};
-    READ_LOCK(m_peer_mutex);
-    for (const auto& [_, peer] : m_peer_map) {
-        if (peer->m_wants_recsigs) {
-            PushInv(*peer, inv);
+    bool pushed{false};
+    {
+        READ_LOCK(m_peer_mutex);
+        for (const auto& [_, peer] : m_peer_map) {
+            if (peer->m_wants_recsigs) {
+                pushed |= PushInv(*peer, inv);
+            }
         }
     }
+    if (pushed) m_connman.WakeMessageHandler();
 }
 
 void PeerManagerImpl::RelayAddress(NodeId originator,

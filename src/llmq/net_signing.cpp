@@ -157,9 +157,11 @@ void NetSigning::Start()
     assert(!shares_cleaning_thread.joinable());
     assert(!shares_dispatcher_thread.joinable());
 
+    m_sig_manager.ResetPendingWorkInterrupt();
     signing_thread = std::thread(&util::TraceThread, "recsigs", [this] { WorkThreadSigning(); });
 
     if (m_shares_manager) {
+        m_shares_manager->ResetPendingWorkInterrupt();
         // Initialize worker pool
         int worker_count = std::clamp(static_cast<int>(std::thread::hardware_concurrency() / 2), 1, 4);
         worker_pool.resize(worker_count);
@@ -167,6 +169,15 @@ void NetSigning::Start()
 
         shares_cleaning_thread = std::thread(&util::TraceThread, "sigsh-maint", [this] { WorkThreadCleaning(); });
         shares_dispatcher_thread = std::thread(&util::TraceThread, "sigsh-dispat", [this] { WorkThreadDispatcher(); });
+    }
+}
+
+void NetSigning::Interrupt()
+{
+    workInterrupt();
+    m_sig_manager.InterruptPendingWork();
+    if (m_shares_manager) {
+        m_shares_manager->InterruptPendingWork();
     }
 }
 
@@ -284,6 +295,7 @@ bool NetSigning::ProcessPendingRecoveredSigs()
 void NetSigning::WorkThreadSigning()
 {
     while (!workInterrupt) {
+        m_sig_manager.ClearPendingWork();
         bool fMoreWork = ProcessPendingRecoveredSigs();
 
         constexpr auto CLEANUP_INTERVAL{5s};
@@ -291,8 +303,7 @@ void NetSigning::WorkThreadSigning()
             m_sig_manager.Cleanup();
         }
 
-        // TODO Wakeup when pending signing is needed?
-        if (!fMoreWork && !workInterrupt.sleep_for(std::chrono::milliseconds(100))) {
+        if (!fMoreWork && !m_sig_manager.WaitForPendingWork(std::chrono::milliseconds(100))) {
             return;
         }
     }
@@ -323,13 +334,22 @@ void NetSigning::WorkThreadCleaning()
 {
     assert(m_shares_manager);
 
+    auto last_maint = SteadyClock::time_point{};
     while (!workInterrupt) {
-        RemoveDiscouragedNodeStates();
+        m_shares_manager->ClearPendingSend();
+
+        const auto now = SteadyClock::now();
+        if (now - last_maint >= std::chrono::milliseconds(100)) {
+            RemoveDiscouragedNodeStates();
+            m_shares_manager->Cleanup();
+            last_maint = now;
+        }
 
         m_shares_manager->SendMessages();
-        m_shares_manager->Cleanup();
 
-        workInterrupt.sleep_for(std::chrono::milliseconds(100));
+        if (!m_shares_manager->WaitForPendingSend(std::chrono::milliseconds(100))) {
+            return;
+        }
     }
 }
 
@@ -338,6 +358,8 @@ void NetSigning::WorkThreadDispatcher()
     assert(m_shares_manager);
 
     while (!workInterrupt) {
+        m_shares_manager->ClearPendingDispatch();
+
         // Dispatch all pending signs (individual tasks)
         {
             auto signs = m_shares_manager->DispatchPendingSigns();
@@ -375,8 +397,13 @@ void NetSigning::WorkThreadDispatcher()
                 // Ensures unverified_batches is decremented on every exit path, including exceptions.
                 struct UnverifiedBatchGuard {
                     std::atomic<int>& count;
-                    ~UnverifiedBatchGuard() { --count; }
-                } guard{unverified_batches};
+                    CSigSharesManager* shares_manager;
+                    ~UnverifiedBatchGuard()
+                    {
+                        --count;
+                        shares_manager->NotifyPendingDispatch();
+                    }
+                } guard{unverified_batches, m_shares_manager};
                 ProcessPendingSigShares(std::move(sigSharesByNodes), std::move(quorums));
             });
 
@@ -385,8 +412,9 @@ void NetSigning::WorkThreadDispatcher()
             }
         }
 
-        // Always sleep briefly between checks
-        workInterrupt.sleep_for(std::chrono::milliseconds(10));
+        if (!m_shares_manager->WaitForPendingDispatch(std::chrono::milliseconds(10))) {
+            return;
+        }
     }
 }
 

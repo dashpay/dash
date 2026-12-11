@@ -51,28 +51,61 @@ bool CInstantSendManager::EnqueueInstantSendLock(NodeId from, const uint256& has
                  islock->txid.ToString(), time_diff);
     }
 
-    LOCK(cs_pendingLocks);
-    if (pendingInstantSendLocks.count(hash)) {
-        return false;
+    {
+        LOCK(cs_pendingLocks);
+        if (pendingInstantSendLocks.count(hash)) {
+            return false;
+        }
+        const size_t lock_bytes = EstimatePendingISLockBytes(*islock);
+        if (pendingInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS ||
+            m_pending_islocks_bytes + lock_bytes > MAX_PENDING_INSTANTSEND_LOCKS_BYTES) {
+            // Drop instead of growing the queue without bound. A peer cannot pin
+            // unbounded memory with unverified islocks; honest islocks are re-relayed.
+            LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full (count=%d, bytes=%d), dropping islock=%s peer=%d\n",
+                     __func__, pendingInstantSendLocks.size(), m_pending_islocks_bytes, hash.ToString(), from);
+            return false;
+        }
+        pendingInstantSendLocks.emplace(hash, instantsend::PendingISLockFromPeer{from, std::move(islock)});
+        m_pending_islocks_bytes += lock_bytes;
     }
-    const size_t lock_bytes = EstimatePendingISLockBytes(*islock);
-    if (pendingInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS ||
-        m_pending_islocks_bytes + lock_bytes > MAX_PENDING_INSTANTSEND_LOCKS_BYTES) {
-        // Drop instead of growing the queue without bound. A peer cannot pin
-        // unbounded memory with unverified islocks; honest islocks are re-relayed.
-        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full (count=%d, bytes=%d), dropping islock=%s peer=%d\n",
-                 __func__, pendingInstantSendLocks.size(), m_pending_islocks_bytes, hash.ToString(), from);
-        return false;
-    }
-    pendingInstantSendLocks.emplace(hash, instantsend::PendingISLockFromPeer{from, std::move(islock)});
-    m_pending_islocks_bytes += lock_bytes;
+    NotifyPendingWork();
     return true;
 }
 
 void CInstantSendManager::SetFetchPendingActive(bool active)
 {
-    LOCK(cs_pendingLocks);
-    m_fetch_pending_active = active;
+    {
+        LOCK(cs_pendingLocks);
+        m_fetch_pending_active = active;
+    }
+    if (active) {
+        NotifyPendingWork();
+    }
+}
+
+void CInstantSendManager::NotifyPendingWork()
+{
+    m_wakeup.Notify();
+}
+
+void CInstantSendManager::ClearPendingWork()
+{
+    m_wakeup.Clear();
+}
+
+bool CInstantSendManager::WaitForPendingWork(std::chrono::milliseconds timeout)
+{
+    return m_wakeup.Wait(timeout);
+}
+
+void CInstantSendManager::InterruptPendingWork()
+{
+    m_wakeup.Interrupt();
+}
+
+void CInstantSendManager::ResetPendingWorkInterrupt()
+{
+    m_wakeup.ResetInterrupt();
 }
 
 instantsend::PendingState CInstantSendManager::FetchPendingLocks()
@@ -184,24 +217,30 @@ void CInstantSendManager::RemoveBlockISLocks(const std::shared_ptr<const CBlock>
 
 instantsend::InstantSendLockPtr CInstantSendManager::AttachISLockToTx(const CTransactionRef& tx)
 {
-    LOCK(cs_pendingLocks);
-    for (auto it = pendingNoTxInstantSendLocks.begin(); it != pendingNoTxInstantSendLocks.end(); ++it) {
-        if (it->second.islock->txid != tx->GetHash()) continue;
+    instantsend::InstantSendLockPtr attached;
+    {
+        LOCK(cs_pendingLocks);
+        for (auto it = pendingNoTxInstantSendLocks.begin(); it != pendingNoTxInstantSendLocks.end(); ++it) {
+            if (it->second.islock->txid != tx->GetHash()) continue;
 
-        // we received an islock earlier, let's put it back into pending and verify/lock
-        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__,
-                 tx->GetHash().ToString(), it->first.ToString());
-        auto islock = it->second.islock;
-        // A copy that a peer sent meanwhile may already be queued.
-        auto [entry_it, inserted] = pendingInstantSendLocks.try_emplace(it->first, it->second);
-        if (inserted) {
-            m_pending_islocks_bytes += EstimatePendingISLockBytes(*islock);
+            // we received an islock earlier, let's put it back into pending and verify/lock
+            LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__,
+                     tx->GetHash().ToString(), it->first.ToString());
+            attached = it->second.islock;
+            // A copy that a peer sent meanwhile may already be queued.
+            auto [entry_it, inserted] = pendingInstantSendLocks.try_emplace(it->first, it->second);
+            if (inserted) {
+                m_pending_islocks_bytes += EstimatePendingISLockBytes(*attached);
+            }
+            entry_it->second.verified = true;
+            pendingNoTxInstantSendLocks.erase(it);
+            break;
         }
-        entry_it->second.verified = true;
-        pendingNoTxInstantSendLocks.erase(it);
-        return islock;
     }
-    return nullptr;
+    if (attached) {
+        NotifyPendingWork();
+    }
+    return attached;
 }
 
 void CInstantSendManager::AddNonLockedTx(const CTransactionRef& tx, const CBlockIndex* pindexMined)
@@ -238,47 +277,55 @@ void CInstantSendManager::AddNonLockedTx(const CTransactionRef& tx, const CBlock
 
 void CInstantSendManager::RemoveNonLockedTx(const uint256& txid, bool retryChildren, bool keepMined)
 {
-    LOCK(cs_nonLocked);
-
-    auto it = nonLockedTxs.find(txid);
-    if (it == nonLockedTxs.end()) {
-        return;
-    }
-    const auto& info = it->second;
-    if (keepMined && info.pindexMined) {
-        return;
-    }
-
     size_t retryChildrenCount = 0;
-    if (retryChildren) {
-        // TX got locked, so we can retry locking children
-        LOCK(cs_pendingRetry);
-        for (const auto& childTxid : info.children) {
-            pendingRetryTxs.emplace(childTxid);
-            retryChildrenCount++;
-        }
-    }
-    // don't try to lock it anymore
-    WITH_LOCK(cs_pendingRetry, pendingRetryTxs.erase(txid));
+    {
+        LOCK(cs_nonLocked);
 
-    if (info.tx) {
-        for (const auto& outpoint : instantsend::GetLockInputs(*info.tx)) {
-            if (auto jt = nonLockedTxs.find(outpoint.hash); jt != nonLockedTxs.end()) {
-                jt->second.children.erase(txid);
-                if (!jt->second.tx && jt->second.children.empty()) {
-                    nonLockedTxs.erase(jt);
+        auto it = nonLockedTxs.find(txid);
+        if (it == nonLockedTxs.end()) {
+            return;
+        }
+        const auto& info = it->second;
+        if (keepMined && info.pindexMined) {
+            return;
+        }
+
+        if (retryChildren) {
+            // TX got locked, so we can retry locking children
+            LOCK(cs_pendingRetry);
+            for (const auto& childTxid : info.children) {
+                pendingRetryTxs.emplace(childTxid);
+                retryChildrenCount++;
+            }
+            if (retryChildrenCount > 0) {
+                m_retry_pending = true;
+            }
+        }
+        // don't try to lock it anymore
+        WITH_LOCK(cs_pendingRetry, pendingRetryTxs.erase(txid));
+
+        if (info.tx) {
+            for (const auto& outpoint : instantsend::GetLockInputs(*info.tx)) {
+                if (auto jt = nonLockedTxs.find(outpoint.hash); jt != nonLockedTxs.end()) {
+                    jt->second.children.erase(txid);
+                    if (!jt->second.tx && jt->second.children.empty()) {
+                        nonLockedTxs.erase(jt);
+                    }
+                }
+                if (auto kt = nonLockedTxsByOutpoints.find(outpoint);
+                    kt != nonLockedTxsByOutpoints.end() && kt->second == txid) {
+                    nonLockedTxsByOutpoints.erase(kt);
                 }
             }
-            if (auto kt = nonLockedTxsByOutpoints.find(outpoint);
-                kt != nonLockedTxsByOutpoints.end() && kt->second == txid) {
-                nonLockedTxsByOutpoints.erase(kt);
-            }
         }
-    }
 
-    nonLockedTxs.erase(it);
-    // A tx that is no longer tracked won't be locked, so its seen time would never be consumed
-    WITH_LOCK(cs_timingsTxSeen, timingsTxSeen.erase(txid));
+        nonLockedTxs.erase(it);
+        // A tx that is no longer tracked won't be locked, so its seen time would never be consumed
+        WITH_LOCK(cs_timingsTxSeen, timingsTxSeen.erase(txid));
+    }
+    if (retryChildrenCount > 0) {
+        NotifyPendingWork();
+    }
 
     LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, retryChildren=%d, retryChildrenCount=%d\n",
              __func__, txid.ToString(), retryChildren, retryChildrenCount);
@@ -286,11 +333,21 @@ void CInstantSendManager::RemoveNonLockedTx(const uint256& txid, bool retryChild
 
 void CInstantSendManager::RetryUnminedAssetUnlocks()
 {
-    LOCK2(cs_nonLocked, cs_pendingRetry);
-    for (const auto& [txid, info] : nonLockedTxs) {
-        if (info.tx && !info.pindexMined && info.tx->IsPlatformTransfer()) {
-            pendingRetryTxs.emplace(txid);
+    bool added{false};
+    {
+        LOCK2(cs_nonLocked, cs_pendingRetry);
+        for (const auto& [txid, info] : nonLockedTxs) {
+            if (info.tx && !info.pindexMined && info.tx->IsPlatformTransfer()) {
+                pendingRetryTxs.emplace(txid);
+                added = true;
+            }
         }
+        if (added) {
+            m_retry_pending = true;
+        }
+    }
+    if (added) {
+        NotifyPendingWork();
     }
 }
 
@@ -314,6 +371,18 @@ bool CInstantSendManager::IsMinedNonLocked(const uint256& txid) const
 void CInstantSendManager::RemovePendingRetry(const uint256& txid)
 {
     WITH_LOCK(cs_pendingRetry, pendingRetryTxs.erase(txid));
+}
+
+bool CInstantSendManager::ConsumePendingRetry()
+{
+    LOCK(cs_pendingRetry);
+    return std::exchange(m_retry_pending, false);
+}
+
+bool CInstantSendManager::HasPendingRetries() const
+{
+    LOCK(cs_pendingRetry);
+    return !pendingRetryTxs.empty();
 }
 
 std::vector<CTransactionRef> CInstantSendManager::PrepareTxToRetry()
@@ -347,9 +416,16 @@ void CInstantSendManager::TryEmplacePendingLock(const uint256& hash, const NodeI
                                                 const instantsend::InstantSendLockPtr& islock)
 {
     if (db.KnownInstantSendLock(hash)) return;
-    LOCK(cs_pendingLocks);
-    if (auto [_, inserted] = pendingInstantSendLocks.try_emplace(hash, instantsend::PendingISLockFromPeer{id, islock}); inserted) {
-        m_pending_islocks_bytes += EstimatePendingISLockBytes(*islock);
+    bool inserted{false};
+    {
+        LOCK(cs_pendingLocks);
+        if (auto [_, did_insert] = pendingInstantSendLocks.try_emplace(hash, instantsend::PendingISLockFromPeer{id, islock}); did_insert) {
+            m_pending_islocks_bytes += EstimatePendingISLockBytes(*islock);
+            inserted = true;
+        }
+    }
+    if (inserted) {
+        NotifyPendingWork();
     }
 }
 
