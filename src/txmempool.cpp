@@ -1297,6 +1297,13 @@ void CTxMemPool::removeProTxVotingPayeeConflicts(const uint256& proTxHash, const
     }
 }
 
+static bool IsCollateralMove(const CTransaction& tx)
+{
+    if (tx.nType != TRANSACTION_PROVIDER_REGISTER) return false;
+    const auto payload{GetTxPayload<CProRegTx>(tx)};
+    return payload && !payload->pqMoveAuth.IsNull();
+}
+
 void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CBlockIndex* pindex_prev)
 {
     removeProTxConflicts(tx, pindex_prev ? DMNManager().GetListForBlock(pindex_prev) : CDeterministicMNList{});
@@ -1352,6 +1359,14 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
             // removeProTxSpentCollateralConflicts only covers collateral *spends*, not reuse.
             if (auto dmn = prev_mn_list.GetMNReplacedByCollateral(proTx.collateralOutpoint)) {
                 removeProTxReferences(dmn->proTxHash);
+                // Nor can the move of its collateral that its lattice owner key signed for it
+                if (const auto it{mapNextTx.find(proTx.collateralOutpoint)};
+                    dmn->collateralOutpoint == proTx.collateralOutpoint && dmn->pdmnState->pq.HasOwnerKey() &&
+                    it != mapNextTx.end() && IsCollateralMove(*it->second)) {
+                    if (const auto move{get(it->second->GetHash())}) {
+                        removeRecursive(*move, MemPoolRemovalReason::CONFLICT);
+                    }
+                }
             }
         } else {
             removeProTxCollateralConflicts(tx, COutPoint(tx_hash, proTx.collateralOutpoint.n));
@@ -1427,6 +1442,53 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
         // pending for it was signed for the masternode as it was, and is sent again by whoever
         // still can
         removeProTxReferences(opt_proTx->proTxHash);
+    }
+}
+
+void CTxMemPool::removeLockedCollateralConflicts(const CDeterministicMNList& tip_list)
+{
+    AssertLockHeld(cs);
+    if (mapNextTx.empty() && mapProTxCollaterals.empty()) return;
+    std::vector<CTransactionRef> stale;
+    // A registration that names a collateral replaces no masternode that has an address
+    for (const auto& [outpoint, txid] : mapProTxCollaterals) {
+        if (const auto dmn{tip_list.GetMNReplacedByCollateral(outpoint)}; dmn && dmn->pdmnState->pq.IsLocked()) {
+            stale.push_back(get(txid));
+        }
+    }
+    std::vector<std::pair<COutPoint, pqmn::CMnState>> owned;
+    tip_list.ForEachMN(/*onlyValid=*/false, [&](const CDeterministicMN& dmn) {
+        if (dmn.pdmnState->pq.HasOwnerKey()) owned.emplace_back(dmn.collateralOutpoint, dmn.pdmnState->pq);
+    });
+    std::set<uint256> judged;
+    for (const auto& [outpoint, pq] : owned) {
+        const auto it{mapNextTx.find(outpoint)};
+        if (it == mapNextTx.end()) continue;
+        const CTransaction& spender{*it->second};
+        const bool is_registration{spender.IsSpecialTxVersion() && spender.nType == TRANSACTION_PROVIDER_REGISTER};
+        // A spend of several collaterals is judged once, a registration for each: the key that
+        // signed its move is one masternode's
+        if (!is_registration && !judged.insert(spender.GetHash()).second) continue;
+        TxValidationState state;
+        bool valid{CheckCollateralLockSpends(spender, tip_list, state)};
+        if (valid && is_registration) {
+            // A registration that takes the collateral over was signed for by the lattice owner
+            // key the masternode had then; one on a locked collateral needs that signature
+            const auto opt_proTx{GetTxPayload<CProRegTx>(spender)};
+            if (!opt_proTx) {
+                valid = false;
+            } else if (!opt_proTx->pqMoveAuth.IsNull()) {
+                valid = opt_proTx->pqMoveAuth.pubKey.size() == pqmn::RolePubKeySize(pqmn::Role::OWNER) &&
+                        pqmn::KeyId(pqmn::Role::OWNER, opt_proTx->pqMoveAuth.pubKey) == pq.ownerKeyId &&
+                        MoveKeepsWithdrawalAddress(spender, opt_proTx->collateralOutpoint.n, pq, tip_list);
+            } else {
+                valid = !SpendsLockedCollateral(spender, tip_list);
+            }
+        }
+        if (!valid) stale.push_back(get(spender.GetHash()));
+    }
+    for (const auto& tx : stale) {
+        if (tx) removeRecursive(*tx, MemPoolRemovalReason::CONFLICT);
     }
 }
 
@@ -1827,7 +1889,8 @@ static std::optional<uint256> ProviderUpdateTarget(const CTransaction& tx)
 }
 
 //! Whose key signs a provider transaction, as far as the mempool orders them: 2 for a key of
-//! the masternode's owner (its ECDSA or lattice owner key, its share owners), 1 for its operator. The operator serves at the owner's pleasure, so what the
+//! the masternode's owner (its ECDSA or lattice owner key, its share owners, the move of its
+//! collateral), 1 for its operator. The operator serves at the owner's pleasure, so what the
 //! owner sends takes the place of what the operator sent and not the other way round.
 static int ProviderAuthority(const CTransaction& tx)
 {
@@ -1856,7 +1919,18 @@ CTxMemPool::PqmnConflicts CTxMemPool::GetPqmnConflicts(const CTransaction& tx) c
         if (ProviderAuthority(txit->GetTx()) >= authority) fixed = true;
         result.entries.insert(txit);
     };
-    if (const auto target{ProviderUpdateTarget(tx)}) {
+    if (IsCollateralMove(tx)) {
+        // The masternode a registration takes the collateral from leaves the list with it: what
+        // waits for that masternode would follow it in a block and find none
+        const auto tip_list{DMNManager().GetListAtChainTip()};
+        for (const auto& in : tx.vin) {
+            const auto dmn{tip_list.GetMNByCollateral(in.prevout)};
+            if (!dmn) continue;
+            for (auto its = mapProTxRefs.equal_range(dmn->proTxHash); its.first != its.second; ++its.first) {
+                conflict_with(its.first->second);
+            }
+        }
+    } else if (const auto target{ProviderUpdateTarget(tx)}) {
         // A ProUpPqTx changes which keys sign for a masternode. It is alone in the mempool for
         // its masternode, so that a block built from the mempool never has a transaction behind
         // it that was signed for the masternode as it was.
@@ -1866,10 +1940,16 @@ CTxMemPool::PqmnConflicts CTxMemPool::GetPqmnConflicts(const CTransaction& tx) c
             if (txit == mapTx.end()) continue;
             if (is_pq_update || txit->GetTx().nType == TRANSACTION_PROVIDER_UPDATE_PQ) conflict_with(its.first->second);
         }
-        if (is_pq_update) {
+        if (is_pq_update || !mapNextTx.empty()) {
             const auto dmn{DMNManager().GetListAtChainTip().GetMN(*target)};
-            // No validated ProTx to update, or a registration that replaces the masternode on its collateral
-            if (!dmn || mapProTxCollaterals.count(dmn->collateralOutpoint)) fixed = true;
+            if (!dmn) {
+                fixed = is_pq_update; // no validated ProTx to update
+            } else {
+                // A registration that replaces the masternode on its collateral, or takes the collateral
+                if (is_pq_update && mapProTxCollaterals.count(dmn->collateralOutpoint)) fixed = true;
+                const auto spender{mapNextTx.find(dmn->collateralOutpoint)};
+                if (spender != mapNextTx.end() && IsCollateralMove(*spender->second)) fixed = true;
+            }
         }
     }
     result.conflict = fixed || !result.entries.empty();

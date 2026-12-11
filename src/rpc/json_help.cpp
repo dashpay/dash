@@ -176,6 +176,7 @@ static RPCResult PqStateHelp()
         {RPCResult::Type::STR_HEX, "withdrawalScript", /*optional=*/true, "The script a spend of the collateral must pay"},
         {RPCResult::Type::STR, "withdrawalAddress", /*optional=*/true, "The same as a Dash address, if it has one"},
         {RPCResult::Type::NUM, "withdrawalAddressSetHeight", /*optional=*/true, "The height of the block that first set the address (a replacement keeps it)"},
+        {RPCResult::Type::NUM, "withdrawalAddressEffectiveHeight", /*optional=*/true, "From this height every spend of the collateral must pay the address"},
     }};
 }
 

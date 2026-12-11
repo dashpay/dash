@@ -444,7 +444,12 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // Also updates valid entries' cached LockPoints if needed.
     // If false, the tx is still valid and its lockpoints are updated.
     // If true, the tx would be invalid in the next block; remove this entry and all of its descendants.
-    const auto filter_final_and_mature = [this](CTxMemPool::txiter it)
+    // The list whose collateral locks a transaction of the next block answers to, if any can be
+    std::optional<CDeterministicMNList> lock_list;
+    if (m_chain.Tip() != nullptr && IsPqmnActiveAfter(m_chain.Tip(), m_chainman)) {
+        lock_list = m_special_tx.DeterministicMNManager().GetListForBlock(m_chain.Tip());
+    }
+    const auto filter_final_and_mature = [this, &lock_list](CTxMemPool::txiter it)
         EXCLUSIVE_LOCKS_REQUIRED(m_mempool->cs, ::cs_main) {
         AssertLockHeld(m_mempool->cs);
         AssertLockHeld(::cs_main);
@@ -453,12 +458,18 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
+        // A spend of a collateral must still go where the new tip's list has it locked to
+        if (lock_list.has_value()) {
+            if (TxValidationState state; !CheckCollateralLockSpends(tx, *lock_list, state)) return true;
+        }
+
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
             TxValidationState state;
             // (the proofs of possession depend on the transaction alone: they were checked)
             if (!m_special_tx.CheckSpecialTx(tx, tip, GetSpecialTxRules(tip, m_chainman), CoinsTip(),
-                                             /*check_sigs=*/true, state, /*check_pops=*/false)) {
+                                             /*check_sigs=*/true, state, /*check_pops=*/false) ||
+                !m_special_tx.CheckMoveSignature(tx, gsl::not_null{tip}, state)) {
                 return true;
             }
         }
@@ -1057,6 +1068,17 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         }
     }
 
+    // So does the collateral lock: a collateral whose withdrawal address is in force at the next
+    // block goes to that address, whatever kind of transaction spends it
+    if (pqmn_active) {
+        TxValidationState lock_state;
+        if (!m_special_tx.CheckCollateralLockSpends(tx, gsl::not_null{m_active_chainstate.m_chain.Tip()}, lock_state)) {
+            // Whether a collateral has an address depends on the tip: a peer that is one block
+            // behind relays such a spend in good faith and is not to be punished for it
+            return state.Invalid(TxValidationResult::TX_CONFLICT, lock_state.GetRejectReason());
+        }
+    }
+
     if (m_pool.m_require_standard && !AreInputsStandard(tx, m_view)) {
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
@@ -1269,11 +1291,13 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
         return false; // state filled in by CheckInputScripts
     }
 
-    // The proofs of possession of lattice keys cost more than all of the above:
-    // they come after it, so that only a sender of signed inputs makes a node check them
-    // (PreChecks() left them out of CheckSpecialTx())
+    // The proofs of possession of lattice keys cost more than all of the above, and the
+    // signature of a move is refused without a score: they come after it, so that only a
+    // sender of signed inputs makes a node check them (PreChecks() left them out of
+    // CheckSpecialTx())
     if (m_active_chainstate.m_chainman.GetConsensus().PqmnCanActivate() &&
-        !CheckPqProofs(tx, m_active_chainstate.m_chainman.GetConsensus(), state)) {
+        (!m_special_tx.CheckMoveSignature(tx, gsl::not_null{m_active_chainstate.m_chain.Tip()}, state) ||
+         !CheckPqProofs(tx, m_active_chainstate.m_chainman.GetConsensus(), state))) {
         return false;
     }
 
@@ -3856,6 +3880,11 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
         m_mempool->removeForBlock(blockConnecting.vtx, pindexNew->nHeight, pindexNew->pprev);
         m_mempool->removeExpiredAssetUnlock(pindexNew->nHeight);
         RemoveMinedMNHFSignals(*m_mempool, blockConnecting);
+        // A block at which a withdrawal address comes into force (or is replaced once in force)
+        // leaves a pending spend of that collateral that no block can include any more
+        if (IsPqmnActiveAfter(pindexNew, m_chainman)) {
+            m_mempool->removeLockedCollateralConflicts(m_special_tx.DeterministicMNManager().GetListForBlock(pindexNew));
+        }
         disconnectpool.removeForBlock(blockConnecting.vtx);
     }
     // Update m_chain & related variables.
@@ -5858,8 +5887,10 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
     BlockValidationState state;
     const CAmount blockSubsidy = GetBlockSubsidy(pindex, m_chainman.GetConsensus());
     MNListUpdates mnlist_updates;
+    SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
+    special_tx_rules.coins_replayed = true;
     if (!m_special_tx.ProcessSpecialTxsInBlock(*this, m_chain, block, pindex,
-                                                              GetSpecialTxRules(pindex->pprev, m_chainman), inputs,
+                                                              special_tx_rules, inputs,
                                                               blockSubsidy, /*fJustCheck=*/false,
                                                               /*fCheckCbTxMerkleRoots=*/false, state, mnlist_updates)) {
         LogError("RollforwardBlock(DASH): ProcessSpecialTxsInBlock for block %s failed with %s\n",

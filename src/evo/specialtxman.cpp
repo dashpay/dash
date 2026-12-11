@@ -152,6 +152,7 @@ static bool IsAnOperatorKeyHeld(const CDeterministicMNList& mn_list, const std::
         return key.GetRole() == pqmn::Role::OPERATOR && IsOperatorPqKeyHeld(mn_list, key.GetKeyId(), self);
     });
 }
+static CDeterministicMNCPtr FindMovedMasternode(const CTransaction& tx, const CDeterministicMNList& mn_list, bool& ok);
 
 // Raising a masternode's state version out of the legacy BLS scheme re-encodes its operator key and
 // moves it to a new scheme-dependent unique-property slot; the collision guards key off this.
@@ -475,8 +476,9 @@ CDeterministicMNList CSpecialTxProcessor::BeginListForBlock(gsl::not_null<const 
 }
 
 bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
-                                        bool is_v24_active, const CCoinsViewCache& view, bool debugLogs,
-                                        CDeterministicMNList& newList, BlockValidationState& state) const
+                                        bool is_v24_active, const CDeterministicMNList& prevList,
+                                        const CCoinsViewCache& view, bool debugLogs, CDeterministicMNList& newList,
+                                        BlockValidationState& state) const
 {
     const int nHeight = pindexPrev->nHeight + 1;
 
@@ -516,11 +518,38 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             }
         }
 
+        // Before a move takes its masternode out of the list: the record a move ends keeps its
+        // operator lattice key, and the new one brings its own
         if (IsAnOperatorKeyHeld(newList, proTx.pqKeys, /*self=*/uint256())) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-dup-key");
         }
 
+        if (!proTx.pqMoveAuth.IsNull()) {
+            // The registration takes over the collateral of a masternode, whose lattice owner
+            // key signed for it against the list of the previous block. The signature names
+            // that masternode, so the one this block's list has for the transaction must be the
+            // same one, whatever key another has by now, and the key that signed must still be
+            // its key. The masternode then leaves the list here, with the transaction that
+            // spends its collateral, and frees what it holds.
+            bool ok{false}, was{false};
+            const auto moved{FindMovedMasternode(tx, newList, ok)};
+            const auto signed_for{FindMovedMasternode(tx, prevList, was)};
+            if (!ok || !was || moved->proTxHash != signed_for->proTxHash ||
+                !PqAuthMatchesState(proTx.pqMoveAuth, pqmn::Role::OWNER, moved->pdmnState->pq.ownerKeyId)) {
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-pq-move");
+            }
+            newList.RemoveMN(moved->proTxHash);
+            if (debugLogs) {
+                LogPrintf("%s -- MN %s removed from list because its collateral moved into ProRegTx %s. nHeight=%d\n",
+                          __func__, moved->proTxHash.ToString(), tx.GetHash().ToString(), nHeight);
+            }
+        }
+
         auto replacedDmn = newList.GetMNReplacedByCollateral(dmn->collateralOutpoint);
+        if (replacedDmn != nullptr && replacedDmn->pdmnState->pq.IsLocked()) {
+            // A transaction earlier in this block gave the masternode a withdrawal address
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-pq-owned");
+        }
         if (replacedDmn != nullptr) {
             // This might only happen with a ProRegTx that refers an external collateral
             // In that case the new ProRegTx will replace the old one. This means the old one is removed
@@ -904,6 +933,19 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             // the key the operator had is named again: it is as old as it was
             newState->pq.operatorKeyHeight = pq.operatorKeyHeight;
         }
+        switch (static_cast<pqmn::WithdrawalOp>(proTx.withdrawalOp)) {
+        case pqmn::WithdrawalOp::NONE:
+            break;
+        case pqmn::WithdrawalOp::SET:
+            if (!newState->pq.HasOwnerKey()) {
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-pq-withdrawal");
+            }
+            // (CheckProUpPqTx verified the consent of the collateral's key to this address)
+            if (!newState->pq.IsLocked()) newState->pq.lockSetHeight = nHeight;
+            newState->pq.withdrawalScript = proTx.withdrawalScript;
+            break;
+        }
+
         // (a transaction earlier in this block may have given the key to another masternode)
         if (IsAnOperatorKeyHeld(newList, proTx.keys, proTx.proTxHash)) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-dup-key");
@@ -912,8 +954,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(proTx.proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s lattice keys updated at height %d: %s\n", __func__, proTx.proTxHash.ToString(),
-                      nHeight, proTx.ToString());
+            LogPrintf("%s -- MN %s lattice keys or predefined withdrawal address updated at height %d: %s\n", __func__,
+                      proTx.proTxHash.ToString(), nHeight, proTx.ToString());
         }
     } else if (tx.nType == TRANSACTION_QUORUM_COMMITMENT) {
         const auto opt_qc = m_qblockman.GetCommitmentTxPayload(tx);
@@ -1031,7 +1073,7 @@ bool CSpecialTxProcessor::RebuildListFromBlock(const CBlock& block, gsl::not_nul
 
     // we skip the coinbase
     for (int i = 1; i < static_cast<int>(block.vtx.size()); i++) {
-        if (!ApplyTxToList(*block.vtx[i], pindexPrev, is_v24_active, view, debugLogs, newList, state)) {
+        if (!ApplyTxToList(*block.vtx[i], pindexPrev, is_v24_active, prevList, view, debugLogs, newList, state)) {
             return false;
         }
     }
@@ -1063,13 +1105,25 @@ CMNListBuilder::CMNListBuilder(const CSpecialTxProcessor& processor, gsl::not_nu
 
 bool CMNListBuilder::ApplyTx(const CTransaction& tx, BlockValidationState& state)
 {
-    return m_processor->ApplyTxToList(tx, m_pindex_prev, m_is_v24_active, *m_view, m_debug_logs, m_list, state);
+    return m_processor->ApplyTxToList(tx, m_pindex_prev, m_is_v24_active, m_prev_list, *m_view, m_debug_logs, m_list,
+                                      state);
 }
 
 bool CMNListBuilder::Finish(const CBlock& block, BlockValidationState& state, CDeterministicMNList& mnListRet) const
 {
     return m_processor->FinishListForBlock(block, m_pindex_prev, m_prev_list, m_payee, m_debug_logs, m_list, state,
                                            mnListRet);
+}
+
+bool CSpecialTxProcessor::CheckCollateralLockSpends(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
+                                                    TxValidationState& state) const
+{
+    return ::CheckCollateralLockSpends(tx, m_dmnman.GetListForBlock(pindexPrev), state);
+}
+
+bool CSpecialTxProcessor::SpendsLockedCollateral(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev) const
+{
+    return ::SpendsLockedCollateral(tx, m_dmnman.GetListForBlock(pindexPrev));
 }
 
 void CSpecialTxProcessor::UpdatedMNListTip(gsl::not_null<const CBlockIndex*> pindex) { m_dmnman.UpdatedBlockTip(pindex); }
@@ -1207,6 +1261,17 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
             // ConnectBlock validates masternode payments against the list at the
             // previous block, also under fJustCheck where ProcessBlock is skipped.
             updatesRet.old_list = m_dmnman.GetListForBlock(pindex->pprev);
+            if (rules.pqmn) {
+                // A locked collateral goes to the destination its masternode's entry committed
+                // in the list of the previous block, which is the list the mempool judged by
+                for (const auto& ptr_tx : block.vtx) {
+                    if (TxValidationState tx_state; !::CheckCollateralLockSpends(*ptr_tx, updatesRet.old_list, tx_state)) {
+                        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, tx_state.GetRejectReason(),
+                                             strprintf("Predefined withdrawal address check failed (tx hash %s) %s",
+                                                       ptr_tx->GetHash().ToString(), tx_state.GetDebugMessage()));
+                    }
+                }
+            }
             if (!RebuildListFromBlock(block, pindex->pprev, rules.v24, updatesRet.old_list, view, true, state, mn_list,
                                       &updatesRet.payee)) {
                 // pass the state returned by the function above
@@ -1474,7 +1539,7 @@ static bool IsVersionChangeValid(const uint16_t state_version, const uint16_t tx
 template <typename ProTx>
 static bool CheckPqAuth(const pqmn::CAuth& auth, const ProTx& ptx, const uint256& pro_tx_hash, pqmn::Role role,
                         const uint256& key_id, const Consensus::Params& consensus_params, bool check_sigs,
-                        TxValidationState& state)
+                        TxValidationState& state, TxValidationResult bad_sig = TxValidationResult::TX_CONSENSUS)
 {
     if (key_id.IsNull() || auth.pubKey.size() != pqmn::RolePubKeySize(role) ||
         auth.sig.size() != pqmn::RoleSigSize(role) || pqmn::KeyId(role, auth.pubKey) != key_id) {
@@ -1486,7 +1551,7 @@ static bool CheckPqAuth(const pqmn::CAuth& auth, const ProTx& ptx, const uint256
                                     pqmn::ProTxMessage(pqmn::ChainId(consensus_params), role, ProTx::SPECIALTX_TYPE,
                                                        pro_tx_hash, ::SerializeSigHash(ptx)),
                                     auth.sig)) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-sig");
+        return state.Invalid(bad_sig, "bad-protx-pq-sig");
     }
     return true;
 }
@@ -1497,6 +1562,39 @@ static bool PqAuthMatchesState(const pqmn::CAuth& auth, pqmn::Role role, const u
 {
     if (key_id.IsNull()) return auth.IsNull();
     return auth.pubKey.size() == pqmn::RolePubKeySize(role) && pqmn::KeyId(role, auth.pubKey) == key_id;
+}
+
+/** The masternode whose collateral a registration takes over, if the registration says so
+ *  (CProRegTx::pqMoveAuth): the one masternode with a lattice owner key that has its collateral
+ *  among the inputs. nullptr with `ok` false when there is not exactly one. */
+static CDeterministicMNCPtr FindMovedMasternode(const CTransaction& tx, const CDeterministicMNList& mn_list, bool& ok)
+{
+    CDeterministicMNCPtr moved;
+    ok = true;
+    for (const auto& in : tx.vin) {
+        const auto dmn{mn_list.GetMNByCollateral(in.prevout)};
+        if (!dmn || !dmn->pdmnState->pq.HasOwnerKey()) continue;
+        if (moved) {
+            ok = false;
+            return nullptr;
+        }
+        moved = dmn;
+    }
+    ok = moved != nullptr;
+    return moved;
+}
+
+bool CSpecialTxProcessor::CheckMoveSignature(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
+                                             TxValidationState& state) const
+{
+    if (tx.nType != TRANSACTION_PROVIDER_REGISTER) return true;
+    const auto ptx{GetTxPayload<CProRegTx>(tx)};
+    if (!ptx || ptx->pqMoveAuth.IsNull()) return true;
+    bool ok{false};
+    const auto moved{FindMovedMasternode(tx, m_dmnman.GetListForBlock(pindexPrev), ok)};
+    if (!ok) return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-move");
+    return CheckPqAuth(ptx->pqMoveAuth, *ptx, moved->proTxHash, pqmn::Role::OWNER, moved->pdmnState->pq.ownerKeyId,
+                       m_consensus_params, /*check_sigs=*/true, state, TxValidationResult::TX_BAD_SPECIAL);
 }
 
 /** The anchor a registration's lattice keys are proven for: what the registration names of the
@@ -1626,9 +1724,6 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
         if (tx.vExtraPayload.size() - section_size > MAX_TX_EXTRA_PAYLOAD) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-payload-oversize");
         }
-        if (!opt_ptx->pqMoveAuth.IsNull()) {
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-move");
-        }
         // Each entry well formed, and of a role the masternode's state has a key of
         pqmn::CMnState keys;
         bool held{pqmn::AreKeyEntriesWellFormed(opt_ptx->pqKeys)};
@@ -1650,18 +1745,64 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
         }
     }
 
+    // With lattice keys the key of a collateral is not the root of its masternode
+    CDeterministicMNCPtr moved;
     if (pindexPrev) {
         auto mnList = dmnman.GetListForBlock(pindexPrev);
+
+        if (rules.pqmn) {
+            // A masternode whose collateral has a withdrawal address is not replaced by a
+            // registration that names its collateral, whoever signs it: the key of the coins
+            // consented to that when it let the address be set. Without an address the coins'
+            // key replaces the registration as it always could, lattice owner key or not: it
+            // can spend the coins, and what an owner key does must never bind it unasked.
+            if (const auto replaced{mnList.GetMNReplacedByCollateral(collateralOutpoint)};
+                replaced && replaced->pdmnState->pq.IsLocked()) {
+                return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-owned");
+            }
+            if (!opt_ptx->pqMoveAuth.IsNull()) {
+                // The move of a collateral into this registration: its own collateral, taken
+                // from one masternode, whose lattice owner key signs for it
+                bool ok{false};
+                moved = FindMovedMasternode(tx, mnList, ok);
+                // The new masternode has a lattice owner key of its own: without one its ECDSA
+                // owner key, which may be the one the old masternode retired, would sign for it
+                if (!ok || !opt_ptx->collateralOutpoint.hash.IsNull() || opt_ptx->IsShared() ||
+                    pqmn::FindKeyEntry(opt_ptx->pqKeys, pqmn::Role::OWNER) == nullptr) {
+                    return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-move");
+                }
+                // The collateral stays at its withdrawal address: the new masternode's collateral
+                // is the output there, not another one next to a payment to the address
+                if (!MoveKeepsWithdrawalAddress(tx, opt_ptx->collateralOutpoint.n, moved->pdmnState->pq, mnList)) {
+                    return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-move");
+                }
+                // (its signature is verified at the end, with the proofs)
+                if (!CheckPqAuth(opt_ptx->pqMoveAuth, *opt_ptx, moved->proTxHash, pqmn::Role::OWNER,
+                                 moved->pdmnState->pq.ownerKeyId, consensus_params, /*check_sigs=*/false, state)) {
+                    return false;
+                }
+            } else if (SpendsLockedCollateral(tx, mnList)) {
+                // Whoever holds only the key of a locked collateral can send it to the
+                // destination its owner committed, and cannot register a masternode on it
+                return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-move-auth");
+            }
+        }
+        // The masternode a registration takes over leaves the list with the same transaction:
+        // what it holds is free for the registration
+        const auto held_by_other = [&](const auto& property) {
+            if (!mnList.HasUniqueProperty(property)) return false;
+            return !moved || mnList.GetUniquePropertyMN(property)->proTxHash != moved->proTxHash;
+        };
 
         // only allow reusing of addresses when it's for the same collateral (which replaces the old MN)
         for (const auto& entry : opt_ptx->netInfo->GetEntries()) {
             if (const auto service_opt{entry.GetAddrPort()}) {
-                if (mnList.HasUniqueProperty(*service_opt) &&
+                if (held_by_other(*service_opt) &&
                     mnList.GetUniquePropertyMN(*service_opt)->collateralOutpoint != collateralOutpoint) {
                     return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-dup-netinfo-entry");
                 }
             } else if (const auto domain_opt{entry.GetDomainPort()}) {
-                if (mnList.HasUniqueProperty(*domain_opt) &&
+                if (held_by_other(*domain_opt) &&
                     mnList.GetUniquePropertyMN(*domain_opt)->collateralOutpoint != collateralOutpoint) {
                     return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-dup-netinfo-entry");
                 }
@@ -1682,11 +1823,12 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
             if (mnList.HasUniqueProperty(opt_ptx->OperatorKey())) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-dup-key");
             }
-        } else if (mnList.HasUniqueProperty(opt_ptx->keyIDOwner) || mnList.HasUniqueProperty(opt_ptx->OperatorKey())) {
+        } else if (held_by_other(opt_ptx->keyIDOwner) || held_by_other(opt_ptx->OperatorKey())) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-dup-key");
         }
 
-        // One operator lattice key is one masternode's. Nothing is excluded here either.
+        // One operator lattice key is one masternode's. Nothing is excluded here either: a move
+        // does not take the key of the masternode it ends.
         if (IsAnOperatorKeyHeld(mnList, opt_ptx->pqKeys, /*self=*/uint256())) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-dup-key");
         }
@@ -1696,13 +1838,14 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
         // proves ownership of the operator key, so that gap lets anyone claim a masternode's key.
         // Nothing is excluded here: a duplicate key is never allowed, even for a ProTx replacing an
         // existing masternode.
-        if (rules.v24 && mnList.HasOperatorKeyUnderAnyScheme(opt_ptx->pubKeyOperator.Get(), /*self=*/uint256())) {
+        if (rules.v24 && mnList.HasOperatorKeyUnderAnyScheme(opt_ptx->pubKeyOperator.Get(),
+                                                             /*self=*/moved ? moved->proTxHash : uint256())) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-dup-key");
         }
 
         // never allow duplicate platformNodeIds for EvoNodes
         if (opt_ptx->nType == MnType::Evo) {
-            if (mnList.HasUniqueProperty(opt_ptx->platformNodeID)) {
+            if (held_by_other(opt_ptx->platformNodeID)) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-dup-platformnodeid");
             }
         }
@@ -1744,8 +1887,17 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
         }
     }
 
-    // The proofs of possession last: none before every check that needs none, and none before the
-    // payload signature, which costs less and scores whoever relays a forgery
+    // The lattice signatures last: none before every check that needs none, and none before the
+    // payload signature, which costs less and scores whoever relays a forgery. The signature of
+    // a move names the masternode that has the collateral at the tip, which the transaction
+    // does not: a peer a block behind relays in good faith what was signed for another. So it
+    // is refused without a score, and like the proofs it is checked apart where those are
+    // (CSpecialTxProcessor::CheckMoveSignature()).
+    if (check_sigs && check_pops && moved &&
+        !CheckPqAuth(opt_ptx->pqMoveAuth, *opt_ptx, moved->proTxHash, pqmn::Role::OWNER, moved->pdmnState->pq.ownerKeyId,
+                     consensus_params, /*check_sigs=*/true, state, TxValidationResult::TX_BAD_SPECIAL)) {
+        return false;
+    }
     if (check_sigs && check_pops &&
         !CheckPops(opt_ptx->pqKeys, pqmn::Anchor::REGISTRATION, RegistrationAnchorOf(*opt_ptx), consensus_params, state)) {
         return false;
@@ -2071,6 +2223,48 @@ bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pi
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-auth");
     }
 
+    std::optional<CKeyID> consent_key;
+    switch (static_cast<pqmn::WithdrawalOp>(ptx.withdrawalOp)) {
+    case pqmn::WithdrawalOp::NONE:
+        break;
+    case pqmn::WithdrawalOp::SET: {
+        // IsTriviallyValid() left this to the owner. A lock is the lattice owner key's, so the
+        // masternode has one or gets one here.
+        if (mn_state.IsShared() || !(pq.HasOwnerKey() || sets_owner_key)) {
+            return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-withdrawal");
+        }
+        Coin coin;
+        if (!view.GetCoin(dmn->collateralOutpoint, coin) || coin.IsSpent()) {
+            // Blocks applied again after an interrupted write of the coins are applied to a view
+            // that may have a later spend of the collateral already. They were judged with the
+            // coin when they were first connected.
+            if (rules.coins_replayed) break;
+            // this should never happen (there would be no dmn otherwise)
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-collateral");
+        }
+        // A collateral locked to its own script would be locked to the key the lock is there
+        // to take out of the picture
+        if (coin.out.scriptPubKey == ptx.withdrawalScript) {
+            return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-withdrawal-address");
+        }
+        // Where a collateral may be paid is restricted with the consent of the key that
+        // controls the coins, to this address: every transaction that sets one carries that
+        // key's signature over a text that begins with the address. The lattice owner key
+        // signs the transaction as well, so a forger of the collateral's key gains nothing by
+        // a consent. (The signature itself is verified below, behind the cheaper checks.)
+        CTxDestination collateral_dest;
+        const PKHash* collateral_key{ExtractDestination(coin.out.scriptPubKey, collateral_dest)
+                                         ? std::get_if<PKHash>(&collateral_dest)
+                                         : nullptr};
+        if (collateral_key == nullptr) {
+            // only one key that the coins name can consent
+            return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-withdrawal-collateral");
+        }
+        consent_key = ToKeyID(*collateral_key);
+        break;
+    }
+    }
+
     if (!CheckInputsHash(tx, ptx, state)) {
         // pass the state returned by the function above
         return false;
@@ -2092,6 +2286,17 @@ bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pi
     }
 
     // Signatures, the cheapest first, and none before every check that needs none has passed
+    if (std::string error; consent_key && check_sigs &&
+                           !CMessageSigner::VerifyMessage(*consent_key, ptx.vchCollateralSig,
+                                                          pqmn::WithdrawalConsentMessage(Params().GetChainTypeString(), ptx.proTxHash,
+                                                                                         dmn->collateralOutpoint, ptx.withdrawalScript),
+                                                          error)) {
+        // The text names the masternode, its collateral and the address, and the key is the
+        // collateral's: nothing here depends on the tip beyond the masternode being known. A
+        // consent that does not verify here verifies nowhere, and whoever relays it is scored.
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-withdrawal-consent");
+    }
+
     switch (ptx.nAuth) {
     case CProUpPqTx::AUTH_ECDSA_OWNER:
         if (check_sigs && !CheckHashSig(ptx, PKHash(mn_state.keyIDOwner), state)) {
