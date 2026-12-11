@@ -13,6 +13,7 @@ from .messages import (
     CTransaction,
     CTxOut,
     hash256,
+    ser_string_vector,
     sha256,
 )
 
@@ -658,7 +659,7 @@ def LegacySignatureHash(script, txTo, inIdx, hashtype):
         txtmp.vin = []
         txtmp.vin.append(tmp)
 
-    s = txtmp.serialize()
+    s = txtmp.serialize_without_witness()
     s += hashtype.to_bytes(4, "little")
 
     hash = hash256(s)
@@ -674,6 +675,12 @@ def sign_input(tx, input_index, input_scriptpubkey, privkey, sighash_type=SIGHAS
     der_sig = privkey.sign_ecdsa(sighash)
     tx.vin[input_index].scriptSig = bytes(CScript([der_sig + bytes([sighash_type])])) + tx.vin[input_index].scriptSig
     tx.rehash()
+
+
+def witness_commitment_script(stack):
+    """The scriptSig of an input that has this witness: OP_RETURN and the tagged hash of the serialized witness."""
+    tag = sha256(b"Dash/witness")
+    return CScript([OP_RETURN, sha256(tag + tag + ser_string_vector(stack))])
 
 
 class TestFrameworkScript(unittest.TestCase):
