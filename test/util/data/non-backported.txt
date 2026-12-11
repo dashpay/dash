@@ -98,6 +98,7 @@ src/test/dynamic_activation*.cpp
 src/test/evo*.cpp
 src/test/fuzz/dkg_message_framing.cpp
 src/test/fuzz/mldsa.cpp
+src/test/fuzz/pqmn.cpp
 src/test/llmq*.cpp
 src/test/mldsa_tests.cpp
 src/test/quorum_proofs_tests.cpp
