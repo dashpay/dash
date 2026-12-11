@@ -569,6 +569,22 @@ BOOST_AUTO_TEST_CASE(witness_form)
         BOOST_CHECK(form(swapped) == WitnessForm::MALFORMED);
     }
     {
+        // A copy that is malformed at one input stays so whatever its later inputs are: complete,
+        // without their witness, or malformed too
+        CMutableTransaction first{tx};
+        first.vin[0].scriptWitness.stack = stack;
+        BOOST_CHECK(form(first) == WitnessForm::MALFORMED);
+        first.vin[1].scriptWitness.SetNull();
+        BOOST_CHECK(form(first) == WitnessForm::MALFORMED);
+        first.vin[2].scriptWitness.stack = stack;
+        BOOST_CHECK(form(first) == WitnessForm::MALFORMED);
+        // and a copy is not complete for the inputs after one that lacks its witness
+        CMutableTransaction last{tx};
+        last.vin[1].scriptWitness.SetNull();
+        last.vin[2].scriptWitness.stack = stack;
+        BOOST_CHECK(form(last) == WitnessForm::MALFORMED);
+    }
+    {
         CMutableTransaction uncommitted{tx};
         uncommitted.vin[0].scriptWitness.stack = stack;
         BOOST_CHECK(form(uncommitted) == WitnessForm::MALFORMED);
