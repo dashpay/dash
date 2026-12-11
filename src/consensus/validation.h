@@ -71,6 +71,12 @@ enum class BlockValidationResult {
     BLOCK_CACHED_INVALID,    //!< this block was cached as being invalid and we didn't store the reason why
     BLOCK_INVALID_HEADER,    //!< invalid proof of work or time too old
     BLOCK_MUTATED,           //!< the block's data didn't match the data committed to by the PoW
+    /**
+     * This copy of the block cannot be judged: a transaction lacks a witness that it commits to,
+     * or the copy has witnesses or commitments to them and it is not known yet whether witnesses
+     * are active for the block. Neither the block nor whoever sent the copy is at fault.
+     */
+    BLOCK_UNDECIDED,
     BLOCK_MISSING_PREV,      //!< We don't have the previous block the checked one is built on
     BLOCK_INVALID_PREV,      //!< A block this one builds on is invalid
     BLOCK_TIME_FUTURE,       //!< block timestamp was > 2 hours in the future (or our clock is bad)
