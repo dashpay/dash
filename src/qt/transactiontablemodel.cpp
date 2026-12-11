@@ -15,11 +15,14 @@
 #include <common/system.h>
 #include <core_io.h>
 #include <interfaces/handler.h>
+#include <saltedhasher.h>
 #include <tinyformat.h>
 #include <uint256.h>
 
 #include <algorithm>
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include <QColor>
 #include <QDateTime>
@@ -40,23 +43,6 @@ static int column_alignments[] = {
         Qt::AlignLeft|Qt::AlignVCenter, /*address=*/
         Qt::AlignRight|Qt::AlignVCenter /* amount */
     };
-
-// Comparison operator for sort/binary search of model tx list
-struct TxLessThan
-{
-    bool operator()(const TransactionRecord &a, const TransactionRecord &b) const
-    {
-        return a.hash < b.hash;
-    }
-    bool operator()(const TransactionRecord &a, const uint256 &b) const
-    {
-        return a.hash < b;
-    }
-    bool operator()(const uint256 &a, const TransactionRecord &b) const
-    {
-        return a < b.hash;
-    }
-};
 
 // queue notifications to show a non freezing progress dialog e.g. for rescan
 struct TransactionNotification
@@ -93,8 +79,20 @@ public:
 
     TransactionTableModel *parent;
 
-    //! Local cache of wallet sorted by transaction hash
+    //! Local cache of wallet. Records of a transaction are adjacent, new transactions are appended.
     QList<TransactionRecord> cachedWallet;
+    //! Row of the first record of each transaction in cachedWallet
+    Uint256HashMap<int> m_tx_rows;
+
+    struct PendingUpdate {
+        uint256 hash;
+        int status;
+        bool showTransaction;
+    };
+    //! Notifications not applied yet, see TransactionTableModel::updateTransaction
+    std::vector<PendingUpdate> m_pending_updates;
+    //! Records of new transactions, appended to cachedWallet by insertNewRecords()
+    QList<TransactionRecord> m_new_records;
 
     /** True when model finishes loading all wallet transactions on start */
     bool m_loaded = false;
@@ -113,6 +111,8 @@ public:
         parent->beginResetModel();
         assert(!m_loaded || force);
         cachedWallet.clear();
+        m_tx_rows.clear();
+        m_pending_updates.clear();
         try {
             bool dustProtection = parent->walletModel->getOptionsModel()->getDustProtection();
             qint64 dustThreshold = parent->walletModel->getOptionsModel()->getDustProtectionThreshold();
@@ -128,6 +128,9 @@ public:
         } catch(const std::exception& e) {
             QMessageBox::critical(nullptr, PACKAGE_NAME, QString("Failed to refresh wallet table: ") + QString::fromStdString(e.what()));
         }
+        for (int i = 0; i < cachedWallet.size(); ++i) {
+            m_tx_rows.emplace(cachedWallet[i].hash, i);
+        }
         parent->endResetModel();
         m_loaded = true;
         DispatchNotifications();
@@ -136,20 +139,39 @@ public:
     /* Update our model of the wallet incrementally, to synchronize our model of the wallet
        with that of the core.
 
-       Call with transaction that was added, removed or changed.
+       Call with transactions that were added, removed or changed. New transactions are appended
+       as one block of rows, so the sorting proxies and views handle one insert per call.
      */
-    void updateWallet(interfaces::Wallet& wallet, const uint256 &hash, int status, bool showTransaction)
+    void updateWallet(interfaces::Wallet& wallet, const std::vector<PendingUpdate>& updates)
+    {
+        bool dustProtection = parent->walletModel->getOptionsModel()->getDustProtection();
+        qint64 dustThreshold = parent->walletModel->getOptionsModel()->getDustProtectionThreshold();
+        for (const auto& update : updates) {
+            updateWallet(wallet, update.hash, update.status, update.showTransaction, dustProtection, dustThreshold);
+        }
+        insertNewRecords();
+    }
+
+    void insertNewRecords()
+    {
+        if (m_new_records.isEmpty()) return;
+        parent->beginInsertRows(QModelIndex(), cachedWallet.size(), cachedWallet.size() + m_new_records.size() - 1);
+        cachedWallet.append(m_new_records);
+        parent->endInsertRows();
+        m_new_records.clear();
+    }
+
+    void updateWallet(interfaces::Wallet& wallet, const uint256& hash, int status, bool showTransaction, bool dustProtection, qint64 dustThreshold)
     {
         qDebug() << "TransactionTablePriv::updateWallet: " + QString::fromStdString(hash.ToString()) + " " + QString::number(status);
 
         // Find bounds of this transaction in model
-        QList<TransactionRecord>::iterator lower = std::lower_bound(
-            cachedWallet.begin(), cachedWallet.end(), hash, TxLessThan());
-        QList<TransactionRecord>::iterator upper = std::upper_bound(
-            cachedWallet.begin(), cachedWallet.end(), hash, TxLessThan());
-        int lowerIndex = (lower - cachedWallet.begin());
-        int upperIndex = (upper - cachedWallet.begin());
-        bool inModel = (lower != upper);
+        const auto it{m_tx_rows.find(hash)};
+        if (it != m_tx_rows.end() && it->second >= cachedWallet.size()) insertNewRecords();
+        const int lowerIndex{it != m_tx_rows.end() ? it->second : int(cachedWallet.size())};
+        int upperIndex{lowerIndex};
+        while (upperIndex < cachedWallet.size() && cachedWallet[upperIndex].hash == hash) ++upperIndex;
+        bool inModel = (lowerIndex != upperIndex);
 
         if(status == CT_UPDATED)
         {
@@ -184,9 +206,7 @@ public:
                     qWarning() << "TransactionTablePriv::updateWallet: Warning: Got CT_NEW, but transaction is not in wallet";
                     break;
                 }
-                // Added -- insert at the right position
-                bool dustProtection = parent->walletModel->getOptionsModel()->getDustProtection();
-                qint64 dustThreshold = parent->walletModel->getOptionsModel()->getDustProtectionThreshold();
+                // Added -- append with the other new transactions
                 QList<TransactionRecord> toInsert =
                         TransactionRecord::decomposeTransaction(parent->walletModel->node(), wallet, wtx, dustProtection, dustThreshold);
                 if(!toInsert.isEmpty()) /* only if something to insert */
@@ -196,14 +216,8 @@ public:
                     for (TransactionRecord& rec : toInsert) {
                         rec.updateStatus(wtx_status, cur_block_hash, num_blocks, parent->getChainLockHeight(), /*block_time=*/0);
                     }
-                    parent->beginInsertRows(QModelIndex(), lowerIndex, lowerIndex+toInsert.size()-1);
-                    int insert_idx = lowerIndex;
-                    for (const TransactionRecord &rec : toInsert)
-                    {
-                        cachedWallet.insert(insert_idx, rec);
-                        insert_idx += 1;
-                    }
-                    parent->endInsertRows();
+                    m_tx_rows.emplace(hash, cachedWallet.size() + m_new_records.size());
+                    m_new_records.append(toInsert);
                 }
             }
             break;
@@ -215,7 +229,11 @@ public:
             }
             // Removed -- remove entire transaction from table
             parent->beginRemoveRows(QModelIndex(), lowerIndex, upperIndex-1);
-            cachedWallet.erase(lower, upper);
+            cachedWallet.erase(cachedWallet.begin() + lowerIndex, cachedWallet.begin() + upperIndex);
+            m_tx_rows.erase(it);
+            for (auto& [_, row] : m_tx_rows) {
+                if (row > lowerIndex) row -= upperIndex - lowerIndex;
+            }
             parent->endRemoveRows();
             break;
         case CT_UPDATED:
@@ -326,7 +344,17 @@ void TransactionTableModel::updateTransaction(const QString &hash, int status, b
     uint256 updated;
     updated.SetHex(hash.toStdString());
 
-    priv->updateWallet(walletModel->wallet(), updated, status, showTransaction);
+    priv->m_pending_updates.push_back({updated, status, showTransaction});
+    // Each insert costs the sorting proxies and views time linear in the wallet size, so during
+    // initial block download, when wallet transactions arrive in bursts, apply them in batches
+    // from the poll timer of WalletModel.
+    if (!walletModel->isInitialSync()) processPendingUpdates();
+}
+
+void TransactionTableModel::processPendingUpdates()
+{
+    if (priv->m_pending_updates.empty()) return;
+    priv->updateWallet(walletModel->wallet(), std::exchange(priv->m_pending_updates, {}));
 }
 
 void TransactionTableModel::updateAddressBook(const QString& address, const QString& label, bool isMine,

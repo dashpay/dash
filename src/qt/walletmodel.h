@@ -159,6 +159,7 @@ public:
     bool isMultiwallet() const;
 
     uint256 getLastBlockProcessed() const;
+    bool isInitialSync() const { return m_initial_sync; }
 
     // Retrieve the cached wallet balance
     interfaces::WalletBalances getCachedBalance() const;
