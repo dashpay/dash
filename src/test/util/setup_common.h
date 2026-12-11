@@ -28,6 +28,7 @@
 #include <type_traits>
 #include <vector>
 
+class CDeterministicMNList;
 class CFeeRate;
 namespace Consensus {
 struct Params;
@@ -35,6 +36,7 @@ struct Params;
 
 class Chainstate;
 class FastRandomContext;
+struct SuperblockStatus;
 
 /** This is connected to the logger. Can be used to redirect logs to any other log */
 extern const std::function<void(const std::string&)> G_TEST_LOG_FUN;
@@ -90,6 +92,8 @@ struct ChainTestingSetup : public BasicTestingSetup {
     node::CacheSizes m_cache_sizes{};
     bool m_coins_db_in_memory{true};
     bool m_block_tree_db_in_memory{true};
+    //! Answers for the superblock manager while it is set
+    std::function<SuperblockStatus(const CDeterministicMNList& mn_list, int height)> m_superblock_status;
 
     explicit ChainTestingSetup(const ChainType chainType = ChainType::MAIN,
                                const std::vector<const char*>& extra_args = {},
