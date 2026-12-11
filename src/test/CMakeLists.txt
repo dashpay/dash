@@ -169,6 +169,7 @@ add_executable(test_bitcoin
   validation_tests.cpp
   validationinterface_tests.cpp
   versionbits_tests.cpp
+  witness_chain_tests.cpp
   witness_tests.cpp
   xoroshiro128plusplus_tests.cpp
 )
