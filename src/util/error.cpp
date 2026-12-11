@@ -29,6 +29,8 @@ bilingual_str TransactionErrorString(const TransactionError err)
             return Untranslated("PSBT is not well-formed");
         case TransactionError::PSBT_MISMATCH:
             return Untranslated("PSBTs not compatible (different transactions)");
+        case TransactionError::PSBT_FINAL_WITNESS_MISMATCH:
+            return Untranslated("PSBTs not compatible (different final witnesses for an input)");
         case TransactionError::SIGHASH_MISMATCH:
             return Untranslated("Specified sighash value does not match value stored in PSBT");
         case TransactionError::MAX_FEE_EXCEEDED:

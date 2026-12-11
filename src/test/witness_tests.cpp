@@ -13,8 +13,10 @@
 #include <crypto/sha256.h>
 #include <hash.h>
 #include <key.h>
+#include <node/psbt.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <psbt.h>
 #include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
@@ -1050,6 +1052,231 @@ BOOST_AUTO_TEST_CASE(signing_leaves_an_input_with_a_witness_alone)
     BOOST_CHECK(errors.count(0));
     BOOST_CHECK(signed_tx.vin[0].scriptSig == signature);
     BOOST_CHECK(signed_tx.vin[0].scriptWitness.stack == std::vector<valtype>{valtype{9}});
+}
+
+BOOST_AUTO_TEST_CASE(psbt_carries_a_final_witness)
+{
+    const CMutableTransaction spent{OneWitnessInput()};
+    CMutableTransaction stripped_spent{spent};
+    stripped_spent.vin[0].scriptWitness.SetNull();
+
+    // A spent transaction given with its witnesses is read, and kept and written without them
+    const auto utxo_record{[](const valtype& tx_bytes) {
+        DataStream ss;
+        ss << valtype{PSBT_IN_NON_WITNESS_UTXO} << tx_bytes << PSBT_SEPARATOR;
+        return ss;
+    }};
+    PSBTInput utxo_input;
+    DataStream with_witness{utxo_record(Ser(TX_WITH_WITNESS(spent)))};
+    with_witness >> utxo_input;
+    BOOST_REQUIRE(utxo_input.non_witness_utxo);
+    BOOST_CHECK(utxo_input.non_witness_utxo->GetHash() == spent.GetHash());
+    BOOST_CHECK(!utxo_input.non_witness_utxo->HasWitness());
+    BOOST_CHECK(utxo_input.non_witness_utxo->vout == spent.vout);
+    BOOST_CHECK(Ser(utxo_input) == Bytes(utxo_record(Ser(TX_NO_WITNESS(stripped_spent)))));
+
+    // and one without inputs and with one output, which begins as the form with witnesses does
+    CMutableTransaction no_inputs;
+    no_inputs.vout.emplace_back(1, P2PKH);
+    DataStream without_inputs{utxo_record(Ser(TX_NO_WITNESS(no_inputs)))};
+    PSBTInput no_inputs_input;
+    without_inputs >> no_inputs_input;
+    BOOST_CHECK(no_inputs_input.non_witness_utxo->GetHash() == no_inputs.GetHash());
+
+    // but not one with more witness bytes than a transaction may have
+    CMutableTransaction too_large{spent};
+    SetWitness(too_large.vin[0], {valtype(MAX_TX_WEIGHT, 0x11)});
+    DataStream over_bound{utxo_record(Ser(TX_WITH_WITNESS(too_large)))};
+    PSBTInput refused;
+    BOOST_CHECK_THROW(over_bound >> refused, std::ios_base::failure);
+
+    CMutableTransaction unsigned_tx;
+    unsigned_tx.vin.emplace_back(COutPoint{spent.GetHash(), 0});
+    unsigned_tx.vout.emplace_back(1, P2PKH);
+    CScriptWitness witness;
+    witness.stack = {valtype{1, 2}, valtype(80, 3)};
+
+    PartiallySignedTransaction finalized{unsigned_tx};
+    finalized.inputs[0].non_witness_utxo = MakeTransactionRef(stripped_spent);
+    finalized.inputs[0].final_script_sig = WitnessCommitmentScript(witness);
+    finalized.inputs[0].final_script_witness = witness;
+    BOOST_CHECK(PSBTInputSigned(finalized.inputs[0]));
+
+    PartiallySignedTransaction read;
+    BOOST_REQUIRE(ReadsWhole(Ser(finalized), read));
+    BOOST_CHECK(read.inputs[0].final_script_witness.stack == witness.stack);
+    BOOST_CHECK(read.inputs[0].final_script_sig == finalized.inputs[0].final_script_sig);
+    BOOST_CHECK(read.tx->vin[0].scriptSig.empty());
+
+    PartiallySignedTransaction merged{unsigned_tx};
+    BOOST_REQUIRE(merged.Merge(read));
+    BOOST_CHECK(merged.inputs[0].final_script_witness.stack == witness.stack);
+
+    CMutableTransaction extracted;
+    BOOST_REQUIRE(FinalizeAndExtractPSBT(merged, extracted));
+    BOOST_CHECK(extracted.vin[0].scriptSig == WitnessCommitmentScript(witness));
+    BOOST_CHECK(extracted.vin[0].scriptWitness.stack == witness.stack);
+    BOOST_CHECK(GetWitnessForm(CTransaction{extracted}) == WitnessForm::COMPLETE);
+
+    // An input with a final witness and no final scriptSig is finished: its scriptSig is the
+    // commitment to that witness
+    PartiallySignedTransaction witness_only{unsigned_tx};
+    witness_only.inputs[0].non_witness_utxo = MakeTransactionRef(stripped_spent);
+    witness_only.inputs[0].final_script_witness = witness;
+    BOOST_CHECK(PSBTInputSigned(witness_only.inputs[0]));
+    BOOST_REQUIRE(FinalizeAndExtractPSBT(witness_only, extracted));
+    BOOST_CHECK(witness_only.inputs[0].final_script_sig == WitnessCommitmentScript(witness));
+    BOOST_CHECK(extracted.vin[0].scriptWitness.stack == witness.stack);
+    BOOST_CHECK(GetWitnessForm(CTransaction{extracted}) == WitnessForm::COMPLETE);
+}
+
+BOOST_AUTO_TEST_CASE(psbt_final_witness_is_read_as_a_transaction_witness)
+{
+    CMutableTransaction unsigned_tx;
+    unsigned_tx.vin.emplace_back(COutPoint{Sha("one"), 0});
+    unsigned_tx.vin.emplace_back(COutPoint{Sha("two"), 0});
+    unsigned_tx.vout.emplace_back(1, P2PKH);
+    const auto with_witnesses{[&](const std::vector<std::vector<valtype>>& stacks) {
+        PartiallySignedTransaction psbt{unsigned_tx};
+        for (size_t i{0}; i < stacks.size(); ++i) {
+            psbt.inputs[i].final_script_witness.stack = stacks[i];
+        }
+        return Ser(psbt);
+    }};
+
+    // No more items than a witness in a transaction may have
+    BOOST_CHECK(ReadsWhole(with_witnesses({std::vector<valtype>(MAX_STACK_SIZE)}), PartiallySignedTransaction{}));
+    BOOST_CHECK_EXCEPTION(ReadsWhole(with_witnesses({std::vector<valtype>(MAX_STACK_SIZE + 1)}),
+                                     PartiallySignedTransaction{}),
+                          std::ios_base::failure, HasReason("Vector length limit exceeded"));
+
+    // and no more bytes, over all inputs, than the reader of a transaction takes
+    BOOST_CHECK(ReadsWhole(with_witnesses({{valtype(MAX_TX_WEIGHT - 6)}}), PartiallySignedTransaction{}));
+    BOOST_CHECK_EXCEPTION(ReadsWhole(with_witnesses({{valtype(MAX_TX_WEIGHT - 5)}}), PartiallySignedTransaction{}),
+                          std::ios_base::failure, HasReason("Witness size limit exceeded"));
+    BOOST_CHECK_EXCEPTION(ReadsWhole(with_witnesses({{valtype(MAX_TX_WEIGHT / 2)}, {valtype(MAX_TX_WEIGHT / 2)}}),
+                                     PartiallySignedTransaction{}),
+                          std::ios_base::failure, HasReason("Witness size limit exceeded"));
+
+    // and none beyond the stated size of the value
+    for (const uint8_t stated : {2, 4}) {
+        DataStream field;
+        field << valtype{PSBT_IN_SCRIPTWITNESS} << stated << uint8_t{1} << valtype{0x51} << PSBT_SEPARATOR;
+        PSBTInput input;
+        BOOST_CHECK_THROW(field >> input, std::ios_base::failure);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(psbt_final_fields_that_do_not_agree)
+{
+    const CKey key{GenerateRandomKey()};
+    FillableSigningProvider keystore;
+    BOOST_REQUIRE(keystore.AddKey(key));
+    CMutableTransaction spent;
+    spent.vin.emplace_back(COutPoint{Sha("parent"), 0});
+    spent.vout.emplace_back(COIN, GetScriptForDestination(PKHash{key.GetPubKey()}));
+    spent.vout.emplace_back(COIN, CScript{} << OP_TRUE);
+    const CTransactionRef spent_ref{MakeTransactionRef(spent)};
+    const auto spending{[&](uint32_t n) {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(COutPoint{spent.GetHash(), n});
+        tx.vout.emplace_back(COIN / 2, P2PKH);
+        PartiallySignedTransaction psbt{tx};
+        psbt.inputs[0].non_witness_utxo = spent_ref;
+        return psbt;
+    }};
+    CScriptWitness witness;
+    witness.stack = {valtype{1, 2}};
+    CScriptWitness other;
+    other.stack = {valtype{3}};
+
+    PartiallySignedTransaction signed_psbt{spending(0)};
+    const PrecomputedTransactionData txdata{PrecomputePSBTData(signed_psbt)};
+    BOOST_REQUIRE(SignPSBTInput(keystore, signed_psbt, 0, &txdata));
+    const CScript signature{signed_psbt.inputs[0].final_script_sig};
+    BOOST_REQUIRE(!signature.empty() && !signature.IsWitnessCommitment());
+
+    // A signature that verifies beside a witness, a commitment to another witness, a commitment
+    // without its witness: such a PSBT is not read, and where one is at hand it is not finalized
+    for (const auto& [script_sig, final_witness] :
+         std::vector<std::pair<CScript, CScriptWitness>>{{signature, witness},
+                                                         {WitnessCommitmentScript(other), witness},
+                                                         {WitnessCommitmentScript(witness), CScriptWitness{}}}) {
+        PartiallySignedTransaction psbt{signed_psbt};
+        psbt.inputs[0].final_script_sig = script_sig;
+        psbt.inputs[0].final_script_witness = final_witness;
+        BOOST_CHECK(!PSBTInputFinalFieldsAgree(psbt.inputs[0], psbt.tx->nType));
+        PartiallySignedTransaction read;
+        BOOST_CHECK_EXCEPTION(ReadsWhole(Ser(psbt), read), std::ios_base::failure,
+                              HasReason("Input 0 has a final scriptSig and a final witness that do not agree"));
+        CMutableTransaction extracted;
+        BOOST_CHECK(!FinalizeAndExtractPSBT(psbt, extracted));
+    }
+
+    // nor a final witness in a transaction of a type that cannot have one
+    PartiallySignedTransaction no_witnesses{spending(1)};
+    no_witnesses.tx->nVersion = CTransaction::SPECIAL_VERSION;
+    no_witnesses.tx->nType = TRANSACTION_MNHF_SIGNAL;
+    no_witnesses.tx->vExtraPayload = {1};
+    no_witnesses.inputs[0].final_script_witness = witness;
+    BOOST_CHECK(!PSBTInputFinalFieldsAgree(no_witnesses.inputs[0], no_witnesses.tx->nType));
+    CMutableTransaction extracted;
+    BOOST_CHECK(!FinalizeAndExtractPSBT(no_witnesses, extracted));
+
+    // A witness alone on an output that an empty scriptSig spends is finalized with its commitment,
+    // and its input is final only then
+    PartiallySignedTransaction alone{spending(1)};
+    alone.inputs[0].final_script_witness = witness;
+    node::PSBTAnalysis analysis{node::AnalyzePSBT(alone)};
+    BOOST_CHECK(!analysis.inputs[0].is_final);
+    BOOST_CHECK(analysis.next == PSBTRole::FINALIZER);
+    BOOST_REQUIRE(FinalizeAndExtractPSBT(alone, extracted));
+    BOOST_CHECK(extracted.vin[0].scriptSig == WitnessCommitmentScript(witness));
+    BOOST_CHECK(GetWitnessForm(CTransaction{extracted}) == WitnessForm::COMPLETE);
+    analysis = node::AnalyzePSBT(alone);
+    BOOST_CHECK(analysis.inputs[0].is_final);
+    BOOST_CHECK(analysis.next == PSBTRole::EXTRACTOR);
+
+    // It counts as signed once its spent transaction is there, which extraction needs
+    PartiallySignedTransaction no_parent{alone};
+    no_parent.inputs[0].non_witness_utxo = nullptr;
+    BOOST_CHECK(!PSBTInputSigned(no_parent.inputs[0]));
+    BOOST_CHECK(!PSBTInputSigned(no_parent, 0));
+    BOOST_CHECK(PSBTInputSigned(alone.inputs[0]));
+    BOOST_CHECK(PSBTInputSigned(alone, 0));
+    // and has the output that the input spends
+    PartiallySignedTransaction no_output{spending(2)};
+    no_output.inputs[0].final_script_witness = witness;
+    BOOST_CHECK(!PSBTInputSigned(no_output, 0));
+
+    // Two PSBTs whose final fields for an input differ, where one of them has a witness, do not
+    // merge; the same witness with and without its commitment does
+    PartiallySignedTransaction first{spending(1)};
+    first.inputs[0].final_script_witness = witness;
+    PartiallySignedTransaction other_witness{spending(1)};
+    other_witness.inputs[0].final_script_witness = other;
+    PartiallySignedTransaction script_sig{spending(1)};
+    script_sig.inputs[0].final_script_sig = CScript{} << OP_1;
+    for (const auto& [ours, theirs] :
+         std::vector<std::pair<PartiallySignedTransaction, PartiallySignedTransaction>>{{first, other_witness},
+                                                                                        {first, script_sig},
+                                                                                        {script_sig, first}}) {
+        PartiallySignedTransaction merged{ours};
+        BOOST_CHECK(!merged.Merge(theirs));
+        BOOST_CHECK(merged.inputs[0].final_script_sig == ours.inputs[0].final_script_sig);
+        BOOST_CHECK(merged.inputs[0].final_script_witness.stack == ours.inputs[0].final_script_witness.stack);
+        BOOST_CHECK(CombinePSBTs(merged, {ours, theirs}) == TransactionError::PSBT_FINAL_WITNESS_MISMATCH);
+    }
+    PartiallySignedTransaction merged{first};
+    BOOST_CHECK(merged.Merge(alone));
+    BOOST_CHECK(merged.inputs[0].final_script_sig == WitnessCommitmentScript(witness));
+    BOOST_CHECK(merged.inputs[0].final_script_witness.stack == witness.stack);
+    // Final scriptSigs without witnesses merge as before: the first is kept
+    PartiallySignedTransaction another_script_sig{spending(1)};
+    another_script_sig.inputs[0].final_script_sig = CScript{} << OP_2;
+    merged = script_sig;
+    BOOST_CHECK(merged.Merge(another_script_sig));
+    BOOST_CHECK(merged.inputs[0].final_script_sig == script_sig.inputs[0].final_script_sig);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -1277,6 +1277,10 @@ const RPCResult decodepsbt_inputs{
                 {RPCResult::Type::STR, "asm", "Disassembly of the final signature script"},
                 {RPCResult::Type::STR_HEX, "hex", "The raw final signature script bytes, hex-encoded"},
             }},
+            {RPCResult::Type::ARR, "final_scriptwitness", /*optional=*/true, "The final witness (PSBT_IN_FINAL_SCRIPTWITNESS, key type 0x08)",
+            {
+                {RPCResult::Type::STR_HEX, "", "hex-encoded witness data (if any)"},
+            }},
             {RPCResult::Type::OBJ_DYN, "ripemd160_preimages", /*optional=*/true, "",
             {
                 {RPCResult::Type::STR, "hash", "The hash and preimage that corresponds to it."},
@@ -1524,6 +1528,15 @@ static RPCHelpMan decodepsbt()
             in.pushKV("final_scriptSig", std::move(scriptsig));
         }
 
+        // Final scriptWitness
+        if (!input.final_script_witness.IsNull()) {
+            UniValue txinwitness(UniValue::VARR);
+            for (const auto& item : input.final_script_witness.stack) {
+                txinwitness.push_back(HexStr(item));
+            }
+            in.pushKV("final_scriptwitness", std::move(txinwitness));
+        }
+
         // Ripemd160 hash preimages
         if (!input.ripemd160_preimages.empty()) {
             UniValue ripemd160_preimages(UniValue::VOBJ);
@@ -1746,7 +1759,7 @@ static RPCHelpMan finalizepsbt()
     std::string result_str;
 
     if (complete && extract) {
-        ssTx << TX_NO_WITNESS(mtx);
+        ssTx << TX_WITH_WITNESS(mtx);
         result_str = HexStr(ssTx);
         result.pushKV("hex", result_str);
     } else {
@@ -1821,16 +1834,20 @@ static RPCHelpMan converttopsbt()
     // parse hex string from parameter
     CMutableTransaction tx;
     bool permitsigdata = request.params[1].isNull() ? false : request.params[1].get_bool();
-    if (!DecodeHexTx(tx, request.params[0].get_str())) {
+    if (!DecodeHexTxWithWitnesses(tx, request.params[0].get_str())) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed");
     }
 
-    // Remove all scriptSigs from inputs
+    // Remove all scriptSigs and witnesses from inputs
     for (CTxIn& input : tx.vin) {
         if (!input.scriptSig.empty() && !permitsigdata) {
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Inputs must not have scriptSigs");
         }
+        if (!input.scriptWitness.IsNull() && !permitsigdata) {
+            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Inputs must not have witnesses");
+        }
         input.scriptSig.clear();
+        input.scriptWitness.SetNull();
     }
 
     // Make a blank psbt
@@ -2141,8 +2158,8 @@ RPCHelpMan descriptorprocesspsbt()
 
     // Check whether or not all of the inputs are now signed
     bool complete = true;
-    for (const auto& input : psbtx.inputs) {
-        complete &= PSBTInputSigned(input);
+    for (unsigned int i = 0; i < psbtx.inputs.size(); ++i) {
+        complete &= PSBTInputSigned(psbtx, i);
     }
 
     DataStream ssTx{};
@@ -2157,7 +2174,7 @@ RPCHelpMan descriptorprocesspsbt()
         PartiallySignedTransaction psbtx_copy = psbtx;
         CHECK_NONFATAL(FinalizeAndExtractPSBT(psbtx_copy, mtx));
         DataStream ssTx_final;
-        ssTx_final << TX_NO_WITNESS(mtx);
+        ssTx_final << TX_WITH_WITNESS(mtx);
         result.pushKV("hex", HexStr(ssTx_final));
     }
     return result;

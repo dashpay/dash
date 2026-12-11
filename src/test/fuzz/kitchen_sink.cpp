@@ -25,6 +25,7 @@ constexpr TransactionError ALL_TRANSACTION_ERROR[] = {
     TransactionError::MEMPOOL_ERROR,
     TransactionError::INVALID_PSBT,
     TransactionError::PSBT_MISMATCH,
+    TransactionError::PSBT_FINAL_WITNESS_MISMATCH,
     TransactionError::SIGHASH_MISMATCH,
     TransactionError::MAX_FEE_EXCEEDED,
 };
