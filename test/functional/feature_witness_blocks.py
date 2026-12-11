@@ -18,14 +18,20 @@ valid (-assumevalid), which skip scripts below that block and nothing else:
   index, serve the block with or without witnesses as a peer asks for it, and prune it;
 - RPC and REST show the witnesses of the block's transactions decoded, and give the block and its
   transactions in hex without witnesses, or with them under -rpcserialversion=1, as the raw
-  topics of ZMQ do under -zmqserialversion=1.
+  topics of ZMQ do under -zmqserialversion=1;
+- a wallet that the transaction pays finds it by a rescan, stores it with its witnesses, keeps it
+  over a restart and gives its hex as RPC does; a wallet on the pruning node imports it without
+  its witness through importprunedfunds and takes it whole when it is given, as a legacy wallet
+  does from the rescan of importwallet.
 """
 
+from decimal import Decimal
 import http.client
 import json
 import urllib.parse
 
 from test_framework.blocktools import create_block, create_coinbase
+from test_framework.descriptors import descsum_create
 from test_framework.messages import (
     BlockTransactions,
     BlockTransactionsRequest,
@@ -38,6 +44,7 @@ from test_framework.messages import (
     CTxInWitness,
     CTxOut,
     CTxWitness,
+    COIN,
     HeaderAndShortIDs,
     MSG_BLOCK,
     MSG_CMPCT_BLOCK,
@@ -50,11 +57,13 @@ from test_framework.messages import (
     msg_getdata,
     msg_headers,
     msg_no_witness_block,
+    ser_string,
 )
 from test_framework.p2p import P2PDataStore, P2PInterface, p2p_lock
 from test_framework.script import CScript, OP_TRUE, witness_commitment_script
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port, set_node_times
+from test_framework.wallet_util import get_generate_key
 
 # Witnesses are active from this height, by miners' signals
 ACTIVATION_HEIGHT = 110
@@ -64,6 +73,7 @@ BURY = 8400
 MAX_BLOCK_WITNESS_SIZE = 4000000
 # The block size limit's ceiling of 8 MB and three quarters of the witness bytes a block may have
 MAX_BLOCK_SERIALIZED_SIZE = 11000000
+WALLET_FLAG_WITNESS_TXS = 1 << 48
 
 
 class ChainPeer(P2PDataStore):
@@ -109,6 +119,9 @@ class ChainPeer(P2PDataStore):
 
 
 class WitnessBlocksTest(BitcoinTestFramework):
+    def add_options(self, parser):
+        self.add_wallet_options(parser, legacy=False)
+
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 3
@@ -138,11 +151,11 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.blocks.append(block)
         self.tip = block.sha256
 
-    def spend(self, coinbase_block, stack):
+    def spend(self, coinbase_block, stack, script_pubkey=None):
         """A transaction that spends the block's coinbase with this witness."""
         tx = CTransaction()
         tx.vin.append(CTxIn(COutPoint(coinbase_block.vtx[0].sha256, 0), scriptSig=witness_commitment_script(stack)))
-        tx.vout.append(CTxOut(49 * 100000000, CScript([OP_TRUE])))
+        tx.vout.append(CTxOut(49 * 100000000, script_pubkey or CScript([OP_TRUE])))
         tx.wit.vtxinwit.append(CTxInWitness())
         tx.wit.vtxinwit[0].scriptWitness.stack = stack
         tx.calc_sha256()
@@ -536,6 +549,91 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_equal(node.getblocktemplate({"mode": "proposal", "data": block_hex}), "bad-witness-commitment")
         assert_equal(node.submitblock(block_hex), "bad-witness-commitment")
 
+    def witness_txs_flag(self, node, wallet_name):
+        """Whether an unloaded wallet has the flag that older versions refuse, or None where its file cannot be read here."""
+        try:
+            import sqlite3
+        except ImportError:
+            return None
+        path = node.wallets_path / wallet_name / self.wallet_data_filename
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        (value,) = connection.execute("SELECT value FROM main WHERE key = ?", (ser_string(b"flags"),)).fetchone()
+        connection.close()
+        return bool(int.from_bytes(value, "little") & WALLET_FLAG_WITNESS_TXS)
+
+    def check_flag(self, node, wallet_name, expected):
+        node.unloadwallet(wallet_name)
+        assert self.witness_txs_flag(node, wallet_name) in (None, expected)
+        node.loadwallet(wallet_name)
+
+    def test_wallet(self, indexed_args, block, tx, key, stack):
+        indexed, pruned = self.nodes[1], self.nodes[2]
+        whole, stripped = tx.serialize_with_witness().hex(), tx.serialize_without_witness().hex()
+        descriptor = [{"desc": descsum_create(f"pkh({key.privkey})"), "timestamp": 0}]
+
+        def check(wallet, hex_form, witness_missing=False):
+            found = wallet.gettransaction(txid=tx.hash, verbose=True)
+            assert_equal(found["hex"], hex_form)
+            assert_equal(found["blockhash"], block.hash)
+            if witness_missing:
+                assert_equal(found["decoded"]["vin"][0]["witness_missing"], True)
+                assert "txinwitness" not in found["decoded"]["vin"][0]
+            else:
+                assert_equal(found["decoded"]["vin"][0]["txinwitness"], [item.hex() for item in stack])
+                assert "witness_missing" not in found["decoded"]["vin"][0]
+
+        self.log.info("A wallet that a rescan finds the transaction for stores it with its witnesses")
+        indexed.createwallet(wallet_name="witness", blank=True)
+        self.check_flag(indexed, "witness", False)
+        wallet = indexed.get_wallet_rpc("witness")
+        assert_equal(wallet.importdescriptors(descriptor)[0]["success"], True)
+        # Its hex follows -rpcserialversion, which is 1 on this node now
+        check(wallet, whole)
+        self.check_flag(indexed, "witness", True)
+        # A transaction that spends the output is read with its witnesses
+        spend = CTransaction()
+        spend.vin.append(CTxIn(COutPoint(tx.sha256, 0), scriptSig=witness_commitment_script([b"\x01"])))
+        spend.wit.vtxinwit = [CTxInWitness()]
+        spend.wit.vtxinwit[0].scriptWitness.stack = [b"\x01"]
+        spend.vout.append(CTxOut(48 * COIN, CScript([OP_TRUE])))
+        simulated = wallet.simulaterawtransaction([spend.serialize_with_witness().hex()])
+        assert_equal(simulated["balance_change"], -Decimal(tx.vout[0].nValue) / COIN)
+
+        self.log.info("It keeps the witnesses over a restart, and gives the hex without them under -rpcserialversion=0")
+        self.restart_node(1, extra_args=indexed_args)
+        set_node_times(self.nodes[1:2], self.mocktime)
+        indexed.loadwallet("witness")
+        check(indexed.get_wallet_rpc("witness"), stripped)
+
+        self.log.info("A pruning node's wallet imports the transaction without its witness and takes it whole when it is given")
+        proof = indexed.gettxoutproof([tx.hash], block.hash)
+        pruned.createwallet(wallet_name="pruned", blank=True)
+        wallet = pruned.get_wallet_rpc("pruned")
+        assert_equal(wallet.importdescriptors([dict(descriptor[0], timestamp="now")])[0]["success"], True)
+        wallet.importprunedfunds(stripped, proof)
+        check(wallet, stripped, witness_missing=True)
+        self.check_flag(pruned, "pruned", False)
+        other = CTransaction(tx)
+        other.wit.vtxinwit[0].scriptWitness.stack = stack[:2] + [b"\xd0"]
+        assert_raises_rpc_error(-22, "The witnesses do not match the transaction", wallet.importprunedfunds, other.serialize_with_witness().hex(), proof)
+        check(wallet, stripped, witness_missing=True)
+        wallet.importprunedfunds(whole, proof)
+        check(wallet, stripped)
+        self.check_flag(pruned, "pruned", True)
+        check(wallet, stripped)
+
+        if self.is_bdb_compiled():
+            self.log.info("A legacy wallet that holds the transaction without its witness takes it whole from the rescan of importwallet")
+            indexed.createwallet(wallet_name="legacy", descriptors=False, blank=True)
+            wallet = indexed.get_wallet_rpc("legacy")
+            wallet.importprivkey(key.privkey, "", False)
+            wallet.importprunedfunds(stripped, proof)
+            check(wallet, stripped, witness_missing=True)
+            dump = self.options.tmpdir + "/legacy.dump"
+            wallet.dumpwallet(dump)
+            wallet.importwallet(dump)
+            check(wallet, stripped)
+
     def run_test(self):
         node = self.nodes[0]
         self.tip = int(node.getbestblockhash(), 16)
@@ -584,7 +682,8 @@ class WitnessBlocksTest(BitcoinTestFramework):
 
         self.test_block_stored_without_witnesses(stack)
 
-        with_witness = self.spend(self.blocks[1], stack)
+        key = get_generate_key()
+        with_witness = self.spend(self.blocks[1], stack, bytes.fromhex(key.p2pkh_script))
         after_it = CTransaction()
         after_it.vin.append(CTxIn(COutPoint(self.blocks[2].vtx[0].sha256, 0)))
         after_it.vout.append(CTxOut(49 * 100000000, CScript([OP_TRUE])))
@@ -782,6 +881,9 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_raises_rpc_error(-1, "Block not available (pruned data)", pruned.getblock, block.hash)
         self.restart_node(2, extra_args=pruned_args)
         assert_equal(pruned.getbestblockhash(), self.blocks[-1].hash)
+
+        if self.is_sqlite_compiled():
+            self.test_wallet(indexed_args, block, with_witness, key, stack)
 
 
 if __name__ == '__main__':

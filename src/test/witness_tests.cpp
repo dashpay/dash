@@ -1184,11 +1184,12 @@ BOOST_AUTO_TEST_CASE(psbt_final_witness_is_read_as_a_transaction_witness)
     BOOST_CHECK(CombinePSBTs(combined, {psbt_with({first}), psbt_with({{}, over})}) == TransactionError::PSBT_FINAL_WITNESSES_TOO_LARGE);
 
     // and none beyond the stated size of the value
-    for (const uint8_t stated : {2, 4}) {
+    for (const auto& [stated, reason] : {std::pair<uint8_t, const char*>{2, "Witness size limit exceeded"},
+                                         {4, "Size of value was not the stated size"}}) {
         DataStream field;
         field << valtype{PSBT_IN_SCRIPTWITNESS} << stated << uint8_t{1} << valtype{0x51} << PSBT_SEPARATOR;
         PSBTInput input;
-        BOOST_CHECK_THROW(field >> input, std::ios_base::failure);
+        BOOST_CHECK_EXCEPTION(field >> input, std::ios_base::failure, HasReason(reason));
     }
 }
 
@@ -1272,6 +1273,8 @@ BOOST_AUTO_TEST_CASE(psbt_final_fields_that_do_not_agree)
     // and has the output that the input spends
     PartiallySignedTransaction no_output{spending(2)};
     no_output.inputs[0].final_script_witness = witness;
+    no_output.inputs[0].final_script_sig = WitnessCommitmentScript(witness);
+    BOOST_CHECK(PSBTInputSigned(no_output.inputs[0]));
     BOOST_CHECK(!PSBTInputSigned(no_output, 0));
 
     // Two PSBTs whose final fields for an input differ, where one of them has a witness, do not
