@@ -668,6 +668,7 @@ void CNode::CopyStats(CNodeStats& stats) const
     {
         LOCK(cs_mnauth);
         X(verifiedProRegTxHash);
+        stats.m_mnauth_pq_verified = !verifiedPqKeyId.IsNull();
         X(verifiedPubKeyHash);
     }
     X(m_masternode_connection);

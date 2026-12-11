@@ -9,6 +9,7 @@
 #include <evo/evochainstate.h>
 #include <governance/superblock.h>
 #include <masternode/payments.h>
+#include <pqmn/deployment.h>
 #include <rpc/json_help.h>
 
 #include <chainparams.h>
@@ -186,6 +187,18 @@ static RPCHelpMan masternode_status()
                 GetRpcResult("collateralHash", /*optional=*/true),
                 GetRpcResult("collateralIndex", /*optional=*/true),
                 CDeterministicMNState::GetJsonHelp(/*key=*/"dmnState", /*optional=*/true),
+                {RPCResult::Type::OBJ, "pqOperatorKey", /*optional=*/true,
+                 "The operator's lattice key: present when the masternode's entry names one or the node was started "
+                 "with one",
+                 {
+                     {RPCResult::Type::STR_HEX, "registeredKeyId", /*optional=*/true, "The key the masternode's entry names"},
+                     {RPCResult::Type::NUM, "requiredFromHeight", /*optional=*/true,
+                      "The height from which peers ask for that key's signature"},
+                     {RPCResult::Type::STR_HEX, "configuredKeyId", /*optional=*/true,
+                      "The key the node was started with (-masternodepqkey)"},
+                     {RPCResult::Type::BOOL, "missing", "Whether the entry names a key the node does not hold"},
+                     {RPCResult::Type::STR, "status", "The same in words"},
+                 }},
                 {RPCResult::Type::STR, "state", "Masternode state (human-readable string)"},
                 {RPCResult::Type::STR, "status", "Masternode status (human-readable string, based on current state)"},
             }
@@ -212,6 +225,18 @@ static RPCHelpMan masternode_status()
         mnObj.pushKV("collateralIndex", dmn->collateralOutpoint.n);
         mnObj.pushKV("dmnState", dmn->pdmnState->ToJson(dmn->nType));
     }
+    if (const auto pq_status{mn_activeman.GetPqKeyStatus()};
+        !pq_status.registered.IsNull() || !pq_status.configured.IsNull()) {
+        UniValue pq(UniValue::VOBJ);
+        if (!pq_status.registered.IsNull()) {
+            pq.pushKV("registeredKeyId", pq_status.registered.ToString());
+            pq.pushKV("requiredFromHeight", pq_status.required_height);
+        }
+        if (!pq_status.configured.IsNull()) pq.pushKV("configuredKeyId", pq_status.configured.ToString());
+        pq.pushKV("missing", pq_status.Missing());
+        pq.pushKV("status", pq_status.ToString());
+        mnObj.pushKV("pqOperatorKey", pq);
+    }
     mnObj.pushKV("state", mn_activeman.GetStateString());
     mnObj.pushKV("status", mn_activeman.GetStatus());
 
@@ -222,7 +247,7 @@ static RPCHelpMan masternode_status()
 
 static std::string GetRequiredPaymentsString(governance::SuperblockManager& superblocks,
                                              const CDeterministicMNList& tip_mn_list, int nBlockHeight,
-                                             const CDeterministicMNCPtr& payee)
+                                             const CDeterministicMNCPtr& payee, CDeterministicMNManager* signers)
 {
     std::string strPayments = "Unknown";
     if (payee) {
@@ -243,7 +268,7 @@ static std::string GetRequiredPaymentsString(governance::SuperblockManager& supe
             strPayments += ", " + EncodeDestination(dest);
         }
     }
-    if (const SuperblockStatus superblock{superblocks.GetStatus(tip_mn_list, nBlockHeight)}; superblock.state == SuperblockStatus::State::Triggered) {
+    if (const SuperblockStatus superblock{superblocks.GetStatus(tip_mn_list, nBlockHeight, signers)}; superblock.state == SuperblockStatus::State::Triggered) {
         std::string strSBPayees = "Unknown";
         for (const auto& txout : superblock.payments) {
             CTxDestination dest;
@@ -320,12 +345,14 @@ static RPCHelpMan masternode_winners()
 
     CDeterministicMNManager& dmnman{*EnsureActiveEvo(node).dmnman};
     const auto tip_mn_list = dmnman.GetListAtChainTip();
+    // As block validation and the miner count a trigger for the next block
+    CDeterministicMNManager* const signers{IsPqmnActiveAfter(pindexTip, chainman) ? &dmnman : nullptr};
     for (int h = nStartHeight; h <= nChainTipHeight; h++) {
         const CBlockIndex* pIndex = pindexTip->GetAncestor(h - 1);
         auto payee = dmnman.GetListForBlock(pIndex).GetMNPayee(pIndex);
         if (payee) {
             std::string strPayments = GetRequiredPaymentsString(*CHECK_NONFATAL(node.sbman),
-                                                                tip_mn_list, h, payee);
+                                                                tip_mn_list, h, payee, signers);
             if (!strFilter.empty() && strPayments.find(strFilter) == std::string::npos) continue;
             obj.pushKV(strprintf("%d", h), strPayments);
         }
@@ -334,7 +361,7 @@ static RPCHelpMan masternode_winners()
     auto projection = dmnman.GetListForBlock(pindexTip).GetProjectedMNPayees(pindexTip, /*nCount=*/20);
     for (size_t i = 0; i < projection.size(); i++) {
         int h = nChainTipHeight + 1 + i;
-        std::string strPayments = GetRequiredPaymentsString(*node.sbman, tip_mn_list, h, projection[i]);
+        std::string strPayments = GetRequiredPaymentsString(*node.sbman, tip_mn_list, h, projection[i], signers);
         if (!strFilter.empty() && strPayments.find(strFilter) == std::string::npos) continue;
         obj.pushKV(strprintf("%d", h), strPayments);
     }

@@ -19,6 +19,7 @@ class CBlockIndex;
 class CConnman;
 class DataStream;
 class CDeterministicMNList;
+class CDeterministicMNManager;
 class CDeterministicMNListDiff;
 class CMasternodeMetaMan;
 class CMasternodeSync;
@@ -56,14 +57,45 @@ public:
 
     static void PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman);
 
+    /** A masternode whose entry was given its operator lattice key after it authenticated to a
+     *  peer with its BLS key alone sends that peer further MNAUTH messages, with both
+     *  signatures, on the same connection: one from each of
+     *  CActiveMasternodeManager::PqKeyStatus::reauth_heights on, which differ from masternode to
+     *  masternode and lie before peers ask for the key, at most one per block, so that a peer
+     *  that had not connected the key's block when one arrived reads a later one. So the
+     *  connections it had before the key's block outlive the grace. Called periodically. */
+    static void Reauthenticate(CConnman& connman, const CActiveMasternodeManager& mn_activeman, int tip_height);
+
     /**
+     * @param pq_keys where lattice keys are in force (pqai is active at the tip), what has their public keys;
+     *                nullptr otherwise
      * @pre CMasternodeMetaMan's database must be successfully loaded before
      *      attempting to call this function regardless of sync state
      */
     [[nodiscard]] static MessageProcessingResult ProcessMessage(CNode& peer, ServiceFlags node_services, CConnman& connman, CMasternodeMetaMan& mn_metaman,
                                                                 const CActiveMasternodeManager* const mn_activeman, const CMasternodeSync& mn_sync,
-                                                                const CDeterministicMNList& tip_mn_list, std::string_view msg_type, DataStream& vRecv);
+                                                                const CDeterministicMNList& tip_mn_list, std::string_view msg_type, DataStream& vRecv,
+                                                                CDeterministicMNManager* pq_keys = nullptr);
     static void NotifyMasternodeListChanged(bool undo, const CDeterministicMNList& oldMNList, const CDeterministicMNListDiff& diff, CConnman& connman);
+
+    /** A verified masternode peer that authenticated with its BLS key alone, while the entry of
+     *  its masternode names an operator lattice key (it authenticated before the key was mined,
+     *  or in the blocks after it in which the BLS key is still enough), is dropped from the
+     *  height at which the key is required (pqmn::MnAuthRequiredHeight), and not before: until
+     *  then its quorums keep their connections, however many masternodes registered their keys
+     *  together. The masternode connects anew and authenticates with both keys; whoever had its
+     *  identity by the BLS key alone does not get it back. Called periodically. */
+    static void DropBlsOnlyPeers(CConnman& connman, const CDeterministicMNList& tip_mn_list);
+
+private:
+    /** A further MNAUTH of a peer that is verified as a masternode by its BLS key alone */
+    [[nodiscard]] static MessageProcessingResult AddLatticeSignature(CNode& peer, const CDeterministicMNList& tip_mn_list,
+                                                                     DataStream& vRecv, CDeterministicMNManager* pq_keys);
+    /** A further MNAUTH of a peer that is verified with its lattice key: without a score where it
+     *  carries the signature of that key again, MNAUTH_REAUTH_SENDS - 1 times on a connection, and
+     *  where the entry no longer names the keys the peer was verified with */
+    [[nodiscard]] static MessageProcessingResult RepeatLatticeSignature(CNode& peer, const CDeterministicMNList& tip_mn_list,
+                                                                        DataStream& vRecv, CDeterministicMNManager& pq_keys);
 };
 
 

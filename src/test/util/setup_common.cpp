@@ -332,7 +332,7 @@ ChainTestingSetup::ChainTestingSetup(const ChainType chainType, const std::vecto
         .chainparams = chainparams,
         .datadir = m_args.GetDataDirNet(),
         .check_block_index = 1,
-        .superblock_status = [&sbman = *m_node.sbman](const CDeterministicMNList& mn_list, int height) { return sbman.GetStatus(mn_list, height); },
+        .superblock_status = [&sbman = *m_node.sbman](const CDeterministicMNList& mn_list, int height, CDeterministicMNManager* signers) { return sbman.GetStatus(mn_list, height, signers); },
         .mn_sync = m_node.mn_sync.get(),
         .instantsend_evidence = [this, &consensus = chainparams.GetConsensus()](const CTransaction& tx) {
             return m_node.isman && m_node.llmq_ctx &&
