@@ -327,6 +327,8 @@ struct Peer {
          *  mempool to sort transactions in dependency order before relay, so
          *  this does not have to be sorted. */
         std::set<uint256> m_tx_inventory_to_send GUARDED_BY(m_tx_inventory_mutex);
+        /** Transaction ids to announce immediately without trickle delay (e.g. InstantSend-locked txs). */
+        std::vector<uint256> m_tx_inventory_immediate GUARDED_BY(m_tx_inventory_mutex);
         /** List of non-tx/non-block inventory items */
         std::vector<CInv> vInventoryOtherToSend GUARDED_BY(m_tx_inventory_mutex);
         /** Whether the peer has requested us to send our complete mempool. Only
@@ -2803,6 +2805,12 @@ void PeerManagerImpl::RelayDSQ(const CCoinJoinQueue& queue)
 
 void PeerManagerImpl::RelayInvFiltered(const CInv& inv, const CTransaction& relatedTx)
 {
+    // Keep v2 stable-txid asset-unlock withdrawals on the normal trickle path until
+    // verified-lock recovery can retry fee-rejected instances by instance hash.
+    const uint256& txid = relatedTx.GetHash().ToUint256();
+    const bool relay_locked_tx = inv.type == MSG_ISDLOCK &&
+                                 !IsAssetUnlockWithStableTxid(relatedTx) &&
+                                 m_mempool.exists(txid);
     // TODO: Migrate to iteration through m_peer_map
     m_connman.ForEachNode([&](CNode* pnode) {
         if (!pnode->CanRelay()) return;
@@ -2824,6 +2832,15 @@ void PeerManagerImpl::RelayInvFiltered(const CInv& inv, const CTransaction& rela
                 return;
             }
         } // LOCK(tx_relay->m_bloom_filter_mutex)
+        if (relay_locked_tx) {
+            // Once a transaction is InstantSend-locked, its ISLOCK is already relayed without
+            // trickle delay. Queue the txid for immediate announcement so peers that have not
+            // yet received the trickled TX inv do not park the verified ISLOCK waiting for the TX.
+            LOCK(tx_relay->m_tx_inventory_mutex);
+            if (tx_relay->m_next_inv_send_time != 0s && !tx_relay->m_tx_inventory_known_filter.contains(txid)) {
+                tx_relay->m_tx_inventory_immediate.push_back(txid);
+            }
+        }
         if (inv.type == MSG_ISDLOCK && PeerReconstructsISLockFromRecsig(*pnode, *peer)) {
             LogPrint(BCLog::NET, "RelayInvFiltered -- skipping ISDLOCK inv (peer wants recsigs): %s peer=%d\n",
                      inv.ToString(), peer->m_id);
@@ -3121,8 +3138,15 @@ CTransactionRef PeerManagerImpl::FindTxForGetData(const Peer::TxRelay& tx_relay,
     // If a tx was in the mempool prior to the last INV for this peer, permit the request.
     auto txinfo = m_mempool.info_for_relay(txid, tx_relay.m_last_inv_sequence);
     if (!txinfo.tx) {
-        // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash
-        if (const auto unlock_tx = m_mempool.GetAssetUnlockByInstanceHash(txid)) {
+        if (const auto tx = m_mempool.get(txid)) {
+            // An InstantSend-locked transaction (except v2 stable-txid asset unlocks,
+            // which remain on the normal trickle path) is announced alongside its ISLOCK
+            // without waiting for the trickle timer, so permit serving it immediately.
+            if (!IsAssetUnlockWithStableTxid(*tx) && m_isman.IsLocked(tx->GetHash())) {
+                return tx;
+            }
+        } else if (const auto unlock_tx = m_mempool.GetAssetUnlockByInstanceHash(txid)) {
+            // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash
             txinfo = m_mempool.info_for_relay(unlock_tx->GetHash(), tx_relay.m_last_inv_sequence);
         }
     }
@@ -6916,6 +6940,44 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 }
             }
 
+            auto announce_tx = [&](const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(tx_relay->m_tx_inventory_mutex, tx_relay->m_bloom_filter_mutex) {
+                // Not in the mempool anymore? don't bother sending it.
+                auto txinfo = m_mempool.info(hash);
+                if (!txinfo.tx) {
+                    return false;
+                }
+                auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion());
+                // Check if not in the filter already
+                if (tx_relay->m_tx_inventory_known_filter.contains(announce_hash)) {
+                    return false;
+                }
+                if (tx_relay->m_bloom_filter && !tx_relay->m_bloom_filter->IsRelevantAndUpdate(*txinfo.tx)) {
+                    return false;
+                }
+                // See the mempool-request path above: a DSTX this peer would reject as
+                // malformed is downgraded to a plain transaction announcement rather than
+                // withheld, so pre-rebalance peers still receive it.
+                if (const auto dstx = m_dstxman.GetDSTX(hash); dstx && CanAnnounceDstxTo(dstx, pto->GetCommonVersion())) {
+                    nInvType = MSG_DSTX;
+                }
+                // Send
+                tx_relay->m_tx_inventory_known_filter.insert(announce_hash);
+                queueAndMaybePushInv(CInv(nInvType, announce_hash));
+                return true;
+            };
+
+            if (!tx_relay->m_tx_inventory_immediate.empty()) {
+                LOCK(tx_relay->m_bloom_filter_mutex);
+                if (tx_relay->m_relay_txs) {
+                    for (const uint256& hash : tx_relay->m_tx_inventory_immediate) {
+                        if (announce_tx(hash)) {
+                            tx_relay->m_tx_inventory_to_send.erase(hash);
+                        }
+                    }
+                }
+                tx_relay->m_tx_inventory_immediate.clear();
+            }
+
             // Determine transactions to relay
             if (fSendTrickle) {
                 LOCK(tx_relay->m_bloom_filter_mutex);
@@ -6944,27 +7006,9 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                     uint256 hash = *it;
                     // Remove it from the to-be-sent set
                     tx_relay->m_tx_inventory_to_send.erase(it);
-                    // Not in the mempool anymore? don't bother sending it.
-                    auto txinfo = m_mempool.info(hash);
-                    if (!txinfo.tx) {
-                        continue;
+                    if (announce_tx(hash)) {
+                        nRelayedTransactions++;
                     }
-                    auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion());
-                    // Check if not in the filter already
-                    if (tx_relay->m_tx_inventory_known_filter.contains(announce_hash)) {
-                        continue;
-                    }
-                    if (tx_relay->m_bloom_filter && !tx_relay->m_bloom_filter->IsRelevantAndUpdate(*txinfo.tx)) continue;
-                    // See the mempool-request path above: a DSTX this peer would reject as
-                    // malformed is downgraded to a plain transaction announcement rather than
-                    // withheld, so pre-rebalance peers still receive it.
-                    if (const auto dstx = m_dstxman.GetDSTX(hash); dstx && CanAnnounceDstxTo(dstx, pto->GetCommonVersion())) {
-                        nInvType = MSG_DSTX;
-                    }
-                    // Send
-                    nRelayedTransactions++;
-                    tx_relay->m_tx_inventory_known_filter.insert(announce_hash);
-                    queueAndMaybePushInv(CInv(nInvType, announce_hash));
                 }
 
                 // Ensure we'll respond to GETDATA requests for anything we've just announced
