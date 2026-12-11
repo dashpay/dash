@@ -6,6 +6,8 @@
 #ifndef BITCOIN_CONSENSUS_CONSENSUS_H
 #define BITCOIN_CONSENSUS_CONSENSUS_H
 
+#include <cstdint>
+
 /** The maximum allowed size for a serialized block, in bytes (network rule) */
 static const unsigned int MAX_LEGACY_BLOCK_SIZE = 1000000;
 static const unsigned int MAX_DIP0001_BLOCK_SIZE = 2000000;
@@ -17,6 +19,32 @@ constexpr unsigned int MaxBlockSize(bool fDIP0001Active = true)
 inline unsigned int MaxBlockSigOps(bool fDIP0001Active = true)
 {
     return MaxBlockSize(fDIP0001Active) / 50;
+}
+/** What a byte of a transaction outside its witnesses weighs; a witness byte weighs 1 (network rule) */
+static const int WITNESS_SCALE_FACTOR = 4;
+/** The witnesses of a block may add up to this multiple of the block size limit, and to no more
+ *  than this number of bytes (network rules) */
+static const unsigned int MAX_BLOCK_WITNESS_SIZE_FACTOR = 2;
+static const unsigned int MAX_BLOCK_WITNESS_SIZE = 4000000;
+/** The maximum allowed weight of a transaction (network rule) */
+static const unsigned int MAX_TX_WEIGHT = 400000;
+/** The maximum allowed size of an item of a witness and serialized size of a witness (network rules) */
+static const unsigned int MAX_WITNESS_ITEM_SIZE = 16225;
+static const unsigned int MAX_WITNESS_SIZE = 100000;
+
+/** What a block may cost where transactions have witnesses. */
+struct BlockCostLimits {
+    //! WITNESS_SCALE_FACTOR - 1 times the size without witnesses plus the size with them
+    uint64_t max_weight;
+    //! bytes of witnesses
+    uint64_t max_witness_size;
+};
+/** The cost limits of a block whose size limit is max_block_size. A block that keeps them has at
+ *  most max_block_size bytes without its witnesses. */
+constexpr BlockCostLimits BlockCostLimitsForSize(uint64_t max_block_size)
+{
+    const uint64_t witness_size{max_block_size * MAX_BLOCK_WITNESS_SIZE_FACTOR};
+    return {max_block_size * WITNESS_SCALE_FACTOR, witness_size < MAX_BLOCK_WITNESS_SIZE ? witness_size : MAX_BLOCK_WITNESS_SIZE};
 }
 /** The maximum allowed size of version 3 extra payload */
 static const unsigned int MAX_TX_EXTRA_PAYLOAD = 10000;

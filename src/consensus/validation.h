@@ -6,6 +6,11 @@
 #ifndef BITCOIN_CONSENSUS_VALIDATION_H
 #define BITCOIN_CONSENSUS_VALIDATION_H
 
+#include <consensus/consensus.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <serialize.h>
+
 #include <string>
 
 /** A "reason" why a transaction was invalid, suitable for determining whether the
@@ -32,6 +37,17 @@ enum class TxValidationResult {
     TX_CONFLICT_LOCK,         //!< conflicts with InstantSend lock
     TX_MEMPOOL_POLICY,        //!< violated mempool's fee/size/descendant/etc limits
     TX_NO_MEMPOOL,            //!< this node does not have a mempool so can't validate the transaction
+    /**
+     * A witness of the transaction does not match the commitment in its input, stands where there
+     * is no commitment, or comes before witnesses are active. The transaction may be valid under
+     * the same id without these witnesses or with others.
+     */
+    TX_WITNESS_MUTATED,
+    /**
+     * An input of the transaction commits to a witness that is not there. The transaction may be
+     * valid under the same id with its witnesses.
+     */
+    TX_WITNESS_STRIPPED,
     TX_RECONSIDERABLE,        //!< fails some policy, but might be acceptable if submitted in a (different) package
     TX_UNKNOWN,               //!< transaction was not validated because package failed
 };
@@ -139,5 +155,18 @@ public:
     }
     LocalEvoStateResult GetLocalEvoStateResult() const { return m_local_evo_result; }
 };
+
+// These implement the weight = (stripped_size * 4) + witness_size formula,
+// using only serialization with and without witness data. As witness_size
+// is equal to total_size - stripped_size, this formula is identical to:
+// weight = (stripped_size * 3) + total_size.
+static inline int64_t GetTransactionWeight(const CTransaction& tx)
+{
+    return static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(tx))) * (WITNESS_SCALE_FACTOR - 1) + static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(tx)));
+}
+static inline int64_t GetBlockWeight(const CBlock& block)
+{
+    return static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(block))) * (WITNESS_SCALE_FACTOR - 1) + static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(block)));
+}
 
 #endif // BITCOIN_CONSENSUS_VALIDATION_H
