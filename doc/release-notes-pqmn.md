@@ -41,6 +41,51 @@ Once active:
 - A UTXO snapshot whose masternode list names lattice keys carries the keys in its evo
   section (section version 5). A snapshot without such keys is unchanged.
 
+What the keys sign
+------------------
+
+Once `pqai` is active and a masternode has the key in question:
+
+- **Operator transactions.** A `ProUpServTx` and a `ProUpRevTx` carry the signature of the
+  operator's lattice key next to the BLS signature, and are invalid without it
+  (`bad-protx-pq-auth`). `protx update_service`, `protx update_service_evo` and `protx revoke`
+  take the key's seed as `pqOperatorSeed`. In a block, such a transaction is invalid behind a
+  transaction that gave the masternode another operator key, BLS (`bad-protx-sig`) or lattice
+  (`bad-protx-pq-auth`): the keys it was signed with are the ones of the block before.
+- **Governance.** A vote on a proposal is signed by the lattice voting key alone (a 3,309-byte
+  signature). What the operator signs, votes on triggers and the triggers themselves, carries
+  the BLS signature followed by the signature of the operator's lattice key. `gobject
+  vote-many` and `gobject vote-alias` take the seed of the voting key as `pqVotingSeed`, and
+  with it vote for a masternode whose ECDSA voting key the wallet does not hold, without
+  unlocking the wallet where the seed signs every vote. Votes of a key that a block replaces
+  are removed, as before.
+- **Superblocks.** A trigger and a vote count for a superblock only if the keys that their
+  masternode has in the list of the block before signed them. A masternode whose operator keys
+  change between its vote and the superblock votes again by itself. If the masternode that made
+  a trigger gets other operator keys, another masternode makes the trigger anew and the
+  masternodes vote for that one; this takes a few blocks, so operator keys are best not
+  changed in the last blocks before a superblock.
+- **Masternode connections.** A masternode authenticates to its peers (`mnauth`) with its
+  operator's lattice key as well as with its BLS key. Start it with
+  `-masternodepqkey=<seed>`, the 64 hex characters that `protx pq_keygen operator` returned.
+  `-masternodepqkey` needs `-masternodeblsprivkey` and, like it, belongs in the configuration
+  file rather than on the command line.
+  Peers accept the BLS key alone for 576 blocks after the block that set the key (48 on
+  devnets and regtest). From then on they close connections that authenticated without the
+  lattice key and do not count such a node as a masternode: its quorum messages are not
+  accepted and it will be banned for not taking part. This grace is not a consensus rule.
+  A node that holds the key when its entry is given it adds the key's signature on the
+  connections it has, some blocks later (a further `mnauth` message, within the first quarter
+  of the grace, sent twice more a quarter of the grace apart for a peer that had not yet
+  read the block with the key), and keeps them; a node that is given the key later is
+  restarted with it and connects anew.
+  `masternode status` shows `pqOperatorKey` (`registeredKeyId`, `requiredFromHeight`,
+  `configuredKeyId`, `missing`, `status`), and the node logs a warning while the key its
+  entry names is missing or another. `getpeerinfo` has `verified_pq_operator_key` for a peer
+  that authenticated with both keys.
+- After an operator lattice key is registered: give the operator the seed, restart the
+  masternode with `-masternodepqkey` within the grace, and check `masternode status`.
+
 Predefined withdrawal address
 -----------------------------
 
@@ -105,11 +150,12 @@ New RPCs
   operator's `ProUpPqTx`.
 - `protx pq_key <keyId>` returns a registered key by its identifier, and `protx pq_status`
   counts the masternodes that have keys and those with a withdrawal address.
-- `protx pq_sign` signs a provider transaction or a proof of possession with a seed, for tools
-  that build these themselves.
+- `protx pq_sign` signs a provider transaction, a proof of possession, a governance vote or
+  object, or the authentication of a masternode connection with a seed, for tools that build
+  these themselves.
 
 GUI changes
 -----------
 
-The history of the debug console no longer keeps `protx` commands: several of them take the
-seed of a lattice key.
+The history of the debug console no longer keeps `protx` and `gobject` commands: several of
+them take the seed of a lattice key.
