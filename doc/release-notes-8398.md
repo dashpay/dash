@@ -10,7 +10,8 @@ Once `pqai` is active, the owner of a masternode with a lattice owner key can gi
   does not pay the address the collateral's full value is invalid
   (`bad-collateral-withdrawal-address`), and only the lattice owner key moves the collateral
   into a new registration, whose collateral is then the output at the address (`protx pq_move`,
-  `bad-protx-pq-move-auth`, `bad-protx-pq-move`). An address can be replaced by another, which
+  which builds the move of a regular masternode only; `bad-protx-pq-move-auth`,
+  `bad-protx-pq-move`). An address can be replaced by another, which
   keeps the first one's heights. It cannot be removed: a collateral that has an address has one
   until it is spent.
 - Every transaction that sets an address carries the consent of the key that controls the
@@ -18,7 +19,7 @@ Once `pqai` is active, the owner of a masternode with a lattice owner key can gi
 
       <address> is the withdrawal address of Dash masternode <proTxHash> (collateral <txid>:<n>, chain <main|test|devnet|regtest>)
 
-  `protx pq_withdrawal_consent <proTxHash> <address>` prints it, with the address whose key
+  `protx pq_withdrawal_consent <proTxHash> <address> [ownerSeed]` prints it, with the address whose key
   signs and the SHA-256 of the text. The lattice owner key signs the transaction as well:
   neither key sets an address without the other. The signature has one valid encoding (a
   header byte from 27 to 34 and the lower of the two values of S); the commands bring a
@@ -47,8 +48,8 @@ New RPCs
 --------
 
 - `protx pq_withdrawal_consent`, `protx pq_set_withdrawal_address` and `protx pq_move` print
-  the consent text, set or replace the address, and move a collateral that has an address
-  into a new registration.
+  the consent text, set or replace the address, and move the collateral of a regular
+  masternode that has an address into a new registration.
 - `protx pq_register` takes `withdrawalAddress` (and `collateralSig`) to set the address in the
   same transaction.
 - `protx pq_status` also counts the masternodes with a withdrawal address.
