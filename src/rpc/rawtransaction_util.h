@@ -57,6 +57,12 @@ void AddOutputs(CMutableTransaction& rawTx, const UniValue& outputs_in);
  */
 [[nodiscard]] bool DecodeHexTxWithWitnesses(CMutableTransaction& tx, const std::string& hex_tx, bool witnesses_scheduled);
 
+/**
+ * For a chain that does not schedule witnesses, where no scriptSig commits to one: clear a scriptSig
+ * of that form from every input whose coin is available, so that the input is signed over as any other.
+ */
+void ClearWitnessCommitments(CMutableTransaction& mtx, const std::map<COutPoint, Coin>& coins);
+
 /** Create a transaction from univalue parameters */
 CMutableTransaction ConstructTransaction(const UniValue& inputs_in, const UniValue& outputs_in, const UniValue& locktime);
 

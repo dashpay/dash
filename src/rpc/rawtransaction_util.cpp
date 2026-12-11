@@ -293,3 +293,11 @@ bool DecodeHexTxWithWitnesses(CMutableTransaction& tx, const std::string& hex_tx
     uint64_t witness_budget{MAX_TX_WEIGHT};
     return DecodeHexTx(tx, hex_tx, TransactionSerParams{.allow_witness = witnesses_scheduled, .witness_budget = &witness_budget});
 }
+
+void ClearWitnessCommitments(CMutableTransaction& mtx, const std::map<COutPoint, Coin>& coins)
+{
+    for (CTxIn& txin : mtx.vin) {
+        const auto coin{coins.find(txin.prevout)};
+        if (coin != coins.end() && !coin->second.IsSpent() && txin.scriptSig.IsWitnessCommitment()) txin.scriptSig.clear();
+    }
+}
