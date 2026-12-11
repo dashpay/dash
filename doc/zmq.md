@@ -109,6 +109,12 @@ The option to set the PUB socket's outbound message high water mark
 
 The high water mark value must be an integer greater than or equal to 0.
 
+The topics that publish a serialized transaction or block (`rawtx`, `rawtxlock`,
+`rawtxlocksig`, `rawinstantsenddoublespend`, `rawblock`, `rawchainlock` and
+`rawchainlocksig`) give it without witnesses. With `-zmqserialversion=1` they give it
+with its witnesses, in the form that a peer is sent; a subscriber to `rawtxlocksig` or
+`rawchainlocksig` then has to read that form to find the lock that follows it.
+
 For instance:
 
     $ dashd -zmqpubhashtx=tcp://127.0.0.1:28332 \
