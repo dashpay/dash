@@ -45,6 +45,8 @@ RPCHelpMan sendrawtransaction()
         "for manual rebroadcast may degrade privacy by leaking the transaction's origin, as\n"
         "nodes will normally not rebroadcast non-wallet transactions already in their mempool.\n"
         "\nA specific exception, RPC_TRANSACTION_ALREADY_IN_CHAIN, may throw if the transaction cannot be added to the mempool.\n"
+        "\nA transaction that has a witness must be given with its witnesses. The form without them, which\n"
+        "getrawtransaction returns unless -rpcserialversion=1, is not that transaction (bad-witness-missing).\n"
         "\nRelated RPCs: createrawtransaction, signrawtransactionwithkey\n",
         {
             {"hexstring", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The hex string of the raw transaction"},
@@ -119,6 +121,7 @@ static RPCHelpMan testmempoolaccept()
         "\nIf one transaction fails, other transactions may not be fully validated (the 'allowed' key will be blank).\n"
         "\nThe maximum number of transactions allowed is " + ToString(MAX_PACKAGE_COUNT) + ".\n"
         "\nThis checks if transactions violate the consensus or policy rules.\n"
+        "\nA transaction that has a witness must be given with its witnesses.\n"
         "\nSee sendrawtransaction call.\n",
         {
             {"rawtxs", RPCArg::Type::ARR, RPCArg::Optional::NO, "An array of hex strings of raw transactions.",
@@ -835,6 +838,7 @@ static RPCHelpMan submitpackage()
         "The package will be validated according to consensus and mempool policy rules. If all transactions pass, they will be accepted to mempool.\n"
         "This RPC is experimental and the interface may be unstable. Refer to doc/policy/packages.md for documentation on package policies.\n"
         "Warning: successful submission does not mean the transactions will propagate throughout the network.\n"
+        "A transaction that has a witness must be given with its witnesses.\n"
         ,
         {
             {"package", RPCArg::Type::ARR, RPCArg::Optional::NO, "An array of raw transactions.\n"

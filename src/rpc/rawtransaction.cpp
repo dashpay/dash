@@ -139,7 +139,7 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, const  CTxMemPool
     // Blockchain contextual information (confirmations and blocktime) is not
     // available to code in bitcoin-common, so we query them here and push the
     // data into the returned UniValue.
-    TxToUniv(tx, /*block_hash=*/uint256(), entry, /*include_hex=*/true, /*serialize_flags=*/0, /*txundo=*/txundo, verbosity, txSpentInfoPtr);
+    TxToUniv(tx, /*block_hash=*/uint256(), entry, /*include_hex=*/true, /*hex_without_witness=*/RPCSerializationWithoutWitness(), /*txundo=*/txundo, verbosity, txSpentInfoPtr);
 
     bool chainLock = false;
     if (!hashBlock.IsNull()) {
@@ -356,7 +356,9 @@ static RPCHelpMan getrawtransaction()
 
                 "If verbosity is 0 or omitted, returns the serialized transaction as a hex-encoded string.\n\n"
                 "If verbosity is 1, returns a JSON Object with information about the transaction.\n\n"
-                "If verbosity is 2, returns a JSON Object with information about the transaction, including fee and prevout information.",
+                "If verbosity is 2, returns a JSON Object with information about the transaction, including fee and prevout information.\n\n"
+                "The serialized transaction, at any verbosity, is without its witnesses unless -rpcserialversion=1.\n"
+                "A transaction that has a witness cannot be submitted in that form (sendrawtransaction, testmempoolaccept).",
                 {
                     {"txid", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The transaction id"},
                     {"verbosity|verbose", RPCArg::Type::NUM, RPCArg::Default{0}, "0 for hex-encoded data, 1 for a JSON object, and 2 for JSON object with fee and prevout",
@@ -380,7 +382,7 @@ static RPCHelpMan getrawtransaction()
                              {RPCResult::Type::BOOL, "instantlock", "Current transaction lock state"},
                              {RPCResult::Type::BOOL, "instantlock_internal", "Current internal transaction lock state"},
                              {RPCResult::Type::BOOL, "chainlock", "The state of the corresponding block ChainLock"},
-                             {RPCResult::Type::STR_HEX, "hex", "The serialized, hex-encoded data for 'txid'"},
+                             {RPCResult::Type::STR_HEX, "hex", "The serialized, hex-encoded data for 'txid', without its witnesses unless -rpcserialversion=1"},
                          },
                          DecodeTxDoc(/*txid_field_doc=*/"The transaction id (same as provided)")),
                     },
@@ -472,7 +474,7 @@ static RPCHelpMan getrawtransaction()
     }
 
     if (verbosity <= 0) {
-        return EncodeHexTx(*tx);
+        return EncodeHexTx(*tx, RPCSerializationWithoutWitness());
     }
 
     const llmq::CInstantSendManager& isman = EnsureInstantSendManager(node);
@@ -520,7 +522,8 @@ static RPCHelpMan getrawtransactionmulti() {
             "\nReturns the raw transaction data for multiple transactions.\n"
             "\nThis call is an extension of getrawtransaction that supports multiple transactions.\n"
             "It accepts a map of block hashes to a list of transaction hashes.\n"
-            "A block hash of 0 indicates transactions not yet mined or in the mempool.\n",
+            "A block hash of 0 indicates transactions not yet mined or in the mempool.\n"
+            "The serialized transactions are without their witnesses unless -rpcserialversion=1.\n",
             {
                     {"transactions", RPCArg::Type::OBJ, RPCArg::Optional::NO,
                      "A JSON object with block hashes as keys and lists of transaction hashes as values (no more than 100 in total)",
@@ -607,7 +610,7 @@ static RPCHelpMan getrawtransactionmulti() {
                 TxToJSON(*tx, hash_block, mempool, chainman.ActiveChainstate(), *node.chainlocks, isman, node.spent_index.get(), tx_data);
                 result.pushKV(txid_str, tx_data);
             } else {
-                result.pushKV(txid_str, EncodeHexTx(*tx));
+                result.pushKV(txid_str, EncodeHexTx(*tx, RPCSerializationWithoutWitness()));
             }
         }
     }
