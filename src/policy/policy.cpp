@@ -156,8 +156,13 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
             reason = "scriptsig-size";
             return false;
         }
-        if (!txin.scriptSig.IsPushOnly()) {
+        // An input that has a witness commits to it in place of a signature
+        if (!txin.scriptSig.IsPushOnly() && !(txin.scriptSig.IsWitnessCommitment() && !txin.scriptWitness.IsNull())) {
             reason = "scriptsig-not-pushonly";
+            return false;
+        }
+        if (::GetSerializeSize(txin.scriptWitness.stack) > MAX_STANDARD_WITNESS_SIZE) {
+            reason = "witness-size";
             return false;
         }
     }
@@ -270,5 +275,5 @@ int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigOp, unsigned int by
 
 int64_t GetVirtualTransactionSize(const CTransaction& tx, int64_t nSigOp, unsigned int bytes_per_sigop)
 {
-    return GetVirtualTransactionSize(tx.GetTotalSize(), nSigOp, bytes_per_sigop);
+    return GetVirtualTransactionSize(WeightToVirtualSize(GetTransactionWeight(tx)), nSigOp, bytes_per_sigop);
 }
