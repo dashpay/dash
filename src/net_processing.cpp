@@ -28,6 +28,7 @@
 #include <node/txreconciliation.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
+#include <pqmn/deployment.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <protocol_ser_params.h>
@@ -6023,7 +6024,14 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         if (m_cj_walletman) {
             PostProcessMessage(m_cj_walletman->processMessage(pfrom, m_chainman.ActiveChainstate(), m_connman, m_mempool, msg_type, vRecv), pfrom.GetId());
         }
-        PostProcessMessage(CMNAuth::ProcessMessage(pfrom, peer->m_their_services, m_connman, m_mn_metaman, m_nodeman, m_mn_sync, m_chainman.ActiveEvo().dmnman->GetListAtChainTip(), msg_type, vRecv), pfrom.GetId());
+        if (msg_type == NetMsgType::MNAUTH) {
+            CDeterministicMNManager& dmnman{*m_chainman.ActiveEvo().dmnman};
+            const bool pqmn_active{IsPqmnActiveAfter(WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Tip()), m_chainman)};
+            PostProcessMessage(CMNAuth::ProcessMessage(pfrom, peer->m_their_services, m_connman, m_mn_metaman, m_nodeman, m_mn_sync,
+                                                       dmnman.GetListAtChainTip(), msg_type, vRecv,
+                                                       pqmn_active ? &dmnman : nullptr),
+                               pfrom.GetId());
+        }
         PostProcessMessage(m_chainman.ActiveEvo().quorum_block_processor->ProcessMessage(
                                pfrom, msg_type, vRecv,
                                [this, &pfrom](const CInv& inv) EXCLUSIVE_LOCKS_REQUIRED(!::cs_main) {

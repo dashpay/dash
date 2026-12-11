@@ -6,8 +6,11 @@
 
 #include <bls/bls.h>
 #include <evo/deterministicmns.h>
+#include <evo/evochainstate.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
+#include <pqmn/keys.h>
+#include <pqmn/signing.h>
 
 #include <chainparams.h>
 #include <key_io.h>
@@ -373,7 +376,7 @@ CGovernanceObject::CGovernanceObject(const CGovernanceObject& other) :
 
 bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateChecksEnabled,
                                     const CDeterministicMNList& tip_mn_list, const CGovernanceVote& vote,
-                                    CGovernanceException& exception)
+                                    CGovernanceException& exception, CDeterministicMNManager* pq_keys, bool by_current_keys)
 {
     assert(mn_metaman.IsValid());
 
@@ -443,7 +446,10 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     auto vote_time_update{currentInstance.last_update};
     if (fRateChecksEnabled) {
         const auto now{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now())};
-        if (currentInstance.last_update > now - GOVERNANCE_UPDATE_MIN) {
+        // A recorded vote that the masternode's keys at the tip did not sign holds back no vote of these keys
+        if (currentInstance.last_update > now - GOVERNANCE_UPDATE_MIN &&
+            (!by_current_keys || IsRecordedVoteSignedBy(*dmn, vote.GetMasternodeOutpoint(), GetHash(), eSignal,
+                                                        currentInstance.eOutcome, currentInstance.nCreationTime, pq_keys))) {
             std::string msg{strprintf("CGovernanceObject::%s -- Masternode voting too often, MN outpoint = %s, "
                                       "governance object hash = %s, last update = %d, current time = %d",
                 __func__, vote.GetMasternodeOutpoint().ToStringShort(), GetHash().ToString(),
@@ -458,12 +464,18 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     bool onlyVotingKeyAllowed = m_obj.type == GovernanceObject::PROPOSAL && vote.GetSignal() == VOTE_SIGNAL_FUNDING;
 
     // Finally check that the vote is actually valid (done last because of cost of signature verification)
-    if (!vote.IsValid(tip_mn_list, onlyVotingKeyAllowed)) {
+    if (!vote.IsValid(tip_mn_list, onlyVotingKeyAllowed, pq_keys)) {
         std::string msg{strprintf("CGovernanceObject::%s -- Invalid vote, MN outpoint = %s, governance object hash = %s, "
                                   "vote hash = %s",
             __func__, vote.GetMasternodeOutpoint().ToStringShort(), GetHash().ToString(), vote.GetHash().ToString())};
         LogPrint(BCLog::GOBJECT, "%s\n", msg);
-        exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_PERMANENT_ERROR, 20);
+        // Without the key a vote cannot be judged, and one of the size of keys the entry does
+        // not name was signed a block before or after they were registered: its sender is not
+        // to blame
+        const bool unscored{vote.LacksLatticeKey(tip_mn_list, pq_keys) ||
+                            vote.IsSignedForOtherKeys(tip_mn_list, onlyVotingKeyAllowed)};
+        exception = unscored ? CGovernanceException(msg, GOVERNANCE_EXCEPTION_WARNING)
+                             : CGovernanceException(msg, GOVERNANCE_EXCEPTION_PERMANENT_ERROR, 20);
         return false;
     }
 
@@ -480,7 +492,8 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     return true;
 }
 
-std::set<uint256> CGovernanceObject::RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint)
+std::set<uint256> CGovernanceObject::RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint,
+                                                        CDeterministicMNManager* pq_keys)
 {
     LOCK(cs);
 
@@ -490,7 +503,7 @@ std::set<uint256> CGovernanceObject::RemoveInvalidVotes(const CDeterministicMNLi
         return {};
     }
 
-    auto removedVotes = fileVotes.RemoveInvalidVotes(tip_mn_list, mnOutpoint, m_obj.type == GovernanceObject::PROPOSAL);
+    auto removedVotes = fileVotes.RemoveInvalidVotes(tip_mn_list, mnOutpoint, m_obj.type == GovernanceObject::PROPOSAL, pq_keys);
     if (removedVotes.empty()) {
         return {};
     }
@@ -545,6 +558,53 @@ void CGovernanceObject::SetMasternodeOutpoint(const COutPoint& outpoint)
 void CGovernanceObject::SetSignature(Span<const uint8_t> sig)
 {
     m_obj.vchSig.assign(sig.begin(), sig.end());
+}
+
+bool CGovernanceObject::LacksLatticeKey(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager& pq_keys) const
+{
+    if (m_obj.type != GovernanceObject::TRIGGER) return false;
+    const auto dmn{tip_mn_list.GetMNByCollateral(m_obj.masternodeOutpoint)};
+    return dmn && dmn->pdmnState->pq.HasOperatorKey() && pq_keys.GetPqKey(dmn->pdmnState->pq.operatorKeyId) == nullptr;
+}
+
+bool CGovernanceObject::IsSignedBy(const CDeterministicMN& dmn, CDeterministicMNManager& pq_keys) const
+{
+    if (dmn.pdmnState->pq.HasOperatorKey()) return CheckLatticeSignature(dmn, pq_keys);
+    return CheckSignature(dmn.pdmnState->pubKeyOperator.Get());
+}
+
+bool CGovernanceObject::IsSignedForOtherKeys(const CDeterministicMNList& tip_mn_list) const
+{
+    if (m_obj.type != GovernanceObject::TRIGGER) return false;
+    const auto dmn{tip_mn_list.GetMNByCollateral(m_obj.masternodeOutpoint)};
+    if (!dmn) return false;
+    return m_obj.vchSig.size() == (dmn->pdmnState->pq.HasOperatorKey() ? Governance::Object::MAX_SIGNATURE_SIZE
+                                                                          : Governance::Object::MAX_LATTICE_SIGNATURE_SIZE);
+}
+
+bool CGovernanceObject::IsSignedByMasternodeOf(const CDeterministicMNList& mn_list, CDeterministicMNManager& pq_keys) const
+{
+    const auto dmn{mn_list.GetMNByCollateral(m_obj.masternodeOutpoint)};
+    return dmn != nullptr && IsSignedBy(*dmn, pq_keys);
+}
+
+bool CGovernanceObject::CheckLatticeSignature(const CDeterministicMN& dmn, CDeterministicMNManager& pq_keys) const
+{
+    const Span<const uint8_t> sig{m_obj.vchSig};
+    if (sig.size() != Governance::Object::MAX_LATTICE_SIGNATURE_SIZE) return false;
+    const uint256& key_id{dmn.pdmnState->pq.operatorKeyId};
+    const auto key{pq_keys.GetPqKey(key_id)};
+    if (key == nullptr) {
+        LogPrintf("CGovernanceObject::%s -- lattice key %s not known\n", __func__, key_id.ToString());
+        return false;
+    }
+    const uint256 sig_hash{GetSignatureHash()};
+    CBLSSignature bls_sig;
+    bls_sig.SetBytes(sig.first(Governance::Object::MAX_SIGNATURE_SIZE));
+    return pqmn::Verify(pqmn::Role::OPERATOR, *key,
+                        pqmn::GovernanceObjectMessage(pqmn::ChainId(Params().GetConsensus()), dmn.proTxHash, sig_hash),
+                        sig.subspan(Governance::Object::MAX_SIGNATURE_SIZE)) &&
+           bls_sig.VerifyInsecure(dmn.pdmnState->pubKeyOperator.Get(), sig_hash);
 }
 
 bool CGovernanceObject::CheckSignature(const CBLSPublicKey& pubKey) const
@@ -746,9 +806,12 @@ bool CGovernanceObject::IsValidLocally(const CDeterministicMNList& tip_mn_list, 
         }
 
         // Check that we have a valid MN signature
-        if (!CheckSignature(dmn->pdmnState->pubKeyOperator.Get())) {
+        if (!IsSignedBy(*dmn, *chainman.ActiveEvo().dmnman)) {
             strError = "Invalid masternode signature for: " + strOutpoint +
                        ", pubkey = " + dmn->pdmnState->OperatorKey().ToString();
+            if (dmn->pdmnState->pq.HasOperatorKey()) {
+                strError += ", lattice operator key = " + dmn->pdmnState->pq.operatorKeyId.ToString();
+            }
             return false;
         }
 
@@ -858,10 +921,12 @@ bool CGovernanceObject::IsCollateralValid(const governance::CollateralSource* so
     return true;
 }
 
-int CGovernanceObject::CountMatchingVotes(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn, vote_outcome_enum_t eVoteOutcomeIn) const
+int CGovernanceObject::CountMatchingVotes(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn, vote_outcome_enum_t eVoteOutcomeIn,
+                                          CDeterministicMNManager* signers) const
 {
     AssertLockHeld(cs);
 
+    const uint256 hash{signers != nullptr ? GetHash() : uint256{}};
     int nCount = 0;
     for (const auto& [outpoint, recVote] : mapCurrentMNVotes) {
         auto it2 = recVote.mapInstances.find(eVoteSignalIn);
@@ -869,19 +934,55 @@ int CGovernanceObject::CountMatchingVotes(const CDeterministicMNList& tip_mn_lis
             // 4x times weight vote for EvoNode owners.
             // No need to check if v19 is active since no EvoNode are allowed to register before v19s
             auto dmn = tip_mn_list.GetMNByCollateral(outpoint);
-            if (dmn != nullptr) nCount += GetMnType(dmn->nType).voting_weight;
+            if (dmn == nullptr) continue;
+            if (signers != nullptr &&
+                !IsRecordedVoteSignedBy(*dmn, outpoint, hash, eVoteSignalIn, eVoteOutcomeIn, it2->second.nCreationTime,
+                                        signers)) {
+                continue;
+            }
+            nCount += GetMnType(dmn->nType).voting_weight;
         }
     }
     return nCount;
+}
+
+bool CGovernanceObject::IsRecordedVoteSignedBy(const CDeterministicMN& dmn, const COutPoint& outpoint, const uint256& hash,
+                                               vote_signal_enum_t eVoteSignalIn, vote_outcome_enum_t eVoteOutcomeIn,
+                                               int64_t nCreationTime, CDeterministicMNManager* signers) const
+{
+    AssertLockHeld(cs);
+    const bool use_voting_key{m_obj.type == GovernanceObject::PROPOSAL && eVoteSignalIn == VOTE_SIGNAL_FUNDING};
+    CGovernanceVote recorded{outpoint, hash, eVoteSignalIn, eVoteOutcomeIn};
+    recorded.SetTime(nCreationTime);
+    const CGovernanceVote* vote{fileVotes.FindVote(recorded.GetHash())};
+    return vote != nullptr && vote->IsSignedBy(dmn, use_voting_key, signers);
+}
+
+bool CGovernanceObject::HasCurrentVoteSignedBy(const CDeterministicMN& dmn, vote_signal_enum_t eVoteSignalIn,
+                                               vote_outcome_enum_t eVoteOutcomeIn, CDeterministicMNManager& pq_keys) const
+{
+    LOCK(cs);
+    const auto it{mapCurrentMNVotes.find(dmn.collateralOutpoint)};
+    if (it == mapCurrentMNVotes.end()) return false;
+    const auto it2{it->second.mapInstances.find(eVoteSignalIn)};
+    return it2 != it->second.mapInstances.end() && it2->second.eOutcome == eVoteOutcomeIn &&
+           IsRecordedVoteSignedBy(dmn, dmn.collateralOutpoint, GetHash(), eVoteSignalIn, eVoteOutcomeIn,
+                                  it2->second.nCreationTime, &pq_keys);
 }
 
 /**
 *   Get specific vote counts for each outcome (funding, validity, etc)
 */
 
-int CGovernanceObject::GetAbsoluteYesCount(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn) const
+int CGovernanceObject::GetAbsoluteYesCount(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn,
+                                           CDeterministicMNManager* signers) const
 {
     AssertLockNotHeld(cs);
+    if (signers != nullptr) {
+        LOCK(cs);
+        return CountMatchingVotes(tip_mn_list, eVoteSignalIn, VOTE_OUTCOME_YES, signers) -
+               CountMatchingVotes(tip_mn_list, eVoteSignalIn, VOTE_OUTCOME_NO, signers);
+    }
     return GetYesCount(tip_mn_list, eVoteSignalIn) - GetNoCount(tip_mn_list, eVoteSignalIn);
 }
 
@@ -936,7 +1037,7 @@ bool CGovernanceObject::GetCurrentMNVotes(const COutPoint& mnCollateralOutpoint,
     return true;
 }
 
-void CGovernanceObject::UpdateSentinelVariables(const CDeterministicMNList& tip_mn_list)
+void CGovernanceObject::UpdateSentinelVariables(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager* signers)
 {
     AssertLockNotHeld(cs);
 
@@ -954,12 +1055,12 @@ void CGovernanceObject::UpdateSentinelVariables(const CDeterministicMNList& tip_
 
     LOCK(cs);
     const auto absolute_yes_count = [&](vote_signal_enum_t signal) EXCLUSIVE_LOCKS_REQUIRED(cs) {
-        return CountMatchingVotes(tip_mn_list, signal, VOTE_OUTCOME_YES) -
-               CountMatchingVotes(tip_mn_list, signal, VOTE_OUTCOME_NO);
+        return CountMatchingVotes(tip_mn_list, signal, VOTE_OUTCOME_YES, signers) -
+               CountMatchingVotes(tip_mn_list, signal, VOTE_OUTCOME_NO, signers);
     };
     const auto absolute_no_count = [&](vote_signal_enum_t signal) EXCLUSIVE_LOCKS_REQUIRED(cs) {
-        return CountMatchingVotes(tip_mn_list, signal, VOTE_OUTCOME_NO) -
-               CountMatchingVotes(tip_mn_list, signal, VOTE_OUTCOME_YES);
+        return CountMatchingVotes(tip_mn_list, signal, VOTE_OUTCOME_NO, signers) -
+               CountMatchingVotes(tip_mn_list, signal, VOTE_OUTCOME_YES, signers);
     };
 
     fDirtyCache = false;

@@ -173,16 +173,23 @@ public:
 
     std::vector<CSuperblock_sptr> GetActiveTriggers() const EXCLUSIVE_LOCKS_REQUIRED(!cs_sb);
 
-    bool GetBestSuperblock(const CDeterministicMNList& tip_mn_list, CSuperblock_sptr& sbRet, int nBlockHeight) const
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_sb);
+    bool GetBestSuperblock(const CDeterministicMNList& tip_mn_list, CSuperblock_sptr& sbRet, int nBlockHeight,
+                           CDeterministicMNManager* signers = nullptr) const EXCLUSIVE_LOCKS_REQUIRED(!cs_sb);
 
     /** Governance's status for the superblock at a height: validation is
      *  disabled until governance data is loaded; otherwise whether a funded
-     *  trigger exists and, if so, the winning trigger's payment outputs. */
-    SuperblockStatus GetStatus(const CDeterministicMNList& tip_mn_list, int nBlockHeight)
+     *  trigger exists and, if so, the winning trigger's payment outputs.
+     *  `signers`: when given, `tip_mn_list` is the list of the block's parent and a trigger
+     *  or a vote counts only if the keys its masternode has in that list signed it (lattice
+     *  keys are read from `signers`). */
+    SuperblockStatus GetStatus(const CDeterministicMNList& tip_mn_list, int nBlockHeight,
+                               CDeterministicMNManager* signers = nullptr)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_sb);
 
-    void ExecuteBestSuperblock(const CDeterministicMNList& tip_mn_list, int nBlockHeight) EXCLUSIVE_LOCKS_REQUIRED(!cs_sb);
+    //! `signers`: when given, a trigger whose masternode's keys in `tip_mn_list` did not sign it,
+    //! which the block was not checked against, is not the one that is marked
+    void ExecuteBestSuperblock(const CDeterministicMNList& tip_mn_list, int nBlockHeight, CDeterministicMNManager* signers = nullptr)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_sb);
 
 private:
     struct TriggerEntry {
@@ -191,9 +198,10 @@ private:
     };
 
     bool GetBestSuperblockInternal(const CDeterministicMNList& tip_mn_list, CSuperblock_sptr& sbRet,
-                                   int nBlockHeight) const EXCLUSIVE_LOCKS_REQUIRED(cs_sb);
-    bool IsSuperblockTriggeredInternal(const CDeterministicMNList& tip_mn_list, int nBlockHeight)
+                                   int nBlockHeight, CDeterministicMNManager* signers = nullptr) const
         EXCLUSIVE_LOCKS_REQUIRED(cs_sb);
+    bool IsSuperblockTriggeredInternal(const CDeterministicMNList& tip_mn_list, int nBlockHeight,
+                                       CDeterministicMNManager* signers) EXCLUSIVE_LOCKS_REQUIRED(cs_sb);
 
     mutable Mutex cs_sb;
     std::atomic<bool> m_loaded{false};

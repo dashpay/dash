@@ -63,6 +63,14 @@ struct SpecialTxRules {
     //! Scheme for operator signatures in provider transactions. Commitment signatures are derived
     //! by the quorum block processor from BLSSchemeAfter.
     BLSScheme bls_scheme{BLSScheme::Basic};
+    //! DEPLOYMENT_PQAI: lattice masternode keys and the collateral lock
+    bool pqmn{false};
+    //! A registration must carry the masternode's lattice keys
+    bool pqmn_keys_required{false};
+    //! The block is applied again to coins that may already hold what later blocks did
+    //! (Chainstate::RollforwardBlock). What a rule reads from a coin it was judged by when the
+    //! block was first connected.
+    bool coins_replayed{false};
 };
 
 /** The ChainLock a block's coinbase certifies, as far as this node can tell. */
@@ -121,8 +129,10 @@ public:
                                  const evo::StateOrigin& origin = evo::GenesisOrigin());
     ~CSpecialTxProcessor();
 
+    /** `check_pops`: false where the proofs of possession and the signature of a move are
+     *  checked apart, after everything else (CheckPqProofs(), CheckMoveSignature()) */
     bool CheckSpecialTx(const CTransaction& tx, const CBlockIndex* pindexPrev, SpecialTxRules rules,
-                        const CCoinsViewCache& view, bool check_sigs, TxValidationState& state)
+                        const CCoinsViewCache& view, bool check_sigs, TxValidationState& state, bool check_pops = true)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool ProcessSpecialTxsInBlock(Chainstate& chainstate, const CChain& chain, const CBlock& block,
                                   const CBlockIndex* pindex, SpecialTxRules rules, const CCoinsViewCache& view,
@@ -148,6 +158,19 @@ public:
                               BlockValidationState& state, CDeterministicMNList& mnListRet,
                               CDeterministicMNCPtr* payeeRet = nullptr);
 
+    /** CheckCollateralLockSpends() against the masternode list of pindexPrev: for a
+     *  transaction that would be in the block after it. */
+    bool CheckCollateralLockSpends(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
+                                   TxValidationState& state) const;
+    /** Whether an input of `tx` is a collateral whose address binds the block after pindexPrev. */
+    bool SpendsLockedCollateral(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev) const;
+    /** The signature a registration carries for the collateral it takes over
+     *  (CProRegTx::pqMoveAuth), by the lattice owner key of the masternode that the list of
+     *  pindexPrev has on that collateral. True for every other transaction. */
+    bool CheckMoveSignature(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
+                            TxValidationState& state) const;
+    /** Whether the deadline for lattice masternode keys applies to the block after pindexPrev. */
+    bool PqmnDeadlinePassed(gsl::not_null<const CBlockIndex*> pindexPrev) const;
     /** The ChainLock certified by `pindex`'s coinbase. At the base of a snapshot
      *  chainstate it comes from the carried coinbase. Without the block's data a
      *  snapshot chainstate answers UNAVAILABLE; one validated from genesis keeps
@@ -181,16 +204,17 @@ private:
     CDeterministicMNList BeginListForBlock(gsl::not_null<const CBlockIndex*> pindexPrev,
                                            const CDeterministicMNList& prevList) const;
     bool ApplyTxToList(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, bool is_v24_active,
-                       const CCoinsViewCache& view, bool debugLogs, CDeterministicMNList& newList,
-                       BlockValidationState& state) const;
+                       const CDeterministicMNList& prevList, const CCoinsViewCache& view, bool debugLogs,
+                       CDeterministicMNList& newList, BlockValidationState& state) const;
     bool FinishListForBlock(const CBlock& block, gsl::not_null<const CBlockIndex*> pindexPrev,
                             const CDeterministicMNList& prevList, const CDeterministicMNCPtr& payee, bool debugLogs,
                             CDeterministicMNList newList, BlockValidationState& state,
                             CDeterministicMNList& mnListRet) const;
 
     bool CheckSpecialTxInner(const CChain* chain, const CTransaction& tx, const CBlockIndex* pindexPrev,
-                             SpecialTxRules rules, const CCoinsViewCache& view, const std::optional<CRangesSet>& indexes,
-                             bool check_sigs, TxValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+                             SpecialTxRules rules, const CCoinsViewCache& view,
+                             const std::optional<CRangesSet>& indexes, bool check_sigs, TxValidationState& state,
+                             bool check_pops = true) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool CheckCreditPoolDiffForBlock(const CBlock& block, const CBlockIndex* pindex, const CCbTx& cbTx,
                                      CAmount blockSubsidy, BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 };
@@ -236,7 +260,7 @@ private:
 template <typename ProTx>
 std::optional<ProTx> GetValidatedPayload(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
                                          const Consensus::Params& consensus_params, bool is_v24_active,
-                                         TxValidationState& state);
+                                         TxValidationState& state, bool is_pqmn_active = false);
 
 /** Validates the bestCLSignature / bestCLHeightDiff fields embedded in a CbTx payload. */
 bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const Consensus::Params& consensus_params,
@@ -245,13 +269,19 @@ bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const 
 
 bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
                    const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
-                   TxValidationState& state, bool check_sigs);
+                   TxValidationState& state, bool check_sigs, bool check_pops = true);
 bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
                       CDeterministicMNManager& dmnman, const Consensus::Params& consensus_params, SpecialTxRules rules,
                       TxValidationState& state, bool check_sigs);
 bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
                      const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
                      TxValidationState& state, bool check_sigs);
+bool CheckProUpPqTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev, CDeterministicMNManager& dmnman,
+                    const CCoinsViewCache& view, const Consensus::Params& consensus_params, SpecialTxRules rules,
+                    TxValidationState& state, bool check_sigs, bool check_pops = true);
+/** The proofs of possession of the key entries of a ProRegTx or a ProUpPqTx, which depend on the
+ *  transaction alone. The mempool checks them last, once the inputs' scripts verify. */
+bool CheckPqProofs(const CTransaction& tx, const Consensus::Params& consensus_params, TxValidationState& state);
 bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
                      CDeterministicMNManager& dmnman, const Consensus::Params& consensus_params, SpecialTxRules rules,
                      TxValidationState& state, bool check_sigs);
@@ -276,7 +306,7 @@ bool CheckSharedCollateralSpends(const CTransaction& tx, const CCoinsViewCache& 
 /** Consensus rule (v24): an output paying the shared-collateral template script is only valid as
  *  the collateral output of a shared registration. Applies to every transaction, including the
  *  coinbase; callers gate on v24 activation. */
-bool CheckSharedCollateralTemplateOutputs(const CTransaction& tx, TxValidationState& state);
+bool CheckSharedCollateralTemplateOutputs(const CTransaction& tx, TxValidationState& state, bool pq_sections);
 
 
 /**
