@@ -1,0 +1,140 @@
+// Copyright (c) 2026 The Dash Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include <pqmn/signing.h>
+
+#include <consensus/params.h>
+#include <hash.h>
+
+namespace pqmn {
+namespace {
+constexpr std::string_view PURPOSE_POP{"DashPQMN/pop/v1"};
+constexpr std::string_view PURPOSE_PROTX{"DashPQMN/protx/v1"};
+
+//! The FIPS 204 context string of every signature a key of this role makes
+Span<const uint8_t> RoleContext(Role role)
+{
+    std::string_view context;
+    switch (role) {
+    case Role::OWNER:
+        context = "DashPQMN/owner/v1";
+        break;
+    case Role::VOTING:
+        context = "DashPQMN/voting/v1";
+        break;
+    case Role::OPERATOR:
+        context = "DashPQMN/operator/v1";
+        break;
+    }
+    return {reinterpret_cast<const uint8_t*>(context.data()), context.size()};
+}
+
+HashWriter Tagged(std::string_view purpose, const uint256& chain_id, Role role)
+{
+    HashWriter hw{};
+    hw << purpose << chain_id << static_cast<uint8_t>(role);
+    return hw;
+}
+} // namespace
+
+std::string_view RoleName(Role role)
+{
+    switch (role) {
+    case Role::OWNER:
+        return "owner";
+    case Role::VOTING:
+        return "voting";
+    case Role::OPERATOR:
+        return "operator";
+    }
+    return "unknown";
+}
+
+uint256 ChainId(const Consensus::Params& params)
+{
+    return params.hashDevnetGenesisBlock.IsNull() ? params.hashGenesisBlock : params.hashDevnetGenesisBlock;
+}
+
+uint256 RegistrationAnchor(const uint160& key_id_owner, Span<const uint8_t> bls_operator_key, const uint160& key_id_voting)
+{
+    HashWriter hw{};
+    hw << key_id_owner;
+    hw.write(AsBytes(bls_operator_key));
+    hw << key_id_voting;
+    return hw.GetHash();
+}
+
+uint256 PopMessage(const uint256& chain_id, Role role, Anchor anchor_type, const uint256& anchor, const uint256& key_id)
+{
+    return (Tagged(PURPOSE_POP, chain_id, role) << static_cast<uint8_t>(anchor_type) << anchor << key_id).GetHash();
+}
+
+uint256 ProTxMessage(const uint256& chain_id, Role role, uint16_t tx_type, const uint256& pro_tx_hash,
+                     const uint256& sig_hash)
+{
+    return (Tagged(PURPOSE_PROTX, chain_id, role) << tx_type << pro_tx_hash << sig_hash).GetHash();
+}
+
+bool Verify(Role role, Span<const uint8_t> public_key, const uint256& message, Span<const uint8_t> signature)
+{
+    return IsValidRole(static_cast<uint8_t>(role)) && mldsa65::Verify(public_key, message, RoleContext(role), signature);
+}
+
+bool VerifyPop(const CKeyEntry& entry, const uint256& chain_id, Anchor anchor_type, const uint256& anchor)
+{
+    if (!entry.IsWellFormed()) return false;
+    return Verify(entry.GetRole(), entry.pubKey,
+                  PopMessage(chain_id, entry.GetRole(), anchor_type, anchor, entry.GetKeyId()), entry.pop);
+}
+
+bool VerifyAuth(const CAuth& auth, Role role, const uint256& key_id, const uint256& message)
+{
+    if (key_id.IsNull() || auth.pubKey.size() != mldsa65::PUBLIC_KEY_SIZE || auth.sig.size() != mldsa65::SIGNATURE_SIZE) {
+        return false;
+    }
+    return KeyId(ALGORITHM_ID_ML_DSA_65, auth.pubKey) == key_id && Verify(role, auth.pubKey, message, auth.sig);
+}
+
+CSecretKey::CSecretKey(Role role, mldsa65::SecretKey&& key) :
+    m_role{role},
+    m_key{std::move(key)},
+    m_key_id{KeyId(ALGORITHM_ID_ML_DSA_65, m_key.GetPublicKey())}
+{
+}
+
+std::optional<CSecretKey> CSecretKey::FromSeed(Role role, Span<const uint8_t> seed)
+{
+    if (!IsValidRole(static_cast<uint8_t>(role))) return std::nullopt;
+    auto key{mldsa65::SecretKey::FromSeed(seed)};
+    if (!key) return std::nullopt;
+    return CSecretKey{role, std::move(*key)};
+}
+
+std::optional<mldsa65::Signature> CSecretKey::Sign(const uint256& message) const
+{
+    return m_key.Sign(message, RoleContext(m_role));
+}
+
+std::optional<CKeyEntry> CSecretKey::MakeEntry(const uint256& chain_id, Anchor anchor_type, const uint256& anchor) const
+{
+    const auto pop{Sign(PopMessage(chain_id, m_role, anchor_type, anchor, m_key_id))};
+    if (!pop) return std::nullopt;
+    CKeyEntry entry;
+    entry.role = static_cast<uint8_t>(m_role);
+    entry.pubKey.assign(GetPublicKey().begin(), GetPublicKey().end());
+    entry.pop.assign(pop->begin(), pop->end());
+    return entry;
+}
+
+std::optional<CAuth> CSecretKey::MakeAuth(const uint256& message) const
+{
+    const auto sig{Sign(message)};
+    if (!sig) return std::nullopt;
+    CAuth auth;
+    auth.pubKey.assign(GetPublicKey().begin(), GetPublicKey().end());
+    auth.sig.assign(sig->begin(), sig->end());
+    return auth;
+}
+
+} // namespace pqmn
