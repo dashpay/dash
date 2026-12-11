@@ -99,13 +99,14 @@ WitnessForm GetWitnessForm(const CTransaction& tx)
     for (const CTxIn& txin : tx.vin) {
         // No witness is a witness left out, so no copy of the transaction meets a commitment to one without items
         if (txin.scriptSig == EMPTY_WITNESS_COMMITMENT) return WitnessForm::EMPTY_COMMITMENT;
+        if (malformed) continue;
         const bool has_witness{!txin.scriptWitness.IsNull()};
         if (!txin.scriptSig.IsWitnessCommitment()) {
-            malformed |= has_witness;
+            malformed = has_witness;
         } else if (!has_witness) {
             stripped = true;
         } else {
-            malformed |= ComputeWitnessHash(txin.scriptWitness) != uint256{Span{txin.scriptSig}.last(WITNESS_HASH_SIZE)};
+            malformed = ComputeWitnessHash(txin.scriptWitness) != uint256{Span{txin.scriptSig}.last(WITNESS_HASH_SIZE)};
         }
     }
     if (malformed) return WitnessForm::MALFORMED;
