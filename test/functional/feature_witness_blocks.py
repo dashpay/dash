@@ -15,8 +15,15 @@ valid (-assumevalid), which skip scripts below that block and nothing else:
 - the nodes that assume the block valid ask a peer that sends witnesses for it with its witnesses
   and no other peer, do not take it without them, connect it, store it with its witnesses, keep it
   over a restart and a -reindex, find the transaction after the witness through the transaction
-  index, serve the block with or without witnesses as a peer asks for it, and prune it.
+  index, serve the block with or without witnesses as a peer asks for it, and prune it;
+- RPC and REST show the witnesses of the block's transactions decoded, and give the block and its
+  transactions in hex without witnesses, or with them under -rpcserialversion=1, as the raw
+  topics of ZMQ do under -zmqserialversion=1.
 """
+
+import http.client
+import json
+import urllib.parse
 
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import (
@@ -47,7 +54,7 @@ from test_framework.messages import (
 from test_framework.p2p import P2PDataStore, P2PInterface, p2p_lock
 from test_framework.script import CScript, OP_TRUE, witness_commitment_script
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, assert_raises_rpc_error, set_node_times
+from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port, set_node_times
 
 # Witnesses are active from this height, by miners' signals
 ACTIVATION_HEIGHT = 110
@@ -140,6 +147,40 @@ class WitnessBlocksTest(BitcoinTestFramework):
         tx.wit.vtxinwit[0].scriptWitness.stack = stack
         tx.calc_sha256()
         return tx
+
+    def rest(self, node, uri):
+        url = urllib.parse.urlparse(node.url)
+        connection = http.client.HTTPConnection(url.hostname, url.port)
+        connection.request("GET", "/rest" + uri)
+        response = connection.getresponse()
+        assert_equal(response.status, 200)
+        return response.read()
+
+    def has_zmq(self):
+        try:
+            import zmq  # noqa
+        except ImportError:
+            return False
+        return self.is_zmq_compiled()
+
+    def subscribe_to_transactions(self, address):
+        import zmq
+        socket = zmq.Context.instance().socket(zmq.SUB)
+        socket.setsockopt(zmq.RCVHWM, 0)
+        socket.setsockopt(zmq.SUBSCRIBE, b"rawtx")
+        socket.set(zmq.RCVTIMEO, 60000)
+        monitor = socket.get_monitor_socket(zmq.EVENT_CONNECTED)
+        socket.connect(address)
+        assert monitor.poll(60000)
+        socket.disable_monitor()
+        return socket
+
+    def published(self, socket, tx):
+        """The transaction as the node published it when it connected the block."""
+        while True:
+            _, body, _ = socket.recv_multipart()
+            if body in (tx.serialize_with_witness(), tx.serialize_without_witness()):
+                return body
 
     def tip_status(self, node, block):
         return [tip["status"] for tip in node.getchaintips() if tip["hash"] == block.hash]
@@ -586,11 +627,17 @@ class WitnessBlocksTest(BitcoinTestFramework):
         for _ in range(BURY):
             self.extend(self.next_block())
         assume = [f"-assumevalid={block.hash}"]
+        # Each publishes the transactions of the blocks it connects, the second with their witnesses
+        addresses = [f"tcp://127.0.0.1:{p2p_port(self.num_nodes + n)}" for n in (1, 2)]
+        publish = [[f"-zmqpubrawtx={address}", "-zmqpubrawtxhwm=0"] if self.has_zmq() else [] for address in addresses]
         # Uncompressed records, to look for the block's bytes in the block files
-        self.start_node(1, extra_args=self.common_args + assume + ["-txindex", "-blockcompression=0"])
-        self.start_node(2, extra_args=self.common_args + assume + ["-prune=1", "-fastprune"])
+        indexed_args = self.common_args + assume + ["-txindex", "-blockcompression=0", "-rest"] + publish[0]
+        pruned_args = self.common_args + assume + ["-prune=1", "-fastprune", "-rest", "-zmqserialversion=1"] + publish[1]
+        self.start_node(1, extra_args=indexed_args)
+        self.start_node(2, extra_args=pruned_args)
         set_node_times(self.nodes, self.mocktime)
         indexed, pruned = self.nodes[1], self.nodes[2]
+        subscriptions = [self.subscribe_to_transactions(address) for address in addresses] if self.has_zmq() else []
         before = self.blocks[:ACTIVATION_HEIGHT - 1]
 
         self.log.info("A node asks a peer that sends witnesses for the block with them")
@@ -624,21 +671,73 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.connect_nodes(2, 1)
         self.sync_blocks([indexed, pruned], timeout=960)
 
-        def check_block(checked):
-            assert_equal(checked.getbestblockhash(), self.blocks[-1].hash)
-            assert_equal(checked.getblock(block.hash)["tx"], [block.vtx[0].hash, with_witness.hash, after_it.hash])
-            # RPC gives the form without witnesses
-            assert_equal(checked.getblock(block.hash, 0), stripped.hex())
+        self.log.info("The raw topics of ZMQ give a transaction without its witnesses, or with them under -zmqserialversion=1")
+        if subscriptions:
+            assert_equal(self.published(subscriptions[0], with_witness), with_witness.serialize_without_witness())
+            assert_equal(self.published(subscriptions[1], with_witness), with_witness.serialize_with_witness())
+            for socket in subscriptions:
+                socket.close(linger=0)
 
-        def check_index():
+        tx_weight = 3 * len(with_witness.serialize_without_witness()) + len(with_witness.serialize_with_witness())
+
+        def check_shown(shown, tx_form):
+            """The transaction decoded: its witness is shown whatever the form of the hex."""
+            assert_equal(shown["txid"], with_witness.hash)
+            assert_equal(shown["hex"], tx_form.hex())
+            assert_equal(shown["vin"][0]["txinwitness"], [item.hex() for item in stack])
+            assert_equal([shown["size"], shown["vsize"], shown["weight"]], [len(with_witness.serialize_with_witness()), (tx_weight + 3) // 4, tx_weight])
+
+        def check_block(checked, with_witnesses=False):
+            block_form = whole if with_witnesses else stripped
+            tx_form = with_witness.serialize_with_witness() if with_witnesses else with_witness.serialize_without_witness()
+            assert_equal(checked.getbestblockhash(), self.blocks[-1].hash)
+            shown = checked.getblock(block.hash)
+            assert_equal(shown["tx"], [block.vtx[0].hash, with_witness.hash, after_it.hash])
+            assert_equal([shown["strippedsize"], shown["size"], shown["weight"]], [len(stripped), len(whole), 3 * len(stripped) + len(whole)])
+            # RPC and REST give the form without witnesses, or the one with them under -rpcserialversion=1
+            assert_equal(checked.getblock(block.hash, 0), block_form.hex())
+            assert_equal(self.rest(checked, f"/block/{block.hash}.bin"), block_form)
+            assert_equal(self.rest(checked, f"/block/{block.hash}.hex").decode().strip(), block_form.hex())
+            assert_equal(checked.getrawtransaction(with_witness.hash, 0, block.hash), tx_form.hex())
+            check_shown(checked.getrawtransaction(with_witness.hash, 1, block.hash), tx_form)
+            for verbosity in (2, 3):
+                check_shown(checked.getblock(block.hash, verbosity)["tx"][1], tx_form)
+            shown = json.loads(self.rest(checked, f"/block/{block.hash}.json"))
+            assert_equal([shown["strippedsize"], shown["size"], shown["weight"]], [len(stripped), len(whole), 3 * len(stripped) + len(whole)])
+            check_shown(shown["tx"][1], tx_form)
+            shown = json.loads(self.rest(checked, f"/block/notxdetails/{block.hash}.json"))
+            assert_equal([shown["strippedsize"], shown["size"], shown["weight"]], [len(stripped), len(whole), 3 * len(stripped) + len(whole)])
+            assert_equal(shown["tx"], [block.vtx[0].hash, with_witness.hash, after_it.hash])
+            # Fee rates are by virtual size. The two transactions pay the same fee
+            stats = checked.getblockstats(block.hash)
+            fee = stats["totalfee"] // 2
+            assert_equal([stats["minfee"], stats["maxfee"]], [fee, fee])
+            vsizes = [(tx_weight + 3) // 4, len(after_it.serialize())]
+            assert_equal(stats["total_size"], len(with_witness.serialize_with_witness()) + len(after_it.serialize()))
+            assert_equal([stats["minfeerate"], stats["maxfeerate"], stats["avgfeerate"]], [fee // max(vsizes), fee // min(vsizes), 2 * fee // sum(vsizes)])
+            # and the percentiles are those of the block's virtual size
+            rates = sorted((fee // vsize, vsize) for vsize in vsizes)
+            percentiles, part = [], 0
+            for rate, vsize in rates:
+                part += vsize
+                percentiles += [rate] * sum(1 for share in (0.1, 0.25, 0.5, 0.75, 0.9)[len(percentiles):] if part >= share * sum(vsizes))
+            assert_equal(stats["feerate_percentiles"], percentiles)
+            return tx_form
+
+        def check_index(with_witnesses=False):
+            tx_form = check_block(indexed, with_witnesses)
             self.wait_until(lambda: indexed.getindexinfo()["txindex"]["synced"])
             found = indexed.getrawtransaction(after_it.hash, True)
             assert_equal(found["blockhash"], block.hash)
             assert_equal(found["hex"], after_it.serialize().hex())
-            assert_equal(indexed.getrawtransaction(with_witness.hash), with_witness.serialize_without_witness().hex())
+            assert "txinwitness" not in found["vin"][0]
+            assert_equal(found["weight"], 4 * found["size"])
+            assert_equal(indexed.getrawtransaction(with_witness.hash), tx_form.hex())
+            assert_equal(self.rest(indexed, f"/tx/{with_witness.hash}.bin"), tx_form)
+            assert_equal(self.rest(indexed, f"/tx/{with_witness.hash}.hex").decode().strip(), tx_form.hex())
+            check_shown(json.loads(self.rest(indexed, f"/tx/{with_witness.hash}.json")), tx_form)
 
         self.log.info("The block is stored with its witnesses, found by the transaction index and served without them")
-        check_block(indexed)
         check_index()
         assert any(whole in path.read_bytes() for path in indexed.blocks_path.glob("blk*.dat"))
         request = msg_getblocktxn()
@@ -661,23 +760,24 @@ class WitnessBlocksTest(BitcoinTestFramework):
                 asking.send_and_ping(deep)
                 assert_equal(asking.last_message["block"].block.serialize(), sent)
 
-        self.log.info("It is there after a restart and after -reindex")
-        restart_args = self.common_args + assume + ["-txindex", "-blockcompression=0"]
-        self.restart_node(1, extra_args=restart_args)
+        self.log.info("It is there after a restart and after -reindex, and given with its witnesses under -rpcserialversion=1")
+        self.stop_node(1)
+        for option in ("-rpcserialversion", "-zmqserialversion"):
+            for value in (2, -1):
+                indexed.assert_start_raises_init_error(indexed_args + [f"{option}={value}"], f"Error: {option} must be 0 or 1.")
+        self.start_node(1, extra_args=indexed_args)
         set_node_times(self.nodes[1:2], self.mocktime)
-        check_block(indexed)
         check_index()
-        self.restart_node(1, extra_args=restart_args + ["-reindex"])
+        self.restart_node(1, extra_args=indexed_args + ["-reindex", "-rpcserialversion=1"])
         set_node_times(self.nodes[1:2], self.mocktime)
         self.wait_until(lambda: indexed.getblockcount() == len(self.blocks), timeout=960)
-        check_block(indexed)
-        check_index()
+        check_index(with_witnesses=True)
 
         self.log.info("A pruning node drops the block with its witnesses")
         check_block(pruned)
         pruned.pruneblockchain(ACTIVATION_HEIGHT + 1000)
         assert_raises_rpc_error(-1, "Block not available (pruned data)", pruned.getblock, block.hash)
-        self.restart_node(2, extra_args=self.common_args + assume + ["-prune=1", "-fastprune"])
+        self.restart_node(2, extra_args=pruned_args)
         assert_equal(pruned.getbestblockhash(), self.blocks[-1].hash)
 
 
