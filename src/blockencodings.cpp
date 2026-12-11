@@ -7,6 +7,7 @@
 #include <common/system.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <core_memusage.h>
 #include <crypto/sha256.h>
 #include <crypto/siphash.h>
 #include <logging.h>
@@ -46,6 +47,16 @@ void CBlockHeaderAndShortTxIDs::FillShortTxIDSelector() const {
     shorttxidk1 = shorttxidhash.GetUint64(1);
 }
 
+size_t CBlockHeaderAndShortTxIDs::PrefilledUsage() const
+{
+    size_t usage{0};
+    for (const PrefilledTransaction& prefilled : prefilledtxn) {
+        if (!prefilled.tx) continue;
+        usage += RecursiveDynamicUsage(prefilled.tx) + memusage::DynamicUsage(prefilled.tx->vExtraPayload);
+    }
+    return usage;
+}
+
 uint64_t CBlockHeaderAndShortTxIDs::GetShortID(const uint256& txhash) const {
     static_assert(SHORTTXIDS_LENGTH == 6, "shorttxids calculation assumes 6-byte shorttxids");
     return SipHashUint256(shorttxidk0, shorttxidk1, txhash) & 0xffffffffffffL;
@@ -63,7 +74,7 @@ uint64_t CBlockHeaderAndShortTxIDs::GetShortID(const uint256& txhash) const {
 ReadStatus PartiallyDownloadedBlock::InitData(const CBlockHeaderAndShortTxIDs& cmpctblock, const std::vector<std::pair<uint256, CTransactionRef>>& extra_txn) {
     if (cmpctblock.header.IsNull() || (cmpctblock.shorttxids.empty() && cmpctblock.prefilledtxn.empty()))
         return READ_STATUS_INVALID;
-    if (cmpctblock.shorttxids.size() + cmpctblock.prefilledtxn.size() > MaxBlockSize() / MIN_TRANSACTION_SIZE)
+    if (cmpctblock.shorttxids.size() + cmpctblock.prefilledtxn.size() > Params().GetConsensus().MaxBlockSizeCeiling() / MIN_TRANSACTION_SIZE)
         return READ_STATUS_INVALID;
 
     if (!header.IsNull() || !txn_available.empty()) return READ_STATUS_INVALID;

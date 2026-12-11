@@ -4,6 +4,7 @@
 
 #include <index/txindex.h>
 
+#include <chainparams.h>
 #include <clientversion.h>
 #include <common/args.h>
 #include <index/disktxpos.h>
@@ -70,7 +71,7 @@ bool TxIndex::CustomAppend(const interfaces::BlockInfo& block)
     vPos.reserve(block.data->vtx.size());
     for (const auto& tx : block.data->vtx) {
         vPos.emplace_back(tx->GetHash(), pos);
-        pos.nTxOffset += ::GetSerializeSize(TX_NO_WITNESS(*tx));
+        pos.nTxOffset += ::GetSerializeSize(TX_WITH_WITNESS(*tx));
     }
     return m_db->WriteTxs(vPos);
 }
@@ -91,10 +92,10 @@ bool TxIndex::FindTx(const uint256& tx_hash, uint256& block_hash, CTransactionRe
     }
     CBlockHeader header;
     try {
-        util::ZstdFileReader block_in{OpenRecordPayload(file)};
+        util::ZstdFileReader block_in{OpenRecordPayload(file, Params().GetConsensus().MaxBlockSerializedSizeCeiling())};
         block_in >> header;
         block_in.ignore(postx.nTxOffset);
-        block_in >> TX_NO_WITNESS(tx);
+        block_in >> TxReadParams(Params().GetConsensus())(tx);
     } catch (const std::exception& e) {
         LogError("%s: Deserialize or I/O error - %s\n", __func__, e.what());
         return false;

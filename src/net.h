@@ -78,8 +78,13 @@ static constexpr auto FEELER_INTERVAL = 2min;
 static const unsigned int MAX_INV_SZ = 50000;
 /** Run the extra block-relay-only connection loop once every 5 minutes. **/
 static constexpr auto EXTRA_BLOCK_RELAY_ONLY_PEER_INTERVAL = 5min;
-/** Maximum length of incoming protocol messages (no message over 3 MiB is currently acceptable). */
-static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 3 * 1024 * 1024;
+/** Maximum length of incoming protocol messages: the largest block with its witnesses at the largest
+ *  block size limit a chain may have, and 1 MiB for what else a message that carries one holds,
+ *  rounded up to a whole MiB. With the ceiling of 8,000,000 bytes that is 12 MiB (a block of at most
+ *  11,000,000 bytes); a ceiling of 4,000,000 bytes would make it 8 MiB. */
+static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH =
+    (MaxBlockSerializedSize(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES) + 2 * 1024 * 1024 - 1) / (1024 * 1024) * 1024 * 1024;
+static_assert(MAX_PROTOCOL_MESSAGE_LENGTH == 12 * 1024 * 1024);
 /** Maximum length of the user agent string in `version` message */
 static const unsigned int MAX_SUBVERSION_LENGTH = 256;
 /** Maximum number of automatic outgoing nodes over which we'll relay everything (blocks, tx, addrs, etc) */
