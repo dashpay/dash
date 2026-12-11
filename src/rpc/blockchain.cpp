@@ -1582,6 +1582,7 @@ RPCHelpMan getblockchaininfo()
                 {RPCResult::Type::NUM, "verificationprogress", "estimate of verification progress [0..1]"},
                 {RPCResult::Type::BOOL, "initialblockdownload", "(debug information) estimate of whether this node is in Initial Block Download mode"},
                 {RPCResult::Type::STR_HEX, "chainwork", "total amount of work in active chain, in hexadecimal"},
+                {RPCResult::Type::NUM, "blocksizelimit", "the largest size the next block may have, in bytes: its virtual size where pqai2 is active, otherwise its serialized size"},
                 {RPCResult::Type::NUM, "size_on_disk", "the estimated size of the block and undo files on disk"},
                 {RPCResult::Type::BOOL, "pruned", "if the blocks are subject to pruning"},
                 {RPCResult::Type::NUM, "pruneheight", /*optional=*/true, "height of the last block pruned, plus one (only present if pruning is enabled)"},
@@ -1634,6 +1635,7 @@ RPCHelpMan getblockchaininfo()
     obj.pushKV("verificationprogress", GuessVerificationProgress(chainman.GetParams().TxData(), &tip));
     obj.pushKV("initialblockdownload", chainman.IsInitialBlockDownload());
     obj.pushKV("chainwork", tip.nChainWork.GetHex());
+    obj.pushKV("blocksizelimit", GetBlockSizeLimit(&tip, active_chainstate));
     obj.pushKV("size_on_disk", chainman.m_blockman.CalculateCurrentUsage());
     obj.pushKV("pruned", chainman.m_blockman.IsPruneMode());
     if (chainman.m_blockman.IsPruneMode()) {
@@ -1714,6 +1716,8 @@ UniValue DeploymentInfo(const CBlockIndex* blockindex, const CMNHFManager::Signa
                              Consensus::DEPLOYMENT_EVO_SHARES,
                              Consensus::DEPLOYMENT_RELAY_FEE,
                              Consensus::DEPLOYMENT_PQAI,
+                             Consensus::DEPLOYMENT_PQAI2,
+                             Consensus::DEPLOYMENT_ECDSA_FREEZE,
                              Consensus::DEPLOYMENT_TESTDUMMY }) {
         SoftForkDescPushBack(blockindex, ehf_signals, softforks, chainman, ehf_deploy);
     }

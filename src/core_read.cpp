@@ -142,13 +142,18 @@ bool DecodeHexBlockHeader(CBlockHeader& header, const std::string& hex_header)
 
 bool DecodeHexBlk(CBlock& block, const std::string& strHexBlk)
 {
+    return DecodeHexBlk(block, strHexBlk, TX_NO_WITNESS);
+}
+
+bool DecodeHexBlk(CBlock& block, const std::string& strHexBlk, const TransactionSerParams& params)
+{
     if (!IsHex(strHexBlk))
         return false;
 
     std::vector<unsigned char> blockData(ParseHex(strHexBlk));
     DataStream ssBlock(blockData);
     try {
-        ssBlock >> TX_NO_WITNESS(block);
+        ssBlock >> params(block);
     }
     catch (const std::exception&) {
         return false;

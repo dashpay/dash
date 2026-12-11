@@ -7,6 +7,7 @@
 
 #include <bls/scheme.h>
 #include <chain.h>
+#include <primitives/transaction.h>
 #include <versionbits.h>
 
 #include <limits>
@@ -68,6 +69,14 @@ inline bool DeploymentEnabled(const Consensus::Params& params, Consensus::Deploy
 {
     assert(Consensus::ValidDeployment(dep));
     return params.vDeployments[dep].nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE;
+}
+
+/** The form in which a transaction or block that may come from elsewhere is read: with witnesses
+ *  on a chain that schedules the deployment that activates them, without them on any other. A
+ *  reader that names a budget takes no more witness bytes than it holds. */
+inline TransactionSerParams TxReadParams(const Consensus::Params& params, uint64_t* witness_budget = nullptr)
+{
+    return {.allow_witness = DeploymentEnabled(params, Consensus::DEPLOYMENT_PQAI2), .witness_budget = witness_budget};
 }
 
 /** this function is convenient helper for DIP0003 because 'active' and 'enforced' are different statuses for DIP0003 */

@@ -99,6 +99,8 @@ BASE_SCRIPTS = [
     'feature_assumeutxo_dash.py',
     'feature_fee_estimation.py',
     'feature_block.py', # NOTE: needs dash_hash to pass
+    'feature_adaptive_blocksize.py',
+    'feature_adaptive_blocksize_txcount.py',
     # vv Tests less than 2m vv
     'feature_maxuploadtarget.py',
     'feature_config_args.py',
@@ -192,6 +194,8 @@ BASE_SCRIPTS = [
     'wallet_groups.py --descriptors',
     'p2p_blockfilters.py',
     'feature_assumevalid.py',
+    'feature_witness_blocks.py',
+    'feature_witness_ehf.py',
     'feature_bip68_sequence.py',
     'rpc_packages.py',
     'rpc_bind.py --ipv4',

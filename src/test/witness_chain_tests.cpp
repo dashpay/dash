@@ -1,0 +1,690 @@
+// Copyright (c) 2026 The Dash Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include <addresstype.h>
+#include <chain.h>
+#include <chainparams.h>
+#include <common/args.h>
+#include <consensus/blocksize.h>
+#include <consensus/consensus.h>
+#include <consensus/merkle.h>
+#include <consensus/tx_check.h>
+#include <consensus/tx_verify.h>
+#include <consensus/validation.h>
+#include <deploymentstatus.h>
+#include <evo/cbtx.h>
+#include <evo/evochainstate.h>
+#include <evo/evodb.h>
+#include <evo/specialtx.h>
+#include <flatfile.h>
+#include <node/blockstorage.h>
+#include <pow.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
+#include <streams.h>
+#include <test/util/setup_common.h>
+#include <util/chaintype.h>
+#include <validation.h>
+#include <validationinterface.h>
+
+#include <boost/test/unit_test.hpp>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace {
+using valtype = std::vector<unsigned char>;
+using Utxo = std::pair<COutPoint, CAmount>;
+
+constexpr int WITNESS_HEIGHT{160};
+//! How a block is refused for a script that fails
+const std::string SCRIPT_FAILURE{"block-validation-failed"};
+
+//! What the node made of a block it was given
+struct Outcome {
+    BlockValidationResult result{BlockValidationResult::BLOCK_RESULT_UNSET};
+    std::string reason;
+    bool stored{false};
+    bool failed{false};
+};
+
+//! Remembers the last verdict on a block
+struct Verdict : public CValidationInterface {
+    explicit Verdict(const uint256& hash) :
+        m_hash{hash}
+    {
+        RegisterValidationInterface(this);
+    }
+    ~Verdict()
+    {
+        UnregisterValidationInterface(this);
+        SyncWithValidationInterfaceQueue();
+    }
+    void BlockChecked(const CBlock& block, const BlockValidationState& state) override
+    {
+        if (block.GetHash() == m_hash) m_state = state;
+    }
+
+    const uint256 m_hash;
+    BlockValidationState m_state;
+};
+
+//! The chain of TestChainV24SignalBeforeV19Setup with the adaptive block size rules from height
+//! 150 and witnesses from height 160, both by miners' signals: whether witnesses are active for a
+//! block then follows from headers alone.
+struct WitnessChainSetup : public TestChainSetup {
+    explicit WitnessChainSetup(const char* pqai2 = "-vbparams=pqai2:1598888070:9999999999:160:1:1:1:5:0") :
+        TestChainSetup{124,
+                       ChainType::REGTEST,
+                       {"-dip3params=109:120", "-testactivationheight=v19@130", "-testactivationheight=v20@130",
+                        "-testactivationheight=mn_rr@141", "-vbparams=v24:0:9999999999:140:1:1:1:5:0",
+                        "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0", pqai2, "-acceptnonstdtxn=1"}},
+        m_script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())}
+    {
+        BOOST_REQUIRE(m_keystore.AddKey(coinbaseKey));
+        for (int i{0}; i < 24; ++i) {
+            m_coins.emplace_back(COutPoint{m_coinbase_txns[i]->GetHash(), 0}, m_coinbase_txns[i]->vout[0].nValue);
+        }
+    }
+
+    ChainstateManager& Chainman() { return *m_node.chainman; }
+    const CBlockIndex* Tip() { return WITH_LOCK(::cs_main, return Chainman().ActiveChain().Tip()); }
+    int Height() { return Tip()->nHeight; }
+    WitnessRule RuleAfter(const CBlockIndex* index)
+    {
+        return WITH_LOCK(::cs_main, return GetWitnessRule(index, Chainman()));
+    }
+    const CBlockIndex* Index(const uint256& hash)
+    {
+        return WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(hash));
+    }
+
+    void MineTo(int height)
+    {
+        while (Height() < height) {
+            const CBlock block{CreateAndProcessBlock({}, m_script)};
+            BOOST_REQUIRE(Tip()->GetBlockHash() == block.GetHash());
+        }
+    }
+
+    static void Finalize(CBlock& block)
+    {
+        block.hashMerkleRoot = BlockMerkleRoot(block);
+        while (!CheckProofOfWork(block.GetHash(), block.nBits, Params().GetConsensus()))
+            ++block.nNonce;
+    }
+
+    static void SetCbTx(CBlock& block, const std::function<void(CCbTx&)>& change)
+    {
+        auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
+        BOOST_REQUIRE(cbtx.has_value());
+        change(*cbtx);
+        CMutableTransaction coinbase{*block.vtx[0]};
+        SetTxPayload(coinbase, *cbtx);
+        block.vtx[0] = MakeTransactionRef(coinbase);
+        Finalize(block);
+    }
+
+    CBlock Block(const std::vector<CMutableTransaction>& txs)
+    {
+        return CreateBlock(txs, m_script, Chainman().ActiveChainstate());
+    }
+
+    //! Why the block would be refused on the tip, or nothing
+    std::string Validity(const CBlock& block)
+    {
+        LOCK(::cs_main);
+        BlockValidationState state;
+        Chainstate& chainstate{Chainman().ActiveChainstate()};
+        if (TestBlockValidity(state, *m_node.chainlocks, *chainstate.Evo().evodb, Params(), chainstate, block,
+                              chainstate.m_chain.Tip(), /*fCheckPOW=*/true, /*fCheckMerkleRoot=*/true)) {
+            return "";
+        }
+        return state.GetRejectReason();
+    }
+
+    Outcome Process(const CBlock& block)
+    {
+        const uint256 hash{block.GetHash()};
+        Verdict verdict{hash};
+        bool new_block{false};
+        Chainman().ProcessNewBlock(std::make_shared<const CBlock>(block), /*force_processing=*/true, &new_block);
+        LOCK(::cs_main);
+        const CBlockIndex* index{Chainman().m_blockman.LookupBlockIndex(hash)};
+        return {verdict.m_state.GetResult(), verdict.m_state.GetRejectReason(),
+                index != nullptr && (index->nStatus & BLOCK_HAVE_DATA) != 0,
+                index != nullptr && (index->nStatus & BLOCK_FAILED_MASK) != 0};
+    }
+
+    //! A transaction that spends the coins with these witnesses and pays them to one output
+    CMutableTransaction WitnessSpend(const std::vector<Utxo>& coins, const std::vector<std::vector<valtype>>& stacks)
+    {
+        BOOST_REQUIRE_EQUAL(coins.size(), stacks.size());
+        CMutableTransaction tx;
+        CAmount value{0};
+        for (size_t i{0}; i < coins.size(); ++i) {
+            CTxIn& in{tx.vin.emplace_back(coins[i].first)};
+            in.scriptWitness.stack = stacks[i];
+            in.scriptSig = WitnessCommitmentScript(in.scriptWitness);
+            value += coins[i].second;
+        }
+        tx.vout.emplace_back(value - 10'000, m_script);
+        return tx;
+    }
+
+    static CMutableTransaction Stripped(CMutableTransaction tx)
+    {
+        for (CTxIn& in : tx.vin)
+            in.scriptWitness.SetNull();
+        return tx;
+    }
+
+    //! The block with another copy of its last transaction
+    static CBlock WithCopy(CBlock block, const CMutableTransaction& tx)
+    {
+        BOOST_REQUIRE(block.vtx.back()->GetHash() == tx.GetHash());
+        block.vtx.back() = MakeTransactionRef(tx);
+        return block;
+    }
+
+    //! A signed transaction that spends the coin into `count` outputs of the script, which are returned
+    std::pair<CMutableTransaction, std::vector<Utxo>> Split(const Utxo& coin, size_t count, const CScript& script)
+    {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(coin.first);
+        const CAmount value{coin.second / static_cast<CAmount>(count)};
+        for (size_t i{0}; i < count; ++i)
+            tx.vout.emplace_back(value, script);
+        SignatureData sig_data;
+        BOOST_REQUIRE(SignSignature(m_keystore, m_script, tx, 0, coin.second, SIGHASH_ALL, sig_data));
+        std::vector<Utxo> coins;
+        for (uint32_t i{0}; i < count; ++i)
+            coins.emplace_back(COutPoint{tx.GetHash(), i}, value);
+        return {tx, coins};
+    }
+
+    //! A signed transaction of exactly `size` bytes that spends the coin
+    CMutableTransaction Filler(const Utxo& coin, size_t size)
+    {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(coin.first);
+        tx.vout.emplace_back(coin.second, m_script);
+        tx.vout.emplace_back(0, CScript{} << OP_RETURN);
+        SignatureData sig_data;
+        BOOST_REQUIRE(SignSignature(m_keystore, m_script, tx, 0, coin.second, SIGHASH_NONE, sig_data));
+        const size_t base_size{::GetSerializeSize(tx) - 2};
+        size_t script_size{0};
+        for (const size_t length_size : {1, 3, 5}) {
+            if (size < base_size + length_size + 1) continue;
+            script_size = size - base_size - length_size;
+            if (GetSizeOfCompactSize(script_size) == length_size) break;
+            script_size = 0;
+        }
+        BOOST_REQUIRE_GT(script_size, 0U);
+        valtype padding(script_size, 0);
+        padding[0] = OP_RETURN;
+        tx.vout[1].scriptPubKey = CScript{padding.begin(), padding.end()};
+        BOOST_REQUIRE_EQUAL(::GetSerializeSize(tx), size);
+        return tx;
+    }
+
+    //! A witness that serializes to exactly `size` bytes, in items no larger than an item may be.
+    //! The item before the last, which is read as the leaf script, is `leaf`.
+    static std::vector<valtype> Witness(size_t size, const valtype& leaf = {OP_TRUE})
+    {
+        std::vector<valtype> stack;
+        const auto serialized{[&stack] { return ::GetSerializeSize(stack); }};
+        stack.push_back(leaf);
+        stack.push_back(valtype{0xd1});
+        BOOST_REQUIRE_LE(serialized(), size);
+        while (serialized() < size) {
+            // An item of n bytes takes n and the 1 or 3 bytes of its length
+            const size_t room{size - serialized()};
+            size_t item{std::min<size_t>(room > 3 ? room - 3 : 0, MAX_WITNESS_ITEM_SIZE)};
+            if (room <= 253) item = room - 1;
+            stack.insert(stack.begin(), valtype(item, 0x42));
+            BOOST_REQUIRE_LE(stack.size(), 250U);
+        }
+        BOOST_REQUIRE_EQUAL(serialized(), size);
+        return stack;
+    }
+
+    const CScript m_script;
+    FillableSigningProvider m_keystore;
+    //! Outputs of m_script the tests may spend
+    std::vector<Utxo> m_coins;
+};
+
+//! The same chain with witnesses as regtest has them by default: started by a masternode signal.
+//! None is mined here, so witnesses stay inactive, which a node can only tell of a block whose
+//! parent it has connected.
+struct SignalledWitnessSetup : public WitnessChainSetup {
+    explicit SignalledWitnessSetup(const char* pqai2 = "-vbparams=pqai2:0:9999999999:0:10:8:6:5:1") :
+        WitnessChainSetup{pqai2}
+    {
+    }
+
+    //! The first height three windows of ten blocks above the tip's
+    int UnknownFrom() { return (Height() + 1) / 10 * 10 + 30; }
+
+    //! Blocks that follow one another from the tip, of which the node is given the headers only.
+    //! `txs` go into the last one. They keep what is asked of a block before its parent is connected.
+    std::vector<CBlock> Branch(int length, const std::vector<CMutableTransaction>& txs = {})
+    {
+        std::vector<CBlock> blocks;
+        CBlock block{Block({})};
+        for (int i{0}; i < length; ++i) {
+            if (i > 0) {
+                block.hashPrevBlock = blocks.back().GetHash();
+                ++block.nTime;
+                block.vtx.resize(1);
+            }
+            if (i == length - 1) {
+                for (const CMutableTransaction& tx : txs)
+                    block.vtx.push_back(MakeTransactionRef(tx));
+            }
+            SetCbTx(block, [i](CCbTx& cbtx) { cbtx.nHeight += i > 0 ? 1 : 0; });
+            blocks.push_back(block);
+        }
+        std::vector<CBlockHeader> headers;
+        headers.reserve(blocks.size());
+        for (const CBlock& b : blocks)
+            headers.push_back(b.GetBlockHeader());
+        BlockValidationState state;
+        BOOST_REQUIRE(Chainman().ProcessNewBlockHeaders(headers, state));
+        return blocks;
+    }
+};
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(witness_chain_tests)
+
+BOOST_AUTO_TEST_CASE(a_chain_that_does_not_schedule_the_deployment_reads_no_witnesses)
+{
+    const ArgsManager args;
+    for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET}) {
+        const auto chain_params{CreateChainParams(args, chain)};
+        const Consensus::Params& params{chain_params->GetConsensus()};
+        BOOST_REQUIRE(!DeploymentEnabled(params, Consensus::DEPLOYMENT_PQAI2));
+        BOOST_CHECK(!TxReadParams(params).allow_witness);
+        BOOST_CHECK_EQUAL(params.MaxBlockSerializedSizeCeiling(), params.MaxBlockSizeCeiling());
+    }
+    const auto regtest_params{CreateChainParams(args, ChainType::REGTEST)};
+    const Consensus::Params& regtest{regtest_params->GetConsensus()};
+    BOOST_CHECK(TxReadParams(regtest).allow_witness);
+    BOOST_CHECK_EQUAL(regtest.MaxBlockSerializedSizeCeiling(), MaxBlockSerializedSize(regtest.MaxBlockSizeCeiling()));
+}
+
+BOOST_FIXTURE_TEST_CASE(copies_of_a_block_before_and_after_activation, WitnessChainSetup)
+{
+    MineTo(WITNESS_HEIGHT - 2);
+    BOOST_CHECK(RuleAfter(Tip()) == WitnessRule::INACTIVE);
+
+    // Before witnesses are active, a block with one is refused without being held against the
+    // block: these are not the block's bytes. Without the witness the block is judged as it
+    // always was, by the script of its input.
+    {
+        const CMutableTransaction spend{WitnessSpend({m_coins[0]}, {Witness(100)})};
+        const CBlock stripped{Block({Stripped(spend)})};
+        const CBlock whole{WithCopy(stripped, spend)};
+        BOOST_REQUIRE(whole.GetHash() == stripped.GetHash());
+        BOOST_CHECK_EQUAL(Validity(whole), "bad-witness-premature");
+        Outcome outcome{Process(whole)};
+        BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_MUTATED);
+        BOOST_CHECK_EQUAL(outcome.reason, "bad-witness-premature");
+        BOOST_CHECK(!outcome.stored && !outcome.failed);
+
+        BOOST_CHECK_EQUAL(Validity(stripped), SCRIPT_FAILURE);
+        outcome = Process(stripped);
+        BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_CONSENSUS);
+        BOOST_CHECK_EQUAL(outcome.reason, SCRIPT_FAILURE);
+        BOOST_CHECK(outcome.stored && outcome.failed);
+    }
+
+    MineTo(WITNESS_HEIGHT - 1);
+    BOOST_CHECK(RuleAfter(Tip()) == WitnessRule::ACTIVE);
+    BOOST_CHECK(RuleAfter(Tip()->pprev) == WitnessRule::INACTIVE);
+
+    const CMutableTransaction spend{WitnessSpend({m_coins[1], m_coins[2]}, {Witness(5'000), Witness(70)})};
+    const CBlock whole{Block({spend})};
+    {
+        // A copy that lacks a witness: nobody's fault, and nothing is kept of it
+        const CBlock stripped{WithCopy(whole, Stripped(spend))};
+        BOOST_REQUIRE(whole.GetHash() == stripped.GetHash());
+        BOOST_CHECK_EQUAL(Validity(stripped), "bad-witness-missing");
+        const Outcome outcome{Process(stripped)};
+        BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_UNDECIDED);
+        BOOST_CHECK_EQUAL(outcome.reason, "bad-witness-missing");
+        BOOST_CHECK(!outcome.stored && !outcome.failed);
+    }
+    {
+        // A copy with another witness: not the block's bytes
+        CMutableTransaction other{spend};
+        other.vin[1].scriptWitness.stack = Witness(71);
+        const CBlock malformed{WithCopy(whole, other)};
+        BOOST_REQUIRE(whole.GetHash() == malformed.GetHash());
+        BOOST_CHECK_EQUAL(Validity(malformed), "bad-witness-commitment");
+        const Outcome outcome{Process(malformed)};
+        BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_MUTATED);
+        BOOST_CHECK(!outcome.stored && !outcome.failed);
+    }
+    {
+        // The block itself keeps every rule about witnesses and is stored with them. It is refused
+        // for the script of its inputs, which nothing can satisfy yet.
+        BOOST_CHECK_EQUAL(Validity(whole), SCRIPT_FAILURE);
+        const Outcome outcome{Process(whole)};
+        BOOST_CHECK_EQUAL(outcome.reason, SCRIPT_FAILURE);
+        BOOST_CHECK(outcome.stored && outcome.failed);
+
+        CBlock read;
+        BOOST_REQUIRE(Chainman().m_blockman.ReadBlockFromDisk(read, *Index(whole.GetHash())));
+        BOOST_CHECK(read.vtx.back()->vin[0].scriptWitness.stack == spend.vin[0].scriptWitness.stack);
+        BOOST_CHECK(read.vtx.back()->vin[1].scriptWitness.stack == spend.vin[1].scriptWitness.stack);
+        BOOST_CHECK_EQUAL(::GetSerializeSize(TX_WITH_WITNESS(read)), ::GetSerializeSize(TX_WITH_WITNESS(whole)));
+        BOOST_CHECK_GT(::GetSerializeSize(TX_WITH_WITNESS(read)), ::GetSerializeSize(TX_NO_WITNESS(read)) + 5'000);
+    }
+
+    // What a transaction's id commits to is held against the block
+    {
+        CMutableTransaction empty{WitnessSpend({m_coins[3]}, {Witness(100)})};
+        empty.vin[0].scriptWitness.SetNull();
+        empty.vin[0].scriptSig = WitnessCommitmentScript(CScriptWitness{});
+        const CBlock block{Block({empty})};
+        BOOST_CHECK_EQUAL(Validity(block), "bad-txns-witness-commitment-empty");
+        const Outcome outcome{Process(block)};
+        BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_CONSENSUS);
+        BOOST_CHECK(!outcome.stored && outcome.failed);
+    }
+    BOOST_CHECK_EQUAL(Validity(Block({WitnessSpend({m_coins[3]}, {Witness(MAX_WITNESS_SIZE)})})), SCRIPT_FAILURE);
+    BOOST_CHECK_EQUAL(Validity(Block({WitnessSpend({m_coins[3]}, {Witness(MAX_WITNESS_SIZE + 1)})})),
+                      "bad-witness-size");
+}
+
+BOOST_FIXTURE_TEST_CASE(another_copy_of_a_stored_block_is_not_connected, WitnessChainSetup)
+{
+    MineTo(WITNESS_HEIGHT - 2);
+    // A valid block that the node has stored and not connected yet
+    const CMutableTransaction payment{Split(m_coins[0], 2, m_script).first};
+    const CBlock block{Block({payment})};
+    {
+        LOCK(::cs_main);
+        BlockValidationState state;
+        bool stored{false};
+        BOOST_REQUIRE(Chainman().AcceptBlock(std::make_shared<const CBlock>(block), state, nullptr, /*fRequested=*/true,
+                                             nullptr, &stored));
+        BOOST_REQUIRE(stored);
+    }
+    BOOST_REQUIRE(Tip()->GetBlockHash() != block.GetHash());
+
+    // It is given a copy with a witness that is not the block's. What it connects is what it stored
+    CMutableTransaction with_witness{payment};
+    with_witness.vin[0].scriptWitness.stack = Witness(100);
+    const Outcome outcome{Process(WithCopy(block, with_witness))};
+    BOOST_CHECK(outcome.stored && !outcome.failed);
+    BOOST_CHECK(Tip()->GetBlockHash() == block.GetHash());
+}
+
+BOOST_FIXTURE_TEST_CASE(limits_of_a_block_with_witnesses, WitnessChainSetup)
+{
+    // Coins for inputs with witnesses, and outputs that a witness counts for
+    const CScript merkle_root_output{CScript{} << OP_2 << valtype(32, 7)};
+    MineTo(WITNESS_HEIGHT - 1);
+    auto [plain_tx, plain]{Split(m_coins[0], 64, m_script)};
+    auto [root_tx, roots]{Split(m_coins[1], 3, merkle_root_output)};
+    const CBlock funding{CreateAndProcessBlock({plain_tx, root_tx}, m_script)};
+    BOOST_REQUIRE(funding.GetHash() == Tip()->GetBlockHash());
+
+    const uint64_t limit{WITH_LOCK(::cs_main, return GetBlockSizeLimit(Tip(), Chainman().ActiveChainstate()))};
+    const BlockCostLimits limits{BlockCostLimitsForSize(limit)};
+    BOOST_REQUIRE_EQUAL(limit, 2'000'000U);
+    BOOST_REQUIRE_EQUAL(limits.max_witness_size, 4'000'000U);
+
+    // 14 transactions of three inputs with large witnesses. The last witness is cut to make the
+    // witnesses of the block add up to `witness_size`, which counts two bytes more for each
+    // transaction: its marker and its flag
+    constexpr size_t TXS{14}, INPUTS{3};
+    constexpr uint64_t EACH{96'000};
+    const auto witness_txs{[&](uint64_t witness_size) {
+        std::vector<CMutableTransaction> txs;
+        for (size_t i{0}; i < TXS; ++i) {
+            std::vector<std::vector<valtype>> stacks;
+            for (size_t j{0}; j < INPUTS; ++j) {
+                const bool last{i == TXS - 1 && j == INPUTS - 1};
+                stacks.push_back(Witness(last ? witness_size - 2 * TXS - (TXS * INPUTS - 1) * EACH : EACH));
+            }
+            txs.push_back(WitnessSpend({plain[3 * i], plain[3 * i + 1], plain[3 * i + 2]}, stacks));
+            BOOST_REQUIRE_LE(GetTransactionWeight(CTransaction{txs.back()}), MAX_TX_WEIGHT);
+        }
+        return txs;
+    }};
+    //! Fillers that bring the block with `txs` to `weight`
+    const auto fill_to{[&](std::vector<CMutableTransaction> txs, uint64_t weight) {
+        const uint64_t without{static_cast<uint64_t>(GetBlockWeight(Block(txs)))};
+        BOOST_REQUIRE_EQUAL((weight - without) % WITNESS_SCALE_FACTOR, 0U);
+        uint64_t left{(weight - without) / WITNESS_SCALE_FACTOR};
+        for (size_t i{0}; left > 0; ++i) {
+            const uint64_t size{left <= 99'000 ? left : std::min<uint64_t>(99'000, left - 1'000)};
+            txs.push_back(Filler(plain[TXS * INPUTS + i], size));
+            left -= size;
+        }
+        return txs;
+    }};
+
+    const std::vector<CMutableTransaction> heavy{witness_txs(limits.max_witness_size)};
+    {
+        // A block at both limits: as many bytes as a block of this size limit can have
+        const CBlock full{Block(fill_to(heavy, limits.max_weight))};
+        BOOST_CHECK_EQUAL(GetBlockWitnessSize(full), limits.max_witness_size);
+        BOOST_CHECK_EQUAL(static_cast<uint64_t>(GetBlockWeight(full)), limits.max_weight);
+        BOOST_CHECK_EQUAL(GetBlockVirtualSize(full), limit);
+        BOOST_CHECK_EQUAL(::GetSerializeSize(TX_WITH_WITNESS(full)), MaxBlockSerializedSize(limit));
+        BOOST_CHECK_EQUAL(Validity(full), SCRIPT_FAILURE);
+
+        // Its coinbase counts the virtual size of each transaction, which is not what all of them
+        // weigh together, nor their bytes
+        uint64_t counted{0}, weight{0}, bytes{0};
+        for (size_t i{1}; i < full.vtx.size(); ++i) {
+            const uint64_t tx_weight{3 * ::GetSerializeSize(TX_NO_WITNESS(*full.vtx[i])) +
+                                     ::GetSerializeSize(TX_WITH_WITNESS(*full.vtx[i]))};
+            counted += (tx_weight + 3) / 4;
+            weight += tx_weight;
+            bytes += ::GetSerializeSize(TX_WITH_WITNESS(*full.vtx[i]));
+        }
+        BOOST_CHECK_EQUAL(GetTxPayload<CCbTx>(*full.vtx[0])->blockSizeCounted, counted);
+        BOOST_REQUIRE_NE((weight + 3) / 4, counted);
+        for (const uint64_t wrong : {(weight + 3) / 4, bytes}) {
+            CBlock block{full};
+            SetCbTx(block, [wrong](CCbTx& cbtx) { cbtx.blockSizeCounted = static_cast<uint32_t>(wrong); });
+            BOOST_CHECK_EQUAL(Validity(block), "bad-cbtx-blocksize-counted");
+        }
+
+        // It is stored whole
+        const Outcome outcome{Process(full)};
+        BOOST_CHECK_EQUAL(outcome.reason, SCRIPT_FAILURE);
+        BOOST_CHECK(outcome.stored);
+        CBlock read;
+        BOOST_REQUIRE(Chainman().m_blockman.ReadBlockFromDisk(read, *Index(full.GetHash())));
+        BOOST_CHECK_EQUAL(::GetSerializeSize(TX_WITH_WITNESS(read)), MaxBlockSerializedSize(limit));
+    }
+    {
+        // One unit of weight more, which a byte of witness is: over the size limit. When the block
+        // arrives it is held to the ceiling, so this is found when it is connected.
+        CBlock over{Block(fill_to(witness_txs(limits.max_witness_size - 3), limits.max_weight - 3))};
+        BOOST_CHECK_EQUAL(GetBlockVirtualSize(over), limit);
+        BOOST_CHECK_EQUAL(Validity(over), SCRIPT_FAILURE);
+        over = Block(fill_to(witness_txs(limits.max_witness_size - 3), limits.max_weight + 1));
+        BOOST_CHECK_EQUAL(GetBlockVirtualSize(over), limit + 1);
+        BOOST_CHECK_EQUAL(Validity(over), "bad-blk-length");
+        const Outcome outcome{Process(over)};
+        BOOST_CHECK_EQUAL(outcome.reason, "bad-blk-length");
+        BOOST_CHECK(outcome.stored && outcome.failed);
+    }
+    {
+        // One byte of witness more than the witnesses of a block may have, in a block that is
+        // otherwise small: refused when it arrives
+        const CBlock block{Block(witness_txs(limits.max_witness_size + 1))};
+        BOOST_CHECK_LT(GetBlockVirtualSize(block), limit);
+        BOOST_CHECK_EQUAL(Validity(block), "bad-blk-witness-length");
+        const Outcome outcome{Process(block)};
+        BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_CONSENSUS);
+        BOOST_CHECK(!outcome.stored && outcome.failed);
+        BOOST_CHECK_EQUAL(Validity(Block(heavy)), SCRIPT_FAILURE);
+    }
+
+    // The witnesses of inputs that spend OP_2 <32 bytes> count against the signature operations
+    // of the block, those of other inputs do not
+    const uint64_t max_sigops{Consensus::BlockSigOpsLimit(limit)};
+    const auto sigop_block{[&](const std::vector<Utxo>& coins, unsigned int last_leaf_checks) {
+        std::vector<std::vector<valtype>> stacks;
+        for (size_t i{0}; i < 3; ++i)
+            stacks.push_back(Witness(16'400, valtype(i < 2 ? 16'000 : last_leaf_checks, OP_CHECKSIG)));
+        return Block({WitnessSpend(coins, stacks)});
+    }};
+    const CBlock probe{sigop_block({roots[0], roots[1], roots[2]}, 0)};
+    unsigned int legacy{0};
+    for (const auto& tx : probe.vtx)
+        legacy += GetLegacySigOpCount(*tx);
+    // Each of the three witnesses counts 16,400 / 400 for its size
+    const unsigned int room{static_cast<unsigned int>(max_sigops) - legacy - 2 * 16'000 - 3 * 41};
+    BOOST_REQUIRE_LT(room, 16'000U);
+    BOOST_CHECK_EQUAL(Validity(sigop_block({roots[0], roots[1], roots[2]}, room)), SCRIPT_FAILURE);
+    BOOST_CHECK_EQUAL(Validity(sigop_block({roots[0], roots[1], roots[2]}, room + 1)), "bad-blk-sigops");
+    BOOST_CHECK_EQUAL(Validity(sigop_block({roots[0], roots[1], plain[63]}, room + 1)), SCRIPT_FAILURE);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_block_before_its_parent_where_a_signal_starts_witnesses, SignalledWitnessSetup)
+{
+    MineTo(WITNESS_HEIGHT);
+    BOOST_CHECK(RuleAfter(Tip()) == WitnessRule::INACTIVE);
+
+    // The deployment is not started at the tip and takes three windows to be active: what follows
+    // from that, and no more, is known of a block whose parent is not connected
+    const CMutableTransaction spend{WitnessSpend({m_coins[0]}, {Witness(100)})};
+    const int unknown_from{UnknownFrom()};
+    const std::vector<CBlock> ordinary{Branch(unknown_from - Height() + 1)};
+    for (const CBlock& block : ordinary) {
+        const CBlockIndex* index{Index(block.GetHash())};
+        BOOST_REQUIRE(index != nullptr);
+        BOOST_CHECK(RuleAfter(index->pprev) ==
+                    (index->nHeight < unknown_from ? WitnessRule::INACTIVE : WitnessRule::UNKNOWN));
+    }
+    BOOST_REQUIRE(RuleAfter(Index(ordinary.back().hashPrevBlock)) == WitnessRule::UNKNOWN);
+
+    // A block without a witness or a commitment is judged the same either way, and taken
+    Outcome outcome{Process(ordinary.back())};
+    BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_RESULT_UNSET);
+    BOOST_CHECK(outcome.stored && !outcome.failed);
+
+    // One with a commitment is held to the rules with witnesses, and nothing it fails is held
+    // against the block. The copy without the witness cannot be judged. One with another witness
+    // is the block under neither answer, and is refused as bytes that are not the block's
+    CMutableTransaction other{spend};
+    other.vin[0].scriptWitness.stack = Witness(101);
+    const std::vector<CBlock> unknown{Branch(unknown_from - Height() + 1, {spend})};
+    for (const auto& [copy, result, reason] :
+         {std::tuple{Stripped(spend), BlockValidationResult::BLOCK_UNDECIDED, "bad-witness-missing"},
+          std::tuple{other, BlockValidationResult::BLOCK_MUTATED, "bad-witness-commitment"}}) {
+        outcome = Process(WithCopy(unknown.back(), copy));
+        BOOST_CHECK(outcome.result == result);
+        BOOST_CHECK_EQUAL(outcome.reason, reason);
+        BOOST_CHECK(!outcome.stored && !outcome.failed);
+    }
+    // The complete copy is kept with its witnesses, to be judged when its parent is connected
+    outcome = Process(unknown.back());
+    BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_RESULT_UNSET);
+    BOOST_CHECK(outcome.stored && !outcome.failed);
+    CBlock read;
+    BOOST_REQUIRE(Chainman().m_blockman.ReadBlockFromDisk(read, *Index(unknown.back().GetHash())));
+    BOOST_CHECK(read.vtx.back()->vin[0].scriptWitness.stack == spend.vin[0].scriptWitness.stack);
+
+    // Where the answer follows from the headers, such blocks are judged as when the parent is connected
+    {
+        const std::vector<CBlock> branch{Branch(unknown_from - Height() - 1, {spend})};
+        BOOST_REQUIRE(RuleAfter(Index(branch.back().hashPrevBlock)) == WitnessRule::INACTIVE);
+        outcome = Process(branch.back());
+        BOOST_CHECK(outcome.result == BlockValidationResult::BLOCK_MUTATED);
+        BOOST_CHECK_EQUAL(outcome.reason, "bad-witness-premature");
+        BOOST_CHECK(!outcome.stored && !outcome.failed);
+        outcome = Process(WithCopy(branch.back(), Stripped(spend)));
+        BOOST_CHECK(outcome.stored && !outcome.failed);
+    }
+
+    // The node's own block files are read again before any parent is connected (-reindex): the
+    // same holds for a block in them
+    const auto import{[&](const CBlock& block, int file_number) {
+        DataStream record;
+        record << Params().MessageStart() << static_cast<uint32_t>(::GetSerializeSize(TX_WITH_WITNESS(block)))
+               << TX_WITH_WITNESS(block);
+        FlatFilePos pos{file_number, 0};
+        {
+            AutoFile file{Chainman().m_blockman.OpenBlockFile(pos)};
+            BOOST_REQUIRE(!file.IsNull());
+            file << Span{record};
+        }
+        std::multimap<uint256, FlatFilePos> unknown_parent;
+        AutoFile file{Chainman().m_blockman.OpenBlockFile(pos, /*fReadOnly=*/true)};
+        Chainman().LoadExternalBlockFile(file, &pos, &unknown_parent);
+        const CBlockIndex* index{Index(block.GetHash())};
+        const uint32_t status{WITH_LOCK(::cs_main, return index->nStatus)};
+        return Outcome{BlockValidationResult::BLOCK_RESULT_UNSET, "", (status & BLOCK_HAVE_DATA) != 0,
+                       (status & BLOCK_FAILED_MASK) != 0};
+    }};
+    const std::vector<CBlock> imported{Branch(unknown_from - Height() + 2, {spend})};
+    outcome = import(WithCopy(imported.back(), Stripped(spend)), 7);
+    BOOST_CHECK(!outcome.stored && !outcome.failed);
+    outcome = import(imported.back(), 8);
+    BOOST_CHECK(outcome.stored && !outcome.failed);
+    BOOST_REQUIRE(Chainman().m_blockman.ReadBlockFromDisk(read, *Index(imported.back().GetHash())));
+    BOOST_CHECK(read.vtx.back()->vin[0].scriptWitness.stack == spend.vin[0].scriptWitness.stack);
+}
+
+//! The same with a start time that no block of the test reaches
+struct LateStartWitnessSetup : public SignalledWitnessSetup {
+    LateStartWitnessSetup() :
+        SignalledWitnessSetup{"-vbparams=pqai2:9999999990:9999999999:0:10:8:6:5:1"}
+    {
+    }
+};
+
+//! The same with a height below which the deployment is not active
+struct MinHeightWitnessSetup : public SignalledWitnessSetup {
+    static constexpr int MIN_HEIGHT{205};
+    MinHeightWitnessSetup() :
+        SignalledWitnessSetup{"-vbparams=pqai2:0:9999999999:205:10:8:6:5:1"}
+    {
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(headers_show_that_the_deployment_has_not_started, LateStartWitnessSetup)
+{
+    MineTo(WITNESS_HEIGHT);
+    for (const CBlock& block : Branch(UnknownFrom() - Height() + 15)) {
+        BOOST_CHECK(RuleAfter(Index(block.hashPrevBlock)) == WitnessRule::INACTIVE);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(headers_show_that_the_deployment_is_below_its_height, MinHeightWitnessSetup)
+{
+    MineTo(WITNESS_HEIGHT);
+    BOOST_REQUIRE_LT(UnknownFrom(), MIN_HEIGHT);
+    // The state changes where a window of ten blocks starts: the first at or above that height
+    const int first_window{(MIN_HEIGHT + 9) / 10 * 10};
+    BOOST_REQUIRE_GT(first_window, MIN_HEIGHT);
+    for (const CBlock& block : Branch(first_window - Height() + 5)) {
+        const CBlockIndex* index{Index(block.GetHash())};
+        BOOST_CHECK(RuleAfter(index->pprev) ==
+                    (index->nHeight < first_window ? WitnessRule::INACTIVE : WitnessRule::UNKNOWN));
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
