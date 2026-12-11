@@ -9,9 +9,11 @@
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
+#include <evo/specialtxman.h>
 #include <key.h>
 #include <key_io.h>
 #include <messagesigner.h>
+#include <pqmn/deployment.h>
 #include <pqmn/keys.h>
 #include <pqmn/signing.h>
 #include <script/script.h>
@@ -20,6 +22,7 @@
 #include <test/util/setup_common.h>
 #include <uint256.h>
 #include <util/strencodings.h>
+#include <validation.h>
 
 #include <univalue.h>
 
@@ -516,6 +519,26 @@ BOOST_FIXTURE_TEST_CASE(withdrawal_consent_has_the_specified_text_and_one_encodi
     BOOST_CHECK(!pqmn::IsCanonicalConsentSignature(Span{sig}.first(64)));
     std::vector<uint8_t> shorter{sig.begin(), sig.end() - 1};
     BOOST_CHECK(!pqmn::CanonicalizeConsentSignature(shorter));
+}
+
+struct PqaiFromGenesisSetup : public RegTestingSetup {
+    PqaiFromGenesisSetup() : RegTestingSetup{{"-vbparams=pqai:-1:999999999999"}} {}
+};
+
+BOOST_FIXTURE_TEST_CASE(deployment_active_from_the_genesis_block_has_its_heights_from_zero, PqaiFromGenesisSetup)
+{
+    const ChainstateManager& chainman{*Assert(m_node.chainman)};
+    const CBlockIndex* genesis{WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip())};
+    BOOST_REQUIRE(genesis != nullptr && genesis->nHeight == 0);
+    // The block after none is the genesis block itself
+    for (const CBlockIndex* pindex_prev : {static_cast<const CBlockIndex*>(nullptr), genesis}) {
+        BOOST_CHECK(IsPqmnActiveAfter(pindex_prev, chainman));
+        BOOST_CHECK_EQUAL(chainman.PqmnActivationHeight(pindex_prev), 0);
+        const auto schedule{PqmnScheduleAfter(pindex_prev, chainman)};
+        BOOST_REQUIRE(schedule.has_value());
+        BOOST_CHECK_EQUAL(schedule->activation, 0);
+        BOOST_CHECK(GetSpecialTxRules(pindex_prev, chainman).pqmn);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

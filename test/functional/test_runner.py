@@ -131,6 +131,8 @@ BASE_SCRIPTS = [
     'feature_pqmn_mempool.py',
     'feature_pqmn_dkg_grace.py',
     'feature_pqmn_islock_grace.py',
+    'feature_pqmn_deadline.py',
+    'feature_pqmn_deadline_rotation.py',
     'feature_pqmn_operator_key_unique.py',
     'feature_pqmn_orphan_votes.py',
     'feature_pqmn_assumeutxo.py',

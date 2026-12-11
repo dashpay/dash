@@ -27,9 +27,9 @@ from test_framework.pqmn import (
 )
 from test_framework.address import address_to_scriptpubkey
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port, softfork_active
+from test_framework.util import assert_equal, assert_raises_rpc_error, initialize_datadir, p2p_port, softfork_active
 
-PQMN_HEIGHT = 130
+PQMN_HEIGHT = 150
 
 
 class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
@@ -40,6 +40,7 @@ class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
         self.set_dash_test_params(2, 0, extra_args=[[
             pqai_args(PQMN_HEIGHT),
             f"-vbparams=v24:{self.mocktime}:999999999999:0:10:8:6:5:0",
+            f"-vbparams=evo_shares:{self.mocktime}:999999999999:0:10:8:6:5:0",
         ]] * 2)
 
     def skip_test_if_missing_module(self):
@@ -55,7 +56,7 @@ class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
         self.mine()
         return address
 
-    def prepared_registration(self, port, operator_pubkey, fee_rate=0.0001):
+    def prepared_registration(self, port, operator_pubkey, fee_rate=0.0001, pq_keys=None, voting_address=None):
         """(raw transaction with the consent of both share owners, voting address)"""
         node = self.nodes[0]
         funded = tx_from_hex(node.fundrawtransaction(node.createrawtransaction([], {node.getnewaddress(): 1000}),
@@ -63,9 +64,9 @@ class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
         funded.vout = [out for out in funded.vout if out.nValue != 1000 * COIN]
         shares = [{"amount": amount * COIN, "refundAddress": node.getnewaddress(), "ownerAddress": node.getnewaddress()}
                   for amount in (600, 400)]
-        voting_address = node.getnewaddress()
+        voting_address = voting_address or node.getnewaddress()
         prepared = node.protx("shared_register_prepare", funded.serialize().hex(), shares, f"127.0.0.1:{p2p_port(port)}",
-                              operator_pubkey, voting_address, 0, 30, 50 * COIN)
+                              operator_pubkey, voting_address, 0, 30, 50 * COIN, *([] if pq_keys is None else [pq_keys]))
         signatures = node.protx("shared_sign", prepared["tx"])["signatures"]
         return node.protx("shared_combine", prepared["tx"], signatures), voting_address
 
@@ -176,9 +177,109 @@ class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
         assert_raises_rpc_error(-26, "bad-protx-shares-sig", node.sendrawtransaction, with_operator)
         assert_equal(node.submitblock(block_with(node, with_operator)), "bad-protx-shares-sig")
 
+        def register(port, fee_rate, pq_keys=None, bls_public=None, voting_address=None):
+            raw = self.prepared_registration(port, bls_public or node.bls("generate")["public"], fee_rate, pq_keys, voting_address)[0]
+            signed = node.signrawtransactionwithwallet(raw)
+            assert signed["complete"]
+            return signed["hex"]
+
+        self.log.info("... which they do when the registration is prepared with it")
+        consented_key = PqKey(node, ROLE_OPERATOR)
+        with_key = node.sendrawtransaction(register(7, 0.0005, {"operator": consented_key.seed}))
+        without_key = node.sendrawtransaction(register(8, 0.0007))
+        late_bls = node.bls("generate")
+        key_at_deadline = node.sendrawtransaction(register(11, 0.0013, bls_public=late_bls["public"]))
+        # ... the key also as its public key and the proof of possession its operator made for the
+        # registration, which a shared one names by its voting address and no owner address
+        popped_key, popped_bls, popped_voting = PqKey(node, ROLE_OPERATOR), node.bls("generate")["public"], node.getnewaddress()
+        pop = node.protx("pq_pop_registration", "operator", popped_key.seed, "", popped_bls, popped_voting)
+        with_popped_key = node.sendrawtransaction(register(16, 0.0009, {"operator": {"publicKey": pop["publicKey"], "pop": pop["pop"]}},
+                                                           bls_public=popped_bls, voting_address=popped_voting))
+        self.mine()
+        assert_equal(node.protx("info", with_key)["state"]["pq"]["operatorKeyId"], consented_key.key_id_hex)
+        assert_equal(node.protx("info", with_popped_key)["state"]["pq"]["operatorKeyId"], popped_key.key_id_hex)
+        assert "pq" not in node.protx("info", without_key)["state"]
+
+        self.log.info("... of a shared EvoNode as well")
+        assert softfork_active(node, "evo_shares")
+        funded = tx_from_hex(node.fundrawtransaction(node.createrawtransaction([], {node.getnewaddress(): 4000}))["hex"])
+        funded.vout = [out for out in funded.vout if out.nValue != 4000 * COIN]
+        shares = [{"amount": amount * COIN, "refundAddress": node.getnewaddress(), "ownerAddress": node.getnewaddress()}
+                  for amount in (3000, 1000)]
+        evo_key = PqKey(node, ROLE_OPERATOR)
+        evo_args = [funded.serialize().hex(), shares, f"127.0.0.1:{p2p_port(13)}", node.bls("generate")["public"], node.getnewaddress(),
+                    0, 30, 50 * COIN, "%040x" % 13, [f"127.0.0.1:{p2p_port(14)}"], [f"127.0.0.1:{p2p_port(15)}"]]
+        prepared = node.protx("shared_register_prepare_evo", *evo_args, {"operator": evo_key.seed})
+        assert_equal([key["keyId"] for key in prepared["terms"]["pqKeys"]], [evo_key.key_id_hex])
+        assert_raises_rpc_error(-8, "and no other", node.protx, "shared_register_prepare_evo", *evo_args,
+                                {"owner": PqKey(node, ROLE_OWNER).seed})
+
+        self.log.info("From the selection height a shared registration needs its operator's lattice key and nothing more")
+        status = node.protx("pq_status")
+        selection_height, deadline_height = status["selectionHeight"], status["deadlineHeight"]
+        self.mine(selection_height - 4 - node.getblockcount())
+        # A base for a UTXO snapshot whose next quorum cycle, with members from a block at or below
+        # the base, begins at or after the selection height
+        base = node.getblockcount()
+        next_cycle = base - base % 24 + 24
+        assert next_cycle - 8 <= base < selection_height - 1 and selection_height <= next_cycle
+        dump = node.dumptxoutset("before_selection.dat")
+        too_late = register(9, 0.0009)
+        self.mine(selection_height - 1 - node.getblockcount())
+        assert_raises_rpc_error(-8, "registered with its operator's lattice key", register, 12, 0.0015)
+        assert_raises_rpc_error(-8, "and no other", register, 12, 0.0015, {"owner": PqKey(node, ROLE_OWNER).seed})
+        assert_raises_rpc_error(-26, "bad-protx-pq-keys-required", node.sendrawtransaction, too_late)
+        assert_equal(node.submitblock(block_with(node, too_late)), "bad-protx-pq-keys-required")
+        at_selection = node.sendrawtransaction(register(10, 0.0011, {"operator": PqKey(node, ROLE_OPERATOR).seed}))
+        self.mine()
+        assert_equal(node.getblockcount(), selection_height)
+        self.log.info("... and one without it is selected for no new quorum, and banned at the deadline")
+        flags = {name: node.protx("info", tx)["state"].get("pq", {}).get("quorumExcluded", False)
+                 for name, tx in (("first", pro_tx_hash), ("with", with_key), ("without", without_key), ("late", at_selection))}
+        assert_equal(flags, {"first": False, "with": False, "without": True, "late": False})
+        fee_address = self.fee_address()
+        first_ban = node.protx("info", pro_tx_hash)["state"]["PoSeBanHeight"]
+        self.mine(deadline_height - 1 - node.getblockcount())
+        # (a key that the deadline block itself brings comes after the ban)
+        node.protx("pq_register_operator", key_at_deadline, late_bls["secret"], PqKey(node, ROLE_OPERATOR).seed, fee_address, True)
+        self.mine()
+        assert_equal(node.getblockcount(), deadline_height)
+        masternodes = (pro_tx_hash, with_key, without_key, at_selection, key_at_deadline)
+        # (the first was banned when its share owners changed its operator, and stays as it was)
+        expected_bans = [first_ban, -1, deadline_height, -1, deadline_height]
+        assert_equal([node.protx("info", tx)["state"]["PoSeBanHeight"] for tx in masternodes], expected_bans)
+        assert "operatorKeyId" in node.protx("info", key_at_deadline)["state"]["pq"]
+
+        self.log.info("Blocks disconnected across the two heights take the ban and the flag with them, and bring them back")
+        selection_block = node.getblockhash(selection_height)
+        node.invalidateblock(selection_block)
+        assert_equal(node.getblockcount(), selection_height - 1)
+        state = node.protx("info", without_key)["state"]
+        assert_equal((state["PoSeBanHeight"], state.get("pq", {}).get("quorumExcluded", False)), (-1, False))
+        node.reconsiderblock(selection_block)
+        assert_equal(node.getblockcount(), deadline_height)
+        assert_equal([node.protx("info", tx)["state"]["PoSeBanHeight"] for tx in masternodes], expected_bans)
+
         self.connect_nodes(0, 1)
         self.sync_blocks()
-        assert_equal(self.nodes[1].protx("info", pro_tx_hash)["state"], node.protx("info", pro_tx_hash)["state"])
+        for tx in masternodes:
+            assert_equal(self.nodes[1].protx("info", tx)["state"], node.protx("info", tx)["state"])
+
+        self.log.info("A node that starts from the snapshot below the selection height comes to the same masternodes")
+        pin = (f"-assumeutxodata={dump['base_height']}:{dump['txoutset_hash']}:{dump['evo']['hash']}:{dump['nchaintx']}:"
+               f"{dump['base_hash']}")
+        initialize_datadir(self.options.tmpdir, 2, self.chain, self.disable_autoconnect)
+        self.add_nodes(1, extra_args=[self.extra_args[0] + [pin]])
+        self.start_node(2)
+        importer = self.nodes[2]
+        importer.setmocktime(self.mocktime)
+        for height in range(1, node.getblockcount() + 1):
+            importer.submitheader(node.getblockheader(node.getblockhash(height), False))
+        importer.loadtxoutset(str(node.chain_path / "before_selection.dat"))
+        self.connect_nodes(2, 0)
+        self.wait_until(lambda: importer.getbestblockhash() == node.getbestblockhash(), timeout=120)
+        for tx in masternodes:
+            assert_equal(importer.protx("info", tx)["state"], node.protx("info", tx)["state"])
 
 
 if __name__ == '__main__':

@@ -46,6 +46,17 @@ def without_payments(state):
     return {k: v for k, v in state.items() if k not in ("lastPaidHeight", "consecutivePayments")}
 
 
+class NamedTwice(dict):
+    """A JSON object that has a name twice, which a dict cannot have"""
+
+    def __init__(self, pairs):
+        super().__init__(pairs)
+        self.pairs = pairs
+
+    def items(self):
+        return self.pairs
+
+
 class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
     def add_options(self, parser):
         self.add_wallet_options(parser)
@@ -164,6 +175,9 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
         self.log.info("The operator's first keys: the owner can always set them; the operator's BLS key only while there are none")
         operator_pop = node.protx("pq_pop", "operator", operator_key.seed, mn.pro_tx_hash)
         assert_equal(operator_pop["publicKey"], operator_key.pubkey.hex())
+        assert_raises_rpc_error(-8, "pqKeys names a role more than once", mn.pq_register,
+                                NamedTwice([("operator", operator_key.seed), ("operator", PqKey(node, ROLE_OPERATOR).seed)]),
+                                owner_key.seed)
         self.bury(mn.pq_register({"operator": {"publicKey": operator_pop["publicKey"], "pop": operator_pop["pop"]}}, owner_key.seed))
         assert_equal(mn.state(node)["pq"]["operatorKeyId"], operator_key.key_id_hex)
         assert_rejected(node, stale_operator_key, "bad-protx-pq-auth")
@@ -328,9 +342,12 @@ class PqmnKeysTest(NoClockJumpInFlight, DashTestFramework):
             else:
                 assert_equal(node.testmempoolaccept([raw])[0]["allowed"], True)
         status = node.protx("pq_status")
-        assert_equal(status, {"active": True, "height": node.getblockcount(), "activationHeight": PQMN_HEIGHT, "total": 5,
-                              "valid": status["valid"], "ownerKey": 5, "votingKey": 3, "operatorKey": 3,
-                              "withWithdrawalAddress": 0})
+        # the deadline 1,000 blocks after the activation on regtest, the selection one quorum life (144) before it
+        assert_equal(status, {"active": True, "height": node.getblockcount(), "activationHeight": PQMN_HEIGHT,
+                              "selectionHeight": PQMN_HEIGHT + 856, "deadlineHeight": PQMN_HEIGHT + 1000, "total": 5,
+                              "valid": status["valid"], "validEvo": 0, "ownerKey": 5, "votingKey": 3, "operatorKey": 3,
+                              "fullSet": 2, "withWithdrawalAddress": 0, "validFullSet": status["validFullSet"],
+                              "validFullSetRegular": status["validFullSet"], "validFullSetEvo": 0})
 
         self.log.info("A block that is disconnected takes its keys with it; connected again it brings them back")
         tip_state = mn.state(node)

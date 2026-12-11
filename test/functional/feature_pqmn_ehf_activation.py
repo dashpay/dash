@@ -3,7 +3,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """pqai activated as on a network: a masternode signs its hard-fork signal, miners take it,
-and lattice masternode keys are valid from the block from which pqai is active."""
+and the heights of the lattice key rules follow from the block from which pqai is active."""
 
 from test_framework.messages import CBlock, from_hex, msg_block, tx_from_hex
 from test_framework.p2p import P2PInterface
@@ -13,6 +13,8 @@ from test_framework.util import assert_equal, assert_raises_rpc_error, get_bip9_
 
 PQAI_BIT = 16
 WINDOW = 10
+DEADLINE_DELAY = 1000  # regtest's
+QUORUM_LIFE = 144  # regtest's longest-lived quorum
 
 
 class PqmnEhfActivationTest(DashTestFramework):
@@ -88,14 +90,19 @@ class PqmnEhfActivationTest(DashTestFramework):
         assert txid in node.getblock(node.getbestblockhash())["tx"]
         assert_equal(node.protx("info", mn.proTxHash)["state"]["pq"]["ownerKeyId"], owner_key.key_id_hex)
 
+        self.log.info("The deadline is the delay after the activation, the selection height one quorum life before it")
         assert_equal(get_bip9_details(node, "pqai")["since"], activation)
-        assert_equal(node.protx("pq_status")["activationHeight"], activation)
+        expected = {"activationHeight": activation, "selectionHeight": activation + DEADLINE_DELAY - QUORUM_LIFE,
+                    "deadlineHeight": activation + DEADLINE_DELAY}
+        status = node.protx("pq_status")
+        assert_equal({key: status[key] for key in expected}, expected)
 
-        self.log.info("... and so after a restart and a reindex, when the activation is read back from the stored signal")
+        self.log.info("... and so after a restart and a reindex, when they are read back from the stored signal")
         self.restart_node(1, extra_args=self.extra_args[1] + ["-reindex"])
         self.connect_nodes(1, 0)
         self.sync_blocks()
-        assert_equal(self.nodes[1].protx("pq_status")["activationHeight"], activation)
+        status = self.nodes[1].protx("pq_status")
+        assert_equal({key: status[key] for key in expected}, expected)
         assert_equal(self.nodes[1].protx("info", mn.proTxHash)["state"]["pq"]["ownerKeyId"], owner_key.key_id_hex)
 
         self.log.info("A block of pqai's payload sizes whose parent a node does not know yet is refused for that, as "
