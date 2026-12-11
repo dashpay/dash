@@ -177,7 +177,7 @@ void ScriptToUniv(const CScript& script, UniValue& out, bool include_hex, bool i
     out.pushKV("type", GetTxnOutputType(type));
 }
 
-void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry, bool include_hex, int serialize_flags, const CTxUndo* txundo, TxVerbosity verbosity, const CSpentIndexTxInfo* ptxSpentInfo)
+void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry, bool include_hex, TxWitnessView witness_view, const CTxUndo* txundo, TxVerbosity verbosity, const CSpentIndexTxInfo* ptxSpentInfo)
 {
     CHECK_NONFATAL(verbosity >= TxVerbosity::SHOW_DETAILS);
 
@@ -188,6 +188,11 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
     entry.pushKV("version", static_cast<int64_t>(static_cast<uint16_t>(tx.nVersion)));
     entry.pushKV("type", tx.nType);
     entry.pushKV("size", tx.GetTotalSize());
+    if (witness_view != TxWitnessView::NONE) {
+        const int64_t weight{GetTransactionWeight(tx)};
+        entry.pushKV("vsize", WeightToVirtualSize(weight));
+        entry.pushKV("weight", weight);
+    }
     entry.pushKV("locktime", (int64_t)tx.nLockTime);
 
     UniValue vin(UniValue::VARR);
@@ -210,7 +215,18 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
             o.pushKV("asm", ScriptToAsmStr(txin.scriptSig, true));
             o.pushKV("hex", HexStr(txin.scriptSig));
             in.pushKV("scriptSig", std::move(o));
-
+        }
+        if (!txin.scriptWitness.IsNull()) {
+            UniValue txinwitness(UniValue::VARR);
+            for (const auto& item : txin.scriptWitness.stack) {
+                txinwitness.push_back(HexStr(item));
+            }
+            in.pushKV("txinwitness", std::move(txinwitness));
+        } else if (witness_view != TxWitnessView::NONE && !tx.IsCoinBase() && TxMayHaveWitness(tx.nType) && txin.scriptSig.IsWitnessCommitment()) {
+            // This copy is not the whole transaction
+            in.pushKV("witness_missing", true);
+        }
+        if (!tx.IsCoinBase()) {
             // Add address and value info if spentindex enabled
             if (ptxSpentInfo != nullptr) {
                 CSpentIndexKey spentKey(txin.prevout.hash, txin.prevout.n);

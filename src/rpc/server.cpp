@@ -12,6 +12,7 @@
 
 #include <common/args.h>
 #include <common/system.h>
+#include <deploymentstatus.h>
 #include <evo/snapshot_types.h>
 #include <logging.h>
 #include <node/context.h>
@@ -376,6 +377,11 @@ bool IsDeprecatedRPCEnabled(const std::string& method)
     const std::vector<std::string> enabled_methods = gArgs.GetArgs("-deprecatedrpc");
 
     return find(enabled_methods.begin(), enabled_methods.end(), method) != enabled_methods.end();
+}
+
+TxWitnessView RPCTxWitnessView(const Consensus::Params& params)
+{
+    return DeploymentEnabled(params, Consensus::DEPLOYMENT_PQAI2) ? TxWitnessView::SHOWN : TxWitnessView::NONE;
 }
 
 UniValue JSONRPCExec(const JSONRPCRequest& jreq, bool catch_errors)

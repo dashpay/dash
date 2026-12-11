@@ -139,7 +139,7 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, const  CTxMemPool
     // Blockchain contextual information (confirmations and blocktime) is not
     // available to code in bitcoin-common, so we query them here and push the
     // data into the returned UniValue.
-    TxToUniv(tx, /*block_hash=*/uint256(), entry, /*include_hex=*/true, /*serialize_flags=*/0, /*txundo=*/txundo, verbosity, txSpentInfoPtr);
+    TxToUniv(tx, /*block_hash=*/uint256(), entry, /*include_hex=*/true, RPCTxWitnessView(active_chainstate.m_chainman.GetConsensus()), /*txundo=*/txundo, verbosity, txSpentInfoPtr);
 
     bool chainLock = false;
     if (!hashBlock.IsNull()) {
@@ -181,6 +181,8 @@ static std::vector<RPCResult> DecodeTxDoc(const std::string& txid_field_doc)
     return {
         {RPCResult::Type::STR_HEX, "txid", txid_field_doc},
         {RPCResult::Type::NUM, "size", "The serialized transaction size"},
+        {RPCResult::Type::NUM, "vsize", /*optional=*/true, "The virtual transaction size, a quarter of the weight rounded up (only on a chain that schedules witnesses)"},
+        {RPCResult::Type::NUM, "weight", /*optional=*/true, "The transaction's weight (only on a chain that schedules witnesses)"},
         {RPCResult::Type::NUM, "version", "The version"},
         {RPCResult::Type::NUM, "type", "The type"},
         {RPCResult::Type::NUM_TIME, "locktime", "The lock time"},
@@ -196,6 +198,11 @@ static std::vector<RPCResult> DecodeTxDoc(const std::string& txid_field_doc)
                     {RPCResult::Type::STR, "asm", "Disassembly of the signature script"},
                     {RPCResult::Type::STR_HEX, "hex", "The raw signature script bytes, hex-encoded"},
                 }},
+                {RPCResult::Type::ARR, "txinwitness", /*optional=*/true, "The witness of the input (if it has one)",
+                {
+                    {RPCResult::Type::STR_HEX, "hex", "An item of the witness, hex-encoded"},
+                }},
+                {RPCResult::Type::BOOL, "witness_missing", /*optional=*/true, "Set where the input commits to a witness that this copy of the transaction is without"},
                 {RPCResult::Type::STR_AMOUNT, "value", /*optional=*/true, "The value of the spent output in " + CURRENCY_UNIT + " (only if spentindex is enabled)"},
                 {RPCResult::Type::NUM, "valueSat", /*optional=*/true, "The value of the spent output in duffs (only if spentindex is enabled)"},
                 {RPCResult::Type::STR, "address", /*optional=*/true, "The Dash address of the spent output (only if spentindex is enabled and a well-defined address exists)"},
@@ -953,7 +960,7 @@ static RPCHelpMan decoderawtransaction()
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed");
 
     UniValue result(UniValue::VOBJ);
-    TxToUniv(CTransaction(std::move(mtx)), /*block_hash=*/uint256(), /*entry=*/result, /*include_hex=*/false);
+    TxToUniv(CTransaction(std::move(mtx)), /*block_hash=*/uint256(), /*entry=*/result, /*include_hex=*/false, RPCTxWitnessView(EnsureAnyChainman(request.context).GetConsensus()));
 
     return result;
 },
@@ -1352,10 +1359,11 @@ static RPCHelpMan decodepsbt()
     }
 
     UniValue result(UniValue::VOBJ);
+    const TxWitnessView witness_view{RPCTxWitnessView(EnsureAnyChainman(request.context).GetConsensus())};
 
     // Add the decoded tx
     UniValue tx_univ(UniValue::VOBJ);
-    TxToUniv(CTransaction(*psbtx.tx), /*block_hash=*/uint256(), /*entry=*/tx_univ, /*include_hex=*/false);
+    TxToUniv(CTransaction(*psbtx.tx), /*block_hash=*/uint256(), /*entry=*/tx_univ, /*include_hex=*/false, witness_view);
     result.pushKV("tx", std::move(tx_univ));
 
     // Add the global xpubs
@@ -1411,7 +1419,7 @@ static RPCHelpMan decodepsbt()
             txout = input.non_witness_utxo->vout[psbtx.tx->vin[i].prevout.n];
 
             UniValue non_wit(UniValue::VOBJ);
-            TxToUniv(*input.non_witness_utxo, /*block_hash=*/uint256(), /*entry=*/non_wit, /*include_hex=*/false);
+            TxToUniv(*input.non_witness_utxo, /*block_hash=*/uint256(), /*entry=*/non_wit, /*include_hex=*/false, witness_view);
             in.pushKV("non_witness_utxo", std::move(non_wit));
 
             have_a_utxo = true;

@@ -368,7 +368,7 @@ static bool rest_block(const CoreContext& context,
         const llmq::CInstantSendManager* isman = GetInstantSendManager(context, req);
         if (!isman) return false;
 
-        UniValue objBlock = blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node->chainlocks, *isman, tx_verbosity);
+        UniValue objBlock = blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node->chainlocks, *isman, tx_verbosity, RPCTxWitnessView(chainman.GetConsensus()));
         std::string strJSON = objBlock.write() + "\n";
         req->WriteHeader("Content-Type", "application/json");
         req->WriteReply(HTTP_OK, strJSON);
@@ -783,7 +783,7 @@ static bool rest_tx(const CoreContext& context, HTTPRequest* req, const std::str
 
     case RESTResponseFormat::JSON: {
         UniValue objTx(UniValue::VOBJ);
-        TxToUniv(*tx, /*block_hash=*/hashBlock, /*entry=*/objTx);
+        TxToUniv(*tx, /*block_hash=*/hashBlock, /*entry=*/objTx, /*include_hex=*/true, RPCTxWitnessView(node->chainman->GetConsensus()));
         std::string strJSON = objTx.write() + "\n";
         req->WriteHeader("Content-Type", "application/json");
         req->WriteReply(HTTP_OK, strJSON);
