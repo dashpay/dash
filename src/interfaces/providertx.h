@@ -220,6 +220,9 @@ struct SharedRegistrationRequest {
     uint16_t operator_reward{0};
     uint32_t early_period_blocks{0};
     CAmount early_penalty{0};
+    //! The operator's lattice key, which a shared registration may carry, and must carry from
+    //! the height at which lattice keys are required
+    std::vector<pqmn::CKeyEntry> pq_keys;
 };
 
 struct PreparedSharedRegistration {
