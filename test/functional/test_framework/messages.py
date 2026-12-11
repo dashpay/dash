@@ -25,6 +25,7 @@ import math
 import random
 import socket
 import time
+import tracemalloc
 import unittest
 
 from test_framework.crypto.siphash import siphash256
@@ -70,6 +71,7 @@ MSG_QUORUM_RECOVERED_SIG = 28
 MSG_CLSIG = 29
 MSG_ISDLOCK = 31
 MSG_ASSET_UNLOCK = 34
+MSG_WITNESS_FLAG = 1 << 30
 MSG_TYPE_MASK = 0xffffffff >> 2
 
 WITNESS_SCALE_FACTOR = 4
@@ -181,6 +183,20 @@ def uint256_from_compact(c):
     nbytes = (c >> 24) & 0xFF
     v = (c & 0xFFFFFF) << (8 * (nbytes - 3))
     return v
+
+
+class ExactReader:
+    """A stream that raises where fewer bytes remain than a read asks for."""
+    __slots__ = ("f",)
+
+    def __init__(self, f):
+        self.f = f
+
+    def read(self, n):
+        data = self.f.read(n)
+        if len(data) != n:
+            raise ValueError(f"read of {n} bytes past the end")
+        return data
 
 
 # deser_function_name: Allow for an alternate deserialization function on the
@@ -687,10 +703,12 @@ class CTransaction:
             try:
                 if flags != 1:
                     raise ValueError
-                self.vin = deser_vector(f, CTxIn)
-                self.vout = deser_vector(f, CTxOut)
+                # A count read from bytes of the other form ends at the first short read
+                exact = ExactReader(f)
+                self.vin = deser_vector(exact, CTxIn)
+                self.vout = deser_vector(exact, CTxOut)
                 self.wit.vtxinwit = [CTxInWitness() for _ in range(len(self.vin))]
-                self.wit.deserialize(f)
+                self.wit.deserialize(exact)
                 if self.wit.is_null():
                     raise ValueError
             except Exception:
@@ -2194,6 +2212,13 @@ class msg_block:
     def __repr__(self):
         return "msg_block(block=%s)" % (repr(self.block))
 
+
+class msg_no_witness_block(msg_block):
+    __slots__ = ()
+
+    def serialize(self):
+        return self.block.serialize(with_witness=False)
+
 # for cases where a user needs tighter control over what is sent over the wire
 # note that the user must supply the name of the msgtype, and the data
 class msg_generic:
@@ -3173,6 +3198,19 @@ class msg_sendtxrcncl:
             (self.version, self.salt)
 
 class TestFrameworkScript(unittest.TestCase):
+    def test_transaction_without_inputs_decodes(self):
+        # Read as the form with witnesses, the value gives a count of outputs far beyond the bytes
+        tx = CTransaction()
+        tx.vout = [CTxOut(65280, bytes.fromhex("76a914" + "00" * 20 + "88ac"))]
+        decoded = CTransaction()
+        tracemalloc.start()
+        decoded.deserialize(BytesIO(tx.serialize()))
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        self.assertLess(peak, 1_000_000)
+        self.assertEqual(decoded.serialize(), tx.serialize())
+        self.assertEqual(decoded.vin, [])
+
     def test_addrv2_encode_decode(self):
         def check_addrv2(ip, net):
             addr = CAddress()
