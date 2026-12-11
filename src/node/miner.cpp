@@ -100,6 +100,7 @@ void BlockAssembler::resetBlock()
 
     // Reserve space for coinbase tx
     nBlockSize = 1000;
+    nBlockWitnessSize = 0;
     nBlockSigOps = 100;
 
     // These counters do not include coinbase tx
@@ -261,6 +262,10 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     m_options.nBlockMaxSize = std::max<uint64_t>(1000, std::min<uint64_t>(max_block_size - 1000, own_max_block_size));
     m_options.nBlockMaxSigOps = block_size_state ? Consensus::BlockSigOpsLimit(max_block_size)
                                                  : FixedMaxBlockSigOps(fDIP0001Active_context);
+    // The size of the block is counted in virtual size, which keeps its weight within the limit.
+    // The witnesses of a block have a limit of their own.
+    m_witness_active = DeploymentActiveAfter(pindexPrev, m_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI2);
+    m_max_witness_size = BlockCostLimitsForSize(max_block_size).max_witness_size;
 
     pblock->nVersion = m_chainstate.m_chainman.m_versionbitscache.ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
     // Non-mainnet only: allow overriding block.nVersion with
@@ -438,9 +443,22 @@ void BlockAssembler::onlyUnconfirmed(CTxMemPool::setEntries& testSet)
     }
 }
 
-bool BlockAssembler::TestPackage(uint64_t packageSize, unsigned int packageSigOps) const
+/** The witness bytes that the transactions of a package add to a block */
+static uint64_t PackageWitnessSize(const CTxMemPool::setEntries& package)
+{
+    uint64_t witness_size{0};
+    for (CTxMemPool::txiter it : package) {
+        if (it->GetTx().HasWitness()) witness_size += GetTransactionWitnessSize(it->GetTx());
+    }
+    return witness_size;
+}
+
+bool BlockAssembler::TestPackage(uint64_t packageSize, unsigned int packageSigOps, uint64_t package_witness_size) const
 {
     if (nBlockSize + packageSize >= m_options.nBlockMaxSize) {
+        return false;
+    }
+    if (nBlockWitnessSize + package_witness_size > m_max_witness_size) {
         return false;
     }
 
@@ -460,9 +478,9 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
             return false;
         }
-        // A block is assembled by size and signature operations only: it does not keep the
-        // limits on witnesses yet, nor know whether witnesses are active for it
-        if (it->GetTx().HasWitness()) {
+        // A transaction with witnesses stays in the mempool when a reorganisation ends below
+        // the height from which witnesses are active
+        if (it->GetTx().HasWitness() && (!m_witness_active || !m_options.include_witnesses)) {
             return false;
         }
 
@@ -513,6 +531,7 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     pblocktemplate->vTxFees.push_back(iter->GetFee());
     pblocktemplate->vTxSigOps.push_back(iter->GetSigOpCount());
     nBlockSize += iter->GetTxSize();
+    if (iter->GetTx().HasWitness()) nBlockWitnessSize += GetTransactionWitnessSize(iter->GetTx());
     ++nBlockTx;
     nBlockSigOps += iter->GetSigOpCount();
     nFees += iter->GetFee();
@@ -738,22 +757,26 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
                 }
             }
         }
+        // The witnesses of a block have a limit of their own, which the mempool keeps no sums for
+        const uint64_t package_witness_size{PackageWitnessSize(ancestors)};
         if (!serviceUpdates.empty()) {
             uint64_t extraSize{0};
             unsigned int extraSigOps{0};
+            CTxMemPool::setEntries extra;
             for (const auto& entry : serviceUpdates) {
                 if (!ancestors.count(entry)) {
                     extraSize += entry->GetTxSize();
                     extraSigOps += entry->GetSigOpCount();
+                    extra.insert(entry);
                 }
             }
-            if (!TestPackage(packageSize + extraSize, packageSigOps + extraSigOps)) {
+            if (!TestPackage(packageSize + extraSize, packageSigOps + extraSigOps, package_witness_size + PackageWitnessSize(extra))) {
                 serviceUpdates.clear();
             }
         }
 
-        // Test if all tx's are Final and safe
-        if (!TestPackageTransactions(ancestors)) {
+        // Test if the witnesses fit, and if all tx's are Final and safe
+        if (!TestPackage(packageSize, packageSigOps, package_witness_size) || !TestPackageTransactions(ancestors)) {
             if (fUsingModified) {
                 mapModifiedTx.get<ancestor_score>().erase(modit);
                 failedTx.insert(iter->GetSharedTx()->GetHash());
