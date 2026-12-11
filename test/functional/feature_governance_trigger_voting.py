@@ -224,7 +224,7 @@ class GovernanceTriggerVotingTest(DashTestFramework):
         self.test_creator_votes_after_unfunded_cycle(restart=True)
         self.test_own_no_vote_is_kept()
         self.test_yes_vote_survives_tip_below_window()
-        # Leaves a masternode that does not know the trigger the superblock pays, so it runs last
+        # May leave a masternode that does not know the trigger the superblock pays, so it runs last
         self.test_no_votes_wait_for_deadline()
 
     def test_single_change_is_snapshot(self):
@@ -336,7 +336,8 @@ class GovernanceTriggerVotingTest(DashTestFramework):
             self.mine()
         assert_equal(self.nodes[0].getblockcount(), window_start + 2)
         self.start_mn(late)
-        late_triggers = self.triggers_for(self.nodes[late.nodeIdx], sb_height)
+        # Votes relayed after it reconnects may already have made it fetch the creator's trigger
+        late_triggers = set(self.triggers_for(self.nodes[late.nodeIdx], sb_height)) - {trigger}
         assert_equal(len(late_triggers), 1)
         other_trigger = next(iter(late_triggers))
         self.wait_trigger_everywhere(other_trigger)
@@ -426,7 +427,8 @@ class GovernanceTriggerVotingTest(DashTestFramework):
         # Its candidate has no trigger, and it is not the payee
         assert_equal(set(self.triggers_for(self.nodes[waiting.nodeIdx], sb_height)), {trigger})
         self.start_mn(late)
-        late_triggers = self.triggers_for(self.nodes[late.nodeIdx], sb_height)
+        # Votes relayed after it reconnects may already have made it fetch the creator's trigger
+        late_triggers = set(self.triggers_for(self.nodes[late.nodeIdx], sb_height)) - {trigger}
         assert_equal(len(late_triggers), 1)
         other_trigger = next(iter(late_triggers))
         self.wait_trigger_everywhere(other_trigger)
