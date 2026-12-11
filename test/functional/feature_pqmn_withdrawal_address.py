@@ -322,7 +322,8 @@ class PqmnWithdrawalAddressTest(NoClockJumpInFlight, DashTestFramework):
         self.log.info("An update of the service and a change of operator wait together, and a block has them in the order that is valid")
         operator_key = PqKey(node, ROLE_OPERATOR)
         self.bury(other.pq_register({"operator": operator_key.seed}, other.owner_key.seed))
-        service = wallet.protx("update_service", other.pro_tx_hash, ["127.0.0.1:21013"], other.bls["secret"], "", fees[7], True)
+        service = wallet.protx("update_service", other.pro_tx_hash, ["127.0.0.1:21013"], other.bls["secret"], "", fees[7], True,
+                               operator_key.seed)
         new_bls = wallet.bls("generate")
         registrar = wallet.protx("update_registrar", other.pro_tx_hash, new_bls["public"], "", "", fees[8], True, other.owner_key.seed)
         self.bury(registrar)
