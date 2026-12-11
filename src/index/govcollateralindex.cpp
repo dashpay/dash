@@ -40,7 +40,7 @@ public:
 
     bool ReadCollateral(const uint256& txid, governance::CollateralInfo& info) const;
 
-    [[nodiscard]] bool WriteCollaterals(const std::vector<std::pair<uint256, governance::CollateralInfo>>& collaterals);
+    void WriteCollaterals(CDBBatch& batch, const std::vector<std::pair<uint256, governance::CollateralInfo>>& collaterals);
 
     void EraseCollateral(CDBBatch& batch, const uint256& txid);
 };
@@ -55,13 +55,12 @@ bool GovCollateralIndex::DB::ReadCollateral(const uint256& txid, governance::Col
     return Read(std::make_pair(DB_GOVCOLLATERAL, txid), info);
 }
 
-bool GovCollateralIndex::DB::WriteCollaterals(const std::vector<std::pair<uint256, governance::CollateralInfo>>& collaterals)
+void GovCollateralIndex::DB::WriteCollaterals(CDBBatch& batch,
+                                              const std::vector<std::pair<uint256, governance::CollateralInfo>>& collaterals)
 {
-    CDBBatch batch(*this);
     for (const auto& [txid, info] : collaterals) {
         batch.Write(std::make_pair(DB_GOVCOLLATERAL, txid), info);
     }
-    return WriteBatch(batch);
 }
 
 void GovCollateralIndex::DB::EraseCollateral(CDBBatch& batch, const uint256& txid)
@@ -95,8 +94,19 @@ bool GovCollateralIndex::CustomAppend(const interfaces::BlockInfo& block)
     if (block.height == 0) return true;
 
     assert(block.data);
+    // Pruning follows the index's best block, which reaches the locator only after the next chainstate flush. Record
+    // it with the block's entries, so after an unclean stop the index resumes from it rather than from a locator below
+    // blocks that are already pruned. Only while synced: a block whose header no flush has written yet was connected
+    // after the last flush, whose ChainStateFlushed has then already moved the locator. During a background sync the
+    // prune lock only moves where Commit() records the tip, which a later block could replace with one a restart
+    // cannot resolve.
     const auto collaterals{GetCollaterals(*block.data, block.hash)};
-    return collaterals.empty() || m_db->WriteCollaterals(collaterals);
+    const bool write_tip{GetSummary().synced};
+    if (collaterals.empty() && !write_tip) return true;
+    CDBBatch batch(*m_db);
+    m_db->WriteCollaterals(batch, collaterals);
+    if (write_tip) m_db->WriteUncommittedTip(batch, block.hash);
+    return m_db->WriteBatch(batch);
 }
 
 bool GovCollateralIndex::CustomRewind(const interfaces::BlockKey& current_tip, const interfaces::BlockKey& new_tip)
