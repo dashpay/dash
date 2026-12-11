@@ -4,6 +4,8 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Test transaction signing using the signrawtransactionwithkey RPC."""
 
+from test_framework.messages import CTxInWitness, tx_from_hex
+from test_framework.script import witness_commitment_script
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
@@ -51,6 +53,28 @@ class SignRawTransactionWithKeyTest(BitcoinTestFramework):
 
         self.assert_signing_completed_successfully(rawTxSigned)
 
+    def witness_input_test(self):
+        """An input whose scriptSig commits to a witness is left as it is, with or without the
+        witness, and is reported; the other input is signed."""
+        self.log.info("Test signing a transaction with an input that has a witness")
+        privKeys = ['cUeKHd5orzT3mz8P9pxyREHfsWtVfgsfDjiZZBcjUBAaGk1BTj7N', 'cVKpPfVKSJxKqVpE9awvXNWuLHCa5j5tiE7K6zbUSptFpTEtiFrA']
+        stack = [b"\x01\x02", b"\x03" * 80]
+        tx = tx_from_hex(self.nodes[0].createrawtransaction(INPUTS, OUTPUTS))
+        tx.vin[0].scriptSig = witness_commitment_script(stack)
+        tx.wit.vtxinwit = [CTxInWitness(), CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = stack
+        for hex_tx, with_witness in ((tx.serialize_with_witness().hex(), True), (tx.serialize_without_witness().hex(), False)):
+            signed = self.nodes[0].signrawtransactionwithkey(hex_tx, privKeys, INPUTS)
+            assert_equal(signed["complete"], False)
+            assert_equal([(error["txid"], error["vout"]) for error in signed["errors"]], [(INPUTS[0]["txid"], INPUTS[0]["vout"])])
+            decoded = self.nodes[0].decoderawtransaction(signed["hex"])
+            assert_equal(decoded["vin"][0]["scriptSig"]["hex"], tx.vin[0].scriptSig.hex())
+            if with_witness:
+                assert_equal(decoded["vin"][0]["txinwitness"], [item.hex() for item in stack])
+            else:
+                assert_equal(decoded["vin"][0]["witness_missing"], True)
+            assert decoded["vin"][1]["scriptSig"]["hex"] != ""
+
     def invalid_sighashtype_test(self):
         self.log.info("Test signing transaction with invalid sighashtype")
         tx = self.nodes[0].createrawtransaction(INPUTS, OUTPUTS)
@@ -68,6 +92,7 @@ class SignRawTransactionWithKeyTest(BitcoinTestFramework):
 
     def run_test(self):
         self.successful_signing_test()
+        self.witness_input_test()
         self.invalid_sighashtype_test()
         self.invalid_private_key_and_tx()
 
