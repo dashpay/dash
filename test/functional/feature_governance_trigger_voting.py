@@ -15,7 +15,7 @@ matters within that scenario.
 import json
 
 from test_framework.test_framework import BitcoinTestFramework, DashTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, force_finish_mnsync
 
 BUDGET_ARGS = ["-budgetparams=10:10:10"]
 SB_CYCLE = 20
@@ -86,7 +86,12 @@ class GovernanceTriggerVotingTest(DashTestFramework):
     def start_mn(self, mn):
         node = self.nodes[mn.nodeIdx]
         node.mocktime = self.mocktime
-        self.start_masternode(mn)
+        # Outside tests a masternode is still syncing when its startup tip is replayed, so it does not act on that
+        # tip. Force the sync only after the replay, or the masternode may create a trigger for the tip it was
+        # stopped at.
+        with node.assert_debug_log(["initload thread exit"], timeout=120):
+            self.start_node(mn.nodeIdx, extra_args=self._masternode_start_args(mn))
+        force_finish_mnsync(node)
         self.connect_to_controller(mn.nodeIdx)
         self.sync_blocks(self.online_nodes())
         node.syncwithvalidationinterfacequeue()
