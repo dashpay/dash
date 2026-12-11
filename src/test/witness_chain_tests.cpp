@@ -20,6 +20,7 @@
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
 #include <flatfile.h>
+#include <interfaces/mining.h>
 #include <kernel/mempool_entry.h>
 #include <masternode/payments.h>
 #include <memusage.h>
@@ -39,6 +40,8 @@
 #include <primitives/transaction.h>
 #include <protocol.h>
 #include <random.h>
+#include <rpc/request.h>
+#include <rpc/server.h>
 #include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
@@ -48,8 +51,10 @@
 #include <test/util/txmempool.h>
 #include <txmempool.h>
 #include <txorphanage.h>
+#include <univalue.h>
 #include <util/chaintype.h>
 #include <util/fs.h>
+#include <util/strencodings.h>
 #include <util/time.h>
 #include <validation.h>
 #include <validationinterface.h>
@@ -57,6 +62,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -900,6 +906,105 @@ BOOST_FIXTURE_TEST_CASE(a_block_is_assembled_around_its_coinbase, WitnessChainSe
     room.nBlockMaxSize = taken_before + package_size;
     block = assemble(m_script, room)->block;
     BOOST_CHECK(!has(block, parent) && !has(block, child));
+}
+
+//! Hands out the blocks of the node's own Mining interface, with a transaction with a witness
+//! added for a client that takes them, and counts how often it is asked for one
+class WitnessTemplates : public interfaces::Mining
+{
+public:
+    WitnessTemplates(interfaces::Mining& mining, const CMutableTransaction& with_witness) :
+        m_mining{mining},
+        m_with_witness{MakeTransactionRef(with_witness)}
+    {
+    }
+
+    bool isTestChain() override { return m_mining.isTestChain(); }
+    bool isInitialBlockDownload() override { return m_mining.isInitialBlockDownload(); }
+    std::optional<uint256> getTipHash() override { return m_mining.getTipHash(); }
+    std::unique_ptr<node::CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool,
+                                                         bool include_witnesses) override
+    {
+        ++m_created[include_witnesses];
+        auto block_template{m_mining.createNewBlock(script_pub_key, use_mempool, include_witnesses)};
+        if (include_witnesses) {
+            block_template->block.vtx.push_back(m_with_witness);
+            block_template->vTxFees.push_back(10'000);
+            block_template->vTxSigOps.push_back(1);
+        }
+        return block_template;
+    }
+    bool processNewBlock(const std::shared_ptr<const CBlock>& block, bool* new_block) override
+    {
+        return m_mining.processNewBlock(block, new_block);
+    }
+    unsigned int getTransactionsUpdated() override { return m_mining.getTransactionsUpdated(); }
+    bool testBlockValidity(const CBlock& block, bool check_merkle_root, BlockValidationState& state) override
+    {
+        return m_mining.testBlockValidity(block, check_merkle_root, state);
+    }
+    node::NodeContext* context() override { return m_mining.context(); }
+
+    interfaces::Mining& m_mining;
+    const CTransactionRef m_with_witness;
+    //! How many blocks were asked for without and with transactions with witnesses
+    std::array<int, 2> m_created{};
+};
+
+BOOST_FIXTURE_TEST_CASE(a_template_has_witnesses_for_a_client_that_names_the_rule, WitnessChainSetup)
+{
+    // No transaction with a witness passes its script yet, so no block that the node assembles
+    // has one: the block that getblocktemplate writes out is handed to it. (The RPC keeps its
+    // blocks for as long as the process runs: no other case of this suite asks it for one.)
+    MineTo(WITNESS_HEIGHT - 1);
+    const CMutableTransaction with_witness{WitnessSpend({m_coins[0]}, {Witness(100)})};
+    const std::unique_ptr<interfaces::Mining> mining{interfaces::MakeMining(m_node)};
+    m_node.mining = std::make_unique<WitnessTemplates>(*mining, with_witness);
+    const auto& templates{static_cast<const WitnessTemplates&>(*m_node.mining)};
+
+    const auto get_template{[&](bool names_rule) {
+        UniValue rules{UniValue::VARR};
+        if (names_rule) rules.push_back("pqai2");
+        UniValue request_object{UniValue::VOBJ};
+        request_object.pushKV("rules", rules);
+        UniValue params{UniValue::VARR};
+        params.push_back(request_object);
+        JSONRPCRequest request;
+        request.context = CoreContext{m_node};
+        request.strMethod = "getblocktemplate";
+        request.params = params;
+        if (RPCIsInWarmup(nullptr)) SetRPCWarmupFinished();
+        return tableRPC.execute(request);
+    }};
+    const auto has_rule{[](const UniValue& block_template, const std::string& rule) {
+        const std::vector<UniValue>& rules{block_template["rules"].getValues()};
+        return std::ranges::any_of(rules, [&rule](const UniValue& named) { return named.get_str() == rule; });
+    }};
+
+    // A client that names the rule is given the transaction with its witness, in a template that
+    // no client can use without knowing the rule
+    UniValue with{get_template(/*names_rule=*/true)};
+    const UniValue& entry{with["transactions"][with["transactions"].size() - 1]};
+    BOOST_CHECK_EQUAL(entry["hash"].get_str(), with_witness.GetHash().GetHex());
+    BOOST_CHECK_EQUAL(entry["data"].get_str(), HexStr(DataStream{} << TX_WITH_WITNESS(with_witness)));
+    BOOST_CHECK(has_rule(with, "!pqai2") && !has_rule(with, "pqai2"));
+    // One that does not is given a block without any, and is told of the rule as of others
+    UniValue without{get_template(/*names_rule=*/false)};
+    for (size_t i{0}; i < without["transactions"].size(); ++i) {
+        BOOST_CHECK(without["transactions"][i]["hash"].get_str() != with_witness.GetHash().GetHex());
+    }
+    BOOST_CHECK(has_rule(without, "pqai2") && !has_rule(without, "!pqai2"));
+    BOOST_CHECK(templates.m_created == (std::array<int, 2>{1, 1}));
+
+    // Each kind of client has its block: neither makes the node assemble the other's again
+    for (int i{0}; i < 3; ++i) {
+        with = get_template(/*names_rule=*/true);
+        BOOST_CHECK(has_rule(with, "!pqai2"));
+        without = get_template(/*names_rule=*/false);
+        BOOST_CHECK(has_rule(without, "pqai2"));
+    }
+    BOOST_CHECK(templates.m_created == (std::array<int, 2>{1, 1}));
+    m_node.mining.reset();
 }
 
 BOOST_FIXTURE_TEST_CASE(an_orphan_counts_with_its_witnesses, WitnessChainSetup)

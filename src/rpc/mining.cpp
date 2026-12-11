@@ -696,7 +696,8 @@ static RPCHelpMan getblocktemplate()
                 }},
                 {RPCResult::Type::STR_HEX, "noncerange", "A range of valid nonces"},
                 {RPCResult::Type::NUM, "sigoplimit", "limit of sigops in blocks"},
-                {RPCResult::Type::NUM, "sizelimit", "limit of block size"},
+                {RPCResult::Type::NUM, "sizelimit", "limit of block size, in virtual size where the block may have witnesses"},
+                {RPCResult::Type::NUM, "weightlimit", /*optional=*/true, "limit of block weight, where the block may have witnesses"},
                 {RPCResult::Type::NUM_TIME, "curtime", "current timestamp in " + UNIX_EPOCH_TIME},
                 {RPCResult::Type::STR, "bits", "compressed target of next block"},
                 {RPCResult::Type::STR, "previousbits", "compressed target of current highest block"},
@@ -877,32 +878,40 @@ static RPCHelpMan getblocktemplate()
     const Consensus::Params& consensusParams = Params().GetConsensus();
 
     // Update block
-    static CBlockIndex* pindexPrev;
-    static int64_t time_start;
-    static std::unique_ptr<CBlockTemplate> pblocktemplate;
-    if (!pindexPrev || pindexPrev->GetBlockHash() != tip ||
-        (miner.getTransactionsUpdated() != nTransactionsUpdatedLast && GetTime() - time_start > 5))
+    // A client that does not name the rule is given no transaction with a witness. Each kind of
+    // client has the block that was made for it, so that neither makes the other's stale.
+    struct CachedTemplate {
+        //! The block it is built on, by its hash: the cache outlives the block index
+        uint256 prev_hash;
+        int64_t time_start{0};
+        unsigned int transactions_updated{0};
+        std::unique_ptr<CBlockTemplate> pblocktemplate;
+    };
+    static CachedTemplate cached_templates[2];
+    const bool wants_witnesses{setClientRules.contains(VersionBitsDeploymentInfo[Consensus::DEPLOYMENT_PQAI2].name) &&
+                               DeploymentActiveAfter(active_chain.Tip(), chainman, Consensus::DEPLOYMENT_PQAI2)};
+    auto& [prev_hash, time_start, transactions_updated, pblocktemplate] = cached_templates[wants_witnesses];
+    const CBlockIndex* const pindexPrev{CHECK_NONFATAL(chainman.m_blockman.LookupBlockIndex(tip))};
+    if (!pblocktemplate || prev_hash != tip ||
+        (miner.getTransactionsUpdated() != transactions_updated && GetTime() - time_start > 5))
     {
-        // Clear pindexPrev so future calls make a new block, despite any failures from here on
-        pindexPrev = nullptr;
+        // Clear the template so future calls make a new block, despite any failures from here on
+        pblocktemplate.reset();
 
-        // Store the pindexBest used before createNewBlock, to avoid races
-        nTransactionsUpdatedLast = miner.getTransactionsUpdated();
-        CBlockIndex* pindexPrevNew = chainman.m_blockman.LookupBlockIndex(tip);
+        // Store the transactions_updated used before createNewBlock, to avoid races
+        transactions_updated = miner.getTransactionsUpdated();
         time_start = GetTime();
 
         // Create new block
         CScript scriptDummy = CScript() << OP_TRUE;
         EnsureLLMQContext(node);
-        pblocktemplate = miner.createNewBlock(scriptDummy);
+        pblocktemplate = miner.createNewBlock(scriptDummy, /*use_mempool=*/true, /*include_witnesses=*/wants_witnesses);
         if (!pblocktemplate) {
             throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");
         }
-
-        // Need to update only after we know createNewBlock succeeded
-        pindexPrev = pindexPrevNew;
+        prev_hash = tip;
     }
-    CHECK_NONFATAL(pindexPrev);
+    nTransactionsUpdatedLast = transactions_updated;
     CBlock* pblock = &pblocktemplate->block; // pointer for convenience
 
     // Update nTime
@@ -913,18 +922,20 @@ static RPCHelpMan getblocktemplate()
 
     UniValue transactions(UniValue::VARR);
     std::map<uint256, int64_t> setTxIndex;
+    bool has_witnesses{false};
     int i = 0;
     for (const auto& it : pblock->vtx) {
         const CTransaction& tx = *it;
         uint256 txHash = tx.GetHash();
         setTxIndex[txHash] = i++;
+        has_witnesses |= tx.HasWitness();
 
         if (tx.IsCoinBase())
             continue;
 
         UniValue entry(UniValue::VOBJ);
 
-        entry.pushKV("data", EncodeHexTx(tx));
+        entry.pushKV("data", HexStr(DataStream{} << TX_WITH_WITNESS(tx)));
 
         entry.pushKV("hash", txHash.GetHex());
 
@@ -986,7 +997,11 @@ static RPCHelpMan getblocktemplate()
             {
                 // Add to rules only
                 const struct VBDeploymentInfo& vbinfo = VersionBitsDeploymentInfo[pos];
-                aRules.push_back(gbt_vb_name(pos));
+                std::string rule{gbt_vb_name(pos)};
+                // No client that does not know the rule can use a template that has witnesses,
+                // whoever it is passed on to
+                if (pos == Consensus::DEPLOYMENT_PQAI2 && has_witnesses && vbinfo.gbt_force) rule.insert(rule.begin(), '!');
+                aRules.push_back(rule);
                 if (setClientRules.find(vbinfo.name) == setClientRules.end()) {
                     // Not supported by the client; make sure it's safe to proceed
                     if (!vbinfo.gbt_force) {
@@ -1014,6 +1029,9 @@ static RPCHelpMan getblocktemplate()
     const uint64_t block_size_limit{GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate())};
     result.pushKV("sigoplimit", int64_t(Consensus::BlockSigOpsLimit(block_size_limit)));
     result.pushKV("sizelimit", int64_t(block_size_limit));
+    if (DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2)) {
+        result.pushKV("weightlimit", int64_t(BlockCostLimitsForSize(block_size_limit).max_weight));
+    }
     result.pushKV("curtime", pblock->GetBlockTime());
     result.pushKV("bits", strprintf("%08x", pblock->nBits));
     result.pushKV("previousbits", strprintf("%08x", pblocktemplate->nPrevBits));
