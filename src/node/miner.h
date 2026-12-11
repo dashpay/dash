@@ -167,6 +167,10 @@ private:
     //! may add up to
     bool m_witness_active{false};
     uint64_t m_max_witness_size{0};
+    //! What the header, the count of transactions and the coinbase take of the block before a
+    //! transaction is chosen for it: at least what is set aside for a coinbase of any kind
+    uint64_t m_skeleton_size{1000};
+    unsigned int m_skeleton_sigops{100};
 
     Chainstate& m_chainstate;
     CEvoDB& m_evoDb;
@@ -212,7 +216,7 @@ private:
     /** Append the masternode payments and, when a superblock is triggered,
      *  the superblock payments to the coinbase. */
     void FillBlockPayments(CMutableTransaction& txNew, const CBlockIndex* pindexPrev, CAmount blockSubsidy,
-                           CAmount feeReward) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+                           CAmount feeReward, bool log_payments = true) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     // Methods for how to add transactions to a block.
     /** Add transactions based on feerate including unconfirmed ancestors
@@ -225,6 +229,9 @@ private:
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, mempool.cs);
 
     // helper functions for addPackageTxs()
+    /** Take for the header, the count of transactions and this coinbase their part of the block.
+     *  Returns whether that is more than was taken for them before. */
+    bool ReserveSkeleton(const CMutableTransaction& coinbase);
     /** Remove confirmed (inBlock) entries from given set */
     void onlyUnconfirmed(CTxMemPool::setEntries& testSet);
     /** Test if a new package would "fit" in the block */

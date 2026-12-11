@@ -21,6 +21,7 @@
 #include <evo/specialtx.h>
 #include <flatfile.h>
 #include <kernel/mempool_entry.h>
+#include <masternode/payments.h>
 #include <memusage.h>
 #include <net.h>
 #include <net_processing.h>
@@ -743,6 +744,162 @@ BOOST_FIXTURE_TEST_CASE(block_assembly_keeps_the_limits_on_witnesses, WitnessCha
     BOOST_CHECK(std::ranges::all_of(large, [&](const CMutableTransaction& tx) { return has(block, tx); }));
     BOOST_CHECK(!has(block, with_witness) && !has(block, child));
     BOOST_CHECK_EQUAL(GetBlockWitnessSize(block), MAX_BLOCK_WITNESS_SIZE - 102 + 52);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_block_is_assembled_around_its_coinbase, WitnessChainSetup)
+{
+    MineTo(WITNESS_HEIGHT - 1);
+    CTxMemPool& pool{*m_node.mempool};
+    const auto assemble{[&](const CScript& script, node::BlockAssembler::Options options = {}) {
+        return node::BlockAssembler{Chainman().ActiveChainstate(), m_node, &pool, options}.CreateNewBlock(script);
+    }};
+    const auto has{[](const CBlock& block, const CMutableTransaction& tx) {
+        return std::ranges::any_of(block.vtx, [&tx](const CTransactionRef& in) { return in->GetHash() == tx.GetHash(); });
+    }};
+    const uint64_t limit{WITH_LOCK(::cs_main, return GetBlockSizeLimit(Tip(), Chainman().ActiveChainstate()))};
+    // A coinbase of more bytes and signature operations than are set aside for one of any kind
+    CScript large_script;
+    for (int i{0}; i < 150; ++i)
+        large_script << OP_CHECKSIG;
+    large_script << valtype(5'000, 0x42) << OP_DROP;
+
+    // More transactions than a block holds, of which those that pay most for their size are taken
+    std::vector<CMutableTransaction> fillers;
+    for (size_t i{0}; i < 23; ++i) {
+        fillers.push_back(Filler(m_coins[i], 95'000));
+        fillers.back().vout[0].nValue -= static_cast<CAmount>(100'000 * (23 - i));
+        LOCK2(::cs_main, pool.cs);
+        TestMemPoolEntryHelper entry;
+        pool.addUnchecked(entry.Fee(static_cast<CAmount>(100'000 * (23 - i))).SpendsCoinbase(true).FromTx(fillers.back()));
+    }
+
+    // The block is within the block size limit with its header and its coinbase, which
+    // CreateNewBlock() checks as a block that arrives is checked, and is no smaller for a
+    // coinbase that is small
+    const auto small{assemble(m_script)};
+    BOOST_CHECK_LE(GetBlockVirtualSize(small->block), limit);
+    BOOST_CHECK_GT(GetBlockVirtualSize(small->block) + 95'000, limit - 2'000);
+    const size_t taken{small->block.vtx.size()};
+    const auto large{assemble(large_script)};
+    BOOST_CHECK_GT(::GetSerializeSize(*large->block.vtx[0]), 5'000U);
+    BOOST_CHECK_LE(GetBlockVirtualSize(large->block), limit);
+    BOOST_CHECK_GE(large->block.vtx.size() + 1, taken);
+
+    // and within the size that the operator has set for it
+    node::BlockAssembler::Options own;
+    own.nBlockMaxSize = 3 * 95'000 + 3'000;
+    own.block_max_size_set = true;
+    for (const CScript& script : {m_script, large_script}) {
+        const CBlock block{assemble(script, own)->block};
+        BOOST_CHECK_LE(GetBlockVirtualSize(block), own.nBlockMaxSize);
+        BOOST_CHECK_GT(GetBlockVirtualSize(block) + 95'000, own.nBlockMaxSize - 1'000);
+    }
+
+    // The payments of a superblock are in the coinbase when they are in it as the block is put
+    // together. Where they were not when its part was taken, the transactions are chosen again
+    std::vector<bool> triggered;
+    size_t asked{0};
+    m_superblock_status = [&](const CDeterministicMNList&, int) {
+        SuperblockStatus status;
+        status.state = SuperblockStatus::State::NotTriggered;
+        if (triggered[std::min(asked++, triggered.size() - 1)]) {
+            status.state = SuperblockStatus::State::Triggered;
+            status.payments.assign(10, CTxOut{0, CScript{} << valtype(9'800, 0x42) << OP_DROP});
+        }
+        return status;
+    };
+    triggered = {false, true};
+    const auto paid{assemble(m_script)};
+    BOOST_CHECK_GT(asked, 2U);
+    BOOST_CHECK_EQUAL(paid->voutSuperblockPayments.size(), 10U);
+    BOOST_CHECK_GT(::GetSerializeSize(*paid->block.vtx[0]), 98'000U);
+    BOOST_CHECK_LE(GetBlockVirtualSize(paid->block), limit);
+    BOOST_CHECK_LT(paid->block.vtx.size(), taken);
+    // and where they were and are no longer, the coinbase is without them
+    triggered = {true, false};
+    asked = 0;
+    const auto unpaid{assemble(m_script)};
+    BOOST_CHECK(unpaid->voutSuperblockPayments.empty());
+    BOOST_CHECK_EQUAL(unpaid->block.vtx[0]->vout.size(), small->block.vtx[0]->vout.size());
+    m_superblock_status = nullptr;
+
+    // A transaction is taken while the signature operations of the block stay below the limit
+    // with those of the coinbase. The mempool counts those of a witness for a transaction.
+    {
+        LOCK2(::cs_main, pool.cs);
+        for (const CMutableTransaction& filler : fillers)
+            pool.removeRecursive(CTransaction{filler}, MemPoolRemovalReason::CONFLICT);
+    }
+    const auto sigop_limit{static_cast<unsigned int>(Consensus::BlockSigOpsLimit(limit))};
+    const unsigned int coinbase_sigops{GetLegacySigOpCount(*large->block.vtx[0])};
+    BOOST_REQUIRE_GT(coinbase_sigops, 100U);
+    node::BlockAssembler::Options unchecked;
+    unchecked.test_block_validity = false;
+    const auto with_sigops{[&](size_t first_coin, unsigned int sigops) {
+        std::vector<std::vector<valtype>> stacks;
+        std::vector<Utxo> coins;
+        unsigned int counted{0};
+        while (counted < sigops) {
+            // one for each check in the leaf of a witness, and one for every 400 bytes of it
+            unsigned int checks{std::min<unsigned int>(sigops - counted, MAX_WITNESS_ITEM_SIZE)};
+            CScriptWitness witness;
+            do {
+                witness.stack = {valtype(checks, OP_CHECKSIG), valtype{0xd1}};
+            } while (GetWitnessSigOpCount(witness) > sigops - counted && checks-- > 0);
+            counted += GetWitnessSigOpCount(witness);
+            stacks.push_back(witness.stack);
+            coins.push_back(m_coins[first_coin + coins.size()]);
+        }
+        BOOST_REQUIRE_EQUAL(counted, sigops);
+        const CMutableTransaction tx{WitnessSpend(coins, stacks)};
+        LOCK2(::cs_main, pool.cs);
+        TestMemPoolEntryHelper entry;
+        pool.addUnchecked(entry.Fee(COIN).SigOps(counted).FromTx(tx));
+        return tx;
+    }};
+    const CMutableTransaction fits{with_sigops(0, sigop_limit - coinbase_sigops - 1)};
+    BOOST_CHECK(has(assemble(large_script, unchecked)->block, fits));
+    {
+        LOCK2(::cs_main, pool.cs);
+        pool.removeRecursive(CTransaction{fits}, MemPoolRemovalReason::CONFLICT);
+    }
+    const CMutableTransaction one_more{with_sigops(8, sigop_limit - coinbase_sigops)};
+    BOOST_CHECK(!has(assemble(large_script, unchecked)->block, one_more));
+    BOOST_CHECK(has(assemble(m_script, unchecked)->block, one_more));
+    {
+        LOCK2(::cs_main, pool.cs);
+        pool.removeRecursive(CTransaction{one_more}, MemPoolRemovalReason::CONFLICT);
+    }
+
+    // The size that the operator has set is a virtual size: a transaction with a witness and one
+    // that spends it are taken together while their virtual sizes fit
+    const CBlock empty{assemble(m_script, unchecked)->block};
+    BOOST_REQUIRE_LT(::GetSerializeSize(CBlockHeader{}) + 5 + ::GetSerializeSize(*empty.vtx[0]), 1'000U);
+    // (1,000 bytes are set aside for the header and a coinbase of this size)
+    uint64_t taken_before{1'000};
+    for (size_t i{1}; i < empty.vtx.size(); ++i)
+        taken_before += empty.vtx[i]->GetTotalSize();
+    const CMutableTransaction parent{WitnessSpend({m_coins[16]}, {Witness(20'000)})};
+    CMutableTransaction child{Filler({COutPoint{parent.GetHash(), 0}, parent.vout[0].nValue}, 1'000)};
+    child.vout[0].nValue -= COIN;
+    uint64_t package_size{0};
+    {
+        LOCK2(::cs_main, pool.cs);
+        TestMemPoolEntryHelper entry;
+        pool.addUnchecked(entry.Fee(0).FromTx(parent));
+        pool.addUnchecked(entry.Fee(COIN).FromTx(child));
+        package_size = pool.GetIter(child.GetHash()).value()->GetSizeWithAncestors();
+    }
+    BOOST_CHECK_EQUAL(package_size, GetVirtualTransactionSize(CTransaction{parent}) + 1'000);
+    BOOST_CHECK_LT(package_size, ::GetSerializeSize(TX_WITH_WITNESS(parent)));
+    node::BlockAssembler::Options room{unchecked};
+    room.block_max_size_set = true;
+    room.nBlockMaxSize = taken_before + package_size + 1;
+    CBlock block{assemble(m_script, room)->block};
+    BOOST_CHECK(has(block, parent) && has(block, child));
+    room.nBlockMaxSize = taken_before + package_size;
+    block = assemble(m_script, room)->block;
+    BOOST_CHECK(!has(block, parent) && !has(block, child));
 }
 
 BOOST_FIXTURE_TEST_CASE(an_orphan_counts_with_its_witnesses, WitnessChainSetup)

@@ -44,6 +44,7 @@
 #include <masternode/payments.h>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace node {
@@ -174,7 +175,7 @@ static bool CalcCbTxBestChainlock(const chainlock::Chainlocks& chainlocks, const
 }
 
 
-void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockIndex* pindexPrev, const CAmount blockSubsidy, const CAmount feeReward)
+void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockIndex* pindexPrev, const CAmount blockSubsidy, const CAmount feeReward, bool log_payments)
 {
     int nBlockHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
     const auto mn_list{m_dmnman.GetListForBlock(pindexPrev)};
@@ -182,6 +183,7 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
     std::vector<CTxOut>& voutSuperblockPaymentsRet{pblocktemplate->voutSuperblockPayments};
 
     // Only create superblocks when one is actually triggered.
+    voutSuperblockPaymentsRet.clear();
     if (const auto& superblock_status{m_chainstate.m_chainman.m_options.superblock_status}) {
         SuperblockStatus superblock{superblock_status(mn_list, nBlockHeight)};
         if (superblock.state == SuperblockStatus::State::Triggered) {
@@ -192,9 +194,9 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
 
     const MnRewardEra era{GetMnRewardEraAfter(pindexPrev, m_chainstate.m_chainman)};
     if (!GetMasternodePayments(mn_list, pindexPrev, mn_list.GetMNPayee(pindexPrev), blockSubsidy, feeReward, era, chainparams.GetConsensus(), voutMasternodePaymentsRet)) {
-        LogPrintf("%s -- ERROR Failed to get payee\n", __func__);
+        if (log_payments) LogPrintf("%s -- ERROR Failed to get payee\n", __func__);
         LogPrint(BCLog::MNPAYMENTS, "%s -- No masternode to pay (MN list probably empty)\n", __func__);
-    } else {
+    } else if (log_payments) {
         for (const auto& txout : voutMasternodePaymentsRet) {
             CTxDestination dest;
             ExtractDestination(txout.scriptPubKey, dest);
@@ -217,6 +219,17 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
 
     LogPrint(BCLog::MNPAYMENTS, "%s -- nBlockHeight %d blockReward %lld voutMasternodePaymentsRet \"%s\" txNew %s", __func__, // NOLINT(bitcoin-unterminated-logprintf)
                             nBlockHeight, blockSubsidy + feeReward, voutMasternodeStr, txNew.ToString());
+}
+
+bool BlockAssembler::ReserveSkeleton(const CMutableTransaction& coinbase)
+{
+    // (a block of any size has fewer transactions than their count needs five bytes for)
+    const uint64_t size{::GetSerializeSize(CBlockHeader{}) + 5 + ::GetSerializeSize(TX_NO_WITNESS(coinbase))};
+    const unsigned int sigops{GetLegacySigOpCount(CTransaction{coinbase})};
+    if (size <= m_skeleton_size && sigops <= m_skeleton_sigops) return false;
+    m_skeleton_size = std::max(m_skeleton_size, size);
+    m_skeleton_sigops = std::max(m_skeleton_sigops, sigops);
+    return true;
 }
 
 std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& scriptPubKeyIn)
@@ -277,6 +290,56 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     pblock->nTime = TicksSinceEpoch<std::chrono::seconds>(NodeClock::now());
     m_lock_time_cutoff = pindexPrev->GetMedianTimePast();
 
+    // Create coinbase transaction.
+    CMutableTransaction coinbaseTx;
+    coinbaseTx.vin.resize(1);
+    coinbaseTx.vin[0].prevout.SetNull();
+    coinbaseTx.vout.resize(1);
+    coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
+
+    CCbTx cbTx;
+    if (!fDIP0003Active_context) {
+        coinbaseTx.vin[0].scriptSig = CScript() << nHeight << OP_0;
+    } else {
+        coinbaseTx.vin[0].scriptSig = CScript() << OP_RETURN;
+
+        coinbaseTx.nVersion = 3;
+        coinbaseTx.nType = TRANSACTION_COINBASE;
+
+        if (block_size_state) {
+            cbTx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+        } else if (fV24Active_context && fV20Active_context) {
+            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
+        } else if (fV20Active_context) {
+            cbTx.nVersion = CCbTx::Version::CLSIG_AND_BALANCE;
+        } else if (fDIP0008Active_context) {
+            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_QUORUMS;
+        } else {
+            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_MNLIST;
+        }
+
+        cbTx.nHeight = nHeight;
+    }
+
+    // NOTE: unlike in bitcoin, we need to pass PREVIOUS block height here
+    CAmount blockSubsidy = GetBlockSubsidyInner(pindexPrev->nBits, pindexPrev->nHeight, chainparams.GetConsensus(), fV20Active_context);
+
+    // The header, the count of transactions and the coinbase are in the block whatever is chosen
+    // for it, and take their part of its size and signature operations first. The amounts take
+    // the same bytes whatever they turn out to be, and the payload is measured at its largest.
+    {
+        CMutableTransaction skeleton{coinbaseTx};
+        if (fDIP0003Active_context) {
+            CCbTx largest{cbTx};
+            largest.bestCLHeightDiff = std::numeric_limits<uint32_t>::max();
+            SetTxPayload(skeleton, largest);
+        }
+        FillBlockPayments(skeleton, pindexPrev, blockSubsidy, /*feeReward=*/0, /*log_payments=*/false);
+        ReserveSkeleton(skeleton);
+    }
+    nBlockSize = m_skeleton_size;
+    nBlockSigOps = m_skeleton_sigops;
+
     // The masternode list as built by the transactions selected so far. Provider transactions are
     // applied to it as they are selected, so the ones that do not fit the list are left out.
     std::optional<CMNListBuilder> mn_list_builder;
@@ -321,46 +384,17 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     m_last_block_size = nBlockSize;
     LogPrintf("CreateNewBlock(): total size %u txs: %u fees: %ld sigops %d\n", nBlockSize, nBlockTx, nFees, nBlockSigOps);
 
-    // Create coinbase transaction.
-    CMutableTransaction coinbaseTx;
-    coinbaseTx.vin.resize(1);
-    coinbaseTx.vin[0].prevout.SetNull();
-    coinbaseTx.vout.resize(1);
-    coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
-
-    // NOTE: unlike in bitcoin, we need to pass PREVIOUS block height here
-    CAmount blockSubsidy = GetBlockSubsidyInner(pindexPrev->nBits, pindexPrev->nHeight, chainparams.GetConsensus(), fV20Active_context);
     CAmount blockReward = blockSubsidy + nFees;
 
     // Compute regular coinbase transaction.
     coinbaseTx.vout[0].nValue = blockReward;
 
-    if (!fDIP0003Active_context) {
-        coinbaseTx.vin[0].scriptSig = CScript() << nHeight << OP_0;
-    } else {
-        coinbaseTx.vin[0].scriptSig = CScript() << OP_RETURN;
-
-        coinbaseTx.nVersion = 3;
-        coinbaseTx.nType = TRANSACTION_COINBASE;
-
-        CCbTx cbTx;
-
+    if (fDIP0003Active_context) {
         if (block_size_state) {
-            cbTx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
             cbTx.blockSizeControl = block_size_state->control;
             cbTx.blockSizeBuffer = block_size_state->buffer;
             cbTx.blockSizeCounted = CalcBlockSizeCounted(*pblock);
-        } else if (fV24Active_context && fV20Active_context) {
-            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
-        } else if (fV20Active_context) {
-            cbTx.nVersion = CCbTx::Version::CLSIG_AND_BALANCE;
-        } else if (fDIP0008Active_context) {
-            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_QUORUMS;
-        } else {
-            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_MNLIST;
         }
-
-        cbTx.nHeight = nHeight;
 
         BlockValidationState state;
         CDeterministicMNList mn_list;
@@ -405,6 +439,12 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     // Update coinbase transaction with additional info about masternode and governance payments,
     // get some info back to pass to getblocktemplate
     FillBlockPayments(coinbaseTx, pindexPrev, blockSubsidy, nFees);
+
+    // An output that is paid out of the fees alone was not in the coinbase when its part was
+    // taken: the transactions are chosen again, with the part it takes now
+    if (ReserveSkeleton(coinbaseTx)) {
+        return CreateNewBlock(scriptPubKeyIn);
+    }
 
     pblock->vtx[0] = MakeTransactionRef(std::move(coinbaseTx));
     pblocktemplate->vTxFees[0] = -nFees;
