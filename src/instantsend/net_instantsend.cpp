@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <consensus/params.h>
 #include <cxxtimer.hpp>
+#include <evo/cbtx.h>
 #include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
 #include <instantsend/instantsend.h>
@@ -18,6 +19,7 @@
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
+#include <llmq/utils.h>
 #include <masternode/sync.h>
 #include <node/interface_ui.h>
 #include <util/signalinterrupt.h>
@@ -109,6 +111,53 @@ bool NetInstantSend::ValidateDeterministicCycleHeight(
     return false;
 }
 
+const CBlockIndex* NetInstantSend::ChainLockedFloor(const Chainstate& chainstate)
+{
+    // Each tip's coinbase certifies a ChainLock, also at start-up and while catching up, before ChainLocks arrive.
+    const CBlockIndex* tip{WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())};
+    if (WITH_LOCK(m_cl_floor_mutex, return m_cl_coinbase_read == tip)) tip = nullptr;
+    const auto coinbase_cl{tip != nullptr ? GetNonNullCoinbaseChainlock(m_chainman.m_blockman, tip) : std::nullopt};
+    const CBlockIndex* best_locked{m_chainlocks.GetBestChainlockWithPindex().second};
+
+    LOCK2(::cs_main, m_cl_floor_mutex);
+    const CChain& chain = chainstate.m_chain;
+    // Only a reorganisation below a ChainLock (invalidateblock) takes the floor off the active chain.
+    if (m_cl_floor != nullptr && !chain.Contains(m_cl_floor)) m_cl_floor = chain.FindFork(m_cl_floor);
+    const auto raise = [&](const CBlockIndex* locked) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, m_cl_floor_mutex) {
+        // Whatever a ChainLocked block shares with the active chain is final, even before that block is connected.
+        const CBlockIndex* candidate{chain.FindFork(locked)};
+        if (candidate != nullptr && (m_cl_floor == nullptr || candidate->nHeight > m_cl_floor->nHeight)) {
+            m_cl_floor = candidate;
+        }
+    };
+    if (tip != nullptr) {
+        m_cl_coinbase_read = tip;
+        if (coinbase_cl) raise(tip->GetAncestor(tip->nHeight - static_cast<int>(coinbase_cl->second) - 1));
+    }
+    if (best_locked != nullptr) raise(best_locked);
+    return m_cl_floor;
+}
+
+std::vector<llmq::QuorumPosition> NetInstantSend::QuorumsAtChainLockedFloor(const Chainstate& chainstate,
+                                                                            const Consensus::LLMQParams& llmq_params)
+{
+    const CBlockIndex* chainlocked{ChainLockedFloor(chainstate)};
+    if (chainlocked == nullptr) return {};
+    std::vector<llmq::CQuorumCPtr> newest;
+    try {
+        newest = chainstate.Evo().qman->ScanQuorums(llmq_params.type, chainlocked, llmq_params.keepOldConnections);
+    } catch (const evo::LocalStateError&) {
+        // This is an extra filter: when the node cannot tell, it takes the lock as before.
+        return {};
+    }
+    std::vector<llmq::QuorumPosition> positions;
+    positions.reserve(newest.size());
+    for (const auto& quorum : newest) {
+        positions.push_back({quorum->qc->quorumIndex, quorum->m_quorum_base_block_index->nHeight});
+    }
+    return positions;
+}
+
 std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVerificationBatch(
     const Consensus::LLMQParams& llmq_params, int signOffset, bool ban,
     const std::vector<instantsend::PendingISLockEntry>& pend)
@@ -166,6 +215,8 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
     }
 
     const llmq::CQuorumManager& qman{*chainstate->Evo().qman};
+    // The banning pass only decides whether to score the peer, so retirement does not apply to it.
+    const auto final_quorums{ban ? std::vector<llmq::QuorumPosition>{} : QuorumsAtChainLockedFloor(*chainstate, llmq_params)};
 
     for (size_t i = 0; i < pend.size(); ++i) {
         const auto& pending = pend[i];
@@ -210,6 +261,15 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
             // Left unchecked, so it is dropped without a score or a retry: peers that predate this check accept
             // and relay such locks.
             LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: noncanonical cycleHash, peer=%d\n",
+                     __func__, islock->txid.ToString(), hash.ToString(), nodeId);
+            continue;
+        }
+        // A lock that was taken while it waited for its transaction keeps binding.
+        if (!pending.verified &&
+            llmq::IsQuorumReplaced(llmq_params, {quorum->qc->quorumIndex, quorum->m_quorum_base_block_index->nHeight},
+                                   final_quorums)) {
+            // Not scored: peers that predate this check accept and relay such locks.
+            LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: quorum retired, peer=%d\n",
                      __func__, islock->txid.ToString(), hash.ToString(), nodeId);
             continue;
         }
