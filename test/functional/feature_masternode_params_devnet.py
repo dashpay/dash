@@ -28,7 +28,7 @@ class MasternodeParamsDevnetTest(BitcoinTestFramework):
             (["-minrelaytxfee=0.001"], "-minrelaytxfee"),
             (["-agedcoinrelayfee=0.0001"], "-agedcoinrelayfee"),
             (["-incrementalrelayfee=0.001"], "-incrementalrelayfee"),
-            (["-dustrelayfee=0.001", "-permitbaremultisig=0"], "-dustrelayfee, -permitbaremultisig"),
+            (["-dustrelayfee=0.001"], "-dustrelayfee"),
             (["-limitancestorcount=5", "-limitdescendantsize=50"], "-limitancestorcount, -limitdescendantsize"),
             (["-maxmempool=499"], "-maxmempool"),
             (["-bytespersigop=21"], "-bytespersigop"),
@@ -40,7 +40,8 @@ class MasternodeParamsDevnetTest(BitcoinTestFramework):
 
         self.log.info("Test that a looser relay policy is still allowed")
         self.start_node(0, extra_args=mn_args + ["-minrelaytxfee=0.000001", "-limitancestorcount=50", "-datacarriersize=160",
-                                                 "-maxmempool=501", "-bytespersigop=19", "-mempoolexpiry=337"])
+                                                 "-maxmempool=501", "-bytespersigop=19", "-mempoolexpiry=337",
+                                                 "-permitbaremultisig=1"])
 
 
 if __name__ == '__main__':

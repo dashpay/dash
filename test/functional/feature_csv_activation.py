@@ -102,6 +102,7 @@ class BIP68_112_113Test(BitcoinTestFramework):
             '-peertimeout=999999',  # bump because mocktime might cause a disconnect otherwise
             f'-testactivationheight=csv@{CSV_ACTIVATION_HEIGHT}',
             '-par=1',  # Use only one script thread to get the exact reject reason for testing
+            '-acceptnonstdtxn=1',  # the RAW_P2PK MiniWallet creates P2PK outputs
             '-dip3params=2000:2000',
             '-testactivationheight=v20@2000',
             '-testactivationheight=mn_rr@2000',
