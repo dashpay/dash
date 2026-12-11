@@ -181,7 +181,9 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
 
     // Only create superblocks when one is actually triggered.
     if (const auto& superblock_status{m_chainstate.m_chainman.m_options.superblock_status}) {
-        SuperblockStatus superblock{superblock_status(mn_list, nBlockHeight)};
+        SuperblockStatus superblock{superblock_status(
+            mn_list, nBlockHeight,
+            pindexPrev != nullptr && IsPqmnActiveAfter(pindexPrev, m_chainstate.m_chainman) ? &m_dmnman : nullptr)};
         if (superblock.state == SuperblockStatus::State::Triggered) {
             LogPrint(BCLog::GOBJECT, "%s -- Triggered superblock creation at height %d\n", __func__, nBlockHeight);
             voutSuperblockPaymentsRet = std::move(superblock.payments);

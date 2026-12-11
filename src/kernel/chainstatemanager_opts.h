@@ -19,6 +19,7 @@
 
 class CChainParams;
 class CDeterministicMNList;
+class CDeterministicMNManager;
 class CMasternodeSync;
 class CTransaction;
 struct SuperblockStatus;
@@ -46,7 +47,10 @@ struct ChainstateManagerOpts {
     std::chrono::seconds max_tip_age{DEFAULT_MAX_TIP_AGE};
     //! Dash: governance's superblock status for a block height, consulted by
     //! block validation and the miner. Unset means superblock validation is disabled.
-    std::function<SuperblockStatus(const CDeterministicMNList& mn_list, int nBlockHeight)> superblock_status{};
+    //! `mn_list` is the list of the block's parent. `signers` is given where the block's rules
+    //! count a trigger and a vote only if the keys their masternode has in `mn_list` signed
+    //! them (DEPLOYMENT_PQAI), and is where lattice keys are read from.
+    std::function<SuperblockStatus(const CDeterministicMNList& mn_list, int nBlockHeight, CDeterministicMNManager* signers)> superblock_status{};
     //! Dash: sync state gating superblock enforcement; must stay valid while
     //! blocks are connected. Unset counts as not synced, so nothing is enforced.
     const CMasternodeSync* mn_sync{nullptr};

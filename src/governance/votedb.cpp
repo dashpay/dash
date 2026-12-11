@@ -40,6 +40,12 @@ bool CGovernanceObjectVoteFile::HasVote(const uint256& nHash) const
     return mapVoteIndex.find(nHash) != mapVoteIndex.end();
 }
 
+const CGovernanceVote* CGovernanceObjectVoteFile::FindVote(const uint256& nHash) const
+{
+    const auto it{mapVoteIndex.find(nHash)};
+    return it == mapVoteIndex.end() ? nullptr : &*it->second;
+}
+
 bool CGovernanceObjectVoteFile::SerializeVoteToStream(const uint256& nHash, DataStream& ss) const
 {
     auto it = mapVoteIndex.find(nHash);
@@ -55,7 +61,8 @@ std::vector<CGovernanceVote> CGovernanceObjectVoteFile::GetVotes() const
     return {listVotes.begin(), listVotes.end()};
 }
 
-std::set<uint256> CGovernanceObjectVoteFile::RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& outpointMasternode, bool fProposal)
+std::set<uint256> CGovernanceObjectVoteFile::RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& outpointMasternode, bool fProposal,
+                                                                CDeterministicMNManager* pq_keys)
 {
     std::set<uint256> removedVotes;
 
@@ -63,7 +70,7 @@ std::set<uint256> CGovernanceObjectVoteFile::RemoveInvalidVotes(const CDetermini
     while (it != listVotes.end()) {
         if (it->GetMasternodeOutpoint() == outpointMasternode) {
             bool useVotingKey = fProposal && (it->GetSignal() == VOTE_SIGNAL_FUNDING);
-            if (!it->IsValid(tip_mn_list, useVotingKey)) {
+            if (!it->IsValid(tip_mn_list, useVotingKey, pq_keys)) {
                 removedVotes.emplace(it->GetHash());
                 --nMemoryVotes;
                 mapVoteIndex.erase(it->GetHash());

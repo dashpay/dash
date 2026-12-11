@@ -80,9 +80,10 @@ namespace {
 
 // don't add private key handling cmd's to the history
 const QStringList historyFilter = QStringList()
+    << "gobject" // vote-many and vote-alias take the seed of a lattice voting key
     << "importprivkey"
     << "importmulti"
-    << "protx" // the pq_* commands, the registrations and update_registrar take seeds of lattice keys
+    << "protx" // the pq_* commands, the registrations and the updates take seeds of lattice keys
     << "sethdseed"
     << "signmessagewithprivkey"
     << "signrawtransactionwithkey"

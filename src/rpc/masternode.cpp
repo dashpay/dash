@@ -9,6 +9,7 @@
 #include <evo/evochainstate.h>
 #include <governance/superblock.h>
 #include <masternode/payments.h>
+#include <pqmn/deployment.h>
 #include <rpc/json_help.h>
 
 #include <chainparams.h>
@@ -246,7 +247,7 @@ static RPCHelpMan masternode_status()
 
 static std::string GetRequiredPaymentsString(governance::SuperblockManager& superblocks,
                                              const CDeterministicMNList& tip_mn_list, int nBlockHeight,
-                                             const CDeterministicMNCPtr& payee)
+                                             const CDeterministicMNCPtr& payee, CDeterministicMNManager* signers)
 {
     std::string strPayments = "Unknown";
     if (payee) {
@@ -267,7 +268,7 @@ static std::string GetRequiredPaymentsString(governance::SuperblockManager& supe
             strPayments += ", " + EncodeDestination(dest);
         }
     }
-    if (const SuperblockStatus superblock{superblocks.GetStatus(tip_mn_list, nBlockHeight)}; superblock.state == SuperblockStatus::State::Triggered) {
+    if (const SuperblockStatus superblock{superblocks.GetStatus(tip_mn_list, nBlockHeight, signers)}; superblock.state == SuperblockStatus::State::Triggered) {
         std::string strSBPayees = "Unknown";
         for (const auto& txout : superblock.payments) {
             CTxDestination dest;
@@ -344,12 +345,14 @@ static RPCHelpMan masternode_winners()
 
     CDeterministicMNManager& dmnman{*EnsureActiveEvo(node).dmnman};
     const auto tip_mn_list = dmnman.GetListAtChainTip();
+    // As block validation and the miner count a trigger for the next block
+    CDeterministicMNManager* const signers{IsPqmnActiveAfter(pindexTip, chainman) ? &dmnman : nullptr};
     for (int h = nStartHeight; h <= nChainTipHeight; h++) {
         const CBlockIndex* pIndex = pindexTip->GetAncestor(h - 1);
         auto payee = dmnman.GetListForBlock(pIndex).GetMNPayee(pIndex);
         if (payee) {
             std::string strPayments = GetRequiredPaymentsString(*CHECK_NONFATAL(node.sbman),
-                                                                tip_mn_list, h, payee);
+                                                                tip_mn_list, h, payee, signers);
             if (!strFilter.empty() && strPayments.find(strFilter) == std::string::npos) continue;
             obj.pushKV(strprintf("%d", h), strPayments);
         }
@@ -358,7 +361,7 @@ static RPCHelpMan masternode_winners()
     auto projection = dmnman.GetListForBlock(pindexTip).GetProjectedMNPayees(pindexTip, /*nCount=*/20);
     for (size_t i = 0; i < projection.size(); i++) {
         int h = nChainTipHeight + 1 + i;
-        std::string strPayments = GetRequiredPaymentsString(*node.sbman, tip_mn_list, h, projection[i]);
+        std::string strPayments = GetRequiredPaymentsString(*node.sbman, tip_mn_list, h, projection[i], signers);
         if (!strFilter.empty() && strPayments.find(strFilter) == std::string::npos) continue;
         obj.pushKV(strprintf("%d", h), strPayments);
     }

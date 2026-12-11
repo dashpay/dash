@@ -2740,7 +2740,9 @@ bool Chainstate::IsBlockValueValid(const CBlock& block, const CBlockIndex* pinde
 
     SuperblockStatus superblock;
     if (m_chainman.m_options.superblock_status) {
-        superblock = m_chainman.m_options.superblock_status(mn_list, nBlockHeight);
+        superblock = m_chainman.m_options.superblock_status(
+            mn_list, nBlockHeight,
+            IsPqmnActiveAfter(pindex->pprev, m_chainman) ? &m_special_tx.DeterministicMNManager() : nullptr);
     }
     if (superblock.state == SuperblockStatus::State::ValidationDisabled) {
         LogPrint(BCLog::MNPAYMENTS, "%s -- WARNING! Not enough data, checked superblock max bounds only\n", __func__);
