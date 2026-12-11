@@ -49,6 +49,7 @@ Proposal::Proposal(ClientModel& client_model, const CGovernanceObject& govObj,
                    bool is_broadcast) :
     m_is_broadcast{is_broadcast},
     m_block_height{client_model.getNumBlocks()},
+    m_block_time{client_model.node().getLastBlockTime()},
     m_collateral_confs{collateral_confs},
     m_gov_info{govInfo},
     m_date_collateral{QDateTime::fromSecsSinceEpoch(govObj.GetCreationTime())},
@@ -109,7 +110,7 @@ int Proposal::paymentsRequested() const
     }
     return governance::CountRequestedPayments({m_startDate.toSecsSinceEpoch(), m_endDate.toSecsSinceEpoch()},
                                               m_gov_info.nextsuperblock, m_gov_info.superblockcycle, m_block_height,
-                                              QDateTime::currentSecsSinceEpoch());
+                                              m_block_time);
 }
 
 int Proposal::paymentsRemaining() const
