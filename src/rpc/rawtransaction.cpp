@@ -181,6 +181,8 @@ static std::vector<RPCResult> DecodeTxDoc(const std::string& txid_field_doc)
     return {
         {RPCResult::Type::STR_HEX, "txid", txid_field_doc},
         {RPCResult::Type::NUM, "size", "The serialized transaction size"},
+        {RPCResult::Type::NUM, "vsize", /*optional=*/true, "The virtual transaction size, a quarter of the weight rounded up (only on a chain that schedules witnesses)"},
+        {RPCResult::Type::NUM, "weight", /*optional=*/true, "The transaction's weight (only on a chain that schedules witnesses)"},
         {RPCResult::Type::NUM, "version", "The version"},
         {RPCResult::Type::NUM, "type", "The type"},
         {RPCResult::Type::NUM_TIME, "locktime", "The lock time"},
@@ -196,6 +198,11 @@ static std::vector<RPCResult> DecodeTxDoc(const std::string& txid_field_doc)
                     {RPCResult::Type::STR, "asm", "Disassembly of the signature script"},
                     {RPCResult::Type::STR_HEX, "hex", "The raw signature script bytes, hex-encoded"},
                 }},
+                {RPCResult::Type::ARR, "txinwitness", /*optional=*/true, "The witness of the input (if it has one)",
+                {
+                    {RPCResult::Type::STR_HEX, "hex", "An item of the witness, hex-encoded"},
+                }},
+                {RPCResult::Type::BOOL, "witness_missing", /*optional=*/true, "Set where the input commits to a witness that this copy of the transaction is without"},
                 {RPCResult::Type::STR_AMOUNT, "value", /*optional=*/true, "The value of the spent output in " + CURRENCY_UNIT + " (only if spentindex is enabled)"},
                 {RPCResult::Type::NUM, "valueSat", /*optional=*/true, "The value of the spent output in duffs (only if spentindex is enabled)"},
                 {RPCResult::Type::STR, "address", /*optional=*/true, "The Dash address of the spent output (only if spentindex is enabled and a well-defined address exists)"},

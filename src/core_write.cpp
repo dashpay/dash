@@ -4,9 +4,11 @@
 
 #include <core_io.h>
 
+#include <chainparams.h>
 #include <common/system.h>
 #include <consensus/amount.h>
 #include <consensus/validation.h>
+#include <deploymentstatus.h>
 #include <key_io.h>
 #include <primitives/transaction.h>
 #include <script/descriptor.h>
@@ -181,6 +183,9 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
 {
     CHECK_NONFATAL(verbosity >= TxVerbosity::SHOW_DETAILS);
 
+    // The fields that a transaction has for its witnesses are shown on a chain that schedules them
+    const bool witnesses_known{TxReadParams(Params().GetConsensus()).allow_witness};
+
     uint256 txid = tx.GetHash();
     entry.pushKV("txid", txid.GetHex());
     // Transaction version is actually unsigned in consensus checks, just signed in memory,
@@ -188,6 +193,11 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
     entry.pushKV("version", static_cast<int64_t>(static_cast<uint16_t>(tx.nVersion)));
     entry.pushKV("type", tx.nType);
     entry.pushKV("size", tx.GetTotalSize());
+    if (witnesses_known) {
+        const int64_t weight{GetTransactionWeight(tx)};
+        entry.pushKV("vsize", WeightToVirtualSize(weight));
+        entry.pushKV("weight", weight);
+    }
     entry.pushKV("locktime", (int64_t)tx.nLockTime);
 
     UniValue vin(UniValue::VARR);
@@ -210,7 +220,18 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
             o.pushKV("asm", ScriptToAsmStr(txin.scriptSig, true));
             o.pushKV("hex", HexStr(txin.scriptSig));
             in.pushKV("scriptSig", std::move(o));
-
+        }
+        if (!txin.scriptWitness.IsNull()) {
+            UniValue txinwitness(UniValue::VARR);
+            for (const auto& item : txin.scriptWitness.stack) {
+                txinwitness.push_back(HexStr(item));
+            }
+            in.pushKV("txinwitness", std::move(txinwitness));
+        } else if (witnesses_known && !tx.IsCoinBase() && TxMayHaveWitness(tx.nType) && txin.scriptSig.IsWitnessCommitment()) {
+            // This copy is not the whole transaction
+            in.pushKV("witness_missing", true);
+        }
+        if (!tx.IsCoinBase()) {
             // Add address and value info if spentindex enabled
             if (ptxSpentInfo != nullptr) {
                 CSpentIndexKey spentKey(txin.prevout.hash, txin.prevout.n);

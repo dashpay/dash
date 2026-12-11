@@ -171,7 +171,13 @@ UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIn
 {
     UniValue result = blockheaderToJSON(tip, blockindex, chainlocks);
 
-    result.pushKV("size", (int)::GetSerializeSize(TX_NO_WITNESS(block)));
+    if (TxReadParams(Params().GetConsensus()).allow_witness) {
+        result.pushKV("strippedsize", (int)::GetSerializeSize(TX_NO_WITNESS(block)));
+        result.pushKV("size", (int)::GetSerializeSize(TX_WITH_WITNESS(block)));
+        result.pushKV("weight", GetBlockWeight(block));
+    } else {
+        result.pushKV("size", (int)::GetSerializeSize(TX_NO_WITNESS(block)));
+    }
     UniValue txs(UniValue::VARR);
     switch (verbosity) {
         case TxVerbosity::SHOW_TXID:
@@ -981,7 +987,9 @@ static RPCHelpMan getblock()
                     {RPCResult::Type::STR_HEX, "previousblockhash", /*optional=*/true, "The hash of the previous block (if available)"},
                     {RPCResult::Type::STR_HEX, "nextblockhash", /*optional=*/true, "The hash of the next block (if available)"},
                     {RPCResult::Type::BOOL, "chainlock", "The state of the block ChainLock"},
+                    {RPCResult::Type::NUM, "strippedsize", /*optional=*/true, "The block size without witnesses (only on a chain that schedules witnesses)"},
                     {RPCResult::Type::NUM, "size", "The block size"},
+                    {RPCResult::Type::NUM, "weight", /*optional=*/true, "The block weight (only on a chain that schedules witnesses)"},
                     {RPCResult::Type::ARR, "tx", "The transaction ids",
                         {{RPCResult::Type::STR_HEX, "", "The transaction id"}}},
                     CCbTx::GetJsonHelp(/*key=*/"cbTx", /*optional=*/true),
