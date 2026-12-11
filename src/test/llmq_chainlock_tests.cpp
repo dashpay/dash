@@ -27,10 +27,12 @@
 #include <chainlock/handler.h>
 #include <consensus/merkle.h>
 #include <llmq/context.h>
+#include <llmq/quorumsman.h>
 #include <msg_result.h>
 #include <node/blockstorage.h>
 #include <pow.h>
 #include <protocol.h>
+#include <script/solver.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -524,6 +526,52 @@ BOOST_FIXTURE_TEST_CASE(unrequested_clsig_is_dropped_and_scored, TestChain100Set
     SendMessage(*m_node.peerman, *announcing_peer, NetMsgType::CLSIG, std::move(replayed_payload));
     BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *announcing_peer),
                       score_before_replay + UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE);
+
+    // A node that has the headers but has not connected the blocks yet cannot resolve the signing
+    // quorum either. That is our lag, not the peer's fault: no score, and the hash stays requestable.
+    const int tip_height = WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Height());
+    std::vector<CBlockHeader> headers_ahead;
+    CBlockHeader header{
+        CreateBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()), m_node.chainman->ActiveChainstate())};
+    for (int i = 0; i < llmq::SIGN_HEIGHT_OFFSET + 1; ++i) {
+        if (!headers_ahead.empty()) header.hashPrevBlock = headers_ahead.back().GetHash();
+        ++header.nTime;
+        while (!CheckProofOfWork(header.GetHash(), header.nBits, Params().GetConsensus()))
+            ++header.nNonce;
+        headers_ahead.push_back(header);
+    }
+    BlockValidationState header_state;
+    BOOST_REQUIRE(m_node.chainman->ProcessNewBlockHeaders(headers_ahead, header_state));
+    const int ahead_height = tip_height + static_cast<int>(headers_ahead.size());
+
+    const auto send_requested_clsig =
+        [&](const ChainLockSig& clsig) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+            AnnounceInv(*m_node.peerman, *announcing_peer, CInv{MSG_CLSIG, ::SerializeHash(clsig)});
+            SetMockTime(GetTime<std::chrono::seconds>() + 61s);
+            m_node.peerman->SendMessages(announcing_peer.get());
+            DataStream payload{};
+            payload << clsig;
+            SendMessage(*m_node.peerman, *announcing_peer, NetMsgType::CLSIG, std::move(payload));
+        };
+
+    const auto lagging_clsig = CreateChainLock(ahead_height, headers_ahead.back().GetHash());
+    const int score_before_lag = MisbehaviorScore(*m_node.peerman, *announcing_peer);
+    send_requested_clsig(lagging_clsig);
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *announcing_peer), score_before_lag);
+    BOOST_CHECK(!m_node.clhandler->AlreadyHave(CInv{MSG_CLSIG, ::SerializeHash(lagging_clsig)}));
+
+    // A known header only excuses the CLSIG at its own height.
+    const auto misplaced_clsig = CreateChainLock(ahead_height + 1, headers_ahead.back().GetHash());
+    send_requested_clsig(misplaced_clsig);
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *announcing_peer), score_before_lag + 10);
+    BOOST_CHECK(m_node.clhandler->AlreadyHave(CInv{MSG_CLSIG, ::SerializeHash(misplaced_clsig)}));
+
+    // Nor does it excuse a CLSIG so low that its signing quorum would start below genesis.
+    const auto below_genesis_clsig =
+        CreateChainLock(1, WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[1]->GetBlockHash()));
+    send_requested_clsig(below_genesis_clsig);
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *announcing_peer), score_before_lag + 20);
+    BOOST_CHECK(m_node.clhandler->AlreadyHave(CInv{MSG_CLSIG, ::SerializeHash(below_genesis_clsig)}));
 
     m_node.peerman->FinalizeNode(*unsolicited_peer);
     m_node.peerman->FinalizeNode(*announcing_peer);
