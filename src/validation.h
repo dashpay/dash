@@ -1526,6 +1526,17 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 
+/** Whether witnesses are active for a block, as far as a node can tell before the block's parent is connected. */
+enum class WitnessRule {
+    INACTIVE,
+    ACTIVE,
+    //! The deployment starts with a signal that a block carries and that a node records when it
+    //! connects the block: neither the headers nor the state after a connected ancestor decide
+    UNKNOWN,
+};
+/** Whether witnesses (deployment pqai2) are active for the block after pindexPrev, which need not be connected */
+WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
 /** Whether the adaptive block size rules are in force for the block after pindexPrev: DEPLOYMENT_PQAI
  *  is active. Coinbase payload version 5 extends version 4, which needs v20 and v24: no chain
  *  schedules pqai before either, and CreateChainParams() refuses regtest arguments that would. */
