@@ -2525,23 +2525,26 @@ static RPCHelpMan protx_pq_sign()
 {
     return RPCHelpMan{
         "protx pq_sign",
-        "\nSigns one of the messages a lattice masternode key signs, for tools that build provider transactions\n"
-        "or proofs themselves. The message is made here from the fields given, for this network and the\n"
+        "\nSigns one of the messages a lattice masternode key signs, for tools that build provider transactions,\n"
+        "votes or proofs themselves. The message is made here from the fields given, for this network and the\n"
         "key's role, and the result says what was signed: a seed never signs bytes it is handed.\n",
         {
             {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting or operator"},
             {"seed", RPCArg::Type::STR, RPCArg::Optional::NO,
              "The key's 32-byte seed in hex"},
             {"purpose", RPCArg::Type::STR, RPCArg::Optional::NO,
-             "What is signed: \"protx\" (a provider transaction) or \"pop\" (a proof of possession)"},
+             "What is signed: \"protx\" (a provider transaction), \"pop\" (a proof of possession), \"vote\" (a "
+             "governance vote),\n"
+             "\"gobject\" (a governance object) or \"mnauth\" (the authentication of a masternode connection)"},
             {"fields",
              RPCArg::Type::OBJ,
              RPCArg::Optional::NO,
              "The fields of the message",
              {
-                 {"proTxHash", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "The masternode (protx)"},
+                 {"proTxHash", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "The masternode (protx, vote, gobject, mnauth)"},
                  {"txType", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "The special transaction type (protx)"},
-                 {"sigHash", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "The hash the transaction signs (protx)"},
+                 {"sigHash", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED,
+                  "The hash of what the transaction, vote, object or connection signs (protx, vote, gobject, mnauth)"},
                  {"anchorType", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "1: a masternode, 2: a registration (pop)"},
                  {"anchor", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "The ProTx hash or the registration anchor (pop)"},
              }},
@@ -2560,7 +2563,7 @@ static RPCHelpMan protx_pq_sign()
                 {RPCResult::Type::STR_HEX, "signature", "The signature"},
             }},
         RPCExamples{HelpExampleCli("protx",
-                                   "pq_sign owner \"seed\" protx '{\"txType\":3,\"proTxHash\":\"hash\",\"sigHash\":\"hash\"}'")},
+                                   "pq_sign operator \"seed\" mnauth '{\"proTxHash\":\"hash\",\"sigHash\":\"hash\"}'")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             const pqmn::Role role{ParsePqRole(request.params[0])};
             const pqmn::CSecretKey key{ParsePqSeed(request.params[1], role, "seed")};
@@ -2592,8 +2595,20 @@ static RPCHelpMan protx_pq_sign()
                     throw JSONRPCError(RPC_INVALID_PARAMETER, "anchorType must be 1 or 2");
                 message = pqmn::PopMessage(chain_id, role, static_cast<pqmn::Anchor>(anchor_type), hash_field("anchor"),
                                            key.GetKeyId());
+            } else if (purpose == "vote") {
+                if (role == pqmn::Role::OWNER)
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "only the voting key and the operator's key sign votes");
+                const uint256 pro_tx_hash{hash_field("proTxHash")};
+                message = pqmn::VoteMessage(chain_id, role, pro_tx_hash, hash_field("sigHash"));
+            } else if (purpose == "gobject" || purpose == "mnauth") {
+                if (role != pqmn::Role::OPERATOR)
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "only the operator's key signs this");
+                const uint256 pro_tx_hash{hash_field("proTxHash")};
+                const uint256 sig_hash{hash_field("sigHash")};
+                message = purpose == "gobject" ? pqmn::GovernanceObjectMessage(chain_id, pro_tx_hash, sig_hash)
+                                               : pqmn::MnAuthMessage(chain_id, pro_tx_hash, sig_hash);
             } else {
-                throw JSONRPCError(RPC_INVALID_PARAMETER, "purpose must be protx or pop");
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "purpose must be protx, pop, vote, gobject or mnauth");
             }
             const auto sig{key.Sign(message)};
             if (!sig) throw JSONRPCError(RPC_INTERNAL_ERROR, "signing failed");
