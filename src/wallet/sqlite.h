@@ -8,6 +8,9 @@
 #include <sync.h>
 #include <wallet/db.h>
 
+#include <atomic>
+#include <thread>
+
 struct bilingual_str;
 
 struct sqlite3_stmt;
@@ -69,6 +72,9 @@ private:
      * not just when any batch has started a transaction.
      */
     bool m_txn{false};
+    //! Whether the transaction of this batch is a savepoint inside one started by another batch on the same thread.
+    //! Savepoints share one name, so nested transactions must end in the reverse order of their start.
+    bool m_nested{false};
 
     void SetupSQLStatements();
     bool ExecStatement(sqlite3_stmt* stmt, Span<const std::byte> blob);
@@ -131,6 +137,10 @@ public:
     // Batches must acquire this semaphore on writing, and release when done writing.
     // This ensures that only one batch is modifying the database at a time.
     CSemaphore m_write_semaphore;
+    //! Thread of the batch holding m_write_semaphore for a transaction. Other batches on that thread write
+    //! within its transaction instead of waiting for the semaphore, which would never be released.
+    std::atomic<std::thread::id> m_txn_owner{};
+    bool OwnsTxn() const { return m_txn_owner.load() == std::this_thread::get_id(); }
 
     bool Verify(bilingual_str& error);
 
