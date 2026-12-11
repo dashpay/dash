@@ -95,15 +95,25 @@ FUZZ_TARGET(witness_transaction)
     assert(stripped.GetHash() == tx.GetHash());
     assert(Bytes(TX_NO_WITNESS(stripped)) == base);
 
+    // The form of a copy follows from its inputs: a commitment to a witness without items is said
+    // of the transaction, then a witness that is not the one an input commits to, then one left out
     const bool may_have_witness{!tx.IsCoinBase() && TxMayHaveWitness(tx.nType)};
-    const bool commits{may_have_witness && std::any_of(tx.vin.begin(), tx.vin.end(), [](const CTxIn& txin) {
-                           return txin.scriptSig.IsWitnessCommitment();
-                       })};
-    assert((GetWitnessForm(CTransaction{stripped}) == WitnessForm::COMPLETE) == !commits);
-    if (GetWitnessForm(tx) == WitnessForm::COMPLETE && may_have_witness) {
-        for (const CTxIn& txin : tx.vin) {
-            assert(txin.scriptSig.IsWitnessCommitment() == !txin.scriptWitness.IsNull());
-            if (!txin.scriptWitness.IsNull()) assert(txin.scriptSig == WitnessCommitmentScript(txin.scriptWitness));
+    const CScript empty_commitment{WitnessCommitmentScript(CScriptWitness{})};
+    const auto expected_form{[&](const CMutableTransaction& copy) {
+        bool empty{false}, other{false}, left_out{false};
+        for (const CTxIn& txin : copy.vin) {
+            const bool has_witness{!txin.scriptWitness.IsNull()};
+            empty |= txin.scriptSig == empty_commitment;
+            other |= has_witness && txin.scriptSig != WitnessCommitmentScript(txin.scriptWitness);
+            left_out |= !has_witness && txin.scriptSig.IsWitnessCommitment();
         }
-    }
+        if (!may_have_witness) return copy.HasWitness() ? WitnessForm::MALFORMED : WitnessForm::COMPLETE;
+        if (empty) return WitnessForm::EMPTY_COMMITMENT;
+        if (other) return WitnessForm::MALFORMED;
+        return left_out ? WitnessForm::STRIPPED : WitnessForm::COMPLETE;
+    }};
+    const WitnessForm expected{expected_form(*mtx)};
+    const WitnessForm expected_stripped{expected_form(stripped)};
+    assert(GetWitnessForm(tx) == expected);
+    assert(GetWitnessForm(CTransaction{stripped}) == expected_stripped);
 }
