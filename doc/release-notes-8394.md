@@ -101,5 +101,34 @@ Updated RPCs
   no block do, is refused as a block that does not decode.
 - `blocksizelimit` of `getblockchaininfo` and `sizelimit` of `getblocktemplate` are limits on a
   block's virtual size where `pqai2` is active.
+- Where `pqai2` is scheduled, `sendrawtransaction`, `testmempoolaccept`, `submitpackage`,
+  `decoderawtransaction` and `generateblock` read a transaction with its witnesses, of which no
+  more than 400,000 bytes are read, which is more than a transaction may have. A copy without a
+  witness that an input commits to is refused by the mempool as `bad-witness-missing`. The
+  `hex` that `generateblock` returns for a block that it does not submit has the witnesses of
+  its transactions. The other calls that take a transaction in hex read it without witnesses.
+- Where `pqai2` is scheduled, a decoded transaction (`getrawtransaction`, `decoderawtransaction`,
+  `getblock` with verbosity 2 or 3, and the JSON format of REST) has `vsize` and `weight`, and
+  `size` counts its witnesses. An input shows its witness as `txinwitness`, and an input that
+  commits to a witness that the copy is without shows `"witness_missing": true`. `getblock` has
+  `strippedsize` and `weight`, and its `size` counts witnesses.
+- `getblockstats` gives `avgfeerate`, `minfeerate`, `maxfeerate` and `feerate_percentiles` by
+  virtual size. Nothing differs for a block without witnesses.
 - `getblockfrompeer` fails with "Peer does not send witnesses" for a peer below protocol version
   70243 and a block that has to come with its witnesses, or for which the node cannot tell yet.
+
+Command-line options
+--------------------
+
+- `-rpcserialversion` (default 0) sets the form of the transactions and blocks that RPC and REST
+  return in hex or binary: without witnesses (0) or with them (1). It applies to
+  `getrawtransaction`, `getrawtransactionmulti`, `getspecialtxes`, `getblock` and to the `tx` and
+  `block` endpoints of REST, also to the `hex` field of a decoded transaction. `gettransaction`
+  of the wallet and the copy of a raw transaction in the GUI give the form without witnesses
+  whatever the option is. The form without witnesses is the one that software from before
+  witnesses reads, and gives the same transaction ids; it is not what `sendrawtransaction` takes
+  for a transaction that has a witness. Nothing differs between the two where no transaction has
+  a witness.
+- `-zmqserialversion` (default 0) does the same for the ZMQ topics that publish a serialized
+  transaction or block. With 1, a subscriber to `rawtxlocksig` or `rawchainlocksig` has to read
+  the form with witnesses to find the lock that follows the transaction or block.
