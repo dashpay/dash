@@ -51,6 +51,8 @@ CSporkManager::~CSporkManager()
 bool CSporkManager::LoadCache()
 {
     assert(m_db != nullptr);
+    // Sporks are not used on mainnet: a sporks.dat left by an older version is not read, and none is written.
+    if (!Params().IsTestChain()) return true;
     is_valid = m_db->Load(*this);
     if (is_valid) {
         CheckAndRemove();
