@@ -19,6 +19,7 @@
 #include <common/system.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
+#include <consensus/tx_check.h>
 #include <crypto/common.h>
 #include <external_signer.h>
 #include <interfaces/chain.h>
@@ -1135,6 +1136,12 @@ bool CWallet::IsSpentKey(const CScript& scriptPubKey) const
     return false;
 }
 
+//! Whether tx is the complete transaction of a stored copy that lacks its witnesses.
+static bool CompletesStoredCopy(const CTransaction& stored, const CTransaction& tx)
+{
+    return GetWitnessForm(stored) == WitnessForm::STRIPPED && GetWitnessForm(tx) == WitnessForm::COMPLETE;
+}
+
 CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const UpdateWalletTxFn& update_wtx, bool fFlushOnClose, bool rescanning_old_block)
 {
     LOCK(cs_wallet);
@@ -1142,6 +1149,13 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
     WalletBatch batch(GetDatabase(), fFlushOnClose);
 
     uint256 hash = tx->GetHash();
+
+    // The wallet takes this copy as a new transaction, or in place of a copy that lacks the
+    // witnesses of the transaction. The flag for it is written before anything else is done.
+    const auto stored{mapWallet.find(hash)};
+    const bool completes{stored != mapWallet.end() && CompletesStoredCopy(*stored->second.tx, *tx)};
+    const CTransactionRef stored_copy{completes ? stored->second.tx : nullptr};
+    if ((stored == mapWallet.end() || completes) && !WriteWitnessTxsFlagFor(batch, *tx)) return nullptr;
 
     if (IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE)) {
         // Mark used destinations
@@ -1175,6 +1189,10 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
 
     if (!fInsertedNew)
     {
+        if (completes) {
+            wtx.SetTx(tx);
+            fUpdated = true;
+        }
         if (state.index() != wtx.m_state.index()) {
             wtx.m_state = state;
             fUpdated = true;
@@ -1230,8 +1248,10 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
 
     // Write to disk
     if (fInsertedNew || fUpdated)
-        if (!batch.WriteTx(wtx))
+        if (!batch.WriteTx(wtx)) {
+            if (completes) wtx.SetTx(stored_copy);
             return nullptr;
+        }
 
     // Break debit/credit balance caches:
     wtx.MarkDirty();
@@ -1372,8 +1392,16 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxS
         // is normally not "ours" by IsMine, so the counter is checked first.
         AdvanceOperatorKeyCounter(tx);
 
-        bool fExisted = mapWallet.count(tx.GetHash()) != 0;
-        if (fExisted && !fUpdate) return false;
+        const auto stored{mapWallet.find(tx.GetHash())};
+        bool fExisted = stored != mapWallet.end();
+        if (fExisted && !fUpdate) {
+            if (!CompletesStoredCopy(*stored->second.tx, tx)) return false;
+            // Only the transaction is completed: the copy is stored in its state, which is kept
+            if (!AddToWallet(ptx, TxState{stored->second.m_state}, /*update_wtx=*/nullptr, /*fFlushOnClose=*/false, rescanning_old_block)) {
+                throw std::runtime_error("DB error adding transaction to wallet, write failed");
+            }
+            return true;
+        }
         if (fExisted || IsMine(tx) || IsFromMe(tx))
         {
             /* Check if any keys in the wallet keypool that were supposed to be unused
@@ -1911,6 +1939,15 @@ void CWallet::SetWalletFlagWithDB(WalletBatch& batch, uint64_t flags)
     m_wallet_flags |= flags;
     if (!batch.WriteWalletFlags(m_wallet_flags))
         throw std::runtime_error(std::string(__func__) + ": writing wallet flags failed");
+}
+
+bool CWallet::WriteWitnessTxsFlagFor(WalletBatch& batch, const CTransaction& tx)
+{
+    AssertLockHeld(cs_wallet);
+    if (!tx.HasWitness() || IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS)) return true;
+    if (!batch.WriteWalletFlags(m_wallet_flags | WALLET_FLAG_WITNESS_TXS)) return false;
+    m_wallet_flags |= WALLET_FLAG_WITNESS_TXS;
+    return true;
 }
 
 void CWallet::UnsetWalletFlag(uint64_t flag)
@@ -2766,6 +2803,14 @@ DBErrors CWallet::LoadWallet()
                     }
                 }
             }
+        }
+    }
+
+    // A wallet that holds a transaction with witnesses has the flag that keeps older versions from opening it
+    if (nLoadWalletRet == DBErrors::LOAD_OK || nLoadWalletRet == DBErrors::NONCRITICAL_ERROR || nLoadWalletRet == DBErrors::NEED_RESCAN) {
+        WalletBatch batch{GetDatabase()};
+        for (const auto& [_, wtx] : mapWallet) {
+            if (wtx.tx && !WriteWitnessTxsFlagFor(batch, *wtx.tx)) return DBErrors::LOAD_FAIL;
         }
     }
 
@@ -5469,7 +5514,12 @@ util::Result<void> CWallet::ApplyMigrationData(WalletBatch& local_wallet_batch, 
                 })) {
                     return util::Error{strprintf(_("Error: Could not add watchonly tx %s to watchonly wallet"), wtx->GetHash().GetHex())};
                 }
-                watchonly_batch->WriteTx(data.watchonly_wallet->mapWallet.at(hash));
+                if (!data.watchonly_wallet->WriteWitnessTxsFlagFor(*watchonly_batch, *wtx->tx)) {
+                    return util::Error{strprintf(_("Error: Could not add watchonly tx %s to watchonly wallet"), wtx->GetHash().GetHex())};
+                }
+                if (!watchonly_batch->WriteTx(data.watchonly_wallet->mapWallet.at(hash))) {
+                    return util::Error{strprintf(_("Error: Could not add watchonly tx %s to watchonly wallet"), wtx->GetHash().GetHex())};
+                }
                 // Mark as to remove from the migrated wallet only if it does not also belong to it
                 if (!is_mine) {
                     txids_to_delete.push_back(hash);
