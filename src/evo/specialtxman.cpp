@@ -20,6 +20,7 @@
 #include <llmq/quorumsman.h>
 #include <llmq/utils.h>
 #include <messagesigner.h>
+#include <pqmn/deployment.h>
 #include <pqmn/keys.h>
 #include <pqmn/signing.h>
 
@@ -234,6 +235,7 @@ static bool AddNetInfoEntries(const std::shared_ptr<NetInfoInterface>& net_info,
 }
 
 static bool PqAuthMatchesState(const pqmn::CAuth& auth, pqmn::Role role, const uint256& key_id);
+static bool IsOperatorOf(const CDeterministicMNList& prev_list, const CDeterministicMN& dmn);
 static bool VerifyOperatorBlsSig(const CDeterministicMNState& mn_state, const uint256& hash,
                                  Span<const uint8_t> sig_bytes, BLSScheme scheme);
 
@@ -602,6 +604,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         // only interested in special TXs
         return true;
     }
+    const bool is_pqmn_active{IsPqmnActiveAfter(pindexPrev, m_chainman)};
 
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
         const auto opt_proTx = GetTxPayload<CProRegTx>(tx);
@@ -767,6 +770,13 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         if (opt_proTx->nType != dmn->nType) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-type-mismatch");
         }
+        // The operator's keys may have been set, replaced or cleared earlier in this block
+        if (!PqAuthMatchesState(opt_proTx->pqAuth, pqmn::Role::OPERATOR, dmn->pdmnState->pq.operatorKeyId)) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-pq-auth");
+        }
+        if (is_pqmn_active && !IsOperatorOf(prevList, *dmn)) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-sig");
+        }
 
         auto newState = std::make_shared<CDeterministicMNState>(*dmn->pdmnState);
         const uint16_t current_version{static_cast<uint16_t>(newState->nVersion)};
@@ -886,6 +896,12 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         if (!dmn) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-hash");
         }
+        if (!PqAuthMatchesState(opt_proTx->pqAuth, pqmn::Role::OPERATOR, dmn->pdmnState->pq.operatorKeyId)) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-pq-auth");
+        }
+        if (is_pqmn_active && !IsOperatorOf(prevList, *dmn)) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-sig");
+        }
         auto newState = std::make_shared<CDeterministicMNState>(*dmn->pdmnState);
         const uint16_t old_version{static_cast<uint16_t>(newState->nVersion)};
         // ResetOperatorFields() drops nVersion back to LegacyBLS. Post-v24 the state version must be
@@ -894,10 +910,6 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         uint16_t target_version{ProTxVersion::LegacyBLS};
         if (is_v24_active) {
             target_version = std::max<uint16_t>(old_version, opt_proTx->nVersion);
-        }
-        if (newState->pq.HasOperatorKey()) {
-            // the operator's BLS key alone takes its lattice key away
-            newState->pq.classicalAuthHeight = nHeight;
         }
         newState->ResetOperatorFields();
         if (target_version >= ProTxVersion::BasicBLS && !SetStateVersion(*newState, target_version, dmn->nType, state)) {
@@ -1678,12 +1690,37 @@ static bool CheckPqAuth(const pqmn::CAuth& auth, const ProTx& ptx, const uint256
     return true;
 }
 
-/** The question against the list a block has built so far, for which a transaction's
+/** What the operator of a masternode signs alone needs its lattice key next to its BLS key
+ *  once the masternode has one. Without one a lattice signature has no place. */
+template <typename ProTx>
+static bool CheckOperatorPqAuth(const ProTx& ptx, const CDeterministicMN& dmn, const Consensus::Params& consensus_params,
+                                bool check_sigs, TxValidationState& state)
+{
+    const pqmn::CMnState& pq{dmn.pdmnState->pq};
+    if (!pq.HasOperatorKey()) {
+        if (!ptx.pqAuth.IsNull()) return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-auth");
+        return true;
+    }
+    return CheckPqAuth(ptx.pqAuth, ptx, dmn.proTxHash, pqmn::Role::OPERATOR, pq.operatorKeyId, consensus_params,
+                       check_sigs, state);
+}
+
+/** The same question against the list a block has built so far, for which a transaction's
  *  signatures were not checked: whether the key that signed is still the masternode's. */
 static bool PqAuthMatchesState(const pqmn::CAuth& auth, pqmn::Role role, const uint256& key_id)
 {
     if (key_id.IsNull()) return auth.IsNull();
     return auth.pubKey.size() == pqmn::RolePubKeySize(role) && pqmn::KeyId(role, auth.pubKey) == key_id;
+}
+
+/** Whether the operator keys of `dmn`, an entry of the list a block has built so far, are the
+ *  ones its masternode has in the list of the block's parent, against which the signatures of
+ *  the operator's transactions were checked. */
+static bool IsOperatorOf(const CDeterministicMNList& prev_list, const CDeterministicMN& dmn)
+{
+    const auto before{prev_list.GetMN(dmn.proTxHash)};
+    return before != nullptr && before->pdmnState->pubKeyOperator == dmn.pdmnState->pubKeyOperator &&
+           before->pdmnState->pq.operatorKeyId == dmn.pdmnState->pq.operatorKeyId;
 }
 
 /** The masternode whose collateral a registration takes over, if the registration says so
@@ -2037,9 +2074,6 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
         // pass the state returned by the function above
         return false;
     }
-    if (!opt_ptx->pqAuth.IsNull()) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-auth");
-    }
 
     if (!CheckProviderNetworkFields(opt_ptx->netInfo, opt_ptx->nType, opt_ptx->nVersion, &opt_ptx->platformNodeID,
                                     opt_ptx->platformP2PPort, opt_ptx->platformHTTPPort, /*allow_empty=*/false,
@@ -2130,6 +2164,10 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
         return false;
     }
     if (check_sigs && !CheckHashSig(*opt_ptx, dmn->pdmnState->pubKeyOperator.Get(), rules.bls_scheme, state)) {
+        // pass the state returned by the function above
+        return false;
+    }
+    if (!CheckOperatorPqAuth(*opt_ptx, *dmn, consensus_params, check_sigs, state)) {
         // pass the state returned by the function above
         return false;
     }
@@ -2265,9 +2303,6 @@ bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
         // pass the state returned by the function above
         return false;
     }
-    if (!opt_ptx->pqAuth.IsNull()) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-auth");
-    }
 
     auto mnList = dmnman.GetListForBlock(pindexPrev);
     auto dmn = mnList.GetMN(opt_ptx->proTxHash);
@@ -2285,6 +2320,10 @@ bool CheckProUpRevTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
         return false;
     }
     if (check_sigs && !CheckHashSig(*opt_ptx, dmn->pdmnState->pubKeyOperator.Get(), rules.bls_scheme, state)) {
+        // pass the state returned by the function above
+        return false;
+    }
+    if (!CheckOperatorPqAuth(*opt_ptx, *dmn, consensus_params, check_sigs, state)) {
         // pass the state returned by the function above
         return false;
     }
