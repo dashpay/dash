@@ -1165,6 +1165,12 @@ ProviderTxResult<ProviderTxSubmission> UpdateService(node::NodeContext& node, Wa
 
     if (auto error{RequireV19ForOperatorSignature(chain_snapshot)}) return *error;
 
+    const pqmn::CMnState& pq{dmn->pdmnState->pq};
+    if (pq.HasOperatorKey()) {
+        if (auto error{RequirePqKey(request.pq_operator_key, pqmn::Role::OPERATOR, pq.operatorKeyId, "operator")}) return *error;
+        payload.pqAuth = PlaceholderPqAuth(pqmn::Role::OPERATOR);
+    }
+
     CMutableTransaction tx;
     tx.nVersion = 3;
     tx.nType = TRANSACTION_PROVIDER_UPDATE_SERVICE;
@@ -1172,6 +1178,12 @@ ProviderTxResult<ProviderTxSubmission> UpdateService(node::NodeContext& node, Wa
     if (const auto* error{std::get_if<ProviderTxError>(&funded_result)}) return *error;
     tx = std::get<CMutableTransaction>(std::move(funded_result));
     SignPayload(tx, payload, request.operator_key);
+    if (pq.HasOperatorKey()) {
+        if (auto error{SignPqAuth(Assert(node.chainman)->GetConsensus(), payload, payload.proTxHash,
+                                  *request.pq_operator_key, payload.pqAuth)}) {
+            return *error;
+        }
+    }
     SetTxPayload(tx, payload);
     return Finish(node, wallet, tx, request.submit);
 }
@@ -1312,6 +1324,12 @@ ProviderTxResult<ProviderTxSubmission> Revoke(node::NodeContext& node, Wallet& w
 
     if (auto error{RequireV19ForOperatorSignature(chain_snapshot)}) return *error;
 
+    const pqmn::CMnState& pq{dmn->pdmnState->pq};
+    if (pq.HasOperatorKey()) {
+        if (auto error{RequirePqKey(request.pq_operator_key, pqmn::Role::OPERATOR, pq.operatorKeyId, "operator")}) return *error;
+        payload.pqAuth = PlaceholderPqAuth(pqmn::Role::OPERATOR);
+    }
+
     CMutableTransaction tx;
     tx.nVersion = 3;
     tx.nType = TRANSACTION_PROVIDER_UPDATE_REVOKE;
@@ -1319,6 +1337,12 @@ ProviderTxResult<ProviderTxSubmission> Revoke(node::NodeContext& node, Wallet& w
     if (const auto* error{std::get_if<ProviderTxError>(&funded_result)}) return *error;
     tx = std::get<CMutableTransaction>(std::move(funded_result));
     SignPayload(tx, payload, request.operator_key);
+    if (pq.HasOperatorKey()) {
+        if (auto error{SignPqAuth(Assert(node.chainman)->GetConsensus(), payload, payload.proTxHash,
+                                  *request.pq_operator_key, payload.pqAuth)}) {
+            return *error;
+        }
+    }
     SetTxPayload(tx, payload);
     return Finish(node, wallet, tx, request.submit);
 }
