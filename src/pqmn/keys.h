@@ -224,6 +224,12 @@ public:
         operatorKeyHeight = -1;
         bls24OperatorKey.clear();
     }
+    //! Every key a masternode must have at the deadline: all three, or the operator key alone
+    //! for a shared masternode, which has no owner key of any kind
+    [[nodiscard]] bool HasFullSet(bool shared) const
+    {
+        return HasOperatorKey() && (shared || (HasOwnerKey() && HasVotingKey()));
+    }
     [[nodiscard]] bool IsLocked() const { return !withdrawalScript.empty(); }
     //! Whether a spend of the collateral in a block at `height` must pay the address
     [[nodiscard]] bool IsLockInForceAt(int height, int delay_blocks) const

@@ -129,6 +129,15 @@ bool PqmnActive(node::NodeContext& node)
     return IsPqmnActiveAfter(chainman.ActiveChain().Tip(), chainman);
 }
 
+//! Whether a registration in the next block must carry its lattice keys
+bool PqmnKeysRequired(node::NodeContext& node)
+{
+    AssertLockNotHeld(::cs_main);
+    auto& chainman{*Assert(node.chainman)};
+    LOCK(::cs_main);
+    return GetSpecialTxRules(chainman.ActiveChain().Tip(), chainman).pqmn_keys_required;
+}
+
 struct ChainSnapshot {
     uint16_t provider_tx_version{0};
     CDeterministicMNCPtr dmn;
@@ -1591,6 +1600,22 @@ ProviderTxResult<PreparedSharedRegistration> PrepareSharedRegistration(node::Nod
 
     // Placeholder consent signatures; filled in by CombineShared()
     payload.vchJoinSigs.assign(payload.shares.size(), CompactSignature{});
+
+    if (!request.pq_keys.empty() && !PqmnActive(node)) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     "lattice keys cannot be registered before the pqai deployment is active");
+    }
+    // Refused here, before every share owner has signed for a registration that no block takes
+    if (std::ranges::any_of(request.pq_keys, [](const pqmn::CKeyEntry& key) { return key.GetRole() != pqmn::Role::OPERATOR; })) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     "a shared masternode registers the lattice key of its operator and no other");
+    }
+    if (request.pq_keys.empty() && PqmnKeysRequired(node)) {
+        return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                     "from the selection height on a shared masternode is registered with its operator's lattice key (pqKeys)");
+    }
+    // Part of what the share owners consent to
+    payload.pqKeys = request.pq_keys;
 
     UpdateInputsHash(tx, payload);
 

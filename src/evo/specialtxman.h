@@ -65,6 +65,8 @@ struct SpecialTxRules {
     BLSScheme bls_scheme{BLSScheme::Basic};
     //! DEPLOYMENT_PQAI: lattice masternode keys and the collateral lock
     bool pqmn{false};
+    //! A registration must carry the masternode's lattice keys
+    bool pqmn_keys_required{false};
     //! The block is applied again to coins that may already hold what later blocks did
     //! (Chainstate::RollforwardBlock). What a rule reads from a coin it was judged by when the
     //! block was first connected.
@@ -167,6 +169,8 @@ public:
      *  pindexPrev has on that collateral. True for every other transaction. */
     bool CheckMoveSignature(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
                             TxValidationState& state) const;
+    /** Whether the deadline for lattice masternode keys applies to the block after pindexPrev. */
+    bool PqmnDeadlinePassed(gsl::not_null<const CBlockIndex*> pindexPrev) const;
     /** The ChainLock certified by `pindex`'s coinbase. At the base of a snapshot
      *  chainstate it comes from the carried coinbase. Without the block's data a
      *  snapshot chainstate answers UNAVAILABLE; one validated from genesis keeps

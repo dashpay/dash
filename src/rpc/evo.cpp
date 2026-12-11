@@ -2274,6 +2274,14 @@ static RPCHelpMan protx_shared_register_prepare_wrapper(const MnType mn_type)
             },
             RPCArgOptions{.skip_type_check = true}});
     }
+    args.push_back({"pqKeys", RPCArg::Type::OBJ, RPCArg::Default{UniValue::VOBJ},
+        "The operator's lattice key, which a shared masternode must have from the height \"protx pq_status\" shows as\n"
+        "selectionHeight: \"operator\", either the 32-byte seed in hex or an object with \"publicKey\" and \"pop\"\n"
+        "(see \"protx pq_pop_registration\", with an empty owner address).",
+        {
+            {"operator", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-65 operator key"},
+        },
+        RPCArgOptions{.skip_type_check = true}});
     const std::string example_args{"\"fundingTx\" \"[...]\" \"1.2.3.4:1234\" \"operatorPubKey\" \"" + EXAMPLE_ADDRESS[1] +
                                    "\" 0 10000 5000000000"};
     return RPCHelpMan{evo ? "protx shared_register_prepare_evo" : "protx shared_register_prepare",
@@ -2347,6 +2355,13 @@ static RPCHelpMan protx_shared_register_prepare_wrapper(const MnType mn_type)
                                                                    /*extended_addresses=*/true);
         typed_request.net_info.platform_https = ParsePlatformNetInfo(request.params[10], "platformHTTPSAddrs",
                                                                      /*extended_addresses=*/true);
+    }
+    if (const size_t pq_idx{mn_type == MnType::Evo ? size_t{11} : size_t{8}}; request.params.size() > pq_idx) {
+        // A shared masternode has no owner key of its own: its registration names none
+        typed_request.pq_keys = ParsePqKeys(request.params[pq_idx], pqmn::Anchor::REGISTRATION,
+                                            pqmn::RegistrationAnchor(uint160{},
+                                                                     typed_request.operator_key.ToBytes(BLSScheme::Basic),
+                                                                     typed_request.voting_key));
     }
 
     const auto prepared{UnwrapOrThrow(evo::provider::PrepareSharedRegistration(node, typed_request))};
@@ -2476,6 +2491,7 @@ static std::vector<pqmn::CKeyEntry> ParsePqKeys(const UniValue& value, pqmn::Anc
         keys.push_back(std::move(entry));
     }
     std::ranges::sort(keys, {}, &pqmn::CKeyEntry::role);
+    if (!pqmn::AreKeyEntriesWellFormed(keys)) throw JSONRPCError(RPC_INVALID_PARAMETER, "pqKeys names a role more than once");
     return keys;
 }
 
@@ -2689,7 +2705,9 @@ static CKeyID ParseKeyIDFromAddress(const std::string& address, const std::strin
 
 static uint256 ParseRegistrationAnchor(const UniValue& owner, const UniValue& operator_key, const UniValue& voting)
 {
-    const CKeyID owner_id{ParseKeyIDFromAddress(owner.get_str(), "owner address")};
+    // A shared registration names no owner address, and then names its voting address
+    const bool shared{owner.get_str().empty() && !voting.get_str().empty()};
+    const CKeyID owner_id{shared ? CKeyID{} : ParseKeyIDFromAddress(owner.get_str(), "owner address")};
     const CKeyID voting_id{voting.get_str().empty() ? owner_id : ParseKeyIDFromAddress(voting.get_str(), "voting address")};
     CBLSPublicKey bls_key;
     if (!bls_key.SetHexStr(operator_key.get_str(), BLSScheme::Basic) || !bls_key.IsValid()) {
@@ -2703,7 +2721,8 @@ static RPCHelpMan protx_pq_pop_registration()
     return RPCHelpMan{
         "protx pq_pop_registration",
         "\nMakes the proof of possession that registers a key in a new registration (a ProRegTx), which\n"
-        "is named by its owner address, its operator BLS key and its voting address.\n",
+        "is named by its owner address, its operator BLS key and its voting address. A shared masternode\n"
+        "has no owner address: for one, give an empty owner address and the voting address.\n",
         {
             {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting or operator"},
             {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The key's 32-byte seed in hex"},
@@ -2756,50 +2775,84 @@ static RPCHelpMan protx_pq_status()
     return RPCHelpMan{
         "protx pq_status",
         "\nReturns how far the masternodes of the list at the chain tip have registered lattice keys and set a\n"
-        "predefined withdrawal address.\n",
+        "predefined withdrawal address, and the heights of the rules where pqai is active.\n",
         {},
         RPCResult{RPCResult::Type::OBJ, "", "",
                   {
                       {RPCResult::Type::BOOL, "active", "Whether lattice masternode keys can be registered in the next block (pqai is active)"},
                       {RPCResult::Type::NUM, "height", "The height of the chain tip"},
                       {RPCResult::Type::NUM, "activationHeight", "The height pqai activated at (-1: not active)"},
+                      {RPCResult::Type::NUM, "selectionHeight",
+                       "From this height a registration must carry lattice keys and a masternode without them is selected for no\n"
+                       "new quorum (-1: pqai not active)"},
+                      {RPCResult::Type::NUM, "deadlineHeight", "At this height masternodes without lattice keys are banned (-1: pqai not active)"},
                       {RPCResult::Type::NUM, "total", "Masternodes in the list"},
                       {RPCResult::Type::NUM, "valid", "Of those, not banned"},
+                      {RPCResult::Type::NUM, "validEvo",
+                       "Of the valid, Evo masternodes. The counts say how far the keys are registered (validFullSetEvo of\n"
+                       "validEvo, validFullSetRegular of the rest); the two heights do not depend on them. At a low share the\n"
+                       "masternodes that registered early are a larger part of every new quorum"},
                       {RPCResult::Type::NUM, "ownerKey", "With a lattice owner key"},
                       {RPCResult::Type::NUM, "votingKey", "With a lattice voting key"},
                       {RPCResult::Type::NUM, "operatorKey", "With a lattice operator key"},
+                      {RPCResult::Type::NUM, "fullSet", "With every key they need at the deadline"},
                       {RPCResult::Type::NUM, "withWithdrawalAddress", "With a predefined withdrawal address"},
+                      {RPCResult::Type::NUM, "validFullSet", "Not banned and with every key: the masternodes that stay valid at the deadline"},
+                      {RPCResult::Type::NUM, "validFullSetRegular", "Of those, regular masternodes"},
+                      {RPCResult::Type::NUM, "validFullSetEvo",
+                       "Of those, Evo masternodes. A quorum type forms new quorums from the selection height on only while as\n"
+                       "many masternodes as its minimum size can be selected (80 of 100 for Platform's validator quorums on\n"
+                       "mainnet). A registration is selected once it is confirmed, so a count here can be ahead of that"},
                   }},
         RPCExamples{HelpExampleCli("protx", "pq_status")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             const NodeContext& node{EnsureAnyNodeContext(request.context)};
             const ChainstateManager& chainman{EnsureChainman(node)};
-            const CBlockIndex* tip{WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip())};
-            const CDeterministicMNList mn_list{EnsureActiveEvo(node).dmnman->GetListAtChainTip()};
-            int total{0}, valid{0}, owner{0}, voting{0}, op{0}, locked{0};
+            // The tip, its list and its heights are those of one block, of one chainstate
+            const CBlockIndex* tip{nullptr};
+            std::optional<Consensus::PqmnSchedule> schedule;
+            CDeterministicMNList mn_list;
+            {
+                LOCK(::cs_main);
+                tip = chainman.ActiveChain().Tip();
+                schedule = PqmnScheduleAfter(tip, chainman);
+                if (tip != nullptr) mn_list = EnsureActiveEvo(node).dmnman->GetListForBlock(tip);
+            }
+            int total{0}, valid{0}, valid_evo{0}, owner{0}, voting{0}, op{0}, full{0}, locked{0}, valid_full{0},
+                valid_full_regular{0}, valid_full_evo{0};
             mn_list.ForEachMN(/*onlyValid=*/false, [&](const CDeterministicMN& dmn) {
                 const CDeterministicMNState& state{*dmn.pdmnState};
+                const bool is_full{state.pq.HasFullSet(state.IsShared())};
                 ++total;
                 if (!state.IsBanned()) ++valid;
+                if (!state.IsBanned() && dmn.nType == MnType::Evo) ++valid_evo;
                 if (state.pq.HasOwnerKey()) ++owner;
                 if (state.pq.HasVotingKey()) ++voting;
                 if (state.pq.HasOperatorKey()) ++op;
+                if (is_full) ++full;
                 if (state.pq.IsLocked()) ++locked;
+                if (is_full && !state.IsBanned()) {
+                    ++valid_full;
+                    ++(dmn.nType == MnType::Evo ? valid_full_evo : valid_full_regular);
+                }
             });
-            const bool active{WITH_LOCK(::cs_main, return IsPqmnActiveAfter(tip, chainman))};
-            const int activation{active ? WITH_LOCK(::cs_main, return chainman.VersionBitsCacheFor(tip).StateSinceHeight(
-                                                                   tip, chainman.GetConsensus(), Consensus::DEPLOYMENT_PQAI))
-                                        : -1};
             UniValue obj(UniValue::VOBJ);
-            obj.pushKV("active", active);
+            obj.pushKV("active", schedule.has_value());
             obj.pushKV("height", tip ? tip->nHeight : -1);
-            obj.pushKV("activationHeight", activation);
+            obj.pushKV("activationHeight", schedule ? schedule->activation : -1);
+            obj.pushKV("selectionHeight", schedule ? schedule->selection : -1);
+            obj.pushKV("deadlineHeight", schedule ? schedule->deadline : -1);
             obj.pushKV("total", total);
             obj.pushKV("valid", valid);
+            obj.pushKV("validEvo", valid_evo);
             obj.pushKV("ownerKey", owner);
             obj.pushKV("votingKey", voting);
             obj.pushKV("operatorKey", op);
+            obj.pushKV("fullSet", full);
             obj.pushKV("withWithdrawalAddress", locked);
+            obj.pushKV("validFullSet", valid_full);
+            obj.pushKV("validFullSetRegular", valid_full_regular);
+            obj.pushKV("validFullSetEvo", valid_full_evo);
             return obj;
         },
     };
@@ -3166,7 +3219,8 @@ static RPCHelpMan protx_help()
         "  pq_pop_registration      - Make the proof of possession of a lattice key for a new registration\n"
         "  pq_sign                  - Sign a message with a lattice key\n"
         "  pq_key                   - Return a registered lattice key by its identifier\n"
-        "  pq_status                - Count the masternodes with lattice keys and a predefined withdrawal address\n"
+        "  pq_status                - Count the masternodes with lattice keys and a predefined withdrawal address,\n"
+        "                             and show the heights from which the keys are required\n"
 #ifdef ENABLE_WALLET
         "  pq_withdrawal_consent    - Return the message the key of a collateral signs to consent to a withdrawal address\n"
         "  pq_register              - Create and send a ProUpPqTx: set lattice keys and the predefined withdrawal address\n"

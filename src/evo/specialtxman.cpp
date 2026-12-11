@@ -473,6 +473,23 @@ CDeterministicMNList CSpecialTxProcessor::BeginListForBlock(gsl::not_null<const 
 
     newList.DecreaseScores();
 
+    // The deadline for lattice keys: every masternode without its keys is banned in this block,
+    // before the block's own transactions are looked at
+    const auto pqmn_schedule{PqmnScheduleAfter(pindexPrev, m_chainman)};
+    if (pqmn_schedule && pqmn_schedule->IsDeadline(nHeight)) {
+        std::vector<uint256> without_keys;
+        newList.ForEachMN(/*onlyValid=*/true, [&](const CDeterministicMN& dmn) {
+            if (!dmn.pdmnState->pq.HasFullSet(dmn.pdmnState->IsShared())) without_keys.push_back(dmn.proTxHash);
+        });
+        for (const uint256& proTxHash : without_keys) {
+            // held across the update, which reads the entry it replaces
+            const CDeterministicMNCPtr dmn{newList.GetMN(proTxHash)};
+            auto newState = std::make_shared<CDeterministicMNState>(*dmn->pdmnState);
+            newState->BanIfNotBanned(nHeight);
+            newList.UpdateMN(*dmn, newState);
+        }
+    }
+
     return newList;
 }
 
@@ -672,7 +689,9 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             // only revive when all keys are set (a shared masternode has a null keyIDOwner;
             // its share owner keys are immutable and always set)
             if (newState->pubKeyOperator != CBLSLazyPublicKey() && !newState->keyIDVoting.IsNull() &&
-                (newState->IsShared() || !newState->keyIDOwner.IsNull())) {
+                (newState->IsShared() || !newState->keyIDOwner.IsNull()) &&
+                // from the deadline for lattice keys on, also only with those
+                (newState->pq.HasFullSet(newState->IsShared()) || !PqmnDeadlinePassed(pindexPrev))) {
                 newState->Revive(nHeight);
                 if (debugLogs) {
                     LogPrintf("%s -- MN %s revived at height %d\n", __func__, opt_proTx->proTxHash.ToString(), nHeight);
@@ -1066,6 +1085,25 @@ bool CSpecialTxProcessor::FinishListForBlock(const CBlock& block, gsl::not_null<
         newList.UpdateMN(dmn->proTxHash, newState);
     }
 
+    // From the selection height on a masternode that lacks a lattice key it needs at the
+    // deadline is selected for no new quorum, so that the quorums that hold it are retired by
+    // the deadline where their replacements form. The flag follows the keys block by block.
+    if (const auto pqmn_schedule{PqmnScheduleAfter(pindexPrev, m_chainman)};
+        pqmn_schedule && pqmn_schedule->KeysRequiredAt(nHeight)) {
+        std::vector<uint256> changed;
+        newList.ForEachMN(/*onlyValid=*/false, [&](const CDeterministicMN& dmn) {
+            const pqmn::CMnState& pq{dmn.pdmnState->pq};
+            if (pq.quorumExcluded == pq.HasFullSet(dmn.pdmnState->IsShared())) changed.push_back(dmn.proTxHash);
+        });
+        for (const uint256& proTxHash : changed) {
+            // held across the update, which reads the entry it replaces
+            const CDeterministicMNCPtr dmn{newList.GetMN(proTxHash)};
+            auto newState = std::make_shared<CDeterministicMNState>(*dmn->pdmnState);
+            newState->pq.quorumExcluded = !newState->pq.quorumExcluded;
+            newList.UpdateMN(*dmn, newState);
+        }
+    }
+
     mnListRet = newList;
 
     return true;
@@ -1124,6 +1162,12 @@ bool CMNListBuilder::Finish(const CBlock& block, BlockValidationState& state, CD
 {
     return m_processor->FinishListForBlock(block, m_pindex_prev, m_prev_list, m_payee, m_debug_logs, m_list, state,
                                            mnListRet);
+}
+
+bool CSpecialTxProcessor::PqmnDeadlinePassed(gsl::not_null<const CBlockIndex*> pindexPrev) const
+{
+    const auto schedule{PqmnScheduleAfter(pindexPrev, m_chainman)};
+    return schedule && schedule->DeadlinePassedAt(pindexPrev->nHeight + 1);
 }
 
 bool CSpecialTxProcessor::CheckCollateralLockSpends(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev,
@@ -1778,6 +1822,11 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
                 return key.GetRole() != pqmn::Role::OPERATOR;
             })) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-shared");
+        }
+        if (rules.pqmn_keys_required) {
+            if (!keys.HasFullSet(opt_ptx->IsShared())) {
+                return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-pq-keys-required");
+            }
         }
     }
 

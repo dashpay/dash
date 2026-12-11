@@ -179,6 +179,8 @@ public:
     {
         return nPoSeBanHeight != -1;
     }
+    //! Whether the masternode is selected for new quorums, and is valid in the simplified list
+    bool IsQuorumSelectable() const { return !IsBanned() && !pq.quorumExcluded; }
     void Revive(int nRevivedHeight)
     {
         nPoSePenalty = 0;
