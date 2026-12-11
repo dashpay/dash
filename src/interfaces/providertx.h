@@ -9,6 +9,8 @@
 #include <bls/bls.h>
 #include <consensus/amount.h>
 #include <evo/dmn_types.h>
+#include <pqmn/keys.h>
+#include <pqmn/signing.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <uint256.h>
@@ -50,6 +52,8 @@ using ProviderTxResult = std::variant<T, ProviderTxError>;
 struct ProviderTxSubmission {
     CTransactionRef tx;
     bool submitted{false};
+    //! What the transaction leaves as it is that its sender may not have meant to
+    std::vector<std::string> warnings{};
 };
 
 struct PreparedProviderRegistration {
@@ -110,6 +114,9 @@ struct ProviderRegistrationRequest {
     std::optional<CTxDestination> fee_source;
     bool use_legacy_bls_scheme{false};
     bool submit{true};
+    //! Lattice keys to register the masternode with, each with its proof of possession for
+    //! this registration
+    std::vector<pqmn::CKeyEntry> pq_keys;
 };
 
 struct ProviderUpdateServiceRequest {
@@ -133,12 +140,28 @@ struct ProviderUpdateRegistrarRequest {
     std::optional<CTxDestination> fee_source;
     bool use_legacy_bls_scheme{false};
     bool submit{true};
+    //! The owner's lattice key, for a masternode that has one
+    std::optional<pqmn::CSecretKey> pq_owner_key;
 };
 
 struct ProviderRevokeRequest {
     uint256 pro_tx_hash;
     CBLSSecretKey operator_key;
     uint16_t reason{0};
+    std::optional<CTxDestination> fee_source;
+    bool submit{true};
+};
+
+//! A ProUpPqTx: lattice keys for a masternode
+struct ProviderPqUpdateRequest {
+    uint256 pro_tx_hash;
+    //! Keys to set, each with its proof of possession for this masternode
+    std::vector<pqmn::CKeyEntry> keys;
+    //! The masternode's lattice owner key. Without it, and without an operator key, the wallet
+    //! signs with the ECDSA owner key, which can give the masternode its first lattice owner key.
+    std::optional<pqmn::CSecretKey> owner_key;
+    //! The operator's BLS key: the operator registers its other keys while it has none
+    std::optional<CBLSSecretKey> operator_bls_key;
     std::optional<CTxDestination> fee_source;
     bool submit{true};
 };

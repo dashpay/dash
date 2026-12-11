@@ -20,6 +20,14 @@ inline unsigned int MaxBlockSigOps(bool fDIP0001Active = true)
 }
 /** The maximum allowed size of version 3 extra payload */
 static const unsigned int MAX_TX_EXTRA_PAYLOAD = 10000;
+/** The same for a post-quantum key update (special transaction type 19) where pqai is active.
+ *  Its largest payload is 21,567 bytes: four key entries with proofs of possession, a withdrawal
+ *  address with the collateral's consent, and the signature of the lattice owner key. */
+static const unsigned int MAX_TX_EXTRA_PAYLOAD_PQMN = 21600;
+/** What a masternode registration (type 1) may carry behind the fields it always had where
+ *  pqai is active: a count, four key entries, and the signature of the lattice owner key a
+ *  collateral is taken over from. What is in front of it stays under MAX_TX_EXTRA_PAYLOAD. */
+static const unsigned int MAX_PROREG_PQMN_SECTION = 21397;
 /** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */
 static const int COINBASE_MATURITY = 100;
 

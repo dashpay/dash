@@ -1,0 +1,215 @@
+// Copyright (c) 2026 The Dash Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#ifndef BITCOIN_PQMN_KEYS_H
+#define BITCOIN_PQMN_KEYS_H
+
+#include <mldsa/mldsa65.h>
+#include <script/script.h>
+#include <serialize.h>
+#include <span.h>
+#include <uint256.h>
+
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <ios>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+class UniValue;
+
+/** Post-quantum keys of a masternode (DEPLOYMENT_PQAI): the roles, and the records that provider
+ *  transactions and the masternode state carry. */
+namespace pqmn {
+
+/** The role a key has for its masternode, numbered as on the wire. Every role's key is ML-DSA-65. */
+enum class Role : uint8_t {
+    OWNER = 1,
+    VOTING = 2,
+    OPERATOR = 3, //!< next to the BLS operator key
+};
+
+[[nodiscard]] constexpr bool IsValidRole(uint8_t value) { return value >= 1 && value <= 3; }
+[[nodiscard]] std::optional<Role> RoleFromName(std::string_view name);
+//! Nothing for a role this code does not know, so that every size compared with it is refused
+[[nodiscard]] constexpr std::optional<size_t> RolePubKeySize(Role role)
+{
+    return IsValidRole(static_cast<uint8_t>(role)) ? std::optional<size_t>{mldsa65::PUBLIC_KEY_SIZE} : std::nullopt;
+}
+[[nodiscard]] constexpr std::optional<size_t> RoleSigSize(Role role)
+{
+    return IsValidRole(static_cast<uint8_t>(role)) ? std::optional<size_t>{mldsa65::SIGNATURE_SIZE} : std::nullopt;
+}
+
+//! The algorithm id of an ML-DSA-65 public key in a key identifier
+inline constexpr uint8_t ALGORITHM_ID_ML_DSA_65{1};
+//! Key entries a payload may carry: one for each role, the operator's BLS24-509 key (role 4) included
+inline constexpr size_t MAX_KEY_ENTRIES{4};
+inline constexpr size_t BLS24_OPERATOR_KEY_SIZE{256};
+
+/** SHA256d(algorithm id || CompactSize(len) || public key). */
+[[nodiscard]] uint256 KeyId(uint8_t algorithm_id, Span<const uint8_t> public_key);
+//! Nothing for a role this code does not know
+[[nodiscard]] std::optional<uint256> KeyId(Role role, Span<const uint8_t> public_key);
+
+/** A key as it is registered: role, public key, proof of possession. A role that is not known
+ *  and a key or proof of another size than its algorithm's can be read and written, and are
+ *  not well formed. */
+class CKeyEntry
+{
+public:
+    uint8_t role{0};
+    std::vector<uint8_t> pubKey;
+    std::vector<uint8_t> pop;
+
+    SERIALIZE_METHODS(CKeyEntry, obj) { READWRITE(obj.role, obj.pubKey, obj.pop); }
+
+    [[nodiscard]] bool IsWellFormed() const
+    {
+        return IsValidRole(role) && pubKey.size() == mldsa65::PUBLIC_KEY_SIZE && pop.size() == mldsa65::SIGNATURE_SIZE;
+    }
+    [[nodiscard]] Role GetRole() const { return static_cast<Role>(role); }
+    [[nodiscard]] uint256 GetKeyId() const { return KeyId(ALGORITHM_ID_ML_DSA_65, pubKey); }
+
+    friend bool operator==(const CKeyEntry& a, const CKeyEntry& b) = default;
+};
+
+//! Every entry well formed and the roles strictly ascending, so that no role is there twice
+[[nodiscard]] bool AreKeyEntriesWellFormed(const std::vector<CKeyEntry>& keys);
+[[nodiscard]] const CKeyEntry* FindKeyEntry(const std::vector<CKeyEntry>& keys, Role role);
+
+/** The key entries of a payload: a count of one byte and the entries. */
+struct KeyEntriesFormatter {
+    template <typename Stream>
+    static void Ser(Stream& s, const std::vector<CKeyEntry>& keys)
+    {
+        if (keys.size() > MAX_KEY_ENTRIES) throw std::ios_base::failure("too many keys");
+        s << static_cast<uint8_t>(keys.size());
+        for (const CKeyEntry& key : keys) {
+            s << key;
+        }
+    }
+    template <typename Stream>
+    static void Unser(Stream& s, std::vector<CKeyEntry>& keys)
+    {
+        uint8_t count;
+        s >> count;
+        if (count > MAX_KEY_ENTRIES) throw std::ios_base::failure("too many keys");
+        keys.assign(count, CKeyEntry{});
+        for (CKeyEntry& key : keys) {
+            s >> key;
+        }
+    }
+};
+
+/** A lattice signature with the public key that made it. The masternode state holds the
+ *  identifier of the key, so the key travels with the signature. */
+class CAuth
+{
+public:
+    std::vector<uint8_t> pubKey;
+    std::vector<uint8_t> sig;
+
+    SERIALIZE_METHODS(CAuth, obj) { READWRITE(obj.pubKey, obj.sig); }
+
+    [[nodiscard]] bool IsNull() const { return pubKey.empty() && sig.empty(); }
+
+    friend bool operator==(const CAuth& a, const CAuth& b) = default;
+};
+
+/** Reads or writes a section that follows the fields a payload always had: absent when
+ *  `value.IsNull()`, so that a payload without it has the bytes it always had. A section that
+ *  is present and null is refused when read, so that every payload has one encoding. Only a
+ *  stream that can tell whether bytes are left can be read from. */
+template <typename Stream, typename T>
+void SerTrailingSection(Stream& s, const T& value, ActionSerialize)
+{
+    if (!value.IsNull()) s << value;
+}
+template <typename Stream, typename T>
+    requires requires(Stream& s) {
+        { s.empty() } -> std::convertible_to<bool>;
+    }
+void SerTrailingSection(Stream& s, T& value, ActionUnserialize)
+{
+    value = T{};
+    if (s.empty()) return;
+    s >> value;
+    if (value.IsNull()) throw std::ios_base::failure("empty trailing section");
+}
+
+/** What a ProUpPqTx does to the predefined withdrawal address. Nothing removes one. */
+enum class WithdrawalOp : uint8_t {
+    NONE = 0,
+    SET = 1, //!< set an address, or replace the one that is set
+};
+
+/** What a masternode's state holds of its post-quantum keys and its predefined withdrawal address. */
+class CMnState
+{
+public:
+    uint256 ownerKeyId;
+    uint256 votingKeyId;
+    uint256 operatorKeyId;
+    //! The one script a spend of the collateral must pay, or empty
+    CScript withdrawalScript;
+    //! The last block in which an owner or operator key was set or removed with no lattice key
+    //! of the masternode signing for it. -1: never.
+    int32_t classicalAuthHeight{-1};
+    //! The block that set operatorKeyId to the value it has, or -1 without one
+    int32_t operatorKeyHeight{-1};
+    //! The masternode lacks a key it must have at the deadline, and is selected for no new quorum
+    bool quorumExcluded{false};
+    //! The operator's BLS24-509 key: empty, or BLS24_OPERATOR_KEY_SIZE bytes
+    std::vector<uint8_t> bls24OperatorKey;
+    //! The block that first set withdrawalScript, or -1. A replacement keeps it.
+    int32_t lockSetHeight{-1};
+
+    SERIALIZE_METHODS(CMnState, obj)
+    {
+        READWRITE(obj.ownerKeyId, obj.votingKeyId, obj.operatorKeyId, obj.withdrawalScript, obj.classicalAuthHeight,
+                  obj.operatorKeyHeight, obj.quorumExcluded,
+                  LIMITED_VECTOR(obj.bls24OperatorKey, BLS24_OPERATOR_KEY_SIZE), obj.lockSetHeight);
+        SER_READ(obj, obj.ThrowIfMalformed());
+    }
+    void ThrowIfMalformed() const
+    {
+        if (withdrawalScript.empty() != (lockSetHeight == -1) || lockSetHeight < -1) {
+            throw std::ios_base::failure("withdrawal address without the height that set it, or the other way round");
+        }
+        if (!bls24OperatorKey.empty() && bls24OperatorKey.size() != BLS24_OPERATOR_KEY_SIZE) {
+            throw std::ios_base::failure("malformed BLS24-509 operator key");
+        }
+    }
+
+    [[nodiscard]] bool IsNull() const { return *this == CMnState{}; }
+    [[nodiscard]] bool HasOwnerKey() const { return !ownerKeyId.IsNull(); }
+    [[nodiscard]] bool HasVotingKey() const { return !votingKeyId.IsNull(); }
+    [[nodiscard]] bool HasOperatorKey() const { return !operatorKeyId.IsNull(); }
+    //! The key the operator's server holds, named as the owner's or the voting key, which are kept off it
+    [[nodiscard]] bool OperatorKeyIsReused() const
+    {
+        return HasOperatorKey() && (operatorKeyId == ownerKeyId || operatorKeyId == votingKeyId);
+    }
+    //! `height`: of the block that sets the key (kept for the operator's key). False, and
+    //! nothing set, for a role this state has no key of.
+    [[nodiscard]] bool SetKeyId(Role role, const uint256& key_id, int32_t height);
+    void ClearOperatorKey()
+    {
+        operatorKeyId.SetNull();
+        operatorKeyHeight = -1;
+        bls24OperatorKey.clear();
+    }
+
+    [[nodiscard]] UniValue ToJson() const;
+
+    friend bool operator==(const CMnState& a, const CMnState& b) = default;
+};
+
+} // namespace pqmn
+
+#endif // BITCOIN_PQMN_KEYS_H

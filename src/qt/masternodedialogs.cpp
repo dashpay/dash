@@ -42,6 +42,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -740,8 +741,9 @@ void UpdateRegistrarDialog::submit()
         showError(error);
         return;
     }
-    startSubmission([this, request = std::move(*request)](auto callback) mutable {
-        return m_runner->updateMasternodeRegistrar(std::move(request), std::move(callback));
+    auto shared_request{std::make_shared<interfaces::ProviderUpdateRegistrarRequest>(std::move(*request))};
+    startSubmission([this, shared_request](auto callback) {
+        return m_runner->updateMasternodeRegistrar(std::move(*shared_request), std::move(callback));
     });
 }
 

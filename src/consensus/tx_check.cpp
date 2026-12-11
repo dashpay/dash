@@ -10,7 +10,7 @@
 #include <primitives/transaction.h>
 #include <consensus/validation.h>
 
-bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
+bool CheckTransaction(const CTransaction& tx, TxValidationState& state, bool pqmn_payload)
 {
     bool allowEmptyTxIn = false;
     bool allowEmptyTxOut = false;
@@ -30,7 +30,10 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
     // Size limits
     if (::GetSerializeSize(TX_NO_WITNESS(tx)) > MAX_LEGACY_BLOCK_SIZE)
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-oversize");
-    if (tx.vExtraPayload.size() > MAX_TX_EXTRA_PAYLOAD)
+    unsigned int max_payload{MAX_TX_EXTRA_PAYLOAD};
+    if (pqmn_payload && tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) max_payload = MAX_TX_EXTRA_PAYLOAD_PQMN;
+    if (pqmn_payload && tx.nType == TRANSACTION_PROVIDER_REGISTER) max_payload += MAX_PROREG_PQMN_SECTION;
+    if (tx.vExtraPayload.size() > max_payload)
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-payload-oversize");
 
     // Check for negative or overflow output values (see CVE-2010-5139)
