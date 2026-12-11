@@ -48,6 +48,12 @@ enum class TxValidationResult {
      * valid under the same id with its witnesses.
      */
     TX_WITNESS_STRIPPED,
+    /**
+     * The transaction has a witness and witnesses are not active for the block after the tip. It
+     * may be valid once they are, and whoever sent it may be at a tip for which they are. This is
+     * the result of the mempool; a block with such a transaction is not the block.
+     */
+    TX_WITNESS_PREMATURE,
     TX_RECONSIDERABLE,        //!< fails some policy, but might be acceptable if submitted in a (different) package
     TX_UNKNOWN,               //!< transaction was not validated because package failed
 };

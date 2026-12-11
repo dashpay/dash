@@ -444,6 +444,9 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
+        // And have no witness where witnesses are not active for the next block.
+        if (tx.HasWitness() && !DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI2)) return true;
+
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
             TxValidationState state;
@@ -825,6 +828,17 @@ bool MemPoolAccept::CheckSpecialTxForMempool(const CTransaction& tx, SpecialTxRu
     return check_at(chain[last_height], state);
 }
 
+/** The witness rules for a copy of a transaction that is given to the mempool. A witness before
+ *  witnesses are active is, unlike one that is not the transaction's, not held against whoever
+ *  sent the copy. */
+static bool CheckWitnessOfCopy(const CTransaction& tx, TxValidationState& state, bool witness_active)
+{
+    if (!witness_active && tx.HasWitness()) {
+        return state.Invalid(TxValidationResult::TX_WITNESS_PREMATURE, "bad-witness-premature");
+    }
+    return CheckTransactionWitness(tx, state, witness_active);
+}
+
 bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
 {
     AssertLockHeld(cs_main);
@@ -850,6 +864,11 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     if (!ContextualCheckTransaction(tx, state, chainparams.GetConsensus(), m_active_chainstate.m_chain.Tip())) {
         LogError("%s: ContextualCheckTransaction: %s, %s\n", __func__, hash.ToString(), state.ToString());
         return false;
+    }
+
+    const bool witness_active{DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI2)};
+    if (!CheckWitnessOfCopy(tx, state, witness_active)) {
+        return false; // state filled in by CheckWitnessOfCopy
     }
 
     if (tx.IsSpecialTxVersion() && tx.nType == TRANSACTION_QUORUM_COMMITMENT) {
@@ -1034,6 +1053,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     }
 
     unsigned int nSigOps = GetTransactionSigOpCount(tx, m_view, STANDARD_SCRIPT_VERIFY_FLAGS);
+    if (witness_active) nSigOps += GetWitnessSigOpCount(tx, m_view);
 
     // ws.m_modified_fees includes any fee deltas from PrioritiseTransaction
     ws.m_modified_fees = ws.m_base_fees;
@@ -1711,6 +1731,15 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptPackage(const Package& package, 
                         continue;
                     }
                 }
+            }
+            // A copy that lacks a witness, or has one that is not the transaction's, is not the
+            // transaction that is in the mempool.
+            TxValidationState copy_state;
+            if (!CheckWitnessOfCopy(*tx, copy_state, DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI2))) {
+                quit_early = true;
+                package_state_quit_early.Invalid(PackageValidationResult::PCKG_TX, "transaction failed");
+                individual_results_nonfinal.emplace(txid, MempoolAcceptResult::Failure(copy_state));
+                continue;
             }
             // Exact transaction already exists in the mempool.
             const auto& entry{*Assert(m_pool.GetEntry(txid))};

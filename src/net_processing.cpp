@@ -2247,9 +2247,10 @@ bool PeerManagerImpl::MaybePunishNodeForTx(NodeId nodeid, const TxValidationStat
     // moved from BLOCK
     case TxValidationResult::TX_BAD_SPECIAL:
     case TxValidationResult::TX_CONFLICT_LOCK:
-    // Not produced yet
+    // Not acted on yet
     case TxValidationResult::TX_WITNESS_MUTATED:
     case TxValidationResult::TX_WITNESS_STRIPPED:
+    case TxValidationResult::TX_WITNESS_PREMATURE:
         break;
     }
     return false;

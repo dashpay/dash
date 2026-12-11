@@ -460,6 +460,11 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
             return false;
         }
+        // A block is assembled by size and signature operations only: it does not keep the
+        // limits on witnesses yet, nor know whether witnesses are active for it
+        if (it->GetTx().HasWitness()) {
+            return false;
+        }
 
         // A special transaction that was valid when it entered the mempool can be invalidated by
         // intervening state, most sharply by a fork activating a rule it violates, and nothing
