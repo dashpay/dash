@@ -70,6 +70,7 @@ MSG_QUORUM_RECOVERED_SIG = 28
 MSG_CLSIG = 29
 MSG_ISDLOCK = 31
 MSG_ASSET_UNLOCK = 34
+MSG_WITNESS_FLAG = 1 << 30
 MSG_TYPE_MASK = 0xffffffff >> 2
 
 WITNESS_SCALE_FACTOR = 4
@@ -2134,6 +2135,13 @@ class msg_block:
 
     def __repr__(self):
         return "msg_block(block=%s)" % (repr(self.block))
+
+
+class msg_no_witness_block(msg_block):
+    __slots__ = ()
+
+    def serialize(self):
+        return self.block.serialize(with_witness=False)
 
 # for cases where a user needs tighter control over what is sent over the wire
 # note that the user must supply the name of the msgtype, and the data

@@ -12,13 +12,16 @@ valid (-assumevalid), which skip scripts below that block and nothing else:
 - a node that checks scripts refuses the copies of the block as it should: a copy with a witness
   before witnesses are active, and without one or with another once they are, none of which is
   held against the block, and the block itself for its script;
-- the nodes that assume the block valid connect it, store it with its witnesses, keep it over a
-  restart and a -reindex, find the transaction after the witness through the transaction index,
-  serve the block without witnesses to a peer that does not ask for them, and prune it.
+- the nodes that assume the block valid ask a peer that sends witnesses for it with its witnesses
+  and no other peer, do not take it without them, connect it, store it with its witnesses, keep it
+  over a restart and a -reindex, find the transaction after the witness through the transaction
+  index, serve the block with or without witnesses as a peer asks for it, and prune it.
 """
 
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import (
+    BlockTransactions,
+    BlockTransactionsRequest,
     CBlock,
     CBlockHeader,
     CInv,
@@ -27,13 +30,21 @@ from test_framework.messages import (
     CTxIn,
     CTxInWitness,
     CTxOut,
+    CTxWitness,
+    HeaderAndShortIDs,
     MSG_BLOCK,
+    MSG_CMPCT_BLOCK,
+    MSG_WITNESS_FLAG,
     from_hex,
     msg_block,
+    msg_blocktxn,
+    msg_cmpctblock,
+    msg_getblocktxn,
     msg_getdata,
     msg_headers,
+    msg_no_witness_block,
 )
-from test_framework.p2p import P2PInterface
+from test_framework.p2p import P2PDataStore, P2PInterface, p2p_lock
 from test_framework.script import CScript, OP_TRUE, witness_commitment_script
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, set_node_times
@@ -48,7 +59,41 @@ MAX_BLOCK_WITNESS_SIZE = 4000000
 MAX_BLOCK_SERIALIZED_SIZE = 11000000
 
 
-class HeadersPeer(P2PInterface):
+class ChainPeer(P2PDataStore):
+    """A peer that has the chain, sends its headers and remembers how each block was asked for."""
+
+    def __init__(self, blocks, *, version=None, without_witnesses=False, quiet=False):
+        super().__init__()
+        self.version = version
+        self.without_witnesses = without_witnesses
+        # Whether it sends headers only when the test tells it to. The node drops a peer that
+        # leaves witnesses out for its first block.
+        self.quiet = quiet or without_witnesses
+        self.requested = {}
+        for block in blocks:
+            self.block_store[block.sha256] = block
+        self.last_block_hash = blocks[-1].sha256
+
+    def peer_connect_send_version(self, services):
+        super().peer_connect_send_version(services)
+        if self.version is not None:
+            self.on_connection_send_msg.nVersion = self.version
+
+    def on_getheaders(self, message):
+        if not self.quiet:
+            super().on_getheaders(message)
+
+    def on_getheaders2(self, message):
+        if not self.quiet:
+            super().on_getheaders2(message)
+
+    def on_getdata(self, message):
+        for inv in message.inv:
+            self.requested[inv.hash] = inv.type
+            if inv.hash in self.block_store:
+                send = msg_no_witness_block if self.without_witnesses else msg_block
+                self.send_message(send(self.block_store[inv.hash]))
+
     def send_header_for_blocks(self, new_blocks):
         for start in range(0, len(new_blocks), 2000):
             headers_message = msg_headers()
@@ -99,6 +144,267 @@ class WitnessBlocksTest(BitcoinTestFramework):
     def tip_status(self, node, block):
         return [tip["status"] for tip in node.getchaintips() if tip["hash"] == block.hash]
 
+    def announce(self, coinbase_block, stack, version=None):
+        """A peer announces a block on the tip with a compact block."""
+        announced = self.next_block([self.spend(coinbase_block, stack)])
+        self.height -= 1
+        announcer = self.nodes[0].add_p2p_connection(ChainPeer([announced], version=version, quiet=True))
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(announced)
+        announcer.send_and_ping(msg_cmpctblock(compact.to_p2p()))
+        return announced, announcer
+
+    def asked_for(self, peer, block):
+        """Wait until the peer was asked for the block. A peer that then sends a block that is
+        invalid is dropped for it, so this does not ask the peer whether it is still connected."""
+        self.wait_until(lambda: block.sha256 in peer.requested)
+
+    def answer(self, announcer, announced, tx):
+        announcer.wait_until(lambda: "getblocktxn" in announcer.last_message)
+        assert_equal(announcer.last_message["getblocktxn"].block_txn_request.blockhash, announced.sha256)
+        reply = msg_blocktxn()
+        reply.block_transactions = BlockTransactions(announced.sha256, [tx])
+        announcer.send_message(reply)
+
+    def test_compact_block_before_activation(self, stack):
+        self.log.info("A peer that sends a witness for a compact block before witnesses are active is dropped")
+        node = self.nodes[0]
+        # (compact blocks are for a node whose tip is recent)
+        node.setmocktime(self.block_time)
+        announced, announcer = self.announce(self.blocks[10], stack)
+        # (for the transactions it sends, and not for the block: it has none to send)
+        del announcer.block_store[announced.sha256]
+        self.answer(announcer, announced, announced.vtx[1])
+        announcer.wait_for_disconnect()
+        assert_equal(self.tip_status(node, announced), ["headers-only"])
+        # A peer that prefills such a transaction has sent it with the compact block: nothing is
+        # made of that copy, and the peer is asked for the block, which it sends as it is
+        announcer = node.add_p2p_connection(ChainPeer([announced], without_witnesses=True))
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(announced, prefill_list=[0, 1])
+        with node.assert_debug_log([], unexpected_msgs=["bad-witness-premature"]):
+            announcer.send_message(msg_cmpctblock(compact.to_p2p()))
+            self.asked_for(announcer, announced)
+            assert_equal(announcer.requested, {announced.sha256: MSG_BLOCK})
+            self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+        set_node_times(self.nodes[:1], self.mocktime)
+
+    def test_compact_blocks(self, block, stack):
+        """The node has `block` as its most recent block: it failed its script after it was stored."""
+        self.log.info("Transactions of a compact block travel with their witnesses between peers that send them")
+        node = self.nodes[0]
+        with_witness = block.vtx[1]
+        request = msg_getblocktxn()
+        request.block_txn_request = BlockTransactionsRequest(block.sha256, [1])
+        peer = node.add_p2p_connection(P2PInterface())
+        peer.send_and_ping(request)
+        assert_equal([tx.serialize() for tx in peer.last_message["blocktxn"].block_transactions.transactions], [with_witness.serialize()])
+        # A peer from before witnesses is answered as for a getdata for the block, which the node
+        # does not serve: it failed
+        old = node.add_p2p_connection(ChainPeer([block], version=70242, quiet=True))
+        with node.assert_debug_log([f"ignoring request from peer={node.getpeerinfo()[-1]['id']} for old block that isn't in the main chain"]):
+            old.send_and_ping(request)
+        assert "blocktxn" not in old.last_message and "block" not in old.last_message
+
+        # Other blocks at the height of `block`, for a node whose tip is recent
+        self.height -= 1
+        node.setmocktime(self.block_time)
+        announced, announcer = self.announce(self.blocks[5], stack)
+        self.answer(announcer, announced, announced.vtx[1])
+        self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+        assert "getdata" not in announcer.last_message
+
+        self.log.info("A peer that leaves a witness out of them is asked for the block, and one that sends another is dropped")
+        announced, announcer = self.announce(self.blocks[6], stack)
+        left_out = CTransaction(announced.vtx[1])
+        left_out.wit = CTxWitness()
+        # (at once: the copy that lacks the witness is not given to validation first)
+        with node.assert_debug_log([], unexpected_msgs=["bad-witness-missing"]):
+            self.answer(announcer, announced, left_out)
+            self.asked_for(announcer, announced)
+        assert_equal(announcer.requested, {announced.sha256: MSG_BLOCK | MSG_WITNESS_FLAG})
+        self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+
+        announced, announcer = self.announce(self.blocks[7], stack)
+        another = CTransaction(announced.vtx[1])
+        another.wit.vtxinwit[0].scriptWitness.stack = stack[:2] + [b"\xd0"]
+        self.answer(announcer, announced, another)
+        announcer.wait_for_disconnect()
+        assert_equal(self.tip_status(node, announced), ["headers-only"])
+
+        # also where what it sends is not the block's transaction, so that the block cannot be put together
+        announced, announcer = self.announce(self.blocks[13], stack)
+        another = self.spend(self.blocks[14], stack)
+        another.wit.vtxinwit[0].scriptWitness.stack = stack[:2] + [b"\xd0"]
+        self.answer(announcer, announced, another)
+        announcer.wait_for_disconnect()
+        assert_equal(self.tip_status(node, announced), ["headers-only"])
+        # A transaction that is whole and is not the block's is no fault of its sender: it is asked for the block
+        announced, announcer = self.announce(self.blocks[15], stack)
+        self.answer(announcer, announced, self.spend(self.blocks[16], stack))
+        self.asked_for(announcer, announced)
+        self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+
+        # A witness that is not the transaction's in a transaction of the compact block itself
+        # is judged with the block, which the peer is asked for
+        announced = self.next_block([self.spend(self.blocks[21], stack)])
+        self.height -= 1
+        announcer = node.add_p2p_connection(ChainPeer([announced], quiet=True))
+        another = from_hex(CBlock(), announced.serialize().hex())
+        another.vtx[1].wit.vtxinwit[0].scriptWitness.stack = stack[:2] + [b"\xd0"]
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(another, prefill_list=[0, 1])
+        announcer.send_message(msg_cmpctblock(compact.to_p2p()))
+        self.asked_for(announcer, announced)
+        self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+
+        self.log.info("Transactions that were asked for are read up to the witness bytes a block may have")
+        announced, announcer = self.announce(self.blocks[17], stack)
+        over = CTransaction(announced.vtx[1])
+        over.wit.vtxinwit[0].scriptWitness.stack = [bytes(MAX_BLOCK_WITNESS_SIZE + 1 - 6)]
+        with node.assert_debug_log(["Witness size limit exceeded"]):
+            self.answer(announcer, announced, over)
+            announcer.sync_with_ping()
+        assert_equal(self.tip_status(node, announced), ["headers-only"])
+        self.answer(announcer, announced, announced.vtx[1])
+        self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+        # With exactly as many they are read and the block is judged: no item of a witness is that large
+        announced, announcer = self.announce(self.blocks[22], [bytes(MAX_BLOCK_WITNESS_SIZE - 6)])
+        assert_equal(len(announced.vtx[1].wit.serialize()), MAX_BLOCK_WITNESS_SIZE)
+        with node.assert_debug_log(["Successfully reconstructed block", "bad-witness-size"], unexpected_msgs=["Witness size limit exceeded"]):
+            self.answer(announcer, announced, announced.vtx[1])
+            self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+
+        self.log.info("Prefilled transactions that take more memory than a block takes in a message are not kept: the block is asked for")
+        for inputs, payload, kept in ((150, 0, True), (210, 0, False), (150, 3500000, False)):
+            # 1,000 items of one byte are 2,003 bytes of witness, and a vector each in memory:
+            # about 56,000 bytes an input. A payload takes its bytes
+            items = [b"\x01"] * 1000
+            prefilled = CTransaction()
+            if payload:
+                prefilled.nVersion, prefilled.nType, prefilled.vExtraPayload = 3, 8, bytes(payload)
+            for n in range(inputs):
+                prefilled.vin.append(CTxIn(COutPoint(self.blocks[18].vtx[0].sha256, n), scriptSig=witness_commitment_script(items)))
+                prefilled.wit.vtxinwit.append(CTxInWitness())
+                prefilled.wit.vtxinwit[n].scriptWitness.stack = items
+            prefilled.vout.append(CTxOut(1, CScript([OP_TRUE])))
+            prefilled.calc_sha256()
+            announced = self.next_block([prefilled, self.spend(self.blocks[19], stack)])
+            self.height -= 1
+            announcer = node.add_p2p_connection(ChainPeer([announced], quiet=True))
+            compact = HeaderAndShortIDs()
+            compact.initialize_from_block(announced, prefill_list=[0, 1])
+            announcer.send_message(msg_cmpctblock(compact.to_p2p()))
+            if kept:
+                self.answer(announcer, announced, announced.vtx[2])
+                assert_equal(announcer.requested, {})
+            else:
+                self.asked_for(announcer, announced)
+                assert_equal(announcer.requested, {announced.sha256: MSG_BLOCK | MSG_WITNESS_FLAG})
+                assert "getblocktxn" not in announcer.last_message
+            if payload:
+                # (no transaction is that large: the block that comes is refused before it is stored)
+                announcer.wait_for_disconnect()
+            else:
+                self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+
+        self.log.info("A compact block that lacks a witness leaves the block with the peer that is asked for it")
+        announced = self.next_block([self.spend(self.blocks[20], stack)])
+        self.height -= 1
+        asked = node.add_p2p_connection(ChainPeer([announced], quiet=True))
+        del asked.block_store[announced.sha256]
+        asked.send_header_for_blocks([announced])
+        asked.wait_until(lambda: announced.sha256 in asked.requested)
+        # A peer that has as many blocks to send as a peer is asked for at a time
+        branch, branch_tip = [], self.tip
+        for n in range(16):
+            branch.append(create_block(branch_tip, create_coinbase(self.height + 1 + n), self.block_time + 1 + n, version=SIGNAL_VERSION))
+            branch[-1].solve()
+            branch_tip = branch[-1].sha256
+        busy = node.add_p2p_connection(ChainPeer(branch, quiet=True))
+        busy.block_store.clear()
+        busy.send_header_for_blocks(branch)
+        busy.wait_until(lambda: len(busy.requested) == 16)
+        # is not asked for transactions: the node puts the block together from a compact block if it can
+        without = from_hex(CBlock(), announced.serialize(with_witness=False).hex())
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(without, prefill_list=[0, 1])
+        with node.assert_debug_log([], unexpected_msgs=["bad-witness-missing"]):
+            busy.send_and_ping(msg_cmpctblock(compact.to_p2p()))
+        assert "getblocktxn" not in busy.last_message
+        assert_equal(self.tip_status(node, announced), ["headers-only"])
+        in_flight = {info["id"]: info["inflight"] for info in node.getpeerinfo()}
+        assert_equal(in_flight[max(in_flight) - 1], [self.height + 1])
+        # and does from one that has every witness
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(announced, prefill_list=[0, 1])
+        busy.send_and_ping(msg_cmpctblock(compact.to_p2p()))
+        self.wait_until(lambda: self.tip_status(node, announced) == ["invalid"])
+        busy.peer_disconnect()
+        asked.peer_disconnect()
+
+        self.log.info("A peer from before witnesses is asked for neither the transactions nor the block")
+        announced, announcer = self.announce(self.blocks[8], stack, version=70242)
+        assert_equal(self.tip_status(node, announced), ["headers-only"])
+        assert "getblocktxn" not in announcer.last_message
+        assert_equal(announcer.requested, {})
+
+        self.log.info("A block that a peer announces with its header is asked for with its witnesses, and not of a peer from before them")
+        for version, coinbase_block in ((70242, self.blocks[11]), (None, self.blocks[12])):
+            announced = self.next_block([self.spend(coinbase_block, stack)])
+            self.height -= 1
+            announcer = node.add_p2p_connection(ChainPeer([announced], version=version, quiet=True))
+            announcer.send_header_for_blocks([announced])
+            if version is None:
+                self.asked_for(announcer, announced)
+                assert_equal(announcer.requested, {announced.sha256: MSG_BLOCK | MSG_WITNESS_FLAG})
+            else:
+                self.wait_until(lambda: self.tip_status(node, announced) == ["headers-only"])
+                announcer.sync_with_ping()
+                assert_equal(announcer.requested, {})
+        set_node_times(self.nodes[:1], self.mocktime)
+        self.height += 1
+
+    def test_witness_bytes_of_a_message(self):
+        """No block has more witness bytes than MAX_BLOCK_WITNESS_SIZE, and no message is read past them."""
+        self.log.info("A block, compact block or blocktxn with more witness bytes than a block may have is not decoded")
+        node = self.nodes[0]
+
+        def messages(witness_size):
+            tx = CTransaction()
+            tx.vin.append(CTxIn(COutPoint(self.blocks[9].vtx[0].sha256, 0)))
+            tx.vout.append(CTxOut(1, CScript([OP_TRUE])))
+            tx.wit.vtxinwit.append(CTxInWitness())
+            # One item: the count, the five bytes of its length, its bytes
+            tx.wit.vtxinwit[0].scriptWitness.stack = [bytes(witness_size - 6)]
+            assert_equal(len(tx.wit.serialize()), witness_size)
+            tx.calc_sha256()
+            block = self.next_block([tx])
+            self.height -= 1
+            compact = HeaderAndShortIDs()
+            compact.initialize_from_block(block, prefill_list=[0, 1])
+            transactions = msg_blocktxn()
+            transactions.block_transactions = BlockTransactions(block.sha256, [tx])
+            return msg_cmpctblock(compact.to_p2p()), transactions, msg_block(block)
+
+        peer = node.add_p2p_connection(P2PInterface())
+        over = messages(MAX_BLOCK_WITNESS_SIZE + 1)
+        for message in (over[0], over[2]):
+            with node.assert_debug_log(["Witness size limit exceeded"]):
+                peer.send_and_ping(message)
+        # (transactions that were not asked for are not read at all)
+        with node.assert_debug_log(["sent us block transactions for block we weren't expecting"], unexpected_msgs=["Witness size limit exceeded"]):
+            peer.send_and_ping(over[1])
+        # One byte less and the message is read: the block is judged, and no input commits to this witness
+        compact, transactions, block = messages(MAX_BLOCK_WITNESS_SIZE)
+        with node.assert_debug_log(["sent us block transactions for block we weren't expecting", "block with witnesses that are not its own"],
+                                   unexpected_msgs=["Witness size limit exceeded"]):
+            peer.send_and_ping(compact)
+            assert_equal(self.tip_status(node, block.block), ["headers-only"])
+            peer.send_and_ping(transactions)
+            peer.send_message(block)
+            peer.wait_for_disconnect()
+
     def test_block_stored_without_witnesses(self, stack):
         """A version that did not know witnesses stored blocks without them, as blocks that failed their scripts."""
         self.log.info("A node that stored a block without its witnesses stops for it, and has none of it after -reindex")
@@ -133,8 +439,14 @@ class WitnessBlocksTest(BitcoinTestFramework):
         set_node_times(self.nodes[:1], self.mocktime)
         self.wait_until(lambda: node.getblockcount() == ACTIVATION_HEIGHT - 1)
         self.wait_until(lambda: self.tip_status(node, block) == ["headers-only"])
-        assert_equal(node.submitblock(block.serialize().hex()), "block-validation-failed")
-        assert_equal(self.tip_status(node, block), ["invalid"])
+        # It can be told to fetch the block from a peer that sends witnesses, and from no other
+        old = node.add_p2p_connection(ChainPeer([block], version=70242, quiet=True))
+        assert_raises_rpc_error(-1, "Peer does not send witnesses", node.getblockfrompeer, block.hash, node.getpeerinfo()[-1]["id"])
+        peer = node.add_p2p_connection(ChainPeer([block], quiet=True))
+        node.getblockfrompeer(block.hash, node.getpeerinfo()[-1]["id"])
+        self.wait_until(lambda: self.tip_status(node, block) == ["invalid"])
+        assert_equal(peer.requested, {block.sha256: MSG_BLOCK | MSG_WITNESS_FLAG})
+        assert_equal(old.requested, {})
 
         self.log.info("A stored block that commits to a witness without items is invalid, whatever the copy")
         self.restart_node(0, extra_args=never_active)
@@ -205,8 +517,15 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert early.serialize() != early.serialize(with_witness=False)
         assert_equal(node.submitblock(early.serialize().hex()), "bad-witness-premature")
         assert_equal(self.tip_status(node, early), ["headers-only"])
+        # A peer that sends that copy is penalised, as for a block that does not match its header
+        peer = node.add_p2p_connection(P2PInterface())
+        with node.assert_debug_log(["bad-witness-premature"]):
+            peer.send_message(msg_block(early))
+            peer.wait_for_disconnect()
+        assert_equal(self.tip_status(node, early), ["headers-only"])
         assert_equal(node.submitblock(early.serialize(with_witness=False).hex()), "block-validation-failed")
         assert_equal(self.tip_status(node, early), ["invalid"])
+        self.test_compact_block_before_activation(stack)
 
         self.log.info("Once they are active a copy without the witness or with another is not the block")
         self.extend(self.next_block())
@@ -230,24 +549,31 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_equal(node.getblocktemplate({"mode": "proposal", "data": whole.hex()}), "block-validation-failed")
         assert_equal(node.submitblock(stripped.hex()), "bad-witness-missing")
         assert_equal(self.tip_status(node, block), ["headers-only"])
-        # A peer that sends the copy without the witness, the only one a peer can send yet, is not penalised
+        # A peer that sends witnesses and leaves them out of a block is penalised
         peer = node.add_p2p_connection(P2PInterface())
-        with node.assert_debug_log(["bad-witness-missing"]):
-            peer.send_and_ping(msg_block(from_hex(CBlock(), stripped.hex())))
-        assert peer.is_connected
+        with node.assert_debug_log(["block without its witnesses"]):
+            peer.send_message(msg_block(from_hex(CBlock(), stripped.hex())))
+            peer.wait_for_disconnect()
         assert_equal(self.tip_status(node, block), ["headers-only"])
         with_witness.wit.vtxinwit[0].scriptWitness.stack = stack[:2] + [b"\xd0"]
         assert_equal(node.submitblock(block.serialize().hex()), "bad-witness-commitment")
+        peer = node.add_p2p_connection(P2PInterface())
+        with node.assert_debug_log(["block with witnesses that are not its own"]):
+            peer.send_message(msg_block(block))
+            peer.wait_for_disconnect()
         assert_equal(self.tip_status(node, block), ["headers-only"])
         with_witness.wit.vtxinwit[0].scriptWitness.stack = stack
         assert_equal(block.serialize(), whole)
 
         self.test_block_given_over_rpc()
+        self.test_witness_bytes_of_a_message()
 
         self.log.info("The block itself keeps the rules about witnesses and fails for its script")
         assert_equal(node.submitblock(whole.hex()), "block-validation-failed")
         assert_equal(self.tip_status(node, block), ["invalid"])
         assert_equal(node.getblockcount(), ACTIVATION_HEIGHT - 1)
+
+        self.test_compact_blocks(block, stack)
 
         self.log.info(f"Bury the block under {BURY} blocks and give the chain to nodes that assume it valid")
         self.extend(block)
@@ -258,24 +584,39 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.start_node(1, extra_args=self.common_args + assume + ["-txindex", "-blockcompression=0"])
         self.start_node(2, extra_args=self.common_args + assume + ["-prune=1", "-fastprune"])
         set_node_times(self.nodes, self.mocktime)
-        for synced in self.nodes[1:]:
-            peer = synced.add_p2p_connection(HeadersPeer())
-            peer.send_header_for_blocks(self.blocks)
-            peer.sync_with_ping(timeout=240)
-            for sent in self.blocks:
-                if sent is block:
-                    # A peer cannot send witnesses yet
-                    peer.sync_with_ping(timeout=240)
-                    assert_equal(synced.getblockcount(), ACTIVATION_HEIGHT - 1)
-                    assert_equal(synced.submitblock(stripped.hex()), "bad-witness-missing")
-                    assert_equal(synced.submitblock(whole.hex()), None)
-                    assert_equal(synced.getblockcount(), ACTIVATION_HEIGHT)
-                else:
-                    peer.send_message(msg_block(sent))
-            peer.sync_with_ping(timeout=960)
-            assert_equal(synced.getbestblockhash(), self.blocks[-1].hash)
-
         indexed, pruned = self.nodes[1], self.nodes[2]
+        before = self.blocks[:ACTIVATION_HEIGHT - 1]
+
+        self.log.info("A node asks a peer that sends witnesses for the block with them")
+        peer = indexed.add_p2p_connection(ChainPeer(self.blocks))
+        peer.send_header_for_blocks(self.blocks)
+        self.wait_until(lambda: indexed.getbestblockhash() == self.blocks[-1].hash, timeout=960)
+        # as for every block from activation on, and for none before
+        assert_equal(peer.requested, {sent.sha256: MSG_BLOCK | (MSG_WITNESS_FLAG if sent not in before else 0) for sent in self.blocks})
+
+        self.log.info("It asks no peer from before witnesses, and takes no copy without them")
+        old = pruned.add_p2p_connection(ChainPeer(self.blocks, version=70242))
+        old.send_header_for_blocks(self.blocks)
+        self.wait_until(lambda: pruned.getblockcount() == ACTIVATION_HEIGHT - 1, timeout=240)
+        old.sync_with_ping()
+        assert_equal(old.requested, {sent.sha256: MSG_BLOCK for sent in before})
+        # Such a peer has no other copy to send: the copy is not taken, and the peer is not penalised
+        with pruned.assert_debug_log(["bad-witness-missing"]):
+            old.send_and_ping(msg_no_witness_block(block))
+        assert old.is_connected
+        assert_equal(pruned.getblockcount(), ACTIVATION_HEIGHT - 1)
+        assert_equal(self.tip_status(pruned, self.blocks[-1]), ["headers-only"])
+        # A peer that sends witnesses and answers without them is penalised
+        bad = pruned.add_p2p_connection(ChainPeer(self.blocks, without_witnesses=True))
+        bad.send_header_for_blocks(self.blocks[-10:])
+        bad.wait_for_disconnect(timeout=240)
+        assert_equal(bad.requested[block.sha256], MSG_BLOCK | MSG_WITNESS_FLAG)
+        assert_equal(pruned.getblockcount(), ACTIVATION_HEIGHT - 1)
+        assert_equal(self.tip_status(pruned, self.blocks[-1]), ["headers-only"])
+
+        self.log.info("It follows a node that has the block")
+        self.connect_nodes(2, 1)
+        self.sync_blocks([indexed, pruned], timeout=960)
 
         def check_block(checked):
             assert_equal(checked.getbestblockhash(), self.blocks[-1].hash)
@@ -294,9 +635,25 @@ class WitnessBlocksTest(BitcoinTestFramework):
         check_block(indexed)
         check_index()
         assert any(whole in path.read_bytes() for path in indexed.blocks_path.glob("blk*.dat"))
-        peer = indexed.p2ps[0]
-        peer.send_and_ping(msg_getdata([CInv(MSG_BLOCK, block.sha256)]))
-        assert_equal(peer.last_message["block"].block.serialize(), stripped)
+        request = msg_getblocktxn()
+        request.block_txn_request = BlockTransactionsRequest(block.sha256, [1])
+        for version, sent in ((None, whole), (70242, stripped)):
+            asking = indexed.add_p2p_connection(ChainPeer(self.blocks, version=version))
+            # The flag means nothing from a peer that does not read witnesses
+            asking.send_and_ping(msg_getdata([CInv(MSG_BLOCK | MSG_WITNESS_FLAG, block.sha256)]))
+            assert_equal("block" in asking.last_message, version is None)
+            if version is None:
+                assert_equal(asking.last_message["block"].block.serialize(), whole)
+            asking.send_and_ping(msg_getdata([CInv(MSG_BLOCK, block.sha256)]))
+            assert_equal(asking.last_message["block"].block.serialize(), stripped)
+            # A request for a compact block or for transactions of a block this deep is answered
+            # with the block: with its witnesses for a peer that would have been sent the
+            # transactions with theirs
+            for deep in (msg_getdata([CInv(MSG_CMPCT_BLOCK, block.sha256)]), request):
+                with p2p_lock:
+                    del asking.last_message["block"]
+                asking.send_and_ping(deep)
+                assert_equal(asking.last_message["block"].block.serialize(), sent)
 
         self.log.info("It is there after a restart and after -reindex")
         restart_args = self.common_args + assume + ["-txindex", "-blockcompression=0"]
