@@ -74,6 +74,19 @@
         </widget>
        </item>
        <item>
+        <widget class="QLabel" name="infoLabel_SM_pubkey">
+         <property name="text">
+          <string>A signature reveals the public key of the address to everyone who sees it. The coins at the address are then protected by that key alone, not also by its hash.</string>
+         </property>
+         <property name="textFormat">
+          <enum>Qt::PlainText</enum>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
         <layout class="QHBoxLayout" name="horizontalLayout_1_SM">
          <property name="spacing">
           <number>0</number>
