@@ -2,11 +2,14 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
+#include <consensus/params.h>
 #include <evo/dmnstate.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
 #include <pqmn/keys.h>
+#include <pqmn/signing.h>
 #include <script/script.h>
 #include <serialize.h>
 #include <streams.h>
@@ -19,6 +22,7 @@
 
 #include <cstdint>
 #include <ios>
+#include <numeric>
 #include <vector>
 
 namespace {
@@ -375,6 +379,88 @@ BOOST_AUTO_TEST_CASE(masternode_state_diff_and_json_carry_the_pq_record)
     CDeterministicMNState cleared{after};
     clearing_diff.ApplyToState(cleared);
     BOOST_CHECK(cleared.pq.IsNull());
+}
+
+BOOST_AUTO_TEST_CASE(signed_messages_have_the_specified_values)
+{
+    const auto bytes_from = [](uint8_t first) {
+        std::vector<uint8_t> bytes(32);
+        std::iota(bytes.begin(), bytes.end(), first);
+        return uint256{bytes};
+    };
+    const uint256 chain_id{bytes_from(0x80)};
+    const uint256 anchor{bytes_from(0x40)};
+
+    // SHA256d(purpose || chain id || role || body), computed independently of this code
+    BOOST_CHECK_EQUAL(pqmn::PopMessage(chain_id, pqmn::Role::OPERATOR, pqmn::Anchor::PROTX, anchor, bytes_from(0xc0)).ToString(),
+                      "599144bd4532eea08afca5be445ac873a3032f5407919e7aa24aafbd1eecc99b");
+    BOOST_CHECK_EQUAL(
+        pqmn::ProTxMessage(chain_id, pqmn::Role::OWNER, TRANSACTION_PROVIDER_UPDATE_PQ, anchor, bytes_from(0x20)).ToString(),
+        "1a0f5ff1e66520b0423dbdb83e507cb7552472ff6691566eb340fdbd8fc67348");
+    BOOST_CHECK_EQUAL(pqmn::RegistrationAnchor(uint160{std::vector<uint8_t>(20, 0x11)}, std::vector<uint8_t>(48, 0x22),
+                                               uint160{std::vector<uint8_t>(20, 0x33)})
+                          .ToString(),
+                      "6ac29f4dcd66afe26e93831eb4ebf3d3503226f9a6aad800bdce43b0d67c5c47");
+    // The specification's vector for a proof of possession (a role 4 key, anchor type 1)
+    BOOST_CHECK_EQUAL(pqmn::PopMessage(chain_id, static_cast<pqmn::Role>(4), pqmn::Anchor::PROTX, anchor,
+                                       uint256S("b4d9c8022feaf848fde45b153f3a6cc71248ea557a129c9c63d8394bd9749090"))
+                          .ToString(),
+                      "c6b510f2e6d24e9cfb2703446203697db1fb857455398d2d83e25bc8f4d2e1c0");
+
+    const Consensus::Params& main_params{Params().GetConsensus()};
+    BOOST_CHECK(pqmn::ChainId(main_params) == main_params.hashGenesisBlock);
+    Consensus::Params devnet_params{main_params};
+    devnet_params.hashDevnetGenesisBlock = uint256::ONE;
+    BOOST_CHECK(pqmn::ChainId(devnet_params) == uint256::ONE);
+}
+
+BOOST_AUTO_TEST_CASE(proof_of_possession_and_authorisation_verify_only_for_what_was_signed)
+{
+    const std::vector<uint8_t> seed(mldsa65::SEED_SIZE, 0x42);
+    const uint256 chain_id{uint256::ONE};
+    const uint256 anchor{uint256::TWO};
+
+    BOOST_CHECK(!pqmn::CSecretKey::FromSeed(pqmn::Role::OWNER, Span{seed}.first(31)));
+    BOOST_CHECK(!pqmn::CSecretKey::FromSeed(static_cast<pqmn::Role>(4), seed));
+    const auto owner{pqmn::CSecretKey::FromSeed(pqmn::Role::OWNER, seed)};
+    const auto oper{pqmn::CSecretKey::FromSeed(pqmn::Role::OPERATOR, seed)};
+    BOOST_REQUIRE(owner && oper);
+    BOOST_CHECK(owner->GetKeyId() == pqmn::KeyId(pqmn::ALGORITHM_ID_ML_DSA_65, owner->GetPublicKey()));
+    // A key identifier names no role
+    BOOST_CHECK(owner->GetKeyId() == oper->GetKeyId());
+
+    const auto entry{owner->MakeEntry(chain_id, pqmn::Anchor::PROTX, anchor)};
+    BOOST_REQUIRE(entry);
+    BOOST_CHECK(entry->IsWellFormed());
+    BOOST_CHECK(entry->GetRole() == pqmn::Role::OWNER);
+    BOOST_CHECK(entry->GetKeyId() == owner->GetKeyId());
+    BOOST_CHECK(pqmn::VerifyPop(*entry, chain_id, pqmn::Anchor::PROTX, anchor));
+    BOOST_CHECK(!pqmn::VerifyPop(*entry, uint256::TWO, pqmn::Anchor::PROTX, anchor));
+    BOOST_CHECK(!pqmn::VerifyPop(*entry, chain_id, pqmn::Anchor::REGISTRATION, anchor));
+    BOOST_CHECK(!pqmn::VerifyPop(*entry, chain_id, pqmn::Anchor::PROTX, uint256::ONE));
+    // The role is signed twice over: in the message and in the context of the signature
+    auto as_operator{*entry};
+    as_operator.role = static_cast<uint8_t>(pqmn::Role::OPERATOR);
+    BOOST_CHECK(!pqmn::VerifyPop(as_operator, chain_id, pqmn::Anchor::PROTX, anchor));
+    auto other_key{*entry};
+    other_key.pubKey = oper->MakeEntry(chain_id, pqmn::Anchor::PROTX, anchor)->pubKey;
+    other_key.pubKey[0] ^= 1;
+    BOOST_CHECK(!pqmn::VerifyPop(other_key, chain_id, pqmn::Anchor::PROTX, anchor));
+    auto malformed{*entry};
+    malformed.pop.pop_back();
+    BOOST_CHECK(!pqmn::VerifyPop(malformed, chain_id, pqmn::Anchor::PROTX, anchor));
+
+    const uint256 message{
+        pqmn::ProTxMessage(chain_id, pqmn::Role::OWNER, TRANSACTION_PROVIDER_UPDATE_PQ, anchor, uint256::ONE)};
+    const auto auth{owner->MakeAuth(message)};
+    BOOST_REQUIRE(auth);
+    BOOST_CHECK(pqmn::VerifyAuth(*auth, pqmn::Role::OWNER, owner->GetKeyId(), message));
+    BOOST_CHECK(!pqmn::VerifyAuth(*auth, pqmn::Role::OWNER, owner->GetKeyId(), uint256::ONE));
+    BOOST_CHECK(!pqmn::VerifyAuth(*auth, pqmn::Role::OPERATOR, owner->GetKeyId(), message));
+    BOOST_CHECK(!pqmn::VerifyAuth(*auth, pqmn::Role::OWNER, uint256::ONE, message));
+    BOOST_CHECK(!pqmn::VerifyAuth(*auth, pqmn::Role::OWNER, uint256{}, message));
+    BOOST_CHECK(!pqmn::VerifyAuth(pqmn::CAuth{}, pqmn::Role::OWNER, owner->GetKeyId(), message));
+    BOOST_CHECK(!pqmn::Verify(static_cast<pqmn::Role>(4), auth->pubKey, message, auth->sig));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
