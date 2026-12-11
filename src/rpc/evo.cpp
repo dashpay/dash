@@ -114,6 +114,11 @@ static RPCArg GetRpcArg(const std::string& strParamName)
                 "The seed of the masternode's lattice owner key. Needed for a masternode that has one:\n"
                 "its owner then signs with that key and with nothing else."}
         },
+        {"pqOperatorSeed",
+            {"pqOperatorSeed", RPCArg::Type::STR_HEX, RPCArg::Default{""},
+                "The seed of the operator's lattice key. Needed for a masternode that has one:\n"
+                "its operator then signs with that key as well as with the BLS key."}
+        },
         {"feeSourceAddress",
             {"feeSourceAddress", RPCArg::Type::STR, RPCArg::Default{""},
                 "If specified wallet will only use coins from this address to fund ProTx.\n"
@@ -1048,6 +1053,7 @@ static RPCHelpMan protx_update_service()
             GetRpcArg("operatorPayoutAddress"),
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
+            GetRpcArg("pqOperatorSeed"),
         },
         {
             RPCResult{"if \"submit\" is not set or set to true",
@@ -1084,6 +1090,7 @@ static RPCHelpMan protx_update_service_evo()
             GetRpcArg("operatorPayoutAddress"),
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
+            GetRpcArg("pqOperatorSeed"),
         },
         {
             RPCResult{"if \"submit\" is not set or set to true",
@@ -1136,6 +1143,7 @@ static UniValue protx_update_service_common_wrapper(const JSONRPCRequest& reques
     if (!request.params[paramIdx + 2].isNull()) {
         typed_request.submit = ParseBoolV(request.params[paramIdx + 2], "submit");
     }
+    typed_request.pq_operator_key = ParseOptionalPqSeed(request.params[paramIdx + 3], pqmn::Role::OPERATOR, "pqOperatorSeed");
 
     auto wallet_interface{MakeWalletInterface(node, wallet)};
     return SubmissionToString(UnwrapOrThrow(evo::provider::UpdateService(node, *wallet_interface, typed_request)));
@@ -1238,6 +1246,7 @@ static RPCHelpMan protx_revoke()
             GetRpcArg("reason"),
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
+            GetRpcArg("pqOperatorSeed"),
         },
         {
             RPCResult{"if \"submit\" is not set or set to true", RPCResult::Type::STR_HEX, "txid", "The transaction id"},
@@ -1268,6 +1277,7 @@ static RPCHelpMan protx_revoke()
             if (!request.params[4].isNull()) {
                 typed_request.submit = ParseBoolV(request.params[4], "submit");
             }
+            typed_request.pq_operator_key = ParseOptionalPqSeed(request.params[5], pqmn::Role::OPERATOR, "pqOperatorSeed");
 
             auto wallet_interface{MakeWalletInterface(node, pwallet)};
             return SubmissionToString(UnwrapOrThrow(evo::provider::Revoke(node, *wallet_interface, typed_request)));
