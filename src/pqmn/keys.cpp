@@ -5,9 +5,13 @@
 #include <pqmn/keys.h>
 
 #include <addresstype.h>
+#include <arith_uint256.h>
+#include <chainparams.h>
 #include <hash.h>
 #include <key_io.h>
+#include <script/solver.h>
 #include <tinyformat.h>
+#include <util/check.h>
 #include <util/strencodings.h>
 
 #include <univalue.h>
@@ -54,6 +58,7 @@ UniValue CMnState::ToJson() const
             obj.pushKV("withdrawalAddress", EncodeDestination(dest));
         }
         obj.pushKV("withdrawalAddressSetHeight", lockSetHeight);
+        obj.pushKV("withdrawalAddressEffectiveHeight", lockSetHeight + Params().GetConsensus().pqmn.lockDelayBlocks);
     }
     return obj;
 }
@@ -95,6 +100,68 @@ bool CMnState::SetKeyId(Role role, const uint256& key_id, int32_t height)
         return true;
     }
     return false;
+}
+
+namespace {
+constexpr size_t CONSENT_SIGNATURE_SIZE{65};
+constexpr uint8_t CONSENT_HEADER_BASE{27};
+
+const arith_uint256& GroupOrder()
+{
+    static const arith_uint256 order{UintToArith256(uint256S("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"))};
+    return order;
+}
+
+//! S of a 65-byte message signature: its last 32 bytes, big endian
+arith_uint256 ConsentSignatureS(Span<const uint8_t> sig)
+{
+    uint256 s;
+    std::reverse_copy(sig.end() - 32, sig.end(), s.begin());
+    return UintToArith256(s);
+}
+} // namespace
+
+bool IsCanonicalConsentSignature(Span<const uint8_t> sig)
+{
+    return sig.size() == CONSENT_SIGNATURE_SIZE && sig[0] >= CONSENT_HEADER_BASE && sig[0] < CONSENT_HEADER_BASE + 8 &&
+           ConsentSignatureS(sig) <= GroupOrder() / 2;
+}
+
+bool CanonicalizeConsentSignature(std::vector<uint8_t>& sig)
+{
+    if (sig.size() != CONSENT_SIGNATURE_SIZE) return false;
+    // as the recovery of the key reads the header: the recovery id and the flag of a compressed key
+    uint8_t recovery{static_cast<uint8_t>((int{sig[0]} - CONSENT_HEADER_BASE) & 7)};
+    if (arith_uint256 s{ConsentSignatureS(sig)}; s > GroupOrder() / 2) {
+        // the negative of S signs the same for the same key, with the other parity of the point
+        const uint256 low{ArithToUint256(GroupOrder() - s)};
+        std::reverse_copy(low.begin(), low.end(), sig.end() - 32);
+        recovery ^= 1;
+    }
+    sig[0] = CONSENT_HEADER_BASE + recovery;
+    return true;
+}
+
+std::string WithdrawalConsentMessage(const std::string& chain_name, const uint256& pro_tx_hash, const COutPoint& collateral,
+                                     const CScript& withdrawal_script)
+{
+    CTxDestination dest;
+    const bool has_address{ExtractDestination(withdrawal_script, dest)};
+    Assume(has_address);
+    return strprintf("%s is the withdrawal address of Dash masternode %s (collateral %s:%u, chain %s)",
+                     EncodeDestination(dest), pro_tx_hash.ToString(), collateral.hash.ToString(), collateral.n, chain_name);
+}
+
+bool IsLockDestination(const CScript& script)
+{
+    std::vector<std::vector<unsigned char>> solutions;
+    switch (Solver(script, solutions)) {
+    case TxoutType::PUBKEYHASH:
+    case TxoutType::SCRIPTHASH:
+        return true;
+    default:
+        return false;
+    }
 }
 
 } // namespace pqmn

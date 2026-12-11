@@ -1000,5 +1000,20 @@ private:
     void WriteRepairedDiffs(const std::vector<std::pair<uint256, CDeterministicMNListDiff>>& recalculated_diffs)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 };
+class TxValidationState;
+
+/** Consensus rule (DEPLOYMENT_PQAI): a transaction that spends the collateral of a masternode
+ *  whose entry in `prev_list` (the list of the block before the transaction's) has an address
+ *  in force at the transaction's height (lockSetHeight + the lock delay) pays at least the
+ *  collateral's value to that script. Applies to every transaction; callers gate on the
+ *  deployment. */
+bool CheckCollateralLockSpends(const CTransaction& tx, const CDeterministicMNList& prev_list, TxValidationState& state);
+/** Whether an input of `tx` is a collateral whose address binds a block after `mn_list`. */
+bool SpendsLockedCollateral(const CTransaction& tx, const CDeterministicMNList& mn_list);
+/** Whether a registration that takes over the collateral of a masternode with the record `pq`
+ *  names as its own collateral, output `collateral_index` of `tx`, one that a block after
+ *  `prev_list` allows: the output at the withdrawal address once that is in force. */
+bool MoveKeepsWithdrawalAddress(const CTransaction& tx, uint32_t collateral_index, const pqmn::CMnState& pq,
+                                const CDeterministicMNList& prev_list);
 
 #endif // BITCOIN_EVO_DETERMINISTICMNS_H
