@@ -1126,6 +1126,47 @@ bool CSpecialTxProcessor::SpendsLockedCollateral(const CTransaction& tx, gsl::no
     return ::SpendsLockedCollateral(tx, m_dmnman.GetListForBlock(pindexPrev));
 }
 
+std::optional<COutPoint> CSpecialTxProcessor::GetWithdrawalAddressClaim(const CTransaction& tx,
+                                                                        gsl::not_null<const CBlockIndex*> pindexPrev) const
+{
+    if (tx.nType != TRANSACTION_PROVIDER_UPDATE_PQ) return std::nullopt;
+    const auto payload{GetTxPayload<CProUpPqTx>(tx)};
+    if (!payload || payload->withdrawalOp != static_cast<uint8_t>(pqmn::WithdrawalOp::SET)) return std::nullopt;
+    const auto dmn{m_dmnman.GetListForBlock(pindexPrev).GetMN(payload->proTxHash)};
+    if (!dmn) return std::nullopt;
+    return dmn->collateralOutpoint;
+}
+
+bool CSpecialTxProcessor::IsFinalForInstantSend(gsl::not_null<const CBlockIndex*> pindex,
+                                                 gsl::not_null<const CBlockIndex*> tip) const
+{
+    if (tip->GetAncestor(pindex->nHeight) != pindex) return false;
+    return m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash()) ||
+           tip->nHeight - pindex->nHeight >= m_consensus_params.nInstantSendKeepLock;
+}
+
+bool CSpecialTxProcessor::LockLostToWithdrawalAddress(const std::vector<COutPoint>& inputs,
+                                                      gsl::not_null<const CBlockIndex*> list_block) const
+{
+    if (!IsPqmnActiveAfter(list_block->pprev, m_chainman)) return false;
+    try {
+        const auto list{m_dmnman.GetListForBlock(list_block)};
+        for (const auto& in : inputs) {
+            const auto dmn{list.GetMNByCollateral(in)};
+            if (dmn == nullptr || !dmn->pdmnState->pq.IsLocked()) continue;
+            const CBlockIndex* set_in{list_block->GetAncestor(dmn->pdmnState->pq.lockSetHeight)};
+            if (set_in == nullptr || !IsFinalForInstantSend(gsl::not_null{set_in}, list_block)) continue;
+            LogPrintf("CSpecialTxProcessor::%s -- collateral %s has a withdrawal address set in block %s, which is "
+                      "final for InstantSend: a lock on it does not bind\n",
+                      __func__, in.ToStringShort(), set_in->GetBlockHash().ToString());
+            return true;
+        }
+    } catch (const evo::LocalStateError& e) {
+        LogPrintf("CSpecialTxProcessor::%s -- %s\n", __func__, e.what());
+    }
+    return false;
+}
+
 void CSpecialTxProcessor::UpdatedMNListTip(gsl::not_null<const CBlockIndex*> pindex) { m_dmnman.UpdatedBlockTip(pindex); }
 
 void CSpecialTxProcessor::RebuildMNHFSignals(const CBlockIndex* pindex) { m_mnhfman->RebuildSignals(pindex); }

@@ -162,6 +162,18 @@ public:
                                    TxValidationState& state) const;
     /** Whether an input of `tx` is a collateral whose address binds the block after pindexPrev. */
     bool SpendsLockedCollateral(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pindexPrev) const;
+    /** For a ProUpPqTx that sets a withdrawal address: the collateral of the masternode it names
+     *  in the list of pindexPrev. InstantSend counts the transaction as a spend of it. */
+    std::optional<COutPoint> GetWithdrawalAddressClaim(const CTransaction& tx,
+                                                       gsl::not_null<const CBlockIndex*> pindexPrev) const;
+    /** Whether a block that gave a collateral its withdrawal address is final for InstantSend on
+     *  the branch of tip: an ancestor of tip that is ChainLocked or nInstantSendKeepLock blocks deep. */
+    bool IsFinalForInstantSend(gsl::not_null<const CBlockIndex*> pindex, gsl::not_null<const CBlockIndex*> tip) const;
+    /** Whether a lock on these inputs no longer binds: one of them is the collateral of a
+     *  masternode that, in the list of list_block, has a withdrawal address set in a block that is
+     *  final for InstantSend at list_block. False if that list cannot be read. */
+    bool LockLostToWithdrawalAddress(const std::vector<COutPoint>& inputs,
+                                     gsl::not_null<const CBlockIndex*> list_block) const;
     /** The signature a registration carries for the collateral it takes over
      *  (CProRegTx::pqMoveAuth), by the lattice owner key of the masternode that the list of
      *  pindexPrev has on that collateral. True for every other transaction. */

@@ -64,10 +64,15 @@ BOOST_FIXTURE_TEST_CASE(chainlocked_conflict_overrides_confirmed_locks, TestChai
     for (const auto& txid : locked_txids) {
         BOOST_REQUIRE(isman.IsLocked(txid));
     }
-    BOOST_REQUIRE(isman.ConflictingISLockIfAny(conflict_tx));
+    BOOST_REQUIRE(isman.GetConflictingLock(conflict_tx));
 
-    isman.RemoveConflictingISLocksByTx(conflict_tx);
-    BOOST_CHECK(!isman.ConflictingISLockIfAny(conflict_tx));
+    // As ConnectBlock does for a ChainLocked block
+    auto& chainstate{m_node.chainman->ActiveChainstate()};
+    BOOST_REQUIRE(chainstate.m_isman == &isman);
+    while (const auto islock{isman.GetConflictingLock(conflict_tx)}) {
+        chainstate.DropInstantSendLock(::SerializeHash(*islock), *islock);
+    }
+    BOOST_CHECK(!isman.GetConflictingLock(conflict_tx));
     for (const auto& txid : locked_txids) {
         BOOST_CHECK(!isman.IsLocked(txid));
     }

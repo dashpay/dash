@@ -377,6 +377,11 @@ static void LimitMempoolSize(CTxMemPool& pool, CCoinsViewCache& coins_cache)
         coins_cache.Uncache(removed);
 }
 
+static bool SpendsOutPoint(const CTransaction& tx, const COutPoint& outpoint)
+{
+    return std::ranges::any_of(tx.vin, [&](const CTxIn& in) { return in.prevout == outpoint; });
+}
+
 static bool IsCurrentForFeeEstimation(Chainstate& active_chainstate) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
 {
     AssertLockHeld(cs_main);
@@ -927,15 +932,26 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_CONFLICT, "txn-already-in-mempool");
     }
 
-    if (auto conflictLockOpt = m_isman ? m_isman->ConflictingISLockIfAny(tx) : std::nullopt; conflictLockOpt.has_value()) {
-        auto& [_, conflict_txid] = conflictLockOpt.value();
-
-        GetMainSignals().NotifyInstantSendDoubleSpendAttempt(ptx, m_pool.get(conflict_txid), conflict_txid);
-        LogPrintf("ERROR: AcceptToMemoryPool : Transaction %s conflicts with locked TX %s\n", hash.ToString(), conflict_txid.ToString());
-        return state.Invalid(TxValidationResult::TX_CONFLICT_LOCK, "tx-txlock-conflict");
+    bool is_waiting_for_tx{false};
+    if (m_isman) {
+        const gsl::not_null<const CBlockIndex*> tip{m_active_chainstate.m_chain.Tip()};
+        const auto claimed_collateral{m_special_tx.GetWithdrawalAddressClaim(tx, tip)};
+        while (const auto islock{m_isman->GetConflictingLock(tx, claimed_collateral)}) {
+            if (!m_special_tx.LockLostToWithdrawalAddress(islock->inputs, tip)) {
+                GetMainSignals().NotifyInstantSendDoubleSpendAttempt(ptx, m_pool.get(islock->txid), islock->txid);
+                LogPrintf("ERROR: AcceptToMemoryPool : Transaction %s conflicts with locked TX %s\n", hash.ToString(), islock->txid.ToString());
+                return state.Invalid(TxValidationResult::TX_CONFLICT_LOCK, "tx-txlock-conflict");
+            }
+            m_active_chainstate.DropInstantSendLock(::SerializeHash(*islock), *islock);
+        }
+        for (const auto& [islock_hash, islock] : m_isman->GetWaitingLocks(hash)) {
+            if (m_special_tx.LockLostToWithdrawalAddress(islock->inputs, tip)) {
+                m_active_chainstate.DropInstantSendLock(islock_hash, *islock);
+            } else {
+                is_waiting_for_tx = true;
+            }
+        }
     }
-
-    const bool is_waiting_for_tx{m_isman && m_isman->IsWaitingForTx(hash)};
     if (is_waiting_for_tx) {
         m_pool.removeConflicts(tx);
         m_pool.removeProTxConflicts(tx, m_active_chainstate.m_chain.Tip());
@@ -1185,7 +1201,8 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         if (!pq_conflicts.evictable || std::ranges::any_of(*ancestors, [&](const auto& ancestor) {
                 return pq_conflicts.entries.count(ancestor) > 0;
             })) {
-            return state.Invalid(TxValidationResult::TX_CONFLICT, "protx-dup");
+            // (a spend of a collateral next to the ProUpPqTx that sets its withdrawal address)
+            return state.Invalid(TxValidationResult::TX_CONFLICT, IsProviderTx(tx) ? "protx-dup" : "txn-mempool-conflict");
         }
         if (!args.m_allow_provider_replacement) {
             // (not a matter of fees: a package that pays more does not change it)
@@ -1639,6 +1656,15 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptMultipleTransactions(const std::
         std::ranges::count_if(txns, [](const auto& tx) { return IsProviderTx(*tx); }) > 1) {
         package_state.Invalid(PackageValidationResult::PCKG_POLICY, "package-protx-pq-not-alone");
         return PackageMempoolAcceptResult(package_state, {});
+    }
+    // Nor with a spend of the collateral that it sets a withdrawal address for, which it counts as
+    // a spend of for InstantSend
+    for (const auto& tx : txns) {
+        const auto claim{m_special_tx.GetWithdrawalAddressClaim(*tx, gsl::not_null{m_active_chainstate.m_chain.Tip()})};
+        if (claim && std::ranges::any_of(txns, [&](const auto& other) { return other != tx && SpendsOutPoint(*other, *claim); })) {
+            package_state.Invalid(PackageValidationResult::PCKG_POLICY, "package-protx-pq-not-alone");
+            return PackageMempoolAcceptResult(package_state, {});
+        }
     }
 
     // Transactions must meet two minimum feerates: the mempool minimum fee and min relay fee.
@@ -3152,17 +3178,24 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         const bool has_chainlock = m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash());
         for (const auto& tx : block.vtx) {
             if (!instantsend::HasLockInputs(*tx)) continue;
-            if (auto conflictLockOpt = m_isman->ConflictingISLockIfAny(*tx)) {
-                auto [conflict_islock_hash, conflict_txid] = conflictLockOpt.value();
+            auto claimed_collateral{m_special_tx.GetWithdrawalAddressClaim(*tx, gsl::not_null{pindex->pprev})};
+            // A block that spends the collateral as well is judged by that spend, which may be the locked one
+            if (claimed_collateral && std::ranges::any_of(block.vtx, [&](const auto& other) {
+                    return SpendsOutPoint(*other, *claimed_collateral);
+                })) {
+                claimed_collateral.reset();
+            }
+            while (const auto islock{m_isman->GetConflictingLock(*tx, claimed_collateral)}) {
+                const uint256 islock_hash{::SerializeHash(*islock)};
                 if (has_chainlock) {
-                    LogPrint(BCLog::ALL, "ConnectBlock(DASH): chain-locked transaction %s overrides islock %s\n", tx->GetHash().ToString(), conflict_islock_hash.ToString());
-                    m_isman->RemoveConflictingISLocksByTx(*tx);
-                } else {
+                    LogPrint(BCLog::ALL, "ConnectBlock(DASH): chain-locked transaction %s overrides islock %s\n", tx->GetHash().ToString(), islock_hash.ToString());
+                } else if (!m_special_tx.LockLostToWithdrawalAddress(islock->inputs, gsl::not_null{pindex->pprev})) {
                     // The node which relayed this should switch to correct chain.
                     // TODO: relay instantsend data/proof.
-                    LogPrintf("ERROR: ConnectBlock(DASH): transaction %s conflicts with transaction lock %s\n", tx->GetHash().ToString(), conflict_txid.ToString());
+                    LogPrintf("ERROR: ConnectBlock(DASH): transaction %s conflicts with transaction lock %s\n", tx->GetHash().ToString(), islock->txid.ToString());
                     return state.Invalid(BlockValidationResult::BLOCK_CHAINLOCK, "conflict-tx-lock");
                 }
+                DropInstantSendLock(islock_hash, *islock);
             }
         }
     }
@@ -7938,6 +7971,17 @@ bool IsBIP30Unspendable(const CBlockIndex& block_index)
 {
     // Dash blockchain does not have any BIP30 violations
     return false;
+}
+
+void Chainstate::DropInstantSendLock(const uint256& islock_hash, const instantsend::InstantSendLock& islock)
+{
+    if (m_isman == nullptr) return;
+    const auto txids{m_isman->RemoveConflictingLock(islock_hash, islock)};
+    m_isman->RemovePendingNoTxLock(islock_hash);
+    if (m_mempool != nullptr) {
+        LOCK(m_mempool->cs);
+        m_mempool->UnpinInstantSend(txids);
+    }
 }
 
 bool IsPqmnActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)

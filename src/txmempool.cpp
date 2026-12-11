@@ -765,6 +765,13 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
         auto proTx = *Assert(GetTxPayload<CProUpPqTx>(tx));
         mapProTxRefs.emplace(proTx.proTxHash, tx_hash);
+        if (proTx.withdrawalOp == static_cast<uint8_t>(pqmn::WithdrawalOp::SET)) {
+            if (const auto dmn{DMNManager().GetListAtChainTip().GetMN(proTx.proTxHash)}) {
+                if (mapProTxWithdrawalClaims.emplace(dmn->collateralOutpoint, tx_hash).second) {
+                    mapProTxWithdrawalClaimed.emplace(tx_hash, dmn->collateralOutpoint);
+                }
+            }
+        }
     }
 }
 
@@ -907,6 +914,10 @@ void CTxMemPool::removeUncheckedProTx(const CTransaction& tx)
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
         auto proTx = *Assert(GetTxPayload<CProUpPqTx>(tx));
         eraseProTxRef(proTx.proTxHash, tx_hash);
+        if (const auto claimed{mapProTxWithdrawalClaimed.find(tx_hash)}; claimed != mapProTxWithdrawalClaimed.end()) {
+            mapProTxWithdrawalClaims.erase(claimed->second);
+            mapProTxWithdrawalClaimed.erase(claimed);
+        }
     }
 }
 
@@ -932,6 +943,16 @@ void CTxMemPool::removeAssetUnlockConflicts(const CTransaction& tx)
         if (auto it = mapTx.find(txid); it != mapTx.end()) {
             removeRecursive(it->GetTx(), MemPoolRemovalReason::CONFLICT);
         }
+    }
+}
+
+void CTxMemPool::removeWithdrawalAddressClaims(const std::vector<COutPoint>& collaterals, const uint256& locked_txid)
+{
+    AssertLockHeld(cs);
+    for (const auto& collateral : collaterals) {
+        const auto claim{mapProTxWithdrawalClaims.find(collateral)};
+        if (claim == mapProTxWithdrawalClaims.end() || claim->second == locked_txid) continue;
+        if (const auto setter{get(claim->second)}) removeRecursive(*setter, MemPoolRemovalReason::CONFLICT);
     }
 }
 
@@ -1888,6 +1909,13 @@ static std::optional<uint256> ProviderUpdateTarget(const CTransaction& tx)
     }
 }
 
+static bool SetsWithdrawalAddress(const CTransaction& tx)
+{
+    if (tx.nType != TRANSACTION_PROVIDER_UPDATE_PQ) return false;
+    const auto payload{GetTxPayload<CProUpPqTx>(tx)};
+    return payload && payload->withdrawalOp == static_cast<uint8_t>(pqmn::WithdrawalOp::SET);
+}
+
 //! Whose key signs a provider transaction, as far as the mempool orders them: 2 for a key of
 //! the masternode's owner (its ECDSA or lattice owner key, its share owners, the move of its
 //! collateral), 1 for its operator. The operator serves at the owner's pleasure, so what the
@@ -1948,9 +1976,17 @@ CTxMemPool::PqmnConflicts CTxMemPool::GetPqmnConflicts(const CTransaction& tx) c
                 // A registration that replaces the masternode on its collateral, or takes the collateral
                 if (is_pq_update && mapProTxCollaterals.count(dmn->collateralOutpoint)) fixed = true;
                 const auto spender{mapNextTx.find(dmn->collateralOutpoint)};
-                if (spender != mapNextTx.end() && IsCollateralMove(*spender->second)) fixed = true;
+                if (spender != mapNextTx.end() && (IsCollateralMove(*spender->second) || SetsWithdrawalAddress(tx))) {
+                    fixed = true;
+                }
             }
         }
+    }
+    if (!mapProTxWithdrawalClaims.empty() && std::ranges::any_of(tx.vin, [&](const CTxIn& in) EXCLUSIVE_LOCKS_REQUIRED(cs) {
+            const auto claim{mapProTxWithdrawalClaims.find(in.prevout)};
+            return claim != mapProTxWithdrawalClaims.end() && claim->second != tx.GetHash();
+        })) {
+        fixed = true;
     }
     result.conflict = fixed || !result.entries.empty();
     result.evictable = !fixed && !result.entries.empty();
@@ -2372,6 +2408,32 @@ void CTxMemPool::PinInstantSendLocked(const uint256& txid)
 {
     AssertLockHeld(cs);
     if (const txiter it{mapTx.find(txid)}; it != mapTx.end()) Pin(it);
+}
+
+void CTxMemPool::UnpinInstantSend(const std::vector<uint256>& txids)
+{
+    AssertLockHeld(cs);
+    setEntries entries;
+    for (const auto& txid : txids) {
+        const auto it{GetIter(txid)};
+        if (!it) continue;
+        entries.insert(*it);
+        const auto ancestors{AssumeCalculateMemPoolAncestors(__func__, **it, Limits::NoLimits(), /*fSearchForParents=*/false)};
+        entries.insert(ancestors.begin(), ancestors.end());
+    }
+    for (const txiter& entry : entries) {
+        if (!entry->IsInstantSendPinned()) continue;
+        setEntries descendants;
+        CalculateDescendants(entry, descendants);
+        if (std::ranges::any_of(descendants, [&](const txiter& d) {
+                const uint256& hash{d->GetTx().GetHash()};
+                return m_isman.IsLocked(hash) || m_isman.IsWaitingForTx(hash);
+            })) {
+            continue;
+        }
+        m_pinned_usage -= EntryUsage(*entry);
+        mapTx.modify(entry, [](CTxMemPoolEntry& e) { e.UnpinForInstantSend(); });
+    }
 }
 
 int CTxMemPool::Expire(std::chrono::seconds time)

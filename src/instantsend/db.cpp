@@ -394,11 +394,12 @@ std::vector<uint256> CInstantSendDb::GetInstantSendLocksByParent(const uint256& 
     return result;
 }
 
-std::vector<uint256> CInstantSendDb::RemoveChainedInstantSendLocks(const uint256& islockHash,
-                                                                   const InstantSendLock& islock, int nHeight)
+std::vector<std::pair<uint256, uint256>> CInstantSendDb::RemoveChainedInstantSendLocks(const uint256& islockHash,
+                                                                                       const InstantSendLock& islock,
+                                                                                       int nHeight)
 {
     LOCK(cs_db);
-    std::vector<uint256> result;
+    std::vector<std::pair<uint256, uint256>> result;
 
     std::vector<uint256> stack;
     Uint256HashSet added;
@@ -417,7 +418,7 @@ std::vector<uint256> CInstantSendDb::RemoveChainedInstantSendLocks(const uint256
 
             RemoveInstantSendLock(batch, childIslockHash, *childIsLock, false);
             WriteInstantSendLockArchived(batch, childIslockHash, nHeight);
-            result.emplace_back(childIslockHash);
+            result.emplace_back(childIslockHash, childIsLock->txid);
 
             if (added.emplace(childIsLock->txid).second) {
                 stack.emplace_back(childIsLock->txid);
@@ -431,7 +432,7 @@ std::vector<uint256> CInstantSendDb::RemoveChainedInstantSendLocks(const uint256
     // Also needed when the lock was already confirmed: that removed it from the db but kept it cached
     EraseInstantSendLockCache(islockHash, islock);
     WriteInstantSendLockArchived(batch, islockHash, nHeight);
-    result.emplace_back(islockHash);
+    result.emplace_back(islockHash, islock.txid);
 
     db->WriteBatch(batch);
 

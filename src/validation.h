@@ -76,6 +76,7 @@ namespace node {
 class SnapshotMetadata;
 } // namespace node
 namespace chainlock { class Chainlocks; }
+namespace instantsend { struct InstantSendLock; }
 
 enum class MnRewardEra; // defined in masternode/payments.h
 namespace util {
@@ -796,6 +797,10 @@ public:
     void EnforceBlock(BlockValidationState& state, const CBlockIndex* pindex)
         EXCLUSIVE_LOCKS_REQUIRED(!m_chainstate_mutex)
         LOCKS_EXCLUDED(::cs_main);
+
+    /** Remove an InstantSend lock that no longer binds, stored or waiting for its transaction,
+     *  with the locks built on it, and unpin their transactions in the mempool. */
+    void DropInstantSendLock(const uint256& islock_hash, const instantsend::InstantSendLock& islock);
 
     /** Set invalidity status to all descendants of a block */
     void SetBlockFailureFlags(CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

@@ -158,6 +158,24 @@ void CInstantSendManager::RemovePendingNoTxLock(const uint256& hash)
     pendingNoTxInstantSendLocks.erase(hash);
 }
 
+void CInstantSendManager::DeferISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
+{
+    LOCK(cs_pendingLocks);
+    if (deferredInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS) return;
+    deferredInstantSendLocks.try_emplace(hash, instantsend::PendingISLockFromPeer{from, islock});
+}
+
+void CInstantSendManager::RetryDeferredISLocks()
+{
+    LOCK(cs_pendingLocks);
+    for (const auto& [hash, pending] : deferredInstantSendLocks) {
+        auto [it, inserted] = pendingInstantSendLocks.try_emplace(hash, pending);
+        if (inserted) m_pending_islocks_bytes += EstimatePendingISLockBytes(*pending.islock);
+        it->second.verified = true;
+    }
+    deferredInstantSendLocks.clear();
+}
+
 void CInstantSendManager::TransactionIsRemoved(const CTransactionRef& tx)
 {
     if (!instantsend::HasLockInputs(*tx)) {
@@ -311,6 +329,22 @@ bool CInstantSendManager::IsMinedNonLocked(const uint256& txid) const
     return it != nonLockedTxs.end() && it->second.pindexMined != nullptr;
 }
 
+std::vector<const CBlockIndex*> CInstantSendManager::GetMinedSpendBlocks(const uint256& txid,
+                                                                         const std::vector<COutPoint>& inputs) const
+{
+    std::vector<const CBlockIndex*> blocks;
+    LOCK(cs_nonLocked);
+    const auto add{[&](const uint256& spender) EXCLUSIVE_LOCKS_REQUIRED(cs_nonLocked) {
+        const auto it{nonLockedTxs.find(spender)};
+        if (it != nonLockedTxs.end() && it->second.pindexMined != nullptr) blocks.push_back(it->second.pindexMined);
+    }};
+    add(txid);
+    for (const auto& in : inputs) {
+        if (const auto it{nonLockedTxsByOutpoints.find(in)}; it != nonLockedTxsByOutpoints.end()) add(it->second);
+    }
+    return blocks;
+}
+
 void CInstantSendManager::RemovePendingRetry(const uint256& txid)
 {
     WITH_LOCK(cs_pendingRetry, pendingRetryTxs.erase(txid));
@@ -391,17 +425,20 @@ bool CInstantSendManager::HasTxForLock(const uint256& islockHash) const
     return pendingNoTxInstantSendLocks.find(islockHash) == pendingNoTxInstantSendLocks.end();
 }
 
-void CInstantSendManager::RemoveConflictingLock(const uint256& islockHash, const instantsend::InstantSendLock& islock)
+std::vector<uint256> CInstantSendManager::RemoveConflictingLock(const uint256& islockHash,
+                                                                const instantsend::InstantSendLock& islock)
 {
     LogPrintf("CInstantSendManager::%s -- txid=%s, islock=%s: Removing ISLOCK and its chained children\n", __func__,
               islock.txid.ToString(), islockHash.ToString());
     const int tipHeight = GetTipHeight();
 
-    auto removedIslocks = db.RemoveChainedInstantSendLocks(islockHash, islock, tipHeight);
-    for (const auto& h : removedIslocks) {
+    std::vector<uint256> txids;
+    for (const auto& [h, txid] : db.RemoveChainedInstantSendLocks(islockHash, islock, tipHeight)) {
         LogPrintf("CInstantSendManager::%s -- txid=%s, islock=%s: removed (child) ISLOCK %s\n", __func__,
                   islock.txid.ToString(), islockHash.ToString(), h.ToString());
+        txids.push_back(txid);
     }
+    return txids;
 }
 
 bool CInstantSendManager::AlreadyHave(const CInv& inv) const
@@ -411,7 +448,8 @@ bool CInstantSendManager::AlreadyHave(const CInv& inv) const
     }
 
     return WITH_LOCK(cs_pendingLocks, return pendingInstantSendLocks.count(inv.hash) != 0 ||
-                                             pendingNoTxInstantSendLocks.count(inv.hash) != 0) ||
+                                             pendingNoTxInstantSendLocks.count(inv.hash) != 0 ||
+                                             deferredInstantSendLocks.count(inv.hash) != 0) ||
            db.KnownInstantSendLock(inv.hash);
 }
 
@@ -479,13 +517,28 @@ bool CInstantSendManager::IsWaitingForTx(const uint256& txHash) const
     return false;
 }
 
-instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(const CTransaction& tx) const
+std::vector<std::pair<uint256, instantsend::InstantSendLockPtr>> CInstantSendManager::GetWaitingLocks(
+    const uint256& txid) const
+{
+    std::vector<std::pair<uint256, instantsend::InstantSendLockPtr>> locks;
+    if (!IsInstantSendEnabled()) return locks;
+    LOCK(cs_pendingLocks);
+    for (const auto& [hash, pending] : pendingNoTxInstantSendLocks) {
+        if (pending.islock->txid == txid) locks.emplace_back(hash, pending.islock);
+    }
+    return locks;
+}
+
+instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(const CTransaction& tx,
+                                                                        const std::optional<COutPoint>& claimed_collateral) const
 {
     if (!IsInstantSendEnabled()) {
         return nullptr;
     }
 
-    for (const auto& outpoint : instantsend::GetLockInputs(tx)) {
+    auto inputs{instantsend::GetLockInputs(tx)};
+    if (claimed_collateral) inputs.push_back(*claimed_collateral);
+    for (const auto& outpoint : inputs) {
         auto otherIsLock = db.GetInstantSendLockByInput(outpoint);
         if (!otherIsLock) {
             continue;
@@ -496,24 +549,6 @@ instantsend::InstantSendLockPtr CInstantSendManager::GetConflictingLock(const CT
         }
     }
     return nullptr;
-}
-
-std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> CInstantSendManager::ConflictingISLockIfAny(
-    const CTransaction& tx) const
-{
-    const auto islock = GetConflictingLock(tx);
-    if (!islock) return std::nullopt;
-    return std::make_pair(::SerializeHash(*islock), islock->txid);
-}
-
-void CInstantSendManager::RemoveConflictingISLocksByTx(const CTransaction& tx)
-{
-    for (const auto& outpoint : instantsend::GetLockInputs(tx)) {
-        const auto islock = db.GetInstantSendLockByInput(outpoint);
-        if (islock && islock->txid != tx.GetHash()) {
-            RemoveConflictingLock(::SerializeHash(*islock), *islock);
-        }
-    }
 }
 
 size_t CInstantSendManager::GetInstantSendLockCount() const
