@@ -2612,6 +2612,12 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             return;
         }
 
+        // A chainstate that was rebuilt could not tell at start for which stored blocks witnesses are active
+        if (const auto error{WITH_LOCK(::cs_main, return node::StoredBlockWithoutWitnessesError(chainman))}) {
+            chainman.GetNotifications().fatalError(error->original, *error);
+            return;
+        }
+
         // Start indexes initial sync
         if (!StartIndexBackgroundSync(node)) {
             bilingual_str err_str = _("Failed to start indexes, shutting down..");

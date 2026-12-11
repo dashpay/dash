@@ -5198,6 +5198,25 @@ static bool HasWitnessOrCommitment(const CBlock& block)
     });
 }
 
+const CBlockIndex* FindFailedBlockStoredWithoutWitnesses(ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    if (!DeploymentEnabled(chainman, Consensus::DEPLOYMENT_PQAI2)) return nullptr;
+    for (const auto& [hash, index] : chainman.m_blockman.m_block_index) {
+        if (!(index.nStatus & BLOCK_FAILED_VALID) || !(index.nStatus & BLOCK_HAVE_DATA)) continue;
+        if (GetWitnessRule(index.pprev, chainman) != WitnessRule::ACTIVE) continue;
+        CBlock block;
+        if (!chainman.m_blockman.ReadBlockFromDisk(block, index)) continue;
+        for (const auto& tx : block.vtx) {
+            TxValidationState tx_state;
+            if (CheckTransactionWitness(*tx, tx_state, /*witness_active=*/true)) continue;
+            if (tx_state.GetResult() != TxValidationResult::TX_CONSENSUS) return &index;
+            break;
+        }
+    }
+    return nullptr;
+}
+
 /** NOTE: This function is not currently invoked by ConnectBlock(), so we
  *  should consider upgrade issues if we change which consensus rules are
  *  enforced in this function (eg by adding a new consensus rule). See comment
