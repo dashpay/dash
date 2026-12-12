@@ -774,6 +774,16 @@ private:
      */
     bool MaybeDiscourageAndDisconnect(CNode& pnode, Peer& peer);
 
+    /** Handle a transaction whose result was not MempoolAcceptResult::ResultType::VALID.
+     * Updates m_object_request, m_recent_rejects and m_orphanage. */
+    void ProcessInvalidTx(NodeId nodeid, const CTransactionRef& tx, const TxValidationState& result)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex, cs_main);
+
+    /** Handle a transaction whose result was MempoolAcceptResult::ResultType::VALID.
+     * Updates m_object_request and m_orphanage. Also queues the tx for relay. */
+    void ProcessValidTx(NodeId nodeid, const CTransactionRef& tx)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex, cs_main);
+
     /**
      * Reconsider orphan transactions after a parent has been accepted to the mempool.
      *
@@ -3561,6 +3571,55 @@ void PeerManagerImpl::ProcessHeadersMessage(CNode& pfrom, Peer& peer,
     return;
 }
 
+void PeerManagerImpl::ProcessInvalidTx(NodeId nodeid, const CTransactionRef& ptx, const TxValidationState& state)
+{
+    AssertLockNotHeld(m_peer_mutex);
+    AssertLockHeld(cs_main);
+
+    LogDebug(BCLog::MEMPOOLREJ, "%s from peer=%d was not accepted: %s\n",
+        ptx->GetHash().ToString(),
+        nodeid,
+        state.ToString());
+
+    if (state.GetResult() == TxValidationResult::TX_MISSING_INPUTS) {
+        return;
+    }
+    // Version 2 asset unlocks are deduplicated by instance hash, so that a rejected instance
+    // does not block another instance sharing its txid.
+    const uint256 relay_hash{IsAssetUnlockWithStableTxid(*ptx) ? ptx->GetInstanceHash() : ptx->GetHash().ToUint256()};
+    if (!state.IsError()) m_recent_rejects.insert(relay_hash);
+    ForgetTx(*ptx);
+
+    MaybePunishNodeForTx(nodeid, state);
+
+    // If the tx failed in ProcessOrphanTx, it should be removed from the orphanage unless the
+    // tx was still missing inputs. If the tx was not in the orphanage, EraseTx does nothing and returns 0.
+    if (Assume(state.GetResult() != TxValidationResult::TX_MISSING_INPUTS) && m_orphanage.EraseTx(ptx->GetHash()) > 0) {
+        LogDebug(BCLog::TXPACKAGES, "   removed orphan tx %s\n", ptx->GetHash().ToString());
+    }
+}
+
+void PeerManagerImpl::ProcessValidTx(NodeId nodeid, const CTransactionRef& tx)
+{
+    AssertLockNotHeld(m_peer_mutex);
+    AssertLockHeld(cs_main);
+
+    // As this version of the transaction was acceptable, we can forget about any requests for it.
+    // No-op if the tx is not in m_object_request.
+    ForgetTx(*tx);
+
+    m_orphanage.AddChildrenToWorkSet(*tx);
+    // If it came from the orphanage, remove it. No-op if the tx is not in txorphanage.
+    m_orphanage.EraseTx(tx->GetHash());
+
+    LogDebug(BCLog::MEMPOOL, "AcceptToMemoryPool: peer=%d: accepted %s (poolsz %u txn, %u kB)\n",
+             nodeid,
+             tx->GetHash().ToString(),
+             m_mempool.size(), m_mempool.DynamicMemoryUsage() / 1000);
+
+    _RelayTransaction(tx->GetHash());
+}
+
 bool PeerManagerImpl::ProcessOrphanTx(NodeId node_id)
 {
     LOCK(cs_main);
@@ -3574,34 +3633,22 @@ bool PeerManagerImpl::ProcessOrphanTx(NodeId node_id)
 
         if (result.m_result_type == MempoolAcceptResult::ResultType::VALID) {
             LogPrint(BCLog::TXPACKAGES, "   accepted orphan tx %s\n", orphanHash.ToString());
-            LogPrint(BCLog::MEMPOOL, "AcceptToMemoryPool: peer=%d: accepted %s (poolsz %u txn, %u kB)\n",
-                node_id,
-                orphanHash.ToString(),
-                m_mempool.size(), m_mempool.DynamicMemoryUsage() / 1000);
-            _RelayTransaction(porphanTx->GetHash());
-            m_orphanage.AddChildrenToWorkSet(*porphanTx);
-            m_orphanage.EraseTx(orphanHash);
-            ForgetTx(orphanHash);
+            ProcessValidTx(node_id, porphanTx);
             return true;
         } else if (state.GetResult() != TxValidationResult::TX_MISSING_INPUTS) {
-            if (state.IsInvalid()) {
-                LogPrint(BCLog::TXPACKAGES, "   invalid orphan tx %s from peer=%d. %s\n",
-                    orphanHash.ToString(),
-                    node_id,
-                    state.ToString());
-                LogPrint(BCLog::MEMPOOLREJ, "%s from peer=%d was not accepted: %s\n",
-                    orphanHash.ToString(),
-                    node_id,
-                    state.ToString());
-                // Maybe punish peer that gave us an invalid orphan tx
-                MaybePunishNodeForTx(node_id, state);
+            LogPrint(BCLog::TXPACKAGES, "   invalid orphan tx %s from peer=%d. %s\n",
+                orphanHash.ToString(),
+                node_id,
+                state.ToString());
+
+            // A local Evo state error is not invalidity, but the orphan is still dropped.
+            if (state.IsError() ||
+                Assume(state.IsInvalid() &&
+                       state.GetResult() != TxValidationResult::TX_UNKNOWN &&
+                       state.GetResult() != TxValidationResult::TX_NO_MEMPOOL &&
+                       state.GetResult() != TxValidationResult::TX_RESULT_UNSET)) {
+                ProcessInvalidTx(node_id, porphanTx, state);
             }
-            // Has inputs but not accepted to mempool
-            // Probably non-standard or insufficient fee
-            LogPrint(BCLog::TXPACKAGES, "   removed orphan tx %s\n", orphanHash.ToString());
-            if (!state.IsError()) m_recent_rejects.insert(orphanHash.ToUint256());
-            m_orphanage.EraseTx(orphanHash);
-            ForgetTx(orphanHash);
             return true;
         }
     }
@@ -5173,16 +5220,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 m_dstxman.AddDSTX(dstx);
             }
 
-            ForgetTx(tx);
-            _RelayTransaction(tx.GetHash());
-            m_orphanage.AddChildrenToWorkSet(tx);
-
+            ProcessValidTx(pfrom.GetId(), ptx);
             pfrom.m_last_tx_time = GetTime<std::chrono::seconds>();
-
-            LogPrint(BCLog::MEMPOOL, "AcceptToMemoryPool: peer=%d: accepted %s (poolsz %u txn, %u kB)\n",
-                     pfrom.GetId(),
-                     tx.GetHash().ToString(),
-                     m_mempool.size(), m_mempool.DynamicMemoryUsage() / 1000);
         }
         else if (state.GetResult() == TxValidationResult::TX_MISSING_INPUTS)
         {
@@ -5236,21 +5275,15 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 m_isman.TransactionIsRemoved(ptx);
             }
         } else {
-            if (!state.IsError()) m_recent_rejects.insert(relay_hash);
-            ForgetTx(tx);
             if (RecursiveDynamicUsage(*ptx) < 100000) {
                 AddToCompactExtraTransactions(ptx);
             }
         }
-
-        if (state.IsInvalid()) {
-            LogPrint(BCLog::MEMPOOLREJ, "%s from peer=%d was not accepted: %s\n", tx.GetHash().ToString(),
-                pfrom.GetId(),
-                state.ToString());
-            MaybePunishNodeForTx(pfrom.GetId(), state);
+        if (!state.IsValid()) {
+            ProcessInvalidTx(pfrom.GetId(), ptx, state);
             // A rejected instance of a version 2 asset unlock says nothing about another instance
             // sharing its txid, which may be held in the mempool and locked
-            if (!is_stable_unlock) m_isman.TransactionIsRemoved(ptx);
+            if (state.IsInvalid() && !is_stable_unlock) m_isman.TransactionIsRemoved(ptx);
         }
         return;
     }
