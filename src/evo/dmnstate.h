@@ -105,7 +105,7 @@ public:
     {
         for (const auto& key : proTx.pqKeys) {
             // the block that registers it sets the height; the registration's check refused a key of any other role
-            const bool held{pq.SetKeyId(key.GetRole(), key.GetKeyId(), /*height=*/-1)};
+            const bool held{pq.SetKey(key, /*height=*/-1)};
             Assume(held);
         }
     }

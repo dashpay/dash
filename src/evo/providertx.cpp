@@ -591,8 +591,9 @@ bool CProUpPqTx::IsTriviallyValid(TxValidationState& state) const
     case AUTH_OPERATOR:
         // An operator sets its own keys and nothing else, with its BLS12-381 key alone
         if (vchSig.size() != CBLSSignature::SerSize || keys.empty() || withdrawal_op != pqmn::WithdrawalOp::NONE ||
-            !pqAuth.IsNull() ||
-            std::ranges::any_of(keys, [](const pqmn::CKeyEntry& key) { return key.GetRole() != pqmn::Role::OPERATOR; })) {
+            !pqAuth.IsNull() || std::ranges::any_of(keys, [](const pqmn::CKeyEntry& key) {
+                return key.GetRole() != pqmn::Role::OPERATOR && key.GetRole() != pqmn::Role::BLS24_OPERATOR;
+            })) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-pq-auth");
         }
         break;

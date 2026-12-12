@@ -3545,12 +3545,17 @@ BOOST_FIXTURE_TEST_CASE(lattice_keys_of_the_base_list_travel_with_the_section, B
     BOOST_REQUIRE_GE(mns.size(), 2U);
     const auto operator_key{pqmn::CSecretKey::FromSeed(pqmn::Role::OPERATOR, std::vector<uint8_t>(32, 7))};
     const auto owner_key{pqmn::CSecretKey::FromSeed(pqmn::Role::OWNER, std::vector<uint8_t>(32, 8))};
-    BOOST_REQUIRE(operator_key && owner_key);
+    const auto bls24_key{pqmn::CSecretKey::FromSeed(pqmn::Role::BLS24_OPERATOR, std::vector<uint8_t>(32, 6))};
+    BOOST_REQUIRE(operator_key && owner_key && bls24_key);
     for (const auto& dmn : {mns[0], mns[1]}) {
         // two masternodes with one owner key: the key travels once
         auto state{std::make_shared<CDeterministicMNState>(*dmn->pdmnState)};
         BOOST_REQUIRE(state->pq.SetKeyId(pqmn::Role::OWNER, owner_key->GetKeyId(), 400));
-        if (dmn == mns[0]) BOOST_REQUIRE(state->pq.SetKeyId(pqmn::Role::OPERATOR, operator_key->GetKeyId(), 400));
+        if (dmn == mns[0]) {
+            BOOST_REQUIRE(state->pq.SetKeyId(pqmn::Role::OPERATOR, operator_key->GetKeyId(), 400));
+            // the operator's BLS24-509 key is held in the state, and travels with it
+            state->pq.bls24OperatorKey = bls24_key->PubKey();
+        }
         if (dmn == mns[1]) {
             // with a withdrawal address, and the height that set it
             state->pq.withdrawalScript = GetScriptForDestination(PKHash{uint160{std::vector<uint8_t>(20, 5)}});
@@ -3566,6 +3571,9 @@ BOOST_FIXTURE_TEST_CASE(lattice_keys_of_the_base_list_travel_with_the_section, B
         BOOST_REQUIRE(with_same_key->pq.SetKeyId(pqmn::Role::OPERATOR, operator_key->GetKeyId(), 401));
         auto list{snapshot.mn_list};
         BOOST_CHECK_THROW(list.UpdateMN(*second, with_same_key), std::runtime_error);
+        auto with_same_bls24_key{std::make_shared<CDeterministicMNState>(*second->pdmnState)};
+        with_same_bls24_key->pq.bls24OperatorKey = bls24_key->PubKey();
+        BOOST_CHECK_THROW(list.UpdateMN(*second, with_same_bls24_key), std::runtime_error);
         const auto first{list.GetMN(mns[0]->proTxHash)};
         auto without_key{std::make_shared<CDeterministicMNState>(*first->pdmnState)};
         without_key->pq.ClearOperatorKey();
@@ -3609,6 +3617,8 @@ BOOST_FIXTURE_TEST_CASE(lattice_keys_of_the_base_list_travel_with_the_section, B
     BOOST_CHECK(input.empty());
     BOOST_CHECK_EQUAL(decoded.lattice_keys.size(), 2U);
     BOOST_CHECK_EQUAL(decoded.mn_list.GetMN(mns[1]->proTxHash)->pdmnState->pq.lockSetHeight, 397);
+    BOOST_CHECK(decoded.mn_list.GetMN(mns[0]->proTxHash)->pdmnState->pq.bls24OperatorKey == bls24_key->PubKey());
+    BOOST_CHECK(decoded.mn_list.GetUniquePropertyMN(PqOperatorKeySlot{bls24_key->GetKeyId()})->proTxHash == mns[0]->proTxHash);
     const auto decoded_bytes{SerializeSnapshot(decoded)};
     BOOST_CHECK_EQUAL_COLLECTIONS(bytes.begin(), bytes.end(), decoded_bytes.begin(), decoded_bytes.end());
     BOOST_CHECK(GetEvoSnapshotHash(decoded) == GetEvoSnapshotHash(snapshot));
@@ -3631,6 +3641,9 @@ BOOST_FIXTURE_TEST_CASE(lattice_keys_of_the_base_list_travel_with_the_section, B
     auto twice{snapshot};
     twice.lattice_keys.push_back(twice.lattice_keys[0]);
     CheckInvalid(twice);
+    auto bls24_in_section{snapshot};
+    bls24_in_section.lattice_keys.push_back({static_cast<uint8_t>(pqmn::Role::BLS24_OPERATOR), bls24_key->PubKey()});
+    CheckInvalid(bls24_in_section);
     auto wrong_size{snapshot};
     wrong_size.lattice_keys[0].pubkey.pop_back();
     CheckInvalid(wrong_size);

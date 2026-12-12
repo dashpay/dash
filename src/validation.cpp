@@ -1202,7 +1202,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         for (const auto& it : pq_conflicts.entries)
             ws.m_pqmn_replaced.push_back(it->GetSharedTx());
     }
-    // One operator lattice key is one masternode's: two waiting transactions that give it to two
+    // One operator lattice or BLS24-509 key is one masternode's: two waiting transactions that give it to two
     // masternodes could not be in one block, so the second does not wait with the first
     if (m_pool.existsProviderTxConflict(tx) || m_pool.IsUnorderableServiceUpdate(tx, *ancestors) ||
         m_pool.HasPqOperatorKeyConflict(tx, ws.m_pqmn_replaced)) {

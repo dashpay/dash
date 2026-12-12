@@ -78,12 +78,14 @@ std::optional<Role> RoleFromName(std::string_view name)
     if (name == "owner") return Role::OWNER;
     if (name == "voting") return Role::VOTING;
     if (name == "operator") return Role::OPERATOR;
+    if (name == "operatorBls24") return Role::BLS24_OPERATOR;
     return std::nullopt;
 }
 
 std::optional<uint256> KeyId(Role role, Span<const uint8_t> public_key)
 {
-    if (!IsValidRole(static_cast<uint8_t>(role))) return std::nullopt;
+    if (role == Role::BLS24_OPERATOR) return KeyId(ALGORITHM_ID_BLS24_509, public_key);
+    if (!IsLatticeRole(static_cast<uint8_t>(role))) return std::nullopt;
     return KeyId(ALGORITHM_ID_ML_DSA_65, public_key);
 }
 
@@ -118,6 +120,8 @@ const uint256& CMnState::KeyIdOf(Role role) const
         return votingKeyId;
     case Role::OPERATOR:
         return operatorKeyId;
+    case Role::BLS24_OPERATOR:
+        break;
     }
     return none;
 }
@@ -135,8 +139,22 @@ bool CMnState::SetKeyId(Role role, const uint256& key_id, int32_t height)
         operatorKeyId = key_id;
         operatorKeyHeight = height;
         return true;
+    case Role::BLS24_OPERATOR:
+        break;
     }
     return false;
+}
+
+bool CMnState::SetKey(const CKeyEntry& entry, int32_t height)
+{
+    if (entry.GetRole() != Role::BLS24_OPERATOR) return SetKeyId(entry.GetRole(), entry.GetKeyId(), height);
+    bls24OperatorKey = entry.pubKey;
+    return true;
+}
+
+uint256 CMnState::Bls24OperatorKeyId() const
+{
+    return HasBls24OperatorKey() ? KeyId(ALGORITHM_ID_BLS24_509, bls24OperatorKey) : uint256{};
 }
 
 namespace {

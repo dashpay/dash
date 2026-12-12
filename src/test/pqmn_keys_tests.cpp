@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <arith_uint256.h>
+#include <bls24/bls24.h>
 #include <chainparams.h>
 #include <consensus/params.h>
 #include <evo/deterministicmns.h>
@@ -15,6 +16,7 @@
 #include <key_io.h>
 #include <messagesigner.h>
 #include <pqmn/deployment.h>
+#include <pqmn/bls24key.h>
 #include <pqmn/keys.h>
 #include <pqmn/signing.h>
 #include <script/script.h>
@@ -30,6 +32,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <ios>
 #include <numeric>
@@ -128,13 +131,14 @@ BOOST_FIXTURE_TEST_SUITE(pqmn_keys_tests, BasicTestingSetup)
 
 BOOST_AUTO_TEST_CASE(key_ids_and_encodings_have_the_specified_values_and_sizes)
 {
-    // SHA256d(01 || fda007 || 1,952 bytes of 0x11), and of an algorithm and size this code has no role for
+    // SHA256d(01 || fda007 || 1,952 bytes of 0x11), and SHA256d(05 || fd0001 || 256 bytes of 0x22)
     BOOST_CHECK_EQUAL(pqmn::KeyId(pqmn::ALGORITHM_ID_ML_DSA_65, std::vector<uint8_t>(1952, 0x11)).ToString(),
                       "b0f904e681668f25661998724c280bffc8ea04a4600f05f9cd20d48312ba7350");
-    BOOST_CHECK_EQUAL(pqmn::KeyId(5, std::vector<uint8_t>(256, 0x22)).ToString(),
+    BOOST_CHECK_EQUAL(pqmn::KeyId(pqmn::ALGORITHM_ID_BLS24_509, std::vector<uint8_t>(256, 0x22)).ToString(),
                       "e9c15700b5c176d77a4321c8c19e95fc6c9a8afc95c15599d3b80a49fa0e31ba");
     BOOST_CHECK(MakeEntry(pqmn::Role::OWNER, 0x11).GetKeyId() ==
                 pqmn::KeyId(pqmn::ALGORITHM_ID_ML_DSA_65, std::vector<uint8_t>(1952, 0x11)));
+    BOOST_CHECK(MakeRole4Entry().GetKeyId() == pqmn::KeyId(pqmn::ALGORITHM_ID_BLS24_509, MakeRole4Entry().pubKey));
 
     // The sizes the specification gives
     BOOST_CHECK_EQUAL(::GetSerializeSize(MakeEntry(pqmn::Role::OWNER, 1)), 5268U);
@@ -161,14 +165,23 @@ BOOST_AUTO_TEST_CASE(entry_list_is_well_formed_only_with_known_roles_in_ascendin
     BOOST_CHECK(!pqmn::AreKeyEntriesWellFormed({voting, owner}));
     BOOST_CHECK(!pqmn::AreKeyEntriesWellFormed({owner, owner}));
 
-    for (const uint8_t role : {0, 4, 5, 255}) {
+    for (const uint8_t role : {0, 5, 255}) {
         auto entry{owner};
         entry.role = role;
         BOOST_CHECK(!entry.IsWellFormed());
         BOOST_CHECK(!pqmn::IsValidRole(role));
     }
-    BOOST_CHECK(!MakeRole4Entry().IsWellFormed());
-    BOOST_CHECK(!pqmn::AreKeyEntriesWellFormed({owner, voting, oper, MakeRole4Entry()}));
+    // Role 4 is the operator's BLS24-509 key, with the sizes of its algorithm
+    BOOST_CHECK(MakeRole4Entry().IsWellFormed());
+    BOOST_CHECK(pqmn::AreKeyEntriesWellFormed({owner, voting, oper, MakeRole4Entry()}));
+    BOOST_CHECK(pqmn::AreKeyEntriesWellFormed({MakeRole4Entry()}));
+    BOOST_CHECK(!pqmn::AreKeyEntriesWellFormed({MakeRole4Entry(), oper}));
+    auto ml_dsa_sized{owner};
+    ml_dsa_sized.role = 4;
+    BOOST_CHECK(!ml_dsa_sized.IsWellFormed());
+    auto bls24_sized{MakeRole4Entry()};
+    bls24_sized.role = static_cast<uint8_t>(pqmn::Role::OPERATOR);
+    BOOST_CHECK(!bls24_sized.IsWellFormed());
 
     auto short_key{owner};
     short_key.pubKey.pop_back();
@@ -433,11 +446,11 @@ BOOST_AUTO_TEST_CASE(proof_of_possession_and_authorisation_verify_only_for_what_
     const uint256 anchor{uint256::TWO};
 
     BOOST_CHECK(!pqmn::CSecretKey::FromSeed(pqmn::Role::OWNER, Span{seed}.first(31)));
-    BOOST_CHECK(!pqmn::CSecretKey::FromSeed(static_cast<pqmn::Role>(4), seed));
+    BOOST_CHECK(!pqmn::CSecretKey::FromSeed(static_cast<pqmn::Role>(5), seed));
     const auto owner{pqmn::CSecretKey::FromSeed(pqmn::Role::OWNER, seed)};
     const auto oper{pqmn::CSecretKey::FromSeed(pqmn::Role::OPERATOR, seed)};
     BOOST_REQUIRE(owner && oper);
-    BOOST_CHECK(owner->GetKeyId() == pqmn::KeyId(pqmn::ALGORITHM_ID_ML_DSA_65, owner->GetPublicKey()));
+    BOOST_CHECK(owner->GetKeyId() == pqmn::KeyId(pqmn::ALGORITHM_ID_ML_DSA_65, owner->PubKey()));
     // A key identifier names no role
     BOOST_CHECK(owner->GetKeyId() == oper->GetKeyId());
 
@@ -600,6 +613,146 @@ BOOST_AUTO_TEST_CASE(key_checks_cost_a_block_by_role_from_the_payload_alone)
     unparsable.vExtraPayload.pop_back();
     BOOST_CHECK_EQUAL(PqKeyCheckCost(CTransaction{unparsable}), 0);
     BOOST_CHECK_EQUAL(PqKeyCheckCost(CTransaction{CMutableTransaction{}}), 0);
+}
+
+BOOST_AUTO_TEST_CASE(bls24_operator_key_has_the_specified_vectors)
+{
+    // The library's frozen set (src/bls24/vectors/signatures.json): prove_possession/00 and /01, the secret 2
+    SecureVector two(bls24::SCALAR_SIZE, 0);
+    two.back() = 2;
+    pqmn::CKeyEntry entry;
+    entry.role = static_cast<uint8_t>(pqmn::Role::BLS24_OPERATOR);
+    entry.pubKey.resize(pqmn::BLS24_OPERATOR_KEY_SIZE);
+    bls24::PublicKeyOf(two.data()).Encode(entry.pubKey.data());
+    const uint256 chain_id{ParseHex("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f")};
+    const uint256 anchor{ParseHex("404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f")};
+    const uint256 key_id{entry.GetKeyId()};
+    BOOST_CHECK_EQUAL(HexStr(key_id), "19678b8ffd79d699da2cdbd3897033dc1fbd926ee49f906218c066600723202e");
+    const uint256 m_pop{pqmn::PopMessage(chain_id, pqmn::Role::BLS24_OPERATOR, pqmn::Anchor::PROTX, anchor, key_id)};
+    BOOST_CHECK_EQUAL(HexStr(m_pop), "73b3ca16f1732e133cdbddb5519d047b3812cc8d09b55203dedc047bbf38ec33");
+    entry.pop = pqmn::Bls24ProvePossession(two, m_pop);
+    BOOST_CHECK_EQUAL(HexStr(entry.pop), "84895a09bc659d1d6f014c6f0b084566d079de93c0ec6498f844b6e55ff2e4d05a7df6f3d22cc5c9"
+                                         "bb22b644c33b59b4cea57fc09d81230761c5de7acc332cfe");
+    BOOST_CHECK_EQUAL(::GetSerializeSize(entry), 325U);
+    DataStream serialized{};
+    serialized << entry;
+    BOOST_CHECK_EQUAL(HexStr(MakeUCharSpan(serialized).first(4)), "04fd0001");
+    BOOST_CHECK_EQUAL(HexStr(MakeUCharSpan(serialized).subspan(260, 2)), "40" + HexStr(Span{entry.pop}.first(1)));
+    BOOST_CHECK(entry.IsWellFormed());
+    BOOST_CHECK(pqmn::VerifyPop(entry, chain_id, pqmn::Anchor::PROTX, anchor));
+
+    const uint256 registration{pqmn::RegistrationAnchor(
+        uint160{ParseHex("101112131415161718191a1b1c1d1e1f20212223")},
+        ParseHex("a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecf"),
+        uint160{ParseHex("303132333435363738393a3b3c3d3e3f40414243")})};
+    BOOST_CHECK_EQUAL(HexStr(registration), "7f99a7bda671d6622c26689b7676cbfa1318426574f7b2191135d9f753a05d23");
+    const uint256 m_pop_registration{
+        pqmn::PopMessage(chain_id, pqmn::Role::BLS24_OPERATOR, pqmn::Anchor::REGISTRATION, registration, key_id)};
+    BOOST_CHECK_EQUAL(HexStr(m_pop_registration), "448b44b0156439c235c0265c95e6799d2922472b1927a264621f22dec318219f");
+    auto for_registration{entry};
+    for_registration.pop = pqmn::Bls24ProvePossession(two, m_pop_registration);
+    BOOST_CHECK_EQUAL(HexStr(for_registration.pop), "949b1e860d0689e8e7e8326b516f879f5f1774f5e5deaf5f6c586ede94000f3d5d"
+                                                    "90f1dbedcc3e5b25aa0448081bc4536e2cc81cbe3d453ec94dd945609472e7");
+    BOOST_CHECK(pqmn::VerifyPop(for_registration, chain_id, pqmn::Anchor::REGISTRATION, registration));
+
+    // Refused: another chain, another anchor or anchor type, another key, the signature tag, the other ordinate,
+    // the point at infinity as the key or the proof
+    BOOST_CHECK(!pqmn::VerifyPop(entry, uint256::ONE, pqmn::Anchor::PROTX, anchor));
+    BOOST_CHECK(!pqmn::VerifyPop(entry, chain_id, pqmn::Anchor::PROTX, uint256::ONE));
+    BOOST_CHECK(!pqmn::VerifyPop(entry, chain_id, pqmn::Anchor::REGISTRATION, anchor));
+    SecureVector three(bls24::SCALAR_SIZE, 0);
+    three.back() = 3;
+    auto other_key{entry};
+    bls24::PublicKeyOf(three.data()).Encode(other_key.pubKey.data());
+    BOOST_CHECK(!pqmn::VerifyPop(other_key, chain_id, pqmn::Anchor::PROTX, anchor));
+    auto signature{entry};
+    bls24::Sign(two.data(), m_pop).Encode(signature.pop.data());
+    BOOST_CHECK(!pqmn::VerifyPop(signature, chain_id, pqmn::Anchor::PROTX, anchor));
+    auto other_ordinate{entry};
+    other_ordinate.pop[0] ^= 0x20;
+    BOOST_CHECK(!pqmn::VerifyPop(other_ordinate, chain_id, pqmn::Anchor::PROTX, anchor));
+    auto infinite_key{entry};
+    std::ranges::fill(infinite_key.pubKey, 0);
+    infinite_key.pubKey[0] = 0xc0;
+    BOOST_CHECK(!pqmn::VerifyPop(infinite_key, chain_id, pqmn::Anchor::PROTX, anchor));
+    auto infinite_proof{entry};
+    std::ranges::fill(infinite_proof.pop, 0);
+    infinite_proof.pop[0] = 0xc0;
+    BOOST_CHECK(!pqmn::VerifyPop(infinite_proof, chain_id, pqmn::Anchor::PROTX, anchor));
+
+    // verify_possession/00 and /07: a key's proof, and a proof of the form before the freeze over the same m_pop
+    std::vector<uint8_t> key3(pqmn::BLS24_OPERATOR_KEY_SIZE);
+    const auto secret3{ParseHex("00d4ddd14bee191aecceab6ad208a8fcb31bea4b0b71925a15c7de5d448fc9d22f35c51843171825ca4fa88b88"
+                                "f04328f7a9e613")};
+    bls24::PublicKeyOf(secret3.data()).Encode(key3.data());
+    const uint256 m_pop3{ParseHex("da0efa1822df54422ecf5ae29a1c78a7e7416f7d1882d0416c4f39d824b4740d")};
+    BOOST_CHECK(pqmn::Bls24VerifyPossession(key3, ParseHex("82800cb1150fbf0cf2721485c27c44c3d765ea1dd78276d064b52a4c017d3653"
+                                                           "957eeb82ee424324b65f4dda13390ed68c0daab7158b31859d7751244c8506dd"),
+                                            m_pop3));
+    BOOST_CHECK(!pqmn::Bls24VerifyPossession(key3, ParseHex("850339f5c27e75a59d22c5bdfccd2cab3055fcdc00e1905f265987a58b03e842"
+                                                            "ec5da1cfa8d4654364e0fb43c5f2915efb82ccf7eed1d036d726859cc54ee92d"),
+                                             m_pop3));
+}
+
+BOOST_AUTO_TEST_CASE(bls24_operator_secret_key_proves_possession_and_signs_nothing_else)
+{
+    std::array<uint8_t, 32> seed;
+    std::iota(seed.begin(), seed.end(), 0);
+    const auto key{pqmn::CSecretKey::FromSeed(pqmn::Role::BLS24_OPERATOR, seed)};
+    BOOST_REQUIRE(key.has_value());
+    // The library's KeyGen of this seed (src/bls24/vectors/keys.json)
+    const auto secret{ParseHex("00a5cf807bde80bb1cb9be7477e9693f9a9a729d541451f72abf15e18efc251cacb317b7e417ce4a4c098029374"
+                               "9e2f70252fff3")};
+    std::vector<uint8_t> pubkey(pqmn::BLS24_OPERATOR_KEY_SIZE);
+    bls24::PublicKeyOf(secret.data()).Encode(pubkey.data());
+    BOOST_CHECK(key->PubKey() == pubkey);
+    BOOST_CHECK(key->GetKeyId() == pqmn::KeyId(pqmn::ALGORITHM_ID_BLS24_509, pubkey));
+    BOOST_CHECK(std::ranges::equal(key->Seed(), seed));
+
+    const uint256 chain_id{uint256::ONE};
+    const auto entry{key->MakeEntry(chain_id, pqmn::Anchor::PROTX, uint256::TWO)};
+    BOOST_REQUIRE(entry.has_value());
+    BOOST_CHECK(entry->IsWellFormed());
+    BOOST_CHECK(entry->GetRole() == pqmn::Role::BLS24_OPERATOR);
+    BOOST_CHECK(pqmn::VerifyPop(*entry, chain_id, pqmn::Anchor::PROTX, uint256::TWO));
+    BOOST_CHECK(!pqmn::VerifyPop(*entry, chain_id, pqmn::Anchor::PROTX, uint256::ONE));
+
+    const uint256 message{pqmn::ProTxMessage(chain_id, pqmn::Role::BLS24_OPERATOR, 19, uint256::ONE, uint256::TWO)};
+    BOOST_CHECK(!key->Sign(message).has_value());
+    BOOST_CHECK(!key->MakeAuth(message).has_value());
+    BOOST_CHECK(!pqmn::Verify(pqmn::Role::BLS24_OPERATOR, key->PubKey(), message, entry->pop));
+
+    BOOST_CHECK(!pqmn::CSecretKey::FromSeed(pqmn::Role::BLS24_OPERATOR, Span{seed}.first(31)).has_value());
+    BOOST_CHECK(pqmn::RoleFromName("operatorBls24") == pqmn::Role::BLS24_OPERATOR);
+    BOOST_CHECK_EQUAL(pqmn::RoleName(pqmn::Role::BLS24_OPERATOR), "operatorBls24");
+    BOOST_CHECK(pqmn::CSecretKey::Generate(pqmn::Role::BLS24_OPERATOR).GetKeyId() != key->GetKeyId());
+}
+
+BOOST_AUTO_TEST_CASE(masternode_state_holds_the_bls24_operator_key_itself)
+{
+    pqmn::CMnState pq;
+    const auto oper{MakeEntry(pqmn::Role::OPERATOR, 3)};
+    const auto bls24{MakeRole4Entry()};
+    BOOST_CHECK(pq.SetKey(oper, 7));
+    BOOST_CHECK(pq.SetKey(bls24, 8));
+    BOOST_CHECK(pq.operatorKeyId == oper.GetKeyId());
+    BOOST_CHECK_EQUAL(pq.operatorKeyHeight, 7);
+    BOOST_CHECK(pq.bls24OperatorKey == bls24.pubKey);
+    BOOST_CHECK(pq.Bls24OperatorKeyId() == bls24.GetKeyId());
+    BOOST_CHECK(pq.HasPqOperatorKey());
+    // a key id is no key of role 4: the state holds that key itself, and no rule names it by its id
+    BOOST_CHECK(!pq.SetKeyId(pqmn::Role::BLS24_OPERATOR, uint256::ONE, 9));
+    BOOST_CHECK(pq.KeyIdOf(pqmn::Role::BLS24_OPERATOR).IsNull());
+    // it is not part of the full set
+    BOOST_CHECK(pq.HasFullSet(/*shared=*/true));
+    pq.ClearOperatorKey();
+    BOOST_CHECK(pq.bls24OperatorKey.empty());
+    BOOST_CHECK(pq.Bls24OperatorKeyId().IsNull());
+    BOOST_CHECK(!pq.HasPqOperatorKey());
+    BOOST_CHECK(pq.SetKey(bls24, 10));
+    BOOST_CHECK(!pq.HasFullSet(/*shared=*/true));
+    BOOST_CHECK(RoundTrip(pq) == pq);
+    BOOST_CHECK_EQUAL(pq.ToJson()["pubKeyOperatorBls24"].get_str(), HexStr(bls24.pubKey));
 }
 
 struct PqaiFromGenesisSetup : public RegTestingSetup {

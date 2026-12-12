@@ -146,8 +146,8 @@ inline void SerReadWrite(Stream& s, immer::map<K, T, Hash, Equal>& obj, ActionUn
 //! encoding: the same key under legacy and under basic occupies two slots.
 using OperatorKeySlot = BLSEncoded<const CBLSLazyPublicKey>;
 
-//! The identifier of an operator lattice key (DEPLOYMENT_PQAI) as a unique property of the
-//! list: one such key is one masternode's. A type of its own, so that its slot is the hash of
+//! The identifier of an operator lattice or BLS24-509 key (DEPLOYMENT_PQAI) as a unique property
+//! of the list: one such key is one masternode's. A type of its own, so that its slot is the hash of
 //! a tagged value and never the slot of another 32-byte property.
 struct PqOperatorKeySlot {
     uint256 key_id;

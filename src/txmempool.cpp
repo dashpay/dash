@@ -637,12 +637,14 @@ static CAmount GetAssetUnlockAmount(const CTransaction& tx, const CAssetUnlockPa
 }
 
 /** The identifiers of the keys that a transaction gives to a masternode and that are one
- *  masternode's: the operator's lattice key */
+ *  masternode's: the operator's lattice key and its BLS24-509 key */
 static std::vector<uint256> PqOperatorKeysOf(const CTransaction& tx)
 {
     const auto operator_keys_in = [](const std::vector<pqmn::CKeyEntry>& keys) {
         std::vector<uint256> key_ids;
-        if (const pqmn::CKeyEntry* entry{pqmn::FindKeyEntry(keys, pqmn::Role::OPERATOR)}) key_ids.push_back(entry->GetKeyId());
+        for (const pqmn::Role role : {pqmn::Role::OPERATOR, pqmn::Role::BLS24_OPERATOR}) {
+            if (const pqmn::CKeyEntry* entry{pqmn::FindKeyEntry(keys, role)}) key_ids.push_back(entry->GetKeyId());
+        }
         return key_ids;
     };
     if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
@@ -1313,7 +1315,7 @@ void CTxMemPool::removeProTxConflicts(const CTransaction& tx, const CDeterminist
 {
     removeProTxSpentCollateralConflicts(tx, prev_mn_list);
 
-    // A block gave an operator lattice key to a masternode: what waits to give it to another goes
+    // A block gave an operator lattice or BLS24-509 key to a masternode: what waits to give it to another goes
     for (const uint256& key_id : PqOperatorKeysOf(tx)) {
         if (const auto it{mapProTxPqOperatorKeys.find(key_id)};
             it != mapProTxPqOperatorKeys.end() && it->second != tx.GetHash()) {

@@ -6,6 +6,7 @@
 
 #include <consensus/params.h>
 #include <hash.h>
+#include <pqmn/bls24key.h>
 #include <random.h>
 #include <support/allocators/secure.h>
 #include <util/check.h>
@@ -33,6 +34,8 @@ Span<const uint8_t> RoleContext(Role role)
     case Role::OPERATOR:
         context = "DashPQMN/operator/v1";
         break;
+    case Role::BLS24_OPERATOR:
+        break;
     }
     return {reinterpret_cast<const uint8_t*>(context.data()), context.size()};
 }
@@ -54,6 +57,8 @@ std::string_view RoleName(Role role)
         return "voting";
     case Role::OPERATOR:
         return "operator";
+    case Role::BLS24_OPERATOR:
+        return "operatorBls24";
     }
     return "unknown";
 }
@@ -100,14 +105,16 @@ uint256 MnAuthMessage(const uint256& chain_id, const uint256& pro_tx_hash, const
 
 bool Verify(Role role, Span<const uint8_t> public_key, const uint256& message, Span<const uint8_t> signature)
 {
-    return IsValidRole(static_cast<uint8_t>(role)) && mldsa65::Verify(public_key, message, RoleContext(role), signature);
+    return IsLatticeRole(static_cast<uint8_t>(role)) &&
+           mldsa65::Verify(public_key, message, RoleContext(role), signature);
 }
 
 bool VerifyPop(const CKeyEntry& entry, const uint256& chain_id, Anchor anchor_type, const uint256& anchor)
 {
     if (!entry.IsWellFormed()) return false;
-    return Verify(entry.GetRole(), entry.pubKey,
-                  PopMessage(chain_id, entry.GetRole(), anchor_type, anchor, entry.GetKeyId()), entry.pop);
+    const uint256 m_pop{PopMessage(chain_id, entry.GetRole(), anchor_type, anchor, entry.GetKeyId())};
+    if (entry.GetRole() == Role::BLS24_OPERATOR) return Bls24VerifyPossession(entry.pubKey, entry.pop, m_pop);
+    return Verify(entry.GetRole(), entry.pubKey, m_pop, entry.pop);
 }
 
 bool VerifyAuth(const CAuth& auth, Role role, const uint256& key_id, const uint256& message)
@@ -118,13 +125,7 @@ bool VerifyAuth(const CAuth& auth, Role role, const uint256& key_id, const uint2
     return KeyId(ALGORITHM_ID_ML_DSA_65, auth.pubKey) == key_id && Verify(role, auth.pubKey, message, auth.sig);
 }
 
-CSecretKey::CSecretKey(Role role, mldsa65::SecretKey&& key, Span<const uint8_t> seed) :
-    m_role{role},
-    m_key{std::move(key)},
-    m_key_id{KeyId(ALGORITHM_ID_ML_DSA_65, m_key.GetPublicKey())},
-    m_seed{seed.begin(), seed.end()}
-{
-}
+CSecretKey::CSecretKey(Role role, Span<const uint8_t> seed) : m_role{role}, m_seed{seed.begin(), seed.end()} {}
 
 CSecretKey CSecretKey::Generate(Role role)
 {
@@ -135,25 +136,40 @@ CSecretKey CSecretKey::Generate(Role role)
 
 std::optional<CSecretKey> CSecretKey::FromSeed(Role role, Span<const uint8_t> seed)
 {
-    if (!IsValidRole(static_cast<uint8_t>(role))) return std::nullopt;
-    auto key{mldsa65::SecretKey::FromSeed(seed)};
-    if (!key) return std::nullopt;
-    return CSecretKey{role, std::move(*key), seed};
+    if (!IsValidRole(static_cast<uint8_t>(role)) || seed.size() != mldsa65::SEED_SIZE) return std::nullopt;
+    CSecretKey key{role, seed};
+    if (role == Role::BLS24_OPERATOR) {
+        auto pair{Bls24KeyFromSeed(seed)};
+        if (!pair) return std::nullopt;
+        key.m_bls24_secret = std::move(pair->secret);
+        key.m_pubkey = std::move(pair->pubkey);
+    } else {
+        key.m_key = mldsa65::SecretKey::FromSeed(seed);
+        if (!key.m_key) return std::nullopt;
+        key.m_pubkey.assign(key.m_key->GetPublicKey().begin(), key.m_key->GetPublicKey().end());
+    }
+    key.m_key_id = *Assert(KeyId(role, key.m_pubkey));
+    return key;
 }
 
 std::optional<mldsa65::Signature> CSecretKey::Sign(const uint256& message) const
 {
-    return m_key.Sign(message, RoleContext(m_role));
+    if (!m_key) return std::nullopt;
+    return m_key->Sign(message, RoleContext(m_role));
 }
 
 std::optional<CKeyEntry> CSecretKey::MakeEntry(const uint256& chain_id, Anchor anchor_type, const uint256& anchor) const
 {
-    const auto pop{Sign(PopMessage(chain_id, m_role, anchor_type, anchor, m_key_id))};
-    if (!pop) return std::nullopt;
+    const uint256 m_pop{PopMessage(chain_id, m_role, anchor_type, anchor, m_key_id)};
     CKeyEntry entry;
     entry.role = static_cast<uint8_t>(m_role);
-    entry.pubKey.assign(GetPublicKey().begin(), GetPublicKey().end());
-    entry.pop.assign(pop->begin(), pop->end());
+    entry.pubKey = m_pubkey;
+    if (m_role == Role::BLS24_OPERATOR) {
+        entry.pop = Bls24ProvePossession(m_bls24_secret, m_pop);
+    } else if (const auto pop{Sign(m_pop)}) {
+        entry.pop.assign(pop->begin(), pop->end());
+    }
+    if (entry.pop.empty()) return std::nullopt;
     return entry;
 }
 
@@ -162,7 +178,7 @@ std::optional<CAuth> CSecretKey::MakeAuth(const uint256& message) const
     const auto sig{Sign(message)};
     if (!sig) return std::nullopt;
     CAuth auth;
-    auth.pubKey.assign(GetPublicKey().begin(), GetPublicKey().end());
+    auth.pubKey = m_pubkey;
     auth.sig.assign(sig->begin(), sig->end());
     return auth;
 }
