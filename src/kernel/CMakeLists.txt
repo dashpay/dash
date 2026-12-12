@@ -85,6 +85,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../policy/packages.cpp
   ../policy/policy.cpp
   ../policy/settings.cpp
+  ../pqmn/bls24key.cpp
   ../pqmn/keys.cpp
   ../pqmn/signing.cpp
   ../pow.cpp

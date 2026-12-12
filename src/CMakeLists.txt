@@ -237,6 +237,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   outputtype.cpp
   policy/feerate.cpp
   policy/policy.cpp
+  pqmn/bls24key.cpp
   pqmn/keys.cpp
   pqmn/signing.cpp
   protocol.cpp
@@ -261,6 +262,7 @@ target_link_libraries(bitcoin_common
     bitcoin_util
     univalue
     blst
+    bls24
     secp256k1
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
     $<TARGET_NAME_IF_EXISTS:USDT::headers>
