@@ -60,6 +60,29 @@ CSpecialTxProcessor::~CSpecialTxProcessor() = default;
 // EvoDB.
 static const std::string DB_BASE_COINBASE{"cb_S"};
 
+// What the coinbase of a block commits to for the adaptive block size limit, for every block with
+// such a coinbase that this chainstate connected and for the base of a snapshot. The state of the
+// next block follows from it.
+static const std::string DB_BLOCK_SIZE_COMMITMENT{"bsz_c"};
+
+namespace {
+struct BlockSizeCommitment {
+    uint64_t control{0};
+    uint64_t buffer{0};
+    uint32_t counted{0};
+
+    SERIALIZE_METHODS(BlockSizeCommitment, obj) { READWRITE(obj.control, obj.buffer, obj.counted); }
+};
+
+void WriteBlockSizeCommitment(CEvoDB& evodb, const uint256& block_hash, const CTransaction& coinbase)
+{
+    if (const auto cbtx{DecodeCbTxPayload(coinbase)}; cbtx && cbtx->HasBlockSizeState()) {
+        evodb.Write(std::make_pair(DB_BLOCK_SIZE_COMMITMENT, block_hash),
+                    BlockSizeCommitment{cbtx->blockSizeControl, cbtx->blockSizeBuffer, cbtx->blockSizeCounted});
+    }
+}
+} // namespace
+
 CoinbaseChainlock CSpecialTxProcessor::GetCoinbaseChainlock(const CBlockIndex* pindex) const
 {
     CoinbaseChainlock result;
@@ -93,10 +116,73 @@ CoinbaseChainlock CSpecialTxProcessor::GetCoinbaseChainlock(const CBlockIndex* p
     return from_coinbase(*block.vtx[0]);
 }
 
+Consensus::BlockSizeState CSpecialTxProcessor::GetBlockSizeState(const CBlockIndex* pindexPrev, bool parent_commits) const
+{
+    const Consensus::AdaptiveBlockSizeParams& params{m_consensus_params.adaptive_blocksize};
+    BlockSizeCommitment parent;
+    if (pindexPrev != nullptr && m_evodb.Read(std::make_pair(DB_BLOCK_SIZE_COMMITMENT, pindexPrev->GetBlockHash()), parent)) {
+        if (parent.control < params.control_floor || parent.buffer < params.buffer_floor ||
+            parent.control > params.ceiling || parent.buffer > params.ceiling - parent.control ||
+            parent.counted > Consensus::BlockSizeLimit({parent.control, parent.buffer})) {
+            throw EvoDbInconsistencyError(strprintf("block size commitment of block %s is not a state of this chain",
+                                                    pindexPrev->GetBlockHash().ToString()));
+        }
+        return Consensus::NextBlockSizeState(params, {parent.control, parent.buffer}, parent.counted);
+    }
+    if (parent_commits) {
+        throw EvoDbMissingStateError(
+            strprintf("block size commitment of block %s is missing", pindexPrev->GetBlockHash().ToString()));
+    }
+    return Consensus::InitialBlockSizeState(params);
+}
+
+std::optional<uint64_t> CSpecialTxProcessor::CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
+                                                            bool parent_commits, BlockValidationState& state) const
+{
+    Consensus::BlockSizeState expected;
+    try {
+        expected = GetBlockSizeState(pindex->pprev, parent_commits);
+    } catch (const EvoDbInconsistencyError& e) {
+        // Not a property of the block: fail without marking it invalid
+        state.Error(e.what());
+        return std::nullopt;
+    }
+
+    const auto cbtx{block.vtx.empty() ? std::nullopt : DecodeCbTxPayload(*block.vtx[0])};
+    if (!cbtx) {
+        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-payload");
+        return std::nullopt;
+    }
+    if (!cbtx->HasBlockSizeState()) {
+        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-version");
+        return std::nullopt;
+    }
+    if (Consensus::BlockSizeState{cbtx->blockSizeControl, cbtx->blockSizeBuffer} != expected) {
+        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-blocksize-state",
+                      strprintf("control %d buffer %d, expected control %d buffer %d", cbtx->blockSizeControl,
+                                cbtx->blockSizeBuffer, expected.control, expected.buffer));
+        return std::nullopt;
+    }
+    const uint64_t counted{CalcBlockSizeCounted(block)};
+    if (cbtx->blockSizeCounted != counted) {
+        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-blocksize-counted",
+                      strprintf("counted %d, expected %d", cbtx->blockSizeCounted, counted));
+        return std::nullopt;
+    }
+    const uint64_t size_limit{Consensus::BlockSizeLimit(expected)};
+    if (::GetSerializeSize(block) > size_limit) {
+        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length",
+                      strprintf("size limits failed: limit %d", size_limit));
+        return std::nullopt;
+    }
+    return size_limit;
+}
+
 bool CSpecialTxProcessor::SeedBaseCoinbase(const CBlockIndex* base, const CTransaction& coinbase)
 {
     if (!Assume(base != nullptr) || !Assume(m_evodb.HasActiveTransaction())) return false;
     m_evodb.Write(std::make_pair(DB_BASE_COINBASE, base->GetBlockHash()), CMutableTransaction{coinbase});
+    WriteBlockSizeCommitment(m_evodb, base->GetBlockHash(), coinbase);
     return true;
 }
 
@@ -1145,6 +1231,10 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
         nTimeMnehf += nTime8 - nTime7;
         LogPrint(BCLog::BENCHMARK, "      - m_mnhfman->ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime8 - nTime7),
                  Ticks<SecondsDouble>(nTimeMnehf));
+
+        if (!fJustCheck && rules.cbtx_version == CCbTx::Version::BLOCK_SIZE_STATE && !block.vtx.empty()) {
+            WriteBlockSizeCommitment(m_evodb, pindex->GetBlockHash(), *block.vtx[0]);
+        }
     } catch (const EvoDbInconsistencyError& e) {
         // Local EvoDB inconsistency detected below (missing or mismatched
         // state): fail with M_ERROR so the block is not marked invalid.
@@ -1173,6 +1263,8 @@ bool CSpecialTxProcessor::UndoSpecialTxsInBlock(const Chainstate& chainstate, co
         if (!m_qblockman.UndoBlock(chainstate, block, pindex)) {
             return false;
         }
+
+        m_evodb.Erase(std::make_pair(DB_BLOCK_SIZE_COMMITMENT, pindex->GetBlockHash()));
     } catch (const std::exception& e) {
         LogError("CSpecialTxProcessor::%s -- FAILURE! %s\n", __func__, e.what());
         return false;

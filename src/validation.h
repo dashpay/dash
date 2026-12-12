@@ -35,6 +35,7 @@
 #include <util/translation.h>
 #include <versionbits.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -1521,6 +1522,22 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** The deployments that put the adaptive block size rules in force when all of them are active.
+ *  Coinbase payload version 5 extends version 4, which needs v24. pqai cannot be active without
+ *  v20, the other deployment version 4 needs: see CreateChainParams(). */
+inline constexpr std::array ADAPTIVE_BLOCKSIZE_DEPLOYMENTS{Consensus::DEPLOYMENT_PQAI, Consensus::DEPLOYMENT_V24};
+/** Whether the adaptive block size rules are in force for the block after pindexPrev */
+bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+/** Whether the rules were in force for pindex itself, whose coinbase then commits to its block
+ *  size state. pindex has to be a chainstate's tip or below it on its chain. */
+bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chainman);
+/** The block size state the block after pindexPrev is mined under, or nullopt where the adaptive
+ *  rules are not in force for it. pindexPrev has to be a block on the chainstate's chain: the
+ *  commitment of one under the rules missing from its EvoDB is an EvoDbMissingStateError. */
+std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
+/** The largest serialized size the block after pindexPrev may have */
+uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
 
 /** Get highest permissible ProTx version based on deployment status
  *  Note: The override is needed because some RPCs need to use deployment status information for everything *except*

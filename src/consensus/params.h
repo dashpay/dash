@@ -6,6 +6,7 @@
 #ifndef BITCOIN_CONSENSUS_PARAMS_H
 #define BITCOIN_CONSENSUS_PARAMS_H
 
+#include <consensus/blocksize.h>
 #include <uint256.h>
 #include <llmq/params.h>
 
@@ -210,6 +211,11 @@ struct Params {
     //! Base blocks of the rotation cycles that keep the legacy quarter walk: the ones whose quarters it
     //! built differently from the step walk
     std::vector<uint256> llmqLegacyRotationCycles;
+
+    AdaptiveBlockSizeParams adaptive_blocksize;
+    //! Largest serialized block that any rule of this chain can accept: what bounds a block, a
+    //! message or a stored record before the block's own limit is known
+    [[nodiscard]] uint64_t MaxBlockSizeCeiling() const { return adaptive_blocksize.CeilingBytes(); }
 
     int DeploymentHeight(BuriedDeployment dep) const
     {
