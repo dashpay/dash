@@ -21,9 +21,11 @@ from .util import p2p_port
 ROLE_OWNER = 1
 ROLE_VOTING = 2
 ROLE_OPERATOR = 3
-ROLE_NAMES = {ROLE_OWNER: "owner", ROLE_VOTING: "voting", ROLE_OPERATOR: "operator"}
-# algorithm id, public key size, signature size
-ROLE_PARAMS = {ROLE_OWNER: (1, 1952, 3309), ROLE_VOTING: (1, 1952, 3309), ROLE_OPERATOR: (1, 1952, 3309)}
+ROLE_BLS24_OPERATOR = 4
+ROLE_NAMES = {ROLE_OWNER: "owner", ROLE_VOTING: "voting", ROLE_OPERATOR: "operator", ROLE_BLS24_OPERATOR: "operatorBls24"}
+# algorithm id, public key size, signature (proof of possession) size
+ROLE_PARAMS = {ROLE_OWNER: (1, 1952, 3309), ROLE_VOTING: (1, 1952, 3309), ROLE_OPERATOR: (1, 1952, 3309),
+               ROLE_BLS24_OPERATOR: (5, 256, 64)}
 
 ANCHOR_PROTX = 1
 ANCHOR_REGISTRATION = 2
@@ -335,10 +337,10 @@ class PqMasternode:
         self.warnings = result["warnings"]
         return result["txid" if fee_address is None else "hex"]
 
-    def pq_register_operator(self, seed, fee_address=None):
-        """The operator's first lattice key, with its BLS key"""
+    def pq_register_operator(self, seed, fee_address=None, bls24_seed=""):
+        """The operator's first lattice key, its BLS24-509 key or both, with its BLS key"""
         return self.wallet.protx("pq_register_operator", self.pro_tx_hash, self.bls["secret"], seed,
-                                 fee_address or self.fee_address, fee_address is None)
+                                 fee_address or self.fee_address, fee_address is None, bls24_seed)
 
     def pq_set_withdrawal_address(self, owner_seed, withdrawal_address, consent, fee_address=None):
         return self.wallet.protx("pq_set_withdrawal_address", self.pro_tx_hash, owner_seed, withdrawal_address,
@@ -389,7 +391,7 @@ def fund_fee_addresses(test, bank, wallet, count):
     return addresses
 
 
-PQ_AUTH_SIZE = {role: 3 + params[1] + 3 + params[2] for role, params in ROLE_PARAMS.items()}
+PQ_AUTH_SIZE = {role: 3 + params[1] + 3 + params[2] for role, params in ROLE_PARAMS.items() if role != ROLE_BLS24_OPERATOR}
 
 
 def rewrite_payload(wallet, raw_tx, rewrite):
