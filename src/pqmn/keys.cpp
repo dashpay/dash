@@ -42,6 +42,15 @@ bool AreKeyEntriesWellFormed(const std::vector<CKeyEntry>& keys)
     return true;
 }
 
+int64_t KeyEntriesCheckCost(const std::vector<CKeyEntry>& keys)
+{
+    int64_t cost{0};
+    for (const CKeyEntry& entry : keys) {
+        cost += KeyEntryCheckCost(entry.role);
+    }
+    return cost;
+}
+
 std::optional<Role> RoleFromName(std::string_view name)
 {
     if (name == "owner") return Role::OWNER;
