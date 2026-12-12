@@ -372,6 +372,17 @@ bool RPCIsInWarmup(std::string *outStatus)
     return fRPCInWarmup;
 }
 
+bool RPCSerializationWithoutWitness()
+{
+    return gArgs.GetIntArg("-rpcserialversion", DEFAULT_RPC_SERIALIZE_VERSION) == 0;
+}
+
+TxWitnessView RPCTxWitnessView(const Consensus::Params& params)
+{
+    if (!DeploymentEnabled(params, Consensus::DEPLOYMENT_PQAI2)) return TxWitnessView::NONE;
+    return RPCSerializationWithoutWitness() ? TxWitnessView::SHOWN_HEX_WITHOUT : TxWitnessView::SHOWN;
+}
+
 bool IsDeprecatedRPCEnabled(const std::string& method)
 {
     const std::vector<std::string> enabled_methods = gArgs.GetArgs("-deprecatedrpc");
@@ -379,10 +390,6 @@ bool IsDeprecatedRPCEnabled(const std::string& method)
     return find(enabled_methods.begin(), enabled_methods.end(), method) != enabled_methods.end();
 }
 
-TxWitnessView RPCTxWitnessView(const Consensus::Params& params)
-{
-    return DeploymentEnabled(params, Consensus::DEPLOYMENT_PQAI2) ? TxWitnessView::SHOWN : TxWitnessView::NONE;
-}
 
 UniValue JSONRPCExec(const JSONRPCRequest& jreq, bool catch_errors)
 {

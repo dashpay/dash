@@ -959,7 +959,9 @@ static RPCHelpMan getblock()
                 "\nIf verbosity is 0, returns a string that is serialized, hex-encoded data for block 'hash'.\n"
                 "If verbosity is 1, returns an Object with information about block <hash>.\n"
                 "If verbosity is 2, returns an Object with information about block <hash> and information about each transaction.\n"
-                "If verbosity is 3, returns an Object with information about block <hash> and information about each transaction, including prevout information for inputs (only for unpruned blocks in the current best chain).\n",
+                "If verbosity is 3, returns an Object with information about block <hash> and information about each transaction, including prevout information for inputs (only for unpruned blocks in the current best chain).\n"
+                "The serialized block, and the 'hex' of each transaction at verbosity 2 and 3, are without witnesses unless -rpcserialversion=1.\n"
+                "A block that has a witness cannot be submitted in that form (submitblock).\n",
                 {
                     {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The block hash"},
                     {"verbosity|verbose", RPCArg::Type::NUM, RPCArg::Default{1}, "0 for hex-encoded data, 1 for a JSON object, 2 for JSON object with transaction data, and 3 for JSON object with transaction data including prevout information for inputs",
@@ -1057,7 +1059,7 @@ static RPCHelpMan getblock()
     if (verbosity <= 0)
     {
         DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
+        ssBlock << (RPCSerializationWithoutWitness() ? TX_NO_WITNESS : TX_WITH_WITNESS)(block);
         std::string strHex = HexStr(ssBlock);
         return strHex;
     }
@@ -2520,7 +2522,8 @@ static RPCHelpMan getspecialtxes()
         "Returns an array of special transactions found in the specified block\n"
         "\nIf verbosity is 0, returns tx hash for each transaction.\n"
         "If verbosity is 1, returns hex-encoded data for each transaction.\n"
-        "If verbosity is 2, returns an Object with information for each transaction.\n",
+        "If verbosity is 2, returns an Object with information for each transaction.\n"
+        "The serialized transactions are without their witnesses unless -rpcserialversion=1.\n",
         {
             {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The block hash"},
             {"type", RPCArg::Type::NUM, RPCArg::Default{-1}, "Filter special txes by type, -1 means all types"},
@@ -2606,7 +2609,7 @@ static RPCHelpMan getspecialtxes()
         switch (nVerbosity)
         {
             case 0 : result.push_back(tx->GetHash().GetHex()); break;
-            case 1 : result.push_back(EncodeHexTx(*tx)); break;
+            case 1 : result.push_back(EncodeHexTx(*tx, RPCSerializationWithoutWitness())); break;
             case 2 :
                 {
                     UniValue objTx(UniValue::VOBJ);

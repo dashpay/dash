@@ -178,7 +178,19 @@ public:
 
 bool IsDeprecatedRPCEnabled(const std::string& method);
 
-/** What a decoded transaction of the chain shows of witnesses: their fields where it schedules them */
+/** Default of -rpcserialversion: transactions and blocks in hex without their witnesses */
+static constexpr int DEFAULT_RPC_SERIALIZE_VERSION{0};
+
+/**
+ * Whether the RPC and REST calls that give a transaction or a block of the chain or the mempool in
+ * serialized form give it without its witnesses (-rpcserialversion=0): the form that a parser from
+ * before witnesses reads, with the same transaction ids. The decoded forms show the witnesses
+ * either way.
+ */
+bool RPCSerializationWithoutWitness();
+
+/** What a decoded transaction of the chain shows of witnesses: their fields where it schedules them,
+ *  with the hex as -rpcserialversion says */
 TxWitnessView RPCTxWitnessView(const Consensus::Params& params);
 
 extern CRPCTable tableRPC;

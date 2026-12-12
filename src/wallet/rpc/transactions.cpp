@@ -810,7 +810,7 @@ RPCHelpMan gettransaction()
     ListTransactions(*pwallet, wtx, 0, false, details, filter, /*filter_label=*/std::nullopt);
     entry.pushKV("details", std::move(details));
 
-    std::string strHex = EncodeHexTx(*wtx.tx);
+    std::string strHex = EncodeHexTx(*wtx.tx, /*without_witness=*/true);
     entry.pushKV("hex", strHex);
 
     if (verbose) {
