@@ -8,6 +8,7 @@
 #include <bls/bls.h>
 #include <bls/scheme.h>
 #include <consensus/amount.h>
+#include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
 #include <gsl/pointers.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
@@ -60,6 +61,8 @@ struct SpecialTxRules {
     bool evo_shares{false};
     //! A masternode's primary addresses need not be IPv4
     bool ipv4_optional{false};
+    //! Version the coinbase payload has to have
+    CCbTx::Version cbtx_version{CCbTx::Version::MERKLE_ROOT_MNLIST};
     //! Scheme for operator signatures in provider transactions. Commitment signatures are derived
     //! by the quorum block processor from BLSSchemeAfter.
     BLSScheme bls_scheme{BLSScheme::Basic};

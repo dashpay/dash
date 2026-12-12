@@ -7788,12 +7788,25 @@ bool IsBIP30Unspendable(const CBlockIndex& block_index)
     return false;
 }
 
+static CCbTx::Version CbTxVersionAfter(const CBlockIndex* pindexPrev, const Consensus::Params& consensus, bool v24)
+{
+    // Each version extends the one before it; v24 adds its field to those of v20
+    if (DeploymentActiveAfter(pindexPrev, consensus, Consensus::DEPLOYMENT_V20)) {
+        return v24 ? CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS : CCbTx::Version::CLSIG_AND_BALANCE;
+    }
+    return pindexPrev && DeploymentActiveAt(*pindexPrev, consensus, Consensus::DEPLOYMENT_DIP0008)
+               ? CCbTx::Version::MERKLE_ROOT_QUORUMS
+               : CCbTx::Version::MERKLE_ROOT_MNLIST;
+}
+
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
+    const bool v24{DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24)};
     return SpecialTxRules{
-        .v24 = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24),
+        .v24 = v24,
         .evo_shares = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_EVO_SHARES),
         .ipv4_optional = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_IPV4_OPTIONAL),
+        .cbtx_version = CbTxVersionAfter(pindexPrev, chainman.GetConsensus(), v24),
         .bls_scheme = BLSSchemeAfter(pindexPrev, chainman.GetConsensus()),
     };
 }
