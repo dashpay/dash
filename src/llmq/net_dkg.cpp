@@ -37,7 +37,7 @@ namespace {
 // type for the given quorum params. Used to reject oversized payloads at intake
 // before any deserialization or retention, which closes the low-cost memory
 // amplification window (a legitimate message is bounded by quorum params, far
-// below the 3 MiB transport cap). Generous slack is added and the result is
+// below the transport's message limit). Generous slack is added and the result is
 // clamped to a hard ceiling so a future params change can never silently re-open
 // the full transport window.
 size_t MaxDKGMessageSize(std::string_view msg_type, const Consensus::LLMQParams& params)
