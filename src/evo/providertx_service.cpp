@@ -782,6 +782,9 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
 
 constexpr std::string_view ZERO_PENALTY_WARNING{
     "earlyPenalty is zero: any participant can force an early exit at no cost beyond the transaction fee"};
+constexpr std::string_view BLS24_KEY_ALONE_WARNING{
+    "the registration sets the operator's BLS24-509 key without its lattice key: a shared masternode has no owner "
+    "key, so the lattice key can be added only when the share owners appoint an operator again"};
 
 ProviderTxError SharedMnNotFound()
 {
@@ -1392,13 +1395,19 @@ ProviderTxResult<ProviderTxSubmission> UpdatePq(node::NodeContext& node, Wallet&
                          "the operator key does not belong to the registered public key");
         }
         if (auto error{RequireV19ForOperatorSignature(chain_snapshot)}) return *error;
-        if (pq.HasOperatorKey()) {
+        if (pq.HasPqOperatorKey()) {
             return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                          mn_state.IsShared()
                              ? "the operator's keys are set already: they change only when the share owners appoint "
                                "an operator again or the operator revokes, which clears them"
                              : "the operator's keys are set already: only the owner replaces or adds to them (protx "
                                "pq_register with the public keys and the proofs of possession from protx pq_pop)");
+        }
+        if (mn_state.IsShared() && pqmn::FindKeyEntry(request.keys, pqmn::Role::OPERATOR) == nullptr) {
+            return Error(ProviderTxErrorCode::INVALID_PARAMETER,
+                         "the operator of a shared masternode gives its lattice key with its BLS24-509 key: once one "
+                         "of the two is set the operator cannot add the other, and a shared masternode has no owner "
+                         "who could");
         }
         payload.nAuth = CProUpPqTx::AUTH_OPERATOR;
         payload.vchSig.resize(CBLSSignature::SerSize);
@@ -1508,6 +1517,12 @@ ProviderTxResult<ProviderTxSubmission> UpdatePq(node::NodeContext& node, Wallet&
                           "under \"operator\" with its proof of possession (protx pq_pop) to keep it",
                           pq.operatorKeyId.ToString()));
         }
+        if (bootstrap && pq.HasBls24OperatorKey() && !sets(pqmn::Role::BLS24_OPERATOR)) {
+            submission->warnings.push_back(
+                strprintf("this removes the operator's BLS24-509 key %s, which no lattice key of the masternode "
+                          "set: name it under \"operatorBls24\" with its proof of possession (protx pq_pop) to keep it",
+                          pq.Bls24OperatorKeyId().ToString()));
+        }
         if (payload.nAuth != CProUpPqTx::AUTH_OPERATOR) {
             if (!sets(pqmn::Role::OPERATOR) && (bootstrap || !pq.HasOperatorKey())) {
                 submission->warnings.emplace_back(
@@ -1606,11 +1621,13 @@ ProviderTxResult<PreparedSharedRegistration> PrepareSharedRegistration(node::Nod
                      "lattice keys cannot be registered before the pqai deployment is active");
     }
     // Refused here, before every share owner has signed for a registration that no block takes
-    if (std::ranges::any_of(request.pq_keys, [](const pqmn::CKeyEntry& key) { return key.GetRole() != pqmn::Role::OPERATOR; })) {
+    if (std::ranges::any_of(request.pq_keys, [](const pqmn::CKeyEntry& key) {
+            return key.GetRole() != pqmn::Role::OPERATOR && key.GetRole() != pqmn::Role::BLS24_OPERATOR;
+        })) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
-                     "a shared masternode registers the lattice key of its operator and no other");
+                     "a shared masternode registers the keys of its operator (operator, operatorBls24) and no other");
     }
-    if (request.pq_keys.empty() && PqmnKeysRequired(node)) {
+    if (pqmn::FindKeyEntry(request.pq_keys, pqmn::Role::OPERATOR) == nullptr && PqmnKeysRequired(node)) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                      "from the selection height on a shared masternode is registered with its operator's lattice key (pqKeys)");
     }
@@ -1634,6 +1651,10 @@ ProviderTxResult<PreparedSharedRegistration> PrepareSharedRegistration(node::Nod
     prepared.collateral_index = payload.collateralOutpoint.n;
     prepared.consent_hash = payload.MakeSharedRegConsentHash(*prepared.tx);
     if (payload.nEarlyPenalty == 0) prepared.warning = std::string{ZERO_PENALTY_WARNING};
+    if (!payload.pqKeys.empty() && pqmn::FindKeyEntry(payload.pqKeys, pqmn::Role::OPERATOR) == nullptr) {
+        prepared.warning = (prepared.warning ? *prepared.warning + "; " : std::string{}) +
+                           std::string{BLS24_KEY_ALONE_WARNING};
+    }
     return prepared;
 }
 
