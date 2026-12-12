@@ -306,7 +306,7 @@ class InvalidMessagesTest(BitcoinTestFramework):
 
         assert len(msg_at_size.serialize()) == MAX_PROTOCOL_MESSAGE_LENGTH
 
-        self.log.info("(a) Send 80 messages, each of maximum valid data size (4MB)")
+        self.log.info(f"(a) Send 80 messages, each of maximum valid data size ({MAX_PROTOCOL_MESSAGE_LENGTH} bytes)")
         for _ in range(80):
             conn.send_message(msg_at_size)
 

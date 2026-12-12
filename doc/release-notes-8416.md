@@ -6,5 +6,7 @@ P2P and network changes
   every node has to accept such a block in one message before a network can produce one. The limit
   applies to what a node receives; what it sends does not change. A node buffers a message as its
   bytes arrive, so a peer has to send what it announces. What a peer can make a node hold rises
-  with it: one message of up to 9 MiB being received, beyond the received messages that
-  `-maxreceivebuffer` (5 MB by default) bounds.
+  with it: one message of up to 9 MiB being received, in addition to the messages already queued
+  for processing. `-maxreceivebuffer` (5 MB by default) does not cap that queue: once the queued
+  messages exceed it, the node stops reading from the peer until they are processed, so a single
+  message can be larger than it.
