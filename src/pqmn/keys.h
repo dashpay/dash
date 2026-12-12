@@ -138,6 +138,23 @@ public:
     friend bool operator==(const CAuth& a, const CAuth& b) = default;
 };
 
+//! What a check of a key costs a block, in thousands of instructions it retires
+inline constexpr int64_t KEY_CHECK_COST_ML_DSA_65{1'941};
+inline constexpr int64_t KEY_CHECK_COST_BLS24_POP{206'551};
+//! What the checks of the keys of a block's provider transactions may cost: 100 proofs of role 4
+inline constexpr int64_t MAX_BLOCK_KEY_CHECK_COST{100 * KEY_CHECK_COST_BLS24_POP};
+
+//! The proof of a key entry, by its role: an entry of no known role costs as much as one of role 4
+[[nodiscard]] constexpr int64_t KeyEntryCheckCost(uint8_t role)
+{
+    return IsValidRole(role) ? KEY_CHECK_COST_ML_DSA_65 : KEY_CHECK_COST_BLS24_POP;
+}
+[[nodiscard]] inline int64_t AuthCheckCost(const CAuth& auth)
+{
+    return auth.IsNull() ? 0 : KEY_CHECK_COST_ML_DSA_65;
+}
+[[nodiscard]] int64_t KeyEntriesCheckCost(const std::vector<CKeyEntry>& keys);
+
 /** Reads or writes a section that follows the fields a payload always had: absent when
  *  `value.IsNull()`, so that a payload without it has the bytes it always had. A section that
  *  is present and null is refused when read, so that every payload has one encoding. Only a

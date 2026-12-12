@@ -1206,6 +1206,17 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 {
     AssertLockHeld(::cs_main);
 
+    if (rules.pqmn) {
+        int64_t key_check_cost{0};
+        for (const auto& tx : block.vtx) {
+            key_check_cost += PqKeyCheckCost(*tx);
+        }
+        if (key_check_cost > pqmn::MAX_BLOCK_KEY_CHECK_COST) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-pq-key-checks",
+                                 strprintf("cost %d > %d", key_check_cost, pqmn::MAX_BLOCK_KEY_CHECK_COST));
+        }
+    }
+
     const llmq::utils::EvoDbCorruptionThrowScope throw_on_corruption;
     try {
         static SteadyClock::duration nTimeLoop{};
@@ -1696,6 +1707,32 @@ static bool CheckPops(const std::vector<pqmn::CKeyEntry>& keys, pqmn::Anchor anc
         }
     }
     return true;
+}
+
+int64_t PqKeyCheckCost(const CTransaction& tx)
+{
+    switch (tx.nType) {
+    case TRANSACTION_PROVIDER_REGISTER:
+        if (const auto ptx{GetTxPayload<CProRegTx>(tx)}) {
+            return pqmn::KeyEntriesCheckCost(ptx->pqKeys) + pqmn::AuthCheckCost(ptx->pqMoveAuth);
+        }
+        break;
+    case TRANSACTION_PROVIDER_UPDATE_SERVICE:
+        if (const auto ptx{GetTxPayload<CProUpServTx>(tx)}) return pqmn::AuthCheckCost(ptx->pqAuth);
+        break;
+    case TRANSACTION_PROVIDER_UPDATE_REGISTRAR:
+        if (const auto ptx{GetTxPayload<CProUpRegTx>(tx)}) return pqmn::AuthCheckCost(ptx->pqAuth);
+        break;
+    case TRANSACTION_PROVIDER_UPDATE_REVOKE:
+        if (const auto ptx{GetTxPayload<CProUpRevTx>(tx)}) return pqmn::AuthCheckCost(ptx->pqAuth);
+        break;
+    case TRANSACTION_PROVIDER_UPDATE_PQ:
+        if (const auto ptx{GetTxPayload<CProUpPqTx>(tx)}) {
+            return pqmn::KeyEntriesCheckCost(ptx->keys) + pqmn::AuthCheckCost(ptx->pqAuth);
+        }
+        break;
+    }
+    return 0;
 }
 
 bool CheckPqProofs(const CTransaction& tx, const Consensus::Params& consensus_params, TxValidationState& state)

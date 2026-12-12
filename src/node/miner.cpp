@@ -42,6 +42,7 @@
 #include <llmq/snapshot.h>
 #include <llmq/utils.h>
 #include <masternode/payments.h>
+#include <pqmn/keys.h>
 
 #include <algorithm>
 #include <utility>
@@ -100,6 +101,7 @@ void BlockAssembler::resetBlock()
     // Reserve space for coinbase tx
     nBlockSize = 1000;
     nBlockSigOps = 100;
+    nBlockPqKeyCheckCost = 0;
 
     // These counters do not include coinbase tx
     nBlockTx = 0;
@@ -428,6 +430,20 @@ void BlockAssembler::onlyUnconfirmed(CTxMemPool::setEntries& testSet)
     }
 }
 
+int64_t BlockAssembler::KeyCheckCostOf(const CTxMemPool::setEntries& package, const CTxMemPool::setEntries& counted)
+{
+    int64_t cost{0};
+    for (const auto& entry : package) {
+        if (!counted.count(entry)) cost += PqKeyCheckCost(entry->GetTx());
+    }
+    return cost;
+}
+
+bool BlockAssembler::FitsKeyCheckBudget(int64_t packageKeyCheckCost) const
+{
+    return nBlockPqKeyCheckCost + packageKeyCheckCost <= pqmn::MAX_BLOCK_KEY_CHECK_COST;
+}
+
 bool BlockAssembler::TestPackage(uint64_t packageSize, unsigned int packageSigOps) const
 {
     if (nBlockSize + packageSize >= m_options.nBlockMaxSize) {
@@ -703,6 +719,7 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
 
         onlyUnconfirmed(ancestors);
         ancestors.insert(iter);
+        const int64_t packageKeyCheckCost{special_tx_rules.pqmn ? KeyCheckCostOf(ancestors) : 0};
 
         // A pending ProUpServTx signed with the operator key that a key change in this package
         // replaces must not follow the key change in the block: it would restore the previous
@@ -743,13 +760,15 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
                     extraSigOps += entry->GetSigOpCount();
                 }
             }
-            if (!TestPackage(packageSize + extraSize, packageSigOps + extraSigOps)) {
+            const int64_t extraKeyCheckCost{special_tx_rules.pqmn ? KeyCheckCostOf(serviceUpdates, ancestors) : 0};
+            if (!TestPackage(packageSize + extraSize, packageSigOps + extraSigOps) ||
+                !FitsKeyCheckBudget(packageKeyCheckCost + extraKeyCheckCost)) {
                 serviceUpdates.clear();
             }
         }
 
-        // Test if all tx's are Final and safe
-        if (!TestPackageTransactions(ancestors)) {
+        // Test if all tx's are Final and safe, and if the block can check their keys
+        if (!FitsKeyCheckBudget(packageKeyCheckCost) || !TestPackageTransactions(ancestors)) {
             if (fUsingModified) {
                 mapModifiedTx.get<ancestor_score>().erase(modit);
                 failedTx.insert(iter->GetSharedTx()->GetHash());
@@ -868,6 +887,7 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
             *mn_list_builder = std::move(*package_mn_list);
         }
 
+        if (special_tx_rules.pqmn) nBlockPqKeyCheckCost += KeyCheckCostOf(ancestors);
         for (size_t i = 0; i < sortedEntries.size(); ++i) {
             AddToBlock(sortedEntries[i]);
             // Erase from the modified set, if present

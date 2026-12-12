@@ -5,6 +5,7 @@
 #include <arith_uint256.h>
 #include <chainparams.h>
 #include <consensus/params.h>
+#include <evo/deterministicmns.h>
 #include <evo/dmnstate.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
@@ -32,6 +33,8 @@
 #include <cstdint>
 #include <ios>
 #include <numeric>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -521,9 +524,139 @@ BOOST_FIXTURE_TEST_CASE(withdrawal_consent_has_the_specified_text_and_one_encodi
     BOOST_CHECK(!pqmn::CanonicalizeConsentSignature(shorter));
 }
 
+template <typename Payload>
+CTransactionRef MakeProviderTx(const Payload& payload)
+{
+    CMutableTransaction tx;
+    tx.nVersion = 3;
+    tx.nType = Payload::SPECIALTX_TYPE;
+    SetTxPayload(tx, payload);
+    return MakeTransactionRef(tx);
+}
+
+pqmn::CKeyEntry MakeEntryOfRole(uint8_t role)
+{
+    pqmn::CKeyEntry entry{MakeRole4Entry()};
+    entry.role = role;
+    return entry;
+}
+
+BOOST_AUTO_TEST_CASE(key_checks_cost_a_block_by_role_from_the_payload_alone)
+{
+    constexpr int64_t ML_DSA{pqmn::KEY_CHECK_COST_ML_DSA_65};
+    constexpr int64_t ROLE_4{pqmn::KEY_CHECK_COST_BLS24_POP};
+    BOOST_CHECK_EQUAL(ML_DSA, 1'941);
+    BOOST_CHECK_EQUAL(ROLE_4, 206'551);
+    BOOST_CHECK_EQUAL(pqmn::MAX_BLOCK_KEY_CHECK_COST, 20'655'100);
+
+    for (const auto& [role, cost] : std::vector<std::pair<uint8_t, int64_t>>{
+             {1, ML_DSA}, {2, ML_DSA}, {3, ML_DSA}, {4, ROLE_4}, {0, ROLE_4}, {5, ROLE_4}, {255, ROLE_4}}) {
+        BOOST_CHECK_EQUAL(pqmn::KeyEntryCheckCost(role), cost);
+    }
+
+    pqmn::CAuth sig_only;
+    sig_only.sig.assign(1, 0);
+    pqmn::CAuth short_key;
+    short_key.pubKey.assign(7, 0);
+    short_key.sig.assign(7, 0);
+    for (const auto& [auth, cost] : std::vector<std::pair<pqmn::CAuth, int64_t>>{
+             {pqmn::CAuth{}, 0}, {MakeAuth(1), ML_DSA}, {sig_only, ML_DSA}, {short_key, ML_DSA}}) {
+        BOOST_CHECK_EQUAL(pqmn::AuthCheckCost(auth), cost);
+    }
+
+    CProUpPqTx update{MakeLargestProUpPqTx()};
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(*MakeProviderTx(update)), 4 * ML_DSA + ROLE_4);
+    update.keys = {MakeEntryOfRole(9), MakeEntryOfRole(4), MakeEntryOfRole(4)};
+    update.pqAuth = {};
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(*MakeProviderTx(update)), 3 * ROLE_4);
+
+    CProRegTx registration;
+    registration.nVersion = ProTxVersion::BasicBLS;
+    registration.netInfo = NetInfoInterface::MakeNetInfo(registration.nVersion);
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(*MakeProviderTx(registration)), 0);
+    registration.pqKeys = {MakeEntry(pqmn::Role::OWNER, 1), MakeEntryOfRole(4)};
+    registration.pqMoveAuth = MakeAuth(2);
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(*MakeProviderTx(registration)), 2 * ML_DSA + ROLE_4);
+
+    CProUpServTx service;
+    service.nVersion = ProTxVersion::BasicBLS;
+    service.netInfo = NetInfoInterface::MakeNetInfo(service.nVersion);
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(*MakeProviderTx(service)), 0);
+    service.pqAuth = MakeAuth(3);
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(*MakeProviderTx(service)), ML_DSA);
+
+    CProUpRegTx registrar;
+    registrar.nVersion = ProTxVersion::BasicBLS;
+    registrar.pqAuth = MakeAuth(4);
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(*MakeProviderTx(registrar)), ML_DSA);
+
+    CProUpRevTx revocation;
+    revocation.nVersion = ProTxVersion::BasicBLS;
+    revocation.pqAuth = MakeAuth(5);
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(*MakeProviderTx(revocation)), ML_DSA);
+
+    // A payload that does not parse asks for no check: its transaction is invalid for that
+    CMutableTransaction unparsable{*MakeProviderTx(MakeLargestProUpPqTx())};
+    unparsable.vExtraPayload.pop_back();
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(CTransaction{unparsable}), 0);
+    BOOST_CHECK_EQUAL(PqKeyCheckCost(CTransaction{CMutableTransaction{}}), 0);
+}
+
 struct PqaiFromGenesisSetup : public RegTestingSetup {
     PqaiFromGenesisSetup() : RegTestingSetup{{"-vbparams=pqai:-1:999999999999"}} {}
 };
+
+BOOST_FIXTURE_TEST_CASE(block_over_the_key_check_budget_is_refused_whether_or_not_keys_are_checked, PqaiFromGenesisSetup)
+{
+    Chainstate& chainstate{Assert(m_node.chainman)->ActiveChainstate()};
+    LOCK(::cs_main);
+    CBlockIndex* const tip{chainstate.m_chain.Tip()};
+    CBlockIndex next;
+    next.pprev = tip;
+    next.nHeight = tip->nHeight + 1;
+
+    // 25 transactions with four entries that each cost a proof of role 4, and one entry more
+    CProUpPqTx update;
+    update.proTxHash = uint256::ONE;
+    update.nAuth = CProUpPqTx::AUTH_PQ_OWNER;
+    update.keys.assign(4, MakeEntryOfRole(4));
+    CBlock at_budget;
+    at_budget.vtx.push_back(MakeTransactionRef(CMutableTransaction{}));
+    for (int i{0}; i < 25; ++i) {
+        update.inputsHash = ArithToUint256(arith_uint256(i));
+        at_budget.vtx.push_back(MakeProviderTx(update));
+    }
+    CBlock over_budget{at_budget};
+    update.keys.assign(1, MakeEntryOfRole(9));
+    over_budget.vtx.push_back(MakeProviderTx(update));
+    CBlock one_of_them;
+    one_of_them.vtx = {at_budget.vtx[0], at_budget.vtx[1]};
+
+    const auto reason = [&](const CBlock& block, SpecialTxRules rules, bool check_sigs) {
+        BlockValidationState state;
+        MNListUpdates updates;
+        BOOST_CHECK(!chainstate.m_special_tx.ProcessSpecialTxsInBlock(chainstate, chainstate.m_chain, block, &next, rules,
+                                                                      chainstate.CoinsTip(), /*blockSubsidy=*/0,
+                                                                      /*fJustCheck=*/true, check_sigs, state, updates));
+        return state.GetRejectReason();
+    };
+    const SpecialTxRules rules{GetSpecialTxRules(tip, *m_node.chainman)};
+    BOOST_REQUIRE(rules.pqmn);
+    SpecialTxRules replayed{rules};
+    replayed.coins_replayed = true;
+    for (const auto& [block_rules, check_sigs] : std::vector<std::pair<SpecialTxRules, bool>>{
+             {rules, true}, {rules, false}, {replayed, false}}) {
+        BOOST_CHECK_EQUAL(reason(over_budget, block_rules, check_sigs), "bad-blk-pq-key-checks");
+        // At the budget the block is judged by its transactions
+        const std::string alone{reason(one_of_them, block_rules, check_sigs)};
+        BOOST_CHECK_NE(alone, "bad-blk-pq-key-checks");
+        BOOST_CHECK_EQUAL(reason(at_budget, block_rules, check_sigs), alone);
+    }
+
+    SpecialTxRules dormant{rules};
+    dormant.pqmn = false;
+    BOOST_CHECK_NE(reason(over_budget, dormant, /*check_sigs=*/true), "bad-blk-pq-key-checks");
+}
 
 BOOST_FIXTURE_TEST_CASE(deployment_active_from_the_genesis_block_has_its_heights_from_zero, PqaiFromGenesisSetup)
 {
