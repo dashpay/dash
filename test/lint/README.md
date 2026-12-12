@@ -119,6 +119,7 @@ maintained:
 * for `src/minisketch`: https://github.com/sipa/minisketch.git (branch master)
 * for `src/blst`: https://github.com/dashpay/blst.git (branch dash-subtree)
 * for `src/immer`: https://github.com/arximboldi/immer.git (branch master)
+* for `src/mldsa-native`: https://github.com/dashpay/mldsa-native.git (branch dash-subtree)
 
 To do so, add the upstream repository as remote:
 

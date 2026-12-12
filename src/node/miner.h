@@ -156,6 +156,8 @@ private:
     uint64_t nBlockSize;
     uint64_t nBlockTx;
     unsigned int nBlockSigOps;
+    //! What the checks of the keys of the block's provider transactions cost (PqKeyCheckCost())
+    int64_t nBlockPqKeyCheckCost;
     CAmount nFees;
     std::unordered_set<uint256, SaltedTxidHasher> inBlock;
 
@@ -219,6 +221,10 @@ private:
     void onlyUnconfirmed(CTxMemPool::setEntries& testSet);
     /** Test if a new package would "fit" in the block */
     bool TestPackage(uint64_t packageSize, unsigned int packageSigOps) const;
+    //! What the checks of the keys of the transactions of `package` that are not in `counted` cost
+    [[nodiscard]] static int64_t KeyCheckCostOf(const CTxMemPool::setEntries& package,
+                                                const CTxMemPool::setEntries& counted = {});
+    [[nodiscard]] bool FitsKeyCheckBudget(int64_t packageKeyCheckCost) const;
     /** Perform checks on each transaction in a package:
       * locktime
       * These checks should always succeed, and they're here
