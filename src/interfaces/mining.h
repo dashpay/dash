@@ -42,9 +42,10 @@ public:
      *
      * @param[in] script_pub_key the coinbase output
      * @param[in] use_mempool set false to omit mempool transactions
+     * @param[in] include_witnesses set false to omit transactions with witnesses
      * @returns a block template
      */
-    virtual std::unique_ptr<node::CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool = true) = 0;
+    virtual std::unique_ptr<node::CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool = true, bool include_witnesses = true) = 0;
 
     /**
      * Processes new block. A valid new block is automatically relayed to peers.

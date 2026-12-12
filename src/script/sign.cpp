@@ -526,10 +526,12 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
         const CScript& prevPubKey = coin->second.out.scriptPubKey;
         const CAmount& amount = coin->second.out.nValue;
 
-        SignatureData sigdata = DataFromTransaction(mtx, i, coin->second.out);
-        ProduceSignature(*keystore, MutableTransactionSignatureCreator(mtx, i, amount, &txdata, nHashType), prevPubKey, sigdata);
+        if (txin.scriptWitness.IsNull() && !txin.scriptSig.IsWitnessCommitment()) {
+            SignatureData sigdata = DataFromTransaction(mtx, i, coin->second.out);
+            ProduceSignature(*keystore, MutableTransactionSignatureCreator(mtx, i, amount, &txdata, nHashType), prevPubKey, sigdata);
 
-        UpdateInput(txin, sigdata);
+            UpdateInput(txin, sigdata);
+        }
 
         ScriptError serror = SCRIPT_ERR_OK;
         if (!VerifyScript(txin.scriptSig, prevPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, TransactionSignatureChecker(&txConst, i, amount, txdata, MissingDataBehavior::FAIL), &serror)) {
@@ -545,6 +547,9 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
         } else {
             // If this input succeeds, make sure there is no error set for it
             input_errors.erase(i);
+        }
+        if (!txin.scriptWitness.IsNull() && !txin.scriptSig.IsWitnessCommitment()) {
+            input_errors[i] = Untranslated("Input has a witness that its scriptSig does not commit to");
         }
     }
     return input_errors.empty();

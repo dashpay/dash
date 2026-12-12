@@ -10,10 +10,12 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <clientversion.h>
+#include <consensus/tx_check.h>
 #include <core_io.h>
 #include <interfaces/chain.h>
 #include <key_io.h>
 #include <merkleblock.h>
+#include <rpc/rawtransaction_util.h>
 #include <rpc/server.h>
 #include <rpc/util.h>
 #include <script/descriptor.h>
@@ -334,11 +336,15 @@ RPCHelpMan importprunedfunds()
     std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
     if (!pwallet) return UniValue::VNULL;
 
-    CMutableTransaction tx;
-    if (!DecodeHexTx(tx, request.params[0].get_str())) {
+    CMutableTransaction mtx;
+    if (!DecodeHexTxWithWitnesses(mtx, request.params[0].get_str())) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed. Make sure the tx has at least one input.");
     }
-    uint256 hashTx = tx.GetHash();
+    CTransactionRef tx_ref = MakeTransactionRef(std::move(mtx));
+    if (GetWitnessForm(*tx_ref) == WitnessForm::MALFORMED) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed. The witnesses do not match the transaction.");
+    }
+    uint256 hashTx = tx_ref->GetHash();
 
     DataStream ssMB{ParseHexV(request.params[1], "proof")};
     CMerkleBlock merkleBlock;
@@ -347,7 +353,7 @@ RPCHelpMan importprunedfunds()
     //Search partial merkle tree in proof for our transaction and index in valid block
     std::vector<uint256> vMatch;
     std::vector<unsigned int> vIndex;
-    if (merkleBlock.txn.ExtractMatches(vMatch, vIndex) != merkleBlock.header.hashMerkleRoot) {
+    if (merkleBlock.txn.ExtractMatches(vMatch, vIndex, Params().GetConsensus().MaxBlockSizeCeiling()) != merkleBlock.header.hashMerkleRoot) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Something wrong with merkleblock");
     }
 
@@ -364,9 +370,10 @@ RPCHelpMan importprunedfunds()
 
     unsigned int txnIndex = vIndex[it - vMatch.begin()];
 
-    CTransactionRef tx_ref = MakeTransactionRef(tx);
     if (pwallet->IsMine(*tx_ref)) {
-        pwallet->AddToWallet(std::move(tx_ref), TxStateConfirmed{merkleBlock.header.GetHash(), height, static_cast<int>(txnIndex)});
+        if (!pwallet->AddToWallet(std::move(tx_ref), TxStateConfirmed{merkleBlock.header.GetHash(), height, static_cast<int>(txnIndex)})) {
+            throw JSONRPCError(RPC_WALLET_ERROR, "Failed to write the transaction to the wallet");
+        }
         return UniValue::VNULL;
     }
 

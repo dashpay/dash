@@ -3,6 +3,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <coins.h>
+#include <consensus/consensus.h>
+#include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
@@ -25,10 +27,27 @@ bool PartiallySignedTransaction::IsNull() const
     return !tx && inputs.empty() && outputs.empty() && unknown.empty();
 }
 
+//! Whether no input has final fields in both, a final witness in either, and different ones.
+static bool FinalWitnessesMerge(const PartiallySignedTransaction& ours, const PartiallySignedTransaction& theirs)
+{
+    const auto is_final{[](const PSBTInput& input) { return !input.final_script_sig.empty() || !input.final_script_witness.IsNull(); }};
+    for (unsigned int i = 0; i < ours.inputs.size(); ++i) {
+        const PSBTInput& our{ours.inputs[i]};
+        const PSBTInput& their{theirs.inputs[i]};
+        if (is_final(our) && is_final(their) && our.final_script_witness.stack != their.final_script_witness.stack) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool PartiallySignedTransaction::Merge(const PartiallySignedTransaction& psbt)
 {
     // Prohibited to merge two PSBTs over different transactions
     if (tx->GetHash() != psbt.tx->GetHash()) {
+        return false;
+    }
+    if (!FinalWitnessesMerge(*this, psbt)) {
         return false;
     }
 
@@ -58,6 +77,7 @@ bool PartiallySignedTransaction::AddInput(const CTxIn& txin, PSBTInput& psbtin)
     tx->vin.push_back(txin);
     psbtin.partial_sigs.clear();
     psbtin.final_script_sig.clear();
+    psbtin.final_script_witness.SetNull();
     inputs.push_back(psbtin);
     return true;
 }
@@ -87,6 +107,25 @@ bool PartiallySignedTransaction::GetInputUTXO(CTxOut& utxo, int input_index) con
     return true;
 }
 
+CTransactionRef ReadNonWitnessUtxo(Span<const unsigned char> bytes)
+{
+    CMutableTransaction tx;
+    uint64_t witness_budget{MAX_TX_WEIGHT};
+    try {
+        SpanReader reader{bytes};
+        reader >> TransactionSerParams{.allow_witness = true, .witness_budget = &witness_budget}(tx);
+        if (!reader.empty()) throw std::ios_base::failure("Size of value was not the stated size");
+    } catch (const std::ios_base::failure&) {
+        SpanReader reader{bytes};
+        reader >> TX_NO_WITNESS(tx);
+        if (!reader.empty()) throw std::ios_base::failure("Size of value was not the stated size");
+    }
+    for (CTxIn& txin : tx.vin) {
+        txin.scriptWitness.SetNull();
+    }
+    return MakeTransactionRef(std::move(tx));
+}
+
 bool PSBTInput::IsNull() const
 {
     return !non_witness_utxo && partial_sigs.empty() && unknown.empty() && hd_keypaths.empty() && redeem_script.empty();
@@ -96,6 +135,9 @@ void PSBTInput::FillSignatureData(SignatureData& sigdata) const
 {
     if (!final_script_sig.empty()) {
         sigdata.scriptSig = final_script_sig;
+        sigdata.complete = true;
+    } else if (!final_script_witness.IsNull()) {
+        sigdata.scriptSig = WitnessCommitmentScript(final_script_witness);
         sigdata.complete = true;
     }
     if (sigdata.complete) {
@@ -147,6 +189,7 @@ void PSBTInput::Merge(const PSBTInput& input)
 
     if (redeem_script.empty() && !input.redeem_script.empty()) redeem_script = input.redeem_script;
     if (final_script_sig.empty() && !input.final_script_sig.empty()) final_script_sig = input.final_script_sig;
+    if (final_script_witness.IsNull() && !input.final_script_witness.IsNull()) final_script_witness = input.final_script_witness;
 }
 
 void PSBTOutput::FillSignatureData(SignatureData& sigdata) const
@@ -182,6 +225,13 @@ void PSBTOutput::Merge(const PSBTOutput& output)
     if (redeem_script.empty() && !output.redeem_script.empty()) redeem_script = output.redeem_script;
 }
 
+bool PSBTInputFinalFieldsAgree(const PSBTInput& input, uint16_t tx_type)
+{
+    if (input.final_script_witness.IsNull()) return !input.final_script_sig.IsWitnessCommitment();
+    return TxMayHaveWitness(tx_type) &&
+           (input.final_script_sig.empty() || input.final_script_sig == WitnessCommitmentScript(input.final_script_witness));
+}
+
 bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned int input_index, const PrecomputedTransactionData* txdata)
 {
     CTxOut utxo;
@@ -200,6 +250,12 @@ bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned
         utxo = input.non_witness_utxo->vout[prevout.n];
     } else {
         return false;
+    }
+
+    // Nothing checks a witness against the output it spends yet: an input with one is final once
+    // its scriptSig is the commitment to it
+    if (!input.final_script_witness.IsNull()) {
+        return input.final_script_sig == WitnessCommitmentScript(input.final_script_witness);
     }
 
     if (txdata) {
@@ -242,7 +298,15 @@ void UpdatePSBTOutput(const SigningProvider& provider, PartiallySignedTransactio
 
 bool PSBTInputSigned(const PSBTInput& input)
 {
+    if (!input.final_script_witness.IsNull()) return input.non_witness_utxo != nullptr;
     return !input.final_script_sig.empty();
+}
+
+bool PSBTInputSigned(const PartiallySignedTransaction& psbt, unsigned int input_index)
+{
+    const PSBTInput& input{psbt.inputs.at(input_index)};
+    CTxOut utxo;
+    return PSBTInputSigned(input) && (input.final_script_witness.IsNull() || psbt.GetInputUTXO(utxo, input_index));
 }
 
 PrecomputedTransactionData PrecomputePSBTData(const PartiallySignedTransaction& psbt)
@@ -266,6 +330,10 @@ bool SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& 
 {
     PSBTInput& input = psbt.inputs.at(index);
     const CMutableTransaction& tx = *psbt.tx;
+
+    if (!PSBTInputFinalFieldsAgree(input, tx.nType)) {
+        return false;
+    }
 
     if (PSBTInputSignedAndVerified(psbt, index, txdata)) {
         return true;
@@ -348,6 +416,7 @@ bool FinalizeAndExtractPSBT(PartiallySignedTransaction& psbtx, CMutableTransacti
     result = *psbtx.tx;
     for (unsigned int i = 0; i < result.vin.size(); ++i) {
         result.vin[i].scriptSig = psbtx.inputs[i].final_script_sig;
+        result.vin[i].scriptWitness = psbtx.inputs[i].final_script_witness;
     }
     return true;
 }
@@ -358,8 +427,11 @@ TransactionError CombinePSBTs(PartiallySignedTransaction& out, const std::vector
 
     // Merge
     for (auto it = std::next(psbtxs.begin()); it != psbtxs.end(); ++it) {
-        if (!out.Merge(*it)) {
+        if (out.tx->GetHash() != it->tx->GetHash()) {
             return TransactionError::PSBT_MISMATCH;
+        }
+        if (!out.Merge(*it)) {
+            return TransactionError::PSBT_FINAL_WITNESS_MISMATCH;
         }
     }
     return TransactionError::OK;

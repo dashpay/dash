@@ -1841,7 +1841,8 @@ void FuncTestMempoolProRegReplacementUpdateConflict(TestChainSetup& setup)
 // transaction in it.
 static std::map<uint256, size_t> TemplatePositions(TestChainSetup& setup,
                                                    const std::vector<std::pair<CMutableTransaction, CAmount>>& txs,
-                                                   size_t block_max_size = DEFAULT_BLOCK_MAX_SIZE)
+                                                   size_t block_max_size = DEFAULT_BLOCK_MAX_SIZE,
+                                                   bool test_block_validity = true)
 {
     auto& chainman = *Assert(setup.m_node.chainman.get());
     auto& mempool = *Assert(setup.m_node.mempool.get());
@@ -1854,6 +1855,7 @@ static std::map<uint256, size_t> TemplatePositions(TestChainSetup& setup,
     }
     node::BlockAssembler::Options options;
     options.nBlockMaxSize = block_max_size;
+    options.test_block_validity = test_block_validity;
     const auto block_template = node::BlockAssembler{chainman.ActiveChainstate(), setup.m_node, &mempool, options}.CreateNewBlock(
         GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey()));
     BOOST_REQUIRE(block_template);
@@ -2404,6 +2406,83 @@ void FuncTestMinerServiceUpdateWithParentBeforeKeyChange(TestChainSetup& setup, 
     BOOST_CHECK(positions.count(tx_key_change.GetHash()));
     BOOST_CHECK(!positions.count(tx_serv.GetHash()));
     BOOST_CHECK_LT(static_cast<size_t>(*Assert(node::BlockAssembler::m_last_block_size)), block_max_size);
+}
+
+//! The chain of TestChainV19Setup with blocks added until witnesses are active
+struct TestChainWitnessSetup : public TestChainSetup {
+    TestChainWitnessSetup() :
+        TestChainSetup{103,
+                       ChainType::REGTEST,
+                       {"-dip3params=100:500", "-testactivationheight=v19@109", "-testactivationheight=v20@109",
+                        "-testactivationheight=mn_rr@109", "-vbparams=pqai2:1598888070:9999999999:0:1:1:1:5:0"}}
+    {
+        const CScript coinbase_pk = GetScriptForRawPubKey(coinbaseKey.GetPubKey());
+        const auto active{[&] {
+            LOCK(::cs_main);
+            return DeploymentActiveAfter(m_node.chainman->ActiveChain().Tip(), *m_node.chainman,
+                                         Consensus::DEPLOYMENT_PQAI2);
+        }};
+        for (int i{0}; i < 100 && !active(); ++i) {
+            CreateAndProcessBlock({}, coinbase_pk);
+        }
+    }
+};
+
+// The witnesses of a pending ProUpServTx's package count against the limit of the block together with
+// those of the key change that pulls the package in. Where each fits and both do not, the key change
+// goes in without the update, as where the size of the block has no room for both.
+void FuncTestMinerServiceUpdateWithinWitnessLimit(TestChainSetup& setup)
+{
+    auto& chainman = *Assert(setup.m_node.chainman.get());
+    auto& dmnman = *setup.m_node.chainman->ActiveEvo().dmnman;
+    auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return DeploymentActiveAfter(tip_index(), chainman, Consensus::DEPLOYMENT_PQAI2)));
+
+    const CScript coinbase_pk = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
+    const CScript coinbase_pkh = GetScriptForDestination(PKHash(setup.coinbaseKey.GetPubKey()));
+    auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
+    const CScript scriptPayout = GenerateRandomAddress();
+
+    CKey ownerKey;
+    CBLSSecretKey operatorKey;
+    auto tx_reg = CreateProRegTx(chainman, utxos, /*port=*/1, scriptPayout, setup.coinbaseKey, ownerKey, operatorKey);
+    const uint256 proTxHash = tx_reg.GetHash();
+    auto block = std::make_shared<CBlock>(setup.CreateBlock({tx_reg}, coinbase_pk, chainman.ActiveChainstate()));
+    BOOST_REQUIRE(chainman.ProcessNewBlock(block, true, nullptr));
+    dmnman.UpdatedBlockTip(tip_index());
+
+    CBLSSecretKey newOperatorKey;
+    newOperatorKey.MakeNewKey();
+    const CAmount low_fee{1000};
+    const auto version = ProTxVersionForNextBlock(chainman);
+    CMutableTransaction tx_parent;
+    const auto parent_coins = FundTransaction(chainman, tx_parent, utxos, coinbase_pkh, 1 * COIN);
+    tx_parent.vout.back().nValue -= low_fee;
+    SignTransaction(tx_parent, parent_coins, setup.coinbaseKey);
+    SimpleUTXOMap service_coins{
+        {COutPoint(tx_parent.GetHash(), 0), Coin(tx_parent.vout[0], /*nHeightIn=*/0, /*fCoinBaseIn=*/false)}};
+    const auto tx_serv = CreateProUpServTx(chainman, service_coins, proTxHash, operatorKey, /*port=*/2, CScript(),
+                                           setup.coinbaseKey, version, low_fee);
+    const auto tx_key_change = CreateProUpRegTx(chainman, utxos, proTxHash, ownerKey, newOperatorKey.GetPublicKey(),
+                                                ownerKey.GetPubKey().GetID(), scriptPayout, setup.coinbaseKey, version,
+                                                low_fee);
+    // (no transaction with a witness is valid yet: these are put into the mempool as they are,
+    // and the template is not given the check a new block is given)
+    const auto with_witness{[](CMutableTransaction tx, size_t size) {
+        tx.vin[0].scriptWitness.stack = {std::vector<unsigned char>(size)};
+        return tx;
+    }};
+    for (const bool fits : {true, false}) {
+        const size_t witness_size{fits ? MAX_BLOCK_WITNESS_SIZE / 2 - 100 : MAX_BLOCK_WITNESS_SIZE / 2 + 100};
+        const auto positions = TemplatePositions(setup,
+                                                 {{with_witness(tx_parent, witness_size), low_fee},
+                                                  {tx_serv, low_fee},
+                                                  {with_witness(tx_key_change, witness_size), 10 * COIN}},
+                                                 DEFAULT_BLOCK_MAX_SIZE, /*test_block_validity=*/false);
+        BOOST_CHECK(positions.count(tx_key_change.GetHash()));
+        BOOST_CHECK_EQUAL(positions.count(tx_parent.GetHash()) == 1, fits);
+        BOOST_CHECK_EQUAL(positions.count(tx_serv.GetHash()) == 1, fits);
+    }
 }
 
 // The operator being replaced can keep several independently funded service updates of its masternode
@@ -5075,6 +5154,12 @@ BOOST_AUTO_TEST_CASE(test_miner_service_update_with_parent_before_key_change)
 {
     TestChainV19Setup setup;
     FuncTestMinerServiceUpdateWithParentBeforeKeyChange(setup, /*limit_block_size=*/false);
+}
+
+BOOST_AUTO_TEST_CASE(test_miner_service_update_within_witness_limit)
+{
+    TestChainWitnessSetup setup;
+    FuncTestMinerServiceUpdateWithinWitnessLimit(setup);
 }
 
 BOOST_AUTO_TEST_CASE(test_miner_key_change_without_room_for_service_update)

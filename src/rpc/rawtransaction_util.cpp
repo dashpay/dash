@@ -5,9 +5,12 @@
 
 #include <rpc/rawtransaction_util.h>
 
+#include <chainparams.h>
 #include <coins.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <core_io.h>
+#include <deploymentstatus.h>
 #include <interfaces/chain.h>
 #include <key_io.h>
 #include <policy/policy.h>
@@ -285,4 +288,10 @@ void SignTransactionResultToJSON(CMutableTransaction& mtx, bool complete, const 
         }
         result.pushKV("errors", std::move(vErrors));
     }
+}
+
+bool DecodeHexTxWithWitnesses(CMutableTransaction& tx, const std::string& hex_tx)
+{
+    uint64_t witness_budget{MAX_TX_WEIGHT};
+    return DecodeHexTx(tx, hex_tx, TxReadParams(Params().GetConsensus(), &witness_budget));
 }

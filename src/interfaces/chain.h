@@ -352,6 +352,9 @@ public:
     //! Check if deprecated RPC is enabled.
     virtual bool rpcEnableDeprecated(const std::string& method) = 0;
 
+    //! Whether transactions in hex are given without their witnesses (-rpcserialversion=0).
+    virtual bool rpcSerializationWithoutWitness() = 0;
+
     //! Run function after given number of seconds. Cancel any previous calls with same name.
     virtual void rpcRunLater(const std::string& name, std::function<void()> fn, int64_t seconds) = 0;
 

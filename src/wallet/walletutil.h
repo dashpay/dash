@@ -70,6 +70,11 @@ enum WalletFlags : uint64_t {
 
     //! Indicates that the wallet needs an external signer
     WALLET_FLAG_EXTERNAL_SIGNER = (1ULL << 35),
+
+    //! Set before the first transaction with witnesses is written to the wallet, so that a version
+    //! that reads its transactions without witnesses refuses the wallet. Far from the bits that
+    //! Bitcoin Core assigns.
+    WALLET_FLAG_WITNESS_TXS = (1ULL << 48),
 };
 
 //! Get the path of the wallet directory.

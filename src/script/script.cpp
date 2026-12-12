@@ -226,6 +226,34 @@ bool CScript::IsPayToScriptHash() const
             (*this)[22] == OP_EQUAL);
 }
 
+bool CScript::IsWitnessCommitment() const
+{
+    return size() == WITNESS_COMMITMENT_SIZE && (*this)[0] == OP_RETURN && (*this)[1] == WITNESS_HASH_SIZE;
+}
+
+bool CScript::IsPayToMerkleRoot() const
+{
+    return size() == 34 && (*this)[0] == OP_2 && (*this)[1] == 0x20;
+}
+
+unsigned int CountWitnessLeafSigChecks(const CScriptWitness& witness)
+{
+    if (witness.stack.size() < 2) return 0;
+    const std::vector<unsigned char>& leaf{witness.stack[witness.stack.size() - 2]};
+    const CScript script{leaf.begin(), leaf.end()};
+    unsigned int checks{0};
+    opcodetype opcode;
+    for (CScript::const_iterator pc{script.begin()}; pc < script.end() && script.GetOp(pc, opcode);) {
+        if (opcode == OP_CHECKSIG || opcode == OP_CHECKSIGVERIFY || (opcode >= 0xbc && opcode <= 0xbf)) ++checks;
+    }
+    return checks;
+}
+
+unsigned int GetWitnessSigOpCount(const CScriptWitness& witness)
+{
+    return CountWitnessLeafSigChecks(witness) + static_cast<unsigned int>(::GetSerializeSize(witness.stack) / WITNESS_BYTES_PER_SIGOP);
+}
+
 bool CScript::IsPayToPublicKey() const
 {
     // Test for pay-to-pubkey CScript with both

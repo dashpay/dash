@@ -36,12 +36,20 @@ Responds with 404 if the transaction doesn't exist.
 By default, this endpoint will only search the mempool.
 To query for a confirmed transaction, enable the transaction index via "txindex=1" command line / configuration option.
 
+The binary and hex formats give a transaction without its witnesses, and with them under `-rpcserialversion=1`.
+The JSON format shows the witnesses either way; its `hex` field follows the option as the hex format does.
+A transaction that has a witness cannot be submitted without it (`sendrawtransaction`).
+
 #### Blocks
 - `GET /rest/block/<BLOCK-HASH>.<bin|hex|json>`
 - `GET /rest/block/notxdetails/<BLOCK-HASH>.<bin|hex|json>`
 
 Given a block hash: returns a block, in binary, hex-encoded binary or JSON formats.
 Responds with 404 if the block doesn't exist.
+
+The binary and hex formats give a block without the witnesses of its transactions, and with them under `-rpcserialversion=1`.
+The JSON format shows the witnesses either way; the `hex` field of each transaction follows the option.
+A block that has a witness cannot be submitted without it (`submitblock`).
 
 The HTTP request and response are both handled entirely in-memory.
 

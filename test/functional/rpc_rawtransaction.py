@@ -19,6 +19,7 @@ from itertools import product
 from test_framework.messages import (
     COIN,
     CTransaction,
+    CTxInWitness,
     CTxOut,
     tx_from_hex,
 )
@@ -27,6 +28,7 @@ from test_framework.script import (
     OP_FALSE,
     OP_INVALIDOPCODE,
     OP_RETURN,
+    witness_commitment_script,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
@@ -91,6 +93,7 @@ class RawTransactionsTest(BitcoinTestFramework):
         if self.is_specified_wallet_compiled() and not self.options.descriptors:
             self.import_deterministic_coinbase_privkeys()
             self.raw_multisig_transaction_legacy_tests()
+        self.combinerawtransaction_witness_tests()
         self.getrawtransaction_verbosity_tests()
         self.stop_node(2)
 
@@ -579,6 +582,68 @@ class RawTransactionsTest(BitcoinTestFramework):
         self.generate(self.nodes[0], 1)
         assert_equal(self.nodes[0].getbalance(), bal + Decimal('500.00000000') + Decimal('2.19000000')) # block reward + tx
         assert_raises_rpc_error(-25, "Input not found or already spent", self.nodes[0].combinerawtransaction, [rawTxPartialSigned1['hex'], rawTxPartialSigned2['hex']])
+
+    def combinerawtransaction_witness_tests(self):
+        self.log.info("Test combinerawtransaction with an input that has a witness")
+        stack = [b"\x01\x02", b"\x03" * 80]
+        signed = self.wallet.create_self_transfer_multi(utxos_to_spend=[self.wallet.get_utxo(), self.wallet.get_utxo()])["tx"]
+        with_witness = tx_from_hex(signed.serialize().hex())
+        with_witness.vin[0].scriptSig = witness_commitment_script(stack)
+        with_witness.vin[1].scriptSig = b""
+        with_witness.wit.vtxinwit = [CTxInWitness(), CTxInWitness()]
+        with_witness.wit.vtxinwit[0].scriptWitness.stack = stack
+        # The input with the witness is taken as a transaction has it, and the other takes its signature
+        second_signed = tx_from_hex(signed.serialize().hex())
+        second_signed.vin[0].scriptSig = b""
+        for txs in [[with_witness, second_signed], [second_signed, with_witness]]:
+            combined = self.nodes[0].decoderawtransaction(self.nodes[0].combinerawtransaction([tx.serialize_with_witness().hex() for tx in txs]))
+            assert_equal(combined["vin"][0]["scriptSig"]["hex"], with_witness.vin[0].scriptSig.hex())
+            assert_equal(combined["vin"][0]["txinwitness"], [item.hex() for item in stack])
+            assert_equal(combined["vin"][1]["scriptSig"]["hex"], signed.vin[1].scriptSig.hex())
+        # An input that one transaction has signed and another has a witness for is refused, in
+        # either order
+        for txs in [[with_witness, signed], [signed, with_witness]]:
+            assert_raises_rpc_error(-8, "Input 0 is unlocked differently in the given transactions",
+                                    self.nodes[0].combinerawtransaction, [tx.serialize_with_witness().hex() for tx in txs])
+        # as is one with another witness
+        other_witness = tx_from_hex(with_witness.serialize_with_witness().hex())
+        other_witness.vin[0].scriptSig = witness_commitment_script([b"\x05"])
+        other_witness.wit.vtxinwit[0].scriptWitness.stack = [b"\x05"]
+        for txs in [[with_witness, other_witness], [other_witness, with_witness]]:
+            assert_raises_rpc_error(-8, "Input 0 is unlocked differently in the given transactions",
+                                    self.nodes[0].combinerawtransaction, [tx.serialize_with_witness().hex() for tx in txs])
+        # The witness is taken from the transaction that has it, where the first is without it
+        combined = self.nodes[0].decoderawtransaction(self.nodes[0].combinerawtransaction([with_witness.serialize_without_witness().hex(), with_witness.serialize_with_witness().hex()]))
+        assert_equal(combined["vin"][0]["scriptSig"]["hex"], with_witness.vin[0].scriptSig.hex())
+        assert_equal(combined["vin"][0]["txinwitness"], [item.hex() for item in stack])
+        # but not from a transaction with other inputs, other outputs, or its inputs in another order
+        last = tx_from_hex(signed.serialize().hex())
+        last.vin[1].scriptSig = witness_commitment_script(stack)
+        last.wit.vtxinwit = [CTxInWitness(), CTxInWitness()]
+        last.wit.vtxinwit[1].scriptWitness.stack = stack
+        shorter = tx_from_hex(signed.serialize().hex())
+        shorter.vin.pop()
+        more_paid = tx_from_hex(last.serialize_with_witness().hex())
+        more_paid.vout[0].nValue += 1
+        reordered = tx_from_hex(last.serialize_with_witness().hex())
+        reordered.vin.reverse()
+        reordered.wit.vtxinwit.reverse()
+        for other in [shorter, more_paid, reordered]:
+            assert_raises_rpc_error(-8, "Transaction 1 differs from transaction 0 in more than its scriptSigs and witnesses",
+                                    self.nodes[0].combinerawtransaction, [last.serialize_without_witness().hex(), other.serialize_with_witness().hex()])
+        # where the first transaction has nothing for the input, and where one before has the
+        # commitment with a witness that is not its own
+        nothing = tx_from_hex(last.serialize_without_witness().hex())
+        nothing.vin[1].scriptSig = b""
+        foreign = tx_from_hex(last.serialize_without_witness().hex())
+        foreign.wit.vtxinwit = [CTxInWitness(), CTxInWitness()]
+        foreign.wit.vtxinwit[1].scriptWitness.stack = [b"\x04"]
+        for first in [nothing.serialize().hex(), last.serialize_without_witness().hex(), foreign.serialize_with_witness().hex()]:
+            combined = self.nodes[0].decoderawtransaction(self.nodes[0].combinerawtransaction(
+                [first, foreign.serialize_with_witness().hex(), last.serialize_with_witness().hex()]))
+            assert_equal(combined["vin"][0]["scriptSig"]["hex"], signed.vin[0].scriptSig.hex())
+            assert_equal(combined["vin"][1]["scriptSig"]["hex"], last.vin[1].scriptSig.hex())
+            assert_equal(combined["vin"][1]["txinwitness"], [item.hex() for item in stack])
 
 
 if __name__ == '__main__':

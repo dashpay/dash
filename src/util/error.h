@@ -34,6 +34,7 @@ enum class TransactionError {
     EXTERNAL_SIGNER_NOT_FOUND,
     EXTERNAL_SIGNER_FAILED,
     INVALID_PACKAGE,
+    PSBT_FINAL_WITNESS_MISMATCH,
 };
 
 bilingual_str TransactionErrorString(const TransactionError error);
