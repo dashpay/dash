@@ -251,6 +251,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     const bool fV20Active_context{DeploymentActiveAfter(pindexPrev, chainparams.GetConsensus(), Consensus::DEPLOYMENT_V20)};
     const bool fV24Active_context{DeploymentActiveAfter(pindexPrev, m_chainstate.m_chainman, Consensus::DEPLOYMENT_V24)};
 
+    const std::optional<Consensus::BlockSizeState> block_size_state{GetBlockSizeState(pindexPrev, m_chainstate)};
     // Limit size to between 1K and MaxBlockSize()-1K for sanity:
     m_options.nBlockMaxSize = std::max<unsigned int>(1000, std::min<unsigned int>(MaxBlockSize(fDIP0001Active_context) - 1000, m_options.nBlockMaxSize));
     m_options.nBlockMaxSigOps = MaxBlockSigOps(fDIP0001Active_context);
@@ -333,7 +334,12 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
         CCbTx cbTx;
 
-        if (fV24Active_context && fV20Active_context) {
+        if (block_size_state) {
+            cbTx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+            cbTx.blockSizeControl = block_size_state->control;
+            cbTx.blockSizeBuffer = block_size_state->buffer;
+            cbTx.blockSizeCounted = CalcBlockSizeCounted(*pblock);
+        } else if (fV24Active_context && fV20Active_context) {
             cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
         } else if (fV20Active_context) {
             cbTx.nVersion = CCbTx::Version::CLSIG_AND_BALANCE;

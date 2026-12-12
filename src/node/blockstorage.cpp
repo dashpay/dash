@@ -6,6 +6,7 @@
 
 #include <arith_uint256.h>
 #include <chain.h>
+#include <consensus/blocksize.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
 #include <dbwrapper.h>
@@ -1473,7 +1474,8 @@ static uint32_t ReadRecordSizeField(AutoFile& filein)
 util::ZstdFileReader OpenRecordPayload(AutoFile& filein)
 {
     const uint32_t size_field{ReadRecordSizeField(filein)};
-    return {filein, size_field & BLOCK_RECORD_SIZE_MASK, (size_field & BLOCK_RECORD_COMPRESSED) != 0, MaxBlockSize()};
+    return {filein, size_field & BLOCK_RECORD_SIZE_MASK, (size_field & BLOCK_RECORD_COMPRESSED) != 0,
+            Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES};
 }
 
 std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const
