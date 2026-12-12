@@ -27,30 +27,40 @@ class UniValue;
  *  transactions and the masternode state carry. */
 namespace pqmn {
 
-/** The role a key has for its masternode, numbered as on the wire. Every role's key is ML-DSA-65. */
+/** The role a key has for its masternode, numbered as on the wire. The keys of roles 1 to 3 are
+ *  ML-DSA-65 (lattice keys); the operator's BLS24-509 key signs nothing but its proof of possession. */
 enum class Role : uint8_t {
     OWNER = 1,
     VOTING = 2,
     OPERATOR = 3, //!< next to the BLS operator key
+    BLS24_OPERATOR = 4,
 };
 
-[[nodiscard]] constexpr bool IsValidRole(uint8_t value) { return value >= 1 && value <= 3; }
+[[nodiscard]] constexpr bool IsValidRole(uint8_t value) { return value >= 1 && value <= 4; }
+[[nodiscard]] constexpr bool IsLatticeRole(uint8_t value) { return value >= 1 && value <= 3; }
 [[nodiscard]] std::optional<Role> RoleFromName(std::string_view name);
+
+//! The algorithm id of a public key in a key identifier
+inline constexpr uint8_t ALGORITHM_ID_ML_DSA_65{1};
+inline constexpr uint8_t ALGORITHM_ID_BLS24_509{5};
+//! Key entries a payload may carry: one for each role
+inline constexpr size_t MAX_KEY_ENTRIES{4};
+//! A point of G2 and of G1, compressed
+inline constexpr size_t BLS24_OPERATOR_KEY_SIZE{256};
+inline constexpr size_t BLS24_POP_SIZE{64};
+
 //! Nothing for a role this code does not know, so that every size compared with it is refused
 [[nodiscard]] constexpr std::optional<size_t> RolePubKeySize(Role role)
 {
-    return IsValidRole(static_cast<uint8_t>(role)) ? std::optional<size_t>{mldsa65::PUBLIC_KEY_SIZE} : std::nullopt;
+    if (role == Role::BLS24_OPERATOR) return BLS24_OPERATOR_KEY_SIZE;
+    return IsLatticeRole(static_cast<uint8_t>(role)) ? std::optional<size_t>{mldsa65::PUBLIC_KEY_SIZE} : std::nullopt;
 }
+//! Of a signature, and of the proof of possession in a key entry
 [[nodiscard]] constexpr std::optional<size_t> RoleSigSize(Role role)
 {
-    return IsValidRole(static_cast<uint8_t>(role)) ? std::optional<size_t>{mldsa65::SIGNATURE_SIZE} : std::nullopt;
+    if (role == Role::BLS24_OPERATOR) return BLS24_POP_SIZE;
+    return IsLatticeRole(static_cast<uint8_t>(role)) ? std::optional<size_t>{mldsa65::SIGNATURE_SIZE} : std::nullopt;
 }
-
-//! The algorithm id of an ML-DSA-65 public key in a key identifier
-inline constexpr uint8_t ALGORITHM_ID_ML_DSA_65{1};
-//! Key entries a payload may carry: one for each role, the operator's BLS24-509 key (role 4) included
-inline constexpr size_t MAX_KEY_ENTRIES{4};
-inline constexpr size_t BLS24_OPERATOR_KEY_SIZE{256};
 
 /** SHA256d(algorithm id || CompactSize(len) || public key). */
 [[nodiscard]] uint256 KeyId(uint8_t algorithm_id, Span<const uint8_t> public_key);
@@ -87,10 +97,11 @@ public:
 
     [[nodiscard]] bool IsWellFormed() const
     {
-        return IsValidRole(role) && pubKey.size() == mldsa65::PUBLIC_KEY_SIZE && pop.size() == mldsa65::SIGNATURE_SIZE;
+        return IsValidRole(role) && pubKey.size() == RolePubKeySize(GetRole()) && pop.size() == RoleSigSize(GetRole());
     }
     [[nodiscard]] Role GetRole() const { return static_cast<Role>(role); }
-    [[nodiscard]] uint256 GetKeyId() const { return KeyId(ALGORITHM_ID_ML_DSA_65, pubKey); }
+    //! Only for a well-formed entry
+    [[nodiscard]] uint256 GetKeyId() const { return KeyId(GetRole(), pubKey).value_or(uint256{}); }
 
     friend bool operator==(const CKeyEntry& a, const CKeyEntry& b) = default;
 };
@@ -147,7 +158,7 @@ inline constexpr int64_t MAX_BLOCK_KEY_CHECK_COST{100 * KEY_CHECK_COST_BLS24_POP
 //! The proof of a key entry, by its role: an entry of no known role costs as much as one of role 4
 [[nodiscard]] constexpr int64_t KeyEntryCheckCost(uint8_t role)
 {
-    return IsValidRole(role) ? KEY_CHECK_COST_ML_DSA_65 : KEY_CHECK_COST_BLS24_POP;
+    return IsLatticeRole(role) ? KEY_CHECK_COST_ML_DSA_65 : KEY_CHECK_COST_BLS24_POP;
 }
 [[nodiscard]] inline int64_t AuthCheckCost(const CAuth& auth)
 {
@@ -225,16 +236,23 @@ public:
     [[nodiscard]] bool HasOwnerKey() const { return !ownerKeyId.IsNull(); }
     [[nodiscard]] bool HasVotingKey() const { return !votingKeyId.IsNull(); }
     [[nodiscard]] bool HasOperatorKey() const { return !operatorKeyId.IsNull(); }
+    [[nodiscard]] bool HasBls24OperatorKey() const { return !bls24OperatorKey.empty(); }
+    //! The operator's keys besides its BLS12-381 key
+    [[nodiscard]] bool HasPqOperatorKey() const { return HasOperatorKey() || HasBls24OperatorKey(); }
+    //! Null without one
+    [[nodiscard]] uint256 Bls24OperatorKeyId() const;
     //! The key the operator's server holds, named as the owner's or the voting key, which are kept off it
     [[nodiscard]] bool OperatorKeyIsReused() const
     {
         return HasOperatorKey() && (operatorKeyId == ownerKeyId || operatorKeyId == votingKeyId);
     }
-    //! Null for a role this state has no key of
+    //! Null for a role this state names no lattice key of
     [[nodiscard]] const uint256& KeyIdOf(Role role) const;
     //! `height`: of the block that sets the key (kept for the operator's key). False, and
-    //! nothing set, for a role this state has no key of.
+    //! nothing set, for a role this state names no lattice key of.
     [[nodiscard]] bool SetKeyId(Role role, const uint256& key_id, int32_t height);
+    //! The key of a well-formed entry, as SetKeyId(); the BLS24-509 key is held itself
+    [[nodiscard]] bool SetKey(const CKeyEntry& entry, int32_t height);
     void ClearOperatorKey()
     {
         operatorKeyId.SetNull();
