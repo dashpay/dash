@@ -1024,6 +1024,8 @@ private:
     {
     public:
         Signals GetSignalsStage(const CBlockIndex* const pindexPrev) override;
+        //! Whether GetSignalsStage() answers for pindexPrev instead of throwing.
+        bool HasSignalsStage(const CBlockIndex* const pindexPrev) const;
         //! Whether a background chainstate has connected `pindex`, a block of the snapshot base's chain.
         bool BackgroundHolds(const CBlockIndex* pindex) const;
 
@@ -1031,6 +1033,10 @@ private:
         std::atomic<CMNHFManager*> m_snapshot{nullptr};
         //! The snapshot chainstate's base, once its block index is loaded.
         std::atomic<const CBlockIndex*> m_snapshot_base{nullptr};
+
+    private:
+        //! The manager that holds the signals of pindexPrev's chain.
+        CMNHFManager* For(const CBlockIndex* const pindexPrev) const;
     };
     EHFSignalRouter m_ehf_router;
     //! Route EHF signal lookups to `background` and `snapshot`.
@@ -1304,6 +1310,10 @@ public:
     {
         return m_ehf_router.BackgroundHolds(pindexPrev) ? m_background_versionbitscache : m_versionbitscache;
     }
+    /** Whether this node has the masternode signals that the states of EHF deployments after
+     *  pindexPrev follow from: for a block one of its chainstates connected, and on a snapshot
+     *  chainstate for the base and its ancestors, not for a block whose parent was not connected. */
+    bool HasEHFSignalsAfter(const CBlockIndex* pindexPrev) const { return m_ehf_router.HasSignalsStage(pindexPrev); }
 
     //! @returns true if a snapshot-based chainstate is in use. Also implies
     //!          that a background validation chainstate is also in use.

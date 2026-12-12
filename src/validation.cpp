@@ -6635,7 +6635,7 @@ void ChainstateManager::RouteEHFSignals(Chainstate* background, Chainstate* snap
     m_ehf_router.m_snapshot_base = snapshot ? snapshot->SnapshotBase() : nullptr;
 }
 
-AbstractEHFManager::Signals ChainstateManager::EHFSignalRouter::GetSignalsStage(const CBlockIndex* const pindexPrev)
+CMNHFManager* ChainstateManager::EHFSignalRouter::For(const CBlockIndex* const pindexPrev) const
 {
     CMNHFManager* const background{m_background.load()};
     CMNHFManager* const snapshot{m_snapshot.load()};
@@ -6646,13 +6646,23 @@ AbstractEHFManager::Signals ChainstateManager::EHFSignalRouter::GetSignalsStage(
         // connected, and the snapshot chainstate derives the rest from the
         // record it carries.
         if (pindexPrev->nHeight > base->nHeight) {
-            if (pindexPrev->GetAncestor(base->nHeight) == base) return snapshot->GetSignalsStage(pindexPrev);
+            if (pindexPrev->GetAncestor(base->nHeight) == base) return snapshot;
         } else if (base->GetAncestor(pindexPrev->nHeight) == pindexPrev &&
                    (background == nullptr || !background->HasSignals(pindexPrev))) {
-            return snapshot->GetSignalsStage(pindexPrev);
+            return snapshot;
         }
     }
-    return Assert(background != nullptr ? background : snapshot)->GetSignalsStage(pindexPrev);
+    return Assert(background != nullptr ? background : snapshot);
+}
+
+AbstractEHFManager::Signals ChainstateManager::EHFSignalRouter::GetSignalsStage(const CBlockIndex* const pindexPrev)
+{
+    return For(pindexPrev)->GetSignalsStage(pindexPrev);
+}
+
+bool ChainstateManager::EHFSignalRouter::HasSignalsStage(const CBlockIndex* const pindexPrev) const
+{
+    return For(pindexPrev)->HasSignalsStage(pindexPrev);
 }
 
 bool ChainstateManager::EHFSignalRouter::BackgroundHolds(const CBlockIndex* pindex) const

@@ -3006,20 +3006,25 @@ BOOST_FIXTURE_TEST_CASE(mnhf_blocks_off_the_base_chain_never_borrow_the_base_rec
         auto tx{seeded->evodb->BeginTransaction()};
         auto& carried{*seeded->special_tx->m_mnhfman};
         BOOST_CHECK_THROW(carried.GetSignalsStage(side), BlockDataUnavailableError);
+        BOOST_CHECK(!carried.HasSignalsStage(side));
         // The base chain at the same height has the signal.
         BOOST_CHECK(carried.GetSignalsStage(peer) == (CMNHFManager::Signals{{v24_bit, 40}}));
+        BOOST_CHECK(carried.HasSignalsStage(peer));
         BOOST_CHECK(WITH_LOCK(seeded->evodb->cs, return seeded->evodb->GetCurTransaction().IsClean()));
         tx->Commit();
     }
     DropCaches();
     LOCK(::cs_main);
     BOOST_CHECK_THROW(mnhfman.GetSignalsStage(side), EvoDbMissingStateError);
+    BOOST_CHECK(!mnhfman.HasSignalsStage(side));
+    BOOST_CHECK(!m_node.chainman->HasEHFSignalsAfter(side));
     BOOST_CHECK_THROW(v24_state(side), EvoDbMissingStateError);
     // getdeploymentinfo refuses a block that was never validated up front.
     BOOST_CHECK_EXCEPTION(v24_info(side), UniValue, [](const UniValue& error) {
         return error["code"].getInt<int>() == RPC_MISC_ERROR;
     });
     BOOST_CHECK(mnhfman.GetSignalsStage(peer) == (CMNHFManager::Signals{{v24_bit, 40}}));
+    BOOST_CHECK(m_node.chainman->HasEHFSignalsAfter(peer));
     BOOST_CHECK(v24_state(peer) == ThresholdState::STARTED);
     BOOST_CHECK_EQUAL(v24_info(peer)["ehf_height"].getInt<int>(), 40);
 }
