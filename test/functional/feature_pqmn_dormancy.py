@@ -20,6 +20,7 @@ from test_framework.pqmn import (
     PqKey,
     PqKeyEntry,
     PqMasternode,
+    ROLE_BLS24_OPERATOR,
     ROLE_OPERATOR,
     ROLE_OWNER,
     ROLE_VOTING,
@@ -139,6 +140,7 @@ class PqmnDormancyTest(NoClockJumpInFlight, DashTestFramework):
         for raw_tx, expected in (
             (owner_update_raw(node, bank, mn, keys[0], fee=100000), "bad-txns-type"),
             (registration_with_keys(node, bank, keys[1:2]), "bad-protx-payload"),
+            (registration_with_keys(node, bank, [PqKey(node, ROLE_BLS24_OPERATOR)]), "bad-protx-payload"),
             (registration_with_keys(node, bank, keys), "bad-txns-payload-oversize"),
         ) + tuple(
             (rewrite_payload(wallet, raw, lambda payload, key=key: payload + ser_pq_auth(key.pubkey, key.sign_protx(node, 2, b"\x00" * 32, b"\x00" * 32))),

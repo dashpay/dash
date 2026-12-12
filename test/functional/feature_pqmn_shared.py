@@ -15,6 +15,7 @@ from test_framework.pqmn import (
     AUTH_ECDSA_OWNER,
     CProUpPqTx,
     PqKey,
+    ROLE_BLS24_OPERATOR,
     ROLE_OPERATOR,
     ROLE_OWNER,
     TX_TYPE_PROUPPQ,
@@ -67,6 +68,7 @@ class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
         voting_address = voting_address or node.getnewaddress()
         prepared = node.protx("shared_register_prepare", funded.serialize().hex(), shares, f"127.0.0.1:{p2p_port(port)}",
                               operator_pubkey, voting_address, 0, 30, 50 * COIN, *([] if pq_keys is None else [pq_keys]))
+        self.prepare_warning = prepared.get("warning", "")
         signatures = node.protx("shared_sign", prepared["tx"])["signatures"]
         return node.protx("shared_combine", prepared["tx"], signatures), voting_address
 
@@ -195,7 +197,32 @@ class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
         pop = node.protx("pq_pop_registration", "operator", popped_key.seed, "", popped_bls, popped_voting)
         with_popped_key = node.sendrawtransaction(register(16, 0.0009, {"operator": {"publicKey": pop["publicKey"], "pop": pop["pop"]}},
                                                            bls_public=popped_bls, voting_address=popped_voting))
+        # ... and its BLS24-509 key, with the lattice key or alone
+        both_keys = (PqKey(node, ROLE_OPERATOR), PqKey(node, ROLE_BLS24_OPERATOR))
+        bls24_alone = PqKey(node, ROLE_BLS24_OPERATOR)
+        with_both = node.sendrawtransaction(register(17, 0.0010, {"operator": both_keys[0].seed, "operatorBls24": both_keys[1].seed}))
+        assert "without its lattice key" not in self.prepare_warning
+        alone_bls = node.bls("generate")
+        with_bls24_alone = node.sendrawtransaction(register(18, 0.0012, {"operatorBls24": bls24_alone.seed}, bls_public=alone_bls["public"]))
+        # ... of which the share owners are warned: nobody can add the lattice key to it
+        assert "without its lattice key" in self.prepare_warning
         self.mine()
+        assert_raises_rpc_error(-8, "the operator's keys are set already", node.protx, "pq_register_operator", with_bls24_alone,
+                                alone_bls["secret"], PqKey(node, ROLE_OPERATOR).seed, self.fee_address(), True)
+        # ... so the wallet of an operator does not set it alone
+        assert_raises_rpc_error(-8, "gives its lattice key with its BLS24-509 key", node.protx, "pq_register_operator", key_at_deadline,
+                                late_bls["secret"], "", self.fee_address(), True, PqKey(node, ROLE_BLS24_OPERATOR).seed)
+        pq = node.protx("info", with_both)["state"]["pq"]
+        assert_equal((pq["operatorKeyId"], pq["pubKeyOperatorBls24"]), (both_keys[0].key_id_hex, both_keys[1].pubkey.hex()))
+        pq = node.protx("info", with_bls24_alone)["state"]["pq"]
+        assert_equal((pq.get("operatorKeyId"), pq["pubKeyOperatorBls24"]), (None, bls24_alone.pubkey.hex()))
+        # ... which goes with the operator when the share owners appoint another
+        prepared = node.protx("shared_update_registrar_prepare", with_bls24_alone, node.bls("generate")["public"], "",
+                              self.fee_address())
+        node.sendrawtransaction(node.protx("shared_combine", prepared["tx"], node.protx("shared_sign", prepared["tx"])["signatures"]))
+        self.mine()
+        assert_equal(node.protx("info", with_bls24_alone)["state"]["pq"],
+                     {"classicalAuthHeight": node.getblockcount(), "withdrawalAddressSet": False})
         assert_equal(node.protx("info", with_key)["state"]["pq"]["operatorKeyId"], consented_key.key_id_hex)
         assert_equal(node.protx("info", with_popped_key)["state"]["pq"]["operatorKeyId"], popped_key.key_id_hex)
         assert "pq" not in node.protx("info", without_key)["state"]
@@ -225,11 +252,16 @@ class PqmnSharedTest(NoClockJumpInFlight, DashTestFramework):
         assert next_cycle - 8 <= base < selection_height - 1 and selection_height <= next_cycle
         dump = node.dumptxoutset("before_selection.dat")
         too_late = register(9, 0.0009)
+        too_late_bls24_alone = register(19, 0.0017, {"operatorBls24": PqKey(node, ROLE_BLS24_OPERATOR).seed})
         self.mine(selection_height - 1 - node.getblockcount())
         assert_raises_rpc_error(-8, "registered with its operator's lattice key", register, 12, 0.0015)
+        # (the BLS24-509 key is not part of the full set)
+        assert_raises_rpc_error(-8, "registered with its operator's lattice key", register, 12, 0.0015,
+                                {"operatorBls24": PqKey(node, ROLE_BLS24_OPERATOR).seed})
         assert_raises_rpc_error(-8, "and no other", register, 12, 0.0015, {"owner": PqKey(node, ROLE_OWNER).seed})
         assert_raises_rpc_error(-26, "bad-protx-pq-keys-required", node.sendrawtransaction, too_late)
         assert_equal(node.submitblock(block_with(node, too_late)), "bad-protx-pq-keys-required")
+        assert_raises_rpc_error(-26, "bad-protx-pq-keys-required", node.sendrawtransaction, too_late_bls24_alone)
         at_selection = node.sendrawtransaction(register(10, 0.0011, {"operator": PqKey(node, ROLE_OPERATOR).seed}))
         self.mine()
         assert_equal(node.getblockcount(), selection_height)

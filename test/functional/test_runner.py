@@ -127,6 +127,7 @@ BASE_SCRIPTS = [
     'feature_pqmn_shared.py',
     'feature_pqmn_dormancy.py',
     'feature_pqmn_key_check_budget.py',
+    'feature_pqmn_bls24_operator_key.py',
     'feature_pqmn_consent.py',
     'feature_pqmn_mnauth.py',
     'feature_pqmn_mempool.py',
