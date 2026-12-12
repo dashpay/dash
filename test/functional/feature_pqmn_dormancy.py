@@ -12,23 +12,27 @@ and each binary is started once on a data directory the other one wrote.
 
 import struct
 
-from test_framework.messages import msg_generic, ser_string, tx_from_hex
+from test_framework.messages import CProRegTx, msg_generic, ser_string, tx_from_hex
 from test_framework.p2p import P2PInterface
 from test_framework.pqmn import (
+    TX_TYPE_PROREG,
     NoClockJumpInFlight,
     PqKey,
+    PqKeyEntry,
     PqMasternode,
     ROLE_OPERATOR,
     ROLE_OWNER,
     ROLE_VOTING,
     block_with,
     fund_fee_addresses,
+    make_special_tx,
     owner_update_raw,
     pqai_args,
     registration_with_keys,
     rewrite_payload,
     rival_of_tip,
     ser_pq_auth,
+    ser_proregtx_pq_section,
     setup_wallets,
 )
 from test_framework.test_framework import DashTestFramework
@@ -183,6 +187,21 @@ class PqmnDormancyTest(NoClockJumpInFlight, DashTestFramework):
                 with n.assert_debug_log(["malformed governance vote"]):
                     peer.send_message(msg_generic(b"govobjvote", self.vote_with_signature_of(size)))
                     peer.wait_for_disconnect()
+
+        self.log.info("A block whose key entries would cost more than a block may check is refused for its transactions")
+        role_4_sized = PqKeyEntry(4, b"\x04" * 256, b"\x04" * 64)
+        self.bury_tx(node, bank.sendmany("", {wallet.getnewaddress(): 3 for _ in range(26)}))
+
+        def registration_with_section(tx):
+            payload = CProRegTx(collateralIndex=0, port=len(tx.vout), keyIDOwner=b"\x01" * 20, pubKeyOperator=b"\x02" * 48,
+                                keyIDVoting=b"\x03" * 20, scriptPayout=b"\x51")
+            payload.set_inputs_hash(tx)
+            return payload.serialize() + ser_proregtx_pq_section([role_4_sized] * 4)
+
+        over_budget = [make_special_tx(wallet, TX_TYPE_PROREG, registration_with_section, extra_outputs={wallet.getnewaddress(): 1})
+                       for _ in range(26)]
+        for n in nodes:
+            assert_equal(n.submitblock(block_with(node, *over_budget, time_offset=1 + self.nodes.index(n))), "bad-protx-payload")
 
         if develop:
             self.log.info("Each binary runs on the data directory the other one wrote")
