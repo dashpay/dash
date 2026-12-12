@@ -26,7 +26,9 @@
 #include <key_io.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/context.h>
+#include <evo/cbtx.h>
 #include <evo/evodb.h>
+#include <evo/specialtx.h>
 #include <masternode/sync.h>
 #include <net.h>
 #include <node/context.h>
@@ -52,6 +54,7 @@
 #include <validationinterface.h>
 
 #include <memory>
+#include <optional>
 #include <stdint.h>
 
 using node::BlockAssembler;
@@ -390,6 +393,12 @@ static RPCHelpMan generateblock()
 
     // Add transactions
     block.vtx.insert(block.vtx.end(), txs.begin(), txs.end());
+    if (auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)}; cbtx && cbtx->HasBlockSizeState()) {
+        cbtx->blockSizeCounted = CalcBlockSizeCounted(block);
+        CMutableTransaction coinbase{*block.vtx[0]};
+        SetTxPayload(coinbase, *cbtx);
+        block.vtx[0] = MakeTransactionRef(std::move(coinbase));
+    }
 
     {
         BlockValidationState state;
@@ -571,6 +580,16 @@ static RPCHelpMan getprioritisedtransactions()
 }
 
 
+/** Reads a block in the form of the chain. Where that is with witnesses, a block that is longer
+ *  than any block of the chain, or whose witnesses take more bytes than those of any, is not read. */
+static bool DecodeBlock(CBlock& block, const std::string& hex, const Consensus::Params& params)
+{
+    uint64_t witness_budget{MAX_BLOCK_WITNESS_SIZE};
+    const TransactionSerParams ser_params{TxReadParams(params, &witness_budget)};
+    if (ser_params.allow_witness && hex.size() / 2 > params.MaxBlockSerializedSizeCeiling()) return false;
+    return DecodeHexBlk(block, hex, ser_params);
+}
+
 // NOTE: Assumes a conclusive result; if result is inconclusive, it must be handled by caller
 static UniValue BIP22ValidationResult(const BlockValidationState& state)
 {
@@ -717,6 +736,15 @@ static RPCHelpMan getblocktemplate()
 
     ChainstateManager& chainman = EnsureChainman(node);
     Mining& miner = EnsureMining(node);
+    // The block of a proposal is read before cs_main is taken
+    std::optional<CBlock> proposal;
+    if (request.params[0].isObject() && request.params[0].find_value("mode").isStr() && request.params[0].find_value("mode").get_str() == "proposal") {
+        const UniValue& dataval = request.params[0].find_value("data");
+        if (!dataval.isStr())
+            throw JSONRPCError(RPC_TYPE_ERROR, "Missing data String key for proposal");
+        if (!DecodeBlock(proposal.emplace(), dataval.get_str(), chainman.GetConsensus()))
+            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
+    }
     LOCK(cs_main);
     uint256 tip{CHECK_NONFATAL(miner.getTipHash()).value()};
 
@@ -740,14 +768,7 @@ static RPCHelpMan getblocktemplate()
 
         if (strMode == "proposal")
         {
-            const UniValue& dataval = oparam.find_value("data");
-            if (!dataval.isStr())
-                throw JSONRPCError(RPC_TYPE_ERROR, "Missing data String key for proposal");
-
-            CBlock block;
-            if (!DecodeHexBlk(block, dataval.get_str()))
-                throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
-
+            const CBlock& block{*CHECK_NONFATAL(proposal)};
             uint256 hash = block.GetHash();
             const CBlockIndex* pindex = chainman.m_blockman.LookupBlockIndex(hash);
             if (pindex) {
@@ -981,7 +1002,6 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("vbavailable", std::move(vbavailable));
     result.pushKV("vbrequired", int(0));
 
-    const bool fDIP0001Active_context{DeploymentActiveAfter(pindexPrev, consensusParams, Consensus::DEPLOYMENT_DIP0001)};
     result.pushKV("previousblockhash", pblock->hashPrevBlock.GetHex());
     result.pushKV("transactions", std::move(transactions));
     result.pushKV("coinbaseaux", std::move(aux));
@@ -991,8 +1011,9 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("mintime", (int64_t)pindexPrev->GetMedianTimePast()+1);
     result.pushKV("mutable", std::move(aMutable));
     result.pushKV("noncerange", "00000000ffffffff");
-    result.pushKV("sigoplimit", (int64_t)MaxBlockSigOps(fDIP0001Active_context));
-    result.pushKV("sizelimit", (int64_t)MaxBlockSize(fDIP0001Active_context));
+    const uint64_t block_size_limit{GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate())};
+    result.pushKV("sigoplimit", int64_t(Consensus::BlockSigOpsLimit(block_size_limit)));
+    result.pushKV("sizelimit", int64_t(block_size_limit));
     result.pushKV("curtime", pblock->GetBlockTime());
     result.pushKV("bits", strprintf("%08x", pblock->nBits));
     result.pushKV("previousbits", strprintf("%08x", pblocktemplate->nPrevBits));
@@ -1075,9 +1096,10 @@ static RPCHelpMan submitblock()
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
     std::shared_ptr<CBlock> blockptr = std::make_shared<CBlock>();
     CBlock& block = *blockptr;
-    if (!DecodeHexBlk(block, request.params[0].get_str())) {
+    if (!DecodeBlock(block, request.params[0].get_str(), chainman.GetConsensus())) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
     }
 
@@ -1085,7 +1107,6 @@ static RPCHelpMan submitblock()
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block does not start with a coinbase");
     }
 
-    ChainstateManager& chainman = EnsureAnyChainman(request.context);
     uint256 hash = block.GetHash();
     {
         LOCK(cs_main);

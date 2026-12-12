@@ -6,6 +6,11 @@
 #ifndef BITCOIN_CONSENSUS_VALIDATION_H
 #define BITCOIN_CONSENSUS_VALIDATION_H
 
+#include <consensus/consensus.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <serialize.h>
+
 #include <string>
 
 /** A "reason" why a transaction was invalid, suitable for determining whether the
@@ -32,6 +37,23 @@ enum class TxValidationResult {
     TX_CONFLICT_LOCK,         //!< conflicts with InstantSend lock
     TX_MEMPOOL_POLICY,        //!< violated mempool's fee/size/descendant/etc limits
     TX_NO_MEMPOOL,            //!< this node does not have a mempool so can't validate the transaction
+    /**
+     * A witness of the transaction does not match the commitment in its input, stands where there
+     * is no commitment, or comes before witnesses are active. The transaction may be valid under
+     * the same id without these witnesses or with others.
+     */
+    TX_WITNESS_MUTATED,
+    /**
+     * An input of the transaction commits to a witness that is not there. The transaction may be
+     * valid under the same id with its witnesses.
+     */
+    TX_WITNESS_STRIPPED,
+    /**
+     * The transaction has a witness and witnesses are not active for the block after the tip. It
+     * may be valid once they are, and whoever sent it may be at a tip for which they are. This is
+     * the result of the mempool; a block with such a transaction is not the block.
+     */
+    TX_WITNESS_PREMATURE,
     TX_RECONSIDERABLE,        //!< fails some policy, but might be acceptable if submitted in a (different) package
     TX_UNKNOWN,               //!< transaction was not validated because package failed
 };
@@ -55,6 +77,12 @@ enum class BlockValidationResult {
     BLOCK_CACHED_INVALID,    //!< this block was cached as being invalid and we didn't store the reason why
     BLOCK_INVALID_HEADER,    //!< invalid proof of work or time too old
     BLOCK_MUTATED,           //!< the block's data didn't match the data committed to by the PoW
+    /**
+     * This copy of the block cannot be judged: a transaction lacks a witness that it commits to,
+     * or the copy has witnesses or commitments to them and it is not known yet whether witnesses
+     * are active for the block. Neither the block nor whoever sent the copy is at fault.
+     */
+    BLOCK_UNDECIDED,
     BLOCK_MISSING_PREV,      //!< We don't have the previous block the checked one is built on
     BLOCK_INVALID_PREV,      //!< A block this one builds on is invalid
     BLOCK_TIME_FUTURE,       //!< block timestamp was > 2 hours in the future (or our clock is bad)
@@ -139,5 +167,32 @@ public:
     }
     LocalEvoStateResult GetLocalEvoStateResult() const { return m_local_evo_result; }
 };
+
+// These implement the weight = (stripped_size * 4) + witness_size formula,
+// using only serialization with and without witness data. As witness_size
+// is equal to total_size - stripped_size, this formula is identical to:
+// weight = (stripped_size * 3) + total_size.
+static inline int64_t GetTransactionWeight(const CTransaction& tx)
+{
+    return static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(tx))) * (WITNESS_SCALE_FACTOR - 1) + static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(tx)));
+}
+static inline int64_t GetBlockWeight(const CBlock& block)
+{
+    return static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(block))) * (WITNESS_SCALE_FACTOR - 1) + static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(block)));
+}
+/** A weight in units of WITNESS_SCALE_FACTOR, rounded up: what the block size limit measures. The
+ *  virtual size of a transaction or block without witnesses is its serialized size. */
+static inline uint64_t WeightToVirtualSize(int64_t weight)
+{
+    return (static_cast<uint64_t>(weight) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+}
+static inline uint64_t GetBlockVirtualSize(const CBlock& block)
+{
+    return WeightToVirtualSize(GetBlockWeight(block));
+}
+static inline uint64_t GetBlockWitnessSize(const CBlock& block)
+{
+    return ::GetSerializeSize(TX_WITH_WITNESS(block)) - ::GetSerializeSize(TX_NO_WITNESS(block));
+}
 
 #endif // BITCOIN_CONSENSUS_VALIDATION_H

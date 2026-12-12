@@ -1512,6 +1512,35 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 
+/** Whether witnesses are active for a block, as far as a node can tell before the block's parent is connected. */
+enum class WitnessRule {
+    INACTIVE,
+    ACTIVE,
+    //! The deployment starts with a signal that a block carries and that a node records when it
+    //! connects the block: neither the headers nor the state after a connected ancestor decide
+    UNKNOWN,
+};
+/** Whether witnesses (deployment pqai2) are active for the block after pindexPrev, which need not be connected */
+WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** A block that failed validation and whose stored copy lacks a witness or has one that is not the
+ *  block's, where witnesses are active for it, if there is one. A version that did not know
+ *  witnesses stored such a copy as a block that fails its scripts. No other copy of a block that
+ *  has failed is looked at, so the block has to be fetched again. */
+const CBlockIndex* FindFailedBlockStoredWithoutWitnesses(ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** Whether the adaptive block size rules are in force for the block after pindexPrev */
+bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+/** Whether the rules were in force for the block itself, whose coinbase then commits to its block
+ *  size state. False where this node cannot tell, which is below the base of a snapshot. */
+bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chainman);
+/** The block size state the block after pindexPrev is mined under, or nullopt where the adaptive
+ *  rules are not in force for it. pindexPrev has to be a block on the chainstate's chain: the
+ *  commitment of one under the rules missing from its EvoDB is an EvoDbMissingStateError. */
+std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
+/** The largest serialized size the block after pindexPrev may have */
+uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
+
 /** Get highest permissible ProTx version based on deployment status
  *  Note: The override is needed because some RPCs need to use deployment status information for everything *except*
  *        the BLS version upgrade since they are specializations for a specific BLS version. This is a one-off.

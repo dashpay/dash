@@ -11,7 +11,7 @@
  */
 
 
-static const int PROTOCOL_VERSION = 70242;
+static const int PROTOCOL_VERSION = 70243;
 
 //! initial proto version, to be increased after version/verack negotiation
 static const int INIT_PROTO_VERSION = 209;
@@ -72,5 +72,9 @@ static const int COINJOIN_REBALANCE_VERSION = 70241;
 //! MSG_ASSET_UNLOCK inventory type added: version 2 asset unlocks are announced by instance hash
 //! so that re-signed instances of one withdrawal (sharing its txid) propagate
 static const int ASSET_UNLOCK_INV_VERSION = 70242;
+
+//! On a chain that schedules the deployment that activates witnesses, peers at or above this
+//! version read transactions and blocks with witnesses and send them when asked with MSG_WITNESS_FLAG
+static const int WITNESS_VERSION = 70243;
 
 #endif // BITCOIN_NODE_PROTOCOL_VERSION_H

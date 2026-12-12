@@ -8,6 +8,7 @@
 #include <bls/bls.h>
 #include <bls/scheme.h>
 #include <consensus/amount.h>
+#include <consensus/blocksize.h>
 #include <evo/deterministicmns.h>
 #include <gsl/pointers.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
@@ -60,6 +61,8 @@ struct SpecialTxRules {
     bool evo_shares{false};
     //! A masternode's primary addresses need not be IPv4
     bool ipv4_optional{false};
+    //! The adaptive block size rules are in force for the block
+    bool adaptive_blocksize{false};
     //! Scheme for operator signatures in provider transactions. Commitment signatures are derived
     //! by the quorum block processor from BLSSchemeAfter.
     BLSScheme bls_scheme{BLSScheme::Basic};
@@ -155,8 +158,22 @@ public:
      *  BlockDataReadError. */
     CoinbaseChainlock GetCoinbaseChainlock(const CBlockIndex* pindex) const;
     /** Store the header-proven coinbase of a snapshot base for a snapshot
-     *  chainstate, inside its open EvoDB transaction. */
+     *  chainstate, inside its open EvoDB transaction, and with it what the
+     *  coinbase commits to for the block size limit. */
     bool SeedBaseCoinbase(const CBlockIndex* base, const CTransaction& coinbase);
+
+    /** The block size state the block after pindexPrev is mined under, for a block the adaptive
+     *  rules are in force for. It follows from what pindexPrev's coinbase commits to, which this
+     *  chainstate's EvoDB holds for every block with such a coinbase that it connected and for the
+     *  base of a snapshot. A block without one is from before the rules: the block after it is
+     *  their first and has the initial state. `parent_commits` says that the rules were in force
+     *  for pindexPrev itself: its commitment missing is then an EvoDbMissingStateError. */
+    Consensus::BlockSizeState GetBlockSizeState(const CBlockIndex* pindexPrev, bool parent_commits) const;
+    /** Check a block the adaptive rules are in force for against them: the state and the counted
+     *  size its coinbase commits to, and its size. Returns the block's size limit, or nullopt
+     *  with `state` invalid, or in error if this chainstate lacks the parent's commitment. */
+    std::optional<uint64_t> CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
+                                           bool parent_commits, BlockValidationState& state) const;
 
     const Consensus::Params& ConsensusParams() const { return m_consensus_params; }
     CDeterministicMNManager& DeterministicMNManager() { return m_dmnman; }
