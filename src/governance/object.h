@@ -225,9 +225,26 @@ public:
     }
     void SetMasternodeOutpoint(const COutPoint& outpoint);
     void SetSignature(Span<const uint8_t> sig);
+    size_t GetSignatureSize() const { return m_obj.vchSig.size(); }
 
     // Signature related functions
     bool CheckSignature(const CBLSPublicKey& pubKey) const;
+    /** For a masternode whose entry names a lattice operator key: the signature of its BLS
+     *  key followed by the one of that key */
+    bool CheckLatticeSignature(const CDeterministicMN& dmn, CDeterministicMNManager& pq_keys) const;
+    /** Whether this is a trigger of a masternode whose lattice operator key this node does not
+     *  have: it cannot be judged here, and whoever sent it did nothing wrong */
+    bool LacksLatticeKey(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager& pq_keys) const;
+    /** Whether the operator keys that `dmn`'s entry names signed this trigger: the BLS key, and
+     *  the lattice key as well where the entry has one. */
+    bool IsSignedBy(const CDeterministicMN& dmn, CDeterministicMNManager& pq_keys) const;
+    /** Whether this is a trigger whose signature has the size of both operator keys while its
+     *  masternode's entry in `tip_mn_list` names no lattice key, or the reverse: it was signed a
+     *  block before or after that key was registered, and whoever sent it did nothing wrong */
+    bool IsSignedForOtherKeys(const CDeterministicMNList& tip_mn_list) const;
+    /** Whether this trigger counts for a block that builds on `mn_list`: its masternode is in
+     *  that list and the operator keys named there signed it. */
+    bool IsSignedByMasternodeOf(const CDeterministicMNList& mn_list, CDeterministicMNManager& pq_keys) const;
     uint256 GetSignatureHash() const;
 
     // CORE OBJECT FUNCTIONS
@@ -248,7 +265,8 @@ public:
     void UpdateLocalValidity(const CDeterministicMNList& tip_mn_list, const ChainstateManager& chainman)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
-    void UpdateSentinelVariables(const CDeterministicMNList& tip_mn_list)
+    /** `signers`: see GetAbsoluteYesCount() */
+    void UpdateSentinelVariables(const CDeterministicMNList& tip_mn_list, CDeterministicMNManager* signers = nullptr)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     void PrepareDeletion(int64_t nDeletionTime_) EXCLUSIVE_LOCKS_REQUIRED(!cs)
@@ -266,13 +284,23 @@ public:
 
     // GET VOTE COUNT FOR SIGNAL
 
-    int GetAbsoluteYesCount(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn) const
+    /** `signers`: when given, a vote counts only if the keys its masternode has in
+     *  `tip_mn_list` signed it (lattice keys are read from `signers`). That is how a tally
+     *  that decides a block reads the list of the block's parent: it then depends on the votes
+     *  the node holds and on that list, not on when a vote arrived or on whether the votes of
+     *  a masternode whose keys changed have been cleaned up yet. */
+    int GetAbsoluteYesCount(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn,
+                            CDeterministicMNManager* signers = nullptr) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
     int GetYesCount(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
     int GetNoCount(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
     int GetAbstainCount(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn) const
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    /** Whether the current vote of `dmn` for the signal has the outcome given and is signed by the keys its entry names */
+    bool HasCurrentVoteSignedBy(const CDeterministicMN& dmn, vote_signal_enum_t eVoteSignalIn,
+                                vote_outcome_enum_t eVoteOutcomeIn, CDeterministicMNManager& pq_keys) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     struct UniqueVoterCount {
@@ -308,8 +336,18 @@ public:
     template<typename Stream>
     void Unserialize(Stream& s) EXCLUSIVE_LOCKS_REQUIRED(!cs)
     {
-        s >> m_obj;
         const GovernanceSerParams& params = s.template GetParams<GovernanceSerParams>();
+        if (params.fmt == GovernanceSerParams::Format::Disk || params.lattice) {
+            m_obj.UnserializeWithLatticeSignature(s);
+            // From the network only a trigger has the longer signature, and only at its one size
+            if (params.fmt == GovernanceSerParams::Format::Network && m_obj.vchSig.size() > Governance::Object::MAX_SIGNATURE_SIZE &&
+                (m_obj.type != GovernanceObject::TRIGGER ||
+                 m_obj.vchSig.size() != Governance::Object::MAX_LATTICE_SIGNATURE_SIZE)) {
+                throw std::ios_base::failure("bad governance object signature size");
+            }
+        } else {
+            s >> m_obj;
+        }
         if (params.fmt == GovernanceSerParams::Format::Disk) {
             // Only include these for the disk file format
             LOCK(cs);
@@ -334,18 +372,24 @@ public:
     void GetData(UniValue& objResult) const;
 
     bool ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateChecksEnabled, const CDeterministicMNList& tip_mn_list,
-                     const CGovernanceVote& vote, CGovernanceException& exception) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+                     const CGovernanceVote& vote, CGovernanceException& exception,
+                     CDeterministicMNManager* pq_keys = nullptr, bool by_current_keys = false) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     // Revalidate all votes from this MN and delete them if validation fails.
     // This is the case for DIP3 MNs that changed voting or operator keys and
     // also for MNs that were removed from the list completely.
     // Returns deleted vote hashes.
-    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& mnOutpoint,
+                                         CDeterministicMNManager* pq_keys = nullptr) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 private:
     int CountMatchingVotes(const CDeterministicMNList& tip_mn_list, vote_signal_enum_t eVoteSignalIn,
-                           vote_outcome_enum_t eVoteOutcomeIn) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+                           vote_outcome_enum_t eVoteOutcomeIn, CDeterministicMNManager* signers = nullptr) const
+        EXCLUSIVE_LOCKS_REQUIRED(cs);
+    //! Whether the vote recorded for `outpoint` on this object (`hash`) is signed by the keys `dmn`'s entry names
+    bool IsRecordedVoteSignedBy(const CDeterministicMN& dmn, const COutPoint& outpoint, const uint256& hash,
+                                vote_signal_enum_t eVoteSignalIn, vote_outcome_enum_t eVoteOutcomeIn, int64_t nCreationTime,
+                                CDeterministicMNManager* signers) const EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     void MarkForDeletion(int64_t nDeletionTime_) EXCLUSIVE_LOCKS_REQUIRED(cs)
     {

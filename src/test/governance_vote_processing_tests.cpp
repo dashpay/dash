@@ -4,6 +4,7 @@
 
 #include <addresstype.h>
 #include <bls/bls.h>
+#include <chainparams.h>
 #include <consensus/amount.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmnstate.h>
@@ -13,6 +14,7 @@
 #include <evo/specialtx.h>
 #include <governance/governance.h>
 #include <governance/object.h>
+#include <governance/superblock.h>
 #include <governance/vote.h>
 #include <index/govcollateralindex.h>
 #include <interfaces/chain.h>
@@ -109,8 +111,12 @@ struct GovernanceVoteSetup : public TestChainSetup {
     int64_t proposal_time{0};
     std::string proposal_payment_address;
 
-    explicit GovernanceVoteSetup(const char* dip3_params = "-dip3params=109:500") :
-        TestChainSetup(DIP3_ACTIVATION_HEIGHT - 2, ChainType::REGTEST, {dip3_params})
+    explicit GovernanceVoteSetup(const char* dip3_params = "-dip3params=109:500",
+                                 const char* budget_params = "-budgetparams=240:1000:1500",
+                                 const char* deployment_params = nullptr) :
+        TestChainSetup(DIP3_ACTIVATION_HEIGHT - 2, ChainType::REGTEST,
+                       deployment_params == nullptr ? std::vector<const char*>{dip3_params, budget_params}
+                                                    : std::vector<const char*>{dip3_params, budget_params, deployment_params})
     {
         // A failed BOOST_REQUIRE below throws, and a throwing constructor means no destructor runs.
         // Tear the globals down by hand so one broken invariant here doesn't leave a live tx index
@@ -854,6 +860,130 @@ BOOST_AUTO_TEST_CASE(failed_trigger_is_not_scheduled_for_deferred_relay)
     SetMockTime(std::chrono::seconds{now + 120});
     m_node.govman->UpdatedBlockTip(WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()));
     BOOST_CHECK(m_node.govman->FetchRelayInventory().empty());
+}
+
+// What a superblock is decided by: a trigger and a vote count for a block only if the operator
+// keys their masternode has in the list of the block's parent signed them. That depends on the
+// objects and the list alone: nothing is cleaned up here between the key changes.
+struct GovernanceSuperblockSetup : GovernanceVoteSetup {
+    //! pqai is signalled from a time the fixture's own blocks do not reach and is active from
+    //! height 200, some blocks below the first superblock
+    GovernanceSuperblockSetup() :
+        GovernanceVoteSetup("-dip3params=109:500", "-budgetparams=240:240:240", "-vbparams=pqai:1598888102:999999999999:200:10:8:6:5:0")
+    {
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(superblock_tally_reads_signers_from_the_given_list, GovernanceSuperblockSetup)
+{
+    auto& chainman = *m_node.chainman;
+    auto& govman = *m_node.govman;
+    auto& dmnman = *chainman.ActiveEvo().dmnman;
+    const int superblock_height{Params().GetConsensus().nSuperblockStartBlock};
+    BOOST_REQUIRE(CSuperblock::IsValidBlockHeight(superblock_height));
+
+    CKey voter_owner_key;
+    CBLSSecretKey voter_operator_key;
+    const auto voter_registration = CreateProRegTx(chainman, utxos, 2, payout_script(), coinbaseKey, voter_owner_key,
+                                                   voter_operator_key);
+    MineBlock({voter_registration});
+    // (a trigger is kept from two superblock cycles below its height)
+    MineBlocks(superblock_height - 30 - tip_mn_list().GetHeight());
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return IsPqmnActiveAfter(chainman.ActiveChain().Tip(), chainman)));
+    govman.UpdatedBlockTip(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()));
+    const uint256 maker_hash{tip_mn_list().GetMNByCollateral(mn_collateral)->proTxHash};
+
+    const auto set_operator_key = [&](const uint256& pro_tx_hash, const CKey& owner_key, const CBLSSecretKey& operator_key) {
+        CProUpRegTx update;
+        update.nVersion = ProTxVersionForNextBlock(chainman);
+        update.proTxHash = pro_tx_hash;
+        update.pubKeyOperator.Set(operator_key.GetPublicKey());
+        update.keyIDVoting = owner_key.GetPubKey().GetID();
+        update.scriptPayout = payout_script();
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = TRANSACTION_PROVIDER_UPDATE_REGISTRAR;
+        const auto spent = FundTransaction(chainman, tx, utxos, payout_script(), COIN);
+        update.inputsHash = CalcTxInputsHash(CTransaction(tx));
+        BOOST_REQUIRE(CHashSigner::SignHash(::SerializeSigHash(update), owner_key, update.vchSig));
+        SetTxPayload(tx, update);
+        SignTransaction(tx, spent, coinbaseKey);
+        MineBlock({tx});
+        return tip_mn_list();
+    };
+
+    const std::string data{strprintf("{\"type\":2,\"event_block_height\":%d,\"payment_addresses\":\"%s\","
+                                     "\"payment_amounts\":\"1\",\"proposal_hashes\":\"%s\"}",
+                                     superblock_height, proposal_payment_address, uint256::ONE.ToString())};
+    CGovernanceObject trigger{uint256{}, /*nRevisionIn=*/1, GetTime(), uint256{}, HexStr(data)};
+    trigger.SetMasternodeOutpoint(mn_collateral);
+    trigger.SetSignature(mn_operator_key.Sign(trigger.GetSignatureHash()).ToByteVector());
+    const uint256 trigger_hash{trigger.GetHash()};
+    WITH_LOCK(::cs_main, BOOST_REQUIRE(govman.ProcessObject(/*peer_str=*/"test-peer", trigger_hash, trigger)));
+    const auto stored = govman.FindConstGovernanceObject(trigger_hash);
+    BOOST_REQUIRE(stored != nullptr);
+
+    CGovernanceVote vote{COutPoint{voter_registration.GetHash(), 0}, trigger_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
+    SignWithOperatorKey(vote, voter_operator_key);
+    CGovernanceException exception;
+    uint256 hash_to_request;
+    BOOST_REQUIRE_MESSAGE(govman.ProcessVote(vote, exception, hash_to_request), exception.what());
+
+    const auto triggered = [&](const CDeterministicMNList& mn_list, CDeterministicMNManager* signers) {
+        return m_node.sbman->GetStatus(mn_list, superblock_height, signers).state == SuperblockStatus::State::Triggered;
+    };
+    const auto yes_votes = [&](const CDeterministicMNList& mn_list, CDeterministicMNManager* signers) {
+        return stored->GetAbsoluteYesCount(mn_list, VOTE_SIGNAL_FUNDING, signers);
+    };
+    const auto signed_list{tip_mn_list()};
+    BOOST_CHECK(triggered(signed_list, nullptr));
+    BOOST_CHECK(triggered(signed_list, &dmnman));
+
+    // The masternode that made the trigger gets another operator key: its trigger counts for no
+    // block that builds on that list, and for one that builds on the list before as it did
+    CBLSSecretKey other_key;
+    other_key.MakeNewKey();
+    const auto maker_changed{set_operator_key(maker_hash, mn_voting_key, other_key)};
+    BOOST_CHECK(!triggered(maker_changed, &dmnman));
+    BOOST_CHECK_EQUAL(yes_votes(maker_changed, &dmnman), 1);
+    BOOST_CHECK(triggered(signed_list, &dmnman));
+    // ... and where signers are not asked for, a trigger that was once accepted counts as before
+    BOOST_CHECK(triggered(maker_changed, nullptr));
+
+    // With its key back the same trigger counts again: nothing was taken away meanwhile
+    const auto maker_restored{set_operator_key(maker_hash, mn_voting_key, mn_operator_key)};
+    BOOST_CHECK(triggered(maker_restored, &dmnman));
+
+    // The voter gets another operator key: its vote, still stored, is no vote for that list
+    const auto voter_changed{set_operator_key(voter_registration.GetHash(), voter_owner_key, other_key)};
+    BOOST_CHECK(govman.HaveVoteForHash(vote.GetHash()));
+    BOOST_CHECK_EQUAL(yes_votes(voter_changed, &dmnman), 0);
+    BOOST_CHECK(!triggered(voter_changed, &dmnman));
+    BOOST_CHECK_EQUAL(yes_votes(maker_restored, &dmnman), 1);
+    BOOST_CHECK(triggered(maker_restored, &dmnman));
+    // ... and the masternode, reading its own vote against its keys, votes again
+    const uint256 voter_hash{voter_registration.GetHash()};
+    BOOST_CHECK(!stored->HasCurrentVoteSignedBy(*voter_changed.GetMN(voter_hash), VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES, dmnman));
+    BOOST_CHECK(stored->HasCurrentVoteSignedBy(*maker_restored.GetMN(voter_hash), VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES, dmnman));
+
+    // The block of the superblock: with pqai active, the miner and the block's validation both
+    // ask in that way with the list of its parent, and agree that nothing is to be paid
+    MineBlocks(superblock_height - 1 - tip_mn_list().GetHeight());
+    const auto parent_list{tip_mn_list()};
+    BOOST_CHECK(triggered(parent_list, nullptr));
+    BOOST_CHECK(!triggered(parent_list, &dmnman));
+    // (a node that is not synced checks no superblock)
+    while (!m_node.mn_sync->IsSynced()) {
+        m_node.mn_sync->SwitchToNextAsset();
+    }
+    const CBlock block{CreateAndProcessBlock({}, coinbase_script())};
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()->GetBlockHash()), block.GetHash());
+    const CScript proposal_script{GetScriptForDestination(DecodeDestination(proposal_payment_address))};
+    for (const auto& out : block.vtx[0]->vout) {
+        BOOST_CHECK(out.scriptPubKey != proposal_script);
+    }
+    BOOST_CHECK_EQUAL(yes_votes(voter_changed, nullptr), 1);
+    BOOST_CHECK(triggered(voter_changed, nullptr));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

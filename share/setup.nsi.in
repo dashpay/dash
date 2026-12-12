@@ -78,6 +78,14 @@ Section -Main SEC0000
     File @abs_top_srcdir@/contrib/debian/examples/dash.conf
     SetOutPath $INSTDIR\share\rpcauth
     File @abs_top_srcdir@/share/rpcauth/*.*
+    SetOutPath $INSTDIR\share\licenses\bls24
+    File @abs_top_srcdir@/src/bls24/COPYING
+    File @abs_top_srcdir@/src/bls24/LICENSES.md
+    SetOutPath $INSTDIR\share\licenses\bls24\relic
+    File @abs_top_srcdir@/src/bls24/relic/COPYRIGHT
+    File @abs_top_srcdir@/src/bls24/relic/LICENSE.Apache-2.0
+    SetOutPath $INSTDIR\share\licenses\mldsa-native
+    File @abs_top_srcdir@/src/mldsa-native/LICENSE
     SetOutPath $INSTDIR\daemon
     File @abs_top_builddir@/release/@BITCOIN_DAEMON_NAME@@EXEEXT@
     File @abs_top_builddir@/release/@BITCOIN_CLI_NAME@@EXEEXT@

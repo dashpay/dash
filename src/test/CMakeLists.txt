@@ -29,6 +29,7 @@ add_executable(test_bitcoin
   bloom_tests.cpp
   bls_reference_tests.cpp
   bls_tests.cpp
+  bls24_tests.cpp
   bswap_tests.cpp
   cachemap_tests.cpp
   cachemultimap_tests.cpp
@@ -104,6 +105,7 @@ add_executable(test_bitcoin
   miner_tests.cpp
   miniscript_tests.cpp
   minisketch_tests.cpp
+  mldsa_tests.cpp
   multisig_tests.cpp
   net_peer_connection_tests.cpp
   net_peer_eviction_tests.cpp
@@ -115,6 +117,7 @@ add_executable(test_bitcoin
   policyestimator_tests.cpp
   pool_tests.cpp
   pow_tests.cpp
+  pqmn_keys_tests.cpp
   prevector_tests.cpp
   raii_event_tests.cpp
   quorum_proofs_tests.cpp
@@ -184,6 +187,7 @@ target_json_data_sources(test_bitcoin
 )
 target_json_data_sources(test_bitcoin
   data/bip39_vectors.json
+  data/mldsa65_acvp.json
   data/proposals_invalid.json
   data/proposals_valid.json
   data/trivially_invalid.json
@@ -199,6 +203,7 @@ target_link_libraries(test_bitcoin
   test_util
   bitcoin_cli
   bitcoin_node
+  bls24
   blst
   leveldb
   minisketch

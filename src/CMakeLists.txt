@@ -228,6 +228,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   key_io.cpp
   llmq/core_write.cpp
   merkleblock.cpp
+  mldsa/mldsa65.cpp
   net_permissions.cpp
   net_types.cpp
   netaddress.cpp
@@ -235,6 +236,9 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   outputtype.cpp
   policy/feerate.cpp
   policy/policy.cpp
+  pqmn/bls24key.cpp
+  pqmn/keys.cpp
+  pqmn/signing.cpp
   protocol.cpp
   psbt.cpp
   rpc/external_signer.cpp
@@ -257,6 +261,8 @@ target_link_libraries(bitcoin_common
     bitcoin_util
     univalue
     blst
+    bls24
+    mldsa65
     secp256k1
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
     $<TARGET_NAME_IF_EXISTS:USDT::headers>
@@ -629,11 +635,31 @@ if(BUILD_FUZZ_BINARY)
   add_subdirectory(test/fuzz)
 endif()
 
+# Every program that checks masternode registrations contains the BLS24-509
+# library, and with it RELIC and the RFC 4634 SHA-2 code, whose notices have
+# to come with it.
+install(FILES
+    bls24/COPYING
+    bls24/LICENSES.md
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24
+)
+install(FILES
+    bls24/relic/COPYRIGHT
+    bls24/relic/LICENSE.Apache-2.0
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24/relic
+)
+
 
 install(TARGETS ${installable_targets}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 unset(installable_targets)
+
+# Programs that verify or make ML-DSA signatures contain mldsa-native, whose
+# licence asks for its notice in every copy.
+install(FILES ${PROJECT_SOURCE_DIR}/src/mldsa-native/LICENSE
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/mldsa-native
+)
 
 if(INSTALL_MAN)
   # TODO: these stubs are no longer needed. man pages should be generated at install time.

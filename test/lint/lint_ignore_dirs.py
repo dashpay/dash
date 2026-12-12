@@ -1,9 +1,11 @@
 SHARED_EXCLUDED_SUBTREES = ["src/blst/",
+                 "src/bls24/",
                  "src/leveldb/",
                  "src/crc32c/",
                  "src/secp256k1/",
                  "src/minisketch/",
                  "src/immer/",
+                 "src/mldsa-native/",
                  "src/crypto/x11/",
                  "src/ipc/libmultiprocess/",
                 ]

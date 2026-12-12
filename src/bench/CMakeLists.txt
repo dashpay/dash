@@ -12,6 +12,7 @@ add_executable(bench_bitcoin
   bech32.cpp
   bip324_ecdh.cpp
   bls.cpp
+  bls24.cpp
   bls_dkg.cpp
   bls_pubkey_agg.cpp
   block_assemble.cpp
@@ -38,6 +39,7 @@ add_executable(bench_bitcoin
   mempool_eviction.cpp
   mempool_stress.cpp
   merkle_root.cpp
+  mldsa.cpp
   net_processing.cpp
   parse_hex.cpp
   peer_eviction.cpp
@@ -68,6 +70,7 @@ target_link_libraries(bench_bitcoin
   test_util
   bitcoin_node
   Boost::headers
+  bls24
   blst
   leveldb
 )
