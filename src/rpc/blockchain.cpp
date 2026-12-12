@@ -2363,7 +2363,7 @@ static RPCHelpMan getblockstats()
     CAmount totalfee = 0;
     int64_t inputs = 0;
     int64_t maxtxsize = 0;
-    int64_t mintxsize = MaxBlockSize();
+    int64_t mintxsize = MAX_DIP0001_BLOCK_SIZE;
     int64_t outputs = 0;
     int64_t total_size = 0;
     int64_t utxos = 0;
@@ -2476,7 +2476,7 @@ static RPCHelpMan getblockstats()
     ret_all.pushKV("mediantxsize", CalculateTruncatedMedian(txsize_array));
     ret_all.pushKV("minfee", (minfee == MAX_MONEY) ? 0 : minfee);
     ret_all.pushKV("minfeerate", (minfeerate == MAX_MONEY) ? 0 : minfeerate);
-    ret_all.pushKV("mintxsize", mintxsize == MaxBlockSize() ? 0 : mintxsize);
+    ret_all.pushKV("mintxsize", mintxsize == MAX_DIP0001_BLOCK_SIZE ? 0 : mintxsize);
     ret_all.pushKV("outs", outputs);
     ret_all.pushKV("subsidy", GetBlockSubsidy(&pindex, chainman.GetParams().GetConsensus()));
     ret_all.pushKV("time", pindex.GetBlockTime());

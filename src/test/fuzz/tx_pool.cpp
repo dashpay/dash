@@ -90,7 +90,7 @@ void Finish(FuzzedDataProvider& fuzzed_data_provider, MockedTxPool& tx_pool, con
     WITH_LOCK(::cs_main, tx_pool.check(chainstate.CoinsTip(), chainstate.m_chain.Height() + 1));
     {
         BlockAssembler::Options options;
-        options.nBlockMaxSize = fuzzed_data_provider.ConsumeIntegralInRange(0U, MaxBlockSize(true));
+        options.nBlockMaxSize = fuzzed_data_provider.ConsumeIntegralInRange(0U, MAX_DIP0001_BLOCK_SIZE);
         options.blockMinFeeRate = CFeeRate{ConsumeMoney(fuzzed_data_provider, /*max=*/COIN)};
 
         auto assembler = BlockAssembler{chainstate, node, static_cast<CTxMemPool*>(&tx_pool), options};

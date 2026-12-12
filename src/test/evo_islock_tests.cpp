@@ -324,11 +324,11 @@ BOOST_AUTO_TEST_CASE(trivially_valid_input_cap)
     islock.inputs = {COutPoint(uint256::ONE, 0), COutPoint(uint256::ONE, 1)};
     BOOST_CHECK(islock.TriviallyValid());
 
-    // MAX_INPUTS is derived from MaxBlockSize(): a consensus-valid transaction must fit in a
-    // block and each input is >=41 bytes on the wire, so it can never carry more than
-    // MaxBlockSize() / 41 inputs. The cap thus cannot reject a legitimate islock, and it
-    // tracks any future block-size change.
-    BOOST_CHECK_EQUAL(instantsend::InstantSendLock::MAX_INPUTS, MaxBlockSize() / 41);
+    // A consensus-valid transaction is at most MAX_LEGACY_BLOCK_SIZE bytes and each input is
+    // >=41 bytes on the wire, so it can never carry more than MAX_INPUTS inputs. The cap thus
+    // cannot reject a legitimate islock.
+    BOOST_CHECK_EQUAL(instantsend::InstantSendLock::MAX_INPUTS, MAX_DIP0001_BLOCK_SIZE / 41);
+    BOOST_CHECK_GT(instantsend::InstantSendLock::MAX_INPUTS, MAX_LEGACY_BLOCK_SIZE / 41);
 
     // A lock carrying more than MAX_INPUTS inputs is rejected up front, before any O(n)
     // hashing/dedup work, so a peer cannot pin an oversized input vector.

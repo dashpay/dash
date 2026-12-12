@@ -2897,7 +2897,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     const CAmount blockSubsidy = GetBlockSubsidy(pindex, params.GetConsensus());
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
 
-    uint64_t max_block_sigops{MaxBlockSigOps(fDIP0001Active_context)};
+    uint64_t max_block_sigops{FixedMaxBlockSigOps(fDIP0001Active_context)};
     if (special_tx_rules.cbtx_version == CCbTx::Version::BLOCK_SIZE_STATE) {
         const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, CommitsToBlockSize(pindex->pprev, m_chainman), state)};
         if (!size_limit) {
@@ -2906,7 +2906,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             return false;
         }
         max_block_sigops = Consensus::BlockSigOpsLimit(*size_limit);
-    } else if (::GetSerializeSize(block) > MaxBlockSize(fDIP0001Active_context)) {
+    } else if (::GetSerializeSize(block) > FixedMaxBlockSize(fDIP0001Active_context)) {
         // ContextualCheckBlock may have held the block to the ceiling
         LogError("ConnectBlock(DASH): block %s is larger than the limit\n", pindex->GetBlockHash().ToString());
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
@@ -5091,7 +5091,7 @@ static uint64_t MaxBlockSizeOnArrival(const CBlockIndex* pindexPrev, const Chain
         if (ReadsEHFSignals(chainman.GetConsensus().vDeployments[dep]) && !chainman.HasEHFSignalsAfter(pindexPrev)) {
             return ceiling;
         }
-        if (!DeploymentActiveAfter(pindexPrev, chainman, dep)) return MaxBlockSize(dip0001_active);
+        if (!DeploymentActiveAfter(pindexPrev, chainman, dep)) return FixedMaxBlockSize(dip0001_active);
     }
     return ceiling;
 }
@@ -7887,7 +7887,7 @@ std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pi
 uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate)
 {
     if (const auto state{GetBlockSizeState(pindexPrev, chainstate)}) return Consensus::BlockSizeLimit(*state);
-    return MaxBlockSize(DeploymentActiveAfter(pindexPrev, chainstate.m_chainman, Consensus::DEPLOYMENT_DIP0001));
+    return FixedMaxBlockSize(DeploymentActiveAfter(pindexPrev, chainstate.m_chainman, Consensus::DEPLOYMENT_DIP0001));
 }
 
 [[nodiscard]] uint16_t DeploymentToProtxVersion(gsl::not_null<const CBlockIndex*> pindexPrev,

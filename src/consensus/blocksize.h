@@ -18,7 +18,7 @@ namespace Consensus {
 struct AdaptiveBlockSizeParams {
     static constexpr unsigned int FRAC_BITS{8};
     static constexpr uint64_t ZETA_DENOMINATOR{128};
-    //! A block may hold limit / SIGOPS_DIVISOR signature operations, as MaxBlockSigOps() has it
+    //! A block may hold limit / SIGOPS_DIVISOR signature operations, as FixedMaxBlockSigOps() has it
     static constexpr uint64_t SIGOPS_DIVISOR{50};
     //! Largest ceiling a chain may configure, in bytes: a block at it has to fit one P2P message,
     //! see MAX_PROTOCOL_MESSAGE_LENGTH

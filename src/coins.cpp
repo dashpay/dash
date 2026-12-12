@@ -349,7 +349,7 @@ void CCoinsViewCache::SanityCheck() const
     assert(recomputed_usage == cachedCoinsUsage);
 }
 
-static const size_t MAX_OUTPUTS_PER_BLOCK = MaxBlockSize() /  ::GetSerializeSize(CTxOut());
+static const size_t MAX_OUTPUTS_PER_BLOCK = MAX_DIP0001_BLOCK_SIZE /  ::GetSerializeSize(CTxOut());
 
 const Coin& AccessByTxid(const CCoinsViewCache& view, const uint256& txid)
 {

@@ -254,13 +254,13 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
     const std::optional<Consensus::BlockSizeState> block_size_state{GetBlockSizeState(pindexPrev, m_chainstate)};
     const uint64_t max_block_size{block_size_state ? Consensus::BlockSizeLimit(*block_size_state)
-                                                   : MaxBlockSize(fDIP0001Active_context)};
+                                                   : FixedMaxBlockSize(fDIP0001Active_context)};
     const uint64_t own_max_block_size{block_size_state && !m_options.block_max_size_set ? max_block_size
                                                                                          : m_options.nBlockMaxSize};
     // Limit size to between 1K and the block size limit-1K for sanity:
     m_options.nBlockMaxSize = std::max<uint64_t>(1000, std::min<uint64_t>(max_block_size - 1000, own_max_block_size));
     m_options.nBlockMaxSigOps = block_size_state ? Consensus::BlockSigOpsLimit(max_block_size)
-                                                 : MaxBlockSigOps(fDIP0001Active_context);
+                                                 : FixedMaxBlockSigOps(fDIP0001Active_context);
 
     pblock->nVersion = m_chainstate.m_chainman.m_versionbitscache.ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
     // Non-mainnet only: allow overriding block.nVersion with
