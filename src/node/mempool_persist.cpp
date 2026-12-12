@@ -6,6 +6,8 @@
 
 #include <clientversion.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
+#include <deploymentstatus.h>
 #include <logging.h>
 #include <primitives/transaction.h>
 #include <serialize.h>
@@ -77,7 +79,9 @@ bool LoadMempool(CTxMemPool& pool, const fs::path& load_path, Chainstate& active
             CTransactionRef tx;
             int64_t nTime;
             int64_t nFeeDelta;
-            file >> TX_NO_WITNESS(tx);
+            // (no transaction has more bytes of witnesses than its weight may be)
+            uint64_t witness_budget{MAX_TX_WEIGHT};
+            file >> TxReadParams(active_chainstate.m_chainman.GetConsensus(), &witness_budget)(tx);
             file >> nTime;
             file >> nFeeDelta;
 
@@ -176,7 +180,7 @@ bool DumpMempool(const CTxMemPool& pool, const fs::path& dump_path, FopenFn mock
         file << mempool_transactions_to_write;
         LogInfo("Writing %u mempool transactions to file...\n", mempool_transactions_to_write);
         for (const auto& i : vinfo) {
-            file << TX_NO_WITNESS(*(i.tx));
+            file << TX_WITH_WITNESS(*(i.tx));
             file << int64_t{count_seconds(i.m_time)};
             file << int64_t{i.nFeeDelta};
             mapDeltas.erase(i.tx->GetHash());

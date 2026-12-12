@@ -26,7 +26,9 @@
 #include <key_io.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/context.h>
+#include <evo/cbtx.h>
 #include <evo/evodb.h>
+#include <evo/specialtx.h>
 #include <masternode/sync.h>
 #include <net.h>
 #include <node/context.h>
@@ -34,6 +36,7 @@
 #include <pow.h>
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
+#include <rpc/rawtransaction_util.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
@@ -52,6 +55,7 @@
 #include <validationinterface.h>
 
 #include <memory>
+#include <optional>
 #include <stdint.h>
 
 using node::BlockAssembler;
@@ -364,7 +368,7 @@ static RPCHelpMan generateblock()
 
             txs.emplace_back(tx);
 
-        } else if (DecodeHexTx(mtx, str)) {
+        } else if (DecodeHexTxWithWitnesses(mtx, str)) {
             txs.push_back(MakeTransactionRef(std::move(mtx)));
 
         } else {
@@ -390,6 +394,12 @@ static RPCHelpMan generateblock()
 
     // Add transactions
     block.vtx.insert(block.vtx.end(), txs.begin(), txs.end());
+    if (auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)}; cbtx && cbtx->HasBlockSizeState()) {
+        cbtx->blockSizeCounted = CalcBlockSizeCounted(block);
+        CMutableTransaction coinbase{*block.vtx[0]};
+        SetTxPayload(coinbase, *cbtx);
+        block.vtx[0] = MakeTransactionRef(std::move(coinbase));
+    }
 
     {
         BlockValidationState state;
@@ -409,7 +419,7 @@ static RPCHelpMan generateblock()
     obj.pushKV("hash", block_out->GetHash().GetHex());
     if (!process_new_block) {
         DataStream block_ser;
-        block_ser << TX_NO_WITNESS(*block_out);
+        block_ser << TX_WITH_WITNESS(*block_out);
         obj.pushKV("hex", HexStr(block_ser));
     }
     return obj;
@@ -571,6 +581,16 @@ static RPCHelpMan getprioritisedtransactions()
 }
 
 
+/** Reads a block in the form of the chain. Where that is with witnesses, a block that is longer
+ *  than any block of the chain, or whose witnesses take more bytes than those of any, is not read. */
+static bool DecodeBlock(CBlock& block, const std::string& hex, const Consensus::Params& params)
+{
+    uint64_t witness_budget{MAX_BLOCK_WITNESS_SIZE};
+    const TransactionSerParams ser_params{TxReadParams(params, &witness_budget)};
+    if (ser_params.allow_witness && hex.size() / 2 > params.MaxBlockSerializedSizeCeiling()) return false;
+    return DecodeHexBlk(block, hex, ser_params);
+}
+
 // NOTE: Assumes a conclusive result; if result is inconclusive, it must be handled by caller
 static UniValue BIP22ValidationResult(const BlockValidationState& state)
 {
@@ -677,7 +697,8 @@ static RPCHelpMan getblocktemplate()
                 }},
                 {RPCResult::Type::STR_HEX, "noncerange", "A range of valid nonces"},
                 {RPCResult::Type::NUM, "sigoplimit", "limit of sigops in blocks"},
-                {RPCResult::Type::NUM, "sizelimit", "limit of block size"},
+                {RPCResult::Type::NUM, "sizelimit", "limit of block size, in virtual size where the block may have witnesses"},
+                {RPCResult::Type::NUM, "weightlimit", /*optional=*/true, "limit of block weight, where the block may have witnesses"},
                 {RPCResult::Type::NUM_TIME, "curtime", "current timestamp in " + UNIX_EPOCH_TIME},
                 {RPCResult::Type::STR, "bits", "compressed target of next block"},
                 {RPCResult::Type::STR, "previousbits", "compressed target of current highest block"},
@@ -717,6 +738,15 @@ static RPCHelpMan getblocktemplate()
 
     ChainstateManager& chainman = EnsureChainman(node);
     Mining& miner = EnsureMining(node);
+    // The block of a proposal is read before cs_main is taken
+    std::optional<CBlock> proposal;
+    if (request.params[0].isObject() && request.params[0].find_value("mode").isStr() && request.params[0].find_value("mode").get_str() == "proposal") {
+        const UniValue& dataval = request.params[0].find_value("data");
+        if (!dataval.isStr())
+            throw JSONRPCError(RPC_TYPE_ERROR, "Missing data String key for proposal");
+        if (!DecodeBlock(proposal.emplace(), dataval.get_str(), chainman.GetConsensus()))
+            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
+    }
     LOCK(cs_main);
     uint256 tip{CHECK_NONFATAL(miner.getTipHash()).value()};
 
@@ -740,14 +770,7 @@ static RPCHelpMan getblocktemplate()
 
         if (strMode == "proposal")
         {
-            const UniValue& dataval = oparam.find_value("data");
-            if (!dataval.isStr())
-                throw JSONRPCError(RPC_TYPE_ERROR, "Missing data String key for proposal");
-
-            CBlock block;
-            if (!DecodeHexBlk(block, dataval.get_str()))
-                throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
-
+            const CBlock& block{*CHECK_NONFATAL(proposal)};
             uint256 hash = block.GetHash();
             const CBlockIndex* pindex = chainman.m_blockman.LookupBlockIndex(hash);
             if (pindex) {
@@ -856,32 +879,40 @@ static RPCHelpMan getblocktemplate()
     const Consensus::Params& consensusParams = Params().GetConsensus();
 
     // Update block
-    static CBlockIndex* pindexPrev;
-    static int64_t time_start;
-    static std::unique_ptr<CBlockTemplate> pblocktemplate;
-    if (!pindexPrev || pindexPrev->GetBlockHash() != tip ||
-        (miner.getTransactionsUpdated() != nTransactionsUpdatedLast && GetTime() - time_start > 5))
+    // A client that does not name the rule is given no transaction with a witness. Each kind of
+    // client has the block that was made for it, so that neither makes the other's stale.
+    struct CachedTemplate {
+        //! The block it is built on, by its hash: the cache outlives the block index
+        uint256 prev_hash;
+        int64_t time_start{0};
+        unsigned int transactions_updated{0};
+        std::unique_ptr<CBlockTemplate> pblocktemplate;
+    };
+    static CachedTemplate cached_templates[2];
+    const bool wants_witnesses{setClientRules.contains(VersionBitsDeploymentInfo[Consensus::DEPLOYMENT_PQAI2].name) &&
+                               DeploymentActiveAfter(active_chain.Tip(), chainman, Consensus::DEPLOYMENT_PQAI2)};
+    auto& [prev_hash, time_start, transactions_updated, pblocktemplate] = cached_templates[wants_witnesses];
+    const CBlockIndex* const pindexPrev{CHECK_NONFATAL(chainman.m_blockman.LookupBlockIndex(tip))};
+    if (!pblocktemplate || prev_hash != tip ||
+        (miner.getTransactionsUpdated() != transactions_updated && GetTime() - time_start > 5))
     {
-        // Clear pindexPrev so future calls make a new block, despite any failures from here on
-        pindexPrev = nullptr;
+        // Clear the template so future calls make a new block, despite any failures from here on
+        pblocktemplate.reset();
 
-        // Store the pindexBest used before createNewBlock, to avoid races
-        nTransactionsUpdatedLast = miner.getTransactionsUpdated();
-        CBlockIndex* pindexPrevNew = chainman.m_blockman.LookupBlockIndex(tip);
+        // Store the transactions_updated used before createNewBlock, to avoid races
+        transactions_updated = miner.getTransactionsUpdated();
         time_start = GetTime();
 
         // Create new block
         CScript scriptDummy = CScript() << OP_TRUE;
         EnsureLLMQContext(node);
-        pblocktemplate = miner.createNewBlock(scriptDummy);
+        pblocktemplate = miner.createNewBlock(scriptDummy, /*use_mempool=*/true, /*include_witnesses=*/wants_witnesses);
         if (!pblocktemplate) {
             throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");
         }
-
-        // Need to update only after we know createNewBlock succeeded
-        pindexPrev = pindexPrevNew;
+        prev_hash = tip;
     }
-    CHECK_NONFATAL(pindexPrev);
+    nTransactionsUpdatedLast = transactions_updated;
     CBlock* pblock = &pblocktemplate->block; // pointer for convenience
 
     // Update nTime
@@ -892,18 +923,20 @@ static RPCHelpMan getblocktemplate()
 
     UniValue transactions(UniValue::VARR);
     std::map<uint256, int64_t> setTxIndex;
+    bool has_witnesses{false};
     int i = 0;
     for (const auto& it : pblock->vtx) {
         const CTransaction& tx = *it;
         uint256 txHash = tx.GetHash();
         setTxIndex[txHash] = i++;
+        has_witnesses |= tx.HasWitness();
 
         if (tx.IsCoinBase())
             continue;
 
         UniValue entry(UniValue::VOBJ);
 
-        entry.pushKV("data", EncodeHexTx(tx));
+        entry.pushKV("data", HexStr(DataStream{} << TX_WITH_WITNESS(tx)));
 
         entry.pushKV("hash", txHash.GetHex());
 
@@ -965,7 +998,11 @@ static RPCHelpMan getblocktemplate()
             {
                 // Add to rules only
                 const struct VBDeploymentInfo& vbinfo = VersionBitsDeploymentInfo[pos];
-                aRules.push_back(gbt_vb_name(pos));
+                std::string rule{gbt_vb_name(pos)};
+                // No client that does not know the rule can use a template that has witnesses,
+                // whoever it is passed on to
+                if (pos == Consensus::DEPLOYMENT_PQAI2 && has_witnesses && vbinfo.gbt_force) rule.insert(rule.begin(), '!');
+                aRules.push_back(rule);
                 if (setClientRules.find(vbinfo.name) == setClientRules.end()) {
                     // Not supported by the client; make sure it's safe to proceed
                     if (!vbinfo.gbt_force) {
@@ -981,7 +1018,6 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("vbavailable", std::move(vbavailable));
     result.pushKV("vbrequired", int(0));
 
-    const bool fDIP0001Active_context{DeploymentActiveAfter(pindexPrev, consensusParams, Consensus::DEPLOYMENT_DIP0001)};
     result.pushKV("previousblockhash", pblock->hashPrevBlock.GetHex());
     result.pushKV("transactions", std::move(transactions));
     result.pushKV("coinbaseaux", std::move(aux));
@@ -991,8 +1027,12 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("mintime", (int64_t)pindexPrev->GetMedianTimePast()+1);
     result.pushKV("mutable", std::move(aMutable));
     result.pushKV("noncerange", "00000000ffffffff");
-    result.pushKV("sigoplimit", (int64_t)MaxBlockSigOps(fDIP0001Active_context));
-    result.pushKV("sizelimit", (int64_t)MaxBlockSize(fDIP0001Active_context));
+    const uint64_t block_size_limit{GetBlockSizeLimit(pindexPrev, chainman.ActiveChainstate())};
+    result.pushKV("sigoplimit", int64_t(Consensus::BlockSigOpsLimit(block_size_limit)));
+    result.pushKV("sizelimit", int64_t(block_size_limit));
+    if (DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2)) {
+        result.pushKV("weightlimit", int64_t(BlockCostLimitsForSize(block_size_limit).max_weight));
+    }
     result.pushKV("curtime", pblock->GetBlockTime());
     result.pushKV("bits", strprintf("%08x", pblock->nBits));
     result.pushKV("previousbits", strprintf("%08x", pblocktemplate->nPrevBits));
@@ -1062,7 +1102,7 @@ static RPCHelpMan submitblock()
         "\nAttempts to submit new block to network.\n"
         "See https://en.bitcoin.it/wiki/BIP_0022 for full specification.\n",
         {
-            {"hexdata", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "the hex-encoded block data to submit"},
+            {"hexdata", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "the hex-encoded block data to submit, with the witnesses of its transactions (the form that getblock returns under -rpcserialversion=1)"},
             {"dummy", RPCArg::Type::STR, RPCArg::DefaultHint{"ignored"}, "dummy value, for compatibility with BIP22. This value is ignored."},
         },
         {
@@ -1075,9 +1115,10 @@ static RPCHelpMan submitblock()
         },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
     std::shared_ptr<CBlock> blockptr = std::make_shared<CBlock>();
     CBlock& block = *blockptr;
-    if (!DecodeHexBlk(block, request.params[0].get_str())) {
+    if (!DecodeBlock(block, request.params[0].get_str(), chainman.GetConsensus())) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
     }
 
@@ -1085,7 +1126,6 @@ static RPCHelpMan submitblock()
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block does not start with a coinbase");
     }
 
-    ChainstateManager& chainman = EnsureAnyChainman(request.context);
     uint256 hash = block.GetHash();
     {
         LOCK(cs_main);
