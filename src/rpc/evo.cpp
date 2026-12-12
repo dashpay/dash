@@ -2275,11 +2275,12 @@ static RPCHelpMan protx_shared_register_prepare_wrapper(const MnType mn_type)
             RPCArgOptions{.skip_type_check = true}});
     }
     args.push_back({"pqKeys", RPCArg::Type::OBJ, RPCArg::Default{UniValue::VOBJ},
-        "The operator's lattice key, which a shared masternode must have from the height \"protx pq_status\" shows as\n"
-        "selectionHeight: \"operator\", either the 32-byte seed in hex or an object with \"publicKey\" and \"pop\"\n"
-        "(see \"protx pq_pop_registration\", with an empty owner address).",
+        "The operator's keys: \"operator\", its lattice key, which a shared masternode must have from the height\n"
+        "\"protx pq_status\" shows as selectionHeight, and \"operatorBls24\". Each either the 32-byte seed in hex or an\n"
+        "object with \"publicKey\" and \"pop\" (see \"protx pq_pop_registration\", with an empty owner address).",
         {
             {"operator", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-65 operator key"},
+            {"operatorBls24", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "BLS24-509 operator key"},
         },
         RPCArgOptions{.skip_type_check = true}});
     const std::string example_args{"\"fundingTx\" \"[...]\" \"1.2.3.4:1234\" \"operatorPubKey\" \"" + EXAMPLE_ADDRESS[1] +
@@ -2429,7 +2430,7 @@ static RPCHelpMan protx_shared_dissolve_prepare()
 static pqmn::Role ParsePqRole(const UniValue& value)
 {
     const auto role{pqmn::RoleFromName(value.get_str())};
-    if (!role) throw JSONRPCError(RPC_INVALID_PARAMETER, "role must be one of owner, voting, operator");
+    if (!role) throw JSONRPCError(RPC_INVALID_PARAMETER, "role must be one of owner, voting, operator, operatorBls24");
     return *role;
 }
 
@@ -2450,7 +2451,7 @@ static UniValue PqKeyToJson(const pqmn::CSecretKey& key, bool with_seed)
 {
     UniValue obj(UniValue::VOBJ);
     obj.pushKV("role", std::string{pqmn::RoleName(key.GetRole())});
-    obj.pushKV("algorithm", "ML-DSA-65");
+    obj.pushKV("algorithm", key.GetRole() == pqmn::Role::BLS24_OPERATOR ? "BLS24-509" : "ML-DSA-65");
     if (with_seed) obj.pushKV("seed", HexStr(key.Seed()));
     obj.pushKV("publicKey", HexStr(key.PubKey()));
     obj.pushKV("keyId", key.GetKeyId().ToString());
@@ -2498,12 +2499,13 @@ static std::vector<pqmn::CKeyEntry> ParsePqKeys(const UniValue& value, pqmn::Anc
 static RPCArg PqKeysArg()
 {
     return {"pqKeys", RPCArg::Type::OBJ, RPCArg::Default{UniValue::VOBJ},
-            "Keys to register, by role: \"owner\", \"voting\", \"operator\", each either the 32-byte seed in hex or\n"
-            "an object with \"publicKey\" and \"pop\" (see \"protx pq_pop\").",
+            "Keys to register, by role: \"owner\", \"voting\", \"operator\", \"operatorBls24\", each either the 32-byte\n"
+            "seed in hex or an object with \"publicKey\" and \"pop\" (see \"protx pq_pop\").",
             {
                 {"owner", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-65 owner key"},
                 {"voting", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-65 voting key"},
                 {"operator", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "ML-DSA-65 operator key"},
+                {"operatorBls24", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "BLS24-509 operator key"},
             },
             RPCArgOptions{.skip_type_check = true}};
 }
@@ -2512,7 +2514,7 @@ static RPCArg PqKeysArg()
 static RPCResult PqKeyResult(bool with_seed)
 {
     std::vector<RPCResult> fields{
-        {RPCResult::Type::STR, "role", "owner, voting or operator"},
+        {RPCResult::Type::STR, "role", "owner, voting, operator or operatorBls24"},
         {RPCResult::Type::STR, "algorithm", "The signature algorithm of the key"},
     };
     if (with_seed) {
@@ -2528,11 +2530,11 @@ static RPCHelpMan protx_pq_keygen()
 {
     return RPCHelpMan{
         "protx pq_keygen",
-        "\nMakes an ML-DSA-65 masternode key for a role: from 32 fresh random bytes,\n"
+        "\nMakes a masternode key for a role, ML-DSA-65 or for operatorBls24 BLS24-509: from 32 fresh random bytes,\n"
         "which are returned as the seed, or from the given seed, which is not returned. The seed is the secret;\n"
         "nothing is stored.\n",
         {
-            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting or operator"},
+            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting, operator or operatorBls24"},
             {"seed", RPCArg::Type::STR_HEX, RPCArg::Default{""},
              "A 32-byte seed in hex, to learn its public key. Random if empty."},
         },
@@ -2551,11 +2553,12 @@ static RPCHelpMan protx_pq_sign()
 {
     return RPCHelpMan{
         "protx pq_sign",
-        "\nSigns one of the messages a lattice masternode key signs, for tools that build provider transactions,\n"
+        "\nSigns one of the messages a masternode key signs, for tools that build provider transactions,\n"
         "votes or proofs themselves. The message is made here from the fields given, for this network and the\n"
-        "key's role, and the result says what was signed: a seed never signs bytes it is handed.\n",
+        "key's role, and the result says what was signed: a seed never signs bytes it is handed. The operator's\n"
+        "BLS24-509 key (operatorBls24) signs only its proof of possession.\n",
         {
-            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting or operator"},
+            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting, operator or operatorBls24"},
             {"seed", RPCArg::Type::STR, RPCArg::Optional::NO,
              "The key's 32-byte seed in hex"},
             {"purpose", RPCArg::Type::STR, RPCArg::Optional::NO,
@@ -2607,7 +2610,11 @@ static RPCHelpMan protx_pq_sign()
                 understood.pushKV(name, value);
                 return value;
             };
+            if (role == pqmn::Role::BLS24_OPERATOR && purpose != "pop") {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "the operator's BLS24-509 key signs only its proof of possession");
+            }
             uint256 message;
+            std::optional<std::vector<uint8_t>> pop;
             if (purpose == "protx") {
                 const int tx_type{int_field("txType")};
                 if (tx_type < 0 || tx_type > std::numeric_limits<uint16_t>::max())
@@ -2619,8 +2626,10 @@ static RPCHelpMan protx_pq_sign()
                 const int anchor_type{int_field("anchorType")};
                 if (anchor_type != 1 && anchor_type != 2)
                     throw JSONRPCError(RPC_INVALID_PARAMETER, "anchorType must be 1 or 2");
-                message = pqmn::PopMessage(chain_id, role, static_cast<pqmn::Anchor>(anchor_type), hash_field("anchor"),
-                                           key.GetKeyId());
+                const auto anchor_kind{static_cast<pqmn::Anchor>(anchor_type)};
+                const uint256 anchor{hash_field("anchor")};
+                message = pqmn::PopMessage(chain_id, role, anchor_kind, anchor, key.GetKeyId());
+                if (auto entry{key.MakeEntry(chain_id, anchor_kind, anchor)}) pop = std::move(entry->pop);
             } else if (purpose == "vote") {
                 if (role == pqmn::Role::OWNER)
                     throw JSONRPCError(RPC_INVALID_PARAMETER, "only the voting key and the operator's key sign votes");
@@ -2636,8 +2645,10 @@ static RPCHelpMan protx_pq_sign()
             } else {
                 throw JSONRPCError(RPC_INVALID_PARAMETER, "purpose must be protx, pop, vote, gobject or mnauth");
             }
-            const auto sig{key.Sign(message)};
-            if (!sig) throw JSONRPCError(RPC_INTERNAL_ERROR, "signing failed");
+            if (!pop) {
+                if (const auto sig{key.Sign(message)}) pop.emplace(sig->begin(), sig->end());
+            }
+            if (!pop) throw JSONRPCError(RPC_INTERNAL_ERROR, "signing failed");
             UniValue result(UniValue::VOBJ);
             result.pushKV("purpose", purpose);
             result.pushKV("role", std::string{pqmn::RoleName(role)});
@@ -2645,7 +2656,7 @@ static RPCHelpMan protx_pq_sign()
             result.pushKV("chainId", chain_id.ToString());
             result.pushKV("fields", understood);
             result.pushKV("message", HexStr(message));
-            result.pushKV("signature", HexStr(*sig));
+            result.pushKV("signature", HexStr(*pop));
             return result;
         },
     };
@@ -2664,7 +2675,7 @@ static RPCResult PqPopResult()
 {
     return {RPCResult::Type::OBJ, "", "",
             {
-                {RPCResult::Type::STR, "role", "owner, voting or operator"},
+                {RPCResult::Type::STR, "role", "owner, voting, operator or operatorBls24"},
                 {RPCResult::Type::STR, "algorithm", "The signature algorithm of the key"},
                 {RPCResult::Type::STR_HEX, "publicKey", "The public key"},
                 {RPCResult::Type::STR_HEX, "keyId", "The identifier of the key"},
@@ -2679,7 +2690,7 @@ static RPCHelpMan protx_pq_pop()
         "\nMakes the proof of possession that registers a key for an existing masternode. Its result,\n"
         "without the seed, is what the holder of the key hands to whoever sends the transaction.\n",
         {
-            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting or operator"},
+            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting, operator or operatorBls24"},
             {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The key's 32-byte seed in hex"},
             GetRpcArg("proTxHash"),
         },
@@ -2724,7 +2735,7 @@ static RPCHelpMan protx_pq_pop_registration()
         "is named by its owner address, its operator BLS key and its voting address. A shared masternode\n"
         "has no owner address: for one, give an empty owner address and the voting address.\n",
         {
-            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting or operator"},
+            {"role", RPCArg::Type::STR, RPCArg::Optional::NO, "owner, voting, operator or operatorBls24"},
             {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The key's 32-byte seed in hex"},
             GetRpcArg("ownerAddress"),
             GetRpcArg("operatorPubKey_register"),
@@ -2931,7 +2942,7 @@ static RPCHelpMan protx_pq_register()
 {
     return RPCHelpMan{
         "protx pq_register",
-        "\nCreates and sends a ProUpPqTx that sets or replaces lattice keys of the masternode specified by "
+        "\nCreates and sends a ProUpPqTx that sets or replaces post-quantum keys of the masternode specified by "
         "\"proTxHash\"\n"
         "and can set its predefined withdrawal address.\n"
         "For a masternode without a lattice owner key, the keys must include an owner key and the transaction is\n"
@@ -3007,20 +3018,23 @@ static RPCHelpMan protx_pq_register_operator()
     return RPCHelpMan{
         "protx pq_register_operator",
         "\nCreates and sends a ProUpPqTx with which the operator of the masternode specified by \"proTxHash\" sets its\n"
-        "lattice key, signed with its BLS key. The operator can do this once, while the masternode has no such\n"
-        "key: afterwards only the owner sets or replaces it (on a shared masternode, nobody until the share\n"
-        "owners appoint an operator again or the operator revokes, which clears it).\n" +
+        "lattice key, its BLS24-509 key or both, signed with its BLS key. The operator can do this once, while the\n"
+        "masternode has neither: afterwards only the owner sets or replaces them. A shared masternode has no owner: its\n"
+        "operator gives both seeds at once, and nobody changes the keys until the share owners appoint an operator again\n"
+        "or the operator revokes, which clears them.\n" +
             HELP_REQUIRING_PASSPHRASE,
         {
             GetRpcArg("proTxHash"),
             GetRpcArg("operatorKey"),
             {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::NO,
-             "The 32-byte seed of the lattice operator key to register"},
+             "The 32-byte seed of the lattice operator key to register, or empty for none"},
             GetRpcArg("feeSourceAddress"),
             GetRpcArg("submit"),
+            {"bls24Seed", RPCArg::Type::STR_HEX, RPCArg::Default{""},
+             "The 32-byte seed of the BLS24-509 operator key to register, or empty for none"},
         },
         PqSubmitResult(),
-        RPCExamples{HelpExampleCli("protx", "pq_register_operator \"proTxHash\" \"operatorKey\" \"seed\"")},
+        RPCExamples{HelpExampleCli("protx", "pq_register_operator \"proTxHash\" \"operatorKey\" \"seed\" \"\" true \"bls24Seed\"")},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
             NodeContext& node{EnsureAnyNodeContext(request.context)};
             std::shared_ptr<CWallet> const wallet{GetWalletForJSONRPCRequest(request)};
@@ -3031,7 +3045,11 @@ static RPCHelpMan protx_pq_register_operator()
             typed_request.pro_tx_hash = ParseHashV(request.params[0], "proTxHash");
             typed_request.operator_bls_key = ParseBLSSecretKey(request.params[1].get_str(), "operatorKey");
             UniValue by_role(UniValue::VOBJ);
-            by_role.pushKV("operator", request.params[2]);
+            if (!request.params[2].get_str().empty()) by_role.pushKV("operator", request.params[2]);
+            if (!request.params[5].isNull() && !request.params[5].get_str().empty()) {
+                by_role.pushKV("operatorBls24", request.params[5]);
+            }
+            if (by_role.empty()) throw JSONRPCError(RPC_INVALID_PARAMETER, "seed and bls24Seed are both empty");
             typed_request.keys = ParsePqKeys(by_role, pqmn::Anchor::PROTX, typed_request.pro_tx_hash);
             typed_request.fee_source = request.params[3].isNull() || request.params[3].get_str().empty()
                                            ? std::nullopt
