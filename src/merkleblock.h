@@ -7,6 +7,7 @@
 #define BITCOIN_MERKLEBLOCK_H
 
 #include <common/bloom.h>
+#include <consensus/consensus.h>
 #include <primitives/block.h>
 #include <serialize.h>
 #include <uint256.h>
@@ -104,8 +105,10 @@ public:
      * extract the matching txid's represented by this partial merkle tree
      * and their respective indices within the partial tree.
      * returns the merkle root, or 0 in case of failure
+     * max_block_size bounds the number of transactions the tree may claim: the largest size a
+     * block of the chain can have
      */
-    uint256 ExtractMatches(std::vector<uint256> &vMatch, std::vector<unsigned int> &vnIndex);
+    uint256 ExtractMatches(std::vector<uint256> &vMatch, std::vector<unsigned int> &vnIndex, uint64_t max_block_size = MAX_DIP0001_BLOCK_SIZE);
 
     /** Get number of transactions the merkle proof is indicating for cross-reference with
      * local blockchain knowledge.

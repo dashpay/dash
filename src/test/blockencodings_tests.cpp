@@ -5,6 +5,7 @@
 #include <blockencodings.h>
 #include <chainparams.h>
 #include <consensus/merkle.h>
+#include <consensus/tx_check.h>
 #include <pow.h>
 #include <streams.h>
 #include <test/util/random.h>
@@ -13,6 +14,8 @@
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <exception>
 
 std::vector<std::pair<uint256, CTransactionRef>> extra_txn;
 
@@ -369,6 +372,48 @@ BOOST_AUTO_TEST_CASE(TransactionsRequestDeserializationOverflowTest) {
         // deserialize should fail
         BOOST_CHECK(true); // Needed to suppress "Test case [...] did not check any assertions"
     }
+}
+
+BOOST_AUTO_TEST_CASE(TransactionsTakeTheFormOfTheirStream)
+{
+    // The transactions of blocktxn and cmpctblock are sent with or without their witnesses as the
+    // sender says for the peer, and are read without them unless the reader says otherwise
+    CMutableTransaction mtx;
+    mtx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    mtx.vin[0].scriptWitness.stack = {{1, 2, 3}, {4}};
+    mtx.vin[0].scriptSig = WitnessCommitmentScript(mtx.vin[0].scriptWitness);
+    mtx.vout.emplace_back(1, CScript{} << OP_TRUE);
+    const CTransactionRef tx{MakeTransactionRef(mtx)};
+
+    BlockTransactions txn;
+    txn.txn = {tx};
+    PrefilledTransaction prefilled{0, tx};
+    const auto check{[&tx](const auto& obj, const auto& get) {
+        DataStream with, without, plain;
+        with << TX_WITH_WITNESS(obj);
+        without << TX_NO_WITNESS(obj);
+        plain << obj;
+        BOOST_CHECK_EQUAL(with.size(), without.size() + tx->GetTotalSize() - ::GetSerializeSize(TX_NO_WITNESS(*tx)));
+        BOOST_CHECK(without.str() == plain.str());
+
+        std::remove_cvref_t<decltype(obj)> read;
+        DataStream{with} >> TX_WITH_WITNESS(read);
+        BOOST_CHECK(get(read)->vin[0].scriptWitness.stack == tx->vin[0].scriptWitness.stack);
+        DataStream{without} >> TX_WITH_WITNESS(read);
+        BOOST_CHECK(get(read)->vin[0].scriptWitness.IsNull() && get(read)->GetHash() == tx->GetHash());
+        DataStream{plain} >> read;
+        BOOST_CHECK(get(read)->vin[0].scriptWitness.IsNull() && get(read)->GetHash() == tx->GetHash());
+        // (to a reader that does not say, what was written with witnesses is not this transaction)
+        bool same{false};
+        try {
+            DataStream{with} >> read;
+            same = get(read)->GetHash() == tx->GetHash();
+        } catch (const std::exception&) {
+        }
+        BOOST_CHECK(!same);
+    }};
+    check(txn, [](const BlockTransactions& read) { return read.txn.at(0); });
+    check(prefilled, [](const PrefilledTransaction& read) { return read.tx; });
 }
 
 BOOST_AUTO_TEST_SUITE_END()

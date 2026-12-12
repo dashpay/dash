@@ -125,11 +125,21 @@ public:
     }
 
     /** Schedule a RequestedTx call at the Scheduler's current time. */
-    void RequestedTx(NodeId peer, const CInv& txhash, std::chrono::microseconds exptime)
+    void RequestedTx(NodeId peer, const CInv& txhash, std::chrono::microseconds exptime, bool repeatable = false)
     {
         auto& runner = m_runner;
         runner.actions.emplace_back(m_now, [=,&runner]() {
-            runner.txrequest.RequestedTx(peer, txhash, exptime);
+            runner.txrequest.RequestedTx(peer, txhash, exptime, repeatable);
+            runner.txrequest.SanityCheck();
+        });
+    }
+
+    /** Schedule a RepeatRequest call at the Scheduler's current time, and verify its result. */
+    void RepeatRequest(NodeId peer, const CInv& txhash, bool expected)
+    {
+        auto& runner = m_runner;
+        runner.actions.emplace_back(m_now, [=,&runner]() {
+            BOOST_CHECK_EQUAL(runner.txrequest.RepeatRequest(peer, txhash), expected);
             runner.txrequest.SanityCheck();
         });
     }
@@ -262,7 +272,7 @@ public:
 
 /** Add to scenario a test with a single tx announced by a single peer.
  *
- * config is an integer in [0, 32), which controls which variant of the test is used.
+ * config is an integer in [0, 64), which controls which variant of the test is used.
  */
 void BuildSingleTest(Scenario& scenario, int config)
 {
@@ -270,6 +280,7 @@ void BuildSingleTest(Scenario& scenario, int config)
     auto gtxid = scenario.NewGTxid();
     bool immediate = config & 1;
     bool preferred = config & 2;
+    bool repeatable = config & 32;
     auto delay = immediate ? NO_TIME : RandomTime8s();
 
     scenario.SetTestName(strprintf("Single(config=%i)", config));
@@ -286,14 +297,19 @@ void BuildSingleTest(Scenario& scenario, int config)
         scenario.Check(peer, {gtxid}, 1, 0, 0, "s4");
     }
 
-    if (config >> 3) { // We'll request the transaction
+    if ((config >> 3) & 3) { // We'll request the transaction
         scenario.AdvanceTime(RandomTime8s());
         auto expiry = RandomTime8s();
         scenario.Check(peer, {gtxid}, 1, 0, 0, "s5");
-        scenario.RequestedTx(peer, gtxid, scenario.Now() + expiry);
+        scenario.RepeatRequest(peer, gtxid, false);
+        scenario.RequestedTx(peer, gtxid, scenario.Now() + expiry, repeatable);
         scenario.Check(peer, {}, 0, 1, 0, "s6");
+        // A request is repeated once if it was made as repeatable, and stays in flight with its expiry
+        scenario.RepeatRequest(peer, gtxid, repeatable);
+        scenario.RepeatRequest(peer, gtxid, false);
+        scenario.Check(peer, {}, 0, 1, 0, "s6b");
 
-        if ((config >> 3) == 1) { // The request will time out
+        if (((config >> 3) & 3) == 1) { // The request will time out
             scenario.AdvanceTime(expiry - MICROSECOND);
             scenario.Check(peer, {}, 0, 1, 0, "s7");
             scenario.AdvanceTime(MICROSECOND);
@@ -303,10 +319,11 @@ void BuildSingleTest(Scenario& scenario, int config)
         } else {
             scenario.AdvanceTime(std::chrono::microseconds{InsecureRandRange(expiry.count())});
             scenario.Check(peer, {}, 0, 1, 0, "s9");
-            if ((config >> 3) == 3) { // A response will arrive for the transaction
+            if (((config >> 3) & 3) == 3) { // A response will arrive for the transaction
                 scenario.ReceivedResponse(peer, gtxid, true);
                 // A duplicate response does not complete anything anymore.
                 scenario.ReceivedResponse(peer, gtxid, false);
+                scenario.RepeatRequest(peer, gtxid, false);
                 scenario.Check(peer, {}, 0, 0, 0, "s10");
                 return;
             }
@@ -714,7 +731,7 @@ void TestInterleavedScenarios()
     for (int n = 0; n < 64; ++n) {
         builders.emplace_back([n](Scenario& scenario){ BuildWtxidTest(scenario, n); });
         builders.emplace_back([n](Scenario& scenario){ BuildRequestOrderTest(scenario, n & 3); });
-        builders.emplace_back([n](Scenario& scenario){ BuildSingleTest(scenario, n & 31); });
+        builders.emplace_back([n](Scenario& scenario){ BuildSingleTest(scenario, n & 63); });
         builders.emplace_back([n](Scenario& scenario){ BuildPriorityTest(scenario, n & 31); });
         builders.emplace_back([n](Scenario& scenario){ BuildBigPriorityTest(scenario, (n & 7) + 1); });
         builders.emplace_back([](Scenario& scenario){ BuildTimeBackwardsTest(scenario); });

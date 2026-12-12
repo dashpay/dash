@@ -44,6 +44,7 @@
 #include <masternode/payments.h>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace node {
@@ -66,7 +67,7 @@ int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParam
 
 static BlockAssembler::Options ClampOptions(BlockAssembler::Options options)
 {
-    options.nBlockMaxSize = std::clamp<size_t>(options.nBlockMaxSize, 1000, DEFAULT_BLOCK_MAX_SIZE);
+    options.nBlockMaxSize = std::clamp<size_t>(options.nBlockMaxSize, 1000, Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES);
     return options;
 }
 
@@ -87,6 +88,7 @@ void ApplyArgsManOptions(const ArgsManager& args, BlockAssembler::Options& optio
 {
     // Block resource limits
     options.nBlockMaxSize  = args.GetIntArg("-blockmaxsize", options.nBlockMaxSize);
+    options.block_max_size_set = options.block_max_size_set || args.IsArgSet("-blockmaxsize");
     if (const auto blockmintxfee{args.GetArg("-blockmintxfee")}) {
         if (const auto parsed{ParseMoney(*blockmintxfee)}) options.blockMinFeeRate = CFeeRate{*parsed};
     }
@@ -99,6 +101,7 @@ void BlockAssembler::resetBlock()
 
     // Reserve space for coinbase tx
     nBlockSize = 1000;
+    nBlockWitnessSize = 0;
     nBlockSigOps = 100;
 
     // These counters do not include coinbase tx
@@ -172,7 +175,7 @@ static bool CalcCbTxBestChainlock(const chainlock::Chainlocks& chainlocks, const
 }
 
 
-void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockIndex* pindexPrev, const CAmount blockSubsidy, const CAmount feeReward)
+void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockIndex* pindexPrev, const CAmount blockSubsidy, const CAmount feeReward, bool log_payments)
 {
     int nBlockHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
     const auto mn_list{m_dmnman.GetListForBlock(pindexPrev)};
@@ -180,6 +183,7 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
     std::vector<CTxOut>& voutSuperblockPaymentsRet{pblocktemplate->voutSuperblockPayments};
 
     // Only create superblocks when one is actually triggered.
+    voutSuperblockPaymentsRet.clear();
     if (const auto& superblock_status{m_chainstate.m_chainman.m_options.superblock_status}) {
         SuperblockStatus superblock{superblock_status(mn_list, nBlockHeight)};
         if (superblock.state == SuperblockStatus::State::Triggered) {
@@ -190,9 +194,9 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
 
     const MnRewardEra era{GetMnRewardEraAfter(pindexPrev, m_chainstate.m_chainman)};
     if (!GetMasternodePayments(mn_list, pindexPrev, mn_list.GetMNPayee(pindexPrev), blockSubsidy, feeReward, era, chainparams.GetConsensus(), voutMasternodePaymentsRet)) {
-        LogPrintf("%s -- ERROR Failed to get payee\n", __func__);
+        if (log_payments) LogPrintf("%s -- ERROR Failed to get payee\n", __func__);
         LogPrint(BCLog::MNPAYMENTS, "%s -- No masternode to pay (MN list probably empty)\n", __func__);
-    } else {
+    } else if (log_payments) {
         for (const auto& txout : voutMasternodePaymentsRet) {
             CTxDestination dest;
             ExtractDestination(txout.scriptPubKey, dest);
@@ -215,6 +219,17 @@ void BlockAssembler::FillBlockPayments(CMutableTransaction& txNew, const CBlockI
 
     LogPrint(BCLog::MNPAYMENTS, "%s -- nBlockHeight %d blockReward %lld voutMasternodePaymentsRet \"%s\" txNew %s", __func__, // NOLINT(bitcoin-unterminated-logprintf)
                             nBlockHeight, blockSubsidy + feeReward, voutMasternodeStr, txNew.ToString());
+}
+
+bool BlockAssembler::ReserveSkeleton(const CMutableTransaction& coinbase)
+{
+    // (a block of any size has fewer transactions than their count needs five bytes for)
+    const uint64_t size{::GetSerializeSize(CBlockHeader{}) + 5 + ::GetSerializeSize(TX_NO_WITNESS(coinbase))};
+    const unsigned int sigops{GetLegacySigOpCount(CTransaction{coinbase})};
+    if (size <= m_skeleton_size && sigops <= m_skeleton_sigops) return false;
+    m_skeleton_size = std::max(m_skeleton_size, size);
+    m_skeleton_sigops = std::max(m_skeleton_sigops, sigops);
+    return true;
 }
 
 std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& scriptPubKeyIn)
@@ -251,9 +266,19 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     const bool fV20Active_context{DeploymentActiveAfter(pindexPrev, chainparams.GetConsensus(), Consensus::DEPLOYMENT_V20)};
     const bool fV24Active_context{DeploymentActiveAfter(pindexPrev, m_chainstate.m_chainman, Consensus::DEPLOYMENT_V24)};
 
-    // Limit size to between 1K and MaxBlockSize()-1K for sanity:
-    m_options.nBlockMaxSize = std::max<unsigned int>(1000, std::min<unsigned int>(MaxBlockSize(fDIP0001Active_context) - 1000, m_options.nBlockMaxSize));
-    m_options.nBlockMaxSigOps = MaxBlockSigOps(fDIP0001Active_context);
+    const std::optional<Consensus::BlockSizeState> block_size_state{GetBlockSizeState(pindexPrev, m_chainstate)};
+    const uint64_t max_block_size{block_size_state ? Consensus::BlockSizeLimit(*block_size_state)
+                                                   : MaxBlockSize(fDIP0001Active_context)};
+    const uint64_t own_max_block_size{block_size_state && !m_options.block_max_size_set ? max_block_size
+                                                                                         : m_options.nBlockMaxSize};
+    // Limit size to between 1K and the block size limit-1K for sanity:
+    m_options.nBlockMaxSize = std::max<uint64_t>(1000, std::min<uint64_t>(max_block_size - 1000, own_max_block_size));
+    m_options.nBlockMaxSigOps = block_size_state ? Consensus::BlockSigOpsLimit(max_block_size)
+                                                 : MaxBlockSigOps(fDIP0001Active_context);
+    // The size of the block is counted in virtual size, which keeps its weight within the limit.
+    // The witnesses of a block have a limit of their own.
+    m_witness_active = DeploymentActiveAfter(pindexPrev, m_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI2);
+    m_max_witness_size = BlockCostLimitsForSize(max_block_size).max_witness_size;
 
     pblock->nVersion = m_chainstate.m_chainman.m_versionbitscache.ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
     // Non-mainnet only: allow overriding block.nVersion with
@@ -264,6 +289,56 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
     pblock->nTime = TicksSinceEpoch<std::chrono::seconds>(NodeClock::now());
     m_lock_time_cutoff = pindexPrev->GetMedianTimePast();
+
+    // Create coinbase transaction.
+    CMutableTransaction coinbaseTx;
+    coinbaseTx.vin.resize(1);
+    coinbaseTx.vin[0].prevout.SetNull();
+    coinbaseTx.vout.resize(1);
+    coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
+
+    CCbTx cbTx;
+    if (!fDIP0003Active_context) {
+        coinbaseTx.vin[0].scriptSig = CScript() << nHeight << OP_0;
+    } else {
+        coinbaseTx.vin[0].scriptSig = CScript() << OP_RETURN;
+
+        coinbaseTx.nVersion = 3;
+        coinbaseTx.nType = TRANSACTION_COINBASE;
+
+        if (block_size_state) {
+            cbTx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+        } else if (fV24Active_context && fV20Active_context) {
+            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
+        } else if (fV20Active_context) {
+            cbTx.nVersion = CCbTx::Version::CLSIG_AND_BALANCE;
+        } else if (fDIP0008Active_context) {
+            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_QUORUMS;
+        } else {
+            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_MNLIST;
+        }
+
+        cbTx.nHeight = nHeight;
+    }
+
+    // NOTE: unlike in bitcoin, we need to pass PREVIOUS block height here
+    CAmount blockSubsidy = GetBlockSubsidyInner(pindexPrev->nBits, pindexPrev->nHeight, chainparams.GetConsensus(), fV20Active_context);
+
+    // The header, the count of transactions and the coinbase are in the block whatever is chosen
+    // for it, and take their part of its size and signature operations first. The amounts take
+    // the same bytes whatever they turn out to be, and the payload is measured at its largest.
+    {
+        CMutableTransaction skeleton{coinbaseTx};
+        if (fDIP0003Active_context) {
+            CCbTx largest{cbTx};
+            largest.bestCLHeightDiff = std::numeric_limits<uint32_t>::max();
+            SetTxPayload(skeleton, largest);
+        }
+        FillBlockPayments(skeleton, pindexPrev, blockSubsidy, /*feeReward=*/0, /*log_payments=*/false);
+        ReserveSkeleton(skeleton);
+    }
+    nBlockSize = m_skeleton_size;
+    nBlockSigOps = m_skeleton_sigops;
 
     // The masternode list as built by the transactions selected so far. Provider transactions are
     // applied to it as they are selected, so the ones that do not fit the list are left out.
@@ -309,41 +384,17 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     m_last_block_size = nBlockSize;
     LogPrintf("CreateNewBlock(): total size %u txs: %u fees: %ld sigops %d\n", nBlockSize, nBlockTx, nFees, nBlockSigOps);
 
-    // Create coinbase transaction.
-    CMutableTransaction coinbaseTx;
-    coinbaseTx.vin.resize(1);
-    coinbaseTx.vin[0].prevout.SetNull();
-    coinbaseTx.vout.resize(1);
-    coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
-
-    // NOTE: unlike in bitcoin, we need to pass PREVIOUS block height here
-    CAmount blockSubsidy = GetBlockSubsidyInner(pindexPrev->nBits, pindexPrev->nHeight, chainparams.GetConsensus(), fV20Active_context);
     CAmount blockReward = blockSubsidy + nFees;
 
     // Compute regular coinbase transaction.
     coinbaseTx.vout[0].nValue = blockReward;
 
-    if (!fDIP0003Active_context) {
-        coinbaseTx.vin[0].scriptSig = CScript() << nHeight << OP_0;
-    } else {
-        coinbaseTx.vin[0].scriptSig = CScript() << OP_RETURN;
-
-        coinbaseTx.nVersion = 3;
-        coinbaseTx.nType = TRANSACTION_COINBASE;
-
-        CCbTx cbTx;
-
-        if (fV24Active_context && fV20Active_context) {
-            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
-        } else if (fV20Active_context) {
-            cbTx.nVersion = CCbTx::Version::CLSIG_AND_BALANCE;
-        } else if (fDIP0008Active_context) {
-            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_QUORUMS;
-        } else {
-            cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_MNLIST;
+    if (fDIP0003Active_context) {
+        if (block_size_state) {
+            cbTx.blockSizeControl = block_size_state->control;
+            cbTx.blockSizeBuffer = block_size_state->buffer;
+            cbTx.blockSizeCounted = CalcBlockSizeCounted(*pblock);
         }
-
-        cbTx.nHeight = nHeight;
 
         BlockValidationState state;
         CDeterministicMNList mn_list;
@@ -389,6 +440,12 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     // get some info back to pass to getblocktemplate
     FillBlockPayments(coinbaseTx, pindexPrev, blockSubsidy, nFees);
 
+    // An output that is paid out of the fees alone was not in the coinbase when its part was
+    // taken: the transactions are chosen again, with the part it takes now
+    if (ReserveSkeleton(coinbaseTx)) {
+        return CreateNewBlock(scriptPubKeyIn);
+    }
+
     pblock->vtx[0] = MakeTransactionRef(std::move(coinbaseTx));
     pblocktemplate->vTxFees[0] = -nFees;
 
@@ -426,9 +483,22 @@ void BlockAssembler::onlyUnconfirmed(CTxMemPool::setEntries& testSet)
     }
 }
 
-bool BlockAssembler::TestPackage(uint64_t packageSize, unsigned int packageSigOps) const
+/** The witness bytes that the transactions of a package add to a block */
+static uint64_t PackageWitnessSize(const CTxMemPool::setEntries& package)
+{
+    uint64_t witness_size{0};
+    for (CTxMemPool::txiter it : package) {
+        if (it->GetTx().HasWitness()) witness_size += GetTransactionWitnessSize(it->GetTx());
+    }
+    return witness_size;
+}
+
+bool BlockAssembler::TestPackage(uint64_t packageSize, unsigned int packageSigOps, uint64_t package_witness_size) const
 {
     if (nBlockSize + packageSize >= m_options.nBlockMaxSize) {
+        return false;
+    }
+    if (nBlockWitnessSize + package_witness_size > m_max_witness_size) {
         return false;
     }
 
@@ -446,6 +516,11 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(m_chainstate.m_chain.Tip(), m_chainstate.m_chainman)};
     for (CTxMemPool::txiter it : package) {
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
+            return false;
+        }
+        // A transaction with witnesses stays in the mempool when a reorganisation ends below
+        // the height from which witnesses are active
+        if (it->GetTx().HasWitness() && (!m_witness_active || !m_options.include_witnesses)) {
             return false;
         }
 
@@ -496,6 +571,7 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     pblocktemplate->vTxFees.push_back(iter->GetFee());
     pblocktemplate->vTxSigOps.push_back(iter->GetSigOpCount());
     nBlockSize += iter->GetTxSize();
+    if (iter->GetTx().HasWitness()) nBlockWitnessSize += GetTransactionWitnessSize(iter->GetTx());
     ++nBlockTx;
     nBlockSigOps += iter->GetSigOpCount();
     nFees += iter->GetFee();
@@ -721,22 +797,26 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
                 }
             }
         }
+        // The witnesses of a block have a limit of their own, which the mempool keeps no sums for
+        const uint64_t package_witness_size{PackageWitnessSize(ancestors)};
         if (!serviceUpdates.empty()) {
             uint64_t extraSize{0};
             unsigned int extraSigOps{0};
+            CTxMemPool::setEntries extra;
             for (const auto& entry : serviceUpdates) {
                 if (!ancestors.count(entry)) {
                     extraSize += entry->GetTxSize();
                     extraSigOps += entry->GetSigOpCount();
+                    extra.insert(entry);
                 }
             }
-            if (!TestPackage(packageSize + extraSize, packageSigOps + extraSigOps)) {
+            if (!TestPackage(packageSize + extraSize, packageSigOps + extraSigOps, package_witness_size + PackageWitnessSize(extra))) {
                 serviceUpdates.clear();
             }
         }
 
-        // Test if all tx's are Final and safe
-        if (!TestPackageTransactions(ancestors)) {
+        // Test if the witnesses fit, and if all tx's are Final and safe
+        if (!TestPackage(packageSize, packageSigOps, package_witness_size) || !TestPackageTransactions(ancestors)) {
             if (fUsingModified) {
                 mapModifiedTx.get<ancestor_score>().erase(modit);
                 failedTx.insert(iter->GetSharedTx()->GetHash());
