@@ -35,6 +35,7 @@
 #include <util/translation.h>
 #include <versionbits.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -1024,6 +1025,8 @@ private:
     {
     public:
         Signals GetSignalsStage(const CBlockIndex* const pindexPrev) override;
+        //! Whether GetSignalsStage() answers for pindexPrev instead of throwing.
+        bool HasSignalsStage(const CBlockIndex* const pindexPrev) const;
         //! Whether a background chainstate has connected `pindex`, a block of the snapshot base's chain.
         bool BackgroundHolds(const CBlockIndex* pindex) const;
 
@@ -1031,6 +1034,10 @@ private:
         std::atomic<CMNHFManager*> m_snapshot{nullptr};
         //! The snapshot chainstate's base, once its block index is loaded.
         std::atomic<const CBlockIndex*> m_snapshot_base{nullptr};
+
+    private:
+        //! The manager that holds the signals of pindexPrev's chain.
+        CMNHFManager* For(const CBlockIndex* const pindexPrev) const;
     };
     EHFSignalRouter m_ehf_router;
     //! Route EHF signal lookups to `background` and `snapshot`.
@@ -1304,6 +1311,10 @@ public:
     {
         return m_ehf_router.BackgroundHolds(pindexPrev) ? m_background_versionbitscache : m_versionbitscache;
     }
+    /** Whether this node has the masternode signals that the states of EHF deployments after
+     *  pindexPrev follow from: for a block one of its chainstates connected, and on a snapshot
+     *  chainstate for the base and its ancestors, not for a block whose parent was not connected. */
+    bool HasEHFSignalsAfter(const CBlockIndex* pindexPrev) const { return m_ehf_router.HasSignalsStage(pindexPrev); }
 
     //! @returns true if a snapshot-based chainstate is in use. Also implies
     //!          that a background validation chainstate is also in use.
@@ -1511,6 +1522,22 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** The deployments that put the adaptive block size rules in force when all of them are active.
+ *  Coinbase payload version 5 extends version 4, which needs v24. pqai cannot be active without
+ *  v20, the other deployment version 4 needs: see CreateChainParams(). */
+inline constexpr std::array ADAPTIVE_BLOCKSIZE_DEPLOYMENTS{Consensus::DEPLOYMENT_PQAI, Consensus::DEPLOYMENT_V24};
+/** Whether the adaptive block size rules are in force for the block after pindexPrev */
+bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+/** Whether the rules were in force for pindex itself, whose coinbase then commits to its block
+ *  size state. pindex has to be a chainstate's tip or below it on its chain. */
+bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chainman);
+/** The block size state the block after pindexPrev is mined under, or nullopt where the adaptive
+ *  rules are not in force for it. pindexPrev has to be a block on the chainstate's chain: the
+ *  commitment of one under the rules missing from its EvoDB is an EvoDbMissingStateError. */
+std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
+/** The largest serialized size the block after pindexPrev may have */
+uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
 
 /** Get highest permissible ProTx version based on deployment status
  *  Note: The override is needed because some RPCs need to use deployment status information for everything *except*

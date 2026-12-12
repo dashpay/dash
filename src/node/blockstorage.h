@@ -447,7 +447,7 @@ public:
 
 /** Position of the 8-byte header of the record whose payload starts at pos, null when pos leaves no room for one */
 FlatFilePos RecordHeaderPos(const FlatFilePos& pos);
-/** Read the header of the block record the file is positioned at and return a reader for its payload; a compressed payload is decompressed to at most MaxBlockSize() bytes */
+/** Read the header of the block record the file is positioned at and return a reader for its payload; a compressed payload is decompressed to at most the size of the largest block any chain can have */
 util::ZstdFileReader OpenRecordPayload(AutoFile& filein);
 
 void ImportBlocks(ChainstateManager& chainman, std::vector<fs::path> vImportFiles);

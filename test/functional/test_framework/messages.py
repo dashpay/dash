@@ -45,7 +45,7 @@ MAX_MONEY = 21000000 * COIN
 BIP125_SEQUENCE_NUMBER = 0xfffffffd  # Sequence number that is BIP 125 opt-in and BIP 68-opt-out -- not used in DASH
 SEQUENCE_FINAL = 0xffffffff  # Sequence number that disables nLockTime if set for every input of a tx
 
-MAX_PROTOCOL_MESSAGE_LENGTH = 3 * 1024 * 1024  # Maximum length of incoming protocol messages
+MAX_PROTOCOL_MESSAGE_LENGTH = 9 * 1024 * 1024  # Maximum length of incoming protocol messages
 MAX_HEADERS_UNCOMPRESSED_RESULT = 2000  # Number of headers sent in one getheaders result
 MAX_HEADERS_COMPRESSED_RESULT = 8000  # Number of headers2 sent in one getheaders2 result
 MAX_INV_SIZE = 50000  # Maximum number of entries in an 'inv' protocol message
@@ -1211,7 +1211,8 @@ class CProRegTx:
 
 
 class CCbTx:
-    __slots__ = ("nVersion", "nHeight", "merkleRootMNList", "merkleRootQuorums", "bestCLHeightDiff", "bestCLSignature", "assetLockedAmount")
+    __slots__ = ("nVersion", "nHeight", "merkleRootMNList", "merkleRootQuorums", "bestCLHeightDiff", "bestCLSignature", "assetLockedAmount",
+                 "merkleRootAssetUnlocks", "blockSizeControl", "blockSizeBuffer", "blockSizeCounted")
 
     def __init__(self, version=None, height=None, merkleRootMNList=None, merkleRootQuorums=None, bestCLHeightDiff=None, bestCLSignature=None, assetLockedAmount=None):
         self.set_null()
@@ -1238,6 +1239,10 @@ class CCbTx:
         self.bestCLHeightDiff = 0
         self.bestCLSignature = b'\x00' * 96
         self.assetLockedAmount = 0
+        self.merkleRootAssetUnlocks = 0
+        self.blockSizeControl = 0
+        self.blockSizeBuffer = 0
+        self.blockSizeCounted = 0
 
     def deserialize(self, f):
         self.nVersion = int.from_bytes(f.read(2), "little")
@@ -1249,6 +1254,12 @@ class CCbTx:
                 self.bestCLHeightDiff = deser_compact_size(f)
                 self.bestCLSignature = f.read(96)
                 self.assetLockedAmount = int.from_bytes(f.read(8), "little", signed=True)
+                if self.nVersion >= 4:
+                    self.merkleRootAssetUnlocks = deser_uint256(f)
+                    if self.nVersion >= 5:
+                        self.blockSizeControl = int.from_bytes(f.read(8), "little")
+                        self.blockSizeBuffer = int.from_bytes(f.read(8), "little")
+                        self.blockSizeCounted = int.from_bytes(f.read(4), "little")
 
     def serialize(self):
         r = b""
@@ -1261,6 +1272,12 @@ class CCbTx:
                 r += ser_compact_size(self.bestCLHeightDiff)
                 r += self.bestCLSignature
                 r += self.assetLockedAmount.to_bytes(8, "little", signed=True)
+                if self.nVersion >= 4:
+                    r += ser_uint256(self.merkleRootAssetUnlocks)
+                    if self.nVersion >= 5:
+                        r += self.blockSizeControl.to_bytes(8, "little")
+                        r += self.blockSizeBuffer.to_bytes(8, "little")
+                        r += self.blockSizeCounted.to_bytes(4, "little")
         return r
 
     def __repr__(self):

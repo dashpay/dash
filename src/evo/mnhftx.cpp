@@ -95,6 +95,12 @@ CMNHFManager::Signals CMNHFManager::GetSignalsStage(const CBlockIndex* const pin
     return signals_ret;
 }
 
+bool CMNHFManager::HasSignalsStage(const CBlockIndex* const pindexPrev)
+{
+    if (!DeploymentActiveAfter(pindexPrev, m_consensus_params, Consensus::DEPLOYMENT_V20)) return true;
+    return FindRecord(pindexPrev, /*derive_requested=*/true).has_value();
+}
+
 bool MNHFTxPayload::IsTriviallyValid(TxValidationState& state) const
 {
     if (nVersion == 0 || nVersion > CURRENT_VERSION) {
@@ -301,25 +307,31 @@ std::optional<std::pair<const CBlockIndex*, CMNHFManager::Signals>> CMNHFManager
     return std::make_pair(base, std::move(*record));
 }
 
+std::optional<CMNHFManager::Signals> CMNHFManager::FindRecord(const CBlockIndex* pindex, bool derive_requested)
+{
+    if (auto signals = GetFromCache(pindex)) return signals;
+    // A derived record is exact once filtered, so it may only answer a stage,
+    // never stand in for a raw record. Off the base's chain the base record
+    // says nothing.
+    if (derive_requested && m_origin.FromSnapshot() && m_origin.IsCarried(pindex->nHeight)) {
+        if (const auto base{SeededBase()}; base && base->first->GetAncestor(pindex->nHeight) == pindex) {
+            Signals derived;
+            for (const auto& [bit, height] : base->second) {
+                if (height <= pindex->nHeight) derived.emplace(bit, height);
+            }
+            return derived;
+        }
+    }
+    return std::nullopt;
+}
+
 CMNHFManager::Signals CMNHFManager::GetRecord(const CBlockIndex* pindex, bool derive_requested)
 {
-    if (auto signals = GetFromCache(pindex)) return *signals;
+    if (auto signals = FindRecord(pindex, derive_requested)) return *signals;
     // A snapshot chainstate holds only what its snapshot carried and what it
     // connected: what else it lacks is unavailable to it, never a statement
     // about the block.
     if (m_origin.FromSnapshot()) {
-        // A derived record is exact once filtered, so it may only answer a
-        // stage, never stand in for a raw record. Off the base's chain the
-        // base record says nothing.
-        if (derive_requested && m_origin.IsCarried(pindex->nHeight)) {
-            if (const auto base{SeededBase()}; base && base->first->GetAncestor(pindex->nHeight) == pindex) {
-                Signals derived;
-                for (const auto& [bit, height] : base->second) {
-                    if (height <= pindex->nHeight) derived.emplace(bit, height);
-                }
-                return derived;
-            }
-        }
         throw BlockDataUnavailableError(strprintf("MNHF signals unavailable for block %s in a snapshot chainstate",
                                                   pindex->GetBlockHash().ToString()));
     }

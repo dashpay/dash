@@ -249,7 +249,7 @@ static void MutateTxAddInput(CMutableTransaction& tx, const std::string& strInpu
     }
 
     static const unsigned int minTxOutSz = 9;
-    static const unsigned int maxVout = MaxBlockSize() / minTxOutSz;
+    static const unsigned int maxVout = MAX_DIP0001_BLOCK_SIZE / minTxOutSz;
 
     // extract and validate vout
     const std::string& strVout = vStrInputParts[1];

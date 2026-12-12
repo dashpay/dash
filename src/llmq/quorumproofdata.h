@@ -12,6 +12,10 @@ namespace llmq {
 inline constexpr size_t MAX_PROOF_BYTES = 1024 * 1024;
 inline constexpr size_t MAX_PROOF_CERTIFICATES = 4096;
 inline constexpr size_t MAX_PROOF_HEADERS = 4096;
+//! Most siblings in a Merkle path, and so the most leaves its tree may have: enough for the
+//! transactions of a block at the largest block size ceiling a chain may configure
+inline constexpr size_t MAX_PROOF_PATH_SIBLINGS = 18;
+inline constexpr uint32_t MAX_PROOF_PATH_LEAVES = uint32_t{1} << MAX_PROOF_PATH_SIBLINGS;
 struct ProofMerklePath {
     uint32_t index{0};
     uint32_t count{0};
