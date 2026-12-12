@@ -10,6 +10,11 @@ for the masternode afterwards. The rules are in dashpay/dips#200; the commands a
 
 - A masternode can have three lattice keys: the **owner** key, the **voting** key and the
   **operator** key. A shared masternode has an operator key only.
+- The operator may also register its **BLS24-509 key** (`operatorBls24`), the key it will sign
+  with once quorums use BLS24-509. Until then it signs nothing but its proof of possession, and
+  the deadline below does not ask for it. It is made from a seed as the lattice keys are, it is
+  one masternode's (`bad-protx-dup-key`), and the same rules set, replace and clear it as the
+  operator lattice key.
 - A key is made from a **seed** of 32 random bytes, written as 64 hex characters. The seed is
   the secret. The node stores none: `protx pq_keygen <role>` returns a new seed with its public
   key and identifier once, and given a seed it returns the public key and the identifier.
@@ -75,7 +80,10 @@ for the masternode afterwards. The rules are in dashpay/dips#200; the commands a
    the operator's BLS secret key). Once the masternode has an operator lattice key, only the
    owner sets or replaces it; a revocation, and a change of the operator, remove it, and so
    does the owner's first `protx pq_register` unless it names the key again. Set the key
-   after the owner's first `protx pq_register`, or have the owner name it there.
+   after the owner's first `protx pq_register`, or have the owner name it there. The
+   BLS24-509 key goes with it: give its seed as the last argument of
+   `protx pq_register_operator` (`bls24Seed`) to set both in one transaction, which is the
+   only one the operator can send; with either key set, only the owner adds the other.
 2. **Start the masternode with `-masternodepqkey=<seed>`** (next to `-masternodeblsprivkey`,
    in the configuration file rather than on the command line). `masternode status` shows
    `pqOperatorKey`: the registered key, the configured one, and the height from which peers
@@ -110,15 +118,17 @@ for the masternode afterwards. The rules are in dashpay/dips#200; the commands a
   form, or DKGs fail one after another, a quorum from before the selection height stays in use
   past the deadline and loses its banned members.
 - A shared masternode needs its operator's key only: `protx shared_register_prepare` and
-  `protx shared_register_prepare_evo` take it as `pqKeys`, or the operator sets it afterwards
-  with `protx pq_register_operator`. From the selection height on a shared registration is
-  prepared with the key.
+  `protx shared_register_prepare_evo` take it as `pqKeys`, with the operator's BLS24-509 key as
+  `operatorBls24`, or the operator sets both afterwards with one `protx pq_register_operator`.
+  A shared masternode has no owner key, so once one of the two is set its operator cannot add
+  the other: that takes the share owners appointing an operator again. Give both at once. From
+  the selection height on a shared registration is prepared with the lattice key.
 - Register the keys before the selection height.
 
 ## What to check afterwards
 
-- `protx info <proTxHash>`: `state.pq` has `ownerKeyId`, `votingKeyId`, `operatorKeyId`, and
-  the withdrawal address with the height from which it binds.
+- `protx info <proTxHash>`: `state.pq` has `ownerKeyId`, `votingKeyId`, `operatorKeyId`,
+  `pubKeyOperatorBls24`, and the withdrawal address with the height from which it binds.
 - `masternode status` on the masternode: `pqOperatorKey.registeredKeyId` is there and
   `pqOperatorKey.missing` is false.
 - `getpeerinfo` on a peer: `verified_pq_operator_key` for the masternode's connection.
