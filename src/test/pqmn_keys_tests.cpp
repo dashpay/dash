@@ -632,7 +632,7 @@ BOOST_FIXTURE_TEST_CASE(block_over_the_key_check_budget_is_refused_whether_or_no
     CBlock one_of_them;
     one_of_them.vtx = {at_budget.vtx[0], at_budget.vtx[1]};
 
-    const auto reason = [&](const CBlock& block, SpecialTxRules rules, bool check_sigs) {
+    const auto reason = [&](const CBlock& block, SpecialTxRules rules, bool check_sigs) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         BlockValidationState state;
         MNListUpdates updates;
         BOOST_CHECK(!chainstate.m_special_tx.ProcessSpecialTxsInBlock(chainstate, chainstate.m_chain, block, &next, rules,
