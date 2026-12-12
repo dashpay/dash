@@ -48,22 +48,27 @@ enum class Anchor : uint8_t {
                                               const uint256& object_sig_hash);
 [[nodiscard]] uint256 MnAuthMessage(const uint256& chain_id, const uint256& pro_tx_hash, const uint256& sign_hash);
 
-/** Whether `signature` is the signature of the key of `role` over `message`. Wrong sizes fail. */
+/** Whether `signature` is the signature of the lattice key of `role` over `message`. Wrong sizes fail, and so
+ *  does the BLS24-509 key, which signs nothing but its proof of possession. */
 [[nodiscard]] bool Verify(Role role, Span<const uint8_t> public_key, const uint256& message, Span<const uint8_t> signature);
 /** Whether a well-formed entry proves possession of its key for the anchor. */
 [[nodiscard]] bool VerifyPop(const CKeyEntry& entry, const uint256& chain_id, Anchor anchor_type, const uint256& anchor);
 /** Whether `auth` carries the key with identifier `key_id` and that key's signature of `role` over `message`. */
 [[nodiscard]] bool VerifyAuth(const CAuth& auth, Role role, const uint256& key_id, const uint256& message);
 
-/** A secret key of a role. */
+/** A secret key of a role: an ML-DSA-65 key, or the operator's BLS24-509 key. */
 class CSecretKey
 {
     Role m_role;
-    mldsa65::SecretKey m_key;
+    //! A lattice key; nothing for the BLS24-509 key
+    std::optional<mldsa65::SecretKey> m_key;
+    //! The BLS24-509 key; empty for a lattice key
+    SecureVector m_bls24_secret;
+    std::vector<uint8_t> m_pubkey;
     uint256 m_key_id;
     std::vector<uint8_t, secure_allocator<uint8_t>> m_seed;
 
-    CSecretKey(Role role, mldsa65::SecretKey&& key, Span<const uint8_t> seed);
+    CSecretKey(Role role, Span<const uint8_t> seed);
 
 public:
     /** The key of a 32-byte seed. Nothing for a seed of another size. */
@@ -71,18 +76,17 @@ public:
     /** A key from 32 fresh random bytes. */
     [[nodiscard]] static CSecretKey Generate(Role role);
     [[nodiscard]] const std::vector<uint8_t, secure_allocator<uint8_t>>& Seed() const { return m_seed; }
-    [[nodiscard]] std::vector<uint8_t> PubKey() const { return {GetPublicKey().begin(), GetPublicKey().end()}; }
+    [[nodiscard]] const std::vector<uint8_t>& PubKey() const { return m_pubkey; }
 
     [[nodiscard]] Role GetRole() const { return m_role; }
-    [[nodiscard]] const mldsa65::PublicKey& GetPublicKey() const { return m_key.GetPublicKey(); }
     [[nodiscard]] const uint256& GetKeyId() const { return m_key_id; }
 
-    /** Hedged signature over a message. Nothing if signing fails. */
+    /** Hedged signature over a message. Nothing if signing fails, and for the BLS24-509 key. */
     [[nodiscard]] std::optional<mldsa65::Signature> Sign(const uint256& message) const;
     /** The key with its proof of possession for the anchor. */
     [[nodiscard]] std::optional<CKeyEntry> MakeEntry(const uint256& chain_id, Anchor anchor_type,
                                                      const uint256& anchor) const;
-    /** The key with its signature over a message. */
+    /** The key with its signature over a message. Nothing for the BLS24-509 key. */
     [[nodiscard]] std::optional<CAuth> MakeAuth(const uint256& message) const;
 };
 
