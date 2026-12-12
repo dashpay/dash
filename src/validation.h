@@ -22,6 +22,7 @@
 #include <policy/feerate.h>
 #include <policy/packages.h>
 #include <policy/policy.h>
+#include <pqmn/deployment.h>
 #include <script/script_error.h>
 #include <serialize.h>
 #include <sync.h>
@@ -75,6 +76,7 @@ namespace node {
 class SnapshotMetadata;
 } // namespace node
 namespace chainlock { class Chainlocks; }
+namespace instantsend { struct InstantSendLock; }
 
 enum class MnRewardEra; // defined in masternode/payments.h
 namespace util {
@@ -393,7 +395,13 @@ static_assert(std::is_nothrow_destructible_v<CScriptCheck>);
 /** Functions for validating blocks and updating the block tree */
 
 /** Context-independent validity checks */
-bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true, bool fCheckMerkleRoot = true, const uint256* known_hash = nullptr);
+/** `pqmn_payload`: whether DEPLOYMENT_PQAI is active for the block (IsPqmnActiveAfter() of its
+ *  parent), which lets two transaction types carry larger payloads. A caller that cannot tell
+ *  yet passes true where the deployment can activate, and ConnectBlock() checks again with the
+ *  exact state. */
+bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams,
+                bool fCheckPOW = true, bool fCheckMerkleRoot = true, const uint256* known_hash = nullptr,
+                bool pqmn_payload = false);
 
 /** Check if a block has been mutated (with respect to its merkle root and,
  *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation). */
@@ -789,6 +797,10 @@ public:
     void EnforceBlock(BlockValidationState& state, const CBlockIndex* pindex)
         EXCLUSIVE_LOCKS_REQUIRED(!m_chainstate_mutex)
         LOCKS_EXCLUDED(::cs_main);
+
+    /** Remove an InstantSend lock that no longer binds, stored or waiting for its transaction,
+     *  with the locks built on it, and unpin their transactions in the mempool. */
+    void DropInstantSendLock(const uint256& islock_hash, const instantsend::InstantSendLock& islock);
 
     /** Set invalidity status to all descendants of a block */
     void SetBlockFailureFlags(CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

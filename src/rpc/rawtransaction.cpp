@@ -230,6 +230,7 @@ static std::vector<RPCResult> DecodeTxDoc(const std::string& txid_field_doc)
         CProDisTx::GetJsonHelp(/*key=*/"proDisTx", /*optional=*/true),
         CProUpShareTx::GetJsonHelp(/*key=*/"proUpShareTx", /*optional=*/true),
         CProUpSharedRegTx::GetJsonHelp(/*key=*/"proUpSharedRegTx", /*optional=*/true),
+        CProUpPqTx::GetJsonHelp(/*key=*/"proUpPqTx", /*optional=*/true),
     };
 }
 

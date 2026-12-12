@@ -8,6 +8,7 @@
 #include <evo/assetlocktx.h>
 #include <evo/evochainstate.h>
 #include <evo/specialtx.h>
+#include <evo/specialtxman.h>
 #include <hash.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
@@ -23,6 +24,7 @@
 #include <spork.h>
 #include <streams.h>
 #include <test/util/setup_common.h>
+#include <txmempool.h>
 #include <uint256.h>
 #include <util/strencodings.h>
 #include <validation.h>
@@ -65,13 +67,162 @@ BOOST_FIXTURE_TEST_CASE(chainlocked_conflict_overrides_confirmed_locks, TestChai
     for (const auto& txid : locked_txids) {
         BOOST_REQUIRE(isman.IsLocked(txid));
     }
-    BOOST_REQUIRE(isman.ConflictingISLockIfAny(conflict_tx));
+    BOOST_REQUIRE(isman.GetConflictingLock(conflict_tx));
 
-    isman.RemoveConflictingISLocksByTx(conflict_tx);
-    BOOST_CHECK(!isman.ConflictingISLockIfAny(conflict_tx));
+    // As ConnectBlock does for a ChainLocked block
+    auto& chainstate{m_node.chainman->ActiveChainstate()};
+    BOOST_REQUIRE(chainstate.m_isman == &isman);
+    while (const auto islock{isman.GetConflictingLock(conflict_tx)}) {
+        chainstate.DropInstantSendLock(::SerializeHash(*islock), *islock);
+    }
+    BOOST_CHECK(!isman.GetConflictingLock(conflict_tx));
     for (const auto& txid : locked_txids) {
         BOOST_CHECK(!isman.IsLocked(txid));
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(dropped_lock_unpins_the_transactions_of_the_locks_it_removes, TestChain100Setup)
+{
+    constexpr const char* REGTEST_SPORK_PRIVKEY{"cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"};
+    BOOST_REQUIRE(m_node.sporkman->SetSporkAddress(Params().SporkAddress()));
+    BOOST_REQUIRE(m_node.sporkman->SetPrivKey(REGTEST_SPORK_PRIVKEY));
+    BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_2_INSTANTSEND_ENABLED, 0).has_value());
+    auto& isman = *m_node.isman;
+    auto& mempool = *m_node.mempool;
+    auto& chainstate{m_node.chainman->ActiveChainstate()};
+    const CScript script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
+
+    const auto spend = [&](const CTransactionRef& parent, int height) {
+        return MakeTransactionRef(CreateValidMempoolTransaction(parent, /*input_vout=*/0, height, coinbaseKey, script,
+                                                                parent->vout[0].nValue - 1000, /*submit=*/false));
+    };
+    const auto accept = [&](const CTransactionRef& tx) {
+        return WITH_LOCK(cs_main, return m_node.chainman->ProcessTransaction(tx)).m_result_type ==
+               MempoolAcceptResult::ResultType::VALID;
+    };
+    const auto lock_on = [](const CTransactionRef& tx) {
+        auto islock = std::make_shared<instantsend::InstantSendLock>();
+        islock->txid = tx->GetHash();
+        islock->inputs.push_back(tx->vin[0].prevout);
+        return islock;
+    };
+    const auto pinned = [&](const CTransactionRef& tx) {
+        LOCK(mempool.cs);
+        const auto it{mempool.GetIter(tx->GetHash())};
+        return it && (*it)->IsInstantSendPinned();
+    };
+    const auto pinned_usage = [&] { return WITH_LOCK(mempool.cs, return mempool.GetPinnedUsage()); };
+
+    // A mined parent and its child in the mempool, each with a lock: dropping the parent's lock
+    // removes the child's and unpins the child
+    const auto parent{spend(m_coinbase_txns[0], /*height=*/1)};
+    CreateAndProcessBlock({CMutableTransaction{*parent}}, script);
+    const int mined_height{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Height())};
+    const auto child{spend(parent, mined_height)};
+    const auto parent_lock{lock_on(parent)};
+    const auto child_lock{lock_on(child)};
+    isman.WriteNewISLock(::SerializeHash(*parent_lock), parent_lock, mined_height);
+    isman.WriteNewISLock(::SerializeHash(*child_lock), child_lock, std::nullopt);
+    BOOST_REQUIRE(accept(child));
+    BOOST_REQUIRE(pinned(child));
+    chainstate.DropInstantSendLock(::SerializeHash(*parent_lock), *parent_lock);
+    BOOST_CHECK(!isman.IsLocked(child->GetHash()));
+    BOOST_CHECK(!pinned(child));
+    BOOST_CHECK_EQUAL(pinned_usage(), 0U);
+
+    // In the mempool: a, b spending a, c spending b. b's lock is stored, c's lock waits for c;
+    // a is pinned as TrimToSize pins the ancestors of a pinned transaction
+    const auto a{spend(m_coinbase_txns[1], /*height=*/2)};
+    const auto b{spend(a, mined_height)};
+    const auto c{spend(b, mined_height)};
+    const auto b_lock{lock_on(b)};
+    const auto c_lock{lock_on(c)};
+    BOOST_REQUIRE(accept(a));
+    isman.WriteNewISLock(::SerializeHash(*b_lock), b_lock, std::nullopt);
+    BOOST_REQUIRE(accept(b));
+    isman.AddPendingISLock(::SerializeHash(*c_lock), c_lock, /*from=*/1);
+    BOOST_REQUIRE(accept(c));
+    WITH_LOCK(mempool.cs, mempool.PinInstantSendLocked(a->GetHash()));
+    BOOST_REQUIRE(pinned(a) && pinned(b) && pinned(c));
+
+    // c's waiting lock still needs b and a
+    chainstate.DropInstantSendLock(::SerializeHash(*b_lock), *b_lock);
+    BOOST_CHECK(!isman.IsLocked(b->GetHash()));
+    BOOST_CHECK(isman.IsWaitingForTx(c->GetHash()));
+    BOOST_CHECK(pinned(a) && pinned(b) && pinned(c));
+
+    // Once that lock is gone too, nothing holds them
+    chainstate.DropInstantSendLock(::SerializeHash(*c_lock), *c_lock);
+    BOOST_CHECK(!isman.IsWaitingForTx(c->GetHash()));
+    BOOST_CHECK(!pinned(a) && !pinned(b) && !pinned(c));
+    BOOST_CHECK_EQUAL(pinned_usage(), 0U);
+}
+
+BOOST_FIXTURE_TEST_CASE(final_for_instantsend_on_the_branch_of_the_tip, TestChain100Setup)
+{
+    const auto& special_tx{m_node.chainman->ActiveChainstate().m_special_tx};
+    const int keep{Params().GetConsensus().nInstantSendKeepLock};
+    LOCK(cs_main);
+    const CChain& chain{m_node.chainman->ActiveChain()};
+    const gsl::not_null<const CBlockIndex*> tip{chain.Tip()};
+    BOOST_CHECK(special_tx.IsFinalForInstantSend(gsl::not_null{chain[tip->nHeight - keep]}, tip));
+    BOOST_CHECK(!special_tx.IsFinalForInstantSend(gsl::not_null{chain[tip->nHeight - keep + 1]}, tip));
+
+    // A block of another branch is not final however far this one has grown past its height
+    const uint256 other_hash{GetRandHash()};
+    CBlockIndex other;
+    other.pprev = chain[tip->nHeight - keep - 1];
+    other.nHeight = tip->nHeight - keep;
+    other.phashBlock = &other_hash;
+    other.BuildSkip();
+    BOOST_CHECK(!special_tx.IsFinalForInstantSend(gsl::not_null{&other}, tip));
+}
+
+BOOST_FIXTURE_TEST_CASE(claimed_collateral_conflicts_as_a_spend, TestChain100Setup)
+{
+    constexpr const char* REGTEST_SPORK_PRIVKEY{"cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"};
+    BOOST_REQUIRE(m_node.sporkman->SetSporkAddress(Params().SporkAddress()));
+    BOOST_REQUIRE(m_node.sporkman->SetPrivKey(REGTEST_SPORK_PRIVKEY));
+    BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_2_INSTANTSEND_ENABLED, 0).has_value());
+
+    // A transaction that sets a withdrawal address conflicts with a lock on a spend of the
+    // collateral it claims, which is none of its inputs
+    auto& isman = *m_node.isman;
+    const COutPoint collateral{GetRandHash(), 1};
+    auto islock = std::make_shared<instantsend::InstantSendLock>();
+    islock->txid = GetRandHash();
+    islock->inputs = {collateral};
+    isman.WriteNewISLock(::SerializeHash(*islock), islock, std::nullopt);
+
+    CMutableTransaction setter;
+    setter.vin.emplace_back(COutPoint{GetRandHash(), 0});
+    setter.vout.emplace_back(COIN, CScript{});
+    const CTransaction setter_tx{setter};
+    BOOST_CHECK(!isman.GetConflictingLock(setter_tx));
+    BOOST_CHECK(!isman.GetConflictingLock(setter_tx, COutPoint{collateral.hash, 0}));
+    const auto conflict{isman.GetConflictingLock(setter_tx, collateral)};
+    BOOST_REQUIRE(conflict);
+    BOOST_CHECK(conflict->txid == islock->txid);
+}
+
+BOOST_FIXTURE_TEST_CASE(tracked_spends_name_the_blocks_that_mined_them, TestChain100Setup)
+{
+    auto& isman = *m_node.isman;
+    const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip())};
+    CMutableTransaction spend;
+    spend.vin.emplace_back(COutPoint{GetRandHash(), 0});
+    spend.vout.emplace_back(COIN, CScript{});
+    const auto tx{MakeTransactionRef(spend)};
+    const std::vector<COutPoint> inputs{tx->vin[0].prevout};
+    const std::vector<const CBlockIndex*> mined{tip};
+
+    isman.AddNonLockedTx(tx, nullptr);
+    BOOST_CHECK(isman.GetMinedSpendBlocks(tx->GetHash(), inputs).empty());
+    // Once mined, the block is known for the transaction and for any other spend of its inputs
+    isman.AddNonLockedTx(tx, tip);
+    BOOST_CHECK(isman.GetMinedSpendBlocks(tx->GetHash(), {}) == mined);
+    BOOST_CHECK(isman.GetMinedSpendBlocks(GetRandHash(), inputs) == mined);
+    BOOST_CHECK(isman.GetMinedSpendBlocks(GetRandHash(), {COutPoint{inputs[0].hash, 1}}).empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(locked_tx_keeps_its_lock_and_its_place_in_the_mempool, TestChain100Setup)
