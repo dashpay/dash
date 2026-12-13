@@ -1312,6 +1312,10 @@ Current subtrees include:
     backend of src/mldsa. The fork branch keeps the portable C library and drops the native backends, proofs, tests
     and tooling; `src/mldsa-native/README.md` describes how to update it.
 
+- src/slhdsa-c
+  - Upstream at https://github.com/pq-code-package/slhdsa-c ; maintained by the Post-Quantum Cryptography Alliance.
+    The SLH-DSA (FIPS 205) backend of src/slhdsa. Taken whole; only its SHA-2 parameter sets are built.
+
 - src/ipc/libmultiprocess
   - Upstream at https://github.com/bitcoin-core/libmultiprocess ; maintained by Core contributors.
 

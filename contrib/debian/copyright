@@ -46,6 +46,30 @@ Files: src/mldsa-native/README.md
 Copyright: The mldsa-native project authors
 License: CC-BY-4.0
 
+Files: src/slhdsa-c/*
+Copyright: The slhdsa-c project authors
+           The mlkem-native project authors
+License: Expat
+Comment: Site: https://github.com/pq-code-package/slhdsa-c
+         slhdsa-c is offered under Apache-2.0, ISC or MIT at the user's
+         option and is used here under MIT. src/slhdsa-c/LICENSE has the
+         notice and is installed with the programs.
+
+Files: src/slhdsa-c/*.md
+Copyright: The slhdsa-c project authors
+License: CC-BY-4.0
+
+Files: src/slhdsa-c/proofs/cbmc/Makefile.common
+       src/slhdsa-c/proofs/cbmc/lib/print_tool_versions.py
+       src/slhdsa-c/proofs/cbmc/lib/summarize.py
+       src/slhdsa-c/proofs/cbmc/run-cbmc-proofs.py
+Copyright: Amazon.com, Inc. or its affiliates
+License: MIT-0
+
+Files: src/slhdsa-c/proofs/cbmc/lib/__init__.py
+Copyright: Amazon.com, Inc. or its affiliates
+License: Apache-2.0
+
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a
@@ -113,3 +137,19 @@ License: CC-BY-4.0
  This work is licensed under the Creative Commons Attribution 4.0
  International License. To view a copy of this license, visit
  https://creativecommons.org/licenses/by/4.0/
+
+License: MIT-0
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
