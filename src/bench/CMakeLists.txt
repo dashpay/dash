@@ -51,6 +51,7 @@ add_executable(bench_bitcoin
   rollingbloom.cpp
   rpc_blockchain.cpp
   rpc_mempool.cpp
+  slhdsa.cpp
   streams_findbyte.cpp
   strencodings.cpp
   string_cast.cpp
