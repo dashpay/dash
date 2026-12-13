@@ -577,6 +577,17 @@ void MasternodeMaintenanceTests::serviceRequestConstruction()
             QVERIFY(request->platform_node_id.has_value());
         }
 
+        // The operator payout takes a P2PKH or P2SH address only
+        auto* const secret{dialog.m_operator_key->findChild<QLineEdit*>()};
+        QVERIFY(secret != nullptr);
+        secret->setText(QString::fromStdString(source->operatorSecret().ToString()));
+        QVERIFY(dialog.m_valid);
+        const QString payout{dialog.m_operator_payout_edit->text()};
+        dialog.m_operator_payout_edit->setText("tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl");
+        QVERIFY(!dialog.m_valid);
+        dialog.m_operator_payout_edit->setText(payout);
+        QVERIFY(dialog.m_valid);
+
         if (type == MnType::Evo) {
             auto* const secret_edit{dialog.m_operator_key->findChild<QLineEdit*>()};
             QVERIFY(secret_edit != nullptr);
@@ -902,6 +913,9 @@ void MasternodeMaintenanceTests::updateShareRewardValidation()
 
     QVERIFY(!UpdateShareDialog::RewardAddressProblem("", voting, shares).isEmpty());
     QVERIFY(!UpdateShareDialog::RewardAddressProblem("not-an-address", voting, shares).isEmpty());
+    QVERIFY(UpdateShareDialog::RewardAddressProblem(
+                "tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl", voting, shares)
+                .contains("valid Dash address"));
     QVERIFY(UpdateShareDialog::RewardAddressProblem(voting, voting, shares).contains("voting address"));
     QVERIFY(UpdateShareDialog::RewardAddressProblem(owner, voting, shares).contains("owner address"));
     QVERIFY(UpdateShareDialog::RewardAddressProblem(fresh, voting, shares).isEmpty());
