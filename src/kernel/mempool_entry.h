@@ -88,6 +88,8 @@ private:
     const bool spendsCoinbase;      //!< keep track of transactions that spend a coinbase
     //! Never removed to make room: holds an InstantSend lock, or TrimToSize() found a descendant that does
     bool m_instantsend_pinned{false};
+    //! Has an input of more than 100 DASH that rests on ECDSA alone, which the freeze refuses where it applies
+    bool m_has_frozen_input{false};
     const int64_t sigOpCount;       //!< Legacy sig ops plus P2SH sig op count
     CAmount m_modified_fee;         //!< Used for determining the priority of the transaction for mining in a block
     mutable LockPoints lockPoints;  //!< Track the height and time at which tx was final
@@ -156,6 +158,8 @@ public:
     const LockPoints& GetLockPoints() const { return lockPoints; }
     bool IsInstantSendPinned() const { return m_instantsend_pinned; }
     void PinForInstantSend() { m_instantsend_pinned = true; }
+    bool HasFrozenInput() const { return m_has_frozen_input; }
+    void SetHasFrozenInput(bool has_frozen_input) { m_has_frozen_input = has_frozen_input; }
 
     // Adjusts the descendant state.
     void UpdateDescendantState(int32_t modifySize, CAmount modifyFee, int64_t modifyCount);

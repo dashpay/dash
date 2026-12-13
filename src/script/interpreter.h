@@ -124,6 +124,12 @@ enum : uint32_t {
     SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS = (1U << 23),
     SCRIPT_VERIFY_LEAF_ECDSA_DENSITY = (1U << 24),
 
+    // The freeze (dashpay/dips#202): an input that spends more than ECDSA_FREEZE_THRESHOLD fails if its
+    // scripts verified an ECDSA signature and no post-quantum one. The interpreter does not see the
+    // amount; CScriptCheck applies the rule to the counts of a CountingSignatureChecker.
+    //
+    SCRIPT_VERIFY_ECDSA_FREEZE = (1U << 25),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -368,6 +374,15 @@ public:
 
     const SignatureCheckCounts& GetCounts() const { return m_counts; }
 };
+
+/** An input that spends more than this is frozen if its scripts rest on ECDSA alone */
+static constexpr CAmount ECDSA_FREEZE_THRESHOLD{100 * COIN};
+
+/** Whether SCRIPT_VERIFY_ECDSA_FREEZE refuses an input that spends `amount` and whose scripts made these checks */
+constexpr bool IsFrozenInput(CAmount amount, const SignatureCheckCounts& counts)
+{
+    return amount > ECDSA_FREEZE_THRESHOLD && counts.ecdsa > 0 && counts.post_quantum == 0;
+}
 
 /** Run a script on the stack. A leaf script of a post-quantum output (SigVersion::LEAF) runs only
  *  through VerifyScript, which gives it its leaf hash, its validation budget and its limits. */

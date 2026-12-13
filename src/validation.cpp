@@ -158,7 +158,7 @@ const CBlockIndex* Chainstate::FindForkInGlobalIndex(const CBlockLocator& locato
 bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
                        const CCoinsViewCache& inputs, unsigned int flags, bool cacheSigStore,
                        bool cacheFullScriptStore, PrecomputedTransactionData& txdata,
-                       std::vector<CScriptCheck>* pvChecks = nullptr)
+                       std::vector<CScriptCheck>* pvChecks = nullptr, bool* has_frozen_input = nullptr)
                        EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
 bool CheckFinalTxAtTip(const CBlockIndex& active_chain_tip, const CTransaction& tx)
@@ -1230,9 +1230,11 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
-    if (!CheckInputScripts(tx, state, m_view, scriptVerifyFlags, true, false, ws.m_precomputed_txdata)) {
+    bool has_frozen_input{false};
+    if (!CheckInputScripts(tx, state, m_view, scriptVerifyFlags, true, false, ws.m_precomputed_txdata, nullptr, &has_frozen_input)) {
         return false; // state filled in by CheckInputScripts
     }
+    ws.m_entry->SetHasFrozenInput(has_frozen_input);
 
     return true;
 }
@@ -2229,7 +2231,18 @@ void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txund
 bool CScriptCheck::operator()() {
     const CScript &scriptSig = ptxTo->vin[nIn].scriptSig;
     const CScriptWitness& witness = ptxTo->vin[nIn].scriptWitness;
-    return VerifyScript(scriptSig, m_tx_out.scriptPubKey, &witness, nFlags, CachingTransactionSignatureChecker(ptxTo, nIn, m_tx_out.nValue, *Assert(txdata), cacheStore), &error);
+    const CachingTransactionSignatureChecker checker{ptxTo, nIn, m_tx_out.nValue, *Assert(txdata), cacheStore};
+    if (m_tx_out.nValue <= ECDSA_FREEZE_THRESHOLD) {
+        return VerifyScript(scriptSig, m_tx_out.scriptPubKey, &witness, nFlags, checker, &error);
+    }
+    const CountingSignatureChecker counting{checker};
+    if (!VerifyScript(scriptSig, m_tx_out.scriptPubKey, &witness, nFlags, counting, &error)) return false;
+    m_frozen_input = ::IsFrozenInput(m_tx_out.nValue, counting.GetCounts());
+    if (m_frozen_input && (nFlags & SCRIPT_VERIFY_ECDSA_FREEZE)) {
+        error = SCRIPT_ERR_ECDSA_FROZEN;
+        return false;
+    }
+    return true;
 }
 
 static CuckooCache::cache<uint256, SignatureCacheHasher> g_scriptExecutionCache;
@@ -2271,12 +2284,15 @@ bool InitScriptExecutionCache(size_t max_size_bytes)
  * Note that we may set state.reason to NOT_STANDARD for extra soft-fork flags in flags, block-checking
  * callers should probably reset it to CONSENSUS in such cases.
  *
+ * If has_frozen_input is not nullptr, the scripts are run whatever the cache holds, and it is set to
+ * whether an input is one that SCRIPT_VERIFY_ECDSA_FREEZE refuses, whether or not flags has it.
+ *
  * Non-static (and re-declared) in src/test/txvalidationcache_tests.cpp
  */
 bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
                        const CCoinsViewCache& inputs, unsigned int flags, bool cacheSigStore,
                        bool cacheFullScriptStore, PrecomputedTransactionData& txdata,
-                       std::vector<CScriptCheck>* pvChecks)
+                       std::vector<CScriptCheck>* pvChecks, bool* has_frozen_input)
 {
     auto start = Now<SteadyMilliseconds>();
     if (tx.IsCoinBase()) return true;
@@ -2294,7 +2310,10 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
     CSHA256 hasher = g_scriptExecutionCacheHasher;
     hasher.Write(UCharCast(tx.GetHash().begin()), 32).Write((unsigned char*)&flags, sizeof(flags)).Finalize(hashCacheEntry.begin());
     AssertLockHeld(cs_main); //TODO: Remove this requirement by making CuckooCache not require external locks
-    if (g_scriptExecutionCache.contains(hashCacheEntry, !cacheFullScriptStore)) {
+    if (has_frozen_input) {
+        Assume(!pvChecks);
+        *has_frozen_input = false;
+    } else if (g_scriptExecutionCache.contains(hashCacheEntry, !cacheFullScriptStore)) {
         return true;
     }
 
@@ -2330,6 +2349,7 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
         } else if (!check()) {
             const bool hasNonMandatoryFlags = (flags & STANDARD_NOT_MANDATORY_VERIFY_FLAGS) != 0;
 
+            ScriptError mandatory_error{check.GetScriptError()};
             if (hasNonMandatoryFlags) {
                 // Check whether the failure was caused by a
                 // non-mandatory script verification check, such as
@@ -2343,6 +2363,7 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
                         (flags & ~STANDARD_NOT_MANDATORY_VERIFY_FLAGS), cacheSigStore, &txdata);
                 if (check2())
                     return state.Invalid(TxValidationResult::TX_NOT_STANDARD, strprintf("non-mandatory-script-verify-flag (%s)", ScriptErrorString(check.GetScriptError())));
+                mandatory_error = check2.GetScriptError();
             }
             // MANDATORY flag failures correspond to
             // TxValidationResult::TX_CONSENSUS. Because CONSENSUS
@@ -2353,7 +2374,15 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
             // support, to avoid splitting the network (but this
             // depends on the details of how net_processing handles
             // such errors).
+            // A spend that the freeze refuses was valid for the block before, which the peer that
+            // relays it may still be at (dashpay/dips#202, "Relay policy and wallet").
+            if (mandatory_error == SCRIPT_ERR_ECDSA_FROZEN) {
+                return state.Invalid(TxValidationResult::TX_RECENT_CONSENSUS_CHANGE,
+                                     strprintf("mandatory-script-verify-flag-failed (%s)", ScriptErrorString(mandatory_error)));
+            }
             return state.Invalid(TxValidationResult::TX_CONSENSUS, strprintf("mandatory-script-verify-flag-failed (%s)", ScriptErrorString(check.GetScriptError())));
+        } else if (has_frozen_input && check.IsFrozenInput()) {
+            *has_frozen_input = true;
         }
     }
 
@@ -2563,9 +2592,10 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Chainst
         flags |= SCRIPT_VERIFY_NULLDUMMY;
     }
 
-    // Spends of post-quantum outputs (dashpay/dips#202)
+    // Spends of post-quantum outputs (dashpay/dips#202), and the freeze, which applies only where they are active
     if (DeploymentActiveAt(*pindex, chainman, Consensus::DEPLOYMENT_PQAI2)) {
         flags |= SCRIPT_VERIFY_PQ_OUTPUTS;
+        if (DeploymentActiveAt(*pindex, chainman, Consensus::DEPLOYMENT_ECDSA_FREEZE)) flags |= SCRIPT_VERIFY_ECDSA_FREEZE;
     }
 
     return flags;
@@ -2576,7 +2606,10 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Chainst
 static unsigned int NextBlockScriptFlags(const CBlockIndex* tip, const ChainstateManager& chainman)
 {
     unsigned int flags{SCRIPT_VERIFY_NONE};
-    if (DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_PQAI2)) flags |= SCRIPT_VERIFY_PQ_OUTPUTS;
+    if (DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_PQAI2)) {
+        flags |= SCRIPT_VERIFY_PQ_OUTPUTS;
+        if (DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_ECDSA_FREEZE)) flags |= SCRIPT_VERIFY_ECDSA_FREEZE;
+    }
     return flags;
 }
 
@@ -3773,6 +3806,19 @@ static void RemoveMinedMNHFSignals(CTxMemPool& pool, const CBlock& block) EXCLUS
     }
 }
 
+/** Remove the pool's transactions with an input that the freeze refuses, and those that spend from
+ *  them: the freeze applies from the next block (dashpay/dips#202, "Mempool") */
+static void RemoveFrozenSpends(CTxMemPool& pool) EXCLUSIVE_LOCKS_REQUIRED(pool.cs)
+{
+    std::vector<CTransactionRef> frozen;
+    for (const auto& entry : pool.mapTx) {
+        if (entry.HasFrozenInput()) frozen.push_back(entry.GetSharedTx());
+    }
+    for (const auto& tx : frozen) {
+        pool.removeRecursive(*tx, MemPoolRemovalReason::REORG);
+    }
+}
+
 /**
  * Connect a new block to m_chain. pblock is either nullptr or a pointer to a CBlock
  * corresponding to pindexNew, to bypass loading it again from disk.
@@ -3862,6 +3908,10 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
         m_mempool->removeForBlock(blockConnecting.vtx, pindexNew->nHeight, pindexNew->pprev);
         m_mempool->removeExpiredAssetUnlock(pindexNew->nHeight);
         RemoveMinedMNHFSignals(*m_mempool, blockConnecting);
+        if ((NextBlockScriptFlags(pindexNew, m_chainman) & SCRIPT_VERIFY_ECDSA_FREEZE) &&
+            !(GetBlockScriptFlags(pindexNew, m_chainman) & SCRIPT_VERIFY_ECDSA_FREEZE)) {
+            RemoveFrozenSpends(*m_mempool);
+        }
         disconnectpool.removeForBlock(blockConnecting.vtx);
     }
     // Update m_chain & related variables.

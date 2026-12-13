@@ -768,6 +768,19 @@ BOOST_AUTO_TEST_CASE(signature_check_counts)
                       "No error: ecdsa 2, post-quantum 0");
 }
 
+BOOST_AUTO_TEST_CASE(frozen_inputs)
+{
+    // An input of more than 100 DASH that verified an ECDSA signature and no post-quantum one
+    const SignatureCheckCounts ecdsa{.ecdsa = 1, .post_quantum = 0};
+    BOOST_CHECK(!IsFrozenInput(100 * COIN, ecdsa));
+    BOOST_CHECK(IsFrozenInput(100 * COIN + 1, ecdsa));
+    BOOST_CHECK(IsFrozenInput(MAX_MONEY, {.ecdsa = 2, .post_quantum = 0}));
+    for (const SignatureCheckCounts& counts : {SignatureCheckCounts{}, SignatureCheckCounts{.ecdsa = 1, .post_quantum = 1},
+                                               SignatureCheckCounts{.ecdsa = 0, .post_quantum = 1}}) {
+        BOOST_CHECK(!IsFrozenInput(MAX_MONEY, counts));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(relay_policy)
 {
     constexpr unsigned int POLICY{STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS};

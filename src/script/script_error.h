@@ -85,6 +85,9 @@ typedef enum ScriptError_t
     SCRIPT_ERR_DISCOURAGE_OP_SUCCESS,
     SCRIPT_ERR_LEAF_ECDSA_DENSITY,
 
+    /* The freeze */
+    SCRIPT_ERR_ECDSA_FROZEN,
+
     SCRIPT_ERR_ERROR_COUNT
 } ScriptError;
 

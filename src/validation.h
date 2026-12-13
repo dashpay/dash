@@ -362,6 +362,7 @@ private:
     unsigned int nIn;
     unsigned int nFlags;
     bool cacheStore;
+    bool m_frozen_input{false};
     ScriptError error{SCRIPT_ERR_UNKNOWN_ERROR};
     PrecomputedTransactionData *txdata;
 
@@ -379,6 +380,8 @@ public:
     bool operator()();
 
     ScriptError GetScriptError() const { return error; }
+    /** After the scripts passed: whether SCRIPT_VERIFY_ECDSA_FREEZE refuses the input, whether or not it is set */
+    bool IsFrozenInput() const { return m_frozen_input; }
 };
 
 // CScriptCheck is used a lot in std::vector, make sure that's efficient
