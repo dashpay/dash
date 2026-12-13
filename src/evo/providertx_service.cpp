@@ -98,7 +98,7 @@ ProviderTxError Error(ProviderTxErrorCode code, std::string message, std::string
 
 std::optional<ProviderTxError> CheckDestination(const std::optional<CTxDestination>& destination, std::string_view field_name)
 {
-    if (destination && !IsValidDestination(*destination)) {
+    if (destination && !IsLegacyAddressDestination(*destination)) {
         return Error(ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY, strprintf("invalid %s address", field_name));
     }
     return std::nullopt;
@@ -326,7 +326,7 @@ PayoutResult BuildPayouts(const std::vector<ProviderPayout>& payouts)
     MasternodePayoutShares result;
     result.reserve(payouts.size());
     for (const auto& payout : payouts) {
-        if (!IsValidDestination(payout.destination)) {
+        if (!IsLegacyAddressDestination(payout.destination)) {
             return Error(ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY,
                          strprintf("invalid payout address: %s", EncodeDestination(payout.destination)));
         }
@@ -394,7 +394,7 @@ template <typename Payload>
 MutableTxResult Fund(Wallet& wallet, CMutableTransaction tx, const Payload& payload, const CTxDestination& fund_destination)
 {
     AssertLockNotHeld(::cs_main);
-    if (!IsValidDestination(fund_destination)) {
+    if (!IsLegacyAddressDestination(fund_destination)) {
         return Error(ProviderTxErrorCode::FUNDING_ERROR, "No source of funds specified");
     }
     SetTxPayload(tx, payload);
@@ -549,7 +549,7 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
     payload.netInfo = NetInfoInterface::MakeNetInfo(payload.nVersion);
 
     if (const auto* collateral{std::get_if<FundProviderCollateral>(&request.collateral)}) {
-        if (!IsValidDestination(collateral->destination)) {
+        if (!IsLegacyAddressDestination(collateral->destination)) {
             return Error(ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY,
                          strprintf("invalid collateral address: %s", EncodeDestination(collateral->destination)));
         }
@@ -1193,11 +1193,11 @@ ProviderTxResult<PreparedSharedRegistration> PrepareSharedRegistration(node::Nod
                                CProRegTx::MAX_SHARES));
     }
     for (const auto& share : request.shares) {
-        if (!IsValidDestination(share.refund)) {
+        if (!IsLegacyAddressDestination(share.refund)) {
             return Error(ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY,
                          strprintf("invalid refund address: %s", EncodeDestination(share.refund)));
         }
-        if (share.reward && !IsValidDestination(*share.reward)) {
+        if (share.reward && !IsLegacyAddressDestination(*share.reward)) {
             return Error(ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY,
                          strprintf("invalid reward address: %s", EncodeDestination(*share.reward)));
         }
@@ -1480,11 +1480,11 @@ ProviderTxResult<ProviderTxSubmission> UpdateShare(node::NodeContext& node, Wall
     if (request.share_index >= dmn->pdmnState->shares.size()) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER, "shareIndex out of range");
     }
-    if (!IsValidDestination(request.reward)) {
+    if (!IsLegacyAddressDestination(request.reward)) {
         return Error(ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY,
                      strprintf("invalid reward address: %s", EncodeDestination(request.reward)));
     }
-    if (!IsValidDestination(request.fee_source)) {
+    if (!IsLegacyAddressDestination(request.fee_source)) {
         return Error(ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY,
                      "Invalid Dash address: " + EncodeDestination(request.fee_source));
     }
@@ -1527,7 +1527,7 @@ ProviderTxResult<PreparedSharedConsent> PrepareSharedRegistrarUpdate(node::NodeC
         payload.pubKeyOperator = dmn->pdmnState->pubKeyOperator;
     }
     payload.keyIDVoting = request.voting_key.value_or(dmn->pdmnState->keyIDVoting);
-    if (!IsValidDestination(request.fee_source)) {
+    if (!IsLegacyAddressDestination(request.fee_source)) {
         return Error(ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY,
                      "Invalid Dash address: " + EncodeDestination(request.fee_source));
     }
