@@ -923,6 +923,8 @@ class MasternodeSharesTest(DashTestFramework):
         self.generate(node, 1, sync_fun=self.no_op)
         # an empty reward address is not a reset; the refund address must be passed explicitly
         assert_raises_rpc_error(-5, "invalid reward address", node.protx, "shared_update_share", protx_hash, 0, "", fee_addr)
+        pq_address = "tdash1xqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq07ccep"
+        assert_raises_rpc_error(-5, "invalid reward address", node.protx, "shared_update_share", protx_hash, 0, pq_address, fee_addr)
         reward1 = node.getnewaddress()
         # A high-S malleation of the share owner's payload signature is rejected: the signature is
         # the last 65 bytes of the payload behind a one-byte length prefix
