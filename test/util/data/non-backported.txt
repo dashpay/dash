@@ -111,6 +111,7 @@ src/test/fuzz/witness.cpp
 src/test/llmq*.cpp
 src/test/mldsa_tests.cpp
 src/test/quorum_proofs_tests.cpp
+src/test/pq_chain_tests.cpp
 src/test/pq_script_tests.cpp
 src/test/script_tree_tests.cpp
 src/test/slhdsa_tests.cpp

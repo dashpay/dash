@@ -351,6 +351,7 @@ static bool ContextualCheckTransaction(const CTransaction& tx, TxValidationState
 
 // Returns the script flags which should be checked for a given block
 static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const ChainstateManager& chainman);
+static unsigned int NextBlockScriptFlags(const CBlockIndex* tip, const ChainstateManager& chainman);
 
 static void LimitMempoolSize(CTxMemPool& pool, CCoinsViewCache& coins_cache)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main, pool.cs)
@@ -1224,7 +1225,8 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     const CTransaction& tx = *ws.m_ptx;
     TxValidationState& state = ws.m_state;
 
-    constexpr unsigned int scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+    const unsigned int scriptVerifyFlags{STANDARD_SCRIPT_VERIFY_FLAGS |
+                                         NextBlockScriptFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
@@ -1258,7 +1260,9 @@ bool MemPoolAccept::ConsensusScriptChecks(const ATMPArgs& args, Workspace& ws)
     // There is a similar check in CreateNewBlock() to prevent creating
     // invalid blocks (using TestBlockValidity), however allowing such
     // transactions into the mempool can be exploited as a DoS attack.
-    unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
+    const CBlockIndex* tip{m_active_chainstate.m_chain.Tip()};
+    const unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(tip, m_active_chainstate.m_chainman) |
+                                                     NextBlockScriptFlags(tip, m_active_chainstate.m_chainman)};
     if (!CheckInputsFromMempoolAndCache(tx, state, m_view, m_pool, currentBlockScriptVerifyFlags,
                                         ws.m_precomputed_txdata, m_active_chainstate.CoinsTip())) {
         LogPrintf("BUG! PLEASE REPORT THIS! CheckInputScripts failed against latest-block but not STANDARD flags %s, %s\n", hash.ToString(), state.ToString());
@@ -2224,8 +2228,8 @@ void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txund
 
 bool CScriptCheck::operator()() {
     const CScript &scriptSig = ptxTo->vin[nIn].scriptSig;
-    PrecomputedTransactionData txdata(*ptxTo);
-    return VerifyScript(scriptSig, m_tx_out.scriptPubKey, nFlags, CachingTransactionSignatureChecker(ptxTo, nIn, m_tx_out.nValue, txdata, cacheStore), &error);
+    const CScriptWitness& witness = ptxTo->vin[nIn].scriptWitness;
+    return VerifyScript(scriptSig, m_tx_out.scriptPubKey, &witness, nFlags, CachingTransactionSignatureChecker(ptxTo, nIn, m_tx_out.nValue, *Assert(txdata), cacheStore), &error);
 }
 
 static CuckooCache::cache<uint256, SignatureCacheHasher> g_scriptExecutionCache;
@@ -2295,8 +2299,18 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
     }
 
     if (!txdata.m_ready) {
-        txdata.Init(tx, {});
+        // A spend of a post-quantum output signs the amounts and scripts of every output the
+        // transaction spends
+        std::vector<CTxOut> spent_outputs;
+        spent_outputs.reserve(tx.vin.size());
+        for (const auto& txin : tx.vin) {
+            const Coin& coin = inputs.AccessCoin(txin.prevout);
+            assert(!coin.IsSpent());
+            spent_outputs.emplace_back(coin.out);
+        }
+        txdata.Init(tx, std::move(spent_outputs));
     }
+    Assume(!(flags & SCRIPT_VERIFY_PQ_OUTPUTS) || txdata.m_spent_outputs_ready || tx.vin.empty());
 
     for (unsigned int i = 0; i < tx.vin.size(); i++) {
         const COutPoint &prevout = tx.vin[i].prevout;
@@ -2549,6 +2563,20 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Chainst
         flags |= SCRIPT_VERIFY_NULLDUMMY;
     }
 
+    // Spends of post-quantum outputs (dashpay/dips#202)
+    if (DeploymentActiveAt(*pindex, chainman, Consensus::DEPLOYMENT_PQAI2)) {
+        flags |= SCRIPT_VERIFY_PQ_OUTPUTS;
+    }
+
+    return flags;
+}
+
+/** The flags of the scripts of a transaction that the mempool holds for the block after the tip,
+ *  beyond the tip's own: those of a deployment that the next block activates */
+static unsigned int NextBlockScriptFlags(const CBlockIndex* tip, const ChainstateManager& chainman)
+{
+    unsigned int flags{SCRIPT_VERIFY_NONE};
+    if (DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_PQAI2)) flags |= SCRIPT_VERIFY_PQ_OUTPUTS;
     return flags;
 }
 

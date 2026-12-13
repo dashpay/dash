@@ -503,8 +503,8 @@ BOOST_FIXTURE_TEST_CASE(the_mempool_tells_copies_from_the_transaction, WitnessCh
 
 BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_that_is_in_the_mempool, WitnessChainSetup)
 {
-    // No transaction with a witness passes its script yet: one is put into the mempool as it is,
-    // as of now, so that it does not expire
+    // A transaction with a witness that spends this suite's coins fails its script: one is put
+    // into the mempool as it is, as of now, so that it does not expire
     MineTo(WITNESS_HEIGHT - 1);
     CTxMemPool& pool{*m_node.mempool};
     const CMutableTransaction spend{WitnessSpend({m_coins[0]}, {Witness(100)})};
@@ -586,7 +586,8 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_that_is_in_the_mempool, Wit
 
 BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_is_sent_to_a_peer_that_reads_it, WitnessChainSetup)
 {
-    // No transaction with a witness passes its script yet: one is put into the mempool as it is
+    // A transaction with a witness that spends this suite's coins fails its script: one is put
+    // into the mempool as it is
     MineTo(WITNESS_HEIGHT - 1);
     const CMutableTransaction spend{WitnessSpend({m_coins[0]}, {Witness(100)})};
     const uint256 txid{spend.GetHash()};
@@ -965,9 +966,10 @@ public:
 
 BOOST_FIXTURE_TEST_CASE(a_template_has_witnesses_for_a_client_that_names_the_rule, WitnessChainSetup)
 {
-    // No transaction with a witness passes its script yet, so no block that the node assembles
-    // has one: the block that getblocktemplate writes out is handed to it. (The RPC keeps its
-    // blocks for as long as the process runs: no other case of this suite asks it for one.)
+    // A transaction with a witness that spends this suite's coins fails its script, so no block
+    // that the node assembles has one: the block that getblocktemplate writes out is handed to
+    // it. (The RPC keeps its blocks for as long as the process runs: no other case of this suite
+    // asks it for one.)
     MineTo(WITNESS_HEIGHT - 1);
     const CMutableTransaction with_witness{WitnessSpend({m_coins[0]}, {Witness(100)})};
     const std::unique_ptr<interfaces::Mining> mining{interfaces::MakeMining(m_node)};

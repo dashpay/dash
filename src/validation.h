@@ -369,8 +369,6 @@ public:
     CScriptCheck(const CTxOut& outIn, const CTransaction& txToIn, unsigned int nInIn, unsigned int nFlagsIn, bool cacheIn, PrecomputedTransactionData* txdataIn) :
         m_tx_out(outIn), ptxTo(&txToIn), nIn(nInIn), nFlags(nFlagsIn), cacheStore(cacheIn), txdata(txdataIn)
         {
-            // Reference txdata to avoid -Wunused-private-field on some compilers (e.g. AppleClang).
-            (void)txdata;
         }
 
     CScriptCheck(const CScriptCheck&) = delete;
