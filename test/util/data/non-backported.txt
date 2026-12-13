@@ -105,11 +105,13 @@ src/test/evo*.cpp
 src/test/fuzz/blocksize.cpp
 src/test/fuzz/dkg_message_framing.cpp
 src/test/fuzz/mldsa.cpp
+src/test/fuzz/script_tree.cpp
 src/test/fuzz/slhdsa.cpp
 src/test/fuzz/witness.cpp
 src/test/llmq*.cpp
 src/test/mldsa_tests.cpp
 src/test/quorum_proofs_tests.cpp
+src/test/pq_script_tests.cpp
 src/test/script_tree_tests.cpp
 src/test/slhdsa_tests.cpp
 src/test/masternode_params_tests.cpp

@@ -99,6 +99,7 @@ add_executable(fuzz
   script_ops.cpp
   script_sigcache.cpp
   script_sign.cpp
+  script_tree.cpp
   scriptnum_ops.cpp
   secp256k1_ec_seckey_import_export_der.cpp
   secp256k1_ecdsa_signature_parse_der_lax.cpp

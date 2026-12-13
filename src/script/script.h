@@ -45,6 +45,18 @@ static const size_t WITNESS_COMMITMENT_SIZE = 2 + WITNESS_HASH_SIZE;
 // A witness counts as one signature operation for each this many bytes of its serialization
 static const unsigned int WITNESS_BYTES_PER_SIGOP = 400;
 
+// A leaf script of a post-quantum output, and each element of its initial stack, has at most this
+// many bytes (dashpay/dips#202)
+static const unsigned int MAX_LEAF_SCRIPT_SIZE = 8000;
+static const unsigned int MAX_LEAF_STACK_ELEMENT_SIZE = 8000;
+
+// The validation budget of a spend through a leaf script is this plus the size of its witness;
+// each signature check with a non-empty signature costs what its scheme costs
+static const int64_t LEAF_VALIDATION_BUDGET_BASE = 50;
+static const int64_t LEAF_VALIDATION_COST_ECDSA = 50;
+static const int64_t LEAF_VALIDATION_COST_MLDSA65 = 400;
+static const int64_t LEAF_VALIDATION_COST_SLHDSA128S = 1000;
+
 // Threshold for nLockTime: below this value it is interpreted as block number,
 // otherwise as UNIX timestamp.
 static const unsigned int LOCKTIME_THRESHOLD = 500000000; // Tue Nov  5 00:53:20 1985 UTC
@@ -217,6 +229,9 @@ enum opcodetype
 static const unsigned int MAX_OPCODE = OP_CHECKSLHDSA128SSIGVERIFY;
 
 std::string GetOpName(opcodetype opcode);
+
+/** Whether `opcode` is an OP_SUCCESSx of a leaf script of a post-quantum output: 0xc0 to 0xfe */
+constexpr bool IsLeafOpSuccess(opcodetype opcode) { return opcode >= 0xc0 && opcode <= 0xfe; }
 
 class scriptnum_error : public std::runtime_error
 {
