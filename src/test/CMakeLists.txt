@@ -193,6 +193,7 @@ target_json_data_sources(test_bitcoin
   data/bip39_vectors.json
   data/blocksize_vectors.json
   data/mldsa65_acvp.json
+  data/mldsa65_strict.json
   data/proposals_invalid.json
   data/proposals_valid.json
   data/slhdsa128s_acvp.json
