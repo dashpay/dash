@@ -925,7 +925,15 @@ QTableWidget
 QTabWidget
 ******************************************************/
 
-/***** No general.css specific coloring here yet *****/
+DissolveDialog QTabWidget::pane {
+    border: none;
+    margin-top: 6px;
+}
+
+DissolveDialog QTabBar::tab {
+    border: none;
+    padding: 5px 12px;
+}
 
 /******************************************************
 QTextEdit

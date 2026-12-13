@@ -726,7 +726,19 @@ QTableWidget
 QTabWidget
 ******************************************************/
 
-/***** No dark.css specific coloring here yet *****/
+DissolveDialog QTabBar::tab {
+    background-color: #3c3c3c;
+    color: #c7c7c7;
+}
+
+DissolveDialog QTabBar::tab:selected {
+    background-color: #00599a;
+    color: #f6f6f6;
+}
+
+DissolveDialog QTabBar::tab:hover:!selected {
+    background-color: #4a4a4b;
+}
 
 /******************************************************
 QTextEdit
