@@ -15,3 +15,21 @@ relay of transactions changes.
 
 Governance proposals and superblock triggers do not accept these
 addresses.
+
+Sending to post-quantum addresses
+---------------------------------
+
+The wallet pays post-quantum addresses (`sendtoaddress`, `sendmany`,
+`send`, `sendall`, `fundrawtransaction`, `walletcreatefundedpsbt` and the
+GUI) once post-quantum outputs are active for the next block. Until then,
+and on a network that does not schedule them, it refuses such a payment,
+or such a change address, with "Post-quantum outputs are not active on
+this chain". `createrawtransaction` and `createpsbt` build what they are
+given; the node does not relay such an output before activation.
+
+`sendmany` matches the addresses in `subtractfeefrom` to recipients by the
+script they pay, so a post-quantum address matches in lower or upper case.
+
+Older versions do not know these addresses. A legacy wallet that has one in
+its address book still loads there, with an empty address in place of the
+entry; a descriptor wallet with an `addr()` descriptor of one does not load.

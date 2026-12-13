@@ -394,6 +394,8 @@ BASE_SCRIPTS = [
     'rpc_mnauth.py',
     'rpc_verifychainlock.py',
     'wallet_create_tx.py --legacy-wallet',
+    'wallet_pq_addresses.py --legacy-wallet',
+    'wallet_pq_addresses.py --descriptors',
     'wallet_send.py --legacy-wallet',
     'wallet_send.py --descriptors',
     'wallet_sendall.py --legacy-wallet',
