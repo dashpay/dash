@@ -141,6 +141,7 @@ add_executable(test_bitcoin
   sighash_tests.cpp
   sigopcount_tests.cpp
   skiplist_tests.cpp
+  slhdsa_tests.cpp
   sock_tests.cpp
   span_tests.cpp
   spork_tests.cpp
@@ -189,6 +190,7 @@ target_json_data_sources(test_bitcoin
   data/blocksize_vectors.json
   data/proposals_invalid.json
   data/proposals_valid.json
+  data/slhdsa128s_acvp.json
   data/trivially_invalid.json
   data/trivially_valid.json
 )

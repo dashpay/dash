@@ -249,6 +249,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   script/sign.cpp
   script/signingprovider.cpp
   script/solver.cpp
+  slhdsa/slhdsa128s.cpp
   warnings.cpp
 )
 target_link_libraries(bitcoin_common
@@ -259,6 +260,7 @@ target_link_libraries(bitcoin_common
     univalue
     blst
     secp256k1
+    slhdsa
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
     $<TARGET_NAME_IF_EXISTS:USDT::headers>
     $<$<PLATFORM_ID:Windows>:ws2_32>
@@ -635,6 +637,13 @@ install(TARGETS ${installable_targets}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 unset(installable_targets)
+
+# Programs that verify or make SLH-DSA signatures contain slhdsa-c, whose
+# licence asks for its notice in every copy. NOTICE names a copyright holder
+# that some of its files have and its LICENSE does not.
+install(FILES ${PROJECT_SOURCE_DIR}/src/slhdsa-c/LICENSE ${PROJECT_SOURCE_DIR}/src/slhdsa/NOTICE
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/slhdsa-c
+)
 
 if(INSTALL_MAN)
   # TODO: these stubs are no longer needed. man pages should be generated at install time.
