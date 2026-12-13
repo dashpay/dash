@@ -5321,6 +5321,15 @@ WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManage
     return WitnessRule::UNKNOWN;
 }
 
+bool EcdsaFreezeLockedInAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    const auto locked_in{[&](Consensus::DeploymentPos dep) {
+        const ThresholdState state{chainman.VersionBitsCacheFor(pindexPrev).State(pindexPrev, chainman.GetConsensus(), dep)};
+        return state == ThresholdState::LOCKED_IN || state == ThresholdState::ACTIVE;
+    }};
+    return locked_in(Consensus::DEPLOYMENT_PQAI2) && locked_in(Consensus::DEPLOYMENT_ECDSA_FREEZE);
+}
+
 /** Whether a transaction of the block has a witness or an input that commits to one */
 static bool HasWitnessOrCommitment(const CBlock& block)
 {

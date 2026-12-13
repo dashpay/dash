@@ -1538,6 +1538,10 @@ enum class WitnessRule {
 /** Whether witnesses (deployment pqai2) are active for the block after pindexPrev, which need not be connected */
 WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
+/** Whether the freeze (dashpay/dips#202) is locked in for the block after pindexPrev: ecdsa_freeze and
+ *  pqai2 are each locked in or active for it */
+bool EcdsaFreezeLockedInAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
 /** A block that failed validation and whose stored copy lacks a witness or has one that is not the
  *  block's, where witnesses are active for it, if there is one. A version that did not know
  *  witnesses stored such a copy as a block that fails its scripts. No other copy of a block that

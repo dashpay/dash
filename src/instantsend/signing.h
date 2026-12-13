@@ -7,6 +7,7 @@
 
 #include <consensus/amount.h>
 #include <instantsend/lock.h>
+#include <kernel/cs_main.h>
 #include <llmq/signing.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
@@ -40,6 +41,11 @@ namespace instantsend {
  *  recovered signature locking one of its inputs to it */
 bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::CSigningManager& sigman,
                             const Consensus::Params& params, const CTransaction& tx);
+
+/** Whether the freeze is locked in after the tip and the transaction, or a mempool ancestor of it, has
+ *  an input that the freeze refuses: no lock is signed for it (dashpay/dips#202, "InstantSend") */
+bool FreezeRefusesLock(const ChainstateManager& chainman, const CTxMemPool& mempool, const uint256& txid)
+    LOCKS_EXCLUDED(::cs_main);
 
 class InstantSendSigner final : public llmq::CRecoveredSigsListener
 {

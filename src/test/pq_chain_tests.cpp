@@ -11,6 +11,7 @@
 #include <deploymentstatus.h>
 #include <evo/evochainstate.h>
 #include <evo/evodb.h>
+#include <instantsend/signing.h>
 #include <kernel/cs_main.h>
 #include <mldsa/mldsa65.h>
 #include <primitives/transaction.h>
@@ -252,6 +253,7 @@ BOOST_AUTO_TEST_CASE(spends_before_and_after_activation)
     // From the first block for which pqai2 is active the output is spent through a leaf
     MineTo(PQAI2_HEIGHT - 1);
     BOOST_REQUIRE(DeploymentActiveAfter(Tip(), *m_node.chainman, Consensus::DEPLOYMENT_PQAI2));
+    BOOST_CHECK(!EcdsaFreezeLockedInAfter(Tip(), *m_node.chainman));
     const std::string script_failure{"mandatory-script-verify-flag-failed"};
 
     CMutableTransaction no_witness{Unsigned(coins[2])};
@@ -366,6 +368,12 @@ BOOST_FIXTURE_TEST_CASE(freeze_of_large_inputs_that_rest_on_ecdsa, FreezeChainSe
     BOOST_CHECK_EQUAL(Validity({frozen}), "");
     for (const CMutableTransaction& tx : {frozen, child, unfrozen}) BOOST_CHECK_EQUAL(Accept(tx), "");
 
+    // The freeze is locked in: masternodes lock neither the spend nor its child
+    BOOST_REQUIRE(EcdsaFreezeLockedInAfter(Tip(), *m_node.chainman));
+    BOOST_CHECK(instantsend::FreezeRefusesLock(*m_node.chainman, *m_node.mempool, frozen.GetHash()));
+    BOOST_CHECK(instantsend::FreezeRefusesLock(*m_node.chainman, *m_node.mempool, child.GetHash()));
+    BOOST_CHECK(!instantsend::FreezeRefusesLock(*m_node.chainman, *m_node.mempool, unfrozen.GetHash()));
+
     // The block after which the freeze applies takes the spend and its child out of the mempool
     MineTo(FREEZE_HEIGHT - 2);
     BOOST_CHECK(InMempool(frozen) && InMempool(child));
@@ -464,7 +472,8 @@ BOOST_FIXTURE_TEST_CASE(freeze_of_large_inputs_that_rest_on_ecdsa, FreezeChainSe
 
 BOOST_FIXTURE_TEST_CASE(freeze_active_before_pqai2, FreezeFirstChainSetup)
 {
-    // ecdsa_freeze is active from height 150 and pqai2 from 400: the freeze applies from 400
+    // ecdsa_freeze is active from height 150 and pqai2 from 400: the freeze is locked in with pqai2
+    // from 300 and applies from 400
     MineTo(155);
     BOOST_REQUIRE(DeploymentActiveAfter(Tip(), *m_node.chainman, Consensus::DEPLOYMENT_ECDSA_FREEZE));
     BOOST_REQUIRE(!DeploymentActiveAfter(Tip(), *m_node.chainman, Consensus::DEPLOYMENT_PQAI2));
@@ -472,6 +481,13 @@ BOOST_FIXTURE_TEST_CASE(freeze_active_before_pqai2, FreezeFirstChainSetup)
     const CMutableTransaction large{Spend({{m_coins[0], m_script}}, {{m_coins[0].second - 50'000, m_script}})};
     BOOST_CHECK_EQUAL(Validity({large}), "");
     BOOST_CHECK_EQUAL(Accept(large), "");
+    BOOST_CHECK(!EcdsaFreezeLockedInAfter(Tip(), *m_node.chainman));
+    BOOST_CHECK(!instantsend::FreezeRefusesLock(*m_node.chainman, *m_node.mempool, large.GetHash()));
+
+    MineTo(299);
+    BOOST_CHECK(EcdsaFreezeLockedInAfter(Tip(), *m_node.chainman));
+    BOOST_CHECK(instantsend::FreezeRefusesLock(*m_node.chainman, *m_node.mempool, large.GetHash()));
+    BOOST_CHECK(!EcdsaFreezeLockedInAfter(Tip()->pprev, *m_node.chainman));
 
     MineTo(398);
     BOOST_REQUIRE(!DeploymentActiveAfter(Tip(), *m_node.chainman, Consensus::DEPLOYMENT_PQAI2));
