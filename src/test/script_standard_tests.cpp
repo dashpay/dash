@@ -200,7 +200,9 @@ BOOST_AUTO_TEST_CASE(script_standard_ExtractDestination)
     // TxoutType::MERKLE_ROOT
     s.clear();
     s << OP_2 << ToByteVector(uint256::ONE);
-    BOOST_CHECK(!ExtractDestination(s, address));
+    BOOST_CHECK(ExtractDestination(s, address));
+    BOOST_CHECK(std::get<PQMerkleRoot>(address) == PQMerkleRoot(uint256::ONE));
+    BOOST_CHECK(!ExtractLegacyDestination(s, address));
     BOOST_CHECK(std::get<CNoDestination>(address) == CNoDestination(s));
 }
 
@@ -226,6 +228,12 @@ BOOST_AUTO_TEST_CASE(script_standard_GetScriptFor_)
     expected.clear();
     expected << OP_HASH160 << ToByteVector(ScriptHash(redeemScript)) << OP_EQUAL;
     result = GetScriptForDestination(ScriptHash(redeemScript));
+    BOOST_CHECK(result == expected);
+
+    // PQMerkleRoot
+    expected.clear();
+    expected << OP_2 << ToByteVector(uint256::ONE);
+    result = GetScriptForDestination(PQMerkleRoot(uint256::ONE));
     BOOST_CHECK(result == expected);
 
     // CNoDestination

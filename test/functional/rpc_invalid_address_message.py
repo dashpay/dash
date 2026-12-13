@@ -54,6 +54,14 @@ BASE58_INVALID_PREFIX = 'XpG61qAVhdyN7AqVZQsHfJL7AEk4dPVinc'
 BASE58_INVALID_CHECKSUM = 'yjQ5gLvGRtmq1cwc4kePLCrzQ8GVCh9Gaa'
 BASE58_INVALID_LENGTH = '2VKf7XKMrp4bVNVmuRbyCewkP8FhGLP2E54LHDPakr9Sq5mtU2'
 
+# DIP-18 addresses of Dash Core: type byte 0x30 and the root of a post-quantum output
+PQ_ROOT = bytes(range(32))
+PQ_ADDRESS = 'tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl'
+PQ_INVALID_RESERVED = platform_address(Encoding.BECH32M, 0x31, PQ_ROOT)
+PQ_INVALID_RESERVED_ECDSA = platform_address(Encoding.BECH32M, 0xc0, PQ_ROOT)
+PQ_INVALID_LENGTH = platform_address(Encoding.BECH32M, 0x30, PQ_ROOT[:20])
+PQ_INVALID_ENCODING = platform_address(Encoding.BECH32, 0x30, PQ_ROOT)
+
 INVALID_ADDRESS = 'asfah14i8fajz0123f'
 INVALID_ADDRESS_2 = '1q049ldschfnwystcqnsvyfpj23mpsg3jcedq9xv'
 
@@ -95,7 +103,7 @@ class InvalidAddressErrorMessageTest(BitcoinTestFramework):
 
     def test_validateaddress(self):
         # Invalid Bech32
-        self.check_invalid(BECH32_INVALID_PREFIX, 'Invalid or unsupported Bech32m or Base58 encoding.')
+        self.check_invalid(BECH32_INVALID_PREFIX, 'Invalid or unsupported prefix for Bech32m address (expected tdash, got bc).')
         self.check_invalid(BECH32_TOO_LONG, 'Bech32 string too long', list(range(90, len(BECH32_TOO_LONG))))
         self.check_invalid(BECH32_ONE_ERROR, 'Invalid Bech32m checksum', [10])
         self.check_invalid(BECH32_TWO_ERRORS, 'Invalid Bech32m checksum', [10, 30])
@@ -115,6 +123,19 @@ class InvalidAddressErrorMessageTest(BitcoinTestFramework):
         self.check_platform(BECH32_VALID, BECH32_VALID, p2pkh_script, False)
         self.check_platform(BECH32_VALID_CAPITALS, BECH32_VALID, p2pkh_script, False)
         self.check_platform(BECH32_VALID_P2SH, BECH32_VALID_P2SH, p2sh_script, True)
+
+        # Post-quantum addresses: valid in either case, printed in lower case
+        for addr in (PQ_ADDRESS, PQ_ADDRESS.upper()):
+            assert_equal(self.nodes[0].validateaddress(addr), {
+                'isvalid': True,
+                'address': PQ_ADDRESS,
+                'scriptPubKey': '5220' + PQ_ROOT.hex(),
+                'isscript': True,
+            })
+        self.check_invalid(PQ_INVALID_RESERVED, 'Reserved Dash Core address type (0x31)')
+        self.check_invalid(PQ_INVALID_RESERVED_ECDSA, 'Reserved Dash Core address type (0xc0)')
+        self.check_invalid(PQ_INVALID_LENGTH, 'Invalid payload length for a post-quantum address (21 bytes, must be 33)')
+        self.check_invalid(PQ_INVALID_ENCODING, 'Dash Bech32m addresses require the Bech32m checksum')
 
         # Invalid Base58
         self.check_invalid(BASE58_INVALID_PREFIX, 'Invalid or unsupported Base58-encoded address.')
@@ -139,7 +160,7 @@ class InvalidAddressErrorMessageTest(BitcoinTestFramework):
         node = self.nodes[0]
 
         assert_raises_rpc_error(-5, "Invalid Platform address payload length", node.getaddressinfo, BECH32_INVALID_SIZE)
-        assert_raises_rpc_error(-5, "Invalid or unsupported Bech32m or Base58 encoding.", node.getaddressinfo, BECH32_INVALID_PREFIX)
+        assert_raises_rpc_error(-5, "Invalid or unsupported prefix for Bech32m address (expected tdash, got bc).", node.getaddressinfo, BECH32_INVALID_PREFIX)
         assert_raises_rpc_error(-5, "Invalid or unsupported Base58-encoded address.", node.getaddressinfo, BASE58_INVALID_PREFIX)
         assert_raises_rpc_error(-5, "Invalid or unsupported Bech32m or Base58 encoding.", node.getaddressinfo, INVALID_ADDRESS)
 
