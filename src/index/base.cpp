@@ -164,6 +164,17 @@ bool BaseIndex::Init()
     return true;
 }
 
+bool BaseIndex::PQActiveSinceFor(const CBlockIndex* block, std::optional<int>& active_since) const
+{
+    active_since.reset();
+    const ChainstateManager& chainman{m_chainstate->m_chainman};
+    if (!block->pprev || !DeploymentEnabled(chainman, Consensus::DEPLOYMENT_PQAI2)) return true;
+    LOCK(::cs_main);
+    if (!KnowsPQOutputsState(block->pprev, chainman)) return false;
+    active_since = PQOutputsActiveSince(block->pprev, chainman);
+    return true;
+}
+
 static const CBlockIndex* NextSyncBlock(const CBlockIndex* pindex_prev, CChain& chain) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
 {
     AssertLockHeld(cs_main);
