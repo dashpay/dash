@@ -42,7 +42,7 @@ std::string GetAllOutputTypes()
 {
     std::vector<std::string> ret;
     using U = std::underlying_type<TxoutType>::type;
-    for (U i = (U)TxoutType::NONSTANDARD; i <= (U)TxoutType::NULL_DATA; ++i) {
+    for (U i = (U)TxoutType::NONSTANDARD; i <= (U)TxoutType::MERKLE_ROOT; ++i) {
         ret.emplace_back(GetTxnOutputType(static_cast<TxoutType>(i)));
     }
     return Join(ret, ", ");

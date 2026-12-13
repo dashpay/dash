@@ -43,6 +43,14 @@ static constexpr bool DEFAULT_PERMIT_BAREMULTISIG{false};
 static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
 /** The maximum serialized size of the witness of a standard input */
 static constexpr unsigned int MAX_STANDARD_WITNESS_SIZE{25000};
+/** The witness of a spend of a post-quantum output through a one-leaf tree of an ML-DSA-65 key: its
+ *  item count, the signature with its hash type, the leaf script and the control block */
+static constexpr unsigned int DUST_SPEND_WITNESS_SIZE_MERKLE_ROOT{1 + (3 + 3310) + (3 + 1956) + (1 + 1)};
+/** What spending a post-quantum output is assumed to add to a transaction when deciding whether the
+ *  output is dust: an input without a scriptSig and that witness at the witness discount, 371 virtual
+ *  bytes (dashpay/dips#202) */
+static constexpr unsigned int DUST_SPEND_SIZE_MERKLE_ROOT{
+    32 + 4 + 1 + 4 + (DUST_SPEND_WITNESS_SIZE_MERKLE_ROOT + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR};
 /** Min feerate for defining dust.
  * Changing the dust limit changes which transactions are
  * standard and should be done with care and ideally rarely. It makes sense to
@@ -123,10 +131,16 @@ static constexpr unsigned int STANDARD_SCRIPT_VERIFY_FLAGS{MANDATORY_SCRIPT_VERI
                                                              SCRIPT_VERIFY_CLEANSTACK |
                                                              SCRIPT_VERIFY_NULLFAIL |
                                                              SCRIPT_VERIFY_LOW_S |
-                                                             SCRIPT_VERIFY_CONST_SCRIPTCODE};
+                                                             SCRIPT_VERIFY_CONST_SCRIPTCODE |
+                                                             SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION |
+                                                             SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS |
+                                                             SCRIPT_VERIFY_LEAF_ECDSA_DENSITY};
 
 /** For convenience, standard but not mandatory verify flags. */
 static constexpr unsigned int STANDARD_NOT_MANDATORY_VERIFY_FLAGS{STANDARD_SCRIPT_VERIFY_FLAGS & ~MANDATORY_SCRIPT_VERIFY_FLAGS};
+
+/** The flags a standard transaction is held to where pqai is active for the next block */
+static constexpr unsigned int PQAI_STANDARD_SCRIPT_VERIFY_FLAGS{STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS};
 
 /** Used as the flags parameter to sequence and nLocktime checks in non-consensus code. */
 static constexpr unsigned int STANDARD_LOCKTIME_VERIFY_FLAGS{LOCKTIME_VERIFY_SEQUENCE};
@@ -135,7 +149,10 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFee);
 
 bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFee);
 
-bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType);
+/** Whether an output script is standard. A post-quantum output is standard where `pq_outputs_active`:
+ *  pqai is active for the next block. */
+bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType,
+                bool pq_outputs_active = false);
 
 /** Fee credit a spent coin has earned: value * confirmations / COIN_AGE_CREDIT_BLOCKS, at most MAX_MONEY. */
 CAmount GetCoinAgeCredit(CAmount value, int confirmations);
@@ -170,13 +187,13 @@ static constexpr decltype(CTransaction::nVersion) TX_MAX_STANDARD_VERSION{3};
 * Check for standard transaction types
 * @return True if all outputs (scriptPubKeys) use only standard transaction forms
 */
-bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason);
+bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason, bool pq_outputs_active = false);
 /**
  * Check for standard transaction types
  * @param[in] mapInputs    Map of previous transactions that have outputs we're spending
  * @return True if all inputs (scriptSigs) use only standard transaction forms
  */
-bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs);
+bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, bool pq_outputs_active = false);
 
 /** Compute the virtual transaction size (taking sigops into account). */
 int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigOp, unsigned int bytes_per_sigop);

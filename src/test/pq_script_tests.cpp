@@ -7,6 +7,7 @@
 #include <core_io.h>
 #include <key.h>
 #include <mldsa/mldsa65.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
@@ -690,8 +691,7 @@ BOOST_AUTO_TEST_CASE(outside_the_rule)
 
 BOOST_AUTO_TEST_CASE(relay_policy)
 {
-    constexpr unsigned int POLICY{FLAGS | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION | SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS |
-                                  SCRIPT_VERIFY_LEAF_ECDSA_DENSITY};
+    constexpr unsigned int POLICY{STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS};
 
     // Upgrade hooks are valid and not relayed
     const CScript failing{CScript{} << OP_RETURN};

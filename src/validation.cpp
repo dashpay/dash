@@ -347,6 +347,14 @@ static bool ContextualCheckTransaction(const CTransaction& tx, TxValidationState
     return true;
 }
 
+/** The script flags of pqai where it is active for the block after the tip: a transaction in the
+ *  mempool is held to them beyond the flags of the tip */
+static unsigned int PqaiScriptFlagsAfter(const CBlockIndex* tip, const ChainstateManager& chainman)
+{
+    return DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_PQAI) ? SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQ_OUTPUTS
+                                                                            : SCRIPT_VERIFY_NONE;
+}
+
 static void LimitMempoolSize(CTxMemPool& pool, CCoinsViewCache& coins_cache)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main, pool.cs)
 {
@@ -440,6 +448,12 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
         if (tx.HasWitness() && !DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI)) return true;
+
+        // Until pqai is active anyone can spend a post-quantum output
+        if (!DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI) &&
+            std::ranges::any_of(tx.vout, [](const CTxOut& out) { return out.scriptPubKey.IsPayToMerkleRoot(); })) {
+            return true;
+        }
 
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
@@ -871,8 +885,9 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "coinbase");
 
     // Rather not work on nonstandard transactions (unless -testnet/-regtest)
+    const bool pq_outputs_active{DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI)};
     std::string reason;
-    if (m_pool.m_require_standard && !IsStandardTx(tx, m_pool.m_max_datacarrier_bytes, m_pool.m_permit_bare_multisig, m_pool.m_dust_relay_feerate, reason)) {
+    if (m_pool.m_require_standard && !IsStandardTx(tx, m_pool.m_max_datacarrier_bytes, m_pool.m_permit_bare_multisig, m_pool.m_dust_relay_feerate, reason, pq_outputs_active)) {
         return state.Invalid(TxValidationResult::TX_NOT_STANDARD, reason);
     }
 
@@ -1056,7 +1071,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return false; // state filled in by CheckSharedCollateralTemplateOutputs
     }
 
-    if (m_pool.m_require_standard && !AreInputsStandard(tx, m_view)) {
+    if (m_pool.m_require_standard && !AreInputsStandard(tx, m_view, pq_outputs_active)) {
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
 
@@ -1234,7 +1249,8 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     const CTransaction& tx = *ws.m_ptx;
     TxValidationState& state = ws.m_state;
 
-    constexpr unsigned int scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+    const unsigned int scriptVerifyFlags{DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI)
+                                             ? PQAI_STANDARD_SCRIPT_VERIFY_FLAGS : STANDARD_SCRIPT_VERIFY_FLAGS};
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
@@ -1268,7 +1284,9 @@ bool MemPoolAccept::ConsensusScriptChecks(const ATMPArgs& args, Workspace& ws)
     // There is a similar check in CreateNewBlock() to prevent creating
     // invalid blocks (using TestBlockValidity), however allowing such
     // transactions into the mempool can be exploited as a DoS attack.
-    unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
+    const CBlockIndex* tip{m_active_chainstate.m_chain.Tip()};
+    const unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(tip, m_active_chainstate.m_chainman) |
+                                                     PqaiScriptFlagsAfter(tip, m_active_chainstate.m_chainman)};
     if (!CheckInputsFromMempoolAndCache(tx, state, m_view, m_pool, currentBlockScriptVerifyFlags,
                                         ws.m_precomputed_txdata, m_active_chainstate.CoinsTip())) {
         LogPrintf("BUG! PLEASE REPORT THIS! CheckInputScripts failed against latest-block but not STANDARD flags %s, %s\n", hash.ToString(), state.ToString());
