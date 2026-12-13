@@ -234,6 +234,13 @@ BOOST_AUTO_TEST_CASE(dip18_platform_invalid)
         BOOST_CHECK(!IsValidPlatformDestination(DecodePlatformDestination(bad, err)));
     }
 
+    // A valid checksum does not make non-zero or excessive padding valid.
+    for (const auto& values : {std::vector<uint8_t>{22, 1}, std::vector<uint8_t>{22, 0, 0}}) {
+        const auto bad = bech32::Encode(bech32::Encoding::BECH32M, "dash", values);
+        BOOST_CHECK(!IsValidPlatformDestination(DecodePlatformDestination(bad, err)));
+        BOOST_CHECK_EQUAL(err, "Invalid Platform address payload encoding");
+    }
+
     // Empty / garbage inputs.
     BOOST_CHECK(!IsValidPlatformDestination(DecodePlatformDestination("", err)));
     BOOST_CHECK(!IsValidPlatformDestination(DecodePlatformDestination("not-an-address", err)));
