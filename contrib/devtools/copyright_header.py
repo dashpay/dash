@@ -45,6 +45,7 @@ EXCLUDE_DIRS = [
     "src/minisketch",
     "src/mldsa-native/",
     "src/secp256k1/",
+    "src/slhdsa-c/",
 ]
 
 INCLUDE = ['*.h', '*.cpp', '*.cc', '*.c', '*.mm', '*.py', '*.sh', '*.bash-completion']
