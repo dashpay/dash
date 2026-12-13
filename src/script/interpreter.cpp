@@ -8,9 +8,12 @@
 #include <crypto/ripemd160.h>
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
+#include <hash.h>
 #include <pubkey.h>
 #include <script/script.h>
 #include <uint256.h>
+
+#include <algorithm>
 
 typedef std::vector<unsigned char> valtype;
 
@@ -1468,7 +1471,31 @@ uint256 GetOutputsSHA256(const T& txTo)
     return ss.GetSHA256();
 }
 
+/** Compute the (single) SHA256 of the concatenation of all amounts spent by a tx. */
+uint256 GetSpentAmountsSHA256(const std::vector<CTxOut>& outputs_spent)
+{
+    HashWriter ss{};
+    for (const auto& txout : outputs_spent) {
+        ss << txout.nValue;
+    }
+    return ss.GetSHA256();
+}
+
+/** Compute the (single) SHA256 of the concatenation of all scriptPubKeys spent by a tx. */
+uint256 GetSpentScriptsSHA256(const std::vector<CTxOut>& outputs_spent)
+{
+    HashWriter ss{};
+    for (const auto& txout : outputs_spent) {
+        ss << txout.scriptPubKey;
+    }
+    return ss.GetSHA256();
+}
+
 } // namespace
+
+const HashWriter HASHER_TAPSIGHASH{TaggedHash("TapSighash")};
+const HashWriter HASHER_TAPLEAF{TaggedHash("TapLeaf")};
+const HashWriter HASHER_TAPBRANCH{TaggedHash("TapBranch")};
 
 template <class T>
 void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent_outputs, bool force)
@@ -1476,6 +1503,25 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
     assert(!m_ready);
 
     m_spent_outputs = std::move(spent_outputs);
+    if (!m_spent_outputs.empty()) {
+        assert(m_spent_outputs.size() == txTo.vin.size());
+        m_spent_outputs_ready = true;
+    }
+
+    const bool spends_script_tree{std::any_of(m_spent_outputs.begin(), m_spent_outputs.end(), [](const CTxOut& txout) {
+        return txout.scriptPubKey.IsPayToMerkleRoot();
+    })};
+    if (m_spent_outputs_ready && (force || spends_script_tree)) {
+        m_prevouts_single_hash = GetPrevoutsSHA256(txTo);
+        m_sequences_single_hash = GetSequencesSHA256(txTo);
+        m_outputs_single_hash = GetOutputsSHA256(txTo);
+        m_spent_amounts_single_hash = GetSpentAmountsSHA256(m_spent_outputs);
+        m_spent_scripts_single_hash = GetSpentScriptsSHA256(m_spent_outputs);
+        // The payload as the transaction serializes it: none, an empty vector, for a normal transaction
+        const bool has_payload{txTo.nVersion >= CTransaction::SPECIAL_VERSION && txTo.nType != TRANSACTION_NORMAL};
+        m_payload_single_hash = (HashWriter{} << (has_payload ? txTo.vExtraPayload : std::vector<uint8_t>{})).GetSHA256();
+        m_bip341_ready = true;
+    }
 
     m_ready = true;
 }
@@ -1528,6 +1574,77 @@ uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn
 
 template uint256 SignatureHash<CMutableTransaction>(const CScript& scriptCode, const CMutableTransaction& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache);
 template uint256 SignatureHash<CTransaction>(const CScript& scriptCode, const CTransaction& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache);
+
+template <class T>
+bool SignatureHashLeaf(uint256& hash_out, const T& tx_to, unsigned int in_pos, uint8_t hash_type, const uint256& leaf_hash,
+                       LeafKeyVersion key_version, const PrecomputedTransactionData& cache, MissingDataBehavior mdb)
+{
+    if (!cache.m_bip341_ready) return HandleMissingData(mdb);
+    assert(in_pos < tx_to.vin.size());
+
+    const uint8_t output_type{static_cast<uint8_t>(hash_type & ~SIGHASH_ANYONECANPAY)};
+    if (output_type != SIGHASH_ALL && output_type != SIGHASH_NONE && output_type != SIGHASH_SINGLE) return false;
+    const bool anyone_can_pay{(hash_type & SIGHASH_ANYONECANPAY) != 0};
+    if (output_type == SIGHASH_SINGLE && in_pos >= tx_to.vout.size()) return false;
+
+    HashWriter ss{HASHER_TAPSIGHASH};
+    // Epoch, hash type, and the transaction's first four bytes: its version and its type
+    ss << uint8_t{0} << hash_type << PackVersionAndType(tx_to.nVersion, tx_to.nType) << tx_to.nLockTime;
+    if (!anyone_can_pay) {
+        ss << cache.m_prevouts_single_hash << cache.m_spent_amounts_single_hash << cache.m_spent_scripts_single_hash
+           << cache.m_sequences_single_hash;
+    }
+    if (output_type == SIGHASH_ALL) ss << cache.m_outputs_single_hash;
+    // The spend type: a leaf script, no annex
+    ss << uint8_t{2};
+    if (anyone_can_pay) {
+        ss << tx_to.vin[in_pos].prevout << cache.m_spent_outputs[in_pos] << tx_to.vin[in_pos].nSequence;
+    } else {
+        ss << in_pos;
+    }
+    if (output_type == SIGHASH_SINGLE) ss << (HashWriter{} << tx_to.vout[in_pos]).GetSHA256();
+    // BIP 342's extension, with no code separator
+    ss << leaf_hash << static_cast<uint8_t>(key_version) << uint32_t{0xffffffff};
+    ss << cache.m_payload_single_hash;
+    hash_out = ss.GetSHA256();
+    return true;
+}
+
+template bool SignatureHashLeaf(uint256& hash_out, const CTransaction& tx_to, unsigned int in_pos, uint8_t hash_type,
+                                const uint256& leaf_hash, LeafKeyVersion key_version,
+                                const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
+template bool SignatureHashLeaf(uint256& hash_out, const CMutableTransaction& tx_to, unsigned int in_pos,
+                                uint8_t hash_type, const uint256& leaf_hash, LeafKeyVersion key_version,
+                                const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
+
+uint256 ComputeTapleafHash(uint8_t leaf_version, Span<const unsigned char> script)
+{
+    return (HashWriter{HASHER_TAPLEAF} << leaf_version << CompactSizeWriter(script.size()) << script).GetSHA256();
+}
+
+uint256 ComputeTapbranchHash(Span<const unsigned char> a, Span<const unsigned char> b)
+{
+    HashWriter ss_branch{HASHER_TAPBRANCH};
+    if (std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end())) {
+        ss_branch << a << b;
+    } else {
+        ss_branch << b << a;
+    }
+    return ss_branch.GetSHA256();
+}
+
+uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& leaf_hash)
+{
+    assert(control.size() >= PQ_CONTROL_BASE_SIZE);
+    assert(control.size() <= PQ_CONTROL_MAX_SIZE);
+    assert((control.size() - PQ_CONTROL_BASE_SIZE) % PQ_CONTROL_NODE_SIZE == 0);
+
+    uint256 node{leaf_hash};
+    for (size_t pos{PQ_CONTROL_BASE_SIZE}; pos < control.size(); pos += PQ_CONTROL_NODE_SIZE) {
+        node = ComputeTapbranchHash(node, control.subspan(pos, PQ_CONTROL_NODE_SIZE));
+    }
+    return node;
+}
 
 static uint256 DataSignatureHash(const std::vector<unsigned char>& vchMessage)
 {

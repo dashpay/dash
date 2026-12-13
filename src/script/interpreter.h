@@ -7,6 +7,7 @@
 #define BITCOIN_SCRIPT_INTERPRETER_H
 
 #include <consensus/amount.h>
+#include <hash.h>
 #include <primitives/transaction.h>
 #include <script/script_error.h> // IWYU pragma: export
 #include <span.h>
@@ -121,6 +122,20 @@ struct PrecomputedTransactionData
     bool m_ready = false;
     std::vector<CTxOut> m_spent_outputs;
 
+    // The single SHA-256 hashes of BIP 341's signature message, for spends of post-quantum outputs
+    uint256 m_prevouts_single_hash;
+    uint256 m_sequences_single_hash;
+    uint256 m_outputs_single_hash;
+    uint256 m_spent_amounts_single_hash;
+    uint256 m_spent_scripts_single_hash;
+    //! SHA-256 of the special-transaction payload as the transaction serializes it, with its length
+    uint256 m_payload_single_hash;
+    //! Whether the hashes above are set: the spent outputs are known, and one of them is a
+    //! post-quantum output or the precomputation was forced
+    bool m_bip341_ready = false;
+    //! Whether m_spent_outputs holds the output spent by each input
+    bool m_spent_outputs_ready = false;
+
     PrecomputedTransactionData() = default;
 
     template <class T>
@@ -137,6 +152,34 @@ enum class SigVersion
 
 template <class T>
 uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache = nullptr);
+
+/** The only leaf version of a post-quantum output's script tree that is defined (dashpay/dips#202).
+ *  A control block's first byte is the leaf version with its lowest bit set. */
+static constexpr uint8_t PQ_LEAF_VERSION{0xd0};
+/** A control block is its first byte and a path of up to 128 nodes of 32 bytes */
+static constexpr size_t PQ_CONTROL_BASE_SIZE{1};
+static constexpr size_t PQ_CONTROL_NODE_SIZE{32};
+static constexpr size_t PQ_CONTROL_MAX_NODE_COUNT{128};
+static constexpr size_t PQ_CONTROL_MAX_SIZE{PQ_CONTROL_BASE_SIZE + PQ_CONTROL_NODE_SIZE * PQ_CONTROL_MAX_NODE_COUNT};
+
+/** The scheme of a signature check in a leaf script, as its signature message commits to it */
+enum class LeafKeyVersion : uint8_t {
+    ECDSA = 0x00,
+    MLDSA65 = 0x01,
+    SLHDSA128S = 0x02,
+};
+
+extern const HashWriter HASHER_TAPSIGHASH; //!< Hasher with tag "TapSighash" pre-fed.
+extern const HashWriter HASHER_TAPLEAF;    //!< Hasher with tag "TapLeaf" pre-fed.
+extern const HashWriter HASHER_TAPBRANCH;  //!< Hasher with tag "TapBranch" pre-fed.
+
+/** BIP 341's leaf hash, tagged "TapLeaf" */
+uint256 ComputeTapleafHash(uint8_t leaf_version, Span<const unsigned char> script);
+/** BIP 341's branch hash of two nodes in sorted order, tagged "TapBranch" */
+uint256 ComputeTapbranchHash(Span<const unsigned char> a, Span<const unsigned char> b);
+/** The root that a leaf hash and the path of a control block lead to. The control block must have
+ *  a valid size: PQ_CONTROL_BASE_SIZE plus a whole number of nodes, at most PQ_CONTROL_MAX_SIZE. */
+uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& leaf_hash);
 
 class BaseSignatureChecker
 {
@@ -171,6 +214,17 @@ enum class MissingDataBehavior
     ASSERT_FAIL,  //!< Abort execution through assertion failure (for consensus code)
     FAIL,         //!< Just act as if the signature was invalid
 };
+
+/** The message a signature check in a leaf script of a post-quantum output signs: BIP 342's
+ *  (BIP 341's signature message with spend type 2, the leaf hash, `key_version` and no code
+ *  separator) followed by the hash of the special-transaction payload, tagged "TapSighash".
+ *  False for a hash type other than ALL, NONE or SINGLE (with or without ANYONECANPAY), and for
+ *  SINGLE without an output at the input's index. Where `cache` has no BIP 341 hashes (it was not
+ *  given the spent outputs, or none of them is a post-quantum output and the precomputation was not
+ *  forced) `mdb` decides. */
+template <class T>
+bool SignatureHashLeaf(uint256& hash_out, const T& tx_to, unsigned int in_pos, uint8_t hash_type, const uint256& leaf_hash,
+                       LeafKeyVersion key_version, const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
 
 template <class T>
 class GenericTransactionSignatureChecker : public BaseSignatureChecker
