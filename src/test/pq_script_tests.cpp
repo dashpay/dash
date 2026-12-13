@@ -2,10 +2,12 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <addresstype.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/tx_check.h>
 #include <core_io.h>
+#include <crypto/sha256.h>
 #include <key.h>
 #include <mldsa/mldsa65.h>
 #include <policy/policy.h>
@@ -14,10 +16,12 @@
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/script_error.h>
+#include <script/solver.h>
 #include <serialize.h>
 #include <slhdsa/slhdsa128s.h>
 #include <span.h>
 #include <test/util/setup_common.h>
+#include <tinyformat.h>
 #include <uint256.h>
 
 #include <boost/test/unit_test.hpp>
@@ -130,31 +134,40 @@ struct PqSpendSetup : public BasicTestingSetup {
         return out;
     }
 
-    //! Verify the first input of `tx` with `witness`; its scriptSig commits to the witness
+    //! Verify the first input of `tx` with `witness`; its scriptSig commits to the witness. The
+    //! signature checks that succeeded go to `counts`.
     static ScriptError Verify(CMutableTransaction tx, const std::vector<CTxOut>& spent, const Stack& witness,
-                              unsigned int flags = FLAGS)
+                              unsigned int flags = FLAGS, SignatureCheckCounts* counts = nullptr)
     {
         tx.vin[0].scriptWitness.stack = witness;
         tx.vin[0].scriptSig = WitnessCommitmentScript(tx.vin[0].scriptWitness);
         PrecomputedTransactionData txdata;
         txdata.Init(tx, std::vector<CTxOut>{spent});
         const MutableTransactionSignatureChecker checker{&tx, 0, spent[0].nValue, txdata, MissingDataBehavior::ASSERT_FAIL};
+        const CountingSignatureChecker counting{checker};
         ScriptError error;
-        const bool valid{VerifyScript(tx.vin[0].scriptSig, spent[0].scriptPubKey, &tx.vin[0].scriptWitness, flags, checker, &error)};
+        const bool valid{VerifyScript(tx.vin[0].scriptSig, spent[0].scriptPubKey, &tx.vin[0].scriptWitness, flags, counting, &error)};
         BOOST_CHECK_EQUAL(valid, error == SCRIPT_ERR_OK);
+        if (counts) *counts = counting.GetCounts();
         return error;
     }
 
     //! Verify a spend of a one-leaf tree of `leaf` with the initial stack `stack`
-    static ScriptError VerifyLeaf(const CScript& leaf, const Stack& stack, unsigned int flags = FLAGS)
+    static ScriptError VerifyLeaf(const CScript& leaf, const Stack& stack, unsigned int flags = FLAGS,
+                                  SignatureCheckCounts* counts = nullptr)
     {
         const auto [tx, spent]{SpendOf(ComputeTapleafHash(PQ_LEAF_VERSION, Bytes(leaf)))};
         Stack witness{stack};
         witness.push_back(Bytes(leaf));
         witness.push_back(Control(PQ_LEAF_VERSION));
-        return Verify(tx, spent, witness, flags);
+        return Verify(tx, spent, witness, flags, counts);
     }
 };
+
+std::string Counted(const SignatureCheckCounts& counts)
+{
+    return strprintf("ecdsa %d, post-quantum %d", counts.ecdsa, counts.post_quantum);
+}
 
 #define CHECK_ERROR(expr, expected) BOOST_CHECK_EQUAL(ScriptErrorString(expr), ScriptErrorString(expected))
 } // namespace
@@ -176,7 +189,9 @@ BOOST_AUTO_TEST_CASE(spends_through_each_scheme)
         const valtype sig{SignMlDsa(Message(tx, spent, mldsa_hash, LeafKeyVersion::MLDSA65, SIGHASH_ALL))};
         BOOST_CHECK_EQUAL(sig.size(), 3310U);
         const auto spend{[&](const valtype& s) { return Verify(tx, spent, {s, Bytes(mldsa_leaf), Control(PQ_LEAF_VERSION)}); }};
-        CHECK_ERROR(spend(sig), SCRIPT_ERR_OK);
+        SignatureCheckCounts counts;
+        CHECK_ERROR(Verify(tx, spent, {sig, Bytes(mldsa_leaf), Control(PQ_LEAF_VERSION)}, FLAGS, &counts), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 1");
         valtype damaged{sig};
         damaged[100] ^= 1;
         CHECK_ERROR(spend(damaged), SCRIPT_ERR_PQ_SIG);
@@ -195,7 +210,8 @@ BOOST_AUTO_TEST_CASE(spends_through_each_scheme)
         const uint256 verify_hash{ComputeTapleafHash(PQ_LEAF_VERSION, Bytes(verify_leaf))};
         const auto [verify_tx, verify_spent]{SpendOf(verify_hash)};
         const valtype verify_sig{SignMlDsa(Message(verify_tx, verify_spent, verify_hash, LeafKeyVersion::MLDSA65, SIGHASH_ALL))};
-        CHECK_ERROR(Verify(verify_tx, verify_spent, {verify_sig, Bytes(verify_leaf), Control(PQ_LEAF_VERSION)}), SCRIPT_ERR_OK);
+        CHECK_ERROR(Verify(verify_tx, verify_spent, {verify_sig, Bytes(verify_leaf), Control(PQ_LEAF_VERSION)}, FLAGS, &counts), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 1");
         CHECK_ERROR(VerifyLeaf(verify_leaf, {{}}), SCRIPT_ERR_CHECKSIGVERIFY);
     }
 
@@ -211,8 +227,11 @@ BOOST_AUTO_TEST_CASE(spends_through_each_scheme)
     valtype odd_prefix(33, 4);
     CHECK_ERROR(VerifyLeaf(CScript{} << odd_prefix << OP_CHECKSIG << OP_NOT, {{}}), SCRIPT_ERR_PQ_PUBKEY_SIZE);
     // A key of the right size that is no key: an empty signature makes the check false, any other fails
-    CHECK_ERROR(VerifyLeaf(CScript{} << valtype(1952, 2) << OP_CHECKMLDSA65SIG << OP_NOT, {{}}), SCRIPT_ERR_OK);
-    CHECK_ERROR(VerifyLeaf(CScript{} << valtype(32, 2) << OP_CHECKSLHDSA128SSIG << OP_NOT, {{}}), SCRIPT_ERR_OK);
+    SignatureCheckCounts counts;
+    CHECK_ERROR(VerifyLeaf(CScript{} << valtype(1952, 2) << OP_CHECKMLDSA65SIG << OP_NOT, {{}}, FLAGS, &counts), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 0");
+    CHECK_ERROR(VerifyLeaf(CScript{} << valtype(32, 2) << OP_CHECKSLHDSA128SSIG << OP_NOT, {{}}, FLAGS, &counts), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 0");
     valtype off_curve_key(33, 0);
     off_curve_key[0] = 0x02;
     BOOST_CHECK(!CPubKey{off_curve_key}.IsFullyValid());
@@ -230,7 +249,8 @@ BOOST_AUTO_TEST_CASE(spends_through_each_scheme)
         const auto [tx, spent]{SpendOf(ecdsa_hash)};
         const valtype sig{SignEcdsa(Message(tx, spent, ecdsa_hash, LeafKeyVersion::ECDSA, SIGHASH_ALL))};
         const auto spend{[&](const valtype& s) { return Verify(tx, spent, {s, Bytes(ecdsa_leaf), Control(PQ_LEAF_VERSION)}); }};
-        CHECK_ERROR(spend(sig), SCRIPT_ERR_OK);
+        CHECK_ERROR(Verify(tx, spent, {sig, Bytes(ecdsa_leaf), Control(PQ_LEAF_VERSION)}, FLAGS, &counts), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 1, post-quantum 0");
         CHECK_ERROR(spend(NegateS(sig)), SCRIPT_ERR_SIG_HIGH_S);
         valtype not_der{sig};
         not_der[0] = 0x31;
@@ -248,7 +268,8 @@ BOOST_AUTO_TEST_CASE(spends_through_each_scheme)
         valtype wrong{SignEcdsa(Message(negated_tx, negated_spent, negated_hash, LeafKeyVersion::ECDSA, SIGHASH_ALL))};
         wrong[10] ^= 1;
         CHECK_ERROR(Verify(negated_tx, negated_spent, {wrong, Bytes(negated), Control(PQ_LEAF_VERSION)}), SCRIPT_ERR_PQ_SIG);
-        CHECK_ERROR(Verify(negated_tx, negated_spent, {{}, Bytes(negated), Control(PQ_LEAF_VERSION)}), SCRIPT_ERR_OK);
+        CHECK_ERROR(Verify(negated_tx, negated_spent, {{}, Bytes(negated), Control(PQ_LEAF_VERSION)}, FLAGS, &counts), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 0");
     }
 
     // Both keys in one leaf need both signatures
@@ -256,7 +277,8 @@ BOOST_AUTO_TEST_CASE(spends_through_each_scheme)
         const auto [tx, spent]{SpendOf(hybrid_hash)};
         const valtype ecdsa_sig{SignEcdsa(Message(tx, spent, hybrid_hash, LeafKeyVersion::ECDSA, SIGHASH_ALL))};
         const valtype mldsa_sig{SignMlDsa(Message(tx, spent, hybrid_hash, LeafKeyVersion::MLDSA65, SIGHASH_ALL))};
-        CHECK_ERROR(Verify(tx, spent, {mldsa_sig, ecdsa_sig, Bytes(hybrid_leaf), Control(PQ_LEAF_VERSION)}), SCRIPT_ERR_OK);
+        CHECK_ERROR(Verify(tx, spent, {mldsa_sig, ecdsa_sig, Bytes(hybrid_leaf), Control(PQ_LEAF_VERSION)}, FLAGS, &counts), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 1, post-quantum 1");
         CHECK_ERROR(Verify(tx, spent, {{}, ecdsa_sig, Bytes(hybrid_leaf), Control(PQ_LEAF_VERSION)}), SCRIPT_ERR_EVAL_FALSE);
         CHECK_ERROR(Verify(tx, spent, {mldsa_sig, {}, Bytes(hybrid_leaf), Control(PQ_LEAF_VERSION)}), SCRIPT_ERR_CHECKSIGVERIFY);
     }
@@ -278,7 +300,9 @@ BOOST_AUTO_TEST_CASE(slhdsa_leaf)
     item.push_back(SIGHASH_ALL);
     BOOST_CHECK_EQUAL(item.size(), 7857U);
     const auto spend{[&](const valtype& s) { return Verify(tx, spent, {s, Bytes(leaf), Control(PQ_LEAF_VERSION)}); }};
-    CHECK_ERROR(spend(item), SCRIPT_ERR_OK);
+    SignatureCheckCounts counts;
+    CHECK_ERROR(Verify(tx, spent, {item, Bytes(leaf), Control(PQ_LEAF_VERSION)}, FLAGS, &counts), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 1");
     valtype damaged{item};
     damaged[5000] ^= 1;
     CHECK_ERROR(spend(damaged), SCRIPT_ERR_PQ_SIG);
@@ -295,7 +319,8 @@ BOOST_AUTO_TEST_CASE(slhdsa_leaf)
                                    slhdsa128s::Randomness{}, sig));
     valtype verify_item{sig.begin(), sig.end()};
     verify_item.push_back(SIGHASH_ALL);
-    CHECK_ERROR(Verify(verify_tx, verify_spent, {verify_item, Bytes(verify_leaf), Control(PQ_LEAF_VERSION)}), SCRIPT_ERR_OK);
+    CHECK_ERROR(Verify(verify_tx, verify_spent, {verify_item, Bytes(verify_leaf), Control(PQ_LEAF_VERSION)}, FLAGS, &counts), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 1");
     CHECK_ERROR(VerifyLeaf(verify_leaf, {{}}), SCRIPT_ERR_CHECKSIGVERIFY);
 }
 
@@ -395,6 +420,16 @@ BOOST_AUTO_TEST_CASE(upgrade_hooks)
         const auto [tx, spent]{SpendOf(leaf_hash)};
         CHECK_ERROR(Verify(tx, spent, {valtype(MAX_WITNESS_ITEM_SIZE, 1), leaf, Control(0xc2)}), SCRIPT_ERR_OK);
     }
+
+    // A leaf that succeeds by an OP_SUCCESSx checks no signature, also where a valid one comes before it
+    const CScript ecdsa_then_success{CScript{} << EcdsaKey() << OP_CHECKSIGVERIFY << static_cast<opcodetype>(0xc0)};
+    const uint256 success_hash{ComputeTapleafHash(PQ_LEAF_VERSION, Bytes(ecdsa_then_success))};
+    const auto [success_tx, success_spent]{SpendOf(success_hash)};
+    const valtype success_sig{SignEcdsa(Message(success_tx, success_spent, success_hash, LeafKeyVersion::ECDSA, SIGHASH_ALL))};
+    SignatureCheckCounts counts;
+    CHECK_ERROR(Verify(success_tx, success_spent, {success_sig, Bytes(ecdsa_then_success), Control(PQ_LEAF_VERSION)}, FLAGS, &counts),
+                SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 0");
 
     // 0xff is not an OP_SUCCESSx
     CHECK_ERROR(VerifyLeaf(CScript{} << OP_1 << OP_INVALIDOPCODE, {}), SCRIPT_ERR_BAD_OPCODE);
@@ -646,6 +681,93 @@ BOOST_AUTO_TEST_CASE(outside_the_rule)
     BOOST_CHECK(VerifyScript(sig_tx.vin[0].scriptSig, sig_spent[0].scriptPubKey, &sig_tx.vin[0].scriptWitness, FLAGS, complete, &error));
 }
 
+BOOST_AUTO_TEST_CASE(signature_check_counts)
+{
+    // The checks of scripts outside a leaf: each signature that verifies is an ECDSA check
+    std::vector<CKey> keys(3);
+    for (size_t i = 0; i < keys.size(); ++i) {
+        const std::array<unsigned char, 32> secret{static_cast<unsigned char>(i + 2)};
+        keys[i].Set(secret.begin(), secret.end(), /*fCompressedIn=*/true);
+    }
+    const auto pubkey{[&](size_t i) { return ToByteVector(keys[i].GetPubKey()); }};
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    tx.vout.emplace_back(COIN, CScript{} << OP_TRUE);
+    const auto sign{[&](size_t i, const CScript& script_code) {
+        valtype sig;
+        BOOST_REQUIRE(keys[i].Sign(SignatureHash(script_code, tx, 0, SIGHASH_ALL, AMOUNT, SigVersion::BASE), sig));
+        sig.push_back(SIGHASH_ALL);
+        return sig;
+    }};
+    const auto verify{[&](const CScript& script_sig, const CScript& script_pubkey, unsigned int flags = FLAGS) {
+        const MutableTransactionSignatureChecker checker{&tx, 0, AMOUNT, MissingDataBehavior::ASSERT_FAIL};
+        const CountingSignatureChecker counting{checker};
+        ScriptError error;
+        const bool valid{VerifyScript(script_sig, script_pubkey, flags, counting, &error)};
+        BOOST_CHECK_EQUAL(valid, error == SCRIPT_ERR_OK);
+        return strprintf("%s: %s", ScriptErrorString(error), Counted(counting.GetCounts()));
+    }};
+    const std::string none{"No error: ecdsa 0, post-quantum 0"};
+    const std::string one{"No error: ecdsa 1, post-quantum 0"};
+
+    // P2PK and P2PKH, OP_CHECKSIG and OP_CHECKSIGVERIFY
+    const CScript p2pk{CScript{} << pubkey(0) << OP_CHECKSIG};
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(0, p2pk), p2pk), one);
+    const CScript p2pkh{GetScriptForDestination(PKHash(keys[0].GetPubKey()))};
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(0, p2pkh) << pubkey(0), p2pkh), one);
+    const CScript checksigverify{CScript{} << pubkey(0) << OP_CHECKSIGVERIFY << OP_1};
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(0, checksigverify), checksigverify), one);
+    // A check that does not verify counts nothing: an empty signature, and without NULLFAIL a wrong one
+    const CScript negated{CScript{} << pubkey(0) << OP_CHECKSIG << OP_NOT};
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0, negated), none);
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(1, negated), negated), none);
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(1, negated), negated, FLAGS | SCRIPT_VERIFY_NULLFAIL),
+                      "Signature must be zero for failed CHECK(MULTI)SIG operation: ecdsa 0, post-quantum 0");
+    // A check in a branch that does not run counts nothing
+    const CScript branch{CScript{} << OP_IF << pubkey(0) << OP_CHECKSIG << OP_ELSE << OP_DROP << OP_1 << OP_ENDIF};
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(0, branch) << OP_1, branch), one);
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(0, branch) << OP_0, branch), none);
+
+    // Bare multisig: each signature that matches a key, not each key tried
+    const CScript one_of_one{GetScriptForMultisig(1, {keys[0].GetPubKey()})};
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0 << sign(0, one_of_one), one_of_one), one);
+    const CScript one_of_two{GetScriptForMultisig(1, {keys[0].GetPubKey(), keys[1].GetPubKey()})};
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0 << sign(1, one_of_two), one_of_two), one);
+    const CScript two_of_three{GetScriptForMultisig(2, {keys[0].GetPubKey(), keys[1].GetPubKey(), keys[2].GetPubKey()})};
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0 << sign(0, two_of_three) << sign(2, two_of_three), two_of_three),
+                      "No error: ecdsa 2, post-quantum 0");
+    const CScript multisigverify{CScript{} << OP_1 << pubkey(0) << pubkey(1) << OP_2 << OP_CHECKMULTISIGVERIFY << OP_1};
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0 << sign(0, multisigverify), multisigverify), one);
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0 << OP_0, CScript{} << OP_1 << pubkey(0) << OP_1 << OP_CHECKMULTISIG << OP_NOT), none);
+    // A signature that matches its key counts where the opcode then pushes false for another
+    const CScript failed_multisig{CScript{} << OP_2 << pubkey(0) << pubkey(1) << OP_2 << OP_CHECKMULTISIG << OP_NOT};
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0 << sign(2, failed_multisig) << sign(1, failed_multisig), failed_multisig), one);
+
+    // P2SH: the redeem script's checks; a redeem script that checks none
+    const CScript p2sh_multisig{GetScriptForDestination(ScriptHash(one_of_one))};
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0 << sign(0, one_of_one) << ToByteVector(one_of_one), p2sh_multisig), one);
+    const CScript anyone{CScript{} << OP_TRUE};
+    BOOST_CHECK_EQUAL(verify(CScript{} << ToByteVector(anyone), GetScriptForDestination(ScriptHash(anyone))), none);
+
+    // OP_CHECKDATASIG and OP_CHECKDATASIGVERIFY
+    const valtype message{1, 2, 3};
+    uint256 message_hash;
+    CSHA256().Write(message.data(), message.size()).Finalize(message_hash.begin());
+    valtype data_sig;
+    BOOST_REQUIRE(keys[0].Sign(message_hash, data_sig));
+    data_sig.push_back(SIGHASH_ALL);
+    BOOST_CHECK_EQUAL(verify(CScript{} << data_sig << message, CScript{} << pubkey(0) << OP_CHECKDATASIG), one);
+    BOOST_CHECK_EQUAL(verify(CScript{} << data_sig << message, CScript{} << pubkey(0) << OP_CHECKDATASIGVERIFY << OP_1), one);
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_0 << message, CScript{} << pubkey(0) << OP_CHECKDATASIG << OP_NOT), none);
+
+    // Every check of the input counts: the scriptSig's and the output's, and both of a redeem script
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(0, p2pk) << data_sig << message << pubkey(0) << OP_CHECKDATASIGVERIFY, p2pk),
+                      "No error: ecdsa 2, post-quantum 0");
+    const CScript redeem{CScript{} << pubkey(1) << OP_CHECKSIGVERIFY << pubkey(2) << OP_CHECKSIG};
+    BOOST_CHECK_EQUAL(verify(CScript{} << sign(2, redeem) << sign(1, redeem) << ToByteVector(redeem), GetScriptForDestination(ScriptHash(redeem))),
+                      "No error: ecdsa 2, post-quantum 0");
+}
+
 BOOST_AUTO_TEST_CASE(relay_policy)
 {
     constexpr unsigned int POLICY{STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS};
@@ -679,7 +801,9 @@ BOOST_AUTO_TEST_CASE(relay_policy)
     for (int checks = 0; checks < 6; ++checks) {
         const auto [spend, outputs, witness]{spend_of(checks, 0)};
         const bool too_dense{(checks + 1) * 168 > 300 + static_cast<int64_t>(::GetSerializeSize(witness))};
-        CHECK_ERROR(Verify(spend, outputs, witness, FLAGS), SCRIPT_ERR_OK);
+        SignatureCheckCounts counts;
+        CHECK_ERROR(Verify(spend, outputs, witness, FLAGS, &counts), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(counts.ecdsa, checks + 1);
         CHECK_ERROR(Verify(spend, outputs, witness, POLICY), too_dense ? SCRIPT_ERR_LEAF_ECDSA_DENSITY : SCRIPT_ERR_OK);
         dense += too_dense;
     }
@@ -702,7 +826,9 @@ BOOST_AUTO_TEST_CASE(relay_policy)
     // Checks with empty signatures verify nothing and count nothing
     CScript empties;
     for (int i = 0; i < 10; ++i) empties << OP_0 << EcdsaKey() << OP_CHECKSIG << OP_DROP;
-    CHECK_ERROR(VerifyLeaf(empties << OP_1, {}, POLICY), SCRIPT_ERR_OK);
+    SignatureCheckCounts counts;
+    CHECK_ERROR(VerifyLeaf(empties << OP_1, {}, POLICY, &counts), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Counted(counts), "ecdsa 0, post-quantum 0");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

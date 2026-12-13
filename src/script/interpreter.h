@@ -328,6 +328,47 @@ public:
     }
 };
 
+/** The signature checks of an input that succeeded, by scheme (dashpay/dips#202, "The freeze") */
+struct SignatureCheckCounts {
+    int64_t ecdsa{0};
+    int64_t post_quantum{0};
+};
+
+/** Counts the signature checks that its checker passes. OP_CHECKSIG, each signature that matches
+ *  a key in OP_CHECKMULTISIG and OP_CHECKDATASIG are ECDSA checks; a leaf's checks count by their
+ *  scheme. A check with an empty signature, or one that does not verify, does not count. */
+class CountingSignatureChecker : public DeferringSignatureChecker
+{
+    mutable SignatureCheckCounts m_counts;
+
+    static bool Count(bool success, int64_t& count)
+    {
+        if (success) ++count;
+        return success;
+    }
+
+public:
+    using DeferringSignatureChecker::DeferringSignatureChecker;
+
+    bool CheckSig(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override
+    {
+        return Count(m_checker.CheckSig(scriptSig, vchPubKey, scriptCode, sigversion), m_counts.ecdsa);
+    }
+    bool CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, LeafKeyVersion key_version,
+                            const LeafExecutionData& execdata, ScriptError* serror) const override
+    {
+        return Count(m_checker.CheckLeafSignature(sig, pubkey, key_version, execdata, serror),
+                     key_version == LeafKeyVersion::ECDSA ? m_counts.ecdsa : m_counts.post_quantum);
+    }
+    bool CheckDataSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchMessage,
+                      const std::vector<unsigned char>& vchPubKey) const override
+    {
+        return Count(m_checker.CheckDataSig(vchSig, vchMessage, vchPubKey), m_counts.ecdsa);
+    }
+
+    const SignatureCheckCounts& GetCounts() const { return m_counts; }
+};
+
 /** Run a script on the stack. A leaf script of a post-quantum output (SigVersion::LEAF) runs only
  *  through VerifyScript, which gives it its leaf hash, its validation budget and its limits. */
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* error = nullptr);
