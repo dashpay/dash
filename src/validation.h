@@ -1580,6 +1580,13 @@ unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const ChainstateMana
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 
+/** Whether this node has what decides if post-quantum outputs are active for the block after pindexPrev: the
+ *  masternode signals up to pindexPrev, where the deployment reads them. */
+bool KnowsPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+/** The height from which post-quantum outputs are active on the chain of pindexPrev, if they are for the block after
+ *  it. Requires KnowsPQOutputsState(). */
+std::optional<int> PQOutputsActiveSince(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
 /** Whether the adaptive block size rules are in force for the block after pindexPrev: DEPLOYMENT_PQAI
  *  is active. Coinbase payload version 5 extends version 4, which needs v20 and v24: no chain
  *  schedules pqai before either, and CreateChainParams() refuses regtest arguments that would. */

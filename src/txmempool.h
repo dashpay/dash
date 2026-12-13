@@ -400,7 +400,11 @@ private:
     std::map<CMempoolAddressDeltaKey, CMempoolAddressDelta, CMempoolAddressDeltaKeyCompare> mapAddress;
     std::map<uint256, std::vector<CMempoolAddressDeltaKey>> mapAddressInserted;
     std::map<CSpentIndexKey, CSpentIndexValue, CSpentIndexKeyCompare> mapSpent;
-    std::map<uint256, std::vector<CSpentIndexKey>> mapSpentInserted;
+    struct SpentEntries {
+        std::vector<CSpentIndexKey> keys;
+        bool pq_active;
+    };
+    std::map<uint256, SpentEntries> mapSpentInserted;
 
     std::multimap<uint256, uint256> mapProTxRefs; // proTxHash -> transaction (all TXs that refer to an existing proTx)
     std::map<NetInfoEntry, uint256> mapProTxAddresses;
@@ -511,12 +515,12 @@ public:
     void addUnchecked(const CTxMemPoolEntry& entry) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
     void addUnchecked(const CTxMemPoolEntry& entry, setEntries& setAncestors) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
 
-    void addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view);
+    void addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height);
     void getAddressIndex(const std::vector<CMempoolAddressDeltaKey>& addresses,
                          std::vector<CMempoolAddressDeltaEntry>& results) const;
     void removeAddressIndex(const uint256 txhash);
 
-    void addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view);
+    void addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height);
     bool getSpentIndex(const CSpentIndexKey& key, CSpentIndexValue& value) const;
     void removeSpentIndex(const uint256 txhash);
 

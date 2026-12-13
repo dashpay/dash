@@ -1322,11 +1322,11 @@ bool MemPoolAccept::Finalize(const ATMPArgs& args, Workspace& ws)
         ::g_stats_client->count("transactions.sigOps", entry->GetSigOpCount(), 1.0f);
     }
 
-    // Add memory address index
-    m_pool.addAddressIndex(*entry, m_view);
-
-    // Add memory spent index
-    m_pool.addSpentIndex(*entry, m_view);
+    if (m_pool.m_address_index_enabled || m_pool.m_spent_index_enabled) {
+        const auto pq_height = PQOutputsActiveSince(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman);
+        m_pool.addAddressIndex(*entry, m_view, pq_height);
+        m_pool.addSpentIndex(*entry, m_view, pq_height);
+    }
 
     // trim mempool and check if tx was trimmed
     // If we are validating a package, don't trim here because we could evict a previous transaction
@@ -5431,6 +5431,21 @@ static bool ReadsEHFSignals(const Consensus::BIP9Deployment& deployment)
 {
     return deployment.useEHF && deployment.nStartTime != Consensus::BIP9Deployment::ALWAYS_ACTIVE &&
            deployment.nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE;
+}
+
+bool KnowsPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    return !ReadsEHFSignals(chainman.GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI]) ||
+           chainman.HasEHFSignalsAfter(pindexPrev);
+}
+
+std::optional<int> PQOutputsActiveSince(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    if (!DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI)) return std::nullopt;
+    return chainman.VersionBitsCacheFor(pindexPrev).StateSinceHeight(pindexPrev, chainman.GetConsensus(),
+                                                                     Consensus::DEPLOYMENT_PQAI);
 }
 
 /**

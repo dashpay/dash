@@ -8,9 +8,10 @@
 #include <cstdint>
 
 class CScript;
-class uint160;
+class uint256;
 enum class AddressType : uint8_t;
 
-bool AddressBytesFromScript(const CScript& script, AddressType& address_type, uint160& address_bytes);
+/** The address a script pays, as the indexes name it. pq_output: see IsPQIndexed(). */
+bool AddressBytesFromScript(const CScript& script, AddressType& address_type, uint256& address_bytes, bool pq_output);
 
 #endif // BITCOIN_INDEX_ADDRESSINDEX_UTIL_H

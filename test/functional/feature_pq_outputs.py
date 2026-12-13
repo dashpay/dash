@@ -27,7 +27,10 @@ other than its own.
   upgrade hook or with too many ECDSA checks for its witness is valid in a block and not relayed, and
   its sender is kept; an output below 1,242 duffs is dust;
 - a block with a transaction that the mempool holds, and another witness, has its scripts checked again;
-- RPC names the output type merkle_root and gives its address in lower case.
+- RPC names the output type merkle_root and gives its address in lower case;
+- node1's address and spent indexes file the outputs from the activation block on, and their spends,
+  under the address of the tree, and none before; taking a block back and every restart keep them;
+  its mempool files a relayed payment, a spend of a confirmed payment and a spend of an unconfirmed one.
 """
 
 from test_framework.blocksize import block_from_template
@@ -67,7 +70,7 @@ from test_framework.script import (
     merkle_root_script,
 )
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
 
 ACTIVATION_HEIGHT = 150
@@ -86,7 +89,7 @@ class PqOutputsTest(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.num_nodes = 2
         # node0 checks scripts one input at a time, so that the script failure is reported as it is
-        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS]
+        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS + ["-addressindex", "-spentindex"]]
         self.rpc_timeout = 240
 
     def setup_keys(self):
@@ -171,6 +174,17 @@ class PqOutputsTest(BitcoinTestFramework):
         self.senders[n].send_and_ping(msg_witness_tx(tx))
         assert tx.hash in self.nodes[n].getrawmempool()
 
+    def indexed(self):
+        """node1's indexes, once they have caught up with its tip"""
+        node1 = self.nodes[1]
+        self.wait_until(lambda: all(info == {"synced": True, "best_block_height": node1.getblockcount()}
+                                    for info in node1.getindexinfo().values()))
+        return node1
+
+    def spender(self, tx, n=0):
+        """The address node1 gives for input n of tx, if any"""
+        return self.nodes[1].getrawtransaction(tx.hash, True)["vin"][n].get("address")
+
     def witnesses_received(self):
         return self.nodes[1].getpeerinfo()[0]["bytesrecv_per_msg"].get("witnesses", 0)
 
@@ -222,11 +236,16 @@ class PqOutputsTest(BitcoinTestFramework):
         anyone.rehash()
         self.refused(anyone, "bad-txns-nonstandard-inputs")
         self.mine([anyone])
+        address = node1.decodescript(self.output.hex())["address"]
+        assert_equal(self.indexed().getaddresstxids(address), [])
+        assert_equal(self.spender(anyone), None)
 
         self.generate(node0, ACTIVATION_HEIGHT - 1 - node0.getblockcount())
         payment = self.pay(10)
         self.mine([payment])
         assert node0.getdeploymentinfo()["deployments"]["pqai"]["active"]
+        assert_equal(self.indexed().getaddresstxids(address.upper()), [payment.hash])
+        assert_equal(node1.getaddressbalance(address)["received"], 10 * (COIN // 10))
 
         self.log.info("Once it is active, only through a leaf of its tree")
         without_witness = CTransaction()
@@ -250,7 +269,14 @@ class PqOutputsTest(BitcoinTestFramework):
         for n, leaf in enumerate(["mldsa", "slhdsa", "ecdsa"]):
             self.mine([self.spend(payment, [n], [leaf])])
             assert_equal(node1.gettxout(payment.hash, n, include_mempool=False), None)
-        self.mine([self.spend(payment, [3, 4], ["slhdsa", "ecdsa"])])
+        both = self.spend(payment, [3, 4], ["slhdsa", "ecdsa"])
+        self.mine([both])
+        first = self.indexed().getspentinfo({"txid": payment.hash, "index": 0})["txid"]
+        assert_equal(self.spender(both, 1), address)
+        assert_equal(self.spender(both), address)
+        assert_equal(node1.getrawtransaction(first, True)["vin"][0]["address"], address)
+        assert_equal(node1.getaddressbalance(address)["balance"], 5 * (COIN // 10))
+        assert_equal(len(node1.getaddressdeltas(address)), 15)
 
         self.log.info("A block of many spends")
         many = self.pay(24, COIN // 100)
@@ -270,15 +296,26 @@ class PqOutputsTest(BitcoinTestFramework):
         assert_equal(self.tip_status(node1, block), [])
         assert_equal([t["status"] for t in node1.getchaintips() if t["hash"] == fork], ["valid-fork"])
 
+        reorged = {"txid": payment.hash, "index": 5}
+        assert_equal(self.indexed().getspentinfo(reorged)["txid"], reorg.hash)
+        history = node1.getaddressdeltas(address)
+
         self.log.info("invalidateblock and reconsiderblock connect it again from the stored witnesses")
         received = self.witnesses_received()
         node1.invalidateblock(block.hash)
         assert_equal(node1.getbestblockhash(), fork)
         assert node1.gettxout(payment.hash, 5, include_mempool=False) is not None
+        assert_equal(len(self.indexed().getaddressdeltas(address)), len(history) - 1)
+        if reorg.hash in node1.getrawmempool():
+            assert_equal(node1.getspentinfo(reorged)["height"], -1)
+        else:
+            assert_raises_rpc_error(-5, "Unable to get spent info", node1.getspentinfo, reorged)
         node1.reconsiderblock(block.hash)
         assert_equal(node1.getbestblockhash(), tip)
         assert_equal(node1.gettxout(payment.hash, 5, include_mempool=False), None)
         assert_equal(self.witnesses_received(), received)
+        assert_equal(self.indexed().getaddressdeltas(address), history)
+        assert_equal(node1.getspentinfo(reorged)["txid"], reorg.hash)
 
         self.log.info("verifychain at level 4, and restarts, from the stored witnesses")
         height = node1.getblockcount()
@@ -289,6 +326,9 @@ class PqOutputsTest(BitcoinTestFramework):
             self.wait_until(lambda: node1.getblockcount() == height)
             assert_equal(node1.getbestblockhash(), tip)
             assert_equal(node1.gettxoutsetinfo()["hash_serialized_3"], utxos["hash_serialized_3"])
+            assert_equal(self.indexed().getaddressdeltas(address), history)
+            assert_equal(self.spender(both), address)
+            assert_equal(self.spender(anyone), None)
 
         self.log.info("A block whose stored witnesses cannot be read is sent whole, and its witnesses are not served")
         asker = node1.add_p2p_connection(P2PInterface())
@@ -323,16 +363,36 @@ class PqOutputsTest(BitcoinTestFramework):
         payment = self.pay(6)
         txid = node0.sendrawtransaction(payment.serialize().hex())
         self.sync_mempools()
+        address = node1.decodescript(self.output.hex())["address"]
+        assert_equal([(entry["txid"], entry["satoshis"]) for entry in node1.getaddressmempool(address)],
+                     [(txid, COIN // 10)] * 6)
         self.generate(node1, 1)
+        assert_equal(node1.getaddressmempool(address), [])
         assert_equal(node0.getrawtransaction(txid, 1)["vout"][0]["scriptPubKey"]["type"], "merkle_root")
         spends = [self.spend(payment, [n], [leaf]) for n, leaf in enumerate(["mldsa", "slhdsa", "ecdsa"])]
         for n, spend in enumerate(spends):
             self.send(n % 2, spend)
         self.sync_mempools()
         assert_equal(len(node1.getrawmempool()), 3)
+        assert_equal([entry["satoshis"] for entry in node1.getaddressmempool(address)], [-(COIN // 10)] * 3)
+        assert_equal(node1.getspentinfo({"txid": txid, "index": 0})["height"], -1)
+        assert_equal(self.spender(spends[0]), address)
         block = self.generate(node0, 1)[0]
         for spend in spends:
             assert_equal(node1.getrawtransaction(spend.hash, 1, block)["confirmations"], 1)
+        assert_equal(node1.getaddressmempool(address), [])
+        assert_equal(self.indexed().getspentinfo({"txid": txid, "index": 0})["height"], node1.getblockcount())
+
+        self.log.info("A spend of an unconfirmed payment to the tree is filed under its address")
+        parent = self.pay(1)
+        node1.sendrawtransaction(parent.serialize().hex())
+        child = self.spend(parent, [0], ["ecdsa"])
+        self.send(1, child)
+        assert_equal(sorted(entry["satoshis"] for entry in node1.getaddressmempool(address)), [-(COIN // 10), COIN // 10])
+        assert_equal(self.spender(child), address)
+        self.sync_mempools()
+        self.generate(node0, 1)
+        assert_equal(node1.getaddressmempool(address), [])
 
         self.log.info("Spends that break a rule are refused with its reason")
         wrong_signature = self.spend(payment, [3], ["mldsa"])

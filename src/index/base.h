@@ -162,6 +162,10 @@ protected:
     [[nodiscard]] bool RewindBlockByBlock(const CBlockIndex* current_tip, const CBlockIndex* new_tip,
                                           const std::function<bool(const CBlockIndex* pindex, CDBBatch& batch)>& rewind_block);
 
+    /// The height from which post-quantum outputs are active on the chain of block, if they are for it. False where
+    /// this node lacks what decides it.
+    [[nodiscard]] bool PQActiveSinceFor(const CBlockIndex* block, std::optional<int>& active_since) const;
+
     virtual DB& GetDB() const = 0;
 
     /// Update the internal best block index as well as the prune lock.

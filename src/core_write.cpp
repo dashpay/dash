@@ -231,9 +231,11 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
                     in.pushKV("value", ValueFromAmount(spentInfo.m_amount));
                     in.pushKV("valueSat", spentInfo.m_amount);
                     if (spentInfo.m_address_type == AddressType::P2PK_OR_P2PKH) {
-                        in.pushKV("address", EncodeDestination(PKHash(spentInfo.m_address_bytes)));
+                        in.pushKV("address", EncodeDestination(PKHash(AddressHash160(spentInfo.m_address_bytes))));
                     } else if (spentInfo.m_address_type == AddressType::P2SH) {
-                        in.pushKV("address", EncodeDestination(ScriptHash(spentInfo.m_address_bytes)));
+                        in.pushKV("address", EncodeDestination(ScriptHash(AddressHash160(spentInfo.m_address_bytes))));
+                    } else if (spentInfo.m_address_type == AddressType::PQ_MERKLE_ROOT) {
+                        in.pushKV("address", EncodeDestination(PQMerkleRoot{spentInfo.m_address_bytes}));
                     }
                 }
             }
