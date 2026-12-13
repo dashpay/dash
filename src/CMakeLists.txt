@@ -250,6 +250,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   script/sign.cpp
   script/signingprovider.cpp
   script/solver.cpp
+  slhdsa/slhdsa128s.cpp
   warnings.cpp
 )
 target_link_libraries(bitcoin_common
@@ -261,6 +262,7 @@ target_link_libraries(bitcoin_common
     blst
     mldsa65
     secp256k1
+    slhdsa
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
     $<TARGET_NAME_IF_EXISTS:USDT::headers>
     $<$<PLATFORM_ID:Windows>:ws2_32>
@@ -642,6 +644,12 @@ unset(installable_targets)
 # licence asks for its notice in every copy.
 install(FILES ${PROJECT_SOURCE_DIR}/src/mldsa-native/LICENSE
   DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/mldsa-native
+)
+
+# Programs that verify or make SLH-DSA signatures contain slhdsa-c, whose
+# licence asks for its notice in every copy.
+install(FILES ${PROJECT_SOURCE_DIR}/src/slhdsa-c/LICENSE
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/slhdsa-c
 )
 
 if(INSTALL_MAN)
