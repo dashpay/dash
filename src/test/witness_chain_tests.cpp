@@ -48,6 +48,7 @@
 #include <random.h>
 #include <rpc/request.h>
 #include <rpc/server.h>
+#include <script/interpreter.h>
 #include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
@@ -287,9 +288,9 @@ struct WitnessChainSetup : public TestChainSetup {
         return tx;
     }
 
-    //! A witness that serializes to exactly `size` bytes, in items no larger than an item may be.
+    //! A witness that serializes to exactly `size` bytes, in items of at most `max_item` bytes.
     //! The item before the last, which is read as the leaf script, is `leaf`.
-    static std::vector<valtype> Witness(size_t size, const valtype& leaf = {OP_TRUE})
+    static std::vector<valtype> Witness(size_t size, const valtype& leaf = {OP_TRUE}, size_t max_item = MAX_WITNESS_ITEM_SIZE)
     {
         std::vector<valtype> stack;
         const auto serialized{[&stack] { return ::GetSerializeSize(stack); }};
@@ -299,7 +300,7 @@ struct WitnessChainSetup : public TestChainSetup {
         while (serialized() < size) {
             // An item of n bytes takes n and the 1 or 3 bytes of its length
             const size_t room{size - serialized()};
-            size_t item{std::min<size_t>(room > 3 ? room - 3 : 0, MAX_WITNESS_ITEM_SIZE)};
+            size_t item{std::min<size_t>(room > 3 ? room - 3 : 0, max_item)};
             if (room <= 253) item = room - 1;
             stack.insert(stack.begin(), valtype(item, 0x42));
             BOOST_REQUIRE_LE(stack.size(), 250U);
@@ -1249,6 +1250,104 @@ BOOST_FIXTURE_TEST_CASE(limits_of_a_block_with_witnesses, WitnessChainSetup)
     BOOST_CHECK_EQUAL(Validity(sigop_block({roots[0], roots[1], plain[63]}, room + 1)), SCRIPT_FAILURE);
 }
 
+//! With spends of post-quantum outputs a block at both limits is valid: as many bytes as a block of
+//! its size limit can have, with witnesses at their cap. It is connected, and the block after it
+//! is held to the limit that follows a full block.
+BOOST_FIXTURE_TEST_CASE(a_block_of_valid_spends_at_both_limits, WitnessChainSetup)
+{
+    // A valid witness of a given size: a leaf that drops every item of its initial stack, in items
+    // of the size a leaf takes
+    const auto leaf_dropping{[](size_t items) {
+        CScript leaf;
+        for (size_t i{0}; i < items; ++i)
+            leaf << OP_DROP;
+        leaf << OP_1;
+        return valtype{leaf.begin(), leaf.end()};
+    }};
+    const auto valid_witness{[&](size_t size) {
+        for (size_t items{0};;) {
+            std::vector<valtype> stack{Witness(size, leaf_dropping(items), MAX_LEAF_STACK_ELEMENT_SIZE)};
+            if (stack.size() - 2 == items) return stack;
+            items = stack.size() - 2;
+        }
+    }};
+    const auto output_for{[&](const std::vector<valtype>& stack) {
+        return CScript{} << OP_2 << ToByteVector(ComputeTapleafHash(PQ_LEAF_VERSION, stack[stack.size() - 2]));
+    }};
+
+    MineTo(WITNESS_HEIGHT - 1);
+    const uint64_t limit{WITH_LOCK(::cs_main, return GetBlockSizeLimit(Tip(), Chainman().ActiveChainstate()))};
+    const BlockCostLimits limits{BlockCostLimitsForSize(limit)};
+
+    // 14 transactions of three inputs whose witnesses come to the witness cap with the marker and
+    // flag of each transaction, as in the block of limits_of_a_block_with_witnesses
+    constexpr size_t TXS{14}, INPUTS{3};
+    constexpr uint64_t EACH{96'000};
+    std::vector<std::vector<valtype>> stacks;
+    for (size_t i{0}; i < TXS * INPUTS; ++i) {
+        const bool last{i == TXS * INPUTS - 1};
+        stacks.push_back(valid_witness(last ? limits.max_witness_size - 2 * TXS - (TXS * INPUTS - 1) * EACH : EACH));
+    }
+    CMutableTransaction funding;
+    funding.vin.emplace_back(m_coins[0].first);
+    const CAmount each{m_coins[0].second / static_cast<CAmount>(stacks.size() + 1)};
+    for (const auto& stack : stacks)
+        funding.vout.emplace_back(each, output_for(stack));
+    SignatureData sig_data;
+    BOOST_REQUIRE(SignSignature(m_keystore, m_script, funding, 0, m_coins[0].second, SIGHASH_ALL, sig_data));
+    auto [plain_tx, plain]{Split(m_coins[1], 40, m_script)};
+    const CBlock funded{CreateAndProcessBlock({funding, plain_tx}, m_script)};
+    BOOST_REQUIRE(funded.GetHash() == Tip()->GetBlockHash());
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return GetBlockSizeLimit(Tip(), Chainman().ActiveChainstate())), limit);
+
+    std::vector<CMutableTransaction> txs;
+    for (size_t i{0}; i < TXS; ++i) {
+        std::vector<Utxo> coins;
+        std::vector<std::vector<valtype>> tx_stacks;
+        for (size_t j{0}; j < INPUTS; ++j) {
+            coins.emplace_back(COutPoint{funding.GetHash(), static_cast<uint32_t>(INPUTS * i + j)}, each);
+            tx_stacks.push_back(stacks[INPUTS * i + j]);
+        }
+        txs.push_back(WitnessSpend(coins, tx_stacks));
+    }
+    // Fillers to the weight limit
+    uint64_t left{(limits.max_weight - static_cast<uint64_t>(GetBlockWeight(Block(txs)))) / WITNESS_SCALE_FACTOR};
+    BOOST_REQUIRE_EQUAL((limits.max_weight - static_cast<uint64_t>(GetBlockWeight(Block(txs)))) % WITNESS_SCALE_FACTOR, 0U);
+    for (size_t i{0}; left > 0; ++i) {
+        const uint64_t size{left <= 99'000 ? left : std::min<uint64_t>(99'000, left - 1'000)};
+        txs.push_back(Filler(plain[i], size));
+        left -= size;
+    }
+
+    const CBlock full{Block(txs)};
+    BOOST_CHECK_EQUAL(GetBlockWitnessSize(full), limits.max_witness_size);
+    BOOST_CHECK_EQUAL(static_cast<uint64_t>(GetBlockWeight(full)), limits.max_weight);
+    BOOST_CHECK_EQUAL(GetBlockVirtualSize(full), limit);
+    BOOST_CHECK_EQUAL(::GetSerializeSize(TX_WITH_WITNESS(full)), MaxBlockSerializedSize(limit));
+    BOOST_CHECK_EQUAL(Validity(full), "");
+    BOOST_CHECK_EQUAL(Process(full).reason, "");
+    BOOST_REQUIRE(Tip()->GetBlockHash() == full.GetHash());
+
+    // The coinbase counts the virtual sizes of the other transactions, and the limit of the next
+    // block follows from that count
+    const auto cbtx{GetTxPayload<CCbTx>(*full.vtx[0])};
+    BOOST_REQUIRE(cbtx.has_value());
+    uint64_t counted{0};
+    for (size_t i{1}; i < full.vtx.size(); ++i)
+        counted += WeightToVirtualSize(GetTransactionWeight(*full.vtx[i]));
+    BOOST_CHECK_EQUAL(cbtx->blockSizeCounted, counted);
+    const Consensus::AdaptiveBlockSizeParams& params{Chainman().GetConsensus().adaptive_blocksize};
+    const Consensus::BlockSizeState next{Consensus::NextBlockSizeState(params, {cbtx->blockSizeControl, cbtx->blockSizeBuffer},
+                                                                       cbtx->blockSizeCounted)};
+    BOOST_CHECK_EQUAL(WITH_LOCK(::cs_main, return GetBlockSizeLimit(Tip(), Chainman().ActiveChainstate())),
+                      Consensus::BlockSizeLimit(next));
+    const CBlock child{CreateAndProcessBlock({}, m_script)};
+    BOOST_REQUIRE(Tip()->GetBlockHash() == child.GetHash());
+    const auto child_cbtx{GetTxPayload<CCbTx>(*child.vtx[0])};
+    BOOST_REQUIRE(child_cbtx.has_value());
+    BOOST_CHECK((Consensus::BlockSizeState{child_cbtx->blockSizeControl, child_cbtx->blockSizeBuffer} == next));
+}
+
 //! The size a coinbase counts is the sum of the virtual sizes of the transactions, each rounded
 //! up, and the virtual size of the block is rounded once: a block within its limit can count more
 //! than the limit. The state after it is that after a full block, and the next block is mined and
@@ -1317,6 +1416,57 @@ BOOST_FIXTURE_TEST_CASE(a_block_that_counts_more_than_its_limit, WitnessChainSet
     BOOST_CHECK(Tip()->GetBlockHash() == child.GetHash());
     BOOST_CHECK_NO_THROW(CreateAndProcessBlock({}, m_script));
     BOOST_CHECK_EQUAL(Height(), tip->nHeight + 2);
+}
+
+//! The state of the case above, reached with a valid block: spends of post-quantum outputs whose
+//! witnesses count more than they weigh. The block is connected, the next block is held to the
+//! state that follows a full block, and the chain continues.
+BOOST_FIXTURE_TEST_CASE(a_valid_block_that_counts_more_than_its_limit, WitnessChainSetup)
+{
+    // A leaf that drops one empty item: a witness of 7 bytes, as in the case above
+    const valtype leaf{OP_DROP, OP_TRUE};
+    const std::vector<valtype> witness{{}, leaf, {0xd1}};
+    BOOST_REQUIRE_EQUAL(::GetSerializeSize(witness), 7U);
+    const CScript output{CScript{} << OP_2 << ToByteVector(ComputeTapleafHash(PQ_LEAF_VERSION, leaf))};
+
+    MineTo(WITNESS_HEIGHT - 1);
+    constexpr size_t TXS{1'200};
+    const auto [root_tx, roots]{Split(m_coins[0], TXS, output)};
+    const auto [plain_tx, plain]{Split(m_coins[1], 25, m_script)};
+    const CBlock funding{CreateAndProcessBlock({root_tx, plain_tx}, m_script)};
+    BOOST_REQUIRE(funding.GetHash() == Tip()->GetBlockHash());
+    const uint64_t limit{WITH_LOCK(::cs_main, return GetBlockSizeLimit(Tip(), Chainman().ActiveChainstate()))};
+
+    std::vector<CMutableTransaction> txs;
+    for (size_t i{0}; i < TXS; ++i)
+        txs.push_back(WitnessSpend({roots[i]}, {witness}));
+    const uint64_t weight{static_cast<uint64_t>(GetBlockWeight(Block(txs)))};
+    BOOST_REQUIRE_EQUAL(weight % WITNESS_SCALE_FACTOR, 0U);
+    for (uint64_t left{limit - weight / WITNESS_SCALE_FACTOR}, i{0}; left > 0; ++i) {
+        const uint64_t size{left <= 99'000 ? left : std::min<uint64_t>(99'000, left - 1'000)};
+        txs.push_back(Filler(plain[i], size));
+        left -= size;
+    }
+    const CBlock block{Block(txs)};
+    BOOST_REQUIRE_EQUAL(GetBlockVirtualSize(block), limit);
+    const auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
+    BOOST_REQUIRE(cbtx.has_value());
+    BOOST_CHECK_GT(cbtx->blockSizeCounted, limit);
+    BOOST_CHECK_EQUAL(Validity(block), "");
+    BOOST_CHECK_EQUAL(Process(block).reason, "");
+    BOOST_REQUIRE(Tip()->GetBlockHash() == block.GetHash());
+
+    const Consensus::AdaptiveBlockSizeParams& params{Chainman().GetConsensus().adaptive_blocksize};
+    const Consensus::BlockSizeState state{cbtx->blockSizeControl, cbtx->blockSizeBuffer};
+    const Consensus::BlockSizeState next{Consensus::NextBlockSizeState(params, state, cbtx->blockSizeCounted)};
+    BOOST_CHECK(next == Consensus::NextBlockSizeState(params, state, limit));
+    const CBlock child{CreateAndProcessBlock({}, m_script)};
+    BOOST_REQUIRE(Tip()->GetBlockHash() == child.GetHash());
+    const auto child_cbtx{GetTxPayload<CCbTx>(*child.vtx[0])};
+    BOOST_REQUIRE(child_cbtx.has_value());
+    BOOST_CHECK((Consensus::BlockSizeState{child_cbtx->blockSizeControl, child_cbtx->blockSizeBuffer} == next));
+    BOOST_CHECK_NO_THROW(CreateAndProcessBlock({}, m_script));
+    BOOST_CHECK_EQUAL(Height(), WITNESS_HEIGHT + 3);
 }
 
 BOOST_FIXTURE_TEST_CASE(a_block_before_its_parent_where_a_signal_starts_witnesses, SignalledWitnessSetup)
