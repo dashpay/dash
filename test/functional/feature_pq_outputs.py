@@ -27,7 +27,7 @@ other than its own.
   upgrade hook or with too many ECDSA checks for its witness is valid in a block and not relayed, and
   its sender is kept; an output below 1,242 duffs is dust;
 - a block with a transaction that the mempool holds, and another witness, has its scripts checked again;
-- RPC names the output type merkle_root.
+- RPC names the output type merkle_root and gives its address in lower case.
 """
 
 from test_framework.blocksize import block_from_template
@@ -388,10 +388,13 @@ class PqOutputsTest(BitcoinTestFramework):
         self.generate(node0, 1)
         assert_equal(node1.gettxout(payment.hash, 3, include_mempool=False), None)
 
-        self.log.info("RPC names the output type")
+        self.log.info("RPC names the output type and gives its address")
         decoded = node0.decodescript(self.output.hex())
         assert_equal(decoded["type"], "merkle_root")
-        assert "address" not in decoded
+        address = decoded["address"]
+        assert address.startswith("tdash1x") and address == address.lower()
+        assert_equal(node0.validateaddress(address.upper())["scriptPubKey"], self.output.hex())
+        assert_equal(node0.getrawtransaction(txid, 1)["vout"][0]["scriptPubKey"]["address"], address)
         assert "p2sh" not in decoded
 
 
