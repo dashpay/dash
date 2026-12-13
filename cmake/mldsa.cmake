@@ -13,5 +13,6 @@ target_compile_definitions(mldsa65 PRIVATE "MLD_CONFIG_FILE=\"mldsa/mldsa65_conf
 target_include_directories(mldsa65 PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(mldsa65 PRIVATE core_interface)
 set_target_properties(mldsa65 PROPERTIES
+  C_VISIBILITY_PRESET hidden
   EXPORT_COMPILE_COMMANDS OFF
 )
