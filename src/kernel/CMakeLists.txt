@@ -58,6 +58,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../instantsend/db.cpp
   ../instantsend/instantsend.cpp
   ../instantsend/lock.cpp
+  ../mldsa/mldsa65.cpp
   chain.cpp
   chainparams.cpp
   checks.cpp
@@ -107,6 +108,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../script/script_error.cpp
   ../script/sigcache.cpp
   ../script/solver.cpp
+  ../slhdsa/slhdsa128s.cpp
   ../streams.cpp
   ../spork.cpp
   ../support/cleanse.cpp
@@ -158,6 +160,8 @@ target_link_libraries(bitcoinkernel
     Boost::headers
     blst
     leveldb
+    mldsa65
     univalue
     secp256k1
+    slhdsa
 )

@@ -4,9 +4,6 @@
 
 #include <mldsa/mldsa65.h>
 
-#include <random.h>
-#include <support/cleanse.h>
-
 #define MLD_CONFIG_FILE "mldsa/mldsa65_config.h"
 #include <mldsa-native/mldsa/mldsa_native.h>
 
@@ -47,24 +44,6 @@ bool Verify(Span<const uint8_t> public_key, Span<const uint8_t> message, Span<co
     if (public_key.size() != PUBLIC_KEY_SIZE || signature.size() != SIGNATURE_SIZE) return false;
     return dash_mldsa65_verify(signature.data(), message.data(), message.size(), context.data(), context.size(),
                                public_key.data()) == 0;
-}
-
-std::optional<SecretKey> SecretKey::FromSeed(Span<const uint8_t> seed)
-{
-    SecretKey key;
-    if (!KeyGen(seed, key.m_public_key, *key.m_secret_key)) return std::nullopt;
-    return key;
-}
-
-std::optional<Signature> SecretKey::Sign(Span<const uint8_t> message, Span<const uint8_t> context) const
-{
-    if (!m_secret_key) return std::nullopt;
-    Randomness randomness;
-    GetStrongRandBytes(randomness);
-    std::optional<Signature> signature{std::in_place};
-    if (!mldsa65::Sign(*m_secret_key, message, context, randomness, *signature)) signature.reset();
-    memory_cleanse(randomness.data(), randomness.size());
-    return signature;
 }
 
 } // namespace mldsa65
