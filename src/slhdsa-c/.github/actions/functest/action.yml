@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT
+
+name: Functional tests
+description: Run functional tests
+
+inputs:
+  nix-shell:
+    description: Run in the specified Nix environment if exists
+    default: "ci"
+  custom_shell:
+    description: The shell to use. Only relevant if no nix-shell specified
+    default: "bash"
+  nix-cache:
+    description: Determine whether to enable nix cache
+    default: 'false'
+  nix-verbose:
+    description: Determine wether to suppress nix log or not
+    default: 'false'
+  gh_token:
+    description: Github access token to use
+    required: true
+  cflags:
+    description: CFLAGS to pass to compilation
+    default: ""
+  platform:
+    description: Test platform profile (see scripts/tests)
+    default: "native"
+  coverage:
+    description: ACVP test coverage (full | quick | minimal)
+    default: 'full'
+
+runs:
+  using: composite
+  steps:
+      - uses: ./.github/actions/setup-nix
+        with:
+          devShell: ${{ inputs.nix-shell }}
+          cache: ${{ inputs.nix-cache }}
+          verbose: ${{ inputs.nix-verbose }}
+          gh_token: ${{ inputs.gh_token }}
+      - name: Functional tests
+        shell: ${{ env.SHELL }}
+        env:
+          TEST_CFLAGS: ${{ inputs.cflags }}
+          TEST_PLATFORM: ${{ inputs.platform }}
+          TEST_COVERAGE: ${{ inputs.coverage }}
+        run: |
+          ./scripts/tests --platform="$TEST_PLATFORM" --cflags="$TEST_CFLAGS" --coverage="$TEST_COVERAGE"
+
