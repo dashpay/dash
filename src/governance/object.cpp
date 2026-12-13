@@ -193,6 +193,11 @@ bool ValidatePaymentAddress(const UniValue& objJSON, bool fAllowScript, std::str
         return false;
     }
 
+    if (!IsLegacyAddressDestination(dest)) {
+        strErrorMessages += "payment_address must be a P2PKH or P2SH address;";
+        return false;
+    }
+
     const ScriptHash *scriptID = std::get_if<ScriptHash>(&dest);
     if (!fAllowScript && scriptID) {
         strErrorMessages += "script addresses are not supported;";

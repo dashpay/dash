@@ -42,6 +42,7 @@ from test_framework.script import (
     merkle_root_script,
     witness_commitment_script,
 )
+from test_framework.segwit_addr import Encoding, bech32_encode, convertbits
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
@@ -111,6 +112,18 @@ class PqOutputsTest(BitcoinTestFramework):
         self.generate(self.wallet, 120)
         self.generate(node, ACTIVATION_HEIGHT - 10 - node.getblockcount())
 
+        self.log.info("The address is defined whether or not the network schedules the outputs")
+        address = bech32_encode(Encoding.BECH32M, "tdash", convertbits([0x30] + list(self.root), 8, 5))
+        self.restart_node(1, ["-vbparams=pqai2:-2:0"])
+        for rpc in (node, other):
+            assert_equal(rpc.validateaddress(address.upper()), {
+                "isvalid": True, "address": address, "scriptPubKey": self.output.hex(), "isscript": True,
+            })
+            assert_equal(rpc.decodescript(self.output.hex())["address"], address)
+            assert_equal(rpc.deriveaddresses(rpc.getdescriptorinfo(f"addr({address.upper()})")["descriptor"]), [address])
+        self.restart_node(1, self.extra_args[1])
+        self.connect_nodes(0, 1)
+
         self.log.info("Before activation the output and its spends are not relayed")
         assert not node.getdeploymentinfo()["deployments"]["pqai2"]["active"]
         early = self.payment(2)
@@ -135,7 +148,9 @@ class PqOutputsTest(BitcoinTestFramework):
         self.sync_mempools()
         assert txid in other.getrawmempool()
         self.generate(other, 1)
-        assert_equal(node.getrawtransaction(txid, 1)["vout"][1]["scriptPubKey"]["type"], "merkle_root")
+        script = node.getrawtransaction(txid, 1)["vout"][1]["scriptPubKey"]
+        assert_equal(script["type"], "merkle_root")
+        assert_equal(script["address"], address)
 
         self.log.info("A spend through the ML-DSA-65 leaf is relayed and mined")
         mldsa_spend = self.spend(payment, 1, self.mldsa_witness)
@@ -179,10 +194,11 @@ class PqOutputsTest(BitcoinTestFramework):
             self.generateblock(node, output=self.wallet.get_address(), transactions=[tx.serialize().hex()])
         self.sync_blocks()
 
-        self.log.info("RPC names the output type and gives it no address")
+        self.log.info("RPC reports the address of the tree in lower case")
         decoded = node.decodescript(self.output.hex())
         assert_equal(decoded["type"], "merkle_root")
-        assert "address" not in decoded
+        assert_equal(decoded["address"], address)
+        assert_equal(other.gettxout(txid, 3)["scriptPubKey"]["address"], address)
         assert "p2sh" not in decoded
 
     def recommit(self, tx):
