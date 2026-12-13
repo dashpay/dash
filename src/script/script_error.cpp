@@ -112,6 +112,12 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Invalid signature in a leaf script";
         case SCRIPT_ERR_PQ_VALIDATION_BUDGET:
             return "Signature checks exceed the validation budget of the witness";
+        case SCRIPT_ERR_DISCOURAGE_UPGRADABLE_LEAF_VERSION:
+            return "Leaf version reserved for soft-fork upgrades";
+        case SCRIPT_ERR_DISCOURAGE_OP_SUCCESS:
+            return "OP_SUCCESSx reserved for soft-fork upgrades";
+        case SCRIPT_ERR_LEAF_ECDSA_DENSITY:
+            return "Too many ECDSA signature checks for the size of the witness";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

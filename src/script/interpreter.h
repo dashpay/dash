@@ -116,6 +116,14 @@ enum : uint32_t {
     //
     SCRIPT_VERIFY_PQ_OUTPUTS = (1U << 21),
 
+    // Relay policy for spends of post-quantum outputs: fail a leaf version other than 0xd0, an
+    // OP_SUCCESSx, which are upgrade hooks, and a leaf that verifies more ECDSA signatures than
+    // the witness pays for (dashpay/dips#203, "Policy")
+    //
+    SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION = (1U << 22),
+    SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS = (1U << 23),
+    SCRIPT_VERIFY_LEAF_ECDSA_DENSITY = (1U << 24),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -164,7 +172,15 @@ struct LeafExecutionData {
     uint256 m_leaf_hash;
     //! What is left of the validation budget
     int64_t m_budget_left{0};
+    //! The ECDSA signatures the leaf has verified
+    int64_t m_ecdsa_checks{0};
 };
+
+/** Under SCRIPT_VERIFY_LEAF_ECDSA_DENSITY a leaf verifies at most one ECDSA signature per
+ *  LEAF_ECDSA_DENSITY_UNIT of LEAF_ECDSA_DENSITY_BASE plus the size of its witness, the density of
+ *  the densest standard input without a witness */
+static constexpr int64_t LEAF_ECDSA_DENSITY_BASE{300};
+static constexpr int64_t LEAF_ECDSA_DENSITY_UNIT{168};
 
 template <class T>
 uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache = nullptr);
