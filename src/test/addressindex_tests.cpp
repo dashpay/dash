@@ -5,17 +5,23 @@
 #include <hash.h>
 #include <index/addressindex_types.h>
 #include <index/addressindex_util.h>
+#include <index/base.h>
 #include <index/spentindex_types.h>
+#include <interfaces/chain.h>
 #include <key.h>
 #include <script/script.h>
 #include <streams.h>
+#include <test/util/index.h>
 #include <test/util/setup_common.h>
 #include <txmempool.h>
 #include <uint256.h>
 #include <util/strencodings.h>
+#include <validation.h>
+#include <validationinterface.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -49,6 +55,64 @@ T Unserialized(const std::string& hex)
 }
 
 std::string TypeHex(AddressType type) { return HexStr(std::vector<uint8_t>{static_cast<uint8_t>(type)}); }
+
+//! An index that files nothing and lets a test take away its post-quantum marker, as an index kept by a node that did
+//! not file post-quantum addresses lacks it
+class PQMarkerIndex final : public BaseIndex
+{
+    const std::unique_ptr<BaseIndex::DB> m_db;
+
+public:
+    explicit PQMarkerIndex(std::unique_ptr<interfaces::Chain> chain)
+        : BaseIndex(std::move(chain), "pq marker test index"),
+          m_db{std::make_unique<BaseIndex::DB>(gArgs.GetDataDirNet() / "indexes" / "pqmarkertest", /*n_cache_size=*/1 << 20)}
+    {
+    }
+    ~PQMarkerIndex() override
+    {
+        Interrupt();
+        Stop();
+    }
+
+    bool HasMarker() const { return m_db->Exists(uint8_t{'Q'}); }
+    void EraseMarker() { BOOST_REQUIRE(m_db->Erase(uint8_t{'Q'}, /*fSync=*/true)); }
+
+protected:
+    bool CustomAppend(const interfaces::BlockInfo&) override { return true; }
+    BaseIndex::DB& GetDB() const override { return *m_db; }
+    bool AllowPrune() const override { return true; }
+    bool IndexesPQOutputs() const override { return true; }
+};
+
+//! Post-quantum outputs active from height 150, as in blocksize_chain_tests
+struct PQOutputsChainSetup : public TestChainSetup {
+    PQOutputsChainSetup()
+        : TestChainSetup{124,
+                         ChainType::REGTEST,
+                         {"-dip3params=109:120", "-testactivationheight=v19@130", "-testactivationheight=v20@130",
+                          "-testactivationheight=mn_rr@141", "-testactivationheight=v24@140",
+                          "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0"}}
+    {
+    }
+
+    void MineTo(int height)
+    {
+        const CScript script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
+        while (WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Height()) < height) {
+            CreateAndProcessBlock({}, script);
+        }
+    }
+
+    //! Sync the index and stop it with its best block at the tip
+    void SyncAndStop(PQMarkerIndex& index)
+    {
+        BOOST_REQUIRE(index.StartBackgroundSync());
+        IndexWaitSynced(index, *Assert(m_node.shutdown));
+        m_node.chainman->ActiveChainstate().ForceFlushStateToDisk();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
+        index.Stop();
+    }
+};
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(addressindex_tests, BasicTestingSetup)
@@ -171,6 +235,40 @@ BOOST_AUTO_TEST_CASE(an_output_is_indexed_from_the_activation_height)
     BOOST_CHECK(IsPQIndexed(100, 101));
     BOOST_CHECK(IsPQIndexed(100, MEMPOOL_HEIGHT));
     BOOST_CHECK(IsPQIndexed(0, 0));
+}
+
+BOOST_FIXTURE_TEST_CASE(an_index_without_the_marker_is_kept_only_up_to_activation, PQOutputsChainSetup)
+{
+    MineTo(149);
+    {
+        PQMarkerIndex index{interfaces::MakeChain(m_node)};
+        BOOST_REQUIRE(index.Init());
+        BOOST_CHECK(index.HasMarker());
+        SyncAndStop(index);
+        index.EraseMarker();
+    }
+    BOOST_CHECK(!WITH_LOCK(::cs_main, return DeploymentActiveAfter(m_node.chainman->ActiveChain().Tip()->pprev, *m_node.chainman,
+                                                                   Consensus::DEPLOYMENT_PQAI)));
+    MineTo(150);
+    BOOST_CHECK(WITH_LOCK(::cs_main, return DeploymentActiveAfter(m_node.chainman->ActiveChain().Tip()->pprev, *m_node.chainman,
+                                                                  Consensus::DEPLOYMENT_PQAI)));
+    {
+        // It ends at 149, before activation: kept, and marked from now on
+        PQMarkerIndex index{interfaces::MakeChain(m_node)};
+        BOOST_REQUIRE(index.Init());
+        BOOST_CHECK(index.HasMarker());
+        SyncAndStop(index);
+    }
+    {
+        PQMarkerIndex index{interfaces::MakeChain(m_node)};
+        BOOST_CHECK(index.Init());
+        index.Stop();
+        index.EraseMarker();
+    }
+    // It ends at 150, for which the outputs are active
+    PQMarkerIndex index{interfaces::MakeChain(m_node)};
+    BOOST_CHECK(!index.Init());
+    BOOST_CHECK(!index.HasMarker());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
