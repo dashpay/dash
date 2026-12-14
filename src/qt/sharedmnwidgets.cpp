@@ -22,6 +22,7 @@
 
 #include <univalue.h>
 
+#include <QAbstractScrollArea>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDialog>
