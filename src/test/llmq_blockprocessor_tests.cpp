@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <bls/bls.h>
 #include <test/util/llmq_tests.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
@@ -32,6 +33,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <stddef.h>
@@ -143,6 +145,30 @@ BOOST_FIXTURE_TEST_CASE(unrequested_qfcommit_is_dropped_and_scored, TestChain100
     SendMessage(*m_node.peerman, *announcing_peer, NetMsgType::QFCOMMITMENT, Serialized(announced_qc));
     BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *announcing_peer),
                       score_before + UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE);
+
+    // Commitments asked for of two types on BLS24-509: one that the regtest table has, which before pqai2 is dropped
+    // without a score (this node may be behind its peer), and one it does not have, which is scored as an unknown type
+    BOOST_REQUIRE(!DeploymentActiveAfter(WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()),
+                                         *m_node.chainman, Consensus::DEPLOYMENT_PQAI2));
+    BOOST_REQUIRE(!Params().GetLLMQ(Consensus::LLMQType::LLMQ_100_67_BLS24).has_value());
+    NodeId bls24_peer_id{53};
+    for (const auto& [type, score] : {std::pair{Consensus::LLMQType::LLMQ_TEST_BLS24, 0},
+                                      std::pair{Consensus::LLMQType::LLMQ_100_67_BLS24, 100}}) {
+        auto bls24_peer{MakeTestPeer(bls24_peer_id)};
+        m_node.peerman->InitializeNode(*bls24_peer, NODE_NETWORK);
+        auto bls24_qc{CreateValidCommitment(GetLLMQParams(type), GetTestBlockHash(bls24_peer_id++))};
+        bls24_qc.nVersion = CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION;
+        bls24_qc.quorumPublicKey.Reset();
+        bls24_qc.quorumSig.Reset();
+        bls24_qc.membersSig.Reset();
+        BOOST_REQUIRE(!bls24_qc.IsNull());
+        AnnounceInv(*m_node.peerman, *bls24_peer, CInv{MSG_QUORUM_FINAL_COMMITMENT, ::SerializeHash(bls24_qc)});
+        SetMockTime(GetTime<std::chrono::seconds>() + 61s);
+        m_node.peerman->SendMessages(bls24_peer.get());
+        SendMessage(*m_node.peerman, *bls24_peer, NetMsgType::QFCOMMITMENT, Serialized(bls24_qc));
+        BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *bls24_peer), score);
+        m_node.peerman->FinalizeNode(*bls24_peer);
+    }
 
     m_node.peerman->FinalizeNode(*unsolicited_peer);
     m_node.peerman->FinalizeNode(*announcing_peer);

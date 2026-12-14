@@ -19,6 +19,7 @@
 #include <validation.h>
 
 #include <chain.h>
+#include <chainparams.h>
 #include <compat/compat.h>
 #include <llmq/params.h>
 #include <netaddress.h>
@@ -34,9 +35,11 @@
 #include <atomic>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
+#include <utility>
 
 using namespace llmq;
 
@@ -140,6 +143,22 @@ BOOST_AUTO_TEST_CASE(qgetdata_unknown_block_not_scored_not_tracked)
         BOOST_CHECK(!m_node.chainman->ActiveEvo().qman->IsDataRequestPending(peer->GetVerifiedProRegTxHash(),
                                                                  /*we_requested=*/false, quorum_hash,
                                                                  Consensus::LLMQType::LLMQ_TEST));
+    }
+
+    // Before pqai2 a type on BLS24-509 that the regtest table has is not scored (this node may be behind its peer)
+    // nor tracked, and one that the table does not have is scored in full, as a type the node does not know
+    BOOST_REQUIRE(!Params().GetLLMQ(Consensus::LLMQType::LLMQ_100_67_BLS24).has_value());
+    const uint256 tip_hash{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()->GetBlockHash())};
+    NodeId bls24_peer_id{4};
+    for (const auto& [type, score] : {std::pair{Consensus::LLMQType::LLMQ_TEST_BLS24, 0},
+                                      std::pair{Consensus::LLMQType::LLMQ_100_67_BLS24, 100}}) {
+        auto bls24_peer{MakePeer(bls24_peer_id++)};
+        m_node.peerman->InitializeNode(*bls24_peer, NODE_NETWORK);
+        auto stream = MakeQGetDataStream(type, tip_hash, CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR, protx_hash);
+        m_net_quorum->ProcessMessage(*bls24_peer, NetMsgType::QGETDATA, stream);
+        BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *bls24_peer), score);
+        BOOST_CHECK(!m_node.chainman->ActiveEvo().qman->IsDataRequestPending(bls24_peer->GetVerifiedProRegTxHash(),
+                                                                             /*we_requested=*/false, tip_hash, type));
     }
 }
 
