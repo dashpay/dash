@@ -252,7 +252,14 @@ bool SharedMnRegistrationTxDialog::adoptTransaction(const QString& tx_hex, QStri
         error = tr("This transaction is not a shared masternode registration.");
         return false;
     }
-    if (TxValidationState state; !CheckTransaction(CTransaction(tx), state) || !payload->IsTriviallyValid(state)) {
+    const CTransaction checked{tx};
+    TxValidationState state;
+    if (CheckTransaction(checked, state) && payload->IsTriviallyValid(state) &&
+        CheckInputsHash(checked, *payload, state) && !payload->vchSig.empty()) {
+        // The collateral is part of a shared registration, so its payload carries no signature of its own
+        state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-sig");
+    }
+    if (!state.IsValid()) {
         error = tr("The network would reject this registration (%1). Ask whoever prepared it for a new one.")
                     .arg(QString::fromStdString(state.GetRejectReason()));
         return false;
@@ -269,7 +276,7 @@ bool SharedMnRegistrationTxDialog::adoptTransaction(const QString& tx_hex, QStri
                    "whoever prepared it for a new one.");
         return false;
     }
-    const uint256 consent_hash{payload->MakeSharedRegConsentHash(CTransaction(tx))};
+    const uint256 consent_hash{payload->MakeSharedRegConsentHash(checked)};
     if (m_has_tx && consent_hash != m_consent_hash) {
         error = tr("This is a different registration, or one whose terms or funding changed. Approvals given for one "
                    "never apply to the other; open it in a window of its own.");

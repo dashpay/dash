@@ -171,6 +171,32 @@ struct ConsoleRegistration {
     }
 };
 
+//! A valid approval other than the one SignCompact makes, as a signer with
+//! nonces of its own would give
+CompactSignature OtherApproval(const CKey& key, const uint256& hash)
+{
+    std::vector<unsigned char> der;
+    if (!key.Sign(hash, der, /*grind=*/false, /*test_case=*/1)) return {};
+    std::vector<unsigned char> compact(CPubKey::COMPACT_SIGNATURE_SIZE);
+    size_t pos{2};
+    for (const size_t offset : {size_t{1}, size_t{33}}) {
+        const size_t length{der[pos + 1]};
+        const size_t skip{length > 32 ? length - 32 : 0};
+        std::copy(der.begin() + pos + 2 + skip, der.begin() + pos + 2 + length,
+                  compact.begin() + offset + 32 - (length - skip));
+        pos += 2 + length;
+    }
+    for (unsigned char recid = 0; recid < 4; ++recid) {
+        compact[0] = 27 + 4 + recid;
+        if (CPubKey recovered; recovered.RecoverCompact(hash, compact) && recovered == key.GetPubKey()) {
+            CompactSignature signature;
+            std::copy(compact.begin(), compact.end(), signature.begin());
+            return signature;
+        }
+    }
+    return {};
+}
+
 //! Coins nobody here holds
 std::array<COutPoint, 2> FakeCoins()
 {
@@ -223,6 +249,7 @@ ConsoleRegistration MakeConsoleRegistration(const CKey& own_owner, const COutPoi
     if (own_change > 0) tx.vout.emplace_back(own_change, own_change_script);
     tx.vout.emplace_back(GetMnType(MnType::Regular).collat_amount, SharedCollateralScript());
     payload.collateralOutpoint = COutPoint(uint256(), static_cast<uint32_t>(tx.vout.size() - 1));
+    payload.inputsHash = CalcTxInputsHash(CTransaction(tx));
     SetTxPayload(tx, payload);
     registration.consent_hash = payload.MakeSharedRegConsentHash(CTransaction(tx));
     return registration;
@@ -2389,6 +2416,23 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     QCOMPARE(int(SharedMnImport::Detect(registration.hex()).kind), int(SharedMnImport::Kind::RegistrationHex));
 
     SharedMnRegistrationTxDialog dialog(m_node, &wallet_model, /*parent=*/nullptr);
+    // A first copy the network would reject is never taken: neither an inputs
+    // hash that does not match its inputs nor a payload signature, which these
+    // registrations never carry, is covered by the approvals
+    for (const bool signed_payload : {false, true}) {
+        CMutableTransaction malformed{registration.tx};
+        CProRegTx malformed_payload{*GetTxPayload<CProRegTx>(malformed)};
+        if (signed_payload) {
+            malformed_payload.vchSig.assign(CPubKey::COMPACT_SIGNATURE_SIZE, 1);
+        } else {
+            malformed_payload.inputsHash = uint256::ONE;
+        }
+        SetTxPayload(malformed, malformed_payload);
+        const char* const reason{signed_payload ? "bad-protx-sig" : "bad-protx-inputs-hash"};
+        QVERIFY(!dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(malformed)))));
+        QVERIFY2(dialog.m_error_label->text().contains(reason), qPrintable(dialog.m_error_label->text()));
+        QVERIFY(!dialog.m_has_tx);
+    }
     // Approvals mean nothing before the registration they approve
     QVERIFY(!dialog.importText(registration.approval({0})));
     QVERIFY(dialog.importText(registration.hex()));
@@ -2455,10 +2499,12 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     QVERIFY(combined_payload.has_value());
     QCOMPARE(combined_payload->MakeSharedRegConsentHash(CTransaction(dialog.m_tx)), registration.consent_hash);
 
-    // A combined copy that differs only where the approvals do not reach is refused
+    // A combined copy carrying a different but valid approval is refused: the
+    // funding signatures it brings sign its payload, not the one here
     CMutableTransaction tampered{dialog.m_tx};
     CProRegTx tampered_payload{*combined_payload};
-    tampered_payload.inputsHash = uint256::ONE;
+    tampered_payload.vchJoinSigs[0] = OtherApproval(registration.owner_keys[0], registration.consent_hash);
+    QVERIFY(tampered_payload.vchJoinSigs[0] != combined_payload->vchJoinSigs[0]);
     SetTxPayload(tampered, tampered_payload);
     const CMutableTransaction before_tampered{dialog.m_tx};
     QVERIFY(!dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(tampered)))));
