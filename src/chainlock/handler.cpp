@@ -11,6 +11,7 @@
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <evo/cbtx.h>
+#include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <instantsend/instantsend.h>
 #include <llmq/quorumsman.h>
@@ -83,7 +84,7 @@ bool ChainlockHandler::AlreadyHave(const CInv& inv) const
 {
     {
         LOCK(cs);
-        if (seenChainLocks.count(inv.hash) != 0) {
+        if (seenChainLocks.count(inv.hash) != 0 || pendingChainLocks.HasKey(inv.hash)) {
             return true;
         }
     }
@@ -96,6 +97,45 @@ size_t ChainlockHandler::SeenChainLockCacheSizeForTesting() const
 {
     LOCK(cs);
     return seenChainLocks.size();
+}
+
+MessageProcessingResult ChainlockHandler::ProcessPendingChainLocks(const llmq::CQuorumManager& qman)
+{
+    if (!m_chainlocks.IsEnabled()) return {};
+
+    const int active_height = WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Height());
+    std::vector<std::pair<uint256, std::shared_ptr<const ChainLockSig>>> ready;
+    {
+        LOCK(cs);
+        for (const auto& [hash, pending] : pendingChainLocks.GetItemList()) {
+            if (pending.clsig->getHeight() <= active_height + llmq::SIGN_HEIGHT_OFFSET) {
+                ready.emplace_back(hash, pending.clsig);
+            }
+        }
+    }
+
+    if (ready.empty()) return {};
+    CheckActiveState();
+    MessageProcessingResult result;
+    for (const auto& [hash, clsig] : ready) {
+        const auto* start = WITH_LOCK(::cs_main, return llmq::SelectQuorumForSigningStartBlock(m_chainman.ActiveChain(),
+                                                                                               clsig->getHeight()));
+        if (!start) continue;
+        try {
+            if (clsig->getHeight() > m_chainlocks.GetBestChainLockHeight()) {
+                const auto retry = VerifyAndApplyChainLock(/*from=*/-1, *clsig, qman, hash, start);
+                result.m_inventory.insert(result.m_inventory.end(), retry.m_inventory.begin(), retry.m_inventory.end());
+            }
+        } catch (const evo::LocalStateError& e) {
+            LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- pending CLSIG (%s) retry skipped: %s\n", __func__,
+                     clsig->ToString(), e.what());
+            continue;
+        }
+        LOCK(cs);
+        pendingChainLocks.Erase(hash);
+        seenChainLocks.insert({hash, GetTime<std::chrono::seconds>()});
+    }
+    return result;
 }
 
 void ChainlockHandler::UpdateTxFirstSeenMap(const Uint256HashSet& tx, const int64_t& time)
@@ -143,7 +183,7 @@ MessageProcessingResult ChainlockHandler::ProcessNewChainLock(const NodeId from,
 
     {
         LOCK(cs);
-        if (seenChainLocks.count(hash) != 0) {
+        if (seenChainLocks.count(hash) != 0 || pendingChainLocks.HasKey(hash)) {
             return {};
         }
         seenChainLocks.insert({hash, GetTime<std::chrono::seconds>()});
@@ -158,25 +198,30 @@ MessageProcessingResult ChainlockHandler::ProcessNewChainLock(const NodeId from,
     }
 
     const CBlockIndex* pindex_start;
-    bool signs_known_header_ahead{false};
     {
         LOCK(::cs_main);
         pindex_start = llmq::SelectQuorumForSigningStartBlock(m_chainman.ActiveChain(), clsig.getHeight());
         if (clsig.getHeight() > m_chainman.ActiveChain().Height() + llmq::SIGN_HEIGHT_OFFSET) {
             const CBlockIndex* header = m_chainman.m_blockman.LookupBlockIndex(clsig.getBlockHash());
-            signs_known_header_ahead = header != nullptr && header->nHeight == clsig.getHeight() &&
-                                       !(header->nStatus & BLOCK_FAILED_MASK);
+            if (header && header->nHeight == clsig.getHeight() && !(header->nStatus & BLOCK_FAILED_MASK)) {
+                // Keep cs_main until admission so the tip that makes this CLSIG verifiable cannot miss it.
+                LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- CLSIG (%s) is ahead of our active chain, peer=%d\n",
+                         __func__, clsig.ToString(), from);
+                LOCK(cs);
+                pendingChainLocks.Insert(hash,
+                                         {std::make_shared<const ChainLockSig>(clsig), GetTime<std::chrono::seconds>()});
+                seenChainLocks.erase(hash);
+                return {};
+            }
         }
     }
-    if (signs_known_header_ahead) {
-        // We have the header this CLSIG signs but have not connected its signing quorum's block yet. That
-        // says nothing about the CLSIG or the peer, so forget it to let a later announcement be fetched.
-        LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- CLSIG (%s) is ahead of our active chain, peer=%d\n",
-                 __func__, clsig.ToString(), from);
-        LOCK(cs);
-        seenChainLocks.erase(hash);
-        return {};
-    }
+    return VerifyAndApplyChainLock(from, clsig, qman, hash, pindex_start);
+}
+
+MessageProcessingResult ChainlockHandler::VerifyAndApplyChainLock(const NodeId from, const ChainLockSig& clsig,
+                                                                  const llmq::CQuorumManager& qman, const uint256& hash,
+                                                                  const CBlockIndex* pindex_start)
+{
     if (const auto ret = chainlock::VerifyChainLock(Params().GetConsensus(), qman, clsig, pindex_start);
         ret != llmq::VerifyRecSigStatus::Valid) {
         LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- invalid CLSIG (%s), status=%d peer=%d\n", __func__,
@@ -370,15 +415,23 @@ void ChainlockHandler::Cleanup()
         return;
     }
 
+    const auto now = GetTime<std::chrono::seconds>();
     {
         LOCK(cs);
         for (auto it = seenChainLocks.begin(); it != seenChainLocks.end();) {
-            if (GetTime<std::chrono::seconds>() - it->second >= CLEANUP_SEEN_TIMEOUT) {
+            if (now - it->second >= CLEANUP_SEEN_TIMEOUT) {
                 const auto hash = it->first;
                 ++it;
                 seenChainLocks.erase(hash);
             } else {
                 ++it;
+            }
+        }
+        const auto& pending = pendingChainLocks.GetItemList();
+        for (auto it = pending.begin(); it != pending.end();) {
+            const auto current = it++;
+            if (now - current->value.received >= CLEANUP_SEEN_TIMEOUT) {
+                pendingChainLocks.Erase(current->key);
             }
         }
     }

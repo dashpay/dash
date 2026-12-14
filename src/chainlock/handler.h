@@ -5,6 +5,7 @@
 #ifndef BITCOIN_CHAINLOCK_HANDLER_H
 #define BITCOIN_CHAINLOCK_HANDLER_H
 
+#include <cachemap.h>
 #include <limitedmap.h>
 #include <net_types.h>
 #include <primitives/transaction.h>
@@ -22,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <thread>
+#include <vector>
 
 class CBlock;
 class CBlockIndex;
@@ -42,6 +44,11 @@ struct ChainLockSig;
 class ChainlockHandler final : public CValidationInterface
 {
 private:
+    struct PendingChainLock {
+        std::shared_ptr<const chainlock::ChainLockSig> clsig;
+        std::chrono::seconds received;
+    };
+
     chainlock::Chainlocks& m_chainlocks;
 
     ChainstateManager& m_chainman;
@@ -61,8 +68,14 @@ private:
     Uint256HashMap<std::chrono::seconds> txFirstSeenTime GUARDED_BY(cs);
 
     unordered_limitedmap<uint256, std::chrono::seconds, StaticSaltedHasher> seenChainLocks GUARDED_BY(cs);
+    CacheMap<uint256, PendingChainLock> pendingChainLocks GUARDED_BY(cs){SEEN_CHAINLOCKS_CUTOFF_SIZE};
 
     CleanupThrottler<NodeClock> cleanupThrottler;
+
+    [[nodiscard]] MessageProcessingResult VerifyAndApplyChainLock(NodeId from, const ChainLockSig& clsig,
+                                                                  const llmq::CQuorumManager& qman, const uint256& hash,
+                                                                  const CBlockIndex* pindex_start)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 public:
     ChainlockHandler() = delete;
@@ -79,13 +92,15 @@ public:
     void UpdateTxFirstSeenMap(const Uint256HashSet& tx, const int64_t& time) EXCLUSIVE_LOCKS_REQUIRED(!cs);
     size_t SeenChainLockCacheSizeForTesting() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
+    [[nodiscard]] MessageProcessingResult ProcessPendingChainLocks(const llmq::CQuorumManager& qman)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
+
     [[nodiscard]] MessageProcessingResult ProcessCoinbaseChainLock(const CBlock& block, const CBlockIndex* pindex,
                                                                    const llmq::CQuorumManager& qman)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     [[nodiscard]] MessageProcessingResult ProcessNewChainLock(NodeId from, const chainlock::ChainLockSig& clsig,
                                                               const llmq::CQuorumManager& qman,
-
                                                               const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 public:
