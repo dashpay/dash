@@ -1475,6 +1475,21 @@ public:
                              std::optional<bool> optDIP0024IsActive = std::nullopt,
                              std::optional<bool> optHaveDIP0024Quorums = std::nullopt) const;
 
+    //! The parameters of a quorum type that the node has after pindexPrev. A type on BLS24-509 is had where it is
+    //! enabled only: before, a block that names it is invalid.
+    std::optional<Consensus::LLMQParams> GetKnownLLMQ(Consensus::LLMQType llmqType, const CBlockIndex* pindexPrev) const;
+
+    //! A quorum type as a message received at the active tip finds it
+    struct LLMQAtTip {
+        //! The type's parameters, where it is enabled after the tip (GetKnownLLMQ)
+        std::optional<Consensus::LLMQParams> params;
+        //! The network has the type but it is not enabled after the tip (a type on BLS24-509 before pqai2): a message
+        //! naming it is dropped without a score, since a node that is behind must not penalise peers that are ahead.
+        //! A message naming a type the network does not have gets the verdict of an unknown type.
+        bool inactive{false};
+    };
+    LLMQAtTip GetLLMQAtTip(Consensus::LLMQType llmqType) const;
+
     //! When starting up, search the datadir for a chainstate based on a UTXO
     //! snapshot that is in the process of being validated.
     bool DetectSnapshotChainstate(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

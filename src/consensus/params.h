@@ -257,6 +257,9 @@ struct Params {
     LLMQType llmqTypeDIP0024InstantSend{LLMQType::LLMQ_NONE};
     LLMQType llmqTypePlatform{LLMQType::LLMQ_NONE};
     LLMQType llmqTypeMnhf{LLMQType::LLMQ_NONE};
+    //! Platform's quorum type on BLS24-509 (dips#201), whose members are Evo masternodes; LLMQ_NONE where a
+    //! network has none
+    LLMQType llmqTypePlatformBls24{LLMQType::LLMQ_NONE};
     [[nodiscard]] std::optional<LLMQParams> GetLLMQ(LLMQType llmqType) const
     {
         for (const auto& llmq_param : llmqs) {

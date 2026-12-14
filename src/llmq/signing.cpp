@@ -10,6 +10,7 @@
 #include <llmq/signhash.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <compat/endian.h>
 #include <consensus/params.h>
 #include <dbwrapper.h>
@@ -813,6 +814,12 @@ bool IsQuorumReplaced(const CQuorum& quorum, const std::vector<CQuorumCPtr>& new
                other->m_quorum_base_block_index->nHeight > quorum.m_quorum_base_block_index->nHeight;
     });
     return newer >= quorum.params.max_cycles(quorum.params.keepOldConnections);
+}
+
+std::optional<Consensus::LLMQParams> GetSigningLLMQ(const Consensus::Params& consensus, Consensus::LLMQType llmqType)
+{
+    if (Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509) return std::nullopt;
+    return consensus.GetLLMQ(llmqType);
 }
 
 } // namespace llmq

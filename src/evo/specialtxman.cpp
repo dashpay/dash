@@ -542,6 +542,8 @@ bool CSpecialTxProcessor::CheckSpecialTx(const CTransaction& tx, const CBlockInd
 static void HandleQuorumCommitment(const llmq::CFinalCommitment& qc, const std::vector<CDeterministicMNCPtr>& members,
                                    bool debugLogs, CDeterministicMNList& mnList)
 {
+    // Not for a quorum on BLS24-509 yet: dips#201 penalises a missed DKG there from a height per type
+    if (Consensus::LLMQCurve(qc.llmqType) == BLSCurve::Bls24_509) return;
     for (size_t i = 0; i < members.size(); i++) {
         if (!mnList.HasMN(members[i]->proTxHash)) {
             continue;
