@@ -286,7 +286,8 @@ template <template <typename> class EncryptedObj, typename Obj>
 [[nodiscard]] bool CActiveMasternodeManager::Decrypt(const EncryptedObj<Obj>& obj, size_t idx, Obj& ret_obj) const
 {
     AssertLockNotHeld(cs);
-    return WITH_READ_LOCK(cs, return obj.Decrypt(idx, m_operator_sk, ret_obj));
+    const CBLSSecretKey& sk{obj.curve == BLSCurve::Bls24_509 ? m_operator_sk_bls24 : m_operator_sk};
+    return WITH_READ_LOCK(cs, return obj.Decrypt(idx, sk, ret_obj));
 }
 template bool CActiveMasternodeManager::Decrypt(const CBLSIESEncryptedObject<CBLSSecretKey>& obj, size_t idx,
                                                 CBLSSecretKey& ret_obj) const;
@@ -297,6 +298,20 @@ template bool CActiveMasternodeManager::Decrypt(const CBLSIESMultiRecipientObjec
 {
     AssertLockNotHeld(cs);
     return WITH_READ_LOCK(cs, return m_operator_sk.Sign(hash));
+}
+
+[[nodiscard]] CBLSSignature CActiveMasternodeManager::Sign(const uint256& hash, BLSCurve curve) const
+{
+    AssertLockNotHeld(cs);
+    return curve == BLSCurve::Bls24_509 ? m_operator_sk_bls24.Sign(hash) : Sign(hash);
+}
+
+void CActiveMasternodeManager::SetBls24OperatorKey(const CBLSSecretKey& sk)
+{
+    assert(sk.IsValid() && sk.GetCurve() == BLSCurve::Bls24_509);
+    m_operator_sk_bls24 = sk;
+    m_operator_pk_bls24 = sk.GetPublicKey();
+    LogPrintf("MASTERNODE:\n  operator key on BLS24-509: %s\n", m_operator_pk_bls24.ToString());
 }
 
 void CActiveMasternodeManager::SetPqOperatorKey(pqmn::CSecretKey key)
@@ -361,4 +376,9 @@ std::vector<uint8_t> CActiveMasternodeManager::SignPq(const uint256& message) co
 {
     READ_LOCK(cs);
     return m_operator_pk;
+}
+
+CBLSPublicKey CActiveMasternodeManager::GetPubKey(BLSCurve curve) const
+{
+    return curve == BLSCurve::Bls24_509 ? m_operator_pk_bls24 : GetPubKey();
 }

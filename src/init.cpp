@@ -77,6 +77,7 @@
 #include <policy/fees_args.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
+#include <pqmn/bls24key.h>
 #include <pqmn/keys.h>
 #include <pqmn/signing.h>
 #include <rpc/blockchain.h>
@@ -85,6 +86,7 @@
 #include <rpc/util.h>
 #include <scheduler.h>
 #include <script/sigcache.h>
+#include <support/allocators/secure.h>
 #include <support/cleanse.h>
 #include <sync.h>
 #include <torcontrol.h>
@@ -861,6 +863,12 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
                    "Like that key it stays in the memory of the process: set it in the configuration file rather than "
                    "on the command line",
                    ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
+    argsman.AddArg("-masternodebls24privkey=<hex>",
+                   "Set the 32-byte seed (in hex) of the masternode operator's BLS24-509 key, see \"protx pq_keygen "
+                   "operatorBls24\". With it the masternode takes part in the quorums on that curve; needs "
+                   "-masternodeblsprivkey. Like that key it stays in the memory of the process: set it in the "
+                   "configuration file rather than on the command line",
+                   ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
     argsman.AddArg("-deprecated-platform-user=<user>", "Set the username for the \"platform user\", a restricted user intended to be used by Dash Platform, to the specified username.", ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
 
     argsman.AddArg("-acceptnonstdtxn", strprintf("Relay and mine \"non-standard\" transactions (test networks only; default: %u)", DEFAULT_ACCEPT_NON_STD_TXN), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
@@ -1425,6 +1433,10 @@ bool AppInitParameterInteraction(const ArgsManager& args)
         return InitError(Untranslated(e.what()));
     }
 
+    if (args.IsArgSet("-masternodebls24privkey") && !args.IsArgSet("-masternodeblsprivkey")) {
+        return InitError(Untranslated(
+            "-masternodebls24privkey is the BLS24-509 key of a masternode's operator and needs -masternodeblsprivkey"));
+    }
     if (args.IsArgSet("-masternodepqkey") && !args.IsArgSet("-masternodeblsprivkey")) {
         return InitError(Untranslated("-masternodepqkey is the lattice key of a masternode's operator and needs -masternodeblsprivkey"));
     }
@@ -2322,6 +2334,23 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                 return InitError(Untranslated("Invalid masternodepqkey: a 32-byte seed in hex is expected"));
             }
             node.active_ctx->nodeman->SetPqOperatorKey(std::move(*pq_key));
+        }
+        if (auto bls24_seed_str{args.GetArg("-masternodebls24privkey", "")}; !bls24_seed_str.empty()) {
+            std::vector<uint8_t, secure_allocator<uint8_t>> seed;
+            if (bls24_seed_str.size() == 64 && IsHex(bls24_seed_str)) {
+                seed.resize(32);
+                for (size_t i{0}; i < seed.size(); ++i) {
+                    seed[i] = static_cast<uint8_t>((HexDigit(bls24_seed_str[2 * i]) << 4) |
+                                                   HexDigit(bls24_seed_str[2 * i + 1]));
+                }
+            }
+            memory_cleanse(bls24_seed_str.data(), bls24_seed_str.size());
+            auto pair{seed.empty() ? std::nullopt : pqmn::Bls24KeyFromSeed(seed)};
+            const CBLSSecretKey bls24_sk{pair ? CBLSSecretKey{pair->secret, BLSCurve::Bls24_509} : CBLSSecretKey{}};
+            if (!bls24_sk.IsValid()) {
+                return InitError(Untranslated("Invalid masternodebls24privkey: a 32-byte seed in hex is expected"));
+            }
+            node.active_ctx->nodeman->SetBls24OperatorKey(bls24_sk);
         }
         RegisterValidationInterface(node.active_ctx.get());
     } else if (quorums_watch) {

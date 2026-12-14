@@ -31,6 +31,10 @@ private:
     const CBLSSecretKey m_operator_sk;
     //! The operator's lattice key (-masternodepqkey). Set once, before the node acts as a masternode.
     std::shared_ptr<const pqmn::CSecretKey> m_pq_operator_key;
+    //! The operator's key on BLS24-509 (-masternodebls24privkey), with which the node takes part in the quorums of
+    //! that curve. Set once, before the node acts as a masternode.
+    CBLSSecretKey m_operator_sk_bls24;
+    CBLSPublicKey m_operator_pk_bls24;
 
 private:
     enum class MasternodeState {
@@ -71,9 +75,12 @@ public:
     [[nodiscard]] bool Decrypt(const EncryptedObj<Obj>& obj, size_t idx, Obj& ret_obj) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
     [[nodiscard]] CBLSSignature Sign(const uint256& hash) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    //! With the operator key of a curve: no signature on BLS24-509 where the node was given no key of that curve
+    [[nodiscard]] CBLSSignature Sign(const uint256& hash, BLSCurve curve) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
     [[nodiscard]] std::vector<uint8_t> SignBasic(const uint256& hash) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     void SetPqOperatorKey(pqmn::CSecretKey key);
+    void SetBls24OperatorKey(const CBLSSecretKey& sk);
     /** The signature of the operator's lattice key over `message`, if the list at the chain tip
      *  names that key as this masternode's. Empty otherwise: nobody expects a lattice signature
      *  of a masternode whose entry has no such key, and one by another key verifies nowhere. */
@@ -96,6 +103,7 @@ public:
     [[nodiscard]] uint256 GetProTxHash() const { READ_LOCK(cs); return m_protx_hash; }
     [[nodiscard]] CService GetService() const { READ_LOCK(cs); return m_service; }
     [[nodiscard]] CBLSPublicKey GetPubKey() const;
+    [[nodiscard]] CBLSPublicKey GetPubKey(BLSCurve curve) const;
 
 private:
     void InitInternal(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(cs);
