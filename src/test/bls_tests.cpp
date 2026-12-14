@@ -805,7 +805,10 @@ public:
 
     std::vector<uint8_t> ToByteVector(BLSScheme /*scheme*/) const { return {data.begin(), data.end()}; }
 
-    void SetBytes(Span<const uint8_t> bytes, BLSScheme /*scheme*/) { std::copy(bytes.begin(), bytes.end(), data.begin()); }
+    void SetBytes(Span<const uint8_t> bytes, BLSScheme /*scheme*/)
+    {
+        std::copy(bytes.begin(), bytes.end(), data.begin());
+    }
 
     // A dummy malleability check: simply compares the stored data to the given bytes.
     bool CheckMalleable(Span<const uint8_t> bytes, BLSScheme /*scheme*/) const

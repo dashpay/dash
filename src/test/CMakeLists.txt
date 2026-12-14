@@ -32,6 +32,7 @@ add_executable(test_bitcoin
   bls_reference_tests.cpp
   bls_tests.cpp
   bls24_tests.cpp
+  bls_bls24_tests.cpp
   bswap_tests.cpp
   cachemap_tests.cpp
   cachemultimap_tests.cpp
