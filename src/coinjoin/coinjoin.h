@@ -142,7 +142,7 @@ public:
 class CCoinJoinAccept
 {
 public:
-    //! dsa flags (post-V24): which kind of rebalance entry this participant intends to submit.
+    //! dsa flags: which kind of rebalance entry this participant intends to submit.
     //! The direction matters to the masternode because a promotion only ever adds coins at the
     //! session denomination to the input side and a demotion only to the output side, and each
     //! side needs either nobody or at least two participants (see CoinJoin::MixSideCounts).
@@ -379,7 +379,7 @@ protected:
 
     /**
      * Validate inputs/outputs of a single mixing entry or, with fFinalTx=true, of the
-     * aggregated final transaction. Post-V24 a final transaction concatenates standard (N:N),
+     * aggregated final transaction. A final transaction concatenates standard (N:N),
      * promotion (10:1) and demotion (1:10) entries, so per-entry shape rules don't apply to it;
      * aggregate rules (allowed denominations, value balance, input/output consistency) are
      * checked instead. session_denom is the caller's snapshot of the session denomination.

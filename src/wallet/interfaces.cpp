@@ -106,7 +106,7 @@ WalletTx MakeWalletTx(CWallet& wallet, const CWalletTx& wtx)
     result.is_platform_transfer = wtx.IsPlatformTransfer();
     // The determination of is_denominate is based on simplified checks here because in this part of the code
     // we only want to know about mixing transactions belonging to this specific wallet.
-    // Post-V24 a session may contain promotion (10 inputs to 1 output) and demotion (1 to 10)
+    // A session may contain promotion (10 inputs to 1 output) and demotion (1 to 10)
     // entries, so the input and output counts of a mixing transaction no longer have to match.
     // Every output being a denominated amount is what still sets one apart from an ordinary
     // payment, which would have a non-denominated payment or change output.

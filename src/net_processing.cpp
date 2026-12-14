@@ -3781,7 +3781,7 @@ enum class DSTXValidationScore : int {
 };
 
 //! Whether a DSTX may be announced as MSG_DSTX to a peer at the given negotiated protocol
-//! version. Post-V24 promotion/demotion DSTXes are unbalanced and thus structurally invalid to
+//! version. Promotion/demotion DSTXes are unbalanced and thus structurally invalid to
 //! peers below COINJOIN_REBALANCE_VERSION - they would drop the transaction and penalize us for
 //! relaying it. Pre-COINJOIN_REBALANCE_VERSION peers also enforce a smaller structural size
 //! cap (GetMaxPoolInputOutputCount), so a balanced-but-oversized final transaction is likewise

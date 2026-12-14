@@ -183,7 +183,7 @@ void CCoinJoinClientSession::SetNull()
     mixingMasternode = nullptr;
     pendingDsaRequest = CPendingDsaRequest();
 
-    // Post-V24: rebalance inputs are recorded in vecOutPointLocked at lock time
+    // Rebalance inputs are recorded in vecOutPointLocked at lock time
     // (SelectRebalanceInputs), so UnlockCoins() releases them - just clear the bookkeeping
     m_fPromotion = false;
     m_fDemotion = false;
@@ -1169,7 +1169,7 @@ bool CCoinJoinClientSession::DoAutomaticDenominating(ChainstateManager& chainman
         }
     } // LOCK(m_wallet->cs_wallet);
 
-    // Post-V24: joining an existing queue at a conversion's denomination is cheap, but a new
+    // Joining an existing queue at a conversion's denomination is cheap, but a new
     // promotion/demotion queue has to wait for participants that may never come (pre-rebalance
     // clients can't join it). Only start one when there is no standard mixing to do, or a lasting
     // rebalance opportunity would keep the wallet from ever mixing again.
@@ -1646,7 +1646,7 @@ bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
 
     bool fMnTooOldForRebalance{false};
     bool fDone = connman.ForNode(mn_addr, [this, &connman, &fMnTooOldForRebalance](CNode* pnode) {
-        // Post-V24: a rebalance dsa carries a version-gated flags field the masternode must
+        // A rebalance dsa carries a version-gated flags field the masternode must
         // understand - and the masternode must be able to host a rebalance-capable session.
         // If it negotiated an older protocol, abort and let DoAutomaticDenominating retry
         // with another masternode instead of silently mixing without a reserved slot.
@@ -1729,7 +1729,7 @@ bool CCoinJoinClientSession::SubmitDenominate(CConnman& connman)
     std::string strError;
     std::vector<std::pair<CTxDSIn, CTxOut> > vecPSInOutPairsTmp;
 
-    // Post-V24: Handle promotion/demotion entries
+    // Handle promotion/demotion entries
     if (m_fPromotion || m_fDemotion) {
         const bool fPrepared = m_fPromotion ? PreparePromotionEntry(strError, vecPSInOutPairsTmp)
                                             : PrepareDemotionEntry(strError, vecPSInOutPairsTmp);

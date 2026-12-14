@@ -117,7 +117,7 @@ std::string DenominationToString(int nDenom);
 constexpr CAmount GetCollateralAmount() { return GetSmallestDenomination() / 10; }
 constexpr CAmount GetMaxCollateralAmount() { return GetCollateralAmount() * 4; }
 
-// Promotion/demotion constants (post-V24 feature)
+// Promotion/demotion constants
 constexpr int PROMOTION_RATIO = 10;   // 10 smaller denomination coins = 1 larger denomination coin
 constexpr int GAP_DIVISOR = 5;        // Deficit gap required to trigger promotion/demotion, as 1/N of the goal
 /**
@@ -192,7 +192,7 @@ struct SessionDenomCounts {
 
 /**
  * Check if two denominations are adjacent (one step apart in the denom list)
- * Used for validating promotion/demotion entries post-V24
+ * Used for validating promotion/demotion entries
  */
 constexpr bool AreAdjacentDenominations(int nDenom1, int nDenom2)
 {
@@ -223,7 +223,7 @@ constexpr int GetSmallerAdjacentDenom(int nDenom)
 }
 
 /**
- * Core promotion decision (post-V24): combine PROMOTION_RATIO fully-mixed coins of the
+ * Core promotion decision: combine PROMOTION_RATIO fully-mixed coins of the
  * smaller denomination into one coin of the larger adjacent denomination when the larger
  * denomination is further from the per-denom goal by more than the gap threshold (which
  * prevents promote/demote oscillation). Callers resolve wallet counts and validate that
@@ -241,7 +241,7 @@ constexpr bool ShouldPromoteDenoms(int nSmallerCount, int nLargerCount, int nSma
 }
 
 /**
- * Core demotion decision (post-V24): split one coin of the larger denomination into
+ * Core demotion decision: split one coin of the larger denomination into
  * PROMOTION_RATIO coins of the smaller adjacent denomination when the smaller denomination
  * is further from the per-denom goal by more than the gap threshold. Like promotion, demotion
  * only spends a fully-mixed coin: the conversion's public 1:10 shape clusters its outputs,
