@@ -19,6 +19,7 @@
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
 #include <llmq/context.h>
+#include <llmq/quorumproofs.h>
 #include <llmq/utils.h>
 #include <logging.h>
 #include <node/context.h>
@@ -214,28 +215,45 @@ BOOST_AUTO_TEST_CASE(commitment_serialization_test)
 
 BOOST_AUTO_TEST_CASE(commitment_version_test)
 {
+    // Versions 5 and 6 are of BLS24-509 only for a type on that curve: another type reads them as before
+    constexpr auto BLS12{Consensus::LLMQType::LLMQ_TEST};
+    constexpr auto BLS24{Consensus::LLMQType::LLMQ_TEST_BLS24};
+    // A type on BLS24-509 knows versions 5 and 6 only; quorum proofs carry the basic scheme of BLS12-381 only
     struct Row {
         uint16_t version;
+        Consensus::LLMQType type;
         bool known;
         bool indexed;
         BLSScheme scheme;
+        bool proof;
     };
-    const std::array<Row, 6> rows{{
-        {0, false, false, BLSScheme::Basic},
-        {1, true, false, BLSScheme::Legacy},
-        {2, true, true, BLSScheme::Legacy},
-        {3, true, false, BLSScheme::Basic},
-        {4, true, true, BLSScheme::Basic},
-        {5, false, false, BLSScheme::Basic},
+    const std::array<Row, 15> rows{{
+        {0, BLS12, false, false, BLSScheme::Basic, false},
+        {1, BLS12, true, false, BLSScheme::Legacy, false},
+        {2, BLS12, true, true, BLSScheme::Legacy, false},
+        {3, BLS12, true, false, BLSScheme::Basic, true},
+        {4, BLS12, true, true, BLSScheme::Basic, true},
+        {5, BLS12, false, false, BLSScheme::Basic, false},
+        {6, BLS12, false, false, BLSScheme::Basic, false},
+        {0, BLS24, false, false, BLSScheme::Basic, false},
+        {1, BLS24, false, false, BLSScheme::Legacy, false},
+        {2, BLS24, false, true, BLSScheme::Legacy, false},
+        {3, BLS24, false, false, BLSScheme::Basic, false},
+        {4, BLS24, false, true, BLSScheme::Basic, false},
+        {5, BLS24, true, false, BLSScheme::Bls24, false},
+        {6, BLS24, true, true, BLSScheme::Bls24, false},
+        {7, BLS24, false, false, BLSScheme::Basic, false},
     }};
     for (const auto& row : rows) {
-        BOOST_TEST_CONTEXT("version " << row.version)
+        BOOST_TEST_CONTEXT("version " << row.version << " type " << static_cast<int>(row.type))
         {
             CFinalCommitment commitment;
             commitment.nVersion = row.version;
+            commitment.llmqType = row.type;
             BOOST_CHECK_EQUAL(commitment.HasKnownVersion(), row.known);
             BOOST_CHECK_EQUAL(commitment.IsIndexed(), row.indexed);
             BOOST_CHECK(commitment.GetBLSScheme() == row.scheme);
+            BOOST_CHECK_EQUAL(IsProofCommitment(commitment), row.proof);
             if (row.known) {
                 BOOST_CHECK_EQUAL(CFinalCommitment::GetVersion(row.indexed, row.scheme), row.version);
             }
@@ -639,6 +657,70 @@ BOOST_FIXTURE_TEST_CASE(mined_commitment_scheme_follows_the_block, CommitmentSch
                       CFinalCommitment::GetVersion(/*is_rotation_enabled=*/false, BLSScheme::Legacy));
     BOOST_CHECK_EQUAL(reject_reason(MakeCommitment(base_144, BLSScheme::Basic, BLSScheme::Legacy)), "bad-qc-invalid");
     accept(basic_signed, base_144);
+}
+
+BOOST_AUTO_TEST_CASE(bls24_commitment_has_the_sizes_of_its_curve)
+{
+    const auto& params{GetLLMQParams(Consensus::LLMQType::LLMQ_TEST_BLS24)};
+    BOOST_CHECK(CFinalCommitment::SchemeOfType(params.type, BLSScheme::Basic) == BLSScheme::Bls24);
+    BOOST_CHECK(CFinalCommitment::SchemeOfType(Consensus::LLMQType::LLMQ_TEST, BLSScheme::Basic) == BLSScheme::Basic);
+
+    CFinalCommitment qc{params, GetRandHash()};
+    qc.nVersion = CFinalCommitment::GetVersion(/*is_rotation_enabled=*/false, BLSScheme::Bls24);
+    BOOST_CHECK_EQUAL(qc.nVersion, CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION);
+    const DataStream null_stream{[&] {
+        DataStream ds;
+        ds << qc;
+        return ds;
+    }()};
+
+    CBLSSecretKey sk;
+    sk.MakeNewKey(BLSCurve::Bls24_509);
+    qc.signers.assign(params.size, true);
+    qc.validMembers.assign(params.size, true);
+    qc.quorumPublicKey = sk.GetPublicKey();
+    qc.quorumVvecHash = GetRandHash();
+    qc.quorumSig = sk.Sign(GetRandHash());
+    qc.membersSig = sk.Sign(GetRandHash());
+    DataStream ds;
+    ds << qc;
+    BOOST_CHECK_EQUAL(ds.size(), null_stream.size());
+    // 2 version, 1 type, 32 hash, 2 + 2 bitsets of 3 bits, 256 key, 32 vvec hash, 64 + 64 signatures
+    BOOST_CHECK_EQUAL(ds.size(), size_t{2 + 1 + 32 + 2 + 2 + 256 + 32 + 64 + 64});
+    CFinalCommitment read;
+    ds >> read;
+    BOOST_CHECK(read.quorumPublicKey == qc.quorumPublicKey);
+    BOOST_CHECK(read.quorumSig == qc.quorumSig);
+    BOOST_CHECK(read.membersSig == qc.membersSig);
+    BOOST_CHECK_EQUAL(read.ToJson()["quorumPublicKey"].get_str().size(), size_t{2 * 256});
+}
+
+struct RegTestBasicSetup : public BasicTestingSetup {
+    RegTestBasicSetup() :
+        BasicTestingSetup{ChainType::REGTEST}
+    {
+    }
+};
+
+BOOST_FIXTURE_TEST_CASE(bls24_null_commitment_has_a_version_of_its_curve, RegTestBasicSetup)
+{
+    // Null commitments of other types are accepted at any version, as they always were
+    for (const auto type : {Consensus::LLMQType::LLMQ_TEST_BLS24, Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24}) {
+        const auto& params{GetLLMQParams(type)};
+        for (uint16_t version = 0; version <= 7; ++version) {
+            BOOST_TEST_CONTEXT("type " << static_cast<int>(type) << " version " << version)
+            {
+                CFinalCommitment qc{params, GetRandHash()};
+                qc.nVersion = version;
+                const uint16_t expected{params.useRotation ? CFinalCommitment::BLS24_INDEXED_QUORUM_VERSION
+                                                           : CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION};
+                BOOST_CHECK_EQUAL(qc.VerifyNull(), version == expected);
+            }
+        }
+    }
+    CFinalCommitment bls12{GetLLMQParams(Consensus::LLMQType::LLMQ_TEST), GetRandHash()};
+    bls12.nVersion = CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION;
+    BOOST_CHECK(bls12.VerifyNull());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

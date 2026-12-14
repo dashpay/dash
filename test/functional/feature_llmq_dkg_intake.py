@@ -40,6 +40,7 @@ from test_framework.test_framework import DashTestFramework
 from test_framework.util import wait_until_helper_internal
 
 LLMQ_TEST = 100
+LLMQ_TEST_BLS24 = 110
 # protocol.h GetInventoryType: MSG_QUORUM_CONTRIB
 MSG_QUORUM_CONTRIB = 23
 
@@ -173,6 +174,7 @@ class DkgIntakeTest(DashTestFramework):
 
         self.test_observer_drops_dkg_messages(node0)
         self.test_unverified_sender_rejected(mn_node)
+        self.test_type_not_enabled_is_unknown(mn_node)
         self.test_oversized_rejected(mn_node)
         self.test_malformed_rejected(mn_node)
         self.test_trailing_bytes_rejected(mn_node)
@@ -214,6 +216,19 @@ class DkgIntakeTest(DashTestFramework):
                 peer.sync_with_ping()
             score += 10
             wait_for_banscore(node, peer_id, score)
+        node.disconnect_p2ps()
+
+    def test_type_not_enabled_is_unknown(self, node):
+        self.log.info("A type on BLS24-509 before pqai2 is one the node does not know (Misbehaving 100)")
+        assert not node.getdeploymentinfo()["deployments"]["pqai2"]["active"]
+        peer, peer_id = self.add_verified_peer(node)
+        wait_for_banscore(node, peer_id, 0)
+        # An unknown quorum hash, which for a type the node has costs 10
+        payload = bytes([LLMQ_TEST_BLS24]) + ser_uint256(1) + b"\x00" * 4
+        with node.assert_debug_log([f"invalid llmqType [{LLMQ_TEST_BLS24}]"]):
+            peer.send_message(msg_dkg_raw(b"qcontrib", payload))
+            peer.sync_with_ping()
+        wait_for_banscore(node, peer_id, 100)
         node.disconnect_p2ps()
 
     def test_oversized_rejected(self, node):

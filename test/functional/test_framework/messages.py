@@ -1529,25 +1529,33 @@ class CFinalCommitment:
         self.quorumSig = b'\x00' * 96
         self.membersSig = b'\x00' * 96
 
+    def has_bls24_version(self):
+        """Versions 5 and 6 of a quorum type on BLS24-509 (dips#201) carry a key of 256 bytes and signatures of 64"""
+        return (110 <= self.llmqType <= 119 or 140 <= self.llmqType <= 149) and self.nVersion in (5, 6)
+
+    def is_indexed(self):
+        return self.nVersion in (2, 4) or (self.has_bls24_version() and self.nVersion == 6)
+
     def deserialize(self, f):
         self.nVersion = int.from_bytes(f.read(2), "little")
         self.llmqType = int.from_bytes(f.read(1), "little")
         self.quorumHash = deser_uint256(f)
-        if self.nVersion == 2 or self.nVersion == 4:
+        if self.is_indexed():
             self.quorumIndex = int.from_bytes(f.read(2), "little")
         self.signers = deser_dyn_bitset(f, False)
         self.validMembers = deser_dyn_bitset(f, False)
-        self.quorumPublicKey = f.read(48)
+        key_size, sig_size = (256, 64) if self.has_bls24_version() else (48, 96)
+        self.quorumPublicKey = f.read(key_size)
         self.quorumVvecHash = deser_uint256(f)
-        self.quorumSig = f.read(96)
-        self.membersSig = f.read(96)
+        self.quorumSig = f.read(sig_size)
+        self.membersSig = f.read(sig_size)
 
     def serialize(self):
         r = b""
         r += self.nVersion.to_bytes(2, "little")
         r += self.llmqType.to_bytes(1, "little")
         r += ser_uint256(self.quorumHash)
-        if self.nVersion == 2 or self.nVersion == 4:
+        if self.is_indexed():
             r += self.quorumIndex.to_bytes(2, "little")
         r += ser_dyn_bitset(self.signers, False)
         r += ser_dyn_bitset(self.validMembers, False)
