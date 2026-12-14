@@ -96,8 +96,9 @@ bool ActiveDKGSessionHandler::InitNewQuorum(gsl::not_null<const CBlockIndex*> pQ
     if (!DeploymentActiveAfter(pQuorumBaseBlockIndex, Params().GetConsensus(), Consensus::DEPLOYMENT_V19)) {
         return false;
     }
-    // No DKG of a quorum type on BLS24-509 yet: its blocks carry null commitments
-    if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509) {
+    // A type on BLS24-509 runs no session, not even an empty one, before it is enabled
+    if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509 &&
+        !m_chainman.IsQuorumTypeEnabled(params.type, pQuorumBaseBlockIndex->pprev)) {
         return false;
     }
 

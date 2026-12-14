@@ -26,6 +26,7 @@
 #include <bls/bls.h>
 #include <bls/bls_ies.h>
 #include <bls/bls_worker.h>
+#include <bls/scheme.h>
 #include <chain.h>
 #include <consensus/params.h>
 #include <ctpl_stl.h>
@@ -64,6 +65,29 @@
 #include <vector>
 
 namespace llmq {
+namespace {
+//! Reads a vector of at most max_size objects of a quorum: on BLS24-509 each under that curve, which the bytes do not
+//! say. False for a longer vector.
+template <typename T>
+bool ReadQuorumObjects(DataStream& s, std::vector<T>& v, size_t max_size, BLSCurve curve)
+{
+    if (curve != BLSCurve::Bls24_509) return UnserializeVectorWithMaxSize(s, v, max_size);
+    v.clear();
+    const size_t size{ReadCompactSize(s)};
+    if (size > max_size) return false;
+    v.resize(size);
+    for (T& obj : v) {
+        if constexpr (std::is_same_v<T, CBLSPublicKey>) {
+            obj.Unserialize(s, BLSScheme::Bls24);
+        } else {
+            obj.curve = curve;
+            s >> obj;
+        }
+    }
+    return true;
+}
+} // namespace
+
 
 NetQuorum::NetQuorum(PeerManagerInternal* peer_manager, CBLSWorker& bls_worker,
                      CConnman& connman, const ChainstateManager& chainman,
@@ -285,7 +309,8 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
             // or under — is a protocol violation worth a full ban.
             const size_t expected_vvec_size{static_cast<size_t>(pQuorum->params.threshold)};
             std::vector<CBLSPublicKey> verificationVector;
-            if (!UnserializeVectorWithMaxSize(vRecv, verificationVector, expected_vvec_size) ||
+            if (!ReadQuorumObjects(vRecv, verificationVector, expected_vvec_size,
+                                   Consensus::LLMQCurve(pQuorum->params.type)) ||
                 verificationVector.size() != expected_vvec_size) {
                 m_peer_manager->PeerMisbehaving(pfrom.GetId(), 100, "invalid quorum verification vector size");
                 return;
@@ -339,6 +364,15 @@ bool NetQuorum::ProcessContribQGETDATA(DataStream& ssResponseData, const CQuorum
     return false;
 }
 
+bool NetQuorum::HoldsOperatorKey(const CQuorum& quorum, int member_idx) const
+{
+    const BLSCurve curve{Consensus::LLMQCurve(quorum.params.type)};
+    if (curve != BLSCurve::Bls24_509) return true;
+    if (m_nodeman == nullptr) return false;
+    const CBLSPublicKey key{m_nodeman->GetPubKey(curve)};
+    return key.IsValid() && key == utils::OperatorKeyOnCurve(*quorum.members[member_idx]->pdmnState, curve);
+}
+
 bool NetQuorum::ProcessContribQDATA(const CNode& pfrom, DataStream& vRecv,
                                     CQuorum& quorum, const CQuorumDataRequest& request)
 {
@@ -364,9 +398,17 @@ bool NetQuorum::ProcessContribQDATA(const CNode& pfrom, DataStream& vRecv,
         return false;
     }
 
+    // Without the member's key on BLS24-509 no share decrypts, which is no fault of the peer; the verification vector
+    // that came with them is kept
+    if (!HoldsOperatorKey(quorum, memberIdx)) {
+        LogPrint(BCLog::LLMQ, "NetQuorum::%s -- %s: No operator key on BLS24-509 of the member, from peer=%d\n",
+                 __func__, NetMsgType::QDATA, pfrom.GetId());
+        return true;
+    }
+
     std::vector<CBLSIESEncryptedObject<CBLSSecretKey>> vecEncrypted;
     const size_t expected_contributions{static_cast<size_t>(std::ranges::count(quorum.qc->validMembers, true))};
-    if (!UnserializeVectorWithMaxSize(vRecv, vecEncrypted, expected_contributions) ||
+    if (!ReadQuorumObjects(vRecv, vecEncrypted, expected_contributions, Consensus::LLMQCurve(quorum.params.type)) ||
         vecEncrypted.size() != expected_contributions) {
         m_peer_manager->PeerMisbehaving(pfrom.GetId(), 100, "invalid encrypted contribution vector size");
         return false;
@@ -556,7 +598,7 @@ void NetQuorum::TriggerQuorumDataRecoveryThreads(gsl::not_null<const CBlockIndex
                 if (!pQuorum->HasVerificationVector()) {
                     nDataMask |= CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR;
                 }
-                if (!pQuorum->GetSkShare().IsValid()) {
+                if (!pQuorum->GetSkShare().IsValid() && HoldsOperatorKey(*pQuorum, pQuorum->GetMemberIndex(proTxHash))) {
                     nDataMask |= CQuorumDataRequest::ENCRYPTED_CONTRIBUTIONS;
                 }
                 if (nDataMask != 0) {

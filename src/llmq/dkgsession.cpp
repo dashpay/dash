@@ -6,6 +6,7 @@
 
 #include <batchedlogger.h>
 #include <bls/bls_worker.h>
+#include <bls/scheme.h>
 #include <evo/deterministicmns.h>
 #include <llmq/commitment.h>
 #include <llmq/debug.h>
@@ -30,6 +31,7 @@
 #include <protocol.h>
 #include <random.h>
 #include <saltedhasher.h>
+#include <serialize.h>
 #include <span.h>
 #include <sync.h>
 #include <tinyformat.h>
@@ -75,9 +77,10 @@ double GetSimulatedErrorRate(DKGError::type type)
 
 bool CDKGSession::ShouldSimulateError(DKGError::type type) const
 {
-    // Simulated errors act on LLMQ_TEST only, except the one that makes a member omit its commitments in every DKG.
-    const bool allowed{type == DKGError::type::COMMIT_OMIT_ALL_TYPES ? m_chainman.GetParams().IsMockableChain()
-                                                                     : params.type == Consensus::LLMQType::LLMQ_TEST};
+    const bool allowed{type == DKGError::type::COMMIT_OMIT_ALL_TYPES
+                           ? m_chainman.GetParams().IsMockableChain()
+                           : params.type == Consensus::LLMQType::LLMQ_TEST ||
+                                 params.type == Consensus::LLMQType::LLMQ_TEST_BLS24};
     if (!allowed) {
         return false;
     }
@@ -85,17 +88,19 @@ bool CDKGSession::ShouldSimulateError(DKGError::type type) const
     return GetRandBool(rate);
 }
 
-CDKGMember::CDKGMember(const CDeterministicMNCPtr& _dmn, size_t _idx) :
+CDKGMember::CDKGMember(const CDeterministicMNCPtr& _dmn, size_t _idx, BLSCurve curve) :
     dmn(_dmn),
     idx(_idx),
-    id(_dmn->proTxHash)
+    id(_dmn->proTxHash),
+    operatorKey(utils::OperatorKeyOnCurve(*_dmn->pdmnState, curve))
 {
 }
 
 CDKGSession::CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CDKGDebugManager& _dkgDebugManager,
                          CDKGSessionManager& _dkgManager, CQuorumSnapshotManager& qsnapman,
                          const ChainstateManager& chainman, const CBlockIndex* pQuorumBaseBlockIndex,
-                         const Consensus::LLMQParams& _params, const uint256& _myProTxHash, int _quorumIndex) :
+                         const Consensus::LLMQParams& _params, const uint256& _myProTxHash,
+                         const CBLSPublicKey& my_operator_key, int _quorumIndex) :
     blsWorker{_blsWorker},
     cache{_blsWorker},
     m_dmnman{dmnman},
@@ -115,7 +120,7 @@ CDKGSession::CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman
     vecEncryptedContributions.resize(members.size());
 
     for (const auto i : util::irange(mns.size())) {
-        members[i] = std::make_unique<CDKGMember>(mns[i], i);
+        members[i] = std::make_unique<CDKGMember>(mns[i], i, Consensus::LLMQCurve(params.type));
         membersMap.emplace(members[i]->dmn->proTxHash, i);
         memberIds[i] = members[i]->id;
     }
@@ -124,6 +129,13 @@ CDKGSession::CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman
         for (const auto i : util::irange(members.size())) {
             const auto& m = members[i];
             if (m->dmn->proTxHash == _myProTxHash) {
+                if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509 &&
+                    (!my_operator_key.IsValid() || m->operatorKey != my_operator_key)) {
+                    LogPrintf("CDKGSession::%s -- %s: the node does not hold the operator key on BLS24-509 that this "
+                              "masternode registered (-masternodebls24privkey), it takes no part in the DKG\n",
+                              __func__, params.name);
+                    break;
+                }
                 myIdx = i;
                 myProTxHash = _myProTxHash;
                 myId = m->id;

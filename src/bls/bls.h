@@ -556,6 +556,23 @@ inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng)
     return CBLSSecretKey{bytes};
 }
 
+//! A secret key together with the curve it is on in the structure that owns it, for a reader that takes no argument
+struct BLSKeyOnCurve {
+    CBLSSecretKey& key;
+    BLSCurve curve;
+
+    template <typename Stream>
+    inline void Serialize(Stream& s) const
+    {
+        key.Serialize(s, curve);
+    }
+    template <typename Stream>
+    inline void Unserialize(Stream& s)
+    {
+        key.Unserialize(s, curve);
+    }
+};
+
 class CBLSSignature : public CBLSWrapper<blst_p2, BLS_CURVE_SIG_SIZE, CBLSSignature>
 {
     friend class CBLSSecretKey;
