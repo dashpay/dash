@@ -5,6 +5,7 @@
 #include <qt/sharedmnregtxdialog.h>
 
 #include <addresstype.h>
+#include <consensus/amount.h>
 #include <consensus/tx_check.h>
 #include <consensus/validation.h>
 #include <core_io.h>
@@ -483,10 +484,12 @@ SharedMnRegistrationTxDialog::OwnFunding SharedMnRegistrationTxDialog::ownFundin
     for (size_t i = 0; i < m_tx.vin.size(); ++i) {
         const CTxIn& in{m_tx.vin[i]};
         // What signing would sign: unspent coins one of this wallet's keys can
-        // spend. Distinct unspent coins never add up past the money supply.
+        // spend. The wallet can list a coin next to an unconfirmed spend of it,
+        // so the total stops just past the money supply.
         const auto txout{unspentCoin(in.prevout)};
         if (!txout || !wallet.isSpendable(txout->scriptPubKey)) continue;
-        funding.spent += txout->nValue;
+        funding.spent = MoneyRange(funding.spent) && MoneyRange(txout->nValue) ? funding.spent + txout->nValue
+                                                                               : MAX_MONEY + 1;
         ++funding.inputs;
         if (!inputSigned(i)) funding.unsigned_inputs.insert(i);
     }
@@ -506,6 +509,10 @@ QString SharedMnRegistrationTxDialog::fundingRefusal(const OwnFunding& funding) 
         return tr("None of the shares in this registration has its owner key in this wallet, so nothing here says "
                   "what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in "
                   "the table.");
+    }
+    if (!MoneyRange(funding.spent)) {
+        return tr("This wallet counts more coins going into this transaction than can exist, so its records of "
+                  "these coins conflict and what it spends cannot be checked. Do not sign it.");
     }
     CAmount own_total{0};
     for (const size_t index : own) {

@@ -2594,4 +2594,23 @@ void SharedMnWizardTests::consoleRegistrationFundingRefusals()
             QCOMPARE(dialog.m_tx.vin[0].scriptSig, copy.vin[0].scriptSig);
         }
     }
+
+    // Two unconfirmed spends of the confirmed coin sit in the wallet beside it,
+    // so the coins this registration spends add up to more than can exist
+    std::array<COutPoint, 2> respends;
+    for (size_t i = 0; i < respends.size(); ++i) {
+        CMutableTransaction respend;
+        respend.vin.emplace_back(COutPoint(coin->GetHash(), 0));
+        respend.vout.emplace_back(MAX_MONEY / 2 + 1 + static_cast<CAmount>(i), own_script);
+        QVERIFY(wallet->AddToWallet(MakeTransactionRef(respend), wallet::TxStateInactive{}) != nullptr);
+        respends[i] = COutPoint(respend.GetHash(), 0);
+    }
+    const ConsoleRegistration overlapping{MakeConsoleRegistration(test.coinbaseKey, COutPoint(coin->GetHash(), 0),
+                                                                  coin_value - 350 * COIN, own_script, FreshScript(),
+                                                                  respends)};
+    SharedMnRegistrationTxDialog dialog(m_node, &wallet_model, /*parent=*/nullptr);
+    QVERIFY(dialog.importText(overlapping.hex()));
+    QVERIFY(dialog.importText(overlapping.approval({0, 1, 2})));
+    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::SignFunding));
+    QVERIFY2(dialog.m_action_button->toolTip().contains("more coins"), qPrintable(dialog.m_action_button->toolTip()));
 }
