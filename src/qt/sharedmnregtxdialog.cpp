@@ -46,6 +46,7 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 using namespace MasternodeWidgetUtil;
 
@@ -405,12 +406,17 @@ bool SharedMnRegistrationTxDialog::combined() const
 
 std::optional<CTxOut> SharedMnRegistrationTxDialog::unspentCoin(const COutPoint& outpoint) const
 {
+    std::optional<interfaces::WalletTxOut> wallet_coin;
+    if (m_wallet_model != nullptr) {
+        const std::vector<interfaces::WalletTxOut> coins{m_wallet_model->wallet().getCoins({outpoint})};
+        if (!coins.empty() && !coins.front().txout.IsNull()) wallet_coin = coins.front();
+    }
+    // The wallet knows of spends in the mempool, which the UTXO set does not
+    if (wallet_coin && wallet_coin->is_spent) return std::nullopt;
     if (const auto coin{m_node.getUnspentOutput(outpoint)}) return coin->out;
-    // An unconfirmed coin is visible only when this wallet holds it
-    if (m_wallet_model == nullptr) return std::nullopt;
-    const interfaces::WalletTxOut wallet_coin{m_wallet_model->wallet().getCoins({outpoint}).front()};
-    if (wallet_coin.txout.IsNull() || wallet_coin.is_spent) return std::nullopt;
-    return wallet_coin.txout;
+    // Only the wallet sees a coin that is not confirmed yet
+    if (wallet_coin && wallet_coin->depth_in_main_chain == 0) return wallet_coin->txout;
+    return std::nullopt;
 }
 
 std::optional<bool> SharedMnRegistrationTxDialog::scriptVerifies(const CMutableTransaction& tx, size_t index) const

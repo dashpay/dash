@@ -2641,8 +2641,7 @@ void SharedMnWizardTests::consoleRegistrationFundingRefusals()
         }
     }
 
-    // Two unconfirmed spends of the confirmed coin sit in the wallet beside it,
-    // so the coins this registration spends add up to more than can exist
+    // Two unconfirmed transactions in the wallet spend the confirmed coin
     std::array<COutPoint, 2> respends;
     for (size_t i = 0; i < respends.size(); ++i) {
         CMutableTransaction respend;
@@ -2651,6 +2650,17 @@ void SharedMnWizardTests::consoleRegistrationFundingRefusals()
         QVERIFY(wallet->AddToWallet(MakeTransactionRef(respend), wallet::TxStateInactive{}) != nullptr);
         respends[i] = COutPoint(respend.GetHash(), 0);
     }
+
+    // The UTXO set still lists the coin, but the wallet knows it is spent, so
+    // nothing in a registration funded by it is this wallet's to sign
+    const ConsoleRegistration stale{MakeConsoleRegistration(test.coinbaseKey, COutPoint(coin->GetHash(), 0),
+                                                            coin_value - 350 * COIN, own_script, FreshScript())};
+    SharedMnRegistrationTxDialog stale_dialog(m_node, &wallet_model, /*parent=*/nullptr);
+    QVERIFY(stale_dialog.importText(stale.hex()));
+    QVERIFY(stale_dialog.importText(stale.approval({0, 1, 2})));
+    QCOMPARE(int(stale_dialog.step()), int(SharedMnRegistrationTxDialog::Step::WaitFunding));
+
+    // Their outputs each fit the money supply, but together they do not
     const ConsoleRegistration overlapping{MakeConsoleRegistration(test.coinbaseKey, COutPoint(coin->GetHash(), 0),
                                                                   coin_value - 350 * COIN, own_script, FreshScript(),
                                                                   respends)};
