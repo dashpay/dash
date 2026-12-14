@@ -1723,9 +1723,6 @@ bool CheckProUpShareTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*>
         // pass the state returned by the function above
         return false;
     }
-    if (!is_v24_active) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-proupshare-too-early");
-    }
 
     const auto mnList = dmnman.GetListForBlock(pindexPrev);
     const auto dmn = mnList.GetMN(opt_ptx->proTxHash);
@@ -1779,9 +1776,6 @@ bool CheckProUpSharedRegTx(const CTransaction& tx, gsl::not_null<const CBlockInd
     if (!opt_ptx) {
         // pass the state returned by the function above
         return false;
-    }
-    if (!is_v24_active) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-proupsharedreg-too-early");
     }
 
     const auto mnList = dmnman.GetListForBlock(pindexPrev);
@@ -1948,9 +1942,6 @@ bool CheckProDisTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
     if (!opt_ptx) {
         // pass the state returned by the function above
         return false;
-    }
-    if (!is_v24_active) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-prodis-too-early");
     }
 
     // The masternode must exist at the previous block: registering and dissolving a shared
