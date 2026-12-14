@@ -97,6 +97,9 @@ private:
 
     Step step() const;
     bool combined() const;
+    //! The unspent coin `outpoint` names, from the UTXO set or, unconfirmed,
+    //! from this wallet
+    std::optional<CTxOut> unspentCoin(const COutPoint& outpoint) const;
     //! Whether the script of `tx` input `index` spends its coin, or nullopt
     //! when this node cannot see that coin
     std::optional<bool> scriptVerifies(const CMutableTransaction& tx, size_t index) const;

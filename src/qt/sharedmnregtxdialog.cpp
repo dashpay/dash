@@ -292,10 +292,19 @@ bool SharedMnRegistrationTxDialog::adoptTransaction(const QString& tx_hex, QStri
         // signatures somebody else added: keep every complete one. Inputs and
         // payload are identical, so each signature applies to either copy.
         for (size_t i = 0; i < m_tx.vin.size(); ++i) {
-            if (inputSigned(i)) continue;
-            CScript ours{std::move(m_tx.vin[i].scriptSig)};
-            m_tx.vin[i].scriptSig = tx.vin[i].scriptSig;
-            if (!ours.empty() && !inputSigned(i)) m_tx.vin[i].scriptSig = std::move(ours);
+            const CScript& theirs{tx.vin[i].scriptSig};
+            CScript& ours{m_tx.vin[i].scriptSig};
+            if (theirs.empty() || theirs == ours) continue;
+            // Without the coin to judge either script by, the latest copy wins,
+            // so a bad script can always be replaced by pasting a good one
+            const std::optional<bool> ours_valid{scriptVerifies(m_tx, i)};
+            if (ours.empty() || !ours_valid) {
+                ours = theirs;
+                continue;
+            }
+            if (*ours_valid) continue;
+            CScript previous{std::exchange(ours, theirs)};
+            if (!scriptVerifies(m_tx, i).value_or(false)) ours = std::move(previous);
         }
     }
     for (auto& [index, signature] : embedded) {
@@ -383,12 +392,22 @@ bool SharedMnRegistrationTxDialog::combined() const
     return true;
 }
 
+std::optional<CTxOut> SharedMnRegistrationTxDialog::unspentCoin(const COutPoint& outpoint) const
+{
+    if (const auto coin{m_node.getUnspentOutput(outpoint)}) return coin->out;
+    // An unconfirmed coin is visible only when this wallet holds it
+    if (m_wallet_model == nullptr) return std::nullopt;
+    const interfaces::WalletTxOut wallet_coin{m_wallet_model->wallet().getCoins({outpoint}).front()};
+    if (wallet_coin.txout.IsNull() || wallet_coin.is_spent) return std::nullopt;
+    return wallet_coin.txout;
+}
+
 std::optional<bool> SharedMnRegistrationTxDialog::scriptVerifies(const CMutableTransaction& tx, size_t index) const
 {
-    const auto coin{m_node.getUnspentOutput(tx.vin[index].prevout)};
+    const auto coin{unspentCoin(tx.vin[index].prevout)};
     if (!coin) return std::nullopt;
-    return VerifyScript(tx.vin[index].scriptSig, coin->out.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS,
-                        MutableTransactionSignatureChecker(&tx, index, coin->out.nValue, MissingDataBehavior::FAIL));
+    return VerifyScript(tx.vin[index].scriptSig, coin->scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS,
+                        MutableTransactionSignatureChecker(&tx, index, coin->nValue, MissingDataBehavior::FAIL));
 }
 
 bool SharedMnRegistrationTxDialog::inputSigned(size_t index) const
@@ -463,14 +482,11 @@ SharedMnRegistrationTxDialog::OwnFunding SharedMnRegistrationTxDialog::ownFundin
     interfaces::Wallet& wallet{m_wallet_model->wallet()};
     for (size_t i = 0; i < m_tx.vin.size(); ++i) {
         const CTxIn& in{m_tx.vin[i]};
-        // What signing would sign: coins the wallet tracks, and coins in the
-        // UTXO set one of its keys can spend
-        CTxOut txout{wallet.getCoins({in.prevout}).front().txout};
-        if (txout.IsNull()) {
-            if (const auto coin{m_node.getUnspentOutput(in.prevout)}) txout = coin->out;
-        }
-        if (txout.IsNull() || !wallet.isSpendable(txout.scriptPubKey)) continue;
-        funding.spent += txout.nValue;
+        // What signing would sign: unspent coins one of this wallet's keys can
+        // spend. Distinct unspent coins never add up past the money supply.
+        const auto txout{unspentCoin(in.prevout)};
+        if (!txout || !wallet.isSpendable(txout->scriptPubKey)) continue;
+        funding.spent += txout->nValue;
         ++funding.inputs;
         if (!inputSigned(i)) funding.unsigned_inputs.insert(i);
     }

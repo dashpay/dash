@@ -2584,5 +2584,14 @@ void SharedMnWizardTests::consoleRegistrationFundingRefusals()
         QVERIFY2(dialog.m_error_label->text().contains(reason), qPrintable(dialog.m_error_label->text()));
         QVERIFY(std::all_of(dialog.m_tx.vin.begin(), dialog.m_tx.vin.end(),
                             [](const CTxIn& in) { return in.scriptSig.empty(); }));
+
+        // A script for a coin this node cannot see is not judged here, so a
+        // later copy replaces it
+        for (const opcodetype op : {OP_TRUE, OP_2}) {
+            CMutableTransaction copy{dialog.m_tx};
+            copy.vin[0].scriptSig = CScript() << op;
+            QVERIFY(dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(copy)))));
+            QCOMPARE(dialog.m_tx.vin[0].scriptSig, copy.vin[0].scriptSig);
+        }
     }
 }
