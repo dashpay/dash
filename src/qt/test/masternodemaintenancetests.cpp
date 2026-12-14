@@ -11,7 +11,9 @@
 #include <chainparams.h>
 #include <common/system.h>
 #include <interfaces/node.h>
+#include <key.h>
 #include <key_io.h>
+#include <messagesigner.h>
 #include <netaddress.h>
 #include <netbase.h>
 #include <core_io.h>
@@ -34,6 +36,7 @@
 #include <test/util/setup_common.h>
 #include <tinyformat.h>
 #include <univalue.h>
+#include <util/strencodings.h>
 #include <util/translation.h>
 #include <validation.h>
 #include <wallet/context.h>
@@ -1087,6 +1090,9 @@ void MasternodeMaintenanceTests::maintenanceEnvelopePreload()
     TestChain100Setup test;
     m_node.setContext(&test.m_node);
     auto source{MakeSharedSource({400 * COIN, 300 * COIN, 300 * COIN}, 5 * COIN, /*early_period_blocks=*/1000)};
+    CKey owner_key;
+    owner_key.MakeNewKey(/*fCompressed=*/true);
+    source->setShareOwner(2, owner_key.GetPubKey().GetID());
     MasternodeEntry entry{source, "collateral", 50};
 
     DissolveDialog dialog(m_node, /*wallet_model=*/nullptr, entry, /*current_height=*/100, /*parent=*/nullptr);
@@ -1102,6 +1108,38 @@ void MasternodeMaintenanceTests::maintenanceEnvelopePreload()
     QVERIFY(dialog.m_un_collector->hasTransaction());
     QCOMPARE(dialog.m_un_collector->code(), expected_code);
     QVERIFY(dialog.m_un_collector->m_board->lastReceived().contains(expected_code));
+
+    // What "protx shared_sign" returns for the same request: its signatures
+    // count, while a result about another masternode or another kind of change
+    // is refused
+    std::vector<unsigned char> signature;
+    QVERIFY(CHashSigner::SignHash(uint256S(dialog.m_un_collector->signHashHex().toStdString()), owner_key, signature));
+    const auto rpc_result = [&](const std::string& type, const uint256& pro_tx_hash) {
+        UniValue terms(UniValue::VOBJ);
+        terms.pushKV("proTxHash", pro_tx_hash.ToString());
+        UniValue entry_json(UniValue::VOBJ);
+        entry_json.pushKV("shareIndex", 2);
+        entry_json.pushKV("signature", EncodeBase64(signature));
+        UniValue signatures(UniValue::VARR);
+        signatures.push_back(entry_json);
+        UniValue result(UniValue::VOBJ);
+        result.pushKV("type", type);
+        result.pushKV("terms", terms);
+        result.pushKV("signatures", signatures);
+        return QString::fromStdString(result.write(/*prettyIndent=*/2));
+    };
+    for (const auto& [text, reason] :
+         {std::pair{rpc_result("dissolution", uint256::ONE), "different masternode"},
+          std::pair{rpc_result("registrarUpdate", source->getProTxHash()), "different kind"}}) {
+        QString rpc_error;
+        QVERIFY(!dialog.m_un_collector->importEnvelope(text, rpc_error));
+        QVERIFY2(rpc_error.contains(reason), qPrintable(rpc_error));
+    }
+    QCOMPARE(dialog.m_un_collector->signedCount(), 0);
+    QCOMPARE(int(SharedMnImport::Detect(rpc_result("dissolution", source->getProTxHash())).kind),
+             int(SharedMnImport::Kind::RpcSigs));
+    dialog.preloadEnvelope(rpc_result("dissolution", source->getProTxHash()));
+    QCOMPARE(dialog.m_un_collector->signedCount(), 1);
 
     // An envelope for another masternode is refused and leaves the adopted one alone
     QString other_error;

@@ -71,6 +71,7 @@ src/qt/proposalvotedialog.*
 src/qt/test/proposalvotetests.*
 src/qt/sharedmncreatedialog.*
 src/qt/sharedmndialogs.*
+src/qt/sharedmnregtxdialog.*
 src/qt/sharedmnwidgets.*
 src/rpc/coinjoin.cpp
 src/rpc/evo.cpp

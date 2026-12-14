@@ -687,6 +687,27 @@ bool SharedSigCollector::importEnvelopeChecked(const UniValue& json, QString& er
         error = sig_error;
         return absorbed > 0 || sig_error.isEmpty();
     }
+    // What "protx shared_sign" returns: signatures only, for the transaction this
+    // collector already holds
+    const std::string rpc_type{m_kind == Kind::Dissolve ? "dissolution" : "registrarUpdate"};
+    if (const UniValue* const signatures{SharedMnImport::RpcSignatures(json, rpc_type)}) {
+        const UniValue& protx_hash{json.find_value("terms").find_value("proTxHash")};
+        if (!protx_hash.isStr() ||
+            QString::fromStdString(protx_hash.get_str()).compare(m_protx_hash, Qt::CaseInsensitive) != 0) {
+            error = tr("This message is about a different masternode.");
+            return false;
+        }
+        QString sig_error;
+        const int absorbed{addSignatures(*signatures, sig_error)};
+        error = sig_error;
+        return absorbed > 0 || sig_error.isEmpty();
+    }
+    for (const char* const other_type : {"registration", "dissolution", "registrarUpdate"}) {
+        if (SharedMnImport::RpcSignatures(json, other_type) != nullptr) {
+            error = tr("This message is about a different kind of change to this masternode.");
+            return false;
+        }
+    }
     if (!json.isObject() || !json.exists("type") || json.find_value("type").get_str() != SIG_ENVELOPE_TYPE) {
         error = tr("This is not a shared masternode message.");
         return false;

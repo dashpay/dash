@@ -45,6 +45,8 @@ private Q_SLOTS:
     void pastedMessageRouting();
     void copyPutsFingerprintedEnvelopeOnClipboard();
     void unlockingDiscardsApprovals();
+    void consoleRegistrationIsApprovedAndFunded();
+    void consoleRegistrationFundingRefusals();
 
 private:
     interfaces::Node& m_node;

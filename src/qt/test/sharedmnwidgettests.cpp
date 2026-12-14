@@ -9,6 +9,7 @@
 #include <qt/mnsharesession.h>
 #include <qt/sharedmnwidgets.h>
 
+#include <bls/bls.h>
 #include <chainparams.h>
 #include <consensus/amount.h>
 #include <core_io.h>
@@ -23,6 +24,7 @@
 
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using MasternodeTestUtil::FreshP2PKHAddress;
@@ -107,9 +109,39 @@ void SharedMnWidgetTests::importDetection()
     QCOMPARE(int(SharedMnImport::Detect("  " + TransactionHex(TRANSACTION_PROVIDER_DISSOLVE) + "\n ").kind),
              int(SharedMnImport::Kind::StandbyHex));
 
-    // Anything else is Unknown with one sentence explaining why
+    // A registration prepared in the console arrives as raw transaction hex
+    CBLSSecretKey operator_secret;
+    operator_secret.MakeNewKey();
+    const QString registration_hex{MasternodeTestUtil::PrepareRegistration(session, operator_secret).txHex};
+    QCOMPARE(int(SharedMnImport::Detect(registration_hex).kind), int(SharedMnImport::Kind::RegistrationHex));
+
+    // So do the approvals "protx shared_sign" returns: the type names the
+    // transaction they approve, and the terms name the masternode
+    const auto rpc_result = [](const std::string& type, const std::optional<std::string>& pro_tx_hash) {
+        UniValue terms(UniValue::VOBJ);
+        if (pro_tx_hash) terms.pushKV("proTxHash", *pro_tx_hash);
+        UniValue result(UniValue::VOBJ);
+        result.pushKV("type", type);
+        result.pushKV("terms", terms);
+        result.pushKV("signatures", UniValue(UniValue::VARR));
+        return QString::fromStdString(result.write(2));
+    };
+    for (const auto& [type, sig_kind, pro_tx_hash] :
+         {std::tuple{"registration", "registration", std::optional<std::string>{}},
+          std::tuple{"dissolution", "dissolve", std::optional{std::string(64, 'b')}},
+          std::tuple{"registrarUpdate", "registrar", std::optional{std::string(64, 'c')}}}) {
+        const auto detected{SharedMnImport::Detect(rpc_result(type, pro_tx_hash))};
+        QCOMPARE(int(detected.kind), int(SharedMnImport::Kind::RpcSigs));
+        QCOMPARE(detected.sigKind, QString(sig_kind));
+        QCOMPARE(detected.proTxHash, QString::fromStdString(pro_tx_hash.value_or(std::string{})));
+    }
+
+    // Anything else is Unknown with one sentence explaining why: a registration
+    // that is not shared, a shared_sign type nobody produces, or a result
+    // without its signatures
     for (const QString& text : {QString(), QString("   "), QString("not json, not hex"), QString("{\"type\":\"other\"}"),
-                                TransactionHex(TRANSACTION_PROVIDER_REGISTER)}) {
+                                TransactionHex(TRANSACTION_PROVIDER_REGISTER), rpc_result("other", std::nullopt),
+                                QString("{\"type\":\"registration\",\"terms\":{}}")}) {
         const auto unknown{SharedMnImport::Detect(text)};
         QVERIFY2(unknown.kind == SharedMnImport::Kind::Unknown, qPrintable(text));
         QVERIFY2(!unknown.error.isEmpty(), qPrintable(text));

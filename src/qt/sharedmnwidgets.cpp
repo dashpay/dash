@@ -7,6 +7,7 @@
 #include <addresstype.h>
 #include <core_io.h>
 #include <evo/providertx.h>
+#include <evo/specialtx.h>
 #include <interfaces/wallet.h>
 #include <node/transaction.h>
 #include <policy/policy.h>
@@ -403,6 +404,18 @@ SharedMnImport::Detected SharedMnImport::Detect(const QString& text)
             }
             return detected;
         }
+        // "protx shared_sign" names the transaction it signed and, except for
+        // a registration, which masternode that transaction is about
+        for (const auto& [rpc_type, sig_kind] : {std::pair{"registration", QStringLiteral("registration")},
+                                                 std::pair{"dissolution", QStringLiteral("dissolve")},
+                                                 std::pair{"registrarUpdate", QStringLiteral("registrar")}}) {
+            if (RpcSignatures(json, rpc_type) == nullptr) continue;
+            detected.kind = Kind::RpcSigs;
+            detected.sigKind = sig_kind;
+            const UniValue& protx_hash{json.find_value("terms").find_value("proTxHash")};
+            if (protx_hash.isStr()) detected.proTxHash = QString::fromStdString(protx_hash.get_str());
+            return detected;
+        }
         detected.error = QCoreApplication::translate("SharedMnWidgets",
                                                      "This message is not a shared masternode message.");
         return detected;
@@ -413,14 +426,29 @@ SharedMnImport::Detected SharedMnImport::Detect(const QString& text)
             detected.kind = Kind::StandbyHex;
             return detected;
         }
-        detected.error = QCoreApplication::translate("SharedMnWidgets",
-                                                     "This transaction is not a shared masternode dissolution.");
+        if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
+            if (const auto payload{GetTxPayload<CProRegTx>(tx)}; payload && payload->IsShared()) {
+                detected.kind = Kind::RegistrationHex;
+                return detected;
+            }
+        }
+        detected.error = QCoreApplication::translate(
+            "SharedMnWidgets", "This transaction is not a shared masternode registration or dissolution.");
         return detected;
     }
 
     detected.error = QCoreApplication::translate("SharedMnWidgets",
                                                  "The clipboard does not contain a shared masternode message.");
     return detected;
+}
+
+const UniValue* SharedMnImport::RpcSignatures(const UniValue& json, const std::string& rpc_type)
+{
+    if (!json.isObject()) return nullptr;
+    const UniValue& type{json.find_value("type")};
+    const UniValue& signatures{json.find_value("signatures")};
+    if (!type.isStr() || type.get_str() != rpc_type || !signatures.isArray()) return nullptr;
+    return &signatures;
 }
 
 void SharedMnMakeSecondary(QPushButton* button)

@@ -940,7 +940,7 @@ bool MnShareSession::verifySignature(int share_index, const QString& sig_b64, QS
     if (!decodeFrozen(m_protx, tx, payload, error)) return false;
     if (share_index < 0 || static_cast<size_t>(share_index) >= payload.shares.size()) {
         error = QCoreApplication::translate("MnShareSession", "Share %1 of %2 does not exist.")
-                    .arg(share_index + 1)
+                    .arg(qint64{share_index} + 1)
                     .arg(payload.shares.size());
         return false;
     }

@@ -13,6 +13,7 @@
 #include <qt/optionsmodel.h>
 #include <qt/qvalidatedlineedit.h>
 #include <qt/sharedmncreatedialog.h>
+#include <qt/sharedmnregtxdialog.h>
 #include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
 
@@ -51,6 +52,7 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QClipboard>
+#include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -68,6 +70,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using wallet::WalletContext;
@@ -130,6 +133,84 @@ void AnswerMessageBox(const QString& answer, QString& text)
         }
         box->reject();
     });
+}
+//! A shared registration as "protx shared_register_prepare" hands it to a
+//! console user: three shares, the middle one owned by `own_owner` and funded
+//! by `own_coin`, which pays `own_change` back to `own_change_script`. The
+//! other two shares are funded by coins nobody here holds. The middle share
+//! refunds to `own_change_script` too, unless `foreign_refund`.
+struct ConsoleRegistration {
+    CMutableTransaction tx;
+    std::vector<CKey> owner_keys;
+    uint256 consent_hash;
+
+    QString hex() const { return QString::fromStdString(EncodeHexTx(CTransaction(tx))); }
+
+    //! What "protx shared_sign" returns to the owners of `shares`
+    QString approval(std::initializer_list<size_t> shares) const
+    {
+        UniValue signatures(UniValue::VARR);
+        for (const size_t index : shares) {
+            std::vector<unsigned char> signature;
+            if (!CHashSigner::SignHash(consent_hash, owner_keys[index], signature)) return {};
+            UniValue entry(UniValue::VOBJ);
+            entry.pushKV("shareIndex", static_cast<uint64_t>(index));
+            entry.pushKV("signature", EncodeBase64(signature));
+            signatures.push_back(entry);
+        }
+        UniValue result(UniValue::VOBJ);
+        result.pushKV("type", "registration");
+        result.pushKV("terms", GetTxPayload<CProRegTx>(tx)->ToJson());
+        result.pushKV("signatures", signatures);
+        return QString::fromStdString(result.write(/*prettyIndent=*/2));
+    }
+};
+
+ConsoleRegistration MakeConsoleRegistration(const CKey& own_owner, const COutPoint& own_coin, CAmount own_change,
+                                            const CScript& own_change_script, bool foreign_refund = false)
+{
+    ConsoleRegistration registration;
+    CProRegTx payload;
+    payload.nVersion = ProTxVersion::ExtAddr;
+    payload.nType = MnType::Regular;
+    payload.netInfo = NetInfoInterface::MakeNetInfo(payload.nVersion);
+    for (const CAmount amount : {400 * COIN, 350 * COIN, 250 * COIN}) {
+        CKey owner;
+        if (registration.owner_keys.size() == 1) {
+            owner = own_owner;
+        } else {
+            owner.MakeNewKey(/*fCompressed=*/true);
+        }
+        const bool own_share{registration.owner_keys.size() == 1};
+        registration.owner_keys.push_back(owner);
+        CKey refund;
+        refund.MakeNewKey(/*fCompressed=*/true);
+        const CScript refund_script{own_share && !foreign_refund ? own_change_script
+                                                                 : GetScriptForDestination(PKHash(refund.GetPubKey()))};
+        payload.shares.emplace_back(amount, refund_script, CScript(), owner.GetPubKey().GetID());
+    }
+    payload.vchJoinSigs.assign(payload.shares.size(), CompactSignature{});
+    CKey voting;
+    voting.MakeNewKey(/*fCompressed=*/true);
+    payload.keyIDVoting = voting.GetPubKey().GetID();
+    CBLSSecretKey operator_secret;
+    operator_secret.MakeNewKey();
+    payload.pubKeyOperator.Set(operator_secret.GetPublicKey());
+    payload.nEarlyPeriodBlocks = 5000;
+    payload.nEarlyPenalty = 5 * COIN;
+
+    CMutableTransaction& tx{registration.tx};
+    tx.nVersion = 3;
+    tx.nType = TRANSACTION_PROVIDER_REGISTER;
+    tx.vin.emplace_back(COutPoint(uint256S(FakeTxid('1').toStdString()), 0));
+    tx.vin.emplace_back(own_coin);
+    tx.vin.emplace_back(COutPoint(uint256S(FakeTxid('3').toStdString()), 0));
+    if (own_change > 0) tx.vout.emplace_back(own_change, own_change_script);
+    tx.vout.emplace_back(GetMnType(MnType::Regular).collat_amount, SharedCollateralScript());
+    payload.collateralOutpoint = COutPoint(uint256(), static_cast<uint32_t>(tx.vout.size() - 1));
+    SetTxPayload(tx, payload);
+    registration.consent_hash = payload.MakeSharedRegConsentHash(CTransaction(tx));
+    return registration;
 }
 } // anonymous namespace
 
@@ -2109,10 +2190,62 @@ void SharedMnWizardTests::pastedMessageRouting()
     }
     const MnShareSession frozen{FrozenSession(draft, owner_keys, /*sign_all=*/false)};
     QCOMPARE(int(frozen.stage()), int(MnShareSession::Stage::Frozen));
+
+    // What "protx shared_sign" returns when `key` approves share `index`
+    const auto console_approval = [&frozen](int index, const CKey& key) {
+        std::vector<unsigned char> signature;
+        CHashSigner::SignHash(uint256S(frozen.consentHash().toStdString()), key, signature);
+        UniValue entry(UniValue::VOBJ);
+        entry.pushKV("shareIndex", index);
+        entry.pushKV("signature", EncodeBase64(signature));
+        UniValue signatures(UniValue::VARR);
+        signatures.push_back(entry);
+        UniValue result(UniValue::VOBJ);
+        result.pushKV("type", "registration");
+        result.pushKV("terms", UniValue(UniValue::VOBJ));
+        result.pushKV("signatures", signatures);
+        return QString::fromStdString(result.write(/*prettyIndent=*/2));
+    };
+    // ... which mean nothing before a session has locked terms to approve
+    dialog.handleImportedText(console_approval(0, owner_keys[0]));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("locked")), qPrintable(dialog.m_error_label->text()));
+    QCOMPARE(int(dialog.m_role), int(SharedMnCreateDialog::Role::Undecided));
+
+    // A registration prepared in the console carries no session, so it opens
+    // in a window of its own
+    QString opened;
+    QTimer::singleShot(0, [&opened] {
+        auto* const modal{qobject_cast<QDialog*>(QApplication::activeModalWidget())};
+        if (modal == nullptr) return;
+        opened = QString::fromLatin1(modal->metaObject()->className());
+        modal->reject();
+    });
+    dialog.handleImportedText(frozen.protxHex());
+    QCOMPARE(opened, QStringLiteral("SharedMnRegistrationTxDialog"));
+    QCOMPARE(int(dialog.m_role), int(SharedMnCreateDialog::Role::Undecided));
+
     dialog.handleImportedText(frozen.toJsonString());
     QCOMPARE(int(dialog.currentPage()), int(SharedMnCreateDialog::PageApprovals));
     QCOMPARE(int(dialog.m_role), int(SharedMnCreateDialog::Role::Participant));
     QVERIFY(dialog.m_approvals_terms->text().contains(frozen.sessionCode()));
+
+    // Once the terms are locked, a console participant's approval counts as
+    // theirs, and one signed by the wrong key is named instead of counted
+    dialog.handleImportedText(console_approval(0, owner_keys[0]));
+    QCOMPARE(dialog.m_session.signedCount(), 1);
+    QVERIFY(!dialog.m_session.signatureFor(0).isEmpty());
+    dialog.handleImportedText(console_approval(2, owner_keys[0]));
+    QCOMPARE(dialog.m_session.signedCount(), 1);
+    QVERIFY(!dialog.m_error_label->text().isEmpty());
+    // Console approvals for a change to a registered masternode carry no
+    // transaction, so they are pointed at the window that holds it
+    UniValue dissolution_approval;
+    QVERIFY(dissolution_approval.read(console_approval(1, owner_keys[1]).toStdString()));
+    dissolution_approval.pushKV("type", "dissolution");
+    dialog.handleImportedText(QString::fromStdString(dissolution_approval.write()));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("carry no transaction")),
+             qPrintable(dialog.m_error_label->text()));
+    QCOMPARE(dialog.m_session.signedCount(), 1);
 
     // An envelope whose text was edited after it was copied still imports, but
     // the warning survives the page change: it stays on the status line while
@@ -2202,4 +2335,191 @@ void SharedMnWizardTests::unlockingDiscardsApprovals()
         QCOMPARE(int(board->cellState(row, 1)), int(SharedMnStatusBoard::State::Done));
     }
     QVERIFY(dialog.allDetailsCollected());
+}
+
+void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
+{
+    TestChain100Setup test;
+    m_node.setContext(&test.m_node);
+    WalletContext& context{*m_node.walletLoader().context()};
+    const auto wallet{MasternodeTestUtil::MakeCoinbaseWallet(m_node, context, test, "bob", /*encrypt=*/false)};
+    QVERIFY(wallet != nullptr);
+    WalletGuard guard{context, wallet};
+    MasternodeTestUtil::GuiModels models{m_node};
+    QVERIFY2(models.ok, qPrintable(QString::fromStdString(models.error.translated)));
+    WalletModel wallet_model(interfaces::MakeWallet(context, wallet), models.client);
+
+    // bob funds his 350 DASH share with one coinbase coin and takes the rest
+    // back as change
+    const CTransactionRef coin{test.m_coinbase_txns.at(0)};
+    const CAmount coin_value{coin->vout[0].nValue};
+    const CScript own_script{GetScriptForDestination(PKHash(test.coinbaseKey.GetPubKey()))};
+    const ConsoleRegistration registration{MakeConsoleRegistration(
+        test.coinbaseKey, COutPoint(coin->GetHash(), 0), coin_value - 350 * COIN, own_script)};
+    QCOMPARE(int(SharedMnImport::Detect(registration.hex()).kind), int(SharedMnImport::Kind::RegistrationHex));
+
+    SharedMnRegistrationTxDialog dialog(m_node, &wallet_model, /*parent=*/nullptr);
+    // Approvals mean nothing before the registration they approve
+    QVERIFY(!dialog.importText(registration.approval({0})));
+    QVERIFY(dialog.importText(registration.hex()));
+    QCOMPARE(dialog.ownShares(), std::vector<size_t>{1});
+    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::Approve));
+    QVERIFY(dialog.m_action_button->isEnabled());
+    QVERIFY(!dialog.m_copy_approval_button->isEnabled());
+    QVERIFY2(dialog.m_terms->text().contains(QStringLiteral("Share 2")) &&
+                 dialog.m_terms->text().contains(QStringLiteral("(you)")),
+             qPrintable(dialog.m_terms->text()));
+
+    // Approving signs this wallet's share with the same checks "protx shared_sign" makes
+    dialog.onAction();
+    QTRY_VERIFY(!dialog.m_busy);
+    QVERIFY2(!dialog.m_error_label->isVisibleTo(&dialog), qPrintable(dialog.m_error_label->text()));
+    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::WaitApproval));
+    QCOMPARE(int(dialog.m_board->cellState(1, 0)), int(SharedMnStatusBoard::State::Done));
+    QCOMPARE(int(dialog.m_board->cellState(0, 0)), int(SharedMnStatusBoard::State::Pending));
+
+    // The approval is copied the way "protx shared_sign" prints it, so its
+    // signatures go straight into "protx shared_combine"
+    QVERIFY(dialog.m_copy_approval_button->isEnabled());
+    dialog.copyApproval();
+    UniValue copied;
+    QVERIFY(copied.read(QApplication::clipboard()->text().toStdString()));
+    const UniValue* const copied_signatures{SharedMnImport::RpcSignatures(copied, "registration")};
+    QVERIFY(copied_signatures != nullptr);
+    QCOMPARE(copied_signatures->size(), size_t{1});
+    QCOMPARE((*copied_signatures)[0].find_value("shareIndex").getInt<int>(), 1);
+    const auto copied_signature{DecodeBase64((*copied_signatures)[0].find_value("signature").get_str())};
+    QVERIFY(copied_signature.has_value());
+    std::string verify_error;
+    QVERIFY(CHashSigner::VerifyHashCanonical(registration.consent_hash, test.coinbaseKey.GetPubKey().GetID(),
+                                             *copied_signature, verify_error));
+
+    // An approval made for other terms is refused; another registration is
+    // not mixed into this one
+    const ConsoleRegistration other{MakeConsoleRegistration(
+        test.coinbaseKey, COutPoint(coin->GetHash(), 0), coin_value - 350 * COIN, own_script)};
+    QVERIFY(!dialog.importText(other.approval({0})));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("share 1")), qPrintable(dialog.m_error_label->text()));
+    QVERIFY(!dialog.importText(other.hex()));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("different registration")),
+             qPrintable(dialog.m_error_label->text()));
+    QVERIFY(!dialog.importText(QStringLiteral(R"({"type":"registration","terms":{},"signatures":)"
+                                              R"([{"shareIndex":9223372036854775807,"signature":"AA=="}]})")));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("share index 9223372036854775807")),
+             qPrintable(dialog.m_error_label->text()));
+    QCOMPARE(dialog.m_approvals.size(), size_t{1});
+
+    // The console participants' approvals complete the set, which combines
+    // the registration exactly as "protx shared_combine" would
+    QVERIFY(dialog.importText(registration.approval({0, 2})));
+    QVERIFY2(dialog.m_status_label->text().contains(QStringLiteral("3 of 3 approved")),
+             qPrintable(dialog.m_status_label->text()));
+    QVERIFY(!dialog.importText(registration.approval({0})));
+    QVERIFY2(dialog.m_status_label->text().contains(QStringLiteral("Already received")),
+             qPrintable(dialog.m_status_label->text()));
+    QVERIFY(dialog.m_error_label->isHidden());
+    QVERIFY(dialog.combined());
+    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::SignFunding));
+    QVERIFY2(dialog.fundingRefusal().isEmpty(), qPrintable(dialog.fundingRefusal()));
+    const auto combined_payload{GetTxPayload<CProRegTx>(dialog.m_tx)};
+    QVERIFY(combined_payload.has_value());
+    QCOMPARE(combined_payload->MakeSharedRegConsentHash(CTransaction(dialog.m_tx)), registration.consent_hash);
+
+    // A combined copy that differs only where the approvals do not reach is refused
+    CMutableTransaction tampered{dialog.m_tx};
+    CProRegTx tampered_payload{*combined_payload};
+    tampered_payload.collateralOutpoint.n = 0;
+    SetTxPayload(tampered, tampered_payload);
+    const CMutableTransaction before_tampered{dialog.m_tx};
+    QVERIFY(!dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(tampered)))));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("differs from the registration here")),
+             qPrintable(dialog.m_error_label->text()));
+    QCOMPARE(dialog.m_tx.GetHash(), before_tampered.GetHash());
+
+    // Funding: the wallet signs its own coin and nothing else, after asking
+    QString prompt;
+    AnswerMessageBox(QStringLiteral("&Yes"), prompt);
+    dialog.onAction();
+    QVERIFY2(prompt.contains(QStringLiteral("1 input")), qPrintable(prompt));
+    QVERIFY2(!dialog.m_error_label->isVisibleTo(&dialog), qPrintable(dialog.m_error_label->text()));
+    QVERIFY(dialog.m_tx.vin[0].scriptSig.empty());
+    QVERIFY(!dialog.m_tx.vin[1].scriptSig.empty());
+    QVERIFY(dialog.m_tx.vin[2].scriptSig.empty());
+    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::WaitFunding));
+
+    // The signed copy is what goes on to the next participant
+    dialog.copyTransaction();
+    CMutableTransaction passed_on;
+    QVERIFY(DecodeHexTx(passed_on, QApplication::clipboard()->text().toStdString()));
+    QCOMPARE(passed_on.GetHash(), dialog.m_tx.GetHash());
+
+    // A copy that comes back with the other inputs signed adds their
+    // signatures without losing this wallet's
+    CMutableTransaction others_signed{passed_on};
+    others_signed.vin[1].scriptSig.clear();
+    others_signed.vin[0].scriptSig = CScript() << OP_TRUE;
+    others_signed.vin[2].scriptSig = CScript() << OP_TRUE;
+    QVERIFY(dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(others_signed)))));
+    QCOMPARE(dialog.m_tx.vin[1].scriptSig, passed_on.vin[1].scriptSig);
+    QCOMPARE(dialog.unsignedInputCount(), 0);
+    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::Broadcast));
+    QVERIFY(dialog.m_action_button->isEnabled());
+
+    // A share that carries this wallet's owner key but refunds elsewhere is
+    // flagged in the terms and named before anything is approved
+    const ConsoleRegistration foreign{MakeConsoleRegistration(test.coinbaseKey, COutPoint(coin->GetHash(), 0),
+                                                              coin_value - 350 * COIN, own_script,
+                                                              /*foreign_refund=*/true)};
+    SharedMnRegistrationTxDialog foreign_dialog(m_node, &wallet_model, /*parent=*/nullptr);
+    QVERIFY(foreign_dialog.importText(foreign.hex()));
+    QVERIFY(foreign_dialog.m_terms->text().contains(QStringLiteral("which is not in this wallet")));
+    AnswerMessageBox(QStringLiteral("Cancel"), prompt);
+    foreign_dialog.onAction();
+    QVERIFY2(prompt.contains(QStringLiteral("Share 2 carries your owner key, but its refund goes to")),
+             qPrintable(prompt));
+    QVERIFY(foreign_dialog.m_approvals.empty());
+    QCOMPARE(int(foreign_dialog.step()), int(SharedMnRegistrationTxDialog::Step::Approve));
+}
+
+void SharedMnWizardTests::consoleRegistrationFundingRefusals()
+{
+    TestChain100Setup test;
+    m_node.setContext(&test.m_node);
+    WalletContext& context{*m_node.walletLoader().context()};
+    const auto wallet{MasternodeTestUtil::MakeCoinbaseWallet(m_node, context, test, "bob", /*encrypt=*/false)};
+    QVERIFY(wallet != nullptr);
+    WalletGuard guard{context, wallet};
+    MasternodeTestUtil::GuiModels models{m_node};
+    QVERIFY2(models.ok, qPrintable(QString::fromStdString(models.error.translated)));
+    WalletModel wallet_model(interfaces::MakeWallet(context, wallet), models.client);
+
+    const CTransactionRef coin{test.m_coinbase_txns.at(0)};
+    const CAmount coin_value{coin->vout[0].nValue};
+    const CScript own_script{GetScriptForDestination(PKHash(test.coinbaseKey.GetPubKey()))};
+    CKey stranger;
+    stranger.MakeNewKey(/*fCompressed=*/true);
+
+    // A registration that spends this wallet's coin is signed only for a share
+    // of this wallet's, and only when the coin pays for no more than that share
+    for (const auto& [owner, change, reason] :
+         {std::tuple{stranger, coin_value - 350 * COIN, "None of the shares"},
+          std::tuple{test.coinbaseKey, coin_value - 350 * COIN - COIN, "returns only"}}) {
+        const ConsoleRegistration registration{
+            MakeConsoleRegistration(owner, COutPoint(coin->GetHash(), 0), change, own_script)};
+        SharedMnRegistrationTxDialog dialog(m_node, &wallet_model, /*parent=*/nullptr);
+        QVERIFY(dialog.importText(registration.hex()));
+        QVERIFY(dialog.importText(registration.approval({0, 1, 2})));
+        QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::SignFunding));
+        QVERIFY2(dialog.m_action_button->toolTip().contains(reason), qPrintable(dialog.m_action_button->toolTip()));
+
+        // Refused before anything is asked or signed
+        QString prompt;
+        AnswerMessageBox(QStringLiteral("&Yes"), prompt);
+        dialog.onAction();
+        QCoreApplication::processEvents();
+        QVERIFY2(prompt.isEmpty(), qPrintable(prompt));
+        QVERIFY2(dialog.m_error_label->text().contains(reason), qPrintable(dialog.m_error_label->text()));
+        QVERIFY(std::all_of(dialog.m_tx.vin.begin(), dialog.m_tx.vin.end(),
+                            [](const CTxIn& in) { return in.scriptSig.empty(); }));
+    }
 }
