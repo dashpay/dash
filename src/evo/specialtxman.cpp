@@ -341,12 +341,10 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             return chain ? CheckMNHFTx(m_blockman, m_qman, *chain, tx, pindexPrev, state) :
                            CheckMNHFTx(m_blockman, m_qman, tx, pindexPrev, state);
         case TRANSACTION_ASSET_LOCK:
-            return CheckAssetLockTx(tx, state, rules.v24);
+            return CheckAssetLockTx(tx, state);
         case TRANSACTION_ASSET_UNLOCK:
-            return chain ? CheckAssetUnlockTx(m_blockman, m_qman, *chain, tx, pindexPrev, indexes, rules.v24, state,
-                                              check_sigs)
-                         : CheckAssetUnlockTx(m_blockman, m_qman, tx, pindexPrev, indexes, rules.v24, state,
-                                              check_sigs);
+            return chain ? CheckAssetUnlockTx(m_blockman, m_qman, *chain, tx, pindexPrev, indexes, state, check_sigs)
+                         : CheckAssetUnlockTx(m_blockman, m_qman, tx, pindexPrev, indexes, state, check_sigs);
         }
     } catch (const EvoDbInconsistencyError& e) {
         // Local EvoDB inconsistency, not a property of the transaction. In a block (chain is set),
