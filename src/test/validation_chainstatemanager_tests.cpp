@@ -598,8 +598,10 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_refused_on_bad_base_chain, Sn
         BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, base->pprev));
     }
     {
-        ASSERT_DEBUG_LOG("in the snapshot base's chain is invalid or conflicts with a ChainLock");
-        BOOST_CHECK(!activate());
+        const auto res{activate()};
+        BOOST_CHECK(!res);
+        BOOST_CHECK_EQUAL(util::ErrorString(res).original,
+                          strprintf("The base block header (%s) is part of an invalid chain", base->GetBlockHash().ToString()));
     }
 
     // The parent is valid again but conflicts with a ChainLock.
@@ -2646,8 +2648,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_refused_when_loaded, EvoS
     // The base is invalid.
     BlockValidationState state;
     BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, base_index));
-    refused_at_load(refusal(strprintf("block %s in the snapshot base's chain is invalid or conflicts with a ChainLock",
-                                      base_index->GetBlockHash().ToString())));
+    refused_at_load(strprintf("The base block header (%s) is part of an invalid chain", base_index->GetBlockHash().ToString()));
     WITH_LOCK(::cs_main, chainman.ActiveChainstate().ResetBlockFailureFlags(base_index));
     BOOST_REQUIRE(chainman.ActiveChainstate().ActivateBestChain(state));
     BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveTip()), base_index);
