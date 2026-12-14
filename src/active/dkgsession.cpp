@@ -776,8 +776,8 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
         fqc.quorumVvecHash = first.quorumVvecHash;
 
         const bool isQuorumRotationEnabled{IsQuorumRotationEnabled(params, m_quorum_base_block_index)};
-        // TODO: always put `true` here: so far as v19 is activated, we always write BASIC now
-        fqc.nVersion = CFinalCommitment::GetVersion(isQuorumRotationEnabled, DeploymentActiveAfter(m_quorum_base_block_index, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_V19));
+        fqc.nVersion = CFinalCommitment::GetVersion(isQuorumRotationEnabled,
+                                                    BLSSchemeAfter(m_quorum_base_block_index, m_chainman.GetConsensus()));
         fqc.quorumIndex = isQuorumRotationEnabled ? quorumIndex : 0;
 
         uint256 commitmentHash = BuildCommitmentHash(fqc.llmqType, fqc.quorumHash, fqc.validMembers,
@@ -863,8 +863,7 @@ CFinalCommitment ActiveDKGSession::FinalizeSingleCommitment()
     }
     const bool isQuorumRotationEnabled{false};
     fqc.nVersion = CFinalCommitment::GetVersion(isQuorumRotationEnabled,
-                                                DeploymentActiveAfter(m_quorum_base_block_index, m_chainman.GetConsensus(),
-                                                                      Consensus::DEPLOYMENT_V19));
+                                                BLSSchemeAfter(m_quorum_base_block_index, m_chainman.GetConsensus()));
     fqc.quorumIndex = 0;
 
     uint256 commitmentHash = BuildCommitmentHash(fqc.llmqType, fqc.quorumHash, fqc.validMembers, fqc.quorumPublicKey,

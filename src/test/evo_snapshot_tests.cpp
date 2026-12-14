@@ -1883,8 +1883,8 @@ struct EvoSnapshotChainSetup : public TestChainSetup {
         const CBlockIndex* quorum{At(quorum_height)};
         const bool rotation{params.useRotation};
         llmq::CFinalCommitment commitment{params, quorum->GetBlockHash()};
-        commitment.nVersion = llmq::CFinalCommitment::GetVersion(
-            rotation, DeploymentActiveAfter(quorum, m_node.chainman->GetConsensus(), Consensus::DEPLOYMENT_V19));
+        commitment.nVersion = llmq::CFinalCommitment::GetVersion(rotation,
+                                                                 BLSSchemeAfter(quorum, m_node.chainman->GetConsensus()));
         commitment.quorumIndex = rotation ? quorum_height % params.dkgInterval : 0;
         commitment.quorumVvecHash = SerializeHash(std::make_pair(params.type, quorum_height));
         auto& key{m_quorum_keys[{params.type, quorum_height}]};

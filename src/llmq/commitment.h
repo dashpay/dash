@@ -92,12 +92,23 @@ public:
                    : BLSScheme::Basic;
     }
 
-    [[nodiscard]] static constexpr uint16_t GetVersion(const bool is_rotation_enabled, const bool is_basic_scheme_active)
+    [[nodiscard]] constexpr bool HasKnownVersion() const
     {
-        if (is_rotation_enabled)
-            return is_basic_scheme_active ? BASIC_BLS_INDEXED_QUORUM_VERSION : LEGACY_BLS_INDEXED_QUORUM_VERSION;
-        else
-            return is_basic_scheme_active ? BASIC_BLS_NON_INDEXED_QUORUM_VERSION : LEGACY_BLS_NON_INDEXED_QUORUM_VERSION;
+        return nVersion >= LEGACY_BLS_NON_INDEXED_QUORUM_VERSION && nVersion <= BASIC_BLS_INDEXED_QUORUM_VERSION;
+    }
+
+    //! Whether the commitment carries a quorum index, as one of a rotating quorum type does
+    [[nodiscard]] constexpr bool IsIndexed() const
+    {
+        return nVersion == LEGACY_BLS_INDEXED_QUORUM_VERSION || nVersion == BASIC_BLS_INDEXED_QUORUM_VERSION;
+    }
+
+    [[nodiscard]] static constexpr uint16_t GetVersion(const bool is_rotation_enabled, const BLSScheme scheme)
+    {
+        if (scheme == BLSScheme::Legacy) { // NOLINT(bls-legacy-scheme)
+            return is_rotation_enabled ? LEGACY_BLS_INDEXED_QUORUM_VERSION : LEGACY_BLS_NON_INDEXED_QUORUM_VERSION;
+        }
+        return is_rotation_enabled ? BASIC_BLS_INDEXED_QUORUM_VERSION : BASIC_BLS_NON_INDEXED_QUORUM_VERSION;
     }
 
 public:
@@ -109,7 +120,7 @@ public:
                 obj.llmqType,
                 obj.quorumHash
         );
-        if (obj.nVersion == LEGACY_BLS_INDEXED_QUORUM_VERSION || obj.nVersion == BASIC_BLS_INDEXED_QUORUM_VERSION) {
+        if (obj.IsIndexed()) {
             READWRITE(
                     obj.quorumIndex
             );

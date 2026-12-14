@@ -33,6 +33,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 
 using namespace llmq;
@@ -213,15 +214,33 @@ BOOST_AUTO_TEST_CASE(commitment_serialization_test)
 
 BOOST_AUTO_TEST_CASE(commitment_version_test)
 {
-    // Test version calculation (first param is rotation enabled, second is basic scheme active)
-    // With rotation enabled and basic scheme
-    BOOST_CHECK_EQUAL(CFinalCommitment::GetVersion(true, true), CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION);
-    // With rotation enabled but legacy scheme
-    BOOST_CHECK_EQUAL(CFinalCommitment::GetVersion(true, false), CFinalCommitment::LEGACY_BLS_INDEXED_QUORUM_VERSION);
-    // Without rotation but basic scheme
-    BOOST_CHECK_EQUAL(CFinalCommitment::GetVersion(false, true), CFinalCommitment::BASIC_BLS_NON_INDEXED_QUORUM_VERSION);
-    // Without rotation and legacy scheme
-    BOOST_CHECK_EQUAL(CFinalCommitment::GetVersion(false, false), CFinalCommitment::LEGACY_BLS_NON_INDEXED_QUORUM_VERSION);
+    struct Row {
+        uint16_t version;
+        bool known;
+        bool indexed;
+        BLSScheme scheme;
+    };
+    const std::array<Row, 6> rows{{
+        {0, false, false, BLSScheme::Basic},
+        {1, true, false, BLSScheme::Legacy},
+        {2, true, true, BLSScheme::Legacy},
+        {3, true, false, BLSScheme::Basic},
+        {4, true, true, BLSScheme::Basic},
+        {5, false, false, BLSScheme::Basic},
+    }};
+    for (const auto& row : rows) {
+        BOOST_TEST_CONTEXT("version " << row.version)
+        {
+            CFinalCommitment commitment;
+            commitment.nVersion = row.version;
+            BOOST_CHECK_EQUAL(commitment.HasKnownVersion(), row.known);
+            BOOST_CHECK_EQUAL(commitment.IsIndexed(), row.indexed);
+            BOOST_CHECK(commitment.GetBLSScheme() == row.scheme);
+            if (row.known) {
+                BOOST_CHECK_EQUAL(CFinalCommitment::GetVersion(row.indexed, row.scheme), row.version);
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(commitment_json_test)
@@ -470,8 +489,7 @@ struct CommitmentSchemeSetup : public TestChainSetup {
         const auto& consensus = chainman.GetConsensus();
         const auto llmq_params = *Assert(Params().GetLLMQ(Consensus::LLMQType::LLMQ_TEST));
         CFinalCommitment qc(llmq_params, base->GetBlockHash());
-        qc.nVersion = CFinalCommitment::GetVersion(/*is_rotation_enabled=*/false,
-                                                   DeploymentActiveAfter(base, consensus, Consensus::DEPLOYMENT_V19));
+        qc.nVersion = CFinalCommitment::GetVersion(/*is_rotation_enabled=*/false, BLSSchemeAfter(base, consensus));
         qc.quorumIndex = 0;
         qc.signers.assign(llmq_params.size, true);
         qc.validMembers.assign(llmq_params.size, true);
@@ -618,7 +636,7 @@ BOOST_FIXTURE_TEST_CASE(mined_commitment_scheme_follows_the_block, CommitmentSch
     BOOST_REQUIRE(BLSSchemeAfter(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()), consensus) == BLSScheme::Basic);
     const auto basic_signed = MakeCommitment(base_144, BLSScheme::Basic, BLSScheme::Basic);
     BOOST_CHECK_EQUAL(basic_signed.nVersion,
-                      CFinalCommitment::GetVersion(/*is_rotation_enabled=*/false, /*is_basic_scheme_active=*/false));
+                      CFinalCommitment::GetVersion(/*is_rotation_enabled=*/false, BLSScheme::Legacy));
     BOOST_CHECK_EQUAL(reject_reason(MakeCommitment(base_144, BLSScheme::Basic, BLSScheme::Legacy)), "bad-qc-invalid");
     accept(basic_signed, base_144);
 }
