@@ -17,6 +17,7 @@ from test_framework.test_framework import TEST_EXIT_PASSED, TEST_EXIT_FAILED
 TEST_FRAMEWORK_MODULES = [
     "address",
     "crypto.bip324_cipher",
+    "crypto.bls12_381",
     "blocktools",
     "compressor",
     "crypto.chacha20",
