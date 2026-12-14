@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 class CBlock;
 class CBlockIndex;
@@ -161,10 +163,11 @@ public:
      * @param islockHash IS Lock hash which has been invalidated
      * @param islock The invalidated IS Lock itself
      * @param nHeight height of the block which received a chainlock and invalidated the IS Lock
-     * @return A vector of IS Lock hashes of all IS Locks removed
+     * @return The hash and txid of every IS Lock removed
      */
-    std::vector<uint256> RemoveChainedInstantSendLocks(const uint256& islockHash, const InstantSendLock& islock,
-                                                       int nHeight) EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
+    std::vector<std::pair<uint256, uint256>> RemoveChainedInstantSendLocks(const uint256& islockHash,
+                                                                           const InstantSendLock& islock, int nHeight)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
 };
 } // namespace instantsend
 

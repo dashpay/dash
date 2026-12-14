@@ -61,6 +61,7 @@ add_executable(fuzz
   message.cpp
   miniscript.cpp
   minisketch.cpp
+  mldsa.cpp
   muhash.cpp
   multiplication_overflow.cpp
   net.cpp
@@ -79,6 +80,7 @@ add_executable(fuzz
   policy_estimator_io.cpp
   poolresource.cpp
   pow.cpp
+  pqmn.cpp
   prevector.cpp
   primitives_transaction.cpp
   process_message.cpp

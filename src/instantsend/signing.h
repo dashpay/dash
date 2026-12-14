@@ -15,7 +15,9 @@
 
 #include <atomic>
 #include <optional>
+#include <vector>
 
+class CBlockIndex;
 class CMasternodeSync;
 class ChainstateManager;
 class CSporkManager;
@@ -40,6 +42,16 @@ namespace instantsend {
  *  recovered signature locking one of its inputs to it */
 bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::CSigningManager& sigman,
                             const Consensus::Params& params, const CTransaction& tx);
+
+/** The blocks of the active chain that first gave a withdrawal address to a collateral among
+ *  inputs (DEPLOYMENT_PQAI, active at the tip). A spend takes a collateral out of the masternode
+ *  lists after its block, so each input is looked up in the list of the tip and in the list before
+ *  every block of the active chain that is known to have mined a spend of one: mined_in, the block
+ *  of txid by the transaction index or by the caller, and the blocks of the tracked transactions
+ *  that are not locked. No value if a list is not available to this node. */
+[[nodiscard]] std::optional<std::vector<const CBlockIndex*>> WithdrawalAddressBlocks(
+    const ChainstateManager& chainman, const llmq::CInstantSendManager& isman, const uint256& txid,
+    const std::vector<COutPoint>& inputs, const uint256& mined_in);
 
 class InstantSendSigner final : public llmq::CRecoveredSigsListener
 {
@@ -100,8 +112,9 @@ public:
 
     void ProcessPendingRetryLockTxs(const std::vector<CTransactionRef>& retryTxs)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
-    void ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
+    /** @param[in] mined_in  The block that mined tx, if the caller knows it */
+    void ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params,
+                   const uint256& mined_in = {}) EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
     /** Whether the feerate asked for a lock fell below one that left out a transaction, or signing resumed
      *  after leaving one out */
     [[nodiscard]] bool LockFeeFloorFell();
@@ -110,7 +123,8 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
 
 private:
-    [[nodiscard]] bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const;
+    [[nodiscard]] bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params,
+                                    const uint256& mined_in = {}) const;
     [[nodiscard]] bool CheckCanLock(const COutPoint& outpoint, bool printDebug, const uint256& txHash,
                                     const Consensus::Params& params) const;
     /** Whether an asset unlock may be locked: a version 2 instance that is minable in the next
@@ -118,6 +132,9 @@ private:
      *  in the mempool fits the credit pool limit, with no other instance of its withdrawal
      *  index in the mempool. */
     [[nodiscard]] bool CheckCanLockAssetUnlock(const CTransaction& tx, bool printDebug) const;
+    /** Whether tx spends a collateral that has a withdrawal address (WithdrawalAddressBlocks()),
+     *  or that cannot be told now. Such a spend is not locked. */
+    [[nodiscard]] bool SpendsCollateralWithAddress(const CTransaction& tx, const uint256& mined_in) const;
 
     void HandleNewInputLockRecoveredSig(const llmq::CRecoveredSig& recoveredSig, const uint256& txid)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating);
@@ -134,7 +151,7 @@ private:
     [[nodiscard]] bool TrySignInputLocks(const CTransaction& tx, bool allowResigning, Consensus::LLMQType llmqType,
                                          const Consensus::Params& params)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_input_requests);
-    void TrySignInstantSendLock(const CTransaction& tx)
+    void TrySignInstantSendLock(const CTransaction& tx, const uint256& mined_in = {})
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating);
 };
 } // namespace instantsend

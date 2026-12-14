@@ -72,6 +72,8 @@ private:
     size_t m_pending_islocks_bytes GUARDED_BY(cs_pendingLocks){0};
     // Tried to verify but there is no tx yet
     Uint256HashMap<instantsend::PendingISLockFromPeer> pendingNoTxInstantSendLocks GUARDED_BY(cs_pendingLocks);
+    // Verified, judged again once a block is connected
+    Uint256HashMap<instantsend::PendingISLockFromPeer> deferredInstantSendLocks GUARDED_BY(cs_pendingLocks);
     // Regtest-only: when false, FetchPendingLocks() hands out nothing so tests can queue a deterministic batch
     bool m_fetch_pending_active GUARDED_BY(cs_pendingLocks){true};
 
@@ -124,9 +126,13 @@ public:
 
     bool IsLocked(const uint256& txHash) const;
     bool IsWaitingForTx(const uint256& txHash) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
-    instantsend::InstantSendLockPtr GetConflictingLock(const CTransaction& tx) const;
-    std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> ConflictingISLockIfAny(const CTransaction& tx) const;
-    void RemoveConflictingISLocksByTx(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
+    /** The verified locks, by hash, that wait for transaction txid */
+    [[nodiscard]] std::vector<std::pair<uint256, instantsend::InstantSendLockPtr>> GetWaitingLocks(const uint256& txid) const
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    /** @param[in] claimed_collateral  A coin that tx counts as spending for InstantSend in addition
+     *                                 to its lock inputs (CSpecialTxProcessor::GetWithdrawalAddressClaim()) */
+    instantsend::InstantSendLockPtr GetConflictingLock(const CTransaction& tx,
+                                                       const std::optional<COutPoint>& claimed_collateral = std::nullopt) const;
 
     /* Helpers for communications between CInstantSendManager & NetInstantSend */
     // This helper returns a bounded batch of pending locks and removes them from the pending queue
@@ -138,6 +144,11 @@ public:
     [[nodiscard]] std::vector<CTransactionRef> GetUnminedNonLockedTxs() const EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
     /** Whether a tracked transaction that is not locked is mined */
     [[nodiscard]] bool IsMinedNonLocked(const uint256& txid) const EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
+    /** The blocks that mined tracked transactions that are not locked: txid, and those that spend
+     *  one of inputs */
+    [[nodiscard]] std::vector<const CBlockIndex*> GetMinedSpendBlocks(const uint256& txid,
+                                                                      const std::vector<COutPoint>& inputs) const
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
     /** Stop retrying to lock a transaction, which stays tracked */
     void RemovePendingRetry(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingRetry);
     [[nodiscard]] std::vector<CTransactionRef> PrepareTxToRetry()
@@ -150,6 +161,10 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     //! Forget a lock that waits for its transaction.
     void RemovePendingNoTxLock(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    void DeferISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    //! Queue the deferred locks to be processed again
+    void RetryDeferredISLocks() EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
     bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from) const;
 
@@ -160,7 +175,8 @@ public:
 
     void TransactionIsRemoved(const CTransactionRef& tx)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked, !cs_pendingRetry, !cs_timingsTxSeen);
-    void RemoveConflictingLock(const uint256& islockHash, const instantsend::InstantSendLock& islock)
+    //! Returns the txids of the removed locks, this one's included
+    std::vector<uint256> RemoveConflictingLock(const uint256& islockHash, const instantsend::InstantSendLock& islock)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
     void TryEmplacePendingLock(const uint256& hash, const NodeId id, const instantsend::InstantSendLockPtr& islock)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);

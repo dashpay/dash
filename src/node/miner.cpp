@@ -473,7 +473,18 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
         if (special_tx_rules.v24) {
             TxValidationState tx_state;
             if (!CheckSharedCollateralSpends(it->GetTx(), m_chainstate.CoinsTip(), tx_state) ||
-                !CheckSharedCollateralTemplateOutputs(it->GetTx(), tx_state)) {
+                !CheckSharedCollateralTemplateOutputs(it->GetTx(), tx_state, special_tx_rules.pqmn)) {
+                return false;
+            }
+        }
+
+        // Nor is the collateral lock only a special transaction's concern: a spend that was
+        // valid when it entered the mempool is not once a block has locked its input or has
+        // committed another destination for it.
+        if (special_tx_rules.pqmn) {
+            TxValidationState tx_state;
+            if (!m_chainstate.m_special_tx.CheckCollateralLockSpends(it->GetTx(),
+                                                                     gsl::not_null{m_chainstate.m_chain.Tip()}, tx_state)) {
                 return false;
             }
         }

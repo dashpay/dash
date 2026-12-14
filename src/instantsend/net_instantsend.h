@@ -102,7 +102,18 @@ private:
 
     //! Returns false if the caller must not go on with the lock: it was
     //! discarded, or the node is shutting down.
-    [[nodiscard]] bool ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock);
+    //! address_blocks: what WithdrawalAddressConflicts() returned for the lock.
+    [[nodiscard]] bool ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock,
+                                             const std::vector<const CBlockIndex*>& address_blocks);
+    //! The blocks that conflict with the lock because they set a withdrawal address for a
+    //! collateral that its transaction, or an unmined transaction that it spends from, spends
+    //! (instantsend::WithdrawalAddressBlocks(); mined_in: the block that mined the transaction, if
+    //! any). No value if the lock is not taken now: one of those blocks is ChainLocked or
+    //! nInstantSendKeepLock blocks deep, which removes the lock and those built on it if its
+    //! transaction spends the collateral, and defers the lock to the next block if only an
+    //! unmined transaction that it spends from does; or the blocks cannot be told now.
+    [[nodiscard]] std::optional<std::vector<const CBlockIndex*>> WithdrawalAddressConflicts(
+        NodeId from, const uint256& islockHash, const instantsend::InstantSendLockPtr& islock, const uint256& mined_in);
 
     void TruncateRecoveredSigsForInputs(const instantsend::InstantSendLock& islock);
 

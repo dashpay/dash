@@ -407,8 +407,14 @@ private:
     std::map<NetInfoEntry, uint256> mapProTxAddresses;
     std::map<CKeyID, uint256> mapProTxPubKeyIDs;
     std::map<uint256, uint256> mapProTxBlsPubKeyHashes;
+    //! Identifier of an operator lattice key -> the waiting transaction that gives it to a masternode
+    std::map<uint256, uint256> mapProTxPqOperatorKeys;
     std::map<uint160, uint256> mapProTxPlatformNodeIDs;
     std::map<COutPoint, uint256> mapProTxCollaterals;
+    //! Collateral -> the waiting ProUpPqTx that sets its withdrawal address, which InstantSend
+    //! counts as a spend of it
+    std::map<COutPoint, uint256> mapProTxWithdrawalClaims;
+    std::map<uint256, COutPoint> mapProTxWithdrawalClaimed; //!< the same by transaction
     std::map<uint256, int /* expiry height */> mapAssetUnlockExpiry; // tx hash -> height (version 1 only)
     /** Instance hash (see CTransaction::GetInstanceHash) -> txid of version 2+ asset unlocks.
      *  Relay identifies the re-signed instances of one withdrawal by instance hash. */
@@ -544,6 +550,37 @@ public:
     void removeProTxConflicts(const CTransaction& tx, const CDeterministicMNList& prev_mn_list) EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** @param[in] pindex_prev  Block that tx is mined on top of; nullptr for the genesis block. */
     void removeProTxConflicts(const CTransaction& tx, const CBlockIndex* pindex_prev) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Remove what the list of the tip no longer allows of a masternode collateral with a
+     *  withdrawal address: a spend to another script than the one committed, a registration
+     *  that spends it and that the masternode's lattice owner key did not sign for, and a
+     *  registration that names it in place. */
+    void removeLockedCollateralConflicts(const CDeterministicMNList& tip_list) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** What tx and the mempool disagree about under the lattice key rules. */
+    struct PqmnConflicts {
+        bool conflict{false};  //!< tx cannot be in a block with something that is here
+        bool evictable{false}; //!< ... all of which was signed by a lesser key and gives way to tx
+        setEntries entries;    //!< what gives way, with its descendants (only if evictable)
+        CAmount fees{0};       //!< the fees of `entries`
+    };
+    /** Whether tx and transactions in the mempool are about one masternode in a way that makes
+     *  one of them invalid behind the other in a block: a ProUpPqTx next to any other provider
+     *  transaction of its masternode, or a provider transaction of a masternode next to the
+     *  registration that takes its collateral over (CProRegTx::pqMoveAuth), or a ProUpPqTx that
+     *  sets a withdrawal address next to a spend of its masternode's collateral (InstantSend
+     *  counts it as one). The mempool holds one side of such a pair. What a key of the owner
+     *  signed takes the place of what the operator signed, so that the operator's key (after a
+     *  break of its curve, anybody's) does not keep the owner's registration of lattice keys
+     *  waiting; between equals the first stays. */
+    [[nodiscard]] PqmnConflicts GetPqmnConflicts(const CTransaction& tx) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** A provider transaction that the lattice key rules hold apart from others of its
+     *  masternode or of its operator lattice key: a ProUpPqTx, a registration with lattice
+     *  keys, the move of a collateral. */
+    [[nodiscard]] static bool IsLatticeProviderTx(const CTransaction& tx);
+    /** Does a waiting transaction, other than `tx` and those in `leaving`, give the operator
+     *  lattice key that `tx` names to a masternode? One such key is one masternode's, so the
+     *  two could not be in one block. */
+    [[nodiscard]] bool HasPqOperatorKeyConflict(const CTransaction& tx, const std::vector<CTransactionRef>& leaving) const
+        EXCLUSIVE_LOCKS_REQUIRED(cs);
     void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight, const CBlockIndex* pindex_prev) EXCLUSIVE_LOCKS_REQUIRED(cs);
     void removeExpiredAssetUnlock(int nBlockHeight) EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** If entry changes or revokes the operator key a masternode has at the chain tip, return that
@@ -699,6 +736,9 @@ public:
     /** Pin a transaction that holds an InstantSend lock: TrimToSize() and Expire() keep it, and
      *  the transactions it depends on, until it is mined or becomes invalid. */
     void PinInstantSendLocked(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Undo PinInstantSendLocked() after the locks on txids were removed: for those transactions
+     *  and their ancestors, unless one of them or of their descendants holds a lock or waits for one */
+    void UnpinInstantSend(const std::vector<uint256>& txids) EXCLUSIVE_LOCKS_REQUIRED(cs);
     uint64_t GetPinnedUsage() const EXCLUSIVE_LOCKS_REQUIRED(cs)
     {
         AssertLockHeld(cs);
@@ -792,6 +832,10 @@ public:
     /** Remove the asset unlocks whose withdrawal index another instance (of any version) in this
      *  block consumed; they can never be mined and version 2 instances are not expiry-evicted. */
     void removeAssetUnlockConflicts(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Remove the ProUpPqTxs that set the withdrawal address of one of these collaterals, which
+     *  conflict with a lock on locked_txid that spends it */
+    void removeWithdrawalAddressClaims(const std::vector<COutPoint>& collaterals, const uint256& locked_txid)
+        EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** Replace the held instance of a pending withdrawal with a fresher re-signed instance
      *  sharing its txid. The caller has fully validated the new instance. */
     void ReplaceAssetUnlockInstance(const CTransactionRef& tx) EXCLUSIVE_LOCKS_REQUIRED(cs);

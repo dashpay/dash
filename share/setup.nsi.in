@@ -78,6 +78,8 @@ Section -Main SEC0000
     File @abs_top_srcdir@/contrib/debian/examples/dash.conf
     SetOutPath $INSTDIR\share\rpcauth
     File @abs_top_srcdir@/share/rpcauth/*.*
+    SetOutPath $INSTDIR\share\licenses\mldsa-native
+    File @abs_top_srcdir@/src/mldsa-native/LICENSE
     SetOutPath $INSTDIR\daemon
     File @abs_top_builddir@/release/@BITCOIN_DAEMON_NAME@@EXEEXT@
     File @abs_top_builddir@/release/@BITCOIN_CLI_NAME@@EXEEXT@
