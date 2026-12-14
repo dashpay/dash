@@ -842,10 +842,14 @@ public:
         AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET);
         AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_DIP0024);
         AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_PLATFORM);
+        AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_BLS24);
+        AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_DIP0024_BLS24);
+        AddLLMQ(Consensus::LLMQType::LLMQ_DEVNET_PLATFORM_BLS24);
         consensus.llmqTypeChainLocks = Consensus::LLMQType::LLMQ_DEVNET;
         consensus.llmqTypeDIP0024InstantSend = Consensus::LLMQType::LLMQ_DEVNET_DIP0024;
         consensus.llmqTypePlatform = Consensus::LLMQType::LLMQ_DEVNET_PLATFORM;
         consensus.llmqTypeMnhf = Consensus::LLMQType::LLMQ_DEVNET;
+        consensus.llmqTypePlatformBls24 = Consensus::LLMQType::LLMQ_DEVNET_PLATFORM_BLS24;
 
         UpdateDevnetLLMQChainLocks(opts);
         UpdateDevnetLLMQDIP0024InstantSend(opts);
@@ -903,7 +907,7 @@ private:
 
         Consensus::LLMQType llmqType = Consensus::LLMQType::LLMQ_NONE;
         for (const auto& params : consensus.llmqs) {
-            if (params.name == *opts.llmq_chainlocks) {
+            if (params.name == *opts.llmq_chainlocks && Consensus::LLMQCurve(params.type) == BLSCurve::Bls12_381) {
                 if (params.useRotation) {
                     throw std::runtime_error("LLMQ type specified for -llmqchainlocks must NOT use rotation");
                 }
@@ -926,7 +930,7 @@ private:
 
         Consensus::LLMQType llmqType = Consensus::LLMQType::LLMQ_NONE;
         for (const auto& params : consensus.llmqs) {
-            if (params.name == *opts.llmq_dip0024_instantsend) {
+            if (params.name == *opts.llmq_dip0024_instantsend && Consensus::LLMQCurve(params.type) == BLSCurve::Bls12_381) {
                 if (!params.useRotation) {
                     throw std::runtime_error("LLMQ type specified for -llmqinstantsenddip0024 must use rotation");
                 }
@@ -949,7 +953,7 @@ private:
 
         Consensus::LLMQType llmqType = Consensus::LLMQType::LLMQ_NONE;
         for (const auto& params : consensus.llmqs) {
-            if (params.name == *opts.llmq_platform) {
+            if (params.name == *opts.llmq_platform && Consensus::LLMQCurve(params.type) == BLSCurve::Bls12_381) {
                 llmqType = params.type;
             }
         }
@@ -969,7 +973,7 @@ private:
 
         Consensus::LLMQType llmqType = Consensus::LLMQType::LLMQ_NONE;
         for (const auto& params : consensus.llmqs) {
-            if (params.name == *opts.llmq_mnhf) {
+            if (params.name == *opts.llmq_mnhf && Consensus::LLMQCurve(params.type) == BLSCurve::Bls12_381) {
                 llmqType = params.type;
             }
         }
@@ -1230,10 +1234,14 @@ public:
         AddLLMQ(Consensus::LLMQType::LLMQ_TEST_V17);
         AddLLMQ(Consensus::LLMQType::LLMQ_TEST_DIP0024);
         AddLLMQ(Consensus::LLMQType::LLMQ_TEST_PLATFORM);
+        AddLLMQ(Consensus::LLMQType::LLMQ_TEST_BLS24);
+        AddLLMQ(Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24);
+        AddLLMQ(Consensus::LLMQType::LLMQ_TEST_PLATFORM_BLS24);
         consensus.llmqTypeChainLocks = Consensus::LLMQType::LLMQ_TEST;
         consensus.llmqTypeDIP0024InstantSend = Consensus::LLMQType::LLMQ_TEST_DIP0024;
         consensus.llmqTypePlatform = Consensus::LLMQType::LLMQ_TEST_PLATFORM;
         consensus.llmqTypeMnhf = Consensus::LLMQType::LLMQ_TEST;
+        consensus.llmqTypePlatformBls24 = Consensus::LLMQType::LLMQ_TEST_PLATFORM_BLS24;
 
         UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST);
         UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST_INSTANTSEND);
@@ -1385,7 +1393,7 @@ private:
 
         Consensus::LLMQType llmqType = Consensus::LLMQType::LLMQ_NONE;
         for (const auto& params : consensus.llmqs) {
-            if (params.name == *opts.llmq_dip0024_instantsend) {
+            if (params.name == *opts.llmq_dip0024_instantsend && Consensus::LLMQCurve(params.type) == BLSCurve::Bls12_381) {
                 llmqType = params.type;
             }
         }
