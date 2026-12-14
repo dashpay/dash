@@ -447,7 +447,7 @@ const UniValue* SharedMnImport::RpcSignatures(const UniValue& json, const std::s
     if (!json.isObject()) return nullptr;
     const UniValue& type{json.find_value("type")};
     const UniValue& signatures{json.find_value("signatures")};
-    if (!type.isStr() || type.get_str() != rpc_type || !signatures.isArray()) return nullptr;
+    if (!type.isStr() || type.get_str() != rpc_type || !signatures.isArray() || signatures.empty()) return nullptr;
     return &signatures;
 }
 

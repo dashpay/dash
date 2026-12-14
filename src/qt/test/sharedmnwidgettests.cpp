@@ -117,13 +117,21 @@ void SharedMnWidgetTests::importDetection()
 
     // So do the approvals "protx shared_sign" returns: the type names the
     // transaction they approve, and the terms name the masternode
-    const auto rpc_result = [](const std::string& type, const std::optional<std::string>& pro_tx_hash) {
+    const auto rpc_result = [](const std::string& type, const std::optional<std::string>& pro_tx_hash,
+                               bool with_signature = true) {
         UniValue terms(UniValue::VOBJ);
         if (pro_tx_hash) terms.pushKV("proTxHash", *pro_tx_hash);
+        UniValue signatures(UniValue::VARR);
+        if (with_signature) {
+            UniValue entry(UniValue::VOBJ);
+            entry.pushKV("shareIndex", 0);
+            entry.pushKV("signature", "AA==");
+            signatures.push_back(entry);
+        }
         UniValue result(UniValue::VOBJ);
         result.pushKV("type", type);
         result.pushKV("terms", terms);
-        result.pushKV("signatures", UniValue(UniValue::VARR));
+        result.pushKV("signatures", signatures);
         return QString::fromStdString(result.write(2));
     };
     for (const auto& [type, sig_kind, pro_tx_hash] :
@@ -138,10 +146,11 @@ void SharedMnWidgetTests::importDetection()
 
     // Anything else is Unknown with one sentence explaining why: a registration
     // that is not shared, a shared_sign type nobody produces, or a result
-    // without its signatures
-    for (const QString& text : {QString(), QString("   "), QString("not json, not hex"), QString("{\"type\":\"other\"}"),
-                                TransactionHex(TRANSACTION_PROVIDER_REGISTER), rpc_result("other", std::nullopt),
-                                QString("{\"type\":\"registration\",\"terms\":{}}")}) {
+    // without signatures
+    for (const QString& text : {QString(), QString("   "), QString("not json, not hex"),
+                                QString("{\"type\":\"other\"}"), TransactionHex(TRANSACTION_PROVIDER_REGISTER),
+                                rpc_result("other", std::nullopt), QString("{\"type\":\"registration\",\"terms\":{}}"),
+                                rpc_result("registration", std::nullopt, /*with_signature=*/false)}) {
         const auto unknown{SharedMnImport::Detect(text)};
         QVERIFY2(unknown.kind == SharedMnImport::Kind::Unknown, qPrintable(text));
         QVERIFY2(!unknown.error.isEmpty(), qPrintable(text));

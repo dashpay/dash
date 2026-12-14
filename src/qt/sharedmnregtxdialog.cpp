@@ -5,6 +5,8 @@
 #include <qt/sharedmnregtxdialog.h>
 
 #include <addresstype.h>
+#include <consensus/tx_check.h>
+#include <consensus/validation.h>
 #include <core_io.h>
 #include <evo/dmn_types.h>
 #include <evo/netinfo.h>
@@ -15,6 +17,7 @@
 #include <key_io.h>
 #include <messagesigner.h>
 #include <policy/policy.h>
+#include <script/interpreter.h>
 #include <util/strencodings.h>
 #include <util/translation.h>
 
@@ -38,8 +41,10 @@
 #include <algorithm>
 #include <exception>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
+#include <variant>
 
 using namespace MasternodeWidgetUtil;
 
@@ -243,6 +248,18 @@ bool SharedMnRegistrationTxDialog::adoptTransaction(const QString& tx_hex, QStri
         error = tr("This transaction is not a shared masternode registration.");
         return false;
     }
+    if (TxValidationState state; !CheckTransaction(CTransaction(tx), state) || !payload->IsTriviallyValid(state)) {
+        error = tr("The network would reject this registration (%1). Ask whoever prepared it for a new one.")
+                    .arg(QString::fromStdString(state.GetRejectReason()));
+        return false;
+    }
+    const uint32_t collateral_index{payload->collateralOutpoint.n};
+    if (collateral_index >= tx.vout.size() || tx.vout[collateral_index].scriptPubKey != SharedCollateralScript() ||
+        tx.vout[collateral_index].nValue != GetMnType(payload->nType).collat_amount) {
+        error = tr("This registration does not pay the shared collateral to the output its terms name. Ask whoever "
+                   "prepared it for a new one.");
+        return false;
+    }
     const uint256 consent_hash{payload->MakeSharedRegConsentHash(CTransaction(tx))};
     if (m_has_tx && consent_hash != m_consent_hash) {
         error = tr("This is a different registration, or one whose terms or funding changed. Approvals given for one "
@@ -267,10 +284,13 @@ bool SharedMnRegistrationTxDialog::adoptTransaction(const QString& tx_hex, QStri
         return false;
     } else if (their_combined) {
         // Two copies of one combined registration, each carrying the funding
-        // signatures somebody else added: keep every one of them. Inputs and
+        // signatures somebody else added: keep every complete one. Inputs and
         // payload are identical, so each signature applies to either copy.
         for (size_t i = 0; i < m_tx.vin.size(); ++i) {
-            if (m_tx.vin[i].scriptSig.empty()) m_tx.vin[i].scriptSig = tx.vin[i].scriptSig;
+            if (inputSigned(i)) continue;
+            CScript ours{std::move(m_tx.vin[i].scriptSig)};
+            m_tx.vin[i].scriptSig = tx.vin[i].scriptSig;
+            if (!ours.empty() && !inputSigned(i)) m_tx.vin[i].scriptSig = std::move(ours);
         }
     }
     for (auto& [index, signature] : embedded) {
@@ -358,10 +378,24 @@ bool SharedMnRegistrationTxDialog::combined() const
     return true;
 }
 
+bool SharedMnRegistrationTxDialog::inputSigned(size_t index) const
+{
+    const CTxIn& in{m_tx.vin[index]};
+    if (in.scriptSig.empty()) return false;
+    // A coin this node cannot see is left to the network to judge at broadcast
+    const auto coin{m_node.getUnspentOutput(in.prevout)};
+    if (!coin) return true;
+    return VerifyScript(in.scriptSig, coin->out.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS,
+                        MutableTransactionSignatureChecker(&m_tx, index, coin->out.nValue, MissingDataBehavior::FAIL));
+}
+
 int SharedMnRegistrationTxDialog::unsignedInputCount() const
 {
-    return static_cast<int>(
-        std::count_if(m_tx.vin.begin(), m_tx.vin.end(), [](const CTxIn& in) { return in.scriptSig.empty(); }));
+    int count{0};
+    for (size_t i = 0; i < m_tx.vin.size(); ++i) {
+        if (!inputSigned(i)) ++count;
+    }
+    return count;
 }
 
 std::vector<size_t> SharedMnRegistrationTxDialog::ownShares() const
@@ -418,7 +452,8 @@ SharedMnRegistrationTxDialog::OwnFunding SharedMnRegistrationTxDialog::ownFundin
     OwnFunding funding;
     if (m_wallet_model == nullptr) return funding;
     interfaces::Wallet& wallet{m_wallet_model->wallet()};
-    for (const CTxIn& in : m_tx.vin) {
+    for (size_t i = 0; i < m_tx.vin.size(); ++i) {
+        const CTxIn& in{m_tx.vin[i]};
         // What signing would sign: coins the wallet tracks, and coins in the
         // UTXO set one of its keys can spend
         CTxOut txout{wallet.getCoins({in.prevout}).front().txout};
@@ -428,7 +463,7 @@ SharedMnRegistrationTxDialog::OwnFunding SharedMnRegistrationTxDialog::ownFundin
         if (txout.IsNull() || !wallet.isSpendable(txout.scriptPubKey)) continue;
         funding.spent += txout.nValue;
         ++funding.inputs;
-        if (in.scriptSig.empty()) ++funding.unsigned_inputs;
+        if (!inputSigned(i)) funding.unsigned_inputs.insert(i);
     }
     for (size_t i = 0; i < m_tx.vout.size(); ++i) {
         if (i == m_payload.collateralOutpoint.n) continue;
@@ -466,7 +501,7 @@ SharedMnRegistrationTxDialog::Step SharedMnRegistrationTxDialog::step() const
     if (!m_sent_txid.isEmpty()) return Step::Sent;
     if (!combined()) return ownSharesApproved() ? Step::WaitApproval : Step::Approve;
     if (unsignedInputCount() == 0) return Step::Broadcast;
-    return ownFunding().unsigned_inputs > 0 ? Step::SignFunding : Step::WaitFunding;
+    return ownFunding().unsigned_inputs.empty() ? Step::WaitFunding : Step::SignFunding;
 }
 
 void SharedMnRegistrationTxDialog::onPaste() { importText(QApplication::clipboard()->text()); }
@@ -564,7 +599,8 @@ bool SharedMnRegistrationTxDialog::signFunding(QString& error)
     const auto unit{SharedMnDisplayUnit(m_wallet_model)};
     QStringList question{foreignPayouts()};
     question << tr("Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.")
-                    .arg(SharedMnPlural(funding.unsigned_inputs, QT_TRANSLATE_NOOP("MnShareSession", "1 input"),
+                    .arg(SharedMnPlural(static_cast<int>(funding.unsigned_inputs.size()),
+                                        QT_TRANSLATE_NOOP("MnShareSession", "1 input"),
                                         QT_TRANSLATE_NOOP("MnShareSession", "%1 inputs")),
                          SharedMnFormatAmount(unit, funding.spent), SharedMnFormatAmount(unit, funding.change));
     if (QMessageBox::question(this, tr("Sign funding"), question.join(QStringLiteral("\n\n")),
@@ -591,6 +627,27 @@ bool SharedMnRegistrationTxDialog::signFunding(QString& error)
     if (unsigned_copy.vin.size() != m_tx.vin.size() ||
         CTransaction(unsigned_copy).GetHash() != CTransaction(m_tx).GetHash()) {
         error = tr("The signed transaction is not the one you reviewed. Do not use it.");
+        return false;
+    }
+    bool signed_reviewed{false};
+    for (size_t i = 0; i < m_tx.vin.size(); ++i) {
+        if (signed_tx.vin[i].scriptSig == m_tx.vin[i].scriptSig) continue;
+        if (funding.unsigned_inputs.count(i) == 0) {
+            error = tr("The wallet signed an input this review did not count. Close this window and review the "
+                       "registration again.");
+            return false;
+        }
+        signed_reviewed = true;
+    }
+    if (!signed_reviewed) {
+        QStringList reasons;
+        for (const bilingual_str& reason : signed_result->errors) {
+            reasons << QString::fromStdString(reason.translated);
+        }
+        error = tr("Signing failed: %1")
+                    .arg(reasons.isEmpty()
+                             ? tr("the wallet could not sign any of its inputs; they may already be spent.")
+                             : reasons.join(QLatin1Char(' ')));
         return false;
     }
     m_tx = signed_tx;
@@ -681,16 +738,27 @@ QString SharedMnRegistrationTxDialog::termsHtml() const
     cards << Card(tr("Participants"), participants);
 
     QStringList masternode;
-    QStringList service;
-    if (m_payload.netInfo) {
-        for (const NetInfoEntry& entry : m_payload.netInfo->GetEntries()) {
-            service << QString::fromStdString(entry.ToStringAddrPort());
+    const auto endpoints = [this](NetInfoPurpose purpose) {
+        QStringList list;
+        if (m_payload.netInfo) {
+            for (const NetInfoEntry& entry : m_payload.netInfo->GetEntries(purpose)) {
+                list << QString::fromStdString(entry.ToStringAddrPort());
+            }
         }
+        return list.isEmpty() ? tr("Not set — set later with a service update").toHtmlEscaped()
+                              : list.join(QStringLiteral(", ")).toHtmlEscaped();
+    };
+    const bool evo{m_payload.nType == MnType::Evo};
+    masternode << Row(tr("Type:"), (evo ? tr("Evolution masternode") : tr("Regular")).toHtmlEscaped());
+    if (evo) {
+        masternode << Row(tr("Core P2P:"), endpoints(NetInfoPurpose::CORE_P2P));
+        masternode << Row(tr("Platform P2P:"), endpoints(NetInfoPurpose::PLATFORM_P2P));
+        masternode << Row(tr("Platform HTTPS:"), endpoints(NetInfoPurpose::PLATFORM_HTTPS));
+        masternode << Row(tr("Platform node ID:"),
+                          QString::fromStdString(m_payload.platformNodeID.ToString()).toHtmlEscaped());
+    } else {
+        masternode << Row(tr("Service:"), endpoints(NetInfoPurpose::CORE_P2P));
     }
-    masternode << Row(tr("Type:"),
-                      (m_payload.nType == MnType::Evo ? tr("Evolution masternode") : tr("Regular")).toHtmlEscaped());
-    masternode << Row(tr("Service:"), service.isEmpty() ? tr("Not set — set later with a service update").toHtmlEscaped()
-                                                        : service.join(QStringLiteral(", ")).toHtmlEscaped());
     masternode << Row(tr("Operator key:"),
                       chunked(QString::fromStdString(m_payload.pubKeyOperator.Get().ToString())).toHtmlEscaped());
     masternode << Row(tr("Voting address:"), address(GetScriptForDestination(PKHash(m_payload.keyIDVoting))));
@@ -738,10 +806,21 @@ QString SharedMnRegistrationTxDialog::termsHtml() const
         outputs << QStringLiteral("#%1 %2 → %3").arg(i).arg(SharedMnFormatAmount(unit, out.nValue).toHtmlEscaped(), what);
     }
     funding << Row(tr("Outputs:"), outputs.join(QStringLiteral("<br>")));
-    if (m_tx.nLockTime != 0) {
+    const bool lock_time_applies{m_tx.nLockTime != 0 && std::any_of(m_tx.vin.begin(), m_tx.vin.end(), [](const CTxIn& in) {
+                                     return in.nSequence != CTxIn::SEQUENCE_FINAL;
+                                 })};
+    if (lock_time_applies) {
         funding << QStringLiteral("<b>%1</b>")
-                       .arg(tr("⚠ This transaction carries a lock time (%1); it cannot confirm before then.")
+                       .arg(tr("⚠ This transaction carries a lock time (%1); it cannot confirm before that block "
+                               "height or time.")
                                 .arg(m_tx.nLockTime)
+                                .toHtmlEscaped());
+    }
+    if (std::any_of(m_tx.vin.begin(), m_tx.vin.end(),
+                    [](const CTxIn& in) { return !(in.nSequence & CTxIn::SEQUENCE_LOCKTIME_DISABLE_FLAG); })) {
+        funding << QStringLiteral("<b>%1</b>")
+                       .arg(tr("⚠ An input carries a relative lock; the transaction cannot confirm until that "
+                               "input's coin is old enough.")
                                 .toHtmlEscaped());
     }
     cards << Card(tr("Funding"), funding);

@@ -193,7 +193,7 @@ Detected Detect(const QString& text);
 
 //! The "signatures" array of a "protx shared_sign" result whose "type" is
 //! `rpc_type` ("registration", "dissolution" or "registrarUpdate"), or null
-//! when `json` is not such a result
+//! when `json` is not such a result or carries no signature
 const UniValue* RpcSignatures(const UniValue& json, const std::string& rpc_type);
 } // namespace SharedMnImport
 

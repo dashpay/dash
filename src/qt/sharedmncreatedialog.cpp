@@ -3127,6 +3127,7 @@ void SharedMnCreateDialog::absorbRpcApprovals(const UniValue& signatures)
     }
     const int added{m_session.signedCount() - before};
     if (added > 0) m_dirty = true;
+    showError(QString());
     refreshAll();
     const QString received{tr("Received %1 from the console")
                                .arg(SharedMnPlural(added, QT_TRANSLATE_NOOP("MnShareSession", "1 approval"),

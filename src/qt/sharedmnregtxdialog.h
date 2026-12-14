@@ -14,8 +14,10 @@
 #include <QString>
 #include <QStringList>
 
+#include <cstddef>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 class MasternodeOperationRunner;
@@ -81,10 +83,10 @@ private:
 
     //! What this wallet puts into and takes out of the funding transaction
     struct OwnFunding {
-        CAmount spent{0};  //!< value of the inputs this wallet can sign
-        CAmount change{0}; //!< outputs paying this wallet, other than the collateral
-        int inputs{0};     //!< number of inputs this wallet can sign
-        int unsigned_inputs{0};
+        CAmount spent{0};                 //!< value of the inputs this wallet can sign
+        CAmount change{0};                //!< outputs paying this wallet, other than the collateral
+        int inputs{0};                    //!< number of inputs this wallet can sign
+        std::set<size_t> unsigned_inputs; //!< those of them not fully signed yet
     };
 
     bool adoptTransaction(const QString& tx_hex, QString& error);
@@ -94,6 +96,9 @@ private:
 
     Step step() const;
     bool combined() const;
+    //! Whether input `index` carries a complete signature, judged against its
+    //! coin when this node can see it
+    bool inputSigned(size_t index) const;
     int unsignedInputCount() const;
     std::vector<size_t> ownShares() const;
     bool ownSharesApproved() const;

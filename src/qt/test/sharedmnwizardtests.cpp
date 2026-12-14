@@ -35,9 +35,11 @@
 #include <key.h>
 #include <key_io.h>
 #include <messagesigner.h>
-#include <primitives/transaction.h>
 #include <node/context.h>
+#include <primitives/transaction.h>
 #include <script/descriptor.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
 #include <util/translation.h>
@@ -66,11 +68,14 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <array>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using wallet::WalletContext;
@@ -137,8 +142,8 @@ void AnswerMessageBox(const QString& answer, QString& text)
 //! A shared registration as "protx shared_register_prepare" hands it to a
 //! console user: three shares, the middle one owned by `own_owner` and funded
 //! by `own_coin`, which pays `own_change` back to `own_change_script`. The
-//! other two shares are funded by coins nobody here holds. The middle share
-//! refunds to `own_change_script` too, unless `foreign_refund`.
+//! other two shares are funded by `other_coins`. The middle share refunds to
+//! `own_refund`.
 struct ConsoleRegistration {
     CMutableTransaction tx;
     std::vector<CKey> owner_keys;
@@ -166,8 +171,22 @@ struct ConsoleRegistration {
     }
 };
 
+//! Coins nobody here holds
+std::array<COutPoint, 2> FakeCoins()
+{
+    return {COutPoint(uint256S(FakeTxid('1').toStdString()), 0), COutPoint(uint256S(FakeTxid('3').toStdString()), 0)};
+}
+
+CScript FreshScript()
+{
+    CKey key;
+    key.MakeNewKey(/*fCompressed=*/true);
+    return GetScriptForDestination(PKHash(key.GetPubKey()));
+}
+
 ConsoleRegistration MakeConsoleRegistration(const CKey& own_owner, const COutPoint& own_coin, CAmount own_change,
-                                            const CScript& own_change_script, bool foreign_refund = false)
+                                            const CScript& own_change_script, const CScript& own_refund,
+                                            const std::array<COutPoint, 2>& other_coins = FakeCoins())
 {
     ConsoleRegistration registration;
     CProRegTx payload;
@@ -183,11 +202,7 @@ ConsoleRegistration MakeConsoleRegistration(const CKey& own_owner, const COutPoi
         }
         const bool own_share{registration.owner_keys.size() == 1};
         registration.owner_keys.push_back(owner);
-        CKey refund;
-        refund.MakeNewKey(/*fCompressed=*/true);
-        const CScript refund_script{own_share && !foreign_refund ? own_change_script
-                                                                 : GetScriptForDestination(PKHash(refund.GetPubKey()))};
-        payload.shares.emplace_back(amount, refund_script, CScript(), owner.GetPubKey().GetID());
+        payload.shares.emplace_back(amount, own_share ? own_refund : FreshScript(), CScript(), owner.GetPubKey().GetID());
     }
     payload.vchJoinSigs.assign(payload.shares.size(), CompactSignature{});
     CKey voting;
@@ -202,9 +217,9 @@ ConsoleRegistration MakeConsoleRegistration(const CKey& own_owner, const COutPoi
     CMutableTransaction& tx{registration.tx};
     tx.nVersion = 3;
     tx.nType = TRANSACTION_PROVIDER_REGISTER;
-    tx.vin.emplace_back(COutPoint(uint256S(FakeTxid('1').toStdString()), 0));
+    tx.vin.emplace_back(other_coins[0]);
     tx.vin.emplace_back(own_coin);
-    tx.vin.emplace_back(COutPoint(uint256S(FakeTxid('3').toStdString()), 0));
+    tx.vin.emplace_back(other_coins[1]);
     if (own_change > 0) tx.vout.emplace_back(own_change, own_change_script);
     tx.vout.emplace_back(GetMnType(MnType::Regular).collat_amount, SharedCollateralScript());
     payload.collateralOutpoint = COutPoint(uint256(), static_cast<uint32_t>(tx.vout.size() - 1));
@@ -2350,12 +2365,27 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     WalletModel wallet_model(interfaces::MakeWallet(context, wallet), models.client);
 
     // bob funds his 350 DASH share with one coinbase coin and takes the rest
-    // back as change
+    // back as change; the other two shares are funded by coins of a key bob
+    // does not hold
     const CTransactionRef coin{test.m_coinbase_txns.at(0)};
     const CAmount coin_value{coin->vout[0].nValue};
     const CScript own_script{GetScriptForDestination(PKHash(test.coinbaseKey.GetPubKey()))};
-    const ConsoleRegistration registration{MakeConsoleRegistration(
-        test.coinbaseKey, COutPoint(coin->GetHash(), 0), coin_value - 350 * COIN, own_script)};
+    const auto own_refund{wallet->GetNewDestination("")};
+    QVERIFY(own_refund);
+    CKey funder;
+    funder.MakeNewKey(/*fCompressed=*/true);
+    FillableSigningProvider funder_keys;
+    funder_keys.AddKey(funder);
+    std::array<COutPoint, 2> other_coins;
+    std::array<CTxOut, 2> other_outs;
+    for (size_t i = 0; i < other_coins.size(); ++i) {
+        const CBlock block{test.CreateAndProcessBlock({}, GetScriptForDestination(PKHash(funder.GetPubKey())))};
+        other_coins[i] = COutPoint(block.vtx[0]->GetHash(), 0);
+        other_outs[i] = block.vtx[0]->vout[0];
+    }
+    const ConsoleRegistration registration{MakeConsoleRegistration(test.coinbaseKey, COutPoint(coin->GetHash(), 0),
+                                                                   coin_value - 350 * COIN, own_script,
+                                                                   GetScriptForDestination(*own_refund), other_coins)};
     QCOMPARE(int(SharedMnImport::Detect(registration.hex()).kind), int(SharedMnImport::Kind::RegistrationHex));
 
     SharedMnRegistrationTxDialog dialog(m_node, &wallet_model, /*parent=*/nullptr);
@@ -2396,8 +2426,8 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
 
     // An approval made for other terms is refused; another registration is
     // not mixed into this one
-    const ConsoleRegistration other{MakeConsoleRegistration(
-        test.coinbaseKey, COutPoint(coin->GetHash(), 0), coin_value - 350 * COIN, own_script)};
+    const ConsoleRegistration other{MakeConsoleRegistration(test.coinbaseKey, COutPoint(coin->GetHash(), 0),
+                                                            coin_value - 350 * COIN, own_script, FreshScript())};
     QVERIFY(!dialog.importText(other.approval({0})));
     QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("share 1")), qPrintable(dialog.m_error_label->text()));
     QVERIFY(!dialog.importText(other.hex()));
@@ -2428,11 +2458,25 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     // A combined copy that differs only where the approvals do not reach is refused
     CMutableTransaction tampered{dialog.m_tx};
     CProRegTx tampered_payload{*combined_payload};
-    tampered_payload.collateralOutpoint.n = 0;
+    tampered_payload.inputsHash = uint256::ONE;
     SetTxPayload(tampered, tampered_payload);
     const CMutableTransaction before_tampered{dialog.m_tx};
     QVERIFY(!dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(tampered)))));
     QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("differs from the registration here")),
+             qPrintable(dialog.m_error_label->text()));
+    QCOMPARE(dialog.m_tx.GetHash(), before_tampered.GetHash());
+    // ... as is one whose collateral index points away from the shared collateral
+    tampered_payload = *combined_payload;
+    tampered_payload.collateralOutpoint.n = 0;
+    SetTxPayload(tampered, tampered_payload);
+    QVERIFY(!dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(tampered)))));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("does not pay the shared collateral")),
+             qPrintable(dialog.m_error_label->text()));
+    // ... and one the network would reject outright
+    CMutableTransaction invalid{dialog.m_tx};
+    invalid.vout[0].nValue = -1;
+    QVERIFY(!dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(invalid)))));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("network would reject")),
              qPrintable(dialog.m_error_label->text()));
     QCOMPARE(dialog.m_tx.GetHash(), before_tampered.GetHash());
 
@@ -2453,14 +2497,26 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     QVERIFY(DecodeHexTx(passed_on, QApplication::clipboard()->text().toStdString()));
     QCOMPARE(passed_on.GetHash(), dialog.m_tx.GetHash());
 
+    // Scripts that do not satisfy the coins they spend leave those inputs
+    // unsigned
+    CMutableTransaction bogus{passed_on};
+    bogus.vin[0].scriptSig = CScript() << OP_TRUE;
+    bogus.vin[2].scriptSig = CScript() << OP_TRUE;
+    QVERIFY(dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(bogus)))));
+    QCOMPARE(dialog.unsignedInputCount(), 2);
+    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::WaitFunding));
+
     // A copy that comes back with the other inputs signed adds their
-    // signatures without losing this wallet's
+    // signatures in place of those, without losing this wallet's
     CMutableTransaction others_signed{passed_on};
     others_signed.vin[1].scriptSig.clear();
-    others_signed.vin[0].scriptSig = CScript() << OP_TRUE;
-    others_signed.vin[2].scriptSig = CScript() << OP_TRUE;
+    for (const auto& [input, out] : {std::pair{size_t{0}, other_outs[0]}, std::pair{size_t{2}, other_outs[1]}}) {
+        SignatureData sigdata;
+        QVERIFY(SignSignature(funder_keys, out.scriptPubKey, others_signed, input, out.nValue, SIGHASH_ALL, sigdata));
+    }
     QVERIFY(dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(others_signed)))));
     QCOMPARE(dialog.m_tx.vin[1].scriptSig, passed_on.vin[1].scriptSig);
+    QCOMPARE(dialog.m_tx.vin[0].scriptSig, others_signed.vin[0].scriptSig);
     QCOMPARE(dialog.unsignedInputCount(), 0);
     QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::Broadcast));
     QVERIFY(dialog.m_action_button->isEnabled());
@@ -2468,8 +2524,7 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     // A share that carries this wallet's owner key but refunds elsewhere is
     // flagged in the terms and named before anything is approved
     const ConsoleRegistration foreign{MakeConsoleRegistration(test.coinbaseKey, COutPoint(coin->GetHash(), 0),
-                                                              coin_value - 350 * COIN, own_script,
-                                                              /*foreign_refund=*/true)};
+                                                              coin_value - 350 * COIN, own_script, FreshScript())};
     SharedMnRegistrationTxDialog foreign_dialog(m_node, &wallet_model, /*parent=*/nullptr);
     QVERIFY(foreign_dialog.importText(foreign.hex()));
     QVERIFY(foreign_dialog.m_terms->text().contains(QStringLiteral("which is not in this wallet")));
@@ -2505,7 +2560,7 @@ void SharedMnWizardTests::consoleRegistrationFundingRefusals()
          {std::tuple{stranger, coin_value - 350 * COIN, "None of the shares"},
           std::tuple{test.coinbaseKey, coin_value - 350 * COIN - COIN, "returns only"}}) {
         const ConsoleRegistration registration{
-            MakeConsoleRegistration(owner, COutPoint(coin->GetHash(), 0), change, own_script)};
+            MakeConsoleRegistration(owner, COutPoint(coin->GetHash(), 0), change, own_script, FreshScript())};
         SharedMnRegistrationTxDialog dialog(m_node, &wallet_model, /*parent=*/nullptr);
         QVERIFY(dialog.importText(registration.hex()));
         QVERIFY(dialog.importText(registration.approval({0, 1, 2})));
