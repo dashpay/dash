@@ -1019,14 +1019,11 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
 
     // Shared-collateral covenant rules apply to every transaction, including normal transactions
     // that never reach CheckSpecialTx below
-    if (DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman,
-                              Consensus::DEPLOYMENT_V24)) {
-        if (!CheckSharedCollateralSpends(tx, m_view, state)) {
-            return false; // state filled in by CheckSharedCollateralSpends
-        }
-        if (!CheckSharedCollateralTemplateOutputs(tx, state)) {
-            return false; // state filled in by CheckSharedCollateralTemplateOutputs
-        }
+    if (!CheckSharedCollateralSpends(tx, m_view, state)) {
+        return false; // state filled in by CheckSharedCollateralSpends
+    }
+    if (!CheckSharedCollateralTemplateOutputs(tx, state)) {
+        return false; // state filled in by CheckSharedCollateralTemplateOutputs
     }
 
     if (m_pool.m_require_standard && !AreInputsStandard(tx, m_view)) {

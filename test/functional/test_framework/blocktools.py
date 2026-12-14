@@ -172,7 +172,7 @@ def script_BIP34_coinbase_height(height):
     return CScript([CScriptNum(height)])
 
 
-def create_coinbase(height, pubkey=None, *, script_pubkey=None, dip4_activated=False, v20_activated=False, nValue=500):
+def create_coinbase(height, pubkey=None, *, script_pubkey=None, dip4_activated=False, v20_activated=False, v24_activated=False, nValue=500):
     """Create a coinbase transaction, assuming no miner fees.
 
     If pubkey is passed in, the coinbase output will be a P2PK output;
@@ -194,7 +194,7 @@ def create_coinbase(height, pubkey=None, *, script_pubkey=None, dip4_activated=F
     if dip4_activated:
         coinbase.nVersion = 3
         coinbase.nType = 5
-        cbtx_version = 3 if v20_activated else 2
+        cbtx_version = 4 if v24_activated else 3 if v20_activated else 2
         cbtx_payload = CCbTx(cbtx_version, height, 0, 0, 0)
         coinbase.vExtraPayload = cbtx_payload.serialize()
     coinbase.calc_sha256()

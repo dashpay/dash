@@ -88,7 +88,7 @@ private:
 
     CKeyHolderStorage keyHolderStorage; // storage for keys used in PrepareDenominate
 
-    // Post-V24: Promotion/demotion session state
+    // Promotion/demotion session state
     bool m_fPromotion{false};  // True if this session is promoting smaller -> larger denom
     bool m_fDemotion{false};   // True if this session is demoting larger -> smaller denom
     std::vector<COutPoint> m_vecRebalanceInputs;  // Selected inputs for promotion/demotion rebalancing
@@ -113,11 +113,11 @@ private:
                        int nTargetDenom, bool fPromotion, bool fDemotion);
     CDeterministicMNCPtr GetRandomNotUsedMasternode();
 
-    /// Post-V24: select and lock inputs for a promotion/demotion session. Locked outpoints are
+    /// Select and lock inputs for a promotion/demotion session. Locked outpoints are
     /// recorded in m_vecRebalanceInputs and vecOutPointLocked so UnlockCoins() releases them on
     /// any failure path.
     bool SelectRebalanceInputs(int nTargetDenom, bool fPromotion, std::vector<CTxDSIn>& vecTxDSInRet);
-    /// Post-V24: unlock and forget the inputs selected by SelectRebalanceInputs (session setup failed)
+    /// Unlock and forget the inputs selected by SelectRebalanceInputs (session setup failed)
     void UnlockRebalanceInputs();
 
     /// step 0: select denominated inputs and txouts
@@ -127,11 +127,11 @@ private:
                            std::vector<std::pair<CTxDSIn, CTxOut>>& vecPSInOutPairsRet, bool fDryRun = false)
         EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
 
-    /// Post-V24: prepare promotion entry (10 inputs of smaller denom -> 1 output of larger denom)
+    /// Prepare promotion entry (10 inputs of smaller denom -> 1 output of larger denom)
     bool PreparePromotionEntry(std::string& strErrorRet, std::vector<std::pair<CTxDSIn, CTxOut>>& vecPSInOutPairsRet)
         EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
 
-    /// Post-V24: prepare demotion entry (1 input of larger denom -> 10 outputs of smaller denom)
+    /// Prepare demotion entry (1 input of larger denom -> 10 outputs of smaller denom)
     bool PrepareDemotionEntry(std::string& strErrorRet, std::vector<std::pair<CTxDSIn, CTxOut>>& vecPSInOutPairsRet)
         EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
 
@@ -287,7 +287,7 @@ public:
     void stopMixing() override;
 
     /**
-     * Post-V24: Check if we should promote smaller denominations into larger ones
+     * Check if we should promote smaller denominations into larger ones
      * @param nSmallerDenom The smaller denomination to promote from
      * @param nLargerDenom The larger denomination to promote into
      * @param counts Wallet denomination counts, e.g. from CWallet::GetDenominationCounts()
@@ -296,7 +296,7 @@ public:
     static bool ShouldPromote(int nSmallerDenom, int nLargerDenom, const wallet::CoinJoinDenomCounts& counts);
 
     /**
-     * Post-V24: Check if we should demote larger denominations into smaller ones
+     * Check if we should demote larger denominations into smaller ones
      * @param nLargerDenom The larger denomination to demote from
      * @param nSmallerDenom The smaller denomination to demote into
      * @param counts Wallet denomination counts, e.g. from CWallet::GetDenominationCounts()

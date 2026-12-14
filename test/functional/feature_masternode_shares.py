@@ -36,9 +36,6 @@ from test_framework.util import (
 )
 from test_framework.wallet_util import bytes_to_wif, generate_keypair, get_generate_key
 
-# Keep the earliest activation height above the ~119 blocks the framework setup mines, so
-# run_test starts with v24 locked in but not yet active and can exercise pre-activation rules
-V24_MIN_ACTIVATION_HEIGHT = 250
 # Above the ~1300 blocks the regular shared masternode checks mine, which run before evo_shares
 # activates
 EVO_SHARES_MIN_ACTIVATION_HEIGHT = 2000
@@ -88,7 +85,6 @@ class MasternodeSharesTest(DashTestFramework):
     def set_test_params(self):
         # evo_shares is activated by miners here; as shipped, masternodes do not sign it
         self.set_dash_test_params(2, 0, extra_args=[[
-            f"-vbparams=v24:{self.mocktime}:999999999999:{V24_MIN_ACTIVATION_HEIGHT}:10:8:6:5:0",
             f"-vbparams=evo_shares:{self.mocktime}:999999999999:{EVO_SHARES_MIN_ACTIVATION_HEIGHT}:10:8:6:5:0",
         ]] * 2)
 
@@ -707,79 +703,27 @@ class MasternodeSharesTest(DashTestFramework):
         # Keep the second miner isolated during the invalid-block and local-reorg checks.
         self.disconnect_nodes(0, 1)
 
-        self.log.info("Shared masternode transactions are rejected before v24 activation")
-        assert not softfork_active(node, "v24")
         pre_miner = node.getnewaddress()
-        # The wallet path is closed while provider transaction version 3 is unavailable
-        pre_shares = [
-            {"amount": 600 * COIN, "refundAddress": node.getnewaddress(), "ownerAddress": node.getnewaddress()},
-            {"amount": 400 * COIN, "refundAddress": node.getnewaddress(), "ownerAddress": node.getnewaddress()},
-        ]
-        pre_funding = node.createrawtransaction([], {node.getnewaddress(): 1})
-        assert_raises_rpc_error(-8, "provider transaction version 3", node.protx, "shared_register_prepare",
-                                pre_funding, pre_shares, "", node.bls("generate")["public"],
-                                node.getnewaddress(), 0, EARLY_PERIOD_BLOCKS, EARLY_PENALTY)
-
-        # Consensus gate: each lifecycle type carries a trivially-valid payload (version 1, zeroed
-        # fields, 65-byte placeholder signatures, a valid operator key or P2PKH reward script where
-        # one is required), so block connection gets past payload deserialization and fails at the
-        # deployment check with the type's dedicated "too early" reason, not a payload or lookup error
+        # A trivially-valid payload (version 1, zeroed fields, a 65-byte placeholder signature), so
+        # block connection gets past payload deserialization
         prodis_hex = self.build_lifecycle_tx(
             TRANSACTION_PROVIDER_DISSOLVE,
             (1).to_bytes(2, "little") + b"\x00" * 32 + (0).to_bytes(2, "little") + bytes([1]) + b"\x00" * 65)
-        gate_reward_script = bytes.fromhex(node.getaddressinfo(node.getnewaddress())["scriptPubKey"])
-        upshare_hex = self.build_lifecycle_tx(
-            TRANSACTION_PROVIDER_UPDATE_SHARE,
-            (1).to_bytes(2, "little") + b"\x00" * 32 + (0).to_bytes(2, "little") + bytes([len(gate_reward_script)]) +
-            gate_reward_script + b"\x00" * 32 + bytes([65]) + b"\x00" * 65)
-        # A ProUpShareTx must carry an explicit reward script; a zero-length script is rejected
-        # statelessly, before the deployment gate
+        self.log.info("A ProUpShareTx must carry an explicit reward script")
         upshare_empty_hex = self.build_lifecycle_tx(
             TRANSACTION_PROVIDER_UPDATE_SHARE,
             (1).to_bytes(2, "little") + b"\x00" * 32 + (0).to_bytes(2, "little") + b"\x00" + b"\x00" * 32 +
             bytes([65]) + b"\x00" * 65)
         assert_raises_rpc_error(-25, "bad-proupshare-payee", self.generateblock, node, pre_miner,
                                 [upshare_empty_hex], sync_fun=self.no_op)
-        upsharedreg_hex = self.build_lifecycle_tx(
-            TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR,
-            (1).to_bytes(2, "little") + b"\x00" * 32 + bytes.fromhex(node.bls("generate")["public"]) +
-            b"\x01" * 20 + b"\x00" * 32 + bytes([1]) + b"\x00" * 65)
-        for tx_hex, reason in ((prodis_hex, "bad-prodis-too-early"),
-                               (upshare_hex, "bad-proupshare-too-early"),
-                               (upsharedreg_hex, "bad-proupsharedreg-too-early")):
-            assert_raises_rpc_error(-25, reason, self.generateblock, node, pre_miner, [tx_hex],
-                                    sync_fun=self.no_op)
-
-        self.log.info("A template output is consensus-valid to mine before activation")
-        pre_tmpl_raw = node.createrawtransaction([], {node.getnewaddress(): 1})
-        pre_tmpl_funded = node.fundrawtransaction(pre_tmpl_raw)["hex"]
-        pre_tmpl_tx = tx_from_hex(pre_tmpl_funded)
-        pre_tmpl_tx.vout[0].scriptPubKey = CScript(bytes.fromhex(SHARED_COLLATERAL_SCRIPT))
-        pre_tmpl_value = pre_tmpl_tx.vout[0].nValue
-        pre_tmpl_signed = node.signrawtransactionwithwallet(pre_tmpl_tx.serialize().hex())
-        assert_equal(pre_tmpl_signed["complete"], True)
-        pre_tmpl_txid = node.decoderawtransaction(pre_tmpl_signed["hex"])["txid"]
-        self.generateblock(node, pre_miner, [pre_tmpl_signed["hex"]], sync_fun=self.no_op)
-
-        self.activate("v24")
 
         self.log.info("A coinbase cannot create a shared collateral template output")
         assert_raises_rpc_error(-1, "bad-shared-collateral-create", self.generateblock, node,
                                 f"raw({SHARED_COLLATERAL_SCRIPT})", [], sync_fun=self.no_op)
 
-        # The same dissolution now clears the deployment gate and fails at the masternode lookup
-        # instead, proving the pre-activation rejections above came from the gate itself
+        self.log.info("A dissolution of an unknown masternode fails at the masternode lookup")
         assert_raises_rpc_error(-25, "bad-prodis-hash", self.generateblock, node, pre_miner,
                                 [prodis_hex], sync_fun=self.no_op)
-
-        self.log.info("A template output mined before activation is permanently unspendable after it")
-        # No masternode owns this outpoint, so no ProDisTx can ever exist for it; the covenant
-        # spend rule rejects every other spender, freezing the deliberately created output forever
-        freeze_spend = CTransaction()
-        freeze_spend.vin.append(CTxIn(COutPoint(int(pre_tmpl_txid, 16), 0)))
-        freeze_spend.vout.append(CTxOut(pre_tmpl_value - 100000, CScript(b"\x51")))
-        assert_raises_rpc_error(-25, "bad-shared-collateral-spend", self.generateblock, node, pre_miner,
-                                [freeze_spend.serialize().hex()], sync_fun=self.no_op)
 
         self.log.info("A near-miss script is unrestricted by the covenant")
         # One tag byte off the template ('DSHD'): creation and an empty-scriptSig spend both

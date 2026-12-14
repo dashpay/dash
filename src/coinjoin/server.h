@@ -112,12 +112,12 @@ protected:
     };
     SessionCollaterals m_session_collaterals GUARDED_BY(cs_coinjoin);
 
-    // Post-V24: true once a participant has been admitted that declared a promotion/demotion,
+    // True once a participant has been admitted that declared a promotion/demotion,
     // i.e. the final transaction may come out unbalanced. Latched on admission rather than
     // fixed by the creator's protocol version, so a session only commits to this once someone
     // actually asks for it.
     bool m_fRebalanceSession GUARDED_BY(cs_coinjoin){false};
-    // Post-V24: true once a participant below COINJOIN_REBALANCE_VERSION has been admitted.
+    // True once a participant below COINJOIN_REBALANCE_VERSION has been admitted.
     // Such a peer cannot validate an unbalanced final transaction, so it must never share a
     // session with a rebalance participant. Mutually exclusive with m_fRebalanceSession.
     bool m_fHasLegacyParticipant GUARDED_BY(cs_coinjoin){false};

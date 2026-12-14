@@ -366,7 +366,7 @@ enum class RescanStatus : uint8_t {
 
 class WalletRescanReserver; //forward declarations for ScanForWalletTransactions/RescanFromTime
 
-//! Per-denomination coin counts (post-V24 promotion/demotion feature), indexed the same way as
+//! Per-denomination coin counts (promotion/demotion feature), indexed the same way as
 //! CoinJoin::vecStandardDenominations (index 0 = largest denomination).
 struct CoinJoinDenomCounts {
     std::array<int, 5> total{};
@@ -744,12 +744,12 @@ public:
 
     /**
      * Count coins across all standard denominations in a single wallet scan
-     * (post-V24 promotion/demotion feature).
+     * (promotion/demotion feature).
      */
     CoinJoinDenomCounts GetDenominationCounts() const;
 
     /**
-     * Select fully-mixed coins for promotion (post-V24 feature): spendable coins only,
+     * Select fully-mixed coins for promotion: spendable coins only,
      * shuffled, preferring coins from distinct transactions and only then taking
      * siblings of an already selected coin.
      * @param nDenom The denomination to select (bitshifted integer)

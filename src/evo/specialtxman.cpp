@@ -341,12 +341,10 @@ bool CSpecialTxProcessor::CheckSpecialTxInner(const CChain* chain, const CTransa
             return chain ? CheckMNHFTx(m_blockman, m_qman, *chain, tx, pindexPrev, state) :
                            CheckMNHFTx(m_blockman, m_qman, tx, pindexPrev, state);
         case TRANSACTION_ASSET_LOCK:
-            return CheckAssetLockTx(tx, state, rules.v24);
+            return CheckAssetLockTx(tx, state);
         case TRANSACTION_ASSET_UNLOCK:
-            return chain ? CheckAssetUnlockTx(m_blockman, m_qman, *chain, tx, pindexPrev, indexes, rules.v24, state,
-                                              check_sigs)
-                         : CheckAssetUnlockTx(m_blockman, m_qman, tx, pindexPrev, indexes, rules.v24, state,
-                                              check_sigs);
+            return chain ? CheckAssetUnlockTx(m_blockman, m_qman, *chain, tx, pindexPrev, indexes, state, check_sigs)
+                         : CheckAssetUnlockTx(m_blockman, m_qman, tx, pindexPrev, indexes, state, check_sigs);
         }
     } catch (const EvoDbInconsistencyError& e) {
         // Local EvoDB inconsistency, not a property of the transaction. In a block (chain is set),
@@ -1725,9 +1723,6 @@ bool CheckProUpShareTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*>
         // pass the state returned by the function above
         return false;
     }
-    if (!is_v24_active) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-proupshare-too-early");
-    }
 
     const auto mnList = dmnman.GetListForBlock(pindexPrev);
     const auto dmn = mnList.GetMN(opt_ptx->proTxHash);
@@ -1781,9 +1776,6 @@ bool CheckProUpSharedRegTx(const CTransaction& tx, gsl::not_null<const CBlockInd
     if (!opt_ptx) {
         // pass the state returned by the function above
         return false;
-    }
-    if (!is_v24_active) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-proupsharedreg-too-early");
     }
 
     const auto mnList = dmnman.GetListForBlock(pindexPrev);
@@ -1950,9 +1942,6 @@ bool CheckProDisTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
     if (!opt_ptx) {
         // pass the state returned by the function above
         return false;
-    }
-    if (!is_v24_active) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-prodis-too-early");
     }
 
     // The masternode must exist at the previous block: registering and dissolving a shared

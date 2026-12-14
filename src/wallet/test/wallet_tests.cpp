@@ -952,8 +952,7 @@ BOOST_FIXTURE_TEST_CASE(create_asset_lock_transaction, AssetLockTestingSetup)
     BOOST_CHECK(topup_payload->getCreditOutputs()[0].scriptPubKey == GetScriptForDestination(PKHash{topup_pubkey.value}));
 
     TxValidationState tx_state;
-    BOOST_CHECK_MESSAGE(CheckAssetLockTx(*tx, tx_state, /*is_v24_active=*/false), tx_state.ToString());
-    BOOST_CHECK_MESSAGE(CheckAssetLockTx(*tx, tx_state, /*is_v24_active=*/true), tx_state.ToString());
+    BOOST_CHECK_MESSAGE(CheckAssetLockTx(*tx, tx_state), tx_state.ToString());
 
     // Platform recipients without a version selection still get the current
     // payload version, which the standard mempool refuses to relay.

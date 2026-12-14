@@ -160,7 +160,7 @@ static CTransactionRef CreateCreditPoolLockTx(CAmount amount)
 
 BOOST_FIXTURE_TEST_SUITE(evo_assetlocks_tests, TestChain100Setup)
 
-static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
+static void CheckAssetLockCommon(uint8_t version)
 {
     LOCK(cs_main);
     FillableSigningProvider keystore;
@@ -185,7 +185,7 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
     BOOST_CHECK_MESSAGE(CheckTransaction(CTransaction(tx), tx_state), strTest);
     BOOST_CHECK(tx_state.IsValid());
 
-    BOOST_CHECK(CheckAssetLockTx(CTransaction(tx), tx_state, is_v24_active));
+    BOOST_CHECK(CheckAssetLockTx(CTransaction(tx), tx_state));
 
     BOOST_CHECK(AreInputsStandard(CTransaction(tx), coins));
 
@@ -203,7 +203,7 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         // Wrong type "Asset Unlock TX" instead "Asset Lock TX"
         CMutableTransaction txWrongType(tx);
         txWrongType.nType = TRANSACTION_ASSET_UNLOCK;
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txWrongType), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txWrongType), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-type");
     }
 
@@ -219,13 +219,13 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         // Outputs should not be bigger than inputs
         CMutableTransaction txBigOutput(baseTx);
         txBigOutput.vout[0].nValue += 1;
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txBigOutput), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txBigOutput), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-creditamount");
 
         // Smaller outputs are allown
         CMutableTransaction txSmallOutput(baseTx);
         txSmallOutput.vout[1].nValue -= 1;
-        BOOST_CHECK(CheckAssetLockTx(CTransaction(txSmallOutput), tx_state, is_v24_active));
+        BOOST_CHECK(CheckAssetLockTx(CTransaction(txSmallOutput), tx_state));
     }
 
     {
@@ -236,7 +236,7 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         CMutableTransaction txGreaterCredits(baseTx);
         SetTxPayload(txGreaterCredits, CAssetLockPayload(wrongOutput, version));
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txGreaterCredits), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txGreaterCredits), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-creditamount");
     }
 
@@ -248,19 +248,19 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         CMutableTransaction txInvalidOutputs(baseTx);
         SetTxPayload(txInvalidOutputs, CAssetLockPayload(creditOutputsOutOfRange, version));
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txInvalidOutputs), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txInvalidOutputs), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-credit-outofrange");
 
         // one of output is out of range
         creditOutputsOutOfRange[0].nValue = MAX_MONEY + 1;
         SetTxPayload(txInvalidOutputs, CAssetLockPayload(creditOutputsOutOfRange, version));
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txInvalidOutputs), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txInvalidOutputs), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-credit-outofrange");
 
         // sum of some of output is out of range
         creditOutputsOutOfRange[0].nValue = MAX_MONEY + 1 - creditOutputsOutOfRange[1].nValue;
         SetTxPayload(txInvalidOutputs, CAssetLockPayload(creditOutputsOutOfRange, version));
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txInvalidOutputs), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txInvalidOutputs), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-credit-outofrange");
 
     }
@@ -272,7 +272,7 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         CMutableTransaction txNotPubkey(baseTx);
         SetTxPayload(txNotPubkey, CAssetLockPayload(creditOutputsNotPubkey, version));
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txNotPubkey), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txNotPubkey), tx_state));
         if (version >= 2) {
             BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-script-pubkey");
         } else {
@@ -286,7 +286,7 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         CMutableTransaction txMultipleReturn(baseTx);
         txMultipleReturn.vout[1].scriptPubKey = CScript() << OP_RETURN << ParseHex("");
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txMultipleReturn), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txMultipleReturn), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-multiple-return");
 
     }
@@ -296,12 +296,12 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         CMutableTransaction txReturnOutOfRange(baseTx);
         txReturnOutOfRange.vout[0].nValue = 0;
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txReturnOutOfRange), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txReturnOutOfRange), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-opreturn-outofrange");
 
         txReturnOutOfRange.vout[0].nValue = MAX_MONEY + 1;
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txReturnOutOfRange), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txReturnOutOfRange), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-opreturn-outofrange");
     }
 
@@ -311,7 +311,7 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         CMutableTransaction txNoReturn(baseTx);
         txNoReturn.vout[0].scriptPubKey = GetScriptForDestination(PKHash(key.GetPubKey()));
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txNoReturn), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txNoReturn), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-no-return");
     }
 
@@ -320,16 +320,15 @@ static void CheckAssetLockCommon(uint8_t version, bool is_v24_active)
         CMutableTransaction txReturnData(baseTx);
         txReturnData.vout[0].scriptPubKey = CScript() << OP_RETURN << ParseHex("abcd");
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txReturnData), tx_state, is_v24_active));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txReturnData), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-non-empty-return");
     }
 }
 
 BOOST_FIXTURE_TEST_CASE(evo_assetlock, TestChain100Setup)
 {
-    CheckAssetLockCommon(CAssetLockPayload::INITIAL_VERSION, /*is_v24_active=*/false);
-    CheckAssetLockCommon(CAssetLockPayload::INITIAL_VERSION, /*is_v24_active=*/true);
-    CheckAssetLockCommon(CAssetLockPayload::CURRENT_VERSION, /*is_v24_active=*/true);
+    CheckAssetLockCommon(CAssetLockPayload::INITIAL_VERSION);
+    CheckAssetLockCommon(CAssetLockPayload::CURRENT_VERSION);
 }
 
 BOOST_FIXTURE_TEST_CASE(evo_assetlock_v2, TestChain100Setup)
@@ -354,18 +353,12 @@ BOOST_FIXTURE_TEST_CASE(evo_assetlock_v2, TestChain100Setup)
     SetTxPayload(tx, v2Payload);
 
     {
-        // v2 P2PKH: accepted with is_v24_active=true
-        BOOST_CHECK(CheckAssetLockTx(CTransaction(tx), tx_state, /*is_v24_active=*/true));
+        // v2 P2PKH: accepted
+        BOOST_CHECK(CheckAssetLockTx(CTransaction(tx), tx_state));
     }
 
     {
-        // v2 P2PKH: rejected pre-v24
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(tx), tx_state, /*is_v24_active=*/false));
-        BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-version-2");
-    }
-
-    {
-        // v2 with P2SH credit output: accepted with is_v24_active=true
+        // v2 with P2SH credit output: accepted
         CScript p2sh_script = GetScriptForDestination(ScriptHash(CScript() << OP_1));
         std::vector<CTxOut> p2shOutputs(1);
         p2shOutputs[0].nValue = 30 * CENT;
@@ -374,7 +367,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetlock_v2, TestChain100Setup)
         CMutableTransaction txP2SH(tx);
         SetTxPayload(txP2SH, CAssetLockPayload(p2shOutputs));
 
-        BOOST_CHECK(CheckAssetLockTx(CTransaction(txP2SH), tx_state, /*is_v24_active=*/true));
+        BOOST_CHECK(CheckAssetLockTx(CTransaction(txP2SH), tx_state));
     }
 
     {
@@ -387,7 +380,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetlock_v2, TestChain100Setup)
         CMutableTransaction txV1P2SH(tx);
         SetTxPayload(txV1P2SH, CAssetLockPayload(p2shOutputs, CAssetLockPayload::INITIAL_VERSION));
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txV1P2SH), tx_state, /*is_v24_active=*/true));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txV1P2SH), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-pubKeyHash");
     }
 
@@ -400,7 +393,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetlock_v2, TestChain100Setup)
         CMutableTransaction txBad(tx);
         SetTxPayload(txBad, CAssetLockPayload(badOutputs));
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txBad), tx_state, /*is_v24_active=*/true));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txBad), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-script-pubkey");
     }
 
@@ -409,7 +402,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetlock_v2, TestChain100Setup)
         CMutableTransaction txV1(tx);
         SetTxPayload(txV1, CAssetLockPayload(creditOutputs, CAssetLockPayload::INITIAL_VERSION));
 
-        BOOST_CHECK(CheckAssetLockTx(CTransaction(txV1), tx_state, /*is_v24_active=*/true));
+        BOOST_CHECK(CheckAssetLockTx(CTransaction(txV1), tx_state));
     }
 
     {
@@ -417,7 +410,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetlock_v2, TestChain100Setup)
         CMutableTransaction txV3(tx);
         SetTxPayload(txV3, CAssetLockPayload(creditOutputs, /*nVersion=*/3));
 
-        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txV3), tx_state, /*is_v24_active=*/true));
+        BOOST_CHECK(!CheckAssetLockTx(CTransaction(txV3), tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetlocktx-version");
     }
 }
@@ -443,7 +436,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
     auto& qman = *m_node.chainman->ActiveEvo().qman;
 
     const CBlockIndex *block_index = m_node.chainman->ActiveChain().Tip();
-    BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(tx), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
+    BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(tx), block_index, std::nullopt, tx_state));
     BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlock-quorum-hash");
 
     {
@@ -461,7 +454,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
         std::string reason;
         BOOST_CHECK(IsStandardTx(CTransaction(tx), reason));
 
-        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txNonemptyInput), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
+        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txNonemptyInput), block_index, std::nullopt, tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlocktx-have-input");
     }
 
@@ -476,7 +469,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
         // Wrong type "Asset Lock TX" instead "Asset Unlock TX"
         CMutableTransaction txWrongType(tx);
         txWrongType.nType = TRANSACTION_ASSET_LOCK;
-        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongType), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
+        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongType), block_index, std::nullopt, tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlocktx-type");
 
         // Check version of tx and payload
@@ -491,18 +484,10 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
             CMutableTransaction txWrongVersion(tx);
             SetTxPayload(txWrongVersion, unlockPayload_tmp);
             if (payload_version == 0 || payload_version > CAssetUnlockPayload::CURRENT_VERSION) {
-                BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongVersion), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
+                BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongVersion), block_index, std::nullopt, tx_state));
                 BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlocktx-version");
-            } else if (payload_version == 2) {
-                BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongVersion), block_index, std::nullopt, /*is_v24_active=*/false, tx_state));
-                BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlocktx-version-2");
-                BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongVersion), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
-                BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlock-quorum-hash");
             } else {
-                // Version 1 must not hit the version-2 gate regardless of v24 state
-                BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongVersion), block_index, std::nullopt, /*is_v24_active=*/false, tx_state));
-                BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlock-quorum-hash");
-                BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongVersion), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
+                BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txWrongVersion), block_index, std::nullopt, tx_state));
                 BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlock-quorum-hash");
             }
         }
@@ -609,15 +594,15 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
             out.scriptPubKey = GetScriptForDestination(PKHash(key.GetPubKey()));
         }
 
-        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txManyOutputs), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
+        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txManyOutputs), block_index, std::nullopt, tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlock-quorum-hash");
 
         // Basic checks for CRangesSet
         CRangesSet indexes;
-        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txManyOutputs), block_index, indexes, /*is_v24_active=*/true, tx_state));
+        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txManyOutputs), block_index, indexes, tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlock-quorum-hash");
         BOOST_CHECK(indexes.Add(0x001122334455667788L));
-        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txManyOutputs), block_index, indexes, /*is_v24_active=*/true, tx_state));
+        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txManyOutputs), block_index, indexes, tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlock-duplicated-index");
 
 
@@ -625,7 +610,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
         txManyOutputs.vout.resize(outputsLimit + 1);
         txManyOutputs.vout.back().nValue = CENT;
         txManyOutputs.vout.back().scriptPubKey = GetScriptForDestination(PKHash(key.GetPubKey()));
-        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txManyOutputs), block_index, std::nullopt, /*is_v24_active=*/true, tx_state));
+        BOOST_CHECK(!CheckAssetUnlockTx(blockman, qman, CTransaction(txManyOutputs), block_index, std::nullopt, tx_state));
         BOOST_CHECK(tx_state.GetRejectReason() == "bad-assetunlocktx-too-many-outs");
     }
 

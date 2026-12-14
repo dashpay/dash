@@ -2148,7 +2148,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_requires_its_pin, EvoSnap
     repin(pinned.evo_hash, pinned.blockhash);
     refused("A DIP3-active base needs an evo section and a pinned evo hash",
             DumpEvoSnapshot([](auto& section) { section.reset(); }));
-    refused("Bad evo section hash", DumpEvoSnapshot([](auto& section) { section->credit_pool.currentLimit += 1; }));
+    refused("Bad evo section hash", DumpEvoSnapshot([](auto& section) { section->credit_pool.currentLimit -= 1; }));
     // A byte after the section, or a partial marker after the coins.
     for (const bool keep_section : {true, false}) {
         const fs::path path{DumpEvoSnapshot([keep_section](auto& section) {
@@ -2255,7 +2255,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_cold_load, EvoSnapshotTes
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_completion_rejects_a_lying_section, EvoSnapshotTestSetup)
 {
     m_node.notifications->m_shutdown_on_fatal_error = false;
-    const SectionMutation lie{[](auto& section) { section->credit_pool.currentLimit += 1; }};
+    const SectionMutation lie{[](auto& section) { section->credit_pool.currentLimit -= 1; }};
     PinTip(lie);
     const fs::path path{DumpEvoSnapshot(lie)};
     ForgetChainstate();
@@ -2626,7 +2626,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_needs_more_work_than_the_
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_refused_when_loaded, EvoSnapshotTestSetup)
 {
     // The pinned section is one completion will reject.
-    const SectionMutation lie{[](auto& section) { section->credit_pool.currentLimit += 1; }};
+    const SectionMutation lie{[](auto& section) { section->credit_pool.currentLimit -= 1; }};
     PinTip(lie);
     const fs::path snapshot{DumpEvoSnapshot(lie)};
     ChainstateManager& chainman{*m_node.chainman};

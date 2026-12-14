@@ -224,7 +224,6 @@ const KnownError KNOWN_ERRORS[]{
     {"bad-protx-shares-payee-reuse", QT_TRANSLATE_NOOP("MasternodeOperationRunner", "A refund or reward address may not double as a share owner or voting address. Use distinct addresses for payouts and keys.")},
     {"bad-protx-shares-sig", QT_TRANSLATE_NOOP("MasternodeOperationRunner", "A participant's consent signature does not match the final transaction. This happens when the terms or the funding transaction changed after signing; collect fresh signatures.")},
     {"bad-protx-version", QT_TRANSLATE_NOOP("MasternodeOperationRunner", "The network does not accept this transaction version yet. Wait for the network upgrade that introduces it to activate.")},
-    {"too-early", QT_TRANSLATE_NOOP("MasternodeOperationRunner", "This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.")},
     {"bad-prodis-dup", QT_TRANSLATE_NOOP("MasternodeOperationRunner", "A dissolution for this masternode is already pending.")},
     {"bad-prodis-penalty-floor", QT_TRANSLATE_NOOP("MasternodeOperationRunner", "This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.")},
 };

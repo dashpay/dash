@@ -183,8 +183,8 @@ void CCoinJoinServer::ProcessDSVIN(CNode& peer, DataStream& vRecv)
 
     LogPrint(BCLog::COINJOIN, "DSVIN -- txCollateral %s", entry.txCollateral->ToString()); // NOLINT(bitcoin-unterminated-logprintf)
 
-    // Note: unbalanced (promotion/demotion) entries are only valid post-V24; AddEntry ->
-    // IsValidInOuts rejects them pre-V24 and consumes the collateral to keep spam costly
+    // Note: unbalanced (promotion/demotion) entries are only valid in a rebalance session; AddEntry ->
+    // IsValidInOuts rejects them otherwise and consumes the collateral to keep spam costly
 
     PoolMessage nMessageID = MSG_NOERR;
 
@@ -813,13 +813,11 @@ bool CCoinJoinServer::AddEntry(const CCoinJoinEntry& entry, PoolMessage& nMessag
         }
     }
 
-    // Entry shape rules follow the session, not the current tip: m_fRebalanceSession was fixed
-    // when the session was created and the participants were admitted under it. Re-deriving them
-    // from the tip would let a reorg across the V24 boundary retroactively shrink the cap and
-    // charge an admitted participant for an entry that was legal when it was accepted.
+    // Entry shape rules follow the session: m_fRebalanceSession was fixed when the session was
+    // created and the participants were admitted under it.
     //
-    // Post-V24: promotion entries carry PROMOTION_RATIO (10) inputs and demotion entries
-    // PROMOTION_RATIO outputs; pre-V24 entries are capped at COINJOIN_ENTRY_MAX_SIZE (9)
+    // In a rebalance session promotion entries carry PROMOTION_RATIO (10) inputs and demotion entries
+    // PROMOTION_RATIO outputs; otherwise entries are capped at COINJOIN_ENTRY_MAX_SIZE (9)
     const size_t nMaxEntrySize = fRebalanceSession ? static_cast<size_t>(CoinJoin::PROMOTION_RATIO) : COINJOIN_ENTRY_MAX_SIZE;
     if (entry.vecTxDSIn.size() > nMaxEntrySize || entry.vecTxOut.size() > nMaxEntrySize) {
         LogPrint(BCLog::COINJOIN,
@@ -848,8 +846,8 @@ bool CCoinJoinServer::AddEntry(const CCoinJoinEntry& entry, PoolMessage& nMessag
         return false;
     }
 
-    // Pre-V24, unbalanced entries deliberately fall through to IsValidInOuts so their
-    // collateral is consumed (anti-spam), same as before this feature existed
+    // Outside a rebalance session, unbalanced entries deliberately fall through to IsValidInOuts
+    // so their collateral is consumed (anti-spam)
     if (fRebalanceSession) {
         // Every entry must match the direction its participant declared in the dsa - standard
         // entries included. Admission counted on the declared shapes to decide the session
@@ -1032,13 +1030,12 @@ bool CCoinJoinServer::CreateNewSession(const CCoinJoinAccept& dsa, int nPeerVers
         return false;
     }
 
-    // Post-V24: a promotion/demotion may only be declared once V24 is active and by a peer that
-    // speaks the rebalance protocol. The session takes its capability from what this dsa asks
-    // for, not from the creator's version alone - a rebalance-capable peer doing ordinary 1:1
-    // mixing must not fence older clients out of the session it happens to open.
-    if (dsa.IsRebalance() &&
-        (nPeerVersion < COINJOIN_REBALANCE_VERSION || !CoinJoin::IsPromotionDemotionActive(m_chainman))) {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CreateNewSession -- rejecting rebalance dsa, promotion/demotion not active\n");
+    // A promotion/demotion may only be declared by a peer that speaks the rebalance protocol.
+    // The session takes its capability from what this dsa asks for, not from the creator's
+    // version alone - a rebalance-capable peer doing ordinary 1:1 mixing must not fence older
+    // clients out of the session it happens to open.
+    if (dsa.IsRebalance() && nPeerVersion < COINJOIN_REBALANCE_VERSION) {
+        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CreateNewSession -- rejecting rebalance dsa, peer version too old\n");
         nMessageIDRet = ERR_VERSION;
         return false;
     }
@@ -1124,11 +1121,7 @@ bool CCoinJoinServer::AddUserToExistingSession(const CCoinJoinAccept& dsa, int n
         return false;
     }
 
-    // Evaluated before taking cs_coinjoin: IsPromotionDemotionActive locks cs_main, and cs_main
-    // is never taken under cs_coinjoin elsewhere in this class. dsa.IsRebalance() leads so that
-    // cs_main is only taken for rebalance dsas.
-    const bool fRebalanceAcceptable = dsa.IsRebalance() && nPeerVersion >= COINJOIN_REBALANCE_VERSION &&
-                                      CoinJoin::IsPromotionDemotionActive(m_chainman);
+    const bool fRebalanceAcceptable = dsa.IsRebalance() && nPeerVersion >= COINJOIN_REBALANCE_VERSION;
 
     LOCK(cs_coinjoin);
 
@@ -1148,7 +1141,7 @@ bool CCoinJoinServer::AddUserToExistingSession(const CCoinJoinAccept& dsa, int n
         return false;
     }
 
-    // Post-V24: a promotion/demotion entry and a client that cannot validate the resulting
+    // A promotion/demotion entry and a client that cannot validate the resulting
     // unbalanced final transaction must never end up in the same session - the old client would
     // refuse to sign and risk being charged its collateral. The session commits to one or the
     // other on the first participant that forces the question, so a legacy 1:1 mixer is only

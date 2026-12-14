@@ -250,17 +250,10 @@ CCreditPool CCreditPoolManager::ConstructCreditPool(const gsl::not_null<const CB
 
     CAmount currentLimit = blockData.credit_pool;
     const CAmount latelyUnlocked = prev.latelyUnlocked + blockData.unlocked - distantUnlocked;
+    // Blocks below the buried v24 height are final: their unlocks are only held to unique
+    // indexes and a pool that stays non-negative, not to the limits that applied back then.
     if (DeploymentActiveAt(*block_index, m_chainman, Consensus::DEPLOYMENT_V24)) {
         currentLimit = UnlockLimitV24(blockData.credit_pool, distantBalance);
-    } else if (DeploymentActiveAt(*block_index, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_WITHDRAWALS)) {
-        currentLimit = std::min(currentLimit, LimitAmountV22);
-    } else {
-        // Unlock limits in pre-v22 are max(100, min(.10 * assetlockpool, 1000)) inside window
-        if (currentLimit + latelyUnlocked > LimitAmountLow) {
-            currentLimit = std::max(LimitAmountLow, blockData.credit_pool / 10) - latelyUnlocked;
-            if (currentLimit < 0) currentLimit = 0;
-        }
-        currentLimit = std::min(currentLimit, LimitAmountHigh - latelyUnlocked);
     }
 
     if (currentLimit != 0 || latelyUnlocked > 0 || blockData.credit_pool > 0) {

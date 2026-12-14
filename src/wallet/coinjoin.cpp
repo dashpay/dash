@@ -334,7 +334,7 @@ int CWallet::GetRealOutpointCoinJoinRounds(const COutPoint& outpoint, int nRound
     // only denoms here so let's look up
     for (const auto& txinNext : wtx->tx->vin) {
         if (InputIsMine(*this, txinNext)) {
-            // Post-V24: if our own inputs to this mixing tx are at a different denomination,
+            // If our own inputs to this mixing tx are at a different denomination,
             // this output was created by a promotion/demotion. The conversion's 10:1 shape
             // publicly clusters the participant's coins, so the new coin starts mixing over
             // instead of inheriting its inputs' rounds. Deciding on the first mismatch is

@@ -224,8 +224,8 @@ bool InstantSendSigner::CheckCanLockAssetUnlock(const CTransaction& tx, bool pri
 
     LOCK2(::cs_main, m_mempool.cs);
     if (!m_mempool.exists(tx.GetHash())) return log_refusal("not in mempool");
-    // A withdrawal signed as version 1 before v24 activation may be re-signed as version 2 after
-    // it; both instances then claim the index under different txids. Locking the version 2
+    // A withdrawal signed as version 1 may be re-signed as version 2; both instances then claim
+    // the index under different txids. Locking the version 2
     // instance while the version 1 one is minable risks the lock losing to a ChainLock.
     if (m_mempool.GetAssetUnlockTxidsByIndex(opt_payload->getIndex()).size() != 1) {
         return log_refusal("another instance of this withdrawal index is in the mempool");

@@ -183,7 +183,7 @@ void CCoinJoinClientSession::SetNull()
     mixingMasternode = nullptr;
     pendingDsaRequest = CPendingDsaRequest();
 
-    // Post-V24: rebalance inputs are recorded in vecOutPointLocked at lock time
+    // Rebalance inputs are recorded in vecOutPointLocked at lock time
     // (SelectRebalanceInputs), so UnlockCoins() releases them - just clear the bookkeeping
     m_fPromotion = false;
     m_fDemotion = false;
@@ -469,13 +469,6 @@ bool CCoinJoinClientSession::SignFinalTransaction(CNode& peer, Chainstate& activ
 
     if (!mixingMasternode) return false;
 
-    // Evaluated before taking cs_wallet (IsPromotionDemotionActive locks cs_main).
-    // A session we joined for 1:1 mixing can still admit a rebalance participant, so the final
-    // tx may legitimately be unbalanced while our own tip is one block short of V24 - refusing
-    // to sign it would cost us our collateral. Further behind than that is our own problem.
-    const bool fRebalanceShapesPossible =
-        CoinJoin::IsPromotionDemotionActive(active_chainstate.m_chainman, /*fNextBlock=*/true);
-
     LOCK(m_wallet->cs_wallet);
     LOCK(cs_coinjoin);
 
@@ -500,7 +493,7 @@ bool CCoinJoinClientSession::SignFinalTransaction(CNode& peer, Chainstate& activ
     PoolMessage nMessageID{MSG_NOERR};
     CoinJoin::SessionDenomCounts denomCounts;
     if (!IsValidInOuts(active_chainstate, m_isman, mempool, finalMutableTransaction.vin, finalMutableTransaction.vout,
-                       nSessionDenom, /*fAllowRebalanceShapes=*/fRebalanceShapesPossible, nMessageID, nullptr, /*fFinalTx=*/true, &denomCounts)) {
+                       nSessionDenom, /*fAllowRebalanceShapes=*/true, nMessageID, nullptr, /*fFinalTx=*/true, &denomCounts)) {
         WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- ERROR! IsValidInOuts() failed: %s\n", __func__, CoinJoin::GetMessageByID(nMessageID).translated);
         UnlockCoins();
         keyHolderStorage.ReturnAll();
@@ -558,36 +551,34 @@ bool CCoinJoinClientSession::SignFinalTransaction(CNode& peer, Chainstate& activ
         }
     }
 
-    // Post-V24: refuse to sign unless somebody else holds coins at the session denomination on
+    // Refuse to sign unless somebody else holds coins at the session denomination on
     // whichever side we do. Only same-denomination coins conceal ours - coins at the larger
     // adjacent denomination are told apart by amount - so a malicious masternode could
     // otherwise pad the transaction with larger-denom coins and publish one that links our ten
     // promotion inputs, or our ten demotion outputs, to each other in plain sight. The server
     // never finalizes a session where a side has a lone occupant, so this never rejects an
     // honest final transaction.
-    if (fRebalanceShapesPossible) {
-        const CAmount nSessionAmount = CoinJoin::DenominationToAmount(nSessionDenom);
-        size_t nOwnSessionInputs{0};
-        size_t nOwnSessionOutputs{0};
-        for (const auto& entry : vecEntries) {
-            // Our own promotion inputs and standard inputs are at the session denomination; a
-            // demotion spends a single larger-denom coin, which needs no cover of its own.
-            if (entry.GetMixShape() != CoinJoin::MixShape::DEMOTION) nOwnSessionInputs += entry.vecTxDSIn.size();
-            for (const auto& txout : entry.vecTxOut) {
-                if (txout.nValue == nSessionAmount) ++nOwnSessionOutputs;
-            }
+    const CAmount nSessionAmount = CoinJoin::DenominationToAmount(nSessionDenom);
+    size_t nOwnSessionInputs{0};
+    size_t nOwnSessionOutputs{0};
+    for (const auto& entry : vecEntries) {
+        // Our own promotion inputs and standard inputs are at the session denomination; a
+        // demotion spends a single larger-denom coin, which needs no cover of its own.
+        if (entry.GetMixShape() != CoinJoin::MixShape::DEMOTION) nOwnSessionInputs += entry.vecTxDSIn.size();
+        for (const auto& txout : entry.vecTxOut) {
+            if (txout.nValue == nSessionAmount) ++nOwnSessionOutputs;
         }
+    }
 
-        const bool fInputsCovered = nOwnSessionInputs == 0 || denomCounts.inputs > nOwnSessionInputs;
-        const bool fOutputsCovered = nOwnSessionOutputs == 0 || denomCounts.outputs > nOwnSessionOutputs;
-        if (!fInputsCovered || !fOutputsCovered) {
-            WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- no cover at the session denom (inputs %d/%d, outputs %d/%d), refusing to sign!\n",
-                             __func__, nOwnSessionInputs, denomCounts.inputs, nOwnSessionOutputs, denomCounts.outputs);
-            UnlockCoins();
-            keyHolderStorage.ReturnAll();
-            SetNull();
-            return false;
-        }
+    const bool fInputsCovered = nOwnSessionInputs == 0 || denomCounts.inputs > nOwnSessionInputs;
+    const bool fOutputsCovered = nOwnSessionOutputs == 0 || denomCounts.outputs > nOwnSessionOutputs;
+    if (!fInputsCovered || !fOutputsCovered) {
+        WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- no cover at the session denom (inputs %d/%d, outputs %d/%d), refusing to sign!\n",
+                         __func__, nOwnSessionInputs, denomCounts.inputs, nOwnSessionOutputs, denomCounts.outputs);
+        UnlockCoins();
+        keyHolderStorage.ReturnAll();
+        SetNull();
+        return false;
     }
 
     // fill values for found outpoints
@@ -989,16 +980,12 @@ bool CCoinJoinClientSession::DoAutomaticDenominating(ChainstateManager& chainman
 
     if (!CCoinJoinClientOptions::IsEnabled()) return false;
 
-    // Post-V24: whether denomination promotion/demotion is active. Evaluated before taking
-    // cs_wallet (IsPromotionDemotionActive locks cs_main).
-    const bool fV24Active = CoinJoin::IsPromotionDemotionActive(chainman);
-
     CAmount nBalanceNeedsAnonymized;
     struct Rebalance {
         int nDenom; //!< session denomination: the smaller of the two, which both conversions run at
         bool fPromotion;
     };
-    std::vector<Rebalance> vecRebalances; // post-V24 promotion/demotion opportunities
+    std::vector<Rebalance> vecRebalances; // promotion/demotion opportunities
 
     {
         LOCK(m_wallet->cs_wallet);
@@ -1032,31 +1019,29 @@ bool CCoinJoinClientSession::DoAutomaticDenominating(ChainstateManager& chainman
         CAmount nBalanceAnonymized = bal.m_anonymized;
         nBalanceNeedsAnonymized = CCoinJoinClientOptions::GetAmount() * COIN - nBalanceAnonymized;
 
-        // Post-V24: check for promotion/demotion opportunities before the "nothing to do"
+        // Check for promotion/demotion opportunities before the "nothing to do"
         // exits below - rebalancing matters precisely when the anonymization target is
         // reached and all coins are already fully mixed
-        if (fV24Active) {
-            // Single wallet scan covering all denominations, reused across every
-            // adjacent-pair check instead of re-scanning per pair.
-            const auto denomCounts = m_wallet->GetDenominationCounts();
-            // Denominations: 10, 1, 0.1, 0.01, 0.001 (indices 0-4, smaller index = larger denom)
-            for (size_t i = 0; i + 1 < CoinJoin::vecStandardDenominations.size(); ++i) {
-                const int nLargerDenom = 1 << i;
-                const int nSmallerDenom = 1 << (i + 1);
-                if (m_clientman.ShouldPromote(nSmallerDenom, nLargerDenom, denomCounts)) {
-                    WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Promotion opportunity: %d x %s -> 1 x %s\n",
-                        CoinJoin::PROMOTION_RATIO,
-                        CoinJoin::DenominationToString(nSmallerDenom),
-                        CoinJoin::DenominationToString(nLargerDenom));
-                    vecRebalances.push_back({nSmallerDenom, /*fPromotion=*/true});
-                }
-                if (m_clientman.ShouldDemote(nLargerDenom, nSmallerDenom, denomCounts)) {
-                    WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Demotion opportunity: 1 x %s -> %d x %s\n",
-                        CoinJoin::DenominationToString(nLargerDenom),
-                        CoinJoin::PROMOTION_RATIO,
-                        CoinJoin::DenominationToString(nSmallerDenom));
-                    vecRebalances.push_back({nSmallerDenom, /*fPromotion=*/false});
-                }
+        // Single wallet scan covering all denominations, reused across every
+        // adjacent-pair check instead of re-scanning per pair.
+        const auto denomCounts = m_wallet->GetDenominationCounts();
+        // Denominations: 10, 1, 0.1, 0.01, 0.001 (indices 0-4, smaller index = larger denom)
+        for (size_t i = 0; i + 1 < CoinJoin::vecStandardDenominations.size(); ++i) {
+            const int nLargerDenom = 1 << i;
+            const int nSmallerDenom = 1 << (i + 1);
+            if (m_clientman.ShouldPromote(nSmallerDenom, nLargerDenom, denomCounts)) {
+                WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Promotion opportunity: %d x %s -> 1 x %s\n",
+                    CoinJoin::PROMOTION_RATIO,
+                    CoinJoin::DenominationToString(nSmallerDenom),
+                    CoinJoin::DenominationToString(nLargerDenom));
+                vecRebalances.push_back({nSmallerDenom, /*fPromotion=*/true});
+            }
+            if (m_clientman.ShouldDemote(nLargerDenom, nSmallerDenom, denomCounts)) {
+                WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Demotion opportunity: 1 x %s -> %d x %s\n",
+                    CoinJoin::DenominationToString(nLargerDenom),
+                    CoinJoin::PROMOTION_RATIO,
+                    CoinJoin::DenominationToString(nSmallerDenom));
+                vecRebalances.push_back({nSmallerDenom, /*fPromotion=*/false});
             }
         }
         const bool fRebalanceOpportunity{!vecRebalances.empty()};
@@ -1184,7 +1169,7 @@ bool CCoinJoinClientSession::DoAutomaticDenominating(ChainstateManager& chainman
         }
     } // LOCK(m_wallet->cs_wallet);
 
-    // Post-V24: joining an existing queue at a conversion's denomination is cheap, but a new
+    // Joining an existing queue at a conversion's denomination is cheap, but a new
     // promotion/demotion queue has to wait for participants that may never come (pre-rebalance
     // clients can't join it). Only start one when there is no standard mixing to do, or a lasting
     // rebalance opportunity would keep the wallet from ever mixing again.
@@ -1661,7 +1646,7 @@ bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
 
     bool fMnTooOldForRebalance{false};
     bool fDone = connman.ForNode(mn_addr, [this, &connman, &fMnTooOldForRebalance](CNode* pnode) {
-        // Post-V24: a rebalance dsa carries a version-gated flags field the masternode must
+        // A rebalance dsa carries a version-gated flags field the masternode must
         // understand - and the masternode must be able to host a rebalance-capable session.
         // If it negotiated an older protocol, abort and let DoAutomaticDenominating retry
         // with another masternode instead of silently mixing without a reserved slot.
@@ -1744,7 +1729,7 @@ bool CCoinJoinClientSession::SubmitDenominate(CConnman& connman)
     std::string strError;
     std::vector<std::pair<CTxDSIn, CTxOut> > vecPSInOutPairsTmp;
 
-    // Post-V24: Handle promotion/demotion entries
+    // Handle promotion/demotion entries
     if (m_fPromotion || m_fDemotion) {
         const bool fPrepared = m_fPromotion ? PreparePromotionEntry(strError, vecPSInOutPairsTmp)
                                             : PrepareDemotionEntry(strError, vecPSInOutPairsTmp);

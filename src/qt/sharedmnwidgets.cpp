@@ -113,13 +113,6 @@ bool SharedMnWalletOwnsShare(const WalletModel* wallet_model, const interfaces::
     return wallet_model != nullptr && wallet_model->wallet().isSpendable(PKHash(share.keyIDOwner));
 }
 
-QString SharedMnV24InactiveMessage()
-{
-    return QCoreApplication::translate("SharedMnDialog",
-                                       "Shared masternodes need the v24 upgrade, which is not active on this network "
-                                       "yet.");
-}
-
 QString SharedMnBroadcast(interfaces::Node& node, const CTransactionRef& tx)
 {
     bilingual_str message;
