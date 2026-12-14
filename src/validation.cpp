@@ -4518,6 +4518,13 @@ void Chainstate::EnforceBlock(BlockValidationState& state, const CBlockIndex *pi
 
     LOCK2(m_chainstate_mutex, ::cs_main);
 
+    // The marking below reaches only the siblings of the enforced branch, and
+    // nothing when that branch is already active, so the best header can sit
+    // on another fork the ChainLock rules out.
+    if (m_chainman.m_best_header != nullptr && m_chainlocks.ConflictsWithBestChainLock(*m_chainman.m_best_header)) {
+        m_chainman.RecalculateBestHeader();
+    }
+
     const CBlockIndex* pindex_walk = pindex;
 
     while (pindex_walk && !m_chain.Contains(pindex_walk)) {
@@ -5244,7 +5251,13 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
             return state.Invalid(BlockValidationResult::BLOCK_CHAINLOCK, "bad-chainlock");
         }
     }
+    CBlockIndex* const best_header{m_best_header};
     CBlockIndex* pindex{m_blockman.AddToBlockIndex(block, hash, m_best_header)};
+    // Dash: a header on a fork the best ChainLock rules out is indexed, but
+    // does not become the best header.
+    if (m_best_header == pindex && ActiveChainstate().m_chainlocks.ConflictsWithBestChainLock(*pindex)) {
+        m_best_header = best_header;
+    }
 
     if (ppindex)
         *ppindex = pindex;
@@ -7949,10 +7962,13 @@ void ChainstateManager::RecalculateBestHeader()
     m_best_header = ActiveChain().Tip();
     // Dash: a ChainLock conflict is marked on the blocks that were connected,
     // not on every header building on them, so a candidate's ancestors are
-    // checked as well.
+    // checked as well. A fork the enforcement never walked carries no mark at
+    // all, so a candidate is also checked against the best ChainLock itself.
     // TODO: missing changes from bitcoin#30666: upstream checks only the BLOCK_FAILED_MASK of each entry
     constexpr auto excluded_flags{BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK};
+    const chainlock::Chainlocks& chainlocks{ActiveChainstate().m_chainlocks};
     const auto usable = [&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        if (chainlocks.ConflictsWithBestChainLock(*block)) return false;
         for (; block && !ActiveChain().Contains(block); block = block->pprev) {
             if (block->nStatus & excluded_flags) return false;
         }

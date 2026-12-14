@@ -1123,7 +1123,8 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_stalled_chainlock_enforcement_stops, E
         LOCK(::cs_main);
         BOOST_CHECK_EQUAL(snapshot_chainstate->m_chain.Tip(), stalling);
         BOOST_CHECK_EQUAL(sibling_index->nStatus & BLOCK_FAILED_MASK, 0U);
-        BOOST_CHECK_EQUAL(chainman.m_best_header->nHeight, locked_index->nHeight);
+        BOOST_CHECK_EQUAL(sibling_index->nStatus & BLOCK_CONFLICT_CHAINLOCK, 0U);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, locked_index);
     }
 
     // The next attempt to advance the chain finds the sibling invalid.
@@ -1274,7 +1275,92 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_enforce_block_updates_best_header, Tes
         BOOST_CHECK_EQUAL(chainman.m_best_header, f3);
     }
 
+    // The remaining cases need the ChainLock itself: enforcement marks only
+    // the siblings of the locked branch, so every other fork the lock rules
+    // out is recognised by its ancestry.
+    constexpr const char* spork_key{"cP4EKFyJsHT39LDqgdcB43Y3YXjNyjb5Fuas1GQSeAtjnZWmZEQK"};
+    BOOST_REQUIRE(m_node.sporkman->SetSporkAddress(Params().SporkAddress()));
+    BOOST_REQUIRE(m_node.sporkman->SetPrivKey(spork_key));
+    BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_19_CHAINLOCKS_ENABLED, 0).has_value());
+    const auto lock = [&](const CBlockIndex* locked) {
+        BOOST_REQUIRE(m_node.chainlocks->UpdateBestChainlock(
+            locked->GetBlockHash(), chainlock::ChainLockSig{locked->nHeight, locked->GetBlockHash(), {}}, locked));
+        state = BlockValidationState();
+        active.EnforceBlock(state, locked);
+        BOOST_REQUIRE(active.ActivateBestChain(state));
+    };
+
+    // Case 5: the unmarked headers-only fork f2..f4 leaves the active chain
+    // below the fork point of the reorg and has more work than the locked
+    // block, so it must not replace the displaced best header.
+    const CBlockIndex* p1{add_block(*f1, 3)};
+    const CBlockIndex* a4{add_block(*p1, 1)};
+    const CBlockIndex* a5{add_block(*a4, 1)};
+    const CBlockIndex* l1{add_block(*p1, 2)};
+    const CBlockIndex* f4{add_header(*f3, 1)};
+    {
+        LOCK(::cs_main);
+        BOOST_REQUIRE_EQUAL(active.m_chain.Tip(), a5);
+        BOOST_REQUIRE_EQUAL(chainman.m_best_header, a5);
+        BOOST_REQUIRE_EQUAL(f4->nHeight, a5->nHeight);
+    }
+
+    lock(l1);
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(active.m_chain.Tip(), l1);
+        BOOST_CHECK_EQUAL(f2->nStatus & BLOCK_CONFLICT_CHAINLOCK, 0U);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, l1);
+    }
+
+    // Case 6: a header that arrives later on that fork is indexed, but does
+    // not take the best header back.
+    const CBlockIndex* f5{add_header(*f4, 1)};
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK(f5->nChainWork > l1->nChainWork);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, l1);
+    }
+
+    // Case 7: headers building on the locked block still become the best
+    // header, until a ChainLock on an already active sibling rules them out
+    // without marking anything.
+    const CBlockIndex* n1{add_block(*l1, 1)};
+    const CBlockIndex* x1{add_header(*l1, 2)};
+    const CBlockIndex* x2{add_header(*x1, 1)};
+    {
+        LOCK(::cs_main);
+        BOOST_REQUIRE_EQUAL(active.m_chain.Tip(), n1);
+        BOOST_REQUIRE_EQUAL(chainman.m_best_header, x2);
+    }
+
+    lock(n1);
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(x1->nStatus & BLOCK_CONFLICT_CHAINLOCK, 0U);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, n1);
+    }
+
+    // Case 8 (negative): a ChainLock on an ancestor of the best header leaves
+    // it intact.
+    const CBlockIndex* n2{add_header(*n1, 1)};
+    const CBlockIndex* n3{add_header(*n2, 1)};
+    {
+        LOCK(::cs_main);
+        BOOST_REQUIRE_EQUAL(chainman.m_best_header, n3);
+    }
+
+    lock(n2);
+    {
+        LOCK(::cs_main);
+        BOOST_CHECK_EQUAL(active.m_chain.Tip(), n1);
+        BOOST_CHECK_EQUAL(chainman.m_best_header, n3);
+    }
+
     chainman.CheckBlockIndex();
+
+    m_node.chainlocks->ResetChainlock();
+    BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_19_CHAINLOCKS_ENABLED, 4070908800).has_value());
 }
 
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_reconsider_block_candidates, SnapshotTestSetup)
