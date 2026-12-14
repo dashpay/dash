@@ -251,6 +251,7 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
             }
 
             if (pQuorum->SetVerificationVector(verificationVector)) {
+                m_chainman.ActiveEvo().qman->WriteContributions(pQuorum);
                 m_chainman.ActiveEvo().qman->QueueQuorumForWarming(pQuorum);
             } else {
                 m_peer_manager->PeerMisbehaving(pfrom.GetId(), 10, "invalid quorum verification vector");
