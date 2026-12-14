@@ -2401,7 +2401,7 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
              qPrintable(dialog.m_terms->text()));
 
     // Approving signs this wallet's share with the same checks "protx shared_sign" makes
-    dialog.onAction();
+    dialog.m_action_button->click();
     QTRY_VERIFY(!dialog.m_busy);
     QVERIFY2(!dialog.m_error_label->isVisibleTo(&dialog), qPrintable(dialog.m_error_label->text()));
     QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::WaitApproval));
@@ -2499,7 +2499,7 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     // The signer rewriting the scripts it cannot complete is not a refusal.
     QString prompt;
     AnswerMessageBox(QStringLiteral("&Yes"), prompt);
-    dialog.onAction();
+    dialog.m_action_button->click();
     QVERIFY2(prompt.contains(QStringLiteral("1 input")), qPrintable(prompt));
     QVERIFY2(!dialog.m_error_label->isVisibleTo(&dialog), qPrintable(dialog.m_error_label->text()));
     QCOMPARE(dialog.m_tx.vin[0].scriptSig, bogus.vin[0].scriptSig);
@@ -2537,7 +2537,7 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     QVERIFY(foreign_dialog.importText(foreign.hex()));
     QVERIFY(foreign_dialog.m_terms->text().contains(QStringLiteral("which is not in this wallet")));
     AnswerMessageBox(QStringLiteral("Cancel"), prompt);
-    foreign_dialog.onAction();
+    foreign_dialog.m_action_button->click();
     QVERIFY2(prompt.contains(QStringLiteral("Share 2 carries your owner key, but its refund goes to")),
              qPrintable(prompt));
     QVERIFY(foreign_dialog.m_approvals.empty());
@@ -2578,7 +2578,7 @@ void SharedMnWizardTests::consoleRegistrationFundingRefusals()
         // Refused before anything is asked or signed
         QString prompt;
         AnswerMessageBox(QStringLiteral("&Yes"), prompt);
-        dialog.onAction();
+        dialog.m_action_button->click();
         QCoreApplication::processEvents();
         QVERIFY2(prompt.isEmpty(), qPrintable(prompt));
         QVERIFY2(dialog.m_error_label->text().contains(reason), qPrintable(dialog.m_error_label->text()));
