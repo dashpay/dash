@@ -130,6 +130,9 @@ SharedMnRegistrationTxDialog::SharedMnRegistrationTxDialog(interfaces::Node& nod
     m_terms->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_terms->setWordWrap(true);
     m_terms->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    // A wrapped rich-text label asks for a width that grows with the amount of
+    // text; the terms wrap to the window instead of widening it
+    m_terms->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     body.layout->addWidget(m_terms);
     body.layout->addWidget(makeBlockTitle(tr("Approvals"), body.container));
     m_board = new SharedMnStatusBoard(body.container);
