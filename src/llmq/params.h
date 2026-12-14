@@ -72,6 +72,9 @@ constexpr BLSCurve LLMQCurve(LLMQType type)
     return (number >= 110 && number <= 119) || (number >= 140 && number <= 149) ? BLSCurve::Bls24_509 : BLSCurve::Bls12_381;
 }
 
+//! The scheme of the keys and signatures of a quorum type's DKG messages, signature shares and recovered signatures
+constexpr BLSScheme LLMQScheme(LLMQType type) { return BLSSchemeOf(LLMQCurve(type)); }
+
 // Configures a LLMQ and its DKG
 // See https://github.com/dashpay/dips/blob/master/dip-0006.md for more details
 struct LLMQParams {
