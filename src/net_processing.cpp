@@ -1287,8 +1287,11 @@ static bool IsLimitedPeer(const Peer& peer)
 /** Get maximum number of headers that can be included in one batch */
 static uint16_t GetHeadersLimit(const CNode& pfrom, bool compressed)
 {
-    if (pfrom.GetCommonVersion() >= INCREASE_MAX_HEADERS2_VERSION && compressed) {
+    if (pfrom.GetCommonVersion() >= HEADERS2_32000_VERSION && compressed) {
         return MAX_HEADERS_COMPRESSED_RESULT;
+    }
+    if (pfrom.GetCommonVersion() >= INCREASE_MAX_HEADERS2_VERSION && compressed) {
+        return MAX_HEADERS_COMPRESSED_RESULT_LEGACY;
     }
     return MAX_HEADERS_UNCOMPRESSED_RESULT;
 }

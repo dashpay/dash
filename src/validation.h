@@ -84,7 +84,9 @@ class SignalInterrupt;
 /** Number of headers sent in one getheaders result. We rely on the assumption that if a peer sends
  *  less than this number, we reached its tip. Changing this value is a protocol upgrade. */
 static const unsigned int MAX_HEADERS_UNCOMPRESSED_RESULT = 2000;
-static const unsigned int MAX_HEADERS_COMPRESSED_RESULT = 8000;
+static const unsigned int MAX_HEADERS_COMPRESSED_RESULT = 32000;
+/** MAX_HEADERS_COMPRESSED_RESULT with a peer older than HEADERS2_32000_VERSION. */
+static const unsigned int MAX_HEADERS_COMPRESSED_RESULT_LEGACY = 8000;
 /** Blocks within this distance of ActiveChain().Tip() are accepted unrequested and announced by pruned nodes.
  *  Bitcoin Core's MIN_BLOCKS_TO_KEEP; pruning retention is CChainParams::MinBlocksToKeep(). */
 static const unsigned int BLOCKS_NEAR_TIP = 288;

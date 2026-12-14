@@ -10,6 +10,7 @@ import time
 from test_framework.messages import (
     CBlockHeader,
     CInv,
+    CompressibleBlockHeader,
     msg_ping,
     ser_string,
     MAX_HEADERS_COMPRESSED_RESULT,
@@ -25,7 +26,7 @@ from test_framework.messages import (
     from_hex,
 )
 from test_framework.p2p import (
-    P2PDataStore, P2PInterface
+    P2PDataStore, P2PInterface, P2P_SERVICES, P2P_SUBVERSION, P2P_VERSION,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
@@ -73,6 +74,7 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_oversized_inv_msg()
         self.test_oversized_getdata_msg()
         self.test_oversized_headers_msg()
+        self.test_oversized_headers2_msg()
         self.test_noncontinuous_headers_msg()
         self.test_resource_exhaustion()
 
@@ -274,8 +276,23 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_oversized_msg(msg_headers([CBlockHeader()] * size), size)
 
     def test_oversized_headers2_msg(self):
-        size = MAX_HEADERS_COMPRESSED_RESULT + 1
-        self.test_oversized_msg(msg_headers2([CBlockHeader()] * size), size)
+        for version, limit in ((P2P_VERSION, MAX_HEADERS_COMPRESSED_RESULT), (70242, 8000)):
+            self.log.info(f"Test the headers2 limit of {limit} headers for a peer with protocol version {version}")
+            peer = self.nodes[0].add_p2p_connection(P2PInterface(), send_version=False, wait_for_verack=False)
+            version_msg = msg_version()
+            version_msg.nVersion = version
+            version_msg.strSubVer = P2P_SUBVERSION
+            version_msg.nServices = P2P_SERVICES
+            version_msg.relay = 1
+            peer.send_message(version_msg)
+            peer.wait_for_verack()
+            headers = [CompressibleBlockHeader(CBlockHeader()) for _ in range(limit + 1)]
+            # The headers connect to nothing, which is what the node reports once the count is accepted
+            with self.nodes[0].assert_debug_log(['Misbehaving', 'invalid header received'], unexpected_msgs=['headers message size']):
+                peer.send_and_ping(msg_headers2(headers[:limit]))
+            with self.nodes[0].assert_debug_log(['Misbehaving', f'headers message size = {limit + 1}']):
+                peer.send_and_ping(msg_headers2(headers))
+            self.nodes[0].disconnect_p2ps()
 
     def test_noncontinuous_headers_msg(self):
         self.log.info("Test headers message with non-continuous headers sequence is logged as misbehaving")
