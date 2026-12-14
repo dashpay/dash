@@ -144,9 +144,6 @@ private:
 
 public:
     static constexpr int DISK_SNAPSHOT_PERIOD = 576; // once per day
-    static constexpr CAmount LimitAmountLow = 100 * COIN;
-    static constexpr CAmount LimitAmountHigh = 1000 * COIN;
-    static constexpr CAmount LimitAmountV22 = 2000 * COIN;
     /** From v24 the limit is a net rule on the credit pool balance: unlocks may not leave it below
      *  its balance CreditPoolPeriodBlocks earlier minus an allowed drop of MaxUnlockDropPercentV24
      *  of that earlier balance, never less than MinUnlockDropV24 and with no upper bound. Deposits
