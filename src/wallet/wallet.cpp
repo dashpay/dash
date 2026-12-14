@@ -1135,7 +1135,7 @@ bool CWallet::IsSpentKey(const CScript& scriptPubKey) const
     return false;
 }
 
-CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const UpdateWalletTxFn& update_wtx, bool fFlushOnClose, bool rescanning_old_block)
+CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const UpdateWalletTxFn& update_wtx, bool fFlushOnClose, bool rescanning_old_block, std::set<uint256>* write_later)
 {
     LOCK(cs_wallet);
 
@@ -1163,7 +1163,7 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
     std::set<COutPoint> candidates;
     if (fInsertedNew) {
         wtx.nTimeReceived = GetTime();
-        wtx.nOrderPos = IncOrderPosNext(&batch);
+        wtx.nOrderPos = write_later ? nOrderPosNext++ : IncOrderPosNext(&batch);
         wtx.m_it_wtxOrdered = wtxOrdered.insert(std::make_pair(wtx.nOrderPos, &wtx));
         wtx.nTimeSmart = ComputeTimeSmart(wtx, rescanning_old_block);
         AddToSpends(wtx, &batch);
@@ -1229,9 +1229,13 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
     WalletLogPrintf("AddToWallet %s  %s%s %s\n", hash.ToString(), (fInsertedNew ? "new" : ""), (fUpdated ? "update" : ""), TxStateString(state));
 
     // Write to disk
-    if (fInsertedNew || fUpdated)
-        if (!batch.WriteTx(wtx))
+    if (fInsertedNew || fUpdated) {
+        if (write_later) {
+            write_later->insert(hash);
+        } else if (!batch.WriteTx(wtx)) {
             return nullptr;
+        }
+    }
 
     // Break debit/credit balance caches:
     wtx.MarkDirty();
@@ -1349,7 +1353,7 @@ void CWallet::ReconcileWalletUTXOs(const CTransactionRef& tx, WalletBatch* batch
     }
 }
 
-bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxState& state, WalletBatch& batch, bool fUpdate, bool rescanning_old_block)
+bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxState& state, WalletBatch& batch, bool fUpdate, bool rescanning_old_block, std::set<uint256>* write_later)
 {
     const CTransaction& tx = *ptx;
     {
@@ -1414,7 +1418,7 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxS
             // Block disconnection override an abandoned tx as unconfirmed
             // which means user may have to call abandontransaction again
             TxState tx_state = std::visit([](auto&& s) -> TxState { return s; }, state);
-            CWalletTx* wtx = AddToWallet(MakeTransactionRef(tx), tx_state, /*update_wtx=*/nullptr, /*fFlushOnClose=*/false, rescanning_old_block);
+            CWalletTx* wtx = AddToWallet(MakeTransactionRef(tx), tx_state, /*update_wtx=*/nullptr, /*fFlushOnClose=*/false, rescanning_old_block, write_later);
             if (!wtx) {
                 // Can only be nullptr if there was a db write error (missing db, read-only db or a db engine internal writing error).
                 // As we only store arriving transaction in this process, and we don't want an inconsistent state, let's throw an error.
@@ -1579,9 +1583,9 @@ void CWallet::RecursiveUpdateTxState(WalletBatch* batch, const uint256& tx_hash,
     fAnonymizableTallyCachedNonDenom = false;
 }
 
-bool CWallet::SyncTransaction(const CTransactionRef& ptx, const SyncTxState& state, WalletBatch& batch, bool update_tx, bool rescanning_old_block)
+bool CWallet::SyncTransaction(const CTransactionRef& ptx, const SyncTxState& state, WalletBatch& batch, bool update_tx, bool rescanning_old_block, std::set<uint256>* write_later)
 {
-    if (!AddToWalletIfInvolvingMe(ptx, state, batch, update_tx, rescanning_old_block))
+    if (!AddToWalletIfInvolvingMe(ptx, state, batch, update_tx, rescanning_old_block, write_later))
         return false; // Not one of ours
 
     // If a transaction changes 'conflicted' state, that changes the balance
@@ -1705,14 +1709,32 @@ void CWallet::blockConnected(ChainstateRole role, const interfaces::BlockInfo& b
 
     // Scan block
     WalletBatch batch(GetDatabase());
+    // Every db write is a transaction of its own, which SQLite syncs to disk, so the records of the block's
+    // transactions are collected and written with its best block in one db transaction. It is opened only once the
+    // block is scanned: a lock taken while it is open could deadlock with a thread that holds that lock while it
+    // waits to write to the db.
+    std::set<uint256> block_txs;
     bool wallet_updated = false;
     for (size_t index = 0; index < block.data->vtx.size(); index++) {
-        wallet_updated |= SyncTransaction(block.data->vtx[index], TxStateConfirmed{block.hash, block.height, static_cast<int>(index)}, batch);
+        wallet_updated |= SyncTransaction(block.data->vtx[index], TxStateConfirmed{block.hash, block.height, static_cast<int>(index)}, batch, /*update_tx=*/true, /*rescanning_old_block=*/false, &block_txs);
         transactionRemovedFromMempool(block.data->vtx[index], MemPoolRemovalReason::BLOCK);
     }
 
     // Update on disk if this block resulted in us updating a tx, or periodically every 144 blocks (~1 day)
-    if (wallet_updated || block.height % 144 == 0) {
+    if (!block_txs.empty()) {
+        CBlockLocator loc;
+        chain().findBlock(block.hash, FoundBlock().locator(loc));
+        const bool txn{batch.TxnBegin()};
+        batch.WriteOrderPosNext(nOrderPosNext);
+        bool written{true};
+        for (const uint256& hash : block_txs) {
+            written = written && batch.WriteTx(mapWallet.at(hash));
+        }
+        if (written && !loc.IsNull()) batch.WriteBestBlock(loc);
+        if (!written || (txn && !batch.TxnCommit())) {
+            throw std::runtime_error("DB error adding transaction to wallet, write failed");
+        }
+    } else if (wallet_updated || block.height % 144 == 0) {
         WriteBestBlock();
     }
 
