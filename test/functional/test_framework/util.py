@@ -581,10 +581,20 @@ def force_finish_mnsync(node):
     Masternodes won't accept incoming connections while IsSynced is false.
     Force them to switch to this state to speed things up.
 
+    A node counts as started once its mempool is loaded, but its initload thread then
+    still initializes the masternode and replays the current tip to it. A real masternode
+    is normally still syncing at that point, so wait for the thread to exit first.
+
     Tip notifications still queued from startup (e.g. after -reindex) can reset mnsync
     and clear its last tip time, which lets the next new connection reset it again
     after it was forced to finish, so they are processed first.
     """
+    def initload_exited():
+        with open(node.debug_log_path, 'rb') as debug_log:
+            log = debug_log.read()
+        return log.rfind(b"initload thread exit") > log.rfind(b"initload thread start")
+
+    node.wait_until(initload_exited)
     node.syncwithvalidationinterfacequeue()
     while not node.mnsync("status")['IsSynced']:
         node.mnsync("next")
