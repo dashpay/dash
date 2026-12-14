@@ -37,6 +37,7 @@ GovernanceSigner::GovernanceSigner(CDeterministicMNManager& dmnman, CGovernanceM
 
 std::optional<const CSuperblock> GovernanceSigner::CreateSuperblockCandidate(int nHeight) const
 {
+    AssertLockHeld(cs);
     if (!m_govman.IsValid()) return std::nullopt;
     if (!m_mn_sync.IsSynced()) return std::nullopt;
     if (nHeight % Params().GetConsensus().nSuperblockCycle <
@@ -182,6 +183,7 @@ std::optional<const CGovernanceObject> GovernanceSigner::CreateGovernanceTrigger
 void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGovernanceObject>& trigger_opt,
                                               std::optional<int> superblock_height, int nHeight)
 {
+    AssertLockHeld(cs);
     // only active masternodes can vote on triggers
     if (m_mn_activeman.GetProTxHash().IsNull()) return;
     // Until we are synced we can't build a candidate, so we have nothing to compare triggers to
@@ -198,7 +200,7 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
         if (vote_rec_t voteRecord; trigger_opt.value().GetCurrentMNVotes(m_mn_activeman.GetOutPoint(), voteRecord)) {
             const auto& strFunc = __func__;
             // Let's see if there is a VOTE_SIGNAL_FUNDING vote from us already
-            voted_already = std::ranges::any_of(voteRecord.mapInstances, [&](const auto& voteInstancePair) {
+            const auto is_funding_vote = [&](const auto& voteInstancePair) EXCLUSIVE_LOCKS_REQUIRED(cs) {
                 if (voteInstancePair.first == VOTE_SIGNAL_FUNDING) {
                     if (voteInstancePair.second.eOutcome == VOTE_OUTCOME_YES) {
                         votedFundingYesTrigger = FundingTriggerVote{gov_sb_hash, superblock_height.value()};
@@ -210,7 +212,8 @@ void GovernanceSigner::VoteGovernanceTriggers(const std::optional<const CGoverna
                     return true;
                 }
                 return false;
-            });
+            };
+            voted_already = std::ranges::any_of(voteRecord.mapInstances, is_funding_vote);
         }
         if (!voted_already) {
             // No previous VOTE_SIGNAL_FUNDING was found, vote now
@@ -305,16 +308,19 @@ bool GovernanceSigner::VoteFundingTrigger(const uint256& nHash, const vote_outco
 
 bool GovernanceSigner::HasAlreadyVotedFundingTrigger() const
 {
+    AssertLockHeld(cs);
     return votedFundingYesTrigger.has_value();
 }
 
 void GovernanceSigner::ResetVotedFundingTrigger()
 {
+    AssertLockHeld(cs);
     votedFundingYesTrigger = std::nullopt;
 }
 
 void GovernanceSigner::UpdatedBlockTip(const CBlockIndex* pindex)
 {
+    LOCK(cs);
     if (votedFundingYesTrigger.has_value() && pindex->nHeight >= votedFundingYesTrigger->superblock_height) {
         ResetVotedFundingTrigger();
     }

@@ -8,6 +8,7 @@
 #include <governance/object.h>
 #include <governance/superblock.h>
 
+#include <sync.h>
 #include <uint256.h>
 
 #include <memory>
@@ -40,7 +41,8 @@ private:
         uint256 hash;
         int superblock_height{0};
     };
-    std::optional<FundingTriggerVote> votedFundingYesTrigger{std::nullopt};
+    mutable Mutex cs;
+    std::optional<FundingTriggerVote> votedFundingYesTrigger GUARDED_BY(cs){std::nullopt};
 
 public:
     GovernanceSigner() = delete;
@@ -50,16 +52,16 @@ public:
                               governance::SuperblockManager& superblocks, const CActiveMasternodeManager& mn_activeman,
                               const ChainstateManager& chainman, const CMasternodeSync& mn_sync);
 
-    void UpdatedBlockTip(const CBlockIndex* pindex);
+    void UpdatedBlockTip(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 private:
-    bool HasAlreadyVotedFundingTrigger() const;
+    bool HasAlreadyVotedFundingTrigger() const EXCLUSIVE_LOCKS_REQUIRED(cs);
     bool VoteFundingTrigger(const uint256& nHash, const vote_outcome_enum_t outcome);
     std::optional<const CGovernanceObject> CreateGovernanceTrigger(const std::optional<const CSuperblock>& sb_opt);
-    std::optional<const CSuperblock> CreateSuperblockCandidate(int nHeight) const;
-    void ResetVotedFundingTrigger();
+    std::optional<const CSuperblock> CreateSuperblockCandidate(int nHeight) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    void ResetVotedFundingTrigger() EXCLUSIVE_LOCKS_REQUIRED(cs);
     void VoteGovernanceTriggers(const std::optional<const CGovernanceObject>& trigger_opt,
-                                std::optional<int> superblock_height, int nHeight);
+                                std::optional<int> superblock_height, int nHeight) EXCLUSIVE_LOCKS_REQUIRED(cs);
 };
 
 #endif // BITCOIN_GOVERNANCE_SIGNING_H
