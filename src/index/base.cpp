@@ -151,6 +151,11 @@ bool BaseIndex::Init()
         return false;
     }
 
+    // A tip recovered after an unclean stop can be the only restart point above pruned blocks. Commit it now, as long
+    // as it is below the flushed chainstate, so that blocks connected later cannot replace it with one a restart
+    // can't resolve.
+    if (start_block != locator_index) Commit();
+
     // Note: this will latch to true immediately if the user starts up with an empty
     // datadir and an index enabled. If this is the case, indexation will happen solely
     // via `BlockConnected` signals until, possibly, the next restart.
@@ -185,17 +190,24 @@ void BaseIndex::Sync()
 {
     const CBlockIndex* pindex = m_best_block_index.load();
     if (!m_synced) {
+        // Record the restart point before the prune lock moves up to it, as pruning may then delete the blocks below
+        // it. BlockUntilSyncedToCurrentChain() does not look at m_best_block_index before m_synced is set. Above the
+        // last flush Commit() only records an uncommitted tip, which a later checkpoint can replace with one a restart
+        // cannot resolve, so the prune lock moves only to a block Commit() writes as the locator.
+        const auto checkpoint{[this](const CBlockIndex* block) {
+            m_best_block_index = block;
+            if (Commit()) SetBestBlockIndex(block);
+        }};
         auto last_log_time{NodeClock::now()};
         auto last_locator_write_time{last_log_time};
         while (true) {
             if (m_interrupt) {
                 LogPrintf("%s: m_interrupt set; exiting ThreadSync\n", GetName());
 
-                SetBestBlockIndex(pindex);
                 // No need to handle errors in Commit. If it fails, the error will be already be
                 // logged. The best way to recover is to continue, as index cannot be corrupted by
                 // a missed commit to disk for an advanced index state.
-                Commit();
+                checkpoint(pindex);
                 return;
             }
 
@@ -203,9 +215,8 @@ void BaseIndex::Sync()
             // If pindex_next is null, it means pindex is the chain tip, so
             // commit data indexed so far.
             if (!pindex_next) {
-                SetBestBlockIndex(pindex);
                 // No need to handle errors in Commit. See rationale above.
-                Commit();
+                checkpoint(pindex);
 
                 // If pindex is still the chain tip after committing, exit the
                 // sync loop. It is important for cs_main to be locked while
@@ -249,10 +260,9 @@ void BaseIndex::Sync()
             }
 
             if (current_time - last_locator_write_time >= SYNC_LOCATOR_WRITE_INTERVAL) {
-                SetBestBlockIndex(pindex);
                 last_locator_write_time = current_time;
                 // No need to handle errors in Commit. See rationale above.
-                Commit();
+                checkpoint(pindex);
             }
         }
     }
@@ -264,7 +274,7 @@ void BaseIndex::Sync()
     }
 }
 
-void BaseIndex::Commit()
+bool BaseIndex::Commit()
 {
     // Don't commit anything if we haven't indexed any block yet
     // (this could happen if init is interrupted).
@@ -284,7 +294,7 @@ void BaseIndex::Commit()
                 GetDB().WriteUncommittedTip(batch, index_tip->GetBlockHash());
                 GetDB().WriteBatch(batch);
             }
-            return;
+            return false;
         }
         CDBBatch batch(GetDB());
         ok = CustomCommit(batch);
@@ -297,6 +307,7 @@ void BaseIndex::Commit()
     if (!ok) {
         LogError("%s: Failed to commit latest %s state\n", __func__, GetName());
     }
+    return ok;
 }
 
 void BaseIndex::WriteRewindLocator(CDBBatch& batch, const CBlockIndex* new_tip) const
@@ -475,8 +486,11 @@ void BaseIndex::ChainStateFlushed(ChainstateRole role, const CBlockLocator& loca
     // there is a reorg and the blocks on the stale branch are in the ValidationInterface queue
     // backlog even after the sync thread has caught up to the new chain tip. In this unlikely
     // event, log a warning and let the queue clear.
+    // A flush in ConnectTip() is signalled before the BlockConnected of its block, so the index can be just below the
+    // locator. Commit() then writes the index's own best block, which pruning may already have passed otherwise.
     const CBlockIndex* best_block_index = m_best_block_index.load();
-    if (best_block_index->GetAncestor(locator_tip_index->nHeight) != locator_tip_index) {
+    if (best_block_index->GetAncestor(locator_tip_index->nHeight) != locator_tip_index &&
+        locator_tip_index->GetAncestor(best_block_index->nHeight) != best_block_index) {
         LogPrintf("%s: WARNING: Locator contains block (hash=%s) not on known best "
                   "chain (tip=%s); not writing index locator\n",
                   __func__, locator_tip_hash.ToString(),
