@@ -13,7 +13,6 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <common/system.h>
-#include <deploymentstatus.h>
 #include <policy/policy.h>
 #include <tinyformat.h>
 #include <txmempool.h>
@@ -99,12 +98,9 @@ bool CCoinJoinBroadcastTx::IsExpired(const CBlockIndex* pindex, const chainlock:
     return clhandler.HasChainLock(pindex->nHeight, *pindex->phashBlock);
 }
 
-bool CCoinJoinBroadcastTx::IsValidStructure(const CBlockIndex* pindex, const ChainstateManager& chainman,
-                                            bool* fPossiblyValidPostV24Ret) const
+bool CCoinJoinBroadcastTx::IsValidStructure() const
 {
-    if (fPossiblyValidPostV24Ret) *fPossiblyValidPostV24Ret = false;
-
-    // some trivial checks only, activation-independent ones first
+    // some trivial checks only
     if (masternodeOutpoint.IsNull() && m_protxHash.IsNull()) {
         return false;
     }
@@ -119,17 +115,13 @@ bool CCoinJoinBroadcastTx::IsValidStructure(const CBlockIndex* pindex, const Cha
         return false;
     }
 
-    // Post-V24: allow unbalanced counts (promotion/demotion) and up to 200 inputs
+    // Unbalanced counts (promotion/demotion) are allowed, with up to 200 inputs
     // (20 participants * 10 inputs for promotions)
-    // Pre-V24: require balanced input/output counts (1:1 mixing only), max 180 inputs
-    // (20 participants * 9 entries)
-    // Note: For post-V24 unbalanced transactions (promotion/demotion), value sum validation
+    // Note: For unbalanced transactions (promotion/demotion), value sum validation
     // (inputs == outputs) requires UTXO access and is performed in IsValidInOuts() when the
     // transaction is processed.
-    const size_t nMaxInputsPreV24 = CoinJoin::GetMaxPoolParticipants() * COINJOIN_ENTRY_MAX_SIZE;
-    const size_t nMaxInOutsPostV24 = CoinJoin::GetMaxPoolParticipants() * CoinJoin::PROMOTION_RATIO;
-    const bool fValidPreV24 = tx->vin.size() == tx->vout.size() && tx->vin.size() <= nMaxInputsPreV24;
-    // Post-V24 the input/output counts no longer bound each other one-to-one, but they still
+    const size_t nMaxInOuts = CoinJoin::GetMaxPoolParticipants() * CoinJoin::PROMOTION_RATIO;
+    // The input/output counts do not bound each other one-to-one, but they still
     // bound each other: an all-promotion transaction carries at most PROMOTION_RATIO inputs per
     // output and an all-demotion one the mirror image, so neither side may exceed PROMOTION_RATIO
     // times the other. Beyond that, each promotion contributes PROMOTION_RATIO - 1 more inputs
@@ -138,22 +130,10 @@ bool CCoinJoinBroadcastTx::IsValidStructure(const CBlockIndex* pindex, const Cha
     // entries is always a multiple of that step.
     const size_t nSideDiff = tx->vin.size() > tx->vout.size() ? tx->vin.size() - tx->vout.size()
                                                              : tx->vout.size() - tx->vin.size();
-    const bool fValidPostV24 = tx->vin.size() <= nMaxInOutsPostV24 && tx->vout.size() <= nMaxInOutsPostV24 &&
-                               tx->vin.size() <= tx->vout.size() * static_cast<size_t>(CoinJoin::PROMOTION_RATIO) &&
-                               tx->vout.size() <= tx->vin.size() * static_cast<size_t>(CoinJoin::PROMOTION_RATIO) &&
-                               nSideDiff % static_cast<size_t>(CoinJoin::PROMOTION_RATIO - 1) == 0;
-
-    const bool fV24Active = pindex && DeploymentActiveAt(*pindex, chainman, Consensus::DEPLOYMENT_V24);
-    if (fV24Active) {
-        return fValidPostV24;
-    }
-
-    // Pre-V24: report whether the tx would be valid on a post-V24 tip so callers can avoid
-    // fully punishing relayers whose tip is ahead of ours around the activation boundary
-    if (!fValidPreV24 && fValidPostV24 && fPossiblyValidPostV24Ret) {
-        *fPossiblyValidPostV24Ret = true;
-    }
-    return fValidPreV24;
+    return tx->vin.size() <= nMaxInOuts && tx->vout.size() <= nMaxInOuts &&
+           tx->vin.size() <= tx->vout.size() * static_cast<size_t>(CoinJoin::PROMOTION_RATIO) &&
+           tx->vout.size() <= tx->vin.size() * static_cast<size_t>(CoinJoin::PROMOTION_RATIO) &&
+           nSideDiff % static_cast<size_t>(CoinJoin::PROMOTION_RATIO - 1) == 0;
 }
 
 void CCoinJoinBaseSession::SetNull()
@@ -252,15 +232,6 @@ std::string CCoinJoinBaseSession::GetStateString() const
     default:
         return "UNKNOWN";
     }
-}
-
-bool CoinJoin::IsPromotionDemotionActive(const ChainstateManager& chainman, bool fNextBlock)
-{
-    LOCK(::cs_main);
-    const CBlockIndex* pindex = chainman.ActiveChain().Tip();
-    if (pindex == nullptr) return false;
-    return fNextBlock ? DeploymentActiveAfter(pindex, chainman, Consensus::DEPLOYMENT_V24)
-                      : DeploymentActiveAt(*pindex, chainman, Consensus::DEPLOYMENT_V24);
 }
 
 bool CCoinJoinBaseSession::IsValidInOuts(Chainstate& active_chainstate, const llmq::CInstantSendManager& isman,

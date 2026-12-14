@@ -82,23 +82,22 @@ BOOST_AUTO_TEST_CASE(broadcasttx_isvalidstructure_good_and_bad)
         good.tx = MakeTransactionRef(mtx);
         good.m_protxHash = uint256::ONE; // at least one of (outpoint, protxhash) must be set
     }
-    // Pre-V24 behavior (nullptr pindex = pre-fork)
-    BOOST_CHECK(good.IsValidStructure(nullptr, *Assert(m_node.chainman)));
+    BOOST_CHECK(good.IsValidStructure());
 
     // Bad: both identifiers null
     CCoinJoinBroadcastTx bad_ids = good;
     bad_ids.m_protxHash = uint256{};
     bad_ids.masternodeOutpoint.SetNull();
-    BOOST_CHECK(!bad_ids.IsValidStructure(nullptr, *Assert(m_node.chainman)));
+    BOOST_CHECK(!bad_ids.IsValidStructure());
 
-    // Bad: vin/vout size mismatch (invalid pre-V24)
+    // Bad: vin/vout size mismatch that no mix of entries produces
     CCoinJoinBroadcastTx bad_sizes = good;
     {
         CMutableTransaction mtx(*good.tx);
         mtx.vout.pop_back();
         bad_sizes.tx = MakeTransactionRef(mtx);
     }
-    BOOST_CHECK(!bad_sizes.IsValidStructure(nullptr, *Assert(m_node.chainman)));
+    BOOST_CHECK(!bad_sizes.IsValidStructure());
 
     // Bad: non-P2PKH output
     CCoinJoinBroadcastTx bad_script = good;
@@ -107,7 +106,7 @@ BOOST_AUTO_TEST_CASE(broadcasttx_isvalidstructure_good_and_bad)
         mtx.vout[0].scriptPubKey = CScript() << OP_RETURN << std::vector<unsigned char>{'x'};
         bad_script.tx = MakeTransactionRef(mtx);
     }
-    BOOST_CHECK(!bad_script.IsValidStructure(nullptr, *Assert(m_node.chainman)));
+    BOOST_CHECK(!bad_script.IsValidStructure());
 
     // Bad: non-denominated amount
     CCoinJoinBroadcastTx bad_amount = good;
@@ -116,7 +115,7 @@ BOOST_AUTO_TEST_CASE(broadcasttx_isvalidstructure_good_and_bad)
         mtx.vout[0].nValue = 42; // not a valid denom
         bad_amount.tx = MakeTransactionRef(mtx);
     }
-    BOOST_CHECK(!bad_amount.IsValidStructure(nullptr, *Assert(m_node.chainman)));
+    BOOST_CHECK(!bad_amount.IsValidStructure());
 }
 
 BOOST_AUTO_TEST_CASE(entry_addscriptsig_matches_and_rejects)
@@ -938,15 +937,10 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_demotion_structure)
         demo.m_protxHash = uint256::ONE;
     }
 
-    // Pre-V24 (nullptr): unbalanced should fail. A single-entry demotion DSTX has just 1
-    // input - below GetMinPoolParticipants() under either ruleset - so it must not be
-    // reported as possibly valid post-V24 either
-    bool fPossiblyValidPostV24{true};
-    BOOST_CHECK(!demo.IsValidStructure(nullptr, *Assert(m_node.chainman), &fPossiblyValidPostV24));
-    BOOST_CHECK(!fPossiblyValidPostV24);
+    // A single-entry demotion DSTX has just 1 input - below GetMinPoolParticipants()
+    BOOST_CHECK(!demo.IsValidStructure());
 
-    // An unbalanced tx that is garbage under post-V24 rules too (non-denominated output)
-    // must not be reported as possibly valid
+    // An unbalanced tx with a non-denominated output
     CCoinJoinBroadcastTx garbage;
     {
         CMutableTransaction mtx;
@@ -960,49 +954,7 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_demotion_structure)
         garbage.tx = MakeTransactionRef(mtx);
         garbage.m_protxHash = uint256::ONE;
     }
-    fPossiblyValidPostV24 = true;
-    BOOST_CHECK(!garbage.IsValidStructure(nullptr, *Assert(m_node.chainman), &fPossiblyValidPostV24));
-    BOOST_CHECK(!fPossiblyValidPostV24);
-}
-
-BOOST_AUTO_TEST_CASE(input_limit_prefork)
-{
-    // Pre-V24: max inputs = GetMaxPoolParticipants() * COINJOIN_ENTRY_MAX_SIZE
-    // Typically 20 * 9 = 180
-    const size_t nMaxPreFork = CoinJoin::GetMaxPoolParticipants() * COINJOIN_ENTRY_MAX_SIZE;
-    BOOST_CHECK_EQUAL(nMaxPreFork, 180);
-
-    // Transaction with exactly max inputs should be valid
-    CCoinJoinBroadcastTx maxValid;
-    {
-        CMutableTransaction mtx;
-        for (size_t i = 0; i < nMaxPreFork; ++i) {
-            CTxIn in;
-            in.prevout = COutPoint(uint256::ONE, static_cast<uint32_t>(i));
-            mtx.vin.push_back(in);
-            CTxOut out{CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(i % 256))};
-            mtx.vout.push_back(out);
-        }
-        maxValid.tx = MakeTransactionRef(mtx);
-        maxValid.m_protxHash = uint256::ONE;
-    }
-    BOOST_CHECK(maxValid.IsValidStructure(nullptr, *Assert(m_node.chainman)));
-
-    // Transaction with max+1 inputs should be invalid
-    CCoinJoinBroadcastTx tooMany;
-    {
-        CMutableTransaction mtx;
-        for (size_t i = 0; i < nMaxPreFork + 1; ++i) {
-            CTxIn in;
-            in.prevout = COutPoint(uint256::ONE, static_cast<uint32_t>(i));
-            mtx.vin.push_back(in);
-            CTxOut out{CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(i % 256))};
-            mtx.vout.push_back(out);
-        }
-        tooMany.tx = MakeTransactionRef(mtx);
-        tooMany.m_protxHash = uint256::ONE;
-    }
-    BOOST_CHECK(!tooMany.IsValidStructure(nullptr, *Assert(m_node.chainman)));
+    BOOST_CHECK(!garbage.IsValidStructure());
 }
 
 BOOST_AUTO_TEST_CASE(validate_final_tx_composition)
@@ -1110,15 +1062,10 @@ BOOST_AUTO_TEST_CASE(validate_entry_session_denom_consistency)
 
 BOOST_AUTO_TEST_CASE(isvalidstructure_postv24_count_relations)
 {
-    // The post-V24 branch needs a V24-active CBlockIndex, which this fixture has no chain for.
-    // Its verdict is observable all the same: on a pre-V24 tip IsValidStructure reports
-    // fPossiblyValidPostV24 exactly when a transaction fails the pre-V24 rules but passes the
-    // post-V24 ones, so for any shape that is invalid pre-V24 the flag *is* the post-V24 verdict.
-    // Every shape below is invalid pre-V24 - unbalanced, or balanced above the pre-V24 cap.
     const size_t nMaxInOuts = static_cast<size_t>(CoinJoin::GetMaxPoolParticipants()) * CoinJoin::PROMOTION_RATIO;
     const size_t nPreV24Cap = static_cast<size_t>(CoinJoin::GetMaxPoolParticipants()) * COINJOIN_ENTRY_MAX_SIZE;
 
-    auto valid_post_v24 = [this](size_t nIn, size_t nOut) {
+    auto valid_post_v24 = [](size_t nIn, size_t nOut) {
         CMutableTransaction mtx;
         for (size_t i = 0; i < nIn; ++i) {
             mtx.vin.emplace_back(COutPoint(uint256::ONE, static_cast<uint32_t>(i)));
@@ -1129,10 +1076,7 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_postv24_count_relations)
         CCoinJoinBroadcastTx dstx;
         dstx.tx = MakeTransactionRef(mtx);
         dstx.m_protxHash = uint256::ONE;
-
-        bool fPossiblyValidPostV24{false};
-        BOOST_REQUIRE(!dstx.IsValidStructure(nullptr, *Assert(m_node.chainman), &fPossiblyValidPostV24));
-        return fPossiblyValidPostV24;
+        return dstx.IsValidStructure();
     };
 
     // Shapes a session can actually produce: p promotions and d demotions over standard entries
@@ -1155,6 +1099,7 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_postv24_count_relations)
     // Either side over its own cap, with ratio and step both satisfied
     BOOST_CHECK(!valid_post_v24(nMaxInOuts + 10, nMaxInOuts / 10 + 1));
     BOOST_CHECK(!valid_post_v24(nMaxInOuts / 10 + 1, nMaxInOuts + 10));
+    BOOST_CHECK(!valid_post_v24(nMaxInOuts + 1, nMaxInOuts + 1));
 
     // No outputs at all: the denominated-output check above passes vacuously, so the count
     // relation is what has to reject it

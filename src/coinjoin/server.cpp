@@ -1032,13 +1032,12 @@ bool CCoinJoinServer::CreateNewSession(const CCoinJoinAccept& dsa, int nPeerVers
         return false;
     }
 
-    // Post-V24: a promotion/demotion may only be declared once V24 is active and by a peer that
-    // speaks the rebalance protocol. The session takes its capability from what this dsa asks
-    // for, not from the creator's version alone - a rebalance-capable peer doing ordinary 1:1
-    // mixing must not fence older clients out of the session it happens to open.
-    if (dsa.IsRebalance() &&
-        (nPeerVersion < COINJOIN_REBALANCE_VERSION || !CoinJoin::IsPromotionDemotionActive(m_chainman))) {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CreateNewSession -- rejecting rebalance dsa, promotion/demotion not active\n");
+    // A promotion/demotion may only be declared by a peer that speaks the rebalance protocol.
+    // The session takes its capability from what this dsa asks for, not from the creator's
+    // version alone - a rebalance-capable peer doing ordinary 1:1 mixing must not fence older
+    // clients out of the session it happens to open.
+    if (dsa.IsRebalance() && nPeerVersion < COINJOIN_REBALANCE_VERSION) {
+        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CreateNewSession -- rejecting rebalance dsa, peer version too old\n");
         nMessageIDRet = ERR_VERSION;
         return false;
     }
@@ -1124,11 +1123,7 @@ bool CCoinJoinServer::AddUserToExistingSession(const CCoinJoinAccept& dsa, int n
         return false;
     }
 
-    // Evaluated before taking cs_coinjoin: IsPromotionDemotionActive locks cs_main, and cs_main
-    // is never taken under cs_coinjoin elsewhere in this class. dsa.IsRebalance() leads so that
-    // cs_main is only taken for rebalance dsas.
-    const bool fRebalanceAcceptable = dsa.IsRebalance() && nPeerVersion >= COINJOIN_REBALANCE_VERSION &&
-                                      CoinJoin::IsPromotionDemotionActive(m_chainman);
+    const bool fRebalanceAcceptable = dsa.IsRebalance() && nPeerVersion >= COINJOIN_REBALANCE_VERSION;
 
     LOCK(cs_coinjoin);
 

@@ -357,14 +357,7 @@ public:
     [[nodiscard]] const std::optional<int>& GetConfirmedHeight() const { return nConfirmedHeight; }
     void SetConfirmedHeight(std::optional<int> nConfirmedHeightIn) { assert(nConfirmedHeightIn == std::nullopt || *nConfirmedHeightIn > 0); nConfirmedHeight = nConfirmedHeightIn; }
     [[nodiscard]] bool IsExpired(const CBlockIndex* pindex, const chainlock::Chainlocks& clhandler) const;
-    /**
-     * Trivial structural checks against the V24-dependent rules at pindex. When the tx fails
-     * only because V24 is not active at pindex but would be structurally valid on a post-V24
-     * tip, fPossiblyValidPostV24Ret (if provided) is set to true so callers can tolerate tip
-     * skew around the activation boundary.
-     */
-    [[nodiscard]] bool IsValidStructure(const CBlockIndex* pindex, const ChainstateManager& chainman,
-                                        bool* fPossiblyValidPostV24Ret = nullptr) const;
+    [[nodiscard]] bool IsValidStructure() const;
 };
 
 // base class
@@ -391,11 +384,9 @@ protected:
      * aggregate rules (allowed denominations, value balance, input/output consistency) are
      * checked instead. session_denom is the caller's snapshot of the session denomination.
      *
-     * fAllowRebalanceShapes tells us whether promotion/demotion shapes are permitted here. It is
-     * passed in rather than derived from the tip so that it stays fixed for the lifetime of a
-     * session: the masternode passes the session's own capability and the client the
-     * boundary-tolerant tip check, and neither can be flipped mid-session by a reorg across the
-     * V24 boundary.
+     * fAllowRebalanceShapes tells us whether promotion/demotion shapes are permitted here: the
+     * masternode passes the session's own capability, which stays fixed for the lifetime of the
+     * session, and the client always allows them.
      */
     static bool IsValidInOuts(Chainstate& active_chainstate, const llmq::CInstantSendManager& isman,
                               const CTxMemPool& mempool, const std::vector<CTxIn>& vin, const std::vector<CTxOut>& vout,
@@ -490,13 +481,6 @@ namespace CoinJoin
     bilingual_str GetMessageByID(PoolMessage nMessageID);
 
     constexpr CAmount GetMaxPoolAmount() { return COINJOIN_ENTRY_MAX_SIZE * vecStandardDenominations.front(); }
-
-    /// Whether denomination promotion/demotion (post-V24) is active at the current chain tip.
-    /// With fNextBlock, also counts a deployment that activates in the block following the tip:
-    /// the peer that sent us a rebalance-shaped transaction may be one block ahead of us at the
-    /// activation boundary, and treating its transaction as malformed would cost us either a
-    /// discouraged peer or, when signing, our collateral.
-    bool IsPromotionDemotionActive(const ChainstateManager& chainman, bool fNextBlock = false);
 
     /// If the collateral is valid given by a client
     bool IsCollateralValid(ChainstateManager& chainman, const llmq::CInstantSendManager& isman,
