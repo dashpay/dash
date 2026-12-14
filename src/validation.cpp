@@ -7923,12 +7923,37 @@ bool ChainstateManager::IsQuorumTypeEnabled(const Consensus::LLMQType llmqType,
     case Consensus::LLMQType::LLMQ_25_67:
         return pindexPrev->nHeight >= TESTNET_LLMQ_25_67_ACTIVATION_HEIGHT;
 
+    case Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24:
+    case Consensus::LLMQType::LLMQ_DEVNET_DIP0024_BLS24:
+    case Consensus::LLMQType::LLMQ_60_75_BLS24:
+        return fDIP0024IsActive && DeploymentActiveAfter(pindexPrev, *this, Consensus::DEPLOYMENT_PQAI2);
+    case Consensus::LLMQType::LLMQ_TEST_BLS24:
+    case Consensus::LLMQType::LLMQ_TEST_PLATFORM_BLS24:
+    case Consensus::LLMQType::LLMQ_DEVNET_BLS24:
+    case Consensus::LLMQType::LLMQ_DEVNET_PLATFORM_BLS24:
+    case Consensus::LLMQType::LLMQ_50_60_BLS24:
+    case Consensus::LLMQType::LLMQ_25_67_BLS24:
+    case Consensus::LLMQType::LLMQ_100_67_BLS24:
+    case Consensus::LLMQType::LLMQ_100_67_CL_BLS24:
+    case Consensus::LLMQType::LLMQ_100_85_BLS24:
+        return DeploymentActiveAfter(pindexPrev, *this, Consensus::DEPLOYMENT_PQAI2);
+
     default:
         throw std::runtime_error(strprintf("%s: Unknown LLMQ type %d", __func__, std23::to_underlying(llmqType)));
     }
 
     // Something wrong with conditions above, they are not consistent
     assert(false);
+}
+
+std::optional<Consensus::LLMQParams> ChainstateManager::GetKnownLLMQ(const Consensus::LLMQType llmqType,
+                                                                     const CBlockIndex* pindexPrev) const
+{
+    auto params{GetParams().GetLLMQ(llmqType)};
+    if (params && Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509 && !IsQuorumTypeEnabled(llmqType, pindexPrev)) {
+        return std::nullopt;
+    }
+    return params;
 }
 
 void ChainstateManager::MaybeRebalanceCaches()

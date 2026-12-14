@@ -538,7 +538,8 @@ void NetDKG::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStrea
     uint256 quorumHash;
     SpanReader{MakeUCharSpan(vRecv)} >> llmqType >> quorumHash;
 
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto llmq_params_opt{
+        m_chainman.GetKnownLLMQ(llmqType, WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Tip()))};
     if (!llmq_params_opt.has_value()) {
         LogPrintf("NetDKG -- invalid llmqType [%d]\n", std23::to_underlying(llmqType));
         m_peer_manager->PeerMisbehaving(pfrom.GetId(), 100);

@@ -1468,6 +1468,10 @@ public:
                              std::optional<bool> optDIP0024IsActive = std::nullopt,
                              std::optional<bool> optHaveDIP0024Quorums = std::nullopt) const;
 
+    //! The parameters of a quorum type that the node has after pindexPrev. A type on BLS24-509 is had where it is
+    //! enabled only: before, a block or a message that names it gets the verdict of a node that does not know it.
+    std::optional<Consensus::LLMQParams> GetKnownLLMQ(Consensus::LLMQType llmqType, const CBlockIndex* pindexPrev) const;
+
     //! When starting up, search the datadir for a chainstate based on a UTXO
     //! snapshot that is in the process of being validated.
     bool DetectSnapshotChainstate(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

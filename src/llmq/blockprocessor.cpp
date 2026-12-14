@@ -111,7 +111,8 @@ MessageProcessingResult CQuorumBlockProcessor::ProcessMessage(const CNode& peer,
         return ret;
     }
 
-    const auto& llmq_params_opt = m_chainman.GetParams().GetLLMQ(qc.llmqType);
+    const auto llmq_params_opt{
+        m_chainman.GetKnownLLMQ(qc.llmqType, WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Tip()))};
     if (!llmq_params_opt.has_value()) {
         LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- invalid commitment type %d from peer=%d\n", __func__,
                  std23::to_underlying(qc.llmqType), peer.GetId());
@@ -1362,7 +1363,8 @@ std::optional<std::vector<CFinalCommitment>> CQuorumBlockProcessor::GetMineableC
             // null commitment required
             cf = CFinalCommitment(llmqParams, quorumHash);
             cf.quorumIndex = static_cast<int16_t>(quorumIndex);
-            cf.nVersion = CFinalCommitment::GetVersion(rotation_enabled, bls_scheme);
+            cf.nVersion = CFinalCommitment::GetVersion(rotation_enabled,
+                                                       CFinalCommitment::SchemeOfType(llmqParams.type, bls_scheme));
             ss << "{ created nversion[" << cf.nVersion << "] quorumIndex[" << cf.quorumIndex << "] }";
         } else {
             cf = minableCommitments.at(it->second);

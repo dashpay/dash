@@ -83,6 +83,10 @@ bool ActiveDKGSessionHandler::InitNewQuorum(gsl::not_null<const CBlockIndex*> pQ
     if (!DeploymentActiveAfter(pQuorumBaseBlockIndex, Params().GetConsensus(), Consensus::DEPLOYMENT_V19)) {
         return false;
     }
+    // No DKG of a quorum type on BLS24-509 yet: its blocks carry null commitments
+    if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509) {
+        return false;
+    }
 
     auto next_session = std::make_shared<ActiveDKGSession>(m_bls_worker, m_dmnman, m_dkgdbgman, m_qdkgsman,
                                                            m_mn_metaman, m_qblockman, m_qsnapman, m_mn_activeman, m_chainman,

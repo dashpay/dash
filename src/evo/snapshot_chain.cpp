@@ -78,8 +78,9 @@ bool ValidateCommitmentAgainstChain(const MinedQuorumCommitment& entry, const Ch
     if (mined_cycle != cycle_height || mined_index->nHeight % params.dkgInterval < params.dkgMiningWindowStart ||
         mined_index->nHeight % params.dkgInterval > params.dkgMiningWindowEnd)
         return false;
-    const uint16_t expected_version{
-        llmq::CFinalCommitment::GetVersion(rotation_enabled, BLSSchemeAfter(quorum_index, chainman.GetConsensus()))};
+    const uint16_t expected_version{llmq::CFinalCommitment::GetVersion(
+        rotation_enabled,
+        llmq::CFinalCommitment::SchemeOfType(params.type, BLSSchemeAfter(quorum_index, chainman.GetConsensus())))};
     return entry.commitment.nVersion == expected_version && entry.commitment.VerifySizes(params);
 }
 
