@@ -2472,6 +2472,12 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     QVERIFY(!dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(tampered)))));
     QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("does not pay the shared collateral")),
              qPrintable(dialog.m_error_label->text()));
+    // ... or that pays the collateral template a second time
+    CMutableTransaction extra_template{dialog.m_tx};
+    extra_template.vout.emplace_back(GetMnType(MnType::Regular).collat_amount, SharedCollateralScript());
+    QVERIFY(!dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(extra_template)))));
+    QVERIFY2(dialog.m_error_label->text().contains(QStringLiteral("exactly the output")),
+             qPrintable(dialog.m_error_label->text()));
     // ... and one the network would reject outright
     CMutableTransaction invalid{dialog.m_tx};
     invalid.vout[0].nValue = -1;
@@ -2480,15 +2486,26 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
              qPrintable(dialog.m_error_label->text()));
     QCOMPARE(dialog.m_tx.GetHash(), before_tampered.GetHash());
 
-    // Funding: the wallet signs its own coin and nothing else, after asking
+    // Scripts that do not satisfy the coins they spend leave those inputs
+    // unsigned
+    CMutableTransaction bogus{dialog.m_tx};
+    bogus.vin[0].scriptSig = CScript() << OP_TRUE;
+    bogus.vin[2].scriptSig = CScript() << OP_TRUE;
+    QVERIFY(dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(bogus)))));
+    QCOMPARE(dialog.unsignedInputCount(), 3);
+    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::SignFunding));
+
+    // Funding: the wallet signs its own coin and nothing else, after asking.
+    // The signer rewriting the scripts it cannot complete is not a refusal.
     QString prompt;
     AnswerMessageBox(QStringLiteral("&Yes"), prompt);
     dialog.onAction();
     QVERIFY2(prompt.contains(QStringLiteral("1 input")), qPrintable(prompt));
     QVERIFY2(!dialog.m_error_label->isVisibleTo(&dialog), qPrintable(dialog.m_error_label->text()));
-    QVERIFY(dialog.m_tx.vin[0].scriptSig.empty());
-    QVERIFY(!dialog.m_tx.vin[1].scriptSig.empty());
-    QVERIFY(dialog.m_tx.vin[2].scriptSig.empty());
+    QCOMPARE(dialog.m_tx.vin[0].scriptSig, bogus.vin[0].scriptSig);
+    QVERIFY(dialog.inputSigned(1));
+    QCOMPARE(dialog.m_tx.vin[2].scriptSig, bogus.vin[2].scriptSig);
+    QCOMPARE(dialog.unsignedInputCount(), 2);
     QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::WaitFunding));
 
     // The signed copy is what goes on to the next participant
@@ -2496,15 +2513,6 @@ void SharedMnWizardTests::consoleRegistrationIsApprovedAndFunded()
     CMutableTransaction passed_on;
     QVERIFY(DecodeHexTx(passed_on, QApplication::clipboard()->text().toStdString()));
     QCOMPARE(passed_on.GetHash(), dialog.m_tx.GetHash());
-
-    // Scripts that do not satisfy the coins they spend leave those inputs
-    // unsigned
-    CMutableTransaction bogus{passed_on};
-    bogus.vin[0].scriptSig = CScript() << OP_TRUE;
-    bogus.vin[2].scriptSig = CScript() << OP_TRUE;
-    QVERIFY(dialog.importText(QString::fromStdString(EncodeHexTx(CTransaction(bogus)))));
-    QCOMPARE(dialog.unsignedInputCount(), 2);
-    QCOMPARE(int(dialog.step()), int(SharedMnRegistrationTxDialog::Step::WaitFunding));
 
     // A copy that comes back with the other inputs signed adds their
     // signatures in place of those, without losing this wallet's

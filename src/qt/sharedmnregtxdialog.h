@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -96,6 +97,9 @@ private:
 
     Step step() const;
     bool combined() const;
+    //! Whether the script of `tx` input `index` spends its coin, or nullopt
+    //! when this node cannot see that coin
+    std::optional<bool> scriptVerifies(const CMutableTransaction& tx, size_t index) const;
     //! Whether input `index` carries a complete signature, judged against its
     //! coin when this node can see it
     bool inputSigned(size_t index) const;
@@ -110,6 +114,7 @@ private:
     //! Why this wallet must not sign its funding inputs into this
     //! registration, or empty when it may
     QString fundingRefusal() const;
+    QString fundingRefusal(const OwnFunding& funding) const;
 
     void approve();
     bool signFunding(QString& error);

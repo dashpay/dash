@@ -254,10 +254,15 @@ bool SharedMnRegistrationTxDialog::adoptTransaction(const QString& tx_hex, QStri
         return false;
     }
     const uint32_t collateral_index{payload->collateralOutpoint.n};
-    if (collateral_index >= tx.vout.size() || tx.vout[collateral_index].scriptPubKey != SharedCollateralScript() ||
-        tx.vout[collateral_index].nValue != GetMnType(payload->nType).collat_amount) {
-        error = tr("This registration does not pay the shared collateral to the output its terms name. Ask whoever "
-                   "prepared it for a new one.");
+    bool collateral_ok{collateral_index < tx.vout.size() &&
+                       tx.vout[collateral_index].nValue == GetMnType(payload->nType).collat_amount};
+    for (uint32_t i = 0; i < tx.vout.size(); ++i) {
+        // The template script is valid only on the output the terms name, as consensus requires
+        if (IsSharedCollateralScript(tx.vout[i].scriptPubKey) != (i == collateral_index)) collateral_ok = false;
+    }
+    if (!collateral_ok) {
+        error = tr("This registration does not pay the shared collateral to exactly the output its terms name. Ask "
+                   "whoever prepared it for a new one.");
         return false;
     }
     const uint256 consent_hash{payload->MakeSharedRegConsentHash(CTransaction(tx))};
@@ -378,15 +383,19 @@ bool SharedMnRegistrationTxDialog::combined() const
     return true;
 }
 
+std::optional<bool> SharedMnRegistrationTxDialog::scriptVerifies(const CMutableTransaction& tx, size_t index) const
+{
+    const auto coin{m_node.getUnspentOutput(tx.vin[index].prevout)};
+    if (!coin) return std::nullopt;
+    return VerifyScript(tx.vin[index].scriptSig, coin->out.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS,
+                        MutableTransactionSignatureChecker(&tx, index, coin->out.nValue, MissingDataBehavior::FAIL));
+}
+
 bool SharedMnRegistrationTxDialog::inputSigned(size_t index) const
 {
-    const CTxIn& in{m_tx.vin[index]};
-    if (in.scriptSig.empty()) return false;
+    if (m_tx.vin[index].scriptSig.empty()) return false;
     // A coin this node cannot see is left to the network to judge at broadcast
-    const auto coin{m_node.getUnspentOutput(in.prevout)};
-    if (!coin) return true;
-    return VerifyScript(in.scriptSig, coin->out.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS,
-                        MutableTransactionSignatureChecker(&m_tx, index, coin->out.nValue, MissingDataBehavior::FAIL));
+    return scriptVerifies(m_tx, index).value_or(true);
 }
 
 int SharedMnRegistrationTxDialog::unsignedInputCount() const
@@ -472,7 +481,9 @@ SharedMnRegistrationTxDialog::OwnFunding SharedMnRegistrationTxDialog::ownFundin
     return funding;
 }
 
-QString SharedMnRegistrationTxDialog::fundingRefusal() const
+QString SharedMnRegistrationTxDialog::fundingRefusal() const { return fundingRefusal(ownFunding()); }
+
+QString SharedMnRegistrationTxDialog::fundingRefusal(const OwnFunding& funding) const
 {
     const std::vector<size_t> own{ownShares()};
     if (own.empty()) {
@@ -484,7 +495,6 @@ QString SharedMnRegistrationTxDialog::fundingRefusal() const
     for (const size_t index : own) {
         own_total += m_payload.shares[index].amount;
     }
-    const OwnFunding funding{ownFunding()};
     // The change output a wallet leaves out when the remainder is dust goes to the fee instead
     const CTxOut probe{0, GetScriptForDestination(PKHash{CKeyID{}})};
     const CAmount allowance{MAX_EXPECTED_FUNDING_FEE + GetDustThreshold(probe, m_node.getDustRelayFee())};
@@ -590,12 +600,13 @@ bool SharedMnRegistrationTxDialog::signFunding(QString& error)
         return false;
     }
     // Signing covers every input this wallet can sign, so the check of what
-    // those coins pay for comes before the wallet is even unlocked
-    if (const QString refusal{fundingRefusal()}; !refusal.isEmpty()) {
+    // those coins pay for comes before the wallet is even unlocked. The same
+    // snapshot bounds which inputs the signed result may touch.
+    const OwnFunding funding{ownFunding()};
+    if (const QString refusal{fundingRefusal(funding)}; !refusal.isEmpty()) {
         error = refusal;
         return false;
     }
-    const OwnFunding funding{ownFunding()};
     const auto unit{SharedMnDisplayUnit(m_wallet_model)};
     QStringList question{foreignPayouts()};
     question << tr("Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.")
@@ -617,7 +628,7 @@ bool SharedMnRegistrationTxDialog::signFunding(QString& error)
         error = tr("Signing failed: %1").arg(QString::fromStdString(util::ErrorString(signed_result).translated));
         return false;
     }
-    const CMutableTransaction signed_tx{*signed_result->tx};
+    CMutableTransaction signed_tx{*signed_result->tx};
     // Signing must only have added scriptSigs; the result is still the
     // registration everyone approved
     CMutableTransaction unsigned_copy{signed_tx};
@@ -633,6 +644,12 @@ bool SharedMnRegistrationTxDialog::signFunding(QString& error)
     for (size_t i = 0; i < m_tx.vin.size(); ++i) {
         if (signed_tx.vin[i].scriptSig == m_tx.vin[i].scriptSig) continue;
         if (funding.unsigned_inputs.count(i) == 0) {
+            // The signer rewrites a script it cannot complete; only one that
+            // now spends the coin is an authorization this review did not count
+            if (scriptVerifies(signed_tx, i) == false) {
+                signed_tx.vin[i].scriptSig = m_tx.vin[i].scriptSig;
+                continue;
+            }
             error = tr("The wallet signed an input this review did not count. Close this window and review the "
                        "registration again.");
             return false;
