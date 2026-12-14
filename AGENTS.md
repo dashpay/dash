@@ -254,6 +254,9 @@ Be extra careful around:
 
 ## PR Hygiene
 
+- Always open PRs against `develop` unless explicitly told to make a backport
+  PR; agents do not decide what gets backported to release branches. Backport
+  PRs typically batch many changes at once, so single-PR backports are rare.
 - Follow `.github/PULL_REQUEST_TEMPLATE.md`: remove its italicized prompts,
   fill in the required sections, and keep the checklist accurate for the
   change. The title must satisfy `.github/workflows/semantic-pull-request.yml`
