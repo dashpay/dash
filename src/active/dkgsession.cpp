@@ -23,6 +23,8 @@
 
 #include <cxxtimer.hpp>
 
+#include <array>
+
 namespace llmq {
 namespace {
 //! About a week of mainnet blocks
@@ -111,14 +113,21 @@ std::optional<CDKGContribution> ActiveDKGSession::Contribute()
         for (const auto i : util::irange(svec.size())) {
             uint256 seed{::SerializeHash(std::make_pair(m_quorum_base_block_index->GetBlockHash(), static_cast<uint32_t>(i)))};
             *seed.begin() = 0; // keep it below the group order
-            svec[i] = CBLSSecretKey{Span{seed}};
+            if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509) {
+                std::array<uint8_t, BLS24_SECKEY_SIZE> secret{};
+                std::copy(seed.begin(), seed.end(), secret.end() - seed.size());
+                svec[i] = CBLSSecretKey{secret, BLSCurve::Bls24_509};
+            } else {
+                svec[i] = CBLSSecretKey{Span{seed}};
+            }
             vvecContribution->emplace_back(svec[i].GetPublicKey());
         }
         m_sk_contributions.resize(memberIds.size());
         for (const auto i : util::irange(memberIds.size())) {
             m_sk_contributions[i].SecretKeyShare(svec, memberIds[i]);
         }
-    } else if (!blsWorker.GenerateContributions(params.threshold, memberIds, vvecContribution, m_sk_contributions)) {
+    } else if (!blsWorker.GenerateContributions(params.threshold, memberIds, vvecContribution, m_sk_contributions,
+                                                Consensus::LLMQCurve(params.type))) {
         // this should never happen actually
         logger.Batch("GenerateContributions failed");
         return std::nullopt;
@@ -150,6 +159,7 @@ std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
 
     cxxtimer::Timer t1(true);
     qc.contributions = std::make_shared<CBLSIESMultiRecipientObjects<CBLSSecretKey>>();
+    qc.contributions->curve = Consensus::LLMQCurve(params.type);
     qc.contributions->InitEncrypt(members.size());
 
     for (const auto i : util::irange(members.size())) {
@@ -158,7 +168,7 @@ std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
 
         if (i != myIdx && ShouldSimulateError(DKGError::type::CONTRIBUTION_LIE)) {
             logger.Batch("lying for %s", m->dmn->proTxHash.ToString());
-            skContrib.MakeNewKey();
+            skContrib.MakeNewKey(Consensus::LLMQCurve(params.type));
         }
 
         if (i != myIdx && ShouldSimulateError(DKGError::type::CONTRIBUTION_INVALID)) {
@@ -169,7 +179,7 @@ std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
             skContrib = CBLSSecretKey{};
         }
 
-        if (!qc.contributions->Encrypt(i, m->dmn->pdmnState->pubKeyOperator.Get(), skContrib)) {
+        if (!qc.contributions->Encrypt(i, m->operatorKey, skContrib)) {
             logger.Batch("failed to encrypt contribution for %s", m->dmn->proTxHash.ToString());
             return std::nullopt;
         }
@@ -177,7 +187,7 @@ std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
 
     logger.Batch("encrypted contributions. time=%d", t1.count());
 
-    qc.sig = m_mn_activeman.Sign(qc.GetSignHash());
+    qc.sig = m_mn_activeman.Sign(qc.GetSignHash(), Consensus::LLMQCurve(params.type));
 
     logger.Flush();
 
@@ -434,7 +444,7 @@ std::optional<CDKGComplaint> ActiveDKGSession::SendComplaint()
 
     logger.Batch("sending complaint. badCount=%d, complaintCount=%d", badCount, complaintCount);
 
-    qc.sig = m_mn_activeman.Sign(qc.GetSignHash());
+    qc.sig = m_mn_activeman.Sign(qc.GetSignHash(), Consensus::LLMQCurve(params.type));
 
     logger.Flush();
 
@@ -513,7 +523,7 @@ std::optional<CDKGJustification> ActiveDKGSession::SendJustification(const Uint2
 
         if (i != myIdx && ShouldSimulateError(DKGError::type::JUSTIFY_LIE)) {
             logger.Batch("lying for %s", m->dmn->proTxHash.ToString());
-            skContribution.MakeNewKey();
+            skContribution.MakeNewKey(Consensus::LLMQCurve(params.type));
         }
 
         qj.contributions.emplace_back(CDKGJustification::Contribution{i, skContribution});
@@ -524,7 +534,7 @@ std::optional<CDKGJustification> ActiveDKGSession::SendJustification(const Uint2
         return std::nullopt;
     }
 
-    qj.sig = m_mn_activeman.Sign(qj.GetSignHash());
+    qj.sig = m_mn_activeman.Sign(qj.GetSignHash(), Consensus::LLMQCurve(params.type));
 
     logger.Flush();
 
@@ -682,30 +692,30 @@ std::optional<CDKGPrematureCommitment> ActiveDKGSession::SendCommitment()
 
     if (lieType == 0) {
         CBLSSecretKey k;
-        k.MakeNewKey();
+        k.MakeNewKey(Consensus::LLMQCurve(params.type));
         qc.quorumPublicKey = k.GetPublicKey();
     } else if (lieType == 1) {
         (*qc.quorumVvecHash.begin())++;
     }
 
     uint256 commitmentHash = BuildCommitmentHash(qc.llmqType, qc.quorumHash, qc.validMembers, qc.quorumPublicKey,
-                                                 qc.quorumVvecHash, BLSScheme::Basic);
+                                                 qc.quorumVvecHash, Consensus::LLMQScheme(params.type));
 
     if (lieType == 2) {
         (*commitmentHash.begin())++;
     }
 
-    qc.sig = m_mn_activeman.Sign(commitmentHash);
+    qc.sig = m_mn_activeman.Sign(commitmentHash, Consensus::LLMQCurve(params.type));
     qc.quorumSig = skShare.Sign(commitmentHash);
 
     if (lieType == 3) {
-        auto buf = qc.sig.ToBytes();
+        auto buf = qc.sig.ToByteVector(Consensus::LLMQScheme(params.type));
         buf[5]++;
-        qc.sig.SetBytes(buf);
+        qc.sig.SetBytes(buf, Consensus::LLMQScheme(params.type));
     } else if (lieType == 4) {
-        auto buf = qc.quorumSig.ToBytes();
+        auto buf = qc.quorumSig.ToByteVector(Consensus::LLMQScheme(params.type));
         buf[5]++;
-        qc.quorumSig.SetBytes(buf);
+        qc.quorumSig.SetBytes(buf, Consensus::LLMQScheme(params.type));
     }
 
     t3.stop();
@@ -782,8 +792,8 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
                                            BLSSchemeAfter(m_quorum_base_block_index, m_chainman.GetConsensus())));
         fqc.quorumIndex = isQuorumRotationEnabled ? quorumIndex : 0;
 
-        uint256 commitmentHash = BuildCommitmentHash(fqc.llmqType, fqc.quorumHash, fqc.validMembers,
-                                                     fqc.quorumPublicKey, fqc.quorumVvecHash, BLSScheme::Basic);
+        uint256 commitmentHash = BuildCommitmentHash(fqc.llmqType, fqc.quorumHash, fqc.validMembers, fqc.quorumPublicKey,
+                                                     fqc.quorumVvecHash, Consensus::LLMQScheme(params.type));
 
         std::vector<CBLSSignature> aggSigs;
         std::vector<CBLSPublicKey> aggPks;
@@ -801,14 +811,17 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
 
             fqc.signers[signerIndex] = true;
             aggSigs.emplace_back(qc.sig);
-            aggPks.emplace_back(m->dmn->pdmnState->pubKeyOperator.Get());
+            aggPks.emplace_back(m->operatorKey);
 
             signerIds.emplace_back(m->id);
             thresholdSigs.emplace_back(qc.quorumSig);
         }
 
         cxxtimer::Timer t1(true);
-        fqc.membersSig = CBLSSignature::AggregateSecure(aggSigs, aggPks, commitmentHash);
+        // On BLS24-509 the plain sum: every member's key entered the list with a proof of possession
+        fqc.membersSig = Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509
+                             ? CBLSSignature::AggregateInsecure(aggSigs)
+                             : CBLSSignature::AggregateSecure(aggSigs, aggPks, commitmentHash);
         t1.stop();
 
         cxxtimer::Timer t2(true);

@@ -39,11 +39,14 @@ namespace llmq {
 class CDKGMember
 {
 public:
-    CDKGMember(const CDeterministicMNCPtr& _dmn, size_t _idx);
+    CDKGMember(const CDeterministicMNCPtr& _dmn, size_t _idx, BLSCurve curve);
 
     CDeterministicMNCPtr dmn;
     size_t idx;
     CBLSId id;
+    //! The key the member signs its messages with and receives its shares under: its operator key on the curve of
+    //! the quorum's type
+    CBLSPublicKey operatorKey;
 
     Uint256HashSet contributions;
     Uint256HashSet complaints;
@@ -180,7 +183,9 @@ public:
     virtual ~CDKGSession();
 
     // TODO: remove Init completely
-    bool Init(const uint256& _myProTxHash, int _quorumIndex);
+    //! my_operator_key: the node's operator key on the curve of the quorum's type. A node that does not hold the key
+    //! its member registered on BLS24-509 takes no part in the session, as if it were no member.
+    bool Init(const uint256& _myProTxHash, const CBLSPublicKey& my_operator_key, int _quorumIndex);
 
     /**
      * The following sets of methods are for the first 4 phases handled in the session. The flow of message calls

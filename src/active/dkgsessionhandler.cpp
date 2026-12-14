@@ -15,6 +15,7 @@
 #include <deploymentstatus.h>
 #include <logging.h>
 #include <util/time.h>
+#include <validation.h>
 
 namespace llmq {
 ActiveDKGSessionHandler::ActiveDKGSessionHandler(
@@ -83,8 +84,9 @@ bool ActiveDKGSessionHandler::InitNewQuorum(gsl::not_null<const CBlockIndex*> pQ
     if (!DeploymentActiveAfter(pQuorumBaseBlockIndex, Params().GetConsensus(), Consensus::DEPLOYMENT_V19)) {
         return false;
     }
-    // No DKG of a quorum type on BLS24-509 yet: its blocks carry null commitments
-    if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509) {
+    // A type on BLS24-509 runs no session, not even an empty one, before it is enabled
+    if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509 &&
+        !m_chainman.IsQuorumTypeEnabled(params.type, pQuorumBaseBlockIndex->pprev)) {
         return false;
     }
 
@@ -97,7 +99,8 @@ bool ActiveDKGSessionHandler::InitNewQuorum(gsl::not_null<const CBlockIndex*> pQ
         WITH_LOCK(cs_session, previous_session.swap(curSession));
     }
 
-    if (!next_session->Init(m_mn_activeman.GetProTxHash(), quorumIndex)) {
+    if (!next_session->Init(m_mn_activeman.GetProTxHash(), m_mn_activeman.GetPubKey(Consensus::LLMQCurve(params.type)),
+                            quorumIndex)) {
         LogPrintf("ActiveDKGSessionHandler::%s -- height[%d] quorum initialization failed for %s qi[%d]\n", __func__,
                   pQuorumBaseBlockIndex->nHeight, params.name, quorumIndex);
         return false;
