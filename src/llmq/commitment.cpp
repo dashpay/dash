@@ -13,7 +13,6 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <checkqueue.h>
-#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <evo/dmnstate.h>
@@ -148,8 +147,7 @@ bool CFinalCommitment::Verify(const llmq::UtilParameters& util_params, const std
 
     const uint16_t expected_nversion{
         CFinalCommitment::GetVersion(IsQuorumRotationEnabled(llmq_params, util_params.m_base_index),
-                                     DeploymentActiveAfter(util_params.m_base_index, util_params.m_chainman.GetConsensus(),
-                                                           Consensus::DEPLOYMENT_V19))};
+                                     BLSSchemeAfter(util_params.m_base_index, util_params.m_chainman.GetConsensus()))};
     if (nVersion == 0 || nVersion != expected_nversion) {
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] invalid nVersion=%d expected=%d\n", quorumHash.ToString(), nVersion, expected_nversion);
         return false;

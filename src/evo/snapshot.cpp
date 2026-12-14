@@ -52,13 +52,7 @@ void ValidateCommitments(const QuorumSnapshotData& data, const std::vector<Mined
     std::set<int16_t> quorum_indexes;
     const auto& params{SnapshotLLMQParams(data.llmq_type)};
     for (const auto& entry : commitments) {
-        const bool known_version{
-            entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_NON_INDEXED_QUORUM_VERSION ||
-            entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_INDEXED_QUORUM_VERSION ||
-            entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_NON_INDEXED_QUORUM_VERSION ||
-            entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION};
-        const bool indexed{entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_INDEXED_QUORUM_VERSION ||
-                           entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION};
+        const bool indexed{entry.commitment.IsIndexed()};
         // The effective quorum size is runtime-configurable, so this layer
         // enforces only internal consistency and the format ceiling; the
         // chain-aware validation checks exact sizes against effective params.
@@ -67,7 +61,9 @@ void ValidateCommitments(const QuorumSnapshotData& data, const std::vector<Mined
             entry.commitment.signers.size() > EVO_SNAPSHOT_MAX_QUORUM_SIZE) {
             throw std::ios_base::failure("invalid evo quorum commitment sizes");
         }
-        if (!known_version) throw std::ios_base::failure("unknown evo quorum commitment version");
+        if (!entry.commitment.HasKnownVersion()) {
+            throw std::ios_base::failure("unknown evo quorum commitment version");
+        }
         if (entry.quorum_base_block_hash.IsNull() || entry.work_block_hash.IsNull() || entry.mined_block_hash.IsNull()) {
             throw std::ios_base::failure("null evo quorum commitment block hash");
         }
