@@ -409,9 +409,10 @@ def flip_last_byte(payload):
     return payload[:-1] + bytes([payload[-1] ^ 1])
 
 
-def block_with(node, *raw_txs, time_offset=0, parent=None):
+def block_with(node, *raw_txs, time_offset=0, parent=None, change_commitment=None):
     """A block on the tip, or on `parent` (a block hash) where it has the tip's list, with the
-    transactions in it, as a miner who ignores the rules makes it"""
+    transactions in it, as a miner who ignores the rules makes it. `change_commitment` may alter
+    each of the template's quorum commitment transactions in place."""
     bt = node.getblocktemplate()
     coinbase = create_coinbase(bt["height"])
     coinbase.vout = []
@@ -429,6 +430,8 @@ def block_with(node, *raw_txs, time_offset=0, parent=None):
     for tx_obj in bt["transactions"]:
         tx = tx_from_hex(tx_obj["data"])
         if tx.nType == 6:
+            if change_commitment:
+                change_commitment(tx)
             block.vtx.append(tx)
     block.vtx.extend(tx_from_hex(raw_tx) for raw_tx in raw_txs)
     cbtx = from_hex(CCbTx(), bt["coinbase_payload"])
