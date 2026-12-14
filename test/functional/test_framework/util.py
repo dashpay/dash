@@ -330,6 +330,13 @@ PORT_MIN = int(os.getenv('TEST_RUNNER_PORT_MIN', default=11000))
 PORT_RANGE = 10000
 # Port of dashd's default onion service target on regtest (127.0.0.1:19896)
 REGTEST_ONION_TARGET_PORT = 19896
+# Ports of the p2p range that a node must not be given: dashd may bind the onion service target
+# itself, and it warns on stderr about binding the others (IsBadPort() in src/netbase.cpp)
+UNASSIGNABLE_PORTS = (REGTEST_ONION_TARGET_PORT, 18332, 18333)
+# A node that would get one of them gets one of the last SPARE_PORTS ports of its range instead.
+# No other node gets those: _port() keeps every other port below them. There are twice as many
+# as needed, so that enough are left where one of them is unassignable itself.
+SPARE_PORTS = 2 * len(UNASSIGNABLE_PORTS)
 
 
 class PortSeed:
@@ -365,11 +372,11 @@ def get_rpc_proxy(url: str, node_number: int, *, timeout: Optional[int]=None, co
 def _port(n, range_index):
     assert n <= MAX_NODES
     range_start = PORT_MIN + range_index * PORT_RANGE
-    port = range_start + n + (MAX_NODES * PortSeed.n) % (PORT_RANGE - 1 - MAX_NODES)
-    # dashd may bind the regtest default onion service target, so never hand it out.
-    # No port seed and node index reach the last port of a range, so it can't collide.
-    if port == REGTEST_ONION_TARGET_PORT:
-        port = range_start + PORT_RANGE - 1
+    port = range_start + n + (MAX_NODES * PortSeed.n) % (PORT_RANGE - MAX_NODES - SPARE_PORTS)
+    if port in UNASSIGNABLE_PORTS:
+        range_end = range_start + PORT_RANGE
+        spares = [spare for spare in range(range_end - SPARE_PORTS, range_end) if spare not in UNASSIGNABLE_PORTS]
+        port = spares[UNASSIGNABLE_PORTS.index(port)]
     return port
 
 
