@@ -204,13 +204,20 @@ class QuorumDataRecoveryTest(DashTestFramework):
             # All members should initially be valid
             self.test_mns(llmq_test, quorum_hash_recover, valid_mns=member_mns_recover_test)
             self.test_mns(llmq_test_v17, quorum_hash_recover, valid_mns=member_mns_recover_v17)
-            try:
-                # As last resorts find one node which is in llmq_test but not in llmq_test_v17 and one other vice versa
-                last_resort_test = self.get_subset_only_in_left(member_mns_recover_test, member_mns_recover_v17)[0]
-                last_resort_v17 = self.get_subset_only_in_left(member_mns_recover_v17, member_mns_recover_test)[0]
+            # Members of any other signing-active llmq_test quorum lose their DKG data to the same reindex and can
+            # only recover it from a member that kept it
+            other_active_members = [set(self.get_member_mns(llmq_test, quorum_hash))
+                                    for quorum_hash in node.quorum("list")[llmq_type_strings[llmq_test]]
+                                    if quorum_hash != quorum_hash_recover]
+            # As last resorts find one node which is in llmq_test but not in llmq_test_v17 and one other vice versa,
+            # together keeping a member of every other signing-active llmq_test quorum
+            last_resorts = [(mn_test, mn_v17)
+                            for mn_test in self.get_subset_only_in_left(member_mns_recover_test, member_mns_recover_v17)
+                            for mn_v17 in self.get_subset_only_in_left(member_mns_recover_v17, member_mns_recover_test)
+                            if all(mn_test in members or mn_v17 in members for members in other_active_members)]
+            if last_resorts:
+                last_resort_test, last_resort_v17 = last_resorts[0]
                 break
-            except IndexError:
-                continue
         assert last_resort_test != last_resort_v17
         # Reindex all other nodes the to drop their DKG data, first run with recovery disabled to make sure disabling
         # works as expected
@@ -247,9 +254,9 @@ class QuorumDataRecoveryTest(DashTestFramework):
         self.test_mns(llmq_test, quorum_hash_recover, valid_mns=member_mns_recover_test, recover=True)
         self.test_mns(llmq_test_v17, quorum_hash_recover, valid_mns=member_mns_recover_v17, recover=True)
         # If the quorum selection loop above had to mine more than one quorum, an earlier llmq_test quorum is
-        # still signing-active and a ChainLock can fall to it instead of the recovery quorum. Its members lost
-        # their DKG data to the same reindex, so wait for every signing-active llmq_test quorum to recover
-        # before expecting a ChainLock below, whichever of them ends up signing.
+        # still signing-active and a ChainLock can fall to it instead of the recovery quorum. Its other members
+        # lost their DKG data to the same reindex, so wait for every signing-active llmq_test quorum to recover
+        # from the last resort it kept before expecting a ChainLock below, whichever of them ends up signing.
         for quorum_hash in node.quorum("list")[llmq_type_strings[llmq_test]]:
             if quorum_hash != quorum_hash_recover:
                 self.log.info(f"Waiting for members of other active quorum {quorum_hash} to recover")
