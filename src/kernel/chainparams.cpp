@@ -378,7 +378,7 @@ public:
                 .height = 2588700,
                 .hash_serialized = AssumeutxoHash{uint256S("0x1b09fc9d5bd191ed0a030eb8c813448fe9246d139f17cd8b67e2e972138315bf")},
                 .evo_hash = EvoSnapshotHash{uint256S("0x198a5370fe49dc93db9aeb0ff41d8fb33a487492e0710114ba3cbdd05054d267")},
-                .nChainTx = 71916486,
+                .m_chain_tx_count = 71916486,
                 .blockhash = uint256S("0x000000000000001a4276985a037421a4fc7f3a279e90938f42fd28dbbba5a130"),
             },
         };
@@ -593,7 +593,7 @@ public:
                 .height = 1599687,
                 .hash_serialized = AssumeutxoHash{uint256S("0x4ba6fb243e38624fac1f2f434027b381c3cdf900f3da981e996d113be148d772")},
                 .evo_hash = EvoSnapshotHash{uint256S("0x574ddf5486e18f81998b2a49a37b7ba9562ac4e134d14a7225bdd04b0c1b4afd")},
-                .nChainTx = 9019675,
+                .m_chain_tx_count = 9019675,
                 .blockhash = uint256S("0x0000006e4b85a1f38f3224ead2865de8e7f29d98229b58b00a1b1bedab624872"),
             },
         };
@@ -1052,7 +1052,7 @@ public:
                 .height = 110,
                 .hash_serialized = AssumeutxoHash{uint256S("0xffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f")},
                 .evo_hash = EvoSnapshotHash{uint256{}},
-                .nChainTx = 111,
+                .m_chain_tx_count = 111,
                 .blockhash = uint256S("0x729bcb1479ff9f4968439f0276bd76bcb2de0f0720b7a16f383321f6a41cb238")
             },
             {
@@ -1060,7 +1060,7 @@ public:
                 .height = 200,
                 .hash_serialized = AssumeutxoHash{uint256S("0x2306cbae1e872114c240dfc4a39233aa9e708e36f4edfc2694ca4cb7942cfe8c")},
                 .evo_hash = EvoSnapshotHash{uint256{}},
-                .nChainTx = 201,
+                .m_chain_tx_count = 201,
                 .blockhash = uint256S("0x2188a7af6c25473f23e766094fd17d982cd116f26c7d256bccc7fcdf23f7e11d"),
             },
             {
@@ -1068,7 +1068,7 @@ public:
                 .height = 299,
                 .hash_serialized = AssumeutxoHash{uint256S("0x2ee1812c676957d3ea0223ff45b2ade86c9e3fff43c6a2be26650ea53331eebf")},
                 .evo_hash = EvoSnapshotHash{uint256S("0xbbf56141a3674075027760a62350be3369ffaff0b069882217a9d7bfd6f31d6b")},
-                .nChainTx = 334,
+                .m_chain_tx_count = 334,
                 .blockhash = uint256S("0x0851a2c4118a9177be8018a94df4f6d5206d90beba3619bddf7e0213e7779bc6")
             },
         };

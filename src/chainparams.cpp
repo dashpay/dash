@@ -223,9 +223,9 @@ static void ReadRegTestAssumeutxoArgs(const ArgsManager& args, CChainParams::Reg
             return value.size() == uint256::size() * 2 && IsHex(value) && !uint256S(value).IsNull();
         };
         int32_t height;
-        uint32_t n_chain_tx;
+        uint64_t n_chain_tx;
         if (fields.size() != 5 || !ParseInt32(fields[0], &height) || height <= 0 || !valid_hash(fields[1]) ||
-            !valid_hash(fields[2]) || !ParseUInt32(fields[3], &n_chain_tx) || n_chain_tx == 0 ||
+            !valid_hash(fields[2]) || !ParseUInt64(fields[3], &n_chain_tx) || n_chain_tx == 0 ||
             !valid_hash(fields[4])) {
             throw std::runtime_error(strprintf(
                 "Invalid value (%s) for -assumeutxodata=<height>:<hash_serialized>:<evo_hash>:<nchaintx>:<blockhash>",
@@ -235,7 +235,7 @@ static void ReadRegTestAssumeutxoArgs(const ArgsManager& args, CChainParams::Reg
             .height = height,
             .hash_serialized = AssumeutxoHash{uint256S(fields[1])},
             .evo_hash = EvoSnapshotHash{uint256S(fields[2])},
-            .nChainTx = n_chain_tx,
+            .m_chain_tx_count = n_chain_tx,
             .blockhash = uint256S(fields[4]),
         });
     }
