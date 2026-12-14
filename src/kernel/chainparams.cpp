@@ -375,11 +375,11 @@ public:
 
         m_assumeutxo_data = {
             {
-                .height = 2579482,
-                .hash_serialized = AssumeutxoHash{uint256S("0x9f04690bf3ef7a4917eace719ac558cd6896a8bd22e905a74f19d76ce83d5811")},
-                .evo_hash = EvoSnapshotHash{uint256S("0x5fe390df978e8e5ac259e02a0b0690a6e3a757f45177025cf5f4d864e59ebc6e")},
-                .nChainTx = 71739012,
-                .blockhash = uint256S("0x000000000000001cfbe4751211d7e753bab093e5d63de1fa947cf20714a0e727"),
+                .height = 2588700,
+                .hash_serialized = AssumeutxoHash{uint256S("0x1b09fc9d5bd191ed0a030eb8c813448fe9246d139f17cd8b67e2e972138315bf")},
+                .evo_hash = EvoSnapshotHash{uint256S("0x198a5370fe49dc93db9aeb0ff41d8fb33a487492e0710114ba3cbdd05054d267")},
+                .nChainTx = 71916486,
+                .blockhash = uint256S("0x000000000000001a4276985a037421a4fc7f3a279e90938f42fd28dbbba5a130"),
             },
         };
 
