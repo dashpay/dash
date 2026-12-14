@@ -157,8 +157,26 @@ MessageProcessingResult ChainlockHandler::ProcessNewChainLock(const NodeId from,
         }
     }
 
-    const CBlockIndex* pindex_start = WITH_LOCK(::cs_main,
-        return llmq::SelectQuorumForSigningStartBlock(m_chainman.ActiveChain(), clsig.getHeight()));
+    const CBlockIndex* pindex_start;
+    bool signs_known_header_ahead{false};
+    {
+        LOCK(::cs_main);
+        pindex_start = llmq::SelectQuorumForSigningStartBlock(m_chainman.ActiveChain(), clsig.getHeight());
+        if (clsig.getHeight() > m_chainman.ActiveChain().Height() + llmq::SIGN_HEIGHT_OFFSET) {
+            const CBlockIndex* header = m_chainman.m_blockman.LookupBlockIndex(clsig.getBlockHash());
+            signs_known_header_ahead = header != nullptr && header->nHeight == clsig.getHeight() &&
+                                       !(header->nStatus & BLOCK_FAILED_MASK);
+        }
+    }
+    if (signs_known_header_ahead) {
+        // We have the header this CLSIG signs but have not connected its signing quorum's block yet. That
+        // says nothing about the CLSIG or the peer, so forget it to let a later announcement be fetched.
+        LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- CLSIG (%s) is ahead of our active chain, peer=%d\n",
+                 __func__, clsig.ToString(), from);
+        LOCK(cs);
+        seenChainLocks.erase(hash);
+        return {};
+    }
     if (const auto ret = chainlock::VerifyChainLock(Params().GetConsensus(), qman, clsig, pindex_start);
         ret != llmq::VerifyRecSigStatus::Valid) {
         LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- invalid CLSIG (%s), status=%d peer=%d\n", __func__,
