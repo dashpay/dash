@@ -191,11 +191,12 @@ void BaseIndex::Sync()
     const CBlockIndex* pindex = m_best_block_index.load();
     if (!m_synced) {
         // Record the restart point before the prune lock moves up to it, as pruning may then delete the blocks below
-        // it. BlockUntilSyncedToCurrentChain() does not look at m_best_block_index before m_synced is set.
+        // it. BlockUntilSyncedToCurrentChain() does not look at m_best_block_index before m_synced is set. Above the
+        // last flush Commit() only records an uncommitted tip, which a later checkpoint can replace with one a restart
+        // cannot resolve, so the prune lock moves only to a block Commit() writes as the locator.
         const auto checkpoint{[this](const CBlockIndex* block) {
             m_best_block_index = block;
-            Commit();
-            SetBestBlockIndex(block);
+            if (Commit()) SetBestBlockIndex(block);
         }};
         auto last_log_time{NodeClock::now()};
         auto last_locator_write_time{last_log_time};
@@ -273,7 +274,7 @@ void BaseIndex::Sync()
     }
 }
 
-void BaseIndex::Commit()
+bool BaseIndex::Commit()
 {
     // Don't commit anything if we haven't indexed any block yet
     // (this could happen if init is interrupted).
@@ -293,7 +294,7 @@ void BaseIndex::Commit()
                 GetDB().WriteUncommittedTip(batch, index_tip->GetBlockHash());
                 GetDB().WriteBatch(batch);
             }
-            return;
+            return false;
         }
         CDBBatch batch(GetDB());
         ok = CustomCommit(batch);
@@ -306,6 +307,7 @@ void BaseIndex::Commit()
     if (!ok) {
         LogError("%s: Failed to commit latest %s state\n", __func__, GetName());
     }
+    return ok;
 }
 
 void BaseIndex::WriteRewindLocator(CDBBatch& batch, const CBlockIndex* new_tip) const

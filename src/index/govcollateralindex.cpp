@@ -98,8 +98,7 @@ bool GovCollateralIndex::CustomAppend(const interfaces::BlockInfo& block)
     // it with the block's entries, so after an unclean stop the index resumes from it rather than from a locator below
     // blocks that are already pruned. Only while synced: a block whose header no flush has written yet was connected
     // after the last flush, whose ChainStateFlushed has then already moved the locator. During a background sync the
-    // prune lock only moves where Commit() records the tip, which a later block could replace with one a restart
-    // cannot resolve.
+    // prune lock does not move to a tip Commit() only records.
     const auto collaterals{GetCollaterals(*block.data, block.hash)};
     const bool write_tip{GetSummary().synced};
     if (collaterals.empty() && !write_tip) return true;

@@ -95,8 +95,9 @@ private:
     /// Will skip the commit if no block has been indexed yet or if the index's best block is
     /// ahead of the chainstate's last flushed block. This avoids persisting state an unclean shutdown
     /// could not roll back from. A later call commits when the chainstate has flushed far enough.
-    /// Indexes that write eagerly record a skipped tip instead, see WritesEagerly().
-    void Commit();
+    /// Indexes that write eagerly record a skipped tip instead, see WritesEagerly(). Returns whether it wrote the
+    /// locator.
+    bool Commit();
 
     /// Loop over disconnected blocks and call CustomRewind.
     bool Rewind(const CBlockIndex* current_tip, const CBlockIndex* new_tip);
