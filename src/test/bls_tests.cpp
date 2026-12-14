@@ -799,13 +799,19 @@ public:
         return std::any_of(data.begin(), data.end(), [](uint8_t c) { return c != 0; });
     }
 
-    // The dummy object has one encoding; the scheme argument is unused.
-    std::array<uint8_t, SerSize> ToBytes(BLSScheme /*scheme*/) const { return data; }
+    // The dummy object has one encoding of one size; the scheme argument is unused.
+    static constexpr size_t SizeFor(BLSScheme /*scheme*/) { return SerSize; }
+    BLSScheme NativeScheme() const { return BLSScheme::Basic; }
 
-    void SetBytes(const std::array<uint8_t, SerSize>& bytes, BLSScheme /*scheme*/) { data = bytes; }
+    std::vector<uint8_t> ToByteVector(BLSScheme /*scheme*/) const { return {data.begin(), data.end()}; }
+
+    void SetBytes(Span<const uint8_t> bytes, BLSScheme /*scheme*/) { std::copy(bytes.begin(), bytes.end(), data.begin()); }
 
     // A dummy malleability check: simply compares the stored data to the given bytes.
-    bool CheckMalleable(const std::array<uint8_t, SerSize>& bytes, BLSScheme /*scheme*/) const { return data == bytes; }
+    bool CheckMalleable(Span<const uint8_t> bytes, BLSScheme /*scheme*/) const
+    {
+        return std::equal(bytes.begin(), bytes.end(), data.begin(), data.end());
+    }
 
     // Reset the object to an "empty" state.
     void Reset() { data.fill(0); }
