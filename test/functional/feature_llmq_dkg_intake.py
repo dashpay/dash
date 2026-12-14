@@ -221,7 +221,7 @@ class DkgIntakeTest(DashTestFramework):
         peer, peer_id = self.add_verified_peer(node)
         wait_for_banscore(node, peer_id, 0)
         # >1 MiB clears the hard ceiling regardless of quorum params, and stays under the
-        # 3 MiB transport cap so the message is delivered to the handler.
+        # transport's message limit so the message is delivered to the handler.
         payload = self.quorum_hash_prefix() + b"\x00" * (1024 * 1024 + 4096)
         with node.assert_debug_log(["oversized DKG message"]):
             peer.send_message(msg_dkg_raw(b"qcontrib", payload))
