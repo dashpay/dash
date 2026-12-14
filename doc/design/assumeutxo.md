@@ -12,7 +12,7 @@ Dash Core accepts one snapshot per network:
 
 | network | base height | base block hash | snapshot file size | snapshot file sha256 |
 | ------- | ----------- | --------------- | ------------------ | -------------------- |
-| mainnet | 2579482 | `000000000000001cfbe4751211d7e753bab093e5d63de1fa947cf20714a0e727` | 198291273 bytes | `3566d15ea5af0c4af58cae2b8d6a63ebfc7482b0ccdc5dd47c9982a01f1a2607` |
+| mainnet | 2588700 | `000000000000001a4276985a037421a4fc7f3a279e90938f42fd28dbbba5a130` | 801542497 bytes | `5c430458d36f94deba12bb12bdcfa7d2fcf5a8ad0e5c21f2efe6f995af173541` |
 | testnet | 1599687 | `0000006e4b85a1f38f3224ead2865de8e7f29d98229b58b00a1b1bedab624872` | 53789664 bytes | `44bec37e5533eedc5e2940c87984ca50d5e6576e62a075b4994cff3d3c14c75e` |
 
 The snapshot file is deterministic: `dumptxoutset` writes the same bytes at the same
@@ -26,7 +26,7 @@ passed the base block (`getblockchaininfo` reports `headers` at or above the bas
 height), then load it with the RPC command `loadtxoutset`, for example
 
 ```
-dash-cli loadtxoutset /path/to/utxo-2579482.dat
+dash-cli loadtxoutset /path/to/utxo-2588700.dat
 ```
 
 The node then syncs to the network tip from the base block, and validates the chain
