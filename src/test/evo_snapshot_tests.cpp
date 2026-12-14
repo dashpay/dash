@@ -205,7 +205,24 @@ CTransactionRef SyntheticCoinbase(int height)
     return MakeTransactionRef(std::move(tx));
 }
 
-evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false, bool with_bootstrap = true)
+//! A commitment of a type on BLS24-509, version 5 or 6, with a key and signatures of that curve
+evo::MinedQuorumCommitment Bls24Commitment(Consensus::LLMQType type, uint8_t quorum, uint8_t mined, bool rotated,
+                                           int16_t index = 0)
+{
+    auto entry{Commitment(type, quorum, mined, rotated, index)};
+    auto& qc{entry.commitment};
+    qc.nVersion = rotated ? llmq::CFinalCommitment::BLS24_INDEXED_QUORUM_VERSION
+                          : llmq::CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION;
+    std::array<uint8_t, BLS24_SECKEY_SIZE> secret{};
+    secret.back() = quorum;
+    const CBLSSecretKey key{secret, BLSCurve::Bls24_509};
+    qc.quorumPublicKey = key.GetPublicKey();
+    qc.quorumSig = key.Sign(H(mined));
+    qc.membersSig = key.Sign(H(quorum));
+    return entry;
+}
+
+evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false, bool with_bootstrap = true, bool with_bls24 = false)
 {
     evo::EvoSnapshot snapshot;
     snapshot.base_block_hash = H(42);
@@ -252,6 +269,30 @@ evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false, bool wit
     if (with_bootstrap) rotated.bootstrap_work = {{48, H(141)}, {72, H(142)}};
 
     snapshot.quorums = {std::move(plain), std::move(rotated)};
+    if (with_bls24) {
+        // Types on BLS24-509: commitments of versions 5 and 6, and a rotating cycle below the four-fifths share,
+        // whose quarter snapshot skips every masternode
+        evo::QuorumSnapshotData plain24;
+        plain24.llmq_type = Consensus::LLMQType::LLMQ_TEST_BLS24;
+        plain24.active_commitments = {Bls24Commitment(plain24.llmq_type, 13, 53, false),
+                                      Bls24Commitment(plain24.llmq_type, 14, 54, false)};
+        plain24.safety_commitments = {Bls24Commitment(plain24.llmq_type, 9, 49, false)};
+        evo::QuorumSnapshotData rotated24;
+        rotated24.llmq_type = Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24;
+        rotated24.rotation_enabled = true;
+        rotated24.active_commitments = {Bls24Commitment(rotated24.llmq_type, 33, 73, true, 0),
+                                        Bls24Commitment(rotated24.llmq_type, 34, 74, true, 1)};
+        rotated24.safety_commitments = {Bls24Commitment(rotated24.llmq_type, 23, 63, true, 0),
+                                        Bls24Commitment(rotated24.llmq_type, 24, 64, true, 1)};
+        for (uint8_t i{1}; i <= 4; ++i) {
+            const auto mode{i == 3 ? SnapshotSkipMode::MODE_ALL_SKIPPED : SnapshotSkipMode::MODE_NO_SKIPPING};
+            rotated24.rotation_snapshots.push_back(
+                {H(80 + i), H(110 + i),
+                 llmq::CQuorumSnapshot{i == 3 ? std::vector<bool>(4) : std::vector<bool>{true, false, true, false}, mode, {}}});
+        }
+        snapshot.quorums.push_back(std::move(plain24));
+        snapshot.quorums.push_back(std::move(rotated24));
+    }
     std::set<uint256> work_hashes;
     std::set<std::pair<Consensus::LLMQType, uint256>> modifier_keys;
     for (const auto& data : snapshot.quorums) {
@@ -378,6 +419,51 @@ BOOST_FIXTURE_TEST_CASE(populated_roundtrip_and_representation_independence, Bas
         BOOST_CHECK(by_owner->proTxHash == original->proTxHash);
         BOOST_CHECK(by_service->proTxHash == original->proTxHash);
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(bls24_quorums_roundtrip, BasicTestingSetup)
+{
+    const auto snapshot{SyntheticSnapshot(/*reverse_representation=*/false, /*with_bootstrap=*/true, /*with_bls24=*/true)};
+    BOOST_REQUIRE_NO_THROW(snapshot.Validate());
+    const auto bytes{SerializeSnapshot(snapshot)};
+    DataStream input{bytes};
+    evo::EvoSnapshot decoded;
+    input >> decoded;
+    BOOST_CHECK(input.empty());
+    const auto decoded_bytes{SerializeSnapshot(decoded)};
+    BOOST_CHECK_EQUAL_COLLECTIONS(bytes.begin(), bytes.end(), decoded_bytes.begin(), decoded_bytes.end());
+    BOOST_CHECK(GetEvoSnapshotHash(decoded) == GetEvoSnapshotHash(snapshot));
+
+    size_t versions_5{0}, versions_6{0}, all_skipped{0};
+    for (const auto& data : decoded.quorums) {
+        if (Consensus::LLMQCurve(data.llmq_type) != BLSCurve::Bls24_509) continue;
+        for (const auto* commitments : {&data.active_commitments, &data.safety_commitments}) {
+            for (const auto& entry : *commitments) {
+                const auto& qc{entry.commitment};
+                BOOST_CHECK(qc.quorumPublicKey.IsBls24() && qc.quorumSig.IsBls24() && qc.membersSig.IsBls24());
+                versions_5 += qc.nVersion == llmq::CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION;
+                versions_6 += qc.nVersion == llmq::CFinalCommitment::BLS24_INDEXED_QUORUM_VERSION;
+            }
+        }
+        for (const auto& entry : data.rotation_snapshots) {
+            if (entry.snapshot.mnSkipListMode != SnapshotSkipMode::MODE_ALL_SKIPPED) continue;
+            ++all_skipped;
+            BOOST_CHECK_EQUAL(entry.snapshot.activeQuorumMembers.size(), 4U);
+            BOOST_CHECK(entry.snapshot.mnSkipList.empty());
+        }
+    }
+    BOOST_CHECK_EQUAL(versions_5, 3U);
+    BOOST_CHECK_EQUAL(versions_6, 4U);
+    BOOST_CHECK_EQUAL(all_skipped, 1U);
+
+    // A commitment of a type on BLS24-509 has no other version
+    auto wrong_version{snapshot};
+    for (auto& data : wrong_version.quorums) {
+        if (data.llmq_type == Consensus::LLMQType::LLMQ_TEST_BLS24) {
+            data.active_commitments.front().commitment.nVersion = llmq::CFinalCommitment::BASIC_BLS_NON_INDEXED_QUORUM_VERSION;
+        }
+    }
+    CheckInvalid(wrong_version);
 }
 
 BOOST_AUTO_TEST_CASE(rotation_bitset_larger_than_quorum_roundtrips)
