@@ -890,6 +890,7 @@ void SharedMnRegistrationTxDialog::refresh()
     m_terms->setText(termsHtml());
 
     std::vector<SharedMnStatusBoard::Row> rows;
+    rows.reserve(m_payload.shares.size());
     for (size_t i = 0; i < m_payload.shares.size(); ++i) {
         rows.push_back({tr("Share %1").arg(i + 1), m_payload.shares[i].amount, QString()});
     }
