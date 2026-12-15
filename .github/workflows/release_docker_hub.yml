@@ -14,6 +14,16 @@ jobs:
   release:
     name: Release to Docker Hub
     runs-on: ${{ vars.RUNNER_DOCKER_RELEASE || 'ubuntu-22.04' }}
+    # Docker Hub sign-in uses an OIDC connection: Docker issues a short-lived
+    # token to this job and no Docker credential is stored. The environment's
+    # name is part of the identity Docker matches, and that match is
+    # case-sensitive, so keep it spelled `release`. The connection ID is a
+    # variable of the environment and is not a secret. Needs
+    # docker/login-action v4.5.0 or later.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -31,8 +41,9 @@ jobs:
     - name: Login to DockerHub
       uses: docker/login-action@v4
       with:
-        username: ${{ secrets.DOCKERHUB_USERNAME }}
-        password: ${{ secrets.DOCKERHUB_TOKEN }}
+        username: dashpay
+      env:
+        DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
 
     - name: Set raw tag
       id: get_tag
