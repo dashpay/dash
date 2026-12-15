@@ -34,7 +34,7 @@ struct BlockValidationStateCatcher : public CValidationInterface {
     }
 
 protected:
-    void BlockChecked(const CBlock& block, const BlockValidationState& state) override;
+    void BlockChecked(const CBlock& block, const uint256& hash, const BlockValidationState& state) override;
 };
 
 /** Create a blockchain, starting from genesis */

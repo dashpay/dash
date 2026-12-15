@@ -160,9 +160,9 @@ public:
     std::optional<BlockValidationState> state{};
 
 protected:
-    void BlockChecked(const CBlock& block, const BlockValidationState& checked) override
+    void BlockChecked(const CBlock& block, const uint256& hash, const BlockValidationState& checked) override
     {
-        if (block.GetHash() == m_hash) state = checked;
+        if (hash == m_hash) state = checked;
     }
 
 private:

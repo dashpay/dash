@@ -1047,8 +1047,8 @@ public:
     explicit submitblock_StateCatcher(const uint256 &hashIn) : hash(hashIn), state() {}
 
 protected:
-    void BlockChecked(const CBlock& block, const BlockValidationState& stateIn) override {
-        if (block.GetHash() != hash)
+    void BlockChecked(const CBlock& block, const uint256& block_hash, const BlockValidationState& stateIn) override {
+        if (block_hash != hash)
             return;
         found = true;
         state = stateIn;
