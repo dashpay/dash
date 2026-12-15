@@ -38,6 +38,10 @@ const std::string GovernanceStore::SERIALIZATION_VERSION_STRING = "CGovernanceMa
 namespace {
 constexpr std::chrono::seconds GOVERNANCE_DELETION_DELAY{10min};
 constexpr std::chrono::seconds GOVERNANCE_ORPHAN_EXPIRATION_TIME{10min};
+// A vote stays valid for as long as its masternode's key does, so anyone can replay old votes for objects
+// we no longer have. A vote only runs ahead of its parent while both are being relayed, so only a recently
+// signed one is held as an orphan.
+constexpr std::chrono::seconds MAX_ORPHAN_VOTE_AGE{1h};
 constexpr std::chrono::seconds MAX_TIME_FUTURE_DEVIATION{1h};
 // Margin below MAX_TIME_FUTURE_DEVIATION so lagging-clock peers don't reject near-limit objects.
 constexpr std::chrono::seconds RELIABLE_PROPAGATION_TIME{60};
@@ -99,7 +103,7 @@ GovernanceStore::GovernanceStore() :
     cs_store(),
     mapObjects(),
     mapErasedGovernanceObjects(),
-    cmmapOrphanVotes(MAX_CACHE_SIZE),
+    cmmapOrphanVotes(MAX_ORPHAN_VOTES),
     mapLastMasternodeObject(),
     lastMNListForVotingKeys(std::make_shared<CDeterministicMNList>())
 {
@@ -889,8 +893,10 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
         // No penalty: the vote is signed by a masternode, it just arrived before its parent object,
         // which routinely happens during governance sync. Misbehaviour scores never decay.
         exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_WARNING);
-        InsertOrphanVote(cmmapOrphanVotes, tip_mn_list,
-                         governance::OrphanVote{vote, Now<NodeSeconds>() + GOVERNANCE_ORPHAN_EXPIRATION_TIME});
+        if (const auto now{Now<NodeSeconds>()}; vote.Time() >= now - MAX_ORPHAN_VOTE_AGE) {
+            InsertOrphanVote(cmmapOrphanVotes, tip_mn_list,
+                             governance::OrphanVote{vote, now + GOVERNANCE_ORPHAN_EXPIRATION_TIME});
+        }
         // Ask every peer that relays the vote, even if we already hold it: the first one asked may not deliver
         hashToRequest = nHashGovobj;
         LogPrint(BCLog::GOBJECT, "%s\n", msg);

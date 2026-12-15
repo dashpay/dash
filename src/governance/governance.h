@@ -179,6 +179,9 @@ protected:
 
 protected:
     static constexpr int MAX_CACHE_SIZE = 1000000;
+    //! One masternode key can sign votes for any number of parents that do not exist, so the orphan
+    //! vote cache is kept small: about 40 MB when full, at roughly 800 bytes an entry
+    static constexpr uint32_t MAX_ORPHAN_VOTES{50'000};
     static const std::string SERIALIZATION_VERSION_STRING;
 
 protected:
@@ -231,6 +234,8 @@ public:
             >> mapObjects
             >> mapLastMasternodeObject
             >> *lastMNListForVotingKeys;
+        // The cache stores its capacity, which is 1'000'000 in a file written by an earlier version
+        cmmapOrphanVotes.SetMaxSize(MAX_ORPHAN_VOTES);
     }
 
     void Clear()
