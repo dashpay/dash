@@ -27,6 +27,7 @@
 #include <qt/masternodewidgets.h>
 #include <qt/qvalidatedlineedit.h>
 #include <qt/sendcoinsdialog.h>
+#include <qt/sharedmnregtxdialog.h>
 #include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
 
@@ -62,6 +63,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <exception>
 #include <map>
 #include <optional>
 #include <string>
@@ -3031,6 +3033,22 @@ void SharedMnCreateDialog::handleImportedText(const QString& text)
     switch (detected.kind) {
     case SharedMnImport::Kind::Session:
         break;
+    case SharedMnImport::Kind::RegistrationHex: {
+        // Prepared in the console: it carries none of a session's labels or
+        // contributions, so it is reviewed and signed in a window of its own
+        SharedMnRegistrationTxDialog dialog(m_node, m_wallet_model, this);
+        dialog.importText(text);
+        dialog.exec();
+        return;
+    }
+    case SharedMnImport::Kind::RpcSigs:
+        if (detected.sigKind != QLatin1String("registration")) {
+            showError(tr("These approvals carry no transaction of their own. Paste them into the window that is "
+                         "collecting approvals for it."));
+        } else if (UniValue json; json.read(text.trimmed().toStdString())) {
+            absorbRpcApprovals(*SharedMnImport::RpcSignatures(json, "registration"));
+        }
+        return;
     case SharedMnImport::Kind::Sigs:
     case SharedMnImport::Kind::StandbyHex:
         // Not this dialog's message: only the masternode list can resolve the
@@ -3063,6 +3081,58 @@ void SharedMnCreateDialog::handleImportedText(const QString& text)
     // Both of those land on another page, which clears the message lines. A
     // refused copy leaves its reason up instead, which the warning must not replace.
     if (!warning.isEmpty() && m_error_label->text().isEmpty()) showStatus(warning);
+}
+
+void SharedMnCreateDialog::absorbRpcApprovals(const UniValue& signatures)
+{
+    switch (m_session.stage()) {
+    case MnShareSession::Stage::Draft:
+        showError(tr("These approvals are for a registration whose terms are locked. Open the session that collects "
+                     "its approvals first."));
+        return;
+    case MnShareSession::Stage::Frozen:
+    case MnShareSession::Stage::Signing:
+        break;
+    case MnShareSession::Stage::Combined:
+    case MnShareSession::Stage::FundingSigned:
+    case MnShareSession::Stage::Broadcast:
+        showError(tr("This registration already has every approval."));
+        return;
+    }
+    const int before{m_session.signedCount()};
+    QStringList problems;
+    for (const UniValue& entry : signatures.getValues()) {
+        if (!entry.isObject() || !entry.find_value("shareIndex").isNum() || !entry.find_value("signature").isStr()) {
+            problems << tr("An approval is missing its share number or its signature.");
+            continue;
+        }
+        int index{-1};
+        try {
+            index = entry.find_value("shareIndex").getInt<int>();
+        } catch (const std::exception&) {
+            problems << tr("An approval has an unreadable share number.");
+            continue;
+        }
+        if (QString error;
+            !m_session.addSignature(index, QString::fromStdString(entry.find_value("signature").get_str()), error)) {
+            problems << error;
+        }
+    }
+    const int added{m_session.signedCount() - before};
+    if (added > 0) m_dirty = true;
+    showError(QString());
+    refreshAll();
+    const QString received{tr("Received %1 from the console")
+                               .arg(SharedMnPlural(added, QT_TRANSLATE_NOOP("MnShareSession", "1 approval"),
+                                                   QT_TRANSLATE_NOOP("MnShareSession", "%1 approvals")))};
+    for (const auto& [board_page, board] : m_boards) {
+        board->setLastReceived(received);
+    }
+    if (!problems.isEmpty()) {
+        showError(problems.join(QLatin1Char('\n')));
+        return;
+    }
+    if (m_role == Role::Coordinator && added > 0 && allApproved()) runCombineAndSign();
 }
 
 void SharedMnCreateDialog::replaceSession(const MnShareSession& imported, int my_share)

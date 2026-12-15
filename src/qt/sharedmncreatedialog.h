@@ -267,6 +267,9 @@ private:
     bool saveSession();
     void handleImportedText(const QString& text);
     void absorbSession(const MnShareSession& imported);
+    //! Add the approvals a "protx shared_sign" result carries, as if the
+    //! participants who ran it had sent their copy of the session
+    void absorbRpcApprovals(const UniValue& signatures);
     //! Load `imported` in place of the session, answering for row `my_share`
     //! when it is still this wallet's, or for the row it infers otherwise
     void replaceSession(const MnShareSession& imported, int my_share = -1);

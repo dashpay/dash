@@ -230,6 +230,8 @@ if(ENABLE_WALLET)
       sharedmncreatedialog.h
       sharedmndialogs.cpp
       sharedmndialogs.h
+      sharedmnregtxdialog.cpp
+      sharedmnregtxdialog.h
       sharedmnwidgets.cpp
       sharedmnwidgets.h
       signverifymessagedialog.cpp

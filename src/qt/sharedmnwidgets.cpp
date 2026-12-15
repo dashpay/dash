@@ -7,6 +7,7 @@
 #include <addresstype.h>
 #include <core_io.h>
 #include <evo/providertx.h>
+#include <evo/specialtx.h>
 #include <interfaces/wallet.h>
 #include <node/transaction.h>
 #include <policy/policy.h>
@@ -21,6 +22,7 @@
 
 #include <univalue.h>
 
+#include <QAbstractScrollArea>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDialog>
@@ -28,6 +30,9 @@
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLayout>
+#include <QList>
+#include <QMargins>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
@@ -143,6 +148,8 @@ SharedMnStatusBoard::SharedMnStatusBoard(QWidget* parent) : QWidget(parent)
     m_table->setWordWrap(false);
     m_table->verticalHeader()->setVisible(false);
     m_table->horizontalHeader()->setStretchLastSection(false);
+    // As tall as its rows, not the fixed height a scroll area asks for
+    m_table->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
     layout->addWidget(m_table);
 
     m_summary = MasternodeWidgetUtil::makeHint(QString(), this);
@@ -396,6 +403,18 @@ SharedMnImport::Detected SharedMnImport::Detect(const QString& text)
             }
             return detected;
         }
+        // "protx shared_sign" names the transaction it signed and, except for
+        // a registration, which masternode that transaction is about
+        for (const auto& [rpc_type, sig_kind] : {std::pair{"registration", QStringLiteral("registration")},
+                                                 std::pair{"dissolution", QStringLiteral("dissolve")},
+                                                 std::pair{"registrarUpdate", QStringLiteral("registrar")}}) {
+            if (RpcSignatures(json, rpc_type) == nullptr) continue;
+            detected.kind = Kind::RpcSigs;
+            detected.sigKind = sig_kind;
+            const UniValue& protx_hash{json.find_value("terms").find_value("proTxHash")};
+            if (protx_hash.isStr()) detected.proTxHash = QString::fromStdString(protx_hash.get_str());
+            return detected;
+        }
         detected.error = QCoreApplication::translate("SharedMnWidgets",
                                                      "This message is not a shared masternode message.");
         return detected;
@@ -406,14 +425,29 @@ SharedMnImport::Detected SharedMnImport::Detect(const QString& text)
             detected.kind = Kind::StandbyHex;
             return detected;
         }
-        detected.error = QCoreApplication::translate("SharedMnWidgets",
-                                                     "This transaction is not a shared masternode dissolution.");
+        if (tx.nType == TRANSACTION_PROVIDER_REGISTER) {
+            if (const auto payload{GetTxPayload<CProRegTx>(tx)}; payload && payload->IsShared()) {
+                detected.kind = Kind::RegistrationHex;
+                return detected;
+            }
+        }
+        detected.error = QCoreApplication::translate(
+            "SharedMnWidgets", "This transaction is not a shared masternode registration or dissolution.");
         return detected;
     }
 
     detected.error = QCoreApplication::translate("SharedMnWidgets",
                                                  "The clipboard does not contain a shared masternode message.");
     return detected;
+}
+
+const UniValue* SharedMnImport::RpcSignatures(const UniValue& json, const std::string& rpc_type)
+{
+    if (!json.isObject()) return nullptr;
+    const UniValue& type{json.find_value("type")};
+    const UniValue& signatures{json.find_value("signatures")};
+    if (!type.isStr() || type.get_str() != rpc_type || !signatures.isArray() || signatures.empty()) return nullptr;
+    return &signatures;
 }
 
 void SharedMnMakeSecondary(QPushButton* button)
@@ -436,28 +470,45 @@ void SharedMnFitWrappedLabels(QWidget* root)
 void SharedMnSizeFromContent(QDialog* dialog, int minimum_width)
 {
     if (dialog == nullptr) return;
+    const QList<QScrollArea*> scrolls{dialog->findChildren<QScrollArea*>()};
+    const QSize hint{dialog->sizeHint()};
     int extra_width{0};
-    int extra_height{0};
-    for (QScrollArea* const scroll : dialog->findChildren<QScrollArea*>()) {
+    for (const QScrollArea* const scroll : scrolls) {
         const QWidget* const content{scroll->widget()};
         if (content == nullptr) continue;
-        const QSize wanted{content->sizeHint()};
-        const QSize offered{scroll->sizeHint()};
         // Room for the vertical bar too, or the content that just fits pulls a
         // horizontal bar in behind it
-        extra_width = std::max(extra_width,
-                               wanted.width() - offered.width() + scroll->verticalScrollBar()->sizeHint().width());
-        extra_height = std::max(extra_height, wanted.height() - offered.height());
+        extra_width = std::max(extra_width, content->sizeHint().width() - scroll->sizeHint().width() +
+                                                scroll->verticalScrollBar()->sizeHint().width());
     }
-    QSize size{dialog->sizeHint() + QSize(std::max(extra_width, 0), std::max(extra_height, 0))};
-    size.setWidth(std::max(size.width(), minimum_width));
     // Fit the screen the dialog is about to open on, however small
+    QSize available;
     if (const QScreen* const screen{PlacementScreen(*dialog)}; screen != nullptr) {
-        const QSize available{screen->availableGeometry().size()};
-        if (!available.isEmpty()) {
-            size = size.boundedTo(QSize(available.width() * 85 / 100, available.height() * 85 / 100));
-        }
+        const QSize screen_size{screen->availableGeometry().size()};
+        available = QSize(screen_size.width() * 85 / 100, screen_size.height() * 85 / 100);
     }
+    QSize size{std::max(hint.width() + extra_width, minimum_width), hint.height()};
+    if (!available.isEmpty()) size.setWidth(std::min(size.width(), available.width()));
+    // Wrapped text is as tall as its width makes it, so the content is measured
+    // at the width it is about to get, not at the one it asked for
+    int extra_height{0};
+    for (const QScrollArea* const scroll : scrolls) {
+        const QWidget* const content{scroll->widget()};
+        if (content == nullptr) continue;
+        int content_width{size.width() - 2 * scroll->frameWidth() - scroll->verticalScrollBar()->sizeHint().width()};
+        for (const QWidget* parent{scroll->parentWidget()}; parent != nullptr; parent = parent->parentWidget()) {
+            if (const QLayout* const layout{parent->layout()}) {
+                const QMargins margins{layout->contentsMargins()};
+                content_width -= margins.left() + margins.right();
+            }
+            if (parent == dialog) break;
+        }
+        const int wanted{content->hasHeightForWidth() ? content->heightForWidth(content_width)
+                                                      : content->sizeHint().height()};
+        extra_height = std::max(extra_height, wanted - scroll->sizeHint().height());
+    }
+    size.setHeight(size.height() + extra_height);
+    if (!available.isEmpty()) size.setHeight(std::min(size.height(), available.height()));
     // The minimum must never exceed what the window ends up being, or the
     // dialog cannot be resized down on a small display, nor drop below what
     // the layout needs, or the buttons outside the scroll area get squeezed

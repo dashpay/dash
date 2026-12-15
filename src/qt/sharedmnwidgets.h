@@ -12,6 +12,8 @@
 #include <qt/bitcoinunits.h>
 #include <qt/mnsharesession.h>
 
+#include <univalue.h>
+
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -19,6 +21,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 struct CMutableTransaction;
@@ -159,27 +162,36 @@ constexpr qint64 MAX_ENVELOPE_FILE_BYTES{2 * 1024 * 1024};
 //! Recognising a pasted message so the user never has to say what it is.
 //!
 //! Everything a participant can be handed - a session envelope, a maintenance
-//! signing envelope, a standby dissolution - is self-describing, so one Paste
-//! button can route all of them.
+//! signing envelope, a standby dissolution, and the transaction hex and
+//! signatures the "protx shared_*" RPCs pass around - is self-describing, so
+//! one Paste button can route all of them.
 namespace SharedMnImport {
 enum class Kind {
-    Session,    //!< a "dash-shared-mn-session" envelope (MnShareSession)
-    Sigs,       //!< a "dash-shared-mn-sigs" envelope (dissolve or registrar)
-    StandbyHex, //!< a raw ProDisTx: a standby dissolution to broadcast
-    Unknown,    //!< nothing recognisable; `error` says so in one sentence
+    Session,         //!< a "dash-shared-mn-session" envelope (MnShareSession)
+    Sigs,            //!< a "dash-shared-mn-sigs" envelope (dissolve or registrar)
+    StandbyHex,      //!< a raw ProDisTx: a standby dissolution to broadcast
+    RegistrationHex, //!< a raw shared ProRegTx, as "protx shared_register_prepare" or "shared_combine" return it
+    RpcSigs,         //!< the object "protx shared_sign" returns
+    Unknown,         //!< nothing recognisable; `error` says so in one sentence
 };
 
 struct Detected {
     Kind kind{Kind::Unknown};
-    QString proTxHash; //!< Sigs only: the masternode the envelope is about
-    QString sigKind;   //!< Sigs only: "dissolve" or "registrar"
+    QString proTxHash; //!< Sigs and RpcSigs: the masternode the message is about (empty for a registration)
+    QString sigKind;   //!< Sigs and RpcSigs: "dissolve", "registrar" or "registration"
     QString error;     //!< Unknown only: one user-facing sentence
 };
 
 //! Classify pasted or opened text. This only identifies the message; the
 //! owning dialog still parses and validates it (MnShareSession::fromJson(),
-//! SharedSigCollector::importEnvelope(), the dissolution preview).
+//! SharedSigCollector::importEnvelope(), the dissolution preview, and
+//! SharedMnRegistrationTxDialog).
 Detected Detect(const QString& text);
+
+//! The "signatures" array of a "protx shared_sign" result whose "type" is
+//! `rpc_type` ("registration", "dissolution" or "registrarUpdate"), or null
+//! when `json` is not such a result or carries no signature
+const UniValue* RpcSignatures(const UniValue& json, const std::string& rpc_type);
 } // namespace SharedMnImport
 
 //! Mark `button` as a secondary action: the themes paint it in the light

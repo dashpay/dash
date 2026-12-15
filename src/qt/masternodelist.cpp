@@ -20,6 +20,7 @@
 #include <qt/masternodewizard.h>
 #include <qt/sharedmncreatedialog.h>
 #include <qt/sharedmndialogs.h>
+#include <qt/sharedmnregtxdialog.h>
 #include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
 
@@ -373,6 +374,19 @@ void MasternodeList::openSharedMessage(const QString& text)
         dlg.exec();
         return;
     }
+    case SharedMnImport::Kind::RegistrationHex: {
+        SharedMnRegistrationTxDialog dlg(clientModel->node(), walletModel, this);
+        dlg.importText(text);
+        dlg.exec();
+        return;
+    }
+    case SharedMnImport::Kind::RpcSigs:
+        // "protx shared_sign" output carries no transaction, so a window opened
+        // for it would have nothing to check the approvals against
+        QMessageBox::warning(this, tr("Nothing to open"),
+                             tr("These approvals carry no transaction of their own. Paste them into the window that "
+                                "is collecting approvals for it."));
+        return;
     case SharedMnImport::Kind::Sigs: {
         const MasternodeEntry* entry{entryForProTxHash(detected.proTxHash)};
         if (entry == nullptr) {
