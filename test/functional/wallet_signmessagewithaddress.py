@@ -23,6 +23,9 @@ class SignMessagesWithAddressTest(BitcoinTestFramework):
     def run_test(self):
         message = 'This is just a test message'
 
+        self.log.info('test that the help warns that a signature reveals the public key')
+        assert 'The signature reveals the public key of the address' in self.nodes[0].help('signmessage')
+
         self.log.info('test signing with an address with wallet')
         address = self.nodes[0].getnewaddress()
         signature = self.nodes[0].signmessage(address, message)
