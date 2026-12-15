@@ -40,6 +40,7 @@
 #include <util/translation.h>
 #include <validation.h>
 #include <wallet/context.h>
+#include <wallet/transaction.h>
 #include <wallet/wallet.h>
 
 #include <QApplication>
@@ -72,6 +73,7 @@
 
 using wallet::WalletContext;
 using MasternodeTestUtil::MakeCoinbaseWallet;
+using MasternodeTestUtil::MakeSpendingWallet;
 using MasternodeTestUtil::MakeTestWallet;
 using MasternodeTestUtil::WalletGuard;
 
@@ -1048,8 +1050,11 @@ void MasternodeMaintenanceTests::rotationSenderComesFromTheInputs()
     QVERIFY2(models.ok, qPrintable(QString::fromStdString(models.error.translated)));
     WalletModel wallet_model(interfaces::MakeWallet(context, wallet), models.client);
 
+    CKey approver_key;
+    approver_key.MakeNewKey(/*fCompressed=*/true);
     auto source{MakeSharedSource({400 * COIN, 300 * COIN, 300 * COIN}, 5 * COIN, /*early_period_blocks=*/1000)};
     source->setShareOwner(0, ToKeyID(PKHash(test.coinbaseKey.GetPubKey())));
+    source->setShareOwner(1, approver_key.GetPubKey().GetID());
     MasternodeEntry entry{source, "collateral", 50};
 
     // The request this wallet prepared, pasted back into a fresh dialog: a
@@ -1071,7 +1076,7 @@ void MasternodeMaintenanceTests::rotationSenderComesFromTheInputs()
 
     // Another share owner's wallet does not own the fee inputs, so it reads the
     // request instead of trying to send it
-    const auto other_wallet{MakeTestWallet(m_node, context, "approver")};
+    const auto other_wallet{MakeSpendingWallet(m_node, context, "approver", approver_key)};
     QVERIFY(other_wallet != nullptr);
     WalletGuard other_guard{context, other_wallet};
     WalletModel other_model(interfaces::MakeWallet(context, other_wallet), models.client);
@@ -1081,8 +1086,40 @@ void MasternodeMaintenanceTests::rotationSenderComesFromTheInputs()
     QVERIFY(theirs.m_collector->hasTransaction());
     QVERIFY(!theirs.preparedByThisWallet());
     QVERIFY(!theirs.m_requested_change->isHidden());
+    QVERIFY(theirs.m_approve_button->isEnabled());
     QVERIFY(!theirs.m_send_button->isEnabled());
     QVERIFY(theirs.m_reason_label->text().contains("prepared the request"));
+
+    // The preparing wallet pays the fee from change that has not confirmed
+    // yet. The approver's node has never seen that coin, which is not the
+    // same as seeing it spent.
+    CMutableTransaction change_tx;
+    change_tx.vin.emplace_back(COutPoint{test.m_coinbase_txns.at(1)->GetHash(), 0});
+    change_tx.vout.emplace_back(test.m_coinbase_txns.at(1)->vout[0].nValue - 1000,
+                                GetScriptForDestination(PKHash(test.coinbaseKey.GetPubKey())));
+    QVERIFY(wallet->AddToWallet(MakeTransactionRef(change_tx), wallet::TxStateInactive{}) != nullptr);
+    const QString unconfirmed_envelope{MakeRegistrarEnvelope(source->getProTxHash(), COutPoint{change_tx.GetHash(), 0})};
+
+    RotateSharedKeysDialog ours_unconfirmed(m_node, &wallet_model, entry, /*parent=*/nullptr);
+    ours_unconfirmed.preloadEnvelope(unconfirmed_envelope);
+    QVERIFY(ours_unconfirmed.preparedByThisWallet());
+    QVERIFY2(ours_unconfirmed.m_status_label->isHidden(), qPrintable(ours_unconfirmed.m_status_label->text()));
+
+    RotateSharedKeysDialog theirs_unconfirmed(m_node, &other_model, entry, /*parent=*/nullptr);
+    theirs_unconfirmed.preloadEnvelope(unconfirmed_envelope);
+    QVERIFY(theirs_unconfirmed.m_collector->hasTransaction());
+    QVERIFY2(theirs_unconfirmed.m_status_label->isHidden(), qPrintable(theirs_unconfirmed.m_status_label->text()));
+    QVERIFY(theirs_unconfirmed.m_approve_button->isEnabled());
+
+    // A coin the approver's own wallet knows is spent still ends the request
+    CMutableTransaction spend_change;
+    spend_change.vin.emplace_back(COutPoint{change_tx.GetHash(), 0});
+    spend_change.vout.emplace_back(change_tx.vout[0].nValue - 1000, change_tx.vout[0].scriptPubKey);
+    QVERIFY(wallet->AddToWallet(MakeTransactionRef(spend_change), wallet::TxStateInactive{}) != nullptr);
+    RotateSharedKeysDialog ours_spent(m_node, &wallet_model, entry, /*parent=*/nullptr);
+    ours_spent.preloadEnvelope(unconfirmed_envelope);
+    QVERIFY2(ours_spent.m_status_label->text().contains("was spent"), qPrintable(ours_spent.m_status_label->text()));
+    QVERIFY(!ours_spent.m_approve_button->isEnabled());
 }
 
 void MasternodeMaintenanceTests::maintenanceEnvelopePreload()
@@ -1225,6 +1262,10 @@ void MasternodeMaintenanceTests::dissolveRequestMustReturnPrincipal()
     QCOMPARE(dialog.m_un_table->item(2, 2)->text(), SharedMnFormatAmount(BitcoinUnits::Unit::DASH, amounts[2]));
     QVERIFY(dialog.m_un_fee_label->text().contains(SharedMnFormatAmount(BitcoinUnits::Unit::DASH, TEST_DISSOLVE_FEE)));
     QVERIFY(dialog.m_un_fee_label->text().contains("Share 1 of 3"));
+    // Its collateral is not in the UTXO set. Unlike a rotation's fee coin, a
+    // collateral is never unconfirmed change, so that alone means it is spent
+    QVERIFY2(dialog.m_un_status->text().contains("was spent"), qPrintable(dialog.m_un_status->text()));
+    QVERIFY(!dialog.m_un_approve->isEnabled());
 
     // A refused message blocks approving, even with a valid request loaded
     // before it: approving would sign that earlier request, not the refused
