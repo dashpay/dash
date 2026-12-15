@@ -99,7 +99,7 @@ CSuperblock::CSuperblock(const CGovernanceObject& govObj, uint256& nHash) :
     // FIRST WE GET THE START HEIGHT, THE BLOCK HEIGHT AT WHICH THE PAYMENT SHALL OCCUR
     nBlockHeight = obj["event_block_height"].getInt<int>();
     if (!IsValidBlockHeight(nBlockHeight)) {
-        throw std::runtime_error("CSuperblock: invalid event_block_height");
+        throw InvalidSuperblockHeight("CSuperblock: invalid event_block_height");
     }
 
     // NEXT WE GET THE PAYMENT INFORMATION AND RECONSTRUCT THE PAYMENT VECTOR
@@ -354,6 +354,23 @@ int CountRequestedPayments(const ProposalWindow& window, int next_superblock, in
 {
     if (superblock_cycle <= 0 || next_superblock < 0) return 0;
     return CountRemainingPayments(window, next_superblock % superblock_cycle, superblock_cycle, ref_height, ref_time);
+}
+
+TriggerStatus CheckTrigger(const CGovernanceObject& obj, int cachedHeight)
+{
+    uint256 hash{obj.GetHash()};
+    try {
+        CSuperblock superblock{obj, hash};
+        superblock.SetStatus(SeenObjectStatus::Valid);
+        return superblock.IsExpired(cachedHeight) ? TriggerStatus::NotLive : TriggerStatus::Live;
+    } catch (const InvalidSuperblockHeight&) {
+        return TriggerStatus::NotLive;
+    } catch (const std::exception& e) {
+        LogPrint(BCLog::GOBJECT, "%s -- Error creating superblock: %s\n", __func__, e.what());
+    } catch (...) {
+        LogPrint(BCLog::GOBJECT, "%s -- Unknown Error creating superblock\n", __func__);
+    }
+    return TriggerStatus::Malformed;
 }
 
 bool SuperblockManager::AddTrigger(std::shared_ptr<CGovernanceObject> obj, int cachedHeight)
