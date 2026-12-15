@@ -38,6 +38,10 @@ const std::string GovernanceStore::SERIALIZATION_VERSION_STRING = "CGovernanceMa
 namespace {
 constexpr std::chrono::seconds GOVERNANCE_DELETION_DELAY{10min};
 constexpr std::chrono::seconds GOVERNANCE_ORPHAN_EXPIRATION_TIME{10min};
+// A vote stays valid for as long as its masternode's key does, so anyone can replay old votes for objects
+// we no longer have. A vote only runs ahead of its parent while both are being relayed, so only a recently
+// signed one is held as an orphan.
+constexpr std::chrono::seconds MAX_ORPHAN_VOTE_AGE{1h};
 constexpr std::chrono::seconds MAX_TIME_FUTURE_DEVIATION{1h};
 // Margin below MAX_TIME_FUTURE_DEVIATION so lagging-clock peers don't reject near-limit objects.
 constexpr std::chrono::seconds RELIABLE_PROPAGATION_TIME{60};
@@ -49,7 +53,7 @@ bool UsesVotingKey(const CGovernanceVote& vote)
     return vote.GetSignal() == VOTE_SIGNAL_FUNDING && vote.GetSignatureSize() == CGovernanceVote::COMPACT_SIG_SIZE;
 }
 
-bool InsertOrphanVote(CacheMultiMap<uint256, governance::OrphanVote>& cache, const CDeterministicMNList& tip_mn_list,
+void InsertOrphanVote(CacheMultiMap<uint256, governance::OrphanVote>& cache, const CDeterministicMNList& tip_mn_list,
                       const governance::OrphanVote& orphan_vote)
 {
     const auto& parent = orphan_vote.vote.GetParentHash();
@@ -57,10 +61,10 @@ bool InsertOrphanVote(CacheMultiMap<uint256, governance::OrphanVote>& cache, con
         // Only an unexpired vote that still verifies against the current key may suppress a new one
         const bool usable{cached->expiration >= Now<NodeSeconds>() &&
                           cached->vote.IsValid(tip_mn_list, UsesVotingKey(cached->vote))};
-        if (usable && cached->vote.GetTimestamp() >= orphan_vote.vote.GetTimestamp()) return false;
+        if (usable && cached->vote.GetTimestamp() >= orphan_vote.vote.GetTimestamp()) return;
         cache.Erase(parent, *cached);
     }
-    return cache.Insert(parent, orphan_vote);
+    cache.Insert(parent, orphan_vote);
 }
 
 bool IsSyncableObject(const std::shared_ptr<CGovernanceObject>& govobj)
@@ -99,7 +103,7 @@ GovernanceStore::GovernanceStore() :
     cs_store(),
     mapObjects(),
     mapErasedGovernanceObjects(),
-    cmmapOrphanVotes(MAX_CACHE_SIZE),
+    cmmapOrphanVotes(MAX_ORPHAN_VOTES),
     mapLastMasternodeObject(),
     lastMNListForVotingKeys(std::make_shared<CDeterministicMNList>())
 {
@@ -430,14 +434,6 @@ void CGovernanceManager::AddGovernanceObjectForTesting(const CGovernanceObject& 
     mapObjects.emplace(govobj.GetHash(), std::make_shared<CGovernanceObject>(govobj));
 }
 
-void CGovernanceManager::AddOrphanVoteForTesting(const CGovernanceVote& vote)
-{
-    AssertLockNotHeld(cs_store);
-    LOCK(cs_store);
-    cmmapOrphanVotes.Insert(vote.GetParentHash(),
-                            governance::OrphanVote{vote, Now<NodeSeconds>() + GOVERNANCE_ORPHAN_EXPIRATION_TIME});
-}
-
 void CGovernanceManager::CheckAndRemove()
 {
     AssertLockNotHeld(cs_store);
@@ -454,6 +450,17 @@ void CGovernanceManager::CheckAndRemove()
     LOCK2(::cs_main, cs_store);
 
     ScopedLockBool guard(cs_store, fRateChecksEnabled, false);
+
+    // Clean up expired orphan votes
+    const auto now{Now<NodeSeconds>()};
+    const vote_cmm_t::list_t& items = cmmapOrphanVotes.GetItemList();
+    for (auto it = items.begin(); it != items.end();) {
+        auto prevIt = it;
+        ++it;
+        if (prevIt->value.expiration < now) {
+            cmmapOrphanVotes.Erase(prevIt->key, prevIt->value);
+        }
+    }
 
     // Clean up any expired or invalid triggers
     m_superblocks.Clean(nCachedBlockHeight);
@@ -886,10 +893,12 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
         // No penalty: the vote is signed by a masternode, it just arrived before its parent object,
         // which routinely happens during governance sync. Misbehaviour scores never decay.
         exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_WARNING);
-        if (InsertOrphanVote(cmmapOrphanVotes, tip_mn_list,
-                             governance::OrphanVote{vote, Now<NodeSeconds>() + GOVERNANCE_ORPHAN_EXPIRATION_TIME})) {
-            hashToRequest = nHashGovobj; // Caller should request this object
+        if (const auto now{Now<NodeSeconds>()}; vote.Time() >= now - MAX_ORPHAN_VOTE_AGE) {
+            InsertOrphanVote(cmmapOrphanVotes, tip_mn_list,
+                             governance::OrphanVote{vote, now + GOVERNANCE_ORPHAN_EXPIRATION_TIME});
         }
+        // Ask every peer that relays the vote, even if we already hold it: the first one asked may not deliver
+        hashToRequest = nHashGovobj;
         LogPrint(BCLog::GOBJECT, "%s\n", msg);
         return false;
     }
@@ -1172,41 +1181,6 @@ void CGovernanceManager::UpdatedBlockTip(const CBlockIndex* pindex)
     CheckPostponedObjects();
 
     m_superblocks.ExecuteBestSuperblock(m_chainman.ActiveEvo().dmnman->GetListAtChainTip(), pindex->nHeight);
-}
-
-std::vector<uint256> CGovernanceManager::GetOrphanVoteObjectHashes()
-{
-    LOCK(cs_store);
-
-    const auto now{Now<NodeSeconds>()};
-
-    // Clean up expired orphan votes
-    const vote_cmm_t::list_t& items = cmmapOrphanVotes.GetItemList();
-    for (auto it = items.begin(); it != items.end();) {
-        auto prevIt = it;
-        ++it;
-        if (prevIt->value.expiration < now) {
-            cmmapOrphanVotes.Erase(prevIt->key, prevIt->value);
-        }
-    }
-
-    // Get hashes of objects we don't have yet
-    std::vector<uint256> vecHashesFiltered;
-    std::vector<uint256> vecHashes;
-    cmmapOrphanVotes.GetKeys(vecHashes);
-    for (const uint256& nHash : vecHashes) {
-        if (mapObjects.find(nHash) == mapObjects.end()) {
-            vecHashesFiltered.push_back(nHash);
-        }
-    }
-
-    // A random subset, so that parent hashes ground to sort first cannot pin which ones are requested
-    if (vecHashesFiltered.size() > MAX_ORPHAN_OBJECT_REQUESTS) {
-        Shuffle(vecHashesFiltered.begin(), vecHashesFiltered.end(), FastRandomContext());
-        vecHashesFiltered.resize(MAX_ORPHAN_OBJECT_REQUESTS);
-    }
-
-    return vecHashesFiltered;
 }
 
 void CGovernanceManager::RemoveInvalidVotes()

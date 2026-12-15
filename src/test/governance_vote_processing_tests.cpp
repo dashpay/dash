@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <addresstype.h>
+#include <arith_uint256.h>
 #include <bls/bls.h>
 #include <consensus/amount.h>
 #include <evo/deterministicmns.h>
@@ -249,8 +250,21 @@ struct GovernanceVoteSetup : public TestChainSetup {
     }
 };
 
+//! How many orphan votes a store holds, read back from what it writes to governance.dat
+size_t StoredOrphanCount(const GovernanceStore& store)
+{
+    DataStream stream{};
+    store.Serialize(stream);
+    std::string version;
+    std::map<uint256, int64_t> erased_objects;
+    CacheMultiMap<uint256, governance::OrphanVote> orphan_votes{0};
+    ParamsStream{stream, GOVERNANCE_DISK} >> version >> erased_objects >> orphan_votes;
+    return orphan_votes.GetSize();
+}
+
 struct TestGovernanceStore : GovernanceStore {
     using GovernanceStore::last_object_rec;
+    using GovernanceStore::MAX_ORPHAN_VOTES;
 
     size_t ObjectCount() const
     {
@@ -353,7 +367,7 @@ BOOST_AUTO_TEST_CASE(orphan_vote_is_cached_and_applied_when_parent_arrives)
     BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 0);
     // The caller uses this to ask the sending peer for the missing object.
     BOOST_CHECK_EQUAL(hash_to_request, parent_hash);
-    BOOST_CHECK(govman.GetOrphanVoteObjectHashes() == std::vector<uint256>{parent_hash});
+    BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 1U);
 
     const uint256 collateral_hash{ConfirmProposalCollateral(parent_hash)};
     CGovernanceObject proposal{MakeProposal(collateral_hash)};
@@ -366,7 +380,7 @@ BOOST_AUTO_TEST_CASE(orphan_vote_is_cached_and_applied_when_parent_arrives)
     BOOST_REQUIRE(stored != nullptr);
     BOOST_CHECK_EQUAL(stored->GetAbsoluteYesCount(tip_mn_list(), VOTE_SIGNAL_FUNDING), 1);
     BOOST_CHECK_EQUAL(govman.GetCurrentVotes(parent_hash, mn_collateral).size(), 1U);
-    BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty());
+    BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U);
     BOOST_CHECK(govman.HaveVoteForHash(vote.GetHash()));
     DataStream serialized_vote{};
     BOOST_CHECK(govman.SerializeVoteForHash(vote.GetHash(), serialized_vote));
@@ -384,6 +398,34 @@ BOOST_AUTO_TEST_CASE(orphan_vote_is_cached_and_applied_when_parent_arrives)
     BOOST_CHECK(!govman.ProcessVote(vote, replay_exception, replay_hash_to_request));
     BOOST_CHECK_EQUAL(replay_exception.GetNodePenalty(), 0);
     BOOST_CHECK_EQUAL(stored->GetAbsoluteYesCount(tip_mn_list(), VOTE_SIGNAL_FUNDING), 1);
+
+    // A vote for an unknown parent is only held if a masternode signed it.
+    CKey attacker_key;
+    attacker_key.MakeNewKey(true);
+    CGovernanceVote forged{MakeVote(uint256::ONE, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES)};
+    SignWithVotingKey(forged, attacker_key);
+    BOOST_CHECK(!govman.ProcessVote(forged, exception, hash_to_request));
+    BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 20);
+    BOOST_CHECK(hash_to_request.IsNull());
+    BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U);
+
+    // Anyone can replay an old vote, so one signed more than an hour ago is not held. Its parent is
+    // asked for all the same.
+    CGovernanceVote replayed{MakeVote(uint256::TWO, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES, -(1h + 1s))};
+    SignWithVotingKey(replayed, mn_voting_key);
+    BOOST_CHECK(!govman.ProcessVote(replayed, exception, hash_to_request));
+    BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 0);
+    BOOST_CHECK_EQUAL(hash_to_request, uint256::TWO);
+    BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U);
+
+    // An orphan vote whose parent does not arrive in time is dropped.
+    CGovernanceVote unanswered{MakeVote(uint256::ONE, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES, -1h)};
+    SignWithVotingKey(unanswered, mn_voting_key);
+    BOOST_CHECK(!govman.ProcessVote(unanswered, exception, hash_to_request));
+    BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 1U);
+    SetMockTime(GetTime<std::chrono::seconds>() + 10min + 1s);
+    govman.CheckAndRemove();
+    BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U);
 }
 
 BOOST_AUTO_TEST_CASE(orphan_funding_votes_from_multiple_masternodes_are_applied)
@@ -410,6 +452,8 @@ BOOST_AUTO_TEST_CASE(orphan_funding_votes_from_multiple_masternodes_are_applied)
         BOOST_CHECK(!govman.ProcessVote(vote, exception, hash_to_request));
         BOOST_CHECK_EQUAL(exception.GetType(), GOVERNANCE_EXCEPTION_WARNING);
         BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 0);
+        // Also for the vote we already hold: every peer that relays it is asked for the parent.
+        BOOST_CHECK_EQUAL(hash_to_request, parent_hash);
     }
 
     const uint256 collateral_hash{ConfirmProposalCollateral(parent_hash)};
@@ -421,7 +465,7 @@ BOOST_AUTO_TEST_CASE(orphan_funding_votes_from_multiple_masternodes_are_applied)
     BOOST_CHECK_EQUAL(stored->GetAbsoluteYesCount(tip_mn_list(), VOTE_SIGNAL_FUNDING), 2);
     const auto current_votes{govman.GetCurrentVotes(parent_hash, COutPoint{})};
     BOOST_REQUIRE_EQUAL(current_votes.size(), 2U);
-    BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty());
+    BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U);
 }
 
 BOOST_AUTO_TEST_CASE(orphan_timestamp_variants_replay_only_the_newest_vote)
@@ -789,11 +833,18 @@ BOOST_AUTO_TEST_CASE(legacy_governance_cache_is_discarded)
     legacy_store.Unserialize(legacy);
     BOOST_CHECK_EQUAL(legacy_store.ObjectCount(), 0U);
 
+    // An earlier version stored a capacity of 1'000'000 for the orphan votes, and may have filled more
+    // of it than is now allowed.
+    CacheMultiMap<uint256, governance::OrphanVote> stored_orphan_votes{1'000'000};
+    for (uint32_t i{0}; i <= TestGovernanceStore::MAX_ORPHAN_VOTES; ++i) {
+        stored_orphan_votes.Insert(ArithToUint256(i), governance::OrphanVote{forged, NodeSeconds{}});
+    }
+
     // The current format has no invalid-vote field and round-trips.
     DataStream current{};
     current << std::string{"CGovernanceManager-Version-17"}
             << std::map<uint256, int64_t>{}
-            << CacheMultiMap<uint256, governance::OrphanVote>{3}
+            << GOVERNANCE_DISK(stored_orphan_votes)
             << GOVERNANCE_DISK(objects)
             << std::map<COutPoint, TestGovernanceStore::last_object_rec>{}
             << CDeterministicMNList{};
@@ -801,6 +852,7 @@ BOOST_AUTO_TEST_CASE(legacy_governance_cache_is_discarded)
     TestGovernanceStore store;
     store.Unserialize(current);
     BOOST_CHECK_EQUAL(store.ObjectCount(), 1U);
+    BOOST_CHECK_EQUAL(StoredOrphanCount(store), TestGovernanceStore::MAX_ORPHAN_VOTES);
 
     DataStream saved{};
     store.Serialize(saved);
