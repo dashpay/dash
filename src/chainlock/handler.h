@@ -44,10 +44,7 @@ struct ChainLockSig;
 class ChainlockHandler final : public CValidationInterface
 {
 private:
-    struct PendingChainLock {
-        std::shared_ptr<const chainlock::ChainLockSig> clsig;
-        std::chrono::seconds received;
-    };
+    struct PendingChainLock;
 
     chainlock::Chainlocks& m_chainlocks;
 
@@ -68,13 +65,11 @@ private:
     Uint256HashMap<std::chrono::seconds> txFirstSeenTime GUARDED_BY(cs);
 
     unordered_limitedmap<uint256, std::chrono::seconds, StaticSaltedHasher> seenChainLocks GUARDED_BY(cs);
-    CacheMap<uint256, PendingChainLock> pendingChainLocks GUARDED_BY(cs){SEEN_CHAINLOCKS_CUTOFF_SIZE};
+    CacheMap<uint256, std::shared_ptr<PendingChainLock>> pendingChainLocks GUARDED_BY(cs){SEEN_CHAINLOCKS_CUTOFF_SIZE};
 
     CleanupThrottler<NodeClock> cleanupThrottler;
 
-    [[nodiscard]] MessageProcessingResult VerifyAndApplyChainLock(NodeId from, const ChainLockSig& clsig,
-                                                                  const llmq::CQuorumManager& qman, const uint256& hash,
-                                                                  const CBlockIndex* pindex_start)
+    [[nodiscard]] MessageProcessingResult ApplyChainLock(NodeId from, const ChainLockSig& clsig, const uint256& hash)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
 public:

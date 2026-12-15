@@ -43,6 +43,12 @@ static constexpr auto WAIT_FOR_ISLOCK_TIMEOUT{10min};
 } // anonymous namespace
 
 namespace chainlock {
+struct ChainlockHandler::PendingChainLock {
+    const ChainLockSig clsig;
+    const std::chrono::seconds received;
+    const CBlockIndex* failed_start{nullptr};
+};
+
 ChainlockHandler::ChainlockHandler(chainlock::Chainlocks& chainlocks, ChainstateManager& chainman, CTxMemPool& _mempool,
                                    const CMasternodeSync& mn_sync) :
     m_chainlocks{chainlocks},
@@ -99,17 +105,35 @@ size_t ChainlockHandler::SeenChainLockCacheSizeForTesting() const
     return seenChainLocks.size();
 }
 
+static bool CheckChainLockSignature(NodeId from, const ChainLockSig& clsig, const llmq::CQuorumManager& qman,
+                                    const CBlockIndex* start)
+{
+    const auto status = chainlock::VerifyChainLock(Params().GetConsensus(), qman, clsig, start);
+    if (status == llmq::VerifyRecSigStatus::Valid) return true;
+    LogPrint(BCLog::CHAINLOCKS, "%s -- invalid CLSIG (%s), status=%d peer=%d\n", __func__, clsig.ToString(),
+             std23::to_underlying(status), from);
+    return false;
+}
+
 MessageProcessingResult ChainlockHandler::ProcessPendingChainLocks(const llmq::CQuorumManager& qman)
 {
     if (!m_chainlocks.IsEnabled()) return {};
 
-    const int active_height = WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Height());
-    std::vector<std::pair<uint256, std::shared_ptr<const ChainLockSig>>> ready;
+    struct Retry {
+        uint256 hash;
+        std::shared_ptr<PendingChainLock> pending;
+        const CBlockIndex* start;
+    };
+    std::vector<Retry> ready;
     {
+        LOCK(::cs_main);
         LOCK(cs);
+        const auto best_height = m_chainlocks.GetBestChainLockHeight();
         for (const auto& [hash, pending] : pendingChainLocks.GetItemList()) {
-            if (pending.clsig->getHeight() <= active_height + llmq::SIGN_HEIGHT_OFFSET) {
-                ready.emplace_back(hash, pending.clsig);
+            const int height = pending->clsig.getHeight();
+            const auto* start = llmq::SelectQuorumForSigningStartBlock(m_chainman.ActiveChain(), height);
+            if (height <= best_height || (start && start != pending->failed_start)) {
+                ready.push_back({hash, pending, start});
             }
         }
     }
@@ -117,18 +141,23 @@ MessageProcessingResult ChainlockHandler::ProcessPendingChainLocks(const llmq::C
     if (ready.empty()) return {};
     CheckActiveState();
     MessageProcessingResult result;
-    for (const auto& [hash, clsig] : ready) {
-        const auto* start = WITH_LOCK(::cs_main, return llmq::SelectQuorumForSigningStartBlock(m_chainman.ActiveChain(),
-                                                                                               clsig->getHeight()));
-        if (!start) continue;
+    for (const auto& [hash, pending, start] : ready) {
+        const auto& clsig = pending->clsig;
         try {
-            if (clsig->getHeight() > m_chainlocks.GetBestChainLockHeight()) {
-                const auto retry = VerifyAndApplyChainLock(/*from=*/-1, *clsig, qman, hash, start);
+            if (clsig.getHeight() > m_chainlocks.GetBestChainLockHeight()) {
+                if (!start) continue;
+                if (!CheckChainLockSignature(/*from=*/-1, clsig, qman, start)) {
+                    // A reorg can change the signing quorum even at the same height.
+                    LOCK(cs);
+                    pending->failed_start = start;
+                    continue;
+                }
+                const auto retry = ApplyChainLock(/*from=*/-1, clsig, hash);
                 result.m_inventory.insert(result.m_inventory.end(), retry.m_inventory.begin(), retry.m_inventory.end());
             }
         } catch (const evo::LocalStateError& e) {
             LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- pending CLSIG (%s) retry skipped: %s\n", __func__,
-                     clsig->ToString(), e.what());
+                     clsig.ToString(), e.what());
             continue;
         }
         LOCK(cs);
@@ -208,30 +237,21 @@ MessageProcessingResult ChainlockHandler::ProcessNewChainLock(const NodeId from,
                 LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- CLSIG (%s) is ahead of our active chain, peer=%d\n",
                          __func__, clsig.ToString(), from);
                 LOCK(cs);
-                pendingChainLocks.Insert(hash,
-                                         {std::make_shared<const ChainLockSig>(clsig), GetTime<std::chrono::seconds>()});
+                pendingChainLocks.Insert(hash, std::make_shared<PendingChainLock>(clsig, GetTime<std::chrono::seconds>()));
                 seenChainLocks.erase(hash);
                 return {};
             }
         }
     }
-    return VerifyAndApplyChainLock(from, clsig, qman, hash, pindex_start);
-}
-
-MessageProcessingResult ChainlockHandler::VerifyAndApplyChainLock(const NodeId from, const ChainLockSig& clsig,
-                                                                  const llmq::CQuorumManager& qman, const uint256& hash,
-                                                                  const CBlockIndex* pindex_start)
-{
-    if (const auto ret = chainlock::VerifyChainLock(Params().GetConsensus(), qman, clsig, pindex_start);
-        ret != llmq::VerifyRecSigStatus::Valid) {
-        LogPrint(BCLog::CHAINLOCKS, "ChainlockHandler::%s -- invalid CLSIG (%s), status=%d peer=%d\n", __func__,
-                 clsig.ToString(), std23::to_underlying(ret), from);
-        if (from != -1) {
-            return MisbehavingError{10};
-        }
+    if (!CheckChainLockSignature(from, clsig, qman, pindex_start)) {
+        if (from != -1) return MisbehavingError{10};
         return {};
     }
+    return ApplyChainLock(from, clsig, hash);
+}
 
+MessageProcessingResult ChainlockHandler::ApplyChainLock(const NodeId from, const ChainLockSig& clsig, const uint256& hash)
+{
     const CBlockIndex* pindex = WITH_LOCK(::cs_main, return m_chainman.m_blockman.LookupBlockIndex(clsig.getBlockHash()));
 
     if (!m_chainlocks.UpdateBestChainlock(hash, clsig, pindex)) return {};
@@ -430,7 +450,7 @@ void ChainlockHandler::Cleanup()
         const auto& pending = pendingChainLocks.GetItemList();
         for (auto it = pending.begin(); it != pending.end();) {
             const auto current = it++;
-            if (now - current->value.received >= CLEANUP_SEEN_TIMEOUT) {
+            if (now - current->value->received >= CLEANUP_SEEN_TIMEOUT) {
                 pendingChainLocks.Erase(current->key);
             }
         }
