@@ -87,6 +87,7 @@ public:
     void UpdateTxFirstSeenMap(const Uint256HashSet& tx, const int64_t& time) EXCLUSIVE_LOCKS_REQUIRED(!cs);
     size_t SeenChainLockCacheSizeForTesting() const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
+    void ForgetFailedSigningStart(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(!cs);
     [[nodiscard]] MessageProcessingResult ProcessPendingChainLocks(const llmq::CQuorumManager& qman)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 

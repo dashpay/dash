@@ -115,6 +115,15 @@ static bool CheckChainLockSignature(NodeId from, const ChainLockSig& clsig, cons
     return false;
 }
 
+void ChainlockHandler::ForgetFailedSigningStart(const CBlockIndex* pindex)
+{
+    // A retry can read the replacement branch's quorum index before this disconnect is delivered.
+    LOCK(cs);
+    for (const auto& [hash, pending] : pendingChainLocks.GetItemList()) {
+        if (pending->failed_start == pindex) pending->failed_start = nullptr;
+    }
+}
+
 MessageProcessingResult ChainlockHandler::ProcessPendingChainLocks(const llmq::CQuorumManager& qman)
 {
     if (!m_chainlocks.IsEnabled()) return {};
