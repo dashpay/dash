@@ -7,11 +7,17 @@
 | 24.x    | :white_check_mark: |
 | < 24    | :x:                |
 
+## Bug Bounty
+
+Dash Core Group (DCG) does **not** have a bug bounty program. However, we greatly appreciate issue reports.
+
 ## Reporting a Vulnerability
 
-To report security issues send an email to security@dash.org (not for support).
+The preferred method for reporting security issues is via GitHub's [**Report a vulnerability**](https://github.com/dashpay/dash/security/advisories/new) button on this repository's Security tab.
 
-The following keys may be used to communicate sensitive information to developers:
+Otherwise, send an email to security@dash.org (not for support). Unencrypted email is preferred, as encrypted emails often trigger spam filters and provide limited practical value.
+
+If encryption is required, the following GPG keys are provided for reference:
 
 | Name | Fingerprint |
 |------|-------------|
