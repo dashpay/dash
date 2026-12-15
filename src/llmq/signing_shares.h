@@ -412,6 +412,8 @@ public:
     std::unordered_map<uint32_t, Session*> sessionByRecvId;
 
     SigShareMap<CSigShare> pendingIncomingSigShares;
+    //! The peer's own shares that wait unverified for their session to reach the threshold, and since when
+    SigShareMap<std::pair<CSigShare, SteadyClock::time_point>> deferredSigShares;
     SigShareMap<int64_t> requestedSigShares;
 
     bool banned{false};
@@ -466,11 +468,25 @@ public:
         m_own_shares.insert_or_assign(signHash, std::move(ownShare));
         return true;
     }
+    /**
+     * Records the one optimistic recovery a session gets, tracking the session so that the record is reaped with
+     * it. Returns false if the session already had one.
+     */
+    [[nodiscard]] bool StartOptimisticRecovery(const uint256& signHash, int64_t now)
+    {
+        m_last_activity.try_emplace(signHash, now);
+        return m_optimistic_recovery_started.insert(signHash).second;
+    }
+    [[nodiscard]] bool StartedOptimisticRecovery(const uint256& signHash) const
+    {
+        return m_optimistic_recovery_started.contains(signHash);
+    }
     /** Stops tracking a session, dropping our own share for it too. */
     void Erase(const uint256& signHash)
     {
         m_last_activity.erase(signHash);
         m_own_shares.erase(signHash);
+        m_optimistic_recovery_started.erase(signHash);
     }
     /** Sessions with no activity for at least `timeout` seconds. */
     [[nodiscard]] std::vector<uint256> CollectTimedOut(int64_t now, int64_t timeout) const
@@ -490,6 +506,7 @@ public:
 private:
     Uint256HashMap<int64_t> m_last_activity;
     Uint256HashMap<CSignedSession> m_own_shares;
+    Uint256HashSet m_optimistic_recovery_started;
 };
 
 struct PendingSignatureData {
@@ -503,6 +520,16 @@ struct PendingSignatureData {
         msgHash(msgHash)
     {
     }
+};
+
+/**
+ * The shares of a session that reached the threshold while some of them were still unverified. The signature
+ * recovered from them is verified instead of each share.
+ */
+struct OptimisticRecovery {
+    CQuorumCPtr quorum;
+    std::vector<CSigShare> verified;
+    std::vector<std::pair<NodeId, CSigShare>> unverified;
 };
 
 class CSigSharesManager : public llmq::CRecoveredSigsListener
@@ -544,6 +571,13 @@ private:
 
     CleanupThrottler<NodeClock> cleanupThrottler;
     std::atomic<uint32_t> recoveredSigsCounter{0};
+
+    std::vector<OptimisticRecovery> m_optimistic_recoveries GUARDED_BY(cs);
+    //! Lets the dispatcher skip the lock on the passes that have nothing to take
+    std::atomic<bool> m_optimistic_recoveries_queued{false};
+    size_t m_optimistic_recoveries_in_flight GUARDED_BY(cs){0};
+    //! False only if no peer has a deferred sig share, so that the periodic check for overdue ones costs nothing then
+    bool m_maybe_deferred_sig_shares GUARDED_BY(cs){false};
 
     WorkWakeup m_dispatch_wakeup;
     WorkWakeup m_send_wakeup;
@@ -592,7 +626,7 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     // if ProcessMessageSigShare returns false the node should be banned
-    bool ProcessMessageSigShare(NodeId fromId, const CSigShare& sigShare) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    bool ProcessMessageSigShare(const CNode& pfrom, const CSigShare& sigShare) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     // CollectPendingSigSharesToVerify returns true if there's more work to do.
     // The returned batch contains at most maxShares actual sig shares, drawn one
@@ -618,8 +652,11 @@ private:
     bool GetSessionInfoByRecvId(NodeId nodeId, uint32_t sessionId, CSigSharesNodeState::SessionInfo& retInfo)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
     static CSigShare RebuildSigShare(const CSigSharesNodeState::SessionInfo& session, const std::pair<uint16_t, CBLSLazySignature>& in);
+    bool HasRoomForIncomingSigShare(NodeId nodeId, const CSigSharesNodeState& nodeState) const EXCLUSIVE_LOCKS_REQUIRED(cs);
     bool TryAddPendingIncomingSigShare(NodeId nodeId, CSigSharesNodeState& nodeState, const CSigShare& sigShare)
         EXCLUSIVE_LOCKS_REQUIRED(cs);
+    void VerifyOverdueDeferredSigShares() EXCLUSIVE_LOCKS_REQUIRED(cs);
+    void MaybeStartOptimisticRecovery(const CQuorumCPtr& quorum, const uint256& signHash) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     void RemoveSigSharesForSession(const uint256& signHash) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
@@ -645,9 +682,13 @@ public:
 
     // Dispatcher functions
     std::vector<PendingSignatureData> DispatchPendingSigns() EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingSigns);
+    std::vector<OptimisticRecovery> DispatchOptimisticRecoveries() EXCLUSIVE_LOCKS_REQUIRED(!cs);
     // Worker pool task functions
     [[nodiscard]] std::shared_ptr<CRecoveredSig> SignAndProcessSingleShare(PendingSignatureData work)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingSigns, !cs);
+    //! Null if the recovered signature is invalid; the unverified shares then go through verification
+    [[nodiscard]] std::shared_ptr<CRecoveredSig> RecoverOptimistically(const OptimisticRecovery& work)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
 };
 } // namespace llmq
 

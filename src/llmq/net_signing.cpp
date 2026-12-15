@@ -89,7 +89,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
                 BanNode(pfrom.GetId());
                 return;
             }
-            if (!m_shares_manager->ProcessMessageSigShare(pfrom.GetId(), sigShare)) {
+            if (!m_shares_manager->ProcessMessageSigShare(pfrom, sigShare)) {
                 BanNode(pfrom.GetId());
             }
         }
@@ -376,6 +376,14 @@ void NetSigning::WorkThreadDispatcher()
                     ProcessRecoveredSig(rs, true);
                 });
             }
+        }
+
+        for (auto& work : m_shares_manager->DispatchOptimisticRecoveries()) {
+            if (workInterrupt) break;
+
+            worker_pool.push([this, work = std::move(work)](int) {
+                ProcessRecoveredSig(m_shares_manager->RecoverOptimistically(work), true);
+            });
         }
 
         // Collect pending sig shares synchronously and dispatch each batch to a worker for parallel BLS verification.
