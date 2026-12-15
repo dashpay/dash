@@ -14,12 +14,12 @@ Adaptive block size limit
 - Once the rules are in force, the coinbase payload has version 5, which appends
   `blockSizeControl`, `blockSizeBuffer` and `blockSizeCounted` to version 4. Software that parses
   the coinbase payload has to accept version 5 before `pqai` activates. (#8334)
-- Devnets and regtest schedule `pqai`. There the rules are in force from the first block for
-  which `pqai` and v24 are both active. Blocks that an earlier release mined from that block on do
-  not carry the block size state, and a node of this release neither accepts nor extends them:
-  upgrade the nodes of such a chain before that block, or start the chain again. (#8334)
-- On regtest a node refuses to start with `-vbparams` that would let `pqai` activate before
-  v20. (#8334)
+- Devnets and regtest schedule `pqai`. Blocks that an earlier release mined there once `pqai`
+  was active do not carry the block size state, and a node of this release neither accepts nor
+  extends them: upgrade the nodes of such a chain before `pqai` activates, or start the chain
+  again. (#8334)
+- On regtest a node refuses to start with arguments that would let `pqai` activate before v20
+  or v24. (#8334)
 
 P2P and network changes
 -----------------------
