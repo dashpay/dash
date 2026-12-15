@@ -2147,6 +2147,10 @@ void Chainstate::ConflictingChainFound(CBlockIndex* pindexNew)
 
     ::g_stats_client->inc("warnings.ConflictingChainFound", 1.0f);
 
+    if (m_chainman.m_best_header != nullptr && m_chainman.m_best_header->GetAncestor(pindexNew->nHeight) == pindexNew) {
+        m_chainman.RecalculateBestHeader();
+    }
+
     LogPrintf("%s: conflicting block=%s  height=%d  log2_work=%f  date=%s\n", __func__,
       pindexNew->GetBlockHash().ToString(), pindexNew->nHeight,
       log(pindexNew->nChainWork.getdouble())/log(2.0), FormatISO8601DateTime(pindexNew->GetBlockTime()));
@@ -4532,6 +4536,13 @@ void Chainstate::EnforceBlock(BlockValidationState& state, const CBlockIndex *pi
 
     LOCK2(m_chainstate_mutex, ::cs_main);
 
+    // The marking below reaches only the siblings of the enforced branch, and
+    // nothing when that branch is already active, so the best header can sit
+    // on another fork the ChainLock rules out.
+    if (m_chainman.m_best_header != nullptr && m_chainlocks.ConflictsWithBestChainLock(*m_chainman.m_best_header)) {
+        m_chainman.RecalculateBestHeader();
+    }
+
     const CBlockIndex* pindex_walk = pindex;
 
     while (pindex_walk && !m_chain.Contains(pindex_walk)) {
@@ -4569,11 +4580,14 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
 
     bool pindex_was_in_chain = false;
     bool stalled{false};
+    bool displaced_best_header{false};
     CBlockIndex *conflicting_walk_tip = m_chain.Tip();
+    CBlockIndex* lowest_conflicting{pindex};
     CBlockIndex* const best_header{m_chainman.m_best_header};
 
     if (pindex == m_chainman.m_best_header) {
         m_chainman.m_best_header = m_chainman.m_best_header->pprev;
+        displaced_best_header = true;
     }
 
     {
@@ -4602,6 +4616,7 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
         }
         if (pindexOldTip == m_chainman.m_best_header) {
             m_chainman.m_best_header = m_chainman.m_best_header->pprev;
+            displaced_best_header = true;
         }
     }
 
@@ -4610,6 +4625,7 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
     while (pindex_was_in_chain && conflicting_walk_tip != pindex && conflicting_walk_tip != m_chain.Tip()) {
         conflicting_walk_tip->nStatus |= BLOCK_CONFLICT_CHAINLOCK;
         setBlockIndexCandidates.erase(conflicting_walk_tip);
+        lowest_conflicting = conflicting_walk_tip;
         conflicting_walk_tip = conflicting_walk_tip->pprev;
     }
 
@@ -4635,6 +4651,15 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
     }
 
     if (!stalled) ConflictingChainFound(pindex);
+    // Stepping the best header back while disconnecting leaves it on the parent
+    // of the conflicting block, which ConflictingChainFound() does not treat as
+    // displaced; a stall partway back skips ConflictingChainFound() while
+    // leaving the already-disconnected blocks conflicting.
+    if (displaced_best_header ||
+        (stalled && m_chainman.m_best_header != nullptr &&
+         m_chainman.m_best_header->GetAncestor(lowest_conflicting->nHeight) == lowest_conflicting)) {
+        m_chainman.RecalculateBestHeader();
+    }
     if (this == &m_chainman.ActiveChainstate()) {
         GetMainSignals().SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
         GetMainSignals().UpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
@@ -5269,7 +5294,13 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
             return state.Invalid(BlockValidationResult::BLOCK_CHAINLOCK, "bad-chainlock");
         }
     }
+    CBlockIndex* const best_header{m_best_header};
     CBlockIndex* pindex{m_blockman.AddToBlockIndex(block, hash, m_best_header)};
+    // Dash: a header on a fork the best ChainLock rules out is indexed, but
+    // does not become the best header.
+    if (m_best_header == pindex && ActiveChainstate().m_chainlocks.ConflictsWithBestChainLock(*pindex)) {
+        m_best_header = best_header;
+    }
 
     if (ppindex)
         *ppindex = pindex;
@@ -8026,17 +8057,20 @@ void ChainstateManager::RecalculateBestHeader()
     m_best_header = ActiveChain().Tip();
     // Dash: a ChainLock conflict is marked on the blocks that were connected,
     // not on every header building on them, so a candidate's ancestors are
-    // checked as well.
+    // checked as well. A fork the enforcement never walked carries no mark at
+    // all, so a candidate is also checked against the best ChainLock itself.
     // TODO: missing changes from bitcoin#30666: upstream checks only the BLOCK_FAILED_MASK of each entry
     constexpr auto excluded_flags{BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK};
+    const chainlock::Chainlocks& chainlocks{ActiveChainstate().m_chainlocks};
     const auto usable = [&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        if (chainlocks.ConflictsWithBestChainLock(*block)) return false;
         for (; block && !ActiveChain().Contains(block); block = block->pprev) {
             if (block->nStatus & excluded_flags) return false;
         }
         return true;
     };
     for (auto& entry : m_blockman.m_block_index) {
-        if (m_best_header->nChainWork < entry.second.nChainWork && usable(&entry.second)) {
+        if ((!m_best_header || m_best_header->nChainWork < entry.second.nChainWork) && usable(&entry.second)) {
             m_best_header = &entry.second;
         }
     }

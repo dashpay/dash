@@ -12,6 +12,7 @@ Checks LLMQs based ChainLocks
 
 from io import BytesIO
 
+from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import CBlock, CCbTx
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
@@ -197,6 +198,14 @@ class LLMQChainLocksTest(DashTestFramework):
         good_tip = self.nodes[1].getbestblockhash()
         self.wait_for_chainlocked_block(self.nodes[1], good_tip)
         assert not self.nodes[0].getblock(self.nodes[0].getbestblockhash())["chainlock"]
+        # Give node0 good_tip's block body and ChainLock while isolated so EnforceBlock
+        # disconnects bad_tip (stepping m_best_header back) and must recalculate it to good_tip.
+        self.nodes[0].submitblock(self.nodes[1].getblock(good_tip, 0))
+        good_cl = self.nodes[1].getbestchainlock()
+        self.nodes[0].submitchainlock(good_cl["blockhash"], good_cl["signature"], good_cl["height"])
+        self.wait_for_chainlocked_block(self.nodes[0], good_tip)
+        assert_equal(self.nodes[0].getbestblockhash(), good_tip)
+        assert_equal(self.nodes[0].getblockchaininfo()["headers"], self.nodes[0].getblockchaininfo()["blocks"])
         self.reconnect_isolated_node(0, 1)
         self.generatetoaddress(self.nodes[1], 1, node0_mining_addr, sync_fun=self.no_op)
         self.wait_for_chainlocked_block_all_nodes(self.nodes[1].getbestblockhash())
@@ -230,13 +239,47 @@ class LLMQChainLocksTest(DashTestFramework):
         self.log.info("Now let the node which is on the wrong chain reorg back to the locked chain")
         self.nodes[0].reconsiderblock(good_tip)
         assert self.nodes[0].getbestblockhash() != good_tip
+        # Submit unvalidated headers on a side branch of the conflicting fork so
+        # m_best_header sits above bad_tip without hiding bad_tip from getchaintips.
+        bad_tip_info = self.nodes[0].getblock(bad_tip)
+        bad_parent = bad_tip_info["previousblockhash"]
+        bad_sib = create_block(int(bad_parent, 16), create_coinbase(bad_tip_info["height"]), bad_tip_info["time"] + 1)
+        bad_sib.solve()
+        bad_sib_child = create_block(bad_sib.sha256, create_coinbase(bad_tip_info["height"] + 1), bad_tip_info["time"] + 2)
+        bad_sib_child.solve()
+        self.nodes[0].submitheader(bad_sib.serialize().hex())
+        self.nodes[0].submitheader(bad_sib_child.serialize().hex())
+        assert_equal(self.nodes[0].getblockchaininfo()["headers"], bad_tip_info["height"] + 1)
+        # A headers-only fork from below the fork point of the reorg, with more work than
+        # good_tip: enforcing the ChainLock marks none of it.
+        fork_point = self.nodes[0].getblock(self.nodes[0].getblock(good_tip)["previousblockhash"])
+        low_fork_prev = int(fork_point["previousblockhash"], 16)
+        for i in range(3):
+            low_fork = create_block(low_fork_prev, create_coinbase(fork_point["height"] + i), fork_point["time"] + 1 + i)
+            low_fork.solve()
+            self.nodes[0].submitheader(low_fork.serialize().hex())
+            low_fork_prev = low_fork.sha256
+        assert_equal(self.nodes[0].getblockheader(low_fork.hash)["height"], fork_point["height"] + 2)
+        # Enforcing the already-downloaded good_tip must drop m_best_header off the dead fork.
+        good_fork_cl = self.nodes[1].getbestchainlock()
+        self.nodes[0].submitchainlock(good_fork_cl["blockhash"], good_fork_cl["signature"], good_fork_cl["height"])
+        self.wait_for_chainlocked_block(self.nodes[0], good_tip)
+        assert_equal(self.nodes[0].getbestblockhash(), good_tip)
+        assert_equal(self.nodes[0].getblockchaininfo()["headers"], self.nodes[0].getblockchaininfo()["blocks"])
+        # A later header on the dead fork is accepted, but does not take the best header back.
+        bad_sib_grandchild = create_block(bad_sib_child.sha256, create_coinbase(bad_tip_info["height"] + 2), bad_tip_info["time"] + 3)
+        bad_sib_grandchild.solve()
+        self.nodes[0].submitheader(bad_sib_grandchild.serialize().hex())
+        assert_equal(self.nodes[0].getblockheader(bad_sib_grandchild.hash)["height"], bad_tip_info["height"] + 2)
+        assert_equal(self.nodes[0].getblockchaininfo()["headers"], self.nodes[0].getblockchaininfo()["blocks"])
         good_fork = good_tip
         good_tip = self.generatetoaddress(self.nodes[1], 1, node0_mining_addr, sync_fun=self.no_op)[-1]  # this should mark bad_tip as conflicting
         self.wait_for_chainlocked_block_all_nodes(good_tip)
         self.test_coinbase_best_cl(self.nodes[0])
         assert self.nodes[0].getbestblockhash() == good_tip
+        assert_equal(self.nodes[0].getblockchaininfo()["headers"], self.nodes[0].getblockchaininfo()["blocks"])
         found = False
-        for tip in self.nodes[0].getchaintips(2):
+        for tip in self.nodes[0].getchaintips(3):
             if tip["hash"] == bad_tip:
                 assert tip["status"] == "conflicting"
                 found = True

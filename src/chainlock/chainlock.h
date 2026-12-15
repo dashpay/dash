@@ -71,6 +71,10 @@ public:
 
     [[nodiscard]] bool HasConflictingChainLock(int nHeight, const uint256& blockHash) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
+    //! Whether `index` is on another branch than the best ChainLock whose block is known. Unlike
+    //! HasConflictingChainLock(), this also covers blocks above the locked height.
+    [[nodiscard]] bool ConflictsWithBestChainLock(const CBlockIndex& index) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
+
     //! Whether a new block on top of `tip` would be consistent with the best ChainLock.
     [[nodiscard]] bool CanBuildOn(const CBlockIndex& tip) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
 

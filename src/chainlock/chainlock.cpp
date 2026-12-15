@@ -8,6 +8,8 @@
 #include <logging.h>
 #include <spork.h>
 
+#include <algorithm>
+
 namespace chainlock {
 
 ChainLockSig::ChainLockSig() = default;
@@ -93,6 +95,18 @@ bool Chainlocks::HasConflictingChainLock(int nHeight, const uint256& blockHash) 
     const auto* pAncestor = bestChainLockBlockIndex->GetAncestor(nHeight);
     assert(pAncestor);
     return pAncestor->GetBlockHash() != blockHash;
+}
+
+bool Chainlocks::ConflictsWithBestChainLock(const CBlockIndex& index) const
+{
+    LOCK(cs);
+
+    if (!IsEnabled() || bestChainLockBlockIndex == nullptr) {
+        return false;
+    }
+
+    const int height{std::min(index.nHeight, bestChainLockBlockIndex->nHeight)};
+    return index.GetAncestor(height) != bestChainLockBlockIndex->GetAncestor(height);
 }
 
 bool Chainlocks::CanBuildOn(const CBlockIndex& tip) const
