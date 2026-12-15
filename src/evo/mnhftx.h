@@ -142,6 +142,8 @@ public:
     // special transactions were processed can still be in the cache, so a caller that takes a block
     // from outside must check that it is valid first.
     Signals GetSignalsStage(const CBlockIndex* const pindexPrev) override EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
+    //! Whether GetSignalsStage() answers for pindexPrev instead of throwing.
+    bool HasSignalsStage(const CBlockIndex* const pindexPrev) EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
     //! Whether this manager holds the signal record of `pindex`.
     bool HasSignals(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(!cs_cache) { return GetFromCache(pindex).has_value(); }
 
@@ -179,6 +181,8 @@ private:
      * persisted, and never derived for a block off the base's chain.
      */
     Signals GetRecord(const CBlockIndex* pindex, bool derive_requested) EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
+    //! GetRecord(), with nullopt where it throws.
+    std::optional<Signals> FindRecord(const CBlockIndex* pindex, bool derive_requested) EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
     //! The snapshot base and the signal record it carries, if any.
     std::optional<std::pair<const CBlockIndex*, Signals>> SeededBase() EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
 

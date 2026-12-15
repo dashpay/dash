@@ -20,34 +20,20 @@
 #include <util/time.h>
 
 
-bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, bool is_v24_active, TxValidationState& state)
+bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, CCbTx::Version version, TxValidationState& state)
 {
     if (cbTx.nVersion == CCbTx::Version::INVALID || cbTx.nVersion >= CCbTx::Version::UNKNOWN) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
     }
 
-    if (pindexPrev) {
-        if (pindexPrev->nHeight + 1 != cbTx.nHeight) {
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-height");
-        }
+    if (pindexPrev && pindexPrev->nHeight + 1 != cbTx.nHeight) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-height");
+    }
 
-        const bool fDIP0008Active{DeploymentActiveAt(*pindexPrev, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0008)};
-        if (fDIP0008Active && cbTx.nVersion < CCbTx::Version::MERKLE_ROOT_QUORUMS) {
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
-        }
-
-        const bool isV20{DeploymentActiveAfter(pindexPrev, Params().GetConsensus(), Consensus::DEPLOYMENT_V20)};
-        if ((isV20 && cbTx.nVersion < CCbTx::Version::CLSIG_AND_BALANCE) || (!isV20 && cbTx.nVersion >= CCbTx::Version::CLSIG_AND_BALANCE)) {
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
-        }
-
-        // The asset unlock commitment extends the version 3 fields, so it is only required once
-        // both forks are active (tests may activate v24 on a chain where v20 never activates).
-        const bool requires_unlock_root{is_v24_active && isV20};
-        if ((requires_unlock_root && cbTx.nVersion < CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) ||
-            (!requires_unlock_root && cbTx.nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS)) {
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
-        }
+    const bool early_quorum_root{version == CCbTx::Version::MERKLE_ROOT_MNLIST &&
+                                 cbTx.nVersion == CCbTx::Version::MERKLE_ROOT_QUORUMS};
+    if (cbTx.nVersion != version && !early_quorum_root) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
     }
 
     // The signature is deserialized lazily and is always basic. Get() resets the wrapper when
@@ -170,6 +156,15 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
     return true;
 }
 
+uint64_t CalcBlockSizeCounted(const CBlock& block)
+{
+    uint64_t counted{0};
+    for (size_t i{1}; i < block.vtx.size(); ++i) {
+        counted += block.vtx[i]->GetTotalSize();
+    }
+    return counted;
+}
+
 uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block)
 {
     // Instance hashes cover the quorum signing info that the txids of these transactions - and
@@ -188,9 +183,14 @@ uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block)
 
 std::string CCbTx::ToString() const
 {
-    return strprintf("CCbTx(nVersion=%d, nHeight=%d, merkleRootMNList=%s, merkleRootQuorums=%s, bestCLHeightDiff=%d, bestCLSig=%s, creditPoolBalance=%d.%08d, merkleRootAssetUnlocks=%s)",
+    std::string str{strprintf("CCbTx(nVersion=%d, nHeight=%d, merkleRootMNList=%s, merkleRootQuorums=%s, bestCLHeightDiff=%d, bestCLSig=%s, creditPoolBalance=%d.%08d, merkleRootAssetUnlocks=%s",
         static_cast<uint16_t>(nVersion), nHeight, merkleRootMNList.ToString(), merkleRootQuorums.ToString(), bestCLHeightDiff, bestCLSignature.ToString(),
-        creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString());
+        creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString())};
+    if (HasBlockSizeState()) {
+        str += strprintf(", blockSizeControl=%d, blockSizeBuffer=%d, blockSizeCounted=%d", blockSizeControl,
+                         blockSizeBuffer, blockSizeCounted);
+    }
+    return str + ")";
 }
 
 std::optional<CCbTx> DecodeCbTxPayload(const CTransaction& tx)

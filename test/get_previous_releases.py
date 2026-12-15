@@ -20,6 +20,16 @@ import sys
 import hashlib
 
 SHA256_SUMS = {
+    "cd6cc34d2b1f942e0975bda2aeca8752cdd2b4ef2e820a7ee9cc85c8f3415c90": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-aarch64-linux-gnu.tar.gz"},
+    "efac9fd903eb58608eceda35a912eec3c3aadda4d927d221596a8a9d50733431": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-arm64-apple-darwin.tar.gz"},
+    "1cac9392aee46ce93185d15a2435fc5726241d658205f8993560f937c29d2f5a": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-arm64-apple-darwin.zip"},
+    "1c38087657de805b271cd4a660bd1c5fec763d1960af6c73fb53d7fdf173d7b1": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-riscv64-linux-gnu.tar.gz"},
+    "6e8acadf47cb1e38e17c4627d1e0539c72419adb239c417f63848238a54a4218": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-win64-setup.exe"},
+    "085e27359735c854e457a4f291c7774505381c6aeda72d2e2dd411f2a2dee9ef": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-win64.zip"},
+    "14930f7e763235aee84bb3ffb47017002a06290b1a3634dbcce4584c57769dab": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-x86_64-apple-darwin.tar.gz"},
+    "09913164eb43bf7123c175b860a4867cd5dca8b05338a5d0b04da1cde0e8df92": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-x86_64-apple-darwin.zip"},
+    "0da3e52a7e0c188e6d212c5f8ebfe069c56f796f1d9d64026e0e2aa8865ec0c7": {"tag": "v24.0.6", "tarball": "dashcore-24.0.6-x86_64-linux-gnu.tar.gz"},
+    #
     "df54756e801d85d2e37ea76ff001692e897dd39b3479a5c7c4a6530da04ea4a5": {"tag": "v21.1.1", "tarball": "dashcore-21.1.1-aarch64-linux-gnu.tar.gz"},
     "6f22cef0e4bc9411fbd134878efba5c53a946d5bf49aa322668c6c51191905fd": {"tag": "v21.1.1", "tarball": "dashcore-21.1.1-arm-linux-gnueabihf.tar.gz"},
     "cd6543c015a6b811ae2efe33036516155940df836e871f9608b3e8869077dc71": {"tag": "v21.1.1", "tarball": "dashcore-21.1.1-arm64-apple-darwin.dmg"},

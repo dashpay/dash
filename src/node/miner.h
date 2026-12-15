@@ -176,6 +176,9 @@ public:
     struct Options {
         // Configuration parameters for the block size
         mutable size_t nBlockMaxSize{DEFAULT_BLOCK_MAX_SIZE};
+        //! Whether nBlockMaxSize is the operator's own cap. Without one, block assembly follows
+        //! the block size limit where the adaptive block size rules are in force.
+        bool block_max_size_set{false};
         mutable size_t nBlockMaxSigOps{0};
         CFeeRate blockMinFeeRate{DEFAULT_BLOCK_MIN_TX_FEE};
         // Whether to call TestBlockValidity() at the end of CreateNewBlock().
