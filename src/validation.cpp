@@ -7848,8 +7848,7 @@ bool IsBIP30Unspendable(const CBlockIndex& block_index)
 
 bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
-    return DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI) &&
-           DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24);
+    return DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI);
 }
 
 static CCbTx::Version CbTxVersionAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool v24)

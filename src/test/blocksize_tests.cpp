@@ -6,6 +6,7 @@
 
 #include <chainparams.h>
 #include <common/args.h>
+#include <common/settings.h>
 #include <consensus/blocksize.h>
 #include <consensus/consensus.h>
 #include <consensus/params.h>
@@ -30,6 +31,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <vector>
 
 using Consensus::AdaptiveBlockSizeParams;
 using Consensus::BlockSizeLimit;
@@ -282,21 +284,35 @@ BOOST_AUTO_TEST_CASE(parameter_validity)
     BOOST_CHECK(!(Options{.gamma_reciprocal = 0}).IsValid());
     BOOST_CHECK(!(Options{.theta_reciprocal = 0}).IsValid());
 
-    // pqai cannot be active before v20. Masternodes signal it only once v20 is active; a regtest
-    // chain on which miners could activate it earlier is refused.
-    const auto regtest = [](const std::string& pqai, const std::string& v20) {
+    // pqai cannot be active before v20 or v24. Masternodes signal it only once v20 is active, and
+    // their signal takes at least two windows to activate it; a regtest chain on which it could be
+    // active earlier is refused.
+    const auto regtest = [](const std::string& pqai, const std::vector<std::string>& heights) {
         ArgsManager args;
         args.ForceSetArg("-dip3params", "1:1");
         args.ForceSetArg("-vbparams", pqai);
-        args.ForceSetArg("-testactivationheight", v20);
+        args.LockSettings([&](common::Settings& settings) {
+            for (const auto& height : heights) settings.command_line_options["testactivationheight"].emplace_back(height);
+        });
         return CreateChainParams(args, ChainType::REGTEST);
     };
-    BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:150:10:8:6:5:0", "v20@150"));
-    BOOST_CHECK_THROW(regtest("pqai:0:999999999999:149:10:8:6:5:0", "v20@150"), std::runtime_error);
-    BOOST_CHECK_NO_THROW(regtest("pqai:-1:999999999999", "v20@1"));
-    BOOST_CHECK_THROW(regtest("pqai:-1:999999999999", "v20@2"), std::runtime_error);
-    BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:0:10:8:6:5:1", "v20@150"));
-    BOOST_CHECK_NO_THROW(regtest("pqai:-2:999999999999", "v20@150"));
+    const auto refused = [&](const std::string& pqai, const std::vector<std::string>& heights, const std::string& reason) {
+        BOOST_CHECK_EXCEPTION(regtest(pqai, heights), std::runtime_error, HasReason(reason));
+    };
+    // Activated by miners, from its min_activation_height
+    BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:150:10:8:6:5:0", {"v20@150", "v24@150"}));
+    refused("pqai:0:999999999999:149:10:8:6:5:0", {"v20@150", "v24@1"}, "before v20 at height 150");
+    refused("pqai:0:999999999999:150:10:8:6:5:0", {"v20@150", "v24@151"}, "before v24 at height 151");
+    // Always active
+    BOOST_CHECK_NO_THROW(regtest("pqai:-1:999999999999", {"v20@1", "v24@1"}));
+    refused("pqai:-1:999999999999", {"v20@2", "v24@1"}, "v20 is not before height 2");
+    refused("pqai:-1:999999999999", {"v20@1", "v24@2"}, "v24 is not before height 2");
+    // Activated by a masternode signal, no earlier than two windows of 10 blocks after v20
+    BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:0:10:8:6:5:1", {"v20@150", "v24@170"}));
+    refused("pqai:0:999999999999:0:10:8:6:5:1", {"v20@150", "v24@171"}, "before v24 at height 171");
+    BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:171:10:8:6:5:1", {"v20@150", "v24@171"}));
+    // Never active
+    BOOST_CHECK_NO_THROW(regtest("pqai:-2:999999999999", {"v20@150", "v24@1000"}));
 }
 
 //! The bounds that hold before a block's own limit is known follow the ceiling on every chain. Whether

@@ -21,6 +21,7 @@
 #include <util/strencodings.h>
 #include <versionbits.h>
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <limits>
@@ -369,27 +370,31 @@ const CChainParams &Params() {
     return *globalChainParams;
 }
 
-/** The adaptive block size rules extend coinbase payload version 4, which needs v20. Masternodes
- *  signal pqai only once v20 is active; where regtest arguments let pqai activate otherwise, it may
- *  not activate before v20. */
-static void CheckPqaiFollowsV20(const Consensus::Params& consensus)
+/** The adaptive block size rules are in force once pqai is active. They extend coinbase payload
+ *  version 4, which needs v20 and v24, so pqai may not activate before either. Masternodes signal it
+ *  only once v20 is active and their signal takes at least two windows to activate it; regtest
+ *  arguments can put v24 later than that, let miners activate pqai or make it always active. */
+static void CheckPqaiFollowsV20AndV24(const Consensus::Params& consensus)
 {
     const Consensus::BIP9Deployment& pqai{consensus.vDeployments[Consensus::DEPLOYMENT_PQAI]};
     if (pqai.nStartTime == Consensus::BIP9Deployment::NEVER_ACTIVE) return;
     const bool always_active{pqai.nStartTime == Consensus::BIP9Deployment::ALWAYS_ACTIVE};
-    if (pqai.useEHF && !always_active) return;
-    const int earliest{always_active ? 1 : pqai.min_activation_height};
-    const int v20{consensus.DeploymentHeight(Consensus::DEPLOYMENT_V20)};
-    if (earliest >= v20) return;
-    if (always_active) {
-        throw std::runtime_error(strprintf("The pqai deployment is always active, and v20 is not before height %d: "
-                                           "give pqai a start time in -vbparams, or activate v20 at height 1 "
-                                           "with -testactivationheight",
-                                           v20));
+    const int window{static_cast<int>(pqai.nWindowSize ? pqai.nWindowSize : consensus.nMinerConfirmationWindow)};
+    const int64_t signalled{int64_t{consensus.DeploymentHeight(Consensus::DEPLOYMENT_V20)} + 2 * int64_t{window}};
+    const int64_t earliest{always_active ? 1 : std::max<int64_t>(pqai.min_activation_height, pqai.useEHF ? signalled : 0)};
+    for (const auto dep : {Consensus::DEPLOYMENT_V20, Consensus::DEPLOYMENT_V24}) {
+        const int height{consensus.DeploymentHeight(dep)};
+        if (earliest >= height) continue;
+        if (always_active) {
+            throw std::runtime_error(strprintf("The pqai deployment is always active, and %s is not before height %d: "
+                                               "give pqai a start time in -vbparams, or activate %s at height 1 "
+                                               "with -testactivationheight",
+                                               DeploymentName(dep), height, DeploymentName(dep)));
+        }
+        throw std::runtime_error(strprintf("The lower bound for pqai activation is height %d, before %s at height %d: "
+                                           "give pqai a min_activation_height of at least %d in -vbparams",
+                                           earliest, DeploymentName(dep), height, height));
     }
-    throw std::runtime_error(strprintf("The pqai deployment could activate at height %d, before v20 at height %d: "
-                                       "give it a min_activation_height of at least %d in -vbparams",
-                                       earliest, v20, v20));
 }
 
 std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, const ChainType chain)
@@ -408,7 +413,7 @@ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, c
         auto opts = CChainParams::RegTestOptions{};
         ReadRegTestArgs(args, opts);
         auto params{CChainParams::RegTest(opts)};
-        CheckPqaiFollowsV20(params->GetConsensus());
+        CheckPqaiFollowsV20AndV24(params->GetConsensus());
         return params;
     }
     }

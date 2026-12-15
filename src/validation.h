@@ -1527,8 +1527,8 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 
 /** Whether the adaptive block size rules are in force for the block after pindexPrev: DEPLOYMENT_PQAI
- *  and v24 are both active. Coinbase payload version 5 extends version 4, which needs v24. pqai cannot
- *  be active without v20, the other deployment version 4 needs: see CreateChainParams(). */
+ *  is active. Coinbase payload version 5 extends version 4, which needs v20 and v24: no chain
+ *  schedules pqai before either, and CreateChainParams() refuses regtest arguments that would. */
 bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 /** Whether the rules were in force for pindex itself, whose coinbase then commits to its block
  *  size state. pindex has to be a chainstate's tip or below it on its chain. */
