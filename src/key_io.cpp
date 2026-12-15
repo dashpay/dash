@@ -9,14 +9,38 @@
 #include <chainparams.h>
 #include <script/interpreter.h>
 #include <script/solver.h>
+#include <span.h>
 #include <tinyformat.h>
 #include <util/strencodings.h>
 
 #include <algorithm>
 #include <assert.h>
+#include <optional>
 #include <string.h>
 
 namespace {
+std::string EncodeDip18Address(const CChainParams& params, uint8_t type_byte, Span<const uint8_t> data)
+{
+    std::vector<uint8_t> payload;
+    payload.reserve(1 + data.size());
+    payload.push_back(type_byte);
+    payload.insert(payload.end(), data.begin(), data.end());
+    std::vector<uint8_t> values;
+    values.reserve((payload.size() * 8 + 4) / 5);
+    ConvertBits<8, 5, true>([&](uint8_t v) { values.push_back(v); }, payload.begin(), payload.end());
+    return bech32::Encode(bech32::Encoding::BECH32M, params.Bech32PlatformHRP(), values);
+}
+
+std::optional<std::vector<uint8_t>> DecodeDip18Payload(const bech32::DecodeResult& dec)
+{
+    std::vector<uint8_t> payload;
+    payload.reserve(dec.data.size() * 5 / 8);
+    if (!ConvertBits<5, 8, false>([&](uint8_t b) { payload.push_back(b); }, dec.data.begin(), dec.data.end())) {
+        return std::nullopt;
+    }
+    return payload;
+}
+
 class DestinationEncoder
 {
 private:
@@ -218,18 +242,6 @@ constexpr uint8_t DIP18_TYPE_BYTE_P2PKH = 0xb0;
 constexpr uint8_t DIP18_TYPE_BYTE_P2SH  = 0x80;
 constexpr size_t  DIP18_PAYLOAD_SIZE    = 21; // 1 type byte + 20-byte HASH160
 
-std::string EncodePlatformBech32m(const CChainParams& params, uint8_t type_byte, const BaseHash<uint160>& hash)
-{
-    std::vector<uint8_t> payload;
-    payload.reserve(DIP18_PAYLOAD_SIZE);
-    payload.push_back(type_byte);
-    payload.insert(payload.end(), hash.begin(), hash.end());
-    std::vector<uint8_t> values;
-    values.reserve(((DIP18_PAYLOAD_SIZE * 8) + 4) / 5);
-    ConvertBits<8, 5, true>([&](uint8_t v) { values.push_back(v); }, payload.begin(), payload.end());
-    return bech32::Encode(bech32::Encoding::BECH32M, params.Bech32PlatformHRP(), values);
-}
-
 class PlatformDestinationEncoder
 {
 private:
@@ -240,11 +252,11 @@ public:
 
     std::string operator()(const PlatformP2PKHDestination& id) const
     {
-        return EncodePlatformBech32m(m_params, DIP18_TYPE_BYTE_P2PKH, id);
+        return EncodeDip18Address(m_params, DIP18_TYPE_BYTE_P2PKH, id);
     }
     std::string operator()(const PlatformP2SHDestination& id) const
     {
-        return EncodePlatformBech32m(m_params, DIP18_TYPE_BYTE_P2SH, id);
+        return EncodeDip18Address(m_params, DIP18_TYPE_BYTE_P2SH, id);
     }
     std::string operator()(const CNoDestination&) const { return {}; }
 };
@@ -276,19 +288,18 @@ PlatformDestination DecodePlatformDestination(const std::string& str, const CCha
         error_str = "Invalid Platform HRP for the selected network";
         return CNoDestination();
     }
-    std::vector<uint8_t> payload;
-    payload.reserve((dec.data.size() * 5) / 8);
-    if (!ConvertBits<5, 8, false>([&](uint8_t b) { payload.push_back(b); }, dec.data.begin(), dec.data.end())) {
+    const auto payload = DecodeDip18Payload(dec);
+    if (!payload) {
         error_str = "Invalid Platform address payload encoding";
         return CNoDestination();
     }
-    if (payload.size() != DIP18_PAYLOAD_SIZE) {
+    if (payload->size() != DIP18_PAYLOAD_SIZE) {
         error_str = "Invalid Platform address payload length";
         return CNoDestination();
     }
     uint160 hash;
-    std::copy(payload.begin() + 1, payload.end(), hash.begin());
-    switch (payload[0]) {
+    std::copy(payload->begin() + 1, payload->end(), hash.begin());
+    switch (payload->front()) {
     case DIP18_TYPE_BYTE_P2PKH:
         return PlatformP2PKHDestination(hash);
     case DIP18_TYPE_BYTE_P2SH:
