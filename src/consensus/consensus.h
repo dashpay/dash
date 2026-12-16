@@ -26,6 +26,11 @@ inline unsigned int FixedMaxBlockSigOps(bool fDIP0001Active)
 static const int WITNESS_SCALE_FACTOR = 16;
 /** The most items a witness may have; a parser refuses more at the count (network rule) */
 static const unsigned int MAX_WITNESS_ITEMS = 100;
+/** The maximum allowed weight of a transaction: that of 100,000 bytes without a witness (network rule) */
+static const unsigned int MAX_TX_WEIGHT = 100000 * WITNESS_SCALE_FACTOR;
+/** The maximum allowed size of an item of a witness and serialized size of a witness (network rules) */
+static const unsigned int MAX_WITNESS_ITEM_SIZE = 16225;
+static const unsigned int MAX_WITNESS_SIZE = 100000;
 /** The maximum allowed size of version 3 extra payload */
 static const unsigned int MAX_TX_EXTRA_PAYLOAD = 10000;
 /** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */
