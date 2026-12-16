@@ -70,6 +70,7 @@ add_executable(fuzz
   kitchen_sink.cpp
   llmq_messages.cpp
   llmq_rotation_quarters.cpp
+  llmq_sig_shares.cpp
   llmq_signing_db.cpp
   load_external_block_file.cpp
   locale.cpp

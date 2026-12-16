@@ -10,7 +10,6 @@
 #include <llmq/signhash.h>
 
 #include <bls/bls.h>
-#include <bls/scheme.h>
 #include <chainparams.h>
 #include <compat/endian.h>
 #include <consensus/params.h>
@@ -807,12 +806,6 @@ bool IsQuorumActive(Consensus::LLMQType llmqType, const CQuorumManager& qman, co
     }
     auto quorums = qman.ScanQuorums(llmqType, llmq_params_opt->keepOldConnections);
     return std::ranges::any_of(quorums, [&quorumHash](const auto& q) { return q->qc->quorumHash == quorumHash; });
-}
-
-std::optional<Consensus::LLMQParams> GetSigningLLMQ(Consensus::LLMQType llmqType)
-{
-    if (Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509) return std::nullopt;
-    return Params().GetLLMQ(llmqType);
 }
 
 } // namespace llmq

@@ -5,6 +5,7 @@
 #include <instantsend/signing.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <chain.h>
 #include <chainlock/chainlock.h>
 #include <chainparams.h>
@@ -118,6 +119,10 @@ void InstantSendSigner::ClearLockFromQueue(const InstantSendLockPtr& islock)
 
 llmq::RecoveredSigResult InstantSendSigner::HandleNewRecoveredSig(const llmq::CRecoveredSig& recoveredSig)
 {
+    // A quorum on BLS24-509 signs for no role yet
+    if (Consensus::LLMQCurve(recoveredSig.getLlmqType()) == BLSCurve::Bls24_509) {
+        return std::monostate{};
+    }
     if (!m_isman.IsInstantSendEnabled()) {
         return std::monostate{};
     }

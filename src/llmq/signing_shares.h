@@ -188,8 +188,8 @@ struct BatchedSigShareFormatter {
     }
 };
 
-// sent through the message QBSIGSHARES as a vector of multiple batches. A batch names its session, not the quorum type,
-// so the reader says the curve of its shares.
+// sent as a vector of multiple batches through the message of its curve: QBSIGSHARES for BLS12-381, QBSIGSHARES24 for
+// BLS24-509. A batch names its session, not the quorum type, so the message says the size of the shares.
 class CBatchedSigShares
 {
 public:

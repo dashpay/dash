@@ -2124,6 +2124,7 @@ inline bool IsQuorumPriorityMessage(const std::string& msg_type)
     // LLMQ signing/data messages
     if (msg_type == NetMsgType::QSIGSHARE ||
         msg_type == NetMsgType::QBSIGSHARES ||
+        msg_type == NetMsgType::QBSIGSHARES24 ||
         msg_type == NetMsgType::QSIGSHARESINV ||
         msg_type == NetMsgType::QGETSIGSHARES ||
         msg_type == NetMsgType::QSIGSESANN ||
