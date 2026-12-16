@@ -8,6 +8,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 
 namespace {
@@ -43,6 +44,23 @@ void TestInconsistentLockOrderDetected(MutexType& mutex1, MutexType& mutex2) NO_
 #endif // DEBUG_LOCKORDER
     LEAVE_CRITICAL_SECTION(mutex2);
     LEAVE_CRITICAL_SECTION(mutex1);
+    BOOST_CHECK(LockStackEmpty());
+}
+
+template <typename MutexType>
+void TestLockOrderAtReusedAddress()
+{
+    Mutex outer;
+    std::optional<MutexType> storage;
+    {
+        MutexType& first = storage.emplace();
+        LOCK2(outer, first);
+    }
+    storage.reset();
+    {
+        MutexType& second = storage.emplace();
+        LOCK2(second, outer);
+    }
     BOOST_CHECK(LockStackEmpty());
 }
 
@@ -123,6 +141,13 @@ BOOST_AUTO_TEST_CASE(inconsistent_lock_order_detected)
 #ifdef DEBUG_LOCKORDER
     g_debug_lockorder_abort = prev;
 #endif // DEBUG_LOCKORDER
+}
+
+BOOST_AUTO_TEST_CASE(lock_order_not_inherited_at_reused_address)
+{
+    TestLockOrderAtReusedAddress<Mutex>();
+    TestLockOrderAtReusedAddress<RecursiveMutex>();
+    TestLockOrderAtReusedAddress<SharedMutex>();
 }
 
 /* Double lock would produce an undefined behavior. Thus, we only do that if

@@ -20,6 +20,18 @@
 #include <string>
 #include <thread>
 
+#if defined(__SANITIZE_THREAD__)
+#define SYNC_TSAN_MUTEX_DESTROY
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define SYNC_TSAN_MUTEX_DESTROY
+#endif
+#endif
+
+#ifdef SYNC_TSAN_MUTEX_DESTROY
+#include <sanitizer/tsan_interface.h>
+#endif
+
 /////////////////////////////////////////////////
 //                                             //
 // THE SIMPLE DEFINITION, EXCLUDING DEBUG CODE //
@@ -98,6 +110,12 @@ class LOCKABLE AnnotatedMixin : public PARENT
 public:
     ~AnnotatedMixin() {
         DeleteLock((void*)this);
+#ifdef SYNC_TSAN_MUTEX_DESTROY
+        // Standard mutexes on glibc can be destroyed without ThreadSanitizer
+        // noticing, which would carry this mutex's lock order over to the
+        // next mutex created at the same address.
+        __tsan_mutex_destroy(this, 0);
+#endif
     }
 
     void lock() EXCLUSIVE_LOCK_FUNCTION()
@@ -123,6 +141,8 @@ public:
     const AnnotatedMixin& operator!() const { return *this; }
 #endif // __clang__
 };
+
+#undef SYNC_TSAN_MUTEX_DESTROY
 
 template <typename PARENT>
 class LOCKABLE SharedAnnotatedMixin : public AnnotatedMixin<PARENT>
