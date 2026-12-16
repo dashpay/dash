@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <consensus/consensus.h>
+#include <consensus/tx_check.h>
 #include <consensus/validation.h>
 #include <hash.h>
 #include <primitives/transaction.h>
@@ -18,6 +19,7 @@
 #include <cstdint>
 #include <ios>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace {
@@ -100,4 +102,39 @@ FUZZ_TARGET(witness_transaction)
 
     // The wtxid is the hash of the transaction as serialized with its witnesses
     assert(tx.GetWitnessHash().ToUint256() == Hash(whole));
+
+    // The limits of witnesses and weight, judged from what was read
+    bool within_witness_limits{true};
+    for (const CTxIn& txin : tx.vin) {
+        const auto& stack{txin.scriptWitness.stack};
+        within_witness_limits &= ::GetSerializeSize(stack) <= MAX_WITNESS_SIZE &&
+                                 std::all_of(stack.begin(), stack.end(), [](const auto& item) { return item.size() <= MAX_WITNESS_ITEM_SIZE; });
+    }
+    TxValidationState state;
+    const bool passes{CheckTransactionWitness(tx, state)};
+    if (!within_witness_limits) {
+        assert(!passes && state.GetRejectReason() == "bad-witness-size");
+    } else {
+        assert(passes == (GetTransactionWeight(tx) <= MAX_TX_WEIGHT));
+        assert(passes || state.GetRejectReason() == "bad-txns-overweight");
+    }
+    assert(passes || state.GetResult() == TxValidationResult::TX_CONSENSUS);
+
+    for (const CTxIn& txin : tx.vin) {
+        const auto& stack{txin.scriptWitness.stack};
+        const unsigned int checks{CountWitnessLeafSigChecks(txin.scriptWitness)};
+        assert(GetWitnessSigOpCount(txin.scriptWitness) == checks + ::GetSerializeSize(stack) / WITNESS_BYTES_PER_SIGOP);
+        if (stack.size() < 2) {
+            assert(checks == 0);
+            continue;
+        }
+        // No more checks than bytes of a signature check in the leaf, and as many where no byte pushes data
+        const auto& leaf{stack[stack.size() - 2]};
+        const auto is_check{[](uint8_t op) { return op == OP_CHECKSIG || op == OP_CHECKSIGVERIFY || (op >= 0xbc && op <= 0xbf); }};
+        const auto check_bytes{static_cast<unsigned int>(std::count_if(leaf.begin(), leaf.end(), is_check))};
+        assert(checks <= check_bytes);
+        if (std::none_of(leaf.begin(), leaf.end(), [](uint8_t op) { return op >= 0x01 && op <= OP_PUSHDATA4; })) {
+            assert(checks == check_bytes);
+        }
+    }
 }

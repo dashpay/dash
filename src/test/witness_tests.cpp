@@ -2,8 +2,12 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
+#include <consensus/merkle.h>
+#include <consensus/tx_check.h>
+#include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <crypto/sha256.h>
 #include <hash.h>
@@ -23,6 +27,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <ios>
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -546,6 +551,209 @@ BOOST_AUTO_TEST_CASE(block_serialization_follows_the_form)
 
     block.vtx.resize(1);
     BOOST_CHECK_EQUAL(GetBlockWeight(block), static_cast<int64_t>(WITNESS_SCALE_FACTOR * ::GetSerializeSize(block)));
+}
+
+BOOST_AUTO_TEST_CASE(witness_sigops_match_the_dip_vectors)
+{
+    struct Vector {
+        std::vector<valtype> stack;
+        size_t size;
+        unsigned int opcodes;
+        unsigned int sigops;
+    };
+    const auto leaf_after_zeros{[](size_t zeros, unsigned char opcode) {
+        return std::vector<valtype>{valtype(zeros, 0), valtype{opcode}, valtype{0xd1}};
+    }};
+    const Vector vectors[]{
+        {{}, 1, 0, 0},
+        {{ParseHex("acacac")}, 5, 0, 0},
+        {{ParseHex("acacad"), ParseHex("d1")}, 7, 3, 3},
+        {{ParseHex("acacad"), ParseHex("c1")}, 7, 3, 3},
+        {{ParseHex("acacad"), valtype{}}, 6, 3, 3},
+        {{ParseHex("00"), ParseHex("ac4c05acac"), ParseHex("d1")}, 11, 1, 1},
+        {{ParseHex("02acadac"), ParseHex("d1")}, 8, 1, 1},
+        {{ParseHex("63ac67ad68"), ParseHex("d1")}, 9, 2, 2},
+        {{ParseHex("aeafbabb"), ParseHex("d1")}, 8, 0, 0},
+        {{ParseHex("bcbdbebf"), ParseHex("d1")}, 8, 4, 4},
+        {{ParseHex("c0ac"), ParseHex("d1")}, 6, 1, 1},
+        {leaf_after_zeros(1591, 0x51), 1599, 0, 0},
+        {leaf_after_zeros(1592, 0x51), 1600, 0, 1},
+        {leaf_after_zeros(3191, 0xac), 3199, 1, 2},
+        {leaf_after_zeros(3192, 0xac), 3200, 1, 3},
+        // the count by size needs no leaf
+        {{valtype(396, 0xac)}, 400, 0, 0},
+        {{valtype(1596, 0xac)}, 1600, 0, 1},
+        // not in the DIP: the count is not bounded by the operations a script may execute
+        {{valtype(300, 0xac), valtype{0xd1}}, 306, 300, 300},
+    };
+    for (const Vector& v : vectors) {
+        CScriptWitness witness;
+        witness.stack = v.stack;
+        BOOST_CHECK_EQUAL(::GetSerializeSize(witness.stack), v.size);
+        BOOST_CHECK_EQUAL(CountWitnessLeafSigChecks(witness), v.opcodes);
+        BOOST_CHECK_EQUAL(GetWitnessSigOpCount(witness), v.sigops);
+    }
+
+    // Only the witnesses of inputs that spend an output OP_2 <32 bytes> count
+    const valtype root(32, 7);
+    const CScript merkle_root_output{CScript{} << OP_2 << root};
+    BOOST_CHECK(merkle_root_output.IsPayToMerkleRoot());
+    BOOST_CHECK(!(CScript{} << OP_1 << root).IsPayToMerkleRoot());
+    BOOST_CHECK(!(CScript{} << OP_2 << valtype(31, 7)).IsPayToMerkleRoot());
+    BOOST_CHECK(!(CScript{} << OP_2 << root << OP_0).IsPayToMerkleRoot());
+    BOOST_CHECK(!P2PKH.IsPayToMerkleRoot());
+    for (const size_t pos : {size_t{0}, size_t{1}}) {
+        valtype other{merkle_root_output.begin(), merkle_root_output.end()};
+        other[pos] ^= 1;
+        BOOST_CHECK_EQUAL(other.size(), 34U);
+        BOOST_CHECK(!CScript(other.begin(), other.end()).IsPayToMerkleRoot());
+    }
+
+    CCoinsView dummy;
+    CCoinsViewCache coins{&dummy};
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 1});
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 2});
+    coins.AddCoin(tx.vin[0].prevout, Coin{CTxOut{1, merkle_root_output}, 1, false}, false);
+    coins.AddCoin(tx.vin[1].prevout, Coin{CTxOut{1, P2PKH}, 1, false}, false);
+    coins.AddCoin(tx.vin[2].prevout, Coin{CTxOut{1, merkle_root_output}, 1, false}, false);
+    tx.vin[0].scriptWitness.stack = leaf_after_zeros(3192, 0xac);
+    tx.vin[1].scriptWitness.stack = leaf_after_zeros(3192, 0xac);
+    tx.vin[2].scriptWitness.stack = {ParseHex("bcbdbebf"), ParseHex("d1")};
+    BOOST_CHECK_EQUAL(GetWitnessSigOpCount(CTransaction{tx}, coins), 3U + 4U);
+    // A coinbase counts nothing
+    CMutableTransaction coinbase{tx};
+    coinbase.vin.resize(1);
+    coinbase.vin[0].prevout.SetNull();
+    BOOST_CHECK_EQUAL(GetWitnessSigOpCount(CTransaction{coinbase}, coins), 0U);
+}
+
+BOOST_AUTO_TEST_CASE(transaction_witness_limits)
+{
+    const auto check{[](const CMutableTransaction& tx) {
+        TxValidationState state;
+        const bool ok{CheckTransactionWitness(CTransaction{tx}, state)};
+        BOOST_CHECK_EQUAL(ok, state.IsValid());
+        return state;
+    }};
+    const auto fails{[&check](const CMutableTransaction& tx, const std::string& reason) {
+        const TxValidationState state{check(tx)};
+        BOOST_CHECK_MESSAGE(state.GetResult() == TxValidationResult::TX_CONSENSUS && state.GetRejectReason() == reason,
+                            "expected " << reason << ", got " << state.ToString());
+    }};
+
+    BOOST_CHECK(check(NoWitness()).IsValid());
+    {
+        // The weight limit holds a transaction without a witness to 100,000 bytes
+        CMutableTransaction large{NoWitness()};
+        large.vout.emplace_back(0, CScript{});
+        const size_t base{::GetSerializeSize(TX_NO_WITNESS(large))};
+        // OP_RETURN, OP_PUSHDATA4 and its length, and four more bytes for the length of the script
+        large.vout.back().scriptPubKey = CScript() << OP_RETURN << valtype(100'000 - base - 10, 0);
+        BOOST_CHECK_EQUAL(::GetSerializeSize(TX_NO_WITNESS(large)), 100'000U);
+        BOOST_CHECK(check(large).IsValid());
+        large.vout.back().scriptPubKey << OP_0;
+        fails(large, "bad-txns-overweight");
+    }
+    const CMutableTransaction with_witness{LegacyAndWitnessInput()};
+    BOOST_CHECK(check(with_witness).IsValid());
+
+    // The limits of a witness: 100 items, 16,225 bytes an item, 100,000 bytes serialized. A
+    // transaction read from bytes cannot have more than 100 items; one built in memory can.
+    const auto with_stack{[&](const std::vector<valtype>& stack) {
+        CMutableTransaction tx{with_witness};
+        tx.vin[1].scriptWitness.stack = stack;
+        return tx;
+    }};
+    BOOST_CHECK(check(with_stack(std::vector<valtype>(MAX_WITNESS_ITEMS, valtype{1}))).IsValid());
+    fails(with_stack(std::vector<valtype>(MAX_WITNESS_ITEMS + 1, valtype{1})), "bad-witness-size");
+    BOOST_CHECK(check(with_stack({valtype(MAX_WITNESS_ITEM_SIZE, 1), valtype{2}})).IsValid());
+    fails(with_stack({valtype(MAX_WITNESS_ITEM_SIZE + 1, 1), valtype{2}}), "bad-witness-size");
+    {
+        // on any input
+        CMutableTransaction first{with_stack({valtype(MAX_WITNESS_ITEM_SIZE + 1, 1)})};
+        std::swap(first.vin[0].scriptWitness, first.vin[1].scriptWitness);
+        BOOST_CHECK(first.vin[1].scriptWitness.IsNull());
+        fails(first, "bad-witness-size");
+    }
+
+    // A witness of seven items, six of them of 16,225 bytes, whose serialization has the given size
+    const auto witness_of_size{[](size_t size) {
+        std::vector<valtype> stack(6, valtype(MAX_WITNESS_ITEM_SIZE, 1));
+        stack.emplace_back(size - (1 + 6 * (3 + MAX_WITNESS_ITEM_SIZE)) - 3, 1);
+        BOOST_CHECK_EQUAL(::GetSerializeSize(stack), size);
+        return stack;
+    }};
+    BOOST_CHECK(check(with_stack(witness_of_size(MAX_WITNESS_SIZE))).IsValid());
+    fails(with_stack(witness_of_size(MAX_WITNESS_SIZE + 1)), "bad-witness-size");
+
+    // Weight: witnesses that bring a transaction to the limit, and to one more. The marker and the
+    // flag weigh one each.
+    BOOST_CHECK_EQUAL(MAX_TX_WEIGHT, 1'600'000U);
+    CMutableTransaction heavy;
+    heavy.vout.emplace_back(1, P2PKH);
+    const size_t inputs{MAX_TX_WEIGHT / MAX_WITNESS_SIZE};
+    for (uint32_t i = 0; i < inputs; ++i) heavy.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), i});
+    const size_t witness_bytes{MAX_TX_WEIGHT - WITNESS_SCALE_FACTOR * ::GetSerializeSize(TX_NO_WITNESS(heavy)) - 2};
+    for (size_t i = 0; i < inputs; ++i) {
+        heavy.vin[i].scriptWitness.stack = witness_of_size(witness_bytes / inputs + (i < witness_bytes % inputs ? 1 : 0));
+    }
+    BOOST_CHECK_EQUAL(GetTransactionWeight(CTransaction{heavy}), MAX_TX_WEIGHT);
+    BOOST_CHECK(check(heavy).IsValid());
+    heavy.vin.back().scriptWitness.stack = witness_of_size(witness_bytes / inputs + 1);
+    BOOST_CHECK_EQUAL(GetTransactionWeight(CTransaction{heavy}), MAX_TX_WEIGHT + 1);
+    fails(heavy, "bad-txns-overweight");
+    // A witness over its limit is the reason given where both are broken
+    heavy.vin[0].scriptWitness.stack = witness_of_size(MAX_WITNESS_SIZE + 1);
+    fails(heavy, "bad-witness-size");
+}
+
+BOOST_AUTO_TEST_CASE(witness_merkle_root_matches_the_dip_vectors)
+{
+    CMutableTransaction coinbase;
+    coinbase.vin.emplace_back(COutPoint{}, CScript{} << 1 << OP_0);
+    coinbase.vout.emplace_back(COIN, P2PKH);
+    CBlock block;
+    block.vtx.push_back(MakeTransactionRef(coinbase));
+
+    const CTransactionRef txs[]{MakeTransactionRef(LegacyAndWitnessInput()), MakeTransactionRef(OneWitnessInput()),
+                                MakeTransactionRef(NoWitness())};
+    const std::string roots[]{
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "d4fda21bf2f1bd3a8085c0f6984e792452e0958baa5a7a19afce07effc4f5d3f",
+        "2c75d21e10fc86f6a319032813c7fca7a6ef770d75550129611de4003cae3e87",
+        "edded3c80db19305bc3d8f67fb565b904d9a88b337ab12a212f7859da1fdf232",
+    };
+    for (size_t i = 0; i < std::size(roots); ++i) {
+        if (i > 0) block.vtx.push_back(txs[i - 1]);
+        bool mutated{true};
+        BOOST_CHECK_EQUAL(BlockWitnessMerkleRoot(block, &mutated).ToString(), roots[i]);
+        BOOST_CHECK(!mutated);
+    }
+    // The coinbase is a leaf of zero, whatever it is
+    coinbase.vout[0].nValue += 1;
+    block.vtx[0] = MakeTransactionRef(coinbase);
+    BOOST_CHECK_EQUAL(BlockWitnessMerkleRoot(block).ToString(), roots[3]);
+
+    // A block without witnesses: the tree of txids with a leaf of zero for the coinbase
+    CBlock plain;
+    plain.vtx = {block.vtx[0], txs[2], txs[2]};
+    BOOST_CHECK(BlockWitnessMerkleRoot(plain) ==
+                ComputeMerkleRoot({uint256{}, txs[2]->GetHash().ToUint256(), txs[2]->GetHash().ToUint256()}));
+    // A repeated transaction repeats its leaf in both trees
+    bool mutated{false};
+    BlockWitnessMerkleRoot(plain, &mutated);
+    BOOST_CHECK(!mutated);
+    plain.vtx.push_back(txs[2]);
+    BlockWitnessMerkleRoot(plain, &mutated);
+    BOOST_CHECK(mutated);
+    mutated = false;
+    BlockMerkleRoot(plain, &mutated);
+    BOOST_CHECK(mutated);
+
+    // A block without transactions has a null root, as BlockMerkleRoot gives it
+    BOOST_CHECK(BlockWitnessMerkleRoot(CBlock{}).IsNull());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
