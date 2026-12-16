@@ -1568,7 +1568,7 @@ bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chai
  *  rules are not in force for it. pindexPrev has to be a block on the chainstate's chain: the
  *  commitment of one under the rules missing from its EvoDB is an EvoDbMissingStateError. */
 std::optional<Consensus::BlockSizeState> GetBlockSizeState(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
-/** The largest serialized size the block after pindexPrev may have */
+/** The largest virtual size the block after pindexPrev may have (GetBlockVirtualSize()) */
 uint64_t GetBlockSizeLimit(const CBlockIndex* pindexPrev, const Chainstate& chainstate);
 
 /** Get highest permissible ProTx version based on deployment status
