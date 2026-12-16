@@ -13,8 +13,10 @@
 #include <evo/cbtx.h>
 #include <evo/specialtx.h>
 #include <hash.h>
+#include <policy/policy.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <script/interpreter.h>
 #include <script/script.h>
 #include <serialize.h>
 #include <span.h>
@@ -961,6 +963,35 @@ BOOST_AUTO_TEST_CASE(witness_set_matches_the_dip_vectors)
     BOOST_CHECK(!CheckBlockWitnesses(heavy, limit));
     BOOST_CHECK(limit.GetResult() == BlockValidationResult::BLOCK_CONSENSUS);
     BOOST_CHECK_EQUAL(limit.GetRejectReason(), "bad-witness-size");
+}
+
+//! No output is spent through a witness yet: with SCRIPT_VERIFY_WITNESS a witness fails the script of
+//! its input once the script has passed, and is ignored without the flag
+BOOST_AUTO_TEST_CASE(witness_on_an_input_whose_output_takes_none)
+{
+    CScriptWitness witness;
+    witness.stack = {valtype{0x01}};
+    const CScriptWitness empty;
+    const auto verify{[](const CScript& script_pubkey, const CScriptWitness* w, unsigned int flags) {
+        ScriptError error;
+        VerifyScript(CScript{}, script_pubkey, w, flags, BaseSignatureChecker{}, &error);
+        return error;
+    }};
+    const CScript passes{CScript{} << OP_TRUE};
+    const CScript fails{CScript{} << OP_FALSE};
+    const CScript merkle_root_output{CScript{} << OP_2 << valtype(32, 7)};
+    constexpr unsigned int WITNESS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS};
+    BOOST_CHECK_EQUAL(verify(passes, &witness, WITNESS), SCRIPT_ERR_WITNESS_UNEXPECTED);
+    // also for an output that later is spent through a witness, which no rule defines yet
+    BOOST_CHECK_EQUAL(verify(merkle_root_output, &witness, WITNESS), SCRIPT_ERR_WITNESS_UNEXPECTED);
+    BOOST_CHECK_EQUAL(verify(passes, &witness, SCRIPT_VERIFY_P2SH), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(verify(passes, &empty, WITNESS), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(verify(passes, nullptr, WITNESS), SCRIPT_ERR_OK);
+    // The script's own failure is the one reported
+    BOOST_CHECK_EQUAL(verify(fails, &witness, WITNESS), SCRIPT_ERR_EVAL_FALSE);
+    BOOST_CHECK_EQUAL(ScriptErrorString(SCRIPT_ERR_WITNESS_UNEXPECTED), "Witness provided for non-witness script");
+    // A failure of the flag is a consensus failure, not one of policy alone
+    BOOST_CHECK(MANDATORY_SCRIPT_VERIFY_FLAGS & SCRIPT_VERIFY_WITNESS);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

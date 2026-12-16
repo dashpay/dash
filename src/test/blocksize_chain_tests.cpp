@@ -819,6 +819,10 @@ static void CheckPqai2InForce(AdaptiveBlockSizeSetup& setup, int pqai2_height)
         BOOST_REQUIRE(cbtx.has_value());
         BOOST_CHECK_MESSAGE(cbtx->nVersion == version, "mined version at height " << height);
         BOOST_REQUIRE(setup.Process(block));
+        // A witness fails every script from the same height
+        BOOST_CHECK_MESSAGE(((GetBlockScriptFlags(setup.Tip(), chainman) & SCRIPT_VERIFY_WITNESS) != 0) ==
+                                (height >= in_force_height),
+                            "script flags at height " << height);
     }
 }
 
