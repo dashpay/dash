@@ -7,8 +7,8 @@
 
 #include <key.h>
 #include <pubkey.h>
-#include <span.h>
 #include <support/allocators/secure.h>
+#include <uint256.h>
 #include <wallet/platformtypes.h>
 
 #include <array>
@@ -16,7 +16,9 @@
 #include <variant>
 #include <vector>
 
-class CBLSPublicKey;
+template <typename C>
+class Span;
+
 class CBLSSecretKey;
 
 /**

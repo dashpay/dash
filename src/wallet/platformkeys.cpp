@@ -4,15 +4,26 @@
 
 #include <wallet/platformkeys.h>
 
+#include <addresstype.h>
 #include <bls/bls.h>
+#include <bls/scheme.h>
+#include <blst.h>
 #include <crypto/common.h>
 #include <crypto/hmac_sha256.h>
+#include <key.h>
+#include <pubkey.h>
 #include <secp256k1.h>
 #include <secp256k1_ecdh.h>
+#include <span.h>
+#include <support/allocators/secure.h>
 #include <support/cleanse.h>
+#include <uint256.h>
+#include <wallet/platformtypes.h>
 
 #include <algorithm>
 #include <cassert>
+#include <initializer_list>
+#include <stddef.h>
 #include <string_view>
 #include <type_traits>
 

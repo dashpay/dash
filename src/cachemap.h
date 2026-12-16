@@ -5,9 +5,9 @@
 #ifndef BITCOIN_CACHEMAP_H
 #define BITCOIN_CACHEMAP_H
 
-#include <map>
 #include <list>
-#include <cstddef>
+#include <map>
+#include <stdint.h>
 
 #include <serialize.h>
 

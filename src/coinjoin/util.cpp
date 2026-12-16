@@ -3,15 +3,35 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <coinjoin/util.h>
-#include <policy/fees.h>
+
+#include <addresstype.h>
+#include <consensus/amount.h>
+#include <key.h>
+#include <logging.h>
+#include <policy/feerate.h>
 #include <policy/policy.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <script/script.h>
+#include <serialize.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <util/result.h>
 #include <util/translation.h>
+#include <wallet/coincontrol.h>
 #include <wallet/fees.h>
 #include <wallet/spend.h>
 #include <wallet/wallet.h>
+#include <wallet/walletdb.h>
 #include <wallet/walletutil.h>
 
+#include <algorithm>
+#include <assert.h>
+#include <limits>
 #include <numeric>
+#include <optional>
+#include <stdint.h>
+#include <utility>
 
 using wallet::CompactTallyItem;
 using wallet::CRecipient;

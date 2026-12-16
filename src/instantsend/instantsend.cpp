@@ -4,11 +4,30 @@
 
 #include <instantsend/instantsend.h>
 
-#include <chainparams.h>
-#include <consensus/validation.h>
+#include <chain.h>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <instantsend/db.h>
+#include <instantsend/lock.h>
+#include <logging.h>
+#include <net_types.h>
 #include <node/blockstorage.h>
+#include <primitives/transaction.h>
+#include <protocol.h>
+#include <saltedhasher.h>
 #include <spork.h>
 #include <stats/client.h>
+#include <sync.h>
+#include <uint256.h>
+#include <unordered_lru_cache.h>
+#include <util/hasher.h>
+#include <util/time.h>
+
+#include <algorithm>
+#include <stdint.h>
+#include <string>
+
+class CBlock;
 
 using node::fImporting;
 using node::fReindex;

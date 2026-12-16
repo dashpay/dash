@@ -17,12 +17,11 @@
 #include <map>
 #include <memory>
 #include <stdexcept>
+#include <stdint.h>
 #include <string>
 #include <vector>
 
 class CDeterministicMNList;
-class CTransaction;
-class CTxOut;
 
 CAmount ParsePaymentAmount(const std::string& strAmount);
 

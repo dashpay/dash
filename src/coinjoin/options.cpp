@@ -5,10 +5,12 @@
 #include <coinjoin/options.h>
 
 #include <common/args.h>
-#include <common/system.h>
+#include <consensus/amount.h>
 #include <univalue.h>
 
+#include <algorithm>
 #include <cassert>
+#include <string>
 
 CCoinJoinClientOptions* CCoinJoinClientOptions::_instance{nullptr};
 std::once_flag CCoinJoinClientOptions::onceFlag;

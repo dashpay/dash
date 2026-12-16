@@ -6,7 +6,18 @@
 #define BITCOIN_INDEX_TIMESTAMPINDEX_H
 
 #include <index/base.h>
-#include <index/timestampindex_types.h>
+
+#include <memory>
+#include <stddef.h>
+#include <stdint.h>
+#include <vector>
+
+class CDBBatch;
+class uint256;
+namespace interfaces {
+class Chain;
+} // namespace interfaces
+struct CTimestampIndexKey;
 
 static constexpr bool DEFAULT_TIMESTAMPINDEX{false};
 

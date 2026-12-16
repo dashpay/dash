@@ -11,7 +11,9 @@
 #include <serialize.h>
 
 #include <cstddef>
+#include <stdint.h>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 class SigHashWriter;

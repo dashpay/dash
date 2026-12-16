@@ -10,11 +10,13 @@
 #include <sync.h>
 #include <util/fs.h>
 
+#include <map>
 #include <memory>
+#include <stdint.h>
+#include <string>
 
 template<typename T>
 class CFlatDB;
-class CNetFulfilledRequestManager;
 namespace util {
 class SignalInterrupt;
 } // namespace util

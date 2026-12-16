@@ -7,27 +7,38 @@
 
 #include <coinjoin/common.h>
 
-#include <core_io.h>
+#include <consensus/amount.h>
 #include <evo/types.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <netaddress.h>
 #include <node/protocol_version.h>
-#include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <protocol_ser_params.h>
 #include <serialize.h>
 #include <sync.h>
+#include <uint256.h>
 #include <util/helpers.h>
 #include <util/time.h>
 #include <util/translation.h>
 
+#include <algorithm>
+#include <array>
+#include <assert.h>
 #include <atomic>
 #include <functional>
+#include <ios>
 #include <map>
+#include <memory>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
-#include <univalue.h>
+class CBlock;
+class HashWriter;
 
 class Chainstate;
 class CBLSPublicKey;

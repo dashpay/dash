@@ -5,16 +5,30 @@
 #include <common/args.h>
 #include <index/addressindex.h>
 
-#include <chainparams.h>
-#include <clientversion.h>
-#include <common/system.h>
-#include <hash.h>
+#include <chain.h>
+#include <coins.h>
+#include <consensus/amount.h>
+#include <dbwrapper.h>
+#include <index/addressindex_types.h>
 #include <index/addressindex_util.h>
+#include <index/base.h>
+#include <interfaces/chain.h>
 #include <logging.h>
 #include <node/blockstorage.h>
-#include <tinyformat.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
+#include <sync.h>
+#include <uint256.h>
 #include <undo.h>
+#include <util/fs.h>
 #include <validation.h>
+
+#include <algorithm>
+#include <assert.h>
+#include <functional>
+#include <string>
+#include <utility>
 
 constexpr uint8_t DB_ADDRESSINDEX{'a'};
 constexpr uint8_t DB_ADDRESSUNSPENTINDEX{'u'};

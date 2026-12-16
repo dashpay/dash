@@ -3,15 +3,26 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <chain.h>
-#include <chainparams.h>
 #include <common/args.h>
+#include <dbwrapper.h>
+#include <governance/collateral.h>
+#include <index/base.h>
 #include <index/govcollateralindex.h>
+#include <interfaces/chain.h>
 #include <logging.h>
 #include <node/blockstorage.h>
 #include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <sync.h>
+#include <uint256.h>
+#include <util/fs.h>
 #include <validation.h>
 
 #include <cassert>
+#include <optional>
+#include <stdint.h>
+#include <string>
+#include <utility>
 #include <vector>
 
 constexpr uint8_t DB_GOVCOLLATERAL{'g'};

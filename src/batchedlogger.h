@@ -5,7 +5,15 @@
 #ifndef BITCOIN_BATCHEDLOGGER_H
 #define BITCOIN_BATCHEDLOGGER_H
 
-#include <logging.h>
+#include <tinyformat.h>
+
+#include <cstdint>
+#include <string>
+
+namespace BCLog {
+enum LogFlags : uint64_t;
+enum class Level;
+} // namespace BCLog
 
 class CBatchedLogger
 {

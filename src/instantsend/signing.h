@@ -10,11 +10,18 @@
 #include <llmq/signing.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
+#include <saltedhasher.h>
 #include <sync.h>
-#include <threadsafety.h>
 
 #include <atomic>
 #include <optional>
+#include <stdint.h>
+#include <vector>
+
+class uint256;
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
 
 class CMasternodeSync;
 class ChainstateManager;
@@ -29,7 +36,6 @@ class Chainlocks;
 }
 namespace llmq {
 class CInstantSendManager;
-class CSigningManager;
 class CSigSharesManager;
 class CQuorumManager;
 } // namespace llmq

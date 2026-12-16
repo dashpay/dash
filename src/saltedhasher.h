@@ -5,12 +5,14 @@
 #ifndef BITCOIN_SALTEDHASHER_H
 #define BITCOIN_SALTEDHASHER_H
 
-#include <hash.h>
 #include <uint256.h>
 #include <crypto/siphash.h>
 
+#include <cstddef>
+#include <stdint.h>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 /** Helper classes for std::unordered_map and std::unordered_set hashing */
 

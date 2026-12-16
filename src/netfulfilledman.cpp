@@ -4,8 +4,19 @@
 
 #include <chainparams.h>
 #include <flat-database.h>
+#include <netaddress.h>
 #include <netfulfilledman.h>
+#include <sync.h>
+#include <tinyformat.h>
 #include <util/signalinterrupt.h>
+#include <util/time.h>
+
+#include <assert.h>
+#include <utility>
+
+namespace fs {
+class path;
+} // namespace fs
 
 CNetFulfilledRequestManager::CNetFulfilledRequestManager(const fs::path& data_dir) :
     m_db{std::make_unique<db_type>(data_dir, "netfulfilled.dat", "magicFulfilledCache")}

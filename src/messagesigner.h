@@ -5,8 +5,16 @@
 #ifndef BITCOIN_MESSAGESIGNER_H
 #define BITCOIN_MESSAGESIGNER_H
 
-#include <key.h>
-#include <span.h>
+#include <string>
+
+class CKey;
+class CKeyID;
+class CPubKey;
+class uint256;
+template <typename C>
+class Span;
+
+#include <vector>
 
 /** Helper class for signing messages and checking their signatures
  */

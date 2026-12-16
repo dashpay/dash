@@ -28,7 +28,7 @@ SOFTWARE.
 #define CXX_TIMER_HPP
 
 #include <chrono>
-
+#include <ratio>
 
 namespace cxxtimer {
 

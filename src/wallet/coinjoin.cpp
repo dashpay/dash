@@ -12,8 +12,46 @@
 #include <wallet/transaction.h>
 #include <wallet/wallet.h>
 
+#include <addresstype.h>
 #include <coinjoin/common.h>
 #include <coinjoin/options.h>
+#include <consensus/amount.h>
+#include <crypto/common.h>
+#include <crypto/sha256.h>
+#include <logging.h>
+#include <policy/feerate.h>
+#include <primitives/transaction.h>
+#include <random.h>
+#include <script/script.h>
+#include <streams.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <util/hasher.h>
+#include <util/ui_change_type.h>
+#include <wallet/coinselection.h>
+#include <wallet/types.h>
+#include <wallet/walletdb.h>
+
+#include <boost/signals2/signal.hpp>
+
+#include <algorithm>
+#include <array>
+#include <assert.h>
+#include <bitset>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <stddef.h>
+#include <stdexcept>
+#include <stdint.h>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace wallet {
 void CWallet::InitCJSaltFromDb()

@@ -7,13 +7,15 @@
 #endif // HAVE_CONFIG_H
 
 #include <stacktraces.h>
+
 #include <logging.h>
+#include <serialize.h>
+#include <span.h>
 #include <streams.h>
-#include <threadsafety.h>
+#include <tinyformat.h>
 #include <util/fs.h>
 #include <util/strencodings.h>
 
-#include <map>
 #include <vector>
 #include <memory>
 #include <atomic>
@@ -31,7 +33,7 @@
 #endif
 
 #if !defined(WIN32)
-#include <dlfcn.h>
+#include <dlfcn.h> // IWYU pragma: keep
 #if !defined(__APPLE__)
 #include <link.h>
 #endif
@@ -46,9 +48,24 @@
 
 #ifdef ENABLE_STACKTRACES
 #include <backtrace.h>
+
+struct backtrace_state;
 #endif
 
+#if defined(__GNUC__) || defined(__clang__)
+#include <cxxabi.h>
+#endif
+
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <iostream>
+#include <optional>
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/types.h>
+#include <typeinfo>
+#include <utility>
 
 std::string DemangleSymbol(const std::string& name)
 {

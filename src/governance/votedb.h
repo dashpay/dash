@@ -14,6 +14,8 @@
 #include <set>
 #include <vector>
 
+class COutPoint;
+
 class DataStream;
 class CDeterministicMNList;
 

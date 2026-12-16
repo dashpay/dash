@@ -13,16 +13,37 @@
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 
+#include <arith_uint256.h>
+#include <bls/bls.h>
+#include <cachemap.h>
+#include <cachemultimap.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <common/bloom.h>
+#include <consensus/params.h>
 #include <deploymentstatus.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
+#include <evo/types.h>
+#include <governance/collateral.h>
+#include <governance/vote.h>
+#include <governance/votedb.h>
 #include <logging.h>
-#include <net.h>
+#include <netaddress.h>
 #include <node/interface_ui.h>
+#include <primitives/transaction.h>
 #include <protocol.h>
+#include <pubkey.h>
 #include <random.h>
+#include <saltedhasher.h>
+#include <serialize.h>
+#include <span.h>
+#include <streams.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <util/check.h>
+#include <util/std23.h>
 #include <util/time.h>
 #include <validation.h>
 #include <validationinterface.h>
@@ -30,12 +51,20 @@
 #include <univalue.h>
 
 #include <algorithm>
+#include <compare>
 #include <functional>
 #include <limits>
-#include <ranges>
+#include <list>
+#include <optional>
+#include <ratio>
 #include <set>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
+
+namespace fs {
+class path;
+} // namespace fs
 
 const std::string GovernanceStore::SERIALIZATION_VERSION_STRING = "CGovernanceManager-Version-17";
 

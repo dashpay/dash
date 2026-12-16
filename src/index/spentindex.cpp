@@ -6,17 +6,28 @@
 #include <index/spentindex.h>
 
 #include <chain.h>
-#include <chainparams.h>
-#include <common/system.h>
+#include <coins.h>
+#include <dbwrapper.h>
+#include <index/addressindex_types.h>
 #include <index/addressindex_util.h>
+#include <index/base.h>
+#include <index/spentindex_types.h>
+#include <interfaces/chain.h>
 #include <logging.h>
 #include <node/blockstorage.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
-#include <script/script.h>
-#include <tinyformat.h>
+#include <sync.h>
+#include <uint256.h>
 #include <undo.h>
+#include <util/fs.h>
 #include <validation.h>
+
+#include <assert.h>
+#include <functional>
+#include <stdint.h>
+#include <string>
+#include <utility>
 
 constexpr uint8_t DB_SPENTINDEX{'p'};
 

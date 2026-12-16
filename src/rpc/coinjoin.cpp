@@ -11,10 +11,18 @@
 #include <coinjoin/walletman.h>
 #include <common/args.h>
 #include <node/context.h>
+#include <policy/feerate.h>
+#include <random.h>
 #include <rpc/json_help.h>
+#include <rpc/protocol.h>
+#include <rpc/request.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
+#include <span.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <wallet/receive.h>
 #include <wallet/rpc/util.h>
@@ -23,9 +31,17 @@
 #ifdef ENABLE_WALLET
 #include <coinjoin/options.h>
 #include <interfaces/coinjoin.h>
+#include <wallet/wallet.h>
+#include <wallet/walletutil.h>
 #endif // ENABLE_WALLET
 
 #include <univalue.h>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
 
 using node::NodeContext;
 #ifdef ENABLE_WALLET

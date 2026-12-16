@@ -4,9 +4,14 @@
 
 #include <util/wpipe.h>
 
+#include <compat/compat.h>
 #include <logging.h>
 #include <util/edge.h>
 #include <util/sock.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
 
 static constexpr int EXPECTED_PIPE_WRITTEN_BYTES = 1;
 

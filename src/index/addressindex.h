@@ -9,7 +9,15 @@
 #include <index/base.h>
 
 #include <memory>
+#include <stddef.h>
+#include <stdint.h>
 #include <vector>
+
+class CDBBatch;
+class uint160;
+namespace interfaces {
+class Chain;
+} // namespace interfaces
 
 static constexpr bool DEFAULT_ADDRESSINDEX{false};
 

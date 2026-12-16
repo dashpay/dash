@@ -9,6 +9,8 @@
 #include <functional>
 #include <iterator>
 #include <ranges>
+#include <stddef.h>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 

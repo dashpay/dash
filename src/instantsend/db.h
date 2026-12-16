@@ -8,25 +8,24 @@
 #include <saltedhasher.h>
 #include <sync.h>
 #include <uint256.h>
-#include <util/hasher.h>
+#include <util/hasher.h> // IWYU pragma: keep
 
+#include <dbwrapper.h>
 #include <instantsend/lock.h>
 #include <unordered_lru_cache.h>
 
-#include <gsl/pointers.h>
-
-#include <cstdint>
 #include <memory>
-#include <unordered_map>
+#include <stddef.h>
+#include <vector>
+
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
 
 class CBlock;
 class CBlockIndex;
-class CDBBatch;
-class CDBWrapper;
 class COutPoint;
-namespace util {
-struct DbWrapperParams;
-} // namespace util
 
 namespace instantsend {
 class CInstantSendDb

@@ -5,13 +5,21 @@
 #ifndef BITCOIN_FLAT_DATABASE_H
 #define BITCOIN_FLAT_DATABASE_H
 
-#include <clientversion.h>
 #include <chainparams.h>
-#include <common/system.h>
 #include <hash.h>
+#include <kernel/messagestartchars.h>
 #include <logging.h>
+#include <span.h>
 #include <streams.h>
+#include <uint256.h>
 #include <util/fs.h>
+#include <util/time.h>
+
+#include <array>
+#include <exception>
+#include <stdio.h>
+#include <string>
+#include <vector>
 
 /**
 *   Generic Dumping and Loading

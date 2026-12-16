@@ -25,6 +25,8 @@
 
 #include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 #define RESULT_MAP_ENTRY(name, type, desc) {name, {type, name, desc}}

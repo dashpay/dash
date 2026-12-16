@@ -7,20 +7,31 @@
 
 #include <coinjoin/coinjoin.h>
 
+#include <coinjoin/common.h>
 #include <net_processing.h>
 #include <net_types.h>
-#include <protocol.h>
+#include <netaddress.h>
+#include <primitives/transaction.h>
+#include <sync.h>
+#include <uint256.h>
 #include <util/hasher.h>
 
 #include <map>
 #include <optional>
+#include <stddef.h>
+#include <string>
 #include <unordered_set>
+#include <vector>
+
+class CMasternodeSync;
+namespace llmq {
+class CInstantSendManager;
+} // namespace llmq
 
 class CActiveMasternodeManager;
 class CConnman;
 class DataStream;
 class CDeterministicMNManager;
-class CDSTXManager;
 class ChainstateManager;
 class CMasternodeMetaMan;
 class CNode;

@@ -13,32 +13,71 @@
 #include <util/helpers.h>
 #include <wallet/coinjoin.h>
 
+#include <addresstype.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <coinjoin/coinjoin.h>
+#include <coinjoin/common.h>
+#include <coinjoin/util.h>
 #include <coins.h>
 #include <common/system.h>
+#include <consensus/amount.h>
 #include <core_io.h>
+#include <evo/dmnstate.h>
+#include <evo/netinfo.h>
+#include <evo/types.h>
+#include <interfaces/chain.h>
+#include <logging.h>
 #include <net.h>
+#include <netaddress.h>
 #include <netmessagemaker.h>
 #include <node/protocol_version.h>
+#include <primitives/transaction.h>
+#include <protocol.h>
+#include <protocol_ser_params.h>
+#include <random.h>
+#include <script/interpreter.h>
+#include <script/script.h>
+#include <serialize.h>
+#include <streams.h>
+#include <sync.h>
+#include <tinyformat.h>
 #include <txmempool.h>
+#include <uint256.h>
+#include <util/chaintype.h>
 #include <util/check.h>
 #include <util/fs_helpers.h>
+#include <util/hasher.h>
 #include <util/moneystr.h>
+#include <util/result.h>
 #include <util/signalinterrupt.h>
+#include <util/string.h>
+#include <util/time.h>
 #include <util/translation.h>
 #include <validation.h>
 #include <wallet/coincontrol.h>
 #include <wallet/coinselection.h>
 #include <wallet/receive.h>
 #include <wallet/spend.h>
+#include <wallet/transaction.h>
+#include <wallet/wallet.h>
 #include <wallet/walletdb.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
+#include <unordered_map>
 
 #include <univalue.h>
+
+namespace llmq {
+class CInstantSendManager;
+} // namespace llmq
 
 using wallet::CCoinControl;
 using wallet::CompactTallyItem;

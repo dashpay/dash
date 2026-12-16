@@ -7,25 +7,36 @@
 #endif
 
 #include <coinjoin/walletman.h>
+
+#include <coinjoin/coinjoin.h>
 #include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
+#include <evo/types.h>
 #include <logging.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 #include <msg_result.h>
 #include <net.h>
+#include <primitives/transaction.h>
 #include <protocol.h>
 #include <scheduler.h>
 #include <streams.h>
+#include <sync.h>
+#include <uint256.h>
 #include <util/signalinterrupt.h>
 #include <validation.h>
 
 #ifdef ENABLE_WALLET
 #include <coinjoin/client.h>
+#include <wallet/wallet.h>
 #endif // ENABLE_WALLET
 
+#include <algorithm>
+#include <assert.h>
+#include <chrono>
+#include <map>
 #include <memory>
-#include <ranges>
+#include <utility>
 
 #ifdef ENABLE_WALLET
 class CJWalletManagerImpl final : public CJWalletManager

@@ -9,6 +9,7 @@
 #include <util/fs_helpers.h>
 #include <util/zstd.h>
 
+#include <span.h>
 #include <streams.h>
 #include <tinyformat.h>
 

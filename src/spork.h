@@ -5,28 +5,28 @@
 #ifndef BITCOIN_SPORK_H
 #define BITCOIN_SPORK_H
 
-#include <hash.h>
 #include <key.h>
 #include <pubkey.h>
 #include <saltedhasher.h>
+#include <serialize.h>
 #include <sync.h>
 #include <util/fs.h>
 #include <util/time.h>
 
 #include <array>
+#include <memory>
 #include <optional>
+#include <stdint.h>
+#include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
 template<typename T>
 class CFlatDB;
-class DataStream;
 class uint256;
 class CInv;
-
-class CSporkMessage;
-class CSporkManager;
 
 /*
     Don't ever reuse these IDs for other sporks

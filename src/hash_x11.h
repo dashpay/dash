@@ -5,7 +5,6 @@
 #ifndef BITCOIN_HASH_X11_H
 #define BITCOIN_HASH_X11_H
 
-
 #include <crypto/x11/sph_blake.h>
 #include <crypto/x11/sph_bmw.h>
 #include <crypto/x11/sph_cubehash.h>
@@ -19,7 +18,6 @@
 #include <crypto/x11/sph_skein.h>
 
 #include <uint256.h>
-
 
 /* ----------- Dash Hash ------------------------------------------------ */
 template <typename T1>

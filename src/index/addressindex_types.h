@@ -15,8 +15,12 @@
 #include <util/std23.h>
 
 #include <chrono>
+#include <compare>
+#include <stddef.h>
+#include <stdint.h>
 #include <tuple>
-#include <vector>
+#include <type_traits>
+#include <utility>
 
 struct CAddressIndexKey;
 struct CMempoolAddressDelta;

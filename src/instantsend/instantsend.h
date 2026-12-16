@@ -9,22 +9,26 @@
 #include <instantsend/lock.h>
 
 #include <net_types.h>
-#include <protocol.h>
+#include <primitives/transaction.h>
 #include <saltedhasher.h>
 #include <sync.h>
-#include <threadsafety.h>
+#include <uint256.h>
 #include <unordered_lru_cache.h>
+#include <util/hasher.h>
+#include <util/time.h>
 
+#include <memory>
 #include <optional>
+#include <stddef.h>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+class CBlock;
+class CInv;
+
 class CBlockIndex;
-class DataStream;
 class CSporkManager;
-namespace Consensus {
-struct LLMQParams;
-} // namespace Consensus
 namespace util {
 struct DbWrapperParams;
 } // namespace util

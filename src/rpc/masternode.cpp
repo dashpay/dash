@@ -15,28 +15,65 @@
 #include <masternode/payments.h>
 #include <rpc/json_help.h>
 
+#include <addresstype.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <coins.h>
+#include <consensus/amount.h>
+#include <consensus/params.h>
 #include <core_io.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
+#include <evo/providertx.h>
+#include <evo/specialtx.h>
+#include <evo/types.h>
 #include <index/txindex.h>
+#include <key_io.h>
+#include <logging.h>
 #include <net.h>
+#include <netaddress.h>
 #include <netbase.h>
 #include <node/blockstorage.h>
 #include <node/context.h>
+#include <node/transaction.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <protocol.h>
+#include <rpc/protocol.h>
+#include <rpc/request.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
+#include <script/script.h>
+#include <span.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <util/strencodings.h>
+#include <util/string.h>
 #include <validation.h>
 #include <wallet/coincontrol.h>
 #include <wallet/rpc/util.h>
 
 #ifdef ENABLE_WALLET
+#include <wallet/coinselection.h>
 #include <wallet/spend.h>
 #include <wallet/wallet.h>
 #endif // ENABLE_WALLET
 
+#include <gsl/pointers.h>
 #include <univalue.h>
+
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <vector>
+
+class CTxMemPool;
 
 using node::GetTransaction;
 using node::NodeContext;

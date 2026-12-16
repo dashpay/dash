@@ -4,7 +4,12 @@
 
 #include <governance/votedb.h>
 
+#include <governance/vote.h>
+#include <primitives/transaction.h>
 #include <streams.h>
+#include <uint256.h>
+
+#include <utility>
 
 CGovernanceObjectVoteFile::CGovernanceObjectVoteFile(const CGovernanceObjectVoteFile& other) :
     nMemoryVotes(other.nMemoryVotes),

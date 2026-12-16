@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <stddef.h>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 template<typename Key, typename Value, typename Hasher, size_t MaxSize = 0, size_t TruncateThreshold = 0>

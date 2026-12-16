@@ -2,11 +2,15 @@
 // Distributed under the MIT/X11 software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <key_io.h>
 #include <hash.h>
-#include <util/message.h> // For MESSAGE_MAGIC
+#include <key.h>
+#include <key_io.h>
 #include <messagesigner.h>
+#include <pubkey.h>
+#include <span.h>
 #include <tinyformat.h>
+#include <uint256.h>
+#include <util/message.h> // For MESSAGE_MAGIC
 #include <util/strencodings.h>
 
 #include <cstring>

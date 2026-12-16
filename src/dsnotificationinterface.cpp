@@ -2,7 +2,6 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-
 #include <dsnotificationinterface.h>
 
 #include <coinjoin/coinjoin.h>
@@ -10,10 +9,15 @@
 #include <evo/evochainstate.h>
 #include <evo/mnauth.h>
 #include <governance/governance.h>
-#include <instantsend/instantsend.h>
+#include <gsl/pointers.h>
+#include <kernel/chain.h>
 #include <masternode/sync.h>
+#include <sync.h>
 #include <validation.h>
+#include <validationinterface.h>
 
+#include <functional>
+#include <memory>
 
 CDSNotificationInterface::CDSNotificationInterface(CConnman& connman, CDSTXManager& dstxman, CMasternodeSync& mn_sync,
                                                    CGovernanceManager& govman, const ChainstateManager& chainman) :

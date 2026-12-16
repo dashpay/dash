@@ -7,6 +7,10 @@
 
 #include <net_processing.h>
 
+#include <string>
+
+class CConnman;
+
 class CGovernanceManager;
 class CMasternodeSync;
 class CNetFulfilledRequestManager;

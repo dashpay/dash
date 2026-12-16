@@ -12,15 +12,29 @@
 
 #include <chain.h>
 #include <chainparams.h>
-#include <common/system.h>
+#include <coinjoin/common.h>
+#include <coins.h>
+#include <consensus/amount.h>
+#include <core_io.h>
+#include <evo/dmnstate.h>
+#include <hash.h>
+#include <logging.h>
 #include <policy/policy.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
+#include <span.h>
+#include <sync.h>
 #include <tinyformat.h>
 #include <txmempool.h>
-#include <util/moneystr.h>
+#include <uint256.h>
+#include <util/time.h>
 #include <util/translation.h>
 #include <validation.h>
 
-#include <ranges>
+#include <compare>
+#include <ratio>
+#include <set>
 #include <string>
 
 constexpr static CAmount DEFAULT_MAX_RAW_TX_FEE{COIN / 10};

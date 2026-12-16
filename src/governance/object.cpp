@@ -7,13 +7,28 @@
 #include <bls/bls.h>
 #include <evo/deterministicmns.h>
 #include <masternode/meta.h>
-#include <masternode/sync.h>
 
+#include <addresstype.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
+#include <consensus/params.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
+#include <governance/collateral.h>
+#include <governance/common.h>
+#include <governance/vote.h>
+#include <governance/votedb.h>
+#include <hash.h>
 #include <key_io.h>
 #include <logging.h>
+#include <node/blockstorage.h>
 #include <node/interface_ui.h>
+#include <primitives/transaction.h>
+#include <span.h>
+#include <sync.h>
 #include <tinyformat.h>
+#include <uint256.h>
 #include <util/moneystr.h>
 #include <util/std23.h>
 #include <util/strencodings.h>
@@ -24,8 +39,17 @@
 #include <univalue.h>
 
 #include <algorithm>
+#include <assert.h>
+#include <compare>
 #include <iostream>
+#include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdexcept>
 #include <string>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace {
 

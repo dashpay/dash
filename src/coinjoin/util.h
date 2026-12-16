@@ -5,8 +5,17 @@
 #ifndef BITCOIN_COINJOIN_UTIL_H
 #define BITCOIN_COINJOIN_UTIL_H
 
+#include <addresstype.h>
+#include <consensus/amount.h>
+#include <script/script.h>
+#include <sync.h>
 #include <wallet/coincontrol.h>
 #include <wallet/wallet.h>
+
+#include <memory>
+#include <stddef.h>
+#include <string>
+#include <vector>
 
 class CTransactionBuilder;
 struct bilingual_str;

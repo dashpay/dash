@@ -4,9 +4,12 @@
 
 #include <governance/common.h>
 
-#include <util/strencodings.h>
 #include <hash.h>
+#include <primitives/transaction.h>
+#include <span.h>
+#include <uint256.h>
 #include <univalue.h>
+#include <util/strencodings.h>
 
 namespace Governance {
 Object::Object(const uint256& nHashParent, int nRevision, int64_t nTime, const uint256& nCollateralHash, const std::string& strDataHex) :

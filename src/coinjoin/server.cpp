@@ -5,32 +5,54 @@
 #include <coinjoin/server.h>
 
 #include <active/masternode.h>
-#include <chainparams.h>
 #include <evo/deterministicmns.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 
+#include <coinjoin/coinjoin.h>
+#include <coinjoin/common.h>
 #include <coins.h>
-#include <common/system.h>
+#include <consensus/amount.h>
 #include <core_io.h>
+#include <logging.h>
 #include <net.h>
 #include <net_processing.h>
+#include <net_types.h>
+#include <netaddress.h>
 #include <netmessagemaker.h>
+#include <node/protocol_version.h>
 #include <policy/policy.h>
+#include <primitives/transaction.h>
+#include <protocol.h>
+#include <protocol_ser_params.h>
+#include <random.h>
 #include <scheduler.h>
 #include <script/interpreter.h>
+#include <script/script.h>
 #include <serialize.h>
 #include <streams.h>
+#include <sync.h>
 #include <txmempool.h>
-#include <util/moneystr.h>
+#include <uint256.h>
+#include <util/check.h>
 #include <util/signalinterrupt.h>
+#include <util/time.h>
+#include <util/translation.h>
 #include <validation.h>
 
 #include <univalue.h>
 
 #include <algorithm>
+#include <atomic>
+#include <functional>
 #include <iterator>
+#include <memory>
 #include <ranges>
+#include <utility>
+
+namespace llmq {
+class CInstantSendManager;
+} // namespace llmq
 
 CCoinJoinServer::CCoinJoinServer(PeerManagerInternal* peer_manager, ChainstateManager& chainman, CConnman& _connman,
                                  CDeterministicMNManager& dmnman, CDSTXManager& dstxman, CMasternodeMetaMan& mn_metaman,
