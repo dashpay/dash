@@ -57,11 +57,11 @@ struct AssumeutxoData {
     //! The expected single-SHA256 hash of the canonical Dash evo section.
     EvoSnapshotHash evo_hash;
 
-    //! Used to populate the nChainTx value, which is used during BlockManager::LoadBlockIndex().
+    //! Used to populate the m_chain_tx_count value, which is used during BlockManager::LoadBlockIndex().
     //!
     //! We need to hardcode the value here because this is computed cumulatively using block data,
     //! which we do not necessarily have at the time of snapshot load.
-    unsigned int nChainTx;
+    uint64_t m_chain_tx_count;
 
     //! The hash of the base block for this snapshot. Used to refer to assumeutxo data
     //! prior to having a loaded blockindex.
@@ -76,7 +76,7 @@ struct AssumeutxoData {
  */
 struct ChainTxData {
     int64_t nTime;
-    int64_t nTxCount;
+    uint64_t tx_count;
     double dTxRate;
 };
 
