@@ -27,6 +27,7 @@ using node::PruneLockInfo;
 
 constexpr uint8_t DB_BEST_BLOCK{'B'};
 constexpr uint8_t DB_UNCOMMITTED_TIP{'U'};
+constexpr uint8_t DB_PQ_OUTPUTS{'Q'};
 
 constexpr auto SYNC_LOG_INTERVAL{30s};
 constexpr auto SYNC_LOCATOR_WRITE_INTERVAL{30s};
@@ -144,6 +145,7 @@ bool BaseIndex::Init()
         GetDB().WriteBatch(batch);
     }
     SetBestBlockIndex(resume_block);
+    if (IndexesPQOutputs() && !CheckPQOutputs(resume_block)) return false;
 
     // Child init
     const CBlockIndex* start_block = m_best_block_index.load();
@@ -161,6 +163,32 @@ bool BaseIndex::Init()
     // via `BlockConnected` signals until, possibly, the next restart.
     m_synced = start_block == index_chain.Tip();
     m_init = true;
+    return true;
+}
+
+bool BaseIndex::PQActiveSinceFor(const CBlockIndex* block, std::optional<int>& active_since) const
+{
+    active_since.reset();
+    const ChainstateManager& chainman{m_chainstate->m_chainman};
+    if (!block->pprev || !DeploymentEnabled(chainman, Consensus::DEPLOYMENT_PQAI2)) return true;
+    LOCK(::cs_main);
+    if (!KnowsPQOutputsState(block->pprev, chainman)) return false;
+    active_since = PQOutputsActiveSince(block->pprev, chainman);
+    return true;
+}
+
+bool BaseIndex::CheckPQOutputs(const CBlockIndex* resume)
+{
+    AssertLockHeld(::cs_main);
+    const ChainstateManager& chainman{m_chainstate->m_chainman};
+    if (!DeploymentEnabled(chainman, Consensus::DEPLOYMENT_PQAI2) || GetDB().Exists(DB_PQ_OUTPUTS)) return true;
+    // An index kept from a node that did not file post-quantum outputs is complete up to their activation
+    if (resume && resume->pprev && GetWitnessRule(resume->pprev, chainman) != WitnessRule::INACTIVE) {
+        return InitError(strprintf(Untranslated("%s: this index lacks the post-quantum addresses of blocks it holds. "
+                                                "Please restart with -reindex to rebuild it."),
+                                   GetName()));
+    }
+    GetDB().Write(DB_PQ_OUTPUTS, uint8_t{1}, /*fSync=*/true);
     return true;
 }
 

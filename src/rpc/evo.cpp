@@ -359,12 +359,12 @@ static std::vector<interfaces::SharedShareSpec> ParseShares(const UniValue& valu
         interfaces::SharedShareSpec share;
         share.amount = amount_value.getInt<int64_t>();
         share.refund = DecodeDestination(refund_value.get_str());
-        if (!IsValidDestination(share.refund)) {
+        if (!IsLegacyAddressDestination(share.refund)) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, strprintf("invalid refund address: %s", refund_value.get_str()));
         }
         if (reward_value.isStr() && !reward_value.get_str().empty()) {
             share.reward = DecodeDestination(reward_value.get_str());
-            if (!IsValidDestination(*share.reward)) {
+            if (!IsLegacyAddressDestination(*share.reward)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, strprintf("invalid reward address: %s", reward_value.get_str()));
             }
         }
@@ -393,7 +393,7 @@ static uint16_t ParseShareIndex(const UniValue& value, const std::string& paramN
 static CTxDestination ParseRequiredFeeSource(const UniValue& value)
 {
     CTxDestination fee_source{DecodeDestination(value.get_str())};
-    if (!IsValidDestination(fee_source)) {
+    if (!IsLegacyAddressDestination(fee_source)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid Dash address: ") + value.get_str());
     }
     return fee_source;
@@ -441,7 +441,7 @@ static std::vector<interfaces::ProviderPayout> ParsePayouts(const UniValue& valu
                 throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s entries must include address and numeric reward", paramName));
             }
             CTxDestination dest = DecodeDestination(address_value.get_str());
-            if (!IsValidDestination(dest)) {
+            if (!IsLegacyAddressDestination(dest)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, strprintf("invalid payout address: %s", address_value.get_str()));
             }
             const int64_t reward = reward_value.getInt<int64_t>();
@@ -452,7 +452,7 @@ static std::vector<interfaces::ProviderPayout> ParsePayouts(const UniValue& valu
         }
     } else {
         CTxDestination destination{DecodeDestination(value.get_str())};
-        if (!IsValidDestination(destination)) {
+        if (!IsLegacyAddressDestination(destination)) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, strprintf("invalid payout address: %s", value.get_str()));
         }
         payouts.push_back({destination, MasternodePayoutShare::MAX_REWARD});
@@ -510,7 +510,7 @@ static std::optional<CTxDestination> ParseFeeSource(const UniValue& param)
 {
     if (param.isNull()) return std::nullopt;
     CTxDestination fee_source{DecodeDestination(param.get_str())};
-    if (!IsValidDestination(fee_source)) {
+    if (!IsLegacyAddressDestination(fee_source)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid Dash address: ") + param.get_str());
     }
     return fee_source;
@@ -901,7 +901,7 @@ static UniValue protx_register_common_wrapper(const JSONRPCRequest& request,
     size_t paramIdx{0};
     if (action == ProTxRegisterAction::Fund) {
         CTxDestination collateral_destination{DecodeDestination(request.params[paramIdx].get_str())};
-        if (!IsValidDestination(collateral_destination)) {
+        if (!IsLegacyAddressDestination(collateral_destination)) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,
                                strprintf("invalid collateral address: %s", request.params[paramIdx].get_str()));
         }
@@ -1099,7 +1099,7 @@ static UniValue protx_update_service_common_wrapper(const JSONRPCRequest& reques
 
     if (!request.params[paramIdx].isNull() && !request.params[paramIdx].get_str().empty()) {
         CTxDestination payout_destination{DecodeDestination(request.params[paramIdx].get_str())};
-        if (!IsValidDestination(payout_destination)) {
+        if (!IsLegacyAddressDestination(payout_destination)) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,
                                strprintf("invalid operator payout address: %s", request.params[paramIdx].get_str()));
         }
@@ -1420,7 +1420,7 @@ static RPCHelpMan protx_shared_update_share()
     typed_request.pro_tx_hash = ParseHashV(request.params[0], "proTxHash");
     typed_request.share_index = ParseShareIndex(request.params[1], "shareIndex");
     typed_request.reward = DecodeDestination(request.params[2].get_str());
-    if (!IsValidDestination(typed_request.reward)) {
+    if (!IsLegacyAddressDestination(typed_request.reward)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, strprintf("invalid reward address: %s", request.params[2].get_str()));
     }
     typed_request.fee_source = ParseRequiredFeeSource(request.params[3]);

@@ -1527,6 +1527,13 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 
+/** Whether this node has what decides if post-quantum outputs are active for the block after pindexPrev: the
+ *  masternode signals up to pindexPrev, where the deployment reads them. */
+bool KnowsPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+/** The height from which post-quantum outputs are active on the chain of pindexPrev, if they are for the block after
+ *  it. Requires KnowsPQOutputsState(). */
+std::optional<int> PQOutputsActiveSince(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
 /** Whether witnesses are active for a block, as far as a node can tell before the block's parent is connected. */
 enum class WitnessRule {
     INACTIVE,
