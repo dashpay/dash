@@ -82,6 +82,18 @@ static constexpr auto EXTRA_BLOCK_RELAY_ONLY_PEER_INTERVAL = 5min;
  *  that carries one holds. */
 static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 9 * 1024 * 1024;
 static_assert(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES + 1024 * 1024 <= MAX_PROTOCOL_MESSAGE_LENGTH);
+/** The longest message that answers a block request on a chain that schedules pqai2: room for a block whose
+ *  witnesses fill a block weight of four times max_block_size, and 1 MiB besides, rounded up to a whole MiB. */
+constexpr unsigned int LongMessageLength(unsigned int max_block_size)
+{
+    constexpr uint64_t MiB{1024 * 1024};
+    return static_cast<unsigned int>((4 * uint64_t{max_block_size} + MiB + MiB - 1) / MiB * MiB);
+}
+/** Maximum length of a message that answers a block or block-transactions request, on a chain that schedules
+ *  pqai2. Any other message keeps MAX_PROTOCOL_MESSAGE_LENGTH (see LongMessageAllowance). */
+static constexpr unsigned int MAX_LONG_PROTOCOL_MESSAGE_LENGTH{LongMessageLength(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES)};
+static_assert(4 * uint64_t{Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES} + 1024 * 1024 <= MAX_LONG_PROTOCOL_MESSAGE_LENGTH);
+static_assert(MAX_LONG_PROTOCOL_MESSAGE_LENGTH <= MAX_SIZE);
 /** Maximum length of the user agent string in `version` message */
 static const unsigned int MAX_SUBVERSION_LENGTH = 256;
 /** Maximum number of automatic outgoing nodes over which we'll relay everything (blocks, tx, addrs, etc) */
@@ -290,6 +302,7 @@ public:
     uint32_t m_message_size{0};     //!< size of the payload
     uint32_t m_raw_message_size{0}; //!< used wire size of the message (including header/checksum)
     std::string m_type;
+    bool m_long{false};             //!< longer than MAX_PROTOCOL_MESSAGE_LENGTH, received under a LongMessageAllowance
 
     explicit CNetMessage(DataStream&& recv_in) : m_recv(std::move(recv_in)) {}
     // Only one CNetMessage object will exist for the same message on either
@@ -300,6 +313,65 @@ public:
     CNetMessage(const CNetMessage&) = delete;
     CNetMessage& operator=(CNetMessage&&) = default;
     CNetMessage& operator=(const CNetMessage&) = delete;
+};
+
+/** On a chain that schedules pqai2: the messages longer than MAX_PROTOCOL_MESSAGE_LENGTH that a peer may send,
+ *  one for each block or block-transactions request this node sent it that is still outstanding. The transport
+ *  spends one when the length of such a message arrives, and the message is then received in full. A request is
+ *  no longer outstanding once a message that answers it is processed or the peer reports it not found. A request
+ *  this node withdraws stays outstanding until a deadline, so that an answer already on its way is still taken. */
+class LongMessageAllowance
+{
+public:
+    /** More requests outstanding at once than an exchange with an honest peer has (at most 16 blocks in flight,
+     *  each asked for at most twice, and withdrawn requests it has yet to answer) are still sent, but not counted. */
+    static constexpr size_t MAX_OUTSTANDING{64};
+
+    /** What a request asks for: getdata for MSG_BLOCK or MSG_CMPCT_BLOCK, or getblocktxn. */
+    enum class Request : uint8_t { BLOCK, COMPACT_BLOCK, BLOCK_TRANSACTIONS };
+
+    explicit LongMessageAllowance(unsigned int max_length) : m_max_length{max_length} {}
+
+    /** A request is about to be sent. */
+    void Requested(const uint256& block_hash, Request request) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** The requests about this block are no longer needed. Each stays outstanding for as long as a peer that answers
+     *  its requests in order, each within the block download timeout of its previous answer, could still begin to
+     *  answer it. */
+    void Withdrawn(const uint256& block_hash, std::chrono::microseconds timeout) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** The block download timeout of the peer has changed. */
+    void SetTimeout(std::chrono::microseconds timeout) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** The peer reported that it cannot answer a request. */
+    void NotFound(const uint256& block_hash, Request request) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** For the transport, when the length of a message longer than MAX_PROTOCOL_MESSAGE_LENGTH arrives: whether
+     *  to receive it. */
+    bool Admit(uint64_t length) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** A received message is about to be processed. A block, compact block or block transactions message about
+     *  block_hash answers the first outstanding request it can answer; one that was admitted by Admit only if it
+     *  began by the deadline of that or a later such request, and never as a compact block. Returns false for an
+     *  admitted message that answers no request. */
+    bool Received(const std::string& msg_type, const uint256& block_hash, bool admitted) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+
+private:
+    struct Outstanding {
+        uint256 block_hash;
+        Request request;
+        std::chrono::microseconds requested;
+        bool withdrawn{false};
+    };
+
+    std::chrono::microseconds Deadline(size_t index) EXCLUSIVE_LOCKS_REQUIRED(m_mutex);
+    void Answered(size_t index) EXCLUSIVE_LOCKS_REQUIRED(m_mutex);
+    void Prune(const uint256* requested = nullptr) EXCLUSIVE_LOCKS_REQUIRED(m_mutex);
+
+    const unsigned int m_max_length;
+    Mutex m_mutex;
+    //! In the order the requests were sent.
+    std::vector<Outstanding> m_outstanding GUARDED_BY(m_mutex);
+    //! When the peer last answered the earliest request it owed, or had to by its deadline.
+    std::chrono::microseconds m_since GUARDED_BY(m_mutex){0};
+    std::chrono::microseconds m_timeout GUARDED_BY(m_mutex){0};
+    //! When each message admitted and not yet processed began, in the order they arrived.
+    std::deque<std::chrono::microseconds> m_admitted GUARDED_BY(m_mutex);
 };
 
 /** The Transport converts one connection's sent messages to wire bytes, and received bytes back. */
@@ -431,6 +503,7 @@ class V1Transport final : public Transport
 private:
     const MessageStartChars m_magic_bytes;
     const NodeId m_node_id; // Only for logging
+    const std::shared_ptr<LongMessageAllowance> m_long_messages;
     mutable Mutex m_recv_mutex; //!< Lock for receive state
     mutable CHash256 hasher GUARDED_BY(m_recv_mutex);
     mutable uint256 data_hash GUARDED_BY(m_recv_mutex);
@@ -476,7 +549,7 @@ private:
     size_t m_bytes_sent GUARDED_BY(m_send_mutex) {0};
 
 public:
-    explicit V1Transport(const NodeId node_id) noexcept;
+    explicit V1Transport(NodeId node_id, std::shared_ptr<LongMessageAllowance> long_messages = nullptr) noexcept;
 
     bool ReceivedMessageComplete() const override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex)
     {
@@ -641,6 +714,7 @@ private:
     const bool m_initiating;
     /** NodeId (for debug logging). */
     const NodeId m_nodeid;
+    const std::shared_ptr<LongMessageAllowance> m_long_messages;
     /** Encapsulate a V1Transport to fall back to. */
     V1Transport m_v1_fallback;
 
@@ -649,6 +723,8 @@ private:
     /** In {VERSION, APP}, the decrypted packet length, if m_recv_buffer.size() >=
      *  BIP324Cipher::LENGTH_LEN. Unspecified otherwise. */
     uint32_t m_recv_len GUARDED_BY(m_recv_mutex) {0};
+    /** In {VERSION, APP, APP_READY}, whether the packet was admitted by m_long_messages. */
+    bool m_recv_long GUARDED_BY(m_recv_mutex) {false};
     /** Receive buffer; meaning is determined by m_recv_state. */
     std::vector<uint8_t> m_recv_buffer GUARDED_BY(m_recv_mutex);
     /** AAD expected in next received packet (currently used only for garbage). */
@@ -707,10 +783,11 @@ public:
      * @param[in] nodeid      the node's NodeId (only for debug log output).
      * @param[in] initiating  whether we are the initiator side.
      */
-    V2Transport(NodeId nodeid, bool initiating) noexcept;
+    V2Transport(NodeId nodeid, bool initiating, std::shared_ptr<LongMessageAllowance> long_messages = nullptr) noexcept;
 
     /** Construct a V2 transport with specified keys and garbage (test use only). */
-    V2Transport(NodeId nodeid, bool initiating, const CKey& key, Span<const std::byte> ent32, std::vector<uint8_t> garbage) noexcept;
+    V2Transport(NodeId nodeid, bool initiating, const CKey& key, Span<const std::byte> ent32, std::vector<uint8_t> garbage,
+                std::shared_ptr<LongMessageAllowance> long_messages = nullptr) noexcept;
 
     // Receive side functions.
     bool ReceivedMessageComplete() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
@@ -737,6 +814,7 @@ struct CNodeOptions
     bool prefer_evict = false;
     size_t recv_flood_size{DEFAULT_MAXRECEIVEBUFFER * 1000};
     bool use_v2transport = false;
+    std::shared_ptr<LongMessageAllowance> long_messages{};
 };
 
 /** Information about a peer */
@@ -746,6 +824,8 @@ public:
     /** Transport serializer/deserializer. The receive side functions are only called under cs_vRecv, while
      * the sending side functions are only called under cs_vSend. */
     const std::unique_ptr<Transport> m_transport;
+    /** On a chain that schedules pqai2, the messages longer than MAX_PROTOCOL_MESSAGE_LENGTH this peer may send. */
+    const std::shared_ptr<LongMessageAllowance> m_long_messages;
 
     const NetPermissionFlags m_permission_flags;
 
@@ -1249,6 +1329,8 @@ public:
         BanMan* m_banman = nullptr;
         unsigned int nSendBufferMaxSize = 0;
         unsigned int nReceiveFloodSize = 0;
+        //! MAX_LONG_PROTOCOL_MESSAGE_LENGTH on a chain that schedules pqai2: the answer to a block request may be that long.
+        unsigned int max_message_length{MAX_PROTOCOL_MESSAGE_LENGTH};
         uint64_t nMaxOutboundLimit = 0;
         int64_t m_peer_connect_timeout = DEFAULT_PEER_CONNECT_TIMEOUT;
         std::vector<std::string> vSeedNodes;
@@ -1293,6 +1375,7 @@ public:
         m_msgproc = connOptions.m_msgproc;
         nSendBufferMaxSize = connOptions.nSendBufferMaxSize;
         nReceiveFloodSize = connOptions.nReceiveFloodSize;
+        m_max_message_length = connOptions.max_message_length;
         m_peer_connect_timeout = std::chrono::seconds{connOptions.m_peer_connect_timeout};
         {
             LOCK(m_total_bytes_sent_mutex);
@@ -1713,6 +1796,9 @@ private:
 
     uint64_t CalculateKeyedNetGroup(const CAddress& ad) const;
 
+    /** A new peer's allowance for long messages, if this chain has them. */
+    std::shared_ptr<LongMessageAllowance> NewLongMessageAllowance() const;
+
     // Type-agnostic node matching helpers
     static inline bool NodeMatches(const CNode* p, const CService& addr)
     {
@@ -1847,6 +1933,7 @@ private:
 
     unsigned int nSendBufferMaxSize{0};
     unsigned int nReceiveFloodSize{0};
+    unsigned int m_max_message_length{MAX_PROTOCOL_MESSAGE_LENGTH};
 
     std::vector<ListenSocket> vhListenSocket;
     std::atomic<bool> fNetworkActive{true};

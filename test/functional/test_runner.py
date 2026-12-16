@@ -95,6 +95,7 @@ BASE_SCRIPTS = [
     # Longest test should go first, to favor running tests in parallel
     'feature_llmq_data_recovery.py',
     # vv Tests less than 5m vv
+    'p2p_long_messages.py --v2transport',
     'wallet_coinjoin_mixing.py',
     'feature_assumeutxo_dash.py',
     'feature_assumeutxo.py',
@@ -207,6 +208,7 @@ BASE_SCRIPTS = [
     'wallet_listtransactions.py --descriptors',
     # vv Tests less than 30s vv
     'p2p_invalid_messages.py',
+    'p2p_long_messages.py --v1transport',
     'rpc_createmultisig.py',
     'p2p_timeouts.py --v1transport',
     'p2p_timeouts.py --v2transport',

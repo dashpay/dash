@@ -527,6 +527,7 @@ CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCo
                                     .i2p_sam_session = std::move(i2p_transient_session),
                                     .recv_flood_size = nReceiveFloodSize,
                                     .use_v2transport = use_v2transport,
+                                    .long_messages = NewLongMessageAllowance(),
                                 });
         pnode->AddRef();
         ::g_stats_client->inc("peers.connect", 1.0f);
@@ -694,6 +695,8 @@ bool CNode::ReceiveMsgBytes(Span<const uint8_t> msg_bytes, bool& complete)
             bool reject_message{false};
             CNetMessage msg = m_transport->GetReceivedMessage(time, reject_message);
             if (reject_message) {
+                // A long message spent its allowance and must be processed to release it.
+                if (msg.m_long) return false;
                 // Message deserialization failed. Drop the message but don't disconnect the peer.
                 // store the size of the corrupt message
                 mapRecvBytesPerMsgType.at(NET_MESSAGE_TYPE_OTHER) += msg.m_raw_message_size;
@@ -720,8 +723,124 @@ bool CNode::ReceiveMsgBytes(Span<const uint8_t> msg_bytes, bool& complete)
     return true;
 }
 
-V1Transport::V1Transport(const NodeId node_id) noexcept
-    : m_magic_bytes{Params().MessageStart()}, m_node_id{node_id}
+std::chrono::microseconds LongMessageAllowance::Deadline(size_t index)
+{
+    AssertLockHeld(m_mutex);
+    const Outstanding& o{m_outstanding[index]};
+    if (!o.withdrawn) return std::chrono::microseconds::max();
+    // The peer answers the requests it was sent before this one first, withdrawn ones included.
+    return std::max(m_since, o.requested) + m_timeout * static_cast<int64_t>(1 + index);
+}
+
+void LongMessageAllowance::Answered(size_t index)
+{
+    AssertLockHeld(m_mutex);
+    m_outstanding.erase(m_outstanding.begin() + index);
+    if (index == 0) m_since = std::max(m_since, GetTime<std::chrono::microseconds>());
+}
+
+void LongMessageAllowance::Prune(const uint256* requested)
+{
+    AssertLockHeld(m_mutex);
+    // A message admitted and not yet processed may answer a request past its deadline.
+    if (!m_admitted.empty()) return;
+    const auto now{GetTime<std::chrono::microseconds>()};
+    // The answer to the earliest request may have arrived by its deadline and still wait to be processed, so the next
+    // one is counted from that deadline, and a later request for the same block, still within its deadline or about
+    // to be sent, is not left for that answer to take.
+    while (!m_outstanding.empty() && Deadline(0) < now) {
+        bool later{requested && *requested == m_outstanding.front().block_hash};
+        for (size_t i{1}; i < m_outstanding.size(); ++i) {
+            later |= m_outstanding[i].block_hash == m_outstanding.front().block_hash && Deadline(i) >= now;
+        }
+        if (later) break;
+        m_since = Deadline(0);
+        m_outstanding.erase(m_outstanding.begin());
+    }
+}
+
+void LongMessageAllowance::Requested(const uint256& block_hash, Request request)
+{
+    LOCK(m_mutex);
+    Prune(&block_hash);
+    // Requests past their deadline make room for a fresh one.
+    if (m_outstanding.size() >= MAX_OUTSTANDING) Prune();
+    if (m_outstanding.size() >= MAX_OUTSTANDING) return;
+    m_outstanding.push_back({.block_hash = block_hash, .request = request, .requested = GetTime<std::chrono::microseconds>()});
+}
+
+void LongMessageAllowance::Withdrawn(const uint256& block_hash, std::chrono::microseconds timeout)
+{
+    LOCK(m_mutex);
+    m_timeout = timeout;
+    for (Outstanding& o : m_outstanding) {
+        if (o.block_hash == block_hash) o.withdrawn = true;
+    }
+}
+
+void LongMessageAllowance::SetTimeout(std::chrono::microseconds timeout)
+{
+    LOCK(m_mutex);
+    m_timeout = timeout;
+}
+
+void LongMessageAllowance::NotFound(const uint256& block_hash, Request request)
+{
+    LOCK(m_mutex);
+    const auto it{std::ranges::find_if(m_outstanding, [&](const Outstanding& o) { return o.block_hash == block_hash && o.request == request; })};
+    if (it != m_outstanding.end()) Answered(it - m_outstanding.begin());
+}
+
+bool LongMessageAllowance::Admit(uint64_t length)
+{
+    if (length > m_max_length) return false;
+    LOCK(m_mutex);
+    Prune();
+    const auto now{GetTime<std::chrono::microseconds>()};
+    size_t expired{0};
+    for (size_t i{0}; i < m_outstanding.size(); ++i) expired += Deadline(i) < now;
+    // Each message admitted and not yet processed may be the answer to one of the requests past their deadline.
+    if (m_outstanding.size() - expired + std::min(expired, m_admitted.size()) <= m_admitted.size()) return false;
+    m_admitted.push_back(now);
+    return true;
+}
+
+bool LongMessageAllowance::Received(const std::string& msg_type, const uint256& block_hash, bool admitted)
+{
+    // A block can answer each request; block transactions only the request for them; a compact block, which is
+    // never long, only the request for it.
+    static constexpr std::array ANSWERABLE{Request::BLOCK, Request::COMPACT_BLOCK, Request::BLOCK_TRANSACTIONS};
+    Span<const Request> answerable{};
+    if (msg_type == NetMsgType::BLOCK) {
+        answerable = ANSWERABLE;
+    } else if (msg_type == NetMsgType::CMPCTBLOCK && !admitted) {
+        answerable = Span{ANSWERABLE}.subspan(1, 1);
+    } else if (msg_type == NetMsgType::BLOCKTXN) {
+        answerable = Span{ANSWERABLE}.subspan(2, 1);
+    }
+    LOCK(m_mutex);
+    auto began{std::chrono::microseconds::min()};
+    if (admitted && Assume(!m_admitted.empty())) {
+        began = m_admitted.front();
+        m_admitted.pop_front();
+    }
+    // The peer answers its requests in the order they were sent, so a message in time for a request also answers an
+    // earlier one about the same block that it is too late for, which leaves the later request for its own answer.
+    std::optional<size_t> earliest;
+    for (size_t i{0}; i < m_outstanding.size(); ++i) {
+        const Outstanding& o{m_outstanding[i]};
+        if (o.block_hash != block_hash || std::find(answerable.begin(), answerable.end(), o.request) == answerable.end()) continue;
+        if (!earliest) earliest = i;
+        if (Deadline(i) >= began) {
+            Answered(*earliest);
+            return true;
+        }
+    }
+    return !admitted;
+}
+
+V1Transport::V1Transport(NodeId node_id, std::shared_ptr<LongMessageAllowance> long_messages) noexcept
+    : m_magic_bytes{Params().MessageStart()}, m_node_id{node_id}, m_long_messages{std::move(long_messages)}
 {
     LOCK(m_recv_mutex);
     Reset();
@@ -761,8 +880,9 @@ int V1Transport::readHeader(Span<const uint8_t> msg_bytes)
         return -1;
     }
 
-    // reject messages larger than MAX_SIZE or MAX_PROTOCOL_MESSAGE_LENGTH
-    if (hdr.nMessageSize > MAX_SIZE || hdr.nMessageSize > MAX_PROTOCOL_MESSAGE_LENGTH) {
+    // reject messages larger than MAX_SIZE or MAX_PROTOCOL_MESSAGE_LENGTH, unless the peer may send a longer one
+    if (hdr.nMessageSize > MAX_SIZE ||
+        (hdr.nMessageSize > MAX_PROTOCOL_MESSAGE_LENGTH && !(m_long_messages && m_long_messages->Admit(hdr.nMessageSize)))) {
         LogPrint(BCLog::NET, "Header error: Size too large (%s, %u bytes), peer=%d\n", SanitizeString(hdr.GetCommand()), hdr.nMessageSize, m_node_id);
         return -1;
     }
@@ -814,6 +934,7 @@ CNetMessage V1Transport::GetReceivedMessage(const std::chrono::microseconds time
     msg.m_time = time;
     msg.m_message_size = hdr.nMessageSize;
     msg.m_raw_message_size = hdr.nMessageSize + CMessageHeader::HEADER_SIZE;
+    msg.m_long = hdr.nMessageSize > MAX_PROTOCOL_MESSAGE_LENGTH;
 
     uint256 hash = GetMessageHash();
 
@@ -1108,9 +1229,10 @@ void V2Transport::StartSendingHandshake() noexcept
     // We cannot wipe m_send_garbage as it will still be used as AAD later in the handshake.
 }
 
-V2Transport::V2Transport(NodeId nodeid, bool initiating, const CKey& key, Span<const std::byte> ent32, std::vector<uint8_t> garbage) noexcept
-    : m_cipher{key, ent32}, m_initiating{initiating}, m_nodeid{nodeid},
-      m_v1_fallback{nodeid},
+V2Transport::V2Transport(NodeId nodeid, bool initiating, const CKey& key, Span<const std::byte> ent32, std::vector<uint8_t> garbage,
+                         std::shared_ptr<LongMessageAllowance> long_messages) noexcept
+    : m_cipher{key, ent32}, m_initiating{initiating}, m_nodeid{nodeid}, m_long_messages{long_messages},
+      m_v1_fallback{nodeid, std::move(long_messages)},
       m_recv_state{initiating ? RecvState::KEY : RecvState::KEY_MAYBE_V1},
       m_send_garbage{std::move(garbage)},
       m_send_state{initiating ? SendState::AWAITING_KEY : SendState::MAYBE_V1}
@@ -1123,9 +1245,9 @@ V2Transport::V2Transport(NodeId nodeid, bool initiating, const CKey& key, Span<c
     }
 }
 
-V2Transport::V2Transport(NodeId nodeid, bool initiating) noexcept
+V2Transport::V2Transport(NodeId nodeid, bool initiating, std::shared_ptr<LongMessageAllowance> long_messages) noexcept
     : V2Transport{nodeid, initiating, GenerateRandomKey(),
-                  MakeByteSpan(GetRandHash()), GenerateRandomGarbage()} {}
+                  MakeByteSpan(GetRandHash()), GenerateRandomGarbage(), std::move(long_messages)} {}
 
 void V2Transport::SetReceiveState(RecvState recv_state) noexcept
 {
@@ -1317,7 +1439,7 @@ bool V2Transport::ProcessReceivedPacketBytes() noexcept
     AssertLockHeld(m_recv_mutex);
     Assume(m_recv_state == RecvState::VERSION || m_recv_state == RecvState::APP);
 
-    // The maximum permitted contents length for a packet, consisting of:
+    // The maximum permitted contents length for a packet that is not admitted by m_long_messages, consisting of:
     // - 0x00 byte: indicating long message type encoding
     // - 12 bytes of message type
     // - payload
@@ -1328,7 +1450,8 @@ bool V2Transport::ProcessReceivedPacketBytes() noexcept
     if (m_recv_buffer.size() == BIP324Cipher::LENGTH_LEN) {
         // Length descriptor received.
         m_recv_len = m_cipher.DecryptLength(MakeByteSpan(m_recv_buffer));
-        if (m_recv_len > MAX_CONTENTS_LEN) {
+        m_recv_long = m_recv_len > MAX_CONTENTS_LEN;
+        if (m_recv_long && !(m_long_messages && m_long_messages->Admit(m_recv_len - 1 - CMessageHeader::COMMAND_SIZE))) {
             LogPrint(BCLog::NET, "V2 transport error: packet too large (%u bytes), peer=%d\n", m_recv_len, m_nodeid);
             return false;
         }
@@ -1345,6 +1468,10 @@ bool V2Transport::ProcessReceivedPacketBytes() noexcept
             /*contents=*/MakeWritableByteSpan(m_recv_decode_buffer));
         if (!ret) {
             LogPrint(BCLog::NET, "V2 transport error: packet decryption failure (%u bytes), peer=%d\n", m_recv_len, m_nodeid);
+            return false;
+        }
+        if (m_recv_long && (ignore || m_recv_state != RecvState::APP)) {
+            LogPrint(BCLog::NET, "V2 transport error: long packet is not a message (%u bytes), peer=%d\n", m_recv_len, m_nodeid);
             return false;
         }
         // We have decrypted a valid packet with the AAD we expected, so clear the expected AAD.
@@ -1572,6 +1699,7 @@ CNetMessage V2Transport::GetReceivedMessage(std::chrono::microseconds time, bool
     CNetMessage msg{DataStream{}};
     // Note that BIP324Cipher::EXPANSION also includes the length descriptor size.
     msg.m_raw_message_size = m_recv_decode_buffer.size() + BIP324Cipher::EXPANSION;
+    msg.m_long = m_recv_long;
     if (msg_type) {
         reject_message = false;
         msg.m_type = std::move(*msg_type);
@@ -2049,6 +2177,7 @@ void CConnman::CreateNodeFromAcceptedSocket(std::unique_ptr<Sock>&& sock,
                                  .prefer_evict = discouraged,
                                  .recv_flood_size = nReceiveFloodSize,
                                  .use_v2transport = use_v2transport,
+                                 .long_messages = NewLongMessageAllowance(),
                              });
     pnode->AddRef();
     m_msgproc->InitializeNode(*pnode, local_services);
@@ -4806,12 +4935,13 @@ ServiceFlags CConnman::GetLocalServices() const
     return nLocalServices;
 }
 
-static std::unique_ptr<Transport> MakeTransport(NodeId id, bool use_v2transport, bool inbound) noexcept
+static std::unique_ptr<Transport> MakeTransport(NodeId id, bool use_v2transport, bool inbound,
+                                                std::shared_ptr<LongMessageAllowance> long_messages) noexcept
 {
     if (use_v2transport) {
-        return std::make_unique<V2Transport>(id, /*initiating=*/!inbound);
+        return std::make_unique<V2Transport>(id, /*initiating=*/!inbound, std::move(long_messages));
     } else {
-        return std::make_unique<V1Transport>(id);
+        return std::make_unique<V1Transport>(id, std::move(long_messages));
     }
 }
 
@@ -4825,7 +4955,8 @@ CNode::CNode(NodeId idIn,
              ConnectionType conn_type_in,
              bool inbound_onion,
              CNodeOptions&& node_opts)
-    : m_transport{MakeTransport(idIn, node_opts.use_v2transport, conn_type_in == ConnectionType::INBOUND)},
+    : m_transport{MakeTransport(idIn, node_opts.use_v2transport, conn_type_in == ConnectionType::INBOUND, node_opts.long_messages)},
+      m_long_messages{node_opts.long_messages},
       m_permission_flags{node_opts.permission_flags},
       m_sock{sock},
       m_connected{GetTime<std::chrono::seconds>()},
@@ -5070,6 +5201,12 @@ uint64_t CConnman::CalculateKeyedNetGroup(const CAddress& address) const
     std::vector<unsigned char> vchNetGroup(m_netgroupman.GetGroup(address));
 
     return GetDeterministicRandomizer(RANDOMIZER_ID_NETGROUP).Write(vchNetGroup).Finalize();
+}
+
+std::shared_ptr<LongMessageAllowance> CConnman::NewLongMessageAllowance() const
+{
+    if (m_max_message_length <= MAX_PROTOCOL_MESSAGE_LENGTH) return nullptr;
+    return std::make_shared<LongMessageAllowance>(m_max_message_length);
 }
 
 void CConnman::PerformReconnections()

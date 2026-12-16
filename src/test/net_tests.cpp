@@ -1463,8 +1463,8 @@ class V2TransportTester
 
 public:
     /** Construct a tester object. test_initiator: whether the tested transport is initiator. */
-    explicit V2TransportTester(bool test_initiator)
-        : m_transport{0, test_initiator},
+    explicit V2TransportTester(bool test_initiator, std::shared_ptr<LongMessageAllowance> long_messages = nullptr)
+        : m_transport{0, test_initiator, std::move(long_messages)},
           m_cipher{GenerateRandomTestKey(), MakeByteSpan(InsecureRand256())},
           m_test_initiator(test_initiator)
     {
@@ -2073,6 +2073,372 @@ BOOST_AUTO_TEST_CASE(v2_short_id_version_negotiation)
         ret = tester_new.Interact();
         BOOST_REQUIRE(ret && ret->empty());
         tester_new.ReceiveMessage(uint8_t(168), msg_data_new); // short encoding
+    }
+}
+
+BOOST_AUTO_TEST_CASE(long_message_length)
+{
+    BOOST_CHECK_EQUAL(MAX_LONG_PROTOCOL_MESSAGE_LENGTH, 32U * 1024 * 1024);
+    BOOST_CHECK_EQUAL(LongMessageLength(8'000'000), 32U * 1024 * 1024);
+    BOOST_CHECK_EQUAL(LongMessageLength(4'000'000), 17U * 1024 * 1024);
+    BOOST_CHECK_EQUAL(LongMessageLength(2'000'000), MAX_PROTOCOL_MESSAGE_LENGTH);
+}
+
+BOOST_AUTO_TEST_CASE(long_message_allowance)
+{
+    using Request = LongMessageAllowance::Request;
+    constexpr uint64_t LONG{MAX_PROTOCOL_MESSAGE_LENGTH + 1};
+    const uint256 a{uint256S("aa")};
+    const uint256 b{uint256S("bb")};
+    const uint256 c{uint256S("cc")};
+    const auto now{GetTime<std::chrono::seconds>()};
+    SetMockTime(now);
+
+    // One long message, up to the long length, for each request.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        BOOST_CHECK(!allowance.Admit(LONG));
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK_TRANSACTIONS);
+        BOOST_CHECK(!allowance.Admit(MAX_LONG_PROTOCOL_MESSAGE_LENGTH + 1));
+        BOOST_CHECK(allowance.Admit(MAX_LONG_PROTOCOL_MESSAGE_LENGTH));
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(!allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCKTXN, b, /*admitted=*/true));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        BOOST_CHECK(!allowance.Admit(LONG));
+    }
+    // A long message must answer a request of the peer for that block, one that its type can answer. Only a block
+    // or block transactions may be long: not even a compact block that was asked for.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::COMPACT_BLOCK);
+        BOOST_REQUIRE(allowance.Admit(LONG));
+        BOOST_CHECK(!allowance.Received(NetMsgType::BLOCK, uint256::ONE, /*admitted=*/true));
+        BOOST_REQUIRE(allowance.Admit(LONG));
+        BOOST_CHECK(!allowance.Received(NetMsgType::CMPCTBLOCK, a, /*admitted=*/true));
+        BOOST_REQUIRE(allowance.Admit(LONG));
+        BOOST_CHECK(!allowance.Received(NetMsgType::CMPCTBLOCK, b, /*admitted=*/true));
+        BOOST_REQUIRE(allowance.Admit(LONG));
+        BOOST_CHECK(!allowance.Received(NetMsgType::PING, uint256{}, /*admitted=*/true));
+    }
+    // A message that is not long answers a request too; one that cannot answer it leaves it outstanding.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(a, Request::COMPACT_BLOCK);
+        BOOST_CHECK(allowance.Received(NetMsgType::CMPCTBLOCK, a, /*admitted=*/false));
+        BOOST_CHECK(allowance.Received(NetMsgType::CMPCTBLOCK, a, /*admitted=*/false));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCKTXN, a, /*admitted=*/false));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, b, /*admitted=*/false));
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        allowance.Requested(a, Request::BLOCK);
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/false));
+        BOOST_CHECK(!allowance.Admit(LONG));
+    }
+    // notfound ends the request it names.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.NotFound(a, Request::COMPACT_BLOCK);
+        allowance.NotFound(b, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.NotFound(b, Request::BLOCK);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(!allowance.Admit(LONG));
+    }
+    // A withdrawn request is outstanding until its deadline, a timeout from when the peer was asked it, as the
+    // timeout is now.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Withdrawn(a, 10s);
+        SetMockTime(now + 10s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Withdrawn(a, 5s);
+        allowance.SetTimeout(10s);
+        SetMockTime(now + 20s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Withdrawn(a, 10s);
+        allowance.SetTimeout(5s);
+        SetMockTime(now + 26s);
+        BOOST_CHECK(!allowance.Admit(LONG));
+        SetMockTime(now);
+    }
+    // The peer answers the requests sent before a withdrawn one first, withdrawn ones included, so its deadline has
+    // a timeout for each of them: a peer that serves its requests in order, each within the timeout of the one
+    // before, is not refused.
+    for (const bool in_time : {true, false}) {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.Requested(c, Request::BLOCK);
+        SetMockTime(now + 5s);
+        allowance.Withdrawn(a, 10s);
+        allowance.Withdrawn(b, 10s);
+        allowance.Withdrawn(c, 10s);
+        SetMockTime(now + 9s);
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/false));
+        SetMockTime(now + 19s);
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, b, /*admitted=*/false));
+        SetMockTime(in_time ? now + 29s : now + 30s);
+        BOOST_CHECK_EQUAL(allowance.Admit(LONG), in_time);
+        SetMockTime(now);
+    }
+    // They are counted from the peer's last answer, with the timeout as it is then...
+    for (const bool in_time : {true, false}) {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.Withdrawn(b, 30s);
+        SetMockTime(now + 50s);
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/false));
+        allowance.SetTimeout(10s);
+        SetMockTime(in_time ? now + 60s : now + 61s);
+        BOOST_CHECK_EQUAL(allowance.Admit(LONG), in_time);
+        SetMockTime(now);
+    }
+    // ... or from its report that it cannot answer the earliest.
+    for (const bool in_time : {true, false}) {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.Withdrawn(b, 10s);
+        SetMockTime(now + 50s);
+        allowance.NotFound(a, Request::BLOCK);
+        SetMockTime(in_time ? now + 60s : now + 61s);
+        BOOST_CHECK_EQUAL(allowance.Admit(LONG), in_time);
+        SetMockTime(now);
+    }
+    // A request past its deadline may have been answered by a message not processed yet, so the next one is counted
+    // from that deadline...
+    for (const bool in_time : {true, false}) {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.Withdrawn(a, 10s);
+        allowance.Withdrawn(b, 10s);
+        SetMockTime(in_time ? now + 20s : now + 21s);
+        BOOST_CHECK_EQUAL(allowance.Admit(LONG), in_time);
+        SetMockTime(now);
+    }
+    // ... also while the answer to it is a long message still being received.
+    for (const bool in_time : {true, false}) {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.Withdrawn(a, 10s);
+        allowance.Withdrawn(b, 10s);
+        SetMockTime(now + 5s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        SetMockTime(in_time ? now + 20s : now + 21s);
+        BOOST_CHECK_EQUAL(allowance.Admit(LONG), in_time);
+        SetMockTime(now);
+    }
+    // A request past its deadline is kept while there is a later request for the same block, which the answer to it,
+    // not processed yet, would otherwise take.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::COMPACT_BLOCK);
+        allowance.Withdrawn(a, 10s);
+        allowance.Requested(a, Request::COMPACT_BLOCK);
+        SetMockTime(now + 11s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::CMPCTBLOCK, a, /*admitted=*/false));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        SetMockTime(now);
+    }
+    // ... or about to be sent.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::COMPACT_BLOCK);
+        allowance.Withdrawn(a, 10s);
+        SetMockTime(now + 11s);
+        allowance.Requested(a, Request::COMPACT_BLOCK);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::CMPCTBLOCK, a, /*admitted=*/false));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        SetMockTime(now);
+    }
+    // ... but not once that request is past its deadline too.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::COMPACT_BLOCK);
+        allowance.Requested(a, Request::COMPACT_BLOCK);
+        allowance.Withdrawn(a, 10s);
+        SetMockTime(now + 21s);
+        for (size_t i{2}; i < LongMessageAllowance::MAX_OUTSTANDING; ++i) allowance.Requested(b, Request::BLOCK);
+        allowance.Requested(c, Request::BLOCK);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, c, /*admitted=*/true));
+        SetMockTime(now);
+    }
+    // A long answer in time for the later of two requests for a block, but too late for the earlier, ends the earlier
+    // one, so the later one is left for its own answer.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Withdrawn(a, 10s);
+        allowance.Requested(a, Request::BLOCK);
+        SetMockTime(now + 11s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        BOOST_CHECK(!allowance.Admit(LONG));
+        SetMockTime(now);
+    }
+    // They are never counted from before the request itself.
+    for (const bool in_time : {true, false}) {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(c, Request::BLOCK);
+        allowance.Withdrawn(a, 10s);
+        SetMockTime(now + 5s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        SetMockTime(now + 11s);
+        allowance.Requested(b, Request::BLOCK);
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, c, /*admitted=*/true));
+        allowance.Withdrawn(b, 10s);
+        SetMockTime(in_time ? now + 21s : now + 22s);
+        BOOST_CHECK_EQUAL(allowance.Admit(LONG), in_time);
+        SetMockTime(now);
+    }
+    // A long message that is being received may be the answer to a request past its deadline: such requests count
+    // until it is processed, but no more of them than there are such messages.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.Withdrawn(a, 10s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        SetMockTime(now + 11s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, b, /*admitted=*/true));
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.Withdrawn(a, 4s);
+        allowance.Withdrawn(b, 4s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        SetMockTime(now + 21s);
+        BOOST_CHECK(!allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        SetMockTime(now + 26s);
+        BOOST_CHECK(!allowance.Admit(LONG));
+        SetMockTime(now);
+    }
+    // ... but a message that began after the deadline of the request it answers is refused when it is processed.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        allowance.Requested(a, Request::BLOCK);
+        allowance.Requested(b, Request::BLOCK);
+        allowance.Withdrawn(a, 10s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        SetMockTime(now + 11s);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, b, /*admitted=*/true));
+        BOOST_CHECK(!allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        SetMockTime(now);
+    }
+    // A peer cannot make the node count more requests than an honest exchange has.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        for (size_t i{0}; i <= LongMessageAllowance::MAX_OUTSTANDING; ++i) allowance.Requested(a, Request::BLOCK);
+        for (size_t i{0}; i < LongMessageAllowance::MAX_OUTSTANDING; ++i) BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(!allowance.Admit(LONG));
+    }
+    // ... but requests past their deadline make room for a fresh one, even for the same block.
+    {
+        LongMessageAllowance allowance{MAX_LONG_PROTOCOL_MESSAGE_LENGTH};
+        for (size_t i{0}; i < LongMessageAllowance::MAX_OUTSTANDING; ++i) allowance.Requested(a, Request::BLOCK);
+        allowance.Withdrawn(a, 1s);
+        SetMockTime(now + 65s);
+        allowance.Requested(a, Request::BLOCK);
+        BOOST_CHECK(allowance.Admit(LONG));
+        BOOST_CHECK(allowance.Received(NetMsgType::BLOCK, a, /*admitted=*/true));
+        SetMockTime(now);
+    }
+    SetMockTime(0s);
+}
+
+BOOST_AUTO_TEST_CASE(long_message_transports)
+{
+    const uint256 hash{uint256S("aa")};
+    const auto payload{g_insecure_rand_ctx.randbytes<uint8_t>(MAX_PROTOCOL_MESSAGE_LENGTH + 5000)};
+    const auto v1_message = [&](bool good_checksum) {
+        CMessageHeader header{Params().MessageStart(), NetMsgType::BLOCK, static_cast<unsigned int>(payload.size())};
+        const uint256 checksum{Hash(payload)};
+        std::copy_n(checksum.begin(), CMessageHeader::CHECKSUM_SIZE, header.pchChecksum);
+        if (!good_checksum) header.pchChecksum[0] ^= 1;
+        DataStream stream{};
+        stream << header;
+        std::vector<uint8_t> bytes(UCharCast(stream.data()), UCharCast(stream.data() + stream.size()));
+        bytes.insert(bytes.end(), payload.begin(), payload.end());
+        return bytes;
+    };
+
+    // v1: the long message is refused at its header until a request is outstanding.
+    {
+        auto allowance{std::make_shared<LongMessageAllowance>(MAX_LONG_PROTOCOL_MESSAGE_LENGTH)};
+        V1Transport transport{0, allowance};
+        const auto bytes{v1_message(/*good_checksum=*/true)};
+        Span<const uint8_t> to_receive{bytes};
+        BOOST_CHECK(!transport.ReceivedBytes(to_receive));
+        allowance->Requested(hash, LongMessageAllowance::Request::BLOCK);
+        to_receive = bytes;
+        while (!to_receive.empty()) BOOST_REQUIRE(transport.ReceivedBytes(to_receive));
+        BOOST_REQUIRE(transport.ReceivedMessageComplete());
+        bool reject{false};
+        const CNetMessage msg{transport.GetReceivedMessage({}, reject)};
+        BOOST_CHECK(!reject && msg.m_long && msg.m_type == NetMsgType::BLOCK && msg.m_message_size == payload.size());
+    }
+    // A long message that cannot be processed closes the connection.
+    {
+        auto allowance{std::make_shared<LongMessageAllowance>(MAX_LONG_PROTOCOL_MESSAGE_LENGTH)};
+        CNode node{/*id=*/0, /*sock=*/nullptr, CAddress{CService{}, NODE_NONE}, /*nKeyedNetGroupIn=*/0, /*nLocalHostNonceIn=*/0,
+                   CAddress{}, /*addrNameIn=*/std::string{}, ConnectionType::INBOUND, /*inbound_onion=*/false,
+                   CNodeOptions{.long_messages = allowance}};
+        allowance->Requested(hash, LongMessageAllowance::Request::BLOCK);
+        bool complete{false};
+        const auto bytes{v1_message(/*good_checksum=*/false)};
+        BOOST_CHECK(!node.ReceiveMsgBytes(bytes, complete));
+    }
+    // v2: the same, and a long packet must be a message.
+    for (const bool decoy : {false, true}) {
+        auto allowance{std::make_shared<LongMessageAllowance>(MAX_LONG_PROTOCOL_MESSAGE_LENGTH)};
+        V2TransportTester tester(/*test_initiator=*/true, allowance);
+        auto ret = tester.Interact();
+        BOOST_REQUIRE(ret && ret->empty());
+        tester.SendKey();
+        tester.SendGarbage();
+        tester.ReceiveKey();
+        tester.SendGarbageTerm();
+        tester.SendVersion();
+        ret = tester.Interact();
+        BOOST_REQUIRE(ret && ret->empty());
+        tester.ReceiveGarbage();
+        tester.ReceiveVersion();
+        allowance->Requested(hash, LongMessageAllowance::Request::BLOCK);
+        if (decoy) {
+            std::vector<uint8_t> contents{2};
+            contents.insert(contents.end(), payload.begin(), payload.end());
+            tester.SendPacket(contents, /*aad=*/{}, /*ignore=*/true);
+            BOOST_CHECK(!tester.Interact());
+            continue;
+        }
+        tester.SendMessage(uint8_t(2), payload); // "block" short id
+        ret = tester.Interact();
+        BOOST_REQUIRE(ret && ret->size() == 1 && (*ret)[0]);
+        BOOST_CHECK((*ret)[0]->m_long && (*ret)[0]->m_type == NetMsgType::BLOCK && Span{(*ret)[0]->m_recv} == MakeByteSpan(payload));
+        tester.SendMessage(uint8_t(2), payload);
+        BOOST_CHECK(!tester.Interact());
     }
 }
 

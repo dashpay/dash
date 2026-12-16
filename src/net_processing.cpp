@@ -160,6 +160,8 @@ static constexpr auto BLOCK_STALLING_TIMEOUT_MAX{64s};
 /** Maximum depth of blocks we're willing to serve as compact blocks to peers
  *  when requested. For older blocks, a regular BLOCK response will be sent. */
 static const int MAX_CMPCTBLOCK_DEPTH = 5;
+/** Serialized size of a block header, which a block and a compact block message begin with. */
+static constexpr size_t BLOCK_HEADER_SIZE{80};
 /** Maximum depth of blocks we're willing to respond to GETBLOCKTXN requests for. */
 static const int MAX_BLOCKTXN_DEPTH = 10;
 static_assert(MAX_BLOCKTXN_DEPTH <= BLOCKS_NEAR_TIP, "MAX_BLOCKTXN_DEPTH too high");
@@ -579,7 +581,11 @@ struct CNodeState {
     unordered_lru_cache<uint256, RequestedObject, StaticSaltedHasher, MAX_RECENT_OBJECT_REQUESTS>
         m_recent_object_requests;
 
-    CNodeState(bool is_inbound) : m_is_inbound(is_inbound) {}
+    //! On a chain that schedules pqai2, the long messages the peer may send: one for each outstanding request.
+    const std::shared_ptr<LongMessageAllowance> m_long_messages;
+
+    CNodeState(bool is_inbound, std::shared_ptr<LongMessageAllowance> long_messages)
+        : m_is_inbound(is_inbound), m_long_messages{std::move(long_messages)} {}
 };
 
 class PeerManagerImpl final : public PeerManager
@@ -835,6 +841,14 @@ private:
     {
         m_connman.PushMessage(&node, NetMsg::Make(std::move(msg_type), std::forward<Args>(args)...));
     }
+
+    /** Send a getdata, first counting the blocks it asks for in the peer's long message allowance. */
+    void PushGetData(CNode& node, const std::vector<CInv>& invs) const;
+    /** Send a getblocktxn, first counting it in the peer's long message allowance. */
+    void PushGetBlockTxn(CNode& node, const BlockTransactionsRequest& req) const;
+    /** Count a message that is about to be processed in the peer's long message allowance. False if it is
+     *  longer than MAX_PROTOCOL_MESSAGE_LENGTH and answers no outstanding request. */
+    bool ReceivedLongMessageAnswer(CNode& node, const CNetMessage& msg) const;
 
     /** Send a version message to a peer */
     void PushNodeVersion(CNode& pnode, const Peer& peer);
@@ -1196,6 +1210,8 @@ private:
 
     /** Number of peers from which we're downloading blocks. */
     int m_peers_downloading_from GUARDED_BY(cs_main) = 0;
+    /** How long a peer has to deliver the first block in flight from it. */
+    std::chrono::microseconds BlockDownloadTimeout(const CNodeState& state) const EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     /** Storage for orphan information */
     TxOrphanage m_orphanage;
@@ -1390,6 +1406,9 @@ void PeerManagerImpl::RemoveBlockRequest(const uint256& hash, std::optional<Node
         }
 
         CNodeState& state = *Assert(State(node_id));
+
+        // An answer the peer may be sending already is still taken while the block download timeout would allow it.
+        if (state.m_long_messages) state.m_long_messages->Withdrawn(hash, BlockDownloadTimeout(state));
 
         if (state.vBlocksInFlight.begin() == list_it) {
             // First block on the queue was received, update the start download time for the next one
@@ -1905,7 +1924,7 @@ void PeerManagerImpl::InitializeNode(const CNode& node, ServiceFlags our_service
     NodeId nodeid = node.GetId();
     {
         LOCK(cs_main);
-        m_node_states.emplace_hint(m_node_states.end(), std::piecewise_construct, std::forward_as_tuple(nodeid), std::forward_as_tuple(node.IsInboundConn()));
+        m_node_states.emplace_hint(m_node_states.end(), std::piecewise_construct, std::forward_as_tuple(nodeid), std::forward_as_tuple(node.IsInboundConn(), node.m_long_messages));
         assert(WITH_LOCK(m_object_request_mutex, return m_object_request.Count(nodeid)) == 0);
     }
 
@@ -2263,7 +2282,7 @@ std::optional<std::string> PeerManagerImpl::FetchBlock(NodeId peer_id, const CBl
 
     // Send block request message to the peer
     bool success = m_connman.ForNode(peer_id, [this, &invs](CNode* node) {
-        this->MakeAndPushMessage(*node, NetMsgType::GETDATA, invs);
+        this->PushGetData(*node, invs);
         return true;
     });
 
@@ -3466,7 +3485,7 @@ void PeerManagerImpl::HeadersDirectFetchBlocks(CNode& pfrom, const Peer& peer, c
                     // In any case, we want to download using a compact block, not a regular one
                     vGetData[0] = CInv(MSG_CMPCT_BLOCK, vGetData[0].hash);
                 }
-                MakeAndPushMessage(pfrom, NetMsgType::GETDATA, vGetData);
+                PushGetData(pfrom, vGetData);
             }
         }
     }
@@ -3956,6 +3975,46 @@ void PeerManagerImpl::ProcessBlock(CNode& node, const std::shared_ptr<const CBlo
     }
 }
 
+std::chrono::microseconds PeerManagerImpl::BlockDownloadTimeout(const CNodeState& state) const
+{
+    AssertLockHeld(cs_main);
+    // A peer that owes no block in flight may still owe the answer to a withdrawn request.
+    const int other_peers{m_peers_downloading_from - (state.vBlocksInFlight.empty() ? 0 : 1)};
+    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::seconds{m_chainparams.GetConsensus().nPowTargetSpacing} *
+                                                                 (BLOCK_DOWNLOAD_TIMEOUT_BASE + BLOCK_DOWNLOAD_TIMEOUT_PER_PEER * other_peers));
+}
+
+void PeerManagerImpl::PushGetData(CNode& node, const std::vector<CInv>& invs) const
+{
+    if (node.m_long_messages) {
+        for (const CInv& inv : invs) {
+            if (inv.type == MSG_BLOCK) node.m_long_messages->Requested(inv.hash, LongMessageAllowance::Request::BLOCK);
+            if (inv.type == MSG_CMPCT_BLOCK) node.m_long_messages->Requested(inv.hash, LongMessageAllowance::Request::COMPACT_BLOCK);
+        }
+    }
+    MakeAndPushMessage(node, NetMsgType::GETDATA, invs);
+}
+
+void PeerManagerImpl::PushGetBlockTxn(CNode& node, const BlockTransactionsRequest& req) const
+{
+    if (node.m_long_messages) node.m_long_messages->Requested(req.blockhash, LongMessageAllowance::Request::BLOCK_TRANSACTIONS);
+    MakeAndPushMessage(node, NetMsgType::GETBLOCKTXN, req);
+}
+
+bool PeerManagerImpl::ReceivedLongMessageAnswer(CNode& node, const CNetMessage& msg) const
+{
+    if (!node.m_long_messages) return true;
+    uint256 block_hash;
+    if ((msg.m_type == NetMsgType::BLOCK || msg.m_type == NetMsgType::CMPCTBLOCK) && msg.m_recv.size() >= BLOCK_HEADER_SIZE) {
+        CBlockHeader header;
+        SpanReader{MakeUCharSpan(msg.m_recv)} >> header;
+        block_hash = header.GetHash();
+    } else if (msg.m_type == NetMsgType::BLOCKTXN && msg.m_recv.size() >= uint256::size()) {
+        SpanReader{MakeUCharSpan(msg.m_recv)} >> block_hash;
+    }
+    return node.m_long_messages->Received(msg.m_type, block_hash, msg.m_long);
+}
+
 bool PeerManagerImpl::ShouldReadBlock(CNode& node, const DataStream& vRecv)
 {
     CBlockHeader header;
@@ -4026,7 +4085,7 @@ void PeerManagerImpl::ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const Bl
                 // timer.
                 std::vector<CInv> invs;
                 invs.emplace_back(MSG_BLOCK, block_transactions.blockhash);
-                MakeAndPushMessage(pfrom, NetMsgType::GETDATA, invs);
+                PushGetData(pfrom, invs);
             } else {
                 RemoveBlockRequest(block_transactions.blockhash, pfrom.GetId());
                 LogPrint(BCLog::NET, "Peer %d sent us a compact block but it failed to reconstruct, waiting on first download to complete\n", pfrom.GetId());
@@ -5420,7 +5479,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 // so we just grab the block via normal getdata
                 std::vector<CInv> vInv(1);
                 vInv[0] = CInv(MSG_BLOCK, blockhash);
-                MakeAndPushMessage(pfrom, NetMsgType::GETDATA, vInv);
+                PushGetData(pfrom, vInv);
             }
             return;
         }
@@ -5457,7 +5516,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                         // Duplicate txindexes, the block is now in-flight, so just request it
                         std::vector<CInv> vInv(1);
                         vInv[0] = CInv(MSG_BLOCK, blockhash);
-                        MakeAndPushMessage(pfrom, NetMsgType::GETDATA, vInv);
+                        PushGetData(pfrom, vInv);
                     } else {
                         // Give up for this peer and wait for other peer(s)
                         RemoveBlockRequest(pindex->GetBlockHash(), pfrom.GetId());
@@ -5476,7 +5535,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     // We will try to round-trip any compact blocks we get on failure,
                     // as long as it's first...
                     req.blockhash = pindex->GetBlockHash();
-                    MakeAndPushMessage(pfrom, NetMsgType::GETBLOCKTXN, req);
+                    PushGetBlockTxn(pfrom, req);
                 } else if (pfrom.m_bip152_highbandwidth_to &&
                     (!pfrom.IsInboundConn() ||
                     IsBlockRequestedFromOutbound(blockhash) ||
@@ -5486,7 +5545,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     // - we already have an outbound attempt in flight(so we'll take what we can get), or
                     // - it's not the final parallel download slot (which we may reserve for first outbound)
                     req.blockhash = pindex->GetBlockHash();
-                    MakeAndPushMessage(pfrom, NetMsgType::GETBLOCKTXN, req);
+                    PushGetBlockTxn(pfrom, req);
                 } else {
                     // Give up for this peer and wait for other peer(s)
                     RemoveBlockRequest(pindex->GetBlockHash(), pfrom.GetId());
@@ -5515,7 +5574,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 // mempool will probably be useless - request the block normally
                 std::vector<CInv> vInv(1);
                 vInv[0] = CInv(MSG_BLOCK, blockhash);
-                MakeAndPushMessage(pfrom, NetMsgType::GETDATA, vInv);
+                PushGetData(pfrom, vInv);
                 return;
             } else {
                 // If this was an announce-cmpctblock, we want the same treatment as a header message
@@ -6071,6 +6130,13 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             return;
         }
 
+        if (pfrom.m_long_messages) {
+            for (const CInv& inv : vInv) {
+                if (inv.type == MSG_BLOCK) pfrom.m_long_messages->NotFound(inv.hash, LongMessageAllowance::Request::BLOCK);
+                if (inv.type == MSG_CMPCT_BLOCK) pfrom.m_long_messages->NotFound(inv.hash, LongMessageAllowance::Request::COMPACT_BLOCK);
+            }
+        }
+
         LOCK(m_object_request_mutex);
         for (CInv &inv : vInv) {
             if (inv.IsKnownType()) {
@@ -6247,6 +6313,12 @@ bool PeerManagerImpl::ProcessMessages(CNode* pfrom, std::atomic<bool>& interrupt
 
     if (m_opts.capture_messages) {
         CaptureMessage(pfrom->addr, msg.m_type, MakeUCharSpan(msg.m_recv), /*is_incoming=*/true);
+    }
+
+    if (!ReceivedLongMessageAnswer(*pfrom, msg)) {
+        LogPrint(BCLog::NET, "%s (%u bytes) answers no block request, disconnecting peer=%d\n", SanitizeString(msg.m_type), msg.m_message_size, pfrom->GetId());
+        pfrom->fDisconnect = true;
+        return false;
     }
 
     try {
@@ -7098,6 +7170,8 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         if (!vInv.empty())
             MakeAndPushMessage(*pto, NetMsgType::INV, vInv);
 
+        if (state.m_long_messages) state.m_long_messages->SetTimeout(BlockDownloadTimeout(state));
+
         // Detect whether we're stalling
         auto stalling_timeout = m_block_stalling_timeout.load();
         if (state.m_stalling_since.count() && state.m_stalling_since < current_time - stalling_timeout) {
@@ -7121,8 +7195,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         // to unreasonably increase our timeout.
         if (state.vBlocksInFlight.size() > 0) {
             QueuedBlock &queuedBlock = state.vBlocksInFlight.front();
-            int nOtherPeersWithValidatedDownloads = m_peers_downloading_from - 1;
-            if (current_time > state.m_downloading_since + std::chrono::seconds{consensusParams.nPowTargetSpacing} * (BLOCK_DOWNLOAD_TIMEOUT_BASE + BLOCK_DOWNLOAD_TIMEOUT_PER_PEER * nOtherPeersWithValidatedDownloads)) {
+            if (current_time > state.m_downloading_since + BlockDownloadTimeout(state)) {
                 LogPrintf("Timeout downloading block %s from peer=%d%s, disconnecting\n", queuedBlock.pindex->GetBlockHash().ToString(), pto->GetId(), fLogIPs ? strprintf(" peeraddr=%s", pto->addr.ToStringAddrPort()) : "");
                 pto->fDisconnect = true;
                 return true;
@@ -7250,7 +7323,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
             vGetData.push_back(inv);
             requested.push_back(inv);
             if (vGetData.size() >= MAX_GETDATA_SZ) {
-                MakeAndPushMessage(*pto, NetMsgType::GETDATA, vGetData);
+                PushGetData(*pto, vGetData);
                 vGetData.clear();
             }
             if (IsGetDataOnlyObject(inv.type)) {
@@ -7272,7 +7345,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
     }
 
     if (!vGetData.empty()) {
-        MakeAndPushMessage(*pto, NetMsgType::GETDATA, vGetData);
+        PushGetData(*pto, vGetData);
         LogPrint(BCLog::NET, "SendMessages -- GETDATA -- pushed size = %lu peer=%d\n", vGetData.size(), pto->GetId());
     }
     return true;

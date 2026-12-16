@@ -30,11 +30,20 @@ void initialize_p2p_transport_serialization()
 
 FUZZ_TARGET(p2p_transport_serialization, .init = initialize_p2p_transport_serialization)
 {
-    // Construct transports for both sides, with dummy NodeIds.
-    V1Transport recv_transport{NodeId{0}};
-    V1Transport send_transport{NodeId{1}};
-
     FuzzedDataProvider fuzzed_data_provider{buffer.data(), buffer.size()};
+
+    // On a chain with long messages, the receiver may owe the sender answers to a few requests.
+    std::shared_ptr<LongMessageAllowance> long_messages;
+    if (fuzzed_data_provider.ConsumeBool()) {
+        long_messages = std::make_shared<LongMessageAllowance>(MAX_LONG_PROTOCOL_MESSAGE_LENGTH);
+        for (int i = fuzzed_data_provider.ConsumeIntegralInRange(0, 2); i > 0; --i) {
+            long_messages->Requested(uint256{}, LongMessageAllowance::Request::BLOCK);
+        }
+    }
+
+    // Construct transports for both sides, with dummy NodeIds.
+    V1Transport recv_transport{NodeId{0}, long_messages};
+    V1Transport send_transport{NodeId{1}};
 
     auto checksum_assist = fuzzed_data_provider.ConsumeBool();
     auto magic_bytes_assist = fuzzed_data_provider.ConsumeBool();
@@ -81,6 +90,8 @@ FUZZ_TARGET(p2p_transport_serialization, .init = initialize_p2p_transport_serial
             assert(msg.m_raw_message_size <= mutable_msg_bytes.size());
             assert(msg.m_raw_message_size == CMessageHeader::HEADER_SIZE + msg.m_message_size);
             assert(msg.m_time == m_time);
+            assert(msg.m_long == (msg.m_message_size > MAX_PROTOCOL_MESSAGE_LENGTH));
+            if (msg.m_long) long_messages->Received(msg.m_type, uint256{}, /*admitted=*/true);
 
             std::vector<unsigned char> header;
             auto msg2 = NetMsg::Make(msg.m_type, Span{msg.m_recv});
@@ -101,7 +112,8 @@ FUZZ_TARGET(p2p_transport_serialization, .init = initialize_p2p_transport_serial
 namespace {
 
 template<typename R>
-void SimulationTest(Transport& initiator, Transport& responder, R& rng, FuzzedDataProvider& provider)
+void SimulationTest(Transport& initiator, Transport& responder, R& rng, FuzzedDataProvider& provider,
+                    const std::array<std::shared_ptr<LongMessageAllowance>, 2>& long_messages = {})
 {
     // Simulation test with two Transport objects, which send messages to each other, with
     // sending and receiving fragmented into multiple pieces that may be interleaved. It primarily
@@ -149,8 +161,8 @@ void SimulationTest(Transport& initiator, Transport& responder, R& rng, FuzzedDa
         }
     };
 
-    // Function to construct a CSerializedNetMsg to send.
-    auto make_msg_fn = [&](bool first) {
+    // Function to construct a CSerializedNetMsg to send from side.
+    auto make_msg_fn = [&](bool first, int side) {
         CSerializedNetMsg msg;
         if (first) {
             // Always send a "version" message as first one.
@@ -160,17 +172,22 @@ void SimulationTest(Transport& initiator, Transport& responder, R& rng, FuzzedDa
         }
         // Determine size of message to send (limited to 75 kB for performance reasons).
         size_t size = provider.ConsumeIntegralInRange<uint32_t>(0, 75000);
-        // Get payload of message from RNG.
+        // Now and then, where the receiver takes long messages, send a long block message.
+        if (!first && long_messages[!side] && provider.ConsumeIntegralInRange<uint8_t>(0, 15) == 0) {
+            msg.m_type = NetMsgType::BLOCK;
+            size = MAX_PROTOCOL_MESSAGE_LENGTH + provider.ConsumeIntegralInRange<uint32_t>(1, 64);
+        }
+        // Get payload of message from RNG (the part of a long message past 75 kB is left zero, for performance reasons).
         msg.data.resize(size);
-        for (auto& v : msg.data) v = uint8_t(rng());
+        for (auto& v : Span{msg.data}.first(std::min<size_t>(size, 75000))) v = uint8_t(rng());
         // Return.
         return msg;
     };
 
     // The next message to be sent (initially version messages, but will be replaced once sent).
     std::array<CSerializedNetMsg, 2> next_msg = {
-        make_msg_fn(/*first=*/true),
-        make_msg_fn(/*first=*/true)
+        make_msg_fn(/*first=*/true, /*side=*/0),
+        make_msg_fn(/*first=*/true, /*side=*/1)
     };
 
     // Wrapper around transport[i]->GetBytesToSend() that performs sanity checks.
@@ -204,7 +221,10 @@ void SimulationTest(Transport& initiator, Transport& responder, R& rng, FuzzedDa
         if (expected[side].size() >= 16) return;
         // Try to send (a copy of) the message in next_msg[side].
         CSerializedNetMsg msg = next_msg[side].Copy();
+        assert(transports[side]->CanSend(msg));
+        const bool is_long{msg.data.size() > MAX_PROTOCOL_MESSAGE_LENGTH};
         bool queued = transports[side]->SetMessageToSend(msg);
+        if (queued && is_long) long_messages[!side]->Requested(uint256{}, LongMessageAllowance::Request::BLOCK);
         // Update expected more data.
         expect_more[side] = expect_more_next[side];
         expect_more_next[side] = std::nullopt;
@@ -214,7 +234,7 @@ void SimulationTest(Transport& initiator, Transport& responder, R& rng, FuzzedDa
             // Remember that this message is now expected by the receiver.
             expected[side].emplace_back(std::move(next_msg[side]));
             // Construct a new next message to send.
-            next_msg[side] = make_msg_fn(/*first=*/false);
+            next_msg[side] = make_msg_fn(/*first=*/false, side);
         }
     };
 
@@ -277,6 +297,11 @@ void SimulationTest(Transport& initiator, Transport& responder, R& rng, FuzzedDa
                 assert(received.m_type == expected[side].front().m_type);
                 // The data must match what is expected.
                 assert(MakeByteSpan(received.m_recv) == MakeByteSpan(expected[side].front().data));
+                // A long message answers the request made for it.
+                assert(!received.m_long || received.m_message_size > MAX_PROTOCOL_MESSAGE_LENGTH);
+                if (received.m_message_size > MAX_PROTOCOL_MESSAGE_LENGTH) {
+                    assert(long_messages[!side]->Received(received.m_type, uint256{}, received.m_long));
+                }
                 expected[side].pop_front();
                 progress = true;
             }
@@ -328,13 +353,14 @@ void SimulationTest(Transport& initiator, Transport& responder, R& rng, FuzzedDa
     assert(transports[0]->GetInfo().session_id == transports[1]->GetInfo().session_id);
 }
 
-std::unique_ptr<Transport> MakeV1Transport(NodeId nodeid) noexcept
+std::unique_ptr<Transport> MakeV1Transport(NodeId nodeid, std::shared_ptr<LongMessageAllowance> long_messages) noexcept
 {
-    return std::make_unique<V1Transport>(nodeid);
+    return std::make_unique<V1Transport>(nodeid, std::move(long_messages));
 }
 
 template<typename RNG>
-std::unique_ptr<Transport> MakeV2Transport(NodeId nodeid, bool initiator, RNG& rng, FuzzedDataProvider& provider)
+std::unique_ptr<Transport> MakeV2Transport(NodeId nodeid, bool initiator, RNG& rng, FuzzedDataProvider& provider,
+                                           std::shared_ptr<LongMessageAllowance> long_messages)
 {
     // Retrieve key
     auto key = ConsumePrivateKey(provider);
@@ -365,7 +391,17 @@ std::unique_ptr<Transport> MakeV2Transport(NodeId nodeid, bool initiator, RNG& r
              .Write(garb.data(), garb.size())
              .Finalize(UCharCast(ent.data()));
 
-    return std::make_unique<V2Transport>(nodeid, initiator, key, ent, std::move(garb));
+    return std::make_unique<V2Transport>(nodeid, initiator, key, ent, std::move(garb), std::move(long_messages));
+}
+
+/** Whether each side takes long messages, as on a chain that schedules pqai2. */
+std::array<std::shared_ptr<LongMessageAllowance>, 2> ConsumeLongMessageAllowances(FuzzedDataProvider& provider)
+{
+    std::array<std::shared_ptr<LongMessageAllowance>, 2> ret;
+    for (auto& long_messages : ret) {
+        if (provider.ConsumeBool()) long_messages = std::make_shared<LongMessageAllowance>(MAX_LONG_PROTOCOL_MESSAGE_LENGTH);
+    }
+    return ret;
 }
 
 } // namespace
@@ -375,10 +411,11 @@ FUZZ_TARGET(p2p_transport_bidirectional, .init = initialize_p2p_transport_serial
     // Test with two V1 transports talking to each other.
     FuzzedDataProvider provider{buffer.data(), buffer.size()};
     XoRoShiRo128PlusPlus rng(provider.ConsumeIntegral<uint64_t>());
-    auto t1 = MakeV1Transport(NodeId{0});
-    auto t2 = MakeV1Transport(NodeId{1});
+    const auto long_messages{ConsumeLongMessageAllowances(provider)};
+    auto t1 = MakeV1Transport(NodeId{0}, long_messages[0]);
+    auto t2 = MakeV1Transport(NodeId{1}, long_messages[1]);
     if (!t1 || !t2) return;
-    SimulationTest(*t1, *t2, rng, provider);
+    SimulationTest(*t1, *t2, rng, provider, long_messages);
 }
 
 FUZZ_TARGET(p2p_transport_bidirectional_v2, .init = initialize_p2p_transport_serialization)
@@ -386,10 +423,11 @@ FUZZ_TARGET(p2p_transport_bidirectional_v2, .init = initialize_p2p_transport_ser
     // Test with two V2 transports talking to each other.
     FuzzedDataProvider provider{buffer.data(), buffer.size()};
     XoRoShiRo128PlusPlus rng(provider.ConsumeIntegral<uint64_t>());
-    auto t1 = MakeV2Transport(NodeId{0}, true, rng, provider);
-    auto t2 = MakeV2Transport(NodeId{1}, false, rng, provider);
+    const auto long_messages{ConsumeLongMessageAllowances(provider)};
+    auto t1 = MakeV2Transport(NodeId{0}, true, rng, provider, long_messages[0]);
+    auto t2 = MakeV2Transport(NodeId{1}, false, rng, provider, long_messages[1]);
     if (!t1 || !t2) return;
-    SimulationTest(*t1, *t2, rng, provider);
+    SimulationTest(*t1, *t2, rng, provider, long_messages);
 }
 
 FUZZ_TARGET(p2p_transport_bidirectional_v1v2, .init = initialize_p2p_transport_serialization)
@@ -397,8 +435,9 @@ FUZZ_TARGET(p2p_transport_bidirectional_v1v2, .init = initialize_p2p_transport_s
     // Test with a V1 initiator talking to a V2 responder.
     FuzzedDataProvider provider{buffer.data(), buffer.size()};
     XoRoShiRo128PlusPlus rng(provider.ConsumeIntegral<uint64_t>());
-    auto t1 = MakeV1Transport(NodeId{0});
-    auto t2 = MakeV2Transport(NodeId{1}, false, rng, provider);
+    const auto long_messages{ConsumeLongMessageAllowances(provider)};
+    auto t1 = MakeV1Transport(NodeId{0}, long_messages[0]);
+    auto t2 = MakeV2Transport(NodeId{1}, false, rng, provider, long_messages[1]);
     if (!t1 || !t2) return;
-    SimulationTest(*t1, *t2, rng, provider);
+    SimulationTest(*t1, *t2, rng, provider, long_messages);
 }
