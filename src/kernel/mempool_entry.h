@@ -114,7 +114,7 @@ public:
                     int64_t sigops_count, LockPoints lp)
         : tx{tx},
           nFee{fee},
-          nTxSize(tx->GetTotalSize()),
+          nTxSize(WeightToVirtualSize(GetTransactionWeight(*tx))),
           nUsageSize{RecursiveDynamicUsage(tx)},
           nTime{time},
           entry_sequence{entry_sequence},

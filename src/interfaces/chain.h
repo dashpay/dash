@@ -31,6 +31,7 @@ class Coin;
 class uint256;
 enum class MemPoolRemovalReason;
 enum class ChainstateRole;
+enum class TxWitnessView;
 struct bilingual_str;
 struct CBlockLocator;
 struct FeeCalculation;
@@ -347,6 +348,10 @@ public:
 
     //! Check if deprecated RPC is enabled.
     virtual bool rpcEnableDeprecated(const std::string& method) = 0;
+
+    //! What a decoded transaction shows of witnesses, which says whether the chain schedules them,
+    //! and whether transactions in hex are given without them (-rpcserialversion=0).
+    virtual TxWitnessView rpcTxWitnessView() = 0;
 
     //! Run function after given number of seconds. Cancel any previous calls with same name.
     virtual void rpcRunLater(const std::string& name, std::function<void()> fn, int64_t seconds) = 0;

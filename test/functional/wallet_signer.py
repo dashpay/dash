@@ -10,6 +10,25 @@ See also rpc_signer.py for tests without wallet context.
 import os
 import platform
 
+from test_framework.messages import (
+    COutPoint,
+    CTransaction,
+    CTxIn,
+    CTxOut,
+    ser_string_vector,
+)
+from test_framework.psbt import (
+    PSBT,
+    PSBTMap,
+    PSBT_GLOBAL_UNSIGNED_TX,
+    PSBT_IN_FINAL_SCRIPTWITNESS,
+    PSBT_IN_NON_WITNESS_UTXO,
+)
+from test_framework.script import (
+    CScript,
+    OP_TRUE,
+    witness_commitment_script,
+)
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
@@ -65,6 +84,7 @@ class WalletSignerTest(BitcoinTestFramework):
 
     def run_test(self):
         self.test_valid_signer()
+        self.test_final_witness_alone()
         self.restart_node(1, [f"-signer={self.mock_invalid_signer_path()}", "-keypool=10"])
         self.test_invalid_signer()
         self.restart_node(1, [f"-signer={self.mock_multi_signers_path()}", "-keypool=10"])
@@ -213,6 +233,27 @@ class WalletSignerTest(BitcoinTestFramework):
         #     hww4.signerprocesspsbt, psbt_orig, "00000001"
         # )
         # self.clear_mock_result(self.nodes[4])
+
+    def test_final_witness_alone(self):
+        self.log.info('Test that a wallet with an external signer finalizes an input with a final witness alone')
+        hww = self.nodes[1].get_wallet_rpc('hww')
+        spent = CTransaction()
+        spent.vin = [CTxIn(outpoint=COutPoint(hash=int('dd' * 32, 16), n=0), scriptSig=b"")]
+        spent.vout = [CTxOut(nValue=1000, scriptPubKey=CScript([OP_TRUE]))]
+        spent.rehash()
+        spend = CTransaction()
+        spend.vin = [CTxIn(outpoint=COutPoint(hash=spent.sha256, n=0), scriptSig=b"")]
+        spend.vout = [CTxOut(nValue=500, scriptPubKey=CScript([OP_TRUE]))]
+        stack = [b"\x01\x02"]
+        psbt = PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: spend.serialize()}),
+                    i=[PSBTMap({bytes([PSBT_IN_NON_WITNESS_UTXO]): spent.serialize(),
+                                bytes([PSBT_IN_FINAL_SCRIPTWITNESS]): ser_string_vector(stack)})],
+                    o=[PSBTMap()])
+        # the input needs no signature from the device
+        processed = hww.walletprocesspsbt(psbt.to_base64())
+        assert_equal(processed["complete"], True)
+        assert_equal(self.nodes[1].decodepsbt(processed["psbt"])["inputs"][0]["final_scriptSig"]["hex"],
+                     witness_commitment_script(stack).hex())
 
     def test_invalid_signer(self):
         self.log.debug(f"-signer={self.mock_invalid_signer_path()}")

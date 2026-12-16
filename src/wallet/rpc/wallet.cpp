@@ -1081,9 +1081,10 @@ RPCHelpMan simulaterawtransaction()
     std::map<COutPoint, CAmount> new_utxos; // UTXO:s that were made available in transaction array
     std::set<COutPoint> spent;
 
+    const bool witnesses_scheduled{wallet.chain().rpcTxWitnessView() != TxWitnessView::NONE};
     for (size_t i = 0; i < txs.size(); ++i) {
         CMutableTransaction mtx;
-        if (!DecodeHexTx(mtx, txs[i].get_str())) {
+        if (!DecodeHexTxWithWitnesses(mtx, txs[i].get_str(), witnesses_scheduled)) {
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Transaction hex string decoding failure.");
         }
 

@@ -683,24 +683,29 @@ BOOST_AUTO_TEST_CASE(corrupt_commitment)
         uint64_t buffer;
         uint32_t counted;
     };
+    const auto write{[&](const Record& record) {
+        LOCK(::cs_main);
+        CEvoDB& evodb{*Chainman().ActiveEvo().evodb};
+        auto tx{evodb.BeginTransaction()};
+        evodb.Write(std::make_pair(std::string{"bsz_c"}, tip->GetBlockHash()),
+                    std::make_pair(record.control, std::make_pair(record.buffer, record.counted)));
+        tx->Commit();
+        // Read back from disk, where a record has no type
+        BOOST_REQUIRE(evodb.CommitRootTransaction());
+    }};
+    // A size counted above the limit is a state: it counts as a full block
+    for (const uint32_t counted : {2'000'001U, 8'000'000U}) {
+        write({m_params.control_floor, m_params.buffer_floor, counted});
+        BOOST_CHECK(StateAfter(tip) == NextBlockSizeState(m_params, InitialBlockSizeState(m_params), 2'000'000));
+    }
     for (const Record& record : {
-             // A value below its floor, a size counted that is above the limit, a sum above the ceiling
+             // A value below its floor, a sum above the ceiling
              Record{m_params.control_floor - 1, m_params.buffer_floor, 0},
              Record{m_params.control_floor, m_params.buffer_floor - 1, 0},
-             Record{m_params.control_floor, m_params.buffer_floor, 2'000'001},
              Record{m_params.ceiling, m_params.buffer_floor, 0},
              Record{0, uint64_t{1} << 58, 1},
          }) {
-        {
-            LOCK(::cs_main);
-            CEvoDB& evodb{*Chainman().ActiveEvo().evodb};
-            auto tx{evodb.BeginTransaction()};
-            evodb.Write(std::make_pair(std::string{"bsz_c"}, tip->GetBlockHash()),
-                        std::make_pair(record.control, std::make_pair(record.buffer, record.counted)));
-            tx->Commit();
-            // Read back from disk, where a record has no type
-            BOOST_REQUIRE(evodb.CommitRootTransaction());
-        }
+        write(record);
         BOOST_CHECK_THROW(StateAfter(tip), EvoDbInconsistencyError);
     }
 

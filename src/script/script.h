@@ -38,6 +38,25 @@ static const int MAX_SCRIPT_SIZE = 10000;
 // Maximum number of values on script interpreter stack
 static const int MAX_STACK_SIZE = 1000;
 
+// The scriptSig of an input that has a witness is OP_RETURN and a push of the hash of the witness
+static const size_t WITNESS_HASH_SIZE = 32;
+static const size_t WITNESS_COMMITMENT_SIZE = 2 + WITNESS_HASH_SIZE;
+
+// A witness counts as one signature operation for each this many bytes of its serialization
+static const unsigned int WITNESS_BYTES_PER_SIGOP = 400;
+
+// A leaf script of a post-quantum output, and each element of its initial stack, has at most this
+// many bytes (dashpay/dips#202)
+static const unsigned int MAX_LEAF_SCRIPT_SIZE = 8000;
+static const unsigned int MAX_LEAF_STACK_ELEMENT_SIZE = 8000;
+
+// The validation budget of a spend through a leaf script is this plus the size of its witness;
+// each signature check with a non-empty signature costs what its scheme costs
+static const int64_t LEAF_VALIDATION_BUDGET_BASE = 50;
+static const int64_t LEAF_VALIDATION_COST_ECDSA = 50;
+static const int64_t LEAF_VALIDATION_COST_MLDSA65 = 400;
+static const int64_t LEAF_VALIDATION_COST_SLHDSA128S = 1000;
+
 // Threshold for nLockTime: below this value it is interpreted as block number,
 // otherwise as UNIX timestamp.
 static const unsigned int LOCKTIME_THRESHOLD = 500000000; // Tue Nov  5 00:53:20 1985 UTC
@@ -197,13 +216,22 @@ enum opcodetype
     OP_CHECKDATASIG = 0xba,
     OP_CHECKDATASIGVERIFY = 0xbb,
 
+    // Post-quantum signature checks, defined only in leaf scripts of post-quantum outputs
+    OP_CHECKMLDSA65SIG = 0xbc,
+    OP_CHECKMLDSA65SIGVERIFY = 0xbd,
+    OP_CHECKSLHDSA128SSIG = 0xbe,
+    OP_CHECKSLHDSA128SSIGVERIFY = 0xbf,
+
     OP_INVALIDOPCODE = 0xff,
 };
 
 // Maximum value that an opcode can be
-static const unsigned int MAX_OPCODE = OP_CHECKDATASIGVERIFY;
+static const unsigned int MAX_OPCODE = OP_CHECKSLHDSA128SSIGVERIFY;
 
 std::string GetOpName(opcodetype opcode);
+
+/** Whether `opcode` is an OP_SUCCESSx of a leaf script of a post-quantum output: 0xc0 to 0xfe */
+constexpr bool IsLeafOpSuccess(opcodetype opcode) { return opcode >= 0xc0 && opcode <= 0xfe; }
 
 class scriptnum_error : public std::runtime_error
 {
@@ -522,6 +550,12 @@ public:
 
     bool IsPayToScriptHash() const;
 
+    /** OP_RETURN followed by a 32-byte push and nothing else: the scriptSig of an input that has a witness. */
+    bool IsWitnessCommitment() const;
+
+    /** OP_2 followed by a 32-byte push and nothing else: an output that is spent through a witness. */
+    bool IsPayToMerkleRoot() const;
+
     /** Used for obsolete pay-to-pubkey addresses indexing. */
     bool IsPayToPublicKey() const;
 
@@ -549,6 +583,30 @@ public:
         shrink_to_fit();
     }
 };
+
+struct CScriptWitness
+{
+    // Note that this encodes the data elements being pushed, rather than
+    // encoding them as a CScript that pushes them.
+    std::vector<std::vector<unsigned char> > stack;
+
+    // Some compilers complain without a default constructor
+    CScriptWitness() { }
+
+    bool IsNull() const { return stack.empty(); }
+
+    void SetNull() { stack.clear(); stack.shrink_to_fit(); }
+};
+
+/**
+ * The signature-check opcodes in the leaf script of a witness: the item before the last, read as a
+ * script up to its end or to the first opcode that does not decode, whatever is executed.
+ */
+unsigned int CountWitnessLeafSigChecks(const CScriptWitness& witness);
+
+/** What a witness counts for against the signature operations of a block: its leaf's signature
+ *  checks and one for each WITNESS_BYTES_PER_SIGOP bytes of its serialization. */
+unsigned int GetWitnessSigOpCount(const CScriptWitness& witness);
 
 /** A reference to a CScript: the Hash160 of its serialization */
 class CScriptID : public BaseHash<uint160>
