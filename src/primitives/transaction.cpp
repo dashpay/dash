@@ -76,7 +76,7 @@ namespace {
  *  changes when it re-signs an expired withdrawal - so every re-signed instance of one withdrawal
  *  shares one txid and spends of its outputs stay valid across re-signs. The payload is the last
  *  field serialized (see CTransaction::Serialize), so the signing info occupies the trailing bytes
- *  of the stream. The full-serialization hash remains available as CTransaction::GetInstanceHash()
+ *  of the stream. The full-serialization hash remains available as CTransaction::GetWitnessHash()
  *  and is committed to by the coinbase transaction. */
 template <typename TxType>
 uint256 ComputeStableUnlockHash(const TxType& tx)

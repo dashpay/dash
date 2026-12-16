@@ -336,7 +336,7 @@ public:
      *  GetHash() for a transaction that has a witness and for a version 2+ asset unlock, whose
      *  txid excludes the quorum signing info: there it distinguishes the re-signed instances of
      *  one withdrawal and is used for their relay and for the coinbase asset unlock commitment. */
-    const Wtxid& GetInstanceHash() const LIFETIMEBOUND { return m_witness_hash; }
+    const Wtxid& GetWitnessHash() const LIFETIMEBOUND { return m_witness_hash; }
 
     // Return sum of txouts.
     CAmount GetValueOut() const;
