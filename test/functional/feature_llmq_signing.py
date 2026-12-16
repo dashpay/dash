@@ -10,6 +10,8 @@ Checks LLMQs signing sessions
 
 '''
 
+import copy
+
 from test_framework.messages import CSigShare, msg_qsigshare, uint256_to_string
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import (
@@ -101,18 +103,39 @@ class LLMQSigningTest(DashTestFramework):
         if self.options.spork21:
             # 3. Sending the sig share received from RPC to the recovery member through P2P interface, should result
             # in a recovered sig
-            sig_share = CSigShare()
-            sig_share.llmqType = int(sig_share_rpc_1["llmqType"])
-            sig_share.quorumHash = int(sig_share_rpc_1["quorumHash"], 16)
-            sig_share.quorumMember = int(sig_share_rpc_1["quorumMember"])
-            sig_share.id = int(sig_share_rpc_1["id"], 16)
-            sig_share.msgHash = int(sig_share_rpc_1["msgHash"], 16)
-            sig_share.sigShare = bytes.fromhex(sig_share_rpc_1["signature"])
+            def to_sig_share(rpc):
+                share = CSigShare()
+                share.llmqType = int(rpc["llmqType"])
+                share.quorumHash = int(rpc["quorumHash"], 16)
+                share.quorumMember = int(rpc["quorumMember"])
+                share.id = int(rpc["id"], 16)
+                share.msgHash = int(rpc["msgHash"], 16)
+                share.sigShare = bytes.fromhex(rpc["signature"])
+                return share
+
+            def add_p2p_as(node, member: MasternodeInfo):
+                p2p = node.add_p2p_connection(P2PInterface())
+                assert node.mnauth(node.getpeerinfo()[-1]["id"], member.proTxHash, member.pubKeyOperator)
+                return p2p
+
+            sig_share = to_sig_share(sig_share_rpc_1)
             for mn in self.mninfo: # type: MasternodeInfo
                 assert mn.get_node(self).getconnectioncount() == self.llmq_size
             # Get the current recovery member of the quorum
             q = self.nodes[0].quorum('selectquorum', q_type, id)
             mn: MasternodeInfo = self.get_mninfo(q['recoveryMembers'][0])
+            # The recovery member takes a member's own share unverified until the session has enough of them and
+            # verifies the signature recovered from them instead. A bad share among them must still get its sender
+            # banned and leave the session recoverable.
+            bad_mn: MasternodeInfo = next(m for m in self.mninfo[3:] if m.proTxHash != mn.proTxHash)
+            members = self.nodes[0].quorum("info", q_type, quorumHash)["members"]
+            bad_share = copy.copy(sig_share)
+            bad_share.quorumMember = next(i for i, m in enumerate(members) if m["proTxHash"] == bad_mn.proTxHash)
+            p2p_bad = add_p2p_as(mn.get_node(self), bad_mn)
+            with mn.get_node(self).assert_debug_log(["recovered signature is invalid"]):
+                p2p_bad.send_message(msg_qsigshare([bad_share]))
+                p2p_bad.wait_for_disconnect()
+            assert check_sigs(False, False, False)
             # Open a P2P connection to it
             p2p_interface = mn.get_node(self).add_p2p_connection(P2PInterface())
             # Send the last required QSIGSHARE message to the recovery member
@@ -125,6 +148,24 @@ class LLMQSigningTest(DashTestFramework):
 
         if self.options.spork21:
             mn.get_node(self).disconnect_p2ps()
+
+            # The valid shares that were still unverified when the recovered signature turned out invalid must
+            # survive it: one more valid share is then enough.
+            id2 = "0000000000000000000000000000000000000000000000000000000000000a11"
+            mn2: MasternodeInfo = self.get_mninfo(self.nodes[0].quorum('selectquorum', q_type, id2)['recoveryMembers'][0])
+            signers = [m for m in self.mninfo if m.proTxHash != mn2.proTxHash][:3]
+            shares = [to_sig_share(m.get_node(self).quorum("sign", q_type, id2, msgHash, "", False)) for m in signers]
+            bad_share = copy.copy(shares[0])
+            bad_share.quorumMember = shares[2].quorumMember
+            p2ps = [add_p2p_as(mn2.get_node(self), m) for m in signers]
+            with mn2.get_node(self).assert_debug_log(["recovered signature is invalid"]):
+                for p2p, share in zip(p2ps, [shares[0], shares[1], bad_share]):
+                    p2p.send_message(msg_qsigshare([share]))
+                p2ps[2].wait_for_disconnect()
+            assert check_sigs(False, False, False, id2)
+            mn2.get_node(self).add_p2p_connection(P2PInterface()).send_message(msg_qsigshare([shares[2]]))
+            self.wait_until(lambda: check_sigs(True, False, True, id2), timeout=15)
+            mn2.get_node(self).disconnect_p2ps()
 
         # Test `quorum verify` rpc
         node = self.mninfo[0].get_node(self)

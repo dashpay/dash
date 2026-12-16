@@ -89,7 +89,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
                 BanNode(pfrom.GetId());
                 return;
             }
-            if (!m_shares_manager->ProcessMessageSigShare(pfrom.GetId(), sigShare)) {
+            if (!m_shares_manager->ProcessMessageSigShare(pfrom, sigShare)) {
                 BanNode(pfrom.GetId());
             }
         }
@@ -160,6 +160,8 @@ void NetSigning::Start()
     signing_thread = std::thread(&util::TraceThread, "recsigs", [this] { WorkThreadSigning(); });
 
     if (m_shares_manager) {
+        m_shares_manager->DispatchWakeup().ResetInterrupt();
+        m_shares_manager->SendWakeup().ResetInterrupt();
         // Initialize worker pool
         int worker_count = std::clamp(static_cast<int>(std::thread::hardware_concurrency() / 2), 1, 4);
         worker_pool.resize(worker_count);
@@ -167,6 +169,15 @@ void NetSigning::Start()
 
         shares_cleaning_thread = std::thread(&util::TraceThread, "sigsh-maint", [this] { WorkThreadCleaning(); });
         shares_dispatcher_thread = std::thread(&util::TraceThread, "sigsh-dispat", [this] { WorkThreadDispatcher(); });
+    }
+}
+
+void NetSigning::Interrupt()
+{
+    workInterrupt();
+    if (m_shares_manager) {
+        m_shares_manager->DispatchWakeup().Interrupt();
+        m_shares_manager->SendWakeup().Interrupt();
     }
 }
 
@@ -323,13 +334,25 @@ void NetSigning::WorkThreadCleaning()
 {
     assert(m_shares_manager);
 
+    auto next_pass{SteadyClock::now()};
     while (!workInterrupt) {
-        RemoveDiscouragedNodeStates();
+        m_shares_manager->SendWakeup().Clear();
 
-        m_shares_manager->SendMessages();
-        m_shares_manager->Cleanup();
+        if (SteadyClock::now() < next_pass) {
+            // Woken for our own shares. Everything else keeps the batches the interval gives it.
+            m_shares_manager->SendMessages(/*own_shares_only=*/true);
+        } else {
+            RemoveDiscouragedNodeStates();
 
-        workInterrupt.sleep_for(std::chrono::milliseconds(100));
+            m_shares_manager->SendMessages();
+            m_shares_manager->Cleanup();
+
+            next_pass = SteadyClock::now() + 100ms;
+        }
+
+        if (!m_shares_manager->SendWakeup().WaitUntil(next_pass)) {
+            return;
+        }
     }
 }
 
@@ -337,7 +360,10 @@ void NetSigning::WorkThreadDispatcher()
 {
     assert(m_shares_manager);
 
+    auto next_collect{SteadyClock::now()};
     while (!workInterrupt) {
+        m_shares_manager->DispatchWakeup().Clear();
+
         // Dispatch all pending signs (individual tasks)
         {
             auto signs = m_shares_manager->DispatchPendingSigns();
@@ -352,6 +378,14 @@ void NetSigning::WorkThreadDispatcher()
             }
         }
 
+        for (auto& work : m_shares_manager->DispatchOptimisticRecoveries()) {
+            if (workInterrupt) break;
+
+            worker_pool.push([this, work = std::move(work)](int) {
+                ProcessRecoveredSig(m_shares_manager->RecoverOptimistically(work), true);
+            });
+        }
+
         // Collect pending sig shares synchronously and dispatch each batch to a worker for parallel BLS verification.
         // Batches awaiting verification are bounded so that under flood shares back up in the capped
         // pending maps instead of migrating into the unbounded worker pool task queue.
@@ -360,7 +394,9 @@ void NetSigning::WorkThreadDispatcher()
         // MAX_UNVERIFIED_BATCHES * MAX_SHARES_PER_BATCH shares can be sitting in / on the worker pool at once.
         static constexpr int MAX_UNVERIFIED_BATCHES{4};
         static constexpr size_t MAX_SHARES_PER_BATCH{32};
-        while (!workInterrupt && unverified_batches < MAX_UNVERIFIED_BATCHES) {
+        // Being woken for a sign request leaves incoming sig shares on their interval, and so in the same batches.
+        const bool collect{SteadyClock::now() >= next_collect};
+        while (collect && !workInterrupt && unverified_batches < MAX_UNVERIFIED_BATCHES) {
             std::unordered_map<NodeId, std::vector<CSigShare>> sigSharesByNodes;
             std::unordered_map<std::pair<Consensus::LLMQType, uint256>, CQuorumCPtr, StaticSaltedHasher> quorums;
 
@@ -385,8 +421,11 @@ void NetSigning::WorkThreadDispatcher()
             }
         }
 
-        // Always sleep briefly between checks
-        workInterrupt.sleep_for(std::chrono::milliseconds(10));
+        if (collect) next_collect = SteadyClock::now() + 10ms;
+
+        if (!m_shares_manager->DispatchWakeup().WaitUntil(next_collect)) {
+            return;
+        }
     }
 }
 
