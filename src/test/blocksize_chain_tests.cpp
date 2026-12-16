@@ -546,8 +546,9 @@ BOOST_AUTO_TEST_CASE(payload_version5)
     BOOST_CHECK_EQUAL(check(version4, true), "bad-cbtx-version");
     BOOST_CHECK_EQUAL(check(*cbtx, false), "bad-cbtx-version");
     BOOST_CHECK_EQUAL(check(*cbtx, true), "");
-    // A version above 5 is unknown
-    const auto version6{decode(payload(6, 0))};
+    // Version 6 has fields after these: 38 bytes when they are a null root, 0, empty and 0
+    BOOST_CHECK(!decode(payload(6, 0)).has_value());
+    const auto version6{decode(payload(6, 38))};
     BOOST_REQUIRE(version6.has_value());
     BOOST_CHECK_EQUAL(check(*version6, true), "bad-cbtx-version");
 }
