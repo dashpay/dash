@@ -1859,7 +1859,7 @@ void PeerManagerImpl::ForgetTx(const CTransaction& tx)
     m_object_request.ForgetTxHash(CInv(MSG_TX, tx.GetHash()));
     m_object_request.ForgetTxHash(CInv(MSG_DSTX, tx.GetHash()));
     if (IsAssetUnlockWithStableTxid(tx)) {
-        m_object_request.ForgetTxHash(CInv(MSG_ASSET_UNLOCK, tx.GetInstanceHash()));
+        m_object_request.ForgetTxHash(CInv(MSG_ASSET_UNLOCK, tx.GetWitnessHash()));
     }
 }
 
@@ -2133,9 +2133,9 @@ void PeerManagerImpl::AddToCompactExtraTransactions(const CTransactionRef& tx)
     if (m_opts.max_extra_txs == 0) return;
     if (vExtraTxnForCompact.size() < m_opts.max_extra_txs) {
         if (vExtraTxnForCompact.empty()) vExtraTxnForCompact.reserve(m_opts.max_extra_txs);
-        vExtraTxnForCompact.emplace_back(tx->GetInstanceHash(), tx);
+        vExtraTxnForCompact.emplace_back(tx->GetWitnessHash(), tx);
     } else {
-        vExtraTxnForCompact[vExtraTxnForCompactIt] = std::make_pair(tx->GetInstanceHash(), tx);
+        vExtraTxnForCompact[vExtraTxnForCompactIt] = std::make_pair(tx->GetWitnessHash(), tx);
     }
     vExtraTxnForCompactIt = (vExtraTxnForCompactIt + 1) % m_opts.max_extra_txs;
 }
@@ -2425,7 +2425,7 @@ void PeerManagerImpl::BlockConnected(
             // Version 2 asset unlocks are announced and deduplicated by instance hash; record the
             // mined instance so AlreadyHave() stops re-requesting it once it leaves the mempool.
             if (IsAssetUnlockWithStableTxid(*ptx)) {
-                m_recent_confirmed_transactions.insert(ptx->GetInstanceHash().ToUint256());
+                m_recent_confirmed_transactions.insert(ptx->GetWitnessHash().ToUint256());
             }
         }
     }
@@ -2472,7 +2472,7 @@ void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::sha
             most_recent_block_txs->emplace(tx->GetHash(), tx);
             // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash
             if (IsAssetUnlockWithStableTxid(*tx)) {
-                most_recent_block_txs->emplace(tx->GetInstanceHash(), tx);
+                most_recent_block_txs->emplace(tx->GetWitnessHash(), tx);
             }
         }
 
@@ -3643,7 +3643,7 @@ void PeerManagerImpl::ProcessInvalidTx(NodeId nodeid, const CTransactionRef& ptx
     }
     // Version 2 asset unlocks are deduplicated by instance hash, so that a rejected instance
     // does not block another instance sharing its txid.
-    const uint256 relay_hash{IsAssetUnlockWithStableTxid(*ptx) ? ptx->GetInstanceHash().ToUint256() : ptx->GetHash().ToUint256()};
+    const uint256 relay_hash{IsAssetUnlockWithStableTxid(*ptx) ? ptx->GetWitnessHash().ToUint256() : ptx->GetHash().ToUint256()};
     if (!state.IsError()) m_recent_rejects.insert(relay_hash);
     ForgetTx(*ptx);
 
@@ -3905,7 +3905,7 @@ static bool CanAnnounceDstxTo(const CCoinJoinBroadcastTx& dstx, int peer_version
 static std::pair<int, uint256> GetTxAnnouncement(const CTransaction& tx, int peer_version)
 {
     if (IsAssetUnlockWithStableTxid(tx) && peer_version >= ASSET_UNLOCK_INV_VERSION) {
-        return {MSG_ASSET_UNLOCK, tx.GetInstanceHash()};
+        return {MSG_ASSET_UNLOCK, tx.GetWitnessHash()};
     }
     return {MSG_TX, tx.GetHash()};
 }
@@ -5200,7 +5200,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // still propagates.
         const bool is_stable_unlock{IsAssetUnlockWithStableTxid(tx)};
         if (is_stable_unlock) nInvType = MSG_ASSET_UNLOCK;
-        const uint256 relay_hash{is_stable_unlock ? tx.GetInstanceHash().ToUint256() : txid};
+        const uint256 relay_hash{is_stable_unlock ? tx.GetWitnessHash().ToUint256() : txid};
         AddKnownInv(*peer, relay_hash);
         // A peer below ASSET_UNLOCK_INV_VERSION is announced the txid; record it too so the
         // transaction is not echoed back to it. Never for a newer peer: relay queues the txid and

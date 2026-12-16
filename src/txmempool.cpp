@@ -489,7 +489,7 @@ void CTxMemPool::addUnchecked(const CTxMemPoolEntry &entry, setEntries &setAnces
     totalTxSize += entry.GetTxSize();
     m_total_fee += entry.GetFee();
 
-    txns_randomized.emplace_back(entry.GetTx().GetInstanceHash(), newit);
+    txns_randomized.emplace_back(entry.GetTx().GetWitnessHash(), newit);
     newit->idx_randomized = txns_randomized.size() - 1;
 
     // Invalid ProTxes should never get this far because transactions should be
@@ -701,7 +701,7 @@ void CTxMemPool::addUncheckedProTx(indexed_transaction_set::iterator& newit, con
             // Re-signed instances of one withdrawal share the txid. The withdrawal is kept while
             // expired, awaiting a fresher instance, instead of being expiry-evicted (which would
             // take its descendants with it); relay identifies instances by instance hash.
-            m_asset_unlock_instances.emplace(tx.GetInstanceHash(), tx_hash);
+            m_asset_unlock_instances.emplace(tx.GetWitnessHash(), tx_hash);
         } else {
             mapAssetUnlockExpiry.insert({tx_hash, assetUnlockTx.getHeightToExpiry()});
         }
@@ -840,7 +840,7 @@ void CTxMemPool::removeUncheckedProTx(const CTransaction& tx)
         Assume(m_pending_asset_unlock_amount >= arith_uint256{static_cast<uint64_t>(amount)});
         m_pending_asset_unlock_amount -= amount;
         if (IsAssetUnlockWithStableTxid(tx)) {
-            m_asset_unlock_instances.erase(tx.GetInstanceHash());
+            m_asset_unlock_instances.erase(tx.GetWitnessHash());
         } else {
             mapAssetUnlockExpiry.erase(tx_hash);
         }
@@ -895,15 +895,15 @@ void CTxMemPool::ReplaceAssetUnlockInstance(const CTransactionRef& tx)
     AssertLockHeld(cs);
     auto it = mapTx.find(tx->GetHash());
     assert(it != mapTx.end());
-    const uint256 old_instance_hash{it->GetTx().GetInstanceHash()};
+    const uint256 old_instance_hash{it->GetTx().GetWitnessHash()};
     // Sharing a txid implies everything but the quorum signing info is identical, so all cached
     // entry values (size, fee, ancestry) and multi-index keys remain valid; modify() cannot fail.
     Assume(it->GetTx().GetTotalSize() == tx->GetTotalSize());
     const bool modified{mapTx.modify(it, [&tx](CTxMemPoolEntry& e) { e.ReplaceAssetUnlockTx(tx); })};
     assert(modified);
-    txns_randomized[it->idx_randomized].first = tx->GetInstanceHash();
+    txns_randomized[it->idx_randomized].first = tx->GetWitnessHash();
     m_asset_unlock_instances.erase(old_instance_hash);
-    m_asset_unlock_instances.emplace(tx->GetInstanceHash(), tx->GetHash());
+    m_asset_unlock_instances.emplace(tx->GetWitnessHash(), tx->GetHash());
     nTransactionsUpdated++;
 }
 
@@ -1438,7 +1438,7 @@ void CTxMemPool::check(const CCoinsViewCache& active_coins_tip, int64_t spendhei
         innerUsage += memusage::DynamicUsage(it->GetMemPoolParentsConst()) + memusage::DynamicUsage(it->GetMemPoolChildrenConst());
         if (IsAssetUnlockWithStableTxid(tx)) {
             ++check_asset_unlock_instances;
-            auto instance_it = m_asset_unlock_instances.find(tx.GetInstanceHash());
+            auto instance_it = m_asset_unlock_instances.find(tx.GetWitnessHash());
             assert(instance_it != m_asset_unlock_instances.end());
             assert(instance_it->second == tx.GetHash());
         }
