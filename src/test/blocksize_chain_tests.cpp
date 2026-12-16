@@ -34,6 +34,7 @@
 #include <uint256.h>
 #include <validation.h>
 #include <validationinterface.h>
+#include <versionbits.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -308,6 +309,26 @@ struct ConnectResult : public CValidationInterface {
 struct SignalledPqaiSetup : public AdaptiveBlockSizeSetup {
     SignalledPqaiSetup() :
         AdaptiveBlockSizeSetup{"-vbparams=pqai:0:9999999999:0:250:200:150:5:1"}
+    {
+    }
+};
+
+constexpr int PQAI2_HEIGHT{160};
+
+//! The same chain with pqai2 active from PQAI2_HEIGHT, ten blocks after pqai
+struct Pqai2Setup : public AdaptiveBlockSizeSetup {
+    Pqai2Setup() :
+        AdaptiveBlockSizeSetup{"-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0",
+                               "-vbparams=pqai2:1598888070:9999999999:160:1:1:1:5:0"}
+    {
+    }
+};
+
+//! The same chain with pqai2 active from height 140, ten blocks before pqai
+struct Pqai2BeforePqaiSetup : public AdaptiveBlockSizeSetup {
+    Pqai2BeforePqaiSetup() :
+        AdaptiveBlockSizeSetup{"-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0",
+                               "-vbparams=pqai2:1598888070:9999999999:140:1:1:1:5:0"}
     {
     }
 };
@@ -766,6 +787,115 @@ BOOST_AUTO_TEST_CASE(payload_version_at_each_activation)
         }
         BOOST_REQUIRE(Process(block));
     }
+}
+
+//! Walks the chain to two blocks past the later of pqai (ACTIVATION_HEIGHT) and pqai2 and checks, for each
+//! block, the deployment's own state, whether pqai2 is in force, from which height, and the payload version
+static void CheckPqai2InForce(AdaptiveBlockSizeSetup& setup, int pqai2_height)
+{
+    const int in_force_height{std::max(ACTIVATION_HEIGHT, pqai2_height)};
+    while (setup.Height() < in_force_height + 2) {
+        const int height{setup.Height() + 1};
+        const CBlockIndex* prev{setup.Tip()};
+        const ChainstateManager& chainman{setup.Chainman()};
+        const ThresholdState own_state{
+            chainman.m_versionbitscache.State(prev, chainman.GetConsensus(), Consensus::DEPLOYMENT_PQAI2)};
+        BOOST_CHECK_MESSAGE((own_state == ThresholdState::ACTIVE) == (height >= pqai2_height),
+                            "state at height " << height);
+        BOOST_CHECK_EQUAL(Pqai2InForceAfter(prev, chainman), height >= in_force_height);
+        const std::optional<int> in_force_at{Pqai2InForceHeight(prev, chainman)};
+        BOOST_CHECK_MESSAGE(in_force_at.has_value() == (height >= in_force_height), "in-force height at height " << height);
+        if (in_force_at) BOOST_CHECK_EQUAL(*in_force_at, in_force_height);
+
+        CCbTx::Version expected{CCbTx::Version::MERKLE_ROOT_WITNESSES};
+        if (height < in_force_height) expected = CCbTx::Version::BLOCK_SIZE_STATE;
+        if (height < ACTIVATION_HEIGHT) expected = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
+        if (height < 140) expected = CCbTx::Version::CLSIG_AND_BALANCE;
+        if (height < 130) expected = CCbTx::Version::MERKLE_ROOT_QUORUMS;
+        const CCbTx::Version version{WITH_LOCK(::cs_main, return GetSpecialTxRules(prev, chainman).cbtx_version)};
+        BOOST_CHECK_MESSAGE(version == expected, "version at height " << height);
+        const CBlock block{setup.CreateBlock({}, setup.m_script, setup.Chainman().ActiveChainstate())};
+        const auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
+        BOOST_REQUIRE(cbtx.has_value());
+        BOOST_CHECK_MESSAGE(cbtx->nVersion == version, "mined version at height " << height);
+        BOOST_REQUIRE(setup.Process(block));
+    }
+}
+
+//! pqai2 is in force for a block only where pqai is active for it too, from the later of the two
+//! activation heights: here pqai2 is active alone from height 140, and pqai from ACTIVATION_HEIGHT
+BOOST_FIXTURE_TEST_CASE(pqai2_in_force_after_pqai, Pqai2BeforePqaiSetup) { CheckPqai2InForce(*this, 140); }
+
+//! and here pqai from ACTIVATION_HEIGHT, pqai2 from PQAI2_HEIGHT
+BOOST_FIXTURE_TEST_CASE(pqai2_in_force_with_its_own_state, Pqai2Setup) { CheckPqai2InForce(*this, PQAI2_HEIGHT); }
+
+//! Payload version 6 exactly where pqai2 is in force, its witness root as the miner fills it, and the
+//! checks of its payload when the block is connected. No block here has a witness.
+BOOST_FIXTURE_TEST_CASE(payload_version6_in_blocks, Pqai2Setup)
+{
+    MineTo(PQAI2_HEIGHT - 2);
+    {
+        // Not yet in force: version 6, with the right root, is refused when the block is connected
+        CBlock early{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+        BOOST_CHECK(GetTxPayload<CCbTx>(*early.vtx[0])->nVersion == CCbTx::Version::BLOCK_SIZE_STATE);
+        SetCbTx(early, [&](CCbTx& cbtx) {
+            cbtx.nVersion = CCbTx::Version::MERKLE_ROOT_WITNESSES;
+            cbtx.merkleRootWitnesses = BlockWitnessMerkleRoot(early);
+        });
+        BOOST_CHECK(!IsBlockMutated(early));
+        BOOST_CHECK_EQUAL(Validity(early), "bad-cbtx-version");
+    }
+    MineTo(PQAI2_HEIGHT - 1);
+
+    std::vector<std::pair<COutPoint, CAmount>> coin{m_coins[0]};
+    const CBlock block{CreateBlock({Fillers(coin, 1'000).front()}, m_script, Chainman().ActiveChainstate())};
+    const auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0])};
+    BOOST_REQUIRE(cbtx.has_value());
+    BOOST_CHECK(cbtx->nVersion == CCbTx::Version::MERKLE_ROOT_WITNESSES);
+    BOOST_CHECK(cbtx->merkleRootWitnesses == BlockWitnessMerkleRoot(block));
+    // Without witnesses: the tree of txids with a leaf of zero for the coinbase
+    std::vector<uint256> txids{uint256{}};
+    for (size_t i{1}; i < block.vtx.size(); ++i)
+        txids.push_back(block.vtx[i]->GetHash().ToUint256());
+    BOOST_CHECK(cbtx->merkleRootWitnesses == ComputeMerkleRoot(txids));
+    BOOST_CHECK_EQUAL(cbtx->bestCLScheme, 0);
+    BOOST_CHECK(cbtx->bestCLProof.empty());
+    BOOST_CHECK_EQUAL(cbtx->bls24SwitchHeight, 0U);
+
+    for (const auto& [reason, change] : std::vector<std::pair<std::string, std::function<void(CCbTx&)>>>{
+             {"bad-cbtx-version", [](CCbTx& cbtx) { cbtx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE; }},
+             {"bad-cbtx-version", [](CCbTx& cbtx) { cbtx.nVersion = CCbTx::Version::UNKNOWN; }},
+             {"bad-cbtx-payload", [](CCbTx& cbtx) { cbtx.bestCLScheme = 1; }},
+             {"bad-cbtx-payload", [](CCbTx& cbtx) { cbtx.bestCLProof = {0}; }},
+             {"bad-cbtx-payload", [](CCbTx& cbtx) { cbtx.bls24SwitchHeight = PQAI2_HEIGHT + 10; }},
+             // The fields of version 5 are checked as they are for version 5
+             {"bad-cbtx-blocksize-state", [](CCbTx& cbtx) { cbtx.blockSizeControl += 1; }},
+             {"bad-cbtx-blocksize-state", [](CCbTx& cbtx) { cbtx.blockSizeBuffer -= 1; }},
+             {"bad-cbtx-blocksize-counted", [](CCbTx& cbtx) { cbtx.blockSizeCounted = 1; }},
+         }) {
+        CBlock changed{block};
+        SetCbTx(changed, change);
+        BOOST_CHECK(!IsBlockMutated(changed));
+        BOOST_CHECK_EQUAL(Validity(changed), reason);
+        BOOST_CHECK(!Process(changed));
+    }
+    {
+        // A version 6 payload that does not read in full makes its block invalid when it is connected
+        CBlock left_over{block};
+        CMutableTransaction coinbase{*left_over.vtx[0]};
+        coinbase.vExtraPayload.push_back(0);
+        left_over.vtx[0] = MakeTransactionRef(coinbase);
+        Finalize(left_over);
+        BOOST_CHECK(!IsBlockMutated(left_over));
+        BOOST_CHECK_EQUAL(Validity(left_over), "bad-cbtx-payload");
+        BOOST_CHECK(!Process(left_over));
+        BOOST_CHECK(WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(left_over.GetHash())->nStatus &
+                                                BLOCK_FAILED_VALID));
+    }
+
+    BOOST_CHECK_EQUAL(Validity(block), "");
+    BOOST_CHECK(Process(block));
+    BOOST_CHECK_EQUAL(Height(), PQAI2_HEIGHT);
 }
 
 //! Whether pqai is active after a block follows from the masternode signals up to it, which a node
