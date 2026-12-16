@@ -2916,7 +2916,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
 
     uint64_t max_block_sigops{FixedMaxBlockSigOps(fDIP0001Active_context)};
-    if (special_tx_rules.cbtx_version == CCbTx::Version::BLOCK_SIZE_STATE) {
+    if (special_tx_rules.cbtx_version >= CCbTx::Version::BLOCK_SIZE_STATE) {
         const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, CommitsToBlockSize(pindex->pprev, m_chainman), state)};
         if (!size_limit) {
             LogError("ConnectBlock(DASH): CheckBlockSize for block %s failed with %s\n",
@@ -7947,6 +7947,7 @@ bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateMan
 static CCbTx::Version CbTxVersionAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool v24)
 {
     // Each version extends the one before it; v24 adds its field to those of v20
+    if (Pqai2InForceAfter(pindexPrev, chainman)) return CCbTx::Version::MERKLE_ROOT_WITNESSES;
     if (AdaptiveBlockSizeInForce(pindexPrev, chainman)) return CCbTx::Version::BLOCK_SIZE_STATE;
     if (DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_V20)) {
         return v24 ? CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS : CCbTx::Version::CLSIG_AND_BALANCE;

@@ -1264,7 +1264,7 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
         LogPrint(BCLog::BENCHMARK, "      - m_mnhfman->ProcessBlock: %.2fms [%.2fs]\n", Ticks<MillisecondsDouble>(nTime8 - nTime7),
                  Ticks<SecondsDouble>(nTimeMnehf));
 
-        if (!fJustCheck && rules.cbtx_version == CCbTx::Version::BLOCK_SIZE_STATE && !block.vtx.empty()) {
+        if (!fJustCheck && rules.cbtx_version >= CCbTx::Version::BLOCK_SIZE_STATE && !block.vtx.empty()) {
             WriteBlockSizeCommitment(m_evodb, pindex->GetBlockHash(), *block.vtx[0]);
         }
     } catch (const EvoDbInconsistencyError& e) {
