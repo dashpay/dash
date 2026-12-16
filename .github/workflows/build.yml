@@ -76,7 +76,6 @@ jobs:
       # is handed an empty value rather than a credential it could read.
       cache-write: ${{ steps.select-runner.outputs.cache_write }}
       decision-reason: ${{ steps.select-runner.outputs.decision_reason }}
-      base-image-digest: ${{ steps.base-image.outputs.digest }}
       runner-check-skip: ${{ vars.RUNNER_CHECK_SKIP || 'ubuntu-24.04-arm' }}
       # Depends check-cache sources the head's ci/dash/matrix.sh, so only runs
       # trusted with cache-write may take it to RUNNER_CHECK_SKIP's runners;
@@ -218,26 +217,6 @@ jobs:
         run: |
           python3 .github/workflows/select_dynamic_runner.py
 
-      - name: Get base image digest
-        id: base-image
-        if: ${{ steps.skip-check.outputs.skip == 'false' }}
-        run: |
-          # Fetch the canonical manifest digest for ubuntu:noble so the
-          # depends cache key changes when Canonical pushes base image
-          # updates (which may bump compiler versions).
-          # Falls back to "unknown" on failure so CI is not blocked.
-          TOKEN="$(curl -fsSL --max-time 10 \
-            'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull' \
-            | jq -r '.token')" || true
-          if [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ]; then
-            DIGEST="$(curl -fsSL --max-time 10 \
-              -H "Authorization: Bearer $TOKEN" \
-              -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
-              'https://registry-1.docker.io/v2/library/ubuntu/manifests/noble' \
-              -o /dev/null -D - | grep -i docker-content-digest | awk '{print $2}' | tr -d '\r' | sed 's/^sha256://')" || true
-          fi
-          echo "digest=${DIGEST:-unknown}" >> "$GITHUB_OUTPUT"
-
       - name: Find existing CI containers
         id: ci-images
         if: ${{ steps.skip-check.outputs.skip == 'false' }}
@@ -246,7 +225,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         env:
-          BASE_IMAGE_DIGEST: ${{ steps.base-image.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
           SKIP_CI_IMAGE_REUSE: ${{ vars.SKIP_CI_IMAGE_REUSE }}
         run: |
@@ -312,7 +290,6 @@ jobs:
     with:
       build-target: aarch64-linux
       container-path: ${{ needs.container.outputs.path }}
-      base-image-digest: ${{ needs.check-skip.outputs.base-image-digest }}
       runs-on: ${{ needs.check-skip.outputs['runner-amd64'] }}
       runs-on-build: ${{ needs.check-skip.outputs['runner-build'] }}
       runs-on-check: ${{ needs.check-skip.outputs['runner-check-cache'] }}
@@ -325,7 +302,6 @@ jobs:
     with:
       build-target: linux64
       container-path: ${{ needs.container.outputs.path }}
-      base-image-digest: ${{ needs.check-skip.outputs.base-image-digest }}
       runs-on: ${{ needs.check-skip.outputs['runner-amd64'] }}
       runs-on-build: ${{ needs.check-skip.outputs['runner-fast'] }}
       runs-on-check: ${{ needs.check-skip.outputs['runner-check-cache'] }}
@@ -340,7 +316,6 @@ jobs:
     with:
       build-target: linux64_multiprocess
       container-path: ${{ needs.container.outputs.path }}
-      base-image-digest: ${{ needs.check-skip.outputs.base-image-digest }}
       runs-on: ${{ needs.check-skip.outputs['runner-arm64'] }}
       runs-on-check: ${{ needs.check-skip.outputs['runner-check-cache'] }}
       runs-on-arch: aarch64
@@ -353,7 +328,6 @@ jobs:
     with:
       build-target: linux64_nowallet
       container-path: ${{ needs.container.outputs.path }}
-      base-image-digest: ${{ needs.check-skip.outputs.base-image-digest }}
       runs-on: ${{ needs.check-skip.outputs['runner-amd64'] }}
       runs-on-build: ${{ needs.check-skip.outputs['runner-build'] }}
       runs-on-check: ${{ needs.check-skip.outputs['runner-check-cache'] }}
@@ -366,7 +340,6 @@ jobs:
     with:
       build-target: linux64_platform_gui
       container-path: ${{ needs.container.outputs.path }}
-      base-image-digest: ${{ needs.check-skip.outputs.base-image-digest }}
       runs-on: ${{ needs.check-skip.outputs['runner-amd64'] }}
       runs-on-build: ${{ needs.check-skip.outputs['runner-fast'] }}
       # A pull request based before this target existed has no matrix entry
@@ -381,7 +354,6 @@ jobs:
     with:
       build-target: mac
       container-path: ${{ needs.container.outputs.path }}
-      base-image-digest: ${{ needs.check-skip.outputs.base-image-digest }}
       runs-on: ${{ needs.check-skip.outputs['runner-amd64'] }}
       runs-on-build: ${{ needs.check-skip.outputs['runner-build'] }}
       runs-on-check: ${{ needs.check-skip.outputs['runner-check-cache'] }}
@@ -394,7 +366,6 @@ jobs:
     with:
       build-target: win64
       container-path: ${{ needs.container.outputs.path }}
-      base-image-digest: ${{ needs.check-skip.outputs.base-image-digest }}
       runs-on: ${{ needs.check-skip.outputs['runner-amd64'] }}
       runs-on-build: ${{ needs.check-skip.outputs['runner-build'] }}
       runs-on-check: ${{ needs.check-skip.outputs['runner-check-cache'] }}

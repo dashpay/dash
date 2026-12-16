@@ -9,11 +9,12 @@ even under pull_request_target. The commit under test is read only as data
 through the GitHub API; nothing from it is checked out or executed here.
 
 The reuse key covers everything that decides what gets built: the git tree id
-of contrib/containers/ci at the commit under test, the ubuntu:noble manifest
-digest, and the workflows in this checkout that drive the build (the same
-revision GitHub runs). Only trusted (push) builds tag images with that key, so
-a hit is an image that a trusted run built the same way from the same context.
-Any failure means "build as usual", never a failed run.
+of contrib/containers/ci at the commit under test (including the pinned
+ubuntu:noble digest in ci-slim.Dockerfile) and the workflows in this checkout
+that drive the build (the same revision GitHub runs). Only trusted (push)
+builds tag images with that key, so a hit is an image that a trusted run built
+the same way from the same context. Any failure means "build as usual", never
+a failed run.
 """
 
 import argparse
@@ -175,7 +176,6 @@ def resolve_images(
     event: Dict,
     github_sha: str,
     repo: str,
-    base_digest: str,
     recipe: str,
     get: HttpGet,
     api_url: str = "https://api.github.com",
@@ -193,8 +193,6 @@ def resolve_images(
             outputs["{}_reason".format(key)] = reason
         return outputs
 
-    if not DIGEST_RE.match(base_digest):
-        return build_all("build: ubuntu:noble digest unknown ({!r})".format(base_digest))
     if not DIGEST_RE.match(recipe):
         return build_all("build: cannot hash the build workflows")
 
@@ -207,7 +205,7 @@ def resolve_images(
             CONTEXT_DIR, type(exc).__name__, exc))
     outputs["tree"] = tree
 
-    tag = "{}-{}-{}-{}".format(TAG_PREFIX, tree, base_digest[:12], recipe[:12])
+    tag = "{}-{}-{}".format(TAG_PREFIX, tree, recipe[:12])
     # Handed to the container builds even when nothing is reused: trusted
     # builds publish it so later runs can find the image.
     outputs["context_tag"] = tag
@@ -241,12 +239,12 @@ def write_github_output(path: Optional[str], outputs: Dict[str, str]) -> None:
             fh.write("{}={}\n".format(key, outputs[key]))
 
 
-def summary_lines(outputs: Dict[str, str], base_digest: str, recipe: str) -> Sequence[str]:
+def summary_lines(outputs: Dict[str, str], recipe: str) -> Sequence[str]:
     lines = [
         "### CI container images",
-        "- Context: `{}` tree `{}` at `{}`, ubuntu:noble `{}`, build workflows `{}`".format(
+        "- Context: `{}` tree `{}` at `{}`, build workflows `{}`".format(
             CONTEXT_DIR, outputs["tree"][:12] or "?", outputs["commit"][:12] or "?",
-            base_digest[:12] or "?", recipe[:12] or "?"),
+            recipe[:12] or "?"),
         "- Context tag: `{}`".format(outputs["context_tag"] or "none"),
     ]
     for key, name in IMAGES:
@@ -267,11 +265,6 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--api-url", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     parser.add_argument("--actor", default=os.environ.get("GITHUB_ACTOR", ""))
     parser.add_argument("--token", default=os.environ.get("GH_TOKEN", ""))
-    parser.add_argument(
-        "--base-image-digest",
-        default=os.environ.get("BASE_IMAGE_DIGEST", ""),
-        help="ubuntu:noble manifest digest without the sha256: prefix",
-    )
     parser.add_argument(
         "--disable",
         action="store_true",
@@ -303,7 +296,6 @@ def main(argv: Sequence[str]) -> int:
         event=event,
         github_sha=args.sha,
         repo=args.repo,
-        base_digest=args.base_image_digest,
         recipe=recipe,
         get=http_get,
         api_url=args.api_url,
@@ -312,7 +304,7 @@ def main(argv: Sequence[str]) -> int:
         disabled=args.disable,
     )
 
-    lines = summary_lines(outputs, args.base_image_digest, recipe)
+    lines = summary_lines(outputs, recipe)
     print("\n".join(lines))
     write_github_output(os.environ.get("GITHUB_OUTPUT"), outputs)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
