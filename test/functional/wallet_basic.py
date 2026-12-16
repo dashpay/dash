@@ -633,6 +633,9 @@ class WalletTest(BitcoinTestFramework):
         chainlimit = 6
         self.log.info("Test -reindex")
         self.stop_nodes()
+        # node2's fee estimates depend on which earlier transactions reached its mempool before their
+        # block; start it without any so the send* checks below deterministically use the fallback fee
+        (self.nodes[2].chain_path / "fee_estimates.dat").unlink()
         # set lower ancestor limit for later
         self.start_node(0, ["-reindex", "-walletrejectlongchains=0", "-limitancestorcount=" + str(chainlimit)])
         self.start_node(1, ["-reindex", "-limitancestorcount=" + str(chainlimit)])
