@@ -5,6 +5,10 @@
 #ifndef BITCOIN_QT_DONUTCHART_H
 #define BITCOIN_QT_DONUTCHART_H
 
+#include <QColor>
+#include <QObject>
+#include <QPoint>
+#include <QString>
 #include <QWidget>
 
 #include <vector>

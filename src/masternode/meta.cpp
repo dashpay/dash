@@ -5,9 +5,22 @@
 #include <masternode/meta.h>
 
 #include <flat-database.h>
+#include <hash.h>
 #include <logging.h>
+#include <saltedhasher.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <univalue.h>
+#include <unordered_lru_cache.h>
 #include <util/time.h>
+
+#include <assert.h>
+#include <unordered_map>
+
+namespace fs {
+class path;
+} // namespace fs
 
 const std::string MasternodeMetaStore::SERIALIZATION_VERSION_STRING = "CMasternodeMetaMan-Version-5";
 

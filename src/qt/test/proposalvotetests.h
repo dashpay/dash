@@ -6,6 +6,7 @@
 #define BITCOIN_QT_TEST_PROPOSALVOTETESTS_H
 
 #include <QObject>
+#include <QString>
 
 class ProposalVoteTests : public QObject
 {

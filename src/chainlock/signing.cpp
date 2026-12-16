@@ -4,20 +4,42 @@
 
 #include <chainlock/signing.h>
 
+#include <bls/bls.h>
+#include <chain.h>
+#include <chainlock/chainlock.h>
 #include <chainlock/clsig.h>
 #include <chainlock/handler.h>
 #include <chainparams.h>
+#include <consensus/params.h>
+#include <hash.h>
 #include <instantsend/instantsend.h>
+#include <kernel/chain.h>
+#include <llmq/signing.h>
 #include <llmq/signing_shares.h>
+#include <logging.h>
 #include <masternode/sync.h>
 #include <msg_result.h>
 #include <node/blockstorage.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <saltedhasher.h>
 #include <scheduler.h>
+#include <sync.h>
+#include <uint256.h>
 #include <util/thread.h>
+#include <util/time.h>
 #include <validation.h>
 
+#include <string>
 #include <thread>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
 
+namespace llmq {
+class CQuorumManager;
+} // namespace llmq
 
 namespace chainlock {
 ChainLockSigner::ChainLockSigner(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks,

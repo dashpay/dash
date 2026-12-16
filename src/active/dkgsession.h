@@ -7,10 +7,30 @@
 
 #include <llmq/blockprocessor.h>
 #include <llmq/dkgsession.h>
+#include <saltedhasher.h>
+#include <sync.h>
 
-#include <optional>
+#include <stddef.h>
 #include <utility>
 #include <vector>
+
+class CBLSWorker;
+class CBlockIndex;
+class CDeterministicMNManager;
+class ChainstateManager;
+class uint256;
+namespace Consensus {
+struct LLMQParams;
+} // namespace Consensus
+namespace llmq {
+class CDKGDebugManager;
+} // namespace llmq
+namespace llmq {
+class CDKGSessionManager;
+} // namespace llmq
+namespace llmq {
+class CQuorumSnapshotManager;
+} // namespace llmq
 
 class CActiveMasternodeManager;
 class CDeterministicMNList;

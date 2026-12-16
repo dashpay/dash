@@ -4,11 +4,15 @@
 
 #include <llmq/dkgsessionhandler.h>
 
+#include <llmq/params.h>
 #include <logging.h>
+#include <net.h>
+#include <sync.h>
 #include <uint256.h>
 #include <util/check.h>
 
 #include <stdexcept>
+#include <string>
 
 namespace llmq {
 CDKGSessionHandler::CDKGSessionHandler(const Consensus::LLMQParams& _params) :

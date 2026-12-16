@@ -12,31 +12,69 @@
 #include <key_io.h>
 #include <primitives/transaction.h>
 
+#include <evo/dmn_types.h>
+#include <interfaces/node.h>
+#include <interfaces/wallet.h>
+#include <qt/bitcoinunits.h>
 #include <qt/clientfeeds.h>
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
 #include <qt/masternodedialogs.h>
+#include <qt/masternodemodel.h>
 #include <qt/masternodewidgets.h>
 #include <qt/masternodewizard.h>
+#include <qt/mnsharesession.h>
 #include <qt/sharedmncreatedialog.h>
 #include <qt/sharedmndialogs.h>
 #include <qt/sharedmnregtxdialog.h>
 #include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
+#include <script/script.h>
+#include <uint256.h>
 
+#include <QAbstractItemModel>
+#include <QAction>
 #include <QApplication>
+#include <QByteArray>
+#include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
+#include <QCursor>
 #include <QDebug>
+#include <QEvent>
+#include <QHash>
 #include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QLabel>
+#include <QLatin1Char>
+#include <QLatin1String>
+#include <QLineEdit>
+#include <QList>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMetaType>
+#include <QModelIndex>
+#include <QModelIndexList>
+#include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSignalBlocker>
-#include <QThread>
+#include <QStringList>
+#include <QTableView>
+#include <QTimer>
+#include <QVariant>
+#include <Qt>
 
 #include <algorithm>
+#include <initializer_list>
 #include <iterator>
+#include <optional>
 #include <set>
+#include <stddef.h>
+#include <string>
 #include <vector>
+
+class QPoint;
 
 bool MasternodeListSortFilterProxyModel::filterAcceptsRow(int source_row, const QModelIndex& source_parent) const
 {

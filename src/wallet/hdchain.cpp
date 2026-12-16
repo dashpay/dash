@@ -8,12 +8,21 @@
 #include <common/args.h>
 #include <wallet/hdchain.h>
 
-#include <common/system.h>
-#include <wallet/bip39.h>
 #include <chainparams.h>
+#include <hash.h>
+#include <key.h>
+#include <pubkey.h>
+#include <script/keyorigin.h>
+#include <span.h>
+#include <support/allocators/secure.h>
+#include <sync.h>
 #include <tinyformat.h>
+#include <uint256.h>
+#include <wallet/bip39.h>
 
 #include <algorithm>
+#include <assert.h>
+#include <stdexcept>
 
 namespace wallet {
 bool CHDChain::SetNull()

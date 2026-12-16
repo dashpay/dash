@@ -5,14 +5,20 @@
 #ifndef BITCOIN_LLMQ_SIGNHASH_H
 #define BITCOIN_LLMQ_SIGNHASH_H
 
-#include <llmq/params.h>
 #include <uint256.h>
 
+#include <cstdint>
 #include <cstring>
-#include <vector>
+#include <string> // IWYU pragma: keep
+#include <string_view>
+#include <vector> // IWYU pragma: keep
 
-#include <saltedhasher.h>
+// util/hash_type.h relies on <string> and <vector> being included beforehand.
 #include <util/hash_type.h>
+
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
 
 namespace llmq {
 

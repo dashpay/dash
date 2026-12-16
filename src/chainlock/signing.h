@@ -5,18 +5,32 @@
 #ifndef BITCOIN_CHAINLOCK_SIGNING_H
 #define BITCOIN_CHAINLOCK_SIGNING_H
 
-#include <chainlock/chainlock.h>
+#include <crypto/common.h>
 #include <llmq/signing.h>
+#include <saltedhasher.h>
+#include <sync.h>
+#include <uint256.h>
 #include <util/time.h>
 #include <validationinterface.h>
+
+#include <memory>
+#include <stddef.h>
+#include <stdint.h>
+#include <thread>
+#include <unordered_map>
+
+namespace chainlock {
+class Chainlocks;
+} // namespace chainlock
+namespace llmq {
+class CQuorumManager;
+} // namespace llmq
 
 class CScheduler;
 class CMasternodeSync;
 class ChainstateManager;
 namespace llmq {
 class CInstantSendManager;
-class CRecoveredSig;
-class CSigningManager;
 class CSigSharesManager;
 } // namespace llmq
 

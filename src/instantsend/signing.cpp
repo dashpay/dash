@@ -4,32 +4,55 @@
 
 #include <instantsend/signing.h>
 
+#include <bls/bls.h>
 #include <chain.h>
 #include <chainlock/chainlock.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
+#include <consensus/params.h>
+#include <consensus/validation.h>
 #include <evo/assetlocktx.h>
 #include <evo/creditpool.h>
 #include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
+#include <hash.h>
 #include <index/txindex.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
+#include <llmq/params.h>
+#include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
+#include <llmq/signing.h>
 #include <llmq/signing_shares.h>
 #include <logging.h>
 #include <masternode/sync.h>
+#include <node/blockstorage.h>
+#include <policy/feerate.h>
+#include <primitives/transaction.h>
+#include <saltedhasher.h>
 #include <spork.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <txmempool.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <util/helpers.h>
+#include <util/strencodings.h>
 #include <validation.h>
 
 #include <algorithm>
+#include <exception>
+#include <memory>
 #include <ranges>
+#include <stddef.h>
+#include <stdint.h>
+#include <unordered_map>
+#include <utility>
+#include <variant>
 
 // Forward declaration to break dependency over node/transaction.h
 namespace node {
-class BlockManager;
 CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool,
                                const uint256& hash, uint256& hashBlock, const BlockManager& blockman);
 } // namespace node

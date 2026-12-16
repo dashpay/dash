@@ -17,21 +17,52 @@
 #include <governance/vote.h>
 #include <masternode/sync.h>
 
+#include <addresstype.h>
+#include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/params.h>
 #include <core_io.h>
+#include <evo/dmnstate.h>
+#include <governance/collateral.h>
 #include <index/govcollateralindex.h>
+#include <key_io.h>
+#include <logging.h>
 #include <node/context.h>
+#include <policy/feerate.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <rpc/protocol.h>
+#include <rpc/request.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
+#include <script/script.h>
+#include <span.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <txmempool.h>
+#include <uint256.h>
+#include <univalue.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 #include <util/time.h>
 #include <validation.h>
 #include <wallet/rpc/util.h>
 
+#include <algorithm>
+#include <compare>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <utility>
+#include <vector>
+
 #ifdef ENABLE_WALLET
 #include <wallet/spend.h>
+#include <wallet/types.h>
 #include <wallet/wallet.h>
 #endif // ENABLE_WALLET
 

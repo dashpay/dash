@@ -9,21 +9,38 @@
 #include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <kernel/notifications_interface.h>
-#include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
 #include <node/blockstorage.h>
 #include <util/std23.h>
 
+#include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <consensus/params.h>
+#include <hash.h>
+#include <logging.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <unordered_lru_cache.h>
+#include <util/check.h>
 #include <versionbits.h>
 
 #include <algorithm>
+#include <exception>
+#include <map>
+#include <memory>
 #include <stack>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
 
 static const std::string MNEHF_REQUESTID_PREFIX = "mnhf";
 static const std::string DB_SIGNALS = "mnhf_s";

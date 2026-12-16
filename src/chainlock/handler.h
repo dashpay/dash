@@ -9,21 +9,20 @@
 #include <limitedmap.h>
 #include <net_types.h>
 #include <primitives/transaction.h>
-#include <protocol.h>
 #include <saltedhasher.h>
 #include <sync.h>
+#include <uint256.h>
 #include <util/time.h>
 #include <validationinterface.h>
 
-#include <gsl/pointers.h>
-
 #include <atomic>
-#include <cassert>
-#include <chrono>
-#include <map>
 #include <memory>
+#include <stddef.h>
+#include <stdint.h>
 #include <thread>
 #include <vector>
+
+class CInv;
 
 class CBlock;
 class CBlockIndex;

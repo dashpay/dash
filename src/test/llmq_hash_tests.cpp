@@ -5,12 +5,15 @@
 #include <test/util/llmq_tests.h>
 #include <test/util/setup_common.h>
 
-#include <consensus/params.h>
+#include <bls/bls.h>
+#include <bls/scheme.h>
 #include <llmq/commitment.h>
-#include <llmq/utils.h>
+#include <llmq/params.h>
+#include <uint256.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <stddef.h>
 #include <vector>
 
 using namespace llmq;

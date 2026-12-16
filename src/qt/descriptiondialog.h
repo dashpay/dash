@@ -7,6 +7,10 @@
 #define BITCOIN_QT_DESCRIPTIONDIALOG_H
 
 #include <QDialog>
+#include <QObject>
+#include <QString>
+
+class QWidget;
 
 namespace Ui {
 class DescriptionDialog;

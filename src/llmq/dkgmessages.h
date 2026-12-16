@@ -7,13 +7,20 @@
 
 #include <llmq/commitment.h>
 
+#include <bls/bls.h>
 #include <bls/bls_ies.h>
+#include <bls/scheme.h>
 #include <hash.h>
+#include <llmq/params.h>
 #include <serialize.h>
+#include <uint256.h>
 #include <util/std23.h>
 
 #include <algorithm>
 #include <memory>
+#include <stddef.h>
+#include <stdint.h>
+#include <utility>
 #include <vector>
 
 namespace llmq {

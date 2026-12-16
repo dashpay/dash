@@ -10,18 +10,23 @@
 #include <saltedhasher.h>
 #include <uint256.h>
 
+#include <consensus/amount.h>
+#include <primitives/transaction.h>
 #include <qt/bitcoinunits.h>
 
 #include <QAbstractTableModel>
 #include <QDateTime>
 #include <QIcon>
+#include <QModelIndex>
+#include <QObject>
 #include <QString>
+#include <Qt>
 
 #include <array>
 #include <map>
 #include <memory>
 #include <optional>
-#include <unordered_set>
+#include <stdint.h>
 #include <utility>
 #include <vector>
 

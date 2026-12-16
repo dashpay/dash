@@ -11,14 +11,35 @@
 #include <util/helpers.h>
 
 #include <chainparams.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <evo/dmn_types.h>
+#include <hash.h>
+#include <interfaces/providertx.h>
+#include <netaddress.h>
 #include <netbase.h>
+#include <serialize.h>
+#include <span.h>
 #include <streams.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <util/strencodings.h>
 #include <util/string.h>
+#include <util/translation.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <initializer_list>
+#include <ios>
+#include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <tuple>
+#include <utility>
+#include <variant>
+#include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(evo_netinfo_tests, BasicTestingSetup)
 

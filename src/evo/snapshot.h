@@ -5,49 +5,63 @@
 #ifndef BITCOIN_EVO_SNAPSHOT_H
 #define BITCOIN_EVO_SNAPSHOT_H
 
-#include <consensus/params.h>
 #include <crypto/common.h>
 #include <evo/creditpool.h>
 #include <evo/deterministicmns.h>
-#include <evo/snapshot_types.h>
-#include <kernel/cs_main.h>
 #include <llmq/commitment.h>
 #include <llmq/params.h>
 #include <llmq/snapshot.h>
 #include <primitives/transaction.h>
 #include <versionbits.h>
 
+#include <bls/bls.h>
+#include <evo/dmnstate.h>
+#include <evo/netinfo.h>
+#include <evo/types.h>
 #include <hash.h>
+#include <saltedhasher.h>
 #include <serialize.h>
+#include <span.h>
 #include <streams.h>
+#include <threadsafety.h>
 #include <uint256.h>
-#include <util/check.h>
 
 #include <algorithm>
+#include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <ios>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <tuple>
+#include <unordered_map>
+#include <utility>
 #include <vector>
+
+enum class BLSScheme : uint8_t;
+namespace Consensus {
+struct Params;
+} // namespace Consensus
+namespace evo {
+class LocalStateError;
+} // namespace evo
 
 class CBlockIndex;
 class CChainParams;
 class ChainstateManager;
 class CCbTx;
-class CBlock;
-class CCreditPoolManager;
 class CMNHFManager;
 class CSpecialTxProcessor;
 
 namespace llmq {
 class CQuorumBlockProcessor;
-class CQuorumSnapshotManager;
 struct ScanCoverageRecord;
 } // namespace llmq
 namespace node {

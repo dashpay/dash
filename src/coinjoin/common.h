@@ -9,11 +9,15 @@
 
 #include <consensus/amount.h>
 #include <primitives/transaction.h>
+#include <script/script.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <stddef.h>
 #include <string>
+#include <utility>
 
 /** Holds a mixing input
  */

@@ -11,6 +11,9 @@
 #include <serialize.h>
 #include <uint256.h>
 
+#include <stddef.h>
+#include <stdint.h>
+
 struct CTimestampIndexIteratorKey {
     uint32_t m_time{0};
 

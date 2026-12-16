@@ -540,7 +540,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           allow-unsafe-pr-checkout: true
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'push' || github.ref_name == github.event.repository.default_branch)) && 1 || 0 }}
 
       - name: Restore depends cache
         id: depends-cache
@@ -597,8 +597,18 @@ jobs:
             ctcache-${{ hashFiles('contrib/containers/ci/ci.Dockerfile', 'contrib/containers/ci/ci-slim.Dockerfile', 'contrib/devtools/bitcoin-tidy/**') }}-linux64_multiprocess-
 
       - name: Run linters
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
-          python3 -m unittest discover -s ci/dash -p test_cleanup_ctcache.py
+          python3 -m unittest discover -s ci/dash -p 'test_*.py'
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request_target" ]; then
+            BASE_REF="${PR_BASE_REF:-develop}"
+            git fetch --no-tags -fu origin "${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+            export IWYU_BASE_REF="origin/${BASE_REF}"
+          elif [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" != "refs/heads/develop" ] && [ "${GITHUB_REF}" != "refs/heads/master" ]; then
+            git fetch --no-tags -fu origin develop:refs/remotes/origin/develop
+            export IWYU_BASE_REF="origin/develop"
+          fi
           CACHE_DIR="/cache"
           source ./ci/dash/matrix.sh
           ./ci/dash/lint-tidy.sh

@@ -12,13 +12,27 @@
 #include <util/check.h>
 #include <util/helpers.h>
 
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
+#include <consensus/params.h>
 #include <deploymentstatus.h>
+#include <gsl/pointers.h>
+#include <key.h>
 #include <node/miner.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
 #include <script/solver.h>
+#include <sync.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <memory>
+#include <ranges>
+#include <stddef.h>
+#include <vector>
 
 using node::BlockAssembler;
 

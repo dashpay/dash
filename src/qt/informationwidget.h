@@ -6,7 +6,13 @@
 #ifndef BITCOIN_QT_INFORMATIONWIDGET_H
 #define BITCOIN_QT_INFORMATIONWIDGET_H
 
+#include <QObject>
+#include <QString>
 #include <QWidget>
+
+#include <stddef.h>
+
+class QDateTime;
 
 class ClientModel;
 namespace Ui {

@@ -1,4 +1,74 @@
-# Nothing for now.
 [
+  # Standard library mappings.
   { include: [ "<bits/chrono.h>", private, "<chrono>", public ] },
+  # Work around GCC 14 libstdc++ forward-declaring std::vector in <format> and std::pair in <iterator>.
+  { symbol: [ "std::vector", private, "<vector>", public ] },
+  { symbol: [ "std::pair", private, "<utility>", public ] },
+
+  # Dash/Bitcoin symbol disambiguation.
+  { symbol: [ "CTransactionRef", private, "<primitives/transaction.h>", public ] },
+
+  # Boost.Test: Dash enforces <boost/test/unit_test.hpp> via test/lint/lint-includes.py.
+  { include: [ "@<boost/test/detail/.*>", private, "<boost/test/unit_test.hpp>", public ] },
+  { include: [ "@<boost/test/impl/.*>", private, "<boost/test/unit_test.hpp>", public ] },
+  { include: [ "@<boost/test/tools/.*>", private, "<boost/test/unit_test.hpp>", public ] },
+  { include: [ "@<boost/test/tree/.*>", private, "<boost/test/unit_test.hpp>", public ] },
+  { include: [ "@<boost/test/utils/.*>", private, "<boost/test/unit_test.hpp>", public ] },
+  { include: [ "<boost/test/unit_test_log.hpp>", private, "<boost/test/unit_test.hpp>", public ] },
+  { include: [ "<boost/test/unit_test_suite.hpp>", private, "<boost/test/unit_test.hpp>", public ] },
+  { include: [ "@<boost/preprocessor/.*>", private, "<boost/test/unit_test.hpp>", public ] },
+
+  # Boost.Hana internal forward-declaration headers.
+  { include: [ "<boost/hana/fwd/for_each.hpp>", private, "<boost/hana/for_each.hpp>", public ] },
+  { include: [ "<boost/hana/fwd/tuple.hpp>", private, "<boost/hana/tuple.hpp>", public ] },
+  { include: [ "<boost/hana/fwd/core/make.hpp>", private, "<boost/hana/tuple.hpp>", public ] },
+
+  # Boost.Signals2 internal headers.
+  { include: [ "@<boost/signals2/detail/.*>", private, "<boost/signals2/signal.hpp>", public ] },
+  { include: [ "@<boost/function/.*>", private, "<boost/signals2/signal.hpp>", public ] },
+  { include: [ "@<boost/smart_ptr/.*>", private, "<boost/signals2/signal.hpp>", public ] },
+  { include: [ "<boost/iterator/iterator_facade.hpp>", private, "<boost/signals2/signal.hpp>", public ] },
+  { include: [ "<boost/move/utility_core.hpp>", private, "<boost/signals2/signal.hpp>", public ] },
+
+  # Boost.MultiIndex internal headers.
+  { include: [ "<boost/multi_index/detail/hash_index_iterator.hpp>", private, "<boost/multi_index/hashed_index.hpp>", public ] },
+  { include: [ "@<boost/multi_index/detail/.*>", private, "<boost/multi_index_container.hpp>", public ] },
+
+  # Immer internal headers.
+  { include: [ "@<immer/detail/rbts/.*>", private, "<immer/flex_vector.hpp>", public ] },
+  { include: [ "@<immer/detail/.*>", private, "<immer/flex_vector.hpp>", public ] },
+  { include: [ "@<immer/detail/.*>", private, "<immer/map.hpp>", public ] },
+  { include: [ "@<immer/detail/.*>", private, "<immer/set.hpp>", public ] },
+
+  # Qt5: prefer specific lightweight headers over module mega-headers and private headers.
+  { include: [ "@[\"<](QtCore/)?qobjectdefs\\.h[\">]", private, "<QObject>", public ] },
+  { include: [ "@[\"<](QtCore/)?qobject\\.h[\">]", private, "<QObject>", public ] },
+  { include: [ "@[\"<](QtCore/)?qglobal\\.h[\">]", private, "<QtGlobal>", public ] },
+  { include: [ "@[\"<](QtCore/)?qtypeinfo\\.h[\">]", private, "<QtGlobal>", public ] },
+  { include: [ "@[\"<](QtCore/)?qlogging\\.h[\">]", private, "<QtGlobal>", public ] },
+  { include: [ "@[\"<](QtCore/)?qnamespace\\.h[\">]", private, "<Qt>", public ] },
+  { include: [ "@[\"<](QtCore/)?qmath\\.h[\">]", private, "<QtMath>", public ] },
+  { include: [ "@[\"<](QtCore/)?qhash\\.h[\">]", private, "<QHash>", public ] },
+  { include: [ "@[\"<](QtCore/)?qhashfunctions\\.h[\">]", private, "<QHash>", public ] },
+  { include: [ "@[\"<](QtCore/)?qstring\\.h[\">]", private, "<QString>", public ] },
+  { include: [ "@[\"<](QtCore/)?qstringliteral\\.h[\">]", private, "<QString>", public ] },
+  { include: [ "@[\"<](QtCore/)?qstringbuilder\\.h[\">]", private, "<QString>", public ] },
+  { include: [ "@[\"<](QtGui/)?qbrush\\.h[\">]", private, "<QBrush>", public ] },
+  { include: [ "@[\"<](QtTest/)?qtest.*\\.h[\">]", private, "<QTest>", public ] },
+  { symbol: [ "QTypeInfo", private, "<QtGlobal>", public ] },
+  { symbol: [ "QOverload", private, "<QtGlobal>", public ] },
+  { symbol: [ "qOverload", private, "<QtGlobal>", public ] },
+  { symbol: [ "QNonConstOverload", private, "<QtGlobal>", public ] },
+  { symbol: [ "QConstOverload", private, "<QtGlobal>", public ] },
+  { symbol: [ "QStringLiteral", private, "<QString>", public ] },
+  { symbol: [ "QStringBuilder", private, "<QString>", public ] },
+  { symbol: [ "qDebug", private, "<QtGlobal>", public ] },
+  { symbol: [ "qInfo", private, "<QtGlobal>", public ] },
+  { symbol: [ "qWarning", private, "<QtGlobal>", public ] },
+  { symbol: [ "qCritical", private, "<QtGlobal>", public ] },
+  { symbol: [ "qFatal", private, "<QtGlobal>", public ] },
+  { symbol: [ "qDebug", private, "<QDebug>", public ] },
+  { symbol: [ "qInfo", private, "<QDebug>", public ] },
+  { symbol: [ "qWarning", private, "<QDebug>", public ] },
+  { symbol: [ "qCritical", private, "<QDebug>", public ] },
 ]

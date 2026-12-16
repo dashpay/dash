@@ -7,10 +7,12 @@
 #include <chain.h>
 #include <hash.h>
 #include <primitives/transaction.h>
+#include <uint256.h>
 #include <util/hasher.h>
 
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 static constexpr std::string_view INPUTLOCK_REQUESTID_PREFIX{"inlock"};
 static constexpr std::string_view ISLOCK_REQUESTID_PREFIX{"islock"};

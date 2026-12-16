@@ -5,10 +5,12 @@
 #ifndef BITCOIN_UTIL_HELPERS_H
 #define BITCOIN_UTIL_HELPERS_H
 
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <string_view>
+#include <type_traits>
 
 namespace util {
 template <typename X, typename Z>

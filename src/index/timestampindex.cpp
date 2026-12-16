@@ -6,10 +6,20 @@
 #include <index/timestampindex.h>
 
 #include <chain.h>
-#include <common/system.h>
-#include <logging.h>
-#include <tinyformat.h>
+#include <dbwrapper.h>
+#include <index/base.h>
+#include <index/timestampindex_types.h>
+#include <interfaces/chain.h>
+#include <node/blockstorage.h>
+#include <primitives/block.h>
+#include <sync.h>
+#include <uint256.h>
+#include <util/fs.h>
 #include <validation.h>
+
+#include <assert.h>
+#include <string>
+#include <utility>
 
 constexpr uint8_t DB_TIMESTAMPINDEX{'s'};
 

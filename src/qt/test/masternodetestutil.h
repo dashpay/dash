@@ -5,23 +5,27 @@
 #ifndef BITCOIN_QT_TEST_MASTERNODETESTUTIL_H
 #define BITCOIN_QT_TEST_MASTERNODETESTUTIL_H
 
-#include <bls/bls.h>
+#include <consensus/amount.h>
 #include <evo/providertx.h>
-#include <key.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
-#include <qt/mnsharesession.h>
 #include <qt/clientmodel.h>
+#include <qt/mnsharesession.h>
 #include <qt/optionsmodel.h>
+#include <uint256.h>
 #include <util/translation.h>
 
 #include <QString>
 
 #include <initializer_list>
 #include <memory>
-#include <optional>
+#include <stdint.h>
 #include <string>
+#include <utility>
 #include <vector>
+
+class CBLSSecretKey;
+class CKey;
 
 namespace interfaces {
 class Node;

@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <memory>
+#include <stdint.h>
 #include <string>
 
 class CBlockIndex;

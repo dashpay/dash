@@ -4,16 +4,23 @@
 
 #include <test/util/setup_common.h>
 
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/params.h>
 #include <evo/evochainstate.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/cache.h>
 #include <llmq/params.h>
 #include <llmq/quorumsman.h>
+#include <sync.h>
 #include <uint256.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <memory>
+#include <optional>
+#include <vector>
 
 // Consensus::LLMQType is a uint8_t enum serialized verbatim over the wire, so a peer can name
 // either an unknown enum value or a known type that this chain does not use. PerLlmqTypeCache

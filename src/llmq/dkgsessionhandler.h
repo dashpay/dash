@@ -6,13 +6,13 @@
 #define BITCOIN_LLMQ_DKGSESSIONHANDLER_H
 
 #include <net.h> // for NodeId
+#include <saltedhasher.h>
 #include <sync.h>
 
 #include <list>
 #include <memory>
-#include <optional>
-#include <string_view>
-#include <vector>
+#include <stddef.h>
+#include <utility>
 
 class DataStream;
 class CBlockIndex;
@@ -28,7 +28,6 @@ class CDKGContribution;
 class CDKGComplaint;
 class CDKGJustification;
 class CDKGPrematureCommitment;
-class CDKGSessionManager;
 
 enum class QuorumPhase {
     Initialized = 1,

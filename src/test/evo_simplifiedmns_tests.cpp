@@ -6,13 +6,30 @@
 
 #include <addresstype.h>
 #include <bls/bls.h>
+#include <consensus/amount.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmn_types.h>
 #include <evo/dmnstate.h>
+#include <evo/netinfo.h>
+#include <evo/providertx.h>
 #include <evo/simplifiedmns.h>
 #include <evo/smldiff.h>
-#include <netbase.h>
+#include <evo/types.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <script/script.h>
+#include <span.h>
+#include <tinyformat.h>
+#include <uint256.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <memory>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <utility>
+#include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(evo_simplifiedmns_tests, RegTestingSetup)
 

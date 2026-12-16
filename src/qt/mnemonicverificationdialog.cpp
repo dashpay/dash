@@ -6,18 +6,37 @@
 #include <qt/forms/ui_mnemonicverificationdialog.h>
 
 #include <qt/guiutil.h>
+#include <support/allocators/secure.h>
 
+#include <QAbstractButton>
+#include <QByteArray>
+#include <QChar>
+#include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QLayout>
+#include <QLayoutItem>
+#include <QLineEdit>
+#include <QMargins>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QRegularExpression>
-#include <QScrollArea>
 #include <QSet>
-#include <QMessageBox>
+#include <QSizePolicy>
+#include <QSpacerItem>
+#include <QStackedWidget>
+#include <QStringList>
+#include <QVBoxLayout>
+#include <QWidget>
+#include <Qt>
 
 #include <algorithm>
+#include <string>
+#include <utility>
 
 MnemonicVerificationDialog::MnemonicVerificationDialog(const SecureString& mnemonic, QWidget *parent, bool viewOnly) :
     QDialog(parent, GUIUtil::dialog_flags),

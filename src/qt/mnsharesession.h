@@ -13,7 +13,9 @@
 
 #include <QString>
 #include <QStringList>
+#include <QtGlobal>
 
+#include <stdint.h>
 #include <string>
 #include <vector>
 

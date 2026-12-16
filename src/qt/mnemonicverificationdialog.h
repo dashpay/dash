@@ -6,10 +6,15 @@
 #define BITCOIN_QT_MNEMONICVERIFICATIONDIALOG_H
 
 #include <QDialog>
-#include <QStackedWidget>
+#include <QList>
+#include <QObject>
+#include <QSize>
+#include <QString>
 
 #include <support/allocators/secure.h>
 #include <vector>
+
+class QWidget;
 
 namespace Ui {
     class MnemonicVerificationDialog;

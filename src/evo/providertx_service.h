@@ -6,9 +6,14 @@
 #define BITCOIN_EVO_PROVIDERTX_SERVICE_H
 
 #include <interfaces/providertx.h>
+#include <primitives/transaction.h>
 
 #include <optional>
+#include <stdint.h>
 #include <string>
+#include <vector>
+
+enum class MnType : uint16_t;
 
 namespace interfaces {
 class Wallet;

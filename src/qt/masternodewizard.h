@@ -5,20 +5,27 @@
 #ifndef BITCOIN_QT_MASTERNODEWIZARD_H
 #define BITCOIN_QT_MASTERNODEWIZARD_H
 
+#include <addresstype.h>
 #include <consensus/amount.h>
 #include <interfaces/providertx.h>
+#include <primitives/transaction.h>
 #include <qt/masternodeoperationrunner.h>
 
 #include <QDialog>
+#include <QObject>
 #include <QString>
 #include <QVector>
+#include <Qt>
+#include <QtGlobal>
 
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdint.h>
+
+class QWidget;
 
 class FeeSourcePicker;
-class MasternodeWidgetTests;
 class OperatorKeyWidget;
 class QValidatedLineEdit;
 class WalletModel;

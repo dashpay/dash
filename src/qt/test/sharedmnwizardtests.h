@@ -6,6 +6,7 @@
 #define BITCOIN_QT_TEST_SHAREDMNWIZARDTESTS_H
 
 #include <QObject>
+#include <QString>
 
 namespace interfaces {
 class Node;

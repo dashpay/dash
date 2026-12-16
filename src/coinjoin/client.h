@@ -7,15 +7,32 @@
 
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/util.h>
+#include <consensus/amount.h>
 #include <evo/types.h>
 #include <interfaces/coinjoin.h>
+#include <primitives/transaction.h>
+#include <sync.h>
+#include <uint256.h>
+#include <util/strencodings.h>
+#include <util/time.h>
 #include <util/translation.h>
+#include <wallet/wallet.h>
 
 #include <deque>
 #include <map>
 #include <memory>
-#include <ranges>
+#include <stddef.h>
+#include <stdint.h>
 #include <utility>
+#include <vector>
+
+class CBlockIndex;
+class CTxDSIn;
+class Chainstate;
+class DataStream;
+namespace llmq {
+class CInstantSendManager;
+} // namespace llmq
 
 namespace wallet {
 class WalletBatch;

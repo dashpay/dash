@@ -5,7 +5,6 @@
 #include <qt/proposalresume.h>
 #include <qt/forms/ui_proposalresume.h>
 
-#include <governance/governance.h>
 #include <governance/object.h>
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
@@ -13,25 +12,37 @@
 #include <qt/guiutil.h>
 #include <qt/proposalmodel.h>
 
+#include <governance/common.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
 #include <qt/optionsmodel.h>
 #include <qt/walletmodel.h>
+#include <uint256.h>
 
+#include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLayoutItem>
+#include <QMargins>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QShowEvent>
+#include <QSizeF>
+#include <QSizePolicy>
 #include <QSpacerItem>
 #include <QStyle>
+#include <QTextDocument>
 #include <QTextEdit>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWidget>
+#include <Qt>
 
 #include <algorithm>
+#include <stdint.h>
+#include <string>
 
 ProposalResume::ProposalResume(interfaces::Node& node, ClientModel& client_model, WalletModel* wallet_model,
                                const std::vector<Governance::Object>& proposals, QWidget* parent) :

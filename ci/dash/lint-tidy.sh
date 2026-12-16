@@ -85,19 +85,13 @@ python3 "${CLANG_TIDY_CACHE_PY}" --show-stats 2>&1 || true
 python3 "${BASE_ROOT_DIR}/ci/dash/cleanup-ctcache.py" "${CTCACHE_DIR}" "${CTCACHE_MAXSIZE_MB}"
 echo "=========================="
 
-cd "${BASE_ROOT_DIR}/build-ci/dashcore-${BUILD_TARGET}"
-if ! iwyu_tool.py \
-  -p . "${MAKEJOBS}" \
-  -- -Xiwyu --cxx17ns -Xiwyu --mapping_file="${BASE_ROOT_DIR}/contrib/devtools/iwyu/bitcoin.core.imp" \
-  -Xiwyu --max_line_length=160 \
-  > "/tmp/iwyu_ci.out" 2>&1; then
-  grep -E -C5 "error: |Traceback" /tmp/iwyu_ci.out || tail -n 50 /tmp/iwyu_ci.out
-  echo "^^^ ⚠️ Failure generated from IWYU"
-  false
+IWYU_ARGS=(
+  --source-root "${BASE_ROOT_DIR}"
+  --compile-db "${BASE_ROOT_DIR}/build-ci/dashcore-${BUILD_TARGET}/compile_commands.json"
+  --work-dir "${BASE_ROOT_DIR}/build-ci/dashcore-${BUILD_TARGET}/iwyu-work"
+  "--jobs=${MAKEJOBS:--j$(nproc)}"
+)
+if [ -n "${IWYU_BASE_REF:-}" ]; then
+  IWYU_ARGS+=(--base-ref "${IWYU_BASE_REF}")
 fi
-
-# Fix the tracked sources rather than the untracked build copy, so that git diff shows the result.
-# The generated capnp files exist only in the build directory.
-cd "${BASE_ROOT_DIR}/src"
-fix_includes.py --nosafe_headers --ignore_re='\.capnp\.' < /tmp/iwyu_ci.out
-git --no-pager diff
+python3 "${BASE_ROOT_DIR}/ci/dash/lint-iwyu.py" "${IWYU_ARGS[@]}"

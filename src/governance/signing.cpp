@@ -10,13 +10,34 @@
 #include <governance/superblock.h>
 #include <masternode/sync.h>
 
+#include <addresstype.h>
+#include <arith_uint256.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
+#include <consensus/params.h>
+#include <evo/snapshot_types.h>
+#include <governance/object.h>
+#include <governance/vote.h>
+#include <gsl/pointers.h>
+#include <key_io.h>
 #include <logging.h>
+#include <span.h>
+#include <sync.h>
+#include <uint256.h>
+#include <univalue.h>
 #include <util/time.h>
 #include <validation.h>
 
 #include <algorithm>
-#include <ranges>
+#include <assert.h>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <stdint.h>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 constexpr std::chrono::seconds GOVERNANCE_FUDGE_WINDOW{2h};

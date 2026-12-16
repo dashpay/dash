@@ -4,17 +4,32 @@
 
 #include <qt/proposalvotedialog.h>
 
+#include <governance/vote.h>
 #include <qt/guiutil.h>
+#include <uint256.h>
 
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
+#include <QFlags>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QVBoxLayout>
+#include <QVariant>
+#include <Qt>
+#include <QtGlobal>
+
+#include <initializer_list>
+#include <string>
+#include <utility>
+
+class QWidget;
 
 QString ProposalVoteOutcome(vote_outcome_enum_t outcome)
 {

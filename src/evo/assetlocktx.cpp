@@ -5,23 +5,33 @@
 #include <evo/assetlocktx.h>
 #include <evo/specialtx.h>
 
-#include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
 
+#include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
-#include <deploymentstatus.h>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <llmq/params.h>
 #include <logging.h>
 #include <node/blockstorage.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
+#include <sync.h>
 #include <tinyformat.h>
+#include <uint256.h>
 #include <util/ranges_set.h>
 
 #include <algorithm>
+#include <assert.h>
+#include <string_view>
+#include <utility>
 
 using node::BlockManager;
-
 
 /**
  * Asset Lock Transaction

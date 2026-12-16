@@ -7,18 +7,37 @@
 #include <evo/specialtx.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
-#include <llmq/quorumsman.h>
 #include <llmq/utils.h>
 #include <util/std23.h>
 
+#include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
 #include <consensus/merkle.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <llmq/params.h>
+#include <logging.h>
 #include <node/blockstorage.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <streams.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <util/time.h>
 
+#include <algorithm>
+#include <assert.h>
+#include <ios>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <stddef.h>
+#include <vector>
 
 bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, CCbTx::Version version, TxValidationState& state)
 {

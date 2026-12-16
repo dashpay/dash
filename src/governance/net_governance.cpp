@@ -7,19 +7,30 @@
 #include <chainparams.h>
 #include <common/bloom.h>
 #include <evo/deterministicmns.h>
+#include <governance/common.h>
 #include <governance/governance.h>
 #include <governance/object.h>
+#include <governance/vote.h>
 #include <logging.h>
 #include <masternode/sync.h>
 #include <net.h>
+#include <net_processing.h>
 #include <netfulfilledman.h>
 #include <netmessagemaker.h>
+#include <protocol.h>
 #include <scheduler.h>
+#include <serialize.h>
+#include <span.h>
 #include <streams.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 
+#include <assert.h>
+#include <chrono>
+#include <ios>
+#include <utility>
 #include <vector>
-
-class CConnman;
 
 namespace {
 bool IsEmptyBloomFilter(const CBloomFilter& filter)

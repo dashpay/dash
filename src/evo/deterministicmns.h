@@ -10,33 +10,56 @@
 #include <evo/snapshot_types.h>
 #include <evo/types.h>
 
-#include <arith_uint256.h>
-#include <clientversion.h>
-#include <consensus/params.h>
+#include <bls/bls.h>
+#include <bls/scheme.h>
+#include <consensus/validation.h>
 #include <crypto/common.h>
+#include <hash.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
+#include <llmq/params.h>
+#include <netaddress.h>
+#include <primitives/transaction.h>
 #include <saltedhasher.h>
+#include <serialize.h>
 #include <sync.h>
+#include <uint256.h>
 
 #include <gsl/pointers.h>
 #include <immer/flex_vector.hpp>
 #include <immer/map.hpp>
 #include <immer/set.hpp>
+#include <univalue.h>
 
 #include <algorithm>
+#include <array>
+#include <assert.h>
 #include <functional>
+#include <initializer_list>
 #include <limits>
-#include <numeric>
-#include <stdexcept>
+#include <memory>
+#include <set>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+class CKeyID;
+class DomainPort;
+class ExtNetInfo;
+class MnNetInfo;
+class NetInfoEntry;
+class NetInfoInterface;
+namespace Consensus {
+struct Params;
+} // namespace Consensus
+
 class CBlock;
 class CBlockIndex;
 class CCoinsViewCache;
-class ChainstateManager;
 namespace node {
 class BlockManager;
 } // namespace node
@@ -44,7 +67,6 @@ class CEvoDB;
 class CSimplifiedMNList;
 class CSimplifiedMNListEntry;
 class CMasternodeMetaMan;
-class CSpecialTxProcessor;
 struct RPCResult;
 
 class CDeterministicMN

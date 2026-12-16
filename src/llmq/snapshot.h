@@ -10,16 +10,33 @@
 #include <evo/types.h>
 #include <llmq/cache.h>
 #include <llmq/commitment.h>
-#include <llmq/params.h>
 #include <unordered_lru_cache.h>
 #include <util/helpers.h>
 
 #include <saltedhasher.h>
 #include <serialize.h>
 #include <sync.h>
-#include <threadsafety.h>
+#include <uint256.h>
 
 #include <optional>
+#include <ranges>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+class CDeterministicMNManager;
+class ChainstateManager;
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
+namespace llmq {
+class CQuorumSnapshotManager;
+} // namespace llmq
+template <typename C>
+class Span;
 
 class CBlockIndex;
 class CEvoDB;

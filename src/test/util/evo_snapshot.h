@@ -5,12 +5,18 @@
 #ifndef BITCOIN_TEST_UTIL_EVO_SNAPSHOT_H
 #define BITCOIN_TEST_UTIL_EVO_SNAPSHOT_H
 
+#include <evo/creditpool.h>
 #include <evo/snapshot.h>
 #include <primitives/transaction.h>
 #include <serialize.h>
+#include <span.h>
 #include <streams.h>
+#include <uint256.h>
 
 #include <cstdint>
+#include <initializer_list>
+#include <map>
+#include <memory>
 #include <vector>
 
 inline std::vector<unsigned char> SerializeTransactionForTest(const CTransaction& tx)

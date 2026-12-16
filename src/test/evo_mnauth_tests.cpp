@@ -5,6 +5,7 @@
 #include <chainparams.h>
 #include <net.h>
 #include <node/connection_types.h>
+#include <node/eviction.h>
 #include <protocol.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
@@ -13,6 +14,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <memory>
+#include <stddef.h>
+#include <string>
 
 static_assert(MAX_VERIFIED_INBOUND_PER_PROTX >= 2,
               "cap must tolerate a reconnect racing a not-yet-reaped socket");

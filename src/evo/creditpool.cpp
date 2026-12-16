@@ -12,12 +12,26 @@
 
 #include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <gsl/pointers.h>
+#include <kernel/notifications_interface.h>
 #include <logging.h>
 #include <masternode/payments.h>
 #include <node/blockstorage.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <saltedhasher.h>
+#include <script/script.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <unordered_lru_cache.h>
+#include <util/check.h>
 #include <util/overflow.h>
+#include <util/ranges_set.h>
 #include <util/result.h>
 #include <util/translation.h>
 #include <validation.h>
@@ -27,7 +41,7 @@
 #include <memory>
 #include <stack>
 #include <stdexcept>
-
+#include <utility>
 
 static const std::string DB_CREDITPOOL_SNAPSHOT = "cpm_S";
 // Window entries carried by an assumeutxo snapshot, for blocks at or below its

@@ -5,11 +5,14 @@
 #include <qt/test/providertransactiontests.h>
 
 #include <addresstype.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
+#include <consensus/params.h>
 #include <evo/assetlocktx.h>
 #include <evo/specialtx.h>
-#include <interfaces/chain.h>
 #include <interfaces/node.h>
+#include <interfaces/wallet.h>
 #include <key.h>
 #include <key_io.h>
 #include <primitives/transaction.h>
@@ -20,23 +23,49 @@
 #include <qt/transactiontablemodel.h>
 #include <qt/transactionview.h>
 #include <qt/walletmodel.h>
+#include <script/descriptor.h>
+#include <script/script.h>
+#include <script/signingprovider.h>
 #include <script/solver.h>
+#include <sync.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
+#include <util/check.h>
+#include <util/translation.h>
 #include <validation.h>
 #include <wallet/test/util.h>
+#include <wallet/transaction.h>
 #include <wallet/wallet.h>
-#include <wallet/walletdb.h>
+#include <wallet/walletutil.h>
 
 #include <algorithm>
+#include <initializer_list>
 #include <memory>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <utility>
 #include <vector>
 
+#include <QAbstractItemModel>
+#include <QAbstractItemView>
+#include <QByteArray>
 #include <QComboBox>
+#include <QList>
 #include <QListView>
+#include <QModelIndex>
 #include <QSettings>
 #include <QTableView>
 #include <QTest>
+#include <QTestData>
+#include <QVariant>
+#include <Qt>
+#include <QtGlobal>
+
+namespace wallet {
+struct WalletContext;
+} // namespace wallet
 
 using wallet::AddWallet;
 using wallet::CreateMockableWalletDatabase;

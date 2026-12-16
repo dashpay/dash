@@ -7,8 +7,13 @@
 
 #include <bls/bls.h>
 #include <random.h>
+#include <span.h>
+#include <uint256.h>
 
+#include <assert.h>
 #include <map>
+#include <set>
+#include <stddef.h>
 #include <vector>
 
 #ifndef BUILD_BITCOIN_INTERNAL

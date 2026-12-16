@@ -5,10 +5,17 @@
 #include <chainlock/chainlock.h>
 
 #include <chain.h>
+#include <gsl/pointers.h>
 #include <logging.h>
 #include <spork.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 
 #include <algorithm>
+#include <assert.h>
+
+class CBLSSignature;
 
 namespace chainlock {
 

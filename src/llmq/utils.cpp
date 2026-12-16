@@ -9,17 +9,36 @@
 #include <evo/evodb.h>
 #include <llmq/cache.h>
 #include <llmq/snapshot.h>
-#include <llmq/types.h>
-#include <masternode/meta.h>
 #include <spork.h>
 #include <util/helpers.h>
 #include <util/std23.h>
 
+#include <arith_uint256.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/params.h>
+#include <crypto/sha256.h>
 #include <deploymentstatus.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
+#include <evo/snapshot_types.h>
+#include <evo/types.h>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <kernel/notifications_interface.h>
+#include <llmq/params.h>
+#include <logging.h>
 #include <node/blockstorage.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
 #include <random.h>
-#include <util/time.h>
+#include <saltedhasher.h>
+#include <span.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <util/chaintype.h>
+#include <util/check.h>
 #include <validation.h>
 
 #include <algorithm>
@@ -27,9 +46,15 @@
 #include <functional>
 #include <iterator>
 #include <limits>
-#include <map>
+#include <memory>
 #include <optional>
+#include <ranges>
+#include <sstream>
+#include <stdexcept>
+#include <tuple>
 #include <utility>
+
+enum class BLSScheme : uint8_t;
 
 /**
  * Forward declarations

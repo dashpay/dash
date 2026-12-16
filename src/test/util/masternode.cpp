@@ -7,19 +7,32 @@
 
 #include <addresstype.h>
 #include <bls/bls.h>
-#include <evo/deterministicmns.h>
+#include <chain.h>
+#include <coins.h>
+#include <consensus/amount.h>
+#include <evo/dmn_types.h>
+#include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
+#include <hash.h>
 #include <key.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
 #include <script/interpreter.h>
+#include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
+#include <span.h>
 #include <sync.h>
 #include <tinyformat.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <util/std23.h>
+#include <util/translation.h>
 #include <validation.h>
 
+#include <memory>
+#include <string>
 #include <utility>
 
 namespace {

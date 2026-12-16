@@ -5,15 +5,17 @@
 #include <consensus/blocksize.h>
 #include <consensus/validation.h>
 #include <evo/cbtx.h>
+#include <span.h>
 #include <streams.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
-#include <test/fuzz/util.h>
 
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <ios>
+#include <stddef.h>
+#include <string>
 
 FUZZ_TARGET(blocksize)
 {

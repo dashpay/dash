@@ -6,29 +6,49 @@
 #include <config/bitcoin-config.h>
 #endif
 
+#include <addresstype.h>
 #include <bls/bls.h>
+#include <bls/scheme.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <coins.h>
 #include <common/args.h>
-#include <consensus/validation.h>
+#include <consensus/params.h>
 #include <core_io.h>
-#include <deploymentstatus.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
 #include <evo/evochainstate.h>
+#include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/providertx_service.h>
 #include <evo/smldiff.h>
+#include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
+#include <gsl/pointers.h>
 #include <index/txindex.h>
+#include <interfaces/chain.h>
+#include <interfaces/providertx.h>
 #include <interfaces/wallet.h>
-#include <llmq/context.h>
+#include <key_io.h>
 #include <masternode/meta.h>
+#include <node/blockstorage.h>
 #include <node/context.h>
 #include <node/transaction.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <rpc/protocol.h>
+#include <rpc/request.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
 #include <rpc/util.h>
+#include <saltedhasher.h>
+#include <span.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <univalue.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 #include <util/translation.h>
@@ -37,14 +57,29 @@
 #include <walletinitinterface.h>
 
 #include <algorithm>
+#include <functional>
 #include <limits>
+#include <map>
+#include <memory>
 #include <optional>
 #include <set>
-#include <string_view>
+#include <stddef.h>
+#include <stdexcept>
+#include <stdint.h>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #ifdef ENABLE_WALLET
+#include <wallet/platformtypes.h>
+#include <wallet/types.h>
 #include <wallet/wallet.h>
 #endif // ENABLE_WALLET
+
+class BlockValidationState;
+class CBlock;
+class CScript;
 
 #ifndef ENABLE_WALLET
 namespace wallet {

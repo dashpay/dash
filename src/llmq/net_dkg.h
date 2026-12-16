@@ -5,17 +5,20 @@
 #ifndef BITCOIN_LLMQ_NET_DKG_H
 #define BITCOIN_LLMQ_NET_DKG_H
 
-#include <consensus/params.h>
 #include <llmq/cache.h>
 #include <net_processing.h>
 #include <sync.h>
-#include <uint256.h>
 
-#include <map>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+class DataStream;
+namespace Consensus {
+struct LLMQParams;
+} // namespace Consensus
 
 class CActiveMasternodeManager;
 class CBLSWorker;

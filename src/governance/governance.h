@@ -10,7 +10,9 @@
 #include <governance/vote.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <primitives/transaction.h>
+#include <serialize.h>
 #include <sync.h>
+#include <uint256.h>
 #include <util/fs.h>
 #include <util/time.h>
 
@@ -19,7 +21,10 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <stddef.h>
+#include <stdint.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 class CBloomFilter;

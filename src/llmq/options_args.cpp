@@ -7,13 +7,15 @@
 #include <chainparams.h>
 #include <common/args.h>
 #include <consensus/params.h>
+#include <llmq/params.h>
 #include <tinyformat.h>
 #include <util/helpers.h>
 #include <util/strencodings.h>
 
+#include <optional>
 #include <sstream>
 #include <stdexcept>
-#include <string>
+#include <vector>
 
 namespace llmq {
 QvvecSyncModeMap GetEnabledQuorumVvecSyncEntries(const ArgsManager& args)

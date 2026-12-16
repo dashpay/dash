@@ -9,7 +9,10 @@
 #include <config/bitcoin-config.h>
 #endif
 
+#include <QObject>
+#include <QString>
 #include <QWidget>
+#include <QtGlobal>
 
 class ClientModel;
 class MasternodeFeed;
@@ -20,7 +23,6 @@ class ProposalInfo;
 } // namespace Ui
 
 QT_BEGIN_NAMESPACE
-class QEvent;
 QT_END_NAMESPACE
 
 class ProposalInfo : public QWidget

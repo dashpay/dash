@@ -8,6 +8,15 @@
 #include <index/base.h>
 #include <index/spentindex_types.h>
 
+#include <memory>
+#include <stddef.h>
+#include <vector>
+
+class CDBBatch;
+namespace interfaces {
+class Chain;
+} // namespace interfaces
+
 static constexpr bool DEFAULT_SPENTINDEX{false};
 
 /**

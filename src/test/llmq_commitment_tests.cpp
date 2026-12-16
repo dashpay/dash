@@ -8,23 +8,34 @@
 #include <test/util/mining.h>
 #include <test/util/setup_common.h>
 
+#include <bls/bls.h>
+#include <bls/scheme.h>
 #include <chain.h>
+#include <chainparams.h>
 #include <checkqueue.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <core_io.h>
 #include <deploymentstatus.h>
 #include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
 #include <evo/specialtx.h>
+#include <gsl/pointers.h>
+#include <key.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
-#include <llmq/context.h>
+#include <llmq/params.h>
 #include <llmq/utils.h>
 #include <logging.h>
-#include <node/context.h>
+#include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <script/script.h>
 #include <script/solver.h>
+#include <span.h>
 #include <streams.h>
+#include <sync.h>
+#include <uint256.h>
+#include <univalue.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 #include <validation.h>
@@ -33,7 +44,14 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <functional>
+#include <list>
+#include <memory>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <utility>
+#include <vector>
 
 using namespace llmq;
 using namespace llmq::testutils;

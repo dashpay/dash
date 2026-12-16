@@ -4,9 +4,12 @@
 
 #include <unordered_lru_cache.h>
 
+#include <saltedhasher.h>
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <functional>
 
 using IntCache = unordered_lru_cache<int, int, std::hash<int>>;
 

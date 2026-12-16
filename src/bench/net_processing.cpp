@@ -4,11 +4,22 @@
 
 #include <arith_uint256.h>
 #include <bench/bench.h>
+#include <net.h>
 #include <net_processing.h>
+#include <protocol.h>
+#include <streams.h>
+#include <sync.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <test/util/validation.h>
-#include <validation.h>
+#include <uint256.h>
+#include <util/time.h>
+
+#include <atomic>
+#include <memory>
+#include <stdint.h>
+#include <string>
+#include <vector>
 
 using namespace std::literals;
 

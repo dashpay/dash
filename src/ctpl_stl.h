@@ -16,21 +16,19 @@
 *
 *********************************************************/
 
-
 #ifndef __ctpl_stl_thread_pool_H__
 #define __ctpl_stl_thread_pool_H__
 
-#include <functional>
-#include <thread>
 #include <atomic>
-#include <vector>
-#include <memory>
-#include <exception>
+#include <condition_variable>
+#include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <queue>
-
-
+#include <thread>
+#include <utility>
+#include <vector>
 
 // thread pool to run user's functors with signature
 //      ret func(int id, other_params)

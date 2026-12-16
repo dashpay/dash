@@ -17,14 +17,26 @@
 #include <validation.h>
 #include <validationinterface.h>
 
+#include <chain.h>
+#include <consensus/amount.h>
+#include <index/base.h>
+#include <primitives/block.h>
+#include <script/script.h>
+#include <span.h>
+#include <sync.h>
 #include <test/util/index.h>
 #include <test/util/masternode.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
+#include <util/check.h>
+#include <util/fs.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <memory>
-#include <string>
+#include <optional>
+#include <stdint.h>
+#include <utility>
 #include <vector>
 
 namespace {

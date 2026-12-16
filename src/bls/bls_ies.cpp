@@ -7,7 +7,14 @@
 #include <hash.h>
 #include <random.h>
 
+#include <bls/bls.h>
 #include <crypto/aes.h>
+#include <span.h>
+#include <streams.h>
+#include <uint256.h>
+
+#include <assert.h>
+#include <stdint.h>
 
 static bool EncryptBlob(const void* in, size_t inSize, std::vector<unsigned char>& out, const void* symKey, const void* iv)
 {

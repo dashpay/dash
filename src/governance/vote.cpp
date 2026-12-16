@@ -7,14 +7,25 @@
 #include <bls/bls.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmn_types.h>
-#include <masternode/sync.h>
 #include <messagesigner.h>
 #include <pubkey.h>
 
 #include <chainparams.h>
+#include <evo/dmnstate.h>
+#include <hash.h>
 #include <logging.h>
+#include <primitives/transaction.h>
+#include <span.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <util/chaintype.h>
 #include <util/string.h>
 #include <util/time.h>
+
+#include <compare>
+#include <map>
+#include <memory>
+#include <utility>
 
 static_assert(CGovernanceVote::COMPACT_SIG_SIZE == CPubKey::COMPACT_SIGNATURE_SIZE);
 static_assert(CGovernanceVote::BLS_SIG_SIZE == CBLSSignature::SerSize);

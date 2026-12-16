@@ -7,8 +7,7 @@
 
 #include <llmq/signing.h>
 #include <saltedhasher.h>
-
-#include <set>
+#include <sync.h>
 
 class CBlockIndex;
 class ChainstateManager;
@@ -17,7 +16,6 @@ class CMNHFManager;
 namespace llmq {
 class CQuorumManager;
 class CSigSharesManager;
-class CSigningManager;
 
 class CEHFSignalsHandler : public CRecoveredSigsListener
 {

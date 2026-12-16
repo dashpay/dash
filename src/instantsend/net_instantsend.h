@@ -5,7 +5,10 @@
 #ifndef BITCOIN_INSTANTSEND_NET_INSTANTSEND_H
 #define BITCOIN_INSTANTSEND_NET_INSTANTSEND_H
 
+#include <net.h>
 #include <net_processing.h>
+#include <primitives/transaction.h>
+#include <saltedhasher.h>
 #include <uint256.h>
 #include <util/threadinterrupt.h>
 #include <validationinterface.h>
@@ -13,6 +16,8 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <stdint.h>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -39,7 +44,6 @@ class InstantSendSigner;
 namespace llmq {
 class CSigningManager;
 class CInstantSendManager;
-class CQuorumManager;
 } // namespace llmq
 
 class NetInstantSend final : public NetHandler, public CValidationInterface

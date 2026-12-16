@@ -7,12 +7,27 @@
 
 #include <netaddress.h>
 #include <serialize.h>
-#include <streams.h>
+#include <span.h>
+#include <tinyformat.h>
+#include <util/strencodings.h>
 
+#include <assert.h>
+#include <compare>
+#include <ios>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <tuple>
+#include <type_traits>
+#include <typeinfo>
+#include <utility>
 #include <variant>
+#include <vector>
 
 class CChainParams;
-class CService;
 
 class UniValue;
 

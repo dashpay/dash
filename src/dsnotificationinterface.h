@@ -5,7 +5,10 @@
 #ifndef BITCOIN_DSNOTIFICATIONINTERFACE_H
 #define BITCOIN_DSNOTIFICATIONINTERFACE_H
 
+#include <primitives/transaction.h>
 #include <validationinterface.h>
+
+#include <stdint.h>
 
 class CConnman;
 class CDSTXManager;

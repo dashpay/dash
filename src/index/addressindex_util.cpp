@@ -5,7 +5,10 @@
 #include <index/addressindex_util.h>
 
 #include <hash.h>
+#include <index/addressindex_types.h>
 #include <script/script.h>
+#include <span.h>
+#include <uint256.h>
 
 #include <vector>
 

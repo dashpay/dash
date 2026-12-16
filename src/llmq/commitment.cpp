@@ -9,15 +9,35 @@
 #include <util/helpers.h>
 #include <util/std23.h>
 
+#include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
 #include <checkqueue.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <evo/dmnstate.h>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <llmq/params.h>
 #include <logging.h>
+#include <node/blockstorage.h>
+#include <serialize.h>
+#include <span.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <validation.h>
 
 #include <algorithm>
+#include <memory>
 #include <ranges>
+#include <sstream>
+#include <stddef.h>
+#include <string>
+#include <utility>
+
+enum class BLSScheme : uint8_t;
 
 namespace llmq
 {

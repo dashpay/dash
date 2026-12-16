@@ -15,34 +15,54 @@
 #include <util/error.h>
 #include <util/strencodings.h>
 
+#include <consensus/amount.h>
+#include <interfaces/node.h>
+#include <interfaces/providertx.h>
+#include <policy/feerate.h>
+#include <qt/bitcoinunits.h>
 #include <qt/masternodeoperationrunner.h>
 #include <qt/masternodewidgets.h>
+#include <qt/mnsharesession.h>
 #include <qt/optionsmodel.h>
 #include <qt/walletmodel.h>
+#include <script/script.h>
+#include <util/translation.h>
 
 #include <univalue.h>
 
+#include <QAbstractItemView>
 #include <QAbstractScrollArea>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDialog>
+#include <QFlags>
 #include <QFont>
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLatin1Char>
 #include <QLayout>
 #include <QList>
 #include <QMargins>
 #include <QPushButton>
+#include <QRect>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSize>
+#include <QSizePolicy>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
+#include <QVariant>
+#include <Qt>
 
 #include <algorithm>
+#include <initializer_list>
+#include <memory>
+#include <stddef.h>
 #include <string>
+#include <utility>
 
 namespace {
 //! Column layout of the board: the step columns follow these three

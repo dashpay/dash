@@ -7,12 +7,14 @@
 #include <pubkey.h>
 #include <span.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
 #include <util/strencodings.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <array>
-#include <string>
+#include <stdint.h>
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(dip14_tests, BasicTestingSetup)

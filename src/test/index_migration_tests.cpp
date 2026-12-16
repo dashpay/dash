@@ -2,16 +2,28 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chain.h>
 #include <coins.h>
-#include <common/system.h>
+#include <dbwrapper.h>
+#include <index/base.h>
 #include <index/timestampindex.h>
 #include <interfaces/chain.h>
 #include <node/blockstorage.h>
+#include <support/allocators/pool.h>
+#include <sync.h>
 #include <test/util/setup_common.h>
 #include <txdb.h>
+#include <uint256.h>
+#include <util/check.h>
+#include <util/fs.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <memory>
+#include <stddef.h>
+#include <string>
+#include <vector>
 
 using kernel::BlockTreeDB;
 

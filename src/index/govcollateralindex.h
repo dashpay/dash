@@ -7,8 +7,15 @@
 
 #include <governance/collateral.h>
 #include <index/base.h>
+#include <kernel/cs_main.h>
+#include <threadsafety.h>
 
-#include <optional>
+#include <memory>
+#include <stddef.h>
+
+namespace interfaces {
+class Chain;
+} // namespace interfaces
 
 class Chainstate;
 

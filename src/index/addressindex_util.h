@@ -5,7 +5,11 @@
 #ifndef BITCOIN_INDEX_ADDRESSINDEX_UTIL_H
 #define BITCOIN_INDEX_ADDRESSINDEX_UTIL_H
 
-#include <index/addressindex_types.h>
+#include <cstdint>
+
+class CScript;
+class uint160;
+enum class AddressType : uint8_t;
 
 bool AddressBytesFromScript(const CScript& script, AddressType& address_type, uint160& address_bytes);
 

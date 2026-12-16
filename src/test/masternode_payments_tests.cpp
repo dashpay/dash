@@ -13,8 +13,14 @@
 #include <script/script.h>
 #include <validation.h>
 
+#include <consensus/amount.h>
+#include <consensus/params.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
 
+#include <memory>
+#include <stdint.h>
+#include <string>
 #include <vector>
 
 #include <boost/test/unit_test.hpp>

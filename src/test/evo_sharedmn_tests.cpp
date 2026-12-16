@@ -15,22 +15,41 @@
 
 #include <addresstype.h>
 #include <arith_uint256.h>
-#include <clientversion.h>
+#include <bls/bls.h>
 #include <common/bloom.h>
+#include <consensus/amount.h>
+#include <consensus/validation.h>
+#include <evo/netinfo.h>
+#include <evo/types.h>
 #include <key.h>
 #include <merkleblock.h>
 #include <messagesigner.h>
 #include <policy/policy.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
 #include <random.h>
 #include <script/interpreter.h>
 #include <script/script.h>
+#include <span.h>
 #include <streams.h>
+#include <uint256.h>
 #include <util/strencodings.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
+#include <functional>
+#include <initializer_list>
+#include <ios>
+#include <iterator>
+#include <memory>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <utility>
+#include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(evo_sharedmn_tests, BasicTestingSetup)
 

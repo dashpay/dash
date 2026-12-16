@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
@@ -12,10 +13,17 @@
 #include <evo/mnhftx.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
-#include <llmq/context.h>
+#include <key.h>
+#include <node/blockstorage.h>
+#include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <random.h>
 #include <script/script.h>
+#include <script/solver.h>
+#include <span.h>
+#include <sync.h>
 #include <uint256.h>
+#include <util/check.h>
 #include <util/string.h>
 #include <validation.h>
 #include <versionbits.h>
@@ -24,8 +32,10 @@
 #include <test/util/setup_common.h>
 
 #include <cstdint>
+#include <initializer_list>
+#include <memory>
+#include <utility>
 #include <vector>
-
 
 static CMutableTransaction CreateMNHFTx(const uint256& quorumHash, const CBLSSignature& cblSig, const uint16_t& versionBit)
 {

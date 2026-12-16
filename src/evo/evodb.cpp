@@ -4,9 +4,17 @@
 
 #include <evo/evodb.h>
 
+#include <dbwrapper.h>
+#include <kernel/cs_main.h>
+#include <span.h>
+#include <streams.h>
+#include <sync.h>
 #include <uint256.h>
+#include <util/fs.h>
 
 #include <algorithm>
+#include <assert.h>
+#include <cstddef>
 
 CEvoDBScopedCommitter::CEvoDBScopedCommitter(CEvoDB& _evoDB) :
     evoDB{_evoDB}

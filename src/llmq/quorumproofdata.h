@@ -7,6 +7,9 @@
 #include <uint256.h>
 #include <vector>
 
+#include <stddef.h>
+#include <stdint.h>
+
 namespace llmq {
 
 inline constexpr size_t MAX_PROOF_BYTES = 1024 * 1024;

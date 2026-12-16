@@ -10,8 +10,10 @@
 #include <common/args.h>
 #include <node/context.h>
 #include <util/check.h>
+#include <wallet/wallet.h>
 #include <walletinitinterface.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 

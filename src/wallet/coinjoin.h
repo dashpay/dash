@@ -7,6 +7,7 @@
 #define BITCOIN_WALLET_COINJOIN_H
 
 #include <consensus/amount.h>
+#include <logging.h>
 #include <threadsafety.h>
 #include <wallet/wallet.h>
 
@@ -21,7 +22,6 @@
 
 namespace wallet {
 class CCoinControl;
-class CWallet;
 class CWalletTx;
 
 CAmount GetBalanceAnonymized(const CWallet& wallet, const CCoinControl& coinControl);

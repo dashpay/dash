@@ -4,24 +4,35 @@
 
 #include <chainlock/clsig.h>
 
+#include <bls/bls.h>
 #include <chain.h>
 #include <chainlock/chainlock.h>
 #include <chainparams.h>
 #include <consensus/merkle.h>
+#include <consensus/params.h>
 #include <evo/cbtx.h>
 #include <evo/specialtx.h>
 #include <hash.h>
 #include <llmq/quorumsman.h>
 #include <node/blockstorage.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
 #include <saltedhasher.h>
+#include <serialize.h>
+#include <span.h>
 #include <streams.h>
 #include <sync.h>
+#include <uint256.h>
 #include <unordered_lru_cache.h>
 #include <util/signalinterrupt.h>
 
 #include <algorithm>
+#include <memory>
 #include <stdexcept>
+#include <string.h>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace chainlock {
 static constexpr std::string_view CLSIG_REQUESTID_PREFIX{"clsig"};

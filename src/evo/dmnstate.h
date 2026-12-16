@@ -6,28 +6,33 @@
 #define BITCOIN_EVO_DMNSTATE_H
 
 #include <bls/bls.h>
+#include <consensus/amount.h>
 #include <crypto/sha256.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/types.h>
-#include <netaddress.h>
 #include <pubkey.h>
 #include <script/script.h>
+#include <serialize.h>
+#include <span.h>
+#include <uint256.h>
 #include <util/helpers.h>
 
 #include <array>
+#include <ios>
 #include <memory>
-#include <utility>
+#include <stdint.h>
+#include <string>
+#include <type_traits>
+#include <vector>
 
 #include <boost/hana/for_each.hpp>
 #include <boost/hana/tuple.hpp>
 
-class CDeterministicMNState;
-class CProRegTx;
+enum class BLSScheme : uint8_t;
+enum class MnType : uint16_t;
+
 struct RPCResult;
-namespace llmq {
-class CFinalCommitment;
-} // namespace llmq
 
 class UniValue;
 

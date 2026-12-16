@@ -7,16 +7,16 @@
 
 #include <bls/bls.h>
 #include <consensus/consensus.h>
+#include <primitives/transaction.h>
 #include <serialize.h>
 #include <uint256.h>
 
 #include <cstdint>
 #include <memory>
+#include <stddef.h>
 #include <vector>
 
 class CBlockIndex;
-class COutPoint;
-class CTransaction;
 
 namespace instantsend {
 struct InstantSendLock {

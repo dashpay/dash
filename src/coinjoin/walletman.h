@@ -11,10 +11,14 @@
 #include <validationinterface.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
-class CBlockIndex;
+class uint256;
+
 class Chainstate;
 class CCoinJoinClientManager;
 class CCoinJoinQueue;

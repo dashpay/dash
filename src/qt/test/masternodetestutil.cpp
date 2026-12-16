@@ -2,32 +2,50 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <common/args.h>
 #include <qt/test/masternodetestutil.h>
 
 #include <addresstype.h>
 #include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
-#include <common/system.h>
+#include <consensus/amount.h>
+#include <consensus/params.h>
 #include <core_io.h>
 #include <evo/dmn_types.h>
 #include <evo/netinfo.h>
+#include <evo/providertx.h>
 #include <evo/sharedcollateral.h>
 #include <evo/specialtx.h>
+#include <evo/types.h>
 #include <interfaces/node.h>
+#include <key.h>
 #include <key_io.h>
-#include <node/context.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <qt/mnsharesession.h>
+#include <qt/optionsmodel.h>
 #include <script/descriptor.h>
+#include <script/script.h>
+#include <script/signingprovider.h>
 #include <sync.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
 #include <validation.h>
-#include <wallet/context.h>
 #include <wallet/test/util.h>
+#include <wallet/types.h>
 #include <wallet/wallet.h>
+#include <wallet/walletutil.h>
 
 #include <univalue.h>
 
+#include <QChar>
+#include <QLatin1Char>
+#include <QStringList>
+#include <Qt>
+
+#include <optional>
 #include <utility>
+#include <variant>
 
 using wallet::AddWallet;
 using wallet::CWallet;

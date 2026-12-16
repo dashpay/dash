@@ -7,10 +7,8 @@
 #include <qt/test/masternodetestutil.h>
 
 #include <qt/bitcoinamountfield.h>
-#include <qt/clientmodel.h>
 #include <qt/masternodewidgets.h>
 #include <qt/mnsharesession.h>
-#include <qt/optionsmodel.h>
 #include <qt/qvalidatedlineedit.h>
 #include <qt/sharedmncreatedialog.h>
 #include <qt/sharedmnregtxdialog.h>
@@ -19,64 +17,92 @@
 
 #include <addresstype.h>
 #include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
-#include <common/system.h>
 #include <consensus/amount.h>
 #include <core_io.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
 #include <evo/evochainstate.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/sharedcollateral.h>
 #include <evo/specialtx.h>
+#include <evo/types.h>
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
 #include <key.h>
 #include <key_io.h>
 #include <messagesigner.h>
-#include <node/context.h>
+#include <primitives/block.h>
 #include <primitives/transaction.h>
-#include <script/descriptor.h>
+#include <pubkey.h>
+#include <random.h>
+#include <script/interpreter.h>
+#include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
+#include <span.h>
+#include <sync.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
+#include <util/result.h>
 #include <util/strencodings.h>
 #include <util/translation.h>
 #include <validation.h>
-#include <wallet/context.h>
 #include <wallet/transaction.h>
 #include <wallet/wallet.h>
 
+#include <gsl/pointers.h>
 #include <univalue.h>
 
 #include <QAbstractButton>
+#include <QAbstractItemModel>
 #include <QApplication>
 #include <QButtonGroup>
+#include <QByteArray>
+#include <QChar>
 #include <QClipboard>
+#include <QComboBox>
+#include <QCoreApplication>
 #include <QDialog>
 #include <QLabel>
+#include <QLatin1Char>
 #include <QLineEdit>
+#include <QList>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QStandardItem>
 #include <QStandardItemModel>
 #include <QString>
 #include <QTableWidget>
 #include <QTest>
 #include <QTimer>
+#include <QVariant>
+#include <QVector>
 #include <QWidget>
+#include <QtGlobal>
 
 #include <algorithm>
 #include <array>
 #include <functional>
 #include <initializer_list>
 #include <limits>
+#include <map>
 #include <memory>
-#include <string>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
 #include <tuple>
 #include <utility>
 #include <vector>
+
+namespace wallet {
+struct WalletContext;
+} // namespace wallet
 
 using wallet::WalletContext;
 using MasternodeTestUtil::FakeTxid;

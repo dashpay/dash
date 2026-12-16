@@ -5,23 +5,34 @@
 #include <bench/bench.h>
 
 #include <addresstype.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
 #include <consensus/blocksize.h>
-#include <consensus/merkle.h>
 #include <consensus/validation.h>
 #include <evo/evochainstate.h>
 #include <key.h>
-#include <node/context.h>
-#include <node/miner.h>
-#include <pow.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <script/interpreter.h>
+#include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
+#include <serialize.h>
+#include <sync.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
 #include <validation.h>
 
+#include <algorithm>
+#include <assert.h>
 #include <memory>
 #include <ranges>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {

@@ -6,17 +6,15 @@
 #define BITCOIN_QT_SHAREDMNWIDGETS_H
 
 #include <consensus/amount.h>
-#include <interfaces/node.h>
 #include <primitives/transaction.h>
 
 #include <qt/bitcoinunits.h>
-#include <qt/mnsharesession.h>
 
-#include <univalue.h>
-
+#include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+#include <QtGlobal>
 
 #include <cstdint>
 #include <functional>
@@ -24,7 +22,15 @@
 #include <string>
 #include <vector>
 
-struct CMutableTransaction;
+class MnShareSession;
+class UniValue;
+namespace interfaces {
+class Node;
+} // namespace interfaces
+namespace interfaces {
+struct MnShare;
+} // namespace interfaces
+
 class WalletModel;
 
 QT_BEGIN_NAMESPACE

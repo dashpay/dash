@@ -6,10 +6,12 @@
 
 #include <chain.h>
 #include <logging.h>
+#include <uint256.h>
 #include <util/time.h>
 #include <util/translation.h>
 
 #include <cassert>
+#include <utility>
 
 void NullNodeSyncNotifier::SyncReset() { assert(false); }
 void NullNodeSyncNotifier::SyncFinished() { assert(false); }

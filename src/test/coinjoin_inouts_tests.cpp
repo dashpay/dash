@@ -5,27 +5,37 @@
 #include <active/masternode.h>
 #include <addresstype.h>
 #include <bls/bls.h>
-#include <chain.h>
-#include <chainlock/chainlock.h>
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/common.h>
 #include <coinjoin/options.h>
 #include <coinjoin/server.h>
 #include <coins.h>
+#include <compat/compat.h>
+#include <consensus/amount.h>
 #include <evo/evochainstate.h>
 #include <key.h>
-#include <llmq/context.h>
 #include <masternode/sync.h>
 #include <net.h>
+#include <net_processing.h>
+#include <netaddress.h>
 #include <node/connection_types.h>
+#include <node/eviction.h>
+#include <node/protocol_version.h>
 #include <policy/policy.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
 #include <protocol.h>
 #include <protocol_ser_params.h>
+#include <random.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
+#include <script/solver.h>
+#include <serialize.h>
+#include <span.h>
 #include <streams.h>
+#include <sync.h>
 #include <test/util/net.h>
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
@@ -33,19 +43,31 @@
 #include <txmempool.h>
 #include <uint256.h>
 #include <util/check.h>
-#include <util/time.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <deque>
+#include <initializer_list>
+#include <ios>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <ranges>
+#include <stddef.h>
+#include <string>
 #include <utility>
 #include <vector>
+
+class CDeterministicMNManager;
+class CMasternodeMetaMan;
+namespace llmq {
+class CInstantSendManager;
+} // namespace llmq
 
 BOOST_FIXTURE_TEST_SUITE(coinjoin_inouts_tests, TestingSetup)
 

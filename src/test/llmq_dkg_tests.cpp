@@ -4,14 +4,27 @@
 
 #include <active/dkgsession.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmnstate.h>
+#include <evo/netinfo.h>
+#include <llmq/blockprocessor.h>
 #include <llmq/dkgsession.h>
 #include <llmq/dkgsessionhandler.h>
-#include <protocol.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
 #include <streams.h>
+#include <uint256.h>
 #include <util/helpers.h>
 #include <util/std23.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <initializer_list>
+#include <list>
+#include <memory>
+#include <ranges>
+#include <stdint.h>
+#include <utility>
+#include <vector>
 
 BOOST_AUTO_TEST_SUITE(llmq_dkg_tests)
 

@@ -21,16 +21,50 @@
 #include <llmq/utils.h>
 #include <messagesigner.h>
 
+#include <addresstype.h>
+#include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
 #include <coins.h>
-#include <common/system.h>
 #include <consensus/amount.h>
+#include <consensus/blocksize.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
+#include <evo/providertx.h>
+#include <evo/snapshot_types.h>
+#include <evo/specialtx.h>
+#include <evo/types.h>
+#include <gsl/pointers.h>
 #include <hash.h>
+#include <llmq/params.h>
+#include <logging.h>
+#include <netaddress.h>
 #include <node/blockstorage.h>
 #include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <script/script.h>
+#include <serialize.h>
+#include <span.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <util/check.h>
+#include <util/ranges_set.h>
 #include <util/time.h>
+
+#include <algorithm>
+#include <array>
+#include <exception>
+#include <stddef.h>
+#include <utility>
+#include <variant>
+#include <vector>
+
+enum class BLSScheme : uint8_t;
 
 CSpecialTxProcessor::CSpecialTxProcessor(CEvoDB& evodb, CDeterministicMNManager& dmnman,
                                          llmq::CQuorumBlockProcessor& qblockman, llmq::CQuorumSnapshotManager& qsnapman,

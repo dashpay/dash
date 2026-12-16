@@ -7,17 +7,22 @@
 
 #include <bls/bls.h>
 
+#include <consensus/amount.h>
 #include <primitives/transaction.h>
+#include <serialize.h>
+#include <uint256.h>
 
 #include <univalue.h>
 
 #include <optional>
+#include <stdint.h>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 class BlockValidationState;
 class CBlock;
 class CBlockIndex;
-class CDeterministicMNList;
 class TxValidationState;
 struct RPCResult;
 

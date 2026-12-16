@@ -5,19 +5,30 @@
 #ifndef BITCOIN_GOVERNANCE_OBJECT_H
 #define BITCOIN_GOVERNANCE_OBJECT_H
 
-#include <governance/collateral.h>
+#include <consensus/amount.h>
 #include <governance/common.h>
 #include <governance/vote.h>
 #include <governance/votedb.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
+#include <primitives/transaction.h>
+#include <serialize.h>
 #include <sync.h>
+#include <uint256.h>
+#include <univalue.h>
 #include <util/time.h>
-
-#include <span.h>
 
 #include <exception>
 #include <iosfwd>
+#include <map>
+#include <set>
+#include <stdint.h>
 #include <string>
+
+namespace governance {
+class CollateralSource;
+} // namespace governance
+template <typename C>
+class Span;
 
 class CBLSPublicKey;
 class CDeterministicMNList;

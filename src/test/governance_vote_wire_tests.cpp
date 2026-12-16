@@ -10,12 +10,19 @@
 #include <streams.h>
 #include <uint256.h>
 
+#include <governance/common.h>
+#include <governance/vote.h>
+#include <span.h>
 #include <test/util/setup_common.h>
+#include <util/time.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <initializer_list>
 #include <ios>
 #include <limits>
+#include <stddef.h>
+#include <stdint.h>
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(governance_vote_wire_tests, BasicTestingSetup)

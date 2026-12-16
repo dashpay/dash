@@ -4,7 +4,11 @@
 
 #include <util/edge.h>
 
+#include <compat/compat.h>
 #include <logging.h>
+#include <sync.h>
+#include <util/sock.h>
+#include <util/time.h>
 
 #ifdef USE_EPOLL
 #include <sys/epoll.h>
@@ -16,6 +20,8 @@
 
 #include <array>
 #include <cassert>
+#include <stddef.h>
+#include <string>
 #include <utility>
 
 static constexpr size_t MAX_EVENTS = 64;

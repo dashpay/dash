@@ -2,15 +2,17 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <common/args.h>
 #include <qt/test/masternodewidgettests.h>
 
 #include <qt/test/masternodetestutil.h>
 
 #include <addresstype.h>
 #include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
-#include <common/system.h>
+#include <consensus/amount.h>
+#include <evo/dmn_types.h>
+#include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
 #include <evo/types.h>
@@ -18,59 +20,95 @@
 #include <interfaces/providertx.h>
 #include <interfaces/wallet.h>
 #include <key_io.h>
+#include <netaddress.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
 #include <qt/masternodedialogs.h>
 #include <qt/masternodelist.h>
+#include <qt/masternodemodel.h>
 #include <qt/masternodeoperationrunner.h>
 #include <qt/masternodewidgets.h>
 #include <qt/masternodewizard.h>
-#include <qt/optionsmodel.h>
+#include <qt/mnsharesession.h>
 #include <qt/qvalidatedlineedit.h>
-#include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
-#include <primitives/transaction.h>
 #include <random.h>
 #include <script/script.h>
+#include <sync.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
+#include <univalue.h>
+#include <util/result.h>
 #include <util/translation.h>
 #include <validation.h>
 #include <wallet/test/util.h>
+#include <wallet/transaction.h>
 #include <wallet/wallet.h>
+#include <wallet/walletutil.h>
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
+#include <QByteArray>
+#include <QChar>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
 #include <QDoubleSpinBox>
+#include <QHash>
 #include <QLabel>
+#include <QLatin1Char>
 #include <QLineEdit>
+#include <QList>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QPlainTextEdit>
+#include <QPoint>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRect>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSemaphore>
+#include <QSet>
 #include <QSignalSpy>
+#include <QSize>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QStringList>
 #include <QTest>
+#include <QTestData>
 #include <QThread>
 #include <QTimer>
+#include <QVariant>
+#include <QVector>
+#include <QWidget>
+#include <Qt>
+#include <QtGlobal>
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <initializer_list>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <set>
+#include <stddef.h>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
+
+namespace wallet {
+struct WalletContext;
+} // namespace wallet
 
 using wallet::CreateMockableWalletDatabase;
 using wallet::CWallet;

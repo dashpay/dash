@@ -8,7 +8,6 @@
 #include <addresstype.h>
 #include <consensus/amount.h>
 #include <pubkey.h>
-#include <support/allocators/secure.h>
 #include <uint256.h>
 
 #include <array>

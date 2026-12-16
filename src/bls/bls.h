@@ -18,9 +18,14 @@
 
 #include <algorithm>
 #include <array>
+#include <assert.h>
+#include <ios>
+#include <memory>
 #include <mutex>
-#include <ranges>
+#include <stdint.h>
+#include <string.h>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 //! The number a secret key is, in locked memory that is wiped when it is released.

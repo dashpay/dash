@@ -13,8 +13,11 @@
 #include <serialize.h>
 #include <uint256.h>
 
+#include <compare>
 #include <map>
+#include <stdint.h>
 #include <tuple>
+#include <utility>
 
 struct CSpentIndexKey {
 public:

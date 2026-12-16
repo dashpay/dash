@@ -6,6 +6,7 @@
 #define BITCOIN_QT_MASTERNODEMODEL_H
 
 #include <bls/scheme.h>
+#include <consensus/amount.h>
 #include <evo/dmn_types.h>
 #include <interfaces/node.h>
 #include <qt/bitcoinunits.h>
@@ -14,14 +15,24 @@
 #include <QByteArray>
 #include <QHash>
 #include <QIcon>
+#include <QModelIndex>
+#include <QObject>
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <Qt>
 
 #include <memory>
 #include <optional>
+#include <stdint.h>
 #include <tuple>
+#include <utility>
 #include <vector>
+
+class CKeyID;
+class COutPoint;
+class CScript;
+class uint256;
 
 //! Standby dissolutions are signed offline transactions the GUI never keeps;
 //! only the fact that one was written on this computer is remembered.

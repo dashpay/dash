@@ -4,34 +4,61 @@
 
 #include <instantsend/net_instantsend.h>
 
+#include <bls/bls.h>
 #include <bls/bls_batchverifier.h>
+#include <chain.h>
 #include <chainlock/chainlock.h>
 #include <chainparams.h>
 #include <consensus/params.h>
+#include <consensus/validation.h>
 #include <cxxtimer.hpp>
 #include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
+#include <hash.h>
+#include <indirectmap.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
 #include <instantsend/signing.h>
+#include <kernel/chain.h>
 #include <kernel/notifications_interface.h>
 #include <llmq/commitment.h>
+#include <llmq/params.h>
+#include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
+#include <llmq/types.h>
+#include <logging.h>
 #include <masternode/sync.h>
+#include <net.h>
+#include <net_processing.h>
+#include <net_types.h>
+#include <node/blockstorage.h>
 #include <node/interface_ui.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <protocol.h>
+#include <saltedhasher.h>
+#include <streams.h>
+#include <sync.h>
 #include <tinyformat.h>
+#include <txmempool.h>
+#include <uint256.h>
 #include <util/signalinterrupt.h>
 #include <util/thread.h>
+#include <util/threadinterrupt.h>
 #include <validation.h>
+#include <validationinterface.h>
 
+#include <assert.h>
 #include <chrono>
 #include <set>
+#include <stddef.h>
+#include <unordered_map>
+#include <utility>
 
 // Forward declaration to break dependency over node/transaction.h
 namespace node {
-class BlockManager;
 CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool,
                                const uint256& hash, uint256& hashBlock, const BlockManager& blockman);
 } // namespace node

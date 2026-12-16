@@ -5,7 +5,15 @@
 #include <evo/dmnstate.h>
 
 #include <addresstype.h>
+#include <bls/bls.h>
+#include <bls/scheme.h>
+#include <evo/netinfo.h>
+#include <evo/providertx.h>
+#include <key_io.h>
+#include <script/script.h>
+#include <span.h>
 #include <streams.h>
+#include <tinyformat.h>
 
 std::string CDeterministicMNState::ToString() const
 {

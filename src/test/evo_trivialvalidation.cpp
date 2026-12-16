@@ -2,31 +2,43 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <assert.h>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <stddef.h>
 #include <test/data/trivially_invalid.json.h>
 #include <test/data/trivially_valid.json.h>
 #include <test/util/json.h>
 #include <test/util/setup_common.h>
+#include <vector>
 
 #include <addresstype.h>
 #include <bls/bls.h>
 #include <chain.h>
-#include <chainparams.h>
-#include <deploymentstatus.h>
+#include <consensus/params.h>
+#include <consensus/validation.h>
 #include <evo/dmn_types.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtxman.h>
+#include <evo/types.h>
 #include <key.h>
 #include <primitives/transaction.h>
+#include <pubkey.h>
 #include <script/script.h>
+#include <span.h>
+#include <streams.h>
+#include <sync.h>
+#include <uint256.h>
 #include <util/std23.h>
+#include <util/strencodings.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <gsl/pointers.h>
 #include <univalue.h>
-
-#include <string_view>
 
 struct TestChain100V19Activation : public TestChain100Setup {
     TestChain100V19Activation()

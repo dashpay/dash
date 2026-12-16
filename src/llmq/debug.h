@@ -5,19 +5,23 @@
 #ifndef BITCOIN_LLMQ_DEBUG_H
 #define BITCOIN_LLMQ_DEBUG_H
 
-#include <consensus/params.h>
+#include <llmq/params.h>
 #include <sync.h>
+#include <uint256.h>
 #include <univalue.h>
 #include <util/time.h>
 
 #include <functional>
+#include <map>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
-class DataStream;
 class CDeterministicMNManager;
 class ChainstateManager;
-class CInv;
-class CScheduler;
 struct RPCResult;
 
 namespace llmq

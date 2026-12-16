@@ -11,24 +11,27 @@
 #include <llmq/types.h>
 #include <saltedhasher.h>
 
+#include <bls/bls.h>
+#include <crypto/siphash.h>
 #include <serialize.h>
 #include <span.h>
 #include <sync.h>
-#include <threadsafety.h>
 #include <uint256.h>
 #include <util/time.h>
 
-#include <set>
+#include <atomic>
+#include <cstddef>
+#include <memory>
+#include <stdint.h>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 class CBlockIndex;
 class CDBWrapper;
 namespace llmq {
 class CQuorum;
-class CQuorumDataRequest;
-class CQuorumManager;
-class QuorumRole;
 } // namespace llmq
 
 namespace llmq {

@@ -8,12 +8,20 @@
 #include <bls/bls.h>
 #include <chainparams.h>
 #include <consensus/params.h>
+#include <dbwrapper.h>
+#include <llmq/params.h>
 #include <sync.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <util/helpers.h>
+#include <util/time.h>
 
 #include <map>
 #include <memory>
+#include <ranges>
+#include <stdint.h>
+#include <utility>
+#include <vector>
 
 template <class T>
 class CBLSIESMultiRecipientObjects;
@@ -21,13 +29,9 @@ template <class T>
 class CBLSIESEncryptedObject;
 
 class CBlockIndex;
-class CDBWrapper;
 class CDeterministicMNManager;
 class ChainstateManager;
 class CSporkManager;
-namespace util {
-struct DbWrapperParams;
-} // namespace util
 
 namespace llmq
 {

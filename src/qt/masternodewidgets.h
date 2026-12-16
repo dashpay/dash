@@ -8,15 +8,20 @@
 #include <consensus/amount.h>
 #include <primitives/transaction.h>
 #include <support/allocators/secure.h>
-#include <span.h>
 
 #include <QComboBox>
+#include <QLatin1Char>
+#include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+#include <Qt>
+#include <QtGlobal>
 
 #include <optional>
-#include <vector>
+
+template <typename C>
+class Span;
 
 class QValidatedLineEdit;
 class WalletModel;

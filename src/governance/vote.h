@@ -12,7 +12,12 @@
 #include <util/string.h>
 #include <util/time.h>
 
+#include <ios>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <type_traits>
+#include <vector>
 
 class CBLSPublicKey;
 class CDeterministicMNList;

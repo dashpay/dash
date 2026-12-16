@@ -7,32 +7,29 @@
 
 #include <bls/bls.h>
 #include <llmq/params.h>
-#include <llmq/types.h>
 #include <util/helpers.h>
-#include <util/std23.h>
 
+#include <bls/scheme.h>
 #include <primitives/transaction.h>
+#include <serialize.h>
+#include <span.h>
+#include <uint256.h>
 #include <util/strencodings.h>
 
-#include <gsl/pointers.h>
 #include <univalue.h>
 
 #include <algorithm>
 #include <limits>
-#include <memory>
 #include <optional>
-#include <string>
+#include <ranges>
+#include <stdint.h>
 #include <vector>
 
-class CBlockIndex;
-class CDeterministicMNManager;
-class ChainstateManager;
 class TxValidationState;
 template <typename T>
 class CCheckQueueControl;
 struct RPCResult;
 namespace llmq {
-class CQuorumSnapshotManager;
 struct UtilParameters;
 namespace utils {
 struct BlsCheck;

@@ -6,11 +6,13 @@
 #define BITCOIN_EVO_SPECIALTX_H
 
 #include <primitives/transaction.h>
-#include <serialize.h>
+#include <span.h>
 #include <streams.h>
 #include <uint256.h>
 
+#include <exception>
 #include <optional>
+#include <utility>
 #include <vector>
 
 template <typename T>

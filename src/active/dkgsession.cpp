@@ -9,19 +9,54 @@
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
 #include <llmq/debug.h>
-#include <llmq/dkgsessionhandler.h>
 #include <llmq/dkgsessionmgr.h>
 #include <llmq/utils.h>
 #include <masternode/meta.h>
 #include <util/helpers.h>
 
 #include <chain.h>
-#include <chainparams.h>
 #include <deploymentstatus.h>
 #include <hash.h>
 #include <validation.h>
 
+#include <bls/bls.h>
+#include <bls/bls_ies.h>
+#include <bls/bls_worker.h>
+#include <bls/scheme.h>
+#include <consensus/params.h>
 #include <cxxtimer.hpp>
+#include <evo/dmnstate.h>
+#include <gsl/pointers.h>
+#include <llmq/dkgmessages.h>
+#include <llmq/dkgsession.h>
+#include <llmq/params.h>
+#include <logging.h>
+#include <net.h>
+#include <node/protocol_version.h>
+#include <protocol.h>
+#include <random.h>
+#include <saltedhasher.h>
+#include <span.h>
+#include <sync.h>
+#include <uint256.h>
+
+#include <algorithm>
+#include <array>
+#include <assert.h>
+#include <atomic>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <set>
+#include <stdint.h>
+#include <string>
+#include <unordered_map>
+
+namespace llmq {
+class CQuorumSnapshotManager;
+} // namespace llmq
 
 namespace llmq {
 namespace {

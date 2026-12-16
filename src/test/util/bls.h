@@ -6,7 +6,14 @@
 #define BITCOIN_TEST_UTIL_BLS_H
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <evo/types.h>
+
+#include <stdint.h>
+
+class uint256;
+template <typename C>
+class Span;
 
 class ChainstateManager;
 

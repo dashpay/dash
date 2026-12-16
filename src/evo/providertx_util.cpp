@@ -6,10 +6,17 @@
 
 #include <addresstype.h>
 #include <arith_uint256.h>
+#include <consensus/amount.h>
 #include <key_io.h>
+#include <script/script.h>
+#include <span.h>
 #include <tinyformat.h>
 #include <univalue.h>
 #include <util/strencodings.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <vector>
 
 // Owner payout list helpers that operate purely on the serialized representation. They live in
 // libbitcoin_common (rather than libbitcoin_node alongside the rest of providertx.cpp) so that

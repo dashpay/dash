@@ -6,14 +6,21 @@
 #define BITCOIN_CHAINLOCK_CHAINLOCK_H
 
 #include <bls/bls.h>
-#include <gsl/pointers.h>
 #include <serialize.h>
 #include <sync.h>
 #include <uint256.h>
 
+#include <stdint.h>
+#include <string>
+#include <utility>
+
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
+
 class CBlockIndex;
 class CSporkManager;
-class uint256;
 
 namespace chainlock {
 

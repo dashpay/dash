@@ -4,9 +4,11 @@
 
 #include <governance/collateral.h>
 
+#include <consensus/amount.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
 #include <span.h>
+#include <uint256.h>
 
 #include <algorithm>
 

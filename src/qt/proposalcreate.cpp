@@ -11,6 +11,10 @@
 #include <util/moneystr.h>
 #include <util/strencodings.h>
 
+#include <consensus/amount.h>
+#include <governance/collateral.h>
+#include <interfaces/wallet.h>
+#include <primitives/transaction.h>
 #include <qt/bitcoinamountfield.h>
 #include <qt/bitcoinunits.h>
 #include <qt/descriptiondialog.h>
@@ -19,13 +23,25 @@
 #include <qt/qvalidatedlineedit.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/walletmodel.h>
+#include <span.h>
 
+#include <QComboBox>
 #include <QDateTime>
+#include <QFont>
+#include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSpinBox>
+#include <QVariant>
+#include <QWidget>
+#include <Qt>
+#include <QtGlobal>
 
 #include <univalue.h>
+
+#include <optional>
 
 ProposalCreate::ProposalCreate(WalletModel* walletModel, QWidget* parent) :
     QDialog(parent),

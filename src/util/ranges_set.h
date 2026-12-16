@@ -5,13 +5,12 @@
 #ifndef BITCOIN_UTIL_RANGES_SET_H
 #define BITCOIN_UTIL_RANGES_SET_H
 
-#include <hash.h>
-#include <saltedhasher.h>
 #include <serialize.h>
 
 #include <ios>
-#include <limits>
 #include <set>
+#include <stddef.h>
+#include <stdint.h>
 #include <utility>
 
 /**

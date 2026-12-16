@@ -4,15 +4,33 @@
 
 #include <active/masternode.h>
 
-#include <bls/bls_ies.h>
+#include <bls/bls.h>
+#include <bls/bls_ies.h> // IWYU pragma: keep
+#include <bls/scheme.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <compat/compat.h>
 #include <deploymentstatus.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmnstate.h>
+#include <evo/netinfo.h>
+#include <evo/snapshot_types.h>
+#include <gsl/pointers.h>
 #include <logging.h>
 #include <net.h>
+#include <netaddress.h>
 #include <netbase.h>
+#include <primitives/transaction.h>
 #include <protocol.h>
+#include <sync.h>
+#include <uint256.h>
 #include <util/check.h>
+#include <util/sock.h>
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <utility>
 
 namespace {
 bool GetLocal(CService& addr, const CNetAddr* paddrPeer)

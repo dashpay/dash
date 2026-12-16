@@ -11,9 +11,9 @@
 #include <sync.h>
 #include <uint256.h>
 
-#include <memory>
 #include <optional>
-#include <vector>
+
+enum vote_outcome_enum_t : int;
 
 class CActiveMasternodeManager;
 class CBlockIndex;
@@ -21,10 +21,6 @@ class CDeterministicMNManager;
 class CGovernanceManager;
 class ChainstateManager;
 class CMasternodeSync;
-
-namespace governance {
-class SuperblockManager;
-}
 
 class GovernanceSigner
 {

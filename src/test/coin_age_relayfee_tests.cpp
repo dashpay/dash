@@ -8,14 +8,19 @@
 #include <policy/feerate.h>
 #include <policy/policy.h>
 #include <primitives/transaction.h>
+#include <random.h>
 #include <script/script.h>
+#include <serialize.h>
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
 #include <txmempool.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <initializer_list>
 #include <limits>
+#include <stddef.h>
+#include <stdint.h>
 #include <vector>
 
 namespace {

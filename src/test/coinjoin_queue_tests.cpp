@@ -26,11 +26,26 @@
 #include <streams.h>
 #include <validation.h>
 
+#include <chain.h>
+#include <compat/compat.h>
+#include <key.h>
+#include <msg_result.h>
+#include <netaddress.h>
+#include <node/connection_types.h>
+#include <node/protocol_version.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <sync.h>
 #include <uint256.h>
+#include <util/check.h>
+#include <util/time.h>
 
-#include <climits>
+#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string>
+#include <vector>
 
 #include <boost/test/unit_test.hpp>
 

@@ -8,11 +8,24 @@
 #include <bls/bls_worker.h>
 #include <llmq/options_args.h>
 
+#include <bls/bls.h>
 #include <random.h>
+#include <span.h>
+#include <uint256.h>
 #include <util/time.h>
 
+#include <array>
+#include <assert.h>
 #include <atomic>
+#include <future>
 #include <iostream>
+#include <list>
+#include <set>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <utility>
+#include <vector>
 
 static void BuildTestVectors(size_t count, size_t invalidCount,
                              std::vector<CBLSPublicKey>& pubKeys, std::vector<CBLSSecretKey>& secKeys, std::vector<CBLSSignature>& sigs,

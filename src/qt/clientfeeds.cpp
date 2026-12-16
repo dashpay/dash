@@ -9,14 +9,29 @@
 #include <governance/object.h>
 #include <key_io.h>
 #include <util/threadnames.h>
-#include <util/time.h>
 
+#include <chainparams.h>
+#include <consensus/params.h>
+#include <governance/common.h>
+#include <governance/vote.h>
+#include <interfaces/node.h>
 #include <qt/clientmodel.h>
-#include <qt/masternodemodel.h>
+#include <qt/masternodemodel.h> // IWYU pragma: keep
 #include <qt/proposalmodel.h>
+#include <saltedhasher.h>
+#include <uint256.h>
 
 #include <QDebug>
+#include <QMetaObject>
 #include <QThread>
+#include <QTimer>
+
+#include <algorithm>
+#include <exception>
+#include <functional>
+#include <ratio>
+#include <string>
+#include <unordered_map>
 
 namespace {
 constexpr auto CHAINLOCK_UPDATE_INTERVAL{3s};

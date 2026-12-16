@@ -6,23 +6,27 @@
 #define BITCOIN_QT_PROPOSALLIST_H
 
 #include <interfaces/node.h>
-#include <primitives/transaction.h>
 #include <pubkey.h>
 #include <saltedhasher.h>
 
-#include <qt/proposalmodel.h>
-
-#include <QMenu>
-#include <QSortFilterProxyModel>
+#include <QObject>
+#include <QString>
 #include <QWidget>
 
-#include <map>
+#include <atomic>
 #include <optional>
+#include <stdint.h>
 #include <vector>
+
+class Proposal;
+class QMenu;
+class QModelIndex;
+class QPoint;
+class QSortFilterProxyModel;
+class uint256;
 
 class ClientModel;
 class MasternodeFeed;
-class ProposalCreate;
 class ProposalFeed;
 class ProposalModel;
 class WalletModel;

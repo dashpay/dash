@@ -25,10 +25,18 @@
 // https://github.com/trezor/trezor-crypto
 
 #include <wallet/bip39.h>
-#include <wallet/bip39_english.h>
+
 #include <crypto/pkcs5_pbkdf2_hmac_sha512.h>
 #include <crypto/sha256.h>
 #include <random.h>
+#include <span.h>
+#include <support/allocators/secure.h>
+#include <wallet/bip39_english.h>
+
+#include <algorithm>
+#include <stdint.h>
+#include <string.h>
+#include <string>
 
 SecureString CMnemonic::Generate(int strength)
 {

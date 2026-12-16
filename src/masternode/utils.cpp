@@ -8,12 +8,21 @@
 #include <evo/deterministicmns.h>
 #include <masternode/sync.h>
 
+#include <evo/types.h>
 #include <logging.h>
 #include <net.h>
+#include <netaddress.h>
+#include <protocol.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <util/signalinterrupt.h>
+#include <util/time.h>
 
 #include <algorithm>
+#include <atomic>
+#include <compare>
+#include <string>
+#include <vector>
 
 void CMasternodeUtils::DoMaintenance(CConnman& connman, CDeterministicMNManager& dmnman, const CMasternodeSync& mn_sync,
                                      CJWalletManager* const cj_walletman, const util::SignalInterrupt& shutdown)

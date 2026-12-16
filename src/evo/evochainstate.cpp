@@ -4,14 +4,17 @@
 
 #include <evo/evochainstate.h>
 
-#include <dbwrapper.h>
 #include <evo/deterministicmns.h>
 #include <evo/evodb.h>
 #include <evo/specialtxman.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/quorumsman.h>
 #include <llmq/snapshot.h>
+#include <sync.h>
+#include <uint256.h>
 #include <validation.h>
+
+#include <utility>
 
 EvoChainState::EvoChainState(const util::DbWrapperParams& db_params, CMasternodeMetaMan& mn_metaman,
                              ChainstateManager& chainman, CBLSWorker& bls_worker,

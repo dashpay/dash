@@ -4,7 +4,6 @@
 
 #include <arith_uint256.h>
 #include <common/bloom.h>
-#include <evo/evochainstate.h>
 #include <governance/collateral.h>
 #include <governance/governance.h>
 #include <governance/net_governance.h>
@@ -22,15 +21,27 @@
 #include <util/strencodings.h>
 #include <util/time.h>
 
+#include <compat/compat.h>
+#include <governance/vote.h>
+#include <netaddress.h>
+#include <node/eviction.h>
+#include <primitives/transaction.h>
+#include <serialize.h>
+#include <span.h>
+#include <sync.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <test/util/validation.h>
+#include <tinyformat.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <atomic>
-#include <chrono>
+#include <deque>
 #include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
 #include <vector>
 
 using namespace std::chrono_literals;

@@ -9,9 +9,9 @@
 #include <masternode/payments.h>
 #include <key.h>
 #include <primitives/transaction.h>
-#include <pubkey.h>
 #include <script/script.h>
 
+#include <consensus/params.h>
 #include <test/util/logging.h>
 #include <test/util/setup_common.h>
 
@@ -19,7 +19,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
+#include <stddef.h>
+#include <string>
 #include <vector>
 
 struct SuperblockRegtestSetup : public BasicTestingSetup {

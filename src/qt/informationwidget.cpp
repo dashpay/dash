@@ -9,10 +9,19 @@
 #include <chainparams.h>
 #include <interfaces/node.h>
 
+#include <net.h>
+#include <netaddress.h>
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
 
+#include <QChar>
 #include <QDateTime>
+#include <QLabel>
+
+#include <initializer_list>
+#include <map>
+#include <string>
+#include <vector>
 
 namespace {
 constexpr QChar nonbreaking_hyphen(8209);

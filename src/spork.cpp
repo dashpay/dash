@@ -7,14 +7,28 @@
 #include <addresstype.h>
 #include <chainparams.h>
 #include <flat-database.h>
+#include <hash.h>
+#include <key.h>
 #include <key_io.h>
 #include <logging.h>
 #include <messagesigner.h>
 #include <protocol.h>
+#include <pubkey.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <util/helpers.h>
 #include <util/time.h>
 
+#include <assert.h>
+#include <compare>
 #include <string>
+#include <utility>
+#include <variant>
+
+namespace fs {
+class path;
+} // namespace fs
 
 const std::string SporkStore::SERIALIZATION_VERSION_STRING = "CSporkManager-Version-3";
 

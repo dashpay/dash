@@ -8,6 +8,7 @@
 #include <ctpl_stl.h>
 #include <llmq/signing_shares.h>
 #include <llmq/types.h>
+#include <net.h>
 #include <net_processing.h>
 #include <util/threadinterrupt.h>
 #include <util/time.h>
@@ -17,11 +18,25 @@
 
 #include <atomic>
 #include <memory>
+#include <stdint.h>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+class DataStream;
+class uint256;
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
+namespace llmq {
+class CRecoveredSig;
+} // namespace llmq
+struct StaticSaltedHasher;
 
 class CSporkManager;
 
 namespace llmq {
-class CSigSharesManager;
 class CSigningManager;
 
 //! Decode a QBSIGSHARES payload into its vector of CBatchedSigShares.

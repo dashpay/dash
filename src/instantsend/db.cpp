@@ -5,9 +5,29 @@
 #include <instantsend/db.h>
 
 #include <chain.h>
-#include <common/system.h>
+#include <compat/endian.h>
 #include <dbwrapper.h>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <instantsend/lock.h>
+#include <logging.h>
 #include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <saltedhasher.h>
+#include <streams.h>
+#include <sync.h>
+#include <uint256.h>
+#include <unordered_lru_cache.h>
+#include <util/fs.h>
+#include <util/hasher.h>
+#include <util/strencodings.h>
+
+#include <exception>
+#include <limits>
+#include <stdint.h>
+#include <tuple>
+#include <utility>
+#include <variant>
 
 static constexpr std::string_view DB_ARCHIVED_BY_HASH{"is_a2"};
 static constexpr std::string_view DB_ARCHIVED_BY_HEIGHT_AND_HASH{"is_a1"};

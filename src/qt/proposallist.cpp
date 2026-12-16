@@ -5,9 +5,7 @@
 #include <qt/forms/ui_proposallist.h>
 
 #include <addresstype.h>
-#include <chainparams.h>
 #include <governance/common.h>
-#include <governance/governance.h>
 #include <governance/object.h>
 #include <governance/vote.h>
 #include <interfaces/node.h>
@@ -24,26 +22,57 @@
 #include <qt/proposalresume.h>
 #include <qt/proposalvotedialog.h>
 
+#include <evo/dmn_types.h>
+#include <pubkey.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 #include <qt/walletmodel.h>
+#include <saltedhasher.h>
+#include <uint256.h>
+#include <util/time.h>
 
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
+#include <QCursor>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QEvent>
+#include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QLabel>
+#include <QLatin1String>
+#include <QLineEdit>
+#include <QList>
+#include <QMenu>
 #include <QMessageBox>
-#include <QMetaObject>
-#include <QResizeEvent>
-#include <QShowEvent>
+#include <QModelIndex>
+#include <QPalette>
+#include <QPushButton>
+#include <QSize>
+#include <QSortFilterProxyModel>
+#include <QStackedWidget>
+#include <QStringList>
+#include <QStyle>
+#include <QTableView>
+#include <QTimer>
 #include <QUrl>
+#include <QVariant>
+#include <Qt>
+#include <QtGlobal>
 
 #include <univalue.h>
 
 #include <algorithm>
+#include <exception>
+#include <memory>
+#include <unordered_map>
+#include <utility>
+
+class QPoint;
 
 namespace {
 constexpr int TITLE_MIN_WIDTH{220};

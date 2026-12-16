@@ -8,6 +8,7 @@
 
 #include <compat/compat.h>
 #include <sync.h>
+#include <util/sock.h>
 #include <util/threadinterrupt.h>
 #include <util/translation.h>
 
@@ -15,10 +16,11 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <stdint.h>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
-
-class Sock;
 
 struct RawMessage : public std::vector<uint8_t>
 {

@@ -4,10 +4,12 @@
 
 #include <bls/bls.h>
 #include <bls/bls_ies.h>
+#include <bls/scheme.h>
 #include <crypto/aes.h>
+#include <span.h>
 #include <streams.h>
-#include <test/util/bls.h>
 #include <test/data/bls_reference_vectors.txt.h>
+#include <test/util/bls.h>
 #include <tinyformat.h>
 #include <uint256.h>
 #include <util/strencodings.h>
@@ -19,10 +21,15 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <map>
-#include <string>
+#include <ostream>
+#include <span>
+#include <stdint.h>
+#include <string.h>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 //! Known answers recorded from the library before any of its internals were

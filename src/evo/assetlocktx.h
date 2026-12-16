@@ -7,15 +7,23 @@
 
 #include <bls/bls.h>
 #include <consensus/amount.h>
-#include <gsl/pointers.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <primitives/transaction.h>
 #include <serialize.h>
-#include <sync.h>
 #include <threadsafety.h>
+#include <uint256.h>
 #include <univalue.h>
 
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
 
 class CBlockIndex;
 class CChain;

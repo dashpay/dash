@@ -8,23 +8,37 @@
 
 #include <qt/mnsharesession.h>
 
+#include <addresstype.h>
 #include <bls/bls.h>
 #include <chainparams.h>
 #include <consensus/amount.h>
 #include <core_io.h>
-#include <evo/dmn_types.h>
 #include <evo/providertx.h>
-#include <evo/sharedcollateral.h>
 #include <evo/specialtx.h>
 #include <key.h>
 #include <key_io.h>
 #include <messagesigner.h>
 #include <primitives/transaction.h>
+#include <qt/bitcoinunits.h>
+#include <script/script.h>
+#include <span.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
+#include <univalue.h>
 #include <util/strencodings.h>
 
+#include <QByteArray>
+#include <QChar>
+#include <QStringList>
+#include <QTest>
+#include <QtGlobal>
+
+#include <array>
+#include <initializer_list>
 #include <optional>
-#include <string>
+#include <stddef.h>
+#include <stdint.h>
+#include <utility>
 #include <vector>
 
 namespace {

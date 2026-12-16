@@ -4,6 +4,7 @@
 
 #include <coinjoin/common.h>
 
+#include <consensus/amount.h>
 #include <core_io.h>
 #include <univalue.h>
 

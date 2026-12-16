@@ -13,16 +13,26 @@
 #include <chainparams.h>
 #include <consensus/amount.h>
 #include <core_io.h>
-#include <key.h>
-#include <key_io.h>
 #include <primitives/transaction.h>
+#include <qt/bitcoinunits.h>
+#include <script/script.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
 
 #include <univalue.h>
 
+#include <QByteArray>
+#include <QChar>
 #include <QLabel>
+#include <QList>
+#include <QTest>
+#include <Qt>
+#include <QtGlobal>
 
+#include <functional>
+#include <initializer_list>
 #include <optional>
+#include <stdint.h>
 #include <string>
 #include <tuple>
 #include <vector>

@@ -3,9 +3,21 @@
 #ifndef BITCOIN_WALLET_HDCHAIN_H
 #define BITCOIN_WALLET_HDCHAIN_H
 
-#include <key.h>
-#include <script/keyorigin.h>
+#include <pubkey.h>
+#include <serialize.h>
+#include <support/allocators/secure.h>
 #include <sync.h>
+#include <uint256.h>
+
+#include <map>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct CExtKey;
+struct KeyOriginInfo;
 
 namespace wallet {
 /* hd account data model */

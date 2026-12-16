@@ -6,6 +6,19 @@
 #include <llmq/commitment.h>
 #include <llmq/quorumproofdata.h>
 #include <optional>
+#include <primitives/block.h>
+#include <serialize.h>
+#include <uint256.h>
+#include <univalue.h>
+
+#include <memory>
+#include <stdint.h>
+#include <vector>
+
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
+
 class CBlockIndex;
 class CDeterministicMNManager;
 class CSimplifiedMNList;

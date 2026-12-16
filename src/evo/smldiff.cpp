@@ -5,20 +5,39 @@
 #include <evo/smldiff.h>
 
 #include <evo/deterministicmns.h>
-#include <evo/specialtx.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
 #include <llmq/quorumsman.h>
 #include <util/std23.h>
 
-#include <chainparams.h>
-#include <consensus/merkle.h>
+#include <bls/bls.h>
+#include <chain.h>
+#include <consensus/params.h>
 #include <deploymentstatus.h>
+#include <evo/providertx.h>
+#include <evo/simplifiedmns.h>
+#include <evo/snapshot_types.h>
+#include <gsl/pointers.h>
+#include <llmq/quorums.h>
+#include <logging.h>
+#include <merkleblock.h>
 #include <node/blockstorage.h>
-#include <serialize.h>
-#include <univalue.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <validation.h>
 
+#include <algorithm>
+#include <iterator>
+#include <memory>
+#include <optional>
+
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
 
 // Forward declaration
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex);

@@ -6,7 +6,9 @@
 #define BITCOIN_EVO_SPECIALTX_FILTER_H
 
 #include <functional>
-#include <span.h>
+
+template <typename C>
+class Span;
 
 class CTransaction;
 

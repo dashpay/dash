@@ -12,7 +12,6 @@ class CBLSWorker;
 template <typename T>
 class CCheckQueue;
 class ChainstateManager;
-class PeerManager;
 
 namespace llmq {
 class CSigningManager;

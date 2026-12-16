@@ -7,6 +7,8 @@
 
 #include <script/script.h>
 
+#include <vector>
+
 /**
  * The shared masternode collateral template script: 0x04 "DSHC" OP_DROP OP_TRUE
  * (hex 04445348437551). At the script layer this is anyone-can-spend; all

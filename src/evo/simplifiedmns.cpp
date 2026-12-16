@@ -7,15 +7,31 @@
 #include <evo/netinfo.h>
 #include <util/std23.h>
 
+#include <addresstype.h>
+#include <bls/bls.h>
 #include <consensus/merkle.h>
+#include <consensus/validation.h>
+#include <evo/providertx.h>
+#include <evo/types.h>
+#include <gsl/pointers.h>
 #include <hash.h>
 #include <key_io.h>
 #include <logging.h>
+#include <protocol_ser_params.h>
 #include <serialize.h>
 #include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <util/time.h>
 
-#include <univalue.h>
+#include <algorithm>
+#include <exception>
+#include <utility>
+
+class CScript;
+
+class CKeyID;
+enum class MnType : uint16_t;
 
 CSimplifiedMNListEntry::CSimplifiedMNListEntry(const uint256& proreg_tx_hash, const uint256& confirmed_hash,
                                                const std::shared_ptr<NetInfoInterface>& net_info,

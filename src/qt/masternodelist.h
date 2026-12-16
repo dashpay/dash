@@ -5,20 +5,27 @@
 #ifndef BITCOIN_QT_MASTERNODELIST_H
 #define BITCOIN_QT_MASTERNODELIST_H
 
-#include <qt/masternodemodel.h>
-
-#include <QHash>
-#include <QMenu>
+#include <QObject>
 #include <QPointer>
 #include <QSet>
 #include <QSortFilterProxyModel>
 #include <QString>
-#include <QTimer>
 #include <QWidget>
+#include <QtGlobal>
 
-#include <atomic>
 #include <memory>
 #include <set>
+#include <stdint.h>
+#include <utility>
+
+class COutPoint;
+class MasternodeEntry;
+class MasternodeModel;
+class QAction;
+class QMenu;
+class QPoint;
+template <class K, class V>
+class QHash;
 
 class ClientModel;
 struct CMutableTransaction;
@@ -36,7 +43,6 @@ class MasternodeList;
 
 QT_BEGIN_NAMESPACE
 class QModelIndex;
-class QThread;
 QT_END_NAMESPACE
 
 class MasternodeListSortFilterProxyModel : public QSortFilterProxyModel

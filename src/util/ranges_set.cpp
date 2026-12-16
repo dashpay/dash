@@ -4,6 +4,7 @@
 
 #include <util/ranges_set.h>
 
+#include <assert.h>
 #include <limits>
 
 namespace {

@@ -5,11 +5,19 @@
 
 #include <stats/rawsender.h>
 
+#include <compat/compat.h>
 #include <logging.h>
 #include <netaddress.h>
 #include <netbase.h>
+#include <sync.h>
+#include <tinyformat.h>
 #include <util/sock.h>
 #include <util/thread.h>
+#include <util/threadinterrupt.h>
+#include <util/translation.h>
+
+#include <assert.h>
+#include <chrono>
 
 RawSender::RawSender(const std::string& host, uint16_t port, std::pair<uint64_t, uint8_t> batching_opts,
                      uint64_t interval_ms, std::optional<bilingual_str>& error) :

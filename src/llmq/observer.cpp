@@ -6,6 +6,9 @@
 
 #include <llmq/debug.h>
 #include <llmq/dkgsessionmgr.h>
+#include <llmq/quorumsman.h>
+
+class ChainstateManager;
 
 namespace llmq {
 ObserverContext::ObserverContext(CDeterministicMNManager& dmnman, llmq::CQuorumManager& qman,

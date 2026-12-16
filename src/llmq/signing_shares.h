@@ -12,6 +12,8 @@
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
 
+#include <llmq/types.h>
+#include <net_types.h>
 #include <random.h>
 #include <saltedhasher.h>
 #include <serialize.h>
@@ -20,16 +22,27 @@
 #include <util/threadinterrupt.h>
 #include <util/time.h>
 
+#include <assert.h>
 #include <atomic>
 #include <functional>
+#include <ios>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <stddef.h>
+#include <stdint.h>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+namespace llmq {
+class CQuorum;
+} // namespace llmq
+namespace llmq {
+class CQuorumManager;
+} // namespace llmq
 
 class CActiveMasternodeManager;
 class ChainstateManager;
@@ -39,7 +52,6 @@ class CSporkManager;
 
 namespace llmq
 {
-class CSigningManager;
 
 // <signHash, quorumMember>
 using SigShareKey = std::pair<uint256, uint16_t>;

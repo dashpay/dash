@@ -5,11 +5,11 @@
 #ifndef BITCOIN_CACHEMULTIMAP_H
 #define BITCOIN_CACHEMULTIMAP_H
 
-#include <cstddef>
-#include <map>
 #include <list>
+#include <map>
 #include <optional>
-#include <set>
+#include <stdint.h>
+#include <vector>
 
 #include <serialize.h>
 
