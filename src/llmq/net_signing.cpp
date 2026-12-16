@@ -9,7 +9,6 @@
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
-#include <llmq/utils.h>
 #include <spork.h>
 
 #include <logging.h>
@@ -18,11 +17,37 @@
 #include <util/thread.h>
 #include <validationinterface.h>
 
+#include <bls/bls.h>
+#include <chainparams.h>
+#include <ctpl_stl.h>
 #include <cxxtimer.hpp>
+#include <kernel/cs_main.h>
+#include <llmq/params.h>
+#include <llmq/types.h>
+#include <net.h>
+#include <net_processing.h>
+#include <primitives/transaction.h>
+#include <protocol.h>
+#include <saltedhasher.h>
+#include <serialize.h>
+#include <sync.h>
+#include <uint256.h>
+#include <util/threadinterrupt.h>
+#include <util/time.h>
 
 #include <algorithm>
-#include <ranges>
+#include <assert.h>
+#include <compare>
+#include <functional>
+#include <ios>
+#include <list>
+#include <optional>
+#include <set>
+#include <stddef.h>
+#include <stdint.h>
+#include <type_traits>
 #include <unordered_map>
+#include <variant>
 
 namespace llmq {
 std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv)

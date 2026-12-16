@@ -6,18 +6,23 @@
 #define BITCOIN_EVO_SMLDIFF_H
 
 #include <bls/bls.h>
-#include <evo/dmn_types.h>
-#include <evo/netinfo.h>
-#include <evo/providertx.h>
 #include <evo/simplifiedmns.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
+#include <llmq/commitment.h>
 #include <merkleblock.h>
-#include <netaddress.h>
 #include <node/protocol_version.h>
+#include <primitives/transaction.h>
 #include <protocol_ser_params.h>
-#include <pubkey.h>
-#include <sync.h>
+#include <serialize.h>
 #include <threadsafety.h>
+#include <uint256.h>
+
+#include <map>
+#include <set>
+#include <stdint.h>
+#include <string>
+#include <utility>
+#include <vector>
 
 class CBlockIndex;
 class CDeterministicMNList;
@@ -30,7 +35,6 @@ class BlockManager;
 struct RPCResult;
 
 namespace llmq {
-class CFinalCommitment;
 class CQuorumBlockProcessor;
 class CQuorumManager;
 } // namespace llmq

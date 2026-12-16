@@ -9,21 +9,28 @@
 
 #include <batchedlogger.h>
 #include <bls/bls.h>
-#include <bls/bls_ies.h>
 #include <bls/bls_worker.h>
 #include <evo/types.h>
 #include <llmq/params.h>
 #include <protocol.h>
-#include <util/std23.h>
 
 #include <saltedhasher.h>
 
 #include <sync.h>
+#include <uint256.h>
+#include <util/strencodings.h>
 
+#include <map>
+#include <memory>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <vector>
+
+template <typename Object>
+class CBLSIESMultiRecipientObjects;
 
 class CConnman;
-class CBLSWorker;
 class CDeterministicMNManager;
 class ChainstateManager;
 class CBlockIndex;

@@ -7,17 +7,19 @@
 
 #include <dbwrapper.h>
 #include <kernel/cs_main.h>
+#include <logging.h>
+#include <streams.h>
 #include <sync.h>
 
 #include <algorithm>
+#include <memory>
 #include <optional>
+#include <stddef.h>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 class uint256;
-namespace util {
-struct DbWrapperParams;
-} // namespace util
 
 // "b_b" was used in the initial version of deterministic MN storage
 // "b_b2" was used after compact diffs were introduced

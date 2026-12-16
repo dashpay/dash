@@ -10,12 +10,14 @@
 #include <random.h>
 #include <span.h>
 
+#include <bls/scheme.h>
 #include <support/cleanse.h>
+#include <uint256.h>
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cstring>
+#include <iterator>
 #include <numeric>
 #include <string_view>
 #include <utility>

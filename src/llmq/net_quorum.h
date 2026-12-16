@@ -14,9 +14,22 @@
 #include <validationinterface.h>
 
 #include <ctpl_stl.h>
-#include <gsl/pointers.h>
+#include <llmq/types.h>
+#include <saltedhasher.h>
+#include <uint256.h>
 
-#include <map>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+
+class CDeterministicMNList;
+class CNode;
+class ChainstateManager;
+class DataStream;
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
 
 class CActiveMasternodeManager;
 class CBlockIndex;
@@ -28,8 +41,6 @@ namespace Consensus {
 struct LLMQParams;
 } // namespace Consensus
 namespace llmq {
-class CQuorumManager;
-class CQuorumSnapshotManager;
 class QuorumRole;
 struct UtilParameters;
 } // namespace llmq

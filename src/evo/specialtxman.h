@@ -11,22 +11,23 @@
 #include <consensus/blocksize.h>
 #include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
+#include <evo/snapshot_types.h>
+#include <evo/types.h>
 #include <gsl/pointers.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <sync.h>
-#include <threadsafety.h>
 
 #include <memory>
 #include <optional>
+#include <stdint.h>
+#include <string>
 
 class BlockValidationState;
 class CBlock;
 class CBlockIndex;
-class CCbTx;
 class CChain;
 class CCoinsViewCache;
 class CCreditPoolManager;
-class CDeterministicMNManager;
 class CEvoDB;
 class CProDisTx;
 class CRangesSet;
@@ -36,7 +37,6 @@ class Chainstate;
 class CMNHFManager;
 class TxValidationState;
 class uint256;
-struct MNListUpdates;
 
 namespace chainlock {
 class Chainlocks;

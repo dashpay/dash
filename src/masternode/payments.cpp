@@ -10,12 +10,19 @@
 #include <chain.h>
 #include <consensus/amount.h>
 #include <consensus/params.h>
+#include <evo/dmnstate.h>
+#include <evo/providertx.h>
+#include <evo/types.h>
 #include <key_io.h>
 #include <logging.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
 
 #include <algorithm>
 #include <cassert>
-#include <ranges>
+#include <memory>
+#include <stddef.h>
+#include <string>
 
 int FindUnmatchedMasternodePayment(const std::vector<CTxOut>& expected,
                                    const std::vector<CTxOut>& actual,

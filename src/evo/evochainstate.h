@@ -9,8 +9,10 @@
 #include <kernel/cs_main.h>
 #include <threadsafety.h>
 
-#include <cstdint>
 #include <memory>
+#include <optional>
+
+class uint256;
 
 class CBLSWorker;
 class CChain;

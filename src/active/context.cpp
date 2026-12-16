@@ -6,13 +6,9 @@
 
 #include <active/masternode.h>
 #include <bls/bls_worker.h>
-#include <chainlock/handler.h>
 #include <chainlock/signing.h>
-#include <evo/deterministicmns.h>
-#include <governance/governance.h>
 #include <governance/signing.h>
-#include <governance/superblock.h>
-#include <instantsend/instantsend.h>
+#include <gsl/pointers.h>
 #include <instantsend/signing.h>
 #include <llmq/debug.h>
 #include <llmq/dkgsessionmgr.h>
@@ -20,10 +16,17 @@
 #include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signing_shares.h>
-#include <masternode/sync.h>
+#include <span.h>
+#include <uint256.h>
 #include <util/check.h>
-#include <validation.h>
 #include <validationinterface.h>
+
+class CBLSSecretKey;
+class CDeterministicMNManager;
+class ChainstateManager;
+namespace llmq {
+class CQuorumSnapshotManager;
+} // namespace llmq
 
 ActiveContext::ActiveContext(CBLSWorker& bls_worker, ChainstateManager& chainman, CConnman& connman,
                              CDeterministicMNManager& dmnman, CGovernanceManager& govman, CMNHFManager& mnhfman,

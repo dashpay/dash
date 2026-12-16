@@ -10,10 +10,8 @@
 #include <evo/types.h>
 #include <llmq/params.h>
 #include <saltedhasher.h>
-#include <span.h>
 
-#include <chainparams.h>
-#include <sync.h>
+#include <bls/scheme.h>
 #include <uint256.h>
 
 #include <gsl/pointers.h>
@@ -21,8 +19,16 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <stddef.h>
+#include <string>
 #include <unordered_set>
 #include <vector>
+
+namespace Consensus {
+struct Params;
+} // namespace Consensus
+template <typename C>
+class Span;
 
 class CBlock;
 class CBlockIndex;

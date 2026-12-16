@@ -5,8 +5,6 @@
 #include <llmq/quorumsman.h>
 
 #include <bls/bls.h>
-#include <bls/bls_ies.h>
-#include <evo/deterministicmns.h>
 #include <evo/evodb.h>
 #include <evo/snapshot_types.h>
 #include <llmq/blockprocessor.h>
@@ -26,10 +24,36 @@
 #include <util/time.h>
 #include <validation.h>
 
+#include <bls/bls_worker.h>
+#include <chain.h>
 #include <cxxtimer.hpp>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <llmq/cache.h>
+#include <llmq/quorums.h>
+#include <llmq/types.h>
+#include <node/blockstorage.h>
+#include <saltedhasher.h>
+#include <span.h>
+#include <streams.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <unordered_lru_cache.h>
+#include <util/fs.h>
+#include <util/threadinterrupt.h>
 
 #include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <ranges>
+#include <string>
+#include <tuple>
 #include <type_traits>
+#include <utility>
+
+template <typename Object>
+class CBLSIESEncryptedObject;
 
 namespace llmq {
 CQuorumManager::CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CEvoDB& _evoDb,

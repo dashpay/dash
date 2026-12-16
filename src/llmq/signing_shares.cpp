@@ -16,15 +16,36 @@
 #include <netmessagemaker.h>
 #include <util/helpers.h>
 #include <util/std23.h>
-#include <util/thread.h>
 #include <util/time.h>
 #include <validation.h>
 
+#include <bls/bls.h>
 #include <cxxtimer.hpp>
+#include <evo/types.h>
+#include <hash.h>
+#include <llmq/params.h>
+#include <llmq/types.h>
+#include <logging.h>
+#include <net.h>
+#include <protocol.h>
+#include <random.h>
+#include <saltedhasher.h>
+#include <span.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <util/threadinterrupt.h>
 
 #include <algorithm>
+#include <cmath>
+#include <compare>
 #include <map>
 #include <ranges>
+#include <tuple>
+#include <unordered_set>
+#include <variant>
+
+class CChain;
 
 namespace llmq
 {

@@ -5,9 +5,8 @@
 #include <llmq/signhash.h>
 
 #include <hash.h>
-#include <serialize.h>
-
-#include <vector>
+#include <llmq/params.h> // IWYU pragma: keep
+#include <uint256.h>
 
 namespace llmq {
 

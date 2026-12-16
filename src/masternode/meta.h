@@ -9,15 +9,22 @@
 #include <saltedhasher.h>
 #include <serialize.h>
 #include <sync.h>
-#include <threadsafety.h>
 #include <uint256.h>
 #include <unordered_lru_cache.h>
 #include <util/fs.h>
 
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+class SigHashWriter;
 
 class UniValue;
 

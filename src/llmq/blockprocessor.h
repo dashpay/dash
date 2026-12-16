@@ -5,29 +5,44 @@
 #ifndef BITCOIN_LLMQ_BLOCKPROCESSOR_H
 #define BITCOIN_LLMQ_BLOCKPROCESSOR_H
 
-#include <bls/bls.h>
-#include <checkqueue.h>
+#include <evo/snapshot_types.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <llmq/cache.h>
+#include <llmq/commitment.h>
 #include <llmq/params.h>
-#include <llmq/utils.h>
 #include <msg_result.h>
+#include <primitives/transaction.h>
 #include <protocol.h>
 #include <saltedhasher.h>
+#include <serialize.h>
 #include <sync.h>
+#include <uint256.h>
 #include <unordered_lru_cache.h>
-
-#include <gsl/pointers.h>
 
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
+namespace llmq::utils {
+struct BlsCheck;
+} // namespace llmq::utils
+template <typename T>
+class CCheckQueue;
 
 class BlockValidationState;
 class CBlock;
 class CBlockIndex;
-class CBLSSignature;
 class CChain;
 class Chainstate;
 class ChainstateManager;
@@ -35,12 +50,9 @@ class DataStream;
 class CDeterministicMNManager;
 class CEvoDB;
 class CNode;
-class CTransaction;
 
 namespace llmq
 {
-class CFinalCommitment;
-class CFinalCommitmentTxPayload;
 class CQuorumSnapshotManager;
 
 //! Serialized hashes of the commitments mined for the active quorums, by LLMQ type.

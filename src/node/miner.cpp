@@ -15,6 +15,7 @@
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
+#include <key_io.h>
 #include <logging.h>
 #include <node/context.h>
 #include <policy/feerate.h>

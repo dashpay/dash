@@ -8,13 +8,24 @@
 #include <active/masternode.h>
 #include <llmq/debug.h>
 #include <llmq/dkgsession.h>
-#include <llmq/net_quorum.h>
 #include <llmq/utils.h>
 
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/params.h>
 #include <deploymentstatus.h>
+#include <gsl/pointers.h>
+#include <llmq/dkgsessionhandler.h>
+#include <llmq/params.h>
 #include <logging.h>
+#include <sync.h>
+#include <uint256.h>
+#include <util/std23.h>
 #include <util/time.h>
+
+#include <compare>
+#include <stdint.h>
+#include <string>
 
 namespace llmq {
 ActiveDKGSessionHandler::ActiveDKGSessionHandler(

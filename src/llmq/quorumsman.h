@@ -5,36 +5,50 @@
 #ifndef BITCOIN_LLMQ_QUORUMSMAN_H
 #define BITCOIN_LLMQ_QUORUMSMAN_H
 
-#include <bls/bls_ies.h>
-#include <evo/types.h>
+#include <dbwrapper.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <llmq/cache.h>
-#include <llmq/params.h>
+#include <llmq/commitment.h>
 #include <llmq/quorums.h>
 #include <llmq/types.h>
 #include <saltedhasher.h>
 #include <sync.h>
+#include <uint256.h>
+#include <unordered_lru_cache.h>
 #include <util/threadinterrupt.h>
 
 #include <gsl/pointers.h>
 
+#include <assert.h>
 #include <atomic>
 #include <deque>
-#include <map>
 #include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
 #include <thread>
+#include <unordered_map>
+#include <vector>
+
+class CBLSSecretKey;
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
+namespace Consensus {
+struct LLMQParams;
+} // namespace Consensus
+template <typename C>
+class Span;
+template <typename Object>
+class CBLSIESEncryptedObject;
 
 class CBLSSignature;
 class CBLSWorker;
 class CBlockIndex;
 class CChain;
 class CDeterministicMNManager;
-class CDBWrapper;
 class CEvoDB;
 class ChainstateManager;
-namespace util {
-struct DbWrapperParams;
-} // namespace util
 
 namespace llmq {
 enum class VerifyRecSigStatus : uint8_t {

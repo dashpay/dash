@@ -6,31 +6,32 @@
 #define BITCOIN_LLMQ_SIGNING_H
 
 #include <bls/bls.h>
+#include <dbwrapper.h>
+#include <hash.h>
 #include <llmq/params.h>
-#include <llmq/types.h>
 #include <net_types.h>
 #include <random.h>
 #include <saltedhasher.h>
+#include <serialize.h>
 #include <sync.h>
+#include <uint256.h>
 #include <unordered_lru_cache.h>
 
+#include <assert.h>
+#include <list>
 #include <memory>
+#include <stddef.h>
+#include <stdint.h>
 #include <string>
-#include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <variant>
+#include <vector>
 
-class Chainstate;
 class ChainstateManager;
-class DataStream;
-class CDBBatch;
-class CDBWrapper;
 class CInv;
 class CTransaction;
 struct RPCResult;
-namespace util {
-struct DbWrapperParams;
-} // namespace util
 
 class UniValue;
 using CTransactionRef = std::shared_ptr<const CTransaction>;
@@ -40,7 +41,6 @@ namespace llmq {
 using RecoveredSigResult = std::variant<std::monostate, CInv, CTransactionRef>;
 
 class CQuorumManager;
-class CSigSharesManager;
 class SignHash;
 
 class CSigBase

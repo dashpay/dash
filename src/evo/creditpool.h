@@ -11,18 +11,24 @@
 #include <saltedhasher.h>
 #include <serialize.h>
 #include <sync.h>
-#include <threadsafety.h>
 #include <tinyformat.h>
 #include <unordered_lru_cache.h>
 #include <util/ranges_set.h>
 
-#include <gsl/pointers.h>
-
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
 #include <unordered_set>
 #include <vector>
+
+class uint256;
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
 
 class BlockValidationState;
 class CBlock;
@@ -40,9 +46,6 @@ namespace util {
 template <class M>
 class Result;
 } // namespace util
-namespace llmq {
-class CQuorumManager;
-} // namespace llmq
 
 /** One block's entry in the credit-pool sliding window: the pool balance its
  *  CbTx records and the amount its asset unlocks withdraw. */

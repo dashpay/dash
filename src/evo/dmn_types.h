@@ -8,7 +8,9 @@
 #include <consensus/amount.h>
 
 #include <limits>
+#include <stdint.h>
 #include <string_view>
+#include <type_traits>
 
 enum class MnType : uint16_t {
     Regular = 0,

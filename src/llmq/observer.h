@@ -13,13 +13,13 @@
 
 #include <memory>
 
-class CBlockIndex;
+class ChainstateManager;
+
 class CDeterministicMNManager;
 class CSporkManager;
 namespace llmq {
 class CDKGDebugManager;
 class CDKGSessionManager;
-class CQuorum;
 class CQuorumSnapshotManager;
 } // namespace llmq
 namespace util {

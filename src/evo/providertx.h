@@ -11,21 +11,30 @@
 #include <evo/specialtx.h>
 #include <evo/types.h>
 #include <primitives/transaction.h>
-#include <util/std23.h>
 
+#include <addresstype.h>
+#include <bls/scheme.h>
+#include <consensus/amount.h>
 #include <consensus/validation.h>
-#include <key_io.h>
-#include <netaddress.h>
 #include <pubkey.h>
+#include <script/script.h>
+#include <serialize.h>
+#include <uint256.h>
 
-#include <gsl/pointers.h>
 #include <univalue.h>
 
 #include <array>
+#include <ios>
 #include <limits>
+#include <memory>
+#include <stdint.h>
+#include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
-class TxValidationState;
+class SigHashWriter;
+
 struct RPCResult;
 
 class MasternodePayoutShare

@@ -11,16 +11,25 @@
 #include <evo/providertx.h>
 #include <util/helpers.h>
 
-#include <merkleblock.h>
-#include <netaddress.h>
+#include <evo/types.h>
 #include <node/protocol_version.h>
 #include <protocol_ser_params.h>
 #include <pubkey.h>
-
-#include <gsl/pointers.h>
+#include <script/script.h>
+#include <serialize.h>
+#include <uint256.h>
 
 #include <memory>
+#include <stdint.h>
+#include <string>
 #include <vector>
+
+class BlockValidationState;
+enum class BLSScheme : uint8_t;
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
 
 struct RPCResult;
 

@@ -10,6 +10,8 @@
 #include <llmq/utils.h>
 #include <logging.h>
 
+#include <string>
+
 LLMQContext::LLMQContext(const ChainstateManager& chainman, const util::DbWrapperParams& db_params,
                          int8_t bls_threads, int16_t worker_count, int64_t max_recsigs_age) :
     bls_worker{std::make_shared<CBLSWorker>()},

@@ -6,7 +6,14 @@
 #define DASH_CRYPTO_BLS_IES_H
 
 #include <bls/bls.h>
+#include <serialize.h>
+#include <span.h>
 #include <streams.h>
+#include <uint256.h>
+
+#include <exception>
+#include <stddef.h>
+#include <vector>
 
 /**
  * All objects in this module working from assumption that basic scheme is

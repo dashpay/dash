@@ -12,6 +12,9 @@
 #include <span.h>
 #include <streams.h>
 
+#include <optional>
+#include <vector>
+
 /**
  * Rationale for Special Transaction Field Extraction:
  *

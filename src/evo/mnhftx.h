@@ -8,23 +8,32 @@
 #include <evo/snapshot_types.h>
 #include <saltedhasher.h>
 #include <sync.h>
-#include <threadsafety.h>
 #include <versionbits.h>
 
 #include <bls/bls.h>
+#include <kernel/cs_main.h>
+#include <primitives/transaction.h>
+#include <serialize.h>
+#include <uint256.h>
 #include <unordered_lru_cache.h>
 
-#include <gsl/pointers.h>
 #include <univalue.h>
 
 #include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <utility>
+
+namespace Consensus {
+struct Params;
+} // namespace Consensus
 
 class BlockValidationState;
 class CBlock;
 class CBlockIndex;
 class CChain;
 class CEvoDB;
-class CTransaction;
 class TxValidationState;
 struct RPCResult;
 namespace kernel {

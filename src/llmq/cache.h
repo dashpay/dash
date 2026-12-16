@@ -12,7 +12,10 @@
 #include <unordered_lru_cache.h>
 
 #include <map>
+#include <stddef.h>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace llmq {
 

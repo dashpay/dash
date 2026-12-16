@@ -4,17 +4,37 @@
 
 #include <llmq/ehf_signals.h>
 
+#include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <evo/mnhftx.h>
 #include <index/txindex.h> // g_txindex
 #include <llmq/commitment.h>
+#include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
+#include <llmq/signing.h>
 #include <llmq/signing_shares.h>
+#include <logging.h>
 #include <primitives/transaction.h>
+#include <sync.h>
+#include <uint256.h>
 #include <validation.h>
-#include <versionbits.h>
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdint.h>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+
+namespace Consensus {
+enum class LLMQType : uint8_t;
+} // namespace Consensus
 
 namespace llmq {
 CEHFSignalsHandler::CEHFSignalsHandler(ChainstateManager& chainman, CMNHFManager& mnhfman, CSigningManager& sigman,

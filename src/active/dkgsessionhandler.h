@@ -6,14 +6,20 @@
 #define BITCOIN_ACTIVE_DKGSESSIONHANDLER_H
 
 #include <llmq/dkgsessionhandler.h>
-
-#include <gsl/pointers.h>
+#include <sync.h>
+#include <uint256.h>
 
 #include <atomic>
 #include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
+
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
 
 class CActiveMasternodeManager;
 class CBLSWorker;

@@ -13,10 +13,28 @@
 
 #include <chainparams.h>
 #include <common/args.h>
+#include <evo/dmnstate.h>
+#include <hash.h>
 #include <logging.h>
+#include <msg_result.h>
 #include <net.h>
 #include <netmessagemaker.h>
+#include <node/protocol_version.h>
+#include <protocol.h>
+#include <saltedhasher.h>
+#include <streams.h>
+#include <uint256.h>
+#include <util/chaintype.h>
 #include <util/time.h>
+
+#include <assert.h>
+#include <atomic>
+#include <memory>
+#include <set>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
 
 void CMNAuth::PushMNAUTH(CNode& peer, CConnman& connman, const CActiveMasternodeManager& mn_activeman)
 {

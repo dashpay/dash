@@ -5,14 +5,26 @@
 #include <llmq/debug.h>
 
 #include <evo/deterministicmns.h>
-#include <llmq/dkgsessionhandler.h>
 #include <llmq/utils.h>
 #include <util/helpers.h>
 #include <util/std23.h>
 
 #include <chainparams.h>
+#include <evo/types.h>
+#include <gsl/pointers.h>
+#include <llmq/params.h>
+#include <node/blockstorage.h>
+#include <sync.h>
+#include <uint256.h>
+#include <univalue.h>
 #include <util/time.h>
 #include <validation.h>
+
+#include <memory>
+#include <optional>
+#include <ranges>
+
+class CBlockIndex;
 
 namespace llmq
 {

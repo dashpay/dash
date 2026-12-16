@@ -8,15 +8,30 @@
 #include <util/std23.h>
 
 #include <addresstype.h>
+#include <bls/bls.h>
 #include <chainparams.h>
-#include <clientversion.h>
+#include <consensus/amount.h>
 #include <consensus/validation.h>
-#include <deploymentstatus.h>
+#include <evo/netinfo.h>
+#include <evo/specialtx.h>
+#include <evo/types.h>
 #include <hash.h>
+#include <key_io.h>
+#include <netaddress.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <script/script.h>
+#include <span.h>
 #include <tinyformat.h>
+#include <uint256.h>
+#include <util/strencodings.h>
 
 #include <algorithm>
+#include <assert.h>
+#include <initializer_list>
+#include <optional>
 #include <set>
+#include <variant>
 
 static bool IsValidPayoutScript(const CScript& script)
 {

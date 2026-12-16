@@ -4,26 +4,41 @@
 
 #include <evo/snapshot.h>
 
-#include <clientversion.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/merkle.h>
 #include <crypto/common.h>
 #include <crypto/sha256.h>
 #include <evo/cbtx.h>
-#include <evo/mnhftx.h>
+#include <evo/creditpool.h>
+#include <evo/deterministicmns.h>
+#include <evo/dmnstate.h>
+#include <evo/netinfo.h>
 #include <evo/simplifiedmns.h>
+#include <evo/types.h>
+#include <gsl/pointers.h>
 #include <hash.h>
+#include <llmq/commitment.h>
+#include <llmq/params.h>
+#include <llmq/snapshot.h>
+#include <primitives/transaction.h>
+#include <saltedhasher.h>
+#include <serialize.h>
+#include <span.h>
 #include <streams.h>
-#include <tinyformat.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <util/overflow.h>
+#include <util/ranges_set.h>
+#include <versionbits.h>
 
 #include <algorithm>
+#include <functional>
+#include <initializer_list>
 #include <ios>
+#include <iterator>
 #include <map>
 #include <set>
-#include <stdexcept>
 
 namespace evo {
 namespace {

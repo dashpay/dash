@@ -9,10 +9,12 @@
 
 #include <evo/snapshot.h>
 
+#include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/amount.h>
 #include <consensus/merkle.h>
+#include <consensus/params.h>
 #include <dbwrapper.h>
 #include <deploymentstatus.h>
 #include <evo/cbtx.h>
@@ -22,28 +24,44 @@
 #include <evo/mnhftx.h>
 #include <evo/snapshot_types.h>
 #include <evo/specialtxman.h>
+#include <gsl/pointers.h>
+#include <hash.h>
 #include <llmq/blockprocessor.h>
+#include <llmq/commitment.h>
+#include <llmq/params.h>
 #include <llmq/quorumsman.h>
 #include <llmq/snapshot.h>
 #include <llmq/utils.h>
 #include <node/blockstorage.h>
 #include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <sync.h>
 #include <tinyformat.h>
 #include <uint256.h>
 #include <util/check.h>
+#include <util/ranges_set.h>
 #include <util/result.h>
 #include <util/translation.h>
 #include <validation.h>
 #include <versionbits.h>
 
 #include <algorithm>
+#include <compare>
+#include <exception>
+#include <functional>
+#include <initializer_list>
 #include <ios>
 #include <map>
+#include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
+#include <stddef.h>
+#include <stdint.h>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace evo {

@@ -8,14 +8,13 @@
 #include <bls/bls.h>
 #include <msg_result.h>
 
-#include <protocol.h>
 #include <serialize.h>
 #include <uint256.h>
 
+#include <stdint.h>
 #include <string_view>
 
 class CActiveMasternodeManager;
-class CBlockIndex;
 class CConnman;
 class DataStream;
 class CDeterministicMNList;

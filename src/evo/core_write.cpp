@@ -15,18 +15,33 @@
 #include <util/std23.h>
 
 #include <addresstype.h>
+#include <bls/bls.h>
 #include <common/args.h>
 #include <core_io.h>
+#include <evo/specialtx.h>
+#include <evo/types.h>
 #include <key_io.h>
+#include <merkleblock.h>
 #include <netaddress.h>
+#include <primitives/transaction.h>
+#include <span.h>
+#include <streams.h>
+#include <tinyformat.h>
+#include <uint256.h>
 #include <util/check.h>
+#include <util/strencodings.h>
 
 #include <univalue.h>
 
 #include <algorithm>
 #include <cstdint>
-#include <string>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace {
 /** Identical to IsDeprecatedRPCEnabled("service"). For use outside of RPC code */

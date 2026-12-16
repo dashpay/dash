@@ -6,10 +6,16 @@
 #include <llmq/signing.h>
 #include <llmq/snapshot.h>
 
+#include <bls/bls.h>
+#include <evo/smldiff.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <util/std23.h>
 
 #include <univalue.h>
+
+#include <string>
+#include <vector>
 
 namespace llmq {
 UniValue CFinalCommitment::ToJson() const

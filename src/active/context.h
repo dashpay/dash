@@ -9,10 +9,21 @@
 
 #include <validationinterface.h>
 
-#include <gsl/pointers.h>
-#include <span.h>
-
 #include <memory>
+
+class CBLSSecretKey;
+class CDeterministicMNManager;
+class ChainstateManager;
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
+namespace llmq {
+class CDKGSessionManager;
+} // namespace llmq
+namespace llmq {
+class CQuorumSnapshotManager;
+} // namespace llmq
 
 class CActiveMasternodeManager;
 class CBLSWorker;

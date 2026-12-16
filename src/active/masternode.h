@@ -9,8 +9,15 @@
 
 #include <netaddress.h>
 #include <primitives/transaction.h>
-#include <threadsafety.h>
-#include <validationinterface.h>
+#include <sync.h>
+#include <uint256.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+class CBlockIndex;
 
 class CConnman;
 class CDeterministicMNManager;
