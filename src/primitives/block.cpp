@@ -127,7 +127,7 @@ void CompressibleBlockHeader::Uncompress(const std::vector<CBlockHeader>& previo
 
     // Uncompress timestamp
     if (bit_field.IsCompressed(CompressedHeaderBitField::Flag::TIMESTAMP)) {
-        nTime = last_block.nTime + time_offset;
+        nTime = static_cast<uint32_t>(static_cast<int64_t>(last_block.nTime) + time_offset);
     }
 
     // Uncompress n_bits
