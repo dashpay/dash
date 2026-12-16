@@ -94,19 +94,29 @@ jobs:
           path: depends/built/${{ inputs.depends-host }}
           key: ${{ inputs.depends-key }}
 
+      - name: Restore depends from R2
+        id: depends-r2
+        if: inputs.depends-key != '' && steps.depends-cache.outputs.cache-hit != 'true' && vars.DEPENDS_R2_DISABLE == '' && vars.DEPENDS_R2_PUBLIC_URL != ''
+        env:
+          CACHE_KEY: ${{ inputs.depends-key }}
+          DEPENDS_HOST: ${{ inputs.depends-host }}
+          R2_PUBLIC_URL: ${{ vars.DEPENDS_R2_PUBLIC_URL }}
+        run: test -f ci/dash/depends-r2-cache.sh && ./ci/dash/depends-r2-cache.sh restore || true
+        shell: bash
+
       - name: Download built depends
         # Same-run handoff from build-depends.yml: pull_request_target runs
         # have read-only cache tokens (GitHub change, June 2026), so freshly
         # built depends arrive as an artifact instead of a cache entry. Also
         # covers trusted runs whose cache save was denied (save only warns).
-        if: inputs.depends-key != '' && steps.depends-cache.outputs.cache-hit != 'true' && inputs.depends-artifact != ''
+        if: inputs.depends-key != '' && steps.depends-cache.outputs.cache-hit != 'true' && steps.depends-r2.outputs.cache-hit != 'true' && inputs.depends-artifact != ''
         uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.depends-artifact }}
           path: depends/built/${{ inputs.depends-host }}
 
       - name: Check built depends are present
-        if: inputs.depends-key != '' && steps.depends-cache.outputs.cache-hit != 'true' && inputs.depends-artifact == ''
+        if: inputs.depends-key != '' && steps.depends-cache.outputs.cache-hit != 'true' && steps.depends-r2.outputs.cache-hit != 'true' && inputs.depends-artifact == ''
         run: |
           echo "::error::Depends cache restore missed and no built depends artifact was provided"
           exit 1

@@ -29,6 +29,13 @@ on:
         required: false
         default: ""
         type: string
+    secrets:
+      DEPENDS_R2_ACCOUNT_ID:
+        description: "Cloudflare account ID for the R2 S3 upload endpoint; empty disables uploads"
+        required: false
+      DEPENDS_R2_AUTH:
+        description: "access_key_id:secret_access_key allowed to write built depends to R2; empty means read-only"
+        required: false
     outputs:
       key:
         description: "Key needed for restoring depends cache"
@@ -48,7 +55,7 @@ jobs:
     name: Check cache
     runs-on: ${{ inputs.runs-on-check }}
     outputs:
-      cache-hit: ${{ steps.cache-check.outputs.cache-hit }}
+      cache-hit: ${{ steps.cache-check.outputs.cache-hit == 'true' || steps.r2-check.outputs.cache-hit == 'true' }}
       cache-key: ${{ steps.setup.outputs.cache-key }}
       cache-key-prefix: ${{ steps.setup.outputs.cache-key-prefix }}
       host: ${{ steps.setup.outputs.HOST }}
@@ -98,6 +105,15 @@ jobs:
           path: depends/built/${{ steps.setup.outputs.HOST }}
           key: ${{ steps.setup.outputs.cache-key }}
           lookup-only: true
+
+      - name: Check R2 depends cache
+        id: r2-check
+        if: steps.cache-check.outputs.cache-hit != 'true' && vars.DEPENDS_R2_DISABLE == '' && vars.DEPENDS_R2_PUBLIC_URL != ''
+        env:
+          CACHE_KEY: ${{ steps.setup.outputs.cache-key }}
+          R2_PUBLIC_URL: ${{ vars.DEPENDS_R2_PUBLIC_URL }}
+        run: test -f ci/dash/depends-r2-cache.sh && ./ci/dash/depends-r2-cache.sh check || true
+        shell: bash
 
   build:
     name: Build depends
@@ -165,6 +181,18 @@ jobs:
         with:
           path: depends/built/${{ needs.check-cache.outputs.host }}
           key: ${{ needs.check-cache.outputs.cache-key }}
+
+      - name: Save depends to R2
+        if: vars.DEPENDS_R2_DISABLE == '' && vars.DEPENDS_R2_BUCKET != ''
+        env:
+          CACHE_KEY: ${{ needs.check-cache.outputs.cache-key }}
+          DEPENDS_HOST: ${{ needs.check-cache.outputs.host }}
+          R2_BUCKET: ${{ vars.DEPENDS_R2_BUCKET }}
+          R2_ENDPOINT: ${{ vars.DEPENDS_R2_ENDPOINT }}
+          R2_ACCOUNT_ID: ${{ secrets.DEPENDS_R2_ACCOUNT_ID }}
+          R2_AUTH: ${{ secrets.DEPENDS_R2_AUTH }}
+        run: test -f ci/dash/depends-r2-cache.sh && ./ci/dash/depends-r2-cache.sh save || true
+        shell: bash
 
       - name: Upload built depends
         # Same-run handoff to build-src.yml for runs that cannot save the
