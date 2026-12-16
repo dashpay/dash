@@ -31,6 +31,9 @@ class CRecoveredSig;
 using CTransactionRef = std::shared_ptr<const CTransaction>;
 using CZMQNotifierFactory = std::function<std::unique_ptr<CZMQAbstractNotifier>()>;
 
+/** Default of -zmqserialversion: transactions and blocks without their witnesses */
+static constexpr int DEFAULT_ZMQ_SERIALIZE_VERSION{0};
+
 class CZMQAbstractNotifier
 {
 public:

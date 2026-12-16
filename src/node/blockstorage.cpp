@@ -10,6 +10,7 @@
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
 #include <dbwrapper.h>
+#include <deploymentstatus.h>
 #include <flatfile.h>
 #include <hash.h>
 #include <index/addressindex_types.h>
@@ -1309,7 +1310,7 @@ void BlockManager::UpdateBlockInfo(const CBlock& block, unsigned int nHeight, co
 
     // Update the file information with the current block.
     // The stored record may be smaller than the serialized block.
-    unsigned int added_size = ::GetSerializeSize(TX_NO_WITNESS(block));
+    unsigned int added_size = ::GetSerializeSize(TX_WITH_WITNESS(block));
     if (const auto stored{StoredBlockSizeField(pos)}) {
         added_size = *stored & BLOCK_RECORD_SIZE_MASK;
         if (*stored & BLOCK_RECORD_COMPRESSED) m_have_compressed_records = true;
@@ -1392,7 +1393,7 @@ static std::pair<DataStream, uint32_t> BuildRecordPayload(DataStream data, int l
 static std::pair<DataStream, uint32_t> BuildBlockRecordPayload(const CBlock& block, int level)
 {
     DataStream ss;
-    ss << TX_NO_WITNESS(block);
+    ss << TX_WITH_WITNESS(block);
     return BuildRecordPayload(std::move(ss), level);
 }
 
@@ -1475,7 +1476,7 @@ util::ZstdFileReader OpenRecordPayload(AutoFile& filein)
 {
     const uint32_t size_field{ReadRecordSizeField(filein)};
     return {filein, size_field & BLOCK_RECORD_SIZE_MASK, (size_field & BLOCK_RECORD_COMPRESSED) != 0,
-            Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES};
+            MaxBlockSerializedSize(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES)};
 }
 
 std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const
@@ -1492,7 +1493,7 @@ std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const Flat
     // Read block
     try {
         util::ZstdFileReader block_in{OpenRecordPayload(filein)};
-        block_in >> TX_NO_WITNESS(block);
+        block_in >> TxReadParams(GetConsensus())(block);
     } catch (const std::exception& e) {
         LogError("ReadBlockFromDisk: Deserialize or I/O error - %s at %s\n", e.what(), pos.ToString());
         return std::nullopt;

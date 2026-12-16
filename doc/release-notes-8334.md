@@ -37,7 +37,9 @@ Updated RPCs
 - `getblocktemplate` reports the `sizelimit` and `sigoplimit` of the block being built, which
   follow the adaptive limit once it is in force. The `coinbase_payload` of a template then
   commits to the size of the template's transactions: a pool that mines a different set of
-  transactions has to set `blockSizeCounted` to the serialized size of the ones it includes. (#8334)
+  transactions has to set `blockSizeCounted` to the sum of the virtual sizes of the ones it
+  includes other than the coinbase, which for transactions without witnesses is their serialized
+  size. (#8334)
 - A compact quorum proof (`getquorumproofchain`, `verifyquorumproofchain`) may carry a Merkle path
   of up to 18 siblings over up to 262,144 leaves, instead of 17 and 100,000, so that a
   transaction of a block at the block size ceiling can be proven. Proofs of blocks that are valid

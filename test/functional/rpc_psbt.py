@@ -14,7 +14,10 @@ from test_framework.messages import (
     COutPoint,
     CTransaction,
     CTxIn,
+    CTxInWitness,
     CTxOut,
+    ser_string_vector,
+    tx_from_hex,
 )
 from test_framework.psbt import (
     PSBT,
@@ -25,8 +28,10 @@ from test_framework.psbt import (
     PSBT_IN_HASH160,
     PSBT_IN_HASH256,
     PSBT_IN_NON_WITNESS_UTXO,
+    PSBT_IN_FINAL_SCRIPTSIG,
+    PSBT_IN_FINAL_SCRIPTWITNESS,
 )
-from test_framework.script import CScript, OP_TRUE
+from test_framework.script import CScript, OP_TRUE, witness_commitment_script
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_approx,
@@ -381,6 +386,20 @@ class PSBTTest(BitcoinTestFramework):
         # Note: iswitness parameter is not supported by Dash's converttopsbt (no SegWit witness support)
         # Unless we allow it to convert and strip signatures
         self.nodes[0].converttopsbt(hexstring=signedtx['hex'], permitsigdata=True)
+        # The same for an input with a witness, which goes with its scriptSig
+        witness_tx = tx_from_hex(rawtx['hex'])
+        witness_tx.vin[0].scriptSig = witness_commitment_script([b"\x01"])
+        witness_tx.wit.vtxinwit = [CTxInWitness() for _ in witness_tx.vin]
+        witness_tx.wit.vtxinwit[0].scriptWitness.stack = [b"\x01"]
+        assert_raises_rpc_error(-22, "Inputs must not have scriptSigs",
+                                self.nodes[0].converttopsbt, hexstring=witness_tx.serialize_with_witness().hex())
+        bare = tx_from_hex(witness_tx.serialize_with_witness().hex())
+        bare.vin[0].scriptSig = CScript()
+        assert_raises_rpc_error(-22, "Inputs must not have witnesses",
+                                self.nodes[0].converttopsbt, hexstring=bare.serialize_with_witness().hex())
+        converted = self.nodes[0].decodepsbt(self.nodes[0].converttopsbt(hexstring=witness_tx.serialize_with_witness().hex(), permitsigdata=True))
+        assert_equal(converted["tx"]["vin"][0]["scriptSig"]["hex"], "")
+        assert "txinwitness" not in converted["tx"]["vin"][0]
 
         # Create outputs to nodes 1 and 2
         # (note that we intentionally create two different txs here, as we want
@@ -779,6 +798,164 @@ class PSBTTest(BitcoinTestFramework):
         psbt.o = [PSBTMap()]
         assert_equal(self.nodes[0].finalizepsbt(psbt.to_base64()),
             {'hex': tx.serialize().hex(), 'complete': True})
+
+        self.log.info("Test that a final witness is carried to the transaction, and that a spent transaction may be given with its witnesses")
+        acs_prev_tx.vin[0].scriptSig = witness_commitment_script([b"\x04"])
+        acs_prev_tx.wit.vtxinwit = [CTxInWitness()]
+        acs_prev_tx.wit.vtxinwit[0].scriptWitness.stack = [b"\x04"]
+        acs_prev_tx.rehash()
+        tx.vin[0].prevout = COutPoint(hash=acs_prev_tx.sha256, n=0)
+        stack = [b"\x01\x02", b"\x03" * 80]
+        commitment = witness_commitment_script(stack)
+        psbt.g = PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: tx.serialize()})
+        psbt.i = [PSBTMap({
+            bytes([PSBT_IN_NON_WITNESS_UTXO]): acs_prev_tx.serialize_with_witness(),
+            bytes([PSBT_IN_FINAL_SCRIPTSIG]): bytes(commitment),
+            bytes([PSBT_IN_FINAL_SCRIPTWITNESS]): ser_string_vector(stack),
+        })]
+        decoded = self.nodes[0].decodepsbt(psbt.to_base64())
+        assert_equal(decoded["inputs"][0]["final_scriptwitness"], [item.hex() for item in stack])
+        assert_equal(decoded["inputs"][0]["final_scriptSig"]["hex"], commitment.hex())
+        # the spent transaction is kept without its witnesses
+        assert_equal(decoded["inputs"][0]["non_witness_utxo"]["txid"], acs_prev_tx.hash)
+        assert_equal(decoded["inputs"][0]["non_witness_utxo"]["vin"][0]["witness_missing"], True)
+        tx.vin[0].scriptSig = commitment
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = stack
+        assert_equal(self.nodes[0].finalizepsbt(psbt.to_base64()),
+            {'hex': tx.serialize_with_witness().hex(), 'complete': True})
+        # and counts in the size that analyzepsbt estimates
+        analyzed = self.nodes[0].analyzepsbt(psbt.to_base64())
+        assert_equal(analyzed["estimated_vsize"], tx.get_vsize())
+        assert_equal(analyzed["inputs"][0]["is_final"], True)
+        assert_equal(analyzed["next"], "extractor")
+        # A final witness that came alone is given its commitment by the finalizer, also where an
+        # empty scriptSig would spend the output
+        del psbt.i[0].map[bytes([PSBT_IN_FINAL_SCRIPTSIG])]
+        assert_equal(self.nodes[0].analyzepsbt(psbt.to_base64())["next"], "finalizer")
+        assert_equal(self.nodes[0].finalizepsbt(psbt.to_base64()),
+            {'hex': tx.serialize_with_witness().hex(), 'complete': True})
+        if self.options.descriptors:
+            # and by a wallet without script managers, which needs no key for it
+            self.nodes[0].createwallet(wallet_name="blank", blank=True, descriptors=True)
+            blank = self.nodes[0].get_wallet_rpc("blank")
+            processed = blank.walletprocesspsbt(psbt.to_base64())
+            assert_equal(processed["complete"], True)
+            assert_equal(self.nodes[0].decodepsbt(processed["psbt"])["inputs"][0]["final_scriptSig"]["hex"], commitment.hex())
+            processed = blank.walletprocesspsbt(psbt.to_base64(), True, "ALL", True, False)
+            assert_equal(processed["complete"], False)
+            assert "final_scriptSig" not in self.nodes[0].decodepsbt(processed["psbt"])["inputs"][0]
+            blank.unloadwallet()
+
+        self.log.info("Test that a PSBT whose final scriptSig and final witness do not agree is refused")
+        for final_script_sig, final_stack in [(CScript([OP_TRUE]), stack), (witness_commitment_script([b"\x05"]), stack), (commitment, None)]:
+            fields = {bytes([PSBT_IN_NON_WITNESS_UTXO]): acs_prev_tx.serialize(), bytes([PSBT_IN_FINAL_SCRIPTSIG]): bytes(final_script_sig)}
+            if final_stack is not None:
+                fields[bytes([PSBT_IN_FINAL_SCRIPTWITNESS])] = ser_string_vector(final_stack)
+            disagreeing = PSBT(g=psbt.g, i=[PSBTMap(fields)], o=psbt.o).to_base64()
+            for rpc in [self.nodes[0].decodepsbt, self.nodes[0].analyzepsbt, self.nodes[0].finalizepsbt]:
+                assert_raises_rpc_error(-22, "Input 0 has a final scriptSig and a final witness that do not agree", rpc, disagreeing)
+
+        self.log.info("Test that PSBTs with different final witnesses for an input do not combine")
+        other = PSBT(g=psbt.g, i=[PSBTMap({bytes([PSBT_IN_FINAL_SCRIPTWITNESS]): ser_string_vector([b"\x05"])})], o=psbt.o).to_base64()
+        assert_raises_rpc_error(-8, "PSBTs not compatible (different final witnesses for an input)", self.nodes[0].combinepsbt, [psbt.to_base64(), other])
+        assert_raises_rpc_error(-8, "PSBTs not compatible (different final witnesses for an input)", self.nodes[0].combinepsbt, [other, psbt.to_base64()])
+
+        self.log.info("Test that PSBTs whose final witnesses together take more bytes than a PSBT is read with do not combine")
+        two_inputs = CTransaction()
+        two_inputs.vin = [CTxIn(outpoint=COutPoint(hash=1, n=0)), CTxIn(outpoint=COutPoint(hash=2, n=0))]
+        two_inputs.vout = [CTxOut(nValue=1000, scriptPubKey=CScript([OP_TRUE]))]
+
+        def final_witness(index, size):
+            # an item of `size` bytes takes `size` + 6 bytes as read
+            inputs = [PSBTMap(), PSBTMap()]
+            inputs[index] = PSBTMap({bytes([PSBT_IN_FINAL_SCRIPTWITNESS]): ser_string_vector([bytes(size)])})
+            return PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: two_inputs.serialize()}), i=inputs, o=[PSBTMap()]).to_base64()
+        combined = self.nodes[0].decodepsbt(self.nodes[0].combinepsbt([final_witness(0, 200_000), final_witness(1, 199_988)]))
+        assert_equal([psbt_in["final_scriptwitness"] for psbt_in in combined["inputs"]], [[bytes(200_000).hex()], [bytes(199_988).hex()]])
+        assert_raises_rpc_error(-8, "PSBTs not compatible (their final witnesses together exceed the size limit of a PSBT)",
+                                self.nodes[0].combinepsbt, [final_witness(0, 200_000), final_witness(1, 199_989)])
+
+        self.log.info("Test that an input with a final witness is signed once the transaction it spends is found")
+        utxo = self.nodes[0].listunspent()[0]
+        spend = CTransaction()
+        spend.vin = [CTxIn(outpoint=COutPoint(hash=int(utxo["txid"], 16), n=utxo["vout"]), scriptSig=b"")]
+        spend.vout = [CTxOut(nValue=1000, scriptPubKey=CScript([OP_TRUE]))]
+        witness_alone = PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: spend.serialize()}),
+                             i=[PSBTMap({bytes([PSBT_IN_FINAL_SCRIPTWITNESS]): ser_string_vector(stack)})], o=[PSBTMap()])
+        processed = self.nodes[0].walletprocesspsbt(witness_alone.to_base64())
+        spend.vin[0].scriptSig = commitment
+        spend.wit.vtxinwit = [CTxInWitness()]
+        spend.wit.vtxinwit[0].scriptWitness.stack = stack
+        assert_equal(processed["complete"], True)
+        assert_equal(processed["hex"], spend.serialize_with_witness().hex())
+
+        def finalized(processed_psbt, index=0):
+            # (the returned PSBT has the commitment as the final scriptSig of the input)
+            assert_equal(self.nodes[0].decodepsbt(processed_psbt)["inputs"][index]["final_scriptSig"]["hex"], commitment.hex())
+            analyzed = self.nodes[0].analyzepsbt(processed_psbt)
+            assert_equal(analyzed["inputs"][index]["is_final"], True)
+            return analyzed["next"]
+        assert_equal(finalized(processed["psbt"]), "extractor")
+        # also where another input is not signed
+        two_inputs_tx = CTransaction()
+        two_inputs_tx.vin = [CTxIn(outpoint=spend.vin[0].prevout, scriptSig=b""),
+                             CTxIn(outpoint=COutPoint(hash=int('ee' * 32, 16), n=0), scriptSig=b"")]
+        two_inputs_tx.vout = spend.vout
+        two_inputs = PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: two_inputs_tx.serialize()}), i=[witness_alone.i[0], PSBTMap()], o=[PSBTMap()])
+        processed = self.nodes[0].walletprocesspsbt(two_inputs.to_base64())
+        assert_equal(processed["complete"], False)
+        assert_equal(finalized(processed["psbt"]), "updater")
+        # Without finalize the witness stays alone, and the PSBT is not complete
+        for psbt_in in (witness_alone, two_inputs):
+            processed = self.nodes[0].walletprocesspsbt(psbt_in.to_base64(), True, "ALL", True, False)
+            assert_equal(processed["complete"], False)
+            assert "hex" not in processed
+            processed_in = self.nodes[0].decodepsbt(processed["psbt"])["inputs"][0]
+            assert "final_scriptSig" not in processed_in
+            assert_equal(processed_in["final_scriptwitness"], [item.hex() for item in stack])
+        # and is not complete where it is not found
+        spend.vin[0].prevout = COutPoint(hash=int('ee' * 32, 16), n=0)
+        spend.vin[0].scriptSig = b""
+        witness_alone.g = PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: spend.serialize_without_witness()})
+        assert_equal(self.nodes[0].walletprocesspsbt(witness_alone.to_base64())["complete"], False)
+        assert_equal(self.nodes[0].descriptorprocesspsbt(witness_alone.to_base64(), [])["complete"], False)
+        # nor where the transaction it spends, found in the wallet or in the mempool, lacks the output:
+        # the wallet refuses, and the node returns the input as it was given, with its commitment or without
+        in_mempool = self.nodes[0].sendtoaddress(self.nodes[0].getnewaddress(), 1)
+        given = witness_alone.i[0]
+        for psbt_in_map in (given, PSBTMap({**given.map, bytes([PSBT_IN_FINAL_SCRIPTSIG]): bytes(commitment)})):
+            witness_alone.i = [psbt_in_map]
+            spend.vin[0].prevout = COutPoint(hash=int(utxo["txid"], 16), n=99)
+            witness_alone.g = PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: spend.serialize_without_witness()})
+            for finalize in (True, False):
+                assert_raises_rpc_error(-25, "Inputs missing or spent", self.nodes[0].walletprocesspsbt, witness_alone.to_base64(), True, "ALL", True, finalize)
+            spend.vin[0].prevout = COutPoint(hash=int(in_mempool, 16), n=99)
+            witness_alone.g = PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: spend.serialize_without_witness()})
+            processed = self.nodes[0].descriptorprocesspsbt(witness_alone.to_base64(), [])
+            assert_equal(processed["complete"], False)
+            given_in = self.nodes[0].decodepsbt(witness_alone.to_base64())["inputs"][0]
+            for returned in (processed["psbt"], self.nodes[0].utxoupdatepsbt(witness_alone.to_base64())):
+                assert_equal(self.nodes[0].decodepsbt(returned)["inputs"][0], given_in)
+        witness_alone.i = [given]
+        # descriptorprocesspsbt finalizes such an input as walletprocesspsbt does
+        spend.vin[0].prevout = COutPoint(hash=int(in_mempool, 16), n=0)
+        witness_alone.g = PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: spend.serialize_without_witness()})
+        processed = self.nodes[0].descriptorprocesspsbt(witness_alone.to_base64(), [])
+        assert_equal(processed["complete"], True)
+        assert_equal(finalized(processed["psbt"]), "extractor")
+        two_inputs_tx.vin[0].prevout = spend.vin[0].prevout
+        two_inputs.g = PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: two_inputs_tx.serialize()})
+        processed = self.nodes[0].descriptorprocesspsbt(two_inputs.to_base64(), [])
+        assert_equal(processed["complete"], False)
+        assert_equal(finalized(processed["psbt"]), "updater")
+        for psbt_in in (witness_alone, two_inputs):
+            processed = self.nodes[0].descriptorprocesspsbt(psbt_in.to_base64(), [], "ALL", True, False)
+            assert_equal(processed["complete"], False)
+            assert "hex" not in processed
+            processed_in = self.nodes[0].decodepsbt(processed["psbt"])["inputs"][0]
+            assert "final_scriptSig" not in processed_in
+            assert_equal(processed_in["final_scriptwitness"], [item.hex() for item in stack])
 
         self.log.info("Test descriptorprocesspsbt updates and signs a psbt with descriptors")
 

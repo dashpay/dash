@@ -5,6 +5,7 @@
 #ifndef BITCOIN_PSBT_H
 #define BITCOIN_PSBT_H
 
+#include <consensus/consensus.h>
 #include <node/transaction.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
@@ -14,7 +15,9 @@
 #include <script/signingprovider.h>
 #include <span.h>
 #include <streams.h>
+#include <tinyformat.h>
 
+#include <algorithm>
 #include <optional>
 
 // Magic bytes
@@ -33,6 +36,7 @@ static constexpr uint8_t PSBT_IN_SIGHASH = 0x03;
 static constexpr uint8_t PSBT_IN_REDEEMSCRIPT = 0x04;
 static constexpr uint8_t PSBT_IN_BIP32_DERIVATION = 0x06;
 static constexpr uint8_t PSBT_IN_SCRIPTSIG = 0x07;
+static constexpr uint8_t PSBT_IN_SCRIPTWITNESS = 0x08;
 static constexpr uint8_t PSBT_IN_RIPEMD160 = 0x0A;
 static constexpr uint8_t PSBT_IN_SHA256 = 0x0B;
 static constexpr uint8_t PSBT_IN_HASH160 = 0x0C;
@@ -161,12 +165,21 @@ void SerializeHDKeypaths(Stream& s, const std::map<CPubKey, KeyOriginInfo>& hd_k
     }
 }
 
+/**
+ * The spent transaction of an input, which may be given with its witnesses, of which no more are
+ * read than a transaction may have. It is kept without them: a PSBT uses its outputs and its id.
+ * A transaction without inputs and with one output begins as the form with witnesses does, so the
+ * form without is read where the other does not take all of the bytes.
+ */
+CTransactionRef ReadNonWitnessUtxo(Span<const unsigned char> bytes);
+
 /** A structure for PSBTs which contain per-input information */
 struct PSBTInput
 {
     CTransactionRef non_witness_utxo;
     CScript redeem_script;
     CScript final_script_sig;
+    CScriptWitness final_script_witness;
     std::map<CPubKey, KeyOriginInfo> hd_keypaths;
     std::map<CKeyID, SigPair> partial_sigs;
     std::map<uint160, std::vector<unsigned char>> ripemd160_preimages;
@@ -191,7 +204,7 @@ struct PSBTInput
             SerializeToVector(s, TX_NO_WITNESS(non_witness_utxo));
         }
 
-        if (final_script_sig.empty()) {
+        if (final_script_sig.empty() && final_script_witness.IsNull()) {
             // Write any partial signatures
             for (const auto& sig_pair : partial_sigs) {
                 SerializeToVector(s, CompactSizeWriter(PSBT_IN_PARTIAL_SIG), Span{sig_pair.second.first});
@@ -244,6 +257,12 @@ struct PSBTInput
             s << final_script_sig;
         }
 
+        // Write script witness
+        if (!final_script_witness.IsNull()) {
+            SerializeToVector(s, CompactSizeWriter(PSBT_IN_SCRIPTWITNESS));
+            SerializeToVector(s, final_script_witness.stack);
+        }
+
         // Write proprietary things
         for (const auto& entry : m_proprietary) {
             s << entry.key;
@@ -262,6 +281,13 @@ struct PSBTInput
 
     template <typename Stream>
     inline void Unserialize(Stream& s) {
+        uint64_t witness_budget{MAX_TX_WEIGHT};
+        Unserialize(s, witness_budget);
+    }
+
+    /** Reads no more bytes of a final witness than the budget holds, and lowers it by those read. */
+    template <typename Stream>
+    inline void Unserialize(Stream& s, uint64_t& witness_budget) {
         // Used for duplicate key detection
         std::set<std::vector<unsigned char>> key_lookup;
 
@@ -286,13 +312,17 @@ struct PSBTInput
             // Do stuff based on type
             switch(type) {
                 case PSBT_IN_NON_WITNESS_UTXO:
+                {
                     if (!key_lookup.emplace(key).second) {
                         throw std::ios_base::failure("Duplicate Key, input non-witness utxo already provided");
                     } else if (key.size() != 1) {
                         throw std::ios_base::failure("Non-witness utxo key is more than one byte type");
                     }
-                    UnserializeFromVector(s, TX_NO_WITNESS(non_witness_utxo));
+                    std::vector<unsigned char> utxo_bytes;
+                    s >> utxo_bytes;
+                    non_witness_utxo = ReadNonWitnessUtxo(utxo_bytes);
                     break;
+                }
                 case PSBT_IN_PARTIAL_SIG:
                 {
                     // Make sure that the key is the size of pubkey + 1
@@ -349,6 +379,24 @@ struct PSBTInput
                         throw std::ios_base::failure("Final scriptSig key is more than one byte type");
                     }
                     s >> final_script_sig;
+                    break;
+                }
+                case PSBT_IN_SCRIPTWITNESS:
+                {
+                    if (!key_lookup.emplace(key).second) {
+                        throw std::ios_base::failure("Duplicate Key, input final scriptWitness already provided");
+                    } else if (key.size() != 1) {
+                        throw std::ios_base::failure("Final scriptWitness key is more than one byte type");
+                    }
+                    const uint64_t value_size{ReadCompactSize(s)};
+                    const size_t remaining_before{s.size()};
+                    const uint64_t field_budget{std::min(value_size, witness_budget)};
+                    uint64_t field_left{field_budget};
+                    UnserializeWitness(s, final_script_witness.stack, &field_left);
+                    witness_budget -= field_budget - field_left;
+                    if (remaining_before - s.size() != value_size) {
+                        throw std::ios_base::failure("Size of value was not the stated size");
+                    }
                     break;
                 }
                 case PSBT_IN_RIPEMD160:
@@ -593,6 +641,14 @@ struct PSBTOutput
     }
 };
 
+/**
+ * Whether the final scriptSig and the final witness of an input agree: it has no final witness
+ * and its final scriptSig is no commitment to one, or it has a final witness, in a transaction of
+ * a type that may have one, and its final scriptSig is empty (a finalizer adds the commitment) or
+ * the commitment to that witness.
+ */
+bool PSBTInputFinalFieldsAgree(const PSBTInput& input, uint16_t tx_type);
+
 /** A version of CTransaction with the PSBT format*/
 struct PartiallySignedTransaction
 {
@@ -610,7 +666,9 @@ struct PartiallySignedTransaction
     uint32_t GetVersion() const;
 
     /** Merge psbt into this. The two psbts must have the same underlying CTransaction (i.e. the
-      * same actual Bitcoin transaction.) Returns true if the merge succeeded, false otherwise. */
+      * same actual Bitcoin transaction.) Returns true if the merge succeeded, false otherwise, with
+      * nothing merged, also where both have final fields for an input with different final witnesses
+      * and where the final witnesses of the result would take more bytes than a PSBT is read with. */
     [[nodiscard]] bool Merge(const PartiallySignedTransaction& psbt);
     bool AddInput(const CTxIn& txin, PSBTInput& psbtin);
     bool AddOutput(const CTxOut& txout, const PSBTOutput& psbtout);
@@ -818,10 +876,15 @@ struct PartiallySignedTransaction
 
         // Read input data
         unsigned int i = 0;
+        uint64_t witness_budget{MAX_TX_WEIGHT};
         while (!s.empty() && i < tx->vin.size()) {
             PSBTInput input;
-            s >> input;
+            input.Unserialize(s, witness_budget);
             inputs.push_back(input);
+
+            if (!PSBTInputFinalFieldsAgree(input, tx->nType)) {
+                throw std::ios_base::failure(strprintf("Input %u has a final scriptSig and a final witness that do not agree", i));
+            }
 
             // Make sure the non-witness utxo matches the outpoint
             if (input.non_witness_utxo) {
@@ -872,8 +935,15 @@ std::string PSBTRoleName(PSBTRole role);
 /** Compute a PrecomputedTransactionData object from a psbt. */
 PrecomputedTransactionData PrecomputePSBTData(const PartiallySignedTransaction& psbt);
 
-/** Checks whether a PSBTInput is already signed by checking for non-null finalized fields. */
+/**
+ * Checks whether a PSBTInput is already signed by checking for non-null finalized fields: a final
+ * scriptSig, and for an input with a final witness also its spent transaction, which extraction
+ * needs. A final witness without its commitment as the final scriptSig is still to be finalized.
+ */
 bool PSBTInputSigned(const PSBTInput& input);
+
+/** PSBTInputSigned, and for an input with a final witness also the output it spends is there. */
+bool PSBTInputSigned(const PartiallySignedTransaction& psbt, unsigned int input_index);
 
 /** Checks whether a PSBTInput is already signed by doing script verification using final fields. */
 bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned int input_index, const PrecomputedTransactionData* txdata);

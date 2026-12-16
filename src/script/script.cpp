@@ -151,6 +151,12 @@ std::string GetOpName(opcodetype opcode)
     case OP_CHECKDATASIG           : return "OP_CHECKDATASIG";
     case OP_CHECKDATASIGVERIFY     : return "OP_CHECKDATASIGVERIFY";
 
+    // post-quantum crypto
+    case OP_CHECKMLDSA65SIG        : return "OP_CHECKMLDSA65SIG";
+    case OP_CHECKMLDSA65SIGVERIFY  : return "OP_CHECKMLDSA65SIGVERIFY";
+    case OP_CHECKSLHDSA128SSIG     : return "OP_CHECKSLHDSA128SSIG";
+    case OP_CHECKSLHDSA128SSIGVERIFY: return "OP_CHECKSLHDSA128SSIGVERIFY";
+
     case OP_INVALIDOPCODE          : return "OP_INVALIDOPCODE";
 
     default:
@@ -224,6 +230,34 @@ bool CScript::IsPayToScriptHash() const
             (*this)[0] == OP_HASH160 &&
             (*this)[1] == 0x14 &&
             (*this)[22] == OP_EQUAL);
+}
+
+bool CScript::IsWitnessCommitment() const
+{
+    return size() == WITNESS_COMMITMENT_SIZE && (*this)[0] == OP_RETURN && (*this)[1] == WITNESS_HASH_SIZE;
+}
+
+bool CScript::IsPayToMerkleRoot() const
+{
+    return size() == 34 && (*this)[0] == OP_2 && (*this)[1] == 0x20;
+}
+
+unsigned int CountWitnessLeafSigChecks(const CScriptWitness& witness)
+{
+    if (witness.stack.size() < 2) return 0;
+    const std::vector<unsigned char>& leaf{witness.stack[witness.stack.size() - 2]};
+    const CScript script{leaf.begin(), leaf.end()};
+    unsigned int checks{0};
+    opcodetype opcode;
+    for (CScript::const_iterator pc{script.begin()}; pc < script.end() && script.GetOp(pc, opcode);) {
+        if (opcode == OP_CHECKSIG || opcode == OP_CHECKSIGVERIFY || (opcode >= 0xbc && opcode <= 0xbf)) ++checks;
+    }
+    return checks;
+}
+
+unsigned int GetWitnessSigOpCount(const CScriptWitness& witness)
+{
+    return CountWitnessLeafSigChecks(witness) + static_cast<unsigned int>(::GetSerializeSize(witness.stack) / WITNESS_BYTES_PER_SIGOP);
 }
 
 bool CScript::IsPayToPublicKey() const

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <ios>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -23,6 +24,7 @@
 #include <string>
 #include <utility>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 /** Transaction types */
@@ -103,6 +105,7 @@ public:
     COutPoint prevout;
     CScript scriptSig;
     uint32_t nSequence;
+    CScriptWitness scriptWitness; //!< Only serialized through CTransaction
 
     /**
      * Setting nSequence to this value for every input in a transaction
@@ -227,9 +230,34 @@ public:
 struct CMutableTransaction;
 
 struct TransactionSerParams {
+    const bool allow_witness;
+    //! The serialized bytes of witnesses a reader may still take, lowered as witnesses are read,
+    //! also by a read that fails. A transaction whose witnesses need more does not decode. The
+    //! marker and the flag of a transaction are not counted. Null where a reader sets no bound.
+    uint64_t* const witness_budget{nullptr};
     SER_PARAMS_OPFUNC
 };
-static constexpr TransactionSerParams TX_NO_WITNESS{};
+static constexpr TransactionSerParams TX_WITH_WITNESS{.allow_witness = true};
+static constexpr TransactionSerParams TX_NO_WITNESS{.allow_witness = false};
+
+namespace tx_ser_detail {
+template <typename Stream>
+constexpr bool HAS_PARAMS{false};
+template <typename SubStream, typename Params>
+constexpr bool HAS_PARAMS<ParamsStream<SubStream, Params>>{
+    std::is_convertible_v<Params, TransactionSerParams> || HAS_PARAMS<std::remove_cvref_t<SubStream>>};
+} // namespace tx_ser_detail
+
+/** The form a stream asks for. A stream that names none gets the form without witnesses. */
+template <typename Stream>
+TransactionSerParams GetTxSerParams(const Stream& s)
+{
+    if constexpr (tx_ser_detail::HAS_PARAMS<Stream>) {
+        return s.template GetParams<TransactionSerParams>();
+    } else {
+        return TX_NO_WITNESS;
+    }
+}
 
 template<typename TxType>
 inline CAmount CalculateOutputValue(const TxType& tx)
@@ -244,6 +272,11 @@ constexpr int32_t PackVersionAndType(int16_t nVersion, uint16_t nType)
 {
     return static_cast<int32_t>(static_cast<uint16_t>(nVersion) | (static_cast<uint32_t>(nType) << 16));
 }
+
+template <typename Stream, typename TxType>
+void UnserializeTransaction(TxType& tx, Stream& s, const TransactionSerParams& params);
+template <typename Stream, typename TxType>
+void SerializeTransaction(const TxType& tx, Stream& s, const TransactionSerParams& params);
 
 /** The basic transaction that is broadcasted on the network and contained in
  * blocks.  A transaction can contain multiple inputs and outputs.
@@ -281,13 +314,7 @@ public:
 
     template <typename Stream>
     inline void Serialize(Stream& s) const {
-        int32_t n32bitVersion = PackVersionAndType(this->nVersion, this->nType);
-        s << n32bitVersion;
-        s << vin;
-        s << vout;
-        s << nLockTime;
-        if (this->HasExtraPayloadField())
-            s << vExtraPayload;
+        SerializeTransaction(*this, s, GetTxSerParams(s));
     }
 
     /** This deserializing constructor is provided instead of an Unserialize method.
@@ -351,6 +378,11 @@ public:
     {
         return IsSpecialTxVersion() && nType != TRANSACTION_NORMAL;
     }
+
+    bool HasWitness() const
+    {
+        return std::any_of(vin.begin(), vin.end(), [](const CTxIn& txin) { return !txin.scriptWitness.IsNull(); });
+    }
 };
 
 /** A mutable version of CTransaction. */
@@ -366,17 +398,14 @@ struct CMutableTransaction
     explicit CMutableTransaction();
     explicit CMutableTransaction(const CTransaction& tx);
 
-    SERIALIZE_METHODS(CMutableTransaction, obj)
-    {
-        int32_t n32bitVersion;
-        SER_WRITE(obj, n32bitVersion = PackVersionAndType(obj.nVersion, obj.nType));
-        READWRITE(n32bitVersion);
-        SER_READ(obj, obj.nVersion = (int16_t) (n32bitVersion & 0xffff));
-        SER_READ(obj, obj.nType = (uint16_t) ((n32bitVersion >> 16) & 0xffff));
-        READWRITE(obj.vin, obj.vout, obj.nLockTime);
-        if (obj.nVersion >= CTransaction::SPECIAL_VERSION && obj.nType != TRANSACTION_NORMAL) {
-            READWRITE(obj.vExtraPayload);
-        }
+    template <typename Stream>
+    inline void Serialize(Stream& s) const {
+        SerializeTransaction(*this, s, GetTxSerParams(s));
+    }
+
+    template <typename Stream>
+    inline void Unserialize(Stream& s) {
+        UnserializeTransaction(*this, s, GetTxSerParams(s));
     }
 
     template <typename Stream>
@@ -386,7 +415,7 @@ struct CMutableTransaction
 
     template <typename Stream>
     CMutableTransaction(deserialize_type, const TransactionSerParams& params, Stream& s) {
-        Unserialize(s);
+        UnserializeTransaction(*this, s, params);
     }
 
     /** Compute the hash of this CMutableTransaction. This is computed on the
@@ -394,8 +423,158 @@ struct CMutableTransaction
      */
     Txid GetHash() const;
 
+    bool HasExtraPayloadField() const noexcept
+    {
+        return nVersion >= CTransaction::SPECIAL_VERSION && nType != TRANSACTION_NORMAL;
+    }
+
+    bool HasWitness() const
+    {
+        return std::any_of(vin.begin(), vin.end(), [](const CTxIn& txin) { return !txin.scriptWitness.IsNull(); });
+    }
+
     std::string ToString() const;
 };
+
+/**
+ * A coinbase, a quorum commitment, an EHF signal and an asset unlock are never in the extended
+ * serialization: none has an input that spends an output, and an asset unlock with one output
+ * begins, after its version and type, with the two bytes that mark the extended serialization.
+ * By the type alone, as the rule that lets a transaction have no inputs goes by the type alone.
+ */
+constexpr bool TxMayHaveWitness(uint16_t nType)
+{
+    return nType != TRANSACTION_COINBASE && nType != TRANSACTION_QUORUM_COMMITMENT &&
+           nType != TRANSACTION_MNHF_SIGNAL && nType != TRANSACTION_ASSET_UNLOCK;
+}
+
+/**
+ * Reads the witness of one input. Where the reader bounds the witness bytes it takes, what the
+ * witness serializes to comes off the bound before memory is taken for it: an item count with one
+ * byte for each item before the items, and the declared length of an item before its bytes.
+ */
+template <typename Stream>
+void UnserializeWitness(Stream& s, std::vector<std::vector<unsigned char>>& stack, uint64_t* budget)
+{
+    const auto take = [budget](uint64_t size) {
+        if (budget == nullptr) return;
+        if (size > *budget) throw std::ios_base::failure("Witness size limit exceeded");
+        *budget -= size;
+    };
+    stack.clear();
+    const auto count{static_cast<size_t>(ReadCompactSize(s))};
+    if (count > MAX_STACK_SIZE) throw std::ios_base::failure("Vector length limit exceeded");
+    take(GetSizeOfCompactSize(count) + count);
+    stack.resize(count);
+    for (std::vector<unsigned char>& item : stack) {
+        const auto size{static_cast<size_t>(ReadCompactSize(s))};
+        take(GetSizeOfCompactSize(size) - 1 + size);
+        for (size_t read{0}; read < size;) {
+            const size_t chunk{std::min<size_t>(size - read, MAX_VECTOR_ALLOCATE)};
+            item.resize(read + chunk);
+            s.read(AsWritableBytes(Span{&item[read], chunk}));
+            read += chunk;
+        }
+    }
+}
+
+/**
+ * Basic transaction serialization format:
+ * - int32_t nVersion | nType << 16
+ * - std::vector<CTxIn> vin
+ * - std::vector<CTxOut> vout
+ * - uint32_t nLockTime
+ * - if (nVersion >= 3 && nType != 0): std::vector<uint8_t> vExtraPayload
+ *
+ * Extended transaction serialization format (BIP 144, with the extra payload after the lock time):
+ * - int32_t nVersion | nType << 16
+ * - unsigned char dummy = 0x00
+ * - unsigned char flags (!= 0)
+ * - std::vector<CTxIn> vin
+ * - std::vector<CTxOut> vout
+ * - if (flags & 1):
+ *   - CScriptWitness scriptWitness; (deserialized into CTxIn)
+ * - uint32_t nLockTime
+ * - if (nVersion >= 3 && nType != 0): std::vector<uint8_t> vExtraPayload
+ */
+template <typename Stream, typename TxType>
+void UnserializeTransaction(TxType& tx, Stream& s, const TransactionSerParams& params)
+{
+    int32_t n32bitVersion;
+    s >> n32bitVersion;
+    tx.nVersion = static_cast<int16_t>(n32bitVersion & 0xffff);
+    tx.nType = static_cast<uint16_t>((n32bitVersion >> 16) & 0xffff);
+    const bool fAllowWitness = params.allow_witness && TxMayHaveWitness(tx.nType);
+
+    unsigned char flags = 0;
+    tx.vin.clear();
+    tx.vout.clear();
+    /* Try to read the vin. In case the dummy is there, this will be read as an empty vector. */
+    s >> tx.vin;
+    if (tx.vin.size() == 0 && fAllowWitness) {
+        /* We read a dummy or an empty vin. */
+        s >> flags;
+        if (flags != 0) {
+            s >> tx.vin;
+            s >> tx.vout;
+        }
+    } else {
+        /* We read a non-empty vin. Assume a normal vout follows. */
+        s >> tx.vout;
+    }
+    if ((flags & 1) && fAllowWitness) {
+        /* The witness flag is present, and we support witnesses. */
+        flags ^= 1;
+        for (CTxIn& txin : tx.vin) {
+            UnserializeWitness(s, txin.scriptWitness.stack, params.witness_budget);
+        }
+        if (!tx.HasWitness()) {
+            /* It's illegal to encode witnesses when all witness stacks are empty. */
+            throw std::ios_base::failure("Superfluous witness record");
+        }
+    }
+    if (flags) {
+        /* Unknown flag in the serialization */
+        throw std::ios_base::failure("Unknown transaction optional data");
+    }
+    s >> tx.nLockTime;
+    tx.vExtraPayload.clear();
+    if (tx.HasExtraPayloadField()) {
+        s >> tx.vExtraPayload;
+    }
+}
+
+template <typename Stream, typename TxType>
+void SerializeTransaction(const TxType& tx, Stream& s, const TransactionSerParams& params)
+{
+    const bool fAllowWitness = params.allow_witness && TxMayHaveWitness(tx.nType);
+
+    s << PackVersionAndType(tx.nVersion, tx.nType);
+    unsigned char flags = 0;
+    if (fAllowWitness) {
+        /* Check whether witnesses need to be serialized. */
+        if (tx.HasWitness()) {
+            flags |= 1;
+        }
+    }
+    if (flags) {
+        /* Use extended format in case witnesses are to be serialized. */
+        std::vector<CTxIn> vinDummy;
+        s << vinDummy;
+        s << flags;
+    }
+    s << tx.vin;
+    s << tx.vout;
+    if (flags & 1) {
+        for (const CTxIn& txin : tx.vin) {
+            s << txin.scriptWitness.stack;
+        }
+    }
+    s << tx.nLockTime;
+    if (tx.HasExtraPayloadField()) {
+        s << tx.vExtraPayload;
+    }
+}
 
 /** Whether this (mutable or immutable) transaction is an asset unlock carrying a well-formed
  *  payload. Judged from the raw payload bytes because hashing happens before payload validation. */
