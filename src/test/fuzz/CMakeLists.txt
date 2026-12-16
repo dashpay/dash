@@ -21,6 +21,7 @@ add_executable(fuzz
   blockfilter.cpp
   blocksize.cpp
   bloom_filter.cpp
+  bls_operations.cpp
   buffered_file.cpp
   chain.cpp
   checkqueue.cpp
@@ -40,6 +41,7 @@ add_executable(fuzz
   decode_tx.cpp
   descriptor_parse.cpp
   deserialize.cpp
+  deserialize_dash.cpp
   dkg_message_framing.cpp
   eval_script.cpp
   fee_rate.cpp
@@ -88,6 +90,7 @@ add_executable(fuzz
   psbt.cpp
   random.cpp
   rolling_bloom_filter.cpp
+  roundtrip_dash.cpp
   rpc.cpp
   script.cpp
   script_bitcoin_consensus.cpp

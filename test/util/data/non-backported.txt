@@ -97,7 +97,11 @@ src/test/dip14_tests.cpp
 src/test/dynamic_activation*.cpp
 src/test/evo*.cpp
 src/test/fuzz/blocksize.cpp
+src/test/fuzz/bls_operations.cpp
+src/test/fuzz/deserialize_dash.cpp
 src/test/fuzz/dkg_message_framing.cpp
+src/test/fuzz/roundtrip_dash.cpp
+src/test/fuzz/util_dash.h
 src/test/llmq*.cpp
 src/test/quorum_proofs_tests.cpp
 src/test/masternode_params_tests.cpp
