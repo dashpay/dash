@@ -2425,7 +2425,7 @@ void PeerManagerImpl::BlockConnected(
             // Version 2 asset unlocks are announced and deduplicated by instance hash; record the
             // mined instance so AlreadyHave() stops re-requesting it once it leaves the mempool.
             if (IsAssetUnlockWithStableTxid(*ptx)) {
-                m_recent_confirmed_transactions.insert(ptx->GetInstanceHash());
+                m_recent_confirmed_transactions.insert(ptx->GetInstanceHash().ToUint256());
             }
         }
     }
@@ -3643,7 +3643,7 @@ void PeerManagerImpl::ProcessInvalidTx(NodeId nodeid, const CTransactionRef& ptx
     }
     // Version 2 asset unlocks are deduplicated by instance hash, so that a rejected instance
     // does not block another instance sharing its txid.
-    const uint256 relay_hash{IsAssetUnlockWithStableTxid(*ptx) ? ptx->GetInstanceHash() : ptx->GetHash().ToUint256()};
+    const uint256 relay_hash{IsAssetUnlockWithStableTxid(*ptx) ? ptx->GetInstanceHash().ToUint256() : ptx->GetHash().ToUint256()};
     if (!state.IsError()) m_recent_rejects.insert(relay_hash);
     ForgetTx(*ptx);
 
@@ -5200,7 +5200,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // still propagates.
         const bool is_stable_unlock{IsAssetUnlockWithStableTxid(tx)};
         if (is_stable_unlock) nInvType = MSG_ASSET_UNLOCK;
-        const uint256 relay_hash{is_stable_unlock ? tx.GetInstanceHash() : txid};
+        const uint256 relay_hash{is_stable_unlock ? tx.GetInstanceHash().ToUint256() : txid};
         AddKnownInv(*peer, relay_hash);
         // A peer below ASSET_UNLOCK_INV_VERSION is announced the txid; record it too so the
         // transaction is not echoed back to it. Never for a newer peer: relay queues the txid and

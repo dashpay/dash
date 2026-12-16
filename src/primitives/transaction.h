@@ -304,8 +304,10 @@ public:
 private:
     /** Memory only. */
     const Txid hash;
+    const Wtxid m_witness_hash;
 
     Txid ComputeHash() const;
+    Wtxid ComputeWitnessHash() const;
 
 public:
     /** Convert a CMutableTransaction into a CTransaction. */
@@ -330,12 +332,11 @@ public:
 
     const Txid& GetHash() const LIFETIMEBOUND { return hash; }
 
-    /** The full-serialization hash. For version 2+ asset unlocks GetHash() excludes the quorum
-     *  signing info, so this hash distinguishes the re-signed instances of one withdrawal; it is
-     *  used for their relay and for the coinbase asset unlock commitment. Computed on demand for
-     *  those transactions and equal to GetHash() for all others, so it adds no per-transaction
-     *  memory (which the mempool accounts for). */
-    uint256 GetInstanceHash() const;
+    /** The wtxid: the hash of the transaction as serialized with its witnesses. It differs from
+     *  GetHash() for a transaction that has a witness and for a version 2+ asset unlock, whose
+     *  txid excludes the quorum signing info: there it distinguishes the re-signed instances of
+     *  one withdrawal and is used for their relay and for the coinbase asset unlock commitment. */
+    const Wtxid& GetInstanceHash() const LIFETIMEBOUND { return m_witness_hash; }
 
     // Return sum of txouts.
     CAmount GetValueOut() const;
