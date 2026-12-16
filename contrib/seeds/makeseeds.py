@@ -99,17 +99,21 @@ def filtermulticollateralhash(mns : List[Dict]) -> List[Dict]:
 
 def filtermulticollateraladdress(mns : List[Dict]) -> List[Dict]:
     '''Filter out MNs sharing the same collateral address'''
-    hist = collections.defaultdict(list)
-    for mn in mns:
-        hist[mn['collateralAddress']].append(mn)
-    return [mn for mn in mns if len(hist[mn['collateralAddress']]) == 1]
+    hist = collections.Counter(mn.get('collateralAddress') for mn in mns)
+    return [mn for mn in mns if 'collateralAddress' not in mn or hist[mn['collateralAddress']] == 1]
+
+def payoutaddresses(mn : Dict) -> set:
+    '''Payout addresses of a single-payout, multi-payout or shared MN'''
+    state = mn['state']
+    addresses = {state['payoutAddress']} if 'payoutAddress' in state else set()
+    addresses.update(payout['address'] for payout in state.get('payouts', []))
+    addresses.update(share['rewardAddress'] for share in state.get('shares', []))
+    return addresses - {''}
 
 def filtermultipayoutaddress(mns : List[Dict]) -> List[Dict]:
-    '''Filter out MNs sharing the same payout address'''
-    hist = collections.defaultdict(list)
-    for mn in mns:
-        hist[mn['state']['payoutAddress']].append(mn)
-    return [mn for mn in mns if len(hist[mn['state']['payoutAddress']]) == 1]
+    '''Filter out MNs sharing a payout address'''
+    hist = collections.Counter(address for mn in mns for address in payoutaddresses(mn))
+    return [mn for mn in mns if all(hist[address] == 1 for address in payoutaddresses(mn))]
 
 # Based on Greg Maxwell's seed_filter.py
 def filterbyasn(asmap: ASMap, ips: List[Dict], max_per_asn: Dict, max_per_net: int) -> List[Dict]:
