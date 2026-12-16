@@ -111,6 +111,26 @@ BOOST_AUTO_TEST_CASE(object_signature_size_limit)
             BOOST_CHECK_THROW(ss >> decoded, std::ios_base::failure);
         }
     }
+
+    // From the network of a chain that can have lattice signatures, only a trigger has the
+    // signature of both operator keys, and only at that one size
+    constexpr size_t bls_size{Governance::Object::MAX_SIGNATURE_SIZE};
+    constexpr size_t lattice_size{Governance::Object::MAX_LATTICE_SIGNATURE_SIZE};
+    for (const auto type : {GovernanceObject::TRIGGER, GovernanceObject::PROPOSAL}) {
+        for (size_t sig_len : {bls_size, bls_size + 1, lattice_size - 1, lattice_size, lattice_size + 1}) {
+            object.type = type;
+            object.vchSig.assign(sig_len, 0xAA);
+            DataStream ss{};
+            ss << object;
+
+            CGovernanceObject decoded;
+            if (sig_len == bls_size || (type == GovernanceObject::TRIGGER && sig_len == lattice_size)) {
+                BOOST_CHECK_NO_THROW(ss >> GOVERNANCE_NETWORK_LATTICE(decoded));
+            } else {
+                BOOST_CHECK_THROW(ss >> GOVERNANCE_NETWORK_LATTICE(decoded), std::ios_base::failure);
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(extreme_timestamp_is_rejected_without_overflow)

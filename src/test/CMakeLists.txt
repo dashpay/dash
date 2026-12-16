@@ -32,6 +32,8 @@ add_executable(test_bitcoin
   bloom_tests.cpp
   bls_reference_tests.cpp
   bls_tests.cpp
+  bls24_tests.cpp
+  bls_bls24_tests.cpp
   bswap_tests.cpp
   cachemap_tests.cpp
   cachemultimap_tests.cpp
@@ -121,6 +123,7 @@ add_executable(test_bitcoin
   pq_script_tests.cpp
   pool_tests.cpp
   pow_tests.cpp
+  pqmn_keys_tests.cpp
   prevector_tests.cpp
   raii_event_tests.cpp
   quorum_proofs_tests.cpp
@@ -213,6 +216,7 @@ target_link_libraries(test_bitcoin
   test_util
   bitcoin_cli
   bitcoin_node
+  bls24
   blst
   leveldb
   minisketch

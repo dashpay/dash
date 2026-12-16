@@ -22,6 +22,7 @@
 #include <policy/feerate.h>
 #include <policy/packages.h>
 #include <policy/policy.h>
+#include <pqmn/deployment.h>
 #include <script/script_error.h>
 #include <serialize.h>
 #include <sync.h>
@@ -395,7 +396,13 @@ static_assert(std::is_nothrow_destructible_v<CScriptCheck>);
 /** Functions for validating blocks and updating the block tree */
 
 /** Context-independent validity checks */
-bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true, bool fCheckMerkleRoot = true, const uint256* known_hash = nullptr);
+/** `pqmn_payload`: whether DEPLOYMENT_PQAI is active for the block (IsPqmnActiveAfter() of its
+ *  parent), which lets two transaction types carry larger payloads. A caller that cannot tell
+ *  yet passes true where the deployment can activate, and ConnectBlock() checks again with the
+ *  exact state. */
+bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams,
+                bool fCheckPOW = true, bool fCheckMerkleRoot = true, const uint256* known_hash = nullptr,
+                bool pqmn_payload = false);
 
 /** Check if a block has been mutated (with respect to its merkle root and,
  *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation). */
@@ -1304,6 +1311,10 @@ public:
      * Track versionbit status
      */
     mutable VersionBitsCache m_versionbitscache;
+    mutable Mutex m_pqmn_activation_mutex;
+    //! The parent of the first block with DEPLOYMENT_PQAI active, as last found: [0] by
+    //! m_versionbitscache, [1] by m_background_versionbitscache
+    mutable std::array<const CBlockIndex*, 2> m_pqmn_activation_parent GUARDED_BY(m_pqmn_activation_mutex){};
     /** Dash: the deployment states of the blocks a background chainstate has
      *  connected. An EHF deployment's state depends on signals mined in
      *  blocks, which a snapshot chainstate takes from the record it carries:
@@ -1313,6 +1324,14 @@ public:
     {
         return m_ehf_router.BackgroundHolds(pindexPrev) ? m_background_versionbitscache : m_versionbitscache;
     }
+    /** The height of the first block for which DEPLOYMENT_PQAI is active on the chain of
+     *  pindexPrev, for a pindexPrev after which it is active (0 for none: the genesis block).
+     *  Every block after it on that chain has the same one, so the last answer is kept with the
+     *  block before it, apart for the two caches above. */
+    int PqmnActivationHeight(const CBlockIndex* pindexPrev) const EXCLUSIVE_LOCKS_REQUIRED(!m_pqmn_activation_mutex);
+    /** Forget the deployment states that m_versionbitscache derived, and what is kept of them:
+     *  the source of the EHF signals they were read from is discarded. */
+    void ClearDeploymentStates() EXCLUSIVE_LOCKS_REQUIRED(!m_pqmn_activation_mutex);
     /** Whether this node has the masternode signals that the states of EHF deployments after
      *  pindexPrev follow from: for a block one of its chainstates connected, and on a snapshot
      *  chainstate for the base and its ancestors, not for a block whose parent was not connected. */
@@ -1449,6 +1468,10 @@ public:
     bool IsQuorumTypeEnabled(const Consensus::LLMQType llmqType, const CBlockIndex* pindexPrev,
                              std::optional<bool> optDIP0024IsActive = std::nullopt,
                              std::optional<bool> optHaveDIP0024Quorums = std::nullopt) const;
+
+    //! The parameters of a quorum type that the node has after pindexPrev. A type on BLS24-509 is had where it is
+    //! enabled only: before, a block or a message that names it gets the verdict of a node that does not know it.
+    std::optional<Consensus::LLMQParams> GetKnownLLMQ(Consensus::LLMQType llmqType, const CBlockIndex* pindexPrev) const;
 
     //! When starting up, search the datadir for a chainstate based on a UTXO
     //! snapshot that is in the process of being validated.

@@ -84,6 +84,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../masternode/payments.cpp
   ../merkleblock.cpp
   ../messagesigner.cpp
+  ../mldsa/mldsa65.cpp
   ../netaddress.cpp
   ../netbase.cpp
   ../node/blockstorage.cpp
@@ -94,6 +95,9 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../policy/packages.cpp
   ../policy/policy.cpp
   ../policy/settings.cpp
+  ../pqmn/bls24key.cpp
+  ../pqmn/keys.cpp
+  ../pqmn/signing.cpp
   ../pow.cpp
   ../primitives/block.cpp
   ../primitives/transaction.cpp
@@ -159,6 +163,7 @@ target_link_libraries(bitcoinkernel
     $<TARGET_NAME_IF_EXISTS:PkgConfig::libzstd>
     Boost::headers
     blst
+    bls24
     leveldb
     mldsa65
     univalue

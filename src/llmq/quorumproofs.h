@@ -20,6 +20,8 @@ struct ChainLockSig;
 namespace llmq {
 class CQuorumBlockProcessor;
 class CQuorumManager;
+//! Whether a commitment can be the signer in a proof: proofs carry commitments of the basic scheme of BLS12-381
+[[nodiscard]] bool IsProofCommitment(const CFinalCommitment& commitment);
 struct ProofState {
     uint8_t network{0};
     uint32_t height{0};

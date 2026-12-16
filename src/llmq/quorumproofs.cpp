@@ -140,6 +140,11 @@ template <typename T> static std::vector<unsigned char> ConsensusBytes(const T& 
     return {UCharCast(out.data()), UCharCast(out.data()) + out.size()};
 }
 
+bool IsProofCommitment(const CFinalCommitment& commitment)
+{
+    return commitment.HasKnownVersion() && commitment.GetBLSScheme() == BLSScheme::Basic;
+}
+
 static CFinalCommitment ParseCommitment(const std::vector<unsigned char>& bytes, Consensus::LLMQType expectedType)
 {
     Require(bytes.size() <= 1024, "commitment size");
@@ -149,18 +154,18 @@ static CFinalCommitment ParseCommitment(const std::vector<unsigned char>& bytes,
     if (!cache.Get(key, commitment)) {
         DataStream in{bytes};
         in >> commitment;
-        Require(in.empty() && (commitment.nVersion == 3 || commitment.nVersion == 4) &&
-                !commitment.IsNull() && commitment.quorumPublicKey.IsValid() &&
-                !commitment.quorumHash.IsNull(), "invalid Basic BLS commitment");
+        Require(in.empty() && IsProofCommitment(commitment) && !commitment.IsNull() &&
+                    commitment.quorumPublicKey.IsValid() && !commitment.quorumHash.IsNull(),
+                "invalid Basic BLS commitment");
         const auto params = std::find_if(Consensus::available_llmqs.begin(), Consensus::available_llmqs.end(),
                                          [&](const Consensus::LLMQParams& item) { return item.type == commitment.llmqType; });
         Require(params != Consensus::available_llmqs.end(), "unsupported quorum type");
-        Require((commitment.nVersion == 4) == (static_cast<int>(commitment.llmqType) == 5) &&
-                commitment.quorumIndex >= 0 && commitment.quorumIndex < 32 &&
-                commitment.signers.size() == static_cast<size_t>(params->size) &&
-                commitment.validMembers.size() == static_cast<size_t>(params->size) &&
-                commitment.CountSigners() >= params->threshold && commitment.CountValidMembers() >= params->threshold &&
-                ConsensusBytes(commitment) == bytes, "noncanonical or undersized commitment");
+        Require(commitment.IsIndexed() == (static_cast<int>(commitment.llmqType) == 5) && commitment.quorumIndex >= 0 &&
+                    commitment.quorumIndex < 32 && commitment.signers.size() == static_cast<size_t>(params->size) &&
+                    commitment.validMembers.size() == static_cast<size_t>(params->size) &&
+                    commitment.CountSigners() >= params->threshold &&
+                    commitment.CountValidMembers() >= params->threshold && ConsensusBytes(commitment) == bytes,
+                "noncanonical or undersized commitment");
         cache.Insert(key, commitment);
     }
     Require(commitment.llmqType == expectedType, "unexpected quorum type");
@@ -687,7 +692,7 @@ std::optional<QuorumProofChain> QuorumProofBuilder::Build(const CBlockIndex* che
     const auto kind = Params().GetConsensus().llmqTypeChainLocks;
     for (const auto& seed : seeds) {
         seedLeaves.push_back(SerializeHash(seed));
-        if (seed.llmqType == kind && seed.nVersion >= 3) seedHashes.insert(seed.quorumHash);
+        if (seed.llmqType == kind && IsProofCommitment(seed)) seedHashes.insert(seed.quorumHash);
     }
     proof.target = {static_cast<uint32_t>(target.getHeight()), targetIndex->GetBlockHeader(), target.getSig()};
     auto needed = DetermineChainlockSigningCommitment(targetIndex->nHeight);

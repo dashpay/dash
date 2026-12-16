@@ -167,7 +167,8 @@ bool DecodeSharedProTx(const QString& protx_hex, CMutableTransaction& tx, CProRe
     }
     // assert_type=false: a malformed file must produce an error, not a debug abort
     auto opt_payload = GetTxPayload<CProRegTx>(tx, /*assert_type=*/false);
-    if (!opt_payload || !opt_payload->IsShared()) {
+    // (the terms a participant approves here do not show lattice keys: a registration that carries them is not signed here)
+    if (!opt_payload || !opt_payload->IsShared() || opt_payload->HasPqSection()) {
         error = QCoreApplication::translate("MnShareSession", "The session's prepared transaction is not a shared "
                                                               "masternode registration.");
         return false;

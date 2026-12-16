@@ -332,8 +332,8 @@ ChainTestingSetup::ChainTestingSetup(const ChainType chainType, const std::vecto
         .chainparams = chainparams,
         .datadir = m_args.GetDataDirNet(),
         .check_block_index = 1,
-        .superblock_status = [this](const CDeterministicMNList& mn_list, int height) {
-            return m_superblock_status ? m_superblock_status(mn_list, height) : m_node.sbman->GetStatus(mn_list, height);
+        .superblock_status = [this](const CDeterministicMNList& mn_list, int height, CDeterministicMNManager* signers) {
+            return m_superblock_status ? m_superblock_status(mn_list, height) : m_node.sbman->GetStatus(mn_list, height, signers);
         },
         .mn_sync = m_node.mn_sync.get(),
         .instantsend_evidence = [this, &consensus = chainparams.GetConsensus()](const CTransaction& tx) {

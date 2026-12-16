@@ -546,7 +546,7 @@ struct SnapshotTestSetup : TestChain100Setup {
             const ChainstateManager::Options chainman_opts{
                 .chainparams = ::Params(),
                 .datadir = chainman.m_options.datadir,
-                .superblock_status = [&sbman = *m_node.sbman](const CDeterministicMNList& mn_list, int height) { return sbman.GetStatus(mn_list, height); },
+                .superblock_status = [&sbman = *m_node.sbman](const CDeterministicMNList& mn_list, int height, CDeterministicMNManager* signers) { return sbman.GetStatus(mn_list, height, signers); },
                 .mn_sync = m_node.mn_sync.get(),
                 .instantsend_evidence = chainman.m_options.instantsend_evidence,
                 .notifications = *m_node.notifications,

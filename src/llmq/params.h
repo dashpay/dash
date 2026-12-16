@@ -5,6 +5,8 @@
 #ifndef BITCOIN_LLMQ_PARAMS_H
 #define BITCOIN_LLMQ_PARAMS_H
 
+#include <bls/scheme.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -44,7 +46,33 @@ enum class LLMQType : uint8_t {
 
     // for devnets only. rotated version (v2) for devnets
     LLMQ_DEVNET_DIP0024 = 105, // 8 members, 4 (50%) threshold, one per hour. Params might differ when -llmqdevnetparams is used
+
+    // Quorums on BLS24-509 (dips#201). A type number is bound for ever to one curve, size, threshold and
+    // rotation flag: 110 to 119 are the shapes of regtest, devnets and testnet (111 is never used), 120 to 139
+    // are reserved, 140 to 149 are the shapes of mainnet (140 and 141 are retired).
+    LLMQ_TEST_BLS24 = 110,            // 3 members, 2 threshold: regtest ChainLocks and EHF signals
+    LLMQ_TEST_DIP0024_BLS24 = 112,    // 4 members, 3 threshold, rotating: regtest InstantSend
+    LLMQ_TEST_PLATFORM_BLS24 = 113,   // 3 members, 2 threshold: regtest Platform
+    LLMQ_DEVNET_BLS24 = 114,          // 12 members, 6 threshold: devnet ChainLocks and EHF signals
+    LLMQ_DEVNET_DIP0024_BLS24 = 115,  // 8 members, 4 threshold, rotating: devnet InstantSend
+    LLMQ_DEVNET_PLATFORM_BLS24 = 116, // 12 members, 8 threshold: devnet Platform
+    LLMQ_50_60_BLS24 = 117,           // 50 members, 30 threshold: testnet ChainLocks and EHF signals
+    LLMQ_60_75_BLS24 = 118,           // 60 members, 45 threshold, rotating: InstantSend
+    LLMQ_25_67_BLS24 = 119,           // 25 members, 17 threshold: testnet Platform
+    LLMQ_100_67_BLS24 = 142,          // 100 members, 67 threshold: mainnet Platform, if it moves
+    LLMQ_100_67_CL_BLS24 = 143,       // 100 members, 67 threshold, one every 12 hours: mainnet ChainLocks
+    LLMQ_100_85_BLS24 = 144,          // 100 members, 85 threshold, one every 24 hours: mainnet EHF signals
 };
+
+//! The curve of a quorum type's keys and signatures, which its number says
+constexpr BLSCurve LLMQCurve(LLMQType type)
+{
+    const auto number{static_cast<uint8_t>(type)};
+    return (number >= 110 && number <= 119) || (number >= 140 && number <= 149) ? BLSCurve::Bls24_509 : BLSCurve::Bls12_381;
+}
+
+//! The scheme of the keys and signatures of a quorum type's DKG messages, signature shares and recovered signatures
+constexpr BLSScheme LLMQScheme(LLMQType type) { return BLSSchemeOf(LLMQCurve(type)); }
 
 // Configures a LLMQ and its DKG
 // See https://github.com/dashpay/dips/blob/master/dip-0006.md for more details
@@ -136,7 +164,7 @@ static_assert(std::is_trivially_copyable_v<Consensus::LLMQParams>, "LLMQParams i
 static_assert(std::is_trivially_assignable_v<Consensus::LLMQParams, Consensus::LLMQParams>, "LLMQParams is not trivially assignable");
 
 
-static constexpr std::array<LLMQParams, 14> available_llmqs = {
+static constexpr std::array<LLMQParams, 26> available_llmqs = {
 
     /**
      * llmq_test
@@ -509,6 +537,214 @@ static constexpr std::array<LLMQParams, 14> available_llmqs = {
         .recoveryMembers = 12,
     },
 
+
+    // The types on BLS24-509 (dips#201). The DIP fixes size, threshold, rotation, DKG interval and active count;
+    // the other columns are Core's and may change until a testnet has run the type. Phases are longer than those
+    // of the BLS12-381 shapes from 50 members up, where a member's DKG work on this curve needs them.
+    LLMQParams{
+        .type = LLMQType::LLMQ_TEST_BLS24,
+        .name = "llmq_test_bls24",
+        .useRotation = false,
+        .size = 3,
+        .minSize = 2,
+        .threshold = 2,
+        .dkgInterval = 24,
+        .dkgPhaseBlocks = 2,
+        .dkgMiningWindowStart = 10,
+        .dkgMiningWindowEnd = 18,
+        .dkgBadVotesThreshold = 2,
+        .signingActiveQuorumCount = 2,
+        .keepOldConnections = 3,
+        .keepOldKeys = 4,
+        .recoveryMembers = 3,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_TEST_DIP0024_BLS24,
+        .name = "llmq_test_dip0024_bls24",
+        .useRotation = true,
+        .size = 4,
+        .minSize = 4,
+        .threshold = 3,
+        .dkgInterval = 24,
+        .dkgPhaseBlocks = 2,
+        .dkgMiningWindowStart = 12,
+        .dkgMiningWindowEnd = 20,
+        .dkgBadVotesThreshold = 2,
+        .signingActiveQuorumCount = 2,
+        .keepOldConnections = 4,
+        .keepOldKeys = 4,
+        .recoveryMembers = 3,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_TEST_PLATFORM_BLS24,
+        .name = "llmq_test_platform_bls24",
+        .useRotation = false,
+        .size = 3,
+        .minSize = 2,
+        .threshold = 2,
+        .dkgInterval = 24,
+        .dkgPhaseBlocks = 2,
+        .dkgMiningWindowStart = 10,
+        .dkgMiningWindowEnd = 18,
+        .dkgBadVotesThreshold = 2,
+        .signingActiveQuorumCount = 2,
+        .keepOldConnections = 4,
+        .keepOldKeys = 24 * 30 * 2,
+        .recoveryMembers = 3,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_DEVNET_BLS24,
+        .name = "llmq_devnet_bls24",
+        .useRotation = false,
+        .size = 12,
+        .minSize = 7,
+        .threshold = 6,
+        .dkgInterval = 24,
+        .dkgPhaseBlocks = 2,
+        .dkgMiningWindowStart = 10,
+        .dkgMiningWindowEnd = 18,
+        .dkgBadVotesThreshold = 7,
+        .signingActiveQuorumCount = 4,
+        .keepOldConnections = 5,
+        .keepOldKeys = 8,
+        .recoveryMembers = 6,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_DEVNET_DIP0024_BLS24,
+        .name = "llmq_devnet_dip0024_bls24",
+        .useRotation = true,
+        .size = 8,
+        .minSize = 6,
+        .threshold = 4,
+        .dkgInterval = 48,
+        .dkgPhaseBlocks = 2,
+        .dkgMiningWindowStart = 12,
+        .dkgMiningWindowEnd = 20,
+        .dkgBadVotesThreshold = 7,
+        .signingActiveQuorumCount = 2,
+        .keepOldConnections = 4,
+        .keepOldKeys = 4,
+        .recoveryMembers = 4,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_DEVNET_PLATFORM_BLS24,
+        .name = "llmq_devnet_platform_bls24",
+        .useRotation = false,
+        .size = 12,
+        .minSize = 9,
+        .threshold = 8,
+        .dkgInterval = 24,
+        .dkgPhaseBlocks = 2,
+        .dkgMiningWindowStart = 10,
+        .dkgMiningWindowEnd = 18,
+        .dkgBadVotesThreshold = 7,
+        .signingActiveQuorumCount = 4,
+        .keepOldConnections = 5,
+        .keepOldKeys = 24 * 30 * 2,
+        .recoveryMembers = 6,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_50_60_BLS24,
+        .name = "llmq_50_60_bls24",
+        .useRotation = false,
+        .size = 50,
+        .minSize = 40,
+        .threshold = 30,
+        .dkgInterval = 24,
+        .dkgPhaseBlocks = 3,
+        .dkgMiningWindowStart = 15,
+        .dkgMiningWindowEnd = 23,
+        .dkgBadVotesThreshold = 40,
+        .signingActiveQuorumCount = 24,
+        .keepOldConnections = 25,
+        .keepOldKeys = 48,
+        .recoveryMembers = 25,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_60_75_BLS24,
+        .name = "llmq_60_75_bls24",
+        .useRotation = true,
+        .size = 60,
+        .minSize = 50,
+        .threshold = 45,
+        .dkgInterval = 24 * 12,
+        .dkgPhaseBlocks = 6,
+        .dkgMiningWindowStart = 62,
+        .dkgMiningWindowEnd = 70,
+        .dkgBadVotesThreshold = 48,
+        .signingActiveQuorumCount = 32,
+        .keepOldConnections = 64,
+        .keepOldKeys = 64,
+        .recoveryMembers = 25,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_25_67_BLS24,
+        .name = "llmq_25_67_bls24",
+        .useRotation = false,
+        .size = 25,
+        .minSize = 22,
+        .threshold = 17,
+        .dkgInterval = 24,
+        .dkgPhaseBlocks = 2,
+        .dkgMiningWindowStart = 10,
+        .dkgMiningWindowEnd = 18,
+        .dkgBadVotesThreshold = 22,
+        .signingActiveQuorumCount = 24,
+        .keepOldConnections = 25,
+        .keepOldKeys = 24 * 30 * 2,
+        .recoveryMembers = 12,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_100_67_BLS24,
+        .name = "llmq_100_67_bls24",
+        .useRotation = false,
+        .size = 100,
+        .minSize = 80,
+        .threshold = 67,
+        .dkgInterval = 48,
+        .dkgPhaseBlocks = 5,
+        .dkgMiningWindowStart = 25,
+        .dkgMiningWindowEnd = 33,
+        .dkgBadVotesThreshold = 80,
+        .signingActiveQuorumCount = 12,
+        .keepOldConnections = 13,
+        .keepOldKeys = 12 * 30 * 2,
+        .recoveryMembers = 50,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_100_67_CL_BLS24,
+        .name = "llmq_100_67_cl_bls24",
+        .useRotation = false,
+        .size = 100,
+        .minSize = 80,
+        .threshold = 67,
+        .dkgInterval = 24 * 12,
+        .dkgPhaseBlocks = 10,
+        .dkgMiningWindowStart = 50,
+        .dkgMiningWindowEnd = 58,
+        .dkgBadVotesThreshold = 80,
+        .signingActiveQuorumCount = 4,
+        .keepOldConnections = 5,
+        .keepOldKeys = 8,
+        .recoveryMembers = 50,
+    },
+    LLMQParams{
+        .type = LLMQType::LLMQ_100_85_BLS24,
+        .name = "llmq_100_85_bls24",
+        .useRotation = false,
+        .size = 100,
+        .minSize = 88,
+        .threshold = 85,
+        .dkgInterval = 24 * 24,
+        .dkgPhaseBlocks = 11,
+        .dkgMiningWindowStart = 55,
+        .dkgMiningWindowEnd = 83,
+        .dkgBadVotesThreshold = 80,
+        .signingActiveQuorumCount = 4,
+        .keepOldConnections = 5,
+        .keepOldKeys = 8,
+        .recoveryMembers = 50,
+    },
 }; // available_llmqs
 
 } // namespace Consensus

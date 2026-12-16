@@ -93,6 +93,8 @@ private:
     bool ProcessContribQGETDATA(DataStream& ssResponseData, const CQuorum& quorum,
                                 CQuorumDataRequest& request,
                                 gsl::not_null<const CBlockIndex*> block_index) const;
+    //! Whether the node holds the operator key the member has on the quorum's curve, which on BLS24-509 it may lack
+    [[nodiscard]] bool HoldsOperatorKey(const CQuorum& quorum, int member_idx) const;
     bool ProcessContribQDATA(const CNode& pfrom, DataStream& vRecv,
                              CQuorum& quorum, const CQuorumDataRequest& request);
 
