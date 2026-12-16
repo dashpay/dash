@@ -5,7 +5,9 @@
 #include <qt/mnsharesession.h>
 
 #include <addresstype.h>
+#include <bls/bls.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
 #include <consensus/validation.h>
 #include <core_io.h>
 #include <crypto/sha256.h>
@@ -17,16 +19,29 @@
 #include <key_io.h>
 #include <messagesigner.h>
 #include <primitives/transaction.h>
+#include <pubkey.h>
+#include <qt/bitcoinunits.h>
 #include <random.h>
+#include <script/script.h>
+#include <span.h>
 #include <uint256.h>
+#include <univalue.h>
 #include <util/strencodings.h>
 
+#include <QChar>
 #include <QCoreApplication>
+#include <QLatin1Char>
 #include <QRegularExpression>
+#include <Qt>
 
 #include <algorithm>
+#include <exception>
+#include <initializer_list>
+#include <iterator>
 #include <limits>
+#include <memory>
 #include <optional>
+#include <stddef.h>
 #include <utility>
 #include <variant>
 

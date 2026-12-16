@@ -13,6 +13,10 @@
 #include <primitives/transaction.h>
 #include <util/strencodings.h>
 
+#include <bls/bls.h>
+#include <consensus/amount.h>
+#include <interfaces/providertx.h>
+#include <pubkey.h>
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
 #include <qt/masternodeoperationrunner.h>
@@ -21,15 +25,21 @@
 #include <qt/qvalidatedlineedit.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/walletmodel.h>
+#include <uint256.h>
+#include <util/translation.h>
 
 #include <QButtonGroup>
+#include <QChar>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFont>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLatin1Char>
 #include <QLayoutItem>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -37,15 +47,17 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QScrollArea>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QStringList>
 #include <QVBoxLayout>
-#include <QtMath>
+#include <QVariant>
+#include <QWidget>
 
-#include <limits>
+#include <algorithm>
+#include <initializer_list>
 #include <set>
-#include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 

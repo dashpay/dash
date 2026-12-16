@@ -22,32 +22,52 @@
 #include <util/strencodings.h>
 #include <util/translation.h>
 
+#include <bls/bls.h>
+#include <coins.h>
+#include <evo/providertx.h>
+#include <interfaces/providertx.h>
+#include <policy/feerate.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
 #include <qt/guiutil.h>
 #include <qt/masternodeoperationrunner.h>
 #include <qt/masternodewidgets.h>
 #include <qt/mnsharesession.h>
 #include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
+#include <script/script.h>
+#include <span.h>
+#include <uint256.h>
+#include <util/result.h>
 
 #include <univalue.h>
 
 #include <QApplication>
+#include <QByteArray>
 #include <QClipboard>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLatin1Char>
+#include <QLatin1String>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QVBoxLayout>
+#include <Qt>
 
 #include <algorithm>
+#include <array>
 #include <exception>
+#include <initializer_list>
+#include <memory>
 #include <optional>
 #include <set>
-#include <string>
+#include <stdint.h>
 #include <utility>
 #include <variant>
 #include <vector>
+
+class QWidget;
 
 using namespace MasternodeWidgetUtil;
 

@@ -8,21 +8,29 @@
 #include <consensus/amount.h>
 #include <evo/dmn_types.h>
 
+#include <interfaces/providertx.h>
+#include <primitives/transaction.h>
 #include <qt/masternodeoperationrunner.h>
 #include <qt/mnsharesession.h>
 
 #include <QDialog>
+#include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <QtGlobal>
 
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <stddef.h>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+class QWidget;
+class UniValue;
 
 struct SharedMnOwnFunding;
 
@@ -30,8 +38,6 @@ class BitcoinAmountField;
 class OperatorKeyWidget;
 class QValidatedLineEdit;
 class SharedMnStatusBoard;
-class SharedMnWalkthroughTests;
-class SharedMnWizardTests;
 class WalletModel;
 
 namespace interfaces {

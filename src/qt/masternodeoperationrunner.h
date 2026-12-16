@@ -6,12 +6,13 @@
 #define BITCOIN_QT_MASTERNODEOPERATIONRUNNER_H
 
 #include <interfaces/providertx.h>
+#include <primitives/transaction.h>
 
 #include <QObject>
 #include <QString>
+#include <QtGlobal>
 
 #include <functional>
-#include <memory>
 #include <vector>
 
 namespace interfaces {

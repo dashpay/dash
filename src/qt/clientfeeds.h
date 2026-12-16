@@ -5,20 +5,25 @@
 #ifndef BITCOIN_QT_CLIENTFEEDS_H
 #define BITCOIN_QT_CLIENTFEEDS_H
 
+#include <consensus/amount.h>
 #include <interfaces/node.h>
 #include <saltedhasher.h>
 #include <sync.h>
-#include <threadsafety.h>
-#include <uint256.h>
 
-#include <QHash>
 #include <QObject>
-#include <QTimer>
+#include <QString>
+#include <QtGlobal>
 
 #include <atomic>
 #include <cassert>
+#include <chrono>
 #include <memory>
+#include <stddef.h>
+#include <stdint.h>
+#include <utility>
 #include <vector>
+
+class QTimer;
 
 QT_BEGIN_NAMESPACE
 class QThread;

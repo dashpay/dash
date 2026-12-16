@@ -6,9 +6,21 @@
 
 #include <qt/guiutil.h>
 
+#include <QBrush>
+#include <QFont>
+#include <QFontMetrics>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRect>
+#include <QSize>
+#include <Qt>
+#include <QtGlobal>
 #include <QtMath>
+
+#include <algorithm>
+#include <math.h>
+#include <stddef.h>
+#include <utility>
 
 namespace {
 constexpr int CHART_MARGIN{10};

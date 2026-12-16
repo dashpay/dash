@@ -6,6 +6,7 @@
 #define BITCOIN_QT_TEST_COINCONTROLTREEWIDGETTESTS_H
 
 #include <QObject>
+#include <QString>
 
 class CoinControlTreeWidgetTests : public QObject
 {

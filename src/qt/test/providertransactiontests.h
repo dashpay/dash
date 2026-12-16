@@ -6,6 +6,7 @@
 #define BITCOIN_QT_TEST_PROVIDERTRANSACTIONTESTS_H
 
 #include <QObject>
+#include <QString>
 
 namespace interfaces {
 class Node;

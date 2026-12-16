@@ -14,6 +14,8 @@
 #include <evo/dmn_types.h>
 #include <interfaces/node.h>
 
+#include <consensus/amount.h>
+#include <consensus/params.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientfeeds.h>
 #include <qt/clientmodel.h>
@@ -21,6 +23,7 @@
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 #include <qt/proposalmodel.h>
+#include <uint256.h>
 
 #ifdef ENABLE_WALLET
 #include <interfaces/wallet.h>
@@ -28,9 +31,19 @@
 #include <qt/walletmodel.h>
 #endif // ENABLE_WALLET
 
+#include <QColor>
 #include <QEvent>
+#include <QLabel>
+#include <Qt>
 
 #include <algorithm>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <utility>
+#include <vector>
 
 namespace {
 uint16_t GetCycleCount(const interfaces::GOV::GovernanceInfo& gov_info, const Consensus::Params& consensus_params)

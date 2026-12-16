@@ -11,15 +11,18 @@
 #include <uint256.h>
 
 #include <QDialog>
+#include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QtGlobal>
 
 #include <cstddef>
 #include <map>
-#include <memory>
 #include <optional>
 #include <set>
 #include <vector>
+
+class QWidget;
 
 class MasternodeOperationRunner;
 class SharedMnStatusBoard;

@@ -5,9 +5,13 @@
 #ifndef BITCOIN_QT_PROPOSALCREATE_H
 #define BITCOIN_QT_PROPOSALCREATE_H
 
-#include <QByteArray>
 #include <QDialog>
+#include <QObject>
 #include <QString>
+
+#include <stdint.h>
+
+class QWidget;
 
 class WalletModel;
 

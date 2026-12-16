@@ -7,20 +7,36 @@
 
 #include <qt/bitcoinunits.h>
 #include <qt/masternodedialogs.h>
-#include <qt/masternodeoperationrunner.h>
 
 #include <consensus/amount.h>
 #include <interfaces/node.h>
+#include <interfaces/providertx.h>
+#include <primitives/transaction.h>
+#include <uint256.h>
+#include <univalue.h>
 
 #include <QDialog>
+#include <QObject>
 #include <QString>
 #include <QWidget>
+#include <QtGlobal>
 
 #include <functional>
 #include <map>
 #include <memory>
+#include <stdint.h>
 #include <type_traits>
 #include <vector>
+
+class FeeSourcePicker;
+class MasternodeEntry;
+class MasternodeOperationRunner;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QValidatedLineEdit;
+class WalletModel;
 
 class BitcoinAmountField;
 class SharedMnStatusBoard;

@@ -16,35 +16,49 @@
 #include <uint256.h>
 #include <util/strencodings.h>
 
+#include <evo/dmn_types.h>
+#include <interfaces/providertx.h>
+#include <primitives/transaction.h>
+#include <pubkey.h>
 #include <qt/guiutil.h>
 #include <qt/masternodemodel.h>
+#include <qt/masternodeoperationrunner.h>
 #include <qt/masternodewidgets.h>
 #include <qt/qvalidatedlineedit.h>
 #include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
 
 #include <QApplication>
+#include <QChar>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFontMetrics>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLatin1Char>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSize>
 #include <QSizePolicy>
 #include <QSpinBox>
 #include <QStringList>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QVariant>
+#include <Qt>
 
 #include <algorithm>
 #include <limits>
 #include <optional>
-#include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
+
+enum class BLSScheme : uint8_t;
 
 namespace {
 

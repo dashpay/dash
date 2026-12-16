@@ -6,7 +6,7 @@
 #define BITCOIN_QT_TEST_SHAREDMNWIDGETTESTS_H
 
 #include <QObject>
-#include <QTest>
+#include <QString>
 
 class SharedMnWidgetTests : public QObject
 {

@@ -6,21 +6,25 @@
 #ifndef BITCOIN_QT_NETWORKWIDGET_H
 #define BITCOIN_QT_NETWORKWIDGET_H
 
-#include <qt/guiutil.h>
+#include <consensus/amount.h>
+#include <qt/bitcoinunits.h>
 
-#include <QLabel>
+#include <QObject>
 #include <QPointer>
+#include <QString>
 #include <QWidget>
 
 #include <map>
 #include <string>
+#include <utility>
+
+class QLabel;
 
 class ChainLockFeed;
 class ClientModel;
 class CreditPoolFeed;
 class InstantSendFeed;
 class MasternodeFeed;
-class OptionsModel;
 class QuorumFeed;
 namespace Ui {
 class NetworkWidget;

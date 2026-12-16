@@ -5,23 +5,27 @@
 #ifndef BITCOIN_QT_MASTERNODEDIALOGS_H
 #define BITCOIN_QT_MASTERNODEDIALOGS_H
 
-#include <evo/dmn_types.h>
+#include <bls/bls.h>
 #include <interfaces/providertx.h>
 #include <qt/masternodemodel.h>
 #include <qt/masternodeoperationrunner.h>
+#include <uint256.h>
 
 #include <QDialog>
+#include <QObject>
 #include <QString>
 #include <QWidget>
+#include <QtGlobal>
 
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdint.h>
 #include <vector>
 
+enum class MnType : uint16_t;
+
 class FeeSourcePicker;
-class MasternodeEntry;
-class MasternodeMaintenanceTests;
 class QValidatedLineEdit;
 class WalletModel;
 

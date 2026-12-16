@@ -6,11 +6,16 @@
 
 #include <qt/coincontroltreewidget.h>
 
+#include <QChar>
+#include <QFlags>
 #include <QHeaderView>
+#include <QPoint>
+#include <QRect>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QTest>
 #include <QTreeWidgetItem>
+#include <Qt>
 
 #include <vector>
 

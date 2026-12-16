@@ -12,16 +12,24 @@
 #include <util/result.h>
 #include <util/strencodings.h>
 
+#include <consensus/amount.h>
+#include <primitives/transaction.h>
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 #include <qt/qvalidatedlineedit.h>
 #include <qt/walletmodel.h>
+#include <span.h>
+#include <support/allocators/secure.h>
+#include <uint256.h>
+#include <util/translation.h>
 
 #include <QButtonGroup>
+#include <QFont>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
@@ -31,7 +39,6 @@
 
 #include <algorithm>
 #include <map>
-#include <string>
 #include <utility>
 #include <variant>
 #include <vector>

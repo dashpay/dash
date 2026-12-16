@@ -20,17 +20,26 @@
 #include <univalue.h>
 #include <util/strencodings.h>
 
+#include <bls/bls.h>
+#include <consensus/amount.h>
+#include <interfaces/providertx.h>
+#include <pubkey.h>
 #include <qt/bitcoinamountfield.h>
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
+#include <qt/masternodedialogs.h>
 #include <qt/masternodemodel.h>
+#include <qt/masternodeoperationrunner.h>
 #include <qt/masternodewidgets.h>
 #include <qt/mnsharesession.h>
 #include <qt/qvalidatedlineedit.h>
 #include <qt/sharedmnwidgets.h>
 #include <qt/walletmodel.h>
+#include <span.h>
 
+#include <QAbstractItemView>
 #include <QApplication>
+#include <QByteArray>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -39,10 +48,14 @@
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QFont>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIODevice>
 #include <QLabel>
+#include <QLatin1Char>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
@@ -50,14 +63,25 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSize>
 #include <QStringList>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QTextStream>
 #include <QVBoxLayout>
+#include <QVariant>
+#include <Qt>
 
 #include <algorithm>
+#include <exception>
+#include <initializer_list>
+#include <optional>
+#include <stddef.h>
+#include <utility>
 #include <variant>
+
+class CScript;
 
 namespace {
 

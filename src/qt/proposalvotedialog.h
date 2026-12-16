@@ -9,9 +9,13 @@
 #include <uint256.h>
 
 #include <QDialog>
+#include <QObject>
 #include <QString>
 
+#include <stdint.h>
 #include <vector>
+
+class QWidget;
 
 class QComboBox;
 class QLabel;

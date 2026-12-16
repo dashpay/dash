@@ -8,10 +8,12 @@
 #include <governance/common.h>
 
 #include <QDialog>
-#include <QEvent>
+#include <QObject>
 #include <QString>
 
 #include <vector>
+
+class uint256;
 
 class ClientModel;
 class WalletModel;
@@ -21,11 +23,9 @@ class Node;
 
 class QFrame;
 class QLabel;
-class QShowEvent;
 class QPushButton;
 class QTextEdit;
 class QTimer;
-class QVBoxLayout;
 class QWidget;
 namespace Ui {
 class ProposalResume;

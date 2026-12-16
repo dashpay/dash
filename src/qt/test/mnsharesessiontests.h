@@ -6,7 +6,7 @@
 #define BITCOIN_QT_TEST_MNSHARESESSIONTESTS_H
 
 #include <QObject>
-#include <QTest>
+#include <QString>
 
 class MnShareSessionTests : public QObject
 {

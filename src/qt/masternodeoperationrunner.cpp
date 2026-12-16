@@ -5,16 +5,21 @@
 #include <qt/masternodeoperationrunner.h>
 
 #include <interfaces/node.h>
-#include <interfaces/wallet.h>
+#include <interfaces/providertx.h>
 #include <util/threadnames.h>
 #include <util/translation.h>
 
+#include <QLatin1String>
 #include <QMetaObject>
 #include <QThread>
+#include <Qt>
 
 #include <exception>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
+#include <type_traits>
 #include <utility>
 
 MasternodeOperationRunner::MasternodeOperationRunner(interfaces::EVO& evo, interfaces::Wallet& wallet,

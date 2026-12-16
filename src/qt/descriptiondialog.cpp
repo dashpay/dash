@@ -9,6 +9,8 @@
 
 #include <qt/guiutil.h>
 
+class QWidget;
+
 DescriptionDialog::DescriptionDialog(const QString& title, const QString& html, QWidget* parent) :
     QDialog{parent, GUIUtil::dialog_flags},
     ui{new Ui::DescriptionDialog}

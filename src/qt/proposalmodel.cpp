@@ -11,15 +11,32 @@
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
 
+#include <consensus/amount.h>
+#include <governance/common.h>
 #include <interfaces/node.h>
+#include <primitives/transaction.h>
+#include <qt/bitcoinunits.h>
+#include <saltedhasher.h>
+#include <uint256.h>
 
 #include <univalue.h>
 
+#include <QColor>
+#include <QFont>
+#include <QLatin1Char>
 #include <QTimer>
+#include <QVariant>
+#include <QtGlobal>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <initializer_list>
+#include <iterator>
+#include <ranges>
+#include <stdlib.h>
+#include <string>
+#include <unordered_map>
 
 namespace {
 //! Formats an amount at the user's configured decimal precision, dropping

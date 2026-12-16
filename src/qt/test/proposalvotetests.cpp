@@ -2,15 +2,24 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <governance/vote.h>
 #include <qt/proposalvotedialog.h>
 #include <qt/test/proposalvotetests.h>
+#include <uint256.h>
 
 #include <QComboBox>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QList>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QTest>
+#include <Qt>
+
+#include <stddef.h>
+#include <vector>
 
 namespace {
 std::vector<ProposalVoter> Voters()

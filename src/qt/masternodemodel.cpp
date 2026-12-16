@@ -13,18 +13,29 @@
 #include <pubkey.h>
 #include <script/script.h>
 
+#include <consensus/amount.h>
+#include <consensus/params.h>
+#include <evo/dmn_types.h>
+#include <netaddress.h>
+#include <primitives/transaction.h>
 #include <qt/bitcoinunits.h>
-#include <qt/clientmodel.h>
 #include <qt/guiutil.h>
+#include <uint256.h>
 
 #include <QHash>
 #include <QObject>
 #include <QSettings>
 #include <QStringList>
+#include <QVariant>
 
 #include <univalue.h>
 
+#include <initializer_list>
 #include <set>
+#include <stddef.h>
+#include <string>
+
+enum class BLSScheme : uint8_t;
 
 namespace {
 std::optional<QString> JoinArray(const UniValue& arr)

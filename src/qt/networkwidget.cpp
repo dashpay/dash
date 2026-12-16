@@ -8,15 +8,27 @@
 
 #include <chainparams.h>
 
+#include <consensus/params.h>
+#include <interfaces/node.h>
+#include <qt/bitcoinunits.h>
 #include <qt/clientfeeds.h>
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 
 #include <QDateTime>
+#include <QFlags>
+#include <QFont>
 #include <QGridLayout>
+#include <QLabel>
+#include <Qt>
 
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <stdint.h>
 #include <string>
+#include <vector>
 
 namespace {
 QString FormatQuorumStr(const std::string& name)

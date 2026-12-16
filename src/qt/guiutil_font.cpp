@@ -7,31 +7,47 @@
 
 #include <util/helpers.h>
 
-#include <common/system.h>
 #include <tinyformat.h>
 #include <util/std23.h>
+#include <util/strencodings.h>
 
 #include <QApplication>
+#include <QByteArray>
 #include <QDebug>
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QGuiApplication>
+#include <QList>
+#include <QMetaObject>
+#include <QObject>
 #include <QPointer>
 #include <QScreen>
+#include <QString>
+#include <QStringList>
 #include <QStringView>
 #include <QTextBlock>
+#include <QTextBlockFormat>
 #include <QTextCharFormat>
 #include <QTextCursor>
+#include <QTextDocument>
 #include <QTextEdit>
+#include <QTextFragment>
 #include <QWidget>
+#include <Qt>
+#include <QtGlobal>
 
+#include <algorithm>
+#include <array>
+#include <assert.h>
 #include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
+#include <stdlib.h>
 #include <utility>
+#include <vector>
 
 namespace {
 // TODO: Switch to QUtf8StringView when we switch to Qt 6
