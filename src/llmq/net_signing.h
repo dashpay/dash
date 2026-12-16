@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+enum class BLSCurve : uint8_t;
 class DataStream;
 class uint256;
 namespace Consensus {
@@ -39,7 +40,7 @@ class CSporkManager;
 namespace llmq {
 class CSigningManager;
 
-//! Decode a QBSIGSHARES payload into its vector of CBatchedSigShares.
+//! Decode a QBSIGSHARES payload, whose shares are on @p curve, into its vector of CBatchedSigShares.
 //!
 //! The inner sigShares vector of each batch is bounded by CBatchedSigShares's
 //! SERIALIZE_METHODS via LIMITED_VECTOR, but many individually-valid batches
@@ -49,7 +50,7 @@ class CSigningManager;
 //! per-vector limits. A wire count above the cap (outer batch count or running
 //! inner total) throws std::ios_base::failure once detected, leaving the caller
 //! to log, ban, and rethrow uniformly.
-std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv);
+std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv, BLSCurve curve);
 
 class NetSigning final : public NetHandler, public CValidationInterface
 {

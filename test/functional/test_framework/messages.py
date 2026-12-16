@@ -1531,7 +1531,7 @@ class CFinalCommitment:
 
     def has_bls24_version(self):
         """Versions 5 and 6 of a quorum type on BLS24-509 (dips#201) carry a key of 256 bytes and signatures of 64"""
-        return (110 <= self.llmqType <= 119 or 140 <= self.llmqType <= 149) and self.nVersion in (5, 6)
+        return is_bls24_llmq_type(self.llmqType) and self.nVersion in (5, 6)
 
     def is_indexed(self):
         return self.nVersion in (2, 4) or (self.has_bls24_version() and self.nVersion == 6)
@@ -1675,6 +1675,15 @@ class CGovernanceVote:
         return r
 
 
+def is_bls24_llmq_type(llmq_type):
+    """Whether a quorum type is on BLS24-509 (dips#201): its signatures are 64 bytes, its keys 256"""
+    return 110 <= llmq_type <= 119 or 140 <= llmq_type <= 149
+
+
+def llmq_sig_size(llmq_type):
+    return 64 if is_bls24_llmq_type(llmq_type) else 96
+
+
 class CRecoveredSig:
     __slots__ = ("llmqType", "quorumHash", "id", "msgHash", "sig")
 
@@ -1690,7 +1699,7 @@ class CRecoveredSig:
         self.quorumHash = deser_uint256(f)
         self.id = deser_uint256(f)
         self.msgHash = deser_uint256(f)
-        self.sig = f.read(96)
+        self.sig = f.read(llmq_sig_size(self.llmqType))
 
     def serialize(self):
         r = b""
@@ -1719,7 +1728,7 @@ class CSigShare:
         self.quorumMember = int.from_bytes(f.read(2), "little")
         self.id = deser_uint256(f)
         self.msgHash = deser_uint256(f)
-        self.sigShare = f.read(96)
+        self.sigShare = f.read(llmq_sig_size(self.llmqType))
 
     def serialize(self):
         r = b""
