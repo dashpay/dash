@@ -259,6 +259,12 @@ UniValue CCbTx::ToJson() const
                     ret.pushKV("blockSizeControl", blockSizeControl);
                     ret.pushKV("blockSizeBuffer", blockSizeBuffer);
                     ret.pushKV("blockSizeCounted", blockSizeCounted);
+                    if (nVersion >= CCbTx::Version::MERKLE_ROOT_WITNESSES) {
+                        ret.pushKV("merkleRootWitnesses", merkleRootWitnesses.ToString());
+                        ret.pushKV("bestCLScheme", bestCLScheme);
+                        ret.pushKV("bestCLProof", HexStr(bestCLProof));
+                        ret.pushKV("bls24SwitchHeight", bls24SwitchHeight);
+                    }
                 }
             }
         }
