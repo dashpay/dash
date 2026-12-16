@@ -1175,6 +1175,10 @@ private:
     /** Process a new block. Perform any post-processing housekeeping */
     void ProcessBlock(CNode& from, const std::shared_ptr<const CBlock>& pblock, bool force_processing, const uint256* known_hash = nullptr);
 
+    /** Whether to read the rest of a block message: the block was requested from this peer, or its header, read
+     *  first, is accepted as one of a headers message is. A header that is not accepted is punished as such. */
+    bool ShouldReadBlock(CNode& node, const DataStream& vRecv) LOCKS_EXCLUDED(::cs_main) EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
+
     /** Process compact block txns  */
     void ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const BlockTransactions& block_transactions)
         EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex, !m_most_recent_block_mutex);
@@ -3952,6 +3956,23 @@ void PeerManagerImpl::ProcessBlock(CNode& node, const std::shared_ptr<const CBlo
     }
 }
 
+bool PeerManagerImpl::ShouldReadBlock(CNode& node, const DataStream& vRecv)
+{
+    CBlockHeader header;
+    SpanReader{MakeUCharSpan(vRecv)} >> header;
+    const uint256 hash{header.GetHash()};
+    {
+        LOCK(cs_main);
+        for (auto [it, end] = mapBlocksInFlight.equal_range(hash); it != end; ++it) {
+            if (it->second.first == node.GetId()) return true;
+        }
+    }
+    BlockValidationState state;
+    if (m_chainman.ProcessNewBlockHeaders({header}, state, /*ppindex=*/nullptr, {hash})) return true;
+    MaybePunishNodeForBlock(node.GetId(), state, /*via_compact_block=*/false, "invalid header via block");
+    return false;
+}
+
 void PeerManagerImpl::ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const BlockTransactions& block_transactions)
 {
     std::shared_ptr<CBlock> pblock = std::make_shared<CBlock>();
@@ -5307,7 +5328,11 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         CBlockHeaderAndShortTxIDs cmpctblock;
-        vRecv >> cmpctblock;
+        if (m_opts.long_block_messages) {
+            SpanReader{MakeUCharSpan(vRecv)} >> cmpctblock.header;
+        } else {
+            vRecv >> cmpctblock;
+        }
 
         bool received_new_header = false;
         const auto blockhash = cmpctblock.header.GetHash();
@@ -5337,6 +5362,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 return;
             }
         }
+
+        if (m_opts.long_block_messages) vRecv >> cmpctblock;
 
         if (received_new_header) {
             LogInfo("Saw new cmpctblock header hash=%s peer=%d\n",
@@ -5603,6 +5630,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             LogPrint(BCLog::NET, "Unexpected block message received from peer %d\n", pfrom.GetId());
             return;
         }
+
+        if (m_opts.long_block_messages && !ShouldReadBlock(pfrom, vRecv)) return;
 
         std::shared_ptr<CBlock> pblock = std::make_shared<CBlock>();
         vRecv >> TX_NO_WITNESS(*pblock);

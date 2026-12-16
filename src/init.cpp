@@ -1678,6 +1678,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     PeerManager::Options peerman_opts{};
     ApplyArgsManOptions(args, peerman_opts);
+    peerman_opts.long_block_messages = DeploymentEnabled(chainparams.GetConsensus(), Consensus::DEPLOYMENT_PQAI2);
 
     {
 

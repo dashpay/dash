@@ -11,9 +11,11 @@ mutated blocks to clear in-flight blocktxn requests from other honest peers.
 from test_framework.p2p import P2PInterface
 from test_framework.messages import (
     BlockTransactions,
+    CBlockHeader,
     msg_cmpctblock,
     msg_block,
     msg_blocktxn,
+    msg_generic,
     HeaderAndShortIDs,
 )
 from test_framework.test_framework import BitcoinTestFramework
@@ -22,7 +24,10 @@ from test_framework.blocktools import (
     create_block,
     NORMAL_GBT_REQUEST_PARAMS,
 )
-from test_framework.util import assert_equal
+from test_framework.util import (
+    assert_equal,
+    assert_raises_rpc_error,
+)
 from test_framework.wallet import MiniWallet
 import copy
 
@@ -105,9 +110,41 @@ class MutatedBlocksTest(BitcoinTestFramework):
         # Attacker gets a DoS score of 10, not immediately disconnected, so we do it 10 times to get to 100
         for _ in range(10):
             assert_equal(len(self.nodes[0].getpeerinfo()), 2)
-            with self.nodes[0].assert_debug_log(expected_msgs=["AcceptBlock FAILED (prev-blk-not-found)"]):
+            with self.nodes[0].assert_debug_log(expected_msgs=[f"header {block_missing_prev.hash} has prev block not found"]):
                 attacker.send_message(msg_block(block_missing_prev))
         attacker.wait_for_disconnect(timeout=5)
+
+        # A mutated block whose header does not connect, and a compact block whose header is followed by nothing.
+        mutated_missing_prev = copy.deepcopy(mutated_block)
+        mutated_missing_prev.hashPrevBlock = 123
+        mutated_missing_prev.solve()
+
+        def header_alone_cmpctblock(time_offset):
+            block = create_block(tmpl=self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS))
+            block.nTime += time_offset
+            block.solve()
+            return block, msg_generic(b"cmpctblock", CBlockHeader(block).serialize())
+
+        # On a chain that schedules pqai2 a block message is read after its header, so the mutated body is not read
+        # and the peer is scored for the header; a compact block's header is accepted before the rest is read.
+        attacker = self.nodes[0].add_p2p_connection(P2PInterface())
+        with self.nodes[0].assert_debug_log(expected_msgs=["(0 -> 10): invalid header via block"], unexpected_msgs=["mutated block"]):
+            attacker.send_and_ping(msg_block(mutated_missing_prev))
+        cmpct_block, malformed_cmpctblock = header_alone_cmpctblock(time_offset=0)
+        attacker.send_and_ping(malformed_cmpctblock)
+        assert_equal(self.nodes[0].getblockheader(cmpct_block.hash)["hash"], cmpct_block.hash)
+
+        # On a chain that does not schedule pqai2 both messages are read whole first.
+        self.restart_node(0, extra_args=["-vbparams=pqai2:-2:0"])
+        attacker = self.nodes[0].add_p2p_connection(P2PInterface())
+        cmpct_block, malformed_cmpctblock = header_alone_cmpctblock(time_offset=1)
+        attacker.send_and_ping(malformed_cmpctblock)
+        assert_raises_rpc_error(-5, "Block not found", self.nodes[0].getblockheader, cmpct_block.hash)
+        with self.nodes[0].assert_debug_log(expected_msgs=["(0 -> 10)", "AcceptBlock FAILED (prev-blk-not-found)"], unexpected_msgs=["mutated block"]):
+            attacker.send_and_ping(msg_block(block_missing_prev))
+        with self.nodes[0].assert_debug_log(expected_msgs=["Block mutated: bad-txnmrklroot", "(10 -> 110) DISCOURAGE THRESHOLD EXCEEDED: mutated block"]):
+            attacker.send_message(msg_block(mutated_missing_prev))
+            attacker.wait_for_disconnect(timeout=5)
 
 
 if __name__ == '__main__':

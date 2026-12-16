@@ -16,6 +16,7 @@
 #include <netbase.h>
 #include <netmessagemaker.h>
 #include <node/protocol_version.h>
+#include <pow.h>
 #include <serialize.h>
 #include <span.h>
 #include <spork.h>
@@ -26,6 +27,7 @@
 #include <util/strencodings.h>
 #include <util/string.h>
 #include <validation.h>
+#include <versionbits.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -159,6 +161,51 @@ BOOST_FIXTURE_TEST_CASE(mainnet_ignores_sporks, TestingSetup)
     BOOST_REQUIRE(m_node.peerman->GetNodeStateStats(peer->GetId(), stats));
     BOOST_CHECK_EQUAL(stats.m_misbehavior_score, 0);
     m_node.peerman->FinalizeNode(*peer);
+}
+
+BOOST_AUTO_TEST_CASE(block_message_read_after_its_header)
+{
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    const Consensus::Params& consensus{Params().GetConsensus()};
+    const CBlockIndex* tip{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    const auto header_alone = [&](const uint256& prev) {
+        CBlockHeader header;
+        header.nVersion = VERSIONBITS_TOP_BITS;
+        header.hashPrevBlock = prev;
+        header.nTime = tip->GetMedianTimePast() + 1;
+        header.nBits = GetNextWorkRequired(tip, &header, consensus);
+        while (!CheckProofOfWork(header.GetHash(), header.nBits, consensus)) ++header.nNonce;
+        DataStream stream{};
+        stream << header;
+        return stream;
+    };
+
+    // Reading the rest of these messages fails: there is nothing after the header. Where the chain does not
+    // schedule pqai2, the whole message is read first.
+    {
+        auto& peerman{*m_node.peerman};
+        auto peer{MakeTestPeer(/*id=*/0)};
+        peerman.InitializeNode(*peer, NODE_NETWORK);
+        BOOST_CHECK_THROW(SendMessage(peerman, *peer, NetMsgType::BLOCK, header_alone(uint256::ONE)), std::ios_base::failure);
+        BOOST_CHECK_THROW(SendMessage(peerman, *peer, NetMsgType::CMPCTBLOCK, header_alone(uint256::ONE)), std::ios_base::failure);
+        BOOST_CHECK_EQUAL(MisbehaviorScore(peerman, *peer), 0);
+        peerman.FinalizeNode(*peer);
+    }
+    // Where it does, the header is read first, and the rest only once the header is accepted.
+    {
+        PeerManager::Options opts;
+        opts.deterministic_rng = true;
+        opts.long_block_messages = true;
+        const auto peerman{MakePeerManager(*m_node.connman, m_node, m_node.banman.get(), opts)};
+        auto peer{MakeTestPeer(/*id=*/0)};
+        peerman->InitializeNode(*peer, NODE_NETWORK);
+        BOOST_CHECK_NO_THROW(SendMessage(*peerman, *peer, NetMsgType::BLOCK, header_alone(uint256::ONE)));
+        BOOST_CHECK_EQUAL(MisbehaviorScore(*peerman, *peer), 10);
+        BOOST_CHECK_NO_THROW(SendMessage(*peerman, *peer, NetMsgType::CMPCTBLOCK, header_alone(uint256::ONE)));
+        BOOST_CHECK_EQUAL(MisbehaviorScore(*peerman, *peer), 10);
+        BOOST_CHECK_THROW(SendMessage(*peerman, *peer, NetMsgType::BLOCK, header_alone(tip->GetBlockHash())), std::ios_base::failure);
+        peerman->FinalizeNode(*peer);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(notfound_does_not_wait_for_chainstate)
