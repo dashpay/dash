@@ -371,4 +371,26 @@ BOOST_AUTO_TEST_CASE(TransactionsRequestDeserializationOverflowTest) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(CompressibleBlockHeaderUncompressNegativeOffsetTest)
+{
+    CBlockHeader prev;
+    prev.nVersion = 4;
+    prev.nTime = 1000;
+    prev.nBits = 0x207fffff;
+    const std::vector<CBlockHeader> prev_blocks{prev};
+    const std::vector<uint256> prev_hashes{prev.GetHash()};
+    std::list<int32_t> versions{prev.nVersion};
+
+    CompressibleBlockHeader hdr;
+    hdr.bit_field.MarkAsCompressed(CompressedHeaderBitField::Flag::TIMESTAMP);
+    hdr.time_offset = -250;
+    hdr.Uncompress(prev_blocks, prev_hashes, versions);
+    BOOST_CHECK_EQUAL(hdr.nTime, 750U);
+
+    // Negative offset past 0 must wrap modulo 2^32 without implicit sign-change UB
+    hdr.time_offset = -2000;
+    hdr.Uncompress(prev_blocks, prev_hashes, versions);
+    BOOST_CHECK_EQUAL(hdr.nTime, static_cast<uint32_t>(static_cast<int64_t>(prev.nTime) - 2000));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
