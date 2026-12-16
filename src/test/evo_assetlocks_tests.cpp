@@ -537,13 +537,13 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
         // Version 1 hashes the full serialization
         const CTransaction tx_v1{make_unlock_tx(1, 0x11, 2000, 500, uint256::ONE)};
         BOOST_CHECK(!IsAssetUnlockWithStableTxid(tx_v1));
-        BOOST_CHECK(tx_v1.GetHash() == tx_v1.GetInstanceHash());
+        BOOST_CHECK(tx_v1.GetHash() == tx_v1.GetInstanceHash().ToUint256());
         BOOST_CHECK(tx_v1.GetHash() == ::SerializeHash(tx_v1));
 
         const CTransaction tx_v2{make_unlock_tx(2, 0x11, 2000, 500, uint256::ONE)};
         BOOST_CHECK(IsAssetUnlockWithStableTxid(tx_v2));
         BOOST_CHECK(tx_v2.vExtraPayload.size() == ASSET_UNLOCK_PAYLOAD_SIZE);
-        BOOST_CHECK(tx_v2.GetHash() != tx_v2.GetInstanceHash());
+        BOOST_CHECK(tx_v2.GetHash() != tx_v2.GetInstanceHash().ToUint256());
         BOOST_CHECK(tx_v2.GetInstanceHash() == ::SerializeHash(tx_v2));
 
         // Re-signing changes requestedHeight and quorumHash but not the txid; the instance
