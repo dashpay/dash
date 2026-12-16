@@ -180,10 +180,11 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         self.test_withdrawal_limits(node_wallet, node, pubkey)
         self.test_asset_unlock_v2(node_wallet, node, pubkey)
         # The masternodes signal pqai, which is active from height 750: the adaptive block size rules are in
-        # force by now, and a block mined under them commits to their state
+        # force by now, and a block mined under them commits to their state. They signal pqai2 too, which
+        # is in force with pqai and adds the witness root.
         assert softfork_active(node_wallet, 'pqai')
         assert_equal(node.getblockchaininfo()["blocksizelimit"], 2000000)
-        assert_equal(node.getblock(node.getbestblockhash())["cbTx"]["version"], 5)
+        assert_equal(node.getblock(node.getbestblockhash())["cbTx"]["version"], 6 if softfork_active(node_wallet, 'pqai2') else 5)
         self.test_non_standard(node_wallet, node, pubkey)
         self.test_replay_after_crash(node_wallet, node, pubkey)
 
