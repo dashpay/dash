@@ -9,30 +9,17 @@ import argparse
 import json
 import re
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 from typing import TextIO
+
+from dash_files import get_dash_files
 
 
 CPP_SOURCE_EXTENSIONS = {".cc", ".cpp", ".cxx"}
 DIAGNOSTIC_RE = re.compile(r"^(.*?):\d+:\d+: (?:warning|error): .*")
 MACRO_EXPANSION_RE = re.compile(r"^(.*?):\d+:\d+: note: expanded from macro .*")
 OLD_STYLE_CAST_DIAGNOSTICS = {"clang-diagnostic-old-style-cast", "google-readability-casting"}
-
-
-def get_dash_files(source_root: Path) -> list[str]:
-    manifest = source_root / "test/util/data/non-backported.txt"
-    patterns = [line.strip() for line in manifest.read_text(encoding="utf8").splitlines() if line.strip()]
-    result = subprocess.run(
-        ["git", "ls-files", "--", *patterns],
-        cwd=source_root,
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-        encoding="utf8",
-    )
-    return [line for line in result.stdout.splitlines() if line]
 
 
 def is_dash_file(path: str, dash_files: set[str]) -> bool:
