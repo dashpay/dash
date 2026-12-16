@@ -482,7 +482,10 @@ class SelectDynamicRunnerTest(unittest.TestCase):
 
         for name, overrides in (
             ("empty allowlist", dict(selfhosted_authors="")),
-            ("unknown event", dict(event_name="workflow_dispatch", event={})),
+            ("unknown event", dict(event_name="issue_comment", event={})),
+            ("unlisted workflow_dispatch actor",
+             dict(event_name="workflow_dispatch", event={}, actor="mallory")),
+            ("schedule without trusted ref", dict(event_name="schedule", event={})),
             ("missing head repo", dict(event=missing_head)),
             ("missing head and base", dict(event=missing_both)),
             ("feature push by unlisted actor",
@@ -710,13 +713,46 @@ class SelectDynamicRunnerTest(unittest.TestCase):
         self.assertEqual(outputs["runner_fast"], MODULE.DEFAULT_RUNNER_AMD64)
         self.assertEqual(outputs["cache_write"], "true")
 
+    def test_cache_write_for_schedule_and_workflow_dispatch(self):
+        outputs = self._select(
+            queued_jobs=5,
+            event_name="schedule",
+            event={},
+            actor="github-actions[bot]",
+            ref="refs/heads/develop",
+        )
+        self.assertEqual(outputs["cache_write"], "true")
+        self.assertEqual(outputs["runner_fast"], "dash-x64-fast")
+
+        outputs = self._select(
+            queued_jobs=5,
+            event_name="workflow_dispatch",
+            event={},
+            actor="PastaPastaPasta",
+            ref="refs/heads/develop",
+        )
+        self.assertEqual(outputs["cache_write"], "true")
+        self.assertEqual(outputs["runner_fast"], "dash-x64-fast")
+
+        outputs = self._select(
+            queued_jobs=5,
+            event_name="workflow_dispatch",
+            event={},
+            actor="mallory",
+            ref="refs/heads/develop",
+        )
+        self.assertEqual(outputs["cache_write"], "false")
+        self.assertEqual(outputs["runner_fast"], MODULE.DEFAULT_RUNNER_AMD64)
+
     def test_no_cache_write_for_other_events(self):
-        for event_name in ("workflow_dispatch", "schedule", "pull_request"):
-            with self.subTest(event_name=event_name):
-                outputs = self._select(
-                    event_name=event_name,
-                    event=pull_request_event("PastaPastaPasta"),
-                )
+        for name, kwargs in (
+            ("pull_request", dict(event_name="pull_request", event=pull_request_event("PastaPastaPasta"))),
+            ("issue_comment", dict(event_name="issue_comment", event={})),
+            ("schedule on untrusted ref", dict(event_name="schedule", event={}, ref="refs/heads/feature")),
+            ("workflow_dispatch by unlisted actor", dict(event_name="workflow_dispatch", event={}, actor="mallory")),
+        ):
+            with self.subTest(name):
+                outputs = self._select(**kwargs)
                 self.assertEqual(outputs["cache_write"], "false")
 
 

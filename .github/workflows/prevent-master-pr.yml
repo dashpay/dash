@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   fail:
-    runs-on: ${{ vars.RUNNER_PREVENT_MASTER_PR || 'ubuntu-latest' }}
+    runs-on: ${{ vars.RUNNER_PREVENT_MASTER_PR || vars.DASH_LIGHT_RUNNER || 'ubuntu-latest' }}
     steps:
       - run: exit 1
 
