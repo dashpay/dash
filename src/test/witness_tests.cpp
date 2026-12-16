@@ -1,0 +1,551 @@
+// Copyright (c) 2026 The Dash Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include <consensus/amount.h>
+#include <consensus/consensus.h>
+#include <consensus/validation.h>
+#include <crypto/sha256.h>
+#include <hash.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
+#include <serialize.h>
+#include <span.h>
+#include <streams.h>
+#include <test/util/setup_common.h>
+#include <uint256.h>
+#include <util/strencodings.h>
+
+#include <boost/test/unit_test.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <ios>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace {
+using valtype = std::vector<unsigned char>;
+
+uint256 Sha(const std::string& data)
+{
+    uint256 out;
+    CSHA256().Write(UCharCast(data.data()), data.size()).Finalize(out.begin());
+    return out;
+}
+
+valtype Bytes(const DataStream& ss) { return valtype{UCharCast(ss.data()), UCharCast(ss.data()) + ss.size()}; }
+
+template <typename T>
+valtype Ser(const T& obj)
+{
+    DataStream ss;
+    ss << obj;
+    return Bytes(ss);
+}
+
+template <typename T>
+bool ReadsWhole(const valtype& bytes, T&& obj)
+{
+    DataStream ss{bytes};
+    ss >> obj;
+    return ss.empty();
+}
+
+const CScript P2PKH{CScript{} << OP_DUP << OP_HASH160
+                              << valtype{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}
+                              << OP_EQUALVERIFY << OP_CHECKSIG};
+const CScript LEGACY_SCRIPT_SIG{CScript{} << valtype(71, 0x30) << valtype(33, 0x02)};
+
+struct OtherParams {
+};
+
+//! Test vector 1 of the DIP in the extended form
+const std::string LEGACY_AND_WITNESS_INPUT_HEX{
+    "030000000001023e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d000000006a473030303030"
+    "3030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030"
+    "3030303030303030303030303030303021020202020202020202020202020202020202020202020202020202020202020202"
+    "feffffff2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc60500000000feffffff0201000000"
+    "000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac02000000000000002252204813494d137e1631bb"
+    "a301d5acab6e7bb7aa74ce1185d456565ef51d737677b20003fd250244444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+    "4444444444444444444444444444444444444444444444444444443331015555555555555555555555555555555555555555"
+    "55555555555555555555555555555555555555555555555555555555ac21d166666666666666666666666666666666666666"
+    "6666666666666666666666666600000000"};
+
+//! Test vector 3 of the DIP
+const std::string NO_WITNESS_HEX{
+    "030000000118ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4020000006a473030303030"
+    "3030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030"
+    "3030303030303030303030303030303021020202020202020202020202020202020202020202020202020202020202020202"
+    "feffffff0103000000000000001976a914000102030405060708090a0b0c0d0e0f1011121388ac00000000"};
+
+//! Test vector 1 of the DIP
+CMutableTransaction LegacyAndWitnessInput()
+{
+    CMutableTransaction tx;
+    tx.nVersion = 3;
+    tx.nType = TRANSACTION_NORMAL;
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(Sha("b")), 0}, LEGACY_SCRIPT_SIG, 0xfffffffe);
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(Sha("c")), 5}, CScript{}, 0xfffffffe);
+    valtype leaf{0x31, 0x01};
+    leaf.insert(leaf.end(), 48, 0x55);
+    leaf.push_back(0xac);
+    valtype control{0xd1};
+    control.insert(control.end(), 32, 0x66);
+    tx.vin[1].scriptWitness.stack = {valtype(549, 0x44), leaf, control};
+    tx.vout.emplace_back(1, P2PKH);
+    const uint256 root{Sha("root")};
+    tx.vout.emplace_back(2, CScript{} << OP_2 << valtype{root.begin(), root.end()});
+    return tx;
+}
+
+//! Test vector 2 of the DIP
+CMutableTransaction OneWitnessInput()
+{
+    CMutableTransaction tx;
+    tx.nVersion = 3;
+    tx.nType = TRANSACTION_NORMAL;
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(Sha("a")), 1}, CScript{}, 0xfffffffe);
+    valtype leaf{0x21, 0x01};
+    leaf.insert(leaf.end(), 48, 0x33);
+    leaf.push_back(0xac);
+    tx.vin[0].scriptWitness.stack = {valtype(5778, 0x11), leaf, valtype{0xd1}};
+    tx.vout.emplace_back(12345678, P2PKH);
+    tx.nLockTime = 777;
+    return tx;
+}
+
+//! Test vector 3 of the DIP
+CMutableTransaction NoWitness()
+{
+    CMutableTransaction tx;
+    tx.nVersion = 3;
+    tx.nType = TRANSACTION_NORMAL;
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(Sha("d")), 2}, LEGACY_SCRIPT_SIG, 0xfffffffe);
+    tx.vout.emplace_back(3, P2PKH);
+    return tx;
+}
+
+int64_t VirtualSize(const CTransaction& tx)
+{
+    return (GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_SUITE(witness_tests, BasicTestingSetup)
+
+BOOST_AUTO_TEST_CASE(transaction_without_witness_serializes_as_before)
+{
+    CMutableTransaction mtx;
+    mtx.nVersion = 3;
+    mtx.nType = TRANSACTION_PROVIDER_REGISTER;
+    mtx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 7}, CScript{} << valtype(72, 1) << valtype(33, 2));
+    mtx.vout.emplace_back(5 * COIN, P2PKH);
+    mtx.nLockTime = 99;
+    mtx.vExtraPayload = {1, 2, 3};
+
+    DataStream expected;
+    expected << int32_t{3 | (1 << 16)} << mtx.vin << mtx.vout << mtx.nLockTime << mtx.vExtraPayload;
+    const valtype bytes{Bytes(expected)};
+
+    const CTransaction tx{mtx};
+    BOOST_CHECK(Ser(mtx) == bytes);
+    BOOST_CHECK(Ser(tx) == bytes);
+    BOOST_CHECK(Ser(TX_WITH_WITNESS(tx)) == bytes);
+    BOOST_CHECK(Ser(TX_NO_WITNESS(tx)) == bytes);
+    BOOST_CHECK(Ser(TX_WITH_WITNESS(mtx)) == bytes);
+    BOOST_CHECK(!tx.HasWitness());
+    BOOST_CHECK(!mtx.HasWitness());
+    BOOST_CHECK_EQUAL(tx.GetTotalSize(), bytes.size());
+    BOOST_CHECK_EQUAL(GetTransactionWeight(tx), WITNESS_SCALE_FACTOR * static_cast<int32_t>(bytes.size()));
+    BOOST_CHECK(tx.GetHash().ToUint256() == Hash(bytes));
+    BOOST_CHECK(tx.GetWitnessHash().ToUint256() == Hash(bytes));
+
+    for (const TransactionSerParams& params : {TX_WITH_WITNESS, TX_NO_WITNESS}) {
+        CMutableTransaction read;
+        BOOST_CHECK(ReadsWhole(bytes, params(read)));
+        BOOST_CHECK(Ser(read) == bytes);
+        BOOST_CHECK(!read.HasWitness());
+    }
+    CMutableTransaction read;
+    BOOST_CHECK(ReadsWhole(bytes, read));
+    BOOST_CHECK(Ser(read) == bytes);
+}
+
+BOOST_AUTO_TEST_CASE(extended_serialization_matches_the_dip_vectors)
+{
+    struct Vector {
+        CMutableTransaction mtx;
+        std::string txid;
+        std::string wtxid;
+        unsigned int base_size;
+        unsigned int total_size;
+        int32_t weight;
+        int64_t vsize;
+    };
+    const Vector vectors[]{
+        {LegacyAndWitnessInput(), "7c33fd164fb4fff5aee5c48cb4eeb778e85a85e429432bbde3641ca4bfbc3477",
+         "4f8ea74850915291eb9fe8217cde3d41323e582da7c29761d679acf4e970e18e", 275, 917, 5042, 316},
+        {OneWitnessInput(), "4c4033f16ce8bb93a5d9343a02e4c2f73827582b6fddcdfd9f05d958d3705ba5",
+         "cbd081c468cc5ce3450bd3f9a9414e5f77c8606a27014329e22649da5418eb3a", 85, 5923, 7198, 450},
+        {NoWitness(), "9edce9dc0565f98ba68092b92c653467431accbeca64bd9578f0eca60fbc81e5",
+         "9edce9dc0565f98ba68092b92c653467431accbeca64bd9578f0eca60fbc81e5", 191, 191, 3056, 191},
+    };
+    BOOST_CHECK_EQUAL(HexStr(Ser(TX_WITH_WITNESS(vectors[0].mtx))), LEGACY_AND_WITNESS_INPUT_HEX);
+    BOOST_CHECK_EQUAL(HexStr(Ser(TX_WITH_WITNESS(vectors[2].mtx))), NO_WITNESS_HEX);
+    BOOST_CHECK(vectors[0].mtx.vin[1].scriptSig.empty());
+    BOOST_CHECK(vectors[1].mtx.vin[0].scriptSig.empty());
+
+    for (const Vector& v : vectors) {
+        const CTransaction tx{v.mtx};
+        BOOST_CHECK_EQUAL(tx.HasWitness(), v.base_size != v.total_size);
+        BOOST_CHECK_EQUAL(v.mtx.HasWitness(), tx.HasWitness());
+
+        // version and type, marker and flag, inputs, outputs, a witness for each input, lock time
+        DataStream expected;
+        expected << int32_t{3};
+        if (tx.HasWitness()) expected << uint8_t{0} << uint8_t{1};
+        expected << tx.vin << tx.vout;
+        if (tx.HasWitness()) {
+            for (const CTxIn& in : tx.vin)
+                expected << in.scriptWitness.stack;
+        }
+        expected << tx.nLockTime;
+        const valtype extended{Bytes(expected)};
+        BOOST_CHECK(Ser(TX_WITH_WITNESS(tx)) == extended);
+        BOOST_CHECK(Ser(TX_WITH_WITNESS(v.mtx)) == extended);
+
+        // A stream that names no form, and the txid, use the form without witnesses
+        DataStream expected_base;
+        expected_base << int32_t{3} << tx.vin << tx.vout << tx.nLockTime;
+        const valtype base{Bytes(expected_base)};
+        BOOST_CHECK(Ser(TX_NO_WITNESS(tx)) == base);
+        BOOST_CHECK(Ser(tx) == base);
+        BOOST_CHECK(Ser(v.mtx) == base);
+        BOOST_CHECK(tx.GetHash().ToUint256() == Hash(base));
+        BOOST_CHECK(v.mtx.GetHash() == tx.GetHash());
+        // The wtxid is the hash of the transaction as serialized with its witnesses
+        BOOST_CHECK(tx.GetWitnessHash().ToUint256() == Hash(extended));
+
+        // A stream takes the form from the nearest transaction parameters around it, whatever else it carries
+        const OtherParams other;
+        const auto through{[&tx](const auto&... params) {
+            DataStream ss;
+            ParamsStream{ss, params...} << tx;
+            return Bytes(ss);
+        }};
+        BOOST_CHECK(through(other, TX_WITH_WITNESS) == extended);
+        BOOST_CHECK(through(TX_WITH_WITNESS, other) == extended);
+        BOOST_CHECK(through(TX_WITH_WITNESS, TX_NO_WITNESS) == extended);
+        BOOST_CHECK(through(TX_NO_WITNESS, TX_WITH_WITNESS) == base);
+        BOOST_CHECK(through(other) == base);
+
+        BOOST_CHECK_EQUAL(tx.GetHash().ToString(), v.txid);
+        BOOST_CHECK_EQUAL(tx.GetWitnessHash().ToString(), v.wtxid);
+        BOOST_CHECK_EQUAL(base.size(), v.base_size);
+        BOOST_CHECK_EQUAL(extended.size(), v.total_size);
+        BOOST_CHECK_EQUAL(tx.GetTotalSize(), v.total_size);
+        BOOST_CHECK_EQUAL(GetTransactionWeight(tx), v.weight);
+        BOOST_CHECK_EQUAL(VirtualSize(tx), v.vsize);
+
+        {
+            DataStream ss{extended};
+            const CTransaction read{deserialize, TX_WITH_WITNESS, ss};
+            BOOST_CHECK(ss.empty());
+            BOOST_CHECK(read.GetHash() == tx.GetHash());
+            BOOST_CHECK(read.GetWitnessHash() == tx.GetWitnessHash());
+            BOOST_REQUIRE_EQUAL(read.vin.size(), tx.vin.size());
+            for (size_t i = 0; i < tx.vin.size(); ++i) {
+                BOOST_CHECK(read.vin[i].scriptWitness.stack == tx.vin[i].scriptWitness.stack);
+            }
+        }
+        // The form without witnesses is read the same by both readers; the copy without witnesses
+        // has the txid of the transaction, and its wtxid is that txid
+        for (const TransactionSerParams& params : {TX_WITH_WITNESS, TX_NO_WITNESS}) {
+            DataStream ss{base};
+            const CTransaction read{deserialize, params, ss};
+            BOOST_CHECK(ss.empty());
+            BOOST_CHECK(read.GetHash() == tx.GetHash());
+            BOOST_CHECK(read.GetWitnessHash().ToUint256() == tx.GetHash().ToUint256());
+            BOOST_CHECK(!read.HasWitness());
+        }
+        if (!tx.HasWitness()) continue;
+        // A reader that was not asked for witnesses does not read the extended form as this transaction
+        for (const bool named : {true, false}) {
+            CMutableTransaction read;
+            bool same{false};
+            try {
+                same = (named ? ReadsWhole(extended, TX_NO_WITNESS(read)) : ReadsWhole(extended, read)) &&
+                       read.GetHash() == tx.GetHash();
+            } catch (const std::ios_base::failure&) {
+            }
+            BOOST_CHECK(!same);
+        }
+    }
+
+    // A special transaction keeps its payload behind the lock time
+    CMutableTransaction special{LegacyAndWitnessInput()};
+    special.nType = TRANSACTION_PROVIDER_UPDATE_SERVICE;
+    special.vExtraPayload = {9, 8, 7, 6};
+    DataStream expected;
+    expected << int32_t{3 | (2 << 16)} << uint8_t{0} << uint8_t{1} << special.vin << special.vout;
+    for (const CTxIn& in : special.vin)
+        expected << in.scriptWitness.stack;
+    expected << special.nLockTime << special.vExtraPayload;
+    const valtype bytes{Bytes(expected)};
+    BOOST_CHECK(Ser(TX_WITH_WITNESS(special)) == bytes);
+    BOOST_CHECK(CTransaction{special}.GetWitnessHash().ToUint256() == Hash(bytes));
+    CMutableTransaction read;
+    BOOST_CHECK(ReadsWhole(bytes, TX_WITH_WITNESS(read)));
+    BOOST_CHECK(read.vExtraPayload == special.vExtraPayload);
+    BOOST_REQUIRE_EQUAL(read.vin.size(), special.vin.size());
+    BOOST_CHECK(read.vin[1].scriptWitness.stack == special.vin[1].scriptWitness.stack);
+    BOOST_CHECK(read.GetHash() == special.GetHash());
+    // An object that is read into keeps nothing of the transaction it held
+    const CMutableTransaction plain{LegacyAndWitnessInput()};
+    BOOST_CHECK(ReadsWhole(Ser(TX_WITH_WITNESS(plain)), TX_WITH_WITNESS(read)));
+    BOOST_CHECK(read.vExtraPayload.empty());
+    BOOST_CHECK(read.GetHash() == plain.GetHash());
+}
+
+BOOST_AUTO_TEST_CASE(witness_hash)
+{
+    // Another witness, or none, changes the wtxid and not the txid
+    const CTransaction tx{LegacyAndWitnessInput()};
+    CMutableTransaction other{LegacyAndWitnessInput()};
+    other.vin[1].scriptWitness.stack[0][0] ^= 1;
+    BOOST_CHECK(CTransaction{other}.GetHash() == tx.GetHash());
+    BOOST_CHECK(CTransaction{other}.GetWitnessHash() != tx.GetWitnessHash());
+    other.vin[1].scriptWitness.SetNull();
+    BOOST_CHECK(CTransaction{other}.GetHash() == tx.GetHash());
+    BOOST_CHECK(CTransaction{other}.GetWitnessHash().ToUint256() == tx.GetHash().ToUint256());
+    // A witness of one empty item is a witness
+    other.vin[1].scriptWitness.stack = {valtype{}};
+    BOOST_CHECK(CTransaction{other}.HasWitness());
+    BOOST_CHECK(CTransaction{other}.GetWitnessHash().ToUint256() != tx.GetHash().ToUint256());
+
+    // An asset unlock is never serialized with witnesses. Its wtxid is the hash of the whole
+    // transaction, which for payload version 2 or later is not its txid: the instance hash
+    CMutableTransaction unlock;
+    unlock.nVersion = 3;
+    unlock.nType = TRANSACTION_ASSET_UNLOCK;
+    unlock.vout.emplace_back(COIN, P2PKH);
+    for (const uint8_t payload_version : {uint8_t{1}, uint8_t{2}}) {
+        unlock.vExtraPayload = valtype(ASSET_UNLOCK_PAYLOAD_SIZE, 7);
+        unlock.vExtraPayload[0] = payload_version;
+        const CTransaction unlock_tx{unlock};
+        const uint256 whole{Hash(Ser(TX_NO_WITNESS(unlock_tx)))};
+        BOOST_CHECK(unlock_tx.GetWitnessHash().ToUint256() == whole);
+        BOOST_CHECK_EQUAL(unlock_tx.GetHash().ToUint256() == whole, payload_version == 1);
+        // A witness that such a transaction holds is not serialized, nor hashed
+        CMutableTransaction with_witness{unlock};
+        with_witness.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
+        const CTransaction without_tx{with_witness};
+        with_witness.vin[0].scriptWitness.stack = {valtype{1}};
+        const CTransaction with_tx{with_witness};
+        BOOST_CHECK(with_tx.HasWitness());
+        BOOST_CHECK(with_tx.GetWitnessHash() == without_tx.GetWitnessHash());
+        BOOST_CHECK(with_tx.GetHash() == without_tx.GetHash());
+    }
+}
+
+BOOST_AUTO_TEST_CASE(malformed_extended_serializations_are_refused)
+{
+    const CMutableTransaction tx{LegacyAndWitnessInput()};
+    const auto read{[](const DataStream& bytes) {
+        CMutableTransaction out;
+        return ReadsWhole(Bytes(bytes), TX_WITH_WITNESS(out));
+    }};
+
+    for (const uint8_t flag : {uint8_t{2}, uint8_t{3}, uint8_t{0x80}}) {
+        DataStream ss;
+        ss << int32_t{3} << uint8_t{0} << flag << tx.vin << tx.vout;
+        for (const CTxIn& in : tx.vin)
+            ss << in.scriptWitness.stack;
+        ss << tx.nLockTime;
+        BOOST_CHECK_THROW(read(ss), std::ios_base::failure);
+    }
+    {
+        // The extended form with no witness in it
+        DataStream ss;
+        ss << int32_t{3} << uint8_t{0} << uint8_t{1} << tx.vin << tx.vout;
+        for (size_t i = 0; i < tx.vin.size(); ++i)
+            ss << std::vector<valtype>{};
+        ss << tx.nLockTime;
+        BOOST_CHECK_THROW(read(ss), std::ios_base::failure);
+    }
+    {
+        // Fewer witnesses than inputs
+        DataStream ss;
+        ss << int32_t{3} << uint8_t{0} << uint8_t{1} << tx.vin << tx.vout << tx.vin[1].scriptWitness.stack << tx.nLockTime;
+        BOOST_CHECK_THROW(read(ss), std::ios_base::failure);
+    }
+    {
+        DataStream ss;
+        ss << int32_t{3} << uint8_t{0} << uint8_t{1} << tx.vin << tx.vout << std::vector<valtype>{}
+           << std::vector<valtype>(MAX_WITNESS_ITEMS) << tx.nLockTime;
+        BOOST_CHECK(read(ss));
+    }
+    {
+        // One item more is refused at the count: the items are not looked at, and here they are not even there
+        DataStream ss;
+        ss << int32_t{3} << uint8_t{0} << uint8_t{1} << tx.vin << tx.vout << std::vector<valtype>{}
+           << COMPACTSIZE(uint64_t{MAX_WITNESS_ITEMS} + 1);
+        BOOST_CHECK_EXCEPTION(read(ss), std::ios_base::failure, HasReason("Vector length limit exceeded"));
+    }
+    {
+        // A reader with a bound on witness bytes stops at the count of the witness that passes it:
+        // no item of the second witness is read, and nothing comes off the bound for it
+        CMutableTransaction wide;
+        wide.vin.resize(3);
+        for (CTxIn& in : wide.vin)
+            in.scriptWitness.stack.resize(MAX_WITNESS_ITEMS);
+        wide.vout.emplace_back(1, P2PKH);
+        const uint64_t witness_size{::GetSerializeSize(wide.vin[0].scriptWitness.stack)};
+        BOOST_CHECK_EQUAL(witness_size, GetSizeOfCompactSize(MAX_WITNESS_ITEMS) + MAX_WITNESS_ITEMS);
+        uint64_t budget{2 * witness_size - 1};
+        const TransactionSerParams bounded{.allow_witness = true, .witness_budget = &budget};
+        DataStream ss;
+        ss << TX_WITH_WITNESS(wide);
+        CMutableTransaction out;
+        BOOST_CHECK_EXCEPTION(ss >> bounded(out), std::ios_base::failure, HasReason("Witness size limit exceeded"));
+        BOOST_CHECK_EQUAL(ss.size(), MAX_WITNESS_ITEMS + witness_size + sizeof(wide.nLockTime));
+        BOOST_CHECK_EQUAL(budget, witness_size - 1);
+        BOOST_REQUIRE_EQUAL(out.vin.size(), wide.vin.size());
+        BOOST_CHECK(out.vin[1].scriptWitness.IsNull());
+    }
+    {
+        // What an item declares as its length comes off the bound before its bytes are read: an
+        // item that declares more than is left is refused although its bytes are not there, and
+        // with one byte more the read fails where the bytes end. The byte of an item's length
+        // comes off with the count, also for an item without bytes.
+        const auto refused = [&](uint64_t first, uint64_t second, uint64_t budget) {
+            DataStream ss;
+            ss << int32_t{3} << uint8_t{0} << uint8_t{1} << tx.vin << tx.vout << COMPACTSIZE(uint64_t{2})
+               << valtype(first) << COMPACTSIZE(second);
+            const TransactionSerParams bounded{.allow_witness = true, .witness_budget = &budget};
+            CMutableTransaction out;
+            try {
+                ss >> bounded(out);
+            } catch (const std::ios_base::failure& e) {
+                const bool by_bound{HasReason("Witness size limit exceeded")(e)};
+                BOOST_CHECK(by_bound || HasReason("end of data")(e));
+                return std::make_pair(by_bound, budget);
+            }
+            BOOST_ERROR("read a transaction that is not whole");
+            return std::make_pair(false, budget);
+        };
+        // one byte for the count, 11 for the first item, 3 + 300 for the second
+        BOOST_CHECK(refused(10, 300, 314) == std::make_pair(true, uint64_t{301}));
+        BOOST_CHECK(refused(10, 300, 315) == std::make_pair(false, uint64_t{0}));
+        BOOST_CHECK(refused(10, 0, 12) == std::make_pair(true, uint64_t{9}));
+        BOOST_CHECK(refused(10, 0, 13) == std::make_pair(false, uint64_t{0}));
+        // However much an item declares and however little is left: one of as many bytes as are
+        // made room for at a time, or of the largest size there is, is refused at its length
+        BOOST_CHECK(refused(10, 5'000'000, 20) == std::make_pair(true, uint64_t{7}));
+        BOOST_CHECK(refused(0, MAX_SIZE, 4) == std::make_pair(true, uint64_t{1}));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(types_without_spending_inputs_are_never_extended)
+{
+    // An asset unlock with one output begins, after its version and type, with the marker and the flag
+    CMutableTransaction unlock;
+    unlock.nVersion = 3;
+    unlock.nType = TRANSACTION_ASSET_UNLOCK;
+    unlock.vout.emplace_back(COIN, P2PKH);
+    unlock.vExtraPayload = valtype(ASSET_UNLOCK_PAYLOAD_SIZE, 1);
+    const valtype bytes{Ser(unlock)};
+    BOOST_CHECK(bytes[4] == 0 && bytes[5] == 1);
+    BOOST_CHECK(Ser(TX_WITH_WITNESS(unlock)) == bytes);
+
+    for (const uint16_t type : {uint16_t{TRANSACTION_COINBASE}, uint16_t{TRANSACTION_QUORUM_COMMITMENT},
+                                uint16_t{TRANSACTION_MNHF_SIGNAL}, uint16_t{TRANSACTION_ASSET_UNLOCK}}) {
+        // The version is not asked: a transaction of these types may have no inputs at any version
+        for (const int16_t version : {int16_t{1}, int16_t{2}, int16_t{3}}) {
+            CMutableTransaction tx{unlock};
+            tx.nType = type;
+            tx.nVersion = version;
+            const valtype without_inputs{Ser(tx)};
+            CMutableTransaction read;
+            BOOST_CHECK(ReadsWhole(without_inputs, TX_WITH_WITNESS(read)));
+            BOOST_CHECK(read.vin.empty());
+            BOOST_CHECK_EQUAL(read.vout.size(), 1U);
+            BOOST_CHECK(read.GetHash() == tx.GetHash());
+
+            tx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
+            tx.vin[0].scriptWitness.stack = {valtype{1}};
+            BOOST_CHECK(Ser(TX_WITH_WITNESS(tx)) == Ser(TX_NO_WITNESS(tx)));
+        }
+    }
+
+    // Every other type without inputs is read as the extended form by a reader that reads witnesses
+    CMutableTransaction normal{unlock};
+    normal.nType = TRANSACTION_NORMAL;
+    CMutableTransaction read;
+    BOOST_CHECK(ReadsWhole(Ser(normal), TX_NO_WITNESS(read)));
+    BOOST_CHECK(read.GetHash() == normal.GetHash());
+    BOOST_CHECK_THROW(ReadsWhole(Ser(normal), TX_WITH_WITNESS(read)), std::ios_base::failure);
+}
+
+BOOST_AUTO_TEST_CASE(block_serialization_follows_the_form)
+{
+    CBlock block;
+    CMutableTransaction coinbase;
+    coinbase.vin.emplace_back(COutPoint{}, CScript{} << 1 << OP_0);
+    coinbase.vout.emplace_back(COIN, P2PKH);
+    block.vtx.push_back(MakeTransactionRef(coinbase));
+    block.vtx.push_back(MakeTransactionRef(LegacyAndWitnessInput()));
+    block.vtx.push_back(MakeTransactionRef(OneWitnessInput()));
+
+    const valtype base{Ser(TX_NO_WITNESS(block))};
+    const valtype extended{Ser(TX_WITH_WITNESS(block))};
+    BOOST_CHECK(Ser(block) == base);
+    BOOST_CHECK_EQUAL(extended.size() - base.size(), (917U - 275U) + (5923U - 85U));
+    BOOST_CHECK_EQUAL(GetBlockWeight(block), static_cast<int64_t>((WITNESS_SCALE_FACTOR - 1) * base.size() + extended.size()));
+
+    CBlock read;
+    BOOST_CHECK(ReadsWhole(extended, TX_WITH_WITNESS(read)));
+    BOOST_CHECK(Ser(TX_WITH_WITNESS(read)) == extended);
+    BOOST_CHECK(read.vtx[1]->HasWitness() && read.vtx[2]->HasWitness());
+
+    // A bound on witness bytes holds for the whole of what is read: the witnesses of both
+    // transactions, without marker and flag, come off it, and one byte too few refuses the block
+    const uint64_t witness_size{(917U - 275U - 2U) + (5923U - 85U - 2U)};
+    uint64_t budget{witness_size + 10};
+    const TransactionSerParams bounded{.allow_witness = true, .witness_budget = &budget};
+    CBlock within;
+    BOOST_CHECK(ReadsWhole(extended, bounded(within)));
+    BOOST_CHECK(Ser(TX_WITH_WITNESS(within)) == extended);
+    BOOST_CHECK_EQUAL(budget, 10U);
+    budget = witness_size - 1;
+    BOOST_CHECK_EXCEPTION(ReadsWhole(extended, bounded(within)), std::ios_base::failure,
+                          HasReason("Witness size limit exceeded"));
+    budget = 0;
+    BOOST_CHECK(ReadsWhole(base, bounded(within)));
+
+    CBlock stripped;
+    BOOST_CHECK(ReadsWhole(base, TX_WITH_WITNESS(stripped)));
+    BOOST_CHECK(Ser(TX_WITH_WITNESS(stripped)) == base);
+    for (size_t i = 0; i < block.vtx.size(); ++i) {
+        BOOST_CHECK(stripped.vtx[i]->GetHash() == block.vtx[i]->GetHash());
+    }
+
+    block.vtx.resize(1);
+    BOOST_CHECK_EQUAL(GetBlockWeight(block), static_cast<int64_t>(WITNESS_SCALE_FACTOR * ::GetSerializeSize(block)));
+}
+
+BOOST_AUTO_TEST_SUITE_END()
