@@ -777,6 +777,9 @@ BOOST_AUTO_TEST_CASE(payload_version_at_each_activation)
                                 "version " << static_cast<int>(other) << " at height " << height);
         }
         BOOST_REQUIRE(Process(block));
+        // A witness on an input whose output takes none fails its script from the same height
+        BOOST_CHECK_MESSAGE(((GetBlockScriptFlags(Tip(), Chainman()) & SCRIPT_VERIFY_WITNESS) != 0) == (height >= ACTIVATION_HEIGHT),
+                            "script flags at height " << height);
     }
 }
 

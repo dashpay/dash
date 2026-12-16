@@ -90,6 +90,8 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Stack size must be exactly one after execution";
         case SCRIPT_ERR_WITNESS_MALLEATED:
             return "Witness requires empty scriptSig";
+        case SCRIPT_ERR_WITNESS_UNEXPECTED:
+            return "Witness provided for non-witness script";
         case SCRIPT_ERR_PQ_WITNESS_REQUIRED:
             return "Post-quantum output spent without a witness";
         case SCRIPT_ERR_PQ_WITNESS_STACK:
