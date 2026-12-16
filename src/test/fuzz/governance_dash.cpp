@@ -2,33 +2,47 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <addresstype.h>
+#include <array>
 #include <bls/bls.h>
+#include <bls/scheme.h>
+#include <cassert>
 #include <chainparams.h>
+#include <consensus/params.h>
+#include <cstdint>
 #include <evo/deterministicmns.h>
-#include <governance/common.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
+#include <evo/types.h>
+#include <functional>
 #include <governance/object.h>
 #include <governance/superblock.h>
 #include <governance/vote.h>
+#include <governance/votedb.h>
+#include <key.h>
 #include <key_io.h>
+#include <limits>
 #include <masternode/meta.h>
+#include <memory>
 #include <messagesigner.h>
+#include <optional>
+#include <primitives/transaction.h>
+#include <pubkey.h>
+#include <serialize.h>
+#include <span.h>
+#include <stddef.h>
+#include <stdexcept>
 #include <streams.h>
+#include <sync.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
 #include <test/fuzz/util_dash.h>
 #include <test/util/setup_common.h>
 #include <tinyformat.h>
-#include <univalue.h>
-#include <util/chaintype.h>
+#include <uint256.h>
 #include <util/strencodings.h>
 #include <util/time.h>
-
-#include <cassert>
-#include <cstdint>
-#include <limits>
-#include <memory>
-#include <string>
 #include <vector>
 
 namespace {
@@ -222,7 +236,7 @@ FUZZ_TARGET(governance_superblock, .init = initialize_governance_dash)
                     const CBLSSignature bls_sig = op_keys[voter].Sign(vote.GetSignatureHash());
                     vote.SetSignature(bls_sig.ToByteVector(BLSScheme::Basic));
                     CGovernanceException ex;
-                    if (obj->ProcessVote(mn_metaman, /*fUseRateChecks=*/false, mn_list, vote, ex)) {
+                    if (obj->ProcessVote(mn_metaman, /*fRateChecksEnabled=*/false, mn_list, vote, ex)) {
                         voted_heights.push_back(event_height);
                     }
                 }
