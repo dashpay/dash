@@ -14,8 +14,9 @@
 
 FUZZ_TARGET(decode_tx)
 {
+    // Dash's DecodeHexTx has no witness-mode flags, so unlike upstream's
+    // try_no_witness=false/try_witness=false call a fuzzed buffer may decode cleanly.
     const std::string tx_hex = HexStr(std::string{buffer.begin(), buffer.end()});
     CMutableTransaction mtx;
-    const bool result_none = DecodeHexTx(mtx, tx_hex);
-    assert(!result_none);
+    (void)DecodeHexTx(mtx, tx_hex);
 }

@@ -68,7 +68,10 @@ FUZZ_TARGET(partially_downloaded_block, .init = initialize_pdb)
             available.insert(i);
         }
 
-        if (add_to_mempool && !pool.exists(tx->GetHash())) {
+        // CTxMemPool::addUnchecked assumes CheckSpecialTx already validated ProTx payloads
+        // and deterministic MN state, so only insert normal transactions into the mempool
+        // while keeping arbitrary special transactions eligible for extra_txn.
+        if (add_to_mempool && tx->nType == TRANSACTION_NORMAL && !pool.exists(tx->GetHash())) {
             LOCK2(cs_main, pool.cs);
             pool.addUnchecked(ConsumeTxMemPoolEntry(fuzzed_data_provider, *tx));
             available.insert(i);

@@ -79,6 +79,26 @@ BOOST_AUTO_TEST_CASE(quorum_snapshot_serialization_test)
         alternating[i] = (i % 2 == 0);
     }
     BOOST_CHECK(TestSerializationRoundtrip(CQuorumSnapshot(alternating, SnapshotSkipMode::MODE_NO_SKIPPING, {})));
+
+    // In-place re-deserialization must replace mnSkipList rather than append to stale entries.
+    {
+        const CQuorumSnapshot first(CreateBitVector(8, {0, 2, 4, 6}), SnapshotSkipMode::MODE_SKIPPING_ENTRIES,
+                                    {100, 200, 300, 400, 500});
+        const CQuorumSnapshot second(CreateBitVector(4, {1, 3}), SnapshotSkipMode::MODE_NO_SKIPPING_ENTRIES, {7, 8});
+        DataStream ss1{};
+        ss1 << first;
+        DataStream ss2{};
+        ss2 << second;
+
+        CQuorumSnapshot reused;
+        ss1 >> reused;
+        BOOST_CHECK(reused.mnSkipList == first.mnSkipList);
+
+        ss2 >> reused;
+        BOOST_CHECK(reused.activeQuorumMembers == second.activeQuorumMembers);
+        BOOST_CHECK_EQUAL(reused.mnSkipListMode, second.mnSkipListMode);
+        BOOST_CHECK(reused.mnSkipList == second.mnSkipList);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(get_last_base_block_hash_repeated_base_blocks_test)
@@ -207,6 +227,34 @@ BOOST_AUTO_TEST_CASE(quorum_rotation_info_serialization_test)
     rotInfo.quorumSnapshotList.push_back(
         CQuorumSnapshot({false, false, true}, SnapshotSkipMode::MODE_SKIPPING_ENTRIES, {7, 8}));
     BOOST_CHECK(TestSerializationRoundtrip(rotInfo));
+
+    // In-place re-deserialization must reset optional cycleHMinus4C and vector fields.
+    {
+        CQuorumRotationInfo smaller;
+        smaller.extraShare = false;
+        smaller.cycleHMinusC.m_snap = CQuorumSnapshot({true}, SnapshotSkipMode::MODE_NO_SKIPPING, {});
+
+        rotInfo.mnListDiffList.emplace_back();
+        const auto ser_params{ProtocolSerParams::Network(PROTOCOL_VERSION)};
+        DataStream ss_full{};
+        ss_full << ser_params(rotInfo);
+        DataStream ss_smaller{};
+        ss_smaller << ser_params(smaller);
+
+        CQuorumRotationInfo reused;
+        ss_full >> ser_params(reused);
+        BOOST_CHECK(reused.cycleHMinus4C.has_value());
+        BOOST_CHECK_EQUAL(reused.lastCommitmentPerIndex.size(), 1U);
+        BOOST_CHECK_EQUAL(reused.quorumSnapshotList.size(), 1U);
+        BOOST_CHECK_EQUAL(reused.mnListDiffList.size(), 1U);
+
+        ss_smaller >> ser_params(reused);
+        BOOST_CHECK(!reused.extraShare);
+        BOOST_CHECK(!reused.cycleHMinus4C.has_value());
+        BOOST_CHECK(reused.lastCommitmentPerIndex.empty());
+        BOOST_CHECK(reused.quorumSnapshotList.empty());
+        BOOST_CHECK(reused.mnListDiffList.empty());
+    }
 }
 
 BOOST_AUTO_TEST_CASE(quorum_snapshot_json_values)
