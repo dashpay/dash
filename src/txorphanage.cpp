@@ -4,12 +4,16 @@
 
 #include <txorphanage.h>
 
+#include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <core_memusage.h>
 #include <logging.h>
+#include <memusage.h>
 #include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <stats/client.h>
 
+#include <algorithm>
 #include <cassert>
 
 /** Expiration time for orphan transactions in seconds */
@@ -32,9 +36,13 @@ bool TxOrphanage::AddTx(const CTransactionRef& tx, NodeId peer)
     // it will rebroadcast it later, after the parent transaction(s)
     // have been mined or received.
     // 100 orphans, each of which is at most 99,999 bytes big is
-    // at most 10 megabytes of orphans and somewhat more byprev index (in the worst case):
-    unsigned int sz = GetSerializeSize(*tx);
-    if (sz > MAX_STANDARD_TX_SIZE)
+    // at most 10 megabytes of orphans and somewhat more byprev index (in the worst case).
+    // An orphan with witnesses may be as large as its weight allows. It counts with them, and
+    // for the memory it takes where that is more: an item of a witness takes a vector, and may
+    // be a single byte.
+    unsigned int sz = tx->GetTotalSize();
+    if (tx->HasWitness()) sz = std::max<size_t>(sz, RecursiveDynamicUsage(*tx) + memusage::DynamicUsage(tx->vExtraPayload));
+    if (::GetSerializeSize(TX_NO_WITNESS(*tx)) > MAX_STANDARD_TX_SIZE || GetTransactionWeight(*tx) > MAX_TX_WEIGHT)
     {
         LogPrint(BCLog::TXPACKAGES, "ignoring large orphan tx (size: %u, txid: %s)\n", sz, hash.ToString());
         return false;
