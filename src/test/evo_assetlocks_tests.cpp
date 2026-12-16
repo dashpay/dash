@@ -962,4 +962,24 @@ BOOST_FIXTURE_TEST_CASE(credit_pool_package_atomicity, TestChain100Setup)
     BOOST_CHECK_EQUAL(diff.GetTotalLocked(), 91 * COIN);
 }
 
+BOOST_AUTO_TEST_CASE(asset_unlock_height_to_expiry_no_overflow)
+{
+    constexpr uint32_t max_int32 = static_cast<uint32_t>(std::numeric_limits<int>::max());
+    constexpr uint32_t max_uint32 = std::numeric_limits<uint32_t>::max();
+    const std::array<uint32_t, 5> heights{
+        0U,
+        1000U,
+        max_int32 - CAssetUnlockPayload::HEIGHT_DIFF_EXPIRING + 1U,
+        max_int32,
+        max_uint32,
+    };
+    for (const uint32_t requested : heights) {
+        const CAssetUnlockPayload payload{CAssetUnlockPayload::CURRENT_VERSION, /*index=*/1, /*fee=*/1000, requested,
+                                          uint256::ONE, CBLSSignature{}};
+        const int64_t expiry = payload.getHeightToExpiry();
+        BOOST_CHECK_EQUAL(expiry, static_cast<int64_t>(requested) + CAssetUnlockPayload::HEIGHT_DIFF_EXPIRING);
+        BOOST_CHECK_GT(expiry, static_cast<int64_t>(requested));
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

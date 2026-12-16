@@ -161,9 +161,9 @@ public:
 
     // used by mempool to know when possible to drop a transaction as expired
     static constexpr int HEIGHT_DIFF_EXPIRING = 48;
-    int getHeightToExpiry() const
+    int64_t getHeightToExpiry() const
     {
-        return requestedHeight + HEIGHT_DIFF_EXPIRING;
+        return static_cast<int64_t>(requestedHeight) + HEIGHT_DIFF_EXPIRING;
     }
 };
 
