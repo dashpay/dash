@@ -5,10 +5,12 @@
 add_subdirectory(util)
 
 add_executable(fuzz
+  adaptive_blocksize.cpp
   addition_overflow.cpp
   addrman.cpp
   asmap.cpp
   asmap_direct.cpp
+  asset_lock_unlock.cpp
   autofile.cpp
   banman.cpp
   base_encode_decode.cpp
@@ -21,10 +23,13 @@ add_executable(fuzz
   blockfilter.cpp
   blocksize.cpp
   bloom_filter.cpp
+  bls_dkg_threshold.cpp
   bls_operations.cpp
   buffered_file.cpp
   chain.cpp
+  chainlock_dash.cpp
   checkqueue.cpp
+  coinjoin.cpp
   coins_view.cpp
   coinscache_sim.cpp
   connman.cpp
@@ -42,8 +47,10 @@ add_executable(fuzz
   descriptor_parse.cpp
   deserialize.cpp
   deserialize_dash.cpp
+  deterministic_mn_list_diff.cpp
   dkg_message_framing.cpp
   eval_script.cpp
+  evo_snapshot.cpp
   fee_rate.cpp
   feefrac.cpp
   feeratediagram.cpp
@@ -51,13 +58,18 @@ add_executable(fuzz
   flatfile.cpp
   float.cpp
   golomb_rice.cpp
+  governance_dash.cpp
   hex.cpp
   http_request.cpp
   i2p.cpp
+  instantsend_dash.cpp
   integer.cpp
   key.cpp
   key_io.cpp
   kitchen_sink.cpp
+  llmq_messages.cpp
+  llmq_rotation_quarters.cpp
+  llmq_signing_db.cpp
   load_external_block_file.cpp
   locale.cpp
   merkleblock.cpp
@@ -70,6 +82,7 @@ add_executable(fuzz
   net_permissions.cpp
   netaddress.cpp
   netbase_dns_lookup.cpp
+  netinfo_dash.cpp
   node_eviction.cpp
   p2p_transport_serialization.cpp
   package_eval.cpp
@@ -85,9 +98,11 @@ add_executable(fuzz
   prevector.cpp
   primitives_transaction.cpp
   process_message.cpp
+  process_message_dash.cpp
   process_messages.cpp
   protocol.cpp
   psbt.cpp
+  quorum_proofs.cpp
   random.cpp
   rolling_bloom_filter.cpp
   roundtrip_dash.cpp
@@ -105,9 +120,11 @@ add_executable(fuzz
   secp256k1_ec_seckey_import_export_der.cpp
   secp256k1_ecdsa_signature_parse_der_lax.cpp
   signature_checker.cpp
+  simplified_mn_list_diff.cpp
   socks5.cpp
   span.cpp
   spanparsing.cpp
+  special_tx_validation.cpp
   string.cpp
   strprintf.cpp
   system.cpp
