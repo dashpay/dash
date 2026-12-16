@@ -33,6 +33,13 @@ class GetBlockFromPeerTest(BitcoinTestFramework):
     def setup_network(self):
         self.setup_nodes()
 
+    def generate_in_batches(self, node, count):
+        # A single generate call for this many blocks can exceed the RPC timeout on slow sanitizer builds
+        while count > 0:
+            batch = min(count, 250)
+            self.generate(node, batch, sync_fun=self.no_op)
+            count -= batch
+
     def check_for_block(self, node, hash):
         try:
             self.nodes[node].getblock(hash)
@@ -119,7 +126,7 @@ class GetBlockFromPeerTest(BitcoinTestFramework):
         # (-fastprune) block file. More blocks are needed before the first block
         # file wraps and can be pruned, and the resulting prune heights are not the
         # same as upstream, hence they are not compared against fixed values here.
-        self.generate(self.nodes[0], 900, sync_fun=self.no_op)
+        self.generate_in_batches(self.nodes[0], 900)
         self.sync_blocks([self.nodes[0], pruned_node])
         pruneheight = pruned_node.pruneblockchain(800)
         assert_greater_than(pruneheight, 2)
@@ -148,7 +155,7 @@ class GetBlockFromPeerTest(BitcoinTestFramework):
         assert_equal(pruned_node.getblock(pruned_block)["hash"], pruned_block)
 
         self.log.info("Fetched block can be pruned again when prune height exceeds the height of the tip at the time when the block was fetched")
-        self.generate(self.nodes[0], 1200, sync_fun=self.no_op)
+        self.generate_in_batches(self.nodes[0], 1200)
         self.sync_blocks([self.nodes[0], pruned_node])
         assert_greater_than(pruned_node.pruneblockchain(tip_at_fetch + 1000), tip_at_fetch)
         assert_raises_rpc_error(-1, "Block not available (pruned data)", pruned_node.getblock, pruned_block)
