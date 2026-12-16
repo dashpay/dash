@@ -8,14 +8,23 @@
 #include <bls/bls.h>
 #include <crypto/common.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
 #include <evo/netinfo.h>
+#include <evo/providertx.h>
+#include <evo/types.h>
 #include <key.h>
+#include <primitives/transaction.h>
 #include <pubkey.h>
-#include <script/script.h>
+#include <span.h>
 #include <tinyformat.h>
+#include <uint256.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <stddef.h>
 #include <stdexcept>
 #include <string>
 #include <vector>

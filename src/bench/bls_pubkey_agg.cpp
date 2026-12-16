@@ -4,7 +4,12 @@
 
 #include <bench/bench.h>
 #include <bls/bls.h>
-#include <random.h>
+#include <span.h>
+
+#include <assert.h>
+#include <stddef.h>
+#include <string>
+#include <vector>
 
 // Benchmark for the OLD approach: iterative aggregation
 // This mimics the code before commit d87ea73533e6477441ad995347ea5b4fddf64f9b

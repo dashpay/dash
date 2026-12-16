@@ -5,23 +5,33 @@
 #include <bls/bls.h>
 #include <bls/bls_batchverifier.h>
 #include <bls/bls_worker.h>
-#include <chainparams.h>
-#include <clientversion.h>
-#include <consensus/validation.h>
+#include <bls/scheme.h>
 #include <crypto/common.h>
-#include <deploymentstatus.h>
+#include <hash.h>
 #include <random.h>
-#include <script/solver.h>
+#include <span.h>
 #include <streams.h>
 #include <test/util/bls.h>
-#include <test/util/setup_common.h>
+#include <uint256.h>
 #include <util/helpers.h>
 #include <util/strencodings.h>
-#include <validation.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <future>
+#include <initializer_list>
+#include <ios>
+#include <memory>
+#include <ranges>
+#include <set>
+#include <stdint.h>
+#include <string.h>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 BOOST_AUTO_TEST_SUITE(bls_tests)
 

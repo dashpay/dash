@@ -5,12 +5,20 @@
 #include <evo/evochainstate.h>
 #include <test/util/setup_common.h>
 
+#include <chain.h>
 #include <chainparams.h>
-#include <llmq/context.h>
+#include <consensus/params.h>
+#include <gsl/pointers.h>
 #include <llmq/utils.h>
+#include <sync.h>
+#include <util/check.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <memory>
+#include <optional>
+#include <vector>
 
 using node::NodeContext;
 

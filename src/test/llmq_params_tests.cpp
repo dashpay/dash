@@ -2,22 +2,25 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <common/args.h>
 #include <test/util/llmq_tests.h>
 #include <test/util/setup_common.h>
 
 #include <chainparams.h>
-#include <chainparamsbase.h>
-#include <common/system.h>
 #include <consensus/params.h>
 #include <llmq/params.h>
+#include <tinyformat.h>
 
 #include <boost/test/unit_test.hpp>
 
-#include <algorithm>
+#include <initializer_list>
 #include <limits>
 #include <memory>
+#include <ranges>
+#include <stdexcept>
+#include <stdint.h>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace llmq;
 using namespace llmq::testutils;

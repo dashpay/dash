@@ -5,16 +5,25 @@
 #include <bench/bench.h>
 
 #include <bls/bls_worker.h>
-#include <clientversion.h>
 #include <hash.h>
 #include <llmq/options_args.h>
 #include <streams.h>
 #include <util/helpers.h>
 
+#include <bls/bls.h>
+#include <crypto/common.h>
 #include <random.h>
+#include <span.h>
+#include <uint256.h>
 
+#include <assert.h>
 #include <map>
 #include <memory>
+#include <ranges>
+#include <set>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
 #include <utility>
 #include <vector>
 

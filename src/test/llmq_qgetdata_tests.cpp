@@ -18,13 +18,25 @@
 #include <uint256.h>
 #include <validation.h>
 
+#include <chain.h>
+#include <compat/compat.h>
+#include <llmq/params.h>
+#include <netaddress.h>
+#include <node/eviction.h>
+#include <span.h>
+#include <sync.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
+#include <util/time.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <atomic>
+#include <initializer_list>
 #include <memory>
-#include <span>
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
 
 using namespace llmq;
 

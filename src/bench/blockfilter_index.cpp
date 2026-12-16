@@ -4,23 +4,32 @@
 
 #include <bench/bench.h>
 
-#include <chainparams.h>
+#include <blockfilter.h>
+#include <chain.h>
 #include <consensus/merkle.h>
 #include <index/blockfilterindex.h>
 #include <interfaces/chain.h>
+#include <key.h>
 #include <net.h>
 #include <netmessagemaker.h>
 #include <pow.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
 #include <protocol.h>
 #include <script/script.h>
+#include <script/solver.h>
+#include <sync.h>
 #include <test/util/index.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
+#include <util/check.h>
 #include <validation.h>
 
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {

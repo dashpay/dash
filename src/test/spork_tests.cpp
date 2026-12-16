@@ -12,13 +12,18 @@
 #include <util/fs.h>
 #include <util/time.h>
 
+#include <pubkey.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(spork_tests, RegTestingSetup)
 

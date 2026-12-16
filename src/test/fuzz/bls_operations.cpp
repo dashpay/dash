@@ -4,7 +4,9 @@
 
 #include <bls/bls.h>
 #include <bls/bls_ies.h>
+#include <bls/scheme.h>
 #include <random.h>
+#include <span.h>
 #include <streams.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
@@ -13,10 +15,13 @@
 #include <uint256.h>
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstdint>
+#include <ios>
 #include <set>
+#include <stddef.h>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {

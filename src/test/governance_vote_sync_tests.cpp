@@ -13,11 +13,14 @@
 #include <streams.h>
 #include <uint256.h>
 
+#include <compat/compat.h>
+#include <serialize.h>
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace {

@@ -4,15 +4,25 @@
 
 #include <test/util/bls.h>
 
+#include <bls/bls.h>
 #include <bls/legacy.h>
+#include <bls/scheme.h>
+#include <blst.h>
+#include <chain.h>
+#include <consensus/params.h>
 #include <crypto/common.h>
 #include <crypto/sha256.h>
 #include <deploymentstatus.h>
+#include <span.h>
+#include <sync.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <validation.h>
 
 #include <algorithm>
 #include <array>
+#include <compare>
+#include <stddef.h>
 #include <utility>
 #include <vector>
 

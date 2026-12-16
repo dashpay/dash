@@ -4,10 +4,14 @@
 
 #include <policy/policy.h>
 #include <script/interpreter.h>
+#include <script/script.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <array>
+#include <stddef.h>
+#include <stdint.h>
+#include <vector>
 
 using valtype = std::vector<uint8_t>;
 using stacktype = std::vector<valtype>;

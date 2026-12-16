@@ -4,13 +4,62 @@
 
 #include <test/util/setup_common.h>
 
+#include <chain.h>
 #include <chainparams.h>
-#include <deploymentstatus.h>
+#include <consensus/params.h>
+#include <key.h>
 #include <node/miner.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <script/script.h>
+#include <script/solver.h>
+#include <sync.h>
 #include <validation.h>
 #include <versionbits.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <memory>
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_10_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_11_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_12_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_1_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_2_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_3_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_4_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_5_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_6_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_7_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_8_level;
+} // namespace dynamic_activation_thresholds_tests
+namespace dynamic_activation_thresholds_tests {
+struct activate_at_9_level;
+} // namespace dynamic_activation_thresholds_tests
 
 using node::BlockAssembler;
 

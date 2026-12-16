@@ -10,11 +10,24 @@
 #include <streams.h>
 #include <univalue.h>
 
+#include <consensus/params.h>
+#include <evo/smldiff.h>
+#include <llmq/commitment.h>
 #include <llmq/params.h>
 #include <llmq/snapshot.h>
+#include <node/protocol_version.h>
+#include <protocol_ser_params.h>
+#include <serialize.h>
+#include <span.h>
+#include <uint256.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <initializer_list>
+#include <ios>
+#include <optional>
+#include <stddef.h>
+#include <string>
 #include <vector>
 
 using namespace llmq;

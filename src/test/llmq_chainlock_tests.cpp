@@ -16,28 +16,44 @@
 #include <masternode/sync.h>
 #include <net.h>
 #include <net_processing.h>
-#include <netaddress.h>
-#include <node/protocol_version.h>
 #include <spork.h>
 #include <streams.h>
 #include <validation.h>
 
+#include <chain.h>
 #include <chainlock/chainlock.h>
 #include <chainlock/clsig.h>
 #include <chainlock/handler.h>
 #include <consensus/merkle.h>
-#include <llmq/context.h>
+#include <consensus/params.h>
+#include <consensus/validation.h>
+#include <flatfile.h>
+#include <key.h>
 #include <llmq/quorumsman.h>
 #include <msg_result.h>
 #include <node/blockstorage.h>
 #include <pow.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
 #include <protocol.h>
+#include <script/script.h>
 #include <script/solver.h>
+#include <sync.h>
+#include <uint256.h>
+#include <util/time.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <deque>
+#include <initializer_list>
+#include <limits>
 #include <memory>
+#include <optional>
+#include <stddef.h>
+#include <stdexcept>
+#include <stdint.h>
+#include <string>
+#include <utility>
 #include <vector>
 
 using chainlock::ChainLockSig;

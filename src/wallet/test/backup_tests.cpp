@@ -2,7 +2,6 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <common/args.h>
 #include <common/system.h>
 #include <test/util/setup_common.h>
 #include <util/fs.h>
@@ -12,10 +11,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <compare>
+#include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wallet {

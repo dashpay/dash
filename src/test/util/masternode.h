@@ -6,8 +6,10 @@
 #define BITCOIN_TEST_UTIL_MASTERNODE_H
 
 #include <coins.h>
+#include <consensus/amount.h>
 #include <evo/dmn_types.h>
 #include <primitives/transaction.h>
+#include <script/script.h>
 
 #include <map>
 #include <vector>

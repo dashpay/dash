@@ -7,15 +7,21 @@
 #include <llmq/net_dkg.h>
 #include <llmq/params.h>
 #include <protocol.h>
-#include <serialize.h>
 #include <streams.h>
 
+#include <bls/bls_ies.h>
+#include <span.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 
 #include <array>
+#include <assert.h>
 #include <cstdint>
+#include <memory>
+#include <stddef.h>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 const std::array<std::string_view, 4> DKG_MSG_TYPES = {

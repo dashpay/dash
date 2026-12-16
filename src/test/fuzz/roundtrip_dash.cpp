@@ -7,7 +7,7 @@
 // populated object catches missing clear()/reset() calls in Unserialize().
 
 #include <bls/bls_ies.h>
-#include <chainlock/clsig.h>
+#include <chainlock/chainlock.h>
 #include <coinjoin/coinjoin.h>
 #include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
@@ -21,6 +21,7 @@
 #include <evo/simplifiedmns.h>
 #include <evo/smldiff.h>
 #include <governance/object.h>
+#include <governance/vote.h>
 #include <instantsend/lock.h>
 #include <llmq/commitment.h>
 #include <llmq/dkgmessages.h>
@@ -30,15 +31,20 @@
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
 #include <llmq/snapshot.h>
-#include <protocol.h>
+#include <node/protocol_version.h>
 #include <protocol_ser_params.h>
+#include <span.h>
 #include <streams.h>
 #include <test/fuzz/fuzz.h>
 #include <test/util/setup_common.h>
 
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
+#include <ios>
+#include <memory>
 
 namespace {
 

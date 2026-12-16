@@ -7,11 +7,15 @@
 #include <test/util/masternode.h>
 #include <test/util/setup_common.h>
 
+#include <addresstype.h>
 #include <arith_uint256.h>
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <checkqueue.h>
+#include <coins.h>
+#include <consensus/amount.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
 #include <dbwrapper.h>
@@ -19,8 +23,12 @@
 #include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
 #include <evo/evodb.h>
+#include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <key.h>
 #include <llmq/commitment.h>
 #include <llmq/context.h>
 #include <llmq/net_signing.h>
@@ -30,14 +38,27 @@
 #include <llmq/signing_shares.h>
 #include <llmq/snapshot.h>
 #include <llmq/utils.h>
-#include <netaddress.h>
+#include <net_types.h>
+#include <node/blockstorage.h>
 #include <node/miner.h>
 #include <pow.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
 #include <random.h>
+#include <script/script.h>
+#include <script/solver.h>
+#include <serialize.h>
+#include <span.h>
 #include <streams.h>
+#include <sync.h>
+#include <tinyformat.h>
+#include <uint256.h>
+#include <util/check.h>
+#include <util/fs.h>
 #include <util/helpers.h>
 #include <util/signalinterrupt.h>
 #include <util/strencodings.h>
+#include <util/time.h>
 #include <util/vector.h>
 #include <validation.h>
 #include <warnings.h>
@@ -47,11 +68,18 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <functional>
+#include <initializer_list>
+#include <ios>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
-#include <string_view>
+#include <stdint.h>
+#include <stdlib.h>
+#include <utility>
 #include <vector>
 
 using namespace llmq;

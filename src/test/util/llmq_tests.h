@@ -11,20 +11,22 @@
 #include <arith_uint256.h>
 #include <bls/bls.h>
 #include <compat/endian.h>
-#include <consensus/params.h>
 #include <evo/evodb.h>
-#include <primitives/transaction.h>
 #include <protocol_ser_params.h>
-#include <random.h>
-#include <serialize.h>
 #include <streams.h>
 #include <uint256.h>
 
 #include <chainlock/chainlock.h>
 #include <llmq/commitment.h>
 #include <llmq/params.h>
+#include <node/protocol_version.h>
 
+#include <array>
+#include <assert.h>
 #include <limits>
+#include <stddef.h>
+#include <stdexcept>
+#include <stdint.h>
 #include <string>
 #include <tuple>
 #include <utility>

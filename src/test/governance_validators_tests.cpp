@@ -8,11 +8,13 @@
 #include <test/data/proposals_invalid.json.h>
 #include <test/data/proposals_valid.json.h>
 
+#include <span.h>
 #include <test/util/json.h>
 #include <test/util/setup_common.h>
 
 #include <limits>
-#include <string>
+#include <stddef.h>
+#include <stdint.h>
 
 #include <boost/test/unit_test.hpp>
 

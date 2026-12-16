@@ -35,15 +35,40 @@
 #include <validation.h>
 #include <validationinterface.h>
 
+#include <cachemap.h>
+#include <cachemultimap.h>
+#include <chain.h>
+#include <consensus/params.h>
+#include <consensus/validation.h>
+#include <evo/dmn_types.h>
+#include <evo/types.h>
+#include <governance/collateral.h>
+#include <governance/common.h>
+#include <gsl/pointers.h>
+#include <hash.h>
+#include <netaddress.h>
+#include <primitives/block.h>
+#include <protocol.h>
+#include <pubkey.h>
+#include <script/script.h>
+#include <serialize.h>
+#include <span.h>
+#include <sync.h>
 #include <test/util/index.h>
 #include <test/util/masternode.h>
 #include <test/util/setup_common.h>
+#include <tinyformat.h>
+#include <util/check.h>
 
 #include <boost/test/unit_test.hpp>
 
-#include <chrono>
+#include <initializer_list>
+#include <map>
 #include <memory>
-#include <string>
+#include <optional>
+#include <stddef.h>
+#include <stdint.h>
+#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;

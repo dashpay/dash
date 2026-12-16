@@ -6,7 +6,7 @@
 // Follows the same DataStream + explicit params pattern as deserialize.cpp.
 
 #include <bls/bls_ies.h>
-#include <chainlock/clsig.h>
+#include <chainlock/chainlock.h>
 #include <coinjoin/coinjoin.h>
 #include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
@@ -32,8 +32,9 @@
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
 #include <llmq/snapshot.h>
-#include <protocol.h>
+#include <node/protocol_version.h>
 #include <protocol_ser_params.h>
+#include <span.h>
 #include <streams.h>
 #include <test/fuzz/fuzz.h>
 #include <test/util/setup_common.h>
@@ -41,6 +42,9 @@
 #include <cassert>
 #include <cstdint>
 #include <exception>
+#include <functional>
+#include <ios>
+#include <memory>
 
 namespace {
 

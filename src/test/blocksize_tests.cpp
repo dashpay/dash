@@ -5,7 +5,6 @@
 #include <test/data/blocksize_vectors.json.h>
 
 #include <chainparams.h>
-#include <common/args.h>
 #include <common/settings.h>
 #include <consensus/blocksize.h>
 #include <consensus/consensus.h>
@@ -19,7 +18,6 @@
 #include <test/util/setup_common.h>
 #include <tinyformat.h>
 #include <uint256.h>
-#include <util/chaintype.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 
@@ -27,10 +25,14 @@
 
 #include <boost/test/unit_test.hpp>
 
-#include <algorithm>
+#include <initializer_list>
 #include <limits>
+#include <map>
+#include <memory>
 #include <optional>
-#include <string>
+#include <stddef.h>
+#include <stdexcept>
+#include <stdint.h>
 #include <vector>
 
 using Consensus::AdaptiveBlockSizeParams;
