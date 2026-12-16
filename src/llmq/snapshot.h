@@ -82,6 +82,10 @@ public:
         size_t cnt = ReadCompactSize(s);
         ReadFixedBitSet(s, activeQuorumMembers, cnt);
         cnt = ReadCompactSize(s);
+        // Reset destination before decoding so in-place re-deserialization does not
+        // append onto stale entries. Intentionally omit reserve(cnt) because cnt is
+        // peer-controlled via ReadCompactSize.
+        mnSkipList.clear();
         for ([[maybe_unused]] const auto _ : util::irange(cnt)) {
             int obj;
             s >> obj;
@@ -196,9 +200,12 @@ public:
             ::Unserialize(s, val.m_snap);
             ::Unserialize(s, val.m_diff);
             cycleHMinus4C = val;
+        } else {
+            cycleHMinus4C.reset();
         }
 
         size_t cnt = ReadCompactSize(s);
+        lastCommitmentPerIndex.clear();
         for ([[maybe_unused]] const auto _ : util::irange(cnt)) {
             CFinalCommitment qc;
             ::Unserialize(s, qc);
@@ -206,6 +213,7 @@ public:
         }
 
         cnt = ReadCompactSize(s);
+        quorumSnapshotList.clear();
         for ([[maybe_unused]] const auto _ : util::irange(cnt)) {
             CQuorumSnapshot snap;
             ::Unserialize(s, snap);
@@ -213,6 +221,7 @@ public:
         }
 
         cnt = ReadCompactSize(s);
+        mnListDiffList.clear();
         for ([[maybe_unused]] const auto _ : util::irange(cnt)) {
             CSimplifiedMNListDiff mnlist;
             ::Unserialize(s, mnlist);
