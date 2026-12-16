@@ -21,6 +21,7 @@ add_executable(fuzz
   blockfilter.cpp
   blocksize.cpp
   bloom_filter.cpp
+  bls24.cpp
   buffered_file.cpp
   chain.cpp
   checkqueue.cpp
@@ -62,6 +63,7 @@ add_executable(fuzz
   message.cpp
   miniscript.cpp
   minisketch.cpp
+  mldsa.cpp
   muhash.cpp
   multiplication_overflow.cpp
   net.cpp
@@ -80,6 +82,7 @@ add_executable(fuzz
   policy_estimator_io.cpp
   poolresource.cpp
   pow.cpp
+  pqmn.cpp
   prevector.cpp
   primitives_transaction.cpp
   process_message.cpp
@@ -98,10 +101,12 @@ add_executable(fuzz
   script_ops.cpp
   script_sigcache.cpp
   script_sign.cpp
+  script_tree.cpp
   scriptnum_ops.cpp
   secp256k1_ec_seckey_import_export_der.cpp
   secp256k1_ecdsa_signature_parse_der_lax.cpp
   signature_checker.cpp
+  slhdsa.cpp
   socks5.cpp
   span.cpp
   spanparsing.cpp
@@ -121,6 +126,7 @@ add_executable(fuzz
   validation_load_mempool.cpp
   vecdeque.cpp
   versionbits.cpp
+  witness.cpp
 )
 target_link_libraries(fuzz
   core_interface
@@ -130,6 +136,7 @@ target_link_libraries(fuzz
   bitcoin_cli
   bitcoin_node
   bitcoin_common
+  bls24
   blst
   minisketch
   leveldb

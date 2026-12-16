@@ -754,7 +754,7 @@ RPCHelpMan gettransaction()
                                 }},
                             }},
                         }},
-                        {RPCResult::Type::STR_HEX, "hex", "Raw data for transaction"},
+                        {RPCResult::Type::STR_HEX, "hex", "Raw data for transaction, without its witnesses unless -rpcserialversion=1"},
                         {RPCResult::Type::OBJ, "decoded", /*optional=*/true, "the decoded transaction (only present when `verbose` is passed), equivalent to the",
                         {
                             {RPCResult::Type::ELISION, "", "RPC decoderawtransaction method, or the RPC getrawtransaction method when `verbose` is passed."},
@@ -810,12 +810,13 @@ RPCHelpMan gettransaction()
     ListTransactions(*pwallet, wtx, 0, false, details, filter, /*filter_label=*/std::nullopt);
     entry.pushKV("details", std::move(details));
 
-    std::string strHex = EncodeHexTx(*wtx.tx);
+    const TxWitnessView witness_view{pwallet->chain().rpcTxWitnessView()};
+    std::string strHex = EncodeHexTx(*wtx.tx, /*without_witness=*/witness_view != TxWitnessView::SHOWN);
     entry.pushKV("hex", strHex);
 
     if (verbose) {
         UniValue decoded(UniValue::VOBJ);
-        TxToUniv(*wtx.tx, /*block_hash=*/uint256(), /*entry=*/decoded, /*include_hex=*/false);
+        TxToUniv(*wtx.tx, /*block_hash=*/uint256(), /*entry=*/decoded, /*include_hex=*/false, witness_view);
         entry.pushKV("decoded", std::move(decoded));
     }
 

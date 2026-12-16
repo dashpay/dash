@@ -80,6 +80,7 @@ class LLMQ_IS_CL_Conflicts(DashTestFramework):
         self.wait_for_chainlocked_block_all_nodes(self.nodes[0].getbestblockhash())
 
         self.test_isdlock_encoding()
+        self.test_retired_quorum_islock()
 
         self.test_chainlock_overrides_islock(False)
         self.test_chainlock_overrides_islock(True, False)
@@ -211,6 +212,69 @@ class LLMQ_IS_CL_Conflicts(DashTestFramework):
         for i in range(1, self.num_nodes):
             self.connect_nodes(0, i)
         self.sync_all()
+        self.test_node = node.add_p2p_connection(TestP2PConn())
+
+    def test_retired_quorum_islock(self):
+        node = self.nodes[0]
+
+        def unsent_lock():
+            rawtx = self.create_raw_tx(node, node, 1, 1, 100)['hex']
+            tx = tx_from_hex(rawtx)
+            node.lockunspent(False, [{"txid": f"{txin.prevout.hash:064x}", "vout": txin.prevout.n} for txin in tx.vin])
+            return rawtx, tx.rehash(), self.create_isdlock(rawtx)
+
+        old_rawtx, old_txid, old_lock = unsent_lock()
+        kept_rawtx, kept_txid, kept_lock = unsent_lock()
+        with node.assert_debug_log([f"ProcessInstantSendLock -- txid={kept_txid}"], timeout=10):
+            node.add_p2p_connection(P2PInterface()).send_and_ping(kept_lock)
+        self.mine_cycle_quorum()
+        prev_rawtx, prev_txid, prev_lock = unsent_lock()
+        self.mine_cycle_quorum()
+        self.generate(node, 1)
+        self.wait_for_chainlocked_block_all_nodes(node.getbestblockhash())
+
+        self.isolate_node(0)
+        node.disconnect_p2ps()
+        node.setnetworkactive(True)
+        peer = node.add_p2p_connection(P2PInterface())
+
+        self.log.info("A lock by a quorum of the previous cycle is taken")
+        peer.send_and_ping(prev_lock)
+        node.sendrawtransaction(prev_rawtx)
+        self.wait_for_instantlock(prev_txid, nodes=[node], skip_sync=True)
+
+        self.log.info("A lock by a quorum two cycles older than the ChainLocked tip is not taken, and nobody is scored")
+        marker_rawtx, marker_txid, marker_lock = unsent_lock()
+        with node.assert_debug_log(["quorum retired"], unexpected_msgs=["Misbehaving"]):
+            node.sendrawtransaction(old_rawtx)
+            node.sendrawtransaction(marker_rawtx)
+            peer.send_message(old_lock)
+            peer.send_and_ping(marker_lock)
+            self.wait_for_instantlock(marker_txid, nodes=[node], skip_sync=True)
+            assert not node.getrawtransaction(old_txid, True)['instantlock']
+            assert_equal(node.getislocks([old_txid])[0], "None")
+
+        self.log.info("A lock taken before its quorum retired still binds")
+        node.sendrawtransaction(kept_rawtx)
+        self.wait_for_instantlock(kept_txid, nodes=[node], skip_sync=True)
+        kept = tx_from_hex(kept_rawtx)
+        conflict = node.signrawtransactionwithwallet(node.createrawtransaction(
+            [{"txid": f"{kept.vin[0].prevout.hash:064x}", "vout": kept.vin[0].prevout.n}],
+            {node.getnewaddress(): 0.5}))['hex']
+        assert_raises_rpc_error(-26, "tx-txlock-conflict", node.sendrawtransaction, conflict)
+
+        node.disconnect_p2ps()
+        for i in range(1, self.num_nodes):
+            self.connect_nodes(0, i)
+        self.sync_blocks()
+        # The transactions reached node0 alone while it was isolated. Mine them there once the unlocked one is
+        # old enough, then let the masternodes see them as old enough to ChainLock again.
+        self.bump_mocktime(601)
+        block = self.generate(node, 1)[0]
+        assert {old_txid, kept_txid, prev_txid, marker_txid} <= set(node.getblock(block)['tx'])
+        self.bump_mocktime(601)
+        self.generate(node, 1)
+        self.wait_for_chainlocked_block_all_nodes(node.getbestblockhash())
         self.test_node = node.add_p2p_connection(TestP2PConn())
 
     def test_chainlock_overrides_islock(self, test_block_conflict, mine_confllicting=False):

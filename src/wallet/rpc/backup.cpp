@@ -10,10 +10,12 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <clientversion.h>
+#include <consensus/tx_check.h>
 #include <core_io.h>
 #include <interfaces/chain.h>
 #include <key_io.h>
 #include <merkleblock.h>
+#include <rpc/rawtransaction_util.h>
 #include <rpc/server.h>
 #include <rpc/util.h>
 #include <script/descriptor.h>
@@ -334,11 +336,15 @@ RPCHelpMan importprunedfunds()
     std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
     if (!pwallet) return UniValue::VNULL;
 
-    CMutableTransaction tx;
-    if (!DecodeHexTx(tx, request.params[0].get_str())) {
+    CMutableTransaction mtx;
+    if (!DecodeHexTxWithWitnesses(mtx, request.params[0].get_str(), pwallet->chain().rpcTxWitnessView() != TxWitnessView::NONE)) {
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed. Make sure the tx has at least one input.");
     }
-    uint256 hashTx = tx.GetHash();
+    CTransactionRef tx_ref = MakeTransactionRef(std::move(mtx));
+    if (GetWitnessForm(*tx_ref) == WitnessForm::MALFORMED) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed. The witnesses do not match the transaction.");
+    }
+    uint256 hashTx = tx_ref->GetHash();
 
     DataStream ssMB{ParseHexV(request.params[1], "proof")};
     CMerkleBlock merkleBlock;
@@ -364,9 +370,10 @@ RPCHelpMan importprunedfunds()
 
     unsigned int txnIndex = vIndex[it - vMatch.begin()];
 
-    CTransactionRef tx_ref = MakeTransactionRef(tx);
     if (pwallet->IsMine(*tx_ref)) {
-        pwallet->AddToWallet(std::move(tx_ref), TxStateConfirmed{merkleBlock.header.GetHash(), height, static_cast<int>(txnIndex)});
+        if (!pwallet->AddToWallet(std::move(tx_ref), TxStateConfirmed{merkleBlock.header.GetHash(), height, static_cast<int>(txnIndex)})) {
+            throw JSONRPCError(RPC_WALLET_ERROR, "Failed to write the transaction to the wallet");
+        }
         return UniValue::VNULL;
     }
 
@@ -1163,6 +1170,7 @@ static std::string RecurseImportData(const CScript& script, ImportData& import_d
     }
     case TxoutType::NULL_DATA:
         return "unspendable script";
+    case TxoutType::MERKLE_ROOT:
     case TxoutType::NONSTANDARD:
         return "unrecognized script";
     } // no default case, so the compiler can warn about missing cases

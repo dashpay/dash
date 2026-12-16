@@ -22,6 +22,7 @@
 #include <policy/feerate.h>
 #include <policy/packages.h>
 #include <policy/policy.h>
+#include <pqmn/deployment.h>
 #include <script/script_error.h>
 #include <serialize.h>
 #include <sync.h>
@@ -362,6 +363,7 @@ private:
     unsigned int nIn;
     unsigned int nFlags;
     bool cacheStore;
+    bool m_frozen_input{false};
     ScriptError error{SCRIPT_ERR_UNKNOWN_ERROR};
     PrecomputedTransactionData *txdata;
 
@@ -369,8 +371,6 @@ public:
     CScriptCheck(const CTxOut& outIn, const CTransaction& txToIn, unsigned int nInIn, unsigned int nFlagsIn, bool cacheIn, PrecomputedTransactionData* txdataIn) :
         m_tx_out(outIn), ptxTo(&txToIn), nIn(nInIn), nFlags(nFlagsIn), cacheStore(cacheIn), txdata(txdataIn)
         {
-            // Reference txdata to avoid -Wunused-private-field on some compilers (e.g. AppleClang).
-            (void)txdata;
         }
 
     CScriptCheck(const CScriptCheck&) = delete;
@@ -381,6 +381,8 @@ public:
     bool operator()();
 
     ScriptError GetScriptError() const { return error; }
+    /** After the scripts passed: whether SCRIPT_VERIFY_ECDSA_FREEZE refuses the input, whether or not it is set */
+    bool IsFrozenInput() const { return m_frozen_input; }
 };
 
 // CScriptCheck is used a lot in std::vector, make sure that's efficient
@@ -394,7 +396,13 @@ static_assert(std::is_nothrow_destructible_v<CScriptCheck>);
 /** Functions for validating blocks and updating the block tree */
 
 /** Context-independent validity checks */
-bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true, bool fCheckMerkleRoot = true, const uint256* known_hash = nullptr);
+/** `pqmn_payload`: whether DEPLOYMENT_PQAI is active for the block (IsPqmnActiveAfter() of its
+ *  parent), which lets two transaction types carry larger payloads. A caller that cannot tell
+ *  yet passes true where the deployment can activate, and ConnectBlock() checks again with the
+ *  exact state. */
+bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams,
+                bool fCheckPOW = true, bool fCheckMerkleRoot = true, const uint256* known_hash = nullptr,
+                bool pqmn_payload = false);
 
 /** Check if a block has been mutated (with respect to its merkle root and,
  *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation). */
@@ -1303,6 +1311,10 @@ public:
      * Track versionbit status
      */
     mutable VersionBitsCache m_versionbitscache;
+    mutable Mutex m_pqmn_activation_mutex;
+    //! The parent of the first block with DEPLOYMENT_PQAI active, as last found: [0] by
+    //! m_versionbitscache, [1] by m_background_versionbitscache
+    mutable std::array<const CBlockIndex*, 2> m_pqmn_activation_parent GUARDED_BY(m_pqmn_activation_mutex){};
     /** Dash: the deployment states of the blocks a background chainstate has
      *  connected. An EHF deployment's state depends on signals mined in
      *  blocks, which a snapshot chainstate takes from the record it carries:
@@ -1312,6 +1324,14 @@ public:
     {
         return m_ehf_router.BackgroundHolds(pindexPrev) ? m_background_versionbitscache : m_versionbitscache;
     }
+    /** The height of the first block for which DEPLOYMENT_PQAI is active on the chain of
+     *  pindexPrev, for a pindexPrev after which it is active (0 for none: the genesis block).
+     *  Every block after it on that chain has the same one, so the last answer is kept with the
+     *  block before it, apart for the two caches above. */
+    int PqmnActivationHeight(const CBlockIndex* pindexPrev) const EXCLUSIVE_LOCKS_REQUIRED(!m_pqmn_activation_mutex);
+    /** Forget the deployment states that m_versionbitscache derived, and what is kept of them:
+     *  the source of the EHF signals they were read from is discarded. */
+    void ClearDeploymentStates() EXCLUSIVE_LOCKS_REQUIRED(!m_pqmn_activation_mutex);
     /** Whether this node has the masternode signals that the states of EHF deployments after
      *  pindexPrev follow from: for a block one of its chainstates connected, and on a snapshot
      *  chainstate for the base and its ancestors, not for a block whose parent was not connected. */
@@ -1449,6 +1469,10 @@ public:
                              std::optional<bool> optDIP0024IsActive = std::nullopt,
                              std::optional<bool> optHaveDIP0024Quorums = std::nullopt) const;
 
+    //! The parameters of a quorum type that the node has after pindexPrev. A type on BLS24-509 is had where it is
+    //! enabled only: before, a block or a message that names it gets the verdict of a node that does not know it.
+    std::optional<Consensus::LLMQParams> GetKnownLLMQ(Consensus::LLMQType llmqType, const CBlockIndex* pindexPrev) const;
+
     //! When starting up, search the datadir for a chainstate based on a UTXO
     //! snapshot that is in the process of being validated.
     bool DetectSnapshotChainstate(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -1525,6 +1549,34 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** Whether this node has what decides if post-quantum outputs are active for the block after pindexPrev: the
+ *  masternode signals up to pindexPrev, where the deployment reads them. */
+bool KnowsPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+/** The height from which post-quantum outputs are active on the chain of pindexPrev, if they are for the block after
+ *  it. Requires KnowsPQOutputsState(). */
+std::optional<int> PQOutputsActiveSince(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** Whether witnesses are active for a block, as far as a node can tell before the block's parent is connected. */
+enum class WitnessRule {
+    INACTIVE,
+    ACTIVE,
+    //! The deployment starts with a signal that a block carries and that a node records when it
+    //! connects the block: neither the headers nor the state after a connected ancestor decide
+    UNKNOWN,
+};
+/** Whether witnesses (deployment pqai2) are active for the block after pindexPrev, which need not be connected */
+WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** Whether the freeze (dashpay/dips#202) is locked in for the block after pindexPrev: ecdsa_freeze and
+ *  pqai2 are each locked in or active for it */
+bool EcdsaFreezeLockedInAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** A block that failed validation and whose stored copy lacks a witness or has one that is not the
+ *  block's, where witnesses are active for it, if there is one. A version that did not know
+ *  witnesses stored such a copy as a block that fails its scripts. No other copy of a block that
+ *  has failed is looked at, so the block has to be fetched again. */
+const CBlockIndex* FindFailedBlockStoredWithoutWitnesses(ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
 /** Whether the adaptive block size rules are in force for the block after pindexPrev: DEPLOYMENT_PQAI
  *  is active. Coinbase payload version 5 extends version 4, which needs v20 and v24: no chain

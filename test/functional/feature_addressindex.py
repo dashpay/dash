@@ -59,6 +59,7 @@ class AddressIndexTest(BitcoinTestFramework):
         assert_equal(balance_mining["balance"], 105 * 500 * COIN)
         assert_equal(balance_mining["balance_immature"], 100 * 500 * COIN)
         assert_equal(balance_mining["balance_spendable"], 5 * 500 * COIN)
+        assert_equal(self.nodes[1].getaddressbalance("tdash1xqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq07ccep")["received"], 0)
 
         # Check p2pkh and p2sh address indexes
         self.log.info("Testing p2pkh and p2sh address index...")

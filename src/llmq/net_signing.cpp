@@ -54,7 +54,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
         WITH_LOCK(cs_main, m_peer_manager->PeerEraseObjectRequest(pfrom.GetId(), CInv{MSG_QUORUM_RECOVERED_SIG,
                                                                                       recoveredSig->GetHash()}));
 
-        if (!Params().GetLLMQ(recoveredSig->getLlmqType()).has_value()) {
+        if (!GetSigningLLMQ(recoveredSig->getLlmqType()).has_value()) {
             BanNode(pfrom.GetId(), /*mark_shares_banned=*/false);
             return;
         }
@@ -83,7 +83,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
             // caches are keyed by LLMQ type and only pre-seeded for Params().GetConsensus().llmqs,
             // so an unknown type would default-construct a zero-capacity cache and abort the node.
             // The sibling handlers (QSIGREC, QSIGSESANN, QFCOMMITMENT, QGETDATA) gate the same way.
-            if (!Params().GetLLMQ(sigShare.getLlmqType()).has_value()) {
+            if (!GetSigningLLMQ(sigShare.getLlmqType()).has_value()) {
                 LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- invalid llmqType[%d] from peer=%d\n", __func__,
                          std23::to_underlying(sigShare.getLlmqType()), pfrom.GetId());
                 BanNode(pfrom.GetId());

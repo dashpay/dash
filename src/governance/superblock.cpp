@@ -188,6 +188,12 @@ void CSuperblock::ParsePaymentSchedule(const std::string& strPaymentAddresses, c
             LogPrintf("%s\n", msg);
             throw std::runtime_error(msg);
         }
+        if (!IsLegacyAddressDestination(dest)) {
+            std::string msg{strprintf("CSuperblock::%s -- Not a P2PKH or P2SH address: %s", __func__,
+                                      vecPaymentAddresses[i])};
+            LogPrintf("%s\n", msg);
+            throw std::runtime_error(msg);
+        }
 
         CAmount nAmount = ParsePaymentAmount(vecPaymentAmounts[i]);
 
@@ -490,14 +496,14 @@ std::vector<CSuperblock_sptr> SuperblockManager::GetActiveTriggers() const
 }
 
 bool SuperblockManager::GetBestSuperblock(const CDeterministicMNList& tip_mn_list, CSuperblock_sptr& sbRet,
-                                          int nBlockHeight) const
+                                          int nBlockHeight, CDeterministicMNManager* signers) const
 {
     LOCK(cs_sb);
-    return GetBestSuperblockInternal(tip_mn_list, sbRet, nBlockHeight);
+    return GetBestSuperblockInternal(tip_mn_list, sbRet, nBlockHeight, signers);
 }
 
 bool SuperblockManager::GetBestSuperblockInternal(const CDeterministicMNList& tip_mn_list, CSuperblock_sptr& sbRet,
-                                                  int nBlockHeight) const
+                                                  int nBlockHeight, CDeterministicMNManager* signers) const
 {
     AssertLockHeld(cs_sb);
     if (!CSuperblock::IsValidBlockHeight(nBlockHeight)) {
@@ -509,7 +515,10 @@ bool SuperblockManager::GetBestSuperblockInternal(const CDeterministicMNList& ti
         if (!entry.sb || !entry.obj || nBlockHeight != entry.sb->GetBlockHeight()) {
             continue;
         }
-        int nTempYesCount = entry.obj->GetAbsoluteYesCount(tip_mn_list, VOTE_SIGNAL_FUNDING);
+        if (signers != nullptr && !entry.obj->IsSignedByMasternodeOf(tip_mn_list, *signers)) {
+            continue;
+        }
+        int nTempYesCount = entry.obj->GetAbsoluteYesCount(tip_mn_list, VOTE_SIGNAL_FUNDING, signers);
         if (nTempYesCount > nYesCount) {
             nYesCount = nTempYesCount;
             sbRet = entry.sb;
@@ -518,7 +527,8 @@ bool SuperblockManager::GetBestSuperblockInternal(const CDeterministicMNList& ti
     return nYesCount > 0;
 }
 
-bool SuperblockManager::IsSuperblockTriggeredInternal(const CDeterministicMNList& tip_mn_list, int nBlockHeight)
+bool SuperblockManager::IsSuperblockTriggeredInternal(const CDeterministicMNList& tip_mn_list, int nBlockHeight,
+                                                      CDeterministicMNManager* signers)
 {
     AssertLockHeld(cs_sb);
     LogPrint(BCLog::GOBJECT, "IsSuperblockTriggered -- Start nBlockHeight = %d\n", nBlockHeight);
@@ -548,7 +558,12 @@ bool SuperblockManager::IsSuperblockTriggeredInternal(const CDeterministicMNList
             continue;
         }
 
-        entry.obj->UpdateSentinelVariables(tip_mn_list);
+        if (signers != nullptr && !entry.obj->IsSignedByMasternodeOf(tip_mn_list, *signers)) {
+            LogPrint(BCLog::GOBJECT, "IsSuperblockTriggered -- not signed by the keys of its masternode, continuing\n");
+            continue;
+        }
+
+        entry.obj->UpdateSentinelVariables(tip_mn_list, signers);
 
         if (entry.obj->IsSetCachedFunding()) {
             LogPrint(BCLog::GOBJECT, "IsSuperblockTriggered -- fCacheFunding = true, returning true\n");
@@ -561,7 +576,8 @@ bool SuperblockManager::IsSuperblockTriggeredInternal(const CDeterministicMNList
     return false;
 }
 
-SuperblockStatus SuperblockManager::GetStatus(const CDeterministicMNList& tip_mn_list, int nBlockHeight)
+SuperblockStatus SuperblockManager::GetStatus(const CDeterministicMNList& tip_mn_list, int nBlockHeight,
+                                              CDeterministicMNManager* signers)
 {
     SuperblockStatus ret;
     if (!IsValid()) {
@@ -570,11 +586,11 @@ SuperblockStatus SuperblockManager::GetStatus(const CDeterministicMNList& tip_mn
     ret.state = SuperblockStatus::State::NotTriggered;
 
     LOCK(cs_sb);
-    if (!IsSuperblockTriggeredInternal(tip_mn_list, nBlockHeight)) {
+    if (!IsSuperblockTriggeredInternal(tip_mn_list, nBlockHeight, signers)) {
         return ret;
     }
     CSuperblock_sptr pSuperblock;
-    if (!GetBestSuperblockInternal(tip_mn_list, pSuperblock, nBlockHeight)) {
+    if (!GetBestSuperblockInternal(tip_mn_list, pSuperblock, nBlockHeight, signers)) {
         LogPrint(BCLog::GOBJECT, "%s -- Can't find superblock for height %d\n", __func__, nBlockHeight);
         return ret;
     }
@@ -602,11 +618,11 @@ SuperblockStatus SuperblockManager::GetStatus(const CDeterministicMNList& tip_mn
     return ret;
 }
 
-void SuperblockManager::ExecuteBestSuperblock(const CDeterministicMNList& tip_mn_list, int nBlockHeight)
+void SuperblockManager::ExecuteBestSuperblock(const CDeterministicMNList& tip_mn_list, int nBlockHeight, CDeterministicMNManager* signers)
 {
     LOCK(cs_sb);
     CSuperblock_sptr pSuperblock;
-    if (GetBestSuperblockInternal(tip_mn_list, pSuperblock, nBlockHeight)) {
+    if (GetBestSuperblockInternal(tip_mn_list, pSuperblock, nBlockHeight, signers)) {
         // All checks are done in Chainstate::IsBlockValueValid,
         // tip wouldn't be updated if anything was wrong. Mark this trigger as executed.
         pSuperblock->SetExecuted();

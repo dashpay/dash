@@ -129,6 +129,15 @@ BOOST_AUTO_TEST_CASE(qgetdata_unknown_block_not_scored_not_tracked)
                                                                  /*we_requested=*/false, quorum_hash,
                                                                  Consensus::LLMQType::LLMQ_TEST));
     }
+
+    // Before pqai2 a type on BLS24-509, although in the regtest table, is one this node does not have: scored in
+    // full, as a type it does not know
+    auto bls24_peer{MakePeer(/*id=*/4)};
+    m_node.peerman->InitializeNode(*bls24_peer, NODE_NETWORK);
+    auto stream = MakeQGetDataStream(Consensus::LLMQType::LLMQ_TEST_BLS24, uint256S("0x33"),
+                                     CQuorumDataRequest::QUORUM_VERIFICATION_VECTOR, protx_hash);
+    m_net_quorum->ProcessMessage(*bls24_peer, NetMsgType::QGETDATA, stream);
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *bls24_peer), 100);
 }
 
 // An active-chain block without a mined commitment is answered with QUORUM_NOT_FOUND and

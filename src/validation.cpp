@@ -158,7 +158,7 @@ const CBlockIndex* Chainstate::FindForkInGlobalIndex(const CBlockLocator& locato
 bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
                        const CCoinsViewCache& inputs, unsigned int flags, bool cacheSigStore,
                        bool cacheFullScriptStore, PrecomputedTransactionData& txdata,
-                       std::vector<CScriptCheck>* pvChecks = nullptr)
+                       std::vector<CScriptCheck>* pvChecks = nullptr, bool* has_frozen_input = nullptr)
                        EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
 bool CheckFinalTxAtTip(const CBlockIndex& active_chain_tip, const CTransaction& tx)
@@ -307,10 +307,18 @@ int GetUTXOConfirmations(Chainstate& active_chainstate, const COutPoint& outpoin
     return (nPrevoutHeight > -1 && active_chainstate.m_chain.Tip()) ? active_chainstate.m_chain.Height() - nPrevoutHeight + 1 : -1;
 }
 
-static bool ContextualCheckTransaction(const CTransaction& tx, TxValidationState& state, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev)
+/** `pqmn_active`: whether DEPLOYMENT_PQAI is active for the block after pindexPrev. Until it is,
+ *  special transaction type 19 is an unknown type and no payload is larger than it ever was. */
+static bool ContextualCheckTransaction(const CTransaction& tx, TxValidationState& state, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev, bool pqmn_active)
 {
     bool fDIP0001Active_context = DeploymentActiveAfter(pindexPrev, consensusParams, Consensus::DEPLOYMENT_DIP0001);
     bool fDIP0003Active_context = DeploymentActiveAfter(pindexPrev, consensusParams, Consensus::DEPLOYMENT_DIP0003);
+
+    // CheckBlock() is told whether the deployment is active for the block. The limit is here
+    // as well for the callers that have no block (the mempool)
+    if (!pqmn_active && tx.vExtraPayload.size() > MAX_TX_EXTRA_PAYLOAD) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-payload-oversize");
+    }
 
     if (fDIP0003Active_context) {
         // check version 3 transaction types
@@ -327,7 +335,8 @@ static bool ContextualCheckTransaction(const CTransaction& tx, TxValidationState
                 tx.nType != TRANSACTION_ASSET_UNLOCK &&
                 tx.nType != TRANSACTION_PROVIDER_DISSOLVE &&
                 tx.nType != TRANSACTION_PROVIDER_UPDATE_SHARE &&
-                tx.nType != TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR) {
+                tx.nType != TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR &&
+                !(pqmn_active && tx.nType == TRANSACTION_PROVIDER_UPDATE_PQ)) {
                 return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-type");
             }
             if (tx.IsCoinBase() && tx.nType != TRANSACTION_COINBASE)
@@ -351,6 +360,7 @@ static bool ContextualCheckTransaction(const CTransaction& tx, TxValidationState
 
 // Returns the script flags which should be checked for a given block
 static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const ChainstateManager& chainman);
+static unsigned int NextBlockScriptFlags(const CBlockIndex* tip, const ChainstateManager& chainman);
 
 static void LimitMempoolSize(CTxMemPool& pool, CCoinsViewCache& coins_cache)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main, pool.cs)
@@ -435,7 +445,12 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // Also updates valid entries' cached LockPoints if needed.
     // If false, the tx is still valid and its lockpoints are updated.
     // If true, the tx would be invalid in the next block; remove this entry and all of its descendants.
-    const auto filter_final_and_mature = [this](CTxMemPool::txiter it)
+    // The list whose collateral locks a transaction of the next block answers to, if any can be
+    std::optional<CDeterministicMNList> lock_list;
+    if (m_chain.Tip() != nullptr && IsPqmnActiveAfter(m_chain.Tip(), m_chainman)) {
+        lock_list = m_special_tx.DeterministicMNManager().GetListForBlock(m_chain.Tip());
+    }
+    const auto filter_final_and_mature = [this, &lock_list](CTxMemPool::txiter it)
         EXCLUSIVE_LOCKS_REQUIRED(m_mempool->cs, ::cs_main) {
         AssertLockHeld(m_mempool->cs);
         AssertLockHeld(::cs_main);
@@ -444,11 +459,20 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
+        // And have no witness where witnesses are not active for the next block.
+        if (tx.HasWitness() && !DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI2)) return true;
+        // A spend of a collateral must still go where the new tip's list has it locked to
+        if (lock_list.has_value()) {
+            if (TxValidationState state; !CheckCollateralLockSpends(tx, *lock_list, state)) return true;
+        }
+
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
             TxValidationState state;
+            // (the proofs of possession depend on the transaction alone: they were checked)
             if (!m_special_tx.CheckSpecialTx(tx, tip, GetSpecialTxRules(tip, m_chainman), CoinsTip(),
-                                             /*check_sigs=*/true, state)) {
+                                             /*check_sigs=*/true, state, /*check_pops=*/false) ||
+                !m_special_tx.CheckMoveSignature(tx, gsl::not_null{tip}, state)) {
                 return true;
             }
         }
@@ -574,6 +598,12 @@ public:
          * policies such as mempool min fee and min relay fee.
          */
         const bool m_package_feerates;
+        /** Whether a provider transaction may take the place of waiting ones of its masternode
+         * (CTxMemPool::GetPqmnConflicts). Only for a transaction that is judged alone: inside
+         * a package nothing gives way, so that no member is judged on inputs or on a mempool
+         * that another member takes away.
+         */
+        const bool m_allow_provider_replacement;
 
         /** Parameters for single transaction mempool validation. */
         static ATMPArgs SingleAccept(const CChainParams& chainparams, int64_t accept_time,
@@ -586,6 +616,7 @@ public:
                             /* m_test_accept */ test_accept,
                             /* m_package_submission */ false,
                             /* m_package_feerates */ false,
+                            /* m_allow_provider_replacement */ true,
             };
         }
 
@@ -599,6 +630,7 @@ public:
                             /* m_test_accept */ true,
                             /* m_package_submission */ false, // not submitting to mempool
                             /* m_package_feerates */ false,
+                            /* m_allow_provider_replacement */ false,
             };
         }
 
@@ -612,6 +644,7 @@ public:
                             /* m_test_accept */ false,
                             /* m_package_submission */ true,
                             /* m_package_feerates */ true,
+                            /* m_allow_provider_replacement */ false,
             };
         }
 
@@ -624,6 +657,7 @@ public:
                             /* m_test_accept */ package_args.m_test_accept,
                             /* m_package_submission */ false,
                             /* m_package_feerates */ false, // only 1 transaction
+                            /* m_allow_provider_replacement */ false,
             };
         }
 
@@ -636,14 +670,16 @@ public:
                  std::vector<COutPoint>& coins_to_uncache,
                  bool test_accept,
                  bool package_submission,
-                 bool package_feerates)
+                 bool package_feerates,
+                 bool allow_provider_replacement)
             : m_chainparams{chainparams},
               m_accept_time{accept_time},
               m_bypass_limits{bypass_limits},
               m_coins_to_uncache{coins_to_uncache},
               m_test_accept{test_accept},
               m_package_submission{package_submission},
-              m_package_feerates{package_feerates}
+              m_package_feerates{package_feerates},
+              m_allow_provider_replacement{allow_provider_replacement}
         {
         }
     };
@@ -691,6 +727,9 @@ private:
         const CTransactionRef& m_ptx;
         /** Txid. */
         const Txid& m_hash;
+        /** Pending provider transactions of the same masternode that give way to this one
+         * (CTxMemPool::GetPqmnConflicts). */
+        std::vector<CTransactionRef> m_pqmn_replaced;
         TxValidationState m_state;
         /** A temporary cache containing serialized transaction data for signature verification.
          * Reused across PolicyScriptChecks and ConsensusScriptChecks. */
@@ -805,7 +844,7 @@ bool MemPoolAccept::CheckSpecialTxForMempool(const CTransaction& tx, SpecialTxRu
     const auto check_at = [&](const CBlockIndex* pindex,
                               TxValidationState& check_state) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         return m_special_tx.CheckSpecialTx(tx, pindex, rules, m_active_chainstate.CoinsTip(),
-                                                         /*check_sigs=*/true, check_state);
+                                                         /*check_sigs=*/true, check_state, /*check_pops=*/false);
     };
     const auto payload{IsAssetUnlockWithStableTxid(tx) ? GetTxPayload<CAssetUnlockPayload>(tx) : std::nullopt};
     if (!payload) return check_at(chain.Tip(), state);
@@ -823,6 +862,17 @@ bool MemPoolAccept::CheckSpecialTxForMempool(const CTransaction& tx, SpecialTxRu
     if (state.GetRejectReason() != "bad-assetunlock-too-old-quorum") return false;
     state = TxValidationState{};
     return check_at(chain[last_height], state);
+}
+
+/** The witness rules for a copy of a transaction that is given to the mempool. A witness before
+ *  witnesses are active is, unlike one that is not the transaction's, not held against whoever
+ *  sent the copy. */
+static bool CheckWitnessOfCopy(const CTransaction& tx, TxValidationState& state, bool witness_active)
+{
+    if (!witness_active && tx.HasWitness()) {
+        return state.Invalid(TxValidationResult::TX_WITNESS_PREMATURE, "bad-witness-premature");
+    }
+    return CheckTransactionWitness(tx, state, witness_active);
 }
 
 bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
@@ -843,13 +893,21 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     TxValidationState& state = ws.m_state;
     std::unique_ptr<CTxMemPoolEntry>& entry = ws.m_entry;
 
-    if (!CheckTransaction(tx, state)) {
+    // Whether the rules of DEPLOYMENT_PQAI hold for the next block. Until they do, what exists
+    // only with them is refused where and how a node without the deployment refuses it.
+    const bool pqmn_active{IsPqmnActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
+    if (!CheckTransaction(tx, state, pqmn_active)) {
         return false; // state filled in by CheckTransaction
     }
 
-    if (!ContextualCheckTransaction(tx, state, chainparams.GetConsensus(), m_active_chainstate.m_chain.Tip())) {
+    if (!ContextualCheckTransaction(tx, state, chainparams.GetConsensus(), m_active_chainstate.m_chain.Tip(), pqmn_active)) {
         LogError("%s: ContextualCheckTransaction: %s, %s\n", __func__, hash.ToString(), state.ToString());
         return false;
+    }
+
+    const bool witness_active{DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI2)};
+    if (!CheckWitnessOfCopy(tx, state, witness_active)) {
+        return false; // state filled in by CheckWitnessOfCopy
     }
 
     if (tx.IsSpecialTxVersion() && tx.nType == TRANSACTION_QUORUM_COMMITMENT) {
@@ -863,7 +921,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
 
     // Rather not work on nonstandard transactions (unless -testnet/-regtest)
     std::string reason;
-    if (m_pool.m_require_standard && !IsStandardTx(tx, m_pool.m_max_datacarrier_bytes, m_pool.m_permit_bare_multisig, m_pool.m_dust_relay_feerate, reason)) {
+    if (m_pool.m_require_standard && !IsStandardTx(tx, m_pool.m_max_datacarrier_bytes, m_pool.m_permit_bare_multisig, m_pool.m_dust_relay_feerate, reason, witness_active, pqmn_active)) {
         return state.Invalid(TxValidationResult::TX_NOT_STANDARD, reason);
     }
 
@@ -1022,15 +1080,27 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     if (!CheckSharedCollateralSpends(tx, m_view, state)) {
         return false; // state filled in by CheckSharedCollateralSpends
     }
-    if (!CheckSharedCollateralTemplateOutputs(tx, state)) {
+    if (!CheckSharedCollateralTemplateOutputs(tx, state, pqmn_active)) {
         return false; // state filled in by CheckSharedCollateralTemplateOutputs
     }
 
-    if (m_pool.m_require_standard && !AreInputsStandard(tx, m_view)) {
+    // So does the collateral lock: a collateral whose withdrawal address is in force at the next
+    // block goes to that address, whatever kind of transaction spends it
+    if (pqmn_active) {
+        TxValidationState lock_state;
+        if (!m_special_tx.CheckCollateralLockSpends(tx, gsl::not_null{m_active_chainstate.m_chain.Tip()}, lock_state)) {
+            // Whether a collateral has an address depends on the tip: a peer that is one block
+            // behind relays such a spend in good faith and is not to be punished for it
+            return state.Invalid(TxValidationResult::TX_CONFLICT, lock_state.GetRejectReason());
+        }
+    }
+
+    if (m_pool.m_require_standard && !AreInputsStandard(tx, m_view, witness_active)) {
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
 
     unsigned int nSigOps = GetTransactionSigOpCount(tx, m_view, STANDARD_SCRIPT_VERIFY_FLAGS);
+    if (witness_active) nSigOps += GetWitnessSigOpCount(tx, m_view);
 
     // ws.m_modified_fees includes any fee deltas from PrioritiseTransaction
     ws.m_modified_fees = ws.m_base_fees;
@@ -1126,7 +1196,33 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     const CBlockIndex* tip{m_active_chainstate.m_chain.Tip()};
     if (!CheckSpecialTxForMempool(tx, GetSpecialTxRules(tip, m_active_chainstate.m_chainman), state)) return false;
 
-    if (m_pool.existsProviderTxConflict(tx) || m_pool.IsUnorderableServiceUpdate(tx, *ancestors)) {
+    if (const auto pq_conflicts{m_pool.GetPqmnConflicts(tx)}; pq_conflicts.conflict) {
+        // tx is valid and signed by a key of the masternode's owner; what it would follow in a
+        // block was signed by the operator
+        if (!pq_conflicts.evictable || std::ranges::any_of(*ancestors, [&](const auto& ancestor) {
+                return pq_conflicts.entries.count(ancestor) > 0;
+            })) {
+            return state.Invalid(TxValidationResult::TX_CONFLICT, "protx-dup");
+        }
+        if (!args.m_allow_provider_replacement) {
+            // (not a matter of fees: a package that pays more does not change it)
+            return state.Invalid(TxValidationResult::TX_CONFLICT, "protx-replacement-in-package");
+        }
+        // It pays for what it sends away and for itself, so that nothing is relayed for free
+        if (const CAmount required{pq_conflicts.fees + m_pool.MinRelayFeeRate().GetFee(ws.m_vsize)};
+            ws.m_modified_fees < required) {
+            return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "protx-replacement-fee",
+                                 strprintf("%d < %d duffs: it must pay for the masternode's waiting transactions that it "
+                                           "replaces; raise the fee rate (settxfee), and -maxtxfee if that caps the fee",
+                                           ws.m_modified_fees, required));
+        }
+        for (const auto& it : pq_conflicts.entries)
+            ws.m_pqmn_replaced.push_back(it->GetSharedTx());
+    }
+    // One operator lattice or BLS24-509 key is one masternode's: two waiting transactions that give it to two
+    // masternodes could not be in one block, so the second does not wait with the first
+    if (m_pool.existsProviderTxConflict(tx) || m_pool.IsUnorderableServiceUpdate(tx, *ancestors) ||
+        m_pool.HasPqOperatorKeyConflict(tx, ws.m_pqmn_replaced)) {
         return state.Invalid(TxValidationResult::TX_CONFLICT, "protx-dup");
     }
 
@@ -1204,12 +1300,25 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     const CTransaction& tx = *ws.m_ptx;
     TxValidationState& state = ws.m_state;
 
-    constexpr unsigned int scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+    const unsigned int scriptVerifyFlags{STANDARD_SCRIPT_VERIFY_FLAGS |
+                                         NextBlockScriptFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
-    if (!CheckInputScripts(tx, state, m_view, scriptVerifyFlags, true, false, ws.m_precomputed_txdata)) {
+    bool has_frozen_input{false};
+    if (!CheckInputScripts(tx, state, m_view, scriptVerifyFlags, true, false, ws.m_precomputed_txdata, nullptr, &has_frozen_input)) {
         return false; // state filled in by CheckInputScripts
+    }
+    ws.m_entry->SetHasFrozenInput(has_frozen_input);
+
+    // The proofs of possession of lattice keys cost more than all of the above, and the
+    // signature of a move is refused without a score: they come after it, so that only a
+    // sender of signed inputs makes a node check them (PreChecks() left them out of
+    // CheckSpecialTx())
+    if (m_active_chainstate.m_chainman.GetConsensus().PqmnCanActivate() &&
+        (!m_special_tx.CheckMoveSignature(tx, gsl::not_null{m_active_chainstate.m_chain.Tip()}, state) ||
+         !CheckPqProofs(tx, m_active_chainstate.m_chainman.GetConsensus(), state))) {
+        return false;
     }
 
     return true;
@@ -1238,7 +1347,9 @@ bool MemPoolAccept::ConsensusScriptChecks(const ATMPArgs& args, Workspace& ws)
     // There is a similar check in CreateNewBlock() to prevent creating
     // invalid blocks (using TestBlockValidity), however allowing such
     // transactions into the mempool can be exploited as a DoS attack.
-    unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
+    const CBlockIndex* tip{m_active_chainstate.m_chain.Tip()};
+    const unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(tip, m_active_chainstate.m_chainman) |
+                                                     NextBlockScriptFlags(tip, m_active_chainstate.m_chainman)};
     if (!CheckInputsFromMempoolAndCache(tx, state, m_view, m_pool, currentBlockScriptVerifyFlags,
                                         ws.m_precomputed_txdata, m_active_chainstate.CoinsTip())) {
         LogPrintf("BUG! PLEASE REPORT THIS! CheckInputScripts failed against latest-block but not STANDARD flags %s, %s\n", hash.ToString(), state.ToString());
@@ -1272,6 +1383,12 @@ bool MemPoolAccept::Finalize(const ATMPArgs& args, Workspace& ws)
     // PreChecks admits an asset unlock alongside another claimant of its withdrawal index only
     // when this one is fresher; the held claimant and its descendants give way now.
     m_pool.removeAssetUnlockConflicts(tx);
+    // ... and so do the operator's pending transactions of a masternode to what its owner sends
+    for (const auto& replaced : ws.m_pqmn_replaced) {
+        LogPrint(BCLog::MEMPOOL, "replacing provider tx %s with %s of the same masternode\n",
+                 replaced->GetHash().ToString(), hash.ToString());
+        m_pool.removeRecursive(*replaced, MemPoolRemovalReason::CONFLICT);
+    }
 
     // Store transaction in memory
     m_pool.addUnchecked(*entry, ws.m_ancestors, validForFeeEstimation);
@@ -1284,11 +1401,11 @@ bool MemPoolAccept::Finalize(const ATMPArgs& args, Workspace& ws)
         ::g_stats_client->count("transactions.sigOps", entry->GetSigOpCount(), 1.0f);
     }
 
-    // Add memory address index
-    m_pool.addAddressIndex(*entry, m_view);
-
-    // Add memory spent index
-    m_pool.addSpentIndex(*entry, m_view);
+    if (m_pool.m_address_index_enabled || m_pool.m_spent_index_enabled) {
+        const auto pq_height = PQOutputsActiveSince(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman);
+        m_pool.addAddressIndex(*entry, m_view, pq_height);
+        m_pool.addSpentIndex(*entry, m_view, pq_height);
+    }
 
     // trim mempool and check if tx was trimmed
     // If we are validating a package, don't trim here because we could evict a previous transaction
@@ -1534,6 +1651,18 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptMultipleTransactions(const std::
         m_viewmempool.PackageAddTransaction(ws.m_ptx);
     }
 
+    // The lattice key rules hold the provider transactions of one masternode, and those that
+    // give away one operator lattice key, apart by what waits in the mempool. The members of a
+    // package do not wait there yet when they are checked, so two of them could claim one
+    // masternode or one key. A transaction under those rules shares a package with no other
+    // provider transaction. (Asked after the members passed alone: where the rules are not
+    // active none of them did.)
+    if (std::ranges::any_of(txns, [](const auto& tx) { return CTxMemPool::IsLatticeProviderTx(*tx); }) &&
+        std::ranges::count_if(txns, [](const auto& tx) { return IsProviderTx(*tx); }) > 1) {
+        package_state.Invalid(PackageValidationResult::PCKG_POLICY, "package-protx-pq-not-alone");
+        return PackageMempoolAcceptResult(package_state, {});
+    }
+
     // Transactions must meet two minimum feerates: the mempool minimum fee and min relay fee.
     // For transactions consisting of exactly one child and its parents, it suffices to use the
     // package feerate (total modified fees / total size) to check this requirement.
@@ -1708,6 +1837,15 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptPackage(const Package& package, 
                         continue;
                     }
                 }
+            }
+            // A copy that lacks a witness, or has one that is not the transaction's, is not the
+            // transaction that is in the mempool.
+            TxValidationState copy_state;
+            if (!CheckWitnessOfCopy(*tx, copy_state, DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI2))) {
+                quit_early = true;
+                package_state_quit_early.Invalid(PackageValidationResult::PCKG_TX, "transaction failed");
+                individual_results_nonfinal.emplace(txid, MempoolAcceptResult::Failure(copy_state));
+                continue;
             }
             // Exact transaction already exists in the mempool.
             const auto& entry{*Assert(m_pool.GetEntry(txid))};
@@ -2195,8 +2333,19 @@ void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txund
 
 bool CScriptCheck::operator()() {
     const CScript &scriptSig = ptxTo->vin[nIn].scriptSig;
-    PrecomputedTransactionData txdata(*ptxTo);
-    return VerifyScript(scriptSig, m_tx_out.scriptPubKey, nFlags, CachingTransactionSignatureChecker(ptxTo, nIn, m_tx_out.nValue, txdata, cacheStore), &error);
+    const CScriptWitness& witness = ptxTo->vin[nIn].scriptWitness;
+    const CachingTransactionSignatureChecker checker{ptxTo, nIn, m_tx_out.nValue, *Assert(txdata), cacheStore};
+    if (m_tx_out.nValue <= ECDSA_FREEZE_THRESHOLD) {
+        return VerifyScript(scriptSig, m_tx_out.scriptPubKey, &witness, nFlags, checker, &error);
+    }
+    const CountingSignatureChecker counting{checker};
+    if (!VerifyScript(scriptSig, m_tx_out.scriptPubKey, &witness, nFlags, counting, &error)) return false;
+    m_frozen_input = ::IsFrozenInput(m_tx_out.nValue, counting.GetCounts());
+    if (m_frozen_input && (nFlags & SCRIPT_VERIFY_ECDSA_FREEZE)) {
+        error = SCRIPT_ERR_ECDSA_FROZEN;
+        return false;
+    }
+    return true;
 }
 
 static CuckooCache::cache<uint256, SignatureCacheHasher> g_scriptExecutionCache;
@@ -2238,12 +2387,15 @@ bool InitScriptExecutionCache(size_t max_size_bytes)
  * Note that we may set state.reason to NOT_STANDARD for extra soft-fork flags in flags, block-checking
  * callers should probably reset it to CONSENSUS in such cases.
  *
+ * If has_frozen_input is not nullptr, the scripts are run whatever the cache holds, and it is set to
+ * whether an input is one that SCRIPT_VERIFY_ECDSA_FREEZE refuses, whether or not flags has it.
+ *
  * Non-static (and re-declared) in src/test/txvalidationcache_tests.cpp
  */
 bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
                        const CCoinsViewCache& inputs, unsigned int flags, bool cacheSigStore,
                        bool cacheFullScriptStore, PrecomputedTransactionData& txdata,
-                       std::vector<CScriptCheck>* pvChecks)
+                       std::vector<CScriptCheck>* pvChecks, bool* has_frozen_input)
 {
     auto start = Now<SteadyMilliseconds>();
     if (tx.IsCoinBase()) return true;
@@ -2261,13 +2413,26 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
     CSHA256 hasher = g_scriptExecutionCacheHasher;
     hasher.Write(UCharCast(tx.GetHash().begin()), 32).Write((unsigned char*)&flags, sizeof(flags)).Finalize(hashCacheEntry.begin());
     AssertLockHeld(cs_main); //TODO: Remove this requirement by making CuckooCache not require external locks
-    if (g_scriptExecutionCache.contains(hashCacheEntry, !cacheFullScriptStore)) {
+    if (has_frozen_input) {
+        Assume(!pvChecks);
+        *has_frozen_input = false;
+    } else if (g_scriptExecutionCache.contains(hashCacheEntry, !cacheFullScriptStore)) {
         return true;
     }
 
     if (!txdata.m_ready) {
-        txdata.Init(tx, {});
+        // A spend of a post-quantum output signs the amounts and scripts of every output the
+        // transaction spends
+        std::vector<CTxOut> spent_outputs;
+        spent_outputs.reserve(tx.vin.size());
+        for (const auto& txin : tx.vin) {
+            const Coin& coin = inputs.AccessCoin(txin.prevout);
+            assert(!coin.IsSpent());
+            spent_outputs.emplace_back(coin.out);
+        }
+        txdata.Init(tx, std::move(spent_outputs));
     }
+    Assume(!(flags & SCRIPT_VERIFY_PQ_OUTPUTS) || txdata.m_spent_outputs_ready || tx.vin.empty());
 
     for (unsigned int i = 0; i < tx.vin.size(); i++) {
         const COutPoint &prevout = tx.vin[i].prevout;
@@ -2287,6 +2452,7 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
         } else if (!check()) {
             const bool hasNonMandatoryFlags = (flags & STANDARD_NOT_MANDATORY_VERIFY_FLAGS) != 0;
 
+            ScriptError mandatory_error{check.GetScriptError()};
             if (hasNonMandatoryFlags) {
                 // Check whether the failure was caused by a
                 // non-mandatory script verification check, such as
@@ -2300,6 +2466,7 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
                         (flags & ~STANDARD_NOT_MANDATORY_VERIFY_FLAGS), cacheSigStore, &txdata);
                 if (check2())
                     return state.Invalid(TxValidationResult::TX_NOT_STANDARD, strprintf("non-mandatory-script-verify-flag (%s)", ScriptErrorString(check.GetScriptError())));
+                mandatory_error = check2.GetScriptError();
             }
             // MANDATORY flag failures correspond to
             // TxValidationResult::TX_CONSENSUS. Because CONSENSUS
@@ -2310,7 +2477,15 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
             // support, to avoid splitting the network (but this
             // depends on the details of how net_processing handles
             // such errors).
+            // A spend that the freeze refuses was valid for the block before, which the peer that
+            // relays it may still be at (dashpay/dips#202, "Relay policy and wallet").
+            if (mandatory_error == SCRIPT_ERR_ECDSA_FROZEN) {
+                return state.Invalid(TxValidationResult::TX_RECENT_CONSENSUS_CHANGE,
+                                     strprintf("mandatory-script-verify-flag-failed (%s)", ScriptErrorString(mandatory_error)));
+            }
             return state.Invalid(TxValidationResult::TX_CONSENSUS, strprintf("mandatory-script-verify-flag-failed (%s)", ScriptErrorString(check.GetScriptError())));
+        } else if (has_frozen_input && check.IsFrozenInput()) {
+            *has_frozen_input = true;
         }
     }
 
@@ -2520,6 +2695,24 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Chainst
         flags |= SCRIPT_VERIFY_NULLDUMMY;
     }
 
+    // Spends of post-quantum outputs (dashpay/dips#202), and the freeze, which applies only where they are active
+    if (DeploymentActiveAt(*pindex, chainman, Consensus::DEPLOYMENT_PQAI2)) {
+        flags |= SCRIPT_VERIFY_PQ_OUTPUTS;
+        if (DeploymentActiveAt(*pindex, chainman, Consensus::DEPLOYMENT_ECDSA_FREEZE)) flags |= SCRIPT_VERIFY_ECDSA_FREEZE;
+    }
+
+    return flags;
+}
+
+/** The flags of the scripts of a transaction that the mempool holds for the block after the tip,
+ *  beyond the tip's own: those of a deployment that the next block activates */
+static unsigned int NextBlockScriptFlags(const CBlockIndex* tip, const ChainstateManager& chainman)
+{
+    unsigned int flags{SCRIPT_VERIFY_NONE};
+    if (DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_PQAI2)) {
+        flags |= SCRIPT_VERIFY_PQ_OUTPUTS;
+        if (DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_ECDSA_FREEZE)) flags |= SCRIPT_VERIFY_ECDSA_FREEZE;
+    }
     return flags;
 }
 
@@ -2637,7 +2830,9 @@ bool Chainstate::IsBlockValueValid(const CBlock& block, const CBlockIndex* pinde
 
     SuperblockStatus superblock;
     if (m_chainman.m_options.superblock_status) {
-        superblock = m_chainman.m_options.superblock_status(mn_list, nBlockHeight);
+        superblock = m_chainman.m_options.superblock_status(
+            mn_list, nBlockHeight,
+            IsPqmnActiveAfter(pindex->pprev, m_chainman) ? &m_special_tx.DeterministicMNManager() : nullptr);
     }
     if (superblock.state == SuperblockStatus::State::ValidationDisabled) {
         LogPrint(BCLog::MNPAYMENTS, "%s -- WARNING! Not enough data, checked superblock max bounds only\n", __func__);
@@ -2743,7 +2938,8 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // Also, currently the rule against blocks more than 2 hours in the future
     // is enforced in ContextualCheckBlockHeader(); we wouldn't want to
     // re-enforce that rule here.
-    if (!CheckBlock(block, state, params.GetConsensus(), !fJustCheck, !fJustCheck, &block_hash)) {
+    const bool pqmn_active{IsPqmnActiveAfter(pindex->pprev, m_chainman)};
+    if (!CheckBlock(block, state, params.GetConsensus(), !fJustCheck, !fJustCheck, &block_hash, pqmn_active)) {
         if (state.GetResult() == BlockValidationResult::BLOCK_MUTATED) {
             // We don't write down blocks to disk if they may have been
             // corrupted, so this should be impossible unless we're having hardware
@@ -2752,6 +2948,20 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         }
         LogError("%s: Consensus::CheckBlock: %s\n", __func__, state.ToString());
         return false;
+    }
+    // CheckBlock() and ContextualCheckBlock() remember a pass, which may have been made before the
+    // parent was connected, with pqai's payload limits and transaction type (PqmnMayBeActiveAfter())
+    if (!pqmn_active && params.GetConsensus().PqmnCanActivate()) {
+        for (const auto& tx : block.vtx) {
+            if (tx->vExtraPayload.size() > MAX_TX_EXTRA_PAYLOAD) {
+                LogError("%s: a payload is larger than pqai's absence allows\n", __func__);
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-payload-oversize");
+            }
+            if (tx->IsSpecialTxVersion() && tx->nType == TRANSACTION_PROVIDER_UPDATE_PQ) {
+                LogError("%s: a transaction of a type pqai's absence does not know\n", __func__);
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-type");
+            }
+        }
     }
 
     if (pindex->pprev && pindex->phashBlock && m_chainlocks.HasConflictingChainLock(pindex->nHeight, pindex->GetBlockHash())) {
@@ -2899,6 +3109,26 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     const CAmount blockSubsidy = GetBlockSubsidy(pindex, params.GetConsensus());
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
 
+    // Of a block for which witnesses are active, or may be, AcceptBlock stores complete copies
+    // only: every witness is the one its input commits to. One that came with witnesses before it
+    // was known whether they are active is judged here. Where they are not, its commitments fail
+    // as scripts, so no copy of the block is valid to a node that checks its scripts.
+    const bool witness_active{DeploymentActiveAt(*pindex, m_chainman, Consensus::DEPLOYMENT_PQAI2)};
+    for (const auto& tx : block.vtx) {
+        TxValidationState tx_state;
+        if (CheckTransactionWitness(*tx, tx_state, witness_active)) continue;
+        if (tx_state.GetResult() != TxValidationResult::TX_CONSENSUS && GetWitnessForm(*tx) != WitnessForm::COMPLETE) {
+            // No copy that AcceptBlock stores: the file is damaged, or an earlier version of
+            // this software, which did not know witnesses, stored the block
+            return FatalError(m_chainman.GetNotifications(), state,
+                              strprintf("The stored copy of block %s lacks a witness or has one that is not the block's", pindex->GetBlockHash().ToString()),
+                              _("A stored block lacks a witness or has one that is not its own. Restart with -reindex to fetch the block again."));
+        }
+        LogError("%s: CheckTransactionWitness: %s, %s\n", __func__, tx->GetHash().ToString(), tx_state.ToString());
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, tx_state.GetRejectReason(), tx_state.GetDebugMessage());
+    }
+
+    uint64_t max_block_size{FixedMaxBlockSize(fDIP0001Active_context)};
     uint64_t max_block_sigops{FixedMaxBlockSigOps(fDIP0001Active_context)};
     if (special_tx_rules.cbtx_version == CCbTx::Version::BLOCK_SIZE_STATE) {
         const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, CommitsToBlockSize(pindex->pprev, m_chainman), state)};
@@ -2907,11 +3137,16 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
                      pindex->GetBlockHash().ToString(), state.ToString());
             return false;
         }
+        max_block_size = *size_limit;
         max_block_sigops = Consensus::BlockSigOpsLimit(*size_limit);
-    } else if (::GetSerializeSize(block) > FixedMaxBlockSize(fDIP0001Active_context)) {
+    } else if (GetBlockVirtualSize(block) > max_block_size) {
         // ContextualCheckBlock may have held the block to the ceiling
         LogError("ConnectBlock(DASH): block %s is larger than the limit\n", pindex->GetBlockHash().ToString());
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
+    }
+    if (witness_active && GetBlockWitnessSize(block) > BlockCostLimitsForSize(max_block_size).max_witness_size) {
+        LogError("ConnectBlock(DASH): the witnesses of block %s are larger than the limit\n", pindex->GetBlockHash().ToString());
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-witness-length", "witness size limit failed");
     }
 
     // MUST process special txes before updating UTXO to ensure consistency between mempool and block processing
@@ -2985,6 +3220,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         // * legacy (always)
         // * p2sh (when P2SH enabled in flags and excludes coinbase)
         nSigOps += GetTransactionSigOpCount(tx, view, flags);
+        if (witness_active) nSigOps += GetWitnessSigOpCount(tx, view);
         if (nSigOps > max_block_sigops) {
             LogPrintf("ERROR: ConnectBlock(): too many sigops\n");
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-sigops");
@@ -3690,6 +3926,36 @@ static void RemoveMinedMNHFSignals(CTxMemPool& pool, const CBlock& block) EXCLUS
     }
 }
 
+/** Remove the pool's transactions with an input that the freeze refuses, and those that spend from
+ *  them: the freeze applies from the next block (dashpay/dips#202, "Mempool") */
+static void RemoveFrozenSpends(CTxMemPool& pool) EXCLUSIVE_LOCKS_REQUIRED(pool.cs)
+{
+    std::vector<CTransactionRef> frozen;
+    for (const auto& entry : pool.mapTx) {
+        if (entry.HasFrozenInput()) frozen.push_back(entry.GetSharedTx());
+    }
+    for (const auto& tx : frozen) {
+        pool.removeRecursive(*tx, MemPoolRemovalReason::REORG);
+    }
+}
+
+/** Remove the pool's signals for which invalid() returns true, with their descendants. */
+template <typename Invalid>
+static void RemoveInvalidMNHFSignals(CTxMemPool& pool, Invalid&& invalid) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, pool.cs)
+{
+    std::vector<CTransactionRef> stale;
+    for (const auto& entry : pool.mapTx) {
+        const CTransaction& tx{entry.GetTx()};
+        if (tx.IsSpecialTxVersion() && tx.nType == TRANSACTION_MNHF_SIGNAL && invalid(tx)) {
+            stale.push_back(entry.GetSharedTx());
+        }
+    }
+    for (const auto& tx : stale) {
+        pool.ClearPrioritisation(tx->GetHash());
+        pool.removeRecursive(*tx, MemPoolRemovalReason::EXPIRY);
+    }
+}
+
 /**
  * Connect a new block to m_chain. pblock is either nullptr or a pointer to a CBlock
  * corresponding to pindexNew, to bypass loading it again from disk.
@@ -3779,6 +4045,15 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
         m_mempool->removeForBlock(blockConnecting.vtx, pindexNew->nHeight, pindexNew->pprev);
         m_mempool->removeExpiredAssetUnlock(pindexNew->nHeight);
         RemoveMinedMNHFSignals(*m_mempool, blockConnecting);
+        if ((NextBlockScriptFlags(pindexNew, m_chainman) & SCRIPT_VERIFY_ECDSA_FREEZE) &&
+            !(GetBlockScriptFlags(pindexNew, m_chainman) & SCRIPT_VERIFY_ECDSA_FREEZE)) {
+            RemoveFrozenSpends(*m_mempool);
+        }
+        // A block at which a withdrawal address comes into force (or is replaced once in force)
+        // leaves a pending spend of that collateral that no block can include any more
+        if (IsPqmnActiveAfter(pindexNew, m_chainman)) {
+            m_mempool->removeLockedCollateralConflicts(m_special_tx.DeterministicMNManager().GetListForBlock(pindexNew));
+        }
         disconnectpool.removeForBlock(blockConnecting.vtx);
     }
     // Update m_chain & related variables.
@@ -4055,6 +4330,19 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
         // If any blocks were disconnected, disconnectpool may be non empty.  Add
         // any disconnected transactions back to the mempool.
         MaybeUpdateMempoolForReorg(disconnectpool, true);
+    }
+    const CBlockIndex* tip{m_chain.Tip()};
+    if (m_mempool && tip != pindexOldTip && DeploymentActiveAfter(tip, m_chainman, Consensus::DEPLOYMENT_PQAI)) {
+        // A signal whose quorum stopped being recent can no longer be mined
+        const SpecialTxRules rules{GetSpecialTxRules(tip, m_chainman)};
+        RemoveInvalidMNHFSignals(*m_mempool, [&](const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+            try {
+                TxValidationState tx_state;
+                return !m_special_tx.CheckSpecialTx(tx, tip, rules, CoinsTip(), /*check_sigs=*/false, tx_state);
+            } catch (const evo::LocalStateError&) {
+                return false;
+            }
+        });
     }
     if (m_mempool) m_mempool->check(this->CoinsTip(), this->m_chain.Height() + 1);
 
@@ -4934,7 +5222,8 @@ static bool CheckMerkleRoot(const CBlock& block, BlockValidationState& state)
     return true;
 }
 
-bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW, bool fCheckMerkleRoot, const uint256* known_hash)
+bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams,
+                bool fCheckPOW, bool fCheckMerkleRoot, const uint256* known_hash, bool pqmn_payload)
 {
     // These are checks that are independent of context.
 
@@ -4974,9 +5263,12 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
 
     // Check transactions
     // Must check for duplicate inputs (see CVE-2018-17144)
+    // The caller says whether DEPLOYMENT_PQAI is active for this block. Where it is not, no
+    // payload is larger than it ever was, and a block that is invalid for two reasons is
+    // refused for the one it always was refused for.
     for (const auto& tx : block.vtx) {
         TxValidationState tx_state;
-        if (!CheckTransaction(*tx, tx_state)) {
+        if (!CheckTransaction(*tx, tx_state, pqmn_payload)) {
             // CheckBlock() does context-free validation checks. The only
             // possible failures are consensus failures.
             assert(tx_state.GetResult() == TxValidationResult::TX_CONSENSUS);
@@ -5099,6 +5391,22 @@ static bool ReadsEHFSignals(const Consensus::BIP9Deployment& deployment)
            deployment.nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE;
 }
 
+bool KnowsPQOutputsState(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    return !ReadsEHFSignals(chainman.GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI2]) ||
+           chainman.HasEHFSignalsAfter(pindexPrev);
+}
+
+std::optional<int> PQOutputsActiveSince(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    if (!DeploymentEnabled(chainman, Consensus::DEPLOYMENT_PQAI2) ||
+        !DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2)) {
+        return std::nullopt;
+    }
+    return chainman.VersionBitsCacheFor(pindexPrev).StateSinceHeight(pindexPrev, chainman.GetConsensus(),
+                                                                     Consensus::DEPLOYMENT_PQAI2);
+}
+
 /**
  * The size a block on pindexPrev is held to when it arrives, before it is stored or announced;
  * ConnectBlock enforces the block's own limit. It is the limit of today while the adaptive rules
@@ -5115,6 +5423,130 @@ static uint64_t MaxBlockSizeOnArrival(const CBlockIndex* pindexPrev, const Chain
     const auto& pqai{chainman.GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQAI]};
     if (ReadsEHFSignals(pqai) && !chainman.HasEHFSignalsAfter(pindexPrev)) return ceiling;
     return AdaptiveBlockSizeInForce(pindexPrev, chainman) ? ceiling : FixedMaxBlockSize(dip0001_active);
+}
+
+WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    const Consensus::Params& params{chainman.GetConsensus()};
+    if (pindexPrev == nullptr || !DeploymentEnabled(params, Consensus::DEPLOYMENT_PQAI2)) return WitnessRule::INACTIVE;
+
+    const auto state_after{[&](const CBlockIndex* prev) -> std::optional<ThresholdState> {
+        // No signal record for a block this node has not connected
+        if (ReadsEHFSignals(params.vDeployments[Consensus::DEPLOYMENT_PQAI2]) && !chainman.HasEHFSignalsAfter(prev)) {
+            return std::nullopt;
+        }
+        return chainman.VersionBitsCacheFor(prev).State(prev, params, Consensus::DEPLOYMENT_PQAI2);
+    }};
+    if (const auto state{state_after(pindexPrev)}) {
+        return *state == ThresholdState::ACTIVE ? WitnessRule::ACTIVE : WitnessRule::INACTIVE;
+    }
+
+    // What the headers show: the deployment does not start before its start time, and its state
+    // changes at the end of a window, to active only from the height it may be active from
+    const Consensus::BIP9Deployment& deployment{params.vDeployments[Consensus::DEPLOYMENT_PQAI2]};
+    const int period{static_cast<int>(deployment.nWindowSize ? deployment.nWindowSize : params.nMinerConfirmationWindow)};
+    const auto window_end{[period](const CBlockIndex* prev) { return prev->nHeight - ((prev->nHeight + 1) % period); }};
+    if (pindexPrev->GetMedianTimePast() < deployment.nStartTime || window_end(pindexPrev) + 1 < deployment.min_activation_height) {
+        return WitnessRule::INACTIVE;
+    }
+    // And what follows from the state after an ancestor that this node has connected, on the
+    // active chain or on a branch it left: one step (started, locked in, active) at the end of a
+    // window. The ancestors of a block that was connected were connected too, so the closest one
+    // is looked for by halving. Where a block among them was marked invalid since, the one that
+    // is found may be another: less follows from one further down, and nothing else.
+    const auto closest_ancestor{[&](int below, const auto& holds) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        int closest{-1};
+        for (int above{below}; above - closest > 1;) {
+            const int middle{closest + (above - closest) / 2};
+            if (holds(pindexPrev->GetAncestor(middle))) {
+                closest = middle;
+            } else {
+                above = middle;
+            }
+        }
+        return closest < 0 ? static_cast<const CBlockIndex*>(nullptr) : pindexPrev->GetAncestor(closest);
+    }};
+    const CBlockIndex* connected{closest_ancestor(pindexPrev->nHeight + 1, [&](const CBlockIndex* ancestor) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        return ancestor->IsValid(BLOCK_VALID_SCRIPTS) || chainman.ActiveChain().Contains(ancestor);
+    })};
+    auto connected_state{connected ? state_after(connected) : std::nullopt};
+    if (connected && !connected_state) {
+        // A chainstate that is rebuilt (-reindex-chainstate) starts without the records, and the
+        // blocks keep their marks: the records are then looked for themselves. One is written
+        // when a block is connected, after that of its parent, and none is removed on its own.
+        connected = closest_ancestor(connected->nHeight, [&](const CBlockIndex* ancestor) { return state_after(ancestor).has_value(); });
+        if (connected) connected_state = state_after(connected);
+    }
+    if (!connected_state) return WitnessRule::UNKNOWN;
+    const int steps{(window_end(pindexPrev) - window_end(connected)) / period};
+    switch (*connected_state) {
+    case ThresholdState::ACTIVE:
+        return WitnessRule::ACTIVE;
+    case ThresholdState::FAILED:
+        return WitnessRule::INACTIVE;
+    case ThresholdState::LOCKED_IN:
+        // From here on the headers decide
+        return steps >= 1 ? WitnessRule::ACTIVE : WitnessRule::INACTIVE;
+    case ThresholdState::STARTED:
+        return steps < 2 ? WitnessRule::INACTIVE : WitnessRule::UNKNOWN;
+    case ThresholdState::DEFINED:
+        return steps < 3 ? WitnessRule::INACTIVE : WitnessRule::UNKNOWN;
+    }
+    return WitnessRule::UNKNOWN;
+}
+
+bool EcdsaFreezeLockedInAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    const auto locked_in{[&](Consensus::DeploymentPos dep) {
+        const ThresholdState state{chainman.VersionBitsCacheFor(pindexPrev).State(pindexPrev, chainman.GetConsensus(), dep)};
+        return state == ThresholdState::LOCKED_IN || state == ThresholdState::ACTIVE;
+    }};
+    return locked_in(Consensus::DEPLOYMENT_PQAI2) && locked_in(Consensus::DEPLOYMENT_ECDSA_FREEZE);
+}
+
+/** Whether a transaction of the block has a witness or an input that commits to one */
+static bool HasWitnessOrCommitment(const CBlock& block)
+{
+    return std::ranges::any_of(block.vtx, [](const CTransactionRef& tx) {
+        return tx->HasWitness() || (!tx->IsCoinBase() && TxMayHaveWitness(tx->nType) &&
+                                    std::ranges::any_of(tx->vin, [](const CTxIn& txin) { return txin.scriptSig.IsWitnessCommitment(); }));
+    });
+}
+
+const CBlockIndex* FindFailedBlockStoredWithoutWitnesses(ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    if (!DeploymentEnabled(chainman, Consensus::DEPLOYMENT_PQAI2)) return nullptr;
+    for (const auto& [hash, index] : chainman.m_blockman.m_block_index) {
+        if (!(index.nStatus & BLOCK_FAILED_VALID) || !(index.nStatus & BLOCK_HAVE_DATA)) continue;
+        if (GetWitnessRule(index.pprev, chainman) != WitnessRule::ACTIVE) continue;
+        CBlock block;
+        if (!chainman.m_blockman.ReadBlockFromDisk(block, index)) continue;
+        for (const auto& tx : block.vtx) {
+            TxValidationState tx_state;
+            if (CheckTransactionWitness(*tx, tx_state, /*witness_active=*/true)) continue;
+            if (tx_state.GetResult() != TxValidationResult::TX_CONSENSUS) return &index;
+            break;
+        }
+    }
+    return nullptr;
+}
+
+/** Whether pqai's rules may apply to the block after `pindexPrev`, for the checks made before the
+ *  block is connected. A parent that was never connected has no signal record to tell; the
+ *  block is then checked as if pqai were active, and ConnectBlock() checks the payload limits
+ *  and the special transactions with the exact state. */
+static bool PqmnMayBeActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    if (pindexPrev == nullptr) return false;
+    try {
+        return IsPqmnActiveAfter(pindexPrev, chainman);
+    } catch (const EvoDbMissingStateError&) {
+        return true;
+    } catch (const BlockDataUnavailableError&) {
+        return true;
+    }
 }
 
 /** NOTE: This function is not currently invoked by ConnectBlock(), so we
@@ -5143,20 +5575,46 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     bool fDIP0001Active_context = DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0001);
     bool fDIP0003Active_context = DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003);
 
+    // Whether witnesses are the block's is a question about the bytes that came: a copy that
+    // lacks one or has another is not held against the block. Where it is not known yet whether
+    // witnesses are active, a block with neither a witness nor a commitment to one is judged the
+    // same under both answers. Any other is held to the rules with witnesses, nothing it fails is
+    // held against the block, and ConnectBlock judges the copy that is kept.
+    const WitnessRule witness_rule{GetWitnessRule(pindexPrev, chainman)};
+    const bool undecided{witness_rule == WitnessRule::UNKNOWN && HasWitnessOrCommitment(block)};
+    const bool witness_active{witness_rule == WitnessRule::ACTIVE || undecided};
+    const BlockValidationResult consensus{undecided ? BlockValidationResult::BLOCK_UNDECIDED : BlockValidationResult::BLOCK_CONSENSUS};
+    for (const auto& tx : block.vtx) {
+        TxValidationState tx_state;
+        if (!CheckTransactionWitness(*tx, tx_state, witness_active)) {
+            BlockValidationResult result{consensus};
+            if (tx_state.GetResult() == TxValidationResult::TX_WITNESS_STRIPPED) {
+                result = BlockValidationResult::BLOCK_UNDECIDED;
+            } else if (tx_state.GetResult() == TxValidationResult::TX_WITNESS_MUTATED) {
+                result = BlockValidationResult::BLOCK_MUTATED;
+            }
+            return state.Invalid(result, tx_state.GetRejectReason(),
+                                 strprintf("Witness check failed (tx hash %s) %s", tx->GetHash().ToString(), tx_state.GetDebugMessage()));
+        }
+    }
+
     // Size limits
     const uint64_t nMaxBlockSize{MaxBlockSizeOnArrival(pindexPrev, chainman, fDIP0001Active_context)};
-    if (block.vtx.empty() || block.vtx.size() > nMaxBlockSize || ::GetSerializeSize(block) > nMaxBlockSize)
-        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
+    if (block.vtx.empty() || block.vtx.size() > nMaxBlockSize || GetBlockVirtualSize(block) > nMaxBlockSize)
+        return state.Invalid(consensus, "bad-blk-length", "size limits failed");
+    if (witness_active && GetBlockWitnessSize(block) > BlockCostLimitsForSize(nMaxBlockSize).max_witness_size)
+        return state.Invalid(consensus, "bad-blk-witness-length", "witness size limit failed");
 
     // Check that all transactions are finalized and not over-sized
     // Also count sigops
     unsigned int nSigOps = 0;
+    const bool pqmn_active{PqmnMayBeActiveAfter(pindexPrev, chainman)};
     for (const auto& tx : block.vtx) {
         if (!IsFinalTx(*tx, nHeight, nLockTimeCutoff)) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-nonfinal", "non-final transaction");
         }
         TxValidationState tx_state;
-        if (!ContextualCheckTransaction(*tx, tx_state, chainman.GetConsensus(), pindexPrev)) {
+        if (!ContextualCheckTransaction(*tx, tx_state, chainman.GetConsensus(), pindexPrev, pqmn_active)) {
             // ContextCheckTransaction() does validation checks than only should
             // fails as consensus failures.
             assert(tx_state.GetResult() == TxValidationResult::TX_CONSENSUS);
@@ -5421,9 +5879,10 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
 
     const CChainParams& params{GetParams()};
 
-    if (!CheckBlock(block, state, params.GetConsensus(), true, true, &hash) ||
+    if (!CheckBlock(block, state, params.GetConsensus(), true, true, &hash, PqmnMayBeActiveAfter(pindex->pprev, *this)) ||
         !ContextualCheckBlock(block, state, *this, pindex->pprev)) {
-        if (state.IsInvalid() && state.GetResult() != BlockValidationResult::BLOCK_MUTATED) {
+        if (state.IsInvalid() && state.GetResult() != BlockValidationResult::BLOCK_MUTATED &&
+            state.GetResult() != BlockValidationResult::BLOCK_UNDECIDED) {
             pindex->nStatus |= BLOCK_FAILED_VALID;
             m_blockman.m_dirty_blockindex.insert(pindex);
         }
@@ -5481,8 +5940,12 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
     ASSERT_IF_DEBUG(!known_hash || *known_hash == block->GetHash());
     const uint256 hash{known_hash ? *known_hash : block->GetHash()};
 
+    // The copy that AcceptBlock checked and stored. Another copy of a block the node has may
+    // differ from it in its witnesses, and is not what is connected.
+    std::shared_ptr<const CBlock> stored_block;
     {
         CBlockIndex *pindex = nullptr;
+        bool stored{false};
         if (new_block) *new_block = false;
         BlockValidationState state;
 
@@ -5495,10 +5958,16 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
         // malleability that cause CheckBlock() to fail; see e.g. CVE-2012-2459 and
         // https://lists.linuxfoundation.org/pipermail/bitcoin-dev/2019-February/016697.html.  Because CheckBlock() is
         // not very expensive, the anti-DoS benefits of caching failure (of a definitely-invalid block) are not substantial.
-        bool ret = CheckBlock(*block, state, GetConsensus(), true, true, &hash);
+        const CBlockIndex* prev_index{m_blockman.LookupBlockIndex(block->hashPrevBlock)};
+        // A block whose parent is not known is refused for that further on, without a score
+        bool ret = CheckBlock(*block, state, GetConsensus(), true, true, &hash,
+                              prev_index != nullptr ? PqmnMayBeActiveAfter(prev_index, *this)
+                                                    : !block->hashPrevBlock.IsNull() && GetConsensus().PqmnCanActivate());
         if (ret) {
             // Store to disk
-            ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, new_block, &hash);
+            ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, &stored, &hash);
+            if (new_block) *new_block = stored;
+            if (stored) stored_block = block;
         }
         if (!ret) {
             GetMainSignals().BlockChecked(*block, hash, state);
@@ -5511,7 +5980,8 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
 
     BlockValidationState state; // Only used to report errors, not invalidity - ignore it
     bool activation_failure{false};
-    if (!ActiveChainstate().ActivateBestChain(state, block, &hash)) {
+    const uint256* stored_hash{stored_block ? &hash : nullptr};
+    if (!ActiveChainstate().ActivateBestChain(state, stored_block, stored_hash)) {
         LogError("%s: ActivateBestChain failed (%s)\n", __func__, state.ToString());
         // A stalled active chainstate must not stop the background chainstate.
         if (!IsLocalEvoStateError(state)) return false;
@@ -5520,7 +5990,7 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
 
     Chainstate* bg_chain{WITH_LOCK(cs_main, return BackgroundSyncInProgress() ? m_ibd_chainstate.get() : nullptr)};
     BlockValidationState bg_state;
-    if (bg_chain && !bg_chain->ActivateBestChain(bg_state, block, &hash)) {
+    if (bg_chain && !bg_chain->ActivateBestChain(bg_state, stored_block, stored_hash)) {
         LogError("%s: [background] ActivateBestChain failed (%s)\n", __func__, bg_state.ToString());
         return false;
     }
@@ -5579,8 +6049,8 @@ try {
         LogError("%s: Consensus::ContextualCheckBlockHeader: %s\n", __func__, state.ToString());
         return false;
     }
-    if (!CheckBlock(block, state, chainparams.GetConsensus(), fCheckPOW, fCheckMerkleRoot))
-    {
+    if (!CheckBlock(block, state, chainparams.GetConsensus(), fCheckPOW, fCheckMerkleRoot, nullptr,
+                    IsPqmnActiveAfter(pindexPrev, chainstate.m_chainman))) {
         LogError("%s: Consensus::CheckBlock: %s\n", __func__, state.ToString());
         return false;
     }
@@ -5707,7 +6177,8 @@ VerifyDBResult CVerifyDB::VerifyDB(
             return VerifyDBResult::CORRUPTED_BLOCK_DB;
         }
         // check level 1: verify block validity
-        if (nCheckLevel >= 1 && !CheckBlock(block, state, consensus_params)) {
+        if (nCheckLevel >= 1 && !CheckBlock(block, state, consensus_params, true, true, nullptr,
+                                            PqmnMayBeActiveAfter(pindex->pprev, chainstate.m_chainman))) {
             LogError("Verification error: found bad block at %d, hash=%s (%s)\n",
                       pindex->nHeight, pindex->GetBlockHash().ToString(), state.ToString());
             return VerifyDBResult::CORRUPTED_BLOCK_DB;
@@ -5812,8 +6283,10 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
     BlockValidationState state;
     const CAmount blockSubsidy = GetBlockSubsidy(pindex, m_chainman.GetConsensus());
     MNListUpdates mnlist_updates;
+    SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
+    special_tx_rules.coins_replayed = true;
     if (!m_special_tx.ProcessSpecialTxsInBlock(*this, m_chain, block, pindex,
-                                                              GetSpecialTxRules(pindex->pprev, m_chainman), inputs,
+                                                              special_tx_rules, inputs,
                                                               blockSubsidy, /*fJustCheck=*/false,
                                                               /*fCheckCbTxMerkleRoots=*/false, state, mnlist_updates)) {
         LogError("RollforwardBlock(DASH): ProcessSpecialTxsInBlock for block %s failed with %s\n",
@@ -6069,7 +6542,7 @@ void ChainstateManager::LoadExternalBlockFile(
     int nLoaded = 0;
     int skipped_compressed{0};
     try {
-        const unsigned int nMaxBlockSize = Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES;
+        const unsigned int nMaxBlockSize = MaxBlockSerializedSize(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES);
         BufferedFile blkdat{file_in, 2 * nMaxBlockSize, nMaxBlockSize + 8};
         // nRewind indicates where to resume scanning in case something goes wrong,
         // such as a block fails to deserialize.
@@ -6150,11 +6623,15 @@ void ChainstateManager::LoadExternalBlockFile(
                     if (!pindex || (pindex->nStatus & BLOCK_HAVE_DATA) == 0) {
                         // This block can be processed immediately; deserialize it.
                         pblock = std::make_shared<CBlock>();
-                        SpanReader{MakeUCharSpan(block_data)} >> TX_NO_WITNESS(*pblock);
+                        SpanReader{MakeUCharSpan(block_data)} >> TxReadParams(params.GetConsensus())(*pblock);
 
                         BlockValidationState state;
                         if (AcceptBlock(pblock, state, nullptr, true, dbp, nullptr, &hash)) {
                             nLoaded++;
+                        } else if (DeploymentEnabled(*this, Consensus::DEPLOYMENT_PQAI2)) {
+                            // (a copy that was refused is not the one to connect, should the
+                            // block be stored from elsewhere in the meantime)
+                            pblock.reset();
                         }
                         if (state.IsError()) {
                             break;
@@ -6933,7 +7410,7 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
     auto cleanup_bad_snapshot = [&](bilingual_str reason) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
         // Deployment states may have been derived from the rejected section.
-        m_versionbitscache.Clear();
+        ClearDeploymentStates();
         std::exception_ptr rebalance_exception;
         try {
             this->MaybeRebalanceCaches();
@@ -7521,7 +7998,7 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
         assert(this->IsUsable(m_ibd_chainstate.get()));
         // Deployment states above the base came from the snapshot's signals.
         RouteEHFSignals(m_ibd_chainstate.get(), nullptr);
-        m_versionbitscache.Clear();
+        ClearDeploymentStates();
         // Its candidates held only the base and its ancestors.
         m_ibd_chainstate->RestoreBlockIndexCandidates();
 
@@ -7769,12 +8246,37 @@ bool ChainstateManager::IsQuorumTypeEnabled(const Consensus::LLMQType llmqType,
     case Consensus::LLMQType::LLMQ_25_67:
         return pindexPrev->nHeight >= TESTNET_LLMQ_25_67_ACTIVATION_HEIGHT;
 
+    case Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24:
+    case Consensus::LLMQType::LLMQ_DEVNET_DIP0024_BLS24:
+    case Consensus::LLMQType::LLMQ_60_75_BLS24:
+        return fDIP0024IsActive && DeploymentActiveAfter(pindexPrev, *this, Consensus::DEPLOYMENT_PQAI2);
+    case Consensus::LLMQType::LLMQ_TEST_BLS24:
+    case Consensus::LLMQType::LLMQ_TEST_PLATFORM_BLS24:
+    case Consensus::LLMQType::LLMQ_DEVNET_BLS24:
+    case Consensus::LLMQType::LLMQ_DEVNET_PLATFORM_BLS24:
+    case Consensus::LLMQType::LLMQ_50_60_BLS24:
+    case Consensus::LLMQType::LLMQ_25_67_BLS24:
+    case Consensus::LLMQType::LLMQ_100_67_BLS24:
+    case Consensus::LLMQType::LLMQ_100_67_CL_BLS24:
+    case Consensus::LLMQType::LLMQ_100_85_BLS24:
+        return DeploymentActiveAfter(pindexPrev, *this, Consensus::DEPLOYMENT_PQAI2);
+
     default:
         throw std::runtime_error(strprintf("%s: Unknown LLMQ type %d", __func__, std23::to_underlying(llmqType)));
     }
 
     // Something wrong with conditions above, they are not consistent
     assert(false);
+}
+
+std::optional<Consensus::LLMQParams> ChainstateManager::GetKnownLLMQ(const Consensus::LLMQType llmqType,
+                                                                     const CBlockIndex* pindexPrev) const
+{
+    auto params{GetParams().GetLLMQ(llmqType)};
+    if (params && Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509 && !IsQuorumTypeEnabled(llmqType, pindexPrev)) {
+        return std::nullopt;
+    }
+    return params;
 }
 
 void ChainstateManager::MaybeRebalanceCaches()
@@ -7894,15 +8396,61 @@ static CCbTx::Version CbTxVersionAfter(const CBlockIndex* pindexPrev, const Chai
                : CCbTx::Version::MERKLE_ROOT_MNLIST;
 }
 
+bool IsPqmnActiveAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    // Where pqai cannot activate no version bit state is computed for it, so that a chain
+    // without it does what it always did
+    return chainman.GetConsensus().PqmnCanActivate() && DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI);
+}
+
+std::optional<Consensus::PqmnSchedule> PqmnScheduleAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    if (!IsPqmnActiveAfter(pindexPrev, chainman)) return std::nullopt;
+    return chainman.GetConsensus().PqmnScheduleFrom(chainman.PqmnActivationHeight(pindexPrev));
+}
+
+void ChainstateManager::ClearDeploymentStates()
+{
+    m_versionbitscache.Clear();
+    LOCK(m_pqmn_activation_mutex);
+    m_pqmn_activation_parent[0] = nullptr;
+}
+
+int ChainstateManager::PqmnActivationHeight(const CBlockIndex* pindexPrev) const
+{
+    // The block after none is the genesis block: active for it, the deployment is active from it
+    if (pindexPrev == nullptr) return 0;
+    const size_t slot{m_ehf_router.BackgroundHolds(pindexPrev) ? size_t{1} : size_t{0}};
+    {
+        LOCK(m_pqmn_activation_mutex);
+        if (const CBlockIndex* parent{m_pqmn_activation_parent[slot]};
+            parent != nullptr && pindexPrev->GetAncestor(parent->nHeight) == parent) {
+            return parent->nHeight + 1;
+        }
+    }
+    const int since{
+        VersionBitsCacheFor(pindexPrev).StateSinceHeight(pindexPrev, GetConsensus(), Consensus::DEPLOYMENT_PQAI)};
+    if (const CBlockIndex* parent{pindexPrev->GetAncestor(since - 1)}) {
+        LOCK(m_pqmn_activation_mutex);
+        m_pqmn_activation_parent[slot] = parent;
+    }
+    return since;
+}
+
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
 {
+    const int height{pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1};
+    const auto schedule{PqmnScheduleAfter(pindexPrev, chainman)};
     const bool v24{DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_V24)};
     return SpecialTxRules{
         .v24 = v24,
         .evo_shares = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_EVO_SHARES),
         .ipv4_optional = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_IPV4_OPTIONAL),
         .cbtx_version = CbTxVersionAfter(pindexPrev, chainman, v24),
+        .ehf_recent_quorum = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI),
         .bls_scheme = BLSSchemeAfter(pindexPrev, chainman.GetConsensus()),
+        .pqmn = schedule.has_value(),
+        .pqmn_keys_required = schedule && schedule->KeysRequiredAt(height),
     };
 }
 

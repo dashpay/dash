@@ -80,6 +80,12 @@ using ChainstateLoadResult = std::tuple<ChainstateLoadStatus, bilingual_str>;
 ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSizes& cache_sizes,
                                     const ChainstateLoadOptions& options);
 ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const ChainstateLoadOptions& options);
+
+/** The error for a block that failed validation and is stored without a witness, or with one that
+ *  is not its own, where witnesses are active for it, if there is such a block. VerifyLoadedChainstate
+ *  fails with it. A chainstate that is rebuilt from the stored blocks learns only as it connects
+ *  them for which of them witnesses are active, so the question is asked again once it has. */
+std::optional<bilingual_str> StoredBlockWithoutWitnessesError(ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 } // namespace node
 
 #endif // BITCOIN_NODE_CHAINSTATE_H

@@ -8,6 +8,11 @@
 #include <random.h>
 
 #include <crypto/aes.h>
+#include <support/allocators/secure.h>
+#include <support/cleanse.h>
+
+#include <algorithm>
+#include <string>
 
 static bool EncryptBlob(const void* in, size_t inSize, std::vector<unsigned char>& out, const void* symKey, const void* iv)
 {
@@ -28,6 +33,24 @@ static bool DecryptBlob(const void* in, size_t inSize, Out& out, const void* sym
     return w == static_cast<int>(inSize);
 }
 
+//! The AES key of a shared point. On BLS12-381 it is the first 32 bytes of the point's encoding,
+//! as it always was. On BLS24-509 it is a hash of the encoding, whose first bytes are flag bits and
+//! the top of a coordinate that is not uniform.
+static SecureVector SymmetricKey(const CBLSPublicKey& shared)
+{
+    std::vector<unsigned char> encoded{shared.ToByteVector()};
+    SecureVector key(32);
+    if (shared.IsBls24()) {
+        uint256 hash{(HashWriter{} << std::string{"BLS24-IES"} << Span{encoded}).GetSHA256()};
+        std::copy(hash.begin(), hash.end(), key.begin());
+        memory_cleanse(hash.data(), hash.size());
+    } else {
+        std::copy_n(encoded.begin(), key.size(), key.begin());
+    }
+    memory_cleanse(encoded.data(), encoded.size());
+    return key;
+}
+
 uint256 CBLSIESEncryptedBlob::GetIV(size_t idx) const
 {
     uint256 iv = ivSeed;
@@ -44,8 +67,7 @@ bool CBLSIESEncryptedBlob::Decrypt(size_t idx, const CBLSSecretKey& secretKey, D
         return false;
     }
 
-    std::vector<unsigned char> symKey = pk.ToByteVector();
-    symKey.resize(32);
+    const SecureVector symKey{SymmetricKey(pk)};
 
     uint256 iv = GetIV(idx);
     return DecryptBlob(data.data(), data.size(), decryptedDataRet, symKey.data(), iv.begin());
@@ -58,7 +80,7 @@ bool CBLSIESEncryptedBlob::IsValid() const
 
 void CBLSIESMultiRecipientBlobs::InitEncrypt(size_t count)
 {
-    ephemeralSecretKey.MakeNewKey();
+    ephemeralSecretKey.MakeNewKey(curve);
     ephemeralPubKey = ephemeralSecretKey.GetPublicKey();
     GetStrongRandBytes({ivSeed.begin(), ivSeed.size()});
 
@@ -80,8 +102,7 @@ bool CBLSIESMultiRecipientBlobs::Encrypt(size_t idx, const CBLSPublicKey& recipi
         return false;
     }
 
-    std::vector<uint8_t> symKey = pk.ToByteVector();
-    symKey.resize(32);
+    const SecureVector symKey{SymmetricKey(pk)};
 
     return EncryptBlob(blob.data(), blob.size(), blobs[idx], symKey.data(), ivVector[idx].begin());
 }
@@ -97,8 +118,7 @@ bool CBLSIESMultiRecipientBlobs::Decrypt(size_t idx, const CBLSSecretKey& sk, Bl
         return false;
     }
 
-    std::vector<uint8_t> symKey = pk.ToByteVector();
-    symKey.resize(32);
+    const SecureVector symKey{SymmetricKey(pk)};
 
     uint256 iv = ivSeed;
     for (size_t i = 0; i < idx; i++) {

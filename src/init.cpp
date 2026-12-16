@@ -77,12 +77,17 @@
 #include <policy/fees_args.h>
 #include <policy/policy.h>
 #include <policy/settings.h>
+#include <pqmn/bls24key.h>
+#include <pqmn/keys.h>
+#include <pqmn/signing.h>
 #include <rpc/blockchain.h>
 #include <rpc/register.h>
 #include <rpc/server.h>
 #include <rpc/util.h>
 #include <scheduler.h>
 #include <script/sigcache.h>
+#include <support/allocators/secure.h>
+#include <support/cleanse.h>
 #include <sync.h>
 #include <torcontrol.h>
 #include <txdb.h>
@@ -117,6 +122,7 @@
 #include <evo/deterministicmns.h>
 #include <evo/evochainstate.h>
 #include <evo/evodb.h>
+#include <evo/mnauth.h>
 #include <evo/snapshot_types.h>
 #include <evo/specialtxman.h>
 #include <flat-database.h>
@@ -776,6 +782,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     argsman.AddArg("-zmqpubrawtxlockhwm=<n>", strprintf("Set publish raw transaction lock outbound message high water mark (default: %d)", CZMQAbstractNotifier::DEFAULT_ZMQ_SNDHWM), ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
     argsman.AddArg("-zmqpubrawtxlocksighwm=<n>", strprintf("Set publish raw transaction lock signature outbound message high water mark (default: %d)", CZMQAbstractNotifier::DEFAULT_ZMQ_SNDHWM), ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
     argsman.AddArg("-zmqpubsequencehwm=<n>", strprintf("Set publish hash sequence message high water mark (default: %d)", CZMQAbstractNotifier::DEFAULT_ZMQ_SNDHWM), ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
+    argsman.AddArg("-zmqserialversion", strprintf("Sets the serialization of the transactions and blocks of the raw topics: without witnesses (0) or with them (1) (default: %d)", DEFAULT_ZMQ_SERIALIZE_VERSION), ArgsManager::ALLOW_ANY, OptionsCategory::ZMQ);
 #else
     hidden_args.emplace_back("-zmqpubhashblock=<address>");
     hidden_args.emplace_back("-zmqpubhashchainlock=<address>");
@@ -815,6 +822,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     hidden_args.emplace_back("-zmqpubrawtxlockhwm=<n>");
     hidden_args.emplace_back("-zmqpubrawtxlocksighwm=<n>");
     hidden_args.emplace_back("-zmqpubsequencehwm=<n>");
+    hidden_args.emplace_back("-zmqserialversion");
 #endif
 
     argsman.AddArg("-checkblockindex", strprintf("Do a consistency check for the block tree, chainstate, and other validation data structures every <n> operations. Use 0 to disable. (default: %u, regtest: %u)", defaultChainParams->DefaultConsistencyChecks(), regtestChainParams->DefaultConsistencyChecks()), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
@@ -851,6 +859,18 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     argsman.AddArg("-llmq-data-recovery=<n>", strprintf("Enable automated quorum data recovery (default: %u)", llmq::DEFAULT_ENABLE_QUORUM_DATA_RECOVERY), ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
     argsman.AddArg("-llmq-qvvec-sync=<quorum_name>:<mode>", strprintf("Defines from which LLMQ type the masternode should sync quorum verification vectors. Can be used multiple times with different LLMQ types. <mode>: %d (sync always from all quorums of the type defined by <quorum_name>), %d (sync from all quorums of the type defined by <quorum_name> if a member of any of the quorums)", (int32_t)llmq::QvvecSyncMode::Always, (int32_t)llmq::QvvecSyncMode::OnlyIfTypeMember), ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
     argsman.AddArg("-masternodeblsprivkey=<hex>", "Set the masternode BLS private key and enable the client to act as a masternode", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
+    argsman.AddArg("-masternodepqkey=<hex>",
+                   "Set the 32-byte seed (in hex) of the masternode operator's lattice (ML-DSA-65) key, see \"protx "
+                   "pq_keygen operator\". Used once the masternode's entry names the key; needs -masternodeblsprivkey. "
+                   "Like that key it stays in the memory of the process: set it in the configuration file rather than "
+                   "on the command line",
+                   ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
+    argsman.AddArg("-masternodebls24privkey=<hex>",
+                   "Set the 32-byte seed (in hex) of the masternode operator's BLS24-509 key, see \"protx pq_keygen "
+                   "operatorBls24\". With it the masternode takes part in the quorums on that curve; needs "
+                   "-masternodeblsprivkey. Like that key it stays in the memory of the process: set it in the "
+                   "configuration file rather than on the command line",
+                   ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::MASTERNODE);
     argsman.AddArg("-deprecated-platform-user=<user>", "Set the username for the \"platform user\", a restricted user intended to be used by Dash Platform, to the specified username.", ArgsManager::ALLOW_ANY, OptionsCategory::MASTERNODE);
 
     argsman.AddArg("-acceptnonstdtxn", strprintf("Relay and mine \"non-standard\" transactions (test networks only; default: %u)", DEFAULT_ACCEPT_NON_STD_TXN), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
@@ -890,6 +910,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     argsman.AddArg("-rpcexternalworkqueue=<n>", strprintf("Set the depth of the work queue to service external RPC calls (default: %d)", DEFAULT_HTTP_WORKQUEUE), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::RPC);
     argsman.AddArg("-rpcpassword=<pw>", "Password for JSON-RPC connections", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::RPC);
     argsman.AddArg("-rpcport=<port>", strprintf("Listen for JSON-RPC connections on <port> (default: %u, testnet: %u, devnet: %u, regtest: %u)", defaultBaseParams->RPCPort(), testnetBaseParams->RPCPort(), devnetBaseParams->RPCPort(), regtestBaseParams->RPCPort()), ArgsManager::ALLOW_ANY | ArgsManager::NETWORK_ONLY, OptionsCategory::RPC);
+    argsman.AddArg("-rpcserialversion", strprintf("Sets the serialization of the transactions and blocks that RPC and REST return in hex or binary: without witnesses (0) or with them (1) (default: %d). A transaction or block that has a witness cannot be submitted in the form without witnesses", DEFAULT_RPC_SERIALIZE_VERSION), ArgsManager::ALLOW_ANY, OptionsCategory::RPC);
     argsman.AddArg("-rpcservertimeout=<n>", strprintf("Timeout during HTTP requests (default: %d)", DEFAULT_HTTP_SERVER_TIMEOUT), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::RPC);
     argsman.AddArg("-rpcthreads=<n>", strprintf("Set the number of threads to service RPC calls (default: %d)", DEFAULT_HTTP_THREADS), ArgsManager::ALLOW_ANY, OptionsCategory::RPC);
     argsman.AddArg("-rpcuser=<user>", "Username for JSON-RPC connections", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::RPC);
@@ -1383,6 +1404,12 @@ bool AppInitParameterInteraction(const ArgsManager& args)
         nConnectTimeout = DEFAULT_CONNECT_TIMEOUT;
     }
 
+    for (const char* name : {"-rpcserialversion", "-zmqserialversion"}) {
+        if (const int64_t version{args.GetIntArg(name, 0)}; version < 0 || version > 1) {
+            return InitError(Untranslated(strprintf("%s must be 0 or 1.", name)));
+        }
+    }
+
     peer_connect_timeout = args.GetIntArg("-peertimeout", DEFAULT_PEER_CONNECT_TIMEOUT);
     if (peer_connect_timeout <= 0) {
         return InitError(Untranslated("peertimeout must be a positive integer."));
@@ -1415,6 +1442,13 @@ bool AppInitParameterInteraction(const ArgsManager& args)
         return InitError(Untranslated(e.what()));
     }
 
+    if (args.IsArgSet("-masternodebls24privkey") && !args.IsArgSet("-masternodeblsprivkey")) {
+        return InitError(Untranslated(
+            "-masternodebls24privkey is the BLS24-509 key of a masternode's operator and needs -masternodeblsprivkey"));
+    }
+    if (args.IsArgSet("-masternodepqkey") && !args.IsArgSet("-masternodeblsprivkey")) {
+        return InitError(Untranslated("-masternodepqkey is the lattice key of a masternode's operator and needs -masternodeblsprivkey"));
+    }
     if (args.IsArgSet("-masternodeblsprivkey")) {
         if (!args.GetBoolArg("-listen", DEFAULT_LISTEN) && Params().RequireRoutableExternalIP()) {
             return InitError(Untranslated("Masternode must accept connections from outside, set -listen=1"));
@@ -2047,7 +2081,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     ChainstateManager::Options chainman_opts{
         .chainparams = chainparams,
         .datadir = args.GetDataDirNet(),
-        .superblock_status = [&sbman = *node.sbman](const CDeterministicMNList& mn_list, int height) { return sbman.GetStatus(mn_list, height); },
+        .superblock_status = [&sbman = *node.sbman](const CDeterministicMNList& mn_list, int height, CDeterministicMNManager* signers) { return sbman.GetStatus(mn_list, height, signers); },
         .mn_sync = node.mn_sync.get(),
         .instantsend_evidence = [&node, &consensus = chainparams.GetConsensus()](const CTransaction& tx) {
             return node.isman && node.llmq_ctx &&
@@ -2302,6 +2336,31 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                                                           *node.sporkman, *node.chainlocks, *node.mempool, *node.clhandler, *node.isman,
                                                           *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman, *node.llmq_ctx->sigman,
                                                           *node.mn_sync, operator_sk, dash_db_params, quorums_watch);
+        if (auto pq_seed_str{args.GetArg("-masternodepqkey", "")}; !pq_seed_str.empty()) {
+            auto pq_key{pqmn::SecretKeyFromHex(pqmn::Role::OPERATOR, pq_seed_str)};
+            memory_cleanse(pq_seed_str.data(), pq_seed_str.size());
+            if (!pq_key) {
+                return InitError(Untranslated("Invalid masternodepqkey: a 32-byte seed in hex is expected"));
+            }
+            node.active_ctx->nodeman->SetPqOperatorKey(std::move(*pq_key));
+        }
+        if (auto bls24_seed_str{args.GetArg("-masternodebls24privkey", "")}; !bls24_seed_str.empty()) {
+            std::vector<uint8_t, secure_allocator<uint8_t>> seed;
+            if (bls24_seed_str.size() == 64 && IsHex(bls24_seed_str)) {
+                seed.resize(32);
+                for (size_t i{0}; i < seed.size(); ++i) {
+                    seed[i] = static_cast<uint8_t>((HexDigit(bls24_seed_str[2 * i]) << 4) |
+                                                   HexDigit(bls24_seed_str[2 * i + 1]));
+                }
+            }
+            memory_cleanse(bls24_seed_str.data(), bls24_seed_str.size());
+            auto pair{seed.empty() ? std::nullopt : pqmn::Bls24KeyFromSeed(seed)};
+            const CBLSSecretKey bls24_sk{pair ? CBLSSecretKey{pair->secret, BLSCurve::Bls24_509} : CBLSSecretKey{}};
+            if (!bls24_sk.IsValid()) {
+                return InitError(Untranslated("Invalid masternodebls24privkey: a 32-byte seed in hex is expected"));
+            }
+            node.active_ctx->nodeman->SetBls24OperatorKey(bls24_sk);
+        }
         RegisterValidationInterface(node.active_ctx.get());
     } else if (quorums_watch) {
         node.observer_ctx = std::make_unique<llmq::ObserverContext>(*chainman.ActiveEvo().dmnman, *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman,
@@ -2499,6 +2558,20 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     node.scheduler->scheduleEvery([&node, &chainman] {
         CMasternodeUtils::DoMaintenance(*node.connman, *chainman.ActiveEvo().dmnman, *node.mn_sync, node.cj_walletman.get(), *Assert(node.shutdown));
     }, std::chrono::minutes{1});
+    if (chainparams.GetConsensus().PqmnCanActivate()) {
+        node.scheduler->scheduleEvery(
+            [&connman = *node.connman, &chainman, &mn_sync = *node.mn_sync,
+             nodeman = node.active_ctx ? node.active_ctx->nodeman.get() : nullptr] {
+                if (mn_sync.IsBlockchainSynced()) {
+                    const auto tip_mn_list{chainman.ActiveEvo().dmnman->GetListAtChainTip()};
+                    // Below DIP3 the tip has no masternode list, and there is nobody to authenticate
+                    if (tip_mn_list.GetAllMNsCount() == 0) return;
+                    if (nodeman != nullptr) CMNAuth::Reauthenticate(connman, *nodeman, tip_mn_list.GetHeight());
+                    CMNAuth::DropBlsOnlyPeers(connman, tip_mn_list);
+                }
+            },
+            std::chrono::seconds{5});
+    }
     node.peerman->ScheduleHandlers(*node.scheduler);
 
     if (node.active_ctx) {
@@ -2612,6 +2685,12 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             return;
         }
 
+        // A chainstate that was rebuilt could not tell at start for which stored blocks witnesses are active
+        if (const auto error{WITH_LOCK(::cs_main, return node::StoredBlockWithoutWitnessesError(chainman))}) {
+            chainman.GetNotifications().fatalError(error->original, *error);
+            return;
+        }
+
         // Start indexes initial sync
         if (!StartIndexBackgroundSync(node)) {
             bilingual_str err_str = _("Failed to start indexes, shutting down..");
@@ -2722,6 +2801,9 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
         if (node.active_ctx) {
             node.active_ctx->nodeman->Init(WITH_LOCK(::cs_main, return chainman.ActiveTip()));
+            if (const auto pq_status{node.active_ctx->nodeman->GetPqKeyStatus()}; pq_status.Missing()) {
+                LogPrintf("WARNING: operator lattice key %s\n", pq_status.ToString());
+            }
             // Now that nodeman->Init has set proTxHash, fan out the
             // startup tip to all CValidationInterface subscribers.
             // The earlier call only kicked CDSNotificationInterface

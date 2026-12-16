@@ -15,9 +15,11 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace llmq;
 using namespace llmq::testutils;
@@ -304,6 +306,82 @@ BOOST_AUTO_TEST_CASE(llmq_params_size_override_bounds_test)
 
     BOOST_CHECK_THROW(ChainParamsWithLLMQOverride(ChainType::DEVNET, "-llmqdevnetparams", kMax + 1, kMax / 2),
                       std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(bls24_types_have_the_specified_shapes)
+{
+    // dips#201, "Quorum types": number, size, threshold, rotation, DKG interval, active quorums
+    struct Shape {
+        LLMQType type;
+        int size;
+        int threshold;
+        bool rotation;
+        int interval;
+        int active;
+    };
+    const std::array<Shape, 12> shapes{{
+        {LLMQType::LLMQ_TEST_BLS24, 3, 2, false, 24, 2},
+        {LLMQType::LLMQ_TEST_DIP0024_BLS24, 4, 3, true, 24, 2},
+        {LLMQType::LLMQ_TEST_PLATFORM_BLS24, 3, 2, false, 24, 2},
+        {LLMQType::LLMQ_DEVNET_BLS24, 12, 6, false, 24, 4},
+        {LLMQType::LLMQ_DEVNET_DIP0024_BLS24, 8, 4, true, 48, 2},
+        {LLMQType::LLMQ_DEVNET_PLATFORM_BLS24, 12, 8, false, 24, 4},
+        {LLMQType::LLMQ_50_60_BLS24, 50, 30, false, 24, 24},
+        {LLMQType::LLMQ_60_75_BLS24, 60, 45, true, 288, 32},
+        {LLMQType::LLMQ_25_67_BLS24, 25, 17, false, 24, 24},
+        {LLMQType::LLMQ_100_67_BLS24, 100, 67, false, 48, 12},
+        {LLMQType::LLMQ_100_67_CL_BLS24, 100, 67, false, 288, 4},
+        {LLMQType::LLMQ_100_85_BLS24, 100, 85, false, 576, 4},
+    }};
+    for (const auto& shape : shapes) {
+        BOOST_TEST_CONTEXT("type " << static_cast<int>(shape.type))
+        {
+            const LLMQParams& params{GetLLMQParams(shape.type)};
+            BOOST_CHECK(LLMQCurve(shape.type) == BLSCurve::Bls24_509);
+            BOOST_CHECK_EQUAL(params.size, shape.size);
+            BOOST_CHECK_EQUAL(params.threshold, shape.threshold);
+            BOOST_CHECK_EQUAL(params.useRotation, shape.rotation);
+            BOOST_CHECK_EQUAL(params.dkgInterval, shape.interval);
+            BOOST_CHECK_EQUAL(params.signingActiveQuorumCount, shape.active);
+        }
+    }
+    const auto on_bls24{std::ranges::count_if(available_llmqs, [](const LLMQParams& params) {
+        return LLMQCurve(params.type) == BLSCurve::Bls24_509;
+    })};
+    BOOST_CHECK_EQUAL(on_bls24, static_cast<std::ptrdiff_t>(shapes.size()));
+
+    // Regtest and devnets have the types of their roles; mainnet and testnet none until a release gives them
+    const auto bls24_types_of{[](ChainType chain) {
+        std::vector<LLMQType> types;
+        const auto chain_params{CreateChainParams(ArgsManager{}, chain)};
+        for (const auto& params : chain_params->GetConsensus().llmqs) {
+            if (LLMQCurve(params.type) == BLSCurve::Bls24_509) types.push_back(params.type);
+        }
+        return types;
+    }};
+    BOOST_CHECK(bls24_types_of(ChainType::MAIN).empty());
+    BOOST_CHECK(bls24_types_of(ChainType::TESTNET).empty());
+    BOOST_CHECK(
+        (bls24_types_of(ChainType::REGTEST) ==
+         std::vector{LLMQType::LLMQ_TEST_BLS24, LLMQType::LLMQ_TEST_DIP0024_BLS24, LLMQType::LLMQ_TEST_PLATFORM_BLS24}));
+    BOOST_CHECK((bls24_types_of(ChainType::DEVNET) == std::vector{LLMQType::LLMQ_DEVNET_BLS24,
+                                                                  LLMQType::LLMQ_DEVNET_DIP0024_BLS24,
+                                                                  LLMQType::LLMQ_DEVNET_PLATFORM_BLS24}));
+    BOOST_CHECK(LLMQCurve(LLMQType::LLMQ_TEST) == BLSCurve::Bls12_381);
+    BOOST_CHECK(LLMQCurve(LLMQType::LLMQ_400_60) == BLSCurve::Bls12_381);
+
+    // The options that give a role to a type take no type on BLS24-509
+    const auto with_role{[](ChainType chain, const std::string& option, const std::string& name) {
+        ArgsManager args;
+        args.ForceSetArg(option, name);
+        return CreateChainParams(args, chain);
+    }};
+    BOOST_CHECK_EXCEPTION(with_role(ChainType::REGTEST, "-llmqtestinstantsenddip0024", "llmq_test_dip0024_bls24"),
+                          std::runtime_error, HasReason("Invalid LLMQ type specified for -llmqtestinstantsenddip0024"));
+    BOOST_CHECK_NO_THROW(with_role(ChainType::REGTEST, "-llmqtestinstantsenddip0024", "llmq_test_dip0024"));
+    BOOST_CHECK_EXCEPTION(with_role(ChainType::DEVNET, "-llmqchainlocks", "llmq_devnet_bls24"), std::runtime_error,
+                          HasReason("Invalid LLMQ type specified for -llmqchainlocks"));
+    BOOST_CHECK_NO_THROW(with_role(ChainType::DEVNET, "-llmqchainlocks", "llmq_devnet"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

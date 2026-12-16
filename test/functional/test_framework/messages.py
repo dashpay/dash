@@ -21,9 +21,11 @@ import copy
 from collections import namedtuple
 import hashlib
 from io import BytesIO
+import math
 import random
 import socket
 import time
+import tracemalloc
 import unittest
 
 from test_framework.crypto.siphash import siphash256
@@ -45,7 +47,7 @@ MAX_MONEY = 21000000 * COIN
 BIP125_SEQUENCE_NUMBER = 0xfffffffd  # Sequence number that is BIP 125 opt-in and BIP 68-opt-out -- not used in DASH
 SEQUENCE_FINAL = 0xffffffff  # Sequence number that disables nLockTime if set for every input of a tx
 
-MAX_PROTOCOL_MESSAGE_LENGTH = 9 * 1024 * 1024  # Maximum length of incoming protocol messages
+MAX_PROTOCOL_MESSAGE_LENGTH = 12 * 1024 * 1024  # Maximum length of incoming protocol messages
 MAX_HEADERS_UNCOMPRESSED_RESULT = 2000  # Number of headers sent in one getheaders result
 MAX_HEADERS_COMPRESSED_RESULT = 8000  # Number of headers2 sent in one getheaders2 result
 MAX_INV_SIZE = 50000  # Maximum number of entries in an 'inv' protocol message
@@ -69,7 +71,13 @@ MSG_QUORUM_RECOVERED_SIG = 28
 MSG_CLSIG = 29
 MSG_ISDLOCK = 31
 MSG_ASSET_UNLOCK = 34
+MSG_WITNESS_FLAG = 1 << 30
 MSG_TYPE_MASK = 0xffffffff >> 2
+
+WITNESS_SCALE_FACTOR = 4
+# Transaction types that are never in the extended serialization: coinbase, quorum commitment,
+# EHF signal and asset unlock
+TX_TYPES_WITHOUT_WITNESS = (5, 6, 7, 9)
 
 FILTER_TYPE_BASIC = 0
 
@@ -177,6 +185,20 @@ def uint256_from_compact(c):
     return v
 
 
+class ExactReader:
+    """A stream that raises where fewer bytes remain than a read asks for."""
+    __slots__ = ("f",)
+
+    def __init__(self, f):
+        self.f = f
+
+    def read(self, n):
+        data = self.f.read(n)
+        if len(data) != n:
+            raise ValueError(f"read of {n} bytes past the end")
+        return data
+
+
 # deser_function_name: Allow for an alternate deserialization function on the
 # entries in the vector.
 def deser_vector(f, c, deser_function_name=None):
@@ -210,6 +232,22 @@ def deser_uint256_vector(f):
     for _ in range(nit):
         t = deser_uint256(f)
         r.append(t)
+    return r
+
+
+def deser_string_vector(f):
+    nit = deser_compact_size(f)
+    r = []
+    for _ in range(nit):
+        t = deser_string(f)
+        r.append(t)
+    return r
+
+
+def ser_string_vector(l):
+    r = ser_compact_size(len(l))
+    for sv in l:
+        r += ser_string(sv)
     return r
 
 
@@ -558,9 +596,75 @@ class CTxOut:
                   self.scriptPubKey.hex())
 
 
+class CScriptWitness:
+    __slots__ = ("stack",)
+
+    def __init__(self):
+        # stack is a vector of strings
+        self.stack = []
+
+    def __repr__(self):
+        return "CScriptWitness(%s)" % \
+               (",".join([x.hex() for x in self.stack]))
+
+    def is_null(self):
+        if self.stack:
+            return False
+        return True
+
+
+class CTxInWitness:
+    __slots__ = ("scriptWitness",)
+
+    def __init__(self):
+        self.scriptWitness = CScriptWitness()
+
+    def deserialize(self, f):
+        self.scriptWitness.stack = deser_string_vector(f)
+
+    def serialize(self):
+        return ser_string_vector(self.scriptWitness.stack)
+
+    def __repr__(self):
+        return repr(self.scriptWitness)
+
+    def is_null(self):
+        return self.scriptWitness.is_null()
+
+
+class CTxWitness:
+    __slots__ = ("vtxinwit",)
+
+    def __init__(self):
+        self.vtxinwit = []
+
+    def deserialize(self, f):
+        for i in range(len(self.vtxinwit)):
+            self.vtxinwit[i].deserialize(f)
+
+    def serialize(self):
+        r = b""
+        # This is different than the usual vector serialization --
+        # we omit the length of the vector, which is required to be
+        # the same length as the transaction's vin vector.
+        for x in self.vtxinwit:
+            r += x.serialize()
+        return r
+
+    def __repr__(self):
+        return "CTxWitness(%s)" % \
+               (';'.join([repr(x) for x in self.vtxinwit]))
+
+    def is_null(self):
+        for x in self.vtxinwit:
+            if not x.is_null():
+                return False
+        return True
+
+
 class CTransaction:
     __slots__ = ("hash", "nLockTime", "nVersion", "sha256", "vin", "vout",
-                 "nType", "vExtraPayload")
+                 "nType", "vExtraPayload", "wit")
 
     def __init__(self, tx=None):
         if tx is None:
@@ -570,6 +674,7 @@ class CTransaction:
             self.vout = []
             self.nLockTime = 0
             self.vExtraPayload = None
+            self.wit = CTxWitness()
             self.sha256 = None
             self.hash = None
         else:
@@ -579,6 +684,7 @@ class CTransaction:
             self.vout = copy.deepcopy(tx.vout)
             self.nLockTime = tx.nLockTime
             self.vExtraPayload = tx.vExtraPayload
+            self.wit = copy.deepcopy(tx.wit)
             self.sha256 = tx.sha256
             self.hash = tx.hash
 
@@ -587,14 +693,38 @@ class CTransaction:
         self.nVersion = ver32bit & 0xffff
         self.nType = (ver32bit >> 16) & 0xffff
         self.vin = deser_vector(f, CTxIn)
-        self.vout = deser_vector(f, CTxOut)
+        self.wit = CTxWitness()
+        flags = 0
+        if len(self.vin) == 0 and self.nType not in TX_TYPES_WITHOUT_WITNESS:
+            # The marker of the extended serialization, or a transaction without inputs. Tests read
+            # both, so what does not read as the extended serialization is read as the other
+            start = f.tell()
+            flags = int.from_bytes(f.read(1), "little")
+            try:
+                if flags != 1:
+                    raise ValueError
+                # A count read from bytes of the other form ends at the first short read
+                exact = ExactReader(f)
+                self.vin = deser_vector(exact, CTxIn)
+                self.vout = deser_vector(exact, CTxOut)
+                self.wit.vtxinwit = [CTxInWitness() for _ in range(len(self.vin))]
+                self.wit.deserialize(exact)
+                if self.wit.is_null():
+                    raise ValueError
+            except Exception:
+                f.seek(start)
+                flags = 0
+                self.vin = []
+                self.wit = CTxWitness()
+        if flags == 0:
+            self.vout = deser_vector(f, CTxOut)
         self.nLockTime = int.from_bytes(f.read(4), "little")
         if self.nType != 0:
             self.vExtraPayload = deser_string(f)
         self.sha256 = None
         self.hash = None
 
-    def serialize(self):
+    def serialize_without_witness(self):
         r = b""
         ver32bit = int(self.nVersion | (self.nType << 16))
         r += ver32bit.to_bytes(4, "little", signed=True)
@@ -605,6 +735,34 @@ class CTransaction:
             r += ser_string(self.vExtraPayload)
         return r
 
+    # Only serialize with witness when explicitly called for
+    def serialize_with_witness(self):
+        if self.wit.is_null() or self.nType in TX_TYPES_WITHOUT_WITNESS:
+            return self.serialize_without_witness()
+        r = b""
+        ver32bit = int(self.nVersion | (self.nType << 16))
+        r += ver32bit.to_bytes(4, "little", signed=True)
+        dummy = []
+        r += ser_vector(dummy)
+        r += (1).to_bytes(1, "little")
+        r += ser_vector(self.vin)
+        r += ser_vector(self.vout)
+        if (len(self.wit.vtxinwit) != len(self.vin)):
+            # vtxinwit must have the same length as vin
+            self.wit.vtxinwit = self.wit.vtxinwit[:len(self.vin)]
+            for _ in range(len(self.wit.vtxinwit), len(self.vin)):
+                self.wit.vtxinwit.append(CTxInWitness())
+        r += self.wit.serialize()
+        r += self.nLockTime.to_bytes(4, "little")
+        if self.nType != 0:
+            r += ser_string(self.vExtraPayload)
+        return r
+
+    # Regular serialization is with witness -- must explicitly
+    # call serialize_without_witness to exclude witness data.
+    def serialize(self):
+        return self.serialize_with_witness()
+
     def rehash(self):
         self.sha256 = None
         self.calc_sha256()
@@ -612,8 +770,8 @@ class CTransaction:
 
     def calc_sha256(self):
         if self.sha256 is None:
-            self.sha256 = uint256_from_str(hash256(self.serialize()))
-        self.hash = hash256(self.serialize())[::-1].hex()
+            self.sha256 = uint256_from_str(hash256(self.serialize_without_witness()))
+        self.hash = hash256(self.serialize_without_witness())[::-1].hex()
 
     def is_valid(self):
         self.calc_sha256()
@@ -622,10 +780,12 @@ class CTransaction:
                 return False
         return True
 
-    # Calculate the virtual transaction size using
+    # Calculate the virtual transaction size using witness and non-witness
     # serialization size (does NOT use sigops).
     def get_vsize(self):
-        return len(self.serialize())
+        with_witness_size = len(self.serialize_with_witness())
+        without_witness_size = len(self.serialize_without_witness())
+        return math.ceil(((WITNESS_SCALE_FACTOR - 1) * without_witness_size + with_witness_size) / WITNESS_SCALE_FACTOR)
 
     # it's just a helper that return vsize to reduce conflicts during backporting
     def get_weight(self):
@@ -720,10 +880,13 @@ class CBlock(CBlockHeader):
         super().deserialize(f)
         self.vtx = deser_vector(f, CTransaction)
 
-    def serialize(self):
+    def serialize(self, with_witness=True):
         r = b""
         r += super().serialize()
-        r += ser_vector(self.vtx)
+        if with_witness:
+            r += ser_vector(self.vtx, "serialize_with_witness")
+        else:
+            r += ser_vector(self.vtx, "serialize_without_witness")
         return r
 
     # Calculate the merkle root given a vector of transaction hashes
@@ -765,9 +928,14 @@ class CBlock(CBlockHeader):
             self.nNonce += 1
             self.rehash()
 
+    def get_vsize(self):
+        with_witness_size = len(self.serialize(with_witness=True))
+        without_witness_size = len(self.serialize(with_witness=False))
+        return math.ceil(((WITNESS_SCALE_FACTOR - 1) * without_witness_size + with_witness_size) / WITNESS_SCALE_FACTOR)
+
     # it's just a helper that return vsize to reduce conflicts during backporting
     def get_weight(self):
-        return len(self.serialize())
+        return self.get_vsize()
 
     def __repr__(self):
         return "CBlock(nVersion=%i hashPrevBlock=%064x hashMerkleRoot=%064x nTime=%s nBits=%08x nNonce=%08x vtx=%s)" \
@@ -1529,25 +1697,33 @@ class CFinalCommitment:
         self.quorumSig = b'\x00' * 96
         self.membersSig = b'\x00' * 96
 
+    def has_bls24_version(self):
+        """Versions 5 and 6 of a quorum type on BLS24-509 (dips#201) carry a key of 256 bytes and signatures of 64"""
+        return (110 <= self.llmqType <= 119 or 140 <= self.llmqType <= 149) and self.nVersion in (5, 6)
+
+    def is_indexed(self):
+        return self.nVersion in (2, 4) or (self.has_bls24_version() and self.nVersion == 6)
+
     def deserialize(self, f):
         self.nVersion = int.from_bytes(f.read(2), "little")
         self.llmqType = int.from_bytes(f.read(1), "little")
         self.quorumHash = deser_uint256(f)
-        if self.nVersion == 2 or self.nVersion == 4:
+        if self.is_indexed():
             self.quorumIndex = int.from_bytes(f.read(2), "little")
         self.signers = deser_dyn_bitset(f, False)
         self.validMembers = deser_dyn_bitset(f, False)
-        self.quorumPublicKey = f.read(48)
+        key_size, sig_size = (256, 64) if self.has_bls24_version() else (48, 96)
+        self.quorumPublicKey = f.read(key_size)
         self.quorumVvecHash = deser_uint256(f)
-        self.quorumSig = f.read(96)
-        self.membersSig = f.read(96)
+        self.quorumSig = f.read(sig_size)
+        self.membersSig = f.read(sig_size)
 
     def serialize(self):
         r = b""
         r += self.nVersion.to_bytes(2, "little")
         r += self.llmqType.to_bytes(1, "little")
         r += ser_uint256(self.quorumHash)
-        if self.nVersion == 2 or self.nVersion == 4:
+        if self.is_indexed():
             r += self.quorumIndex.to_bytes(2, "little")
         r += ser_dyn_bitset(self.signers, False)
         r += ser_dyn_bitset(self.validMembers, False)
@@ -2043,6 +2219,13 @@ class msg_block:
 
     def __repr__(self):
         return "msg_block(block=%s)" % (repr(self.block))
+
+
+class msg_no_witness_block(msg_block):
+    __slots__ = ()
+
+    def serialize(self):
+        return self.block.serialize(with_witness=False)
 
 # for cases where a user needs tighter control over what is sent over the wire
 # note that the user must supply the name of the msgtype, and the data
@@ -3023,6 +3206,19 @@ class msg_sendtxrcncl:
             (self.version, self.salt)
 
 class TestFrameworkScript(unittest.TestCase):
+    def test_transaction_without_inputs_decodes(self):
+        # Read as the form with witnesses, the value gives a count of outputs far beyond the bytes
+        tx = CTransaction()
+        tx.vout = [CTxOut(65280, bytes.fromhex("76a914" + "00" * 20 + "88ac"))]
+        decoded = CTransaction()
+        tracemalloc.start()
+        decoded.deserialize(BytesIO(tx.serialize()))
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        self.assertLess(peak, 1_000_000)
+        self.assertEqual(decoded.serialize(), tx.serialize())
+        self.assertEqual(decoded.vin, [])
+
     def test_addrv2_encode_decode(self):
         def check_addrv2(ip, net):
             addr = CAddress()

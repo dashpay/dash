@@ -59,7 +59,8 @@ public:
     void Stop();
 
 #ifndef BUILD_BITCOIN_INTERNAL
-    bool GenerateContributions(int threshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet, std::vector<CBLSSecretKey>& skSharesRet);
+    bool GenerateContributions(int threshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet,
+                               std::vector<CBLSSecretKey>& skSharesRet, BLSCurve curve = BLSCurve::Bls12_381);
 #endif
 
     // The following functions are all used to aggregate verification (public key) vectors

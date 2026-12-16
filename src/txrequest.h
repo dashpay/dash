@@ -174,8 +174,15 @@ public:
      *  - If any other REQUESTED announcement for the same txhash already existed, it means an unexpected request
      *    was made (GetRequestable will never advise doing so). In this case it is converted to COMPLETED, as we're
      *    no longer waiting for a response to it.
+     *  - A request made as repeatable may be made once more under the same announcement (RepeatRequest).
      */
-    void RequestedTx(NodeId peer, const CInv& txhash, std::chrono::microseconds expiry);
+    void RequestedTx(NodeId peer, const CInv& txhash, std::chrono::microseconds expiry, bool repeatable = false);
+
+    /** Whether a REQUESTED announcement for the provided peer and txhash was requested as repeatable and has not
+     *  been repeated. If so, the request now counts as repeated: it stays REQUESTED with its expiry, and is not
+     *  repeatable again. A repeatable request is forgotten, completed or expired as any other.
+     */
+    bool RepeatRequest(NodeId peer, const CInv& txhash);
 
     /** Converts a CANDIDATE or REQUESTED announcement to a COMPLETED one. If no such announcement exists for the
      *  provided peer and txhash, nothing happens and false is returned.

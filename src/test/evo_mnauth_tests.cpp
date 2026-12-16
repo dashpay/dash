@@ -2,13 +2,24 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <bls/bls.h>
 #include <chainparams.h>
+#include <evo/deterministicmns.h>
+#include <evo/dmnstate.h>
+#include <evo/evochainstate.h>
+#include <evo/mnauth.h>
+#include <evo/netinfo.h>
+#include <key.h>
+#include <masternode/meta.h>
+#include <masternode/sync.h>
 #include <net.h>
 #include <node/connection_types.h>
 #include <protocol.h>
+#include <streams.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
+#include <validation.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -87,6 +98,74 @@ BOOST_AUTO_TEST_CASE(verified_inbound_capped_per_protx)
     first_leg->fDisconnect = true;
     BOOST_CHECK(connman->TryMarkVerified(refused.GetId(), attacker, pubkey_hash));
     BOOST_CHECK_EQUAL(refused.GetVerifiedProRegTxHash(), attacker);
+
+    connman->ClearTestNodes();
+}
+
+/**
+ * A further MNAUTH of a peer that was authenticated with the operator's lattice key, once the list
+ * no longer names that key, the BLS key or the masternode (the list changed while the message was
+ * on its way, or before the connection was closed for the change): the list change decides about
+ * the peer, and the message is not scored. Where the list names them, one without the lattice
+ * signature is scored as before.
+ */
+BOOST_FIXTURE_TEST_CASE(repeat_after_the_list_changed_is_not_scored, TestingSetup)
+{
+    BOOST_REQUIRE(m_node.mn_metaman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+    auto connman = std::make_unique<ConnmanTestMsg>(0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman, Params());
+
+    CKey owner_key;
+    owner_key.MakeNewKey(/*fCompressed=*/true);
+    CBLSSecretKey operator_key, other_operator_key;
+    operator_key.MakeNewKey();
+    other_operator_key.MakeNewKey();
+    const uint256 pro_tx_hash{uint256::ONE};
+    const uint256 verified_key{uint256::TWO};
+    const uint256 other_key{uint256{3}};
+
+    auto list_naming = [&](const CBLSSecretKey& bls_key, const uint256& lattice_key) {
+        auto state = std::make_shared<CDeterministicMNState>();
+        state->netInfo = NetInfoInterface::MakeNetInfo(state->nVersion);
+        state->keyIDOwner = owner_key.GetPubKey().GetID();
+        state->keyIDVoting = state->keyIDOwner;
+        state->pubKeyOperator.Set(bls_key.GetPublicKey());
+        state->pq.operatorKeyId = lattice_key;
+        state->pq.operatorKeyHeight = 1;
+        auto dmn = std::make_shared<CDeterministicMN>(/*_internalId=*/0, MnType::Regular);
+        dmn->proTxHash = pro_tx_hash;
+        dmn->collateralOutpoint = COutPoint{uint256::ONE, 0};
+        dmn->pdmnState = state;
+        CDeterministicMNList list{uint256::ONE, /*_height=*/2, /*_totalRegisteredCount=*/1};
+        list.AddMN(dmn);
+        return list;
+    };
+    const CDeterministicMNList verified_list{list_naming(operator_key, verified_key)};
+
+    CNode& peer = AddNode(*connman, /*id=*/0, ConnectionType::INBOUND);
+    BOOST_REQUIRE(connman->TryMarkVerified(peer.GetId(), pro_tx_hash,
+                                           verified_list.GetMN(pro_tx_hash)->pdmnState->OperatorKey().GetHash()));
+    peer.SetVerifiedPqKeyId(verified_key);
+
+    auto further_mnauth = [&](const CDeterministicMNList& list) {
+        CMNAuth mnauth;
+        mnauth.proRegTxHash = pro_tx_hash;
+        mnauth.sig = operator_key.Sign(uint256::ONE);
+        DataStream stream{};
+        stream << mnauth;
+        return CMNAuth::ProcessMessage(peer, ServiceFlags(NODE_NETWORK | NODE_BLOOM), *connman, *m_node.mn_metaman,
+                                       /*mn_activeman=*/nullptr, *m_node.mn_sync, list, NetMsgType::MNAUTH, stream,
+                                       m_node.chainman->ActiveEvo().dmnman.get());
+    };
+
+    BOOST_CHECK(!further_mnauth(list_naming(operator_key, other_key)).m_error);
+    BOOST_CHECK(!further_mnauth(list_naming(other_operator_key, verified_key)).m_error);
+    BOOST_CHECK(!further_mnauth(CDeterministicMNList{uint256::ONE, /*_height=*/2, /*_totalRegisteredCount=*/1}).m_error);
+
+    const auto result{further_mnauth(verified_list)};
+    BOOST_REQUIRE(result.m_error);
+    BOOST_CHECK_EQUAL(result.m_error->score, 100);
 
     connman->ClearTestNodes();
 }

@@ -7,6 +7,7 @@
 #include <common/system.h>
 #include <consensus/blocksize.h>
 #include <consensus/validation.h>
+#include <core_memusage.h>
 #include <crypto/sha256.h>
 #include <crypto/siphash.h>
 #include <logging.h>
@@ -44,6 +45,16 @@ void CBlockHeaderAndShortTxIDs::FillShortTxIDSelector() const {
     hasher.Finalize(shorttxidhash.begin());
     shorttxidk0 = shorttxidhash.GetUint64(0);
     shorttxidk1 = shorttxidhash.GetUint64(1);
+}
+
+size_t CBlockHeaderAndShortTxIDs::PrefilledUsage() const
+{
+    size_t usage{0};
+    for (const PrefilledTransaction& prefilled : prefilledtxn) {
+        if (!prefilled.tx) continue;
+        usage += RecursiveDynamicUsage(prefilled.tx) + memusage::DynamicUsage(prefilled.tx->vExtraPayload);
+    }
+    return usage;
 }
 
 uint64_t CBlockHeaderAndShortTxIDs::GetShortID(const uint256& txhash) const {

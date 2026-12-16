@@ -26,7 +26,9 @@
 
 class CBlock;
 class CBlockIndex;
+class CDeterministicMNList;
 class CDeterministicMNManager;
+class CDeterministicMNState;
 class ChainstateManager;
 class CSporkManager;
 namespace llmq {
@@ -54,6 +56,16 @@ bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const CSpo
 bool IsQuorumDKGEnabled(const CSporkManager& sporkman);
 bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);
 bool IsQuorumRotationEnabled(const Consensus::LLMQParams& llmqParams, gsl::not_null<const CBlockIndex*> pindex);
+
+struct QuorumPosition {
+    int16_t quorum_index;
+    int base_height;
+};
+//! Whether enough newer quorums took this one's place, among those ScanQuorums returns for keepOldConnections, that
+//! masternodes no longer keep its connections. With rotation only quorums of its own index count: an index whose
+//! DKGs fail keeps signing with its last quorum.
+bool IsQuorumReplaced(const Consensus::LLMQParams& llmq_params, const QuorumPosition& quorum,
+                      const std::vector<QuorumPosition>& newest);
 
 std::vector<Consensus::LLMQType> GetEnabledQuorumTypes(const ChainstateManager& chainman,
                                                        gsl::not_null<const CBlockIndex*> pindex);
@@ -160,6 +172,15 @@ public:
 private:
     const bool m_prev;
 };
+
+//! The operator key a masternode has on a curve: its BLS12-381 key, or on BLS24-509 its key of role 4. Not valid
+//! for a masternode without one.
+CBLSPublicKey OperatorKeyOnCurve(const CDeterministicMNState& state, BLSCurve curve);
+
+//! Whether at least four fifths of the selectable masternodes of the list that a quorum type draws from (its Evo
+//! masternodes for a type that draws only those) have an operator key on BLS24-509: below the switch, a quorum type on
+//! that curve takes no members otherwise (dips#201, "Members")
+bool HasBls24KeyShare(const CDeterministicMNList& mn_list, bool evo_only);
 
 // includes members which failed DKG
 std::vector<CDeterministicMNCPtr> GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParameters& util_params,

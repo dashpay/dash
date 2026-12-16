@@ -116,10 +116,32 @@ BASE_SCRIPTS = [
     'feature_asset_locks.py', # NOTE: needs dash_hash to pass
     'feature_llmq_signing.py', # NOTE: needs dash_hash to pass
     'feature_llmq_is_retroactive.py', # NOTE: needs dash_hash to pass
+    'feature_llmq_is_ecdsa_freeze.py', # NOTE: needs dash_hash to pass
     'feature_llmq_chainlocks.py', # NOTE: needs dash_hash to pass
     'feature_llmq_chainlocks_automatic.py', # NOTE: needs dash_hash to pass
     'feature_quorum_proof_chain.py',
     'feature_masternode_payout_shares.py',
+    'feature_pqmn_attacker.py',
+    'feature_pqmn_keys.py',
+    'feature_pqmn_withdrawal_address.py',
+    'feature_pqmn_activation.py',
+    'feature_pqmn_ehf_activation.py',
+    'feature_pqmn_governance.py',
+    'feature_pqmn_shared.py',
+    'feature_pqmn_dormancy.py',
+    'feature_pqmn_key_check_budget.py',
+    'feature_pqmn_bls24_operator_key.py',
+    'feature_llmq_bls24.py', # NOTE: needs dash_hash to pass
+    'feature_pqmn_consent.py',
+    'feature_pqmn_mnauth.py',
+    'feature_pqmn_mempool.py',
+    'feature_pqmn_dkg_grace.py',
+    'feature_pqmn_islock_grace.py',
+    'feature_pqmn_deadline.py',
+    'feature_pqmn_deadline_rotation.py',
+    'feature_pqmn_operator_key_unique.py',
+    'feature_pqmn_orphan_votes.py',
+    'feature_pqmn_assumeutxo.py',
     'feature_masternode_shares.py',
     'feature_llmq_signing.py --spork21', # NOTE: needs dash_hash to pass
     'feature_llmq_simplepose_capabilities.py --disable-spork23', # NOTE: needs dash_hash to pass
@@ -131,6 +153,7 @@ BASE_SCRIPTS = [
     'feature_llmq_singlenode.py', # NOTE: needs dash_hash to pass
     'feature_llmq_connections.py', # NOTE: needs dash_hash to pass
     'feature_llmq_is_cl_conflicts.py', # NOTE: needs dash_hash to pass
+    'feature_llmq_is_retired_quorum.py', # NOTE: needs dash_hash to pass
     'feature_dip4_coinbasemerkleroots.py', # NOTE: needs dash_hash to pass
     'feature_mnehf.py', # NOTE: needs dash_hash to pass
     'feature_relay_fee_activation.py', # NOTE: needs dash_hash to pass
@@ -180,6 +203,8 @@ BASE_SCRIPTS = [
     'wallet_dash_rpcs.py --legacy-wallet',
     'wallet_dash_rpcs.py --descriptors',
     'p2p_tx_download.py',
+    'p2p_witness_tx.py',
+    'p2p_witness_tx.py --v2transport',
     'wallet_avoidreuse.py --legacy-wallet',
     'wallet_avoidreuse.py --descriptors',
     'feature_abortnode.py',
@@ -194,6 +219,13 @@ BASE_SCRIPTS = [
     'wallet_groups.py --descriptors',
     'p2p_blockfilters.py',
     'feature_assumevalid.py',
+    'feature_witness_blocks.py --descriptors',
+    'feature_witness_ehf.py',
+    'feature_pq_outputs.py',
+    'feature_pq_index_upgrade.py',
+    'feature_pq_outputs.py --v2transport',
+    'feature_ecdsa_freeze.py',
+    'feature_ecdsa_freeze.py --v2transport',
     'feature_bip68_sequence.py',
     'rpc_packages.py',
     'rpc_bind.py --ipv4',
@@ -389,6 +421,8 @@ BASE_SCRIPTS = [
     'rpc_mnauth.py',
     'rpc_verifychainlock.py',
     'wallet_create_tx.py --legacy-wallet',
+    'wallet_pq_addresses.py --legacy-wallet',
+    'wallet_pq_addresses.py --descriptors',
     'wallet_send.py --legacy-wallet',
     'wallet_send.py --descriptors',
     'wallet_sendall.py --legacy-wallet',

@@ -792,4 +792,10 @@ bool IsQuorumActive(Consensus::LLMQType llmqType, const CQuorumManager& qman, co
     return std::ranges::any_of(quorums, [&quorumHash](const auto& q) { return q->qc->quorumHash == quorumHash; });
 }
 
+std::optional<Consensus::LLMQParams> GetSigningLLMQ(Consensus::LLMQType llmqType)
+{
+    if (Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509) return std::nullopt;
+    return Params().GetLLMQ(llmqType);
+}
+
 } // namespace llmq

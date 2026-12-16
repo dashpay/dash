@@ -401,12 +401,18 @@ private:
     std::map<CMempoolAddressDeltaKey, CMempoolAddressDelta, CMempoolAddressDeltaKeyCompare> mapAddress;
     std::map<uint256, std::vector<CMempoolAddressDeltaKey>> mapAddressInserted;
     std::map<CSpentIndexKey, CSpentIndexValue, CSpentIndexKeyCompare> mapSpent;
-    std::map<uint256, std::vector<CSpentIndexKey>> mapSpentInserted;
+    struct SpentEntries {
+        std::vector<CSpentIndexKey> keys;
+        bool pq_active;
+    };
+    std::map<uint256, SpentEntries> mapSpentInserted;
 
     std::multimap<uint256, uint256> mapProTxRefs; // proTxHash -> transaction (all TXs that refer to an existing proTx)
     std::map<NetInfoEntry, uint256> mapProTxAddresses;
     std::map<CKeyID, uint256> mapProTxPubKeyIDs;
     std::map<uint256, uint256> mapProTxBlsPubKeyHashes;
+    //! Identifier of an operator lattice key -> the waiting transaction that gives it to a masternode
+    std::map<uint256, uint256> mapProTxPqOperatorKeys;
     std::map<uint160, uint256> mapProTxPlatformNodeIDs;
     std::map<COutPoint, uint256> mapProTxCollaterals;
     std::map<uint256, int /* expiry height */> mapAssetUnlockExpiry; // tx hash -> height (version 1 only)
@@ -507,12 +513,12 @@ public:
     void addUnchecked(const CTxMemPoolEntry& entry, bool validFeeEstimate = true) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
     void addUnchecked(const CTxMemPoolEntry& entry, setEntries& setAncestors, bool validFeeEstimate = true) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
 
-    void addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view);
+    void addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height);
     void getAddressIndex(const std::vector<CMempoolAddressDeltaKey>& addresses,
                          std::vector<CMempoolAddressDeltaEntry>& results) const;
     void removeAddressIndex(const uint256 txhash);
 
-    void addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view);
+    void addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height);
     bool getSpentIndex(const CSpentIndexKey& key, CSpentIndexValue& value) const;
     void removeSpentIndex(const uint256 txhash);
 
@@ -544,6 +550,36 @@ public:
     void removeProTxConflicts(const CTransaction& tx, const CDeterministicMNList& prev_mn_list) EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** @param[in] pindex_prev  Block that tx is mined on top of; nullptr for the genesis block. */
     void removeProTxConflicts(const CTransaction& tx, const CBlockIndex* pindex_prev) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Remove what the list of the tip no longer allows of a masternode collateral with a
+     *  withdrawal address: a spend to another script than the one committed, a registration
+     *  that spends it and that the masternode's lattice owner key did not sign for, and a
+     *  registration that names it in place. */
+    void removeLockedCollateralConflicts(const CDeterministicMNList& tip_list) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** What tx and the mempool disagree about under the lattice key rules. */
+    struct PqmnConflicts {
+        bool conflict{false};  //!< tx cannot be in a block with something that is here
+        bool evictable{false}; //!< ... all of which was signed by a lesser key and gives way to tx
+        setEntries entries;    //!< what gives way, with its descendants (only if evictable)
+        CAmount fees{0};       //!< the fees of `entries`
+    };
+    /** Whether tx and transactions in the mempool are about one masternode in a way that makes
+     *  one of them invalid behind the other in a block: a ProUpPqTx next to any other provider
+     *  transaction of its masternode, or a provider transaction of a masternode next to the
+     *  registration that takes its collateral over (CProRegTx::pqMoveAuth). The mempool holds
+     *  one side of such a pair. What a key of the owner signed takes the place of what the
+     *  operator signed, so that the operator's key (after a break of its curve, anybody's) does
+     *  not keep the owner's registration of lattice keys waiting; between equals the first
+     *  stays. */
+    [[nodiscard]] PqmnConflicts GetPqmnConflicts(const CTransaction& tx) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** A provider transaction that the lattice key rules hold apart from others of its
+     *  masternode or of its operator lattice key: a ProUpPqTx, a registration with lattice
+     *  keys, the move of a collateral. */
+    [[nodiscard]] static bool IsLatticeProviderTx(const CTransaction& tx);
+    /** Does a waiting transaction, other than `tx` and those in `leaving`, give the operator
+     *  lattice key that `tx` names to a masternode? One such key is one masternode's, so the
+     *  two could not be in one block. */
+    [[nodiscard]] bool HasPqOperatorKeyConflict(const CTransaction& tx, const std::vector<CTransactionRef>& leaving) const
+        EXCLUSIVE_LOCKS_REQUIRED(cs);
     void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight, const CBlockIndex* pindex_prev) EXCLUSIVE_LOCKS_REQUIRED(cs);
     void removeExpiredAssetUnlock(int nBlockHeight) EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** If entry changes or revokes the operator key a masternode has at the chain tip, return that

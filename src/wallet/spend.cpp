@@ -1294,6 +1294,13 @@ util::Result<CreatedTransactionResult> CreateTransaction(
         return util::Error{_("Transaction amounts must not be negative")};
     }
 
+    const auto pays_pq_output{[](const CTxDestination& dest) { return GetScriptForDestination(dest).IsPayToMerkleRoot(); }};
+    if ((pays_pq_output(coin_control.destChange) ||
+         std::any_of(vecSend.begin(), vecSend.end(), [&](const CRecipient& recipient) { return pays_pq_output(recipient.dest); })) &&
+        !wallet.chain().arePQOutputsActive()) {
+        return util::Error{_("Post-quantum outputs are not active on this chain")};
+    }
+
     LOCK(wallet.cs_wallet);
 
     auto res = CreateTransactionInternal(wallet, vecSend, change_pos, coin_control, sign, nExtraPayloadSize);

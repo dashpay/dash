@@ -37,13 +37,7 @@ void ValidateCommitments(const QuorumSnapshotData& data, const std::vector<Mined
     std::set<int16_t> quorum_indexes;
     const auto& params{SnapshotLLMQParams(data.llmq_type)};
     for (const auto& entry : commitments) {
-        const bool known_version{
-            entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_NON_INDEXED_QUORUM_VERSION ||
-            entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_INDEXED_QUORUM_VERSION ||
-            entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_NON_INDEXED_QUORUM_VERSION ||
-            entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION};
-        const bool indexed{entry.commitment.nVersion == llmq::CFinalCommitment::LEGACY_BLS_INDEXED_QUORUM_VERSION ||
-                           entry.commitment.nVersion == llmq::CFinalCommitment::BASIC_BLS_INDEXED_QUORUM_VERSION};
+        const bool indexed{entry.commitment.IsIndexed()};
         // The effective quorum size is runtime-configurable, so this layer
         // enforces only internal consistency and the format ceiling; the
         // chain-aware validation checks exact sizes against effective params.
@@ -52,7 +46,9 @@ void ValidateCommitments(const QuorumSnapshotData& data, const std::vector<Mined
             entry.commitment.signers.size() > EVO_SNAPSHOT_MAX_QUORUM_SIZE) {
             throw std::ios_base::failure("invalid evo quorum commitment sizes");
         }
-        if (!known_version) throw std::ios_base::failure("unknown evo quorum commitment version");
+        if (!entry.commitment.HasKnownVersion()) {
+            throw std::ios_base::failure("unknown evo quorum commitment version");
+        }
         if (entry.quorum_base_block_hash.IsNull() || entry.work_block_hash.IsNull() || entry.mined_block_hash.IsNull()) {
             throw std::ios_base::failure("null evo quorum commitment block hash");
         }
@@ -215,9 +211,45 @@ bool ReconstructHistoricalMNLists(const EvoSnapshot& snapshot, std::map<uint256,
     return true;
 }
 
+std::map<uint256, pqmn::Role> LatticeKeyIdsOf(const CDeterministicMNList& list)
+{
+    std::map<uint256, pqmn::Role> ids;
+    list.ForEachMN(/*onlyValid=*/false, [&](const CDeterministicMN& dmn) {
+        const pqmn::CMnState& pq{dmn.pdmnState->pq};
+        for (const auto& [id, role] :
+             {std::pair{pq.ownerKeyId, pqmn::Role::OWNER}, std::pair{pq.votingKeyId, pqmn::Role::VOTING},
+              std::pair{pq.operatorKeyId, pqmn::Role::OPERATOR}}) {
+            if (id.IsNull()) continue;
+            // A key that is named for two roles is listed once, as the lower one, whatever the
+            // order of the list
+            const auto [it, inserted]{ids.emplace(id, role)};
+            if (!inserted && role < it->second) it->second = role;
+        }
+    });
+    return ids;
+}
+
 void EvoSnapshot::Validate(bool require_canonical_order) const
 {
-    if (version != EVO_SNAPSHOT_VERSION) throw std::ios_base::failure("unsupported evo snapshot version");
+    if (version != WireVersion()) throw std::ios_base::failure("unsupported evo snapshot version");
+    // The keys are those the base list names, all of them and no other: a list that names a
+    // key the section does not bring would leave a node unable to judge what the key signs.
+    // An identifier is the hash of its key and the key's algorithm, so the list is the check.
+    {
+        const std::map<uint256, pqmn::Role> named{LatticeKeyIdsOf(mn_list)};
+        std::set<uint256> carried;
+        for (const LatticeKey& key : lattice_keys) {
+            if (!key.IsWellFormed()) throw std::ios_base::failure("malformed evo snapshot lattice key");
+            const uint256 key_id{key.GetKeyId()};
+            const auto it{named.find(key_id)};
+            if (it == named.end() || static_cast<uint8_t>(it->second) != key.role || !carried.insert(key_id).second) {
+                throw std::ios_base::failure("evo snapshot lattice key that the masternode list does not name");
+            }
+        }
+        if (carried.size() != named.size()) {
+            throw std::ios_base::failure("evo snapshot without a lattice key that its masternode list names");
+        }
+    }
     if (base_block_hash.IsNull() || mn_list.GetBlockHash() != base_block_hash) {
         throw std::ios_base::failure("evo snapshot base block mismatch");
     }

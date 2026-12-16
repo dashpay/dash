@@ -13,8 +13,10 @@ import re
 from subprocess import check_output, CalledProcessError
 
 EXCLUDED_DIRS = ["src/blst/",
+                 "src/bls24/",
                  "src/crc32c/",
-                 "src/secp256k1/"]
+                 "src/secp256k1/",
+                 "src/slhdsa-c/"]
 
 
 def get_exclude_args():

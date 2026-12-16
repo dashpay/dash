@@ -136,8 +136,28 @@ BOOST_FIXTURE_TEST_CASE(unrequested_qfcommit_is_dropped_and_scored, TestChain100
     BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *announcing_peer),
                       score_before + UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE);
 
+    // A type on BLS24-509 is in the regtest table but not enabled before pqai2: a commitment of it, asked for and
+    // naming an unknown block, costs what one of a type this node does not know costs, not the nothing an unknown
+    // block of a known type does
+    BOOST_REQUIRE(!DeploymentActiveAfter(WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()),
+                                         *m_node.chainman, Consensus::DEPLOYMENT_PQAI2));
+    auto bls24_peer{MakeTestPeer(/*id=*/53)};
+    m_node.peerman->InitializeNode(*bls24_peer, NODE_NETWORK);
+    auto bls24_qc{CreateValidCommitment(GetLLMQParams(Consensus::LLMQType::LLMQ_TEST_BLS24), GetTestBlockHash(53))};
+    bls24_qc.nVersion = CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION;
+    bls24_qc.quorumPublicKey.Reset();
+    bls24_qc.quorumSig.Reset();
+    bls24_qc.membersSig.Reset();
+    BOOST_REQUIRE(!bls24_qc.IsNull());
+    AnnounceInv(*m_node.peerman, *bls24_peer, CInv{MSG_QUORUM_FINAL_COMMITMENT, ::SerializeHash(bls24_qc)});
+    SetMockTime(GetTime<std::chrono::seconds>() + 61s);
+    m_node.peerman->SendMessages(bls24_peer.get());
+    SendMessage(*m_node.peerman, *bls24_peer, NetMsgType::QFCOMMITMENT, Serialized(bls24_qc));
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *bls24_peer), 100);
+
     m_node.peerman->FinalizeNode(*unsolicited_peer);
     m_node.peerman->FinalizeNode(*announcing_peer);
+    m_node.peerman->FinalizeNode(*bls24_peer);
     SetMockTime(0s);
 }
 

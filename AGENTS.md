@@ -76,7 +76,7 @@ not checks at all: return an error, `AbortNode()`, or `InitError()`.
 
 Vendored or subtree-style code should normally be left alone:
 
-- `src/{blst,crc32c,gsl,immer,leveldb,minisketch,secp256k1,univalue}`
+- `src/{bls24,blst,crc32c,gsl,immer,leveldb,minisketch,mldsa-native,secp256k1,slhdsa-c,univalue}`
 - `src/crypto/{ctaes,x11}`
 
 `test/util/data/non-backported.txt` lists Dash-specific files used by Dash
@@ -206,10 +206,14 @@ them, do not open follow-ups to add them, and do not describe a backport as
 "partial" solely because it omits them. Drop such hunks silently and mention
 the omission in one line only if the upstream commit is otherwise unclear.
 
-- SegWit itself: witness data and its serialization, weight units and
-  `-blockmaxweight`, `NODE_WITNESS`, wtxid-based relay (BIP 339), P2WPKH and
-  P2WSH outputs, `wpkh()`/`wsh()` descriptors, BIP 49/84 derivation paths.
-  Taproot is a separate matter: BIP 143 signature hashing, BIP 340/341/342,
+- SegWit's outputs, relay and options: `-blockmaxweight`, `NODE_WITNESS`,
+  wtxid-based relay (BIP 339), P2WPKH and P2WSH outputs, `wpkh()`/`wsh()`
+  descriptors, BIP 49/84 derivation paths. Witness data, its BIP 144
+  serialization and weight are a separate matter: Dash uses them in its own
+  form (dashpay/dips#203; the `scriptSig` commits to the witness, so there is
+  no wtxid) and keeps upstream's names (`CScriptWitness`, `scriptWitness`,
+  `TX_WITH_WITNESS`), so keep those hunks when a backport touches them.
+  Taproot is a separate matter too: BIP 143 signature hashing, BIP 340/341/342,
   P2TR outputs, tapscript, `tr()` descriptors, bech32m payment addresses may
   be adopted together as one future project. Until that lands, treat them as
   temporarily absent or incomplete.

@@ -15,6 +15,7 @@
 #include <unordered_lru_cache.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -303,6 +304,10 @@ void IterateNodesRandom(NodesContainer& nodeStates, Continue&& cont, Callback&& 
 }
 
 bool IsQuorumActive(Consensus::LLMQType llmqType, const CQuorumManager& qman, const uint256& quorumHash);
+
+//! The parameters of a quorum type whose quorums sign. Those on BLS24-509 do not sign yet: a signing message that
+//! names one of their types gets the verdict of a type the chain does not have.
+[[nodiscard]] std::optional<Consensus::LLMQParams> GetSigningLLMQ(Consensus::LLMQType llmqType);
 
 } // namespace llmq
 
