@@ -6,9 +6,7 @@
 
 #include <crypto/sha256.h>
 #include <crypto/x11/dispatch.h>
-#include <key.h>
 #include <logging.h>
-#include <pubkey.h>
 #include <random.h>
 
 #include <mutex>
@@ -24,12 +22,7 @@ Context::Context()
         LogInfo("Using the '%s' SHA256 implementation\n", sha256_algo);
         RandomInit();
     });
-    ECC_Start();
 }
 
-Context::~Context()
-{
-    ECC_Stop();
-}
 
 } // namespace kernel

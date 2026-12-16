@@ -4,7 +4,6 @@
 
 #include <kernel/checks.h>
 
-#include <key.h>
 #include <random.h>
 #include <util/translation.h>
 
@@ -14,10 +13,6 @@ namespace kernel {
 
 std::optional<bilingual_str> SanityChecks(const Context&)
 {
-    if (!ECC_InitSanityCheck()) {
-        return Untranslated("Elliptic curve cryptography sanity check failure. Aborting.");
-    }
-
     if (!Random_SanityCheck()) {
         return Untranslated("OS cryptographic RNG sanity check failure. Aborting.");
     }

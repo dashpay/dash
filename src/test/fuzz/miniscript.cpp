@@ -134,7 +134,7 @@ struct ScriptParserContext {
 
 void FuzzInit()
 {
-    ECC_Start();
+    static ECC_Context ecc_context{};
     TEST_DATA.Init();
 }
 

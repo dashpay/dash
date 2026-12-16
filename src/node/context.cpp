@@ -9,6 +9,7 @@
 #include <interfaces/chain.h>
 #include <interfaces/mining.h>
 #include <kernel/context.h>
+#include <key.h>
 #include <net.h>
 #include <netfulfilledman.h>
 #include <net_processing.h>
@@ -18,6 +19,7 @@
 #include <scheduler.h>
 #include <txmempool.h>
 #include <validation.h>
+#include <validationinterface.h>
 #include <index/addressindex.h>
 #include <index/govcollateralindex.h>
 #include <index/spentindex.h>

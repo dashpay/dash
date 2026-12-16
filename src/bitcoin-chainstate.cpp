@@ -39,6 +39,7 @@
 #include <util/chaintype.h>
 #include <util/fs.h>
 #include <util/thread.h>
+#include <util/signalinterrupt.h>
 #include <validation.h>
 #include <validationinterface.h>
 

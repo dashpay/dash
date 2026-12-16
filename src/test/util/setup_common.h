@@ -8,6 +8,7 @@
 
 #include <common/args.h> // IWYU pragma: export
 #include <common/system.h>
+#include <kernel/context.h>
 #include <key.h>
 #include <net_processing.h>
 #include <node/caches.h>
@@ -19,6 +20,7 @@
 #include <util/chaintype.h> // IWYU pragma: export
 #include <util/check.h>
 #include <util/fs.h>
+#include <util/signalinterrupt.h>
 #include <util/string.h>
 #include <util/time.h>
 #include <util/vector.h>

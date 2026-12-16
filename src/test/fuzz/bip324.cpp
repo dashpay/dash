@@ -15,7 +15,7 @@
 
 void initialize_bip324()
 {
-    ECC_Start();
+    static ECC_Context ecc_context{};
     SelectParams(ChainType::MAIN);
 }
 
