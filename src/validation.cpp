@@ -2929,7 +2929,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             return false;
         }
         max_block_sigops = Consensus::BlockSigOpsLimit(*size_limit);
-    } else if (::GetSerializeSize(block) > FixedMaxBlockSize(fDIP0001Active_context)) {
+    } else if (GetBlockVirtualSize(block) > FixedMaxBlockSize(fDIP0001Active_context)) {
         // ContextualCheckBlock may have held the block to the ceiling
         LogError("ConnectBlock(DASH): block %s is larger than the limit\n", pindex->GetBlockHash().ToString());
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
@@ -2953,6 +2953,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<MillisecondsDouble>(m_chainman.time_process_special) / m_chainman.num_blocks_total);
 
     const bool fV24Active_context{DeploymentActiveAt(*pindex, m_chainman, Consensus::DEPLOYMENT_V24)};
+    const bool witness_sigops{Pqai2InForceAfter(pindex->pprev, m_chainman)};
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);
@@ -3006,6 +3007,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         // * legacy (always)
         // * p2sh (when P2SH enabled in flags and excludes coinbase)
         nSigOps += GetTransactionSigOpCount(tx, view, flags);
+        if (witness_sigops) nSigOps += GetWitnessSigOpCount(tx, view);
         if (nSigOps > max_block_sigops) {
             LogPrintf("ERROR: ConnectBlock(): too many sigops\n");
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-sigops");
@@ -5247,9 +5249,10 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     bool fDIP0001Active_context = DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0001);
     bool fDIP0003Active_context = DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003);
 
-    // Size limits
+    // Size limits. The limit bounds the virtual size, which for a block without witnesses, as a block
+    // arrives, is its serialized size.
     const uint64_t nMaxBlockSize{MaxBlockSizeOnArrival(pindexPrev, chainman, fDIP0001Active_context)};
-    if (block.vtx.empty() || block.vtx.size() > nMaxBlockSize || ::GetSerializeSize(block) > nMaxBlockSize)
+    if (block.vtx.empty() || block.vtx.size() > nMaxBlockSize || GetBlockVirtualSize(block) > nMaxBlockSize)
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length", "size limits failed");
 
     // Check that all transactions are finalized and not over-sized
