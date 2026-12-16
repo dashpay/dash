@@ -90,7 +90,9 @@
 #include <set>
 #include <stdint.h>
 #include <stdlib.h>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace llmq;
@@ -654,7 +656,7 @@ BOOST_AUTO_TEST_CASE(qbsigshares_rejects_oversized_batch_count)
     DataStream stream{};
     stream << msgs;
 
-    BOOST_CHECK_THROW(UnserializeBatchedSigShares(stream), std::ios_base::failure);
+    BOOST_CHECK_THROW(UnserializeBatchedSigShares(stream, BLSCurve::Bls12_381), std::ios_base::failure);
 }
 
 // The regression this targets: each batch is individually within the per-batch
@@ -669,7 +671,7 @@ BOOST_AUTO_TEST_CASE(qbsigshares_rejects_oversized_aggregate_total)
     DataStream stream{};
     stream << msgs;
 
-    BOOST_CHECK_THROW(UnserializeBatchedSigShares(stream), std::ios_base::failure);
+    BOOST_CHECK_THROW(UnserializeBatchedSigShares(stream, BLSCurve::Bls12_381), std::ios_base::failure);
 }
 
 // Batches whose aggregate is exactly at the cap must be accepted and decoded intact.
@@ -683,10 +685,131 @@ BOOST_AUTO_TEST_CASE(qbsigshares_accepts_aggregate_at_cap)
     stream << msgs;
 
     std::vector<CBatchedSigShares> decoded;
-    BOOST_CHECK_NO_THROW(decoded = UnserializeBatchedSigShares(stream));
+    BOOST_CHECK_NO_THROW(decoded = UnserializeBatchedSigShares(stream, BLSCurve::Bls12_381));
     BOOST_CHECK_EQUAL(decoded.size(), 2U);
     BOOST_CHECK_EQUAL(decoded[0].sigShares.size(), 200U);
     BOOST_CHECK_EQUAL(decoded[1].sigShares.size(), MAX_MSGS_TOTAL_BATCHED_SIGS - 200);
+}
+
+//! A signature of the curve over a hash, of a fresh key
+static CBLSSignature SignOnCurve(BLSCurve curve, const uint256& hash)
+{
+    CBLSSecretKey key;
+    key.MakeNewKey(curve);
+    return key.Sign(hash);
+}
+
+BOOST_AUTO_TEST_CASE(signing_messages_take_the_size_of_their_type_curve)
+{
+    const uint256 quorum_hash{GetTestQuorumHash(1)}, id{GetTestQuorumHash(2)}, msg_hash{GetTestQuorumHash(3)};
+    // Type, curve, and the sizes of a signature share, a recovered signature, a batch of two shares in its message
+    const std::vector<std::tuple<Consensus::LLMQType, BLSCurve, size_t, size_t, size_t>> cases{
+        {Consensus::LLMQType::LLMQ_TEST, BLSCurve::Bls12_381, 195, 193, 199},
+        {Consensus::LLMQType::LLMQ_TEST_BLS24, BLSCurve::Bls24_509, 163, 161, 135},
+        // A type the chain does not have is read by its number all the same
+        {Consensus::LLMQType::LLMQ_DEVNET_BLS24, BLSCurve::Bls24_509, 163, 161, 135},
+    };
+    for (const auto& [type, curve, share_size, rec_sig_size, batch_size] : cases) {
+        const CBLSSignature sig{SignOnCurve(curve, SignHash(type, quorum_hash, id, msg_hash).Get())};
+        CBLSLazySignature lazy_sig;
+        lazy_sig.Set(sig);
+        const CSigShare share{type, quorum_hash, id, msg_hash, /*_quorumMember=*/7, lazy_sig};
+        DataStream share_bytes{};
+        share_bytes << share;
+        BOOST_CHECK_EQUAL(share_bytes.size(), share_size);
+        CSigShare share_read;
+        share_bytes >> share_read;
+        BOOST_CHECK(share_bytes.empty());
+        BOOST_CHECK(share_read.sigShare.Get() == sig);
+        BOOST_CHECK_EQUAL(share_read.getQuorumMember(), 7);
+
+        const CRecoveredSig rec_sig{type, quorum_hash, id, msg_hash, sig};
+        DataStream rec_sig_bytes{};
+        rec_sig_bytes << rec_sig;
+        BOOST_CHECK_EQUAL(rec_sig_bytes.size(), rec_sig_size);
+        // The fields, then the signature in the encoding of its curve
+        DataStream expected{};
+        expected << type << quorum_hash << id << msg_hash;
+        expected.write(MakeByteSpan(sig.ToByteVector(BLSSchemeOf(curve))));
+        BOOST_CHECK(std::ranges::equal(rec_sig_bytes, expected));
+        CRecoveredSig rec_sig_read;
+        rec_sig_bytes >> rec_sig_read;
+        BOOST_CHECK(rec_sig_bytes.empty());
+        BOOST_CHECK(rec_sig_read.sig.Get() == sig);
+        BOOST_CHECK(rec_sig_read.GetHash() == rec_sig.GetHash());
+
+        CBatchedSigShares batch;
+        batch.curve = curve;
+        batch.sessionId = 1;
+        batch.sigShares.emplace_back(0, lazy_sig);
+        batch.sigShares.emplace_back(2, lazy_sig);
+        DataStream batch_bytes{};
+        batch_bytes << std::vector<CBatchedSigShares>{batch};
+        BOOST_CHECK_EQUAL(batch_bytes.size(), batch_size);
+        DataStream other_curve_bytes{batch_bytes};
+        const auto batches{UnserializeBatchedSigShares(batch_bytes, curve)};
+        BOOST_CHECK(batch_bytes.empty());
+        BOOST_REQUIRE_EQUAL(batches.size(), 1U);
+        BOOST_CHECK(batches[0].curve == curve);
+        BOOST_REQUIRE_EQUAL(batches[0].sigShares.size(), 2U);
+        BOOST_CHECK_EQUAL(batches[0].sigShares[1].first, 2);
+        BOOST_CHECK(batches[0].sigShares[1].second.Get() == sig);
+        // The message of the other curve cannot carry them: its shares are of another size
+        const BLSCurve other{curve == BLSCurve::Bls24_509 ? BLSCurve::Bls12_381 : BLSCurve::Bls24_509};
+        bool read_as_other{false};
+        try {
+            const auto misread{UnserializeBatchedSigShares(other_curve_bytes, other)};
+            read_as_other = other_curve_bytes.empty() && misread.at(0).sigShares.at(1).second.Get() == sig;
+        } catch (const std::ios_base::failure&) {
+        }
+        BOOST_CHECK(!read_as_other);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(recovered_sigs_of_both_curves_are_stored_under_their_type)
+{
+    const uint256 quorum_hash{GetTestQuorumHash(1)}, id{GetTestQuorumHash(2)}, msg_hash{GetTestQuorumHash(3)};
+    const auto make = [&](Consensus::LLMQType type, BLSCurve curve) {
+        return CRecoveredSig{type, quorum_hash, id, msg_hash,
+                             SignOnCurve(curve, SignHash(type, quorum_hash, id, msg_hash).Get())};
+    };
+    const CRecoveredSig bls12{make(Consensus::LLMQType::LLMQ_TEST, BLSCurve::Bls12_381)};
+    const CRecoveredSig bls24{make(Consensus::LLMQType::LLMQ_TEST_BLS24, BLSCurve::Bls24_509)};
+    // A type the chain does not have (devnet's) is stored and read back by its number
+    const CRecoveredSig absent{make(Consensus::LLMQType::LLMQ_DEVNET_BLS24, BLSCurve::Bls24_509)};
+    BOOST_REQUIRE(!Params().GetLLMQ(absent.getLlmqType()).has_value());
+    // A record of a BLS12-381 type is what it was before there were two curves: the fields and the basic encoding
+    DataStream bls12_record{};
+    bls12_record << bls12.getLlmqType() << quorum_hash << id << msg_hash;
+    bls12_record.write(MakeByteSpan(bls12.sig.Get().ToByteVector(BLSScheme::Basic)));
+
+    const auto path = m_args.GetDataDirBase() / "recsigs_of_both_curves";
+    const std::vector<const CRecoveredSig*> rec_sigs{&bls12, &bls24, &absent};
+    {
+        CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path, .wipe = true});
+        for (const auto* rec_sig : rec_sigs) {
+            db.WriteRecoveredSig(*rec_sig);
+        }
+    }
+    {
+        auto raw = util::MakeDbWrapper({.path = path / "llmq" / "recsigdb"});
+        const std::vector<std::pair<const CRecoveredSig*, size_t>> sizes{{&bls12, 193}, {&bls24, 161}, {&absent, 161}};
+        for (const auto& [rec_sig, size] : sizes) {
+            DataStream record{};
+            BOOST_REQUIRE(raw->ReadDataStream(std::make_tuple(std::string("rs_r"), rec_sig->getLlmqType(), id), record));
+            BOOST_CHECK_EQUAL(record.size(), size);
+            if (rec_sig == &bls12) BOOST_CHECK(std::ranges::equal(record, bls12_record));
+        }
+    }
+    CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path});
+    for (const auto* rec_sig : rec_sigs) {
+        CRecoveredSig stored;
+        BOOST_REQUIRE(db.GetRecoveredSig(rec_sig->getLlmqType(), id, msg_hash, stored));
+        BOOST_CHECK(stored.GetHash() == rec_sig->GetHash());
+        BOOST_CHECK(stored.sig.Get() == rec_sig->sig.Get());
+        BOOST_REQUIRE(db.GetRecoveredSigByHash(rec_sig->GetHash(), stored));
+        BOOST_CHECK(stored.GetHash() == rec_sig->GetHash());
+    }
 }
 
 BOOST_AUTO_TEST_CASE(deterministic_outbound_connection_test)

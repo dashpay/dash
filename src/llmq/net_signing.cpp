@@ -5,6 +5,8 @@
 #include <llmq/net_signing.h>
 
 #include <bls/bls_batchverifier.h>
+#include <bls/scheme.h>
+#include <consensus/params.h>
 #include <llmq/quorums.h>
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
@@ -51,7 +53,7 @@
 #include <variant>
 
 namespace llmq {
-std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv)
+std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv, const BLSCurve curve)
 {
     std::vector<CBatchedSigShares> msgs;
     const uint64_t msgs_size{ReadCompactSize(vRecv, /*range_check=*/false)};
@@ -61,7 +63,7 @@ std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv)
     msgs.reserve(msgs_size);
     size_t total_sigs_count{0};
     while (msgs.size() < msgs_size) {
-        msgs.emplace_back();
+        msgs.emplace_back().curve = curve;
         vRecv >> msgs.back();
         total_sigs_count += msgs.back().sigShares.size();
         if (total_sigs_count > MAX_MSGS_TOTAL_BATCHED_SIGS) {
@@ -160,7 +162,7 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
     } else if (msg_type == NetMsgType::QBSIGSHARES) {
         std::vector<CBatchedSigShares> msgs;
         try {
-            msgs = UnserializeBatchedSigShares(vRecv);
+            msgs = UnserializeBatchedSigShares(vRecv, BLSCurve::Bls12_381);
         } catch (const std::ios_base::failure& e) {
             LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
                      __func__, msg_type, pfrom.GetId(), e.what());
