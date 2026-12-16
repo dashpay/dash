@@ -39,6 +39,7 @@ add_executable(bench_bitcoin
   mempool_eviction.cpp
   mempool_stress.cpp
   merkle_root.cpp
+  mldsa.cpp
   net_processing.cpp
   parse_hex.cpp
   peer_eviction.cpp
@@ -50,6 +51,7 @@ add_executable(bench_bitcoin
   rollingbloom.cpp
   rpc_blockchain.cpp
   rpc_mempool.cpp
+  slhdsa.cpp
   streams_findbyte.cpp
   strencodings.cpp
   string_cast.cpp

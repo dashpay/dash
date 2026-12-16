@@ -45,13 +45,13 @@ public:
     int32_t m_block_height{0};
     CAmount m_amount{0};
     AddressType m_address_type{AddressType::UNKNOWN};
-    uint160 m_address_bytes;
+    uint256 m_address_bytes;
 
 public:
     CSpentIndexValue() { SetNull(); }
 
     CSpentIndexValue(uint256 txin_hash, uint32_t txin_index, int32_t block_height, CAmount amount,
-                     AddressType address_type, uint160 address_bytes) :
+                     AddressType address_type, uint256 address_bytes) :
         m_tx_hash{txin_hash},
         m_tx_index{txin_index},
         m_block_height{block_height},
@@ -72,9 +72,18 @@ public:
     bool IsNull() const { return m_tx_hash.IsNull(); }
 
 public:
-    SERIALIZE_METHODS(CSpentIndexValue, obj)
+    template <typename Stream>
+    void Serialize(Stream& s) const
     {
-        READWRITE(obj.m_tx_hash, obj.m_tx_index, obj.m_block_height, obj.m_amount, obj.m_address_type, obj.m_address_bytes);
+        s << m_tx_hash << m_tx_index << m_block_height << m_amount << m_address_type;
+        SerializeAddressBytes(s, m_address_type, m_address_bytes);
+    }
+
+    template <typename Stream>
+    void Unserialize(Stream& s)
+    {
+        s >> m_tx_hash >> m_tx_index >> m_block_height >> m_amount >> m_address_type;
+        UnserializeAddressBytes(s, m_address_type, m_address_bytes);
     }
 };
 

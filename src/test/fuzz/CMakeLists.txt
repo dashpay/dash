@@ -62,6 +62,7 @@ add_executable(fuzz
   message.cpp
   miniscript.cpp
   minisketch.cpp
+  mldsa.cpp
   muhash.cpp
   multiplication_overflow.cpp
   net.cpp
@@ -98,10 +99,12 @@ add_executable(fuzz
   script_ops.cpp
   script_sigcache.cpp
   script_sign.cpp
+  script_tree.cpp
   scriptnum_ops.cpp
   secp256k1_ec_seckey_import_export_der.cpp
   secp256k1_ecdsa_signature_parse_der_lax.cpp
   signature_checker.cpp
+  slhdsa.cpp
   socks5.cpp
   span.cpp
   spanparsing.cpp
@@ -121,6 +124,7 @@ add_executable(fuzz
   validation_load_mempool.cpp
   vecdeque.cpp
   versionbits.cpp
+  witness.cpp
 )
 target_link_libraries(fuzz
   core_interface

@@ -79,6 +79,11 @@ bool SpentIndex::CustomAppend(const interfaces::BlockInfo& block)
     }
 
     std::vector<CSpentIndexEntry> entries;
+    PQIndexHeight pq_height;
+    if (!PQActiveSinceFor(pindex, pq_height)) {
+        LogError("%s: Post-quantum activation unknown for block %s\n", __func__, block.hash.ToString());
+        return false;
+    }
 
     // Process each non-coinbase transaction
     // blockundo.vtxundo[i] corresponds to block.vtx[i+1] (coinbase is skipped in undo data)
@@ -105,8 +110,8 @@ bool SpentIndex::CustomAppend(const interfaces::BlockInfo& block)
             const CTxOut& prevout = coin.out;
 
             AddressType address_type{AddressType::UNKNOWN};
-            uint160 address_bytes;
-            AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes);
+            uint256 address_bytes;
+            AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes, IsPQIndexed(pq_height, coin.nHeight));
 
             // Create spent index entry: spent output -> spending tx info
             CSpentIndexKey key(input.prevout.hash, input.prevout.n);

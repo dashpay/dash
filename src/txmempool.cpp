@@ -507,7 +507,7 @@ void CTxMemPool::addUnchecked(const CTxMemPoolEntry &entry, setEntries &setAnces
     );
 }
 
-void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view)
+void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height)
 {
     if (!m_address_index_enabled) return;
 
@@ -522,9 +522,18 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewC
         const CTxOut &prevout = coin.out;
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
-        if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes)) {
+        // A coin of the mempool is a post-quantum address's where its output was filed as one: whether it was
+        // depends on the tip at the time its transaction entered
+        const bool from_mempool{coin.nHeight == MEMPOOL_HEIGHT};
+        if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes,
+                                    from_mempool || IsPQIndexed(pq_height, coin.nHeight))) {
+            continue;
+        }
+        if (from_mempool && address_type == AddressType::PQ_MERKLE_ROOT &&
+            !mapAddress.count(CMempoolAddressDeltaKey(address_type, address_bytes, input.prevout.hash, input.prevout.n,
+                                                      /*tx_spent=*/false))) {
             continue;
         }
 
@@ -538,9 +547,9 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewC
         const CTxOut &out = tx.vout[k];
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
-        if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes)) {
+        if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes, pq_height.has_value())) {
             continue;
         }
 
@@ -577,7 +586,7 @@ void CTxMemPool::removeAddressIndex(const uint256 txhash)
     }
 }
 
-void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view)
+void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height)
 {
     if (!m_spent_index_enabled) return;
 
@@ -593,9 +602,14 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCac
         const CTxOut &prevout = coin.out;
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
-        if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes)) {
+        bool pq_output = IsPQIndexed(pq_height, coin.nHeight);
+        if (coin.nHeight == MEMPOOL_HEIGHT && prevout.scriptPubKey.IsPayToMerkleRoot()) {
+            const auto parent = mapSpentInserted.find(input.prevout.hash);
+            pq_output = parent != mapSpentInserted.end() && parent->second.pq_active;
+        }
+        if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes, pq_output)) {
             continue;
         }
 
@@ -606,7 +620,7 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCac
         inserted.push_back(key);
     }
 
-    mapSpentInserted.insert(make_pair(txhash, inserted));
+    mapSpentInserted.emplace(txhash, SpentEntries{std::move(inserted), pq_height.has_value()});
 }
 
 bool CTxMemPool::getSpentIndex(const CSpentIndexKey& key, CSpentIndexValue& value) const
@@ -623,7 +637,7 @@ void CTxMemPool::removeSpentIndex(const uint256 txhash)
 {
     LOCK(cs);
     if (auto it = mapSpentInserted.find(txhash); it != mapSpentInserted.end()) {
-        for (const auto& key : (*it).second) {
+        for (const auto& key : it->second.keys) {
             mapSpent.erase(key);
         }
         mapSpentInserted.erase(it);

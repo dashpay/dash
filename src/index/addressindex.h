@@ -40,12 +40,12 @@ protected:
                         const std::vector<CAddressUnspentIndexEntry>& unspent_entries);
 
         /// Read address transaction history
-        bool ReadAddressIndex(const uint160& address_hash, const AddressType type,
+        bool ReadAddressIndex(const uint256& address_hash, const AddressType type,
                               std::vector<CAddressIndexEntry>& entries, const int32_t start_height = 0,
                               const int32_t end_height = 0);
 
         /// Read address unspent outputs
-        bool ReadAddressUnspentIndex(const uint160& address_hash, const AddressType type,
+        bool ReadAddressUnspentIndex(const uint256& address_hash, const AddressType type,
                                      std::vector<CAddressUnspentIndexEntry>& entries, const bool height_sort = false);
 
         /// Erase address transaction history entries
@@ -62,6 +62,7 @@ protected:
     /// Override to return false - we need undo data
     bool AllowPrune() const override { return false; }
     bool WritesEagerly() const override { return true; }
+    bool IndexesPQOutputs() const override { return true; }
 
     /// Write block data to the index databases
     bool CustomAppend(const interfaces::BlockInfo& block) override;
@@ -79,11 +80,11 @@ public:
     virtual ~AddressIndex() override;
 
     /// Query address transaction history
-    bool GetAddressIndex(const uint160& address_hash, const AddressType type, std::vector<CAddressIndexEntry>& entries,
+    bool GetAddressIndex(const uint256& address_hash, const AddressType type, std::vector<CAddressIndexEntry>& entries,
                          const int32_t start_height = 0, const int32_t end_height = 0) const;
 
     /// Query address unspent outputs
-    bool GetAddressUnspentIndex(const uint160& address_hash, const AddressType type,
+    bool GetAddressUnspentIndex(const uint256& address_hash, const AddressType type,
                                 std::vector<CAddressUnspentIndexEntry>& entries, const bool height_sort = false) const;
 };
 

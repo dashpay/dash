@@ -7,6 +7,7 @@
 add_executable(test_bitcoin
   main.cpp
   $<TARGET_OBJECTS:bitcoin_consensus>
+  addressindex_tests.cpp
   addrman_tests.cpp
   allocator_tests.cpp
   amount_tests.cpp
@@ -106,6 +107,7 @@ add_executable(test_bitcoin
   miner_tests.cpp
   miniscript_tests.cpp
   minisketch_tests.cpp
+  mldsa_tests.cpp
   multisig_tests.cpp
   net_peer_connection_tests.cpp
   net_peer_eviction_tests.cpp
@@ -115,6 +117,8 @@ add_executable(test_bitcoin
   peerman_tests.cpp
   pmt_tests.cpp
   policyestimator_tests.cpp
+  pq_chain_tests.cpp
+  pq_script_tests.cpp
   pool_tests.cpp
   pow_tests.cpp
   prevector_tests.cpp
@@ -134,6 +138,7 @@ add_executable(test_bitcoin
   script_parse_tests.cpp
   script_standard_tests.cpp
   script_tests.cpp
+  script_tree_tests.cpp
   scriptnum_tests.cpp
   serfloat_tests.cpp
   serialize_tests.cpp
@@ -141,6 +146,7 @@ add_executable(test_bitcoin
   sighash_tests.cpp
   sigopcount_tests.cpp
   skiplist_tests.cpp
+  slhdsa_tests.cpp
   sock_tests.cpp
   span_tests.cpp
   spork_tests.cpp
@@ -169,6 +175,8 @@ add_executable(test_bitcoin
   validation_tests.cpp
   validationinterface_tests.cpp
   versionbits_tests.cpp
+  witness_chain_tests.cpp
+  witness_tests.cpp
   xoroshiro128plusplus_tests.cpp
 )
 set_target_properties(test_bitcoin PROPERTIES OUTPUT_NAME test_dash)
@@ -187,8 +195,11 @@ target_json_data_sources(test_bitcoin
 target_json_data_sources(test_bitcoin
   data/bip39_vectors.json
   data/blocksize_vectors.json
+  data/mldsa65_acvp.json
+  data/mldsa65_strict.json
   data/proposals_invalid.json
   data/proposals_valid.json
+  data/slhdsa128s_acvp.json
   data/trivially_invalid.json
   data/trivially_valid.json
 )
