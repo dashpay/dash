@@ -19,6 +19,21 @@ the tester is using the same versions as the release builds, which also use
 If values are left out, `00_setup_env.sh` is used as the default configuration
 with fallback values.
 
+### CI tiers (`build.yml`)
+
+`.github/workflows/build.yml` runs in three tiers controlled by `check-skip`'s
+`classify-tier` step (`run-pr`, `run-push`, `run-nightly`):
+
+| Tier | Trigger | Targets |
+| --- | --- | --- |
+| PR (`run-pr`) | Pull requests and pushes | `lint`, `cppcheck`, `linux64` (build + `--extended` functional tests), `linux64_asan` (build + base functional tests), `linux64_multiprocess` (Debug build + `clang-tidy`), `linux64_nowallet` (build + base functional tests) |
+| Push (`run-push`) | Pushes and PRs labeled `full-ci` | All PR targets plus `mac`, `aarch64-linux`, and `linux64_fuzz` builds, and `win64` and `linux64_tsan` builds/unit tests |
+| Nightly (`run-nightly`) | Daily `05:15 UTC` schedule on `dashpay/dash`, PRs labeled `full-ci`, and manual `workflow_dispatch` | `linux64_tsan` and `linux64_multiprocess` `--extended` functional tests, plus `linux64_asan` `--extended` functional tests |
+
+Add the `full-ci` label to a pull request to run all three tiers before merge,
+or trigger any tier manually (`pr`, `push`, `nightly`, `full`) via
+`workflow_dispatch`. Scheduled runs are skipped on forks.
+
 ### Cache
 
 In order to avoid rebuilding all dependencies for each build, the binaries are
