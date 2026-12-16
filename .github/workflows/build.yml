@@ -3,6 +3,23 @@ name: CI
 on:
   push:
   pull_request_target: # zizmor: ignore[dangerous-triggers] CI for fork PRs; PR code runs with a read-only token except the container image builds
+  schedule:
+    # 05:15 UTC lands in the quietest dashpay org-wide runner window (04:00-08:00 UTC per
+    # status.testnet.networks.dash.org: ~9% GHA / ~8% ARM at-capacity, ~0.2 self-hosted load),
+    # off :00 to avoid cron jitter and after Sunday's 03:00 UTC Guix build.
+    - cron: '15 5 * * *'
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "CI tier to run (pr, push, nightly, or full)"
+        required: false
+        default: "nightly"
+        type: choice
+        options:
+          - pr
+          - push
+          - nightly
+          - full
 
 permissions:
   actions: read
@@ -22,9 +39,11 @@ concurrency:
       (vars.ALLOW_CONCURRENCY != '' && github.sha) ||
       (github.event_name == 'pull_request_target' && github.event.pull_request.number) ||
       (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && github.run_id) ||
-      (github.event_name == 'push' && github.ref)
+      (github.event_name == 'push' && github.ref) ||
+      (github.event_name == 'schedule' && format('nightly-{0}', github.ref)) ||
+      github.run_id
     }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'schedule' }}
 
 jobs:
   check-skip:
@@ -34,6 +53,9 @@ jobs:
     outputs:
       skip: ${{ steps.skip-check.outputs.skip }}
       run-build-tests: ${{ steps.classify-changes.outputs.run-build-tests }}
+      run-pr: ${{ steps.classify-tier.outputs.run-pr }}
+      run-push: ${{ steps.classify-tier.outputs.run-push }}
+      run-nightly: ${{ steps.classify-tier.outputs.run-nightly }}
       runner-amd64: ${{ steps.select-runner.outputs.runner_amd64 }}
       runner-arm64: ${{ steps.select-runner.outputs.runner_arm64 }}
       runner-prelint-arm64: ${{ steps.select-runner.outputs.runner_prelint_arm64 }}
@@ -63,6 +85,7 @@ jobs:
         env:
           SKIP_ON_PUSH: ${{ vars.SKIP_ON_PUSH }}
           SKIP_ON_PR: ${{ vars.SKIP_ON_PR }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "push" && "${SKIP_ON_PUSH}" != "" ]]; then
             echo "Skipping build on push due to SKIP_ON_PUSH environment variable"
@@ -70,9 +93,60 @@ jobs:
           elif [[ "${GITHUB_EVENT_NAME}" == "pull_request_target" && "${SKIP_ON_PR}" != "" ]]; then
             echo "Skipping build on pull request due to SKIP_ON_PR environment variable"
             echo "skip=true" >> $GITHUB_OUTPUT
+          elif [[ "${GITHUB_EVENT_NAME}" == "schedule" && "${REPOSITORY}" != "dashpay/dash" ]]; then
+            echo "Skipping scheduled CI on fork repository ${REPOSITORY}"
+            echo "skip=true" >> $GITHUB_OUTPUT
           else
             echo "skip=false" >> $GITHUB_OUTPUT
           fi
+
+      - name: Classify CI tier
+        id: classify-tier
+        if: ${{ steps.skip-check.outputs.skip == 'false' }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_TIER: ${{ inputs.tier || '' }}
+          HAS_FULL_CI_LABEL: ${{ github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          RUN_PR=false
+          RUN_PUSH=false
+          RUN_NIGHTLY=false
+          if [[ "${EVENT_NAME}" == "pull_request_target" ]]; then
+            RUN_PR=true
+            if [[ "${HAS_FULL_CI_LABEL}" == "true" ]]; then
+              RUN_PUSH=true
+              RUN_NIGHTLY=true
+            fi
+          elif [[ "${EVENT_NAME}" == "push" ]]; then
+            RUN_PR=true
+            RUN_PUSH=true
+          elif [[ "${EVENT_NAME}" == "schedule" ]]; then
+            RUN_NIGHTLY=true
+          elif [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            case "${DISPATCH_TIER}" in
+              pr)
+                RUN_PR=true
+                ;;
+              push)
+                RUN_PR=true
+                RUN_PUSH=true
+                ;;
+              full)
+                RUN_PR=true
+                RUN_PUSH=true
+                RUN_NIGHTLY=true
+                ;;
+              *)
+                RUN_NIGHTLY=true
+                ;;
+            esac
+          fi
+          echo "CI tier: pr=${RUN_PR} push=${RUN_PUSH} nightly=${RUN_NIGHTLY}"
+          {
+            echo "run-pr=${RUN_PR}"
+            echo "run-push=${RUN_PUSH}"
+            echo "run-nightly=${RUN_NIGHTLY}"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Classify changed paths
         id: classify-changes
@@ -196,9 +270,9 @@ jobs:
       context: ./contrib/containers/ci
       file: ./contrib/containers/ci/ci.Dockerfile
       name: dashcore-ci-runner
-      runs-on-amd64: ${{ github.event_name == 'push' && needs.check-skip.outputs['runner-amd64'] || needs.check-skip.outputs['runner-fast'] }}
-      runs-on-arm64: ${{ github.event_name == 'push' && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-prelint-arm64'] }}
-      runs-on-manifest: ${{ github.event_name == 'push' && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-fast'] }}
+      runs-on-amd64: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-amd64'] || needs.check-skip.outputs['runner-fast'] }}
+      runs-on-arm64: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-prelint-arm64'] }}
+      runs-on-manifest: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-fast'] }}
       existing-image: ${{ needs.check-skip.outputs['existing-runner-image'] }}
       runs-on-existing: ${{ needs.check-skip.outputs['runner-check-skip'] }}
       context-tag: ${{ needs.check-skip.outputs['ci-context-tag'] }}
@@ -215,9 +289,9 @@ jobs:
       context: ./contrib/containers/ci
       file: ./contrib/containers/ci/ci-slim.Dockerfile
       name: dashcore-ci-slim
-      runs-on-amd64: ${{ github.event_name == 'push' && needs.check-skip.outputs['runner-amd64'] || needs.check-skip.outputs['runner-fast'] }}
-      runs-on-arm64: ${{ github.event_name == 'push' && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-prelint-arm64'] }}
-      runs-on-manifest: ${{ github.event_name == 'push' && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-fast'] }}
+      runs-on-amd64: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-amd64'] || needs.check-skip.outputs['runner-fast'] }}
+      runs-on-arm64: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-prelint-arm64'] }}
+      runs-on-manifest: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-fast'] }}
       existing-image: ${{ needs.check-skip.outputs['existing-slim-image'] }}
       runs-on-existing: ${{ needs.check-skip.outputs['runner-check-skip'] }}
       context-tag: ${{ needs.check-skip.outputs['ci-context-tag'] }}
@@ -226,7 +300,7 @@ jobs:
     name: aarch64-linux-gnu
     uses: ./.github/workflows/build-depends.yml
     needs: [check-skip, container, cache-sources]
-    if: ${{ vars.SKIP_ARM_LINUX == '' }}
+    if: ${{ needs.check-skip.outputs.run-push == 'true' && vars.SKIP_ARM_LINUX == '' }}
     with:
       build-target: aarch64-linux
       container-path: ${{ needs.container.outputs.path }}
@@ -239,7 +313,7 @@ jobs:
     name: x86_64-pc-linux-gnu
     uses: ./.github/workflows/build-depends.yml
     needs: [check-skip, container, cache-sources]
-    if: ${{ vars.SKIP_LINUX64_FUZZ == '' }}
+    if: ${{ needs.check-skip.outputs.run-push == 'true' && vars.SKIP_LINUX64_FUZZ == '' }}
     with:
       build-target: linux64
       container-path: ${{ needs.container.outputs.path }}
@@ -267,7 +341,7 @@ jobs:
     name: x86_64-pc-linux-gnu_nowallet
     uses: ./.github/workflows/build-depends.yml
     needs: [check-skip, container, cache-sources]
-    if: ${{ vars.SKIP_LINUX64_NOWALLET == '' }}
+    if: ${{ needs.check-skip.outputs.run-pr == 'true' && vars.SKIP_LINUX64_NOWALLET == '' }}
     with:
       build-target: linux64_nowallet
       container-path: ${{ needs.container.outputs.path }}
@@ -280,7 +354,7 @@ jobs:
     name: x86_64-pc-linux-gnu_platform_gui
     uses: ./.github/workflows/build-depends.yml
     needs: [check-skip, container, cache-sources]
-    if: ${{ vars.SKIP_LINUX64 == '' }}
+    if: ${{ needs.check-skip.outputs.run-pr == 'true' && vars.SKIP_LINUX64 == '' }}
     with:
       build-target: linux64_platform_gui
       container-path: ${{ needs.container.outputs.path }}
@@ -295,7 +369,7 @@ jobs:
     name: x86_64-apple-darwin
     uses: ./.github/workflows/build-depends.yml
     needs: [check-skip, container, cache-sources]
-    if: ${{ vars.SKIP_MAC == '' }}
+    if: ${{ needs.check-skip.outputs.run-push == 'true' && vars.SKIP_MAC == '' }}
     with:
       build-target: mac
       container-path: ${{ needs.container.outputs.path }}
@@ -308,7 +382,7 @@ jobs:
     name: x86_64-w64-mingw32
     uses: ./.github/workflows/build-depends.yml
     needs: [check-skip, container, cache-sources]
-    if: ${{ vars.SKIP_WIN64 == '' }}
+    if: ${{ needs.check-skip.outputs.run-push == 'true' && vars.SKIP_WIN64 == '' }}
     with:
       build-target: win64
       container-path: ${{ needs.container.outputs.path }}
@@ -330,6 +404,7 @@ jobs:
     name: Cppcheck
     uses: ./.github/workflows/cppcheck.yml
     needs: [check-skip, container-slim]
+    if: ${{ needs.check-skip.outputs.run-pr == 'true' }}
     with:
       container-path: ${{ needs.container-slim.outputs.path }}
       runs-on: ${{ needs.check-skip.outputs['runner-fast'] }}
@@ -346,6 +421,7 @@ jobs:
       depends-dep-opts: ${{ needs.depends-aarch64-linux.outputs.dep-opts }}
       depends-artifact: ${{ needs.depends-aarch64-linux.outputs.built-artifact }}
       runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
+      upload-artifacts: false
     secrets: &remote-ccache-auth
       CCACHE_REMOTE_AUTH: ${{ needs.check-skip.outputs.cache-write == 'true' && secrets.CCACHE_REMOTE_AUTH || '' }}
 
@@ -353,7 +429,7 @@ jobs:
     name: linux64-build
     uses: ./.github/workflows/build-src.yml
     needs: [check-skip, container, depends-linux64_platform_gui]
-    if: ${{ vars.SKIP_LINUX64 == '' }}
+    if: ${{ needs.check-skip.outputs.run-pr == 'true' && vars.SKIP_LINUX64 == '' }}
     with:
       build-target: linux64
       container-path: ${{ needs.container.outputs.path }}
@@ -368,7 +444,7 @@ jobs:
     name: linux64_asan-build
     uses: ./.github/workflows/build-src.yml
     needs: [check-skip, container]
-    if: ${{ vars.SKIP_LINUX64_ASAN == '' }}
+    if: ${{ (needs.check-skip.outputs.run-pr == 'true' || needs.check-skip.outputs.run-nightly == 'true') && vars.SKIP_LINUX64_ASAN == '' }}
     with:
       build-target: linux64_asan
       container-path: ${{ needs.container.outputs.path }}
@@ -379,7 +455,7 @@ jobs:
     name: linux64_fuzz-build
     uses: ./.github/workflows/build-src.yml
     needs: [check-skip, container, depends-linux64]
-    if: ${{ vars.SKIP_LINUX64_FUZZ == '' }}
+    if: ${{ needs.check-skip.outputs.run-push == 'true' && vars.SKIP_LINUX64_FUZZ == '' }}
     with:
       build-target: linux64_fuzz
       container-path: ${{ needs.container.outputs.path }}
@@ -388,13 +464,14 @@ jobs:
       depends-dep-opts: ${{ needs.depends-linux64.outputs.dep-opts }}
       depends-artifact: ${{ needs.depends-linux64.outputs.built-artifact }}
       runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
+      upload-artifacts: false
     secrets: *remote-ccache-auth
 
   src-linux64_multiprocess:
     name: linux64_multiprocess-build
     uses: ./.github/workflows/build-src.yml
-    needs: [check-skip, container, depends-linux64_multiprocess, lint]
-    if: ${{ vars.SKIP_LINUX64_MULTIPROCESS == '' }}
+    needs: [check-skip, container, depends-linux64_multiprocess]
+    if: ${{ (needs.check-skip.outputs.run-pr == 'true' || needs.check-skip.outputs.run-nightly == 'true') && vars.SKIP_LINUX64_MULTIPROCESS == '' }}
     with:
       build-target: linux64_multiprocess
       container-path: ${{ needs.container.outputs.path }}
@@ -423,7 +500,7 @@ jobs:
     name: linux64_tsan-build
     uses: ./.github/workflows/build-src.yml
     needs: [check-skip, container, depends-linux64_multiprocess]
-    if: ${{ vars.SKIP_LINUX64_TSAN == '' }}
+    if: ${{ (needs.check-skip.outputs.run-push == 'true' || needs.check-skip.outputs.run-nightly == 'true') && vars.SKIP_LINUX64_TSAN == '' }}
     with:
       build-target: linux64_tsan
       container-path: ${{ needs.container.outputs.path }}
@@ -432,6 +509,7 @@ jobs:
       depends-dep-opts: ${{ needs.depends-linux64_multiprocess.outputs.dep-opts }}
       depends-artifact: ${{ needs.depends-linux64_multiprocess.outputs.built-artifact }}
       runs-on: ${{ needs.check-skip.outputs['runner-arm64'] }}
+      upload-artifacts: ${{ needs.check-skip.outputs.run-nightly == 'true' }}
     secrets: *remote-ccache-auth
 
   src-mac:
@@ -446,6 +524,7 @@ jobs:
       depends-dep-opts: ${{ needs.depends-mac.outputs.dep-opts }}
       depends-artifact: ${{ needs.depends-mac.outputs.built-artifact }}
       runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
+      upload-artifacts: false
     secrets: *remote-ccache-auth
 
   src-win64:
@@ -460,11 +539,13 @@ jobs:
       depends-dep-opts: ${{ needs.depends-win64.outputs.dep-opts }}
       depends-artifact: ${{ needs.depends-win64.outputs.built-artifact }}
       runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
+      upload-artifacts: false
     secrets: *remote-ccache-auth
 
   lint-multiprocess:
     name: linux64_multiprocess-lint
     needs: [check-skip, container, depends-linux64_multiprocess, src-linux64_multiprocess]
+    if: ${{ needs.check-skip.outputs.run-pr == 'true' }}
     runs-on: ${{ needs.check-skip.outputs['runner-arm64'] }}
     container:
       image: ${{ needs.container.outputs.path }} # zizmor: ignore[unpinned-images] built earlier in this run
@@ -557,7 +638,7 @@ jobs:
     name: linux64-test
     uses: ./.github/workflows/test-src.yml
     needs: [check-skip, container-slim, src-linux64, lint]
-    if: needs.src-linux64.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
+    if: needs.check-skip.outputs.run-pr == 'true' && needs.src-linux64.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
     with:
       bundle-key: ${{ needs.src-linux64.outputs.key }}
       build-target: linux64
@@ -569,31 +650,33 @@ jobs:
     name: linux64_asan-test
     uses: ./.github/workflows/test-src.yml
     needs: [check-skip, container-slim, src-linux64_asan, lint]
-    if: needs.src-linux64_asan.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
+    if: (needs.check-skip.outputs.run-pr == 'true' || needs.check-skip.outputs.run-nightly == 'true') && needs.src-linux64_asan.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
     with:
       bundle-key: ${{ needs.src-linux64_asan.outputs.key }}
       build-target: linux64_asan
       container-path: ${{ needs.container-slim.outputs.path }}
       runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
       cancel-stale: ${{ needs.src-linux64_asan.outputs.freshness == 'current' && needs.lint.outputs.freshness == 'current' }}
+      integration-tests-args: ${{ needs.check-skip.outputs.run-nightly == 'true' && '--extended --exclude feature_pruning,feature_dbcrash' || '' }}
 
   test-linux64_multiprocess:
     name: linux64_multiprocess-test
     uses: ./.github/workflows/test-src.yml
     needs: [check-skip, container-slim, src-linux64_multiprocess, lint]
-    if: needs.src-linux64_multiprocess.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
+    if: needs.check-skip.outputs.run-nightly == 'true' && needs.src-linux64_multiprocess.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
     with:
       bundle-key: ${{ needs.src-linux64_multiprocess.outputs.key }}
       build-target: linux64_multiprocess
       container-path: ${{ needs.container-slim.outputs.path }}
       runs-on: ${{ needs.check-skip.outputs['runner-arm64'] }}
       cancel-stale: ${{ needs.src-linux64_multiprocess.outputs.freshness == 'current' && needs.lint.outputs.freshness == 'current' }}
+      integration-tests-args: "--extended --exclude feature_pruning,feature_dbcrash"
 
   test-linux64_nowallet:
     name: linux64_nowallet-test
     uses: ./.github/workflows/test-src.yml
     needs: [check-skip, container-slim, src-linux64_nowallet, lint]
-    if: needs.src-linux64_nowallet.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
+    if: needs.check-skip.outputs.run-pr == 'true' && needs.src-linux64_nowallet.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
     with:
       bundle-key: ${{ needs.src-linux64_nowallet.outputs.key }}
       build-target: linux64_nowallet
@@ -605,7 +688,7 @@ jobs:
     name: linux64_tsan-test
     uses: ./.github/workflows/test-src.yml
     needs: [check-skip, container-slim, src-linux64_tsan, lint]
-    if: needs.src-linux64_tsan.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
+    if: needs.check-skip.outputs.run-nightly == 'true' && needs.src-linux64_tsan.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
     with:
       bundle-key: ${{ needs.src-linux64_tsan.outputs.key }}
       build-target: linux64_tsan

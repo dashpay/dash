@@ -24,9 +24,13 @@ on:
         required: false
         type: boolean
         default: false
+      integration-tests-args:
+        description: "Extra arguments passed to test_integrationtests.sh (e.g., --extended --exclude ...)"
+        required: false
+        type: string
+        default: ""
 
 env:
-  INTEGRATION_TESTS_ARGS: "--extended --exclude feature_pruning,feature_dbcrash"
   CI_FAILFAST_TEST_LEAVE_DANGLING: 1  # GHA does not care about dangling processes and setting this variable avoids killing the CI script itself on error
 
 jobs:
@@ -71,6 +75,7 @@ jobs:
           BUILD_TARGET: ${{ inputs.build-target }}
           BUNDLE_KEY: ${{ inputs.bundle-key }}
           FUNCTIONAL_TEST_JOBS: ${{ vars.FUNCTIONAL_TEST_JOBS }}
+          INTEGRATION_TESTS_ARGS: ${{ inputs.integration-tests-args }}
         run: |
           git config --global --add safe.directory "$PWD"
           ./ci/dash/bundle-artifacts.sh extract
