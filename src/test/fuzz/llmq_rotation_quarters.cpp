@@ -6,12 +6,15 @@
 #include <bls/scheme.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <gsl/pointers.h>
 #include <llmq/params.h>
 #include <llmq/utils.h>
+#include <span.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
 #include <test/fuzz/util_dash.h>
+#include <uint256.h>
 #include <util/chaintype.h>
 
 #include <algorithm>
@@ -19,7 +22,11 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <set>
+#include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace {

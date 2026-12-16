@@ -5,20 +5,29 @@
 #include <bls/bls.h>
 #include <chain.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
 #include <evo/netinfo.h>
+#include <evo/types.h>
+#include <gsl/pointers.h>
+#include <hash.h>
 #include <pubkey.h>
-#include <script/script.h>
+#include <span.h>
 #include <streams.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
 #include <test/fuzz/util_dash.h>
 #include <test/util/setup_common.h>
-#include <util/chaintype.h>
+#include <uint256.h>
 
 #include <cassert>
 #include <cstdint>
-#include <stdexcept>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <stddef.h>
+#include <string>
 #include <vector>
 
 namespace {
