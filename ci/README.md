@@ -40,6 +40,36 @@ In order to avoid rebuilding all dependencies for each build, the binaries are
 cached and reused when possible. Changes in the dependency-generator will
 trigger cache-invalidation and rebuilds as necessary.
 
+#### Remote depends cache (Cloudflare R2)
+
+`build-depends.yml`, `build-src.yml`, and `lint-multiprocess` support an
+optional Cloudflare R2 bucket as a second-level cache behind GitHub Actions
+cache, so trusted `pull_request_target` runs (whose GitHub cache token is
+read-only) can populate built `depends` for later runs without waiting for a
+`develop` push:
+
+- `DEPENDS_R2_PUBLIC_URL` (repository variable): public read-only base URL
+  (e.g. `https://depends-cache.thepasta.org`). Every run checks and restores
+  `depends/<sha256(cache-key)>.tar` from here with no credentials. Leave unset
+  to disable R2 reads.
+- `DEPENDS_R2_BUCKET` (repository variable): R2 bucket name used for uploads.
+- `DEPENDS_R2_ACCOUNT_ID` (repository secret): Cloudflare account ID used to
+  build the S3 upload endpoint (`https://<account_id>.r2.cloudflarestorage.com`)
+  so the account ID stays private and masked in logs. Optional repository
+  variable `DEPENDS_R2_ENDPOINT` overrides the upload endpoint (e.g. for a
+  jurisdictional R2 endpoint or another S3-compatible service that accepts
+  SigV4 region `auto`).
+- `DEPENDS_R2_AUTH` (repository secret): `<access_key_id>:<secret_access_key>`
+  for a bucket-scoped R2 API token. Both `DEPENDS_R2_ACCOUNT_ID` and
+  `DEPENDS_R2_AUTH` are passed only to `build-depends.yml` when `check-skip`'s
+  `cache-write` gate is `true` (pushes and allowlisted pull requests), matching
+  `CCACHE_REMOTE_AUTH`.
+- `DEPENDS_R2_DISABLE` (repository variable): set to any non-empty value to
+  disable all R2 reads and writes.
+
+All R2 logic lives in `ci/dash/depends-r2-cache.sh`. Any R2 failure warns and
+falls back to the GitHub cache, same-run artifact, or a rebuild.
+
 ### clang-tidy result cache
 
 `linux64_multiprocess-lint` restores only `/cache/ctcache`, separately from
