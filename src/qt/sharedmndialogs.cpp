@@ -968,13 +968,14 @@ bool SharedMnDialog::txInputsUnspent(const QString& tx_hex, QString& error)
     }
     for (const CTxIn& txin : tx.vin) {
         if (m_node.getUnspentOutput(txin.prevout)) continue;
-        // Not in the confirmed UTXO set. A fee input funded from a
-        // still-unconfirmed output of this wallet (e.g. fresh change selected
-        // by the prepare call) is unspent and merely waiting for a
-        // confirmation — only a positively spent input kills the session.
-        if (m_wallet_model) {
-            const auto coins{m_wallet_model->wallet().getCoins({txin.prevout})};
-            if (coins.size() == 1 && !coins[0].is_spent && coins[0].depth_in_main_chain >= 0) continue;
+        // A dissolution spends only the confirmed collateral, but a rotation's
+        // preparing wallet may pay the fee from unconfirmed change this wallet
+        // has never seen. Only a coin this wallet tracks and reports spent is
+        // proof that such a request can never confirm.
+        if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR) {
+            if (m_wallet_model == nullptr) continue;
+            const auto known{m_wallet_model->wallet().getCoins({txin.prevout})};
+            if (known.empty() || known.front().depth_in_main_chain < 0 || !known.front().is_spent) continue;
         }
         error = tr("A coin this request needs (%1:%2) was spent. It can no longer be sent — start over.")
                     .arg(QString::fromStdString(txin.prevout.hash.ToString()))

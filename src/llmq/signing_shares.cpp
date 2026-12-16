@@ -23,6 +23,7 @@
 #include <cxxtimer.hpp>
 
 #include <algorithm>
+#include <map>
 #include <ranges>
 
 namespace llmq
@@ -35,6 +36,14 @@ constexpr size_t MIN_SESSIONS_PER_PEER{100};
 // speed, so unverified shares are bounded and over-cap shares dropped without misbehaviour scoring.
 constexpr size_t MAX_PENDING_SIG_SHARES_PER_NODE{1000};
 constexpr size_t MAX_PENDING_SIG_SHARES_TOTAL{10000};
+
+// A share below the threshold of an all-members-connected quorum is neither relayed nor of any other use, so a
+// member's own share is not verified until its session has enough of them: the recovered signature is verified
+// instead. A share that waited this long is verified after all, so that a bad one still gets its sender banned.
+constexpr auto MAX_SIG_SHARE_DEFERRAL{1s};
+// The shares of a recovery that is queued or running are outside the caps above. Past this many, a session keeps
+// its shares deferred, and so within the caps, until a later share finds room or they are verified one by one.
+constexpr size_t MAX_OPTIMISTIC_RECOVERIES_IN_FLIGHT{64};
 
 size_t GetMaxSessionsForPeer(const Consensus::LLMQParams& params)
 {
@@ -220,6 +229,7 @@ void CSigSharesNodeState::RemoveSession(const uint256& signHash)
     }
     requestedSigShares.EraseAllForSignHash(signHash);
     pendingIncomingSigShares.EraseAllForSignHash(signHash);
+    deferredSigShares.EraseAllForSignHash(signHash);
 }
 
 static void ReleaseRequestForDroppedSigShare(SigShareMap<std::pair<NodeId, int64_t>>& sigSharesRequested, NodeId nodeId,
@@ -463,8 +473,9 @@ bool CSigSharesManager::ProcessMessageBatchedSigShares(const CNode& pfrom, const
     return true;
 }
 
-bool CSigSharesManager::ProcessMessageSigShare(NodeId fromId, const CSigShare& sigShare)
+bool CSigSharesManager::ProcessMessageSigShare(const CNode& pfrom, const CSigShare& sigShare)
 {
+    const NodeId fromId{pfrom.GetId()};
     if (!IsQuorumActive(sigShare.getLlmqType(), qman, sigShare.getQuorumHash())) {
         return true;
     }
@@ -490,6 +501,11 @@ bool CSigSharesManager::ProcessMessageSigShare(NodeId fromId, const CSigShare& s
     const bool alreadyRecovered = sigman.HasRecoveredSigForSigning(sigShare.getLlmqType(), sigShare.getId(),
                                                                    sigShare.getMsgHash()) ||
                                   sigman.HasRecoveredSigForSession(signHash);
+    // Only a member's own share is deferred: any other peer could otherwise hold unverified shares without ever
+    // being found out.
+    const bool defer = !quorum->params.is_single_member() &&
+                       IsAllMembersConnectedEnabled(sigShare.getLlmqType(), m_sporkman) &&
+                       quorum->members[sigShare.getQuorumMember()]->proTxHash == pfrom.GetVerifiedProRegTxHash();
 
     {
         LOCK(cs);
@@ -508,7 +524,13 @@ bool CSigSharesManager::ProcessMessageSigShare(NodeId fromId, const CSigShare& s
         }
 
         auto& nodeState = nodeStates[fromId];
-        TryAddPendingIncomingSigShare(fromId, nodeState, sigShare);
+        if (!defer || m_session_table.StartedOptimisticRecovery(signHash)) {
+            TryAddPendingIncomingSigShare(fromId, nodeState, sigShare);
+        } else if (!nodeState.banned && HasRoomForIncomingSigShare(fromId, nodeState) &&
+                   nodeState.deferredSigShares.Add(sigShare.GetKey(), {sigShare, SteadyClock::now()})) {
+            m_maybe_deferred_sig_shares = true;
+            MaybeStartOptimisticRecovery(quorum, signHash);
+        }
     }
 
     LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- signHash=%s, id=%s, msgHash=%s, member=%d, node=%d\n", __func__,
@@ -516,15 +538,11 @@ bool CSigSharesManager::ProcessMessageSigShare(NodeId fromId, const CSigShare& s
     return true;
 }
 
-bool CSigSharesManager::TryAddPendingIncomingSigShare(NodeId nodeId, CSigSharesNodeState& nodeState,
-                                                      const CSigShare& sigShare)
+bool CSigSharesManager::HasRoomForIncomingSigShare(NodeId nodeId, const CSigSharesNodeState& nodeState) const
 {
     AssertLockHeld(cs);
 
-    if (nodeState.banned) {
-        return false;
-    }
-    if (nodeState.pendingIncomingSigShares.Size() >= MAX_PENDING_SIG_SHARES_PER_NODE) {
+    if (nodeState.pendingIncomingSigShares.Size() + nodeState.deferredSigShares.Size() >= MAX_PENDING_SIG_SHARES_PER_NODE) {
         LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- per-node pending sig shares cap reached (%d), dropping sigShare. node=%d\n",
                  __func__, MAX_PENDING_SIG_SHARES_PER_NODE, nodeId);
         return false;
@@ -533,14 +551,79 @@ bool CSigSharesManager::TryAddPendingIncomingSigShare(NodeId nodeId, CSigSharesN
     for (const auto& [_, ns] : nodeStates) {
         // the size of nodeStates is limited by DEFAULT_MAX_PEER_CONNECTIONS(125) so it should not be performance issue
         // The name of variable is intentionally mentioned in comment to make this code snippet relevant for possible changes in future
-        total += ns.pendingIncomingSigShares.Size();
+        total += ns.pendingIncomingSigShares.Size() + ns.deferredSigShares.Size();
     }
     if (total >= MAX_PENDING_SIG_SHARES_TOTAL) {
         LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- global pending sig shares cap reached (%d), dropping sigShare. node=%d\n",
                  __func__, MAX_PENDING_SIG_SHARES_TOTAL, nodeId);
         return false;
     }
-    return nodeState.pendingIncomingSigShares.Add(sigShare.GetKey(), sigShare);
+    return true;
+}
+
+bool CSigSharesManager::TryAddPendingIncomingSigShare(NodeId nodeId, CSigSharesNodeState& nodeState,
+                                                      const CSigShare& sigShare)
+{
+    AssertLockHeld(cs);
+
+    return !nodeState.banned && HasRoomForIncomingSigShare(nodeId, nodeState) &&
+           nodeState.pendingIncomingSigShares.Add(sigShare.GetKey(), sigShare);
+}
+
+void CSigSharesManager::VerifyOverdueDeferredSigShares()
+{
+    AssertLockHeld(cs);
+
+    if (!m_maybe_deferred_sig_shares) return;
+    m_maybe_deferred_sig_shares = false;
+
+    const auto now{SteadyClock::now()};
+    for (auto& [_, ns] : nodeStates) {
+        ns.deferredSigShares.EraseIf([&](const SigShareKey& key, const auto& deferred) {
+            if (now - deferred.second < MAX_SIG_SHARE_DEFERRAL) return false;
+            ns.pendingIncomingSigShares.Add(key, deferred.first);
+            return true;
+        });
+        m_maybe_deferred_sig_shares |= !ns.deferredSigShares.Empty();
+    }
+}
+
+void CSigSharesManager::MaybeStartOptimisticRecovery(const CQuorumCPtr& quorum, const uint256& signHash)
+{
+    AssertLockHeld(cs);
+
+    const size_t threshold{static_cast<size_t>(quorum->params.threshold)};
+    const auto* verified{sigShares.GetAllForSignHash(signHash)};
+    const size_t num_verified{verified ? verified->size() : 0};
+    if (num_verified >= threshold) return;
+
+    std::map<uint16_t, NodeId> unverified;
+    for (const auto& [nodeId, ns] : nodeStates) {
+        const auto* deferred{ns.deferredSigShares.GetAllForSignHash(signHash)};
+        if (!deferred) continue;
+        for (const auto& [member, _] : *deferred) {
+            if (!verified || !verified->contains(member)) unverified.try_emplace(member, nodeId);
+        }
+    }
+    if (unverified.empty() || num_verified + unverified.size() < threshold) return;
+    if (m_optimistic_recoveries_in_flight >= MAX_OPTIMISTIC_RECOVERIES_IN_FLIGHT) return;
+    // One attempt per session: a share that is sent again must not start another recovery.
+    if (!m_session_table.StartOptimisticRecovery(signHash, GetTime<std::chrono::seconds>().count())) return;
+    ++m_optimistic_recoveries_in_flight;
+
+    OptimisticRecovery work{quorum, {}, {}};
+    if (verified) {
+        for (const auto& [_, sigShare] : *verified) work.verified.emplace_back(sigShare);
+    }
+    for (const auto& [member, nodeId] : unverified) {
+        auto& deferred{nodeStates.at(nodeId).deferredSigShares};
+        const SigShareKey key{signHash, member};
+        work.unverified.emplace_back(nodeId, deferred.Get(key)->first);
+        deferred.Erase(key);
+    }
+    m_optimistic_recoveries.emplace_back(std::move(work));
+    m_optimistic_recoveries_queued = true;
+    m_dispatch_wakeup.Notify();
 }
 
 bool CSigSharesManager::CollectPendingSigSharesToVerify(
@@ -554,6 +637,7 @@ bool CSigSharesManager::CollectPendingSigSharesToVerify(
         if (nodeStates.empty()) {
             return false;
         }
+        VerifyOverdueDeferredSigShares();
 
         // Iterate node states in random order and pick one sig share at a time. This ensures no single peer can
         // dominate a batch and that a large flood from one peer cannot poison batch verification (an N-1 valid /
@@ -694,6 +778,8 @@ std::shared_ptr<CRecoveredSig> CSigSharesManager::ProcessSigShare(const CSigShar
         size_t sigShareCount = sigShares.CountForSignHash(sigShare.GetSignHash());
         if (sigShareCount >= static_cast<size_t>(quorum->params.threshold)) {
             canTryRecovery = true;
+        } else if (isAllMembersConnectedEnabled) {
+            MaybeStartOptimisticRecovery(quorum, sigShare.GetSignHash());
         }
     }
     if (!canTryRecovery) return nullptr;
@@ -1161,7 +1247,7 @@ void CSigSharesManager::CollectSigSharesToAnnounce(std::unordered_map<NodeId, Ui
     sigSharesQueuedToAnnounce.Clear();
 }
 
-bool CSigSharesManager::SendMessages()
+bool CSigSharesManager::SendMessages(bool own_shares_only)
 {
     std::unordered_map<NodeId, Uint256HashMap<CSigSharesInv>> sigSharesToRequest;
     std::unordered_map<NodeId, Uint256HashMap<CBatchedSigShares>> sigShareBatchesToSend;
@@ -1192,10 +1278,13 @@ bool CSigSharesManager::SendMessages()
 
     const CConnman::NodesSnapshot snap{m_connman, /* cond = */ CConnman::FullyConnectedOnly};
     {
+        m_own_share_unsent = false;
         LOCK(cs);
-        CollectSigSharesToRequest(sigSharesToRequest);
-        CollectSigSharesToSend(sigShareBatchesToSend);
-        CollectSigSharesToAnnounce(sigSharesToAnnounce);
+        if (!own_shares_only) {
+            CollectSigSharesToRequest(sigSharesToRequest);
+            CollectSigSharesToSend(sigShareBatchesToSend);
+            CollectSigSharesToAnnounce(sigSharesToAnnounce);
+        }
         CollectSigSharesToSendConcentrated(sigSharesToSend, snap.Nodes());
 
         for (auto& [nodeId, sigShareMap] : sigSharesToRequest) {
@@ -1519,6 +1608,7 @@ void CSigSharesManager::MarkAsBanned(NodeId nodeId)
     });
     nodeState.requestedSigShares.Clear();
     nodeState.pendingIncomingSigShares.Clear();
+    nodeState.deferredSigShares.Clear();
     nodeState.banned = true;
 }
 
@@ -1533,8 +1623,67 @@ std::vector<PendingSignatureData> CSigSharesManager::DispatchPendingSigns()
     return signs;
 }
 
+std::vector<OptimisticRecovery> CSigSharesManager::DispatchOptimisticRecoveries()
+{
+    if (!m_optimistic_recoveries_queued.exchange(false)) return {};
+    LOCK(cs);
+    return std::exchange(m_optimistic_recoveries, {});
+}
+
+std::shared_ptr<CRecoveredSig> CSigSharesManager::RecoverOptimistically(const OptimisticRecovery& work)
+{
+    const auto& quorum{*work.quorum};
+    const auto& session{work.unverified.front().second};
+    const bool already_recovered{sigman.HasRecoveredSigForSigning(quorum.params.type, session.getId(), session.getMsgHash())};
+
+    std::shared_ptr<CRecoveredSig> rs;
+    if (!already_recovered) {
+        const size_t threshold{static_cast<size_t>(quorum.params.threshold)};
+        std::vector<CBLSSignature> sigs;
+        std::vector<CBLSId> ids;
+        const auto add{[&](const CSigShare& sigShare) {
+            if (sigs.size() == threshold) return;
+            sigs.emplace_back(sigShare.sigShare.Get());
+            ids.emplace_back(quorum.members[sigShare.getQuorumMember()]->proTxHash);
+        }};
+        for (const auto& sigShare : work.verified) add(sigShare);
+        for (const auto& [_, sigShare] : work.unverified) add(sigShare);
+
+        CBLSSignature recovered;
+        if (recovered.Recover(sigs, ids)) {
+            rs = std::make_shared<CRecoveredSig>(quorum.params.type, quorum.qc->quorumHash, session.getId(),
+                                                 session.getMsgHash(), recovered);
+            if (!recovered.VerifyInsecure(quorum.qc->quorumPublicKey, rs->buildSignHash().Get())) rs = nullptr;
+        }
+    }
+
+    LOCK(cs);
+    --m_optimistic_recoveries_in_flight;
+    if (rs || already_recovered) return rs;
+
+    LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- recovered signature is invalid, verifying %d sig shares. signHash=%s\n",
+             __func__, work.unverified.size(), session.GetSignHash().ToString());
+    for (const auto& [nodeId, sigShare] : work.unverified) {
+        // These shares were admitted under the caps before, so they are not checked against them again.
+        if (const auto it{nodeStates.find(nodeId)}; it != nodeStates.end() && !it->second.banned) {
+            it->second.pendingIncomingSigShares.Add(sigShare.GetKey(), sigShare);
+        }
+    }
+    return nullptr;
+}
+
 std::shared_ptr<CRecoveredSig> CSigSharesManager::SignAndProcessSingleShare(PendingSignatureData work)
 {
+    // Our shares go to their recovery members once no sign request is left, so that the shares of one burst share
+    // the messages they would have shared after waiting for the send interval.
+    const struct SignFinished {
+        CSigSharesManager& self;
+        ~SignFinished()
+        {
+            if (--self.m_signs_unfinished == 0 && self.m_own_share_unsent) self.m_send_wakeup.Notify();
+        }
+    } finished{*this};
+
     auto opt_sigShare = CreateSigShare(*work.quorum, work.id, work.msgHash);
 
     if (opt_sigShare.has_value() && opt_sigShare->sigShare.Get().IsValid()) {
@@ -1548,6 +1697,8 @@ std::shared_ptr<CRecoveredSig> CSigSharesManager::SignAndProcessSingleShare(Pend
                 LogPrint(BCLog::LLMQ_SIGS, /* Continued */
                          "CSigSharesManager::%s -- signing session ended, not pushing own sigShare. signHash=%s\n",
                          __func__, signHash.ToString());
+            } else {
+                m_own_share_unsent = true;
             }
         }
         return rs;
@@ -1557,8 +1708,12 @@ std::shared_ptr<CRecoveredSig> CSigSharesManager::SignAndProcessSingleShare(Pend
 
 void CSigSharesManager::AsyncSign(CQuorumCPtr quorum, const uint256& id, const uint256& msgHash)
 {
-    LOCK(cs_pendingSigns);
-    pendingSigns.emplace_back(std::move(quorum), id, msgHash);
+    {
+        LOCK(cs_pendingSigns);
+        pendingSigns.emplace_back(std::move(quorum), id, msgHash);
+        ++m_signs_unfinished;
+    }
+    m_dispatch_wakeup.Notify();
 }
 
 std::optional<CSigShare> CSigSharesManager::CreateSigShareForSingleMember(const CQuorum& quorum, const uint256& id, const uint256& msgHash) const
