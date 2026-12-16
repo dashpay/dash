@@ -35,6 +35,11 @@ on:
         description: "Runner label to use (e.g., ubuntu-24.04 or ubuntu-24.04-arm)"
         required: true
         type: string
+      upload-artifacts:
+        description: "Bundle and upload build outputs for downstream test/lint jobs"
+        required: false
+        type: boolean
+        default: true
     secrets:
       CCACHE_REMOTE_AUTH:
         description: "user:password allowed to write to the remote ccache; empty means read-only"
@@ -210,6 +215,7 @@ jobs:
 
       - name: Bundle artifacts
         id: bundle
+        if: inputs.upload-artifacts
         env:
           BUILD_TARGET: ${{ inputs.build-target }}
         run: |
@@ -220,6 +226,7 @@ jobs:
           echo "key=${BUNDLE_KEY}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload artifacts
+        if: inputs.upload-artifacts
         uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.bundle.outputs.key }}

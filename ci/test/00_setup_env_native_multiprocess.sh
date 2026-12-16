@@ -34,9 +34,11 @@ export GOAL="install"
 export TEST_RUNNER_EXTRA="--v2transport"
 export TEST_RUNNER_JOBS=8
 export BITCOIN_CONFIG="-DCMAKE_BUILD_TYPE=Debug"
-# Additional flags for RUN_TIDY. -O0 only for C++, while the C code (secp256k1, most of X11) stays at -O2
-export BITCOIN_CONFIG="${BITCOIN_CONFIG} -DENABLE_HARDENING=OFF -DCMAKE_C_FLAGS_DEBUG='-O2 -g0' -DCMAKE_CXX_FLAGS_DEBUG='-ftrapv -O0 -g0'"
+# Additional flags for RUN_TIDY. Keep C++ at -O1 (rather than -O0) so unit and
+# functional tests run significantly faster while preserving Debug Assume() and -ftrapv;
+# C code (secp256k1, most of X11) stays at -O2.
+export BITCOIN_CONFIG="${BITCOIN_CONFIG} -DENABLE_HARDENING=OFF -DCMAKE_C_FLAGS_DEBUG='-O2 -g0' -DCMAKE_CXX_FLAGS_DEBUG='-ftrapv -O1 -g0'"
 export BITCOIN_CONFIG="${BITCOIN_CONFIG} -DAPPEND_CXXFLAGS='-Wno-error=documentation'"
-# The Debug build turns on the lock-order and lock-contention tracking; they cost a third and ~3% of dashd CPU on this -O0 build
+# The Debug build turns on the lock-order and lock-contention tracking; disable them here to keep dashd CPU bounded
 export BITCOIN_CONFIG="${BITCOIN_CONFIG} -DAPPEND_CPPFLAGS='-UDEBUG_LOCKORDER -UDEBUG_LOCKCONTENTION'"
 export BITCOIND=dash-node  # Used in functional tests
