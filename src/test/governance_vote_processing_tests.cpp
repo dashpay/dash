@@ -922,7 +922,7 @@ struct GovernanceTriggerSetup : GovernanceVoteSetup {
         const CGovernancePayment payment{DecodeDestination(proposal_payment_address), amount, uint256::ONE};
         BOOST_REQUIRE(payment.IsValid());
         const CSuperblock sb{superblock_height, {payment}};
-        CGovernanceObject govobj{uint256{}, /*revision=*/1, creation_time, uint256{}, sb.GetHexStrData()};
+        CGovernanceObject govobj{uint256{}, /*nRevisionIn=*/1, creation_time, uint256{}, sb.GetHexStrData()};
         BOOST_REQUIRE(govobj.GetObjectType() == GovernanceObject::TRIGGER);
         govobj.SetMasternodeOutpoint(mn_collateral);
         govobj.SetSignature(mn_operator_key.Sign(govobj.GetSignatureHash()).ToByteVector());
