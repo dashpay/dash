@@ -7,12 +7,15 @@
 Before pqai2 is active no block carries a commitment of such a type. From its activation the blocks of each DKG
 interval of llmq_test_bls24 carry one of version 5 and those of llmq_test_dip0024_bls24 one of version 6 per quorum
 index. Their members are masternodes with an operator key on the curve, and only while four fifths of the
-selectable masternodes have one. A member without its key on the curve leaves the DKG.
+selectable masternodes have one. A member without its key on the curve leaves the DKG. The quorums sign with 64-byte
+signature shares and recovered signatures.
 """
 
+import copy
 import os
 import shutil
 import sys
+from contextlib import ExitStack
 from io import BytesIO
 
 from test_framework.messages import (
@@ -21,20 +24,26 @@ from test_framework.messages import (
     CInv,
     CRecoveredSig,
     CTransaction,
+    deser_compact_size,
+    deser_varint,
     hash256,
     msg_inv,
     msg_qsigrec,
+    msg_qsigshare,
+    CSigShare,
+    llmq_sig_size,
     ser_compact_size,
     ser_dyn_bitset,
     ser_uint256,
     tx_from_hex,
     uint256_from_str,
 )
+from test_framework import p2p
 from test_framework.p2p import P2PInterface
 from test_framework.pqmn import PqKey, ROLE_BLS24_OPERATOR, block_with, pqai_args
 from test_framework.test_framework import DashTestFramework
 from test_framework.masternodes import check_banned, check_punished
-from test_framework.util import assert_equal, assert_raises_rpc_error, force_finish_mnsync, initialize_datadir
+from test_framework.util import assert_equal, assert_raises_rpc_error, force_finish_mnsync, initialize_datadir, p2p_port
 
 PQMN_HEIGHT = 200
 PQAI2_HEIGHT = 300
@@ -43,6 +52,7 @@ LLMQ_TEST_V17 = 102
 LLMQ_TEST_DIP0024 = 103
 LLMQ_TEST_BLS24 = 110
 LLMQ_TEST_DIP0024_BLS24 = 112
+LLMQ_100_67_BLS24 = 142  # a type on BLS24-509 that regtest does not have
 DKG_INTERVAL = 24
 MSG_QUORUM_FINAL_COMMITMENT = 21
 MSG_QUORUM_COMPLAINT = 24
@@ -59,6 +69,47 @@ class msg_raw:
 
     def serialize(self):
         return self.payload
+
+
+class msg_batches:
+    """A qbsigs or qbsigs24 message as it is received: the batches of (member, share) of each session"""
+    __slots__ = ("batches",)
+
+    def __init__(self):
+        self.batches = []
+
+    def deserialize(self, f, share_size):
+        for _ in range(deser_compact_size(f)):
+            session_id = deser_varint(f)
+            shares = [(int.from_bytes(f.read(2), "little"), f.read(share_size)) for _ in range(deser_compact_size(f))]
+            self.batches.append((session_id, shares))
+        assert not f.read()
+
+
+class msg_qbsigs(msg_batches):
+    msgtype = b"qbsigs"
+
+    def deserialize(self, f):
+        super().deserialize(f, 96)
+
+
+class msg_qbsigs24(msg_batches):
+    msgtype = b"qbsigs24"
+
+    def deserialize(self, f):
+        super().deserialize(f, 64)
+
+
+class BatchRecorder(P2PInterface):
+    def __init__(self):
+        super().__init__()
+        self.batches = {b"qbsigs": [], b"qbsigs24": []}
+
+    def on_qbsigs(self, message):
+        self.batches[b"qbsigs"] += message.batches
+
+    def on_qbsigs24(self, message):
+        self.batches[b"qbsigs24"] += message.batches
 
 
 class InvRecorder(P2PInterface):
@@ -165,12 +216,28 @@ class LLMQBls24Test(DashTestFramework):
         return unsigned + ref.encode(signature, 64)
 
     def signing_messages(self, llmq_type, quorum_hash):
-        """A recovered signature and a session announcement that name a quorum of a type"""
+        """A recovered signature, a signature share and a session announcement that name a quorum of a type"""
         rec_sig = CRecoveredSig()
         rec_sig.llmqType, rec_sig.quorumHash, rec_sig.id, rec_sig.msgHash = llmq_type, quorum_hash, 1, 1
-        announcement = ser_compact_size(1) + ser_compact_size(1) + bytes([llmq_type])
-        announcement += ser_uint256(quorum_hash) + ser_uint256(1) + ser_uint256(1)
-        return msg_qsigrec(rec_sig), msg_raw(b"qsigsesann", announcement)
+        rec_sig.sig = bytes(llmq_sig_size(llmq_type))
+        share = CSigShare()
+        share.llmqType, share.quorumHash, share.id, share.msgHash = llmq_type, quorum_hash, 1, 1
+        share.sigShare = bytes(llmq_sig_size(llmq_type))
+        return msg_qsigrec(rec_sig), msg_qsigshare([share]), self.session_announcement(llmq_type, quorum_hash, 1, 1)
+
+    @staticmethod
+    def session_announcement(llmq_type, quorum_hash, request_id, msg_hash, session_id=1):
+        payload = ser_compact_size(1) + ser_compact_size(session_id) + bytes([llmq_type])
+        payload += ser_uint256(quorum_hash) + ser_uint256(request_id) + ser_uint256(msg_hash)
+        return msg_raw(b"qsigsesann", payload)
+
+    @staticmethod
+    def batched_shares(msgtype, shares, session_id=1):
+        """A qbsigs or qbsigs24 message with one batch of (member, signature) for a session"""
+        payload = ser_compact_size(1) + ser_compact_size(session_id) + ser_compact_size(len(shares))
+        for member, signature in shares:
+            payload += member.to_bytes(2, "little") + signature
+        return msg_raw(msgtype, payload)
 
     def check_message(self, target, message, refused):
         """A node drops a new peer for one message (a misbehaviour score of 100), or scores it nothing"""
@@ -275,6 +342,25 @@ class LLMQBls24Test(DashTestFramework):
         assert LLMQ_TEST_BLS24 not in before
         assert LLMQ_TEST_DIP0024_BLS24 not in before
 
+        # Until the block before pqai2's activation is the tip: a node asks for the types of its next block
+        self.log.info("Before pqai2 a signing message that names a type on BLS24-509 is dropped without a score: the "
+                      "node may be behind its peer. One that names a type regtest does not have is scored")
+        mn_node = self.mninfo[0].get_node(self)
+        # A node reads qsigshare only while all members of a quorum connect to each other
+        node.sporkupdate("SPORK_21_QUORUM_ALL_CONNECTED", 0)
+        self.wait_for_sporks_same()
+        for llmq_type, refused in ((LLMQ_TEST_BLS24, False), (LLMQ_TEST_DIP0024_BLS24, False),
+                                   (LLMQ_100_67_BLS24, True), (LLMQ_TEST, False)):
+            for message in self.signing_messages(llmq_type, 1):
+                self.check_message(mn_node, message, refused=refused)
+        node.sporkupdate("SPORK_21_QUORUM_ALL_CONNECTED", 4070908800)
+        self.wait_for_sporks_same()
+        self.log.info("... and qbsigs24 is a message it does not know, malformed or not")
+        self.check_message(mn_node, msg_raw(b"qbsigs24", b"\xff" * 8), refused=False)
+        for submit in (True, False):
+            assert_raises_rpc_error(-8, "invalid LLMQ type", mn_node.quorum, "sign", LLMQ_TEST_BLS24, "01" * 32,
+                                    "01" * 32, "", submit)
+
         self.log.info("Before pqai2 a block with a commitment of a type on BLS24-509 is refused, null or not")
         for tx in (self.commitment_tx(LLMQ_TEST_BLS24, 5, 3), self.commitment_tx(LLMQ_TEST_DIP0024_BLS24, 6, 4),
                    self.commitment_tx(LLMQ_TEST_BLS24, 5, 3, signers=2)):
@@ -285,12 +371,6 @@ class LLMQBls24Test(DashTestFramework):
         assert_equal(node.submitblock(block_with(node, self.commitment_tx(LLMQ_TEST_V17, 3, 3))), None)
         assert_equal(node.getblockcount(), tip + 1)
         self.sync_blocks()
-
-        self.log.info("A signing message that names a type on BLS24-509 is one of an unknown type: none of them signs")
-        mn_node = self.mninfo[0].get_node(self)
-        for llmq_type in (LLMQ_TEST_BLS24, LLMQ_TEST_DIP0024_BLS24, LLMQ_TEST):
-            for message in self.signing_messages(llmq_type, 1):
-                self.check_message(mn_node, message, refused=llmq_type != LLMQ_TEST)
 
         self.log.info("From pqai2's activation, the types on BLS24-509 are mined with their versions")
         self.generate(node, 2)
@@ -346,6 +426,8 @@ class LLMQBls24Test(DashTestFramework):
         mined_height = node.getblock(info["minedBlock"])["height"]
         mined = self.commitments(mined_height, mined_height)[LLMQ_TEST_BLS24]
         assert_equal([(version, key) for _, version, _, key in mined], [(5, info["quorumPublicKey"])])
+        self.test_signing(quorum_hash)
+        self.test_all_connected_signing(quorum_hash)
         # Before any scenario restarts a masternode: a rotating cycle waits on the DKGs of every type at its base
         # block, and a masternode just restarted may not yet be connected to the members of a type it observes
         self.test_rotating_quorum(keys)
@@ -379,6 +461,7 @@ class LLMQBls24Test(DashTestFramework):
         self.test_member_restarted_during_dkg(keys)
         self.test_operator_key_option()
         self.test_reorg_across_activation()
+        self.test_node_behind_activation()
 
     def test_member_without_its_key_takes_no_part(self, keys):
         """Honest members vote a member that sent no contribution bad and complain about nobody, so a member whose node
@@ -509,12 +592,6 @@ class LLMQBls24Test(DashTestFramework):
         self.sync_blocks()
         node.sporkupdate("SPORK_19_CHAINLOCKS_ENABLED", 0)
         self.wait_for_sporks_same()
-
-        self.log.info("No member signs with a quorum on BLS24-509 yet, and a signing message that names it is refused")
-        member = next(mn for mn in self.mninfo if mn.proTxHash in {m["proTxHash"] for m in info["members"]})
-        assert not member.get_node(self).quorum("sign", LLMQ_TEST_BLS24, "00" * 32, "00" * 32)
-        for message in self.signing_messages(LLMQ_TEST_BLS24, int(quorum_hash, 16)):
-            self.check_message(member.get_node(self), message, refused=True)
 
     def test_quorum_data_after_formation(self, keys):
         node = self.nodes[0]
@@ -667,6 +744,7 @@ class LLMQBls24Test(DashTestFramework):
         node = self.nodes[0]
         quorum_hash = node.quorum("list")["llmq_test_bls24"][0]
         info = node.quorum("info", LLMQ_TEST_BLS24, quorum_hash)
+        received, request_id, msg_hash = self.recovered_signature(quorum_hash, b"reorg")
         commitment = None
         for tx in node.getblock(info["minedBlock"], 2)["tx"]:
             if tx.get("qcTx", {}).get("commitment", {}).get("quorumHash") == quorum_hash:
@@ -711,13 +789,24 @@ class LLMQBls24Test(DashTestFramework):
             peer.wait_for_getdata([inv_hash])
             peer.send_message(msg_raw(b"qfcommit", payload))
             peer.sync_with_ping()
+        self.log.info("... and a recovered signature of such a type")
+        with observer.assert_debug_log([f"recovered sig of llmqType[{LLMQ_TEST_BLS24}] not enabled at the tip"],
+                                       unexpected_msgs=["Misbehaving"]):
+            peer.send_message(msg_qsigrec(received))
+            peer.sync_with_ping()
+        assert peer.is_connected
+        assert not observer.quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash)
         observer.disconnect_p2ps()
 
-        self.log.info("Once it connects the blocks again it has the quorum again")
+        self.log.info("Once it connects the blocks again it has the quorum again, and takes its recovered signature")
         observer.reconsiderblock(first_active)
         assert_equal(observer.getbestblockhash(), tip)
         assert_equal(observer.quorum("info", LLMQ_TEST_BLS24, quorum_hash)["quorumPublicKey"], info["quorumPublicKey"])
         assert quorum_hash in observer.quorum("list")["llmq_test_bls24"]
+        peer = observer.add_p2p_connection(P2PInterface())
+        peer.send_message(msg_qsigrec(received))
+        self.wait_until(lambda: observer.quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash))
+        observer.disconnect_p2ps()
         self.connect_nodes(idx, 0)
         self.sync_blocks()
         node.sporkupdate("SPORK_19_CHAINLOCKS_ENABLED", 0)
@@ -735,6 +824,303 @@ class LLMQBls24Test(DashTestFramework):
             mined_height = node.getblock(info["minedBlock"])["height"]
             mined = self.commitments(mined_height, mined_height)[LLMQ_TEST_DIP0024_BLS24]
             assert (6, index, info["quorumPublicKey"]) in [(version, idx, key) for _, version, idx, key in mined]
+
+        self.log.info("Each quorum of the cycle signs the requests that select its quorum index")
+        for index, info in enumerate(quorum_infos):
+            request_id = next(rid for rid in (hash256(f"rotating {index} {n}".encode())[::-1].hex() for n in range(256))
+                              if node.quorum("selectquorum", LLMQ_TEST_DIP0024_BLS24, rid)["quorumHash"] ==
+                              info["quorumHash"])
+            msg_hash = hash256(f"message {index}".encode())[::-1].hex()
+            for mn in self.mninfo:
+                if mn.proTxHash in {m["proTxHash"] for m in info["members"]}:
+                    assert mn.get_node(self).quorum("sign", LLMQ_TEST_DIP0024_BLS24, request_id, msg_hash)
+            self.wait_for_recovered_sig(request_id, msg_hash, llmq_type=LLMQ_TEST_DIP0024_BLS24, timeout=60)
+            # The masternode without a key is no member
+            rec_sig = self.mninfo[4].get_node(self).quorum("getrecsig", LLMQ_TEST_DIP0024_BLS24, request_id, msg_hash)
+            assert_equal(rec_sig["quorumHash"], info["quorumHash"])
+            assert_equal(len(rec_sig["sig"]), 2 * 64)
+            assert node.quorum("verify", LLMQ_TEST_DIP0024_BLS24, request_id, msg_hash, rec_sig["sig"])
+            assert node.quorum("verify", LLMQ_TEST_DIP0024_BLS24, request_id, msg_hash, rec_sig["sig"],
+                               info["quorumHash"])
+
+    def test_signing(self, quorum_hash):
+        node = self.nodes[0]
+        members = {m["proTxHash"] for m in node.quorum("info", LLMQ_TEST_BLS24, quorum_hash)["members"]}
+        signers = [mn for mn in self.mninfo if mn.proTxHash in members]
+        outsider = next(mn for mn in self.mninfo if mn.proTxHash not in members)
+        request_id, msg_hash, conflicting, other_id = (hash256(label)[::-1].hex() for label in
+                                                       (b"request", b"message", b"conflicting", b"other"))
+
+        self.log.info("The members of a quorum on BLS24-509 sign a request: every masternode has the recovered "
+                      "signature, members or not")
+        for mn in signers:
+            assert mn.get_node(self).quorum("sign", LLMQ_TEST_BLS24, request_id, msg_hash, quorum_hash)
+        self.wait_for_recovered_sig(request_id, msg_hash, llmq_type=LLMQ_TEST_BLS24, timeout=60)
+        rec_sig = outsider.get_node(self).quorum("getrecsig", LLMQ_TEST_BLS24, request_id, msg_hash)
+        assert_equal((rec_sig["llmqType"], rec_sig["quorumHash"], rec_sig["id"], rec_sig["msgHash"]),
+                     (LLMQ_TEST_BLS24, quorum_hash, request_id, msg_hash))
+        assert_equal(len(rec_sig["sig"]), 2 * 64)
+
+        self.log.info("quorum verify takes the signature, and refuses it for another message or altered")
+        assert node.quorum("verify", LLMQ_TEST_BLS24, request_id, msg_hash, rec_sig["sig"], quorum_hash)
+        assert node.quorum("verify", LLMQ_TEST_BLS24, request_id, msg_hash, rec_sig["sig"])
+        assert not node.quorum("verify", LLMQ_TEST_BLS24, request_id, conflicting, rec_sig["sig"], quorum_hash)
+        for mn in signers:
+            assert mn.get_node(self).quorum("sign", LLMQ_TEST_BLS24, other_id, msg_hash, quorum_hash)
+        self.wait_for_recovered_sig(other_id, msg_hash, llmq_type=LLMQ_TEST_BLS24, timeout=60)
+        other_sig = outsider.get_node(self).quorum("getrecsig", LLMQ_TEST_BLS24, other_id, msg_hash)["sig"]
+        assert not node.quorum("verify", LLMQ_TEST_BLS24, request_id, msg_hash, other_sig, quorum_hash)
+        for malformed in (rec_sig["sig"][:-2], "00" * 96, other_sig + "00" * 32):
+            assert_raises_rpc_error(-8, "invalid signature format", node.quorum, "verify", LLMQ_TEST_BLS24, request_id,
+                                    msg_hash, malformed, quorum_hash)
+
+        self.log.info("A conflicting request is reported, and no member signs it")
+        assert outsider.get_node(self).quorum("isconflicting", LLMQ_TEST_BLS24, request_id, conflicting)
+        assert not outsider.get_node(self).quorum("isconflicting", LLMQ_TEST_BLS24, request_id, msg_hash)
+        assert outsider.get_node(self).quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash)
+        assert not outsider.get_node(self).quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, conflicting)
+        for mn in signers:
+            assert not mn.get_node(self).quorum("sign", LLMQ_TEST_BLS24, request_id, conflicting, quorum_hash)
+
+        self.log.info("Without submitting, a member returns its 64-byte share")
+        share = signers[0].get_node(self).quorum("sign", LLMQ_TEST_BLS24, conflicting, msg_hash, quorum_hash, False)
+        assert_equal((share["llmqType"], share["quorumHash"]), (LLMQ_TEST_BLS24, quorum_hash))
+        assert_equal(len(share["signature"]), 2 * 64)
+
+        self.log.info("A node that is no masternode takes the recovered signature from a peer, and scores a wrong one")
+        assert not node.quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash)
+        zmq_socket = self.subscribe_raw_recovered_sigs()
+        received = CRecoveredSig()
+        received.llmqType, received.quorumHash = LLMQ_TEST_BLS24, int(quorum_hash, 16)
+        received.id, received.msgHash, received.sig = int(request_id, 16), int(msg_hash, 16), bytes.fromhex(rec_sig["sig"])
+        # Connected until it is verified: a node drops what a peer that left has queued
+        peer = node.add_p2p_connection(P2PInterface())
+        peer.send_message(msg_qsigrec(received))
+        self.wait_until(lambda: node.quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash))
+        assert_equal(node.quorum("getrecsig", LLMQ_TEST_BLS24, request_id, msg_hash), rec_sig)
+        if zmq_socket is not None:
+            self.log.info("... and publishes it over ZMQ (rawrecoveredsig) with its 64-byte signature")
+            expected = received.serialize()
+            assert_equal(len(expected), 161)
+            while True:
+                topic, body, _ = zmq_socket.recv_multipart()
+                assert_equal(topic, b"rawrecoveredsig")
+                if body == expected:
+                    break
+            zmq_socket.close()
+        received.id = int(hash256(b"never signed")[::-1].hex(), 16)
+        peer.send_message(msg_qsigrec(received))
+        peer.wait_for_disconnect()
+        node.disconnect_p2ps()
+
+        self.log.info("A member recovers a signature with a share a peer sent in qbsigs24, and scores a wrong share "
+                      "as on BLS12-381")
+        member = signers[0].get_node(self)
+        batch_id, batch_msg = (hash256(label)[::-1].hex() for label in (b"batched", b"batched message"))
+        # Another member's share, which it creates without sending it to anyone
+        share = signers[1].get_node(self).quorum("sign", LLMQ_TEST_BLS24, batch_id, batch_msg, quorum_hash, False)
+        index = share["quorumMember"]
+        peer = member.add_p2p_connection(P2PInterface())
+        peer.send_message(self.session_announcement(LLMQ_TEST_BLS24, int(quorum_hash, 16), int(batch_id, 16),
+                                                    int(batch_msg, 16)))
+        peer.send_message(self.batched_shares(b"qbsigs24", [(index, bytes.fromhex(share["signature"]))]))
+        peer.sync_with_ping()
+        assert member.quorum("sign", LLMQ_TEST_BLS24, batch_id, batch_msg, quorum_hash)
+        self.wait_until(lambda: member.quorum("hasrecsig", LLMQ_TEST_BLS24, batch_id, batch_msg))
+        fresh_id = int(hash256(b"batched again")[::-1].hex(), 16)
+        peer.send_message(self.session_announcement(LLMQ_TEST_BLS24, int(quorum_hash, 16), fresh_id, 1, session_id=2))
+        peer.send_message(self.batched_shares(b"qbsigs24", [(index, bytes.fromhex(other_sig))], session_id=2))
+        peer.wait_for_disconnect()
+        member.disconnect_p2ps()
+        self.log.info("... and any node a batch in the message of the other curve for its session, either way")
+        outsider_node = outsider.get_node(self)
+        bls12_quorum_hash = node.quorum("list")["llmq_test"][0]
+        for llmq_type, session_quorum_hash, msgtype, share in (
+                (LLMQ_TEST_BLS24, quorum_hash, b"qbsigs", bytes(96)),
+                (LLMQ_TEST, bls12_quorum_hash, b"qbsigs24", bytes(64))):
+            peer = outsider_node.add_p2p_connection(P2PInterface())
+            peer.send_message(self.session_announcement(llmq_type, int(session_quorum_hash, 16), fresh_id, 1))
+            peer.send_message(self.batched_shares(msgtype, [(index, share)]))
+            peer.wait_for_disconnect()
+            outsider_node.disconnect_p2ps()
+
+        self.log.info("A member asked in one message for its shares of sessions of both curves sends each in the "
+                      "message of its curve")
+        self.test_batches_of_both_curves(quorum_hash, bls12_quorum_hash)
+
+    def test_all_connected_signing(self, quorum_hash):
+        """With SPORK_21 the members send their own shares to one recovery member, which recovers from them before it
+        verifies them and verifies the recovered signature instead"""
+        node = self.nodes[0]
+        signers = [self.get_mninfo(m["proTxHash"]) for m in node.quorum("info", LLMQ_TEST_BLS24, quorum_hash)["members"]]
+        node.sporkupdate("SPORK_21_QUORUM_ALL_CONNECTED", 0)
+        self.wait_for_sporks_same()
+
+        def recovery_member(request_id):
+            selected = node.quorum("selectquorum", LLMQ_TEST_BLS24, request_id)
+            assert_equal(selected["quorumHash"], quorum_hash)
+            recoverer = self.get_mninfo(selected["recoveryMembers"][0])
+            return recoverer, [mn for mn in signers if mn.proTxHash != recoverer.proTxHash]
+
+        def sig_share(rpc):
+            share = CSigShare()
+            share.llmqType, share.quorumHash = int(rpc["llmqType"]), int(rpc["quorumHash"], 16)
+            share.quorumMember, share.id, share.msgHash = int(rpc["quorumMember"]), int(rpc["id"], 16), int(rpc["msgHash"], 16)
+            share.sigShare = bytes.fromhex(rpc["signature"])
+            return share
+
+        self.log.info("With SPORK_21 the members of a quorum on BLS24-509 send their 64-byte shares in qsigshare to the "
+                      "recovery member, which recovers the signature before it verifies them")
+        request_id, msg_hash = (hash256(label)[::-1].hex() for label in (b"all connected", b"all connected message"))
+        recoverer, others = recovery_member(request_id)
+        # The recovery member and one other member sign: the threshold, so that the other's share is never verified
+        # on its own, and no third share reaches the recovery member's verification of single shares
+        sender = others[0]
+        self.wait_until(lambda: any(peer.get("verified_proregtx_hash") == recoverer.proTxHash
+                                    for peer in sender.get_node(self).getpeerinfo()))
+        # The recovery from verified shares; the recovery from unverified ones logs only when it fails
+        recovered_from_verified = f"TryRecoverSig -- recovered signature. id={request_id}"
+        with ExitStack() as stack:
+            stack.enter_context(recoverer.get_node(self).assert_debug_log(["received: qsigshare (164 bytes)"],
+                                                                          unexpected_msgs=[recovered_from_verified]))
+            for mn in others:
+                stack.enter_context(mn.get_node(self).assert_debug_log([], unexpected_msgs=[recovered_from_verified]))
+            for mn in (recoverer, sender):
+                assert mn.get_node(self).quorum("sign", LLMQ_TEST_BLS24, request_id, msg_hash, quorum_hash)
+            self.wait_for_recovered_sig(request_id, msg_hash, llmq_type=LLMQ_TEST_BLS24, timeout=60)
+
+        self.log.info("... and where the signature recovered with a bad share is invalid, it verifies the shares one "
+                      "by one, scores the sender of the bad one as on BLS12-381 and recovers from good ones")
+        request_id = hash256(b"all connected, bad share")[::-1].hex()
+        recoverer, others = recovery_member(request_id)
+        recoverer_node = recoverer.get_node(self)
+        shares = [sig_share(mn.get_node(self).quorum("sign", LLMQ_TEST_BLS24, request_id, msg_hash, quorum_hash, False))
+                  for mn in others]
+        bad_share = copy.copy(shares[0])
+        bad_share.quorumMember = shares[1].quorumMember
+        # Peers authenticated as the members, so that the recovery member takes their own shares unverified
+        peers = []
+        for mn in others:
+            peers.append(recoverer_node.add_p2p_connection(P2PInterface()))
+            assert recoverer_node.mnauth(recoverer_node.getpeerinfo()[-1]["id"], mn.proTxHash, mn.pubKeyOperator)
+        with recoverer_node.assert_debug_log(["recovered signature is invalid, verifying 2 sig shares"]):
+            peers[0].send_message(msg_qsigshare([shares[0]]))
+            peers[1].send_message(msg_qsigshare([bad_share]))
+            peers[1].wait_for_disconnect()
+        peers[0].sync_with_ping()
+        assert not recoverer_node.quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash)
+        peers[0].send_message(msg_qsigshare([shares[1]]))
+        self.wait_for_recovered_sig(request_id, msg_hash, llmq_type=LLMQ_TEST_BLS24, timeout=60)
+        recoverer_node.disconnect_p2ps()
+        node.sporkupdate("SPORK_21_QUORUM_ALL_CONNECTED", 4070908800)
+        self.wait_for_sporks_same()
+
+    def subscribe_raw_recovered_sigs(self):
+        """Node 0, restarted to publish recovered signatures over ZMQ, and a subscriber; None without ZMQ"""
+        try:
+            import zmq
+        except ImportError:
+            return None
+        if not self.is_zmq_compiled():
+            return None
+        # The two nodes that later scenarios add take the next two ports
+        address = f"tcp://127.0.0.1:{p2p_port(self.num_nodes + 2)}"
+        self.restart_node(0, extra_args=self.extra_args[0] + [f"-zmqpubrawrecoveredsig={address}"])
+        for i in range(1, self.num_nodes):
+            self.connect_nodes(i, 0)
+        self.sync_blocks()
+        socket = zmq.Context.instance().socket(zmq.SUB)
+        socket.set(zmq.RCVTIMEO, 60000)
+        socket.setsockopt(zmq.SUBSCRIBE, b"rawrecoveredsig")
+        socket.connect(address)
+        return socket
+
+    def test_batches_of_both_curves(self, quorum_hash, bls12_quorum_hash):
+        node = self.nodes[0]
+        member_order = {llmq_type: [m["proTxHash"] for m in node.quorum("info", llmq_type, quorum)["members"]]
+                        for llmq_type, quorum in ((LLMQ_TEST, bls12_quorum_hash), (LLMQ_TEST_BLS24, quorum_hash))}
+        member = next(mn for mn in self.mninfo if all(mn.proTxHash in order for order in member_order.values()))
+        member_node = member.get_node(self)
+        requests = {llmq_type: (hash256(f"both curves {llmq_type}".encode())[::-1].hex(), "01" * 32)
+                    for llmq_type in member_order}
+        quorums = {LLMQ_TEST: bls12_quorum_hash, LLMQ_TEST_BLS24: quorum_hash}
+        # The member's own share of each, which no other member joins, so that no signature recovers
+        shares = {}
+        for llmq_type, (request_id, msg_hash) in requests.items():
+            assert member_node.quorum("sign", llmq_type, request_id, msg_hash, quorums[llmq_type])
+            shares[llmq_type] = member_node.quorum("sign", llmq_type, request_id, msg_hash, quorums[llmq_type], False)
+        saved = {msgtype: p2p.MESSAGEMAP[msgtype] for msgtype in (b"qbsigs", b"qbsigs24")}
+        p2p.MESSAGEMAP.update({b"qbsigs": msg_qbsigs, b"qbsigs24": msg_qbsigs24})
+        try:
+            peer = member_node.add_p2p_connection(BatchRecorder())
+            announcements, invs = b"", b""
+            for session_id, llmq_type in enumerate((LLMQ_TEST, LLMQ_TEST_BLS24), start=1):
+                request_id, msg_hash = requests[llmq_type]
+                announcements += ser_compact_size(session_id) + bytes([llmq_type]) + ser_uint256(int(quorums[llmq_type], 16))
+                announcements += ser_uint256(int(request_id, 16)) + ser_uint256(int(msg_hash, 16))
+                # An inventory of the quorum's size with the member's bit: a VarInt offset of its index + 1, a stopper
+                size = len(member_order[llmq_type])
+                invs += ser_compact_size(session_id) + ser_compact_size(size) + b"\x01"
+                invs += bytes([shares[llmq_type]["quorumMember"] + 1]) + b"\x00"
+            peer.send_message(msg_raw(b"qsigsesann", ser_compact_size(2) + announcements))
+            peer.send_message(msg_raw(b"qgetsigs", ser_compact_size(2) + invs))
+            peer.wait_until(lambda: peer.batches[b"qbsigs"] and peer.batches[b"qbsigs24"])
+            for msgtype, llmq_type in ((b"qbsigs", LLMQ_TEST), (b"qbsigs24", LLMQ_TEST_BLS24)):
+                assert_equal([batch_shares for _, batch_shares in peer.batches[msgtype]],
+                             [[(shares[llmq_type]["quorumMember"], bytes.fromhex(shares[llmq_type]["signature"]))]])
+            member_node.disconnect_p2ps()
+        finally:
+            p2p.MESSAGEMAP.update(saved)
+
+    def recovered_signature(self, quorum_hash, label):
+        """A recovered signature of the quorum of llmq_test_bls24 for a request that its members sign, and the request
+        id and message hash"""
+        node = self.nodes[0]
+        members = {m["proTxHash"] for m in node.quorum("info", LLMQ_TEST_BLS24, quorum_hash)["members"]}
+        request_id, msg_hash = (hash256(part)[::-1].hex() for part in (label, label + b" message"))
+        member_nodes = [mn.get_node(self) for mn in self.mninfo if mn.proTxHash in members]
+        for member_node in member_nodes:
+            assert member_node.quorum("sign", LLMQ_TEST_BLS24, request_id, msg_hash, quorum_hash)
+        self.wait_until(lambda: all(member_node.quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash)
+                                    for member_node in member_nodes))
+        rec_sig = member_nodes[0].quorum("getrecsig", LLMQ_TEST_BLS24, request_id, msg_hash)
+        received = CRecoveredSig()
+        received.llmqType, received.quorumHash = LLMQ_TEST_BLS24, int(quorum_hash, 16)
+        received.id, received.msgHash, received.sig = int(request_id, 16), int(msg_hash, 16), bytes.fromhex(rec_sig["sig"])
+        return received, request_id, msg_hash
+
+    def test_node_behind_activation(self):
+        """A node whose tip is below pqai2's activation, sent a valid recovered signature of a type on BLS24-509 by a
+        peer that is ahead of it, drops it and scores the peer nothing; once it has caught up it takes the same one"""
+        node = self.nodes[0]
+        quorum_hash = node.quorum("list")["llmq_test_bls24"][0]
+        received, request_id, msg_hash = self.recovered_signature(quorum_hash, b"behind")
+
+        self.log.info("A node whose tip is below pqai2's activation drops a recovered signature of a type on BLS24-509 "
+                      "that a peer ahead of it sends, without a score")
+        idx = len(self.nodes)
+        initialize_datadir(self.options.tmpdir, idx, self.chain, self.disable_autoconnect)
+        self.add_nodes(1, extra_args=[self.extra_args[0]])
+        self.start_node(idx)
+        behind = self.nodes[idx]
+        for height in range(1, PQAI2_HEIGHT - 10):
+            behind.submitblock(node.getblock(node.getblockhash(height), 0))
+        assert_equal(behind.getblockcount(), PQAI2_HEIGHT - 11)
+        assert not behind.getdeploymentinfo()["deployments"]["pqai2"]["active"]
+        peer = behind.add_p2p_connection(P2PInterface())
+        with behind.assert_debug_log([], unexpected_msgs=["Misbehaving"]):
+            peer.send_message(msg_qsigrec(received))
+            peer.sync_with_ping()
+        assert peer.is_connected
+        assert not behind.quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash)
+
+        self.log.info("Once it has caught up, it takes the recovered signature")
+        self.connect_nodes(idx, 0)
+        self.sync_blocks([node, behind])
+        assert behind.getdeploymentinfo()["deployments"]["pqai2"]["active"]
+        peer.send_message(msg_qsigrec(received))
+        self.wait_until(lambda: behind.quorum("hasrecsig", LLMQ_TEST_BLS24, request_id, msg_hash))
+        behind.disconnect_p2ps()
 
     def test_operator_key_option(self):
         self.log.info("-masternodebls24privkey takes the 32-byte seed in hex, with -masternodeblsprivkey only")

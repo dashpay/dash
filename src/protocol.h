@@ -312,6 +312,7 @@ inline constexpr const char* QSIGSHARESINV{"qsigsinv"};
 inline constexpr const char* QGETSIGSHARES{"qgetsigs"};
 /** Contains batches of signature shares (DIP7). */
 inline constexpr const char* QBSIGSHARES{"qbsigs"};
+inline constexpr const char* QBSIGSHARES24{"qbsigs24"};
 /** Contains a recovered threshold signature of a quorum (DIP7). */
 inline constexpr const char* QSIGREC{"qsigrec"};
 /** Contains signature shares sent directly to the member that recovers the signature. */
@@ -405,6 +406,7 @@ inline const std::array ALL_NET_MESSAGE_TYPES{std::to_array<std::string>({
     NetMsgType::QSIGSHARESINV,
     NetMsgType::QGETSIGSHARES,
     NetMsgType::QBSIGSHARES,
+    NetMsgType::QBSIGSHARES24,
     NetMsgType::QSIGREC,
     NetMsgType::QSIGSHARE,
     NetMsgType::QGETDATA,

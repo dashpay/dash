@@ -21,7 +21,6 @@
 #include <assert.h>
 #include <list>
 #include <memory>
-#include <optional>
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
@@ -36,9 +35,6 @@ class CTransaction;
 struct RPCResult;
 
 class UniValue;
-namespace Consensus {
-struct Params;
-} // namespace Consensus
 using CTransactionRef = std::shared_ptr<const CTransaction>;
 
 namespace llmq {
@@ -318,11 +314,6 @@ bool IsQuorumActive(Consensus::LLMQType llmqType, const CQuorumManager& qman, co
 //! keepOldConnections, that masternodes no longer keep its connections. With rotation only quorums of its own index
 //! count: an index whose DKGs fail keeps signing with its last quorum.
 bool IsQuorumReplaced(const CQuorum& quorum, const std::vector<CQuorumCPtr>& newest);
-
-//! The parameters of a quorum type whose quorums sign. Those on BLS24-509 do not sign yet: a signing message that
-//! names one of their types gets the verdict of a type the chain does not have.
-[[nodiscard]] std::optional<Consensus::LLMQParams> GetSigningLLMQ(const Consensus::Params& consensus,
-                                                                  Consensus::LLMQType llmqType);
 
 } // namespace llmq
 

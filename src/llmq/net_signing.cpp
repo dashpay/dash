@@ -18,13 +18,12 @@
 #include <streams.h>
 #include <util/std23.h>
 #include <util/thread.h>
+#include <validation.h>
 #include <validationinterface.h>
 
 #include <bls/bls.h>
-#include <chainparams.h>
 #include <ctpl_stl.h>
 #include <cxxtimer.hpp>
-#include <kernel/cs_main.h>
 #include <llmq/params.h>
 #include <llmq/types.h>
 #include <net.h>
@@ -82,7 +81,13 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
         WITH_LOCK(cs_main, m_peer_manager->PeerEraseObjectRequest(pfrom.GetId(), CInv{MSG_QUORUM_RECOVERED_SIG,
                                                                                       recoveredSig->GetHash()}));
 
-        if (!GetSigningLLMQ(Params().GetConsensus(), recoveredSig->getLlmqType()).has_value()) {
+        const auto llmq{m_chainman.GetLLMQAtTip(recoveredSig->getLlmqType())};
+        if (llmq.inactive) {
+            LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- recovered sig of llmqType[%d] not enabled at the tip, peer=%d\n",
+                     __func__, std23::to_underlying(recoveredSig->getLlmqType()), pfrom.GetId());
+            return;
+        }
+        if (!llmq.params.has_value()) {
             BanNode(pfrom.GetId(), /*mark_shares_banned=*/false);
             return;
         }
@@ -111,7 +116,13 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
             // caches are keyed by LLMQ type and only pre-seeded for Params().GetConsensus().llmqs,
             // so an unknown type would default-construct a zero-capacity cache and abort the node.
             // The sibling handlers (QSIGREC, QSIGSESANN, QFCOMMITMENT, QGETDATA) gate the same way.
-            if (!GetSigningLLMQ(Params().GetConsensus(), sigShare.getLlmqType()).has_value()) {
+            const auto llmq{m_chainman.GetLLMQAtTip(sigShare.getLlmqType())};
+            if (llmq.inactive) {
+                LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- sig share of llmqType[%d] not enabled at the tip, peer=%d\n",
+                         __func__, std23::to_underlying(sigShare.getLlmqType()), pfrom.GetId());
+                continue;
+            }
+            if (!llmq.params.has_value()) {
                 LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- invalid llmqType[%d] from peer=%d\n", __func__,
                          std23::to_underlying(sigShare.getLlmqType()), pfrom.GetId());
                 BanNode(pfrom.GetId());
@@ -159,10 +170,15 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
             BanNode(pfrom.GetId());
             return;
         }
-    } else if (msg_type == NetMsgType::QBSIGSHARES) {
+    } else if (msg_type == NetMsgType::QBSIGSHARES || msg_type == NetMsgType::QBSIGSHARES24) {
+        const BLSCurve curve{msg_type == NetMsgType::QBSIGSHARES24 ? BLSCurve::Bls24_509 : BLSCurve::Bls12_381};
+        if (curve == BLSCurve::Bls24_509 && !HasSigningTypeOfCurve(curve)) {
+            // A message of a curve the chain has no quorum type of is one the node does not know
+            return;
+        }
         std::vector<CBatchedSigShares> msgs;
         try {
-            msgs = UnserializeBatchedSigShares(vRecv, BLSCurve::Bls12_381);
+            msgs = UnserializeBatchedSigShares(vRecv, curve);
         } catch (const std::ios_base::failure& e) {
             LogPrint(BCLog::LLMQ_SIGS, "NetSigning::%s -- rejected %s from peer=%d: %s\n",
                      __func__, msg_type, pfrom.GetId(), e.what());
@@ -176,6 +192,13 @@ void NetSigning::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataS
             return;
         }
     }
+}
+
+bool NetSigning::HasSigningTypeOfCurve(const BLSCurve curve) const
+{
+    return std::ranges::any_of(m_chainman.GetConsensus().llmqs, [&](const Consensus::LLMQParams& params) {
+        return Consensus::LLMQCurve(params.type) == curve && m_chainman.GetLLMQAtTip(params.type).params.has_value();
+    });
 }
 
 void NetSigning::Start()
