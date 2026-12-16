@@ -7,7 +7,8 @@
 from test_framework.address import script_to_p2sh
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error
-from test_framework.script import CScript, OP_CHECKSEQUENCEVERIFY, OP_CHECKLOCKTIMEVERIFY, OP_DROP, OP_TRUE
+from test_framework.messages import tx_from_hex
+from test_framework.script import CScript, OP_CHECKSEQUENCEVERIFY, OP_CHECKLOCKTIMEVERIFY, OP_DROP, OP_TRUE, witness_commitment_script
 
 from decimal import Decimal, getcontext
 
@@ -242,6 +243,36 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
                 }
             ])
 
+    def test_input_that_commits_to_a_witness(self):
+        self.log.info("Test signing an input whose scriptSig commits to a witness")
+        self.nodes[0].walletpassphrase("password", 9999)
+        txid = "1d1d4e24ed99057e84c3f80fd8fbec79ed9e1acee37da269356ecea000000000"
+        prevtx = dict(txid=txid, scriptPubKey=self.nodes[0].getaddressinfo(self.nodes[0].getnewaddress())["scriptPubKey"], vout=3, amount=1)
+        tx = tx_from_hex(self.nodes[0].createrawtransaction([{'txid': txid, 'vout': 3}], {self.nodes[0].getnewaddress(): 1}))
+        tx.vin[0].scriptSig = witness_commitment_script([b"\x01"])
+        rawtx = tx.serialize_without_witness().hex()
+        # It is left as it is and reported
+        signed = self.nodes[0].signrawtransactionwithwallet(rawtx, [prevtx])
+        assert_equal(signed["complete"], False)
+        assert_equal(tx_from_hex(signed["hex"]).vin[0].scriptSig, tx.vin[0].scriptSig)
+        # Where witnesses are not scheduled, no scriptSig is a commitment: it is signed over
+        self.restart_node(0, extra_args=["-vbparams=pqai2:-2:999999999999:0:1:1:1:5:0"])
+        self.nodes[0].walletpassphrase("password", 9999)
+        signed = self.nodes[0].signrawtransactionwithwallet(rawtx, [prevtx])
+        assert_equal(signed["complete"], True)
+        assert tx_from_hex(signed["hex"]).vin[0].scriptSig != tx.vin[0].scriptSig
+        # but an input whose coin is not found is left as it is, as any other
+        unknown = {"txid": "ee" * 32, "vout": 0}
+        with_unknown = tx_from_hex(self.nodes[0].createrawtransaction([{'txid': txid, 'vout': 3}, unknown], {self.nodes[0].getnewaddress(): 1}))
+        with_unknown.vin[0].scriptSig = tx.vin[0].scriptSig
+        with_unknown.vin[1].scriptSig = witness_commitment_script([b"\x05"])
+        signed = self.nodes[0].signrawtransactionwithwallet(with_unknown.serialize().hex(), [prevtx])
+        assert_equal(signed["complete"], False)
+        assert_equal([(error["txid"], error["vout"], error["scriptSig"], error["error"]) for error in signed["errors"]],
+                     [(unknown["txid"], unknown["vout"], with_unknown.vin[1].scriptSig.hex(), "Input not found or already spent")])
+        assert_equal(tx_from_hex(signed["hex"]).vin[1].scriptSig, with_unknown.vin[1].scriptSig)
+        assert tx_from_hex(signed["hex"]).vin[0].scriptSig != with_unknown.vin[0].scriptSig
+
     def run_test(self):
         self.script_verification_error_test()
         self.OP_1NEGATE_test()
@@ -255,6 +286,7 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
             self.test_signing_with_csv()
             self.test_signing_with_cltv()
         self.test_signing_with_missing_prevtx_info()
+        self.test_input_that_commits_to_a_witness()
 
 
 if __name__ == '__main__':

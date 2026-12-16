@@ -1701,6 +1701,11 @@ public:
         if (!m_node.mempool || !m_node.mempool->m_require_standard) return false;
         return !IsStandardSpecialTx(*tx, reason);
     }
+    bool arePQOutputsActive() override
+    {
+        LOCK(::cs_main);
+        return DeploymentActiveAfter(chainman().ActiveChain().Tip(), chainman(), Consensus::DEPLOYMENT_PQAI2);
+    }
     bool havePruned() override
     {
         LOCK(::cs_main);
@@ -1738,6 +1743,7 @@ public:
         return std::make_unique<RpcHandlerImpl>(command);
     }
     bool rpcEnableDeprecated(const std::string& method) override { return IsDeprecatedRPCEnabled(method); }
+    TxWitnessView rpcTxWitnessView() override { return RPCTxWitnessView(chainman().GetConsensus()); }
     void rpcRunLater(const std::string& name, std::function<void()> fn, int64_t seconds) override
     {
         RPCRunLater(name, std::move(fn), seconds);
@@ -1854,10 +1860,11 @@ public:
         return TestBlockValidity(state, *Assert(m_node.chainlocks), *chainman().ActiveChainstate().Evo().evodb, chainman().GetParams(), chainman().ActiveChainstate(), block, tip, /*fCheckPOW=*/false, check_merkle_root);
     }
 
-    std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool) override
+    std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool, bool include_witnesses) override
     {
         BlockAssembler::Options options;
         ApplyArgsManOptions(gArgs, options);
+        options.include_witnesses = include_witnesses;
 
         return BlockAssembler{chainman().ActiveChainstate(), m_node, use_mempool ? context()->mempool.get() : nullptr, options}.CreateNewBlock(script_pub_key);
     }

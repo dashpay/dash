@@ -369,8 +369,6 @@ public:
     CScriptCheck(const CTxOut& outIn, const CTransaction& txToIn, unsigned int nInIn, unsigned int nFlagsIn, bool cacheIn, PrecomputedTransactionData* txdataIn) :
         m_tx_out(outIn), ptxTo(&txToIn), nIn(nInIn), nFlags(nFlagsIn), cacheStore(cacheIn), txdata(txdataIn)
         {
-            // Reference txdata to avoid -Wunused-private-field on some compilers (e.g. AppleClang).
-            (void)txdata;
         }
 
     CScriptCheck(const CScriptCheck&) = delete;
@@ -1525,6 +1523,23 @@ bool DeploymentEnabled(const ChainstateManager& chainman, DEP dep)
 
 /** The special transaction rules in force for the block after pindexPrev */
 SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+
+/** Whether witnesses are active for a block, as far as a node can tell before the block's parent is connected. */
+enum class WitnessRule {
+    INACTIVE,
+    ACTIVE,
+    //! The deployment starts with a signal that a block carries and that a node records when it
+    //! connects the block: neither the headers nor the state after a connected ancestor decide
+    UNKNOWN,
+};
+/** Whether witnesses (deployment pqai2) are active for the block after pindexPrev, which need not be connected */
+WitnessRule GetWitnessRule(const CBlockIndex* pindexPrev, const ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+/** A block that failed validation and whose stored copy lacks a witness or has one that is not the
+ *  block's, where witnesses are active for it, if there is one. A version that did not know
+ *  witnesses stored such a copy as a block that fails its scripts. No other copy of a block that
+ *  has failed is looked at, so the block has to be fetched again. */
+const CBlockIndex* FindFailedBlockStoredWithoutWitnesses(ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
 /** Whether the adaptive block size rules are in force for the block after pindexPrev: DEPLOYMENT_PQAI
  *  is active. Coinbase payload version 5 extends version 4, which needs v20 and v24: no chain

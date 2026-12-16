@@ -55,6 +55,15 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& ma
 unsigned int GetTransactionSigOpCount(const CTransaction& tx, const CCoinsViewCache& inputs, uint32_t flags);
 
 /**
+ * Count the signature operations of the witnesses of the inputs that spend outputs which are
+ * spent through a witness
+ *
+ * @param[in] mapInputs Map of previous transactions that have outputs we're spending. It has to
+ *                      have the coin of every input, as for GetP2SHSigOpCount.
+ */
+unsigned int GetWitnessSigOpCount(const CTransaction& tx, const CCoinsViewCache& mapInputs);
+
+/**
  * Check if transaction is final and can be included in a block with the
  * specified height and time. Consensus critical.
  */

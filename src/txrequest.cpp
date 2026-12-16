@@ -71,6 +71,8 @@ struct Announcement {
 
     /** What state this announcement is in. */
     State m_state : 3 {State::CANDIDATE_DELAYED};
+    /** For REQUESTED, whether the request may be made once more. */
+    bool m_repeatable : 1 {false};
     State GetState() const { return m_state; }
     void SetState(State state) { m_state = state; }
 
@@ -610,7 +612,7 @@ public:
         return ret;
     }
 
-    void RequestedTx(NodeId peer, const CInv& txhash, std::chrono::microseconds expiry)
+    void RequestedTx(NodeId peer, const CInv& txhash, std::chrono::microseconds expiry, bool repeatable)
     {
         auto it = m_index.get<ByPeer>().find(ByPeerView{peer, true, txhash});
         if (it == m_index.get<ByPeer>().end()) {
@@ -649,10 +651,20 @@ public:
             }
         }
 
-        Modify<ByPeer>(it, [expiry](Announcement& ann) {
+        Modify<ByPeer>(it, [expiry, repeatable](Announcement& ann) {
             ann.SetState(State::REQUESTED);
             ann.m_time = expiry;
+            ann.m_repeatable = repeatable;
         });
+    }
+
+    bool RepeatRequest(NodeId peer, const CInv& txhash)
+    {
+        // A REQUESTED announcement is never the CANDIDATE_BEST for its txhash
+        auto it = m_index.get<ByPeer>().find(ByPeerView{peer, false, txhash});
+        if (it == m_index.get<ByPeer>().end() || it->GetState() != State::REQUESTED || !it->m_repeatable) return false;
+        Modify<ByPeer>(it, [](Announcement& ann) { ann.m_repeatable = false; });
+        return true;
     }
 
     bool ReceivedResponse(NodeId peer, const CInv& txhash)
@@ -733,9 +745,14 @@ void TxRequestTracker::ReceivedInv(NodeId peer, const CInv& gtxid, bool preferre
     m_impl->ReceivedInv(peer, gtxid, preferred, reqtime);
 }
 
-void TxRequestTracker::RequestedTx(NodeId peer, const CInv& txhash, std::chrono::microseconds expiry)
+void TxRequestTracker::RequestedTx(NodeId peer, const CInv& txhash, std::chrono::microseconds expiry, bool repeatable)
 {
-    m_impl->RequestedTx(peer, txhash, expiry);
+    m_impl->RequestedTx(peer, txhash, expiry, repeatable);
+}
+
+bool TxRequestTracker::RepeatRequest(NodeId peer, const CInv& txhash)
+{
+    return m_impl->RepeatRequest(peer, txhash);
 }
 
 bool TxRequestTracker::ReceivedResponse(NodeId peer, const CInv& txhash)
