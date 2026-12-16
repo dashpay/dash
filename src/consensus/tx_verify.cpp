@@ -11,6 +11,7 @@
 #include <evo/assetlocktx.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
+#include <script/script.h>
 #include <tinyformat.h>
 #include <util/check.h>
 #include <util/moneystr.h>
@@ -142,6 +143,20 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& in
         const CTxOut &prevout = coin.out;
         if (prevout.scriptPubKey.IsPayToScriptHash())
             nSigOps += prevout.scriptPubKey.GetSigOpCount(tx.vin[i].scriptSig);
+    }
+    return nSigOps;
+}
+
+unsigned int GetWitnessSigOpCount(const CTransaction& tx, const CCoinsViewCache& inputs)
+{
+    if (tx.IsCoinBase())
+        return 0;
+
+    unsigned int nSigOps = 0;
+    for (const CTxIn& txin : tx.vin) {
+        const Coin& coin = inputs.AccessCoin(txin.prevout);
+        Assume(!coin.IsSpent());
+        if (coin.out.scriptPubKey.IsPayToMerkleRoot()) nSigOps += GetWitnessSigOpCount(txin.scriptWitness);
     }
     return nSigOps;
 }
