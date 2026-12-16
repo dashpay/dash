@@ -31,7 +31,11 @@ ALLOWED_LINES = {
         "DEPLOYMENT_PQAI2,       // Deployment of the second set of post-quantum / post-AI changes": 1,
     },
     "src/rpc/blockchain.cpp": {
+        "if (id == Consensus::DEPLOYMENT_PQAI2) {": 1,
         "Consensus::DEPLOYMENT_PQAI2,": 1,
+    },
+    "src/rpc/mining.cpp": {
+        "if (pos == Consensus::DEPLOYMENT_PQAI2 && state == ThresholdState::ACTIVE && !Pqai2InForceAfter(pindexPrev, chainman)) {": 1,
     },
     "src/validation.cpp": {
         "return DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2) &&": 1,
