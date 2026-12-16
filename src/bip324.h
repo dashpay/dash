@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 #include <crypto/chacha20.h>
@@ -25,6 +26,8 @@ public:
     static constexpr unsigned LENGTH_LEN{3};
     static constexpr unsigned HEADER_LEN{1};
     static constexpr unsigned EXPANSION = LENGTH_LEN + HEADER_LEN + FSChaCha20Poly1305::EXPANSION;
+    /** The most contents a packet can have: its length is encoded in LENGTH_LEN bytes. */
+    static constexpr uint32_t MAX_CONTENTS_LEN{(uint32_t{1} << (8 * LENGTH_LEN)) - 1};
     static constexpr std::byte IGNORE_BIT{0x80};
 
 private:

@@ -2029,6 +2029,47 @@ BOOST_AUTO_TEST_CASE(v2_short_id_version_negotiation)
     }
 }
 
+BOOST_AUTO_TEST_CASE(v2_message_longer_than_packet_closes_connection)
+{
+    auto make_node = [](NodeId id, bool use_v2transport) {
+        auto node = std::make_unique<CNode>(
+            id, /*sock=*/nullptr,
+            CAddress{CService{}, NODE_NONE}, /*nKeyedNetGroupIn=*/0, /*nLocalHostNonceIn=*/0,
+            CAddress{}, /*addrNameIn=*/std::string{},
+            ConnectionType::OUTBOUND_FULL_RELAY, /*inbound_onion=*/false,
+            CNodeOptions{.use_v2transport = use_v2transport});
+        node->m_transport->SetPeerVersion(PROTOCOL_VERSION);
+        return node;
+    };
+    auto make_msg = [](std::string type, size_t contents_len) {
+        CSerializedNetMsg msg;
+        msg.data.resize(contents_len - (type == NetMsgType::BLOCK ? 1 : 1 + CMessageHeader::COMMAND_SIZE));
+        msg.m_type = std::move(type);
+        return msg;
+    };
+    auto queued = [](CNode& node) { return WITH_LOCK(node.cs_vSend, return node.vSendMsg.size()); };
+    CConnman& connman{*m_node.connman};
+
+    auto v2_node{make_node(1, /*use_v2transport=*/true)};
+    connman.PushMessage(v2_node.get(), make_msg(NetMsgType::BLOCK, BIP324Cipher::MAX_CONTENTS_LEN));
+    connman.PushMessage(v2_node.get(), make_msg("longtype", BIP324Cipher::MAX_CONTENTS_LEN));
+    BOOST_CHECK_EQUAL(queued(*v2_node), 2U);
+    BOOST_CHECK(!v2_node->fDisconnect);
+    connman.PushMessage(v2_node.get(), make_msg("longtype", BIP324Cipher::MAX_CONTENTS_LEN + 1));
+    BOOST_CHECK_EQUAL(queued(*v2_node), 2U);
+    BOOST_CHECK(v2_node->fDisconnect);
+
+    auto v2_node_short_type{make_node(2, /*use_v2transport=*/true)};
+    connman.PushMessage(v2_node_short_type.get(), make_msg(NetMsgType::BLOCK, BIP324Cipher::MAX_CONTENTS_LEN + 1));
+    BOOST_CHECK_EQUAL(queued(*v2_node_short_type), 0U);
+    BOOST_CHECK(v2_node_short_type->fDisconnect);
+
+    auto v1_node{make_node(3, /*use_v2transport=*/false)};
+    connman.PushMessage(v1_node.get(), make_msg("longtype", BIP324Cipher::MAX_CONTENTS_LEN + 1));
+    BOOST_CHECK_EQUAL(queued(*v1_node), 1U);
+    BOOST_CHECK(!v1_node->fDisconnect);
+}
+
 //! Regression test for the ThreadSocketHandler busy-loop on receive-paused peers.
 //!
 //! CConnman::SocketHandler() polls sockets with a zero timeout (its "only_poll" fast path)

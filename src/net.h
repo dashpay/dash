@@ -349,6 +349,9 @@ public:
      */
     virtual bool SetMessageToSend(CSerializedNetMsg& msg) noexcept = 0;
 
+    /** Whether this transport can encode msg at all. A message it cannot encode must not be queued. */
+    virtual bool CanSend(const CSerializedNetMsg& msg) const noexcept = 0;
+
     /** Return type for GetBytesToSend, consisting of:
      *  - Span<const uint8_t> to_send: span of bytes to be sent over the wire (possibly empty).
      *  - bool more: whether there will be more bytes to be sent after the ones in to_send are
@@ -499,6 +502,7 @@ public:
     CNetMessage GetReceivedMessage(std::chrono::microseconds time, bool& reject_message) override EXCLUSIVE_LOCKS_REQUIRED(!m_recv_mutex);
 
     bool SetMessageToSend(CSerializedNetMsg& msg) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
+    bool CanSend(const CSerializedNetMsg& msg) const noexcept override { return true; }
     BytesToSend GetBytesToSend(bool have_next_message) const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
     void MarkBytesSent(size_t bytes_sent) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
     size_t GetSendMemoryUsage() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
@@ -678,6 +682,10 @@ private:
     void SetSendState(SendState send_state) noexcept EXCLUSIVE_LOCKS_REQUIRED(m_send_mutex);
     /** Given a packet's contents, find the message type (if valid), and strip it from contents. */
     static std::optional<std::string> GetMessageType(Span<const uint8_t>& contents) noexcept;
+    /** The one-byte message type with which msg_type is sent to this peer, if there is one. */
+    std::optional<uint8_t> GetShortMessageId(const std::string& msg_type) const noexcept EXCLUSIVE_LOCKS_REQUIRED(m_send_mutex);
+    /** The length of the packet contents that carry msg. */
+    size_t GetContentsLength(const CSerializedNetMsg& msg) const noexcept EXCLUSIVE_LOCKS_REQUIRED(m_send_mutex);
     /** Determine how many received bytes can be processed in one go (not allowed in V1 state). */
     size_t GetMaxBytesToProcess() noexcept EXCLUSIVE_LOCKS_REQUIRED(m_recv_mutex);
     /** Put our public key + garbage in the send buffer. */
@@ -711,6 +719,7 @@ public:
 
     // Send side functions.
     bool SetMessageToSend(CSerializedNetMsg& msg) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
+    bool CanSend(const CSerializedNetMsg& msg) const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
     BytesToSend GetBytesToSend(bool have_next_message) const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
     void MarkBytesSent(size_t bytes_sent) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
     size_t GetSendMemoryUsage() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);

@@ -1598,11 +1598,12 @@ bool V2Transport::SetMessageToSend(CSerializedNetMsg& msg) noexcept
     // is available) and the send buffer is empty. This limits the number of messages in the send
     // buffer to just one, and leaves the responsibility for queueing them up to the caller.
     if (!(m_send_state == SendState::READY && m_send_buffer.empty())) return false;
+    if (!Assume(GetContentsLength(msg) <= BIP324Cipher::MAX_CONTENTS_LEN)) return false;
     // Construct contents (encoding message type + payload).
     std::vector<uint8_t> contents;
-    auto short_message_id = V2_MESSAGE_MAP(msg.m_type);
+    const auto short_message_id{GetShortMessageId(msg.m_type)};
 
-    if (short_message_id.has_value() && m_peer_version >= GetMessageMinVersion(msg.m_type)) {
+    if (short_message_id.has_value()) {
         // Use short encoding (1 byte)
         contents.resize(1 + msg.data.size());
         contents[0] = *short_message_id;
@@ -1622,6 +1623,27 @@ bool V2Transport::SetMessageToSend(CSerializedNetMsg& msg) noexcept
     // Release memory
     ClearShrink(msg.data);
     return true;
+}
+
+std::optional<uint8_t> V2Transport::GetShortMessageId(const std::string& msg_type) const noexcept
+{
+    AssertLockHeld(m_send_mutex);
+    const auto short_message_id{V2_MESSAGE_MAP(msg_type)};
+    if (short_message_id.has_value() && m_peer_version >= GetMessageMinVersion(msg_type)) return short_message_id;
+    return std::nullopt;
+}
+
+size_t V2Transport::GetContentsLength(const CSerializedNetMsg& msg) const noexcept
+{
+    AssertLockHeld(m_send_mutex);
+    return (GetShortMessageId(msg.m_type).has_value() ? 1 : 1 + CMessageHeader::COMMAND_SIZE) + msg.data.size();
+}
+
+bool V2Transport::CanSend(const CSerializedNetMsg& msg) const noexcept
+{
+    AssertLockNotHeld(m_send_mutex);
+    LOCK(m_send_mutex);
+    return m_send_state == SendState::V1 || GetContentsLength(msg) <= BIP324Cipher::MAX_CONTENTS_LEN;
 }
 
 void V2Transport::SetPeerVersion(int version) noexcept
@@ -4925,6 +4947,12 @@ void CConnman::PushMessage(CNode* pnode, CSerializedNetMsg&& msg)
     LogPrint(BCLog::NET, "sending %s (%d bytes) peer=%d\n", msg.m_type, nMessageSize, pnode->GetId());
     if (gArgs.GetBoolArg("-capturemessages", false)) {
         CaptureMessage(pnode->addr, msg.m_type, msg.data, /*is_incoming=*/false);
+    }
+
+    if (!pnode->m_transport->CanSend(msg)) {
+        LogPrint(BCLog::NET, "%s (%u bytes) is too long for the transport, disconnecting peer=%d\n", msg.m_type, nMessageSize, pnode->GetId());
+        pnode->fDisconnect = true;
+        return;
     }
 
     TRACE6(net, outbound_message,
