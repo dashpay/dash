@@ -11,10 +11,6 @@ on:
         description: "Path to built container at registry"
         required: true
         type: string
-      base-image-digest:
-        description: "Short hash of the CI base image manifest for cache busting"
-        required: true
-        type: string
       runs-on:
         description: "Runner label to use (e.g., ubuntu-24.04 or ubuntu-24.04-arm)"
         required: true
@@ -75,7 +71,6 @@ jobs:
         id: setup
         env:
           BUILD_TARGET: ${{ inputs.build-target }}
-          BASE_IMAGE_DIGEST: ${{ inputs.base-image-digest }}
           RUNS_ON: ${{ inputs.runs-on }}
           # This job may not run on the build runner's arch, so name that arch
           # for the targets whose HOST follows the machine (see ci/test).
@@ -89,7 +84,7 @@ jobs:
           echo "DEP_HASH=${DEP_HASH}" >> "${GITHUB_OUTPUT}"
           DOCKERFILE_HASH="${{ hashFiles('contrib/containers/ci/ci.Dockerfile', 'contrib/containers/ci/ci-slim.Dockerfile') }}"
           DEPENDS_INPUTS_HASH="${{ hashFiles('depends/Makefile', 'depends/funcs.mk', 'depends/gen_id', 'depends/config.guess', 'depends/config.sub', 'depends/toolchain.cmake.in', 'depends/builders/**', 'depends/hosts/**', 'depends/packages/**', 'depends/patches/**') }}"
-          CACHE_KEY_PREFIX="depends-${DOCKERFILE_HASH}-${BASE_IMAGE_DIGEST}-${RUNS_ON}-${BUILD_TARGET}"
+          CACHE_KEY_PREFIX="depends-${DOCKERFILE_HASH}-${RUNS_ON}-${BUILD_TARGET}"
           CACHE_KEY="${CACHE_KEY_PREFIX}-${DEP_HASH}-${DEPENDS_INPUTS_HASH}"
           echo "cache-key-prefix=${CACHE_KEY_PREFIX}" >> "${GITHUB_OUTPUT}"
           echo "cache-key=${CACHE_KEY}" >> "${GITHUB_OUTPUT}"

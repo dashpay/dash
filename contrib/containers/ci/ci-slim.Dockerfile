@@ -18,8 +18,10 @@ RUN set -ex; \
     mkdir build && cd build && cmake -DCMAKE_BUILD_TYPE=Release -DUSE_MATCHCOMPILER=ON .. && cmake --build . -j"$(nproc)"; \
     strip bin/cppcheck
 
-# Main image
-FROM ubuntu:noble
+# Main image. Pin the multi-arch manifest digest so upstream ubuntu:noble
+# refreshes do not invalidate CI container reuse or depends caches mid-day;
+# bump intentionally when refreshing the base image.
+FROM ubuntu:noble@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 ARG TARGETARCH
 
 # Include built assets
