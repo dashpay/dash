@@ -2629,7 +2629,7 @@ class DashTestFramework(BitcoinTestFramework):
 
         return new_quorum
 
-    def mine_until_mns_confirmed_for_next_dkg(self):
+    def mine_until_mns_confirmed_for_next_dkg(self, nodes=None):
         """Advance the chain until the next non-rotating DKG cycle can select members.
 
         Members are picked from the masternode list of the work block, which sits
@@ -2643,7 +2643,7 @@ class DashTestFramework(BitcoinTestFramework):
         registered before this runs and a confirmedHash is never unset again, so
         whatever is confirmed at the tip stays confirmed at any later work block.
         """
-        node = self.nodes[0]
+        node = (nodes or self.nodes)[0]
         dkg_interval = 24
         work_diff_depth = 8
         expected_mns = {mn.proTxHash for mn in self.mninfo}
@@ -2664,25 +2664,25 @@ class DashTestFramework(BitcoinTestFramework):
             self.log.info(f"Skipping DKG cycle with base height={next_base_height}: not all "
                           f"masternodes are confirmed at its work block {work_height}")
             self.bump_mocktime(1)
-            self.generate(node, next_base_height - height)
+            self.generate(node, next_base_height - height, sync_fun=lambda: self.sync_all(nodes))
 
-    def mine_quorum_single_member(self):
+    def mine_quorum_single_member(self, nodes=None):
         """Mine a single-member (llmq_size == 1) quorum and return its hash.
 
         mine_quorum can't be reused for these: a one-member DKG has no
         inter-member connections or probes, so its phase and connection waits
         never complete.
         """
-        node = self.nodes[0]
+        node = (nodes or self.nodes)[0]
         quorums = node.quorum('list')['llmq_test']
 
-        self.mine_until_mns_confirmed_for_next_dkg()
+        self.mine_until_mns_confirmed_for_next_dkg(nodes)
         skip_count = 24 - (node.getblockcount() % 24)
         if skip_count != 0:
             self.bump_mocktime(1)
-            self.generate(node, skip_count, sync_fun=lambda: self.sync_blocks())
+            self.generate(node, skip_count, sync_fun=lambda: self.sync_blocks(nodes))
         time.sleep(1)
-        self.generate(node, 30, sync_fun=lambda: self.sync_blocks())
+        self.generate(node, 30, sync_fun=lambda: self.sync_blocks(nodes))
         new_quorums_list = node.quorum('list')['llmq_test']
 
         self.log.info(f"Test Quorums at height={node.getblockcount()} : {new_quorums_list}")

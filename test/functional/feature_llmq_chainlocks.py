@@ -13,7 +13,7 @@ Checks LLMQs based ChainLocks
 from io import BytesIO
 
 from test_framework.blocktools import create_block, create_coinbase
-from test_framework.messages import CBlock, CCbTx
+from test_framework.messages import CBlock, CCbTx, CInv, MSG_CLSIG, from_hex, hash256, msg_clsig, msg_inv, uint256_from_str
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, force_finish_mnsync
@@ -115,10 +115,34 @@ class LLMQChainLocksTest(DashTestFramework):
         self.isolate_node(0)
         node0_mining_addr = self.nodes[0].getnewaddress()
         node0_tip = self.nodes[0].getbestblockhash()
-        self.generatetoaddress(self.nodes[1], 5, node0_mining_addr, sync_fun=self.no_op)
+        # Leave the signing start (eight blocks before the signed block) one block above node 0's tip.
+        blocks = self.generatetoaddress(self.nodes[1], 9, node0_mining_addr, sync_fun=self.no_op)
         self.wait_for_chainlocked_block(self.nodes[1], self.nodes[1].getbestblockhash())
         self.test_coinbase_best_cl(self.nodes[0])
         assert self.nodes[0].getbestblockhash() == node0_tip
+
+        self.log.info("Verify and relay a deferred ChainLock as soon as its signing start connects")
+        node.setnetworkactive(True)
+        sender = node.add_p2p_connection(P2PInterface())
+        receiver = node.add_p2p_connection(P2PInterface())
+        for block_hash in blocks:
+            node.submitheader(self.nodes[1].getblockheader(block_hash, False))
+        clsig = from_hex(msg_clsig(), self.nodes[1].getbestchainlock()['hex'])
+        inv = CInv(MSG_CLSIG, uint256_from_str(hash256(clsig.serialize())))
+        sender.send_message(msg_inv([inv]))
+        sender.wait_for_getdata([inv.hash])
+        sender.send_and_ping(clsig)
+        assert node.getbestchainlock()['height'] < clsig.height
+        sender.peer_disconnect()
+        sender.wait_for_disconnect()
+
+        assert_equal(node.submitblock(self.nodes[1].getblock(blocks[0], 0)), None)
+        node.syncwithvalidationinterfacequeue()
+        assert_equal(node.getbestchainlock()['blockhash'], blocks[-1])
+        receiver.wait_until(lambda: "clsig" in receiver.last_message and
+                            receiver.last_message["clsig"].serialize() == clsig.serialize())
+        node.disconnect_p2ps()
+
         self.reconnect_isolated_node(0, 1)
         self.generatetoaddress(self.nodes[1], 1, node0_mining_addr, sync_fun=self.no_op)
         self.wait_for_chainlocked_block_all_nodes(self.nodes[1].getbestblockhash())

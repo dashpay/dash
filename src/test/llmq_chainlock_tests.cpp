@@ -528,7 +528,7 @@ BOOST_FIXTURE_TEST_CASE(unrequested_clsig_is_dropped_and_scored, TestChain100Set
                       score_before_replay + UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE);
 
     // A node that has the headers but has not connected the blocks yet cannot resolve the signing
-    // quorum either. That is our lag, not the peer's fault: no score, and the hash stays requestable.
+    // quorum either. That is our lag, not the peer's fault: no score, and the hash remains pending.
     const int tip_height = WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Height());
     std::vector<CBlockHeader> headers_ahead;
     CBlockHeader header{
@@ -558,7 +558,15 @@ BOOST_FIXTURE_TEST_CASE(unrequested_clsig_is_dropped_and_scored, TestChain100Set
     const int score_before_lag = MisbehaviorScore(*m_node.peerman, *announcing_peer);
     send_requested_clsig(lagging_clsig);
     BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *announcing_peer), score_before_lag);
-    BOOST_CHECK(!m_node.clhandler->AlreadyHave(CInv{MSG_CLSIG, ::SerializeHash(lagging_clsig)}));
+    const CInv lagging_inv{MSG_CLSIG, ::SerializeHash(lagging_clsig)};
+    BOOST_CHECK(m_node.clhandler->AlreadyHave(lagging_inv));
+
+    // Keep a deferred CLSIG known until the active chain reaches its signing start block. This
+    // suppresses repeated GETDATA requests while retaining the payload for a later retry.
+    AnnounceInv(*m_node.peerman, *announcing_peer, lagging_inv);
+    SetMockTime(GetTime<std::chrono::seconds>() + 61s);
+    m_node.peerman->SendMessages(announcing_peer.get());
+    BOOST_CHECK_EQUAL(m_node.peerman->GetRequestedObjectCount(announcing_peer->GetId()), 0U);
 
     // A known header only excuses the CLSIG at its own height.
     const auto misplaced_clsig = CreateChainLock(ahead_height + 1, headers_ahead.back().GetHash());
