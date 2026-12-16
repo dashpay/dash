@@ -154,9 +154,11 @@ Consensus::BlockSizeState CSpecialTxProcessor::GetBlockSizeState(const CBlockInd
     const Consensus::AdaptiveBlockSizeParams& params{m_consensus_params.adaptive_blocksize};
     BlockSizeCommitment parent;
     if (pindexPrev != nullptr && m_evodb.Read(std::make_pair(DB_BLOCK_SIZE_COMMITMENT, pindexPrev->GetBlockHash()), parent)) {
+        // Virtual sizes rounded up one by one can add up to more than the limit, though not to twice as
+        // much, and NextBlockSizeState() counts a size above the limit as the limit
         if (parent.control < params.control_floor || parent.buffer < params.buffer_floor ||
             parent.control > params.ceiling || parent.buffer > params.ceiling - parent.control ||
-            parent.counted > Consensus::BlockSizeLimit({parent.control, parent.buffer})) {
+            parent.counted > 2 * Consensus::BlockSizeLimit({parent.control, parent.buffer})) {
             throw EvoDbInconsistencyError(strprintf("block size commitment of block %s is not a state of this chain",
                                                     pindexPrev->GetBlockHash().ToString()));
         }
@@ -203,7 +205,7 @@ std::optional<uint64_t> CSpecialTxProcessor::CheckBlockSize(const CBlock& block,
         return std::nullopt;
     }
     const uint64_t size_limit{Consensus::BlockSizeLimit(expected)};
-    if (::GetSerializeSize(block) > size_limit) {
+    if (GetBlockVirtualSize(block) > size_limit) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length",
                       strprintf("size limits failed: limit %d", size_limit));
         return std::nullopt;
