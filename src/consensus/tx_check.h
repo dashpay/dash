@@ -18,4 +18,12 @@ class TxValidationState;
 /** Context-independent validity checks */
 bool CheckTransaction(const CTransaction& tx, TxValidationState& state);
 
+/**
+ * The limits on the witnesses of a transaction and on its weight (network rules): at most
+ * MAX_WITNESS_ITEMS items, MAX_WITNESS_ITEM_SIZE bytes an item and MAX_WITNESS_SIZE bytes serialized
+ * for a witness, and MAX_TX_WEIGHT for the transaction. A transaction read from bytes cannot have
+ * more items; one built in memory can.
+ */
+bool CheckTransactionWitness(const CTransaction& tx, TxValidationState& state);
+
 #endif // BITCOIN_CONSENSUS_TX_CHECK_H
