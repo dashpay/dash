@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <consensus/consensus.h>
+#include <masternode/meta.h>
 #include <net.h>
 #include <protocol.h>
 #include <script/script.h>
@@ -41,6 +42,7 @@ void initialize_process_message()
             /*chain_type=*/ChainType::REGTEST,
             /*extra_args=*/{"-txreconciliation"});
     g_setup = testing_setup.get();
+    Assert(g_setup->m_node.mn_metaman->LoadCache(/*load_cache=*/false));
     for (int i = 0; i < 2 * COINBASE_MATURITY; i++) {
         MineBlock(g_setup->m_node, CScript() << OP_TRUE);
     }

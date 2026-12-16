@@ -41,9 +41,17 @@ int64_t ConsumeTime(FuzzedDataProvider& fuzzed_data_provider, const std::optiona
 CMutableTransaction ConsumeTransaction(FuzzedDataProvider& fuzzed_data_provider, const std::optional<std::vector<uint256>>& prevout_txids, const int max_num_in, const int max_num_out) noexcept
 {
     CMutableTransaction tx_mut;
-    tx_mut.nVersion = fuzzed_data_provider.ConsumeBool() ?
-                          CTransaction::CURRENT_VERSION :
-                          fuzzed_data_provider.ConsumeIntegral<int32_t>();
+    // Dash splits the wire 32-bit version field into 16-bit nVersion and 16-bit nType.
+    if (fuzzed_data_provider.ConsumeBool()) {
+        const auto n32bit_version = fuzzed_data_provider.ConsumeIntegral<uint32_t>();
+        tx_mut.nVersion = static_cast<int16_t>(n32bit_version & 0xffff);
+        tx_mut.nType = static_cast<uint16_t>((n32bit_version >> 16) & 0xffff);
+    } else {
+        tx_mut.nVersion = fuzzed_data_provider.ConsumeBool() ?
+                              CTransaction::CURRENT_VERSION :
+                              fuzzed_data_provider.ConsumeIntegral<int16_t>();
+        tx_mut.nType = TRANSACTION_NORMAL;
+    }
     tx_mut.nLockTime = fuzzed_data_provider.ConsumeIntegral<uint32_t>();
     const auto num_in = fuzzed_data_provider.ConsumeIntegralInRange<int>(0, max_num_in);
     const auto num_out = fuzzed_data_provider.ConsumeIntegralInRange<int>(0, max_num_out);

@@ -11,6 +11,7 @@
 #include <pubkey.h>
 #include <streams.h>
 #include <test/fuzz/fuzz.h>
+#include <test/util/setup_common.h>
 #include <util/chaintype.h>
 #include <validation.h>
 
@@ -19,7 +20,9 @@
 
 void initialize_block()
 {
-    SelectParams(ChainType::REGTEST);
+    // CheckBlock() records metrics via ::g_stats_client, which BasicTestingSetup initializes.
+    static const auto testing_setup = MakeNoLogFileContext<>(ChainType::REGTEST);
+    (void)testing_setup;
 }
 
 FUZZ_TARGET(block, .init = initialize_block)

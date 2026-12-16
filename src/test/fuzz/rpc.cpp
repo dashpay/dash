@@ -104,6 +104,7 @@ const std::vector<std::string> RPC_COMMANDS_NOT_SAFE_FOR_FUZZING{
     "masternode connect",   // avoid network activity / DNS lookups
     "mnauth", // changes peer authentication state
     "mnsync", // changes masternode sync state
+    "mockscheduler", // the wallet loader's scheduler is not initialized by RPCFuzzTestingSetup
     "quorum", // may dispatch to quorum dkgsimerror
     "quorum dkgsimerror", // changes global DKG error rates
     "savemempool",           // disabled as a precautionary measure: may take a file path argument in the future
@@ -220,7 +221,6 @@ const std::vector<std::string> RPC_COMMANDS_SAFE_FOR_FUZZING{
     "masternode status",
     "masternode winners",
     "masternodelist",
-    "mockscheduler",
     "ping",
     "preciousblock",
     "prioritisetransaction",
