@@ -21,6 +21,8 @@ inline unsigned int FixedMaxBlockSigOps(bool fDIP0001Active)
 {
     return FixedMaxBlockSize(fDIP0001Active) / 50;
 }
+/** The most items a witness may have; a parser refuses more at the count (network rule) */
+static const unsigned int MAX_WITNESS_ITEMS = 100;
 /** The maximum allowed size of version 3 extra payload */
 static const unsigned int MAX_TX_EXTRA_PAYLOAD = 10000;
 /** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */
