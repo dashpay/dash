@@ -167,11 +167,17 @@ UniValue blockheaderToJSON(const CBlockIndex& tip, const CBlockIndex& blockindex
     return result;
 }
 
-UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIndex& tip, const CBlockIndex& blockindex, const chainlock::Chainlocks& chainlocks, const llmq::CInstantSendManager& isman, TxVerbosity verbosity)
+UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIndex& tip, const CBlockIndex& blockindex, const chainlock::Chainlocks& chainlocks, const llmq::CInstantSendManager& isman, TxVerbosity verbosity, TxWitnessView witness_view)
 {
     UniValue result = blockheaderToJSON(tip, blockindex, chainlocks);
 
-    result.pushKV("size", (int)::GetSerializeSize(TX_NO_WITNESS(block)));
+    if (witness_view != TxWitnessView::NONE) {
+        result.pushKV("strippedsize", (int)::GetSerializeSize(TX_NO_WITNESS(block)));
+        result.pushKV("size", (int)::GetSerializeSize(TX_WITH_WITNESS(block)));
+        result.pushKV("weight", GetBlockWeight(block));
+    } else {
+        result.pushKV("size", (int)::GetSerializeSize(TX_NO_WITNESS(block)));
+    }
     UniValue txs(UniValue::VARR);
     switch (verbosity) {
         case TxVerbosity::SHOW_TXID:
@@ -190,7 +196,7 @@ UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIn
                 // coinbase transaction (i.e. i == 0) doesn't have undo data
                 const CTxUndo* txundo = (have_undo && i > 0) ? &blockUndo.vtxundo.at(i - 1) : nullptr;
                 UniValue objTx(UniValue::VOBJ);
-                TxToUniv(*tx, /*block_hash=*/uint256(), /*entry=*/objTx, /*include_hex=*/true, /*serialize_flags=*/0, txundo, verbosity);
+                TxToUniv(*tx, /*block_hash=*/uint256(), /*entry=*/objTx, /*include_hex=*/true, witness_view, txundo, verbosity);
                 bool fLocked = isman.IsLocked(tx->GetHash());
                 objTx.pushKV("instantlock", fLocked || result["chainlock"].get_bool());
                 objTx.pushKV("instantlock_internal", fLocked);
@@ -953,7 +959,9 @@ static RPCHelpMan getblock()
                 "\nIf verbosity is 0, returns a string that is serialized, hex-encoded data for block 'hash'.\n"
                 "If verbosity is 1, returns an Object with information about block <hash>.\n"
                 "If verbosity is 2, returns an Object with information about block <hash> and information about each transaction.\n"
-                "If verbosity is 3, returns an Object with information about block <hash> and information about each transaction, including prevout information for inputs (only for unpruned blocks in the current best chain).\n",
+                "If verbosity is 3, returns an Object with information about block <hash> and information about each transaction, including prevout information for inputs (only for unpruned blocks in the current best chain).\n"
+                "The serialized block, and the 'hex' of each transaction at verbosity 2 and 3, are without witnesses unless -rpcserialversion=1.\n"
+                "A block that has a witness cannot be submitted in that form (submitblock).\n",
                 {
                     {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The block hash"},
                     {"verbosity|verbose", RPCArg::Type::NUM, RPCArg::Default{1}, "0 for hex-encoded data, 1 for a JSON object, 2 for JSON object with transaction data, and 3 for JSON object with transaction data including prevout information for inputs",
@@ -981,7 +989,9 @@ static RPCHelpMan getblock()
                     {RPCResult::Type::STR_HEX, "previousblockhash", /*optional=*/true, "The hash of the previous block (if available)"},
                     {RPCResult::Type::STR_HEX, "nextblockhash", /*optional=*/true, "The hash of the next block (if available)"},
                     {RPCResult::Type::BOOL, "chainlock", "The state of the block ChainLock"},
+                    {RPCResult::Type::NUM, "strippedsize", /*optional=*/true, "The block size without witnesses (only on a chain that schedules witnesses)"},
                     {RPCResult::Type::NUM, "size", "The block size"},
+                    {RPCResult::Type::NUM, "weight", /*optional=*/true, "The block weight (only on a chain that schedules witnesses)"},
                     {RPCResult::Type::ARR, "tx", "The transaction ids",
                         {{RPCResult::Type::STR_HEX, "", "The transaction id"}}},
                     CCbTx::GetJsonHelp(/*key=*/"cbTx", /*optional=*/true),
@@ -1049,7 +1059,7 @@ static RPCHelpMan getblock()
     if (verbosity <= 0)
     {
         DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
+        ssBlock << (RPCSerializationWithoutWitness() ? TX_NO_WITNESS : TX_WITH_WITNESS)(block);
         std::string strHex = HexStr(ssBlock);
         return strHex;
     }
@@ -1065,7 +1075,7 @@ static RPCHelpMan getblock()
         tx_verbosity = TxVerbosity::SHOW_DETAILS_AND_PREVOUT;
     }
 
-    return blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node.chainlocks, isman, tx_verbosity);
+    return blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node.chainlocks, isman, tx_verbosity, RPCTxWitnessView(chainman.GetConsensus()));
 },
     };
 }
@@ -1582,7 +1592,7 @@ RPCHelpMan getblockchaininfo()
                 {RPCResult::Type::NUM, "verificationprogress", "estimate of verification progress [0..1]"},
                 {RPCResult::Type::BOOL, "initialblockdownload", "(debug information) estimate of whether this node is in Initial Block Download mode"},
                 {RPCResult::Type::STR_HEX, "chainwork", "total amount of work in active chain, in hexadecimal"},
-                {RPCResult::Type::NUM, "blocksizelimit", "the largest serialized size the next block may have, in bytes"},
+                {RPCResult::Type::NUM, "blocksizelimit", "the largest size the next block may have, in bytes: its virtual size where pqai2 is active, otherwise its serialized size"},
                 {RPCResult::Type::NUM, "size_on_disk", "the estimated size of the block and undo files on disk"},
                 {RPCResult::Type::BOOL, "pruned", "if the blocks are subject to pruning"},
                 {RPCResult::Type::NUM, "pruneheight", /*optional=*/true, "height of the last block pruned, plus one (only present if pruning is enabled)"},
@@ -2284,10 +2294,10 @@ static RPCHelpMan getblockstats()
             RPCResult::Type::OBJ, "", "",
             {
                 {RPCResult::Type::NUM, "avgfee", /*optional=*/true, "Average fee in the block"},
-                {RPCResult::Type::NUM, "avgfeerate", /*optional=*/true, "Average feerate (in duffs per byte)"},
+                {RPCResult::Type::NUM, "avgfeerate", /*optional=*/true, "Average feerate (in duffs per virtual byte)"},
                 {RPCResult::Type::NUM, "avgtxsize", /*optional=*/true, "Average transaction size"},
                 {RPCResult::Type::STR_HEX, "blockhash", /*optional=*/true, "The block hash (to check for potential reorgs)"},
-                {RPCResult::Type::ARR_FIXED, "feerate_percentiles", /*optional=*/true, "Feerates at the 10th, 25th, 50th, 75th, and 90th percentile size unit (in duffs per byte)",
+                {RPCResult::Type::ARR_FIXED, "feerate_percentiles", /*optional=*/true, "Feerates at the 10th, 25th, 50th, 75th, and 90th percentile virtual size unit (in duffs per virtual byte)",
                 {
                     {RPCResult::Type::NUM, "10th_percentile_feerate", "The 10th percentile feerate"},
                     {RPCResult::Type::NUM, "25th_percentile_feerate", "The 25th percentile feerate"},
@@ -2366,6 +2376,7 @@ static RPCHelpMan getblockstats()
     int64_t mintxsize = MAX_DIP0001_BLOCK_SIZE;
     int64_t outputs = 0;
     int64_t total_size = 0;
+    int64_t total_vsize = 0;
     int64_t utxos = 0;
     int64_t utxo_size_inc = 0;
     int64_t utxo_size_inc_actual = 0;
@@ -2404,9 +2415,12 @@ static RPCHelpMan getblockstats()
         total_out += tx_total_out; // Don't count coinbase reward
 
         int64_t tx_size = 0;
+        int64_t tx_vsize = 0;
         if (do_calculate_size) {
 
             tx_size = tx->GetTotalSize();
+            tx_vsize = WeightToVirtualSize(GetTransactionWeight(*tx));
+            total_vsize += tx_vsize;
             if (do_mediantxsize) {
                 txsize_array.push_back(tx_size);
             }
@@ -2443,9 +2457,9 @@ static RPCHelpMan getblockstats()
             minfee = std::min(minfee, txfee);
             totalfee += txfee;
 
-            CAmount feerate = tx_size ? txfee / tx_size : 0;
+            CAmount feerate = tx_vsize ? txfee / tx_vsize : 0;
             if (do_feerate_percentiles) {
-                feerate_array.emplace_back(feerate, tx_size);
+                feerate_array.emplace_back(feerate, tx_vsize);
             }
             maxfeerate = std::max(maxfeerate, feerate);
             minfeerate = std::min(minfeerate, feerate);
@@ -2453,7 +2467,7 @@ static RPCHelpMan getblockstats()
     }
 
     CAmount feerate_percentiles[NUM_GETBLOCKSTATS_PERCENTILES] = { 0 };
-    CalculatePercentilesBySize(feerate_percentiles, feerate_array, total_size);
+    CalculatePercentilesBySize(feerate_percentiles, feerate_array, total_vsize);
 
     UniValue feerates_res(UniValue::VARR);
     for (int64_t i = 0; i < NUM_GETBLOCKSTATS_PERCENTILES; i++) {
@@ -2462,7 +2476,7 @@ static RPCHelpMan getblockstats()
 
     UniValue ret_all(UniValue::VOBJ);
     ret_all.pushKV("avgfee", (block.vtx.size() > 1) ? totalfee / (block.vtx.size() - 1) : 0);
-    ret_all.pushKV("avgfeerate", total_size ? totalfee / total_size : 0); // Unit: sat/byte
+    ret_all.pushKV("avgfeerate", total_vsize ? totalfee / total_vsize : 0); // Unit: sat/vbyte
     ret_all.pushKV("avgtxsize", (block.vtx.size() > 1) ? total_size / (block.vtx.size() - 1) : 0);
     ret_all.pushKV("blockhash", pindex.GetBlockHash().GetHex());
     ret_all.pushKV("feerate_percentiles", std::move(feerates_res));
@@ -2512,7 +2526,8 @@ static RPCHelpMan getspecialtxes()
         "Returns an array of special transactions found in the specified block\n"
         "\nIf verbosity is 0, returns tx hash for each transaction.\n"
         "If verbosity is 1, returns hex-encoded data for each transaction.\n"
-        "If verbosity is 2, returns an Object with information for each transaction.\n",
+        "If verbosity is 2, returns an Object with information for each transaction.\n"
+        "The serialized transactions are without their witnesses unless -rpcserialversion=1.\n",
         {
             {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The block hash"},
             {"type", RPCArg::Type::NUM, RPCArg::Default{-1}, "Filter special txes by type, -1 means all types"},
@@ -2598,7 +2613,7 @@ static RPCHelpMan getspecialtxes()
         switch (nVerbosity)
         {
             case 0 : result.push_back(tx->GetHash().GetHex()); break;
-            case 1 : result.push_back(EncodeHexTx(*tx)); break;
+            case 1 : result.push_back(EncodeHexTx(*tx, RPCSerializationWithoutWitness())); break;
             case 2 :
                 {
                     UniValue objTx(UniValue::VOBJ);

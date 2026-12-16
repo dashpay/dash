@@ -92,6 +92,26 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Using OP_CODESEPARATOR";
         case SCRIPT_ERR_SIG_FINDANDDELETE:
             return "Signature is found in scriptCode";
+        case SCRIPT_ERR_PQ_WITNESS_REQUIRED:
+            return "Post-quantum output spent without a witness";
+        case SCRIPT_ERR_PQ_WITNESS_STACK:
+            return "Witness has no leaf script and control block";
+        case SCRIPT_ERR_PQ_CONTROL_SIZE:
+            return "Invalid control block";
+        case SCRIPT_ERR_PQ_WRONG_ROOT:
+            return "Leaf script and path do not match the Merkle root";
+        case SCRIPT_ERR_PQ_OPCODE:
+            return "Opcode not allowed in a leaf script";
+        case SCRIPT_ERR_MINIMALIF:
+            return "OP_IF/NOTIF argument must be minimal";
+        case SCRIPT_ERR_PQ_PUBKEY_SIZE:
+            return "Public key of the wrong size for its signature opcode";
+        case SCRIPT_ERR_PQ_SIG_SIZE:
+            return "Signature of the wrong size for its signature opcode";
+        case SCRIPT_ERR_PQ_SIG:
+            return "Invalid signature in a leaf script";
+        case SCRIPT_ERR_PQ_VALIDATION_BUDGET:
+            return "Signature checks exceed the validation budget of the witness";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

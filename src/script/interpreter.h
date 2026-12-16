@@ -7,6 +7,7 @@
 #define BITCOIN_SCRIPT_INTERPRETER_H
 
 #include <consensus/amount.h>
+#include <hash.h>
 #include <primitives/transaction.h>
 #include <script/script_error.h> // IWYU pragma: export
 #include <span.h>
@@ -33,7 +34,8 @@ enum
 /** Script verification flags.
  *
  *  All flags are intended to be soft forks: the set of acceptable scripts under
- *  flags (A | B) is a subset of the acceptable scripts under flag (A).
+ *  flags (A | B) is a subset of the acceptable scripts under flag (A). The one exception is
+ *  SCRIPT_VERIFY_PQ_OUTPUTS, the rule of a hard fork.
  */
 enum : uint32_t {
     SCRIPT_VERIFY_NONE      = 0,
@@ -108,6 +110,12 @@ enum : uint32_t {
     //
     SCRIPT_VERIFY_CONST_SCRIPTCODE = (1U << 16),
 
+    // An output OP_2 <32 bytes> is spent only by an input with a witness, through a leaf script of
+    // the tree it commits to (dashpay/dips#202). Unlike the flags above, this one makes scripts
+    // valid that are invalid without it: the deployment that sets it is a hard fork.
+    //
+    SCRIPT_VERIFY_PQ_OUTPUTS = (1U << 21),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -121,6 +129,20 @@ struct PrecomputedTransactionData
     bool m_ready = false;
     std::vector<CTxOut> m_spent_outputs;
 
+    // The single SHA-256 hashes of BIP 341's signature message, for spends of post-quantum outputs
+    uint256 m_prevouts_single_hash;
+    uint256 m_sequences_single_hash;
+    uint256 m_outputs_single_hash;
+    uint256 m_spent_amounts_single_hash;
+    uint256 m_spent_scripts_single_hash;
+    //! SHA-256 of the special-transaction payload as the transaction serializes it, with its length
+    uint256 m_payload_single_hash;
+    //! Whether the hashes above are set: the spent outputs are known, and one of them is a
+    //! post-quantum output or the precomputation was forced
+    bool m_bip341_ready = false;
+    //! Whether m_spent_outputs holds the output spent by each input
+    bool m_spent_outputs_ready = false;
+
     PrecomputedTransactionData() = default;
 
     template <class T>
@@ -133,10 +155,48 @@ struct PrecomputedTransactionData
 enum class SigVersion
 {
     BASE = 0,
+    LEAF = 1, //!< A leaf script of a post-quantum output (dashpay/dips#202)
+};
+
+/** What a leaf script's execution carries besides its stack */
+struct LeafExecutionData {
+    //! The hash of the leaf being executed, which its signatures sign
+    uint256 m_leaf_hash;
+    //! What is left of the validation budget
+    int64_t m_budget_left{0};
 };
 
 template <class T>
 uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache = nullptr);
+
+/** The only leaf version of a post-quantum output's script tree that is defined (dashpay/dips#202).
+ *  A control block's first byte is the leaf version with its lowest bit set. */
+static constexpr uint8_t PQ_LEAF_VERSION{0xd0};
+static constexpr uint8_t PQ_LEAF_MASK{0xfe};
+/** A control block is its first byte and a path of up to 128 nodes of 32 bytes */
+static constexpr size_t PQ_CONTROL_BASE_SIZE{1};
+static constexpr size_t PQ_CONTROL_NODE_SIZE{32};
+static constexpr size_t PQ_CONTROL_MAX_NODE_COUNT{128};
+static constexpr size_t PQ_CONTROL_MAX_SIZE{PQ_CONTROL_BASE_SIZE + PQ_CONTROL_NODE_SIZE * PQ_CONTROL_MAX_NODE_COUNT};
+
+/** The scheme of a signature check in a leaf script, as its signature message commits to it */
+enum class LeafKeyVersion : uint8_t {
+    ECDSA = 0x00,
+    MLDSA65 = 0x01,
+    SLHDSA128S = 0x02,
+};
+
+extern const HashWriter HASHER_TAPSIGHASH; //!< Hasher with tag "TapSighash" pre-fed.
+extern const HashWriter HASHER_TAPLEAF;    //!< Hasher with tag "TapLeaf" pre-fed.
+extern const HashWriter HASHER_TAPBRANCH;  //!< Hasher with tag "TapBranch" pre-fed.
+
+/** BIP 341's leaf hash, tagged "TapLeaf" */
+uint256 ComputeTapleafHash(uint8_t leaf_version, Span<const unsigned char> script);
+/** BIP 341's branch hash of two nodes in sorted order, tagged "TapBranch" */
+uint256 ComputeTapbranchHash(Span<const unsigned char> a, Span<const unsigned char> b);
+/** The root that a leaf hash and the path of a control block lead to. The control block must have
+ *  a valid size: PQ_CONTROL_BASE_SIZE plus a whole number of nodes, at most PQ_CONTROL_MAX_SIZE. */
+uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& leaf_hash);
 
 class BaseSignatureChecker
 {
@@ -156,6 +216,15 @@ public:
          return false;
     }
 
+    /** Verify a signature of a leaf script: `sig` is non-empty and ends in its hash type byte,
+     *  `pubkey` has the size of its scheme's keys. On failure `serror` says why. */
+    virtual bool CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey,
+                                    LeafKeyVersion key_version, const LeafExecutionData& execdata,
+                                    ScriptError* serror) const
+    {
+        return false;
+    }
+
     /** Verify vchSig as an ECDSA signature by vchPubKey over SHA256(vchMessage), as CHECKDATASIG does */
     virtual bool CheckDataSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchMessage,
                               const std::vector<unsigned char>& vchPubKey) const;
@@ -171,6 +240,17 @@ enum class MissingDataBehavior
     ASSERT_FAIL,  //!< Abort execution through assertion failure (for consensus code)
     FAIL,         //!< Just act as if the signature was invalid
 };
+
+/** The message a signature check in a leaf script of a post-quantum output signs: BIP 342's
+ *  (BIP 341's signature message with spend type 2, the leaf hash, `key_version` and no code
+ *  separator) followed by the hash of the special-transaction payload, tagged "TapSighash".
+ *  False for a hash type other than ALL, NONE or SINGLE (with or without ANYONECANPAY), and for
+ *  SINGLE without an output at the input's index. Where `cache` has no BIP 341 hashes (it was not
+ *  given the spent outputs, or none of them is a post-quantum output and the precomputation was not
+ *  forced) `mdb` decides. */
+template <class T>
+bool SignatureHashLeaf(uint256& hash_out, const T& tx_to, unsigned int in_pos, uint8_t hash_type, const uint256& leaf_hash,
+                       LeafKeyVersion key_version, const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
 
 template <class T>
 class GenericTransactionSignatureChecker : public BaseSignatureChecker
@@ -189,6 +269,8 @@ public:
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(nullptr) {}
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, const PrecomputedTransactionData& txdataIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(&txdataIn) {}
     bool CheckSig(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override;
+    bool CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, LeafKeyVersion key_version,
+                            const LeafExecutionData& execdata, ScriptError* serror) const override;
     bool CheckLockTime(const CScriptNum& nLockTime) const override;
     bool CheckSequence(const CScriptNum& nSequence) const override;
     bool CheckDataSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchMessage,
@@ -210,6 +292,11 @@ public:
     {
         return m_checker.CheckSig(scriptSig, vchPubKey, scriptCode, sigversion);
     }
+    bool CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, LeafKeyVersion key_version,
+                            const LeafExecutionData& execdata, ScriptError* serror) const override
+    {
+        return m_checker.CheckLeafSignature(sig, pubkey, key_version, execdata, serror);
+    }
     bool CheckLockTime(const CScriptNum& nLockTime) const override
     {
         return m_checker.CheckLockTime(nLockTime);
@@ -225,7 +312,12 @@ public:
     }
 };
 
+/** Run a script on the stack. A leaf script of a post-quantum output (SigVersion::LEAF) runs only
+ *  through VerifyScript, which gives it its leaf hash, its validation budget and its limits. */
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* error = nullptr);
+/** Verify an input: `witness` is the input's witness, which a spend of a post-quantum output reads
+ *  (nullptr: an input without one) */
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr);
 bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr);
 
 int FindAndDelete(CScript& script, const CScript& b);
