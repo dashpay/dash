@@ -60,7 +60,9 @@ REGEXP_EXTERNAL_DEPENDENCIES_EXCLUSIONS = [
     "src/minisketch/",
     "src/tinyformat.h",
     "src/blst/",
-    "src/immer/"
+    "src/immer/",
+    "src/mldsa-native/",
+    "src/slhdsa-c/",
 ]
 
 LOCALE_DEPENDENT_FUNCTIONS = [

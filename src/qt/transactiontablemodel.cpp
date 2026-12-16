@@ -303,7 +303,7 @@ public:
     {
         auto tx = wallet.getTx(rec->hash);
         if (tx) {
-            std::string strHex = EncodeHexTx(*tx);
+            std::string strHex = EncodeHexTx(*tx, /*without_witness=*/true);
             return QString::fromStdString(strHex);
         }
         return QString();

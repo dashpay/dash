@@ -115,6 +115,18 @@ llmq::RecoveredSigResult InstantSendSigner::HandleNewRecoveredSig(const llmq::CR
     return std::monostate{};
 }
 
+bool FreezeRefusesLock(const ChainstateManager& chainman, const CTxMemPool& mempool, const uint256& txid)
+{
+    if (!WITH_LOCK(::cs_main, return EcdsaFreezeLockedInAfter(chainman.ActiveChain().Tip(), chainman))) return false;
+    LOCK(mempool.cs);
+    const auto it{mempool.GetIter(txid)};
+    if (!it) return false;
+    const auto frozen{[](CTxMemPool::txiter entry) { return entry->HasFrozenInput(); }};
+    return frozen(*it) || std::ranges::any_of(mempool.AssumeCalculateMemPoolAncestors(__func__, **it, CTxMemPool::Limits::NoLimits(),
+                                                                                     /*fSearchForParents=*/false),
+                                              frozen);
+}
+
 bool InstantSendSigner::IsInstantSendMempoolSigningEnabled() const
 {
     return !m_chainman.m_blockman.LoadingBlocks() && m_sporkman.GetSporkValue(SPORK_2_INSTANTSEND_ENABLED) == 0;
@@ -199,6 +211,13 @@ bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, co
     }
     if (tx.vin.empty()) {
         // can't lock TXs without inputs (e.g. quorum commitments)
+        return false;
+    }
+    if (FreezeRefusesLock(m_chainman, m_mempool, tx.GetHash())) {
+        if (printDebug) {
+            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: the freeze is locked in and refuses it or a transaction it spends from\n",
+                     __func__, tx.GetHash().ToString());
+        }
         return false;
     }
 
@@ -571,10 +590,17 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
         }
     }
 
+    auto id = islock.GetRequestId();
+
+    // The tip may have reached the freeze's lock-in since the inputs were signed
+    if (!m_sigman.HasRecoveredSigForId(llmqType, id) && FreezeRefusesLock(m_chainman, m_mempool, tx.GetHash())) {
+        LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: the freeze is locked in and refuses it or a transaction it spends from\n",
+                 __func__, tx.GetHash().ToString());
+        return;
+    }
+
     LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: got all recovered sigs, creating InstantSendLock\n", __func__,
              tx.GetHash().ToString());
-
-    auto id = islock.GetRequestId();
 
     const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
     assert(llmq_params_opt);

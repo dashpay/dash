@@ -393,6 +393,15 @@ ChainstateLoadResult LoadChainstate(ChainstateManager& chainman, const CacheSize
     return {ChainstateLoadStatus::SUCCESS, {}};
 }
 
+std::optional<bilingual_str> StoredBlockWithoutWitnessesError(ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    const CBlockIndex* const index{FindFailedBlockStoredWithoutWitnesses(chainman)};
+    if (index == nullptr) return std::nullopt;
+    LogError("The stored copy of block %s lacks a witness or has one that is not the block's\n", index->GetBlockHash().ToString());
+    return _("A stored block lacks a witness or has one that is not its own. Restart with -reindex to fetch the block again.");
+}
+
 ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const ChainstateLoadOptions& options)
 {
     auto is_coinsview_empty = [&](Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
@@ -400,6 +409,11 @@ ChainstateLoadResult VerifyLoadedChainstate(ChainstateManager& chainman, const C
     };
 
     LOCK(cs_main);
+
+    if (auto error{StoredBlockWithoutWitnessesError(chainman)}) {
+        // Not a failure for which -reindex-chainstate is offered as well: that keeps the stored copy
+        return {ChainstateLoadStatus::FAILURE_FATAL, std::move(*error)};
+    }
 
     for (Chainstate* chainstate : chainman.GetAll()) {
         if (!is_coinsview_empty(chainstate)) {

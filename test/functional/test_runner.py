@@ -116,6 +116,7 @@ BASE_SCRIPTS = [
     'feature_asset_locks.py', # NOTE: needs dash_hash to pass
     'feature_llmq_signing.py', # NOTE: needs dash_hash to pass
     'feature_llmq_is_retroactive.py', # NOTE: needs dash_hash to pass
+    'feature_llmq_is_ecdsa_freeze.py', # NOTE: needs dash_hash to pass
     'feature_llmq_chainlocks.py', # NOTE: needs dash_hash to pass
     'feature_llmq_chainlocks_automatic.py', # NOTE: needs dash_hash to pass
     'feature_quorum_proof_chain.py',
@@ -180,6 +181,8 @@ BASE_SCRIPTS = [
     'wallet_dash_rpcs.py --legacy-wallet',
     'wallet_dash_rpcs.py --descriptors',
     'p2p_tx_download.py',
+    'p2p_witness_tx.py',
+    'p2p_witness_tx.py --v2transport',
     'wallet_avoidreuse.py --legacy-wallet',
     'wallet_avoidreuse.py --descriptors',
     'feature_abortnode.py',
@@ -194,6 +197,12 @@ BASE_SCRIPTS = [
     'wallet_groups.py --descriptors',
     'p2p_blockfilters.py',
     'feature_assumevalid.py',
+    'feature_witness_blocks.py --descriptors',
+    'feature_witness_ehf.py',
+    'feature_pq_outputs.py',
+    'feature_pq_outputs.py --v2transport',
+    'feature_ecdsa_freeze.py',
+    'feature_ecdsa_freeze.py --v2transport',
     'feature_bip68_sequence.py',
     'rpc_packages.py',
     'rpc_bind.py --ipv4',

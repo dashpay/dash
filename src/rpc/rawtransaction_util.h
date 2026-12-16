@@ -51,6 +51,18 @@ std::vector<std::pair<CTxDestination, CAmount>> ParseOutputs(const UniValue& out
 /** Normalize, parse, and add outputs to the transaction */
 void AddOutputs(CMutableTransaction& rawTx, const UniValue& outputs_in);
 
+/**
+ * Read a transaction that a caller gives in hex: with its witnesses where the chain schedules them
+ * (DeploymentEnabled for pqai2), of which no more are read than a transaction may have.
+ */
+[[nodiscard]] bool DecodeHexTxWithWitnesses(CMutableTransaction& tx, const std::string& hex_tx, bool witnesses_scheduled);
+
+/**
+ * For a chain that does not schedule witnesses, where no scriptSig commits to one: clear a scriptSig
+ * of that form from every input whose coin is available, so that the input is signed over as any other.
+ */
+void ClearWitnessCommitments(CMutableTransaction& mtx, const std::map<COutPoint, Coin>& coins);
+
 /** Create a transaction from univalue parameters */
 CMutableTransaction ConstructTransaction(const UniValue& inputs_in, const UniValue& outputs_in, const UniValue& locktime);
 
