@@ -7,7 +7,7 @@ The seeds compiled into the release are created from the current protx list and 
 data. Run the following commands from the `/contrib/seeds` directory:
 
 ```bash
-dash-cli protx list valid true 2563000 > protx_list.json
+dash-cli protx list valid true 2589000 > protx_list.json
 curl https://raw.githubusercontent.com/fjahr/asmap-data/main/latest_asmap.dat > asmap-filled.dat
 
 # Make sure the onion and I2P seeds still work (Tor's SOCKS proxy on 9050, i2pd's on 4447)!
