@@ -5,7 +5,6 @@
 #ifndef BITCOIN_LLMQ_QUORUMS_H
 #define BITCOIN_LLMQ_QUORUMS_H
 
-#include <bls/bls_worker.h>
 #include <evo/types.h>
 #include <llmq/params.h>
 #include <llmq/types.h>
@@ -21,6 +20,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <stdint.h>
 #include <string>
@@ -183,7 +183,7 @@ public:
 private:
     // Recovery of public key shares is very slow, so we start a background thread that pre-populates a cache so that
     // the public key shares are ready when needed later
-    mutable CBLSWorkerCache blsCache;
+    mutable std::map<uint256, CBLSPublicKey> m_pubkey_shares GUARDED_BY(cs_vvec_shShare);
     mutable std::atomic<bool> fQuorumDataRecoveryThreadRunning{false};
 
     mutable Mutex cs_vvec_shShare;
@@ -192,7 +192,7 @@ private:
     CBLSSecretKey skShare GUARDED_BY(cs_vvec_shShare);
 
 public:
-    CQuorum(const Consensus::LLMQParams& _params, CBLSWorker& _blsWorker,
+    CQuorum(const Consensus::LLMQParams& _params,
             CFinalCommitmentPtr _qc, const CBlockIndex* _pQuorumBaseBlockIndex, const uint256& _minedBlockHash, Span<CDeterministicMNCPtr> _members);
 
     ~CQuorum();
