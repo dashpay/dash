@@ -97,7 +97,6 @@ TransactionView::TransactionView(QWidget* parent) :
     typeWidget->addItem(tr("%1 Create Denominations").arg(strCoinJoinName), TransactionFilterProxy::TYPE(TransactionRecord::CoinJoinCreateDenominations));
     typeWidget->addItem(tr("%1 Mixing").arg(strCoinJoinName), TransactionFilterProxy::TYPE(TransactionRecord::CoinJoinMixing));
     typeWidget->addItem(tr("%1 Collateral Payment").arg(strCoinJoinName), TransactionFilterProxy::TYPE(TransactionRecord::CoinJoinCollateralPayment));
-    typeWidget->addItem(tr("To yourself"), TransactionFilterProxy::TYPE(TransactionRecord::SendToSelf));
     typeWidget->addItem(tr("Mined"), TransactionFilterProxy::TYPE(TransactionRecord::Generated));
     typeWidget->addItem(tr("Masternode"), TransactionFilterProxy::TYPE(TransactionRecord::MasternodeRegistration) |
                                               TransactionFilterProxy::TYPE(TransactionRecord::MasternodeUpdate));
@@ -193,6 +192,13 @@ TransactionView::TransactionView(QWidget* parent) :
 
     // Double-clicking on a transaction on the transaction history page shows details
     connect(this, &TransactionView::doubleClicked, this, &TransactionView::showDetails);
+}
+
+TransactionView::~TransactionView()
+{
+    // The detail dialogs are children of this view and their destroyed handler updates
+    // m_opened_dialogs: delete them while it exists, the QWidget destructor runs after it is gone
+    qDeleteAll(findChildren<DescriptionDialog*>(QString(), Qt::FindDirectChildrenOnly));
 }
 
 void TransactionView::setModel(WalletModel *_model)
@@ -591,6 +597,10 @@ void TransactionView::showDetails()
             idx.data(TransactionTableModel::LongDescriptionRole).toString(),
             /*parent=*/this);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
+        m_opened_dialogs.append(dlg);
+        connect(dlg, &QObject::destroyed, [this, dlg] {
+            m_opened_dialogs.removeOne(dlg);
+        });
         dlg->show();
     }
 }
@@ -776,6 +786,11 @@ bool TransactionView::eventFilter(QObject *obj, QEvent *event)
             fGotFirstFocus = true;
         }
     }
+    if (event->type() == QEvent::EnabledChange) {
+        if (!isEnabled()) {
+            closeOpenedDialogs();
+        }
+    }
     return QWidget::eventFilter(obj, event);
 }
 
@@ -809,4 +824,13 @@ void TransactionView::updateCoinJoinVisibility()
         typeWidget->setCurrentIndex(idx);
     }
     chooseType(idx);
+}
+
+void TransactionView::closeOpenedDialogs()
+{
+    // close all dialogs opened from this view
+    for (QDialog* dlg : m_opened_dialogs) {
+        dlg->close();
+    }
+    m_opened_dialogs.clear();
 }

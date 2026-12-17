@@ -108,48 +108,22 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(interfaces::Nod
         parts.append(TransactionRecord(hash, nTime, TransactionRecord::CoinJoinMixing, "", -nDebit, nCredit));
         parts.last().involvesWatchAddress = false;   // maybe pass to TransactionRecord as constructor argument
     }
-    else if (fAllFromMe && fAllToMe)
+    else if (fAllFromMe || !any_from_me)
     {
-        // Payment to self
-        // TODO: this section still not accurate but covers most cases,
-        // might need some additional work however
+        CAmount nTxFee = nDebit - wtx.tx->GetValueOut();
 
-        TransactionRecord sub(hash, nTime);
-        // Payment to self by default
-        sub.type = TransactionRecord::SendToSelf;
-        sub.strAddress = "";
-        for (auto it = wtx.txout_address.begin(); it != wtx.txout_address.end(); ++it) {
-            if (it != wtx.txout_address.begin()) sub.strAddress += ", ";
-            sub.strAddress += EncodeDestination(*it);
-        }
-
-        if(mapValue["DS"] == "1")
-        {
-            sub.type = TransactionRecord::CoinJoinSend;
-            CTxDestination address;
-            if (ExtractDestination(wtx.tx->vout[0].scriptPubKey, address))
-            {
-                // Sent to Dash Address
-                sub.strAddress = EncodeDestination(address);
-                sub.txDest = address;
-                sub.updateLabel(wallet);
-            }
-            else
-            {
-                // Sent to IP, or other non-address transaction like OP_EVAL
-                sub.strAddress = mapValue["to"];
-                sub.txDest = DecodeDestination(sub.strAddress);
-            }
-        }
-        else
-        {
-            sub.idx = parts.size();
+        // Dash: CoinJoin outputs have no address book entry, so they count as change; a CoinJoin
+        // transaction keeps them, or it would get no records at all
+        std::optional<TransactionRecord::Type> coinjoin_type;
+        if (fAllFromMe && mapValue["DS"] == "1") {
+            coinjoin_type = TransactionRecord::CoinJoinSend;
+        } else if (fAllFromMe && fAllToMe) {
             if(wtx.tx->vin.size() == 1 && wtx.tx->vout.size() == 1
                 && coinJoinOptions.isCollateralAmount(nDebit)
                 && coinJoinOptions.isCollateralAmount(nCredit)
                 && coinJoinOptions.isCollateralAmount(-nNet))
             {
-                sub.type = TransactionRecord::CoinJoinCollateralPayment;
+                coinjoin_type = TransactionRecord::CoinJoinCollateralPayment;
             } else {
                 bool fMakeCollateral{false};
                 if (wtx.tx->vout.size() == 2) {
@@ -165,28 +139,17 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(interfaces::Nod
                     fMakeCollateral = coinJoinOptions.isCollateralAmount(wtx.tx->vout[0].nValue);
                 }
                 if (fMakeCollateral) {
-                    sub.type = TransactionRecord::CoinJoinMakeCollaterals;
+                    coinjoin_type = TransactionRecord::CoinJoinMakeCollaterals;
                 } else {
                     for (const auto& txout : wtx.tx->vout) {
                         if (coinJoinOptions.isDenominated(txout.nValue)) {
-                            sub.type = TransactionRecord::CoinJoinCreateDenominations;
+                            coinjoin_type = TransactionRecord::CoinJoinCreateDenominations;
                             break; // Done, it's definitely a tx creating mixing denoms, no need to look any further
                         }
                     }
                 }
             }
         }
-
-        CAmount nChange = wtx.change;
-
-        sub.debit = -(nDebit - nChange);
-        sub.credit = nCredit - nChange;
-        parts.append(sub);
-        parts.last().involvesWatchAddress = involvesWatchAddress;   // maybe pass to TransactionRecord as constructor argument
-    }
-    else if (fAllFromMe || !any_from_me)
-    {
-        CAmount nTxFee = nDebit - wtx.tx->GetValueOut();
 
         bool fDone = false;
         if (fAllFromMe && wtx.tx->vin.size() == 1 && wtx.tx->vout.size() == 1
@@ -209,7 +172,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(interfaces::Nod
             if (fAllFromMe) {
                 // Change is only really possible if we're the sender
                 // Otherwise, someone just sent bitcoins to a change address, which should be shown
-                if (wtx.txout_is_change[i]) {
+                if (wtx.txout_is_change[i] && !coinjoin_type) {
                     continue;
                 }
 
@@ -243,9 +206,8 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(interfaces::Nod
                     sub.txDest = DecodeDestination(sub.strAddress);
                 }
 
-                if(mapValue["DS"] == "1")
-                {
-                    sub.type = TransactionRecord::CoinJoinSend;
+                if (coinjoin_type) {
+                    sub.type = *coinjoin_type;
                 }
 
                 CAmount nValue = txout.nValue;
@@ -295,6 +257,10 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(interfaces::Nod
                 {
                     // Withdrawal from platform
                     sub.type = TransactionRecord::PlatformTransfer;
+                }
+                if (coinjoin_type && *coinjoin_type != TransactionRecord::CoinJoinSend) {
+                    // Dash: the receive half of an internal CoinJoin transaction keeps its CoinJoin type
+                    sub.type = *coinjoin_type;
                 }
 
                 // Check for dust attack: external receive with small amount
