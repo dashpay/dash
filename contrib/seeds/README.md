@@ -10,7 +10,8 @@ data. Run the following commands from the `/contrib/seeds` directory:
 dash-cli protx list valid true 2589000 > protx_list.json
 curl https://raw.githubusercontent.com/fjahr/asmap-data/main/latest_asmap.dat > asmap-filled.dat
 
-# Make sure the onion and I2P seeds still work (Tor's SOCKS proxy on 9050, i2pd's on 4447)!
+# Quick check that the onion and I2P seeds still accept connections (Tor's SOCKS proxy on 9050,
+# i2pd's on 4447). It does not prove a seed works; see the handshake rule below.
 while IFS= read -r line
 do
   address=$(echo $line | cut -d':' -f1)
@@ -29,7 +30,7 @@ python3 generate-seeds.py . > ../../src/chainparamsseeds.h
 
 `makeseeds.py` takes only the first Core P2P address of each masternode from the protx list, so
 `onion_seeds.txt` and `i2p_seeds.txt` are kept by hand. New candidates are the onion and I2P addresses a node with Tor and I2P knows
-(`getnodeaddresses 0 onion`, `getnodeaddresses 0 i2p`). Keep those that answer a `version` handshake
+(`getnodeaddresses 0 onion`, `getnodeaddresses 0 i2p`). Keep existing and new entries only if they answer a `version` handshake
 with `NODE_NETWORK` at the chain tip on the default port. Keep at most 4 onion addresses of
 masternodes (by MNAUTH) whose registered IPv4 address is in the same ASN. I2P addresses are not
 capped, since there are few I2P nodes.
