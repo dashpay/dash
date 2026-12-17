@@ -441,6 +441,8 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
+        if (tx.HasWitness() && !Pqai2InForceAfter(m_chain.Tip(), m_chainman)) return true;
+
         if (IsProviderTx(tx)) {
             const CBlockIndex* tip{m_chain.Tip()};
             TxValidationState state;
@@ -879,10 +881,21 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_PREMATURE_SPEND, "non-final");
     }
 
-    // is it already in the memory pool?
-    if (m_pool.exists(hash)) {
+    // is it already in the memory pool? A copy with other witnesses is refused before anything of it is checked
+    if (const CTransactionRef held{m_pool.get(hash)}) {
         ::g_stats_client->inc("transactions.duplicate", 1.0f);
+        if (held->GetWitnessHash() != tx.GetWitnessHash() && !IsAssetUnlockWithStableTxid(tx)) {
+            return state.Invalid(TxValidationResult::TX_CONFLICT, "txn-same-nonwitness-data-in-mempool");
+        }
         return state.Invalid(TxValidationResult::TX_CONFLICT, "txn-already-in-mempool");
+    }
+
+    if (tx.HasWitness()) {
+        // The tip of whoever sent it may be a block ahead
+        if (!Pqai2InForceAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)) {
+            return state.Invalid(TxValidationResult::TX_NOT_STANDARD, "no-witness-yet");
+        }
+        if (!CheckTransactionWitness(tx, state)) return false;
     }
 
     if (auto conflictLockOpt = m_isman ? m_isman->ConflictingISLockIfAny(tx) : std::nullopt; conflictLockOpt.has_value()) {
@@ -1029,7 +1042,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
 
-    unsigned int nSigOps = GetTransactionSigOpCount(tx, m_view, STANDARD_SCRIPT_VERIFY_FLAGS);
+    unsigned int nSigOps = GetTransactionSigOpCount(tx, m_view, STANDARD_SCRIPT_VERIFY_FLAGS) + GetWitnessSigOpCount(tx, m_view);
 
     // ws.m_modified_fees includes any fee deltas from PrioritiseTransaction
     ws.m_modified_fees = ws.m_base_fees;
@@ -3642,6 +3655,10 @@ bool Chainstate::DisconnectTip(BlockValidationState& state, DisconnectedBlockTra
     if (!m_blockman.ReadBlockFromDisk(block, *pindexDelete)) {
         LogError("DisconnectTip(): Failed to read block\n");
         return false;
+    }
+    // Its transactions return to the mempool with the witnesses it has
+    if (pindexDelete->nStatus & BLOCK_HAVE_WITNESSES) {
+        if (const auto entries{m_blockman.ReadWitnesses(pindexDelete->GetWitnessPos(), pindexDelete->GetBlockHash())}) AttachWitnesses(block, *entries);
     }
     // Apply the block atomically to the chain state.
     const auto time_start{SteadyClock::now()};
