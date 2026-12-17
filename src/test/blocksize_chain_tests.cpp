@@ -63,12 +63,9 @@ constexpr int ACTIVATION_HEIGHT{150};
 //! Miners signal pqai only after the 124 blocks whose hashes are checkpointed: its start time is the median
 //! time past of block 124 (mock time + 118), one second after that of block 123.
 struct AdaptiveBlockSizeSetup : public TestChainSetup {
-    explicit AdaptiveBlockSizeSetup(const char* pqai = "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0") :
-        TestChainSetup{124,
-                       ChainType::REGTEST,
-                       {"-dip3params=109:120", "-testactivationheight=v19@130", "-testactivationheight=v20@130",
-                        "-testactivationheight=mn_rr@141", "-testactivationheight=v24@140", pqai,
-                        "-adaptiveblocksizeparams=8000000:20:20"}},
+    explicit AdaptiveBlockSizeSetup(const char* pqai = "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0",
+                                    const char* pqai2 = nullptr) :
+        TestChainSetup{124, ChainType::REGTEST, Args(pqai, pqai2)},
         m_script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())},
         m_params{m_node.chainman->GetConsensus().adaptive_blocksize}
     {
@@ -76,6 +73,19 @@ struct AdaptiveBlockSizeSetup : public TestChainSetup {
         for (int i{0}; i < 24; ++i) {
             m_coins.emplace_back(COutPoint{m_coinbase_txns[i]->GetHash(), 0}, m_coinbase_txns[i]->vout[0].nValue);
         }
+    }
+
+    static std::vector<const char*> Args(const char* pqai, const char* pqai2)
+    {
+        std::vector<const char*> args{"-dip3params=109:120",
+                                      "-testactivationheight=v19@130",
+                                      "-testactivationheight=v20@130",
+                                      "-testactivationheight=mn_rr@141",
+                                      "-testactivationheight=v24@140",
+                                      pqai,
+                                      "-adaptiveblocksizeparams=8000000:20:20"};
+        if (pqai2) args.push_back(pqai2);
+        return args;
     }
 
     ChainstateManager& Chainman() { return *m_node.chainman; }
@@ -302,10 +312,10 @@ struct SignalledPqaiSetup : public AdaptiveBlockSizeSetup {
     }
 };
 
-//! The same chain without pqai, as mainnet and testnet have it
+//! The same chain without pqai and pqai2, as mainnet and testnet have it
 struct NoPqaiSetup : public AdaptiveBlockSizeSetup {
     NoPqaiSetup() :
-        AdaptiveBlockSizeSetup{"-vbparams=pqai:-2:9999999999"}
+        AdaptiveBlockSizeSetup{"-vbparams=pqai:-2:9999999999", "-vbparams=pqai2:-2:9999999999"}
     {
     }
 };
