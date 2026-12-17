@@ -18,7 +18,9 @@ invalid.
 - a branch of more work over the block has it connected with its set: it is invalid for its script;
 - -reindex finds the stored set again by the block hash, and -reindex-chainstate connects the chain again;
 - a node that skips the scripts of the block under -assumevalid connects it without its witnesses, and so sends it
-  whole where a compact block of it is asked for;
+  whole where a compact block of it is asked for; it does not fetch them, but a masternode, which keeps them,
+  does: on the data directory of such a node, and when it connects the block so itself, from a masternode that
+  has them;
 - once it checks them, a reorganisation that finds a block invalid leaves it on the best chain it can
   still connect, not where the chains fork.
 """
@@ -30,15 +32,22 @@ from test_framework.messages import (
     CBlockHeader,
     CCbTx,
     CInv,
+    COutPoint,
     CTransaction,
+    CTxIn,
+    CTxOut,
     MSG_CMPCT_BLOCK,
+    NODE_WITNESS,
     from_hex,
     msg_getdata,
+    msg_getwitnesses,
     msg_headers,
+    witness_entries,
 )
-from test_framework.p2p import P2PInterface, P2PWitnessServer
+from test_framework.p2p import P2P_SERVICES, P2PInterface, P2PWitnessServer
+from test_framework.script import CScript, OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, set_node_times
+from test_framework.util import assert_equal, force_finish_mnsync, set_node_times
 from test_framework.wallet import MiniWallet
 
 IN_FORCE_HEIGHT = 150
@@ -57,14 +66,14 @@ SCRIPT_FAILURE = "mandatory-script-verify-flag-failed (Witness provided for non-
 class WitnessBlocksTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
-        self.num_nodes = 2
+        self.num_nodes = 3
         # node0 checks scripts, one input at a time, so that the script failure is reported as it is
-        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS]
+        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS, COMMON_ARGS]
         self.rpc_timeout = 240
 
     def setup_network(self):
         self.add_nodes(self.num_nodes, self.extra_args)
-        # the node that assumes the block valid starts once the block exists
+        # the nodes that assume the block valid start once the block exists
         self.start_node(0)
 
     def serving(self, block):
@@ -138,6 +147,75 @@ class WitnessBlocksTest(BitcoinTestFramework):
         asker.send_and_ping(msg_getdata([CInv(MSG_CMPCT_BLOCK, withheld.sha256)]))
         assert_equal(asker.last_message["block"].block.rehash(), withheld.sha256)
         assert "cmpctblock" not in asker.message_count
+
+        self.log.info("It does not fetch the witnesses of the block; started again as a masternode on its data directory, it does")
+        assumes_args = COMMON_ARGS + [f"-assumevalid={buried[-1].hash}"]
+        # a block on it whose set is that of empty entries, which no node fetches, with a spend whose scriptSig is
+        # empty: the entry of such a spend is not known without the set
+        funding = wallet.create_self_transfer()["tx"]
+        funding.vout[0].scriptPubKey = CScript([OP_TRUE])
+        funding.rehash()
+        empty_script_sig = CTransaction()
+        empty_script_sig.vin = [CTxIn(COutPoint(funding.sha256, 0))]
+        empty_script_sig.vout = [CTxOut(funding.vout[0].nValue - 1000, CScript([OP_TRUE]))]
+        child_txs = [funding.serialize().hex(), empty_script_sig.serialize().hex()]
+        child_hash = self.generateblock(assumes, "raw(51)", child_txs, sync_fun=self.no_op)["hash"]
+        child_header = from_hex(CBlockHeader(), assumes.getblockheader(child_hash, False))
+
+        def asks_only_for_withheld(server):
+            """A server that announces the tip is asked for the set of the block whose set is not that of empty entries, and no other"""
+            server.send_and_ping(msg_headers([CBlockHeader(withheld), child_header]))
+            server.wait_until(lambda: withheld.sha256 in [r.block_hash for r in server.requests])
+            server.sync_with_ping()
+            assert_equal({r.block_hash for r in server.requests}, {withheld.sha256})
+
+        self.restart_node(1, extra_args=assumes_args)
+        server = assumes.add_p2p_connection(P2PWitnessServer())
+        server.blocks[withheld.sha256] = withheld
+        server.send_and_ping(msg_headers([CBlockHeader(withheld), child_header]))
+        assert_equal(server.requests, [])
+        masternode_args = assumes_args + ["-txindex=1", f"-masternodeblsprivkey={node.bls('generate')['secret']}"]
+        # it marks the child, which has no witnesses, so as not to read it again at the next start
+        with assumes.assert_debug_log([f"Block {child_hash} has no witnesses"]):
+            self.restart_node(1, extra_args=masternode_args)
+        # a masternode takes no inbound peer until it counts itself synced
+        server = assumes.add_outbound_p2p_connection(P2PWitnessServer(), p2p_idx=0, services=P2P_SERVICES | NODE_WITNESS)
+        server.blocks[withheld.sha256] = withheld
+        asks_only_for_withheld(server)
+
+        self.log.info("A masternode that connects the block under -assumevalid fetches its witnesses, from a masternode that has them")
+        force_finish_mnsync(assumes)
+        second = self.nodes[2]
+        self.start_node(2, extra_args=assumes_args + ["-txindex=1", f"-masternodeblsprivkey={node.bls('generate')['secret']}"])
+        set_node_times([second], buried[-1].nTime + 100)
+        self.connect_nodes(2, 0)
+        self.wait_until(lambda: second.getbestblockhash() == parent)
+        self.disconnect_nodes(2, 0)
+        second.submitheader(CBlockHeader(withheld).serialize().hex())
+        headers = second.add_outbound_p2p_connection(P2PInterface(), p2p_idx=1, services=P2P_SERVICES | NODE_WITNESS)
+        for start in range(0, len(buried), 2000):
+            headers.send_message(msg_headers([CBlockHeader(b) for b in buried[start:start + 2000]]))
+        headers.sync_with_ping()
+        self.wait_until(lambda: second.getblockchaininfo()["headers"] == IN_FORCE_HEIGHT + 1 + BURY)
+        headers.peer_disconnect()
+        headers.wait_for_disconnect()
+        second.submitblock(withheld.serialize().hex())
+        second.submitblock(assumes.getblock(child_hash, 0))
+        assert_equal(second.getbestblockhash(), child_hash)
+        asks_only_for_withheld(second.add_outbound_p2p_connection(P2PWitnessServer("empty"), p2p_idx=2, services=P2P_SERVICES | NODE_WITNESS))
+        self.connect_nodes(2, 1)
+        force_finish_mnsync(second)
+        index = len(withheld.vtx) - 1
+        asker = second.add_p2p_connection(P2PInterface())
+
+        def served():
+            asker.send_and_ping(msg_getwitnesses(withheld.sha256, index, 1))
+            return asker.last_message["witnesses"].entries == witness_entries(withheld, index, 1)
+        self.wait_until(served)
+        self.stop_node(2)
+        # (once the scan at startup is done)
+        with assumes.assert_debug_log(["Blocks whose witnesses to fetch: 0"], unexpected_msgs=["has no witnesses"]):
+            self.restart_node(1, extra_args=masternode_args)
         self.stop_node(1)
 
         self.log.info("A block that commits to a witness waits for it, and a block of the same height is connected")
@@ -192,6 +270,8 @@ class WitnessBlocksTest(BitcoinTestFramework):
 
         self.log.info("A node that no longer assumes the block valid, and fails a reorganisation, ends on the best chain it can connect")
         self.start_node(1, extra_args=COMMON_ARGS)
+        # without the block that the masternodes above had on it
+        assumes.invalidateblock(child_hash)
         assert_equal(assumes.getbestblockhash(), withheld.hash)
         assert_equal(assumes.submitblock(competing.serialize().hex()), "inconclusive")
         self.generate(assumes, 1, sync_fun=self.no_op)
