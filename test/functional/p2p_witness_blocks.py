@@ -23,7 +23,10 @@ its script: that is how this test sees that a set was taken.
 - an answer that was not asked for, or that does not answer the open request, is ignored, and one with an
   entry that does not fit its transaction, or that is heavier than a transaction may be, does not decode;
 - the time for a set runs from the first request to a peer: a peer that answers each request with one
-  entry is disconnected as a peer that does not deliver a block.
+  entry is disconnected as a peer that does not deliver a block;
+- for a compact block, only the witnesses of the transactions that the node lacks are asked for; an
+  answer that comes before the block is asked for again once the block is stored; a compact block that
+  is not the block's leaves nothing that an honest peer is held to.
 """
 
 from test_framework.blocksize import block_from_template
@@ -32,6 +35,10 @@ from test_framework.messages import (
     CInv,
     MSG_BLOCK,
     MSG_CMPCT_BLOCK,
+    CTxOut,
+    HeaderAndShortIDs,
+    msg_blocktxn,
+    msg_cmpctblock,
     from_hex,
     msg_getdata,
     msg_getwitnesses,
@@ -47,7 +54,7 @@ from test_framework.p2p import (
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
-from test_framework.script import CScript, OP_1
+from test_framework.script import CScript, OP_1, OP_RETURN
 from test_framework.wallet import MiniWallet, MiniWalletMode
 
 IN_FORCE_HEIGHT = 150
@@ -288,6 +295,75 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         self.wait_invalid(block)
         good.peer_disconnect()
 
+        self.log.info("For a compact block, only the witnesses of the transactions the node lacks are asked for")
+        # without the wallet's padding, which is not push-only, and long enough for the mempool
+        in_mempool = self.wallet.create_self_transfer()["tx"]
+        in_mempool.vin[0].scriptSig = b""
+        in_mempool.vout.append(CTxOut(0, CScript([OP_RETURN, bytes(20)])))
+        in_mempool.rehash()
+        lacking = self.witnessed()
+        block = block_from_template(node, [in_mempool, lacking])
+        node.sendrawtransaction(in_mempool.serialize().hex())
+        # the compact block announces it
+        peer = self.serving([], mode="manual")
+        peer.blocks[block.sha256] = block
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(block)
+        peer.send_message(msg_cmpctblock(compact.to_p2p()))
+        peer.wait_until(lambda: "getblocktxn" in peer.last_message and len(peer.requests) == 1)
+        # the quorum commitments, which are not in a mempool, are lacking too; their entries are asked for
+        # with that of the spend, as the node does not know their type before they arrive
+        missing = [i for i, tx in enumerate(block.vtx) if i > 0 and tx.sha256 != in_mempool.sha256]
+        assert_equal(peer.last_message["getblocktxn"].block_txn_request.to_absolute(), missing)
+        response = msg_blocktxn()
+        response.block_transactions.blockhash = block.sha256
+        response.block_transactions.transactions = [block.vtx[i] for i in missing]
+        peer.send_message(response)
+        peer.sync_with_ping()
+        peer.mode = "whole"
+        peer.answer(peer.requests[0])
+        self.wait_invalid(block)
+        asked = sorted(i for r in peer.requests for i in range(r.first, r.first + r.count))
+        assert_equal(asked, missing)
+
+        self.log.info("An answer that comes before its block is stored is not taken; the set is asked again once it is")
+        self.generate(node, 1, sync_fun=self.no_op)
+        block = block_from_template(node, [self.witnessed()])
+        peer.blocks[block.sha256] = block
+        peer.requests.clear()
+        peer.mode = "manual"
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(block)
+        peer.send_message(msg_cmpctblock(compact.to_p2p()))
+        peer.wait_until(lambda: peer.last_message["getblocktxn"].block_txn_request.blockhash == block.sha256 and len(peer.requests) == 1)
+        peer.answer(peer.requests[0])
+        peer.sync_with_ping()
+        peer.mode = "whole"
+        response = msg_blocktxn()
+        response.block_transactions.blockhash = block.sha256
+        response.block_transactions.transactions = [block.vtx[i] for i in peer.last_message["getblocktxn"].block_txn_request.to_absolute()]
+        peer.send_message(response)
+        self.wait_invalid(block)
+        assert_equal([(r.first, r.count) for r in peer.requests[1:]], [(len(block.vtx) - 1, 1)])
+        peer.peer_disconnect()
+
+        self.log.info("A compact block that is not the block's leaves nothing that an honest peer is held to")
+        block = block_from_template(node, [self.witnessed()])
+        forger = self.serving([], mode="manual")
+        forged = HeaderAndShortIDs()
+        forged.initialize_from_block(block)
+        # one transaction more than the block has
+        forged.shortids.append(1)
+        forger.send_message(msg_cmpctblock(forged.to_p2p()))
+        forger.wait_until(lambda: len(forger.requests) == 1)
+        assert_equal(node.submitblock(block.serialize().hex()), "inconclusive")
+        # it does not answer, and is disconnected once its time is up
+        self.bump_mocktime(2 * BLOCK_TIME + 1)
+        forger.wait_for_disconnect()
+        honest = self.serving([block])
+        self.wait_invalid(block)
+        assert_equal([(r.first, r.count) for r in honest.requests], [(len(block.vtx) - 1, 1)])
+        assert honest.is_connected
 
 if __name__ == '__main__':
     WitnessBlocksP2PTest().main()
