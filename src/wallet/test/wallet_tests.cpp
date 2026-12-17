@@ -77,7 +77,7 @@ BOOST_AUTO_TEST_CASE(interface_coin_lock_ownership)
 {
     const auto wallet_ref{std::shared_ptr<CWallet>(&m_wallet, [](CWallet*) {})};
     auto wallet_interface{interfaces::MakeWallet(*m_wallet_loader->context(), wallet_ref)};
-    const COutPoint outpoint{uint256::ONE, 0};
+    const COutPoint outpoint{Txid::FromUint256(uint256::ONE), 0};
 
     BOOST_CHECK(wallet_interface->acquireCoinLock(outpoint, /*write_to_db=*/false) == interfaces::CoinLockResult::ACQUIRED);
     BOOST_CHECK(wallet_interface->acquireCoinLock(outpoint, /*write_to_db=*/false) ==
@@ -92,7 +92,7 @@ BOOST_AUTO_TEST_CASE(interface_coin_lock_failed_persist)
     auto wallet{std::make_shared<CWallet>(m_node.chain.get(), "", CreateMockableWalletDatabase())};
     BOOST_REQUIRE(wallet->LoadWallet() == DBErrors::LOAD_OK);
     auto wallet_interface{interfaces::MakeWallet(*m_wallet_loader->context(), wallet)};
-    const COutPoint outpoint{uint256::ONE, 0};
+    const COutPoint outpoint{Txid::FromUint256(uint256::ONE), 0};
 
     // FAILED must mean no lock was acquired: the in-memory insertion is rolled
     // back when the persistent write fails.
@@ -1012,7 +1012,7 @@ BOOST_FIXTURE_TEST_CASE(create_asset_lock_transaction, AssetLockTestingSetup)
     {
         const auto notifications{m_node.chain->handleNotifications(wallet_ref)};
         CreateAndProcessBlock({CMutableTransaction{*tx}}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
     }
     const int tx_height{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Height())};
     fundings = list_fundings(*iface);
@@ -1206,7 +1206,7 @@ BOOST_FIXTURE_TEST_CASE(CreateWallet, TestChain100Setup)
     // transactionAddedToMempool notifications, and create block and mempool
     // transactions paying to the wallet
     std::promise<void> promise;
-    CallFunctionInValidationInterfaceQueue([&promise] {
+    m_node.validation_signals->CallFunctionInValidationInterfaceQueue([&promise] {
         promise.get_future().wait();
     });
     bilingual_str error;
@@ -1234,7 +1234,7 @@ BOOST_FIXTURE_TEST_CASE(CreateWallet, TestChain100Setup)
     // Unblock notification queue and make sure stale blockConnected and
     // transactionAddedToMempool events are processed
     promise.set_value();
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     // AddToWallet events for block_tx and mempool_tx events are counted a
     // second time as the notification queue is processed
     BOOST_CHECK_EQUAL(addtx_count, 5);
@@ -1256,7 +1256,7 @@ BOOST_FIXTURE_TEST_CASE(CreateWallet, TestChain100Setup)
             m_coinbase_txns.push_back(CreateAndProcessBlock({block_tx}, GetScriptForRawPubKey(coinbaseKey.GetPubKey())).vtx[0]);
             mempool_tx = TestSimpleSpend(*m_coinbase_txns[3], 0, coinbaseKey, GetScriptForDestination(PKHash(key.GetPubKey())));
             BOOST_CHECK(m_node.chain->broadcastTransaction(MakeTransactionRef(mempool_tx), DEFAULT_TRANSACTION_MAXFEE, false, error) == TransactionError::OK);
-            SyncWithValidationInterfaceQueue();
+            m_node.validation_signals->SyncWithValidationInterfaceQueue();
         });
     wallet = TestLoadWallet(context);
     // Since mempool transactions are requested at the end of loading, there will
@@ -1295,7 +1295,7 @@ BOOST_FIXTURE_TEST_CASE(RemoveTxs, TestChain100Setup)
     auto block_tx = TestSimpleSpend(*m_coinbase_txns[0], 0, coinbaseKey, GetScriptForRawPubKey(key.GetPubKey()));
     CreateAndProcessBlock({block_tx}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
 
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
 
     {
         auto block_hash = block_tx.GetHash();
@@ -1941,7 +1941,7 @@ BOOST_FIXTURE_TEST_CASE(UnconfirmableOutputsAreNotWalletFunds, ListCoinsTestingS
     // Use a real CoinJoin denomination so the denominated-credit paths apply.
     const CAmount denom{CoinJoin::GetSmallestDenomination()};
     CMutableTransaction mtx;
-    mtx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    mtx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
     mtx.vout.emplace_back(denom, GetScriptForDestination(*dest));
     const CTransactionRef tx{MakeTransactionRef(mtx)};
 
@@ -2112,7 +2112,7 @@ BOOST_FIXTURE_TEST_CASE(AbandonedSpendRestoresDustLock, ListCoinsTestingSetup)
     // An external transaction (no input is ours) pays us a dust-protection
     // target; AddToWallet() locks the output on insertion.
     CMutableTransaction dust_mtx;
-    dust_mtx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    dust_mtx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
     dust_mtx.vout.emplace_back(COIN / 100, GetScriptForDestination(*dest));
     const CTransactionRef dust_tx{MakeTransactionRef(dust_mtx)};
     const COutPoint dust_outpoint{dust_tx->GetHash(), 0};
@@ -2222,7 +2222,7 @@ BOOST_FIXTURE_TEST_CASE(wallet_sync_tx_invalid_state_test, TestChain100Setup)
 
     CMutableTransaction mtx;
     mtx.vout.emplace_back(COIN, GetScriptForDestination(op_dest));
-    mtx.vin.emplace_back(g_insecure_rand_ctx.rand256(), 0);
+    mtx.vin.emplace_back(Txid::FromUint256(g_insecure_rand_ctx.rand256()), 0);
     const auto& tx_id_to_spend = wallet.AddToWallet(MakeTransactionRef(mtx), TxStateInMempool{})->GetHash();
 
     {
@@ -2239,12 +2239,12 @@ BOOST_FIXTURE_TEST_CASE(wallet_sync_tx_invalid_state_test, TestChain100Setup)
     mtx.vin.clear();
     mtx.vin.emplace_back(tx_id_to_spend, 0);
     wallet.transactionAddedToMempool(MakeTransactionRef(mtx), 0);
-    const uint256& good_tx_id = mtx.GetHash();
+    const auto good_tx_id{mtx.GetHash()};
 
     {
         // Verify balance update for the new tx and the old one
         LOCK(wallet.cs_wallet);
-        const CWalletTx* new_wtx = wallet.GetWalletTx(good_tx_id);
+        const CWalletTx* new_wtx = wallet.GetWalletTx(good_tx_id.ToUint256());
         BOOST_CHECK_EQUAL(CachedTxGetAvailableCredit(wallet, *new_wtx), 1 * COIN);
 
         // Now the old wtx

@@ -950,7 +950,7 @@ static UniValue protx_register_common_wrapper(const JSONRPCRequest& request,
                                strprintf("invalid hash or index: %s-%d", collateral_hash.ToString(), collateral_index));
         }
         typed_request.collateral = interfaces::ExistingProviderCollateral{
-            COutPoint{collateral_hash, static_cast<uint32_t>(collateral_index)}};
+            COutPoint{Txid::FromUint256(collateral_hash), static_cast<uint32_t>(collateral_index)}};
         paramIdx += 2;
     }
 

@@ -236,7 +236,7 @@ FUZZ_TARGET(governance_superblock, .init = initialize_governance_dash)
                     const CBLSSignature bls_sig = op_keys[voter].Sign(vote.GetSignatureHash());
                     vote.SetSignature(bls_sig.ToByteVector(BLSScheme::Basic));
                     CGovernanceException ex;
-                    if (obj->ProcessVote(mn_metaman, /*fRateChecksEnabled=*/false, mn_list, vote, ex)) {
+                    if (obj->ProcessVote(mn_metaman, g_setup->m_node.validation_signals.get(), /*fRateChecksEnabled=*/false, mn_list, vote, ex)) {
                         voted_heights.push_back(event_height);
                     }
                 }
@@ -384,7 +384,7 @@ FUZZ_TARGET(governance_object_votes, .init = initialize_governance_dash)
 
         CGovernanceException ex;
         const bool rate_checks = fuzzed_data_provider.ConsumeBool();
-        (void)gobj.ProcessVote(mn_metaman, rate_checks, mn_list, vote, ex);
+        (void)gobj.ProcessVote(mn_metaman, g_setup->m_node.validation_signals.get(), rate_checks, mn_list, vote, ex);
 
         if (fuzzed_data_provider.ConsumeBool()) {
             gobj.UpdateSentinelVariables(mn_list);

@@ -300,7 +300,10 @@ public:
 public:
     virtual ~NetInfoInterface() = default;
 
-    virtual NetInfoStatus AddEntry(const NetInfoPurpose purpose, const std::string& service) = 0;
+    /** Adds an already parsed entry if it is valid for purpose */
+    virtual NetInfoStatus AddEntry(const NetInfoPurpose purpose, const NetInfoEntry& entry) = 0;
+    /** Parses an address as given by RPC or GUI and adds it; defined outside the kernel, which parses no addresses */
+    NetInfoStatus AddEntry(const NetInfoPurpose purpose, const std::string& service);
     virtual NetInfoList GetEntries(std::optional<NetInfoPurpose> purpose_opt = std::nullopt) const = 0;
 
     virtual CService GetPrimary() const = 0;
@@ -308,7 +311,8 @@ public:
     virtual bool HasEntries(NetInfoPurpose purpose) const = 0;
     virtual bool IsEmpty() const = 0;
     virtual NetInfoStatus Validate() const = 0;
-    virtual UniValue ToJson(std::optional<NetInfoPurpose> purpose_opt = std::nullopt) const = 0;
+    /** Addresses of one purpose as an array, or all as an object keyed by purpose; defined outside the kernel */
+    UniValue ToJson(std::optional<NetInfoPurpose> purpose_opt = std::nullopt) const;
     virtual std::string ToString() const = 0;
 
     virtual void Clear() = 0;
@@ -357,7 +361,8 @@ public:
         m_addr = NetInfoEntry{service};
     }
 
-    NetInfoStatus AddEntry(const NetInfoPurpose purpose, const std::string& service) override;
+    using NetInfoInterface::AddEntry;
+    NetInfoStatus AddEntry(const NetInfoPurpose purpose, const NetInfoEntry& entry) override;
     NetInfoList GetEntries(std::optional<NetInfoPurpose> purpose_opt = std::nullopt) const override;
 
     CService GetPrimary() const override;
@@ -365,7 +370,6 @@ public:
     bool IsEmpty() const override { return m_addr.IsEmpty(); }
     bool CanStorePlatform() const override { return false; }
     NetInfoStatus Validate() const override;
-    UniValue ToJson(std::optional<NetInfoPurpose> purpose_opt = std::nullopt) const override;
     std::string ToString() const override;
 
     void Clear() override { m_addr.Clear(); }
@@ -445,7 +449,8 @@ public:
         }
     }
 
-    NetInfoStatus AddEntry(const NetInfoPurpose purpose, const std::string& input) override;
+    using NetInfoInterface::AddEntry;
+    NetInfoStatus AddEntry(const NetInfoPurpose purpose, const NetInfoEntry& entry) override;
     NetInfoList GetEntries(std::optional<NetInfoPurpose> purpose_opt = std::nullopt) const override;
 
     CService GetPrimary() const override;
@@ -453,7 +458,6 @@ public:
     bool IsEmpty() const override { return m_version == CURRENT_VERSION && m_data.empty(); }
     bool CanStorePlatform() const override { return true; }
     NetInfoStatus Validate() const override;
-    UniValue ToJson(std::optional<NetInfoPurpose> purpose_opt = std::nullopt) const override;
     std::string ToString() const override;
 
     void Clear() override

@@ -831,7 +831,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     AssertLockHeld(m_pool.cs);
     const CTransactionRef& ptx = ws.m_ptx;
     const CTransaction& tx = *ws.m_ptx;
-    const uint256& hash = ws.m_hash;
+    const Txid& hash = ws.m_hash;
 
     // Copy/alias what we need out of args
     const CChainParams& chainparams = args.m_chainparams;
@@ -891,7 +891,9 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     if (auto conflictLockOpt = m_isman ? m_isman->ConflictingISLockIfAny(tx) : std::nullopt; conflictLockOpt.has_value()) {
         auto& [_, conflict_txid] = conflictLockOpt.value();
 
-        GetMainSignals().NotifyInstantSendDoubleSpendAttempt(ptx, m_pool.get(conflict_txid), conflict_txid);
+        if (m_pool.m_signals) {
+            m_pool.m_signals->NotifyInstantSendDoubleSpendAttempt(ptx, m_pool.get(conflict_txid), conflict_txid);
+        }
         LogPrintf("ERROR: AcceptToMemoryPool : Transaction %s conflicts with locked TX %s\n", hash.ToString(), conflict_txid.ToString());
         return state.Invalid(TxValidationResult::TX_CONFLICT_LOCK, "tx-txlock-conflict");
     }
@@ -1259,22 +1261,12 @@ bool MemPoolAccept::Finalize(const ATMPArgs& args, Workspace& ws)
 
     std::unique_ptr<CTxMemPoolEntry>& entry = ws.m_entry;
 
-    // This transaction should only count for fee estimation if:
-    // - it's not being re-added during a reorg which bypasses typical mempool fee limits
-    // - the node is not behind
-    // - the transaction is not dependent on any other transactions in the mempool
-    // - it's not part of a package. Since package relay is not currently supported, this
-    // transaction has not necessarily been accepted to miners' mempools.
-    // - the transaction is not a zero fee transaction
-    bool validForFeeEstimation = (ws.m_modified_fees != 0) &&
-                                 !bypass_limits && !args.m_package_submission && IsCurrentForFeeEstimation(m_active_chainstate) && m_pool.HasNoInputsOf(tx);
-
     // PreChecks admits an asset unlock alongside another claimant of its withdrawal index only
     // when this one is fresher; the held claimant and its descendants give way now.
     m_pool.removeAssetUnlockConflicts(tx);
 
     // Store transaction in memory
-    m_pool.addUnchecked(*entry, ws.m_ancestors, validForFeeEstimation);
+    m_pool.addUnchecked(*entry, ws.m_ancestors);
     if (::g_stats_client->active()) {
         const CAmount nValueOut = tx.GetValueOut();
         ::g_stats_client->count("transactions.sizeBytes", entry->GetTxSize(), 1.0f);
@@ -1377,7 +1369,14 @@ bool MemPoolAccept::SubmitPackage(const ATMPArgs& args, std::vector<Workspace>& 
         if (m_pool.exists(ws.m_ptx->GetHash())) {
             results.emplace(ws.m_ptx->GetHash(),
                 MempoolAcceptResult::Success(ws.m_vsize, ws.m_base_fees, effective_feerate, effective_feerate_txids));
-            GetMainSignals().TransactionAddedToMempool(ws.m_ptx, args.m_accept_time, m_pool.GetAndIncrementSequence());
+            if (!m_pool.m_signals) continue;
+            const CTransaction& tx = *ws.m_ptx;
+            const auto tx_info = NewMempoolTransactionInfo(ws.m_ptx, ws.m_base_fees,
+                                                           ws.m_vsize, ws.m_entry->GetHeight(),
+                                                           args.m_bypass_limits, args.m_package_submission,
+                                                           IsCurrentForFeeEstimation(m_active_chainstate),
+                                                           m_pool.HasNoInputsOf(tx));
+            m_pool.m_signals->TransactionAddedToMempool(tx_info, args.m_accept_time, m_pool.GetAndIncrementSequence());
         } else {
             all_submitted = false;
             ws.m_state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "mempool full");
@@ -1435,7 +1434,14 @@ std::optional<MempoolAcceptResult> MemPoolAccept::TryAssetUnlockRefresh(const CT
     const std::vector<Txid> single_txid{ptx->GetHash()};
     if (!args.m_test_accept) {
         m_pool.ReplaceAssetUnlockInstance(ptx);
-        GetMainSignals().TransactionAddedToMempool(ptx, args.m_accept_time, m_pool.GetAndIncrementSequence());
+        if (m_pool.m_signals) {
+            const auto tx_info = NewMempoolTransactionInfo(ptx, fee,
+                                                           vsize, (*held_it)->GetHeight(),
+                                                           args.m_bypass_limits, args.m_package_submission,
+                                                           IsCurrentForFeeEstimation(m_active_chainstate),
+                                                           m_pool.HasNoInputsOf(*ptx));
+            m_pool.m_signals->TransactionAddedToMempool(tx_info, args.m_accept_time, m_pool.GetAndIncrementSequence());
+        }
     }
     return MempoolAcceptResult::Success(vsize, fee, effective_feerate, single_txid);
 }
@@ -1444,7 +1450,7 @@ MempoolAcceptResult MemPoolAccept::AcceptSingleTransaction(const CTransactionRef
 {
     auto start = Now<SteadyMilliseconds>();
     AssertLockHeld(cs_main);
-    LOCK(m_pool.cs); // mempool "read lock" (held through GetMainSignals().TransactionAddedToMempool())
+    LOCK(m_pool.cs); // mempool "read lock" (held through m_pool.m_signals->TransactionAddedToMempool())
 
     if (auto refresh_result = TryAssetUnlockRefresh(ptx, args)) return *refresh_result;
 
@@ -1478,7 +1484,15 @@ MempoolAcceptResult MemPoolAccept::AcceptSingleTransaction(const CTransactionRef
         return MempoolAcceptResult::FeeFailure(ws.m_state, CFeeRate(ws.m_modified_fees, ws.m_vsize), {ws.m_ptx->GetHash()});
     }
 
-    GetMainSignals().TransactionAddedToMempool(ptx, args.m_accept_time, m_pool.GetAndIncrementSequence());
+    if (m_pool.m_signals) {
+        const CTransaction& tx = *ws.m_ptx;
+        const auto tx_info = NewMempoolTransactionInfo(ws.m_ptx, ws.m_base_fees,
+                                                       ws.m_vsize, ws.m_entry->GetHeight(),
+                                                       args.m_bypass_limits, args.m_package_submission,
+                                                       IsCurrentForFeeEstimation(m_active_chainstate),
+                                                       m_pool.HasNoInputsOf(tx));
+        m_pool.m_signals->TransactionAddedToMempool(tx_info, args.m_accept_time, m_pool.GetAndIncrementSequence());
+    }
 
     const CTransaction& tx = *ptx;
     auto finish = Now<SteadyMilliseconds>();
@@ -2412,7 +2426,7 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
     // undo transactions in reverse order
     for (int i = block.vtx.size() - 1; i >= 0; i--) {
         const CTransaction &tx = *(block.vtx[i]);
-        uint256 hash = tx.GetHash();
+        Txid hash = tx.GetHash();
         bool is_coinbase = tx.IsCoinBase();
         bool is_bip30_exception = (is_coinbase && !fEnforceBIP30);
 
@@ -2454,7 +2468,9 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
     m_evoDb.WriteBestBlock(pindex->pprev->GetBlockHash());
 
     if (this == &m_chainman.ActiveChainstate() && mnlist_updates.diff.HasChanges()) {
-        GetMainSignals().NotifyMasternodeListChanged(true, mnlist_updates.old_list, mnlist_updates.diff);
+        if (m_chainman.m_options.signals) {
+            m_chainman.m_options.signals->NotifyMasternodeListChanged(true, mnlist_updates.old_list, mnlist_updates.diff);
+        }
         m_chainman.GetNotifications().masternodeListChanged(mnlist_updates.new_list, pindex->pprev);
     }
 
@@ -3155,7 +3171,9 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     m_special_tx.RemoveMineableCommitmentsForBlock(block, pindex);
 
     if (this == &m_chainman.ActiveChainstate() && mnlist_updates.diff.HasChanges()) {
-        GetMainSignals().NotifyMasternodeListChanged(false, mnlist_updates.old_list, mnlist_updates.diff);
+        if (m_chainman.m_options.signals) {
+            m_chainman.m_options.signals->NotifyMasternodeListChanged(false, mnlist_updates.old_list, mnlist_updates.diff);
+        }
         m_chainman.GetNotifications().masternodeListChanged(mnlist_updates.new_list, pindex);
     }
 
@@ -3357,8 +3375,8 @@ bool Chainstate::FlushStateToDisk(
                    (bool)fFlushForPrune);
         }
     }
-    if (full_flush_completed) {
-        GetMainSignals().ChainStateFlushed(this->GetRole(), GetLocator(m_last_flushed_block));
+    if (full_flush_completed && m_chainman.m_options.signals) {
+        m_chainman.m_options.signals->ChainStateFlushed(this->GetRole(), GetLocator(m_last_flushed_block));
     }
     } catch (const std::runtime_error& e) {
         return FatalError(m_chainman.GetNotifications(), state, strprintf(_("System error while flushing: %s"), e.what()));
@@ -3609,8 +3627,8 @@ bool Chainstate::DisconnectTip(BlockValidationState& state, DisconnectedBlockTra
     UpdateTip(pindexDelete->pprev);
     // Let wallets know transactions went from 1-confirmed to
     // 0-confirmed or conflicted:
-    if (this == &m_chainman.ActiveChainstate()) {
-        GetMainSignals().BlockDisconnected(pblock, pindexDelete);
+    if (m_chainman.m_options.signals && this == &m_chainman.ActiveChainstate()) {
+        m_chainman.m_options.signals->BlockDisconnected(pblock, pindexDelete);
     }
 
     const auto nTime2{SteadyClock::now()};
@@ -3752,7 +3770,9 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
         } catch (const evo::LocalStateError& e) {
             rv = LocalEvoStateError(m_chainman, e, state);
         }
-        GetMainSignals().BlockChecked(blockConnecting, pindexNew->GetBlockHash(), state);
+        if (m_chainman.m_options.signals) {
+            m_chainman.m_options.signals->BlockChecked(blockConnecting, pindexNew->GetBlockHash(), state);
+        }
         if (!rv) {
             // Other threads read the open transaction, so roll it back before evicting the
             // candidate or a concurrent lookup could cache it again.
@@ -4118,16 +4138,18 @@ bool ChainstateManager::NotifyHeaderTip()
     // Send block tip changed notifications without the lock held
     if (fNotify) {
         GetNotifications().headerTip(GetSynchronizationState(fInitialBlockDownload), pindexHeader->nHeight, pindexHeader->nTime, false);
-        GetMainSignals().NotifyHeaderTip(pindexHeader, fInitialBlockDownload);
+        if (m_options.signals) {
+            m_options.signals->NotifyHeaderTip(pindexHeader, fInitialBlockDownload);
+        }
     }
     return fNotify;
 }
 
-static void LimitValidationInterfaceQueue() LOCKS_EXCLUDED(cs_main) {
+static void LimitValidationInterfaceQueue(ValidationSignals& signals) LOCKS_EXCLUDED(cs_main) {
     AssertLockNotHeld(cs_main);
 
-    if (GetMainSignals().CallbacksPending() > 10) {
-        SyncWithValidationInterfaceQueue();
+    if (signals.CallbacksPending() > 10) {
+        signals.SyncWithValidationInterfaceQueue();
     }
 }
 
@@ -4169,7 +4191,7 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
         // Note that if a validationinterface callback ends up calling
         // ActivateBestChain this may lead to a deadlock! We should
         // probably have a DEBUG_LOCKORDER test for this in the future.
-        LimitValidationInterfaceQueue();
+        if (m_chainman.m_options.signals) LimitValidationInterfaceQueue(*m_chainman.m_options.signals);
 
         {
             LOCK(cs_main);
@@ -4234,7 +4256,9 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
 
                 for (const PerBlockConnectTrace& trace : connectTrace.GetBlocksConnected()) {
                     assert(trace.pblock && trace.pindex);
-                    GetMainSignals().BlockConnected(chainstate_role, trace.pblock, trace.pindex);
+                    if (m_chainman.m_options.signals) {
+                        m_chainman.m_options.signals->BlockConnected(chainstate_role, trace.pblock, trace.pindex);
+                    }
                 }
 
                 // This will have been toggled in
@@ -4272,8 +4296,10 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
             // Enqueue while holding cs_main to ensure that UpdatedBlockTip is called in the order in which blocks are connected
             if (this == &m_chainman.ActiveChainstate() && pindexFork != pindexNewTip) {
                 // Notify ValidationInterface subscribers
-                GetMainSignals().SynchronousUpdatedBlockTip(pindexNewTip, pindexFork, still_in_ibd);
-                GetMainSignals().UpdatedBlockTip(pindexNewTip, pindexFork, still_in_ibd);
+                if (m_chainman.m_options.signals) {
+                    m_chainman.m_options.signals->SynchronousUpdatedBlockTip(pindexNewTip, pindexFork, still_in_ibd);
+                    m_chainman.m_options.signals->UpdatedBlockTip(pindexNewTip, pindexFork, still_in_ibd);
+                }
 
                 // Always notify the UI if a new block tip was connected
                 if (kernel::IsInterrupted(m_chainman.GetNotifications().blockTip(GetSynchronizationState(still_in_ibd), *pindexNewTip))) {
@@ -4425,7 +4451,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         if (m_chainman.m_interrupt) break;
 
         // Make sure the queue of validation callbacks doesn't grow unboundedly.
-        LimitValidationInterfaceQueue();
+        if (m_chainman.m_options.signals) LimitValidationInterfaceQueue(*m_chainman.m_options.signals);
 
         LOCK(cs_main);
         // Lock for as long as disconnectpool is in scope to make sure MaybeUpdateMempoolForReorg is
@@ -4539,9 +4565,9 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         // parent of the invalidated block, which InvalidChainFound() does not
         // treat as displaced: the best valid header may be on another branch.
         if (displaced_best_header) m_chainman.RecalculateBestHeader();
-        if (this == &m_chainman.ActiveChainstate()) {
-            GetMainSignals().SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
-            GetMainSignals().UpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
+        if (this == &m_chainman.ActiveChainstate() && m_chainman.m_options.signals) {
+            m_chainman.m_options.signals->SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
+            m_chainman.m_options.signals->UpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
         }
     }
 
@@ -4690,9 +4716,9 @@ bool Chainstate::MarkConflictingBlock(BlockValidationState& state, CBlockIndex *
          m_chainman.m_best_header->GetAncestor(lowest_conflicting->nHeight) == lowest_conflicting)) {
         m_chainman.RecalculateBestHeader();
     }
-    if (this == &m_chainman.ActiveChainstate()) {
-        GetMainSignals().SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
-        GetMainSignals().UpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
+    if (this == &m_chainman.ActiveChainstate() && m_chainman.m_options.signals) {
+        m_chainman.m_options.signals->SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
+        m_chainman.m_options.signals->UpdatedBlockTip(m_chain.Tip(), nullptr, m_chainman.IsInitialBlockDownload());
     }
 
     // Only notify about a new block tip if the active chain was modified.
@@ -5353,7 +5379,9 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
     }
 
     // Notify external listeners about accepted block header
-    GetMainSignals().AcceptedBlockHeader(pindex);
+    if (m_options.signals) {
+        m_options.signals->AcceptedBlockHeader(pindex);
+    }
     return true;
 }
 
@@ -5463,8 +5491,9 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
 
     // Header is valid/has work, merkle tree is good...RELAY NOW
     // (but if it does not build on our best tip, let the SendMessages loop relay it)
-    if (!IsInitialBlockDownload() && ActiveTip() == pindex->pprev)
-        GetMainSignals().NewPoWValidBlock(pindex, pblock);
+    if (!IsInitialBlockDownload() && ActiveTip() == pindex->pprev && m_options.signals) {
+        m_options.signals->NewPoWValidBlock(pindex, pblock);
+    }
 
     // Write block to history file
     if (fNewBlock) *fNewBlock = true;
@@ -5531,7 +5560,9 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
             ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, new_block, &hash);
         }
         if (!ret) {
-            GetMainSignals().BlockChecked(*block, hash, state);
+            if (m_options.signals) {
+                m_options.signals->BlockChecked(*block, hash, state);
+            }
             LogError("%s: AcceptBlock FAILED (%s)\n", __func__, state.ToString());
             return false;
         }
@@ -7071,15 +7102,17 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
         // the tip. Re-seeding the InstantSend tip height undoes a
         // BlockConnected of the previous chainstate that was still queued
         // at the switch.
-        CallFunctionInValidationInterfaceQueue([this, snapshot_tip] {
-            {
-                LOCK(::cs_main);
-                Chainstate& active{ActiveChainstate()};
-                if (active.m_chain.Tip() != snapshot_tip) return;
-                if (active.m_isman) active.m_isman->CacheTipHeight(snapshot_tip);
-            }
-            GetMainSignals().InitializeSnapshotTip(snapshot_tip, IsInitialBlockDownload());
-        });
+        if (m_options.signals) {
+            m_options.signals->CallFunctionInValidationInterfaceQueue([this, snapshot_tip] {
+                {
+                    LOCK(::cs_main);
+                    Chainstate& active{ActiveChainstate()};
+                    if (active.m_chain.Tip() != snapshot_tip) return;
+                    if (active.m_isman) active.m_isman->CacheTipHeight(snapshot_tip);
+                }
+                m_options.signals->InitializeSnapshotTip(snapshot_tip, IsInitialBlockDownload());
+            });
+        }
     }
 
     // Move the mempool to the snapshot chainstate: only the active
@@ -7217,7 +7250,7 @@ util::Result<void> ChainstateManager::PopulateAndValidateSnapshot(
 
     while (coins_left > 0) {
         try {
-            uint256 txid;
+            Txid txid;
             coins_file >> txid;
             size_t coins_per_txid{0};
             coins_per_txid = ReadCompactSize(coins_file);

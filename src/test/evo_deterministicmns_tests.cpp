@@ -1522,7 +1522,7 @@ static CTransaction CreateExtAddrProRegTx(MnType type, const MasternodePayoutSha
     CMutableTransaction tx;
     tx.nVersion = 3;
     tx.nType = TRANSACTION_PROVIDER_REGISTER;
-    tx.vin.emplace_back(COutPoint(GetRandHash(), 0));
+    tx.vin.emplace_back(COutPoint(Txid::FromUint256(GetRandHash()), 0));
     tx.vout.emplace_back(GetMnType(type).collat_amount,
                          shares.empty() ? GenerateRandomAddress() : SharedCollateralScript());
     pro_reg.inputsHash = CalcTxInputsHash(CTransaction(tx));
@@ -1862,7 +1862,7 @@ void FuncTestMempoolProRegReplacementUpdateConflict(TestChainSetup& setup)
     BOOST_REQUIRE(chainman.ActiveChainstate().ActivateBestChain(state));
     BOOST_REQUIRE_EQUAL(tip_index()->pprev->pprev, spend_index);
     const auto tx_reg_same_endpoint = CreateProRegTxExternalCollateral(chainman, utxos, /*port=*/2,
-                                                                       COutPoint{GetRandHash(), 0}, scriptPayout2,
+                                                                       COutPoint{Txid::FromUint256(GetRandHash()), 0}, scriptPayout2,
                                                                        ownerKey2, operatorKey2, collateralKey,
                                                                        setup.coinbaseKey);
     LOCK2(cs_main, mempool.cs);
@@ -2651,7 +2651,7 @@ static CDeterministicMNCPtr create_mock_mn(uint64_t internal_id, uint16_t versio
 
     auto dmn = std::make_shared<CDeterministicMN>(internal_id, MnType::Regular);
     dmn->proTxHash = GetRandHash();
-    dmn->collateralOutpoint = COutPoint(GetRandHash(), 0);
+    dmn->collateralOutpoint = COutPoint(Txid::FromUint256(GetRandHash()), 0);
     dmn->nOperatorReward = 0;
     dmn->pdmnState = dmnState;
 
@@ -4834,7 +4834,7 @@ BOOST_AUTO_TEST_CASE(operator_key_uniqueness_is_per_encoding)
         uint256 protx;
         protx.begin()[0] = tag;
         dmn->proTxHash = protx;
-        dmn->collateralOutpoint = COutPoint(protx, 1);
+        dmn->collateralOutpoint = COutPoint(Txid::FromUint256(protx), 1);
         dmn->pdmnState = std::move(state);
         return dmn;
     };
@@ -4945,7 +4945,7 @@ BOOST_AUTO_TEST_CASE(proregtx_reusing_aliased_collateral_replaces_slot_holder)
     holder_state->pubKeyOperator.Set(holder_operator.GetPublicKey());
     auto holder = std::make_shared<CDeterministicMN>(/*_internalId=*/0, MnType::Regular);
     holder->proTxHash = uint256S("aa");
-    holder->collateralOutpoint = COutPoint{uint256S("bb"), 0};
+    holder->collateralOutpoint = COutPoint{TxidFromString("bb"), 0};
     holder->pdmnState = holder_state;
     CDeterministicMNList prev_list{tip->GetBlockHash(), tip->nHeight, /*_totalRegisteredCount=*/1};
     prev_list.AddMN(holder);
@@ -5466,7 +5466,7 @@ BOOST_AUTO_TEST_CASE(legacy_diff_operator_key_keeps_its_bytes)
         uint256 protx{};
         protx.begin()[0] = mn.tag;
         dmn->proTxHash = protx;
-        dmn->collateralOutpoint = COutPoint{protx, 0};
+        dmn->collateralOutpoint = COutPoint{Txid::FromUint256(protx), 0};
         dmn->pdmnState = std::move(state);
         return dmn;
     };

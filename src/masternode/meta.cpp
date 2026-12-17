@@ -11,9 +11,7 @@
 #include <sync.h>
 #include <tinyformat.h>
 #include <uint256.h>
-#include <univalue.h>
 #include <unordered_lru_cache.h>
-#include <util/time.h>
 
 #include <assert.h>
 #include <unordered_map>
@@ -47,24 +45,6 @@ bool CMasternodeMetaMan::LoadCache(bool load_cache)
     assert(m_db != nullptr);
     is_valid = load_cache ? m_db->Load(*this) : m_db->Store(*this);
     return is_valid;
-}
-
-UniValue CMasternodeMetaInfo::ToJson() const
-{
-    int64_t now = GetTime<std::chrono::seconds>().count();
-
-    UniValue ret(UniValue::VOBJ);
-    ret.pushKV("lastDSQ", m_last_dsq);
-    ret.pushKV("mixingTxCount", m_mixing_tx_count);
-    ret.pushKV("outboundAttemptCount", outboundAttemptCount);
-    ret.pushKV("lastOutboundAttempt", lastOutboundAttempt);
-    ret.pushKV("lastOutboundAttemptElapsed", now - lastOutboundAttempt);
-    ret.pushKV("lastOutboundSuccess", lastOutboundSuccess);
-    ret.pushKV("lastOutboundSuccessElapsed", now - lastOutboundSuccess);
-    ret.pushKV("is_platform_banned", m_platform_ban);
-    ret.pushKV("platform_ban_height_updated", m_platform_ban_updated);
-
-    return ret;
 }
 
 void CMasternodeMetaInfo::AddGovernanceVote(const uint256& nGovernanceObjectHash)

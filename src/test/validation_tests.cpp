@@ -82,7 +82,7 @@ BOOST_AUTO_TEST_CASE(utxo_set_hash_commits_coin_height_and_coinbase)
         CCoinsViewCache cache{&db};
         for (uint32_t n : {0, 1}) {
             const bool mutated{n == mutated_n};
-            cache.AddCoin(COutPoint{txid, n}, Coin{txout, mutated ? height : 10, mutated && coinbase}, /*possible_overwrite=*/false);
+            cache.AddCoin(COutPoint{Txid::FromUint256(txid), n}, Coin{txout, mutated ? height : 10, mutated && coinbase}, /*possible_overwrite=*/false);
         }
         cache.SetBestBlock(best_block);
         BOOST_REQUIRE(cache.Flush());
@@ -226,7 +226,7 @@ BOOST_AUTO_TEST_CASE(block_malleation)
     {
         CMutableTransaction mtx;
         mtx.vin.resize(1);
-        mtx.vin[0].prevout = COutPoint(uint256::ONE, 0); // non-null -> not a coinbase
+        mtx.vin[0].prevout = COutPoint(Txid::FromUint256(uint256::ONE), 0); // non-null -> not a coinbase
         mtx.vout.resize(1);
         mtx.vout[0].scriptPubKey.resize(4);
         auto tx = MakeTransactionRef(mtx);

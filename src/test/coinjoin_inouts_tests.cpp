@@ -95,7 +95,7 @@ BOOST_AUTO_TEST_CASE(broadcasttx_isvalidstructure_good_and_bad)
         const int participants = std::max(3, CoinJoin::GetMinPoolParticipants());
         for (int i = 0; i < participants; ++i) {
             CTxIn in;
-            in.prevout = COutPoint(uint256::ONE, static_cast<uint32_t>(i));
+            in.prevout = COutPoint(Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(i));
             mtx.vin.push_back(in);
             // Pick the smallest denomination
             CTxOut out{CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(i))};
@@ -144,8 +144,8 @@ BOOST_AUTO_TEST_CASE(entry_addscriptsig_matches_and_rejects)
 {
     // Build an entry with two distinct inputs so we can check both the match
     // and the isolation (only the matching input mutates).
-    const COutPoint op0(uint256::ONE, 0);
-    const COutPoint op1(uint256::ONE, 1);
+    const COutPoint op0(Txid::FromUint256(uint256::ONE), 0);
+    const COutPoint op1(Txid::FromUint256(uint256::ONE), 1);
     const uint32_t seq0 = 0xfffffffeU;
     const uint32_t seq1 = 0xfffffffdU;
 
@@ -184,7 +184,7 @@ BOOST_AUTO_TEST_CASE(entry_addscriptsig_matches_and_rejects)
 
     // Wrong prevout (sequence matches an existing input) -> rejected.
     {
-        const COutPoint op_wrong(uint256S("ff"), 9);
+        const COutPoint op_wrong(TxidFromString("ff"), 9);
         CTxIn wrong_in(op_wrong, scriptSig0, seq1);
         BOOST_CHECK(!entry.AddScriptSig(wrong_in));
         BOOST_CHECK(!entry.vecTxDSIn[1].fHasSig);
@@ -300,7 +300,7 @@ BOOST_AUTO_TEST_CASE(server_signing_timeout_charges_each_offender_once)
         std::vector<uint256> collaterals;
         for (int participant{0}; participant < 3; ++participant) {
             const uint32_t index{collateral_index++};
-            const COutPoint collateral_input{uint256::TWO, index};
+            const COutPoint collateral_input{Txid::FromUint256(uint256::TWO), index};
             {
                 LOCK(cs_main);
                 m_node.chainman->ActiveChainstate().CoinsTip().AddCoin(
@@ -317,7 +317,7 @@ BOOST_AUTO_TEST_CASE(server_signing_timeout_charges_each_offender_once)
             CCoinJoinEntry entry;
             entry.txCollateral = MakeTransactionRef(collateral);
             for (int input{0}; input < 3; ++input) {
-                CTxDSIn txin{CTxIn{COutPoint{uint256::ONE, index * 3 + static_cast<uint32_t>(input)}}, previous_script, 0};
+                CTxDSIn txin{CTxIn{COutPoint{Txid::FromUint256(uint256::ONE), index * 3 + static_cast<uint32_t>(input)}}, previous_script, 0};
                 txin.fHasSig = participant >= offenders || input >= unsigned_inputs;
                 entry.vecTxDSIn.push_back(txin);
                 entry.vecTxOut.emplace_back(CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(input + 1)));
@@ -364,8 +364,8 @@ BOOST_AUTO_TEST_CASE(server_signfinaltx_completes_with_legacy_and_full_signature
         BOOST_REQUIRE(provider.AddKey(key));
         const CScript previous_script{GetScriptForDestination(PKHash(key.GetPubKey()))};
         previous_scripts.push_back(previous_script);
-        const COutPoint input{uint256::ONE, static_cast<uint32_t>(100 + participants - i)};
-        const COutPoint collateral_input{uint256::TWO, static_cast<uint32_t>(100 + i)};
+        const COutPoint input{Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(100 + participants - i)};
+        const COutPoint collateral_input{Txid::FromUint256(uint256::TWO), static_cast<uint32_t>(100 + i)};
         {
             LOCK(cs_main);
             auto& coins{m_node.chainman->ActiveChainstate().CoinsTip()};
@@ -568,7 +568,7 @@ BOOST_AUTO_TEST_CASE(validation_uses_session_denom_snapshot)
     const auto& mempool{*Assert(m_node.mempool)};
 
     const int session_denom{CoinJoin::AmountToDenomination(CoinJoin::GetSmallestDenomination())};
-    const std::vector<CTxIn> vin{CTxIn{COutPoint{uint256::ONE, 0}}};
+    const std::vector<CTxIn> vin{CTxIn{COutPoint{Txid::FromUint256(uint256::ONE), 0}}};
     const std::vector<CTxOut> vout{CTxOut{CoinJoin::GetSmallestDenomination(), P2PKHScript()}};
     PoolMessage message{MSG_NOERR};
     bool consume_collateral{false};
@@ -600,13 +600,13 @@ BOOST_AUTO_TEST_CASE(server_addentry_binds_entries_to_accepted_collaterals)
 
     auto make_collateral = [](uint8_t tag) {
         CMutableTransaction tx;
-        tx.vin.emplace_back(COutPoint(uint256::ONE, tag));
+        tx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), tag));
         tx.vout.emplace_back(COIN / 10, P2PKHScript(tag));
         return tx;
     };
     // Distinct mixing inputs per entry so none of the checks below trip the duplicate-txin path.
     auto make_entry = [](const CMutableTransaction& txCollateral, uint8_t tag) {
-        std::vector<CTxDSIn> dsins{CTxDSIn(CTxIn(COutPoint(uint256S("aa"), tag)), P2PKHScript(tag), /*nRounds=*/0)};
+        std::vector<CTxDSIn> dsins{CTxDSIn(CTxIn(COutPoint(TxidFromString("aa"), tag)), P2PKHScript(tag), /*nRounds=*/0)};
         std::vector<CTxOut> outs{CTxOut(COIN / 1000 + 1, P2PKHScript(tag))};
         return CCoinJoinEntry(dsins, outs, CTransaction(txCollateral));
     };
@@ -651,10 +651,10 @@ BOOST_AUTO_TEST_CASE(server_addentry_rejects_entries_once_the_session_finalized)
                                   *Assert(m_node.isman));
 
     CMutableTransaction txCollateral;
-    txCollateral.vin.emplace_back(COutPoint(uint256::ONE, 1));
+    txCollateral.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 1));
     txCollateral.vout.emplace_back(COIN / 10, P2PKHScript(1));
 
-    std::vector<CTxDSIn> dsins{CTxDSIn(CTxIn(COutPoint(uint256S("aa"), 1)), P2PKHScript(1), /*nRounds=*/0)};
+    std::vector<CTxDSIn> dsins{CTxDSIn(CTxIn(COutPoint(TxidFromString("aa"), 1)), P2PKHScript(1), /*nRounds=*/0)};
     std::vector<CTxOut> outs{CTxOut(COIN / 1000 + 1, P2PKHScript(1))};
     const CCoinJoinEntry entry(dsins, outs, CTransaction(txCollateral));
 
@@ -686,7 +686,7 @@ BOOST_AUTO_TEST_CASE(server_finalization_rechecks_live_side_coverage)
         std::vector<CTxDSIn> inputs;
         std::vector<CTxOut> outputs;
         for (size_t i{0}; i < input_count; ++i) {
-            inputs.emplace_back(CTxIn{COutPoint{uint256::ONE, tag + static_cast<uint32_t>(i)}}, P2PKHScript(), 0);
+            inputs.emplace_back(CTxIn{COutPoint{Txid::FromUint256(uint256::ONE), tag + static_cast<uint32_t>(i)}}, P2PKHScript(), 0);
         }
         for (size_t i{0}; i < output_count; ++i) {
             outputs.emplace_back(CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(tag + i)));
@@ -813,7 +813,7 @@ BOOST_AUTO_TEST_CASE(entry_rejects_outputs_above_wire_cap_before_materializing)
 static CTxIn MakeDenomInput(uint8_t index)
 {
     CTxIn in;
-    in.prevout = COutPoint(uint256::ONE, index);
+    in.prevout = COutPoint(Txid::FromUint256(uint256::ONE), index);
     return in;
 }
 
@@ -946,7 +946,7 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_demotion_structure)
 
         // 1 input
         CTxIn in;
-        in.prevout = COutPoint(uint256::ONE, 0);
+        in.prevout = COutPoint(Txid::FromUint256(uint256::ONE), 0);
         mtx.vin.push_back(in);
 
         // 10 outputs of smaller denom
@@ -968,7 +968,7 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_demotion_structure)
         CMutableTransaction mtx;
         for (int i = 0; i < CoinJoin::PROMOTION_RATIO; ++i) {
             CTxIn in;
-            in.prevout = COutPoint(uint256::ONE, static_cast<uint32_t>(i));
+            in.prevout = COutPoint(Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(i));
             mtx.vin.push_back(in);
         }
         CTxOut out{1234567, P2PKHScript(0x01)}; // not a denomination
@@ -1090,7 +1090,7 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_postv24_count_relations)
     auto valid_post_v24 = [](size_t nIn, size_t nOut) {
         CMutableTransaction mtx;
         for (size_t i = 0; i < nIn; ++i) {
-            mtx.vin.emplace_back(COutPoint(uint256::ONE, static_cast<uint32_t>(i)));
+            mtx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(i)));
         }
         for (size_t i = 0; i < nOut; ++i) {
             mtx.vout.emplace_back(CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(i % 256)));
@@ -1318,7 +1318,7 @@ BOOST_AUTO_TEST_CASE(dsa_rebalance_flag_version_gated_serialization)
     // The dsa flags field is only serialized between peers at or above
     // COINJOIN_REBALANCE_VERSION; the wire format for older peers must be unchanged
     CMutableTransaction txCollateral;
-    txCollateral.vin.emplace_back(COutPoint(uint256::ONE, 0));
+    txCollateral.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 0));
     txCollateral.vout.emplace_back(CoinJoin::GetCollateralAmount(), P2PKHScript(0x01));
 
     const CCoinJoinAccept dsaPlain(1 << 2, txCollateral);

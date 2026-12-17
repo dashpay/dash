@@ -116,7 +116,7 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_extended_diff_share_reward)
 
     auto dmn = std::make_shared<CDeterministicMN>(/*_internalId=*/1, MnType::Regular);
     dmn->proTxHash.SetHex(strprintf("%064x", 7));
-    dmn->collateralOutpoint = COutPoint(uint256::ONE, 0);
+    dmn->collateralOutpoint = COutPoint(Txid::FromUint256(uint256::ONE), 0);
     dmn->pdmnState = state;
 
     CDeterministicMNList from(uint256::ONE, /*_height=*/1, /*_totalRegisteredCount=*/1);

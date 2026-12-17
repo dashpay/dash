@@ -877,7 +877,7 @@ void RegisterMasternodeWizard::enterPage(Page page)
             uint256 hash;
             hash.SetHex(m_col_utxo_combo->currentData().toString().toStdString());
             excluded_outpoint.emplace(
-                hash, static_cast<uint32_t>(m_col_utxo_combo->itemData(m_col_utxo_combo->currentIndex(), VOUT_ROLE).toInt()));
+                Txid::FromUint256(hash), static_cast<uint32_t>(m_col_utxo_combo->itemData(m_col_utxo_combo->currentIndex(), VOUT_ROLE).toInt()));
         }
         m_fee_picker->setExcludedOutpoint(std::move(excluded_outpoint));
         m_fee_picker->setMinimumBalance(required);
@@ -1400,7 +1400,7 @@ std::optional<interfaces::ProviderRegistrationRequest> RegisterMasternodeWizard:
     } else if (m_col_wallet->isChecked()) {
         uint256 hash;
         hash.SetHex(m_col_utxo_combo->currentData().toString().toStdString());
-        const COutPoint outpoint{hash,
+        const COutPoint outpoint{Txid::FromUint256(hash),
                                  static_cast<uint32_t>(
                                      m_col_utxo_combo->itemData(m_col_utxo_combo->currentIndex(), VOUT_ROLE).toInt())};
         if (RegisteredCollaterals(m_walletModel->wallet()).count(outpoint) != 0) {
@@ -1412,7 +1412,7 @@ std::optional<interfaces::ProviderRegistrationRequest> RegisterMasternodeWizard:
         uint256 hash;
         hash.SetHex(m_col_txid->text().trimmed().toStdString());
         request.collateral = interfaces::ExistingProviderCollateral{
-            COutPoint{hash, static_cast<uint32_t>(m_col_vout->value())}};
+            COutPoint{Txid::FromUint256(hash), static_cast<uint32_t>(m_col_vout->value())}};
     }
 
     request.net_info = providerNetInfo();

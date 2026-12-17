@@ -660,7 +660,7 @@ void MnShareSessionTests::frozenEnvelopeMatchesFunding()
 
     // ... or an input nobody agreed to is spent as well
     CMutableTransaction extra_input{prepared.tx};
-    extra_input.vin.emplace_back(COutPoint(uint256::ONE, 7));
+    extra_input.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 7));
     QVERIFY(!rejected.fromJson(envelope_with_tx(extra_input, prepared.collateralIndex), error));
 
     // The collateral index must name the collateral output of the transaction

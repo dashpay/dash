@@ -19,6 +19,7 @@
 
 class CChainParams;
 class CDeterministicMNList;
+class ValidationSignals;
 class CMasternodeSync;
 class CTransaction;
 struct SuperblockStatus;
@@ -57,6 +58,7 @@ struct ChainstateManagerOpts {
     DBOptions coins_db{};
     CoinsViewOptions coins_view{};
     Notifications& notifications;
+    ValidationSignals* signals{nullptr};
     //! Number of script check worker threads. Zero means no parallel verification.
     int worker_threads_num{0};
     //! Dash: the node runs as a masternode or watches quorums. Its masternode

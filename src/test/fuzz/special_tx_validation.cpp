@@ -70,7 +70,7 @@ void initialize_special_tx_validation()
     for (int i = 0; i < 3; ++i) {
         MineBlock(g_setup->m_node, CScript() << OP_TRUE);
     }
-    SyncWithValidationInterfaceQueue();
+    g_setup->m_node.validation_signals->SyncWithValidationInterfaceQueue();
 }
 
 void initialize_protx_trivial() { SelectParams(ChainType::REGTEST); }
@@ -116,7 +116,7 @@ CMutableTransaction BuildCandidateSpecialTx(FuzzedDataProvider& fuzzed_data_prov
 
     const size_t num_in = fuzzed_data_provider.ConsumeIntegralInRange<size_t>(0, 3);
     for (size_t i = 0; i < num_in; ++i) {
-        mtx.vin.emplace_back(COutPoint(HashFromTag(100ULL + i), 0));
+        mtx.vin.emplace_back(COutPoint(Txid::FromUint256(HashFromTag(100ULL + i)), 0));
     }
     const size_t num_out = fuzzed_data_provider.ConsumeIntegralInRange<size_t>(0, 4);
     for (size_t i = 0; i < num_out; ++i) {
@@ -132,7 +132,7 @@ CMutableTransaction BuildCandidateSpecialTx(FuzzedDataProvider& fuzzed_data_prov
         ptx.nVersion = fuzzed_data_provider.ConsumeIntegralInRange<uint16_t>(1, 4);
         ptx.nType = fuzzed_data_provider.ConsumeBool() ? MnType::Evo : MnType::Regular;
         ptx.nMode = 0;
-        ptx.collateralOutpoint = COutPoint(uint256(), 0);
+        ptx.collateralOutpoint = COutPoint(Txid(), 0);
         ptx.keyIDOwner = CKeyID(Uint160FromTag(1));
         ptx.keyIDVoting = CKeyID(Uint160FromTag(2));
         const CBLSSecretKey op_sk = MakeDeterministicBLSSecretKey(3);
@@ -308,9 +308,9 @@ FUZZ_TARGET(special_tx_signed_lifecycle, .init = initialize_special_tx_validatio
     const CAmount coll_amt = (mn_type == MnType::Evo) ? 4000 * COIN : 1000 * COIN;
 
     // Seed UTXOs for base MN collateral, fresh external registration collateral, and funding input
-    const COutPoint ext_coll(HashFromTag(5001ULL), 0);
-    const COutPoint fund_in(HashFromTag(5002ULL), 0);
-    const COutPoint reg_coll(HashFromTag(5003ULL), 0);
+    const COutPoint ext_coll(Txid::FromUint256(HashFromTag(5001ULL)), 0);
+    const COutPoint fund_in(Txid::FromUint256(HashFromTag(5002ULL)), 0);
+    const COutPoint reg_coll(Txid::FromUint256(HashFromTag(5003ULL)), 0);
     coins.AddCoin(ext_coll, Coin(CTxOut(coll_amt, GetScriptForDestination(PKHash(coll_id))), 1, false), false);
     coins.AddCoin(fund_in, Coin(CTxOut(10 * COIN, GetScriptForDestination(PKHash(owner_id))), 1, false), false);
     coins.AddCoin(reg_coll, Coin(CTxOut(coll_amt, GetScriptForDestination(PKHash(coll_id))), 1, false), false);
@@ -397,7 +397,7 @@ FUZZ_TARGET(special_tx_signed_lifecycle, .init = initialize_special_tx_validatio
             ptx.nVersion = protx_ver;
             ptx.nType = mn_type;
             ptx.nMode = 0;
-            ptx.collateralOutpoint = in_tx_coll ? COutPoint(uint256(), 1) : reg_coll;
+            ptx.collateralOutpoint = in_tx_coll ? COutPoint(Txid(), 1) : reg_coll;
             const CKey new_owner = MakeDeterministicECDSAKey(200 + i);
             const CBLSSecretKey new_op = MakeDeterministicBLSSecretKey(300 + i);
             const CKey new_payout = MakeDeterministicECDSAKey(900 + i);

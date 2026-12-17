@@ -75,7 +75,7 @@ struct DashMessageTestingSetup : public TestingSetup {
                                                                          /*signer=*/nullptr, *m_node.llmq_ctx->sigman,
                                                                          *m_node.chainlocks, *m_node.chainman,
                                                                          *m_node.mempool, *m_node.mn_sync));
-        m_node.peerman->AddExtraHandler(std::make_unique<llmq::NetSigning>(m_node.peerman.get(), *m_node.llmq_ctx->sigman,
+        m_node.peerman->AddExtraHandler(std::make_unique<llmq::NetSigning>(m_node.peerman.get(), m_node.validation_signals.get(), *m_node.llmq_ctx->sigman,
                                                                            /*shares_manager=*/nullptr, *m_node.sporkman));
         m_node.peerman->AddExtraHandler(
             std::make_unique<llmq::NetQuorum>(m_node.peerman.get(), *m_node.llmq_ctx->bls_worker, *m_node.connman,
@@ -149,7 +149,7 @@ void initialize_process_message_dash()
     for (int i = 0; i < 4; ++i) {
         MineBlock(g_setup->m_node, CScript() << OP_TRUE);
     }
-    SyncWithValidationInterfaceQueue();
+    g_setup->m_node.validation_signals->SyncWithValidationInterfaceQueue();
 }
 
 } // namespace
@@ -200,6 +200,6 @@ FUZZ_TARGET(process_message_dash, .init = initialize_process_message_dash)
         }
         g_setup->m_node.peerman->SendMessages(&p2p_node);
     }
-    SyncWithValidationInterfaceQueue();
+    g_setup->m_node.validation_signals->SyncWithValidationInterfaceQueue();
     g_setup->m_node.connman->StopNodes();
 }

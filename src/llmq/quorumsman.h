@@ -15,12 +15,12 @@
 #include <sync.h>
 #include <uint256.h>
 #include <unordered_lru_cache.h>
-#include <util/threadinterrupt.h>
 
 #include <gsl/pointers.h>
 
 #include <assert.h>
 #include <atomic>
+#include <condition_variable>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -114,8 +114,9 @@ private:
         GUARDED_BY(cs_quorumBaseBlockIndexCache);
 
     mutable Mutex m_cache_cs;
+    mutable std::condition_variable m_cache_cv;
     mutable std::deque<CQuorumCPtr> m_cache_queue GUARDED_BY(m_cache_cs);
-    mutable CThreadInterrupt m_cache_interrupt;
+    mutable std::atomic<bool> m_cache_stop{false};
     mutable std::thread m_cache_thread;
 
 public:

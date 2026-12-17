@@ -10,7 +10,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../base58.cpp
   ../batchedlogger.cpp
   ../bech32.cpp
-  ../blockfilter.cpp
   ../bls/bls.cpp
   ../bls/bls_worker.cpp
   ../bls/legacy.cpp
@@ -49,7 +48,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../evo/snapshot.cpp
   ../evo/snapshot_chain.cpp
   ../evo/specialtx.cpp
-  ../evo/specialtx_filter.cpp
   ../evo/specialtxman.cpp
   ../flatfile.cpp
   ../gsl/assert.cpp
@@ -84,12 +82,10 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../merkleblock.cpp
   ../messagesigner.cpp
   ../netaddress.cpp
-  ../netbase.cpp
   ../node/blockstorage.cpp
   ../node/chainstate.cpp
   ../node/utxo_snapshot.cpp
   ../policy/feerate.cpp
-  ../policy/fees.cpp
   ../policy/packages.cpp
   ../policy/policy.cpp
   ../policy/settings.cpp
@@ -101,7 +97,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../random.cpp
   ../randomenv.cpp
   ../saltedhasher.cpp
-  ../scheduler.cpp
   ../script/interpreter.cpp
   ../script/script.cpp
   ../script/script_error.cpp
@@ -116,7 +111,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../txmempool.cpp
   ../uint256.cpp
   ../util/batchpriority.cpp
-  ../util/bytevectorhash.cpp
   ../util/chaintype.cpp
   ../util/check.cpp
   ../util/exception.cpp
@@ -129,12 +123,10 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../util/ranges_set.cpp
   ../util/serfloat.cpp
   ../util/signalinterrupt.cpp
-  ../util/sock.cpp
   ../util/strencodings.cpp
   ../util/string.cpp
   ../util/syserror.cpp
   ../util/thread.cpp
-  ../util/threadinterrupt.cpp
   ../util/threadnames.cpp
   ../util/time.cpp
   ../util/tokenpipe.cpp

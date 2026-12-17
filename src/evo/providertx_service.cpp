@@ -1217,7 +1217,7 @@ ProviderTxResult<PreparedSharedRegistration> PrepareSharedRegistration(node::Nod
 
     // Append the shared collateral output; the collateral is always internal
     tx.vout.emplace_back(GetMnType(payload.nType).collat_amount, SharedCollateralScript());
-    payload.collateralOutpoint = COutPoint(uint256(), static_cast<uint32_t>(tx.vout.size() - 1));
+    payload.collateralOutpoint = COutPoint(Txid(), static_cast<uint32_t>(tx.vout.size() - 1));
 
     // Placeholder consent signatures; filled in by CombineShared()
     payload.vchJoinSigs.assign(payload.shares.size(), CompactSignature{});

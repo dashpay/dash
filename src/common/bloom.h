@@ -7,6 +7,7 @@
 
 #include <serialize.h>
 #include <span.h>
+#include <util/transaction_identifier.h>
 
 #include <vector>
 
@@ -57,7 +58,7 @@ private:
     // Check matches for arbitrary script data elements
     bool CheckScript(const CScript& script) const;
     // Check particular CTxOut helper
-    bool ProcessTxOut(const CTxOut& txout, const uint256& hash, unsigned int index);
+    bool ProcessTxOut(const CTxOut& txout, const Txid& hash, unsigned int index);
     // Check additional matches for special transactions
     bool CheckSpecialTransactionMatchesAndUpdate(const CTransaction& tx);
 public:

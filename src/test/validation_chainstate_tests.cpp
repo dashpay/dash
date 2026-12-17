@@ -163,9 +163,9 @@ BOOST_FIXTURE_TEST_CASE(chainstate_update_tip, TestChain100Setup)
         BOOST_CHECK(accepted);
     }
 
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     TipEventCounter event_counter;
-    RegisterValidationInterface(&event_counter);
+    m_node.validation_signals->RegisterValidationInterface(&event_counter);
     int ui_mn_list_changed{0};
     auto ui_connection = uiInterface.NotifyMasternodeListChanged_connect(
         [&](const CDeterministicMNList&, const CBlockIndex*) { ++ui_mn_list_changed; });
@@ -173,9 +173,9 @@ BOOST_FIXTURE_TEST_CASE(chainstate_update_tip, TestChain100Setup)
     // UpdateTip is called here.
     bool block_added = background_cs.ActivateBestChain(state, pblockone);
     WITH_LOCK(::cs_main, background_cs.ForceFlushStateToDisk());
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     ui_connection.disconnect();
-    UnregisterValidationInterface(&event_counter);
+    m_node.validation_signals->UnregisterValidationInterface(&event_counter);
 
     // Ensure tip is as expected
     BOOST_CHECK_EQUAL(background_cs.m_chain.Tip()->GetBlockHash(), pblockone->GetHash());

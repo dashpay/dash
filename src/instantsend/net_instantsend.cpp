@@ -537,7 +537,9 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
         RemoveMempoolConflictsForLock(hash, *islock);
         LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- notify about lock %s for tx %s\n", __func__,
                  hash.ToString(), tx->GetHash().ToString());
-        GetMainSignals().NotifyTransactionLock(tx, islock);
+        if (m_chainman.m_options.signals) {
+            m_chainman.m_options.signals->NotifyTransactionLock(tx, islock);
+        }
         // bump m_mempool counter to make sure newly locked txes are picked up by getblocktemplate
         m_mempool.AddTransactionsUpdated(1);
     }
@@ -574,8 +576,9 @@ void NetInstantSend::WorkThreadMain()
     }
 }
 
-void NetInstantSend::TransactionAddedToMempool(const CTransactionRef& tx, int64_t, uint64_t mempool_sequence)
+void NetInstantSend::TransactionAddedToMempool(const NewMempoolTransactionInfo& tx_info, int64_t, uint64_t mempool_sequence)
 {
+    const CTransactionRef& tx = tx_info.info.m_tx;
     if (!m_is_manager.IsInstantSendEnabled() || !m_mn_sync.IsBlockchainSynced() || !instantsend::HasLockInputs(*tx)) {
         return;
     }

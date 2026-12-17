@@ -8,7 +8,6 @@
 #include <cachemap.h>
 #include <limitedmap.h>
 #include <net_types.h>
-#include <primitives/transaction.h>
 #include <saltedhasher.h>
 #include <sync.h>
 #include <uint256.h>
@@ -111,7 +110,7 @@ protected:
     void AcceptedBlockHeader(const CBlockIndex* pindexNew) override EXCLUSIVE_LOCKS_REQUIRED(!cs);
     void UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex* pindexFork, bool fInitialDownload) override
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
-    void TransactionAddedToMempool(const CTransactionRef& tx, int64_t nAcceptTime, uint64_t mempool_sequence) override
+    void TransactionAddedToMempool(const NewMempoolTransactionInfo& tx_info, int64_t nAcceptTime, uint64_t mempool_sequence) override
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     void BlockConnected(ChainstateRole role, const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex) override

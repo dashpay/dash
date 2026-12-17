@@ -22,6 +22,7 @@ class CBlockPolicyEstimator;
 class CConnman;
 class CDSNotificationInterface;
 class CDSTXManager;
+class ValidationSignals;
 class ChainstateManager;
 class CGovernanceManager;
 class CJWalletManager;
@@ -116,6 +117,8 @@ struct NodeContext {
     std::unique_ptr<interfaces::CoinJoin::Loader> coinjoin_loader{nullptr};
     std::unique_ptr<CScheduler> scheduler;
     std::function<void()> rpc_interruption_point = [] {};
+    //! Issues calls about blocks and transactions
+    std::unique_ptr<ValidationSignals> validation_signals;
     std::atomic<int> exit_status{EXIT_SUCCESS};
     std::unique_ptr<KernelNotifications> notifications;
     //! Dash managers

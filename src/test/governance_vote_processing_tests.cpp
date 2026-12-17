@@ -157,7 +157,7 @@ struct GovernanceVoteSetup : public TestChainSetup {
     {
         // CGovernanceObject::IsCollateralValid() reads the proposal fee tx out of the governance collateral
         // index; without it no proposal can ever be accepted, orphan votes included.
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         m_node.gov_collateral_index = std::make_unique<GovCollateralIndex>(interfaces::MakeChain(m_node),
                                                                            /*n_cache_size=*/0, /*f_memory=*/true);
         BOOST_REQUIRE(m_node.gov_collateral_index->Init());
@@ -188,7 +188,7 @@ struct GovernanceVoteSetup : public TestChainSetup {
                                                              *m_node.mn_sync, m_node.gov_collateral_index.get());
         BOOST_REQUIRE(m_node.govman->LoadCache(/*load_cache=*/false));
         vote_notifications = std::make_shared<GovernanceVoteNotifications>();
-        RegisterSharedValidationInterface(vote_notifications);
+        m_node.validation_signals->RegisterSharedValidationInterface(vote_notifications);
 
         proposal_time = TicksSinceEpoch<std::chrono::seconds>(NodeClock::now());
         CKey payment_key;
@@ -199,15 +199,15 @@ struct GovernanceVoteSetup : public TestChainSetup {
     void TearDown()
     {
         if (vote_notifications) {
-            SyncWithValidationInterfaceQueue();
-            UnregisterSharedValidationInterface(vote_notifications);
+            m_node.validation_signals->SyncWithValidationInterfaceQueue();
+            m_node.validation_signals->UnregisterSharedValidationInterface(vote_notifications);
             vote_notifications.reset();
         }
         // govman holds a reference to node.sbman, so it must go first (matches PrepareShutdown
         // ordering in init.cpp).
         m_node.govman.reset();
         if (m_node.gov_collateral_index) {
-            SyncWithValidationInterfaceQueue();
+            m_node.validation_signals->SyncWithValidationInterfaceQueue();
             m_node.gov_collateral_index->Stop();
             m_node.gov_collateral_index.reset();
         }
@@ -522,7 +522,7 @@ BOOST_AUTO_TEST_CASE(orphan_timestamp_variants_replay_only_the_newest_vote)
     const uint256 collateral_hash{ConfirmProposalCollateral(parent_hash)};
     CGovernanceObject proposal{MakeProposal(collateral_hash)};
     govman.AddGovernanceObject(proposal, /*peer_str=*/"");
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     BOOST_CHECK(vote_notifications->GetHashes() == std::vector<uint256>{newest_hash});
     const auto stored{govman.FindConstGovernanceObject(parent_hash)};
     BOOST_REQUIRE(stored != nullptr);
@@ -552,7 +552,7 @@ BOOST_AUTO_TEST_CASE(operator_orphans_do_not_displace_a_voting_key_orphan)
     const uint256 collateral_hash{ConfirmProposalCollateral(parent_hash)};
     CGovernanceObject proposal{MakeProposal(collateral_hash)};
     govman.AddGovernanceObject(proposal, /*peer_str=*/"");
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     BOOST_CHECK(vote_notifications->GetHashes() == std::vector<uint256>{voting_vote.GetHash()});
     const auto votes{govman.GetCurrentVotes(parent_hash, mn_collateral)};
     BOOST_REQUIRE_EQUAL(votes.size(), 1U);
@@ -599,7 +599,7 @@ BOOST_AUTO_TEST_CASE(old_key_orphan_does_not_suppress_a_current_key_vote)
     const uint256 collateral_hash{ConfirmProposalCollateral(parent_hash)};
     CGovernanceObject proposal{MakeProposal(collateral_hash)};
     govman.AddGovernanceObject(proposal, /*peer_str=*/"");
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     BOOST_CHECK(vote_notifications->GetHashes() == std::vector<uint256>{current_vote.GetHash()});
     const auto votes{govman.GetCurrentVotes(parent_hash, mn_collateral)};
     BOOST_REQUIRE_EQUAL(votes.size(), 1U);
@@ -684,7 +684,7 @@ BOOST_AUTO_TEST_CASE(unsigned_and_unknown_masternode_votes_are_rejected)
     // Correctly signed, but the outpoint belongs to no masternode.
     CKey stranger_key;
     stranger_key.MakeNewKey(true);
-    CGovernanceVote stranger{COutPoint{uint256S("42"), 0}, parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
+    CGovernanceVote stranger{COutPoint{TxidFromString("42"), 0}, parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
     stranger.SetTime(NodeClock::now());
     SignWithVotingKey(stranger, stranger_key);
 
@@ -730,7 +730,7 @@ BOOST_AUTO_TEST_CASE(netinfo_entries_cannot_vote_as_collateral)
 
     auto dmn = std::make_shared<CDeterministicMN>(/*_internalId=*/0, MnType::Regular);
     dmn->proTxHash = uint256S("aa");
-    dmn->collateralOutpoint = COutPoint{uint256S("bb"), 0};
+    dmn->collateralOutpoint = COutPoint{TxidFromString("bb"), 0};
     dmn->pdmnState = state;
     CDeterministicMNList mn_list{uint256::ONE, /*_height=*/1, /*_totalRegisteredCount=*/1};
     mn_list.AddMN(dmn);
@@ -756,7 +756,7 @@ BOOST_AUTO_TEST_CASE(netinfo_entries_cannot_vote_as_collateral)
         CGovernanceVote vote{outpoint, proposal.GetHash(), VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
         vote.SetTime(NodeClock::now());
         SignWithVotingKey(vote, voting_key);
-        return proposal.ProcessVote(*m_node.mn_metaman, /*fRateChecksEnabled=*/false, mn_list, vote, exception);
+        return proposal.ProcessVote(*m_node.mn_metaman, m_node.validation_signals.get(), /*fRateChecksEnabled=*/false, mn_list, vote, exception);
     };
 
     BOOST_CHECK(vote_from(dmn->collateralOutpoint));
@@ -766,7 +766,7 @@ BOOST_AUTO_TEST_CASE(netinfo_entries_cannot_vote_as_collateral)
         BOOST_CHECK(!vote_from(alias));
         BOOST_CHECK_EQUAL(exception.GetNodePenalty(), 0);
     }
-    const COutPoint unknown{uint256S("cc"), 0};
+    const COutPoint unknown{TxidFromString("cc"), 0};
     BOOST_CHECK(!mn_list.IsCollateralAlias(unknown));
     BOOST_CHECK(!mn_list.IsCollateralAlias(dmn->collateralOutpoint));
     BOOST_CHECK(!vote_from(unknown));

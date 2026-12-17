@@ -13,8 +13,8 @@
 #include <cstdint>
 #include <optional>
 
-class CBlockPolicyEstimator;
 class CDeterministicMNManager;
+class ValidationSignals;
 
 namespace llmq {
 class CInstantSendManager;
@@ -38,8 +38,6 @@ namespace kernel {
  * Most of the time, this struct should be referenced as CTxMemPool::Options.
  */
 struct MemPoolOptions {
-    /* Used to estimate appropriate transaction fees. */
-    CBlockPolicyEstimator* estimator{nullptr};
     /* Used to validate special transactions until a chainstate takes the mempool and binds its own. */
     CDeterministicMNManager* dmnman{nullptr};
     /* Used to protect InstantSend-locked transactions; required, must outlive the mempool. */
@@ -73,6 +71,8 @@ struct MemPoolOptions {
     bool address_index_enabled{false};
     bool spent_index_enabled{false};
     MemPoolLimits limits{};
+
+    ValidationSignals* signals{nullptr};
 };
 } // namespace kernel
 

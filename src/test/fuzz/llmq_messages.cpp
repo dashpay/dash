@@ -75,7 +75,7 @@ void initialize_llmq_messages()
     for (int i = 0; i < 4; ++i) {
         MineBlock(g_setup->m_node, CScript() << OP_TRUE);
     }
-    SyncWithValidationInterfaceQueue();
+    g_setup->m_node.validation_signals->SyncWithValidationInterfaceQueue();
 }
 
 void initialize_llmq_commitment() { SelectParams(ChainType::REGTEST); }
@@ -218,7 +218,7 @@ FUZZ_TARGET(llmq_messages, .init = initialize_llmq_messages)
         }
         g_setup->m_node.peerman->SendMessages(&p2p_node);
     }
-    SyncWithValidationInterfaceQueue();
+    g_setup->m_node.validation_signals->SyncWithValidationInterfaceQueue();
     g_setup->m_node.connman->StopNodes();
 }
 

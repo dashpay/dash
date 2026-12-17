@@ -40,7 +40,6 @@
 #include <span.h>
 #include <sync.h>
 #include <test/util/setup_common.h>
-#include <uint256.h>
 #include <univalue.h>
 #include <util/result.h>
 #include <util/strencodings.h>
@@ -313,7 +312,7 @@ QString MineTo(interfaces::Node& node, const CTxDestination& dest, int blocks)
     params.pushKV("address", EncodeDestination(dest));
     UniValue ignored;
     const QString error{RunRpc(node, "generatetoaddress", params, ignored)};
-    SyncWithValidationInterfaceQueue();
+    node.context()->validation_signals->SyncWithValidationInterfaceQueue();
     if (auto* const evo = node.context()->chainman->ActiveEvoIfLoaded(); evo != nullptr) {
         evo->dmnman->UpdatedBlockTip(WITH_LOCK(node.context()->chainman->GetMutex(),
                                           return node.context()->chainman->ActiveChain().Tip()));
@@ -532,7 +531,7 @@ void SharedMnWalkthroughTests::walkthrough()
         const auto* const mine{coord.myContribution()};
         QVERIFY(!mine->inputs.empty());
         for (const auto& input : mine->inputs) {
-            const COutPoint outpoint{uint256S(input.txid.toStdString()), input.vout};
+            const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
             QVERIFY2(coord_model.wallet().isLockedCoin(outpoint), "reserving must lock the contributed coins");
         }
     }
@@ -613,7 +612,7 @@ void SharedMnWalkthroughTests::walkthrough()
                  qPrintable(QStringLiteral("%1 has no recorded contribution: %2")
                                 .arg(who.who, dialog.m_error_label->text())));
         for (const auto& input : dialog.myContribution()->inputs) {
-            const COutPoint outpoint{uint256S(input.txid.toStdString()), input.vout};
+            const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
             QVERIFY2(who.model->wallet().isLockedCoin(outpoint),
                      "the primary button must lock the coins it reserved");
         }
@@ -636,7 +635,7 @@ void SharedMnWalkthroughTests::walkthrough()
                         who.who + " waiting for the coordinator: what was sent and what comes next");
     }
     for (const auto& input : alice.myContribution()->inputs) {
-        const COutPoint outpoint{uint256S(input.txid.toStdString()), input.vout};
+        const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
         QCOMPARE(alice_model.wallet().getCoins({outpoint}).front().depth_in_main_chain, 0);
     }
 
@@ -828,7 +827,7 @@ void SharedMnWalkthroughTests::walkthrough()
                                         {&alice, &alice_model}}) {
         for (const auto& contribution : dialog->m_session.contributions()) {
             for (const auto& input : contribution.inputs) {
-                const COutPoint outpoint{uint256S(input.txid.toStdString()), input.vout};
+                const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
                 QVERIFY2(!model->wallet().isLockedCoin(outpoint),
                          "a broadcast registration must release the coins it spent");
             }

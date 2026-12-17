@@ -33,6 +33,7 @@ class Span;
 class CBLSPublicKey;
 class CDeterministicMNList;
 class ChainstateManager;
+class ValidationSignals;
 class CMasternodeMetaMan;
 struct RPCResult;
 
@@ -344,8 +345,9 @@ public:
     void LoadData();
     void GetData(UniValue& objResult) const;
 
-    bool ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateChecksEnabled, const CDeterministicMNList& tip_mn_list,
-                     const CGovernanceVote& vote, CGovernanceException& exception) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    bool ProcessVote(CMasternodeMetaMan& mn_metaman, ValidationSignals* signals, bool fRateChecksEnabled,
+                     const CDeterministicMNList& tip_mn_list, const CGovernanceVote& vote, CGovernanceException& exception)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     // Revalidate all votes from this MN and delete them if validation fails.
     // This is the case for DIP3 MNs that changed voting or operator keys and

@@ -15,7 +15,6 @@
 #include <util/strencodings.h>
 #include <util/string.h>
 
-#include <univalue.h>
 
 #include <algorithm>
 #include <array>
@@ -33,8 +32,6 @@ static constexpr uint8_t DOMAIN_LABEL_MAX_LEN{63};
 static constexpr uint8_t DOMAIN_MIN_LEN{3};
 
 static constexpr std::string_view SAFE_CHARS_ALPHA{"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"};
-static constexpr std::string_view SAFE_CHARS_IPV4{"1234567890."};
-static constexpr std::string_view SAFE_CHARS_IPV4_6{"abcdefABCDEF1234567890.:[]"};
 static constexpr std::string_view SAFE_CHARS_RFC1035{"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-"};
 static constexpr std::array<std::string_view, 13> TLDS_BAD{
     // ICANN resolution 2018.02.04.12
@@ -102,13 +99,6 @@ const CChainParams& MainParams()
 {
     std::call_once(g_main_params_flag, [&]() { g_main_params = CChainParams::Main(); });
     return *Assert(g_main_params);
-}
-
-UniValue ArrFromService(const CService& addr)
-{
-    UniValue obj(UniValue::VARR);
-    obj.push_back(addr.ToStringAddrPort());
-    return obj;
 }
 
 DomainPort::Status DomainPort::ValidateDomain(const std::string& addr)
@@ -328,29 +318,18 @@ NetInfoStatus MnNetInfo::ValidateService(const CService& service)
     return NetInfoStatus::Success;
 }
 
-NetInfoStatus MnNetInfo::AddEntry(const NetInfoPurpose purpose, const std::string& input)
+NetInfoStatus MnNetInfo::AddEntry(const NetInfoPurpose purpose, const NetInfoEntry& entry)
 {
     if (purpose != NetInfoPurpose::CORE_P2P || !IsEmpty()) {
         return NetInfoStatus::MaxLimit;
     }
 
-    std::string addr;
-    uint16_t port{Params().GetDefaultPort()};
-    SplitHostPort(input, port, addr);
-    // Contains invalid characters, unlikely to pass Lookup(), fast-fail
-    if (!MatchCharsFilter(addr, SAFE_CHARS_IPV4)) {
-        return NetInfoStatus::BadInput;
+    const auto ret{ValidateService(entry.GetAddrPort().value_or(CService{}))};
+    if (ret == NetInfoStatus::Success) {
+        m_addr = entry;
+        ASSERT_IF_DEBUG(m_addr.GetAddrPort().has_value());
     }
-
-    if (auto service_opt{Lookup(addr, /*portDefault=*/port, /*fAllowLookup=*/false)}) {
-        const auto ret{ValidateService(*service_opt)};
-        if (ret == NetInfoStatus::Success) {
-            m_addr = NetInfoEntry{*service_opt};
-            ASSERT_IF_DEBUG(m_addr.GetAddrPort().has_value());
-        }
-        return ret;
-    }
-    return NetInfoStatus::BadInput;
+    return ret;
 }
 
 NetInfoList MnNetInfo::GetEntries(std::optional<NetInfoPurpose> purpose_opt) const
@@ -378,23 +357,6 @@ NetInfoStatus MnNetInfo::Validate() const
         return NetInfoStatus::Malformed;
     }
     return ValidateService(GetPrimary());
-}
-
-UniValue MnNetInfo::ToJson(std::optional<NetInfoPurpose> purpose_opt) const
-{
-    if (purpose_opt) {
-        UniValue arr(UniValue::VARR);
-        for (const auto& entry : GetEntries(purpose_opt)) {
-            arr.push_back(entry.ToStringAddrPort());
-        }
-        return arr;
-    }
-
-    UniValue ret{UniValue::VOBJ};
-    if (!IsEmpty()) {
-        ret.pushKV(PurposeToString(NetInfoPurpose::CORE_P2P).data(), ArrFromService(GetPrimary()));
-    }
-    return ret;
 }
 
 std::string MnNetInfo::ToString() const
@@ -522,57 +484,19 @@ NetInfoStatus ExtNetInfo::ValidateDomainPort(const DomainPort& domain)
     return NetInfoStatus::Success;
 }
 
-NetInfoStatus ExtNetInfo::AddEntry(const NetInfoPurpose purpose, const std::string& input)
+NetInfoStatus ExtNetInfo::AddEntry(const NetInfoPurpose purpose, const NetInfoEntry& entry)
 {
     if (!IsValidPurpose(purpose)) {
         return NetInfoStatus::MaxLimit;
     }
 
-    // We don't allow assuming ports, so we set the default value to 0 so that if no port is specified
-    // it uses a fallback value of 0, which will return a NetInfoStatus::BadPort
-    std::string addr;
-    uint16_t port{0};
-    SplitHostPort(input, port, addr);
-
-    if (!MatchCharsFilter(addr, SAFE_CHARS_IPV4_6)) {
-        if (!MatchCharsFilter(addr, SAFE_CHARS_RFC1035)) {
-            // Neither IP:port safe nor domain-safe, we can safely assume it's bad input
-            return NetInfoStatus::BadInput;
-        }
-
-        // Not IP:port safe but domain safe
-        if (MatchSuffix(addr, TLDS_PRIVACY)) {
-            // Special domain, try storing it as CService
-            CNetAddr netaddr;
-            if (netaddr.SetSpecial(addr)) {
-                const CService service{netaddr, port};
-                const auto ret{ValidateService(purpose, service)};
-                if (ret == NetInfoStatus::Success) {
-                    return ProcessCandidate(purpose, NetInfoEntry{service});
-                }
-                return ret; /* ValidateService() failed */
-            }
-        } else if (DomainPort domain; domain.Set(addr, port) == DomainPort::Status::Success) {
-            // Regular domain
-            const auto ret{ValidateDomainPort(domain)};
-            if (ret == NetInfoStatus::Success) {
-                return ProcessCandidate(purpose, NetInfoEntry{domain});
-            }
-            return ret; /* ValidateDomainPort() failed */
-        }
-        return NetInfoStatus::BadInput; /* CNetAddr::SetSpecial() or DomainPort::Set() failed */
+    const auto domain_opt{entry.GetDomainPort()};
+    const auto ret{domain_opt ? ValidateDomainPort(*domain_opt)
+                              : ValidateService(purpose, entry.GetAddrPort().value_or(CService{}))};
+    if (ret != NetInfoStatus::Success) {
+        return ret;
     }
-
-    // IP:port safe, try to parse it as IP:port
-    if (auto service_opt{Lookup(addr, /*portDefault=*/port, /*fAllowLookup=*/false)}) {
-        const auto service{MaybeFlipIPv6toCJDNS(*service_opt)};
-        const auto ret{ValidateService(purpose, service)};
-        if (ret == NetInfoStatus::Success) {
-            return ProcessCandidate(purpose, NetInfoEntry{service});
-        }
-        return ret; /* ValidateService() failed */
-    }
-    return NetInfoStatus::BadInput; /* Lookup() failed */
+    return ProcessCandidate(purpose, entry);
 }
 
 NetInfoList ExtNetInfo::GetEntries(std::optional<NetInfoPurpose> purpose_opt) const
@@ -654,28 +578,6 @@ NetInfoStatus ExtNetInfo::Validate() const
         }
     }
     return NetInfoStatus::Success;
-}
-
-UniValue ExtNetInfo::ToJson(std::optional<NetInfoPurpose> purpose_opt) const
-{
-    // Report only a subset of all addresses if supplied a purpose code
-    if (purpose_opt) {
-        UniValue arr(UniValue::VARR);
-        for (const auto& entry : GetEntries(purpose_opt)) {
-            arr.push_back(entry.ToStringAddrPort());
-        }
-        return arr;
-    }
-
-    UniValue ret(UniValue::VOBJ);
-    for (const auto& [purpose, entries] : m_data) {
-        UniValue arr(UniValue::VARR);
-        for (const auto& entry : entries) {
-            arr.push_back(entry.ToStringAddrPort());
-        }
-        ret.pushKV(PurposeToString(purpose).data(), arr);
-    }
-    return ret;
 }
 
 std::string ExtNetInfo::ToString() const

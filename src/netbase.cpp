@@ -790,38 +790,6 @@ CSubNet LookupSubNet(const std::string& subnet_str)
     return subnet;
 }
 
-bool IsBadPort(uint16_t port)
-{
-    /* Don't forget to update doc/p2p-bad-ports.md if you change this list. */
-
-    if (port > 0 && port <= PRIVILEGED_PORTS_THRESHOLD) return true;
-    switch (port) {
-    case 1719:  // h323gatestat
-    case 1720:  // h323hostcall
-    case 1723:  // pptp
-    case 2049:  // nfs
-    case 3659:  // apple-sasl / PasswordServer
-    case 4045:  // lockd
-    case 5060:  // sip
-    case 5061:  // sips
-    case 6000:  // X11
-    case 6566:  // sane-port
-    case 6665:  // Alternate IRC
-    case 6666:  // Alternate IRC
-    case 6667:  // Standard IRC
-    case 6668:  // Alternate IRC
-    case 6669:  // Alternate IRC
-    case 6697:  // IRC + TLS
-    case 8332:  // Bitcoin RPC
-    case 8333:  // Bitcoin P2P
-    case 10080: // Amanda
-    case 18332: // Bitcoin testnet RPC
-    case 18333: // Bitcoin testnet RPC
-        return true;
-    }
-    return false;
-}
-
 CService MaybeFlipIPv6toCJDNS(const CService& service)
 {
     CService ret{service};

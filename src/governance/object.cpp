@@ -395,7 +395,7 @@ CGovernanceObject::CGovernanceObject(const CGovernanceObject& other) :
     fileVotes = other.fileVotes;
 }
 
-bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateChecksEnabled,
+bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, ValidationSignals* signals, bool fRateChecksEnabled,
                                     const CDeterministicMNList& tip_mn_list, const CGovernanceVote& vote,
                                     CGovernanceException& exception)
 {
@@ -498,8 +498,10 @@ bool CGovernanceObject::ProcessVote(CMasternodeMetaMan& mn_metaman, bool fRateCh
     fileVotes.AddVote(vote);
     fDirtyCache = true;
     // SEND NOTIFICATION TO SCRIPT/ZMQ
-    GetMainSignals().NotifyGovernanceVote(std::make_shared<CDeterministicMNList>(tip_mn_list),
-                                          std::make_shared<const CGovernanceVote>(vote), vote.GetHash().ToString());
+    if (signals) {
+        signals->NotifyGovernanceVote(std::make_shared<CDeterministicMNList>(tip_mn_list),
+                                      std::make_shared<const CGovernanceVote>(vote), vote.GetHash().ToString());
+    }
     uiInterface.NotifyGovernanceChanged();
     return true;
 }

@@ -11,6 +11,7 @@
 #include <governance/governance.h>
 #include <gsl/pointers.h>
 #include <kernel/chain.h>
+#include <kernel/mempool_entry.h>
 #include <masternode/sync.h>
 #include <sync.h>
 #include <validation.h>
@@ -86,10 +87,10 @@ void CDSNotificationInterface::UpdatedBlockTip(const CBlockIndex *pindexNew, con
     }
 }
 
-void CDSNotificationInterface::TransactionAddedToMempool(const CTransactionRef& ptx, int64_t nAcceptTime,
+void CDSNotificationInterface::TransactionAddedToMempool(const NewMempoolTransactionInfo& tx_info, int64_t nAcceptTime,
                                                          uint64_t mempool_sequence)
 {
-    m_dstxman.TransactionAddedToMempool(ptx);
+    m_dstxman.TransactionAddedToMempool(tx_info.info.m_tx);
 }
 
 void CDSNotificationInterface::BlockConnected(ChainstateRole role, const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
@@ -109,9 +110,11 @@ void CDSNotificationInterface::BlockDisconnected(const std::shared_ptr<const CBl
 void CDSNotificationInterface::NotifyMasternodeListChanged(bool undo, const CDeterministicMNList& oldMNList, const CDeterministicMNListDiff& diff)
 {
     // Iterating the nodes takes m_nodes_mutex, which must not happen under cs_main and the mempool lock held by our caller
-    CallFunctionInValidationInterfaceQueue([undo, oldMNList, diff, &connman = m_connman] {
-        CMNAuth::NotifyMasternodeListChanged(undo, oldMNList, diff, connman);
-    });
+    if (m_chainman.m_options.signals) {
+        m_chainman.m_options.signals->CallFunctionInValidationInterfaceQueue([undo, oldMNList, diff, &connman = m_connman] {
+            CMNAuth::NotifyMasternodeListChanged(undo, oldMNList, diff, connman);
+        });
+    }
     if (m_govman.IsValid()) {
         m_govman.CheckAndRemove();
     }

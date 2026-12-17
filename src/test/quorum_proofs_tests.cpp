@@ -277,7 +277,7 @@ struct QuorumProofGenerationSetup : TestingSetup {
                     // the lock time of a mined commitment.
                     tx.nVersion = 4;
                     tx.nLockTime = 1;
-                    tx.vin.emplace_back(COutPoint(uint256::ONE, 0));
+                    tx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 0));
                     tx.vout.emplace_back(0, CScript() << OP_TRUE);
                 }
                 llmq::CFinalCommitmentTxPayload qc;

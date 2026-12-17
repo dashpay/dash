@@ -113,7 +113,7 @@ void LowerLastFlushedBlock(ChainstateManager& chainman, int height)
     BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return chainstate.GetLastFlushedBlock()->nHeight), height);
     // Deliver the reorg's notifications now. Left in the queue, they would reach the next index to start, which would
     // take the reconnects of blocks it already indexed as a reorg and rewind.
-    SyncWithValidationInterfaceQueue();
+    chainman.m_options.signals->SyncWithValidationInterfaceQueue();
 }
 } // namespace
 
@@ -137,7 +137,7 @@ BOOST_FIXTURE_TEST_CASE(baseindex_no_commit_ahead_of_flush, TestChain100Setup)
             IndexWaitSynced(index, *Assert(m_node.shutdown));
             if (do_flush) {
                 chainstate.ForceFlushStateToDisk();
-                SyncWithValidationInterfaceQueue();
+                m_node.validation_signals->SyncWithValidationInterfaceQueue();
             }
             BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, expected_sync_height);
             index.Stop();
@@ -177,14 +177,14 @@ BOOST_FIXTURE_TEST_CASE(baseindex_no_commit_ahead_of_flush, TestChain100Setup)
         BOOST_REQUIRE(index.Init());
         BOOST_REQUIRE(index.StartBackgroundSync());
         IndexWaitSynced(index, *Assert(m_node.shutdown));
-        UnregisterValidationInterface(&index);
+        m_node.validation_signals->UnregisterValidationInterface(&index);
         CreateAndProcessBlock({}, CScript() << OP_TRUE);
         chainstate.ForceFlushStateToDisk();
-        SyncWithValidationInterfaceQueue();
-        RegisterValidationInterface(&index);
-        GetMainSignals().ChainStateFlushed(ChainstateRole::NORMAL,
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->RegisterValidationInterface(&index);
+        m_node.validation_signals->ChainStateFlushed(ChainstateRole::NORMAL,
                                            GetLocator(WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())));
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, 101);
         index.Stop();
     }
@@ -207,8 +207,8 @@ BOOST_FIXTURE_TEST_CASE(late_genesis_notification_keeps_index, TestChain100Setup
     BOOST_REQUIRE(index.StartBackgroundSync());
     IndexWaitSynced(index, *Assert(m_node.shutdown));
 
-    GetMainSignals().BlockConnected(ChainstateRole::NORMAL, std::make_shared<const CBlock>(Params().GenesisBlock()), AtHeight(chainman, 0));
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->BlockConnected(ChainstateRole::NORMAL, std::make_shared<const CBlock>(Params().GenesisBlock()), AtHeight(chainman, 0));
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, 100);
     for (int height{0}; height <= 100; ++height) {
         BOOST_CHECK(index.Indexed(AtHeight(chainman, height)));
@@ -231,7 +231,7 @@ BOOST_FIXTURE_TEST_CASE(restart_after_rewind_reindexes_erased_blocks, TestChain1
         BOOST_REQUIRE(index.StartBackgroundSync());
         IndexWaitSynced(index, *Assert(m_node.shutdown));
         chainman.ActiveChainstate().ForceFlushStateToDisk();
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         index.Stop();
     }
     // The rewind target (97) is now above the last flush (95), so Commit() cannot persist it
@@ -271,7 +271,7 @@ BOOST_FIXTURE_TEST_CASE(interrupted_rewind_keeps_locator_below_erased_entries, T
         BOOST_REQUIRE(index.StartBackgroundSync());
         IndexWaitSynced(index, *Assert(m_node.shutdown));
         chainman.ActiveChainstate().ForceFlushStateToDisk();
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         index.Stop();
     }
     const CBlockIndex* tip{AtHeight(chainman, 100)};
@@ -348,7 +348,7 @@ BOOST_FIXTURE_TEST_CASE(restart_rewinds_blocks_synced_above_flush, TestChain100S
             BOOST_CHECK(index.Indexed(AtHeight(chainman, height)));
         }
         chainman.ActiveChainstate().ForceFlushStateToDisk();
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         BOOST_CHECK(!index.UncommittedTip());
         index.Stop();
     }
@@ -401,7 +401,7 @@ BOOST_FIXTURE_TEST_CASE(restart_rewinds_blocks_synced_above_flush, TestChain100S
         IndexWaitSynced(index, *Assert(m_node.shutdown));
         BOOST_REQUIRE(chainman.ProcessNewBlock(std::make_shared<const CBlock>(reconnected), /*force_processing=*/true,
                                                /*new_block=*/nullptr));
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         BOOST_CHECK(!*Assert(m_node.shutdown));
         BOOST_CHECK(index.Indexed(reconnected_index));
         BOOST_CHECK(index.Indexed(header_only.GetHash()));

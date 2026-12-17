@@ -250,7 +250,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager, TestChain100Setup)
     BOOST_CHECK_EQUAL(active_tip2, c2.m_chain.Tip());
 
     // Let scheduler events finish running to avoid accessing memory that is going to be unloaded
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
 }
 
 //! Test rebalancing the caches associated with each chainstate.
@@ -537,7 +537,7 @@ struct SnapshotTestSetup : TestChain100Setup {
                 }
             }
             // Process all callbacks referring to the old manager before wiping it.
-            SyncWithValidationInterfaceQueue();
+            m_node.validation_signals->SyncWithValidationInterfaceQueue();
             LOCK(::cs_main);
             chainman.ResetChainstates();
             m_node.llmq_ctx.reset();
@@ -550,6 +550,7 @@ struct SnapshotTestSetup : TestChain100Setup {
                 .mn_sync = m_node.mn_sync.get(),
                 .instantsend_evidence = chainman.m_options.instantsend_evidence,
                 .notifications = *m_node.notifications,
+                .signals = m_node.validation_signals.get(),
             };
             const BlockManager::Options blockman_opts{
                 .chainparams = chainman_opts.chainparams,
@@ -738,9 +739,9 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_missing_body_stalls, EvoStallTestSetup
         MakeCbTxBlock(template_block, tip->nHeight + 1, CCbTx::Version::CLSIG_AND_BALANCE))};
     // Connecting it announces the stall as a local error, which blames no peer.
     const auto checked{std::make_shared<BlockCheckedCatcher>(block->GetHash())};
-    RegisterSharedValidationInterface(checked);
+    m_node.validation_signals->RegisterSharedValidationInterface(checked);
     BOOST_CHECK(!chainman.ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/nullptr));
-    UnregisterSharedValidationInterface(checked);
+    m_node.validation_signals->UnregisterSharedValidationInterface(checked);
     BOOST_REQUIRE(checked->state);
     BOOST_CHECK(IsLocalEvoStateError(*checked->state));
     BlockValidationState state;
@@ -918,11 +919,11 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_stall_partway_back_announces_tip, 
     CBlockIndex* usable_index{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(usable->GetHash()))};
     MakeUndoNeedPreBaseList(*usable_index);
     TipAnnouncements tips;
-    RegisterValidationInterface(&tips);
+    m_node.validation_signals->RegisterValidationInterface(&tips);
     // After each step the block index is consistent with wherever the chain
     // got to.
     const auto check_announced{[&](const CBlockIndex* expected_tip) {
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         BOOST_CHECK_EQUAL(SnapshotTip(), expected_tip);
         BOOST_CHECK_EQUAL(tips.synchronous, expected_tip);
         BOOST_CHECK_EQUAL(tips.queued, expected_tip);
@@ -952,12 +953,12 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_stall_partway_back_announces_tip, 
 
     // Invalidating it again is refused before anything is disconnected: the
     // stall still stands, so nothing is announced and no block is marked.
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     tips.synchronous = tips.queued = nullptr;
     state = BlockValidationState();
     BOOST_CHECK(!m_snapshot_cs.InvalidateBlock(state, usable_index));
     BOOST_CHECK(IsLocalEvoStateError(state));
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     BOOST_CHECK(tips.synchronous == nullptr && tips.queued == nullptr);
     {
         LOCK(::cs_main);
@@ -1005,7 +1006,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_stall_partway_back_announces_tip, 
     }
     chainman.CheckBlockIndex();
 
-    UnregisterValidationInterface(&tips);
+    m_node.validation_signals->UnregisterValidationInterface(&tips);
 }
 
 //! A chainstate whose first disconnect stalls has not moved, so its best
@@ -2049,7 +2050,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_snapshot_completion_hash_mismatch, Sna
     badcoin.out.nValue = InsecureRand32();
     badcoin.nHeight = 1;
     badcoin.out.scriptPubKey.assign(InsecureRandBits(6), 0);
-    uint256 txid = InsecureRand256();
+    Txid txid = Txid::FromUint256(InsecureRand256());
     ibd_coins.AddCoin(COutPoint(txid, 0), std::move(badcoin), false);
 
     fs::path snapshot_chainstate_dir = gArgs.GetDataDirNet() / "chainstate_snapshot";
@@ -2254,7 +2255,7 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
                 in >> txid;
                 for (uint64_t outputs{ReadCompactSize(in)}; outputs > 0; --outputs) {
                     auto& [outpoint, coin] = coins.emplace_back();
-                    outpoint = COutPoint{txid, static_cast<uint32_t>(ReadCompactSize(in))};
+                    outpoint = COutPoint{Txid::FromUint256(txid), static_cast<uint32_t>(ReadCompactSize(in))};
                     in >> coin;
                 }
             }
@@ -2516,7 +2517,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_block_before_its_parent, 
         block->hashPrevBlock = parent;
         for (int i{0}; i < 22; ++i) {
             CMutableTransaction filler;
-            filler.vin.emplace_back(COutPoint{GetRandHash(), 0});
+            filler.vin.emplace_back(COutPoint{Txid::FromUint256(GetRandHash()), 0});
             filler.vout.emplace_back(0, CScript{} << OP_RETURN << std::vector<unsigned char>(99'000, 0));
             block->vtx.push_back(MakeTransactionRef(std::move(filler)));
         }
@@ -2723,14 +2724,14 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_honest_completion, EvoSna
     BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return m_node.chainman->ActiveHeight()), tip_height);
 
     MnListChangeCounter events;
-    RegisterValidationInterface(&events);
+    m_node.validation_signals->RegisterValidationInterface(&events);
     int ui_mn_list_changed{0};
     auto ui_connection{uiInterface.NotifyMasternodeListChanged_connect(
         [&](const CDeterministicMNList&, const CBlockIndex*) { ++ui_mn_list_changed; })};
     RedownloadBlocks(BASE_HEIGHT);
-    SyncWithValidationInterfaceQueue();
+    m_node.validation_signals->SyncWithValidationInterfaceQueue();
     ui_connection.disconnect();
-    UnregisterValidationInterface(&events);
+    m_node.validation_signals->UnregisterValidationInterface(&events);
     // The masternodes were registered below the base.
     BOOST_CHECK_EQUAL(events.changes, 0);
     BOOST_CHECK_EQUAL(ui_mn_list_changed, 0);
@@ -3004,7 +3005,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_refused_when_loaded, EvoS
 
     // The mempool is not empty.
     CMutableTransaction mtx;
-    mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+    mtx.vin.emplace_back(COutPoint{Txid::FromUint256(InsecureRand256()), 0});
     mtx.vout.emplace_back(COIN, CScript{} << OP_TRUE);
     const CTransactionRef tx{MakeTransactionRef(mtx)};
     {

@@ -342,8 +342,9 @@ void ChainlockHandler::CheckActiveState()
     }
 }
 
-void ChainlockHandler::TransactionAddedToMempool(const CTransactionRef& tx, int64_t nAcceptTime, uint64_t)
+void ChainlockHandler::TransactionAddedToMempool(const NewMempoolTransactionInfo& tx_info, int64_t nAcceptTime, uint64_t)
 {
+    const CTransactionRef& tx = tx_info.info.m_tx;
     if (tx->IsCoinBase() || tx->vin.empty()) {
         return;
     }
@@ -440,8 +441,10 @@ void ChainlockHandler::EnforceBestChainLock()
         lastNotifyChainLockBlockIndex = currentBestChainLockBlockIndex;
     }
 
-    GetMainSignals().NotifyChainLock(currentBestChainLockBlockIndex, std::make_shared<chainlock::ChainLockSig>(clsig),
-                                     clsig.ToString());
+    if (m_chainman.m_options.signals) {
+        m_chainman.m_options.signals->NotifyChainLock(currentBestChainLockBlockIndex, std::make_shared<chainlock::ChainLockSig>(clsig),
+                                                      clsig.ToString());
+    }
     uiInterface.NotifyChainLock(clsig.getBlockHash().ToString(), clsig.getHeight());
     ::g_stats_client->gauge("chainlocks.blockHeight", clsig.getHeight(), 1.0f);
 }

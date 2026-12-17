@@ -418,7 +418,7 @@ BOOST_FIXTURE_TEST_CASE(friendship_own_chain_is_spendable, FriendshipWalletSetup
 
     const CScript script{GetScriptForDestination(PaymentDestination(m_my_id, m_their_id, 0))};
     CMutableTransaction payment;
-    payment.vin.emplace_back(g_insecure_rand_ctx.rand256(), 0);
+    payment.vin.emplace_back(Txid::FromUint256(g_insecure_rand_ctx.rand256()), 0);
     payment.vout.emplace_back(COIN, script);
 
     LOCK(m_wallet->cs_wallet);

@@ -12,10 +12,12 @@
 #include <evo/simplifiedmns.h>
 #include <evo/smldiff.h>
 #include <llmq/commitment.h>
+#include <masternode/meta.h>
 #include <util/std23.h>
 
 #include <addresstype.h>
 #include <bls/bls.h>
+#include <chainparams.h>
 #include <common/args.h>
 #include <core_io.h>
 #include <evo/specialtx.h>
@@ -23,6 +25,7 @@
 #include <key_io.h>
 #include <merkleblock.h>
 #include <netaddress.h>
+#include <netbase.h>
 #include <primitives/transaction.h>
 #include <span.h>
 #include <streams.h>
@@ -30,11 +33,14 @@
 #include <uint256.h>
 #include <util/check.h>
 #include <util/strencodings.h>
+#include <util/time.h>
 
 #include <univalue.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -57,6 +63,90 @@ std::string GetDeprecatedServiceField(const Obj& obj)
     return CHECK_NONFATAL(obj.netInfo)->GetPrimary().ToStringAddrPort();
 }
 } // anonymous namespace
+
+UniValue ArrFromService(const CService& addr)
+{
+    UniValue obj(UniValue::VARR);
+    obj.push_back(addr.ToStringAddrPort());
+    return obj;
+}
+
+UniValue NetInfoInterface::ToJson(std::optional<NetInfoPurpose> purpose_opt) const
+{
+    // Report only a subset of all addresses if supplied a purpose code
+    if (purpose_opt) {
+        UniValue arr(UniValue::VARR);
+        for (const auto& entry : GetEntries(purpose_opt)) {
+            arr.push_back(entry.ToStringAddrPort());
+        }
+        return arr;
+    }
+
+    UniValue ret(UniValue::VOBJ);
+    for (const auto purpose : {NetInfoPurpose::CORE_P2P, NetInfoPurpose::PLATFORM_P2P, NetInfoPurpose::PLATFORM_HTTPS}) {
+        if (HasEntries(purpose)) {
+            ret.pushKV(PurposeToString(purpose).data(), ToJson(purpose));
+        }
+    }
+    return ret;
+}
+
+UniValue PayoutListToJson(const MasternodePayoutShares& payouts)
+{
+    UniValue ret(UniValue::VARR);
+    for (const auto& payout : payouts) {
+        UniValue obj(UniValue::VOBJ);
+        // Payout scripts are required to be P2PKH or P2SH (see IsPayoutListTriviallyValid), so a
+        // destination can always be extracted and the address is always present.
+        CTxDestination dest;
+        ExtractDestination(payout.scriptPayout, dest);
+        obj.pushKV("address", EncodeDestination(dest));
+        obj.pushKV("script", HexStr(payout.scriptPayout));
+        obj.pushKV("reward", payout.reward);
+        ret.push_back(obj);
+    }
+    return ret;
+}
+
+UniValue ShareListToJson(const CollateralShares& shares)
+{
+    UniValue ret(UniValue::VARR);
+    for (const auto& share : shares) {
+        UniValue obj(UniValue::VOBJ);
+        obj.pushKV("amount", share.amount);
+        // Refund and reward scripts are required to be P2PKH or P2SH (see IsShareListTriviallyValid),
+        // so a destination can always be extracted and the addresses are always present.
+        CTxDestination refund_dest;
+        ExtractDestination(share.scriptRefund, refund_dest);
+        obj.pushKV("refundAddress", EncodeDestination(refund_dest));
+        obj.pushKV("refundScript", HexStr(share.scriptRefund));
+        CTxDestination reward_dest;
+        ExtractDestination(share.RewardScript(), reward_dest);
+        obj.pushKV("rewardAddress", EncodeDestination(reward_dest));
+        obj.pushKV("rewardScript", HexStr(share.RewardScript()));
+        obj.pushKV("ownerAddress", EncodeDestination(PKHash(share.keyIDOwner)));
+        ret.push_back(obj);
+    }
+    return ret;
+}
+
+UniValue CMasternodeMetaInfo::ToJson() const
+{
+    int64_t now = GetTime<std::chrono::seconds>().count();
+
+    UniValue ret(UniValue::VOBJ);
+    ret.pushKV("lastDSQ", m_last_dsq);
+    ret.pushKV("mixingTxCount", m_mixing_tx_count);
+    ret.pushKV("outboundAttemptCount", outboundAttemptCount);
+    ret.pushKV("lastOutboundAttempt", lastOutboundAttempt);
+    ret.pushKV("lastOutboundAttemptElapsed", now - lastOutboundAttempt);
+    ret.pushKV("lastOutboundSuccess", lastOutboundSuccess);
+    ret.pushKV("lastOutboundSuccessElapsed", now - lastOutboundSuccess);
+    ret.pushKV("is_platform_banned", m_platform_ban);
+    ret.pushKV("platform_ban_height_updated", m_platform_ban_updated);
+
+    return ret;
+}
 
 template <typename Obj>
 UniValue GetNetInfoWithLegacyFields(const Obj& obj, const MnType& type)
@@ -580,4 +670,78 @@ UniValue MNHFTxPayload::ToJson() const
     ret.pushKV("version", nVersion);
     ret.pushKV("signal", signal.ToJson());
     return ret;
+}
+
+namespace {
+constexpr std::string_view SAFE_CHARS_IPV4{"1234567890."};
+constexpr std::string_view SAFE_CHARS_IPV4_6{"abcdefABCDEF1234567890.:[]"};
+constexpr std::string_view SAFE_CHARS_RFC1035{"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-"};
+constexpr std::array<std::string_view, 2> TLDS_PRIVACY{".i2p", ".onion"};
+
+bool MatchCharsFilter(std::string_view input, std::string_view filter)
+{
+    return std::all_of(input.begin(), input.end(), [&filter](char c) { return filter.find(c) != std::string_view::npos; });
+}
+
+bool HasPrivacySuffix(std::string_view addr)
+{
+    return std::any_of(TLDS_PRIVACY.begin(), TLDS_PRIVACY.end(), [&addr](std::string_view tld) { return addr.ends_with(tld); });
+}
+} // anonymous namespace
+
+NetInfoStatus NetInfoInterface::AddEntry(const NetInfoPurpose purpose, const std::string& service)
+{
+    if (!CanStorePlatform()) {
+        // MnNetInfo: one IPv4 address, the port defaults to the network's
+        if (purpose != NetInfoPurpose::CORE_P2P || !IsEmpty()) {
+            return NetInfoStatus::MaxLimit;
+        }
+
+        std::string addr;
+        uint16_t port{Params().GetDefaultPort()};
+        SplitHostPort(service, port, addr);
+        // Contains invalid characters, unlikely to pass Lookup(), fast-fail
+        if (!MatchCharsFilter(addr, SAFE_CHARS_IPV4)) {
+            return NetInfoStatus::BadInput;
+        }
+
+        if (auto service_opt{Lookup(addr, /*portDefault=*/port, /*fAllowLookup=*/false)}) {
+            return AddEntry(purpose, NetInfoEntry{*service_opt});
+        }
+        return NetInfoStatus::BadInput;
+    }
+
+    if (!IsValidPurpose(purpose)) {
+        return NetInfoStatus::MaxLimit;
+    }
+
+    // We don't allow assuming ports, so we set the default value to 0 so that if no port is specified
+    // it uses a fallback value of 0, which will return a NetInfoStatus::BadPort
+    std::string addr;
+    uint16_t port{0};
+    SplitHostPort(service, port, addr);
+
+    if (!MatchCharsFilter(addr, SAFE_CHARS_IPV4_6)) {
+        if (!MatchCharsFilter(addr, SAFE_CHARS_RFC1035)) {
+            // Neither IP:port safe nor domain-safe, we can safely assume it's bad input
+            return NetInfoStatus::BadInput;
+        }
+
+        // Not IP:port safe but domain safe
+        if (HasPrivacySuffix(addr)) {
+            // Special domain, try storing it as CService
+            if (CNetAddr netaddr; netaddr.SetSpecial(addr)) {
+                return AddEntry(purpose, NetInfoEntry{CService{netaddr, port}});
+            }
+        } else if (DomainPort domain; domain.Set(addr, port) == DomainPort::Status::Success) {
+            return AddEntry(purpose, NetInfoEntry{domain});
+        }
+        return NetInfoStatus::BadInput; /* CNetAddr::SetSpecial() or DomainPort::Set() failed */
+    }
+
+    // IP:port safe, try to parse it as IP:port
+    if (auto service_opt{Lookup(addr, /*portDefault=*/port, /*fAllowLookup=*/false)}) {
+        return AddEntry(purpose, NetInfoEntry{MaybeFlipIPv6toCJDNS(*service_opt)});
+    }
+    return NetInfoStatus::BadInput; /* Lookup() failed */
 }

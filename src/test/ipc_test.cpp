@@ -78,7 +78,7 @@ void IpcPipeTest()
     // Test: make sure arguments were sent and return value is received
     BOOST_CHECK_EQUAL(foo->add(1, 2), 3);
 
-    COutPoint txout1{uint256{100}, 200};
+    COutPoint txout1{Txid::FromUint256(uint256{100}), 200};
     COutPoint txout2{foo->passOutPoint(txout1)};
     BOOST_CHECK(txout1 == txout2);
 

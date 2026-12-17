@@ -11,7 +11,6 @@
 #include <script/script.h>
 #include <span.h>
 #include <tinyformat.h>
-#include <univalue.h>
 #include <util/strencodings.h>
 
 #include <stddef.h>
@@ -20,7 +19,7 @@
 
 // Owner payout list helpers that operate purely on the serialized representation. They live in
 // libbitcoin_common (rather than libbitcoin_node alongside the rest of providertx.cpp) so that
-// common-layer consumers like the bloom filter and the JSON writers can use them without pulling
+// common-layer consumers like the bloom filter can use them without pulling
 // in node-only dependencies.
 
 MasternodePayoutShares LegacyPayoutAsList(const CScript& script_payout)
@@ -40,23 +39,6 @@ std::string PayoutListToString(const MasternodePayoutShares& payouts)
     return ret;
 }
 
-UniValue PayoutListToJson(const MasternodePayoutShares& payouts)
-{
-    UniValue ret(UniValue::VARR);
-    for (const auto& payout : payouts) {
-        UniValue obj(UniValue::VOBJ);
-        // Payout scripts are required to be P2PKH or P2SH (see IsPayoutListTriviallyValid), so a
-        // destination can always be extracted and the address is always present.
-        CTxDestination dest;
-        ExtractDestination(payout.scriptPayout, dest);
-        obj.pushKV("address", EncodeDestination(dest));
-        obj.pushKV("script", HexStr(payout.scriptPayout));
-        obj.pushKV("reward", payout.reward);
-        ret.push_back(obj);
-    }
-    return ret;
-}
-
 std::string PayoutListToString(const CollateralShares& shares, uint32_t early_period_blocks, CAmount early_penalty)
 {
     std::string ret;
@@ -68,28 +50,6 @@ std::string PayoutListToString(const CollateralShares& shares, uint32_t early_pe
         ret += strprintf("%s:%d", refund_str, share.amount);
     }
     return strprintf("shares(%s), earlyPeriodBlocks=%d, earlyPenalty=%d", ret, early_period_blocks, early_penalty);
-}
-
-UniValue ShareListToJson(const CollateralShares& shares)
-{
-    UniValue ret(UniValue::VARR);
-    for (const auto& share : shares) {
-        UniValue obj(UniValue::VOBJ);
-        obj.pushKV("amount", share.amount);
-        // Refund and reward scripts are required to be P2PKH or P2SH (see IsShareListTriviallyValid),
-        // so a destination can always be extracted and the addresses are always present.
-        CTxDestination refund_dest;
-        ExtractDestination(share.scriptRefund, refund_dest);
-        obj.pushKV("refundAddress", EncodeDestination(refund_dest));
-        obj.pushKV("refundScript", HexStr(share.scriptRefund));
-        CTxDestination reward_dest;
-        ExtractDestination(share.RewardScript(), reward_dest);
-        obj.pushKV("rewardAddress", EncodeDestination(reward_dest));
-        obj.pushKV("rewardScript", HexStr(share.RewardScript()));
-        obj.pushKV("ownerAddress", EncodeDestination(PKHash(share.keyIDOwner)));
-        ret.push_back(obj);
-    }
-    return ret;
 }
 
 CAmount ProRataFloor(const CAmount total, const CAmount weight, const CAmount weight_total)

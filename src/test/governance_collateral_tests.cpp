@@ -62,7 +62,7 @@ struct CollateralSetup : public TestChain100Setup {
 
     ~CollateralSetup()
     {
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         if (index) index->Stop();
     }
 
@@ -94,7 +94,7 @@ struct CollateralSetup : public TestChain100Setup {
     void CreateIndex()
     {
         // A block notification still queued from MineBlock would reach the index after it synced past that block
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         index = std::make_unique<GovCollateralIndex>(interfaces::MakeChain(m_node), /*n_cache_size=*/0, /*f_memory=*/true);
     }
 
@@ -279,7 +279,7 @@ BOOST_FIXTURE_TEST_CASE(sync_check_needs_only_blocks_above_the_resume_point, Tes
         BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, 104);
         BOOST_REQUIRE(chainstate.InvalidateBlock(state, WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())));
         const CBlock replacement{CreateAndProcessBlock({}, CScript() << OP_TRUE)};
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         BOOST_CHECK_EQUAL(WITH_LOCK(::cs_main, return chainstate.m_chain.Tip()->GetBlockHash()), replacement.GetHash());
         BOOST_CHECK_EQUAL(index.GetSummary().best_block_height, 103);
         index.Stop();
@@ -310,7 +310,7 @@ BOOST_FIXTURE_TEST_CASE(sync_check_after_unclean_stop_needs_no_blocks_the_index_
         for (int i = 0; i < 3; ++i) {
             CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
         }
-        SyncWithValidationInterfaceQueue();
+        m_node.validation_signals->SyncWithValidationInterfaceQueue();
         BOOST_REQUIRE_EQUAL(index.GetSummary().best_block_height, 103);
         // Stopping without a flush leaves the locator at 100, as an unclean stop would
         index.Stop();

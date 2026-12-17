@@ -50,7 +50,7 @@ std::pair<instantsend::InstantSendLockPtr, CTransactionRef> MakeStructuredLock(F
                                       ? txid_pool[fuzzed_data_provider.ConsumeIntegralInRange<size_t>(0, txid_pool.size() - 1)]
                                       : HashFromTag(fuzzed_data_provider.ConsumeIntegralInRange<uint64_t>(1, 16));
         const uint32_t vout = fuzzed_data_provider.ConsumeIntegralInRange<uint32_t>(0, 3);
-        const COutPoint op(prev_txid, vout);
+        const COutPoint op(Txid::FromUint256(prev_txid), vout);
         lock->inputs.push_back(op);
         mtx.vin.emplace_back(op);
     }
@@ -174,7 +174,7 @@ FUZZ_TARGET(instantsend_lock_and_db, .init = initialize_instantsend_dash)
             const uint256 query_txid = HashFromTag(fuzzed_data_provider.ConsumeIntegralInRange<uint64_t>(1, 40));
             (void)isdb.GetInstantSendLockHashByTxid(query_txid);
             (void)isdb.GetInstantSendLockByTxid(query_txid);
-            const COutPoint query_op(query_txid, fuzzed_data_provider.ConsumeIntegralInRange<uint32_t>(0, 3));
+            const COutPoint query_op(Txid::FromUint256(query_txid), fuzzed_data_provider.ConsumeIntegralInRange<uint32_t>(0, 3));
             (void)isdb.GetInstantSendLockByInput(query_op);
             (void)isdb.GetInstantSendLockCount();
             break;

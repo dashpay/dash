@@ -113,7 +113,7 @@ FUZZ_TARGET(coinjoin_entry_addscriptsig)
     for (size_t i = 0; i < num_inputs; ++i) {
         CTxDSIn dsin;
         const uint256 hash = ConsumeUInt256(fuzzed_data_provider);
-        dsin.prevout = COutPoint(hash, fuzzed_data_provider.ConsumeIntegral<uint32_t>());
+        dsin.prevout = COutPoint(Txid::FromUint256(hash), fuzzed_data_provider.ConsumeIntegral<uint32_t>());
         dsin.nSequence = fuzzed_data_provider.ConsumeIntegral<uint32_t>();
         dsin.fHasSig = fuzzed_data_provider.ConsumeBool();
         entry.vecTxDSIn.push_back(dsin);
@@ -123,7 +123,7 @@ FUZZ_TARGET(coinjoin_entry_addscriptsig)
     {
         CTxIn txin;
         const uint256 hash = ConsumeUInt256(fuzzed_data_provider);
-        txin.prevout = COutPoint(hash, fuzzed_data_provider.ConsumeIntegral<uint32_t>());
+        txin.prevout = COutPoint(Txid::FromUint256(hash), fuzzed_data_provider.ConsumeIntegral<uint32_t>());
         txin.nSequence = fuzzed_data_provider.ConsumeIntegral<uint32_t>();
         const auto script_bytes = fuzzed_data_provider.ConsumeBytes<uint8_t>(
             fuzzed_data_provider.ConsumeIntegralInRange<size_t>(0, 100));

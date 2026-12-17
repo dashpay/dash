@@ -249,7 +249,7 @@ private:
     MnType m_type;
     CKeyID m_owner;
     CKeyID m_voting;
-    COutPoint m_collateral{uint256::ONE, 0};
+    COutPoint m_collateral{Txid::FromUint256(uint256::ONE), 0};
     CScript m_payout;
     CScript m_operator_payout;
     int32_t m_last_paid{10};
@@ -298,7 +298,7 @@ void MasternodeMaintenanceTests::automaticFeeSource()
             WITH_LOCK(test.m_node.chainman->GetMutex(), return test.m_node.chainman->ActiveChain().Tip())};
         wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
         CMutableTransaction funding;
-        funding.vin.emplace_back(GetRandHash(), 0);
+        funding.vin.emplace_back(Txid::FromUint256(GetRandHash()), 0);
         funding.vout.emplace_back(10 * COIN, GetScriptForDestination(funded));
         QVERIFY(wallet->AddToWallet(MakeTransactionRef(funding),
                                     wallet::TxStateConfirmed{tip->GetBlockHash(), tip->nHeight, /*index=*/0}) != nullptr);
@@ -849,7 +849,7 @@ CMutableTransaction MakeDissolveTemplate(const uint256& pro_tx_hash, uint16_t ac
     CMutableTransaction tx;
     tx.nVersion = 3;
     tx.nType = TRANSACTION_PROVIDER_DISSOLVE;
-    tx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
     for (size_t i = 0; i < shares.size(); ++i) {
         if (i == actor_index) continue;
         tx.vout.emplace_back(shares[i].amount, shares[i].scriptRefund);

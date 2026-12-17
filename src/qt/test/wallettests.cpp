@@ -352,7 +352,7 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet, Tes
         // The wallet follows the chain for this, as a loaded wallet does.
         wallet->m_chain_notifications_handler = node.context()->chain->handleNotifications(wallet);
         test.CreateAndProcessBlock({CMutableTransaction{*retried.getWtx()}}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
-        SyncWithValidationInterfaceQueue();
+        node.context()->validation_signals->SyncWithValidationInterfaceQueue();
         const CAmount mined_balance{walletModel.wallet().getBalance()};
         QCOMPARE(walletModel.sendCoins(retried, /*fIsCoinJoin=*/false).status, WalletModel::OK);
         interfaces::WalletTxStatus status{};
@@ -370,7 +370,7 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet, Tes
         QCOMPARE(walletModel.prepareTransaction(relayed, wallet::CCoinControl{}).status, WalletModel::OK);
         bilingual_str relay_error;
         QCOMPARE(node.broadcastTransaction(relayed.getWtx(), /*max_tx_fee=*/0, relay_error), TransactionError::OK);
-        SyncWithValidationInterfaceQueue();
+        node.context()->validation_signals->SyncWithValidationInterfaceQueue();
         QCOMPARE(walletModel.sendCoins(relayed, /*fIsCoinJoin=*/false).status, WalletModel::OK);
         walletModel.wallet().getWalletTxDetails(relayed.getWtx()->GetHash(), status, order_form, in_mempool, num_blocks);
         QVERIFY(in_mempool);
@@ -409,7 +409,7 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet, Tes
     {
         // The wallet follows the chain by now. Let it process the earlier sends'
         // mempool notifications first, or they would mark their inputs as used.
-        SyncWithValidationInterfaceQueue();
+        node.context()->validation_signals->SyncWithValidationInterfaceQueue();
         wallet->SetWalletFlag(WALLET_FLAG_AVOID_REUSE);
         std::optional<COutPoint> coin;
         for (const auto& [dest, coins] : walletModel.wallet().listCoins()) {
@@ -448,7 +448,7 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet, Tes
         QVERIFY(node.context()->mempool->exists(retried.getWtx()->GetHash()));
         // The model's balance only refreshes if the wallet lock is free, so
         // let the wallet finish processing the send's mempool notification.
-        SyncWithValidationInterfaceQueue();
+        node.context()->validation_signals->SyncWithValidationInterfaceQueue();
         // Cached balances were computed under the flag.
         wallet->UnsetWalletFlag(WALLET_FLAG_AVOID_REUSE);
         wallet->MarkDirty();

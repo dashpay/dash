@@ -251,7 +251,9 @@ void NetSigning::ProcessRecoveredSig(std::shared_ptr<const CRecoveredSig> recove
     auto proactive_relay = consider_proactive_relay && recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_100_67 &&
                            recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_400_60 &&
                            recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_400_85;
-    GetMainSignals().NotifyRecoveredSig(recovered_sig, recovered_sig->GetHash().ToString(), proactive_relay);
+    if (m_signals) {
+        m_signals->NotifyRecoveredSig(recovered_sig, recovered_sig->GetHash().ToString(), proactive_relay);
+    }
 }
 
 bool NetSigning::ProcessPendingRecoveredSigs()

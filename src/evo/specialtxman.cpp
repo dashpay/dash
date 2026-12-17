@@ -224,7 +224,7 @@ static bool AddNetInfoEntries(const std::shared_ptr<NetInfoInterface>& net_info,
                               const NetInfoList& entries, BlockValidationState& state)
 {
     for (const auto& entry : entries) {
-        if (const auto ret{net_info->AddEntry(purpose, entry.ToStringAddrPort())}; ret != NetInfoStatus::Success) {
+        if (const auto ret{net_info->AddEntry(purpose, entry)}; ret != NetInfoStatus::Success) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-netinfo-version");
         }
     }

@@ -311,7 +311,7 @@ static RPCHelpMan gobject_prepare()
         if (collateralHash.IsNull() || collateralIndex < 0) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, strprintf("invalid hash or index: %s-%d", collateralHash.ToString(), collateralIndex));
         }
-        outpoint = COutPoint(collateralHash, static_cast<uint32_t>(collateralIndex));
+        outpoint = COutPoint(Txid::FromUint256(collateralHash), static_cast<uint32_t>(collateralIndex));
     }
 
     CTransactionRef tx;
@@ -852,7 +852,7 @@ static RPCHelpMan gobject_getcurrentvotes()
     if (!request.params[1].isNull() && !request.params[2].isNull()) {
         uint256 txid(ParseHashV(request.params[1], "Masternode Collateral hash"));
         std::string strVout = request.params[2].get_str();
-        mnCollateralOutpoint = COutPoint(txid, LocaleIndependentAtoi<uint32_t>(strVout));
+        mnCollateralOutpoint = COutPoint(Txid::FromUint256(txid), LocaleIndependentAtoi<uint32_t>(strVout));
     }
 
     // FIND OBJECT USER IS LOOKING FOR
@@ -933,7 +933,7 @@ static RPCHelpMan voteraw()
 {
     uint256 hashMnCollateralTx(ParseHashV(request.params[0], "mn collateral tx hash"));
     int nMnCollateralTxIndex = request.params[1].getInt<int>();
-    COutPoint outpoint = COutPoint(hashMnCollateralTx, nMnCollateralTxIndex);
+    COutPoint outpoint = COutPoint(Txid::FromUint256(hashMnCollateralTx), nMnCollateralTxIndex);
 
     uint256 hashGovObj(ParseHashV(request.params[2], "Governance hash"));
     const vote_signal_enum_t eVoteSignal{ParseVoteSignal(request.params[3])};
