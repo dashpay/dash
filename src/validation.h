@@ -410,6 +410,10 @@ bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries);
  *  weight of each transaction are then checked as rules of the block (BLOCK_CONSENSUS). */
 bool CheckBlockWitnesses(const CBlock& block, BlockValidationState& state);
 
+/** The height of the retention point of masternodes: the block two weeks of work, as -assumevalid measures them with
+ *  the best header, below `assumed`, the -assumevalid default of the previous major release */
+int WitnessRetentionHeight(const CBlockIndex& assumed, const CBlockIndex& best_header, const Consensus::Params& params);
+
 /** Check a block is completely valid from start to finish (only works on top of our current best block) */
 bool TestBlockValidity(BlockValidationState& state,
                        const chainlock::Chainlocks& chainlocks,
