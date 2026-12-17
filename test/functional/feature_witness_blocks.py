@@ -5,15 +5,16 @@
 """Test blocks whose transactions have witnesses, where pqai2 is in force.
 
 A block is sent and stored without the witnesses of its transactions, and a node connects it only with
-them, checked as a set against its merkleRootWitnesses. No peer gives witnesses yet, so this test hands
-a set to a node with the hidden RPC submitblockwitnesses. No output is spent through a witness yet
-either: every witness fails the script of its input, and a block that has one is invalid.
+them, checked as a set against its merkleRootWitnesses. A scripted peer serves the sets here. No output
+is spent through a witness yet: every witness fails the script of its input, and a block that has one is
+invalid.
 
 - blocks without witnesses are connected as before, and a proposed block is checked against its root;
 - a block that commits to a witness is stored, and is neither connected nor marked invalid until its
   set comes; a block of the same height is connected meanwhile;
-- a set that is not the block's, and entries that do not fit it, change nothing; the block's own set is
-  stored, and the block, whose set passed after the other block was connected, does not displace it;
+- a set that is not the block's, and entries that do not fit it, change nothing for the block; the
+  block's own set is stored, and the block, whose set passed after the other block was connected, does
+  not displace it;
 - a branch of more work over the block has it connected with its set: it is invalid for its script;
 - -reindex finds the stored set again by the block hash, and -reindex-chainstate connects the chain again;
 - a node that skips the scripts of the block under -assumevalid connects it without its witnesses;
@@ -24,15 +25,14 @@ either: every witness fails the script of its input, and a block that has one is
 from test_framework.blocksize import block_from_template
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import (
+    CBlock,
     CBlockHeader,
     CCbTx,
+    CTransaction,
     from_hex,
     msg_headers,
-    ser_compact_size,
-    ser_string_vector,
-    witness_entries,
 )
-from test_framework.p2p import P2PInterface
+from test_framework.p2p import P2PInterface, P2PWitnessServer
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, set_node_times
 from test_framework.wallet import MiniWallet
@@ -62,6 +62,13 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.add_nodes(self.num_nodes, self.extra_args)
         # the node that assumes the block valid starts once the block exists
         self.start_node(0)
+
+    def serving(self, block):
+        """A peer that announces `block` and serves its witnesses"""
+        peer = self.nodes[0].add_p2p_connection(P2PWitnessServer())
+        peer.blocks[block.sha256] = block
+        peer.send_message(msg_headers([CBlockHeader(block)]))
+        return peer
 
     def tip_status(self, node, block):
         return [tip["status"] for tip in node.getchaintips() if tip["hash"] == block.hash]
@@ -130,21 +137,31 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_equal(node.submitblock(competing.serialize().hex()), None)
         assert_equal(node.getbestblockhash(), competing.hash)
 
-        self.log.info("A set that is not the block's, and entries that do not fit it, change nothing")
-        other = withheld.vtx[-1].wit
-        withheld.vtx[-1].wit = [[b"\x02"]]
-        wrong = witness_entries(withheld)
-        withheld.vtx[-1].wit = other
-        assert_equal(node.submitblockwitnesses(withheld.hash, wrong.hex()), "bad-witness-merkle-match")
-        misfit = ser_compact_size(len(withheld.vtx)) + ser_compact_size(0) * (len(withheld.vtx) - 1)
-        misfit += ser_compact_size(2) + ser_string_vector([b"\x01"]) + ser_string_vector([])
-        assert_equal(node.submitblockwitnesses(withheld.hash, misfit.hex()), "bad-witness-entries")
+        self.log.info("A set that is not the block's, and entries that do not fit it, change nothing for the block")
+        wrong, misfit = CBlock(withheld), CBlock(withheld)
+        wrong.vtx, misfit.vtx = withheld.vtx[:-1] + [CTransaction(spend)], withheld.vtx[:-1] + [CTransaction(spend)]
+        wrong.vtx[-1].wit = [[b"\x02"]]
+        # an entry of two witnesses, for a transaction of one input
+        misfit.vtx[-1].vin = spend.vin * 2
+        with node.assert_debug_log(["bad-witness-merkle-match"]):
+            # the peer is disconnected as soon as it has answered
+            self.serving(wrong).wait_for_disconnect()
+        # entries that do not fit make a message that does not decode, which is held against nobody
+        with node.assert_debug_log(["Witness entry does not fit its transaction"]):
+            peer = self.serving(misfit)
+            peer.wait_until(lambda: len(peer.requests) == 1)
+            peer.sync_with_ping()
+        assert peer.is_connected
+        peer.peer_disconnect()
         assert_equal(self.tip_status(node, withheld), ["valid-headers"])
 
         self.log.info("Its set is stored; the block does not displace the block that was connected first")
-        assert_equal(node.submitblockwitnesses(withheld.hash, witness_entries(withheld).hex()), None)
+        peer = self.serving(withheld)
+        peer.wait_until(lambda: len(peer.requests) == 1)
+        peer.sync_with_ping()
         assert_equal(node.getbestblockhash(), competing.hash)
         assert_equal(self.tip_status(node, withheld), ["valid-headers"])
+        peer.peer_disconnect()
 
         self.log.info("A branch of more work over it has it connected with its set: it is invalid for its script")
         with node.assert_debug_log([SCRIPT_FAILURE]):
