@@ -211,7 +211,7 @@ void CCreditPoolManager::MaybeWriteSnapshot(const uint256& block_hash, int heigh
         // translate this into a consensus rejection.
         const std::string msg = strprintf("CCreditPoolManager::%s -- EvoDB credit pool mismatch for block %s", __func__,
                                           block_hash.ToString());
-        m_chainman.GetNotifications().fatalError(msg);
+        m_chainman.GetNotifications().fatalError(Untranslated(msg));
         throw EvoDbInconsistencyError(msg);
     }
 }

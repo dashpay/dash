@@ -693,7 +693,8 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
                                        unexpected_msgs=["Misbehaving"], timeout=60):
             server.send_message(msg_headers(server.headers))
             importer.wait_until_stopped(timeout=60, expect_error=True, expected_stderr=(
-                "Error: Dash Core failed to validate the -assumeutxo snapshot state. This indicates a hardware problem, "
+                "Error: A fatal internal error occurred, see debug.log for details: "
+                "Dash Core failed to validate the -assumeutxo snapshot state. This indicates a hardware problem, "
                 "or a bug in the software, or a bad software modification that allowed an invalid snapshot to be loaded. "
                 "As a result of this, the node will shut down and stop using any state that was built on the snapshot, "
                 f"resetting the chain height from {base + 3} to {base}. On the next restart, the node will resume syncing "

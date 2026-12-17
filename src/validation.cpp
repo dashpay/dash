@@ -2326,10 +2326,10 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
     return true;
 }
 
-bool FatalError(Notifications& notifications, BlockValidationState& state, const std::string& strMessage, const bilingual_str& userMessage)
+bool FatalError(Notifications& notifications, BlockValidationState& state, const bilingual_str& message)
 {
-    notifications.fatalError(strMessage, userMessage);
-    return state.Error(strMessage);
+    notifications.fatalError(message);
+    return state.Error(message.original);
 }
 
 /**
@@ -2375,7 +2375,7 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
     bool fDIP0003Active = DeploymentActiveAt(*pindex, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003);
     if (fDIP0003Active && !m_evoDb.VerifyBestBlock(pindex->GetBlockHash())) {
         // Nodes that upgraded after DIP3 activation will have to reindex to ensure evodb consistency
-        m_chainman.GetNotifications().fatalError(EvoDbInconsistencyMessage());
+        m_chainman.GetNotifications().fatalError(Untranslated(EvoDbInconsistencyMessage()));
         return DISCONNECT_FAILED;
     }
 
@@ -2748,7 +2748,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             // We don't write down blocks to disk if they may have been
             // corrupted, so this should be impossible unless we're having hardware
             // problems.
-            return FatalError(m_chainman.GetNotifications(), state, "Corrupt block found indicating potential hardware failure; shutting down");
+            return FatalError(m_chainman.GetNotifications(), state, _("Corrupt block found indicating potential hardware failure."));
         }
         LogError("%s: Consensus::CheckBlock: %s\n", __func__, state.ToString());
         return false;
@@ -2767,7 +2767,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         bool fDIP0003Active = DeploymentActiveAt(*pindex, m_chainman.GetConsensus(), Consensus::DEPLOYMENT_DIP0003);
         if (fDIP0003Active && !m_evoDb.VerifyBestBlock(pindex->pprev->GetBlockHash())) {
             // Nodes that upgraded after DIP3 activation will have to reindex to ensure evodb consistency
-            return FatalError(m_chainman.GetNotifications(), state, EvoDbInconsistencyMessage());
+            return FatalError(m_chainman.GetNotifications(), state, Untranslated(EvoDbInconsistencyMessage()));
         }
     }
     m_chainman.num_blocks_total++;
@@ -3290,7 +3290,7 @@ bool Chainstate::FlushStateToDisk(
         if (fDoFullFlush || fPeriodicWrite) {
             // Ensure we can write block index
             if (!CheckDiskSpace(m_blockman.m_opts.blocks_dir)) {
-                return FatalError(m_chainman.GetNotifications(), state, "Disk space is too low!", _("Disk space is too low!"));
+                return FatalError(m_chainman.GetNotifications(), state, _("Disk space is too low!"));
             }
             // First make sure all block and undo data is flushed to disk.
             {
@@ -3309,7 +3309,7 @@ bool Chainstate::FlushStateToDisk(
                 LOG_TIME_MILLIS_WITH_CATEGORY("write block index to disk", BCLog::BENCHMARK);
 
                 if (!m_blockman.WriteBlockIndexDB()) {
-                    return FatalError(m_chainman.GetNotifications(), state, "Failed to write to block index database");
+                    return FatalError(m_chainman.GetNotifications(), state, _("Failed to write to block index database."));
                 }
             }
             // Finally remove any pruned files
@@ -3332,19 +3332,19 @@ bool Chainstate::FlushStateToDisk(
                 // an overestimation, as most will delete an existing entry or
                 // overwrite one. Still, use a conservative safety factor of 2.
                 if (!CheckDiskSpace(m_chainman.m_options.datadir, 48 * 2 * 2 * CoinsTip().GetCacheSize())) {
-                    return FatalError(m_chainman.GetNotifications(), state, "Disk space is too low!", _("Disk space is too low!"));
+                    return FatalError(m_chainman.GetNotifications(), state, _("Disk space is too low!"));
                 }
                 // Flush the chainstate (which may refer to block index entries).
                 const auto empty_cache{(mode == FlushStateMode::ALWAYS) || fCacheLarge || fCacheCritical};
                 if (empty_cache ? !CoinsTip().Flush() : !CoinsTip().Sync()) {
-                    return FatalError(m_chainman.GetNotifications(), state, "Failed to write to coin database");
+                    return FatalError(m_chainman.GetNotifications(), state, _("Failed to write to coin database."));
                 }
                 m_last_flushed_block = m_blockman.LookupBlockIndex(CoinsTip().GetBestBlock());
             }
             {
                 LOG_TIME_SECONDS("write evodb cache to disk");
                 if (!m_evoDb.CommitRootTransaction()) {
-                    return FatalError(m_chainman.GetNotifications(), state, "Failed to commit EvoDB");
+                    return FatalError(m_chainman.GetNotifications(), state, Untranslated("Failed to commit EvoDB"));
                 }
             }
             m_last_flush = nNow;
@@ -3361,7 +3361,7 @@ bool Chainstate::FlushStateToDisk(
         GetMainSignals().ChainStateFlushed(this->GetRole(), GetLocator(m_last_flushed_block));
     }
     } catch (const std::runtime_error& e) {
-        return FatalError(m_chainman.GetNotifications(), state, std::string("System error while flushing: ") + e.what());
+        return FatalError(m_chainman.GetNotifications(), state, strprintf(_("System error while flushing: %s"), e.what()));
     }
     return true;
 }
@@ -3480,7 +3480,7 @@ static bool LocalEvoStateError(ChainstateManager& chainman, const evo::LocalStat
 {
     LogPrintf("ERROR: local Evo state error: %s\n", e.what());
     if (dynamic_cast<const BlockDataReadError*>(&e)) {
-        return FatalError(chainman.GetNotifications(), state, strprintf("Failed to read block: %s", e.what()));
+        return FatalError(chainman.GetNotifications(), state, Untranslated(strprintf("Failed to read block: %s", e.what())));
     }
     return state.LocalEvoStateError(LocalEvoStateResult::UNAVAILABLE, "evo-local-unavailable");
 }
@@ -3727,7 +3727,7 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
     if (!pblock) {
         std::shared_ptr<CBlock> pblockNew = std::make_shared<CBlock>();
         if (!m_blockman.ReadBlockFromDisk(*pblockNew, *pindexNew)) {
-            return FatalError(m_chainman.GetNotifications(), state, "Failed to read block");
+            return FatalError(m_chainman.GetNotifications(), state, _("Failed to read block."));
         }
         pthisBlock = pblockNew;
     } else {
@@ -4011,7 +4011,7 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
             // -- we should abort rather than stay on a less work chain. A stall,
             // or a block that could not be read, has set its own error.
             if (!state.IsError()) {
-                FatalError(m_chainman.GetNotifications(), state, "Failed to disconnect block; see debug.log for details");
+                FatalError(m_chainman.GetNotifications(), state, _("Failed to disconnect block."));
             }
             return false;
         }
@@ -5482,7 +5482,7 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
         }
         ReceivedBlockTransactions(block, pindex, blockPos);
     } catch (const std::runtime_error& e) {
-        return FatalError(GetNotifications(), state, std::string("System error: ") + e.what());
+        return FatalError(GetNotifications(), state, strprintf(_("System error while saving block to disk: %s"), e.what()));
     }
 
     // TODO: FlushStateToDisk() handles flushing of both block and chainstate
@@ -6279,7 +6279,7 @@ void ChainstateManager::LoadExternalBlockFile(
             }
         }
     } catch (const std::runtime_error& e) {
-        GetNotifications().fatalError(std::string("System error: ") + e.what());
+        GetNotifications().fatalError(strprintf(_("System error while loading external block file: %s"), e.what()));
     }
     LogPrintf("Loaded %i blocks from external file in %dms\n", nLoaded, Ticks<std::chrono::milliseconds>(SteadyClock::now() - start));
     if (skipped_compressed > 0) {
@@ -6977,8 +6977,8 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
         // its Evo state) does this.
         snapshot_chainstate.reset();
         if (!DeleteSnapshotEvoFromDisk(m_options.datadir)) {
-            GetNotifications().fatalError(strprintf("Failed to remove snapshot Evo state dir (%s). "
-                "Manually remove it before restarting.\n", fs::PathToString(node::SnapshotEvoDir(m_options.datadir))));
+            GetNotifications().fatalError(Untranslated(strprintf("Failed to remove snapshot Evo state dir (%s). "
+                "Manually remove it before restarting.\n", fs::PathToString(node::SnapshotEvoDir(m_options.datadir)))));
         }
 
         // PopulateAndValidateSnapshot can return (in error) before the leveldb datadir
@@ -6986,8 +6986,8 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
         if (auto snapshot_datadir = node::FindSnapshotChainstateDir(m_options.datadir)) {
             bool removed = DeleteCoinsDBFromDisk(*snapshot_datadir, /*is_snapshot=*/true);
             if (!removed) {
-                GetNotifications().fatalError(strprintf("Failed to remove snapshot chainstate dir (%s). "
-                    "Manually remove it before restarting.\n", fs::PathToString(*snapshot_datadir)));
+                GetNotifications().fatalError(strprintf(_("Failed to remove snapshot chainstate dir (%s). "
+                    "Manually remove it before restarting.\n"), fs::PathToString(*snapshot_datadir)));
             }
         }
         if (load_exception) std::rethrow_exception(load_exception);
@@ -7562,7 +7562,7 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
             user_error += Untranslated("\n") + util::ErrorString(rename_result);
         }
 
-        GetNotifications().fatalError(user_error.original, user_error);
+        GetNotifications().fatalError(user_error);
     };
     // Only a disagreement with validated state rejects the snapshot. Data this
     // node lacks is retried at the next startup. When its own data or code
@@ -7585,7 +7585,7 @@ SnapshotCompletionResult ChainstateManager::MaybeCompleteSnapshotValidation()
                                   ? SnapshotCompletionResult::EVO_LOCAL_FAILURE
                                   : SnapshotCompletionResult::EVO_INTERNAL_ERROR};
             const bilingual_str stop_message{SnapshotCompletionStopMessage(result, reason)};
-            GetNotifications().fatalError(stop_message.original, stop_message);
+            GetNotifications().fatalError(stop_message);
             return result;
         }
         } // no default case, so the compiler can warn about missing cases
@@ -8176,9 +8176,9 @@ bool ChainstateManager::ValidatedSnapshotCleanup()
                                    const fs::filesystem_error& err) {
         LogError("[snapshot] Error renaming path (%s) -> (%s): %s\n",
                   fs::PathToString(p_old), fs::PathToString(p_new), err.what());
-        GetNotifications().fatalError(strprintf(
+        GetNotifications().fatalError(strprintf(_(
             "Rename of '%s' -> '%s' failed. "
-            "Cannot clean up the background chainstate leveldb directory.",
+            "Cannot clean up the background chainstate leveldb directory."),
             fs::PathToString(p_old), fs::PathToString(p_new)));
     };
 
