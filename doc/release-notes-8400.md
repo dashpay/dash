@@ -17,7 +17,3 @@ Witnesses between peers
   deliver a set in the time it has for a block, extended by that again for each 4,000,000 bytes it
   gave, is passed over; one that takes longer is disconnected as a peer that does not deliver a
   block.
-- This version answers `getwitnesses` with no entries, as a node answers that does not have them,
-  and does not send a block for which `pqai2` is in force as a compact block. So two nodes of this
-  version cannot yet pass each other a block whose transactions have witnesses; a later version
-  serves witnesses from the store.
