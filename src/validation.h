@@ -1261,6 +1261,16 @@ public:
     //! Get all chainstates currently being used.
     std::vector<Chainstate*> GetAll();
 
+    //! The blocks that a chainstate could not connect for want of their witnesses
+    std::vector<const CBlockIndex*> BlocksAwaitingWitnesses() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        std::vector<const CBlockIndex*> blocks;
+        for (const Chainstate* chainstate : GetAll()) {
+            blocks.insert(blocks.end(), chainstate->m_blocks_awaiting_witnesses.begin(), chainstate->m_blocks_awaiting_witnesses.end());
+        }
+        return blocks;
+    }
+
     //! Construct and activate a Chainstate on the basis of UTXO snapshot data.
     //!
     //! Steps:
