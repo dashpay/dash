@@ -188,6 +188,9 @@ def main():
             onions += f.read().split('\n')
 
     print(f'Total mns: {len(mns)}', file=sys.stderr)
+    missing = sum('collateralAddress' not in mn and 'shares' not in mn['state'] for mn in mns)
+    if missing:
+        sys.exit(f'{missing} non-shared MNs have no collateralAddress; run "protx list" on a node with -txindex')
     # Skip PoSe banned MNs
     mns = [mn for mn in mns if mn['state']['PoSeBanHeight'] == -1]
     print(f'After skip entries from PoSe banned MNs: {len(mns)}', file=sys.stderr)
