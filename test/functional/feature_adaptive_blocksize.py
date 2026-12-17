@@ -29,6 +29,7 @@ from test_framework.messages import (
     MSG_BLOCK,
     MSG_FILTERED_BLOCK,
     MSG_TX,
+    NODE_WITNESS,
     from_hex,
     msg_block,
     msg_getdata,
@@ -36,7 +37,7 @@ from test_framework.messages import (
     msg_sendcmpct,
     ser_uint256,
 )
-from test_framework.p2p import P2PDataStore, P2PInterface
+from test_framework.p2p import P2P_SERVICES, P2PDataStore, P2PInterface
 from test_framework.script import CScript, OP_CHECKSIG
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.test_node import ErrorMatch
@@ -262,7 +263,8 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
 
     def check_tx_announcements(self, node, coins, expected, p2p_idx):
         """Queue a transaction for each coin, and count those node announces to an outbound peer in one interval."""
-        peer = node.add_outbound_p2p_connection(TxAnnouncementPeer(), p2p_idx=p2p_idx)
+        # once pqai is active, an outbound peer has to give witnesses
+        peer = node.add_outbound_p2p_connection(TxAnnouncementPeer(), p2p_idx=p2p_idx, services=P2P_SERVICES | NODE_WITNESS)
         peer.sync_with_ping()
         change = []
         for coin in coins:
