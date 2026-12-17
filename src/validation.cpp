@@ -1266,7 +1266,7 @@ bool MemPoolAccept::Finalize(const ATMPArgs& args, Workspace& ws)
     // - it's not part of a package. Since package relay is not currently supported, this
     // transaction has not necessarily been accepted to miners' mempools.
     // - the transaction is not a zero fee transaction
-    bool validForFeeEstimation = (ws.m_modified_fees != 0) &&
+    bool validForFeeEstimation = (ws.m_base_fees != 0) &&
                                  !bypass_limits && !args.m_package_submission && IsCurrentForFeeEstimation(m_active_chainstate) && m_pool.HasNoInputsOf(tx);
 
     // PreChecks admits an asset unlock alongside another claimant of its withdrawal index only
