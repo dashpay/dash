@@ -31,6 +31,8 @@ struct BlockManagerOpts {
     int block_compression{util::DefaultZstdLevel()};
     //! The last blocks of the chain whose witnesses are kept, at least MIN_KEEP_WITNESSES; 0 keeps all
     int64_t keep_witnesses{MIN_KEEP_WITNESSES};
+    //! A masternode also keeps the witnesses above its retention point
+    bool masternode{false};
     const fs::path blocks_dir;
     Notifications& notifications;
 };

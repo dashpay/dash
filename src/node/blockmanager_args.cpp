@@ -47,6 +47,7 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& args, BlockM
         }
         opts.keep_witnesses = *value;
     }
+    opts.masternode = args.IsArgSet("-masternodeblsprivkey");
 
     return std::nullopt;
 }

@@ -3232,6 +3232,20 @@ CoinsCacheSizeState Chainstate::GetCoinsCacheSizeState(
     return CoinsCacheSizeState::OK;
 }
 
+int WitnessRetentionHeight(const CBlockIndex& assumed, const CBlockIndex& best_header, const Consensus::Params& params)
+{
+    int low{0}, high{assumed.nHeight};
+    while (low < high) {
+        const int mid{(low + high) / 2};
+        if (GetBlockProofEquivalentTime(assumed, *assumed.GetAncestor(mid), best_header, params) <= 60 * 60 * 24 * 7 * 2) {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
+    }
+    return low;
+}
+
 bool Chainstate::FlushStateToDisk(
     BlockValidationState &state,
     FlushStateMode mode,
@@ -3331,10 +3345,16 @@ bool Chainstate::FlushStateToDisk(
                 }
             }
 
-            // Witnesses are dropped by the block file below the last blocks of the active chain that keep theirs
+            // Witnesses are dropped by the block file below the last blocks of the active chain that keep theirs; a
+            // masternode keeps those above its retention point, and all where it does not know that point
             std::set<int> witness_files;
             if (const int64_t keep{m_blockman.m_opts.keep_witnesses}; keep > 0) {
-                witness_files = m_blockman.DropWitnessFiles(m_chainman.ActiveChain().Height() - keep);
+                int64_t below{m_chainman.ActiveChain().Height() - keep};
+                if (m_blockman.m_opts.masternode) {
+                    const CBlockIndex* assumed{m_blockman.LookupBlockIndex(m_chainman.GetConsensus().previousReleaseAssumeValid)};
+                    below = std::min<int64_t>(below, assumed && m_chainman.m_best_header ? WitnessRetentionHeight(*assumed, *m_chainman.m_best_header, m_chainman.GetConsensus()) - 1 : -1);
+                }
+                witness_files = m_blockman.DropWitnessFiles(below);
             }
             // Then update all block file information (which may refer to block and undo files).
             {
