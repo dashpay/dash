@@ -3,8 +3,10 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <addresstype.h>
+#include <blockencodings.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <common/bloom.h>
 #include <consensus/amount.h>
 #include <consensus/blocksize.h>
 #include <consensus/consensus.h>
@@ -19,10 +21,18 @@
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
 #include <key.h>
+#include <net.h>
+#include <net_processing.h>
+#include <netaddress.h>
 #include <node/blockstorage.h>
+#include <node/connection_types.h>
+#include <node/mempool_persist.h>
+#include <node/protocol_version.h>
+#include <policy/policy.h>
 #include <pow.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <protocol.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/sign.h>
@@ -32,12 +42,16 @@
 #include <span.h>
 #include <streams.h>
 #include <sync.h>
+#include <test/util/net.h>
+#include <test/util/txmempool.h>
 #include <tinyformat.h>
 #include <test/util/setup_common.h>
+#include <txmempool.h>
 #include <uint256.h>
 #include <util/check.h>
 #include <util/fs.h>
 #include <util/fs_helpers.h>
+#include <util/time.h>
 #include <validation.h>
 #include <validationinterface.h>
 #include <versionbits.h>
@@ -46,16 +60,20 @@
 
 #include <algorithm>
 #include <atomic>
+#include <deque>
 #include <fcntl.h>
 #include <functional>
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
 #include <utility>
 #include <vector>
+
+using namespace std::chrono_literals;
 
 using Consensus::AdaptiveBlockSizeParams;
 using Consensus::BlockSizeLimit;
@@ -1339,6 +1357,164 @@ BOOST_FIXTURE_TEST_CASE(a_branch_across_the_activation, WitnessBlocksSetup)
     BOOST_CHECK_EQUAL(Hand(branch[2], SetOf(first_in_force)), "");
     BOOST_CHECK(Tip() == old_tip);
     BOOST_CHECK(Status(branch[2]) & BLOCK_FAILED_VALID);
+}
+
+//! The mempool takes no transaction with a witness before pqai2 is in force after the tip; after, a witness is
+//! held to the relay limit and to the limits of the network, and fails its script. A copy of a transaction that
+//! it holds with other witnesses is refused before anything of the copy is checked.
+BOOST_FIXTURE_TEST_CASE(transactions_with_witnesses_in_the_mempool, WitnessBlocksSetup)
+{
+    using enum TxValidationResult;
+    const auto accept{[&](const CMutableTransaction& tx, bool test_accept = true) {
+        LOCK(::cs_main);
+        const TxValidationState state{Chainman().ProcessTransaction(MakeTransactionRef(tx), test_accept).m_state};
+        return std::pair{state.GetResult(), state.GetRejectReason()};
+    }};
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction spend{Spend(coin)};
+    MineTo(PQAI2_HEIGHT - 2);
+    BOOST_REQUIRE(!WITH_LOCK(::cs_main, return Pqai2InForceAfter(Tip(), Chainman())));
+    BOOST_CHECK(accept(WithWitness(spend, {{0x01}})) == std::pair(TX_NOT_STANDARD, std::string{"no-witness-yet"}));
+
+    MineTo(PQAI2_HEIGHT - 1);
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return Pqai2InForceAfter(Tip(), Chainman())));
+    const std::vector<unsigned char> too_long(MAX_WITNESS_ITEM_SIZE + 1, 0x11);
+    BOOST_CHECK(accept(WithWitness(spend, Items(2))) == std::pair(TX_NOT_STANDARD, std::string{"bad-witness-nonstandard"}));
+    BOOST_CHECK(accept(WithWitness(spend, {too_long})) == std::pair(TX_CONSENSUS, std::string{"bad-witness-size"}));
+    BOOST_CHECK(accept(WithWitness(spend, {{0x01}})).first == TX_CONSENSUS);
+
+    BOOST_CHECK(accept(spend, /*test_accept=*/false) == std::pair(TX_RESULT_UNSET, std::string{}));
+    BOOST_CHECK(accept(WithWitness(spend, {too_long})) == std::pair(TX_CONFLICT, std::string{"txn-same-nonwitness-data-in-mempool"}));
+    BOOST_CHECK(accept(spend) == std::pair(TX_CONFLICT, std::string{"txn-already-in-mempool"}));
+
+    // A transaction with a witness is held by its virtual size
+    const CTransactionRef witnessed{MakeTransactionRef(WithWitness(Spend(coin), Items(1)))};
+    const int64_t vsize{static_cast<int64_t>(WeightToVirtualSize(GetTransactionWeight(*witnessed)))};
+    BOOST_CHECK_EQUAL(TestMemPoolEntryHelper{}.FromTx(witnessed).GetTxSize(), vsize);
+    BOOST_CHECK_EQUAL(GetVirtualTransactionSize(*witnessed), vsize);
+    BOOST_CHECK_LT(vsize, static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(*witnessed))));
+}
+
+//! A transaction with a witness, put into the mempool as it is (none passes its script yet), is sent with its
+//! witnesses to a peer that asks so, and is neither announced nor sent to a peer from before witnesses unless that
+//! peer has loaded a filter. A compact block of it is completed from the mempool, and the set is handed over with
+//! the block.
+BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlocksSetup)
+{
+    MineTo(PQAI2_HEIGHT + 1);
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const std::vector<unsigned char> item(32, 0x5a);
+    const CMutableTransaction spend{WithWitness(Spend(coin), {item})};
+    const CTransactionRef tx{MakeTransactionRef(spend)};
+    {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(10'000).Time(Now<NodeSeconds>()).FromTx(tx));
+    }
+
+    // mempool.dat keeps its witness and is read with it
+    const fs::path path{m_args.GetDataDirNet() / "mempool_with_witnesses.dat"};
+    BOOST_REQUIRE(node::DumpMempool(*m_node.mempool, path));
+    {
+        AutoFile file{fsbridge::fopen(path, "rb")};
+        std::vector<unsigned char> dumped(fs::file_size(path));
+        file.read(MakeWritableByteSpan(dumped));
+        BOOST_CHECK(std::ranges::search(dumped, item).begin() != dumped.end());
+    }
+    BOOST_CHECK(node::LoadMempool(*m_node.mempool, path, Chainman().ActiveChainstate(), {}));
+    auto& connman{static_cast<ConnmanTestMsg&>(*m_node.connman)};
+    PeerManager& peerman{*m_node.peerman};
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    //! The messages sent to the peer since the last call, which drops them
+    const auto sent{[&](CNode& node) {
+        std::vector<std::pair<std::string, std::vector<unsigned char>>> messages;
+        {
+            LOCK(node.cs_vSend);
+            for (const auto& message : node.vSendMsg) messages.emplace_back(message.m_type, message.data);
+        }
+        connman.FlushSendBuffer(node);
+        return messages;
+    }};
+    std::vector<std::unique_ptr<CNode>> nodes;
+    const auto connect{[&](int version) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) -> CNode& {
+        nodes.push_back(std::make_unique<CNode>(nodes.size(), /*sock=*/nullptr, CAddress{CService{}, NODE_NETWORK}, /*nKeyedNetGroupIn=*/0,
+                                                /*nLocalHostNonceIn=*/0, CAddress{}, /*addrNameIn=*/"", ConnectionType::INBOUND, /*inbound_onion=*/false));
+        connman.Handshake(*nodes.back(), /*successfully_connected=*/true, NODE_NETWORK, ServiceFlags(NODE_NETWORK | NODE_BLOOM), version,
+                          /*relay_txs=*/true);
+        // what the node sends once connected
+        peerman.SendMessages(nodes.back().get());
+        sent(*nodes.back());
+        return *nodes.back();
+    }};
+    const auto receive{[&](CNode& node, const std::string& type, const auto& payload) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        DataStream stream{};
+        stream << payload;
+        std::atomic<bool> interrupt{false};
+        node.fPauseSend = false;
+        peerman.ProcessMessage(node, type, stream, GetTime<std::chrono::microseconds>(), interrupt);
+    }};
+    const auto message{[](const std::string& type, const auto& payload) {
+        DataStream stream{};
+        stream << payload;
+        const auto span{MakeUCharSpan(stream)};
+        return std::vector<std::pair<std::string, std::vector<unsigned char>>>{{type, {span.begin(), span.end()}}};
+    }};
+    const auto ask{[&](CNode& node, uint32_t type) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        receive(node, NetMsgType::GETDATA, std::vector<CInv>{CInv{type, tx->GetHash()}});
+        return sent(node);
+    }};
+
+    CNode& reads{connect(PROTOCOL_VERSION)};
+    CNode& older{connect(WITNESS_VERSION - 1)};
+    CNode& filtered{connect(WITNESS_VERSION - 1)};
+    CBloomFilter filter{10, 0.000001, 0, BLOOM_UPDATE_ALL};
+    filter.insert(tx->GetHash().ToUint256());
+    receive(filtered, NetMsgType::FILTERLOAD, filter);
+    sent(filtered);
+
+    BOOST_CHECK(ask(reads, MSG_TX | MSG_WITNESS_FLAG) == message(NetMsgType::TX, TX_WITH_WITNESS(*tx)));
+    BOOST_CHECK(ask(reads, MSG_DSTX | MSG_WITNESS_FLAG) == message(NetMsgType::TX, TX_WITH_WITNESS(*tx)));
+    BOOST_CHECK(ask(reads, MSG_TX) == message(NetMsgType::TX, TX_NO_WITNESS(*tx)));
+    BOOST_CHECK(ask(older, MSG_TX) == message(NetMsgType::NOTFOUND, std::vector<CInv>{CInv{MSG_TX, tx->GetHash()}}));
+    BOOST_CHECK(ask(older, MSG_TX | MSG_WITNESS_FLAG).empty());
+    BOOST_CHECK(ask(filtered, MSG_TX) == message(NetMsgType::TX, TX_NO_WITNESS(*tx)));
+
+    // Announced to a peer that reads witnesses and one that loaded a filter
+    const auto announced{[&](CNode& node) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        peerman.SendMessages(&node);
+        for (const auto& [type, payload] : sent(node)) {
+            if (type != NetMsgType::INV) continue;
+            std::vector<CInv> invs;
+            SpanReader{payload} >> invs;
+            if (std::ranges::find(invs, CInv{MSG_TX, tx->GetHash()}) != invs.end()) return true;
+        }
+        return false;
+    }};
+    peerman.RelayTransaction(tx->GetHash());
+    const auto now{GetTime<std::chrono::seconds>()};
+    SetMockTime(now + 1min);
+    BOOST_CHECK(announced(reads));
+    BOOST_CHECK(!announced(older));
+    BOOST_CHECK(announced(filtered));
+    SetMockTime(now);
+
+    // A compact block of a block with the transaction: the block is completed from the mempool with its
+    // witnesses, which fail their script once the block is stored and they are handed over
+    // (on a tip whose next block has no quorum commitment, which the mempool does not have)
+    while (CreateBlock({}, m_script, Chainman().ActiveChainstate()).vtx.size() > 1) {
+        BOOST_REQUIRE(Process(CreateBlock({}, m_script, Chainman().ActiveChainstate())));
+    }
+    const CBlock block{CreateBlock({spend}, m_script, Chainman().ActiveChainstate())};
+    receive(reads, NetMsgType::CMPCTBLOCK, CBlockHeaderAndShortTxIDs{block});
+    BOOST_CHECK(Status(block) & BLOCK_HAVE_DATA);
+    BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
+    BOOST_CHECK(std::ranges::none_of(sent(reads), [](const auto& sent_message) { return sent_message.first == NetMsgType::GETBLOCKTXN; }));
+
+    // A reorganisation to a tip after which pqai2 is not in force takes it out of the mempool
+    BOOST_REQUIRE(m_node.mempool->exists(tx->GetHash()));
+    Invalidate(Tip()->GetAncestor(PQAI2_HEIGHT - 1));
+    BOOST_CHECK(!m_node.mempool->exists(tx->GetHash()));
+
+    for (const auto& node : nodes) peerman.FinalizeNode(*node);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

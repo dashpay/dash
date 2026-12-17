@@ -20,7 +20,7 @@ invalid.
 - a node that skips the scripts of the block under -assumevalid connects it without its witnesses, and so sends it
   whole where a compact block of it is asked for; it does not fetch them, but a masternode, which keeps them,
   does: on the data directory of such a node, and when it connects the block so itself, from a masternode that
-  has them;
+  has them; disconnected, the block's transactions return to the mempool with the witnesses the node has;
 - once it checks them, a reorganisation that finds a block invalid leaves it on the best chain it can
   still connect, not where the chains fork.
 """
@@ -212,6 +212,11 @@ class WitnessBlocksTest(BitcoinTestFramework):
             asker.send_and_ping(msg_getwitnesses(withheld.sha256, index, 1))
             return asker.last_message["witnesses"].entries == witness_entries(withheld, index, 1)
         self.wait_until(served)
+
+        self.log.info("Disconnected, the block's transactions return to the mempool with the witnesses that the node has")
+        second.invalidateblock(withheld.hash)
+        # with its witness the spend fails its script; without it, it would be taken
+        assert spend.hash not in second.getrawmempool()
         self.stop_node(2)
         # (once the scan at startup is done)
         with assumes.assert_debug_log(["Blocks whose witnesses to fetch: 0"], unexpected_msgs=["has no witnesses"]):

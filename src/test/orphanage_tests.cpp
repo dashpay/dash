@@ -185,4 +185,38 @@ BOOST_AUTO_TEST_CASE(SetCandidatesByBlock)
     BOOST_CHECK_EQUAL(ref->GetHash(), orphan.GetHash());
 }
 
+BOOST_AUTO_TEST_CASE(copies_with_other_witnesses)
+{
+    // Copies of a txid with other witnesses are held apart, by wtxid
+    TxOrphanageTest orphanage;
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(InsecureRand256()), 0});
+    tx.vout.emplace_back(1 * CENT, CScript() << OP_TRUE);
+    CMutableTransaction copy{tx};
+    tx.vin[0].scriptWitness.stack = {{0x01}};
+    copy.vin[0].scriptWitness.stack = {{0x02}};
+    const CTransactionRef first{MakeTransactionRef(tx)};
+    const CTransactionRef second{MakeTransactionRef(copy)};
+    BOOST_REQUIRE(first->GetHash() == second->GetHash());
+    BOOST_CHECK(orphanage.AddTx(first, /*peer=*/0));
+    BOOST_CHECK(orphanage.AddTx(second, /*peer=*/1));
+    BOOST_CHECK(!orphanage.AddTx(second, /*peer=*/1));
+    BOOST_CHECK(orphanage.HaveTx(first->GetWitnessHash()) && orphanage.HaveTx(second->GetWitnessHash()));
+    BOOST_CHECK(!orphanage.HaveTx(first->GetHash()));
+    BOOST_CHECK_EQUAL(orphanage.EraseTx(first->GetWitnessHash()), 1);
+    BOOST_CHECK(!orphanage.HaveTx(first->GetWitnessHash()) && orphanage.HaveTx(second->GetWitnessHash()));
+
+    // Sizes count the witnesses: a transaction of more than MAX_STANDARD_TX_SIZE bytes with them is not held, and
+    // the bound evicts by bytes with witnesses
+    CMutableTransaction large{tx};
+    large.vin[0].scriptWitness.stack.assign(7, std::vector<unsigned char>(15'000));
+    BOOST_CHECK(!orphanage.AddTx(MakeTransactionRef(large), /*peer=*/2));
+    CMutableTransaction heavy{tx};
+    heavy.vin[0].scriptWitness.stack.assign(1, std::vector<unsigned char>(60'000));
+    BOOST_CHECK(orphanage.AddTx(MakeTransactionRef(heavy), /*peer=*/2));
+    FastRandomContext rng{/*fDeterministic=*/true};
+    orphanage.LimitOrphans(::GetSerializeSize(TX_WITH_WITNESS(heavy)), rng);
+    BOOST_CHECK_EQUAL(orphanage.CountOrphans(), 1U);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
