@@ -6,7 +6,7 @@
 
 The limit is driven from the floor to the ceiling with real transactions through the mempool and
 the miner, and falls back to the floor. On the way, blocks larger than every bound that assumed
-2 MB are mined, relayed (compact and whole), served, stored, reindexed, synced by a node that
+2 MB are mined, relayed whole, served, stored, reindexed, synced by a node that
 joins late, pruned and reorganised, and every node's limit is compared at every block with an
 implementation of the algorithm in Python. A node without the rules runs beside the others until the
 activation block: the latest release where previous releases are available, otherwise this build on
@@ -250,7 +250,7 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         return block
 
     def mine_from_mempool(self, counted):
-        """Mine a block of `counted` bytes of transactions on node 0, relayed to node 1 as a compact block."""
+        """Mine a block of `counted` bytes of transactions on node 0, relayed to node 1."""
         node = self.nodes[0]
         txs, change = self.fill_mempool(node, counted)
         self.sync_mempools(self.nodes[:2])
@@ -399,7 +399,7 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         self.pool.append(utxo)
         self.advance(node, blockhash, own_counted=50000)
 
-        self.log.info("Demand drives the limit to the ceiling; each block is relayed as a compact block")
+        self.log.info("Demand drives the limit to the ceiling; each block is relayed whole, as pqai is active for it")
         fetcher = peer.add_p2p_connection(P2PInterface(), supports_v2_p2p=False)
         submitter = node.add_p2p_connection(P2PDataStore(), supports_v2_p2p=False)
         checked_rules = False
@@ -412,7 +412,7 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
                 self.sync_blocks(self.nodes[:2])
                 self.check_order_of_arrival()
                 continue
-            with peer.assert_debug_log(["Successfully reconstructed block"], timeout=60) if limit > 3000000 else nullcontext():
+            with peer.assert_debug_log([], unexpected_msgs=["Successfully reconstructed block"]) if limit > 3000000 else nullcontext():
                 block = self.mine_from_mempool(limit - FILL_MARGIN)
             assert_greater_than(block["size"], limit - FILL_MARGIN)
             self.check_state(peer)
@@ -527,7 +527,8 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         assert_equal(node.submitblock(block.serialize().hex()), None)
         self.pool.append(utxo)
         self.advance(node, block.hash, own_counted=99000)
-        peers[1].wait_until(lambda: block.sha256 in peers[1].compact_blocks)
+        peers[1].wait_for_block(block.sha256)
+        assert block.sha256 not in peers[1].compact_blocks
         for p in peers:
             p.peer_disconnect()
             p.wait_for_disconnect()
@@ -562,7 +563,8 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
             self.wait_until(lambda: second.getbestblockhash() == parent.hash)
         announced.sync_with_ping()
         assert child.sha256 not in announced.compact_blocks
-        assert parent.sha256 in announced.compact_blocks
+        announced.wait_for_block(parent.sha256)
+        assert parent.sha256 not in announced.compact_blocks
 
         for n in (first, second):
             assert_equal(n.getbestblockhash(), parent.hash)
@@ -581,7 +583,6 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         submitter.send_blocks_and_test([block], node, success=True, timeout=120)
         self.pool.extend(change)
         self.advance(node, block.hash)
-        # The peer has none of its transactions, so the compact block is completed by a request for them
         self.sync_blocks(self.nodes[:2])
         fetcher.send_and_ping(msg_getdata([CInv(MSG_BLOCK, block.sha256)]))
         fetcher.wait_until(lambda: "block" in fetcher.last_message and fetcher.last_message["block"].block.rehash() == block.sha256, timeout=120)

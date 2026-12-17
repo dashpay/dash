@@ -6,8 +6,8 @@
 
 Compact blocks (BIP 152) index a block's transactions with 16 bits. Under a 2 MB limit no block
 has more than 33,333 transactions. Under the adaptive limit a block can have more than 65,535:
-such a block must be announced by header, served whole, and its transactions provable, and the
-block with exactly 65,535 transactions must still travel as a compact block.
+such a block must be announced by header, served whole, and its transactions provable. The limit is
+adaptive where pqai is active, and no block for which it is active is sent as a compact block.
 """
 
 from test_framework.blocksize import block_from_template, pad_tx_to, split_sizes
@@ -111,14 +111,14 @@ class AdaptiveBlockSizeTxCountTest(BitcoinTestFramework):
         self.submit(block_from_template(node, fanouts))
         assert_equal(node.getblockcount(), ACTIVATION_HEIGHT - 1)
 
-        self.log.info("A peer that asked for compact block announcements gets one for an ordinary block")
+        self.log.info("A peer that asked for compact block announcements gets none for a block for which pqai is active")
         announced = node.add_p2p_connection(P2PInterface())
         announced.send_and_ping(msg_sendcmpct(announce=True, version=1))
         # The node announces a block this way to a peer that it knows to have the block's parent
         announced.send_and_ping(msg_headers([from_hex(CBlockHeader(), node.getblockheader(node.getbestblockhash(), False))]))
         ordinary = self.generate(node, 1)[0]
-        announced.wait_until(lambda: "cmpctblock" in announced.last_message and
-                             announced.last_message["cmpctblock"].header_and_shortids.header.rehash() == int(ordinary, 16))
+        announced.wait_for_block(int(ordinary, 16))
+        assert "cmpctblock" not in announced.last_message
 
         self.log.info("Two full blocks take the limit to the ceiling")
         for _ in range(2):
@@ -142,18 +142,18 @@ class AdaptiveBlockSizeTxCountTest(BitcoinTestFramework):
         assert_equal(self.received("cmpctblock"), before["cmpctblock"])
         assert_equal(self.received("blocktxn"), before["blocktxn"])
         announced.sync_with_ping()
-        assert announced.last_message["cmpctblock"].header_and_shortids.header.rehash() != block.sha256
+        assert "cmpctblock" not in announced.last_message
         announced.wait_until(lambda: self.announced_plainly(announced, block))
         announced.send_and_ping(msg_getdata([CInv(MSG_CMPCT_BLOCK, block.sha256)]))
         announced.wait_until(lambda: "block" in announced.last_message and announced.last_message["block"].block.rehash() == block.sha256, timeout=120)
-        assert announced.last_message["cmpctblock"].header_and_shortids.header.rehash() != block.sha256
+        assert "cmpctblock" not in announced.last_message
 
         self.log.info("A transaction of that block can be proven in it")
         for tx in (txs[0], txs[-1]):
             proof = node.gettxoutproof([tx.hash], block.hash)
             assert_equal(peer.verifytxoutproof(proof), [tx.hash])
 
-        self.log.info("A block of exactly 65,535 transactions still travels as a compact block")
+        self.log.info("A block of exactly 65,535 transactions is served whole too")
         own = len(block_from_template(node, []).vtx)
         txs = [self.spend(COutPoint(tx.sha256, 0), tx.vout[0].nValue - 1000, 1) for tx in txs[:COMPACT_BLOCK_MAX_TXS - own]]
         block = block_from_template(node, txs)
@@ -162,12 +162,11 @@ class AdaptiveBlockSizeTxCountTest(BitcoinTestFramework):
         before = {msgtype: self.received(msgtype) for msgtype in ("block", "cmpctblock", "blocktxn")}
         self.submit(block)
         self.sync_blocks()
-        assert_equal(self.received("block"), before["block"])
-        assert_greater_than(self.received("cmpctblock"), before["cmpctblock"])
-        # None of its transactions was in a mempool, so all of them were requested by index
-        assert_greater_than(self.received("blocktxn") - before["blocktxn"], 61 * len(txs))
-        announced.wait_until(lambda: announced.last_message["cmpctblock"].header_and_shortids.header.rehash() == block.sha256)
-        assert_equal(len(announced.last_message["cmpctblock"].header_and_shortids.shortids), COMPACT_BLOCK_MAX_TXS - 1)
+        assert_greater_than(self.received("block") - before["block"], len(block.serialize()) - 1)
+        assert_equal(self.received("cmpctblock"), before["cmpctblock"])
+        assert_equal(self.received("blocktxn"), before["blocktxn"])
+        announced.wait_until(lambda: self.announced_plainly(announced, block))
+        assert "cmpctblock" not in announced.last_message
 
         self.log.info("Both blocks survive a reindex")
         tip = node.getbestblockhash()
