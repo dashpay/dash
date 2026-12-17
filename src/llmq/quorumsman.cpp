@@ -101,7 +101,7 @@ CQuorumPtr CQuorumManager::BuildQuorumFromCommitment(const Consensus::LLMQType l
     assert(llmq_params_opt.has_value());
     auto members = utils::GetAllQuorumMembers(qc.llmqType, {m_dmnman, m_qsnapman, m_chainman, pQuorumBaseBlockIndex});
 
-    auto quorum = std::make_shared<CQuorum>(llmq_params_opt.value(), blsWorker,
+    auto quorum = std::make_shared<CQuorum>(llmq_params_opt.value(),
         std::make_unique<CFinalCommitment>(std::move(qc)), pQuorumBaseBlockIndex, minedBlockHash, members);
 
     if (populate_cache && llmq_params_opt->size == 1) {

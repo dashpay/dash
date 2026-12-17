@@ -10,7 +10,6 @@
 #include <addresstype.h>
 #include <arith_uint256.h>
 #include <bls/bls.h>
-#include <bls/bls_worker.h>
 #include <bls/scheme.h>
 #include <chain.h>
 #include <chainparams.h>
@@ -737,13 +736,12 @@ BOOST_AUTO_TEST_CASE(deterministic_outbound_connection_edge_cases_test)
 
 BOOST_AUTO_TEST_CASE(a_quorum_is_replaced_by_newer_quorums_of_its_own_index)
 {
-    CBLSWorker bls_worker;
     std::deque<CBlockIndex> bases;
     const auto make_quorum = [&](const Consensus::LLMQParams& params, int16_t quorum_index, int base_height) {
         bases.emplace_back().nHeight = base_height;
         auto qc = std::make_unique<CFinalCommitment>(params, uint256{});
         qc->quorumIndex = quorum_index;
-        return std::make_shared<const CQuorum>(params, bls_worker, std::move(qc), &bases.back(), uint256{},
+        return std::make_shared<const CQuorum>(params, std::move(qc), &bases.back(), uint256{},
                                                Span<CDeterministicMNCPtr>{});
     };
     using Positions = std::vector<std::pair<int16_t, int>>;
