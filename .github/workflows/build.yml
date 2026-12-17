@@ -3,7 +3,6 @@ name: CI
 on:
   push:
   pull_request_target: # zizmor: ignore[dangerous-triggers] CI for fork PRs; PR code runs with a read-only token except the container image builds
-    types: [opened, synchronize, reopened, labeled]
   schedule:
     # 05:15 UTC lands in the quietest dashpay org-wide runner window (04:00-08:00 UTC per
     # status.testnet.networks.dash.org: ~9% GHA / ~8% ARM at-capacity, ~0.2 self-hosted load),
@@ -37,7 +36,6 @@ permissions:
 concurrency:
   group: |
     ${{ github.workflow }}-${{
-      (github.event_name == 'pull_request_target' && github.event.action == 'labeled' && github.event.label.name != 'full-ci' && format('noop-label-{0}', github.run_id)) ||
       (github.event_name == 'schedule' && format('nightly-{0}', github.ref)) ||
       (github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id)) ||
       (vars.ALLOW_CONCURRENCY != '' && github.sha) ||
@@ -51,9 +49,6 @@ concurrency:
 jobs:
   check-skip:
     name: Check skip conditions
-    # Unrelated PR label events are ignored without using a runner and isolated
-    # in their own concurrency group so they never cancel an active PR run.
-    if: ${{ github.event_name != 'pull_request_target' || github.event.action != 'labeled' || github.event.label.name == 'full-ci' }}
     # Keep the bootstrap job cheap; RUNNER_CHECK_SKIP can point to a small Blacksmith ARM runner.
     runs-on: ${{ vars.RUNNER_CHECK_SKIP || 'ubuntu-24.04-arm' }}
     outputs:
@@ -113,12 +108,23 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           DISPATCH_TIER: ${{ inputs.tier || '' }}
           HAS_FULL_CI_LABEL: ${{ github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           RUN_PR=false
           RUN_PUSH=false
           RUN_NIGHTLY=false
           if [[ "${EVENT_NAME}" == "pull_request_target" ]]; then
             RUN_PR=true
+            # A re-run replays the original event, so read the labels the pull
+            # request has now; full-ci takes effect by re-running the latest run.
+            if LABELS="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq '.labels[].name')"; then
+              HAS_FULL_CI_LABEL=false
+              if grep -qxF full-ci <<< "${LABELS}"; then
+                HAS_FULL_CI_LABEL=true
+              fi
+            fi
             if [[ "${HAS_FULL_CI_LABEL}" == "true" ]]; then
               RUN_PUSH=true
               RUN_NIGHTLY=true

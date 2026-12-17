@@ -30,8 +30,12 @@ with fallback values.
 | Push (`run-push`) | Pushes and PRs labeled `full-ci` | All PR targets plus `mac`, `aarch64-linux`, and `linux64_fuzz` builds, and `win64` and `linux64_tsan` builds/unit tests |
 | Nightly (`run-nightly`) | Daily `05:15 UTC` schedule on `dashpay/dash`, PRs labeled `full-ci`, and manual `workflow_dispatch` | `linux64_tsan` and `linux64_multiprocess` `--extended` functional tests, `linux64_asan` `--extended` functional tests, and `linux64_fuzz` corpus replay (plus scheduled/dispatched corpus expansion and `dashpay/qa-assets` PR submission on `dashpay/dash`) |
 
-Add the `full-ci` label to a pull request to run all three tiers before merge,
-or trigger any tier manually (`pr`, `push`, `nightly`, `full`) via
+To run all three tiers on a pull request before merge, add the `full-ci` label
+and then use "Re-run all jobs" on the pull request's latest `CI` run (cancel
+it first if it is still running). Adding a label does not start a run, since
+any new run of this workflow replaces the previous one in the pull request's
+checks summary. Every later push to a pull request with the label also runs
+all three tiers. You can also trigger any tier manually (`pr`, `push`, `nightly`, `full`) via
 `workflow_dispatch`. Scheduled runs are skipped on forks.
 
 ### Cache
