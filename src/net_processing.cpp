@@ -1185,6 +1185,9 @@ private:
     /** Process a new block. Perform any post-processing housekeeping */
     void ProcessBlock(CNode& from, const std::shared_ptr<const CBlock>& pblock, bool force_processing, const uint256* known_hash = nullptr);
 
+    /** The protocol version this node reports and speaks: -pushversion on a test chain, PROTOCOL_VERSION otherwise */
+    int ReportedProtocolVersion() const;
+
     /** Process compact block txns  */
     void ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const BlockTransactions& block_transactions)
         EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex, !m_most_recent_block_mutex);
@@ -1750,10 +1753,7 @@ void PeerManagerImpl::PushNodeVersion(CNode& pnode, const Peer& peer)
     GetRandBytes({mnauthChallenge.begin(), mnauthChallenge.size()});
     pnode.SetSentMNAuthChallenge(mnauthChallenge);
 
-    int nProtocolVersion = PROTOCOL_VERSION;
-    if (m_chainparams.GetChainType() != ChainType::MAIN && gArgs.IsArgSet("-pushversion")) {
-        nProtocolVersion = gArgs.GetIntArg("-pushversion", PROTOCOL_VERSION);
-    }
+    const int nProtocolVersion{ReportedProtocolVersion()};
 
     const bool tx_relay{!RejectIncomingTxs(pnode)};
     MakeAndPushMessage(pnode, NetMsgType::VERSION, nProtocolVersion, my_services, nTime,
@@ -4017,6 +4017,12 @@ void PeerManagerImpl::ProcessBlock(CNode& node, const std::shared_ptr<const CBlo
     }
 }
 
+int PeerManagerImpl::ReportedProtocolVersion() const
+{
+    if (m_chainparams.GetChainType() == ChainType::MAIN || !gArgs.IsArgSet("-pushversion")) return PROTOCOL_VERSION;
+    return gArgs.GetIntArg("-pushversion", PROTOCOL_VERSION);
+}
+
 void PeerManagerImpl::ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const BlockTransactions& block_transactions)
 {
     std::shared_ptr<CBlock> pblock = std::make_shared<CBlock>();
@@ -4345,7 +4351,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         // Change version
-        const int greatest_common_version = std::min(nVersion, PROTOCOL_VERSION);
+        const int greatest_common_version = std::min({nVersion, PROTOCOL_VERSION, ReportedProtocolVersion()});
         pfrom.SetCommonVersion(greatest_common_version);
         pfrom.nVersion = nVersion;
 
@@ -5589,6 +5595,16 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 RemoveBlockRequest(blockhash, std::nullopt);
             }
         }
+        return;
+    }
+
+    if (msg_type == NetMsgType::GETWITNESSES) {
+        if (pfrom.GetCommonVersion() < WITNESS_VERSION) return;
+        uint256 hash;
+        uint32_t first;
+        vRecv >> hash >> first;
+        // Until witnesses are served from the store, a peer is answered as one that does not have them
+        MakeAndPushMessage(pfrom, NetMsgType::WITNESSES, hash, first, std::vector<TxWitnessEntry>{});
         return;
     }
 
