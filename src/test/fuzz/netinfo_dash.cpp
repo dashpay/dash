@@ -4,17 +4,19 @@
 
 #include <chainparams.h>
 #include <evo/netinfo.h>
-#include <evo/providertx.h>
+#include <evo/types.h>
 #include <streams.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
-#include <test/fuzz/util.h>
+#include <tinyformat.h>
 #include <univalue.h>
 #include <util/chaintype.h>
 
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <string>
 
 namespace {

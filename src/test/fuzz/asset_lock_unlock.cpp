@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/amount.h>
@@ -11,18 +12,27 @@
 #include <evo/specialtx.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
+#include <span.h>
 #include <streams.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
+#include <uint256.h>
 #include <util/chaintype.h>
 #include <util/ranges_set.h>
 
 #include <cassert>
 #include <cstdint>
+#include <functional>
+#include <ios>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <set>
+#include <stddef.h>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {

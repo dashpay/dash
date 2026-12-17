@@ -5,18 +5,25 @@
 #include <chainparams.h>
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/common.h>
+#include <consensus/amount.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
+#include <span.h>
 #include <streams.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
+#include <uint256.h>
 #include <util/chaintype.h>
+#include <util/time.h>
 
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <ios>
 #include <limits>
+#include <string>
 #include <vector>
 
 namespace {

@@ -4,21 +4,33 @@
 
 #include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
 #include <dbwrapper.h>
+#include <gsl/pointers.h>
+#include <hash.h>
 #include <instantsend/db.h>
 #include <instantsend/lock.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <script/script.h>
+#include <span.h>
 #include <streams.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
 #include <test/fuzz/util_dash.h>
+#include <uint256.h>
 #include <util/chaintype.h>
+#include <util/fs.h>
 
 #include <cassert>
 #include <cstdint>
+#include <functional>
+#include <ios>
 #include <memory>
+#include <optional>
+#include <stddef.h>
+#include <utility>
 #include <vector>
 
 namespace {
