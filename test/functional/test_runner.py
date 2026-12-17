@@ -103,6 +103,7 @@ BASE_SCRIPTS = [
     'feature_adaptive_blocksize.py',
     'feature_adaptive_blocksize_txcount.py',
     'feature_witness_blocks.py',
+    'p2p_witness_blocks.py',
     # vv Tests less than 2m vv
     'feature_maxuploadtarget.py',
     'feature_config_args.py',

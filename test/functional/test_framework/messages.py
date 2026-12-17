@@ -1276,9 +1276,10 @@ def witness_merkle_root(txs):
     return CBlock.get_merkle_root([ser_uint256(0)] + [hash256(tx.serialize_with_witness()) for tx in txs])
 
 
-def witness_entries(block):
-    """The entries of the witnesses of a block, as a witnesses message carries them"""
-    return ser_compact_size(len(block.vtx)) + b"".join(tx.witness_entry() for tx in block.vtx)
+def witness_entries(block, first=0, count=None):
+    """The entries of the witnesses of a run of a block's transactions, as a witnesses message carries them"""
+    txs = block.vtx[first:] if count is None else block.vtx[first:first + count]
+    return ser_compact_size(len(txs)) + b"".join(tx.witness_entry() for tx in txs)
 
 
 class CCbTx:
@@ -2498,6 +2499,49 @@ class msg_getblocktxn:
 
     def __repr__(self):
         return "msg_getblocktxn(block_txn_request=%s)" % (repr(self.block_txn_request))
+
+
+class msg_getwitnesses:
+    __slots__ = ("block_hash", "first", "count")
+    msgtype = b"getwitnesses"
+
+    def __init__(self, block_hash=0, first=0, count=0):
+        self.block_hash = block_hash
+        self.first = first
+        self.count = count
+
+    def deserialize(self, f):
+        self.block_hash = deser_uint256(f)
+        self.first = int.from_bytes(f.read(4), "little")
+        self.count = int.from_bytes(f.read(4), "little")
+
+    def serialize(self):
+        return ser_uint256(self.block_hash) + self.first.to_bytes(4, "little") + self.count.to_bytes(4, "little")
+
+    def __repr__(self):
+        return "msg_getwitnesses(block_hash=%064x first=%d count=%d)" % (self.block_hash, self.first, self.count)
+
+
+class msg_witnesses:
+    """`entries` are the serialized entries, with their count, as witness_entries() gives them"""
+    __slots__ = ("block_hash", "first", "entries")
+    msgtype = b"witnesses"
+
+    def __init__(self, block_hash=0, first=0, entries=b"\x00"):
+        self.block_hash = block_hash
+        self.first = first
+        self.entries = entries
+
+    def deserialize(self, f):
+        self.block_hash = deser_uint256(f)
+        self.first = int.from_bytes(f.read(4), "little")
+        self.entries = f.read()
+
+    def serialize(self):
+        return ser_uint256(self.block_hash) + self.first.to_bytes(4, "little") + self.entries
+
+    def __repr__(self):
+        return "msg_witnesses(block_hash=%064x first=%d entries=%d bytes)" % (self.block_hash, self.first, len(self.entries))
 
 
 class msg_blocktxn:
