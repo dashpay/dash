@@ -11,8 +11,8 @@
 
 #include <bls/bls.h>
 #include <chain.h>
-#include <chainparams.h>
 #include <checkqueue.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <evo/dmnstate.h>
@@ -53,7 +53,7 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
                                             CCheckQueueControl<utils::BlsCheck>* queue_control,
                                             const BLSScheme scheme) const
 {
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto& llmq_params_opt = util_params.m_chainman.GetConsensus().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] invalid llmqType=%d\n", quorumHash.ToString(),
                  std23::to_underlying(llmqType));
@@ -130,7 +130,7 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
 
 bool CFinalCommitment::Verify(const llmq::UtilParameters& util_params, const std::optional<BLSScheme> sig_scheme) const
 {
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto& llmq_params_opt = util_params.m_chainman.GetConsensus().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] invalid llmqType=%d\n", quorumHash.ToString(), std23::to_underlying(llmqType));
         return false;
@@ -222,15 +222,9 @@ bool CFinalCommitment::Verify(const llmq::UtilParameters& util_params, const std
     return true;
 }
 
-bool CFinalCommitment::VerifyNull() const
+bool CFinalCommitment::VerifyNull(const Consensus::LLMQParams& llmq_params) const
 {
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
-    if (!llmq_params_opt.has_value()) {
-        LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s]invalid llmqType=%d\n", quorumHash.ToString(), std23::to_underlying(llmqType));
-        return false;
-    }
-
-    if (!IsNull() || !VerifySizes(llmq_params_opt.value())) {
+    if (!IsNull() || !VerifySizes(llmq_params)) {
         return false;
     }
 
@@ -253,7 +247,7 @@ bool CFinalCommitment::VerifySizes(const Consensus::LLMQParams& params) const
 
 bool CheckLLMQCommitment(const llmq::UtilParameters& util_params, const CFinalCommitmentTxPayload& qcTx, TxValidationState& state)
 {
-    const auto& llmq_params_opt = Params().GetLLMQ(qcTx.commitment.llmqType);
+    const auto& llmq_params_opt = util_params.m_chainman.GetConsensus().GetLLMQ(qcTx.commitment.llmqType);
     if (!llmq_params_opt.has_value()) {
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- h[%d] GetLLMQ failed for llmqType[%d]\n",
                  util_params.m_base_index->nHeight, std23::to_underlying(qcTx.commitment.llmqType));
@@ -296,7 +290,7 @@ bool CheckLLMQCommitment(const llmq::UtilParameters& util_params, const CFinalCo
     }
 
     if (qcTx.commitment.IsNull()) {
-        if (!qcTx.commitment.VerifyNull()) {
+        if (!qcTx.commitment.VerifyNull(*llmq_params_opt)) {
             LogPrint(BCLog::LLMQ, "CFinalCommitment -- h[%d] invalid qcTx.commitment[%s] VerifyNull failed\n",
                      util_params.m_base_index->nHeight, qcTx.commitment.quorumHash.ToString());
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-qc-invalid-null");

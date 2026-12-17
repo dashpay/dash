@@ -424,7 +424,7 @@ BOOST_AUTO_TEST_CASE(commitment_opposite_scheme_pubkey_deserializes_null)
     BOOST_CHECK(!as_basic.quorumSig.IsValid());
     BOOST_CHECK(!as_basic.membersSig.IsValid());
     BOOST_CHECK(as_basic.IsNull());
-    BOOST_CHECK(as_basic.VerifyNull());
+    BOOST_CHECK(as_basic.VerifyNull(*Params().GetLLMQ(as_basic.llmqType)));
 
     // Scalar 2's basic encoding is canonical only under basic. Mirror case.
     const auto basic_only = NullSizedCommitment(CFinalCommitment::BASIC_BLS_NON_INDEXED_QUORUM_VERSION,
@@ -434,7 +434,7 @@ BOOST_AUTO_TEST_CASE(commitment_opposite_scheme_pubkey_deserializes_null)
     BOOST_CHECK(!as_legacy.quorumSig.IsValid());
     BOOST_CHECK(!as_legacy.membersSig.IsValid());
     BOOST_CHECK(as_legacy.IsNull());
-    BOOST_CHECK(as_legacy.VerifyNull());
+    BOOST_CHECK(as_legacy.VerifyNull(*Params().GetLLMQ(as_legacy.llmqType)));
 }
 
 BOOST_AUTO_TEST_CASE(commitment_mainnet_pre_v19_verifies_legacy_only)

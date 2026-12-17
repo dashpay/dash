@@ -388,7 +388,7 @@ bool CQuorumBlockProcessor::ProcessCommitment(Chainstate& chainstate, int nHeigh
     }
 
     if (qc.IsNull()) {
-        if (!qc.VerifyNull()) {
+        if (!qc.VerifyNull(llmq_params)) {
             LogPrint(BCLog::LLMQ,
                      "%s -- height=%d, type=%d, quorumIndex=%d, quorumHash=%s, signers=%s, validMembers=%dqc "
                      "verifynull failed.\n",
