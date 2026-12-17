@@ -17,7 +17,8 @@ its input, and a block that has one is invalid.
   not displace it;
 - a branch of more work over the block has it connected with its set: it is invalid for its script;
 - -reindex finds the stored set again by the block hash, and -reindex-chainstate connects the chain again;
-- a node that skips the scripts of the block under -assumevalid connects it without its witnesses;
+- a node that skips the scripts of the block under -assumevalid connects it without its witnesses, and so sends it
+  whole where a compact block of it is asked for;
 - once it checks them, -checklevel=4 stops before the block it cannot reconnect without its witnesses,
   and a reorganisation that finds a block invalid leaves it on the best chain it can still connect, not
   where the chains fork;
@@ -31,8 +32,11 @@ from test_framework.messages import (
     CBlock,
     CBlockHeader,
     CCbTx,
+    CInv,
     CTransaction,
+    MSG_CMPCT_BLOCK,
     from_hex,
+    msg_getdata,
     msg_headers,
 )
 from test_framework.p2p import P2PInterface, P2PWitnessServer
@@ -149,6 +153,12 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.wait_until(lambda: assumes.getblockchaininfo()["headers"] == IN_FORCE_HEIGHT + 1 + BURY)
         assumes.submitblock(withheld.serialize().hex())
         assert_equal(assumes.getbestblockhash(), withheld.hash)
+        # close enough to the tip for a compact block, which needs the witnesses that this node does not have
+        set_node_times([assumes], withheld.nTime + 10)
+        asker = assumes.add_p2p_connection(P2PInterface())
+        asker.send_and_ping(msg_getdata([CInv(MSG_CMPCT_BLOCK, withheld.sha256)]))
+        assert_equal(asker.last_message["block"].block.rehash(), withheld.sha256)
+        assert "cmpctblock" not in asker.message_count
         self.stop_node(1)
 
         self.log.info("A block that commits to a witness waits for it, and a block of the same height is connected")
