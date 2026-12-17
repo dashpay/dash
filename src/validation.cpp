@@ -5058,6 +5058,50 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
     return true;
 }
 
+bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries)
+{
+    if (entries.size() != block.vtx.size()) return false;
+    std::vector<CTransactionRef> vtx;
+    vtx.reserve(entries.size());
+    for (size_t i{0}; i < entries.size(); ++i) {
+        const std::vector<CScriptWitness>& witnesses{entries[i].witnesses};
+        const CTransaction& tx{*block.vtx[i]};
+        if (witnesses.empty() && !tx.HasWitness()) {
+            vtx.push_back(block.vtx[i]);
+            continue;
+        }
+        if (!witnesses.empty() && (!TxMayHaveWitness(tx.nType) || witnesses.size() != tx.vin.size() ||
+                                   std::all_of(witnesses.begin(), witnesses.end(), [](const CScriptWitness& w) { return w.IsNull(); }))) {
+            return false;
+        }
+        CMutableTransaction mtx{tx};
+        for (size_t input{0}; input < mtx.vin.size(); ++input) {
+            mtx.vin[input].scriptWitness = witnesses.empty() ? CScriptWitness{} : witnesses[input];
+        }
+        vtx.push_back(MakeTransactionRef(std::move(mtx)));
+    }
+    block.vtx = std::move(vtx);
+    return true;
+}
+
+bool CheckBlockWitnesses(const CBlock& block, BlockValidationState& state)
+{
+    const auto cbtx{block.vtx.empty() ? std::nullopt : GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)};
+    if (!cbtx || !cbtx->HasMerkleRootWitnesses() || cbtx->merkleRootWitnesses != BlockWitnessMerkleRoot(block)) {
+        return state.Invalid(BlockValidationResult::BLOCK_MUTATED, "bad-witness-merkle-match",
+                             "witness merkle commitment mismatch");
+    }
+    for (const CTransactionRef& tx : block.vtx) {
+        TxValidationState tx_state;
+        if (tx->HasWitness() && !CheckTransactionWitness(*tx, tx_state)) {
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, tx_state.GetRejectReason(),
+                                 strprintf("Witness check failed (tx hash %s) %s", tx->GetHash().ToString(),
+                                           tx_state.GetDebugMessage()));
+        }
+    }
+    return true;
+}
+
 bool IsBlockMutated(const CBlock& block)
 {
     BlockValidationState state;

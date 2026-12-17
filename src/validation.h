@@ -396,6 +396,20 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
  *  for defence-in-depth, CVE-2012-2459 / 64-byte-transaction malleation). */
 bool IsBlockMutated(const CBlock& block);
 
+/** Give each transaction of the block the witnesses of its entry, in block order. False, with the
+ *  block unchanged, where there is not one entry for each transaction or an entry does not fit its
+ *  transaction (witnesses for a type that never has one, not as many as it has inputs, or all of
+ *  them empty): entries that do not fit count as entries that do not decode. */
+bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries);
+
+/** The check of a set of witnesses attached to a block (dashpay/dips#203). The root over the wtxids
+ *  has to be merkleRootWitnesses of the coinbase payload: a set that fails it, or a block whose
+ *  payload has none, is BLOCK_MUTATED (bad-witness-merkle-match), not the witnesses of the block,
+ *  which it says nothing about; whom that is held against depends on where the entries came from,
+ *  which the caller knows. A set that passes is the block's, and the limits of the witnesses and
+ *  weight of each transaction are then checked as rules of the block (BLOCK_CONSENSUS). */
+bool CheckBlockWitnesses(const CBlock& block, BlockValidationState& state);
+
 /** Check a block is completely valid from start to finish (only works on top of our current best block) */
 bool TestBlockValidity(BlockValidationState& state,
                        const chainlock::Chainlocks& chainlocks,
