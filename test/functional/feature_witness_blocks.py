@@ -17,7 +17,8 @@ one is invalid.
   stored, and the block, whose set passed after the other block was connected, does not displace it;
 - a branch of more work over the block has it connected with its set: it is invalid for its script;
 - -reindex finds the stored set again by the block hash, and -reindex-chainstate connects the chain again;
-- a node that skips the scripts of the block under -assumevalid connects it without its witnesses;
+- a node that skips the scripts of the block under -assumevalid connects it without its witnesses; disconnected, the
+  block's transactions return to the mempool with the witnesses that the node has, here none;
 - once it checks them, -checklevel=4 stops before the block it cannot reconnect without its witnesses,
   and a reorganisation that finds a block invalid leaves it on the best chain it can still connect, not
   where the chains fork.
@@ -122,6 +123,13 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.wait_until(lambda: assumes.getblockchaininfo()["headers"] == IN_FORCE_HEIGHT + 1 + BURY)
         assumes.submitblock(withheld.serialize().hex())
         assert_equal(assumes.getbestblockhash(), withheld.hash)
+
+        self.log.info("Disconnected, the block's transactions return to the mempool with the witnesses that the node has")
+        assumes.invalidateblock(withheld.hash)
+        assert_equal(assumes.getrawtransaction(spend.hash), spend.serialize().hex())
+        assumes.reconsiderblock(withheld.hash)
+        assert_equal(assumes.getbestblockhash(), withheld.hash)
+        assert spend.hash not in assumes.getrawmempool()
         self.stop_node(1)
 
         self.log.info("A block that commits to a witness waits for it, and a block of the same height is connected")
