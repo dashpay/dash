@@ -577,6 +577,46 @@ void SerializeTransaction(const TxType& tx, Stream& s, const TransactionSerParam
     }
 }
 
+/**
+ * The entry of one transaction in the witnesses of a block, which are sent and stored apart from
+ * the block (dashpay/dips#203): no witness for a transaction that has none, otherwise one for each
+ * input, in the order of the inputs, at least one of them with an item. It is serialized as a count
+ * and that many witnesses, which are what the extended form of the transaction has between its
+ * outputs and its lock time. A reader refuses a count of witnesses that are all empty, so that a
+ * set has one encoding, and takes the witnesses off its bound on witness bytes.
+ */
+struct TxWitnessEntry {
+    std::vector<CScriptWitness> witnesses;
+
+    template <typename Stream>
+    void Serialize(Stream& s) const
+    {
+        WriteCompactSize(s, witnesses.size());
+        for (const CScriptWitness& witness : witnesses) {
+            s << witness.stack;
+        }
+    }
+
+    template <typename Stream>
+    void Unserialize(Stream& s)
+    {
+        const uint64_t count{ReadCompactSize(s)};
+        // The count is charged to the reader's bound, which each witness then takes at least a byte of
+        if (uint64_t* const budget{GetTxSerParams(s).witness_budget}) {
+            const uint64_t size{GetSizeOfCompactSize(count)};
+            if (size > *budget || count > *budget - size) throw std::ios_base::failure("Witness size limit exceeded");
+            *budget -= size;
+        }
+        witnesses.clear();
+        for (uint64_t i{0}; i < count; ++i) {
+            UnserializeWitness(s, witnesses.emplace_back().stack, GetTxSerParams(s).witness_budget);
+        }
+        if (count > 0 && std::all_of(witnesses.begin(), witnesses.end(), [](const CScriptWitness& w) { return w.IsNull(); })) {
+            throw std::ios_base::failure("Superfluous witness record");
+        }
+    }
+};
+
 /** Whether this (mutable or immutable) transaction is an asset unlock carrying a well-formed
  *  payload. Judged from the raw payload bytes because hashing happens before payload validation. */
 template <typename TxType>
