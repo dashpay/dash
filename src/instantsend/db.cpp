@@ -88,10 +88,15 @@ void CInstantSendDb::Upgrade(const util::DbWrapperParams& db_params)
     }
 }
 
-void CInstantSendDb::WriteNewInstantSendLock(const uint256& hash, const InstantSendLockPtr& islock)
+void CInstantSendDb::WriteNewInstantSendLock(const uint256& hash, const InstantSendLockPtr& islock, int nHeight)
 {
     LOCK(cs_db);
     CDBBatch batch(*db);
+    if (const uint256 replaced{GetInstantSendLockHashByTxidInternal(islock->txid)}; !replaced.IsNull() && replaced != hash) {
+        batch.Erase(std::make_tuple(DB_ISLOCK_BY_HASH, replaced));
+        WriteInstantSendLockArchived(batch, replaced, nHeight);
+        islockCache.erase(replaced);
+    }
     batch.Write(std::make_tuple(DB_ISLOCK_BY_HASH, hash), *islock);
     batch.Write(std::make_tuple(DB_HASH_BY_TXID, islock->txid), hash);
     for (const auto& in : islock->inputs) {
