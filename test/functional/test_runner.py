@@ -105,6 +105,7 @@ BASE_SCRIPTS = [
     'feature_witness_commitment.py',
     'feature_witness_blocks.py',
     'p2p_witness_blocks.py',
+    'feature_witness_keep.py',
     # vv Tests less than 2m vv
     'feature_maxuploadtarget.py',
     'feature_config_args.py',
