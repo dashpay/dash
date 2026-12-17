@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #
 # Generate seeds.txt from "protx list valid 1"
-# then create onion_seeds.txt and add some active onion services to it; check tor.md for some
+# then add some active onion services to onion_seeds.txt and I2P ones to i2p_seeds.txt; see README.md
 #
 
 import argparse
@@ -166,7 +166,7 @@ def parse_args():
     argparser = argparse.ArgumentParser(description='Generate a list of dash node seed ip addresses.')
     argparser.add_argument("-a","--asmap", help='the location of the asmap asn database file (required)', required=True)
     argparser.add_argument("-p","--protx", help='the location of the protx list file, json as outputted by "protx list valid 1" (required)', required=True)
-    argparser.add_argument("-o","--onion", help='the location of the onion seeds file, one per line (optional)')
+    argparser.add_argument("-o","--onion", action='append', default=[], help='the location of an onion or I2P seeds file, one per line; can be given more than once (optional)')
     return argparser.parse_args()
 
 def main():
@@ -183,9 +183,9 @@ def main():
     print('Done.', file=sys.stderr)
 
     onions = []
-    if args.onion is not None:
-        with open(args.onion, 'r', encoding="utf8") as f:
-            onions = f.read().split('\n')
+    for path in args.onion:
+        with open(path, 'r', encoding="utf8") as f:
+            onions += f.read().split('\n')
 
     print(f'Total mns: {len(mns)}', file=sys.stderr)
     # Skip PoSe banned MNs
