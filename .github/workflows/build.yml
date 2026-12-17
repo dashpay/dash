@@ -302,7 +302,7 @@ jobs:
     name: x86_64-pc-linux-gnu
     uses: ./.github/workflows/build-depends.yml
     needs: [check-skip, container, cache-sources]
-    if: ${{ needs.check-skip.outputs.run-push == 'true' && vars.SKIP_LINUX64_FUZZ == '' }}
+    if: ${{ (needs.check-skip.outputs.run-push == 'true' || needs.check-skip.outputs.run-nightly == 'true') && vars.SKIP_LINUX64_FUZZ == '' }}
     with:
       build-target: linux64
       container-path: ${{ needs.container.outputs.path }}
@@ -445,7 +445,7 @@ jobs:
     name: linux64_fuzz-build
     uses: ./.github/workflows/build-src.yml
     needs: [check-skip, container, depends-linux64]
-    if: ${{ needs.check-skip.outputs.run-push == 'true' && vars.SKIP_LINUX64_FUZZ == '' }}
+    if: ${{ (needs.check-skip.outputs.run-push == 'true' || needs.check-skip.outputs.run-nightly == 'true') && vars.SKIP_LINUX64_FUZZ == '' }}
     with:
       build-target: linux64_fuzz
       container-path: ${{ needs.container.outputs.path }}
@@ -454,7 +454,7 @@ jobs:
       depends-dep-opts: ${{ needs.depends-linux64.outputs.dep-opts }}
       depends-artifact: ${{ needs.depends-linux64.outputs.built-artifact }}
       runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
-      upload-artifacts: false
+      upload-artifacts: ${{ needs.check-skip.outputs.run-nightly == 'true' }}
     secrets: *remote-ccache-auth
 
   src-linux64_multiprocess:
@@ -705,6 +705,139 @@ jobs:
       container-path: ${{ needs.container-slim.outputs.path }}
       runs-on: ${{ needs.check-skip.outputs['runner-arm64'] }}
       cancel-stale: ${{ needs.src-linux64_tsan.outputs.freshness == 'current' && needs.lint.outputs.freshness == 'current' }}
+
+  test-linux64_fuzz:
+    name: linux64_fuzz-test
+    needs: [check-skip, container-slim, src-linux64_fuzz, lint]
+    if: needs.check-skip.outputs.run-nightly == 'true' && needs.src-linux64_fuzz.outputs.freshness != 'superseded' && needs.lint.outputs.freshness != 'superseded'
+    runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
+    timeout-minutes: 90
+    container:
+      image: ${{ needs.container-slim.outputs.path }} # zizmor: ignore[unpinned-images] built earlier in this run
+      options: --user root --cap-add SYS_PTRACE
+    env:
+      BUILD_TARGET: linux64_fuzz
+      BUNDLE_KEY: ${{ needs.src-linux64_fuzz.outputs.key }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          allow-unsafe-pr-checkout: true
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Download fuzz binary bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.src-linux64_fuzz.outputs.key }}
+
+      - name: Replay all fuzz targets against corpora
+        run: ./ci/dash/test_fuzz.sh
+        shell: bash
+
+  expand-linux64_fuzz:
+    name: linux64_fuzz-expand
+    needs: [check-skip, container-slim, src-linux64_fuzz, test-linux64_fuzz]
+    if: |
+      github.repository == 'dashpay/dash' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      needs.check-skip.outputs.run-nightly == 'true' &&
+      needs.src-linux64_fuzz.outputs.freshness != 'superseded' &&
+      vars.SKIP_FUZZ_EXPAND == ''
+    runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
+    timeout-minutes: 90
+    outputs:
+      delta_cov: ${{ steps.expand.outputs.delta_cov }}
+      crashes: ${{ steps.expand.outputs.crashes }}
+      has_changes: ${{ steps.expand.outputs.has_changes }}
+      base_sha: ${{ steps.expand.outputs.base_sha }}
+      artifact_name: ${{ steps.expand.outputs.artifact_name }}
+    container:
+      image: ${{ needs.container-slim.outputs.path }} # zizmor: ignore[unpinned-images] built earlier in this run
+      options: --user root --cap-add SYS_PTRACE
+    env:
+      BUILD_TARGET: linux64_fuzz
+      BUNDLE_KEY: ${{ needs.src-linux64_fuzz.outputs.key }}
+      EXPANSION_BUDGET_SEC: ${{ vars.FUZZ_EXPANSION_BUDGET_SEC || '2400' }}
+      FUZZ_EXPAND_OUT_DIR: /tmp/fuzz-expand
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Download fuzz binary bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.src-linux64_fuzz.outputs.key }}
+
+      - name: Run plateau-aware expansion and package delta
+        id: expand
+        run: ./ci/dash/expand_fuzz_corpus.sh
+        shell: bash
+
+      - name: Upload crash artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: fuzz-expand-crashes-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /tmp/fuzz-expand/crashes
+            /tmp/fuzz-expand/report.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+
+      - name: Upload minimized corpus delta
+        if: success() && steps.expand.outputs.has_changes == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.expand.outputs.artifact_name }}
+          path: |
+            /tmp/fuzz-expand/fuzz-corpus-delta.tar.gz
+            /tmp/fuzz-expand/summary.md
+          overwrite: true
+          retention-days: 7
+
+  submit-fuzz-corpus-pr:
+    name: Submit corpus PR to dashpay/qa-assets
+    needs: [check-skip, expand-linux64_fuzz]
+    if: |
+      github.repository == 'dashpay/dash' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      needs.expand-linux64_fuzz.outputs.has_changes == 'true' &&
+      needs.expand-linux64_fuzz.outputs.crashes == '0' &&
+      needs.expand-linux64_fuzz.outputs.delta_cov != '0'
+    runs-on: ${{ needs.check-skip.outputs['runner-check-skip'] }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout CI scripts
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/dash
+          fetch-depth: 1
+
+      - name: Download minimized corpus delta
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.expand-linux64_fuzz.outputs.artifact_name }}
+          path: /tmp/corpus-delta
+
+      - name: Open or update dashpay/qa-assets PR
+        env:
+          DELTA_DIR: /tmp/corpus-delta
+          QA_ASSETS_PR_TOKEN: ${{ github.event_name != 'pull_request_target' && secrets.QA_ASSETS_PR_TOKEN || '' }}
+          DELTA_COV: ${{ needs.expand-linux64_fuzz.outputs.delta_cov }}
+          QA_ASSETS_BASE_SHA: ${{ needs.expand-linux64_fuzz.outputs.base_sha }}
+          DASH_COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./ci/dash/submit_fuzz_corpus_pr.sh
+        shell: bash
 
   prune-ccache:
     name: Prune old ccache generations

@@ -45,9 +45,13 @@ if [ "${VERB}" = "create" ]; then
     # Test binaries that only the unit tests, run before bundling, need
     "src/bench/bench_dash"
     "src/qt/test/test_dash-qt"
-    "src/test/fuzz/fuzz"
     "src/test/test_dash"
   )
+  if [ "${BUILD_TARGET}" = "linux64_fuzz" ]; then
+    test -x "build-ci/dashcore-${BUILD_TARGET}/src/test/fuzz/fuzz"
+  else
+    EXCLUSIONS+=("src/test/fuzz/fuzz")
+  fi
   if [ "${BUILD_TARGET}" = "linux64_multiprocess" ]; then
     # The lint job consumes the compilation database and generated sources.
     test -s "build-ci/dashcore-${BUILD_TARGET}/compile_commands.json"
