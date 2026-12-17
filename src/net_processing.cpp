@@ -5584,6 +5584,16 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         return;
     }
 
+    if (msg_type == NetMsgType::GETWITNESSES) {
+        if (pfrom.GetCommonVersion() < WITNESS_VERSION) return;
+        uint256 hash;
+        uint32_t first;
+        vRecv >> hash >> first;
+        // Until witnesses are served from the store, a peer is answered as one that does not have them
+        MakeAndPushMessage(pfrom, NetMsgType::WITNESSES, hash, first, std::vector<TxWitnessEntry>{});
+        return;
+    }
+
     if (msg_type == NetMsgType::BLOCKTXN)
     {
         // Ignore blocktxn received while importing
