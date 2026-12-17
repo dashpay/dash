@@ -947,6 +947,7 @@ BOOST_AUTO_TEST_CASE(witness_set_matches_the_dip_vectors)
     BOOST_CHECK(BlockWitnessMerkleRoot(without_root).IsNull());
     BlockValidationState no_root;
     BOOST_CHECK(!CheckBlockWitnesses(without_root, no_root));
+    BOOST_CHECK(no_root.GetResult() == BlockValidationResult::BLOCK_MUTATED);
     BOOST_CHECK_EQUAL(no_root.GetRejectReason(), "bad-witness-merkle-match");
 
     // Once the root passes, the limits of a transaction and its witnesses are rules of the block

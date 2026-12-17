@@ -2990,7 +2990,8 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     uint64_t max_block_sigops{FixedMaxBlockSigOps(fDIP0001Active_context)};
     if (special_tx_rules.cbtx_version == CCbTx::Version::BLOCK_SIZE_STATE) {
-        const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, CommitsToBlockSize(pindex->pprev, m_chainman), state)};
+        // A block for which pqai is active is connected with its witnesses where its scripts are checked
+        const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, CommitsToBlockSize(pindex->pprev, m_chainman), fScriptChecks, state)};
         if (!size_limit) {
             LogError("ConnectBlock(DASH): CheckBlockSize for block %s failed with %s\n",
                      pindex->GetBlockHash().ToString(), state.ToString());
@@ -3812,6 +3813,45 @@ static void RemoveInvalidMNHFSignals(CTxMemPool& pool, Invalid&& invalid) EXCLUS
     }
 }
 
+/** `block`, the stored copy of `index`, with the witnesses it is connected with: its stored set, or no
+ *  witness where it commits to none, or as it is where its payload has no root to commit with or the
+ *  copy is damaged. nullptr
+ *  where neither set passes the check. `damaged` is set where the stored set cannot be read or fails. */
+static std::shared_ptr<const CBlock> BlockWithWitnesses(const BlockManager& blockman, const CBlockIndex& index,
+                                                        const CBlock& block, bool& damaged) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
+{
+    AssertLockHeld(cs_main);
+    damaged = false;
+    // A payload without the root makes the block invalid without any witness
+    const auto cbtx{block.vtx.empty() ? std::nullopt : DecodeCbTxPayload(*block.vtx[0])};
+    if (!cbtx || !cbtx->HasMerkleRootWitnesses()) return std::make_shared<CBlock>(block);
+    std::optional<std::vector<TxWitnessEntry>> entries;
+    if (index.nStatus & BLOCK_HAVE_WITNESSES) {
+        entries = blockman.ReadWitnesses(index.GetWitnessPos(), index.GetBlockHash());
+        damaged = !entries;
+    }
+    const bool stored{entries.has_value()};
+    // A block none of whose transactions has a witness has its set without asking
+    if (!entries) entries.emplace(block.vtx.size());
+    auto with_witnesses{std::make_shared<CBlock>(block)};
+    BlockValidationState state;
+    if (AttachWitnesses(*with_witnesses, *entries) && CheckBlockWitnesses(*with_witnesses, state)) return with_witnesses;
+    // No set fits a damaged copy of the block: ConnectBlock() reports the damage
+    if (IsBlockMutated(block)) return std::make_shared<CBlock>(block);
+    damaged |= stored;
+    return nullptr;
+}
+
+std::shared_ptr<const CBlock> Chainstate::WithWitnesses(CBlockIndex& index, const CBlock& block)
+{
+    AssertLockHeld(cs_main);
+    bool damaged;
+    auto with_witnesses{BlockWithWitnesses(m_blockman, index, block, damaged)};
+    if (damaged) m_blockman.DropWitnesses(index);
+    if (!with_witnesses) m_blocks_awaiting_witnesses.insert(&index);
+    return with_witnesses;
+}
+
 /**
  * Connect a new block to m_chain. pblock is either nullptr or a pointer to a CBlock
  * corresponding to pindexNew, to bypass loading it again from disk.
@@ -3838,6 +3878,10 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
     } else {
         LogPrint(BCLog::BENCHMARK, "  - Using cached block\n");
         pthisBlock = pblock;
+    }
+    if (DeploymentActiveAfter(pindexNew->pprev, m_chainman, Consensus::DEPLOYMENT_PQAI) && m_chainman.ChecksScriptsOf(*pindexNew)) {
+        pthisBlock = WithWitnesses(*pindexNew, *pthisBlock);
+        if (!pthisBlock) return false;
     }
     const CBlock& blockConnecting = *pthisBlock;
     // Apply the block atomically to the chain state.
@@ -3958,6 +4002,29 @@ Chainstate::MostWorkChain Chainstate::FindMostWorkChain()
     AssertLockHeld(::cs_main);
     MostWorkChain result;
     ForgetObsoleteEvoStalls();
+    std::erase_if(m_blocks_awaiting_witnesses, [&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        return (block->nStatus & (BLOCK_FAILED_MASK | BLOCK_HAVE_WITNESSES)) || !(block->nStatus & BLOCK_HAVE_DATA) ||
+               m_chain.Contains(block) || !m_chainman.ChecksScriptsOf(*block);
+    });
+    std::unordered_map<const CBlockIndex*, bool> awaiting_reached;
+    const auto reaches_awaiting_block{[&](const CBlockIndex* candidate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        if (m_blocks_awaiting_witnesses.empty()) return false;
+        std::vector<const CBlockIndex*> path;
+        bool reached{false};
+        for (const CBlockIndex* block{candidate}; block && !m_chain.Contains(block); block = block->pprev) {
+            if (const auto it{awaiting_reached.find(block)}; it != awaiting_reached.end()) {
+                reached = it->second;
+                break;
+            }
+            if (m_blocks_awaiting_witnesses.contains(block)) {
+                reached = true;
+                break;
+            }
+            path.push_back(block);
+        }
+        for (const CBlockIndex* block : path) awaiting_reached.emplace(block, reached);
+        return reached;
+    }};
     // A stalled block in the chain could not be disconnected; one outside it
     // could not be connected.
     std::vector<const CBlockIndex*> chain_stalls;
@@ -4012,6 +4079,7 @@ Chainstate::MostWorkChain Chainstate::FindMostWorkChain()
         // chain is unusable anyway: the walk below removes those.
         for (auto it{setBlockIndexCandidates.rbegin()}; it != setBlockIndexCandidates.rend(); ++it) {
             if (keep_snapshot_base && (*it)->GetAncestor(snapshot_base->nHeight) != snapshot_base) continue;
+            if (reaches_awaiting_block(*it) && !reaches_unusable_block(*it)) continue;
             const CBlockIndex* obstruction{stall_obstructing(*it)};
             if (obstruction == nullptr || reaches_unusable_block(*it)) {
                 pindexNew = *it;
@@ -4102,6 +4170,17 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
     const CBlockIndex* pindexOldTip = m_chain.Tip();
     const CBlockIndex* pindexFork = m_chain.FindFork(pindexMostWork);
 
+    // The chain is not taken apart for a block that has not arrived without its witnesses
+    if (pindexFork && pindexFork != pindexOldTip) {
+        CBlockIndex* first{pindexMostWork->GetAncestor(pindexFork->nHeight + 1)};
+        CBlock block;
+        if (DeploymentActiveAfter(pindexFork, m_chainman, Consensus::DEPLOYMENT_PQAI) && m_chainman.ChecksScriptsOf(*first) &&
+            m_blockman.ReadBlockFromDisk(block, *first) && !WithWitnesses(*first, block)) {
+            fInvalidFound = true;
+            return true;
+        }
+    }
+
     // Disconnect active blocks which are no longer in the best chain.
     bool fBlocksDisconnected = false;
     DisconnectedBlockTransactions disconnectpool{MAX_DISCONNECTED_TX_POOL_BYTES};
@@ -4145,6 +4224,12 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
         // Connect new blocks.
         for (CBlockIndex* pindexConnect : vpindexToConnect | std::views::reverse) {
             if (!ConnectTip(state, pindexConnect, pindexConnect == pindexMostWork ? pblock : std::shared_ptr<const CBlock>(), pindexConnect == pindexMostWork && pblock ? known_hash : nullptr, connectTrace, disconnectpool)) {
+                if (state.IsValid() && m_blocks_awaiting_witnesses.contains(pindexConnect)) {
+                    // Select again, passing over the block that awaits its witnesses
+                    fInvalidFound = true;
+                    fContinue = false;
+                    break;
+                }
                 if (state.IsInvalid()) {
                     // The block violates a consensus rule.
                     if (state.GetResult() != BlockValidationResult::BLOCK_MUTATED) {
@@ -4288,6 +4373,7 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
             CBlockIndex* starting_tip = m_chain.Tip();
             bool blocks_connected = false;
             const uint64_t stalls_recorded_at_start{m_evo_stalls_recorded};
+            bool selected_again{false};
             do {
                 // We absolutely may not unlock cs_main until we've made forward progress
                 // (with the exception of shutdown due to hardware issues, low disk space, etc).
@@ -4338,6 +4424,9 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
                 if (fInvalidFound) {
                     // Wipe cache, we may need another branch now.
                     pindexMostWork = nullptr;
+                    selected_again = true;
+                    // A block of the chain left may await its witnesses, so the candidates it passed are listed again
+                    if (starting_tip && CBlockIndexWorkComparator()(m_chain.Tip(), starting_tip)) RestoreBlockIndexCandidates();
                 }
                 pindexNewTip = m_chain.Tip();
 
@@ -4357,11 +4446,12 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
                     break;
                 }
             } while (!m_chain.Tip() || (starting_tip && CBlockIndexWorkComparator()(m_chain.Tip(), starting_tip)));
-            if (m_evo_stalls_recorded != stalls_recorded_at_start) {
-                // A stall that rewound the chain moved the masternode list tip
-                // back along with the mempool. A chain that returns to where it
-                // started sends no tip notification to move it forward again.
-                if (m_mempool && m_chain.Tip()) m_special_tx.UpdatedMNListTip(m_chain.Tip());
+            const bool stall_recorded{m_evo_stalls_recorded != stalls_recorded_at_start};
+            // A rewound chain moved the masternode list tip back along with the
+            // mempool. A chain that returns to where it started sends no tip
+            // notification to move it forward again.
+            if ((stall_recorded || selected_again) && m_mempool && m_chain.Tip()) m_special_tx.UpdatedMNListTip(m_chain.Tip());
+            if (stall_recorded) {
                 // Whether a stall still keeps a better candidate out of reach
                 // is for the next selection to tell.
                 pindexMostWork = nullptr;
@@ -5662,6 +5752,65 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
     return true;
 }
 
+bool ChainstateManager::ProcessBlockWitnesses(const uint256& hash, const std::vector<TxWitnessEntry>& entries, BlockValidationState& state)
+{
+    AssertLockNotHeld(cs_main);
+    {
+        LOCK(cs_main);
+        CBlockIndex* index{m_blockman.LookupBlockIndex(hash)};
+        if (!index || !(index->nStatus & BLOCK_HAVE_DATA)) return state.Error("block not stored");
+        // A chainstate that has not connected the block needs the set where pqai is active after the fork,
+        // or where the chainstate found it so when it was to connect the block
+        const auto needs{[&](const Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+            const CBlockIndex* fork{chainstate->m_chain.FindFork(index)};
+            return fork != index && (chainstate->m_blocks_awaiting_witnesses.contains(index) || DeploymentActiveAfter(fork, *this, Consensus::DEPLOYMENT_PQAI));
+        }};
+        if ((index->nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_FAILED_MASK)) || std::ranges::none_of(GetAll(), needs)) return true;
+        CBlock block;
+        if (!m_blockman.ReadBlockFromDisk(block, *index) || IsBlockMutated(block)) return state.Error("failed to read block");
+        if (!AttachWitnesses(block, entries)) {
+            return state.Invalid(BlockValidationResult::BLOCK_MUTATED, "bad-witness-entries", "entries do not fit the block");
+        }
+        if (!CheckBlockWitnesses(block, state)) {
+            if (state.GetResult() != BlockValidationResult::BLOCK_MUTATED) {
+                if (m_options.signals) m_options.signals->BlockChecked(block, hash, state);
+                ActiveChainstate().InvalidBlockFound(index, state);
+            }
+            return false;
+        }
+        if (!m_blockman.WriteWitnesses(*index, entries, state)) return false;
+        // Among blocks of equal work the one whose set passed the check first counts as received first, and
+        // so do the blocks on it, in the order they had. The order of a chain that holds the block is settled.
+        const auto holds{[&](const Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return chainstate->m_chain.Contains(index); }};
+        if (index->HaveNumChainTxs() && index->nSequenceId >= 0 && std::ranges::none_of(GetAll(), holds)) {
+            std::vector<CBlockIndex*> received{index};
+            for (size_t i{0}; i < received.size(); ++i) {
+                for (CBlockIndex* child{received[i]->m_first_child}; child != nullptr; child = child->m_next_sibling) {
+                    if (child->HaveNumChainTxs()) received.push_back(child);
+                }
+            }
+            std::ranges::sort(received, {}, [](const CBlockIndex* block) { return std::pair{block->nSequenceId, block->nHeight}; });
+            for (CBlockIndex* block : received) {
+                if (block->nSequenceId < 0) continue;
+                std::vector<Chainstate*> listed;
+                for (Chainstate* chainstate : GetAll()) {
+                    if (chainstate->setBlockIndexCandidates.erase(block)) listed.push_back(chainstate);
+                }
+                block->nSequenceId = nBlockSequenceId++;
+                for (Chainstate* chainstate : listed) chainstate->TryAddBlockIndexCandidate(block);
+            }
+        }
+    }
+    bool activated{true};
+    for (Chainstate* chainstate : GetAll()) {
+        BlockValidationState activate_state;
+        // A chainstate that cannot advance must not stop the other one. One that background validation has
+        // disabled meanwhile fails without an error.
+        if (!chainstate->ActivateBestChain(activate_state) && !activate_state.IsValid()) activated = state.Error(activate_state.ToString());
+    }
+    return activated;
+}
+
 bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& block, bool force_processing, bool* new_block, const uint256* known_hash)
 {
     AssertLockNotHeld(cs_main);
@@ -5780,6 +5929,7 @@ try {
     }
     if (!chainstate.ConnectBlock(block, state, &indexDummy, viewNew, true))
         return false;
+    if (DeploymentActiveAfter(pindexPrev, chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI) && !CheckBlockWitnesses(block, state)) return false;
 
     assert(state.IsValid());
 
@@ -5962,7 +6112,19 @@ VerifyDBResult CVerifyDB::VerifyDB(
                 LogError("Verification error: ReadBlockFromDisk failed at %d, hash=%s\n", pindex->nHeight, pindex->GetBlockHash().ToString());
                 return VerifyDBResult::CORRUPTED_BLOCK_DB;
             }
-            if (!chainstate.ConnectBlock(block, state, pindex, coins)) {
+            std::shared_ptr<const CBlock> connecting{std::make_shared<const CBlock>(std::move(block))};
+            if (DeploymentActiveAfter(pindex->pprev, chainstate.m_chainman, Consensus::DEPLOYMENT_PQAI) &&
+                chainstate.m_chainman.ChecksScriptsOf(*pindex)) {
+                bool damaged;
+                connecting = BlockWithWitnesses(chainstate.m_blockman, *pindex, *connecting, damaged);
+                if (!connecting) {
+                    LogPrintf("VerifyDB(): block reconnection stopping at height %d (no witnesses stored)\n", pindex->nHeight);
+                    skipped_no_block_data = true;
+                    pindex = pindex->pprev;
+                    break;
+                }
+            }
+            if (!chainstate.ConnectBlock(*connecting, state, pindex, coins)) {
                 LogError("Verification error: found unconnectable block at %d, hash=%s (%s)\n", pindex->nHeight, pindex->GetBlockHash().ToString(), state.ToString());
                 return VerifyDBResult::CORRUPTED_BLOCK_DB;
             }
