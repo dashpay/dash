@@ -172,7 +172,8 @@ Consensus::BlockSizeState CSpecialTxProcessor::GetBlockSizeState(const CBlockInd
 }
 
 std::optional<uint64_t> CSpecialTxProcessor::CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
-                                                            bool parent_commits, BlockValidationState& state) const
+                                                            bool parent_commits, bool with_witnesses,
+                                                            BlockValidationState& state) const
 {
     Consensus::BlockSizeState expected;
     try {
@@ -199,7 +200,7 @@ std::optional<uint64_t> CSpecialTxProcessor::CheckBlockSize(const CBlock& block,
         return std::nullopt;
     }
     const uint64_t counted{CalcBlockSizeCounted(block)};
-    if (cbtx->blockSizeCounted != counted) {
+    if (with_witnesses && cbtx->blockSizeCounted != counted) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-blocksize-counted",
                       strprintf("counted %d, expected %d", cbtx->blockSizeCounted, counted));
         return std::nullopt;
