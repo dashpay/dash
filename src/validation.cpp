@@ -3331,6 +3331,11 @@ bool Chainstate::FlushStateToDisk(
                 }
             }
 
+            // Witnesses are dropped by the block file below the last blocks of the active chain that keep theirs
+            std::set<int> witness_files;
+            if (const int64_t keep{m_blockman.m_opts.keep_witnesses}; keep > 0) {
+                witness_files = m_blockman.DropWitnessFiles(m_chainman.ActiveChain().Height() - keep);
+            }
             // Then update all block file information (which may refer to block and undo files).
             {
                 LOG_TIME_MILLIS_WITH_CATEGORY("write block index to disk", BCLog::BENCHMARK);
@@ -3345,6 +3350,7 @@ bool Chainstate::FlushStateToDisk(
 
                 m_blockman.UnlinkPrunedFiles(setFilesToPrune);
             }
+            m_blockman.UnlinkWitnessFiles(witness_files);
             m_last_write = nNow;
         }
         // Flush best chain related state. This can only be done if the blocks / block index write was also done.

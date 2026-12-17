@@ -1537,6 +1537,28 @@ void BlockManager::DropWitnesses(CBlockIndex& block)
     m_dirty_blockindex.insert(&block);
 }
 
+std::set<int> BlockManager::DropWitnessFiles(int64_t height)
+{
+    std::set<int> files;
+    for (int file_num{0}; file_num < MaxBlockfileNum(); ++file_num) {
+        const CBlockFileInfo& info{m_blockfile_info[file_num]};
+        if (info.nSize > 0 && info.nHeightLast <= height && fs::exists(m_witness_file_seq.FileName(FlatFilePos{file_num, 0}))) {
+            files.insert(file_num);
+        }
+    }
+    if (files.empty()) return files;
+    for (auto& [_, index] : m_block_index) {
+        if ((index.nStatus & BLOCK_HAVE_WITNESSES) && files.contains(index.nFile)) DropWitnesses(index);
+    }
+    return files;
+}
+
+void BlockManager::UnlinkWitnessFiles(const std::set<int>& files) const
+{
+    std::error_code ec;
+    for (const int file_num : files) fs::remove(m_witness_file_seq.FileName(FlatFilePos{file_num, 0}), ec);
+}
+
 void BlockManager::FindWitnessRecords()
 {
     const int files{WITH_LOCK(cs_LastBlockFile, return static_cast<int>(m_blockfile_info.size()))};
