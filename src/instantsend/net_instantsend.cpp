@@ -14,6 +14,7 @@
 #include <cxxtimer.hpp>
 #include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
+#include <gsl/pointers.h>
 #include <hash.h>
 #include <indirectmap.h>
 #include <instantsend/instantsend.h>
@@ -652,6 +653,10 @@ void NetInstantSend::SynchronousUpdatedBlockTip(const CBlockIndex* pindexNew, co
 
 void NetInstantSend::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex* pindexFork, bool fInitialDownload)
 {
+    if (m_signer && !fInitialDownload) {
+        m_signer->ResignLocks(pindexNew);
+    }
+
     bool fDIP0008Active = pindexNew->pprev && pindexNew->pprev->nHeight >= Params().GetConsensus().DIP0008Height;
 
     if (m_chainlocks.IsEnabled() && fDIP0008Active) {
@@ -875,6 +880,9 @@ void NetInstantSend::HandleFullyConfirmedBlock(const CBlockIndex* pindex)
         // And we don't need the recovered sig for the ISLOCK anymore, as the block in which it got mined is considered
         // fully confirmed now
         m_sigman.TruncateRecoveredSig(Params().GetConsensus().llmqTypeDIP0024InstantSend, islock->GetRequestId());
+        if (m_signer) {
+            m_signer->ClearLockFromQueue(islock);
+        }
 
         // No need to keep recovered sigs for fully confirmed IS locks, as there is no chance for conflicts
         // from now on. All inputs are spent now and can't be spend in any other TX.

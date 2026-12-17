@@ -17,6 +17,7 @@
 #include <util/hasher.h>
 #include <util/time.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stddef.h>
@@ -169,6 +170,12 @@ public:
     instantsend::InstantSendLockPtr GetProcessedInstantSendLock(const uint256& hash) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     instantsend::InstantSendLockPtr GetInstantSendLockByTxid(const uint256& txid) const;
+    /** The locks whose transactions are not in a ChainLocked block yet and which filter accepts */
+    std::vector<instantsend::InstantSendLockPtr> GetInstantSendLocks(
+        const std::function<bool(const instantsend::InstantSendLock&)>& filter) const
+    {
+        return db.GetInstantSendLocks(filter);
+    }
 
     void TransactionIsRemoved(const CTransactionRef& tx)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked, !cs_pendingRetry, !cs_timingsTxSeen);
