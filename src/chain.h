@@ -130,6 +130,7 @@ enum BlockStatus : uint32_t {
                                       //!< ancestors before they were validated, and unset when they were validated.
 
     BLOCK_HAVE_WITNESSES     =   512, //!< the witnesses of the block, checked as a set, available in wit*.dat
+    BLOCK_WITNESSES_NONE     =  1024, //!< found by a masternode's startup scan to have no witnesses (its set is that of empty entries)
 };
 
 /** The block chain is a tree shaped structure starting with the
