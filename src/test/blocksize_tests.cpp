@@ -289,17 +289,21 @@ BOOST_AUTO_TEST_CASE(parameter_validity)
     // pqai cannot be active before v20 or v24. Masternodes signal it only once v20 is active, and
     // their signal takes at least two windows to activate it; a regtest chain on which it could be
     // active earlier is refused.
-    const auto regtest = [](const std::string& pqai, const std::vector<std::string>& heights) {
+    const auto regtest = [](const std::string& pqai, const std::vector<std::string>& heights,
+                            const std::string& pqai2 = {}) {
         ArgsManager args;
         args.ForceSetArg("-dip3params", "1:1");
-        args.ForceSetArg("-vbparams", pqai);
         args.LockSettings([&](common::Settings& settings) {
-            for (const auto& height : heights) settings.command_line_options["testactivationheight"].emplace_back(height);
+            settings.command_line_options["vbparams"].emplace_back(pqai);
+            if (!pqai2.empty()) settings.command_line_options["vbparams"].emplace_back(pqai2);
+            for (const auto& height : heights)
+                settings.command_line_options["testactivationheight"].emplace_back(height);
         });
         return CreateChainParams(args, ChainType::REGTEST);
     };
-    const auto refused = [&](const std::string& pqai, const std::vector<std::string>& heights, const std::string& reason) {
-        BOOST_CHECK_EXCEPTION(regtest(pqai, heights), std::runtime_error, HasReason(reason));
+    const auto refused = [&](const std::string& pqai, const std::vector<std::string>& heights,
+                             const std::string& reason, const std::string& pqai2 = {}) {
+        BOOST_CHECK_EXCEPTION(regtest(pqai, heights, pqai2), std::runtime_error, HasReason(reason));
     };
     // Activated by miners, from its min_activation_height
     BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:150:10:8:6:5:0", {"v20@150", "v24@150"}));
@@ -313,8 +317,13 @@ BOOST_AUTO_TEST_CASE(parameter_validity)
     BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:0:10:8:6:5:1", {"v20@150", "v24@170"}));
     refused("pqai:0:999999999999:0:10:8:6:5:1", {"v20@150", "v24@171"}, "before v24 at height 171");
     BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:171:10:8:6:5:1", {"v20@150", "v24@171"}));
-    // Never active
-    BOOST_CHECK_NO_THROW(regtest("pqai:-2:999999999999", {"v20@150", "v24@1000"}));
+    // Never active, which regtest's own pqai2 needs: pqai2 is in force only where pqai is active too
+    refused("pqai:-2:999999999999", {"v20@150", "v24@1000"}, "The pqai2 deployment is scheduled and pqai is never active");
+    refused("pqai:-2:999999999999", {"v20@150", "v24@1000"},
+            "The pqai2 deployment is scheduled and pqai is never active", "pqai2:-1:999999999999");
+    BOOST_CHECK_NO_THROW(regtest("pqai:-2:999999999999", {"v20@150", "v24@1000"}, "pqai2:-2:999999999999"));
+    // pqai2 always active is accepted where pqai is scheduled
+    BOOST_CHECK_NO_THROW(regtest("pqai:0:999999999999:150:10:8:6:5:0", {"v20@150", "v24@150"}, "pqai2:-1:999999999999"));
 }
 
 //! The bounds that hold before a block's own limit is known follow the ceiling on every chain. Whether

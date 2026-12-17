@@ -7952,6 +7952,21 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
     };
 }
 
+bool Pqai2InForceAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    return DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2) &&
+           AdaptiveBlockSizeInForce(pindexPrev, chainman);
+}
+
+std::optional<int> Pqai2InForceHeight(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    if (!Pqai2InForceAfter(pindexPrev, chainman)) return std::nullopt;
+    VersionBitsCache& cache{chainman.VersionBitsCacheFor(pindexPrev)};
+    const Consensus::Params& consensus{chainman.GetConsensus()};
+    return std::max(cache.StateSinceHeight(pindexPrev, consensus, Consensus::DEPLOYMENT_PQAI2),
+                    cache.StateSinceHeight(pindexPrev, consensus, Consensus::DEPLOYMENT_PQAI));
+}
+
 bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chainman)
 {
     if (pindex == nullptr || pindex->pprev == nullptr) return false;
