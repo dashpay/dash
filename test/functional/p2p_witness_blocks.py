@@ -9,7 +9,8 @@ for them and checks them as a set. Scripted peers serve the sets here. No output
 witness yet, so a block that gets its set is connected and is invalid for its script: that is how this
 test sees that a set was taken.
 
-- a block for which pqai2 is in force is not sent as a compact block, whose short ids need its witnesses;
+- a block for which pqai2 is in force is sent as a compact block once it was connected with its set, whose
+  witnesses the short ids need;
 - a peer below 70244 is not asked, nor is a peer that has not announced the block; a set comes whole
   from one peer, and a node answers getwitnesses with no entries, as a node without the witnesses does;
 - the entry of a transaction with a scriptSig on every input is not asked for, since it has no witness in
@@ -33,7 +34,6 @@ from test_framework.blocksize import block_from_template
 from test_framework.messages import (
     CBlockHeader,
     CInv,
-    MSG_BLOCK,
     MSG_CMPCT_BLOCK,
     CTxOut,
     HeaderAndShortIDs,
@@ -131,16 +131,18 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         self.generate(self.wallet, IN_FORCE_HEIGHT + 180)
         assert_equal(node.getdeploymentinfo()["deployments"]["pqai2"]["active"], True)
 
-        self.log.info("A block for which pqai2 is in force is announced by inv and sent whole, not as a compact block")
+        self.log.info("A block for which pqai2 is in force, connected with its set, is announced and sent as a compact block")
         compact = node.add_p2p_connection(P2PInterface())
         compact.send_and_ping(msg_sendcmpct(announce=True, version=1))
         # a peer known to have the tip is sent a new block at once, as a compact block where one is made
         compact.send_and_ping(msg_headers([from_hex(CBlockHeader(), node.getblockheader(node.getbestblockhash(), False))]))
         tip = int(self.generate(node, 1)[0], 16)
-        compact.wait_for_inv([CInv(MSG_BLOCK, tip)])
+        compact.wait_until(lambda: "cmpctblock" in compact.last_message)
+        assert_equal(compact.last_message["cmpctblock"].header_and_shortids.header.rehash(), tip)
+        del compact.last_message["cmpctblock"]
         compact.send_and_ping(msg_getdata([CInv(MSG_CMPCT_BLOCK, tip)]))
-        assert_equal(compact.last_message["block"].block.rehash(), tip)
-        assert "cmpctblock" not in compact.message_count
+        assert_equal(compact.last_message["cmpctblock"].header_and_shortids.header.rehash(), tip)
+        assert "block" not in compact.message_count
         compact.peer_disconnect()
 
         self.log.info("A peer below 70244 is not asked, nor one that has not announced the block; a set comes whole from a peer that is")
