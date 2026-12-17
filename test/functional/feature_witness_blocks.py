@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 The Dash Core developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+"""Test blocks whose transactions have witnesses, where pqai2 is in force.
+
+A block is sent and stored without the witnesses of its transactions, and a node connects it only with
+them, checked as a set against its merkleRootWitnesses. No peer gives witnesses yet, so this test hands
+a set to a node with the hidden RPC submitblockwitnesses. No output is spent through a witness yet
+either: every witness fails the script of its input, and a block that has one is invalid.
+
+- blocks without witnesses are connected as before, and a proposed block is checked against its root;
+- a block that commits to a witness is stored, and is neither connected nor marked invalid until its
+  set comes; a block of the same height is connected meanwhile;
+- a set that is not the block's, and entries that do not fit it, change nothing; the block's own set is
+  stored, and the block, whose set passed after the other block was connected, does not displace it;
+- a branch of more work over the block has it connected with its set: it is invalid for its script;
+- -reindex finds the stored set again by the block hash, and -reindex-chainstate connects the chain again;
+- a node that skips the scripts of the block under -assumevalid connects it without its witnesses;
+- once it checks them, a reorganisation that finds a block invalid leaves it on the best chain it can
+  still connect, not where the chains fork.
+"""
+
+from test_framework.blocksize import block_from_template
+from test_framework.blocktools import create_block, create_coinbase
+from test_framework.messages import (
+    CBlockHeader,
+    CCbTx,
+    from_hex,
+    msg_headers,
+    ser_compact_size,
+    ser_string_vector,
+    witness_entries,
+)
+from test_framework.p2p import P2PInterface
+from test_framework.test_framework import BitcoinTestFramework
+from test_framework.util import assert_equal, set_node_times
+from test_framework.wallet import MiniWallet
+
+IN_FORCE_HEIGHT = 150
+# -assumevalid skips the scripts of a block only below two weeks' worth of blocks
+BURY = 8200
+COMMON_ARGS = [
+    "-dip3params=2:2",
+    "-testactivationheight=v20@2",
+    "-testactivationheight=v24@1",
+    f"-vbparams=pqai:0:999999999999:{IN_FORCE_HEIGHT}:10:8:6:5:0",
+    f"-vbparams=pqai2:0:999999999999:{IN_FORCE_HEIGHT}:10:8:6:5:0",
+]
+SCRIPT_FAILURE = "mandatory-script-verify-flag-failed (Witness provided for non-witness script)"
+
+
+class WitnessBlocksTest(BitcoinTestFramework):
+    def set_test_params(self):
+        self.setup_clean_chain = True
+        self.num_nodes = 2
+        # node0 checks scripts, one input at a time, so that the script failure is reported as it is
+        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS]
+        self.rpc_timeout = 240
+
+    def setup_network(self):
+        self.add_nodes(self.num_nodes, self.extra_args)
+        # the node that assumes the block valid starts once the block exists
+        self.start_node(0)
+
+    def tip_status(self, node, block):
+        return [tip["status"] for tip in node.getchaintips() if tip["hash"] == block.hash]
+
+    def bury(self, block, count=BURY, block_height=IN_FORCE_HEIGHT + 1):
+        """Blocks on `block` whose headers pass, and that fail when they are connected"""
+        buried = []
+        prev, time = block, block.nTime
+        for height in range(block_height + 1, block_height + 1 + count):
+            coinbase = create_coinbase(height)
+            coinbase.nVersion = 3
+            coinbase.nType = 5
+            coinbase.vExtraPayload = CCbTx(version=6, height=height, merkleRootMNList=0, merkleRootQuorums=0).serialize()
+            coinbase.rehash()
+            time += 1
+            child = create_block(prev.sha256, coinbase, time, version=0x20000000)
+            child.solve()
+            buried.append(child)
+            prev = child
+        return buried
+
+    def run_test(self):
+        node = self.nodes[0]
+        wallet = MiniWallet(node)
+        self.generate(wallet, IN_FORCE_HEIGHT - 12, sync_fun=self.no_op)
+        self.log.info("Blocks without witnesses are connected as before where pqai2 is in force")
+        self.generate(node, 12, sync_fun=self.no_op)
+        assert_equal(node.getdeploymentinfo()["deployments"]["pqai2"]["active"], True)
+        assert_equal(node.getblockcount(), IN_FORCE_HEIGHT)
+        parent = node.getbestblockhash()
+
+        spend = wallet.create_self_transfer()["tx"]
+        spend.wit = [[b"\x01"]]
+        withheld = block_from_template(node, [spend])
+        competing = block_from_template(node, [])
+        assert withheld.hash != competing.hash
+
+        self.log.info("A proposed block is checked against its merkleRootWitnesses")
+        wrong_root = block_from_template(node, [], change_cbtx=lambda cbtx: setattr(cbtx, "merkleRootWitnesses", 1))
+        assert_equal(node.getblocktemplate({"mode": "proposal", "data": wrong_root.serialize().hex()}), "bad-witness-merkle-match")
+        assert_equal(node.getblocktemplate({"mode": "proposal", "data": competing.serialize().hex()}), None)
+
+        self.log.info(f"A node that assumes the block valid connects it without its witnesses ({BURY} headers on it)")
+        buried = self.bury(withheld)
+        assumes = self.nodes[1]
+        self.start_node(1, extra_args=COMMON_ARGS + [f"-assumevalid={buried[-1].hash}"])
+        # the headers above the block are from the future of the node's clock otherwise
+        set_node_times([assumes], buried[-1].nTime + 100)
+        self.connect_nodes(1, 0)
+        self.wait_until(lambda: assumes.getbestblockhash() == parent)
+        self.disconnect_nodes(1, 0)
+        assumes.submitheader(CBlockHeader(withheld).serialize().hex())
+        headers = assumes.add_p2p_connection(P2PInterface())
+        for start in range(0, len(buried), 2000):
+            headers.send_message(msg_headers([CBlockHeader(b) for b in buried[start:start + 2000]]))
+        headers.sync_with_ping()
+        self.wait_until(lambda: assumes.getblockchaininfo()["headers"] == IN_FORCE_HEIGHT + 1 + BURY)
+        assumes.submitblock(withheld.serialize().hex())
+        assert_equal(assumes.getbestblockhash(), withheld.hash)
+        self.stop_node(1)
+
+        self.log.info("A block that commits to a witness waits for it, and a block of the same height is connected")
+        assert_equal(node.submitblock(withheld.serialize().hex()), "inconclusive")
+        assert_equal(node.getbestblockhash(), parent)
+        assert_equal(self.tip_status(node, withheld), ["valid-headers"])
+        assert_equal(node.submitblock(competing.serialize().hex()), None)
+        assert_equal(node.getbestblockhash(), competing.hash)
+
+        self.log.info("A set that is not the block's, and entries that do not fit it, change nothing")
+        other = withheld.vtx[-1].wit
+        withheld.vtx[-1].wit = [[b"\x02"]]
+        wrong = witness_entries(withheld)
+        withheld.vtx[-1].wit = other
+        assert_equal(node.submitblockwitnesses(withheld.hash, wrong.hex()), "bad-witness-merkle-match")
+        misfit = ser_compact_size(len(withheld.vtx)) + ser_compact_size(0) * (len(withheld.vtx) - 1)
+        misfit += ser_compact_size(2) + ser_string_vector([b"\x01"]) + ser_string_vector([])
+        assert_equal(node.submitblockwitnesses(withheld.hash, misfit.hex()), "bad-witness-entries")
+        assert_equal(self.tip_status(node, withheld), ["valid-headers"])
+
+        self.log.info("Its set is stored; the block does not displace the block that was connected first")
+        assert_equal(node.submitblockwitnesses(withheld.hash, witness_entries(withheld).hex()), None)
+        assert_equal(node.getbestblockhash(), competing.hash)
+        assert_equal(self.tip_status(node, withheld), ["valid-headers"])
+
+        self.log.info("A branch of more work over it has it connected with its set: it is invalid for its script")
+        with node.assert_debug_log([SCRIPT_FAILURE]):
+            node.submitblock(buried[0].serialize().hex())
+        assert_equal(node.getbestblockhash(), competing.hash)
+        assert_equal(self.tip_status(node, buried[0]), ["invalid"])
+
+        self.log.info("-reindex finds the stored set by the block hash, and the block is invalid again")
+        with node.assert_debug_log([SCRIPT_FAILURE], timeout=120):
+            self.restart_node(0, extra_args=self.extra_args[0] + ["-reindex"])
+            self.wait_until(lambda: node.getbestblockhash() == competing.hash)
+        assert_equal(self.tip_status(node, buried[0]), ["invalid"])
+
+        self.log.info("-reindex-chainstate connects the chain again")
+        self.restart_node(0, extra_args=self.extra_args[0] + ["-reindex-chainstate"])
+        self.wait_until(lambda: node.getbestblockhash() == competing.hash)
+        assert_equal(node.getblockcount(), IN_FORCE_HEIGHT + 1)
+
+        self.log.info("A node that no longer assumes the block valid, and fails a reorganisation, ends on the best chain it can connect")
+        self.start_node(1, extra_args=COMMON_ARGS)
+        assert_equal(assumes.getbestblockhash(), withheld.hash)
+        assert_equal(assumes.submitblock(competing.serialize().hex()), "inconclusive")
+        self.generate(assumes, 1, sync_fun=self.no_op)
+        fork = from_hex(CBlockHeader(), node.getblockheader(parent, False))
+        fork.calc_sha256()
+        failing = self.bury(fork, count=3, block_height=IN_FORCE_HEIGHT)
+        for block in failing:
+            assumes.submitblock(block.serialize().hex())
+        assert_equal(assumes.getbestblockhash(), competing.hash)
+        assert_equal(self.tip_status(assumes, failing[-1]), ["invalid"])
+
+
+if __name__ == '__main__':
+    WitnessBlocksTest().main()
