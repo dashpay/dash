@@ -12,6 +12,7 @@
 #include <spork.h>
 #include <util/helpers.h>
 #include <util/std23.h>
+#include <util/translation.h>
 
 #include <arith_uint256.h>
 #include <chain.h>
@@ -932,7 +933,7 @@ std::vector<std::array<QuorumMembers, 4>> ComputeRotationQuarters(const Consensu
                                             "replayed, please restart with -reindex-chainstate",
                                             __func__, std23::to_underlying(llmqParams.type),
                                             prev_cycles[idx]->m_cycle_index->GetBlockHash().ToString())};
-            chainman.GetNotifications().fatalError(msg);
+            chainman.GetNotifications().fatalError(Untranslated(msg));
             throw EvoDbInconsistencyError(msg);
         }
         prev_cycles[idx]->m_members = std::move(*members);

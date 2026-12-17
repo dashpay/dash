@@ -12,6 +12,7 @@
 #include <util/check.h>
 #include <util/helpers.h>
 #include <util/std23.h>
+#include <util/translation.h>
 
 #include <bls/bls.h>
 #include <bls/scheme.h>
@@ -444,8 +445,8 @@ bool CQuorumBlockProcessor::ProcessCommitment(Chainstate& chainstate, int nHeigh
     // marking the block consensus-invalid and punishing the relaying peer.
     auto cacheKey = std::make_pair(llmq_params.type, quorumHash);
     if (!m_evoDb.WriteDerived(std::make_pair(DB_MINED_COMMITMENT, cacheKey), std::make_pair(qc, blockHash))) {
-        return FatalError(m_chainman.GetNotifications(), state, strprintf("CQuorumBlockProcessor::%s -- EvoDB quorum commitment mismatch for quorum %s",
-                                          __func__, quorumHash.ToString()));
+        return FatalError(m_chainman.GetNotifications(), state, Untranslated(strprintf("CQuorumBlockProcessor::%s -- EvoDB quorum commitment mismatch for quorum %s",
+                                          __func__, quorumHash.ToString())));
     }
 
     if (rotation_enabled) {

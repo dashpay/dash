@@ -13,6 +13,7 @@
 #include <llmq/signhash.h>
 #include <node/blockstorage.h>
 #include <util/std23.h>
+#include <util/translation.h>
 
 #include <bls/bls.h>
 #include <chain.h>
@@ -492,7 +493,7 @@ void CMNHFManager::AddToCache(const Signals& signals, const CBlockIndex* const p
         // translate this into a consensus rejection.
         const std::string msg = strprintf("CMNHFManager::%s -- EvoDB MNHF state mismatch for block %s",
                                           __func__, blockHash.ToString());
-        m_notifications.fatalError(msg);
+        m_notifications.fatalError(Untranslated(msg));
         throw EvoDbInconsistencyError(msg);
     }
     {

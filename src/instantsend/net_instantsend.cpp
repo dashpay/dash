@@ -47,6 +47,7 @@
 #include <util/signalinterrupt.h>
 #include <util/thread.h>
 #include <util/threadinterrupt.h>
+#include <util/translation.h>
 #include <validation.h>
 #include <validationinterface.h>
 
@@ -771,7 +772,7 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
         if (IsLocalEvoStateError(state)) return true;
         if (m_chainman.m_interrupt) return false;
         m_chainman.GetNotifications().fatalError(
-            strprintf("NetInstantSend::ResolveBlockConflicts -- resolving a block conflict failed: %s", state.ToString()));
+            Untranslated(strprintf("NetInstantSend::ResolveBlockConflicts -- resolving a block conflict failed: %s", state.ToString())));
         return false;
     }};
 

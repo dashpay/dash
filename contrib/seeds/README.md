@@ -8,7 +8,7 @@ data. Run the following commands from the `/contrib/seeds` directory:
 
 ```bash
 dash-cli protx list valid true 2563000 > protx_list.json
-curl https://bitcoin.sipa.be/asmap-filled.dat > asmap-filled.dat
+curl https://raw.githubusercontent.com/fjahr/asmap-data/main/latest_asmap.dat > asmap-filled.dat
 
 # Make sure the onion seeds still work!
 while IFS= read -r line
