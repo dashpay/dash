@@ -124,7 +124,7 @@ FUZZ_TARGET(instantsend_lock_and_db, .init = initialize_instantsend_dash)
             }
             if (outpoint_busy) break;
 
-            isdb.WriteNewInstantSendLock(hash, lock);
+            isdb.WriteNewInstantSendLock(hash, lock, /*nHeight=*/0);
             assert(isdb.KnownInstantSendLock(hash));
             const auto by_hash = isdb.GetInstantSendLockByHash(hash, /*use_cache=*/true);
             const auto by_hash_nocache = isdb.GetInstantSendLockByHash(hash, /*use_cache=*/false);
