@@ -204,8 +204,8 @@ def is_selfhosted_allowed(
     if actor.strip().lower() not in allowed_authors:
         return False
 
-    if event_name == "push":
-        # Pushing to this repository already requires write access.
+    if event_name in ("push", "workflow_dispatch"):
+        # Pushing or dispatching on this repository already requires write access.
         return True
 
     if event_name == "pull_request_target":
@@ -254,13 +254,15 @@ def is_amd64_selfhosted_allowed(
     event: Dict,
     actor: str,
     allowed_authors: Set[str],
+    ref: str = "",
 ) -> bool:
     """Whether this event may use the amd64 fast and build tiers' self-hosted labels.
 
-    The arm64 pre-lint rung's trust, plus pushes to develop and master by anyone:
-    pushing there already requires write access, and they carry merged code.
+    The arm64 pre-lint rung's trust, plus pushes or scheduled runs on develop
+    and master: those refs only ever carry merged code.
     """
-    if event_name == "push" and event.get("ref") in TRUSTED_PUSH_REFS:
+    effective_ref = ref or event.get("ref") or ""
+    if event_name in ("push", "schedule") and effective_ref in TRUSTED_PUSH_REFS:
         return True
     return is_selfhosted_allowed(event_name, event, actor, allowed_authors)
 
@@ -270,14 +272,18 @@ def allows_cache_write(
     event: Dict,
     actor: str,
     allowed_authors: Set[str],
+    ref: str = "",
 ) -> bool:
     """Whether this run may receive the remote ccache write credential.
 
-    The credential is the repository's own secret, so any push may have it:
-    pushing already requires write access to that repository. A pull request
-    executes its head, so it gets the credential only when the people and the
-    repository behind that head are trusted to run on our own hardware too.
+    The credential is the repository's own secret, so any push (or scheduled
+    run on develop/master) may have it. A pull request executes its head, so it
+    gets the credential only when the people and the repository behind that
+    head are trusted to run on our own hardware too.
     """
+    effective_ref = ref or event.get("ref") or ""
+    if event_name == "schedule" and effective_ref in TRUSTED_PUSH_REFS:
+        return True
     return event_name == "push" or is_selfhosted_allowed(
         event_name, event, actor, allowed_authors
     )
@@ -399,6 +405,7 @@ def select_runners(
     build_selfhosted_queue_limit: int = DEFAULT_BUILD_SELFHOSTED_QUEUE_LIMIT,
     runner_default_amd64_var: str = "",
     runner_default_arm64_var: str = "",
+    ref: str = "",
 ) -> Dict[str, str]:
     label_names = [
         label.get("name", "")
@@ -516,7 +523,9 @@ def select_runners(
         disabled_reason="selfhosted-arm64-disabled",
     )
 
-    trusted = is_amd64_selfhosted_allowed(event_name, event, actor, allowed_authors)
+    trusted = is_amd64_selfhosted_allowed(
+        event_name, event, actor, allowed_authors, ref=ref
+    )
     blacksmith_amd64 = runner_amd64_var or default_amd64
 
     def tier(
@@ -562,7 +571,9 @@ def select_runners(
         queue_limit=build_selfhosted_queue_limit,
         disabled_reason="selfhosted-build-disabled",
     )
-    cache_write = allows_cache_write(event_name, event, actor, allowed_authors)
+    cache_write = allows_cache_write(
+        event_name, event, actor, allowed_authors, ref=ref
+    )
 
     return {
         "runner_amd64": runner_amd64,
@@ -735,6 +746,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         help="Login that triggered this run",
     )
     parser.add_argument(
+        "--ref",
+        default=os.environ.get("GITHUB_REF", ""),
+        help="Git ref for this run (used for schedule/push trust checks)",
+    )
+    parser.add_argument(
         "--token",
         default=os.environ.get("GH_TOKEN", ""),
         help="GitHub API token",
@@ -787,6 +803,7 @@ def main(argv: Sequence[str]) -> int:
         build_selfhosted_queue_limit=args.build_selfhosted_queue_limit,
         runner_default_amd64_var=args.runner_default_amd64_var,
         runner_default_arm64_var=args.runner_default_arm64_var,
+        ref=args.ref,
     )
 
     write_github_output(os.environ.get("GITHUB_OUTPUT"), outputs)

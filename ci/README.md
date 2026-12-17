@@ -171,14 +171,14 @@ single-use machine.
 | Variable | Workflow | Default |
 |---|---|---|
 | `RUNNER_DEFAULT_AMD64` | `build.yml` amd64 jobs | `ubuntu-24.04` |
-| `RUNNER_DEFAULT_ARM64` | `build.yml` arm64 jobs and ccache pruning | `ubuntu-24.04-arm` |
+| `RUNNER_DEFAULT_ARM64` | `build.yml` arm64 jobs | `ubuntu-24.04-arm` |
 | `RUNNER_AMD64`, `RUNNER_ARM64` | `build.yml` runs moved off the default runners by the backlog, the `blacksmith-ci` label or an amd64 tier's last step | the defaults above |
-| `RUNNER_CHECK_SKIP` | `build.yml` `Check skip conditions`, the existing-container checks and, for runs trusted with the remote ccache write credential, the depends `Check cache` jobs | `ubuntu-24.04-arm` |
+| `RUNNER_CHECK_SKIP` | `build.yml` `Check skip conditions`, existing-container checks, ccache pruning and, for runs trusted with the remote ccache write credential, the depends `Check cache` jobs | `ubuntu-24.04-arm` |
 | `RUNNER_CACHE_DEPENDS_SOURCES` | scheduled `cache-depends-sources.yml` | `ubuntu-24.04-arm` |
 | `RUNNER_GUIX_BUILD` | `guix-build.yml` image and build jobs | `ubuntu-24.04-arm` |
 | `RUNNER_GUIX_ATTEST` | `guix-build.yml` `attest-build` and release-tag `attest` jobs | `ubuntu-24.04` |
 | `RUNNER_CLANG_DIFF_FORMAT` | `clang-diff-format.yml` | `ubuntu-latest` |
-| `RUNNER_PREVENT_MASTER_PR` | `prevent-master-pr.yml` | `ubuntu-latest` |
+| `RUNNER_PREVENT_MASTER_PR` | `prevent-master-pr.yml` | `DASH_LIGHT_RUNNER`, then `ubuntu-latest` |
 | `RUNNER_LABEL_MERGE_CONFLICTS` | `label-merge-conflicts.yml` | `DASH_LIGHT_RUNNER`, then `ubuntu-latest` |
 | `RUNNER_MERGE_CHECK` | `merge-check.yml` | `DASH_LIGHT_RUNNER`, then `ubuntu-latest` |
 | `RUNNER_CHECK_MILESTONE` | `check-milestone.yml` | `DASH_LIGHT_RUNNER`, then `ubuntu-latest` |

@@ -259,7 +259,7 @@ jobs:
       name: dashcore-ci-runner
       runs-on-amd64: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-amd64'] || needs.check-skip.outputs['runner-fast'] }}
       runs-on-arm64: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-prelint-arm64'] }}
-      runs-on-manifest: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-fast'] }}
+      runs-on-manifest: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-build'] }}
       existing-image: ${{ needs.check-skip.outputs['existing-runner-image'] }}
       runs-on-existing: ${{ needs.check-skip.outputs['runner-check-skip'] }}
       context-tag: ${{ needs.check-skip.outputs['ci-context-tag'] }}
@@ -278,7 +278,7 @@ jobs:
       name: dashcore-ci-slim
       runs-on-amd64: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-amd64'] || needs.check-skip.outputs['runner-fast'] }}
       runs-on-arm64: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-prelint-arm64'] }}
-      runs-on-manifest: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-fast'] }}
+      runs-on-manifest: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && needs.check-skip.outputs['runner-arm64'] || needs.check-skip.outputs['runner-build'] }}
       existing-image: ${{ needs.check-skip.outputs['existing-slim-image'] }}
       runs-on-existing: ${{ needs.check-skip.outputs['runner-check-skip'] }}
       context-tag: ${{ needs.check-skip.outputs['ci-context-tag'] }}
@@ -350,8 +350,9 @@ jobs:
       runs-on: ${{ needs.check-skip.outputs['runner-amd64'] }}
       runs-on-build: ${{ needs.check-skip.outputs['runner-fast'] }}
       # A pull request based before this target existed has no matrix entry
-      # for it, so its HOST is guessed from the machine: check on x86_64 too.
-      runs-on-check: ${{ needs.check-skip.outputs['runner-fast'] }}
+      # for it, so pin x86_64 via runs-on-arch rather than config.guess.
+      runs-on-check: ${{ needs.check-skip.outputs['runner-check-cache'] }}
+      runs-on-arch: x86_64
     secrets: *depends-r2-auth
 
   depends-mac:
@@ -714,7 +715,7 @@ jobs:
       !cancelled() &&
       github.event_name == 'push' &&
       github.ref_name == github.event.repository.default_branch
-    runs-on: ${{ vars.RUNNER_DEFAULT_ARM64 || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ vars.RUNNER_CHECK_SKIP || vars.RUNNER_DEFAULT_ARM64 || 'ubuntu-24.04-arm' }}
     permissions:
       actions: write
     steps:

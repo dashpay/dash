@@ -83,6 +83,9 @@ jobs:
           # for the targets whose HOST follows the machine (see ci/test).
           DEPENDS_ARCH: ${{ inputs.runs-on-arch }}
         run: |
+          if [ "${DEPENDS_ARCH}" = "x86_64" ]; then
+            export HOST="x86_64-pc-linux-gnu"
+          fi
           source ./ci/dash/matrix.sh
           echo "DEP_OPTS=${DEP_OPTS}" >> "${GITHUB_OUTPUT}"
           echo "HOST=${HOST}" >> "${GITHUB_OUTPUT}"
