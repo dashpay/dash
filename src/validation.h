@@ -588,6 +588,11 @@ protected:
     static constexpr size_t MANY_EVO_STALLS{32};
     bool m_many_evo_stalls_warned GUARDED_BY(::cs_main){false};
 
+    //! The blocks that this chainstate was to connect and could not, for want of witnesses that pqai2
+    //! needs for them: they count as blocks that have not arrived, and candidate selection passes
+    //! over the branches that reach one until its witnesses come. Cleared on restart.
+    std::set<const CBlockIndex*> m_blocks_awaiting_witnesses GUARDED_BY(::cs_main);
+
 public:
     //! Evo state derived from this chainstate's chain.
     std::unique_ptr<EvoChainState> m_evo;
@@ -872,6 +877,10 @@ private:
     void RecordEvoStall(const CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     //! Forget the stalls FindEvoStall no longer finds.
     void ForgetObsoleteEvoStalls() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    //! `block`, the stored copy of `index`, with the witnesses it is connected with: its stored set, or no
+    //! witness where it commits to none, or as it is where its payload has no root to commit with. Where
+    //! neither set passes the check, the block awaits its witnesses, and a stored set is dropped as damage.
+    std::shared_ptr<const CBlock> WithWitnesses(CBlockIndex& index, const CBlock& block) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     void InvalidBlockFound(CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     struct MostWorkChain {
@@ -1403,6 +1412,17 @@ public:
      * @returns     If the block was processed, independently of block validity
      */
     bool ProcessNewBlock(const std::shared_ptr<const CBlock>& block, bool force_processing, bool* new_block, const uint256* known_hash = nullptr) LOCKS_EXCLUDED(cs_main);
+
+    /**
+     * Hand the witnesses of a stored block to validation: check them as the block's set, store them,
+     * and connect what they let be connected. Only a set that passes the root check and then breaks
+     * a rule makes the block invalid. A set for a block that has its witnesses, is connected, or for
+     * which pqai2 is not known to be in force is not taken, and is not a failure.
+     *
+     * @param[out] state BLOCK_MUTATED where the entries are not the block's set
+     * @returns false where the set was refused or an error occurred
+     */
+    bool ProcessBlockWitnesses(const uint256& hash, const std::vector<TxWitnessEntry>& entries, BlockValidationState& state) LOCKS_EXCLUDED(cs_main);
 
     //! Whether the scripts of `block` are checked, which -assumevalid can skip
     bool ChecksScriptsOf(const CBlockIndex& block) const EXCLUSIVE_LOCKS_REQUIRED(cs_main);
