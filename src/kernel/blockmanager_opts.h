@@ -15,6 +15,9 @@ class CChainParams;
 
 namespace kernel {
 
+//! The witnesses of the last 288 blocks of the chain are always kept (dashpay/dips#203)
+static constexpr int64_t MIN_KEEP_WITNESSES{288};
+
 /**
  * An options struct for `BlockManager`, more ergonomically referred to as
  * `BlockManager::Options` due to the using-declaration in `BlockManager`.
@@ -26,6 +29,8 @@ struct BlockManagerOpts {
     bool tiny_blk{false};
     //! zstd compression level for newly written block and undo records, 0 to store them uncompressed
     int block_compression{util::DefaultZstdLevel()};
+    //! The last blocks of the chain whose witnesses are kept, at least MIN_KEEP_WITNESSES; 0 keeps all
+    int64_t keep_witnesses{MIN_KEEP_WITNESSES};
     const fs::path blocks_dir;
     Notifications& notifications;
 };

@@ -359,6 +359,10 @@ public:
                                                             size_t count = std::numeric_limits<size_t>::max()) const;
     /** Forget the stored witnesses of a block, whose record is damaged */
     void DropWitnesses(CBlockIndex& block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Drop the witnesses of the blocks of every block file whose blocks all lie at or below `height`, and return
+     *  the files whose witness files are to be removed once the block index is written */
+    std::set<int> DropWitnessFiles(int64_t height) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, cs_LastBlockFile);
+    void UnlinkWitnessFiles(const std::set<int>& files) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     /** Find the witness record of each stored block by its hash in the witness files, after -reindex:
      *  the records from the start of each file up to the first that is not whole with its checksum */
     void FindWitnessRecords();
