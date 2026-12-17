@@ -1786,6 +1786,7 @@ void ImportBlocks(ChainstateManager& chainman, std::vector<fs::path> vImportFile
             }
         }
     } // End scope of ImportingNow
+    chainman.FindWitnessesToBackfill();
 }
 
 std::ostream& operator<<(std::ostream& os, const BlockfileType& type) {

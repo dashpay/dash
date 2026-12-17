@@ -3246,6 +3246,41 @@ int WitnessRetentionHeight(const CBlockIndex& assumed, const CBlockIndex& best_h
     return low;
 }
 
+int ChainstateManager::MasternodeWitnessesFrom() const
+{
+    AssertLockHeld(::cs_main);
+    const CBlockIndex* assumed{m_blockman.LookupBlockIndex(GetConsensus().previousReleaseAssumeValid)};
+    return assumed && m_best_header ? WitnessRetentionHeight(*assumed, *m_best_header, GetConsensus()) : 0;
+}
+
+bool ChainstateManager::KeepsWitnessesOf(const CBlockIndex& block) const
+{
+    AssertLockHeld(::cs_main);
+    return m_blockman.m_opts.masternode && Pqai2InForceAfter(block.pprev, *this) && block.nHeight >= MasternodeWitnessesFrom();
+}
+
+void ChainstateManager::FindWitnessesToBackfill()
+{
+    for (CBlockIndex* block{WITH_LOCK(::cs_main, return ActiveChain().Tip())};
+         block && !m_interrupt && WITH_LOCK(::cs_main, return KeepsWitnessesOf(*block)); block = block->pprev) {
+        if (WITH_LOCK(::cs_main, return block->nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_WITNESSES_NONE))) continue;
+        CBlock stored;
+        BlockValidationState state;
+        if (!m_blockman.ReadBlockFromDisk(stored, *block)) continue;
+        const bool none{CheckBlockWitnesses(stored, state)};
+        LOCK(::cs_main);
+        if (!none) {
+            m_witnesses_to_backfill.insert(block);
+            continue;
+        }
+        // so that the next start does not read it again
+        block->nStatus |= BLOCK_WITNESSES_NONE;
+        m_blockman.m_dirty_blockindex.insert(block);
+        LogPrint(BCLog::VALIDATION, "Block %s has no witnesses\n", block->GetBlockHash().ToString());
+    }
+    LogPrint(BCLog::VALIDATION, "Blocks whose witnesses to fetch: %u\n", WITH_LOCK(::cs_main, return m_witnesses_to_backfill.size()));
+}
+
 bool Chainstate::FlushStateToDisk(
     BlockValidationState &state,
     FlushStateMode mode,
@@ -3349,10 +3384,7 @@ bool Chainstate::FlushStateToDisk(
             std::set<int> witness_files;
             if (const int64_t keep{m_blockman.m_opts.keep_witnesses}; keep > 0) {
                 int64_t below{m_chainman.ActiveChain().Height() - keep};
-                if (m_blockman.m_opts.masternode) {
-                    const CBlockIndex* assumed{m_blockman.LookupBlockIndex(m_chainman.GetConsensus().previousReleaseAssumeValid)};
-                    below = std::min<int64_t>(below, assumed && m_chainman.m_best_header ? WitnessRetentionHeight(*assumed, *m_chainman.m_best_header, m_chainman.GetConsensus()) - 1 : -1);
-                }
+                if (m_blockman.m_opts.masternode) below = std::min<int64_t>(below, m_chainman.MasternodeWitnessesFrom() - 1);
                 witness_files = m_blockman.DropWitnessFiles(below);
             }
             // Then update all block file information (which may refer to block and undo files).
@@ -3853,6 +3885,11 @@ bool Chainstate::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew,
         bool flushed = view.Flush();
         assert(flushed);
         dbTx->Commit();
+    }
+    // A masternode lists a block that it connected without a set that is not that of empty entries
+    if (!(pindexNew->nStatus & BLOCK_HAVE_WITNESSES) && m_chainman.KeepsWitnessesOf(*pindexNew)) {
+        BlockValidationState witness_state;
+        if (!CheckBlockWitnesses(blockConnecting, witness_state)) m_chainman.m_witnesses_to_backfill.insert(pindexNew);
     }
     const auto time_4{SteadyClock::now()};
     m_chainman.time_flush += time_4 - time_3;
@@ -5694,17 +5731,23 @@ bool ChainstateManager::ProcessBlockWitnesses(const uint256& hash, const std::ve
             const CBlockIndex* fork{chainstate->m_chain.FindFork(index)};
             return fork != index && (chainstate->m_blocks_awaiting_witnesses.contains(index) || Pqai2InForceAfter(fork, *this));
         }};
-        if ((index->nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_FAILED_MASK)) || std::ranges::none_of(GetAll(), needs)) return true;
+        // A masternode keeps the set of a connected block, which it checks as a set and stores
+        const bool backfill{m_witnesses_to_backfill.contains(index)};
+        if ((index->nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_FAILED_MASK)) || (!backfill && std::ranges::none_of(GetAll(), needs))) return true;
         CBlock block;
         if (!m_blockman.ReadBlockFromDisk(block, *index)) return state.Error("failed to read block");
         if (!AttachWitnesses(block, entries)) {
             return state.Invalid(BlockValidationResult::BLOCK_MUTATED, "bad-witness-entries", "entries do not fit the block");
         }
         if (!CheckBlockWitnesses(block, state)) {
-            if (state.GetResult() != BlockValidationResult::BLOCK_MUTATED) ActiveChainstate().InvalidBlockFound(index, state);
+            if (state.GetResult() != BlockValidationResult::BLOCK_MUTATED) {
+                if (!backfill) ActiveChainstate().InvalidBlockFound(index, state);
+                m_witnesses_to_backfill.erase(index);
+            }
             return false;
         }
         if (!m_blockman.WriteWitnesses(*index, entries)) return state.Error("failed to write witnesses");
+        m_witnesses_to_backfill.erase(index);
         // Among blocks of equal work the one whose set passed the check first counts as received first, and
         // so do the blocks on it, in the order they had. The order of a chain that holds the block is settled.
         const auto holds{[&](const Chainstate* chainstate) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { return chainstate->m_chain.Contains(index); }};

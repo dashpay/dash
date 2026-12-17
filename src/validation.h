@@ -91,6 +91,8 @@ static const unsigned int MAX_HEADERS_COMPRESSED_RESULT = 8000;
 static const unsigned int BLOCKS_NEAR_TIP = 288;
 static const signed int DEFAULT_CHECKBLOCKS = 6;
 static constexpr int DEFAULT_CHECKLEVEL{3};
+/** The blocks whose witnesses a masternode lacks that are asked of peers at a time */
+static constexpr size_t MAX_WITNESSES_TO_BACKFILL_OFFERED{16};
 
 // Require that user allocate at least 945 MiB for block & undo files (blk???.dat and rev???.dat)
 // At 2B MiB per block, 288 blocks = 576 MiB.
@@ -1265,15 +1267,34 @@ public:
     //! Get all chainstates currently being used.
     std::vector<Chainstate*> GetAll();
 
-    //! The blocks that a chainstate could not connect for want of their witnesses
+    //! The blocks that a chainstate could not connect for want of their witnesses, and the blocks of the active
+    //! chain whose witnesses a masternode has to keep and lacks
     std::vector<const CBlockIndex*> BlocksAwaitingWitnesses() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {
         std::vector<const CBlockIndex*> blocks;
         for (const Chainstate* chainstate : GetAll()) {
             blocks.insert(blocks.end(), chainstate->m_blocks_awaiting_witnesses.begin(), chainstate->m_blocks_awaiting_witnesses.end());
         }
+        // A few at a time: the list of a masternode on the data directory of an ordinary node is long
+        size_t offered{0};
+        for (const CBlockIndex* block : m_witnesses_to_backfill) {
+            if (offered == MAX_WITNESSES_TO_BACKFILL_OFFERED) break;
+            if (ActiveChain().Contains(block)) {
+                blocks.push_back(block);
+                ++offered;
+            }
+        }
         return blocks;
     }
+    //! Connected blocks whose witnesses a masternode keeps and lacks, and whose set is not that of empty entries
+    std::set<const CBlockIndex*> m_witnesses_to_backfill GUARDED_BY(::cs_main);
+    //! The height from which a masternode keeps witnesses: its retention point, or 0 where it does not know it
+    int MasternodeWitnessesFrom() const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Whether this node is a masternode that keeps the witnesses of `block`
+    bool KeepsWitnessesOf(const CBlockIndex& block) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! A masternode lists the blocks of its active chain whose witnesses it keeps and lacks, as on the data
+    //! directory of an ordinary node, which dropped them, and marks those that have none
+    void FindWitnessesToBackfill() LOCKS_EXCLUDED(::cs_main);
 
     //! Construct and activate a Chainstate on the basis of UTXO snapshot data.
     //!
