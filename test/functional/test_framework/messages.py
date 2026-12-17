@@ -72,6 +72,7 @@ MSG_QUORUM_RECOVERED_SIG = 28
 MSG_CLSIG = 29
 MSG_ISDLOCK = 31
 MSG_ASSET_UNLOCK = 34
+MSG_WITNESS_FLAG = 1 << 30
 MSG_TYPE_MASK = 0xffffffff >> 2
 
 FILTER_TYPE_BASIC = 0
@@ -447,6 +448,8 @@ class CInv:
         MSG_CLSIG: "ChainLock",
         MSG_ISDLOCK: "InstantSend Lock",
         MSG_ASSET_UNLOCK: "Asset Unlock",
+        MSG_TX | MSG_WITNESS_FLAG: "WitnessTx",
+        MSG_DSTX | MSG_WITNESS_FLAG: "WitnessDstx",
     }
 
     def __init__(self, t=0, h=0):
@@ -2049,6 +2052,14 @@ class msg_tx:
 
     def __repr__(self):
         return "msg_tx(tx=%s)" % (repr(self.tx))
+
+
+class msg_witness_tx(msg_tx):
+    """A tx message in the extended form, with the witnesses of the transaction"""
+    __slots__ = ()
+
+    def serialize(self):
+        return self.tx.serialize_with_witness()
 
 
 class CCoinJoinBroadcastTx:
