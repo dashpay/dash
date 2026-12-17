@@ -1406,6 +1406,9 @@ public:
      */
     bool ProcessNewBlock(const std::shared_ptr<const CBlock>& block, bool force_processing, bool* new_block, const uint256* known_hash = nullptr) LOCKS_EXCLUDED(cs_main);
 
+    //! Whether the scripts of `block` are checked, which -assumevalid can skip
+    bool ChecksScriptsOf(const CBlockIndex& block) const EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
     /**
      * Process incoming block headers.
      *
