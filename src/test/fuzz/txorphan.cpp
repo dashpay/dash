@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <consensus/validation.h>
 #include <net_processing.h>
 #include <node/eviction.h>
@@ -107,7 +108,7 @@ FUZZ_TARGET(txorphan, .init = initialize_orphanage)
                     {
                         bool add_tx = orphanage.AddTx(tx, peer_id);
                         // if have_tx is still false, it must be too big
-                        Assert(!have_tx == (::GetSerializeSize(*tx) > MAX_STANDARD_TX_SIZE));
+                        Assert(!have_tx == (GetTransactionWeight(*tx) > MAX_TX_WEIGHT));
                         Assert(!have_tx || !add_tx);
                     }
                 },
