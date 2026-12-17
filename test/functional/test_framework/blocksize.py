@@ -108,6 +108,8 @@ def block_from_template(node, txs, *, change_cbtx=None, change_payload=None):
     tmpl = node.getblocktemplate()
     tmpl_txs = [tx_from_hex(tx["data"]) for tx in tmpl["transactions"]]
     coinbase = create_coinbase(tmpl["height"], nValue=1)
+    for payment in tmpl.get("masternode", []) + tmpl.get("superblock", []):
+        coinbase.vout.append(CTxOut(payment["amount"], bytes.fromhex(payment["script"])))
     coinbase.nVersion = 3
     coinbase.nType = 5
     cbtx = from_hex(CCbTx(), tmpl["coinbase_payload"])
