@@ -915,7 +915,9 @@ public:
     std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override {
         if (const auto sat_size = m_subdescriptor_args[0]->MaxSatSize(use_max_sig)) {
             if (const auto subscript_size = m_subdescriptor_args[0]->ScriptSize()) {
-                const auto subscript_weight = 1 + *subscript_size;
+                // The redeem script is pushed with OP_PUSHDATA1 above 75 bytes and OP_PUSHDATA2 above 255 bytes.
+                const int64_t push_size{*subscript_size < OP_PUSHDATA1 ? 1 : *subscript_size <= 0xff ? 2 : 3};
+                const auto subscript_weight = push_size + *subscript_size;
                 return subscript_weight + *sat_size;
             }
         }
