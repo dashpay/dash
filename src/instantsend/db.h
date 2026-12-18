@@ -14,6 +14,7 @@
 #include <instantsend/lock.h>
 #include <unordered_lru_cache.h>
 
+#include <functional>
 #include <memory>
 #include <stddef.h>
 #include <vector>
@@ -95,8 +96,10 @@ public:
      * This method is called when an InstantSend Lock is processed and adds the lock to the database
      * @param hash The hash of the InstantSend Lock
      * @param islock The InstantSend Lock object itself
+     * @param nHeight The height at which a lock it replaces, held for the same transaction, is archived
      */
-    void WriteNewInstantSendLock(const uint256& hash, const InstantSendLockPtr& islock) EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
+    void WriteNewInstantSendLock(const uint256& hash, const InstantSendLockPtr& islock, int nHeight)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
     /**
      * This method updates a DB entry for an InstantSend Lock from being not included in a block to being included in a block
      * @param hash The hash of the InstantSend Lock
@@ -122,6 +125,12 @@ public:
      * @return size_t value of the number of IS Locks not confirmed by a block
      */
     size_t GetInstantSendLockCount() const EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
+    /**
+     * Gets the IS Locks which have not been confirmed by a block and which filter accepts
+     * @param filter Called for every such IS Lock, with cs_db held
+     */
+    std::vector<InstantSendLockPtr> GetInstantSendLocks(const std::function<bool(const InstantSendLock&)>& filter) const
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
     /**
      * Gets a pointer to the IS Lock based on the hash
      * @param hash The hash of the IS Lock

@@ -14,6 +14,7 @@
 #include <cxxtimer.hpp>
 #include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
+#include <gsl/pointers.h>
 #include <hash.h>
 #include <indirectmap.h>
 #include <instantsend/instantsend.h>
@@ -53,6 +54,7 @@
 
 #include <assert.h>
 #include <chrono>
+#include <compare>
 #include <set>
 #include <stddef.h>
 #include <unordered_map>
@@ -476,7 +478,11 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
     if (m_signer) {
         m_signer->ClearLockFromQueue(islock);
     }
-    if (!m_is_manager.PreVerifyIsLock(hash, islock, from)) return;
+    // A lock of the same transaction signed again by a quorum of a newer cycle takes the place of the one held
+    const auto held{m_is_manager.GetInstantSendLockByTxid(islock->txid)};
+    const bool replaces{held && held->inputs == islock->inputs && m_mempool.exists(islock->txid) &&
+                        ResolveCycleHeight(islock->cycleHash) > ResolveCycleHeight(held->cycleHash)};
+    if (!m_is_manager.PreVerifyIsLock(hash, islock, from, replaces)) return;
 
     uint256 hashBlock{};
     auto tx = GetTransaction(nullptr, &m_mempool, islock->txid, hashBlock, m_chainman.m_blockman);
@@ -507,6 +513,8 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
             return;
         }
         LOCK(m_mempool.cs);
+        // A block mining the transaction leaves the mempool before the held lock is recorded as mined
+        if (replaces && !m_mempool.exists(islock->txid)) return;
         m_mempool.PinInstantSendLocked(islock->txid);
         m_is_manager.WriteNewISLock(hash, islock, minedHeight);
         left_mempool = hashBlock.IsNull() && !m_mempool.exists(islock->txid);
@@ -533,7 +541,7 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
         return;
     }
 
-    if (found_transaction) {
+    if (found_transaction && !replaces) {
         RemoveMempoolConflictsForLock(hash, *islock);
         LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- notify about lock %s for tx %s\n", __func__,
                  hash.ToString(), tx->GetHash().ToString());
@@ -545,7 +553,10 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
     }
 
     CInv inv(MSG_ISDLOCK, hash);
-    if (found_transaction) {
+    if (replaces) {
+        // Masternodes that missed the recovered signature are not announced isdlocks otherwise
+        m_peer_manager->PeerRelayInv(inv);
+    } else if (found_transaction) {
         m_peer_manager->PeerRelayInvFiltered(inv, *tx);
     } else {
         m_peer_manager->PeerRelayInvFiltered(inv, islock->txid);
@@ -645,6 +656,10 @@ void NetInstantSend::SynchronousUpdatedBlockTip(const CBlockIndex* pindexNew, co
 
 void NetInstantSend::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex* pindexFork, bool fInitialDownload)
 {
+    if (m_signer && !fInitialDownload) {
+        m_signer->ResignLocks(pindexNew);
+    }
+
     bool fDIP0008Active = pindexNew->pprev && pindexNew->pprev->nHeight >= Params().GetConsensus().DIP0008Height;
 
     if (m_chainlocks.IsEnabled() && fDIP0008Active) {
@@ -868,6 +883,9 @@ void NetInstantSend::HandleFullyConfirmedBlock(const CBlockIndex* pindex)
         // And we don't need the recovered sig for the ISLOCK anymore, as the block in which it got mined is considered
         // fully confirmed now
         m_sigman.TruncateRecoveredSig(Params().GetConsensus().llmqTypeDIP0024InstantSend, islock->GetRequestId());
+        if (m_signer) {
+            m_signer->ClearLockFromQueue(islock);
+        }
 
         // No need to keep recovered sigs for fully confirmed IS locks, as there is no chance for conflicts
         // from now on. All inputs are spent now and can't be spend in any other TX.

@@ -168,7 +168,15 @@ class LLMQ_IS_CL_Conflicts(DashTestFramework):
         for i in range(1, self.num_nodes):
             self.connect_nodes(0, i)
         self.sync_blocks()
+        # Without mempool signing, masternodes do not sign the lock of the unmined transaction again
+        self.bump_mocktime(1)
+        node.sporkupdate("SPORK_2_INSTANTSEND_ENABLED", 1)
+        self.wait_for_sporks_same()
         self.mine_cycle_quorum()
+        for n in self.nodes:
+            n.syncwithvalidationinterfacequeue()
+        node.sporkupdate("SPORK_2_INSTANTSEND_ENABLED", 0)
+        self.wait_for_sporks_same()
 
         isolate()
         node.sendrawtransaction(network[0].getrawtransaction(txid))
