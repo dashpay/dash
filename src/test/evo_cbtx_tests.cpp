@@ -28,7 +28,9 @@
 #include <streams.h>
 #include <sync.h>
 #include <uint256.h>
+#include <univalue.h>
 #include <util/check.h>
+#include <util/strencodings.h>
 #include <validation.h>
 
 #include <algorithm>
@@ -36,8 +38,8 @@
 #include <initializer_list>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stddef.h>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -166,6 +168,107 @@ struct Dip3ActiveSetup : public RegTestingSetup {
     {
     }
 };
+
+// Version 6 is version 5 followed by the witness root and the three fields of the BLS24-509 quorums:
+// bestCLScheme (1 byte), bestCLProof (a compact size and its bytes), bls24SwitchHeight (4 bytes)
+BOOST_FIXTURE_TEST_CASE(payload_version6_layout, BasicTestingSetup)
+{
+    const auto repeat{[](const std::string& hex, size_t times) {
+        std::string out;
+        for (size_t i{0}; i < times; ++i)
+            out += hex;
+        return out;
+    }};
+    const auto bytes{[](unsigned char value) { return uint256{std::vector<unsigned char>(32, value)}; }};
+    CCbTx cbtx;
+    cbtx.nVersion = CCbTx::Version::MERKLE_ROOT_WITNESSES;
+    cbtx.nHeight = 160;
+    cbtx.merkleRootMNList = bytes(0x11);
+    cbtx.merkleRootQuorums = bytes(0x22);
+    cbtx.bestCLHeightDiff = 3;
+    cbtx.creditPoolBalance = 1000;
+    cbtx.merkleRootAssetUnlocks = bytes(0x44);
+    cbtx.blockSizeControl = 0x0102030405060708;
+    cbtx.blockSizeBuffer = 0x1112131415161718;
+    cbtx.blockSizeCounted = 0x21222324;
+    cbtx.merkleRootWitnesses = bytes(0x55);
+    const std::string version5_fields{"a0000000" + repeat("11", 32) + repeat("22", 32) + "03" + repeat("00", 96) +
+                                      "e803000000000000" + repeat("44", 32) + "0807060504030201" + "1817161514131211" +
+                                      "24232221"};
+    const std::string expected{"0600" + version5_fields + repeat("55", 32) + "00" + "00" + "00000000"};
+    BOOST_CHECK_EQUAL(expected.size(), 2U * 265);
+
+    const auto encode{[](const CCbTx& payload) {
+        DataStream ss;
+        ss << payload;
+        return HexStr(ss);
+    }};
+    const auto decode{[](const std::string& hex) {
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = TRANSACTION_COINBASE;
+        tx.vin.emplace_back(COutPoint{});
+        tx.vExtraPayload = ParseHex(hex);
+        return DecodeCbTxPayload(CTransaction{tx});
+    }};
+    BOOST_CHECK_EQUAL(encode(cbtx), expected);
+    CCbTx version5{cbtx};
+    version5.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+    BOOST_CHECK_EQUAL(encode(version5), "0500" + version5_fields);
+
+    const auto read{decode(expected)};
+    BOOST_REQUIRE(read.has_value());
+    BOOST_CHECK(read->HasBlockSizeState());
+    BOOST_CHECK(read->HasMerkleRootWitnesses());
+    BOOST_CHECK(read->merkleRootWitnesses == cbtx.merkleRootWitnesses);
+    BOOST_CHECK_EQUAL(read->blockSizeCounted, cbtx.blockSizeCounted);
+    BOOST_CHECK_EQUAL(encode(*read), expected);
+    // Neither fewer nor more bytes
+    BOOST_CHECK(!decode(expected.substr(0, expected.size() - 2)).has_value());
+    BOOST_CHECK(!decode(expected + "00").has_value());
+
+    // The BLS24-509 fields are read and written whatever they hold
+    CCbTx quorum_fields{cbtx};
+    quorum_fields.bestCLScheme = 1;
+    quorum_fields.bestCLProof = {0xab, 0xcd};
+    quorum_fields.bls24SwitchHeight = 0x01020304;
+    const std::string with_quorum_fields{"0600" + version5_fields + repeat("55", 32) + "01" + "02abcd" + "04030201"};
+    BOOST_CHECK_EQUAL(encode(quorum_fields), with_quorum_fields);
+    const auto read_quorum_fields{decode(with_quorum_fields)};
+    BOOST_REQUIRE(read_quorum_fields.has_value());
+    BOOST_CHECK(read_quorum_fields->bestCLProof == quorum_fields.bestCLProof);
+    BOOST_CHECK_EQUAL(read_quorum_fields->bls24SwitchHeight, quorum_fields.bls24SwitchHeight);
+
+    // and until that series gives them rules they have to be 0, empty and 0
+    const auto check{[](const CCbTx& payload, CCbTx::Version version) {
+        TxValidationState state;
+        return CheckCbTx(payload, /*pindexPrev=*/nullptr, version, state) ? std::string{} : state.GetRejectReason();
+    }};
+    BOOST_CHECK_EQUAL(check(cbtx, CCbTx::Version::MERKLE_ROOT_WITNESSES), "");
+    BOOST_CHECK_EQUAL(check(cbtx, CCbTx::Version::BLOCK_SIZE_STATE), "bad-cbtx-version");
+    BOOST_CHECK_EQUAL(check(version5, CCbTx::Version::MERKLE_ROOT_WITNESSES), "bad-cbtx-version");
+    BOOST_CHECK_EQUAL(check(quorum_fields, CCbTx::Version::MERKLE_ROOT_WITNESSES), "bad-cbtx-payload");
+    for (int field{0}; field < 3; ++field) {
+        CCbTx one{cbtx};
+        if (field == 0) one.bestCLScheme = 1;
+        if (field == 1) one.bestCLProof = {0};
+        if (field == 2) one.bls24SwitchHeight = 1;
+        BOOST_CHECK_EQUAL(check(one, CCbTx::Version::MERKLE_ROOT_WITNESSES), "bad-cbtx-payload");
+    }
+    // A later version is unknown
+    CCbTx unknown{cbtx};
+    unknown.nVersion = CCbTx::Version::UNKNOWN;
+    BOOST_CHECK(decode(encode(unknown)).has_value());
+    BOOST_CHECK_EQUAL(check(unknown, CCbTx::Version::MERKLE_ROOT_WITNESSES), "bad-cbtx-version");
+
+    const UniValue json{cbtx.ToJson()};
+    BOOST_CHECK_EQUAL(json["version"].getInt<int>(), 6);
+    BOOST_CHECK_EQUAL(json["merkleRootWitnesses"].get_str(), cbtx.merkleRootWitnesses.ToString());
+    BOOST_CHECK_EQUAL(json["bestCLScheme"].getInt<int>(), 0);
+    BOOST_CHECK_EQUAL(json["bestCLProof"].get_str(), "");
+    BOOST_CHECK_EQUAL(json["bls24SwitchHeight"].getInt<int>(), 0);
+    BOOST_CHECK(version5.ToJson().find_value("merkleRootWitnesses").isNull());
+}
 
 // DIP0008 at a height above the first blocks, and v24 active without v20
 struct QuorumRootAtSixSetup : public RegTestingSetup {

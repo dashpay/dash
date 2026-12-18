@@ -1356,7 +1356,9 @@ bool FillBlock(const CBlockIndex* index, const FoundBlock& block, UniqueLock<Rec
     if (block.m_next_block) FillBlock(active[index->nHeight] == index ? active[index->nHeight + 1] : nullptr, *block.m_next_block, lock, active, blockman);
     if (block.m_data) {
         REVERSE_LOCK(lock);
-        if (!blockman.ReadBlockFromDisk(*block.m_data, *index)) block.m_data->SetNull();
+        // with the witnesses the node stored, for a wallet that rescans
+        bool complete;
+        if (!ReadBlockWithWitnesses(blockman, *index, *block.m_data, complete)) block.m_data->SetNull();
     }
     block.found = true;
     return true;
@@ -1812,6 +1814,20 @@ public:
     NodeContext& m_node;
 };
 
+//! Blocks cross the mining interface in the base form, as dashpay/dips#203 is drafted: the witnesses of a
+//! transaction are those it has, or those of its copy in the mempool
+static std::vector<TxWitnessEntry> WitnessesFromMempool(const CBlock& block, const CTxMemPool* mempool)
+{
+    std::vector<TxWitnessEntry> entries(block.vtx.size());
+    for (size_t i{0}; i < block.vtx.size(); ++i) {
+        const CTransactionRef& given{block.vtx[i]};
+        const CTransactionRef tx{given->HasWitness() || !mempool ? given : mempool->get(given->GetHash())};
+        if (!tx || !tx->HasWitness()) continue;
+        for (const CTxIn& in : tx->vin) entries[i].witnesses.push_back(in.scriptWitness);
+    }
+    return entries;
+}
+
 class MinerImpl : public Mining
 {
 public:
@@ -1837,7 +1853,10 @@ public:
 
     bool processNewBlock(const std::shared_ptr<const CBlock>& block, bool* new_block) override
     {
-        return chainman().ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/new_block);
+        if (!chainman().ProcessNewBlock(block, /*force_processing=*/true, /*new_block=*/new_block)) return false;
+        BlockValidationState state;
+        chainman().ProcessBlockWitnesses(block->GetHash(), WitnessesFromMempool(*block, context()->mempool.get()), state);
+        return true;
     }
 
     unsigned int getTransactionsUpdated() override
@@ -1855,13 +1874,17 @@ public:
             return false;
         }
 
-        return TestBlockValidity(state, *Assert(m_node.chainlocks), *chainman().ActiveChainstate().Evo().evodb, chainman().GetParams(), chainman().ActiveChainstate(), block, tip, /*fCheckPOW=*/false, check_merkle_root);
+        // entries that do not fit leave the block as it is given
+        CBlock with_witnesses{block};
+        AttachWitnesses(with_witnesses, WitnessesFromMempool(block, context()->mempool.get()));
+        return TestBlockValidity(state, *Assert(m_node.chainlocks), *chainman().ActiveChainstate().Evo().evodb, chainman().GetParams(), chainman().ActiveChainstate(), with_witnesses, tip, /*fCheckPOW=*/false, check_merkle_root);
     }
 
-    std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool) override
+    std::unique_ptr<CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool, bool include_witnesses) override
     {
         BlockAssembler::Options options;
         ApplyArgsManOptions(gArgs, options);
+        options.include_witnesses = include_witnesses;
 
         return BlockAssembler{chainman().ActiveChainstate(), m_node, use_mempool ? context()->mempool.get() : nullptr, options}.CreateNewBlock(script_pub_key);
     }

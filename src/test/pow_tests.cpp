@@ -8,6 +8,7 @@
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
 #include <util/chaintype.h>
+#include <validation.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -179,6 +180,23 @@ BOOST_AUTO_TEST_CASE(GetBlockProofEquivalentTime_test)
         int64_t tdiff = GetBlockProofEquivalentTime(*p1, *p2, *p3, chainParams->GetConsensus());
         BOOST_CHECK_EQUAL(tdiff, p1->GetBlockTime() - p2->GetBlockTime());
     }
+}
+
+/* The retention point of masternodes lies two weeks of work below the previous release's assumed-valid block */
+BOOST_AUTO_TEST_CASE(witness_retention_height)
+{
+    const auto chainParams = CreateChainParams(*m_node.args, ChainType::MAIN);
+    const Consensus::Params& params{chainParams->GetConsensus()};
+    std::vector<CBlockIndex> blocks(10000);
+    for (int i = 0; i < 10000; i++) {
+        blocks[i].pprev = i ? &blocks[i - 1] : nullptr;
+        blocks[i].nHeight = i;
+        blocks[i].nBits = 0x207fffff;
+        blocks[i].nChainWork = i ? blocks[i - 1].nChainWork + GetBlockProof(blocks[i - 1]) : arith_uint256(0);
+    }
+    const int two_weeks{60 * 60 * 24 * 7 * 2 / static_cast<int>(params.nPowTargetSpacing)};
+    BOOST_CHECK_EQUAL(WitnessRetentionHeight(blocks[9000], blocks[9999], params), 9000 - two_weeks);
+    BOOST_CHECK_EQUAL(WitnessRetentionHeight(blocks[two_weeks - 1], blocks[9999], params), 0);
 }
 
 void sanity_check_chainparams(const ArgsManager& args, ChainType chain_type)

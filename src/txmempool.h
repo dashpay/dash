@@ -409,9 +409,11 @@ private:
     std::map<uint160, uint256> mapProTxPlatformNodeIDs;
     std::map<COutPoint, uint256> mapProTxCollaterals;
     std::map<uint256, int64_t /* expiry height */> mapAssetUnlockExpiry; // tx hash -> height (version 1 only)
-    /** Instance hash (see CTransaction::GetInstanceHash) -> txid of version 2+ asset unlocks.
+    /** Instance hash (see CTransaction::GetWitnessHash) -> txid of version 2+ asset unlocks.
      *  Relay identifies the re-signed instances of one withdrawal by instance hash. */
     std::map<uint256, uint256> m_asset_unlock_instances GUARDED_BY(cs);
+    /** Wtxid -> txid of the transactions with witnesses; the wtxid of any other is its txid or its instance hash */
+    std::map<uint256, uint256> m_witness_txids GUARDED_BY(cs);
     /** Withdrawal index -> txid of every asset unlock in the pool (any version). Instances of one
      *  withdrawal signed under different versions have different txids, so this is a multimap. */
     std::multimap<uint64_t, uint256> m_asset_unlock_indexes GUARDED_BY(cs);
@@ -767,6 +769,8 @@ public:
     const CTxMemPoolEntry* GetEntry(const uint256& txid) const LIFETIMEBOUND EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     CTransactionRef get(const uint256& hash) const;
+    /** The transaction of this wtxid, with these witnesses, if the mempool holds it */
+    CTransactionRef GetByWtxid(const uint256& wtxid) const;
     TxMempoolInfo info(const uint256& hash) const;
 
     /** Returns info for a transaction if its entry_sequence < last_sequence */
