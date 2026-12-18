@@ -134,7 +134,8 @@ CDKGSession::CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman
 
     CDKGLogger logger(*this, __func__, __LINE__);
 
-    if (LogAcceptDebug(BCLog::LLMQ) && IsQuorumRotationEnabled(params, m_quorum_base_block_index)) {
+    if (LogAcceptDebug(BCLog::LLMQ) &&
+        IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, m_quorum_base_block_index)) {
         int cycleQuorumBaseHeight = m_quorum_base_block_index->nHeight - quorumIndex;
         const CBlockIndex* pCycleQuorumBaseBlockIndex = m_quorum_base_block_index->GetAncestor(cycleQuorumBaseHeight);
         std::stringstream ss;

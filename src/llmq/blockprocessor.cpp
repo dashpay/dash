@@ -61,7 +61,8 @@ static void PreComputeQuorumMembers(CDeterministicMNManager& dmnman, llmq::CQuor
                                     const ChainstateManager& chainman, const CBlockIndex* pindex, bool reset_cache)
 {
     for (const Consensus::LLMQParams& params : llmq::GetEnabledQuorumParams(chainman, pindex->pprev)) {
-        if (llmq::IsQuorumRotationEnabled(params, pindex) && (pindex->nHeight % params.dkgInterval == 0)) {
+        if (llmq::IsQuorumRotationEnabled(chainman.GetConsensus(), params, pindex) &&
+            (pindex->nHeight % params.dkgInterval == 0)) {
             llmq::utils::GetAllQuorumMembers(params.type, {dmnman, qsnapman, chainman, pindex}, reset_cache);
         }
     }
@@ -256,7 +257,7 @@ bool CQuorumBlockProcessor::ProcessBlock(Chainstate& chainstate, const CBlock& b
         if (numCommitmentsRequired > numCommitmentsInNewBlock) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-qc-missing");
         }
-        if (IsQuorumRotationEnabled(params, pindex)) {
+        if (IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, pindex)) {
             LogPrintf("[ProcessBlock] h[%d] numCommitmentsRequired[%d] numCommitmentsInNewBlock[%d]\n", pindex->nHeight, numCommitmentsRequired, numCommitmentsInNewBlock);
         }
     }
@@ -433,7 +434,7 @@ bool CQuorumBlockProcessor::ProcessCommitment(Chainstate& chainstate, int nHeigh
         return true;
     }
 
-    bool rotation_enabled = IsQuorumRotationEnabled(llmq_params, pQuorumBaseBlockIndex);
+    bool rotation_enabled = IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmq_params, pQuorumBaseBlockIndex);
 
     if (rotation_enabled) {
         LogPrint(BCLog::LLMQ, "%s -- height[%d] pQuorumBaseBlockIndex[%d] quorumIndex[%d] qversion[%d] Built\n",
@@ -497,7 +498,7 @@ std::optional<std::pair<QcHashMap, QcIndexedHashMap>> CQuorumBlockProcessor::Get
     for (const auto& [llmqType, vecBlockIndexes] : quorums) {
         const auto& llmq_params_opt = m_chainman.GetParams().GetLLMQ(llmqType);
         assert(llmq_params_opt.has_value());
-        bool rotation_enabled = IsQuorumRotationEnabled(llmq_params_opt.value(), pindexPrev);
+        bool rotation_enabled = IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmq_params_opt.value(), pindexPrev);
         auto& vec_hashes = m_qc_hashes_cached[llmqType];
         vec_hashes.reserve(vecBlockIndexes.size());
         auto& map_indexed_hashes = m_qc_indexed_hashes_cached[llmqType];
@@ -555,7 +556,7 @@ bool CQuorumBlockProcessor::UndoBlock(const Chainstate& chainstate, const CBlock
         const auto& llmq_params_opt = m_chainman.GetParams().GetLLMQ(qc.llmqType);
         assert(llmq_params_opt.has_value());
 
-        if (IsQuorumRotationEnabled(llmq_params_opt.value(), pindex)) {
+        if (IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmq_params_opt.value(), pindex)) {
             m_evoDb.Erase(BuildInversedHeightKeyIndexed(qc.llmqType, pindex->nHeight, int{qc.quorumIndex}));
         } else {
             m_evoDb.Erase(BuildInversedHeightKey(qc.llmqType, pindex->nHeight));
@@ -634,7 +635,7 @@ bool CQuorumBlockProcessor::GetCommitmentsFromBlock(const CBlock& block, gsl::no
             }
 
             // only allow one commitment per type and per block (This was changed with rotation)
-            if (!IsQuorumRotationEnabled(llmq_params_opt.value(), pindex)) {
+            if (!IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmq_params_opt.value(), pindex)) {
                 if (ret.count(qc.commitment.llmqType) != 0) {
                     return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-qc-dup");
                 }
@@ -661,7 +662,7 @@ size_t CQuorumBlockProcessor::GetNumCommitmentsRequired(const Consensus::LLMQPar
     assert(nHeight <= chain.Height() + 1);
     const auto* const pindex = chain.Height() < nHeight ? chain.Tip() : chain.Tip()->GetAncestor(nHeight);
 
-    bool rotation_enabled = IsQuorumRotationEnabled(llmqParams, pindex);
+    bool rotation_enabled = IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmqParams, pindex);
     size_t quorums_num = rotation_enabled ? llmqParams.signingActiveQuorumCount : 1;
     size_t ret{0};
 
@@ -806,7 +807,7 @@ bool CQuorumBlockProcessor::ProvenNeverMined(Consensus::LLMQType llmqType,
     if (base == nullptr) return false;
     if (base->GetAncestor(quorum_index->nHeight) != quorum_index) return true;
     const int offset{quorum_index->nHeight % llmq_params.dkgInterval};
-    const bool rotation{IsQuorumRotationEnabled(llmq_params, quorum_index)};
+    const bool rotation{IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmq_params, quorum_index)};
     if (offset >= (rotation ? llmq_params.signingActiveQuorumCount : 1) ||
         !m_chainman.IsQuorumTypeEnabled(llmqType, quorum_index->pprev)) {
         return true;
@@ -838,7 +839,7 @@ bool CQuorumBlockProcessor::SeedMinedCommitment(Consensus::LLMQType llmqType, co
                   std::make_pair(commitment, mined_block_hash));
     // Replay ProcessCommitment's height index exactly: it drives the scans and
     // the first post-base CbTx quorum merkle root.
-    if (IsQuorumRotationEnabled(*llmq_params, quorum_base_index)) {
+    if (IsQuorumRotationEnabled(m_chainman.GetConsensus(), *llmq_params, quorum_base_index)) {
         m_evoDb.Write(BuildInversedHeightKeyIndexed(llmqType, mined_index->nHeight, int{commitment.quorumIndex}),
                       quorum_base_index->nHeight);
     } else {
@@ -1116,7 +1117,7 @@ std::shared_ptr<const SigningRecords> CQuorumBlockProcessor::GetSigningRecords(g
             if (params.is_single_member()) {
                 continue;
             }
-            const bool rotation{IsQuorumRotationEnabled(params, pindex)};
+            const bool rotation{IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, pindex)};
             const size_t max_count{static_cast<size_t>(window / params.dkgInterval + 1) *
                                    static_cast<size_t>(rotation ? params.signingActiveQuorumCount : 1)};
             quorums_by_type.emplace_back(params.type,
@@ -1172,7 +1173,7 @@ CQuorumBlockProcessor::ActiveQuorums CQuorumBlockProcessor::WalkActiveQuorums(gs
 
     for (const auto& params : m_chainman.GetConsensus().llmqs) {
         auto& commitments = ret[params.type];
-        if (IsQuorumRotationEnabled(params, pindex)) {
+        if (IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, pindex)) {
             for (const auto quorumIndex : util::irange(params.signingActiveQuorumCount)) {
                 if (const auto q = GetLastMinedCommitmentsByQuorumIndexUntilBlock(params.type, pindex, quorumIndex, 0)) {
                     commitments.emplace_back(quorumIndex, *q);
@@ -1204,8 +1205,8 @@ std::optional<CQuorumBlockProcessor::ActiveQuorums> CQuorumBlockProcessor::Deriv
 
     ActiveQuorums ret{m_active_quorums};
     for (const auto& params : m_chainman.GetConsensus().llmqs) {
-        const bool rotation = IsQuorumRotationEnabled(params, pindex);
-        if (rotation != IsQuorumRotationEnabled(params, pindex->pprev)) {
+        const bool rotation = IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, pindex);
+        if (rotation != IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, pindex->pprev)) {
             return std::nullopt;
         }
         auto& commitments = ret[params.type];
@@ -1364,7 +1365,7 @@ std::optional<std::vector<CFinalCommitment>> CQuorumBlockProcessor::GetMineableC
     assert(nHeight <= active_chain.Height() + 1);
     const auto* const pindex = active_chain.Height() < nHeight ? active_chain.Tip() : active_chain.Tip()->GetAncestor(nHeight);
 
-    bool rotation_enabled = IsQuorumRotationEnabled(llmqParams, pindex);
+    bool rotation_enabled = IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmqParams, pindex);
     const BLSScheme bls_scheme{BLSSchemeAfter(pindex, m_chainman.GetConsensus())};
     size_t quorums_num = rotation_enabled ? llmqParams.signingActiveQuorumCount : 1;
 

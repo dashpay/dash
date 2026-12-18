@@ -16,7 +16,6 @@
 
 #include <arith_uint256.h>
 #include <chain.h>
-#include <chainparams.h>
 #include <consensus/params.h>
 #include <crypto/sha256.h>
 #include <deploymentstatus.h>
@@ -26,6 +25,7 @@
 #include <evo/types.h>
 #include <gsl/pointers.h>
 #include <hash.h>
+#include <kernel/chainparams.h>
 #include <kernel/notifications_interface.h>
 #include <llmq/params.h>
 #include <logging.h>
@@ -610,7 +610,8 @@ bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const CSporkManager
     return EvalSpork(llmqType, sporkman.GetSporkValue(SPORK_23_QUORUM_POSE));
 }
 
-bool IsQuorumRotationEnabled(const Consensus::LLMQParams& llmqParams, gsl::not_null<const CBlockIndex*> pindex)
+bool IsQuorumRotationEnabled(const Consensus::Params& consensus_params, const Consensus::LLMQParams& llmqParams,
+                             gsl::not_null<const CBlockIndex*> pindex)
 {
     if (!llmqParams.useRotation) {
         return false;
@@ -621,7 +622,7 @@ bool IsQuorumRotationEnabled(const Consensus::LLMQParams& llmqParams, gsl::not_n
         return false;
     }
     // It should activate at least 1 block prior to the cycle start
-    return DeploymentActiveAfter(pindex->GetAncestor(cycleQuorumBaseHeight - 1), Params().GetConsensus(),
+    return DeploymentActiveAfter(pindex->GetAncestor(cycleQuorumBaseHeight - 1), consensus_params,
                                  Consensus::DEPLOYMENT_DIP0024);
 }
 
@@ -915,7 +916,8 @@ std::vector<std::array<QuorumMembers, 4>> ComputeRotationQuarters(const Consensu
             // applicable quarter as unavailable instead. A cycle that never
             // had one (before rotation or the type) keeps the legacy break.
             const CBlockIndex* missing{prev_cycles[idx]->m_cycle_index};
-            if (util_params.m_qsnapman.IsCarriedOnly(missing) && llmq::IsQuorumRotationEnabled(llmqParams, missing) &&
+            if (util_params.m_qsnapman.IsCarriedOnly(missing) &&
+                llmq::IsQuorumRotationEnabled(util_params.m_chainman.GetConsensus(), llmqParams, missing) &&
                 chainman.IsQuorumTypeEnabled(llmqParams.type, missing->pprev)) {
                 throw BlockDataUnavailableError(strprintf("Quorum snapshot for block %s %s",
                                                           missing->GetBlockHash().ToString(),
@@ -1068,7 +1070,7 @@ QuorumMembers GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParame
     assert(llmq_params_opt.has_value());
     const auto& llmq_params = llmq_params_opt.value();
 
-    if (IsQuorumRotationEnabled(llmq_params, util_params.m_base_index)) {
+    if (IsQuorumRotationEnabled(util_params.m_chainman.GetConsensus(), llmq_params, util_params.m_base_index)) {
         if (LOCK(cs_indexed_members); !mapIndexedQuorumMembers.IsInitialized()) {
             mapIndexedQuorumMembers.Init(util_params.m_chainman.GetConsensus());
         }

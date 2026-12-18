@@ -36,6 +36,7 @@ enum class LLMQType : uint8_t;
 } // namespace Consensus
 namespace Consensus {
 struct LLMQParams;
+struct Params;
 } // namespace Consensus
 template <typename C>
 class Span;
@@ -141,6 +142,8 @@ public:
         m_handler = nullptr;
         m_qdkgsman = nullptr;
     }
+
+    const Consensus::Params& GetConsensus() const;
 
     bool GetEncryptedContributions(Consensus::LLMQType llmq_type, const CBlockIndex* block_index,
                                    const std::vector<bool>& valid_members, const uint256& protx_hash,

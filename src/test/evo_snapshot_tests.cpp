@@ -3510,7 +3510,7 @@ BOOST_FIXTURE_TEST_CASE(rotating_types_enabled_after_the_base_read_empty, EvoSna
             const CBlockIndex* quorum{At(cycle)};
             const bool enabled{
                 WITH_LOCK(::cs_main, return m_node.chainman->IsQuorumTypeEnabled(m_rotated.type, quorum->pprev))};
-            BOOST_CHECK_EQUAL(enabled, llmq::IsQuorumRotationEnabled(m_rotated, quorum));
+            BOOST_CHECK_EQUAL(enabled, llmq::IsQuorumRotationEnabled(m_node.chainman->GetConsensus(), m_rotated, quorum));
         }
     }
     // DIP0024 at 150: the rotated type forms quorums from cycle 156 on, so a base

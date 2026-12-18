@@ -811,7 +811,8 @@ std::vector<CFinalCommitment> ActiveDKGSession::FinalizeCommitments()
         fqc.quorumPublicKey = first.quorumPublicKey;
         fqc.quorumVvecHash = first.quorumVvecHash;
 
-        const bool isQuorumRotationEnabled{IsQuorumRotationEnabled(params, m_quorum_base_block_index)};
+        const bool isQuorumRotationEnabled{
+            IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, m_quorum_base_block_index)};
         fqc.nVersion = CFinalCommitment::GetVersion(isQuorumRotationEnabled,
                                                     BLSSchemeAfter(m_quorum_base_block_index, m_chainman.GetConsensus()));
         fqc.quorumIndex = isQuorumRotationEnabled ? quorumIndex : 0;

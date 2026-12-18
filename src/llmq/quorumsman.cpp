@@ -74,6 +74,8 @@ CQuorumManager::~CQuorumManager()
     }
 }
 
+const Consensus::Params& CQuorumManager::GetConsensus() const { return m_chainman.GetConsensus(); }
+
 bool CQuorumManager::GetEncryptedContributions(Consensus::LLMQType llmq_type, const CBlockIndex* block_index,
                                                const std::vector<bool>& valid_members, const uint256& protx_hash,
                                                std::vector<CBLSIESEncryptedObject<CBLSSecretKey>>& vec_enc) const
@@ -835,7 +837,7 @@ CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, con
     if (pindexStart == nullptr) {
         return nullptr;
     }
-    const bool rotation = IsQuorumRotationEnabled(llmq_params, pindexStart);
+    const bool rotation = IsQuorumRotationEnabled(qman.GetConsensus(), llmq_params, pindexStart);
     auto quorums = qman.ScanQuorums(llmq_params.type, pindexStart, llmq_params.signingActiveQuorumCount);
     const auto selected = SelectSigningCandidate(llmq_params, rotation, selectionHash, quorums);
     return selected ? quorums[*selected] : nullptr;
@@ -865,7 +867,7 @@ VerifyRecSigStatus VerifyRecoveredSig(const Consensus::LLMQParams& llmq_params, 
 std::optional<CFinalCommitment> SelectCommitmentForSigning(const Consensus::LLMQParams& llmq_params, const CQuorumManager& qman,
                                                            const uint256& selectionHash, const CBlockIndex* pindexStart)
 {
-    const bool rotation = IsQuorumRotationEnabled(llmq_params, pindexStart);
+    const bool rotation = IsQuorumRotationEnabled(qman.GetConsensus(), llmq_params, pindexStart);
     auto commitments = qman.ScanCommitments(llmq_params.type, pindexStart, llmq_params.signingActiveQuorumCount);
     const auto selected = SelectSigningCandidate(llmq_params, rotation, selectionHash, commitments);
     if (!selected) {

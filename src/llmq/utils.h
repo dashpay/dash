@@ -61,7 +61,8 @@ bool IsLargeQuorumType(const Consensus::LLMQType llmqType);
 bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);
 bool IsQuorumDKGEnabled(const CSporkManager& sporkman);
 bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);
-bool IsQuorumRotationEnabled(const Consensus::LLMQParams& llmqParams, gsl::not_null<const CBlockIndex*> pindex);
+bool IsQuorumRotationEnabled(const Consensus::Params& consensus_params, const Consensus::LLMQParams& llmqParams,
+                             gsl::not_null<const CBlockIndex*> pindex);
 
 std::vector<Consensus::LLMQType> GetEnabledQuorumTypes(const ChainstateManager& chainman,
                                                        gsl::not_null<const CBlockIndex*> pindex);

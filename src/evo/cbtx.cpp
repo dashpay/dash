@@ -122,7 +122,7 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
             }
             const auto& llmq_params = llmq_params_opt.value();
             const auto qcHash = ::SerializeHash(opt_qc->commitment);
-            if (llmq::IsQuorumRotationEnabled(llmq_params, pindexPrev)) {
+            if (llmq::IsQuorumRotationEnabled(consensus_params, llmq_params, pindexPrev)) {
                 auto& map_indexed_hashes = qcIndexedHashes[opt_qc->commitment.llmqType];
                 map_indexed_hashes[opt_qc->commitment.quorumIndex] = qcHash;
             } else {
