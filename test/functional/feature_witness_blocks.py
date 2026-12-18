@@ -28,6 +28,10 @@ a block that has one is invalid.
   witness file only with its block file; -reindex on it removes the witness files.
 """
 
+import json
+import urllib.parse
+import urllib.request
+
 from test_framework.blocksize import block_from_template
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import (
@@ -41,6 +45,7 @@ from test_framework.messages import (
     CTxOut,
     MSG_CMPCT_BLOCK,
     from_hex,
+    hash256,
     msg_getdata,
     msg_headers,
 )
@@ -69,7 +74,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.num_nodes = 3
         # node0 checks scripts, one input at a time, so that the script failure is reported as it is
-        self.extra_args = [COMMON_ARGS + ["-par=1"], COMMON_ARGS, COMMON_ARGS + [f"-prune={PRUNE_TARGET // 1024 // 1024}", "-fastprune"]]
+        self.extra_args = [COMMON_ARGS + ["-par=1", "-rest"], COMMON_ARGS, COMMON_ARGS + [f"-prune={PRUNE_TARGET // 1024 // 1024}", "-fastprune"]]
         self.rpc_timeout = 240
 
     def setup_network(self):
@@ -120,6 +125,19 @@ class WitnessBlocksTest(BitcoinTestFramework):
             buried.append(child)
             prev = child
         return buried
+
+    def shows_block(self, node, block, spend, *, has_witnesses):
+        """getblock and getrawtransaction on a block whose last transaction is spend, with a witness"""
+        assert_equal(node.getblock(block.hash, 0), block.serialize().hex())
+        shown = node.getblock(block.hash, 2)
+        assert_equal("weight" in shown, has_witnesses)
+        assert_equal(shown["size"], len(block.serialize()))
+        tx = shown["tx"][-1]
+        assert_equal(tx["txid"], spend.hash)
+        assert_equal(tx["vin"][0].get("txinwitness"), ["01"] if has_witnesses else None)
+        assert_equal(tx["hash"], hash256(spend.serialize_with_witness())[::-1].hex() if has_witnesses else spend.hash)
+        raw = spend.serialize_with_witness() if has_witnesses else spend.serialize()
+        assert_equal(node.getrawtransaction(spend.hash, False, block.hash), raw.hex())
 
     def run_test(self):
         node = self.nodes[0]
@@ -182,6 +200,10 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_equal(assumes.getbestblockhash(), withheld.hash)
         # a miner builds only on what its node checked
         assert_raises_rpc_error(-10, "connected its tip without its witnesses", assumes.getblocktemplate)
+        self.log.info("Over RPC it shows the block and its transaction as it has them: without the witness")
+        self.shows_block(assumes, withheld, spend, has_witnesses=False)
+        assert_raises_rpc_error(-1, "Block witnesses not available", assumes.getblockstats, withheld.hash)
+        assert_equal(assumes.getblockstats(withheld.hash, ["height", "txs"]), {"height": IN_FORCE_HEIGHT + 1, "txs": len(withheld.vtx)})
         # close enough to the tip for a compact block, which needs the witnesses that this node does not have
         set_node_times([assumes], withheld.nTime + 10)
         asker = assumes.add_p2p_connection(P2PInterface())
@@ -230,6 +252,16 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_equal(node.getbestblockhash(), competing.hash)
         assert_equal(self.tip_status(node, withheld), ["valid-headers"])
         peer.peer_disconnect()
+
+        self.log.info("Over RPC and REST a node that has the block's witnesses shows them, and serializes the block without them")
+        self.shows_block(node, withheld, spend, has_witnesses=True)
+        rest = urllib.parse.urlparse(node.url)
+
+        def get(path):
+            with urllib.request.urlopen(f"http://{rest.hostname}:{rest.port}/rest/{path}") as reply:
+                return reply.read().decode().strip()
+        assert_equal(get(f"block/{withheld.hash}.hex"), withheld.serialize().hex())
+        assert_equal(json.loads(get(f"block/{withheld.hash}.json"))["tx"][-1]["vin"][0]["txinwitness"], ["01"])
 
         self.log.info("A branch of more work over it has it connected with its set: it is invalid for its script")
         with node.assert_debug_log([SCRIPT_FAILURE]):

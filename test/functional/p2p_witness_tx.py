@@ -28,6 +28,8 @@ copies that peers send it:
 """
 
 import os
+import urllib.parse
+import urllib.request
 
 from test_framework.blocksize import block_from_template
 from test_framework.key import ECKey
@@ -59,7 +61,7 @@ from test_framework.script import (
     merkle_root_script,
 )
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
 
 IN_FORCE_HEIGHT = 150
@@ -84,7 +86,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 1
-        self.extra_args = [COMMON_ARGS]
+        self.extra_args = [COMMON_ARGS + ["-txindex", "-rest"]]
 
     def with_witness(self, tx, stack):
         copy = tx.__class__(tx)
@@ -121,6 +123,17 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         assert_equal(first.last_message["getdata"].inv[0].type, MSG_TX | MSG_WITNESS_FLAG)
         second.send_and_ping(msg_inv([CInv(MSG_TX, tx.sha256)]))
 
+        self.log.info("A caller's hex is read with its witness")
+        assert_equal(node.decoderawtransaction(early.serialize_with_witness().hex())["vin"][0]["txinwitness"], ["01"])
+        assert_equal(node.testmempoolaccept([early.serialize_with_witness().hex()])[0]["reject-reason"], "no-witness-yet")
+        assert "txinwitness" not in node.decoderawtransaction(tx.serialize().hex())["vin"][0]
+        # converttopsbt refuses a witness unless it is told to drop signature data
+        unsigned = self.with_witness(tx, [b"\x01"])
+        unsigned.vin[0].scriptSig = CScript()
+        assert_raises_rpc_error(-22, "Inputs must not have scriptSigs or witnesses", node.converttopsbt,
+                                unsigned.serialize_with_witness().hex())
+        assert_equal(node.converttopsbt(early.serialize_with_witness().hex(), True), node.converttopsbt(tx.serialize().hex(), True))
+
         self.log.info("Before pqai is active, a copy with a witness is refused, and nobody is held to it")
         with node.assert_debug_log(["no-witness-yet"]):
             first.send_and_ping(msg_witness_tx(early))
@@ -155,6 +168,8 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         assert_equal(older.last_message["getdata"].inv[0].type, MSG_TX)
         older.send_and_ping(msg_tx(tx))
         assert tx.hash in node.getrawmempool()
+        # its wtxid is its txid
+        assert_equal(node.getmempoolentry(tx.hash)["wtxid"], tx.hash)
 
         self.log.info("Once it is active, a copy whose witness fails its script costs its sender the connection")
         self.generate(node, IN_FORCE_HEIGHT - node.getblockcount())
@@ -239,6 +254,12 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         node.submitblock(block.serialize().hex())
         server.serve(block)
         self.wait_until(lambda: node.getbestblockhash() == block.hash)
+        self.log.info("Found by its txid alone through -txindex, the spend comes with its witness over RPC and REST")
+        self.wait_until(lambda: node.getindexinfo()["txindex"]["synced"])
+        assert_equal(node.getrawtransaction(spend.hash), spend.serialize_with_witness().hex())
+        rest = urllib.parse.urlparse(node.url)
+        with urllib.request.urlopen(f"http://{rest.hostname}:{rest.port}/rest/tx/{spend.hash}.hex") as reply:
+            assert_equal(reply.read().decode().strip(), spend.serialize_with_witness().hex())
         # a copy without the witness would be bad-witness-missing
         with node.assert_debug_log([], unexpected_msgs=["bad-witness-missing"]):
             node.invalidateblock(block.hash)
