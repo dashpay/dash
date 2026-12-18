@@ -351,6 +351,8 @@ class DIP3Test(BitcoinTestFramework):
             assert len(self.nodes) == mn.nodeIdx + 1
         self.start_node(mn.nodeIdx, extra_args = self.extra_args + ['-masternodeblsprivkey=%s' % mn.keyOperator])
         force_finish_mnsync(mn.get_node(self))
+        # The node has no block yet, so no masternode list: its scheduled tasks run without one
+        mn.get_node(self).mockscheduler(5)
         self.connect_nodes(mn.nodeIdx, 0)
         self.sync_all()
 

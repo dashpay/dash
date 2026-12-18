@@ -53,8 +53,8 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <optional>
-#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -618,8 +618,9 @@ void UpdateServiceDialog::submit()
             abortOperation(error);
             return;
         }
-        startSubmission([this, request = std::move(*request)](auto callback) mutable {
-            return m_runner->updateMasternodeService(std::move(request), std::move(callback));
+        auto shared_request{std::make_shared<interfaces::ProviderUpdateServiceRequest>(std::move(*request))};
+        startSubmission([this, shared_request](auto callback) {
+            return m_runner->updateMasternodeService(std::move(*shared_request), std::move(callback));
         });
     });
 }
@@ -754,8 +755,9 @@ void UpdateRegistrarDialog::submit()
         showError(error);
         return;
     }
-    startSubmission([this, request = std::move(*request)](auto callback) mutable {
-        return m_runner->updateMasternodeRegistrar(std::move(request), std::move(callback));
+    auto shared_request{std::make_shared<interfaces::ProviderUpdateRegistrarRequest>(std::move(*request))};
+    startSubmission([this, shared_request](auto callback) {
+        return m_runner->updateMasternodeRegistrar(std::move(*shared_request), std::move(callback));
     });
 }
 
@@ -828,8 +830,9 @@ void RevokeDialog::submit()
             abortOperation(error);
             return;
         }
-        startSubmission([this, request = std::move(*request)](auto callback) mutable {
-            return m_runner->revokeMasternode(std::move(request), std::move(callback));
+        auto shared_request{std::make_shared<interfaces::ProviderRevokeRequest>(std::move(*request))};
+        startSubmission([this, shared_request](auto callback) {
+            return m_runner->revokeMasternode(std::move(*shared_request), std::move(callback));
         });
     });
 }
