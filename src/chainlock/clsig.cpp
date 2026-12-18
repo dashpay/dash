@@ -260,19 +260,21 @@ uint256 GenSigRequestId(const int32_t nHeight)
 llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const CChain& chain,
                                          const llmq::CQuorumManager& qman, const chainlock::ChainLockSig& clsig)
 {
-    const auto llmqType = params.llmqTypeChainLocks;
+    const auto llmq_params_opt = params.GetLLMQ(params.llmqTypeChainLocks);
+    assert(llmq_params_opt.has_value());
     const uint256 request_id = GenSigRequestId(clsig.getHeight());
 
-    return llmq::VerifyRecoveredSig(llmqType, chain, qman, clsig.getHeight(), request_id, clsig.getBlockHash(),
+    return llmq::VerifyRecoveredSig(*llmq_params_opt, chain, qman, clsig.getHeight(), request_id, clsig.getBlockHash(),
                                     clsig.getSig());
 }
 
 llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const llmq::CQuorumManager& qman,
                                          const chainlock::ChainLockSig& clsig, const CBlockIndex* pindexStart)
 {
-    const auto llmqType = params.llmqTypeChainLocks;
+    const auto llmq_params_opt = params.GetLLMQ(params.llmqTypeChainLocks);
+    assert(llmq_params_opt.has_value());
     const uint256 request_id = GenSigRequestId(clsig.getHeight());
 
-    return llmq::VerifyRecoveredSig(llmqType, qman, pindexStart, request_id, clsig.getBlockHash(), clsig.getSig());
+    return llmq::VerifyRecoveredSig(*llmq_params_opt, qman, pindexStart, request_id, clsig.getBlockHash(), clsig.getSig());
 }
 } // namespace chainlock

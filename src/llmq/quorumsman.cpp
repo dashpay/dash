@@ -16,8 +16,8 @@
 #include <util/helpers.h>
 #include <util/std23.h>
 
-#include <chainparams.h>
 #include <dbwrapper.h>
+#include <kernel/chainparams.h>
 #include <logging.h>
 #include <util/thread.h>
 #include <validation.h>
@@ -848,18 +848,16 @@ CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, con
     return SelectQuorumForSigning(llmq_params, qman, selectionHash, pindexStart);
 }
 
-VerifyRecSigStatus VerifyRecoveredSig(Consensus::LLMQType llmqType, const CQuorumManager& qman,
+VerifyRecSigStatus VerifyRecoveredSig(const Consensus::LLMQParams& llmq_params, const CQuorumManager& qman,
                                       const CBlockIndex* pindexStart, const uint256& id, const uint256& msgHash,
                                       const CBLSSignature& sig)
 {
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
-    assert(llmq_params_opt.has_value());
-    auto quorum = SelectQuorumForSigning(llmq_params_opt.value(), qman, id, pindexStart);
+    auto quorum = SelectQuorumForSigning(llmq_params, qman, id, pindexStart);
     if (!quorum) {
         return VerifyRecSigStatus::NoQuorum;
     }
 
-    SignHash signHash{llmqType, quorum->qc->quorumHash, id, msgHash};
+    SignHash signHash{llmq_params.type, quorum->qc->quorumHash, id, msgHash};
     const bool ret = sig.VerifyInsecure(quorum->qc->quorumPublicKey, signHash.Get());
     return ret ? VerifyRecSigStatus::Valid : VerifyRecSigStatus::Invalid;
 }
@@ -876,11 +874,11 @@ std::optional<CFinalCommitment> SelectCommitmentForSigning(const Consensus::LLMQ
     return std::move(commitments[*selected]);
 }
 
-VerifyRecSigStatus VerifyRecoveredSig(Consensus::LLMQType llmqType, const CChain& active_chain, const CQuorumManager& qman,
-                        int signedAtHeight, const uint256& id, const uint256& msgHash, const CBLSSignature& sig,
-                        const int signOffset)
+VerifyRecSigStatus VerifyRecoveredSig(const Consensus::LLMQParams& llmq_params, const CChain& active_chain,
+                                      const CQuorumManager& qman, int signedAtHeight, const uint256& id,
+                                      const uint256& msgHash, const CBLSSignature& sig, const int signOffset)
 {
     const CBlockIndex* pindexStart = WITH_LOCK(::cs_main, return SelectQuorumForSigningStartBlock(active_chain, signedAtHeight, signOffset));
-    return VerifyRecoveredSig(llmqType, qman, pindexStart, id, msgHash, sig);
+    return VerifyRecoveredSig(llmq_params, qman, pindexStart, id, msgHash, sig);
 }
 } // namespace llmq

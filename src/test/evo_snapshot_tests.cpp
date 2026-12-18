@@ -3277,7 +3277,7 @@ BOOST_FIXTURE_TEST_CASE(scans_prove_their_prefix_in_the_snapshot_view, EvoSnapsh
         const llmq::SignHash sign_hash{m_plain.type, At(quorum_height)->GetBlockHash(), id, msg_hash};
         const CBLSSignature signature{key.Sign(sign_hash.Get())};
         const auto verify = [&](EvoChainState& view) {
-            return llmq::VerifyRecoveredSig(m_plain.type, *view.qman, At(171), id, msg_hash, signature);
+            return llmq::VerifyRecoveredSig(m_plain, *view.qman, At(171), id, msg_hash, signature);
         };
         BOOST_CHECK(verify(*seeded) == verify(Normal()));
     }

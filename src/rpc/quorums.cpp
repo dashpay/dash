@@ -703,7 +703,8 @@ static bool VerifyRecoveredSigLatestQuorums(const Consensus::LLMQParams& llmq_pa
 {
     // First check against the current active set, if it fails check against the last active set
     for (int signOffset : {0, llmq_params.dkgInterval}) {
-        if (llmq::VerifyRecoveredSig(llmq_params.type, active_chain, qman, signHeight, id, msgHash, sig, signOffset) == llmq::VerifyRecSigStatus::Valid) {
+        if (llmq::VerifyRecoveredSig(llmq_params, active_chain, qman, signHeight, id, msgHash, sig, signOffset) ==
+            llmq::VerifyRecSigStatus::Valid) {
             return true;
         }
     }
