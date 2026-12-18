@@ -25,6 +25,10 @@ invalid.
   still connect, not where the chains fork.
 """
 
+import json
+import urllib.parse
+import urllib.request
+
 from test_framework.blocksize import block_from_template
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import (
@@ -39,6 +43,7 @@ from test_framework.messages import (
     MSG_CMPCT_BLOCK,
     NODE_WITNESS,
     from_hex,
+    hash256,
     msg_getdata,
     msg_getwitnesses,
     msg_headers,
@@ -103,6 +108,23 @@ class WitnessBlocksTest(BitcoinTestFramework):
             prev = child
         return buried
 
+    def shows_block(self, node, block, spend, *, has_witnesses):
+        """getblock, getrawtransaction and getblockstats on a block whose last transaction is spend, with a witness"""
+        assert_equal(node.getblock(block.hash, 0), block.serialize().hex())
+        shown = node.getblock(block.hash, 2)
+        assert_equal("weight" in shown, has_witnesses)
+        assert_equal(shown["size"], len(block.serialize()))
+        tx = shown["tx"][-1]
+        assert_equal(tx["txid"], spend.hash)
+        assert_equal(tx["vin"][0].get("txinwitness"), ["01"] if has_witnesses else None)
+        assert_equal(tx["hash"], hash256(spend.serialize_with_witness())[::-1].hex() if has_witnesses else spend.hash)
+        raw = spend.serialize_with_witness() if has_witnesses else spend.serialize()
+        assert_equal(node.getrawtransaction(spend.hash, False, block.hash), raw.hex())
+        if has_witnesses:
+            assert_equal(node.getblockstats(block.hash)["txs"], len(block.vtx))
+        else:
+            assert_raises_rpc_error(-1, "Block witnesses not available", node.getblockstats, block.hash)
+
     def run_test(self):
         node = self.nodes[0]
         wallet = MiniWallet(node)
@@ -144,6 +166,8 @@ class WitnessBlocksTest(BitcoinTestFramework):
         assert_equal(assumes.getbestblockhash(), withheld.hash)
         # a miner builds only on what its node checked
         assert_raises_rpc_error(-10, "connected its tip without its witnesses", assumes.getblocktemplate)
+        self.log.info("Over RPC it shows the block and its transaction as it has them: without the witness")
+        self.shows_block(assumes, withheld, spend, has_witnesses=False)
         # close enough to the tip for a compact block, which needs the witnesses that this node does not have
         set_node_times([assumes], withheld.nTime + 10)
         asker = assumes.add_p2p_connection(P2PInterface())
@@ -189,7 +213,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.log.info("A masternode that connects the block under -assumevalid fetches its witnesses, from a masternode that has them")
         force_finish_mnsync(assumes)
         second = self.nodes[2]
-        self.start_node(2, extra_args=assumes_args + ["-txindex=1", f"-masternodeblsprivkey={node.bls('generate')['secret']}"])
+        self.start_node(2, extra_args=assumes_args + ["-txindex=1", "-rest", f"-masternodeblsprivkey={node.bls('generate')['secret']}"])
         set_node_times([second], buried[-1].nTime + 100)
         self.connect_nodes(2, 0)
         self.wait_until(lambda: second.getbestblockhash() == parent)
@@ -215,6 +239,16 @@ class WitnessBlocksTest(BitcoinTestFramework):
             asker.send_and_ping(msg_getwitnesses(withheld.sha256, index, 1))
             return asker.last_message["witnesses"].entries == witness_entries(withheld, index, 1)
         self.wait_until(served)
+        self.log.info("Over RPC and REST a node that has the block's witnesses shows them, and serializes the block without them")
+        self.shows_block(second, withheld, spend, has_witnesses=True)
+        rest = urllib.parse.urlparse(second.url)
+
+        def get(path):
+            with urllib.request.urlopen(f"http://{rest.hostname}:{rest.port}/rest/{path}") as reply:
+                return reply.read().decode().strip()
+        assert_equal(get(f"block/{withheld.hash}.hex"), withheld.serialize().hex())
+        assert_equal(json.loads(get(f"block/{withheld.hash}.json"))["tx"][-1]["vin"][0]["txinwitness"], ["01"])
+        assert_equal(get(f"tx/{spend.hash}.hex"), spend.serialize_with_witness().hex())
 
         self.log.info("Disconnected, the block's transactions return to the mempool with the witnesses that the node has")
         second.invalidateblock(withheld.hash)

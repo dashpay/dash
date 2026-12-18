@@ -9,6 +9,7 @@
 #include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
+#include <core_io.h>
 #include <crypto/sha256.h>
 #include <evo/cbtx.h>
 #include <evo/specialtx.h>
@@ -23,6 +24,7 @@
 #include <streams.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
+#include <univalue.h>
 #include <util/strencodings.h>
 #include <validation.h>
 
@@ -992,6 +994,69 @@ BOOST_AUTO_TEST_CASE(witness_on_an_input_whose_output_takes_none)
     BOOST_CHECK_EQUAL(ScriptErrorString(SCRIPT_ERR_WITNESS_UNEXPECTED), "Witness provided for non-witness script");
     // A failure of the flag is a consensus failure, not one of policy alone
     BOOST_CHECK(MANDATORY_SCRIPT_VERIFY_FLAGS & SCRIPT_VERIFY_WITNESS);
+}
+
+//! A caller's hex is read in both forms, the one whose scripts are scripts where both read, and the extended one where
+//! both or neither are; a transaction is written with its witnesses and decoded with its wtxid, sizes and witnesses
+BOOST_AUTO_TEST_CASE(a_transaction_in_hex)
+{
+    const CMutableTransaction with_witness{OneWitnessInput()};
+    CMutableTransaction stripped{with_witness};
+    stripped.vin[0].scriptWitness.SetNull();
+    const std::string whole_hex{HexStr(Ser(TX_WITH_WITNESS(with_witness)))};
+    const std::string stripped_hex{HexStr(Ser(TX_NO_WITNESS(with_witness)))};
+    BOOST_REQUIRE(whole_hex != stripped_hex);
+    BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{with_witness}), whole_hex);
+    BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{stripped}), stripped_hex);
+
+    CMutableTransaction read;
+    BOOST_REQUIRE(DecodeHexTx(read, whole_hex));
+    BOOST_CHECK(read.vin[0].scriptWitness.stack == with_witness.vin[0].scriptWitness.stack);
+    BOOST_REQUIRE(DecodeHexTx(read, stripped_hex));
+    BOOST_CHECK(read.vin[0].scriptWitness.IsNull());
+    BOOST_CHECK(!DecodeHexTx(read, whole_hex + "00"));
+
+    // no more witness bytes than a transaction may have
+    for (const auto& [items, reads] : {std::pair{98, true}, std::pair{99, false}}) {
+        CMutableTransaction large{with_witness};
+        large.vin[0].scriptWitness.stack.assign(items, valtype(MAX_WITNESS_ITEM_SIZE, 0x11));
+        BOOST_CHECK_EQUAL(DecodeHexTx(read, HexStr(Ser(TX_WITH_WITNESS(large)))), reads);
+    }
+
+    // Bytes that are both the extended form of a transaction with one input and the base form of one without inputs,
+    // whose one output has what follows as its script
+    const auto both_forms{[](const CScript& script_pub_key, uint32_t sequence) {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(COutPoint{Txid{}, 0}, CScript{}, sequence);
+        tx.vin[0].scriptWitness.stack = {valtype{}};
+        tx.vout.emplace_back(1, script_pub_key);
+        valtype bytes{Ser(TX_WITH_WITNESS(tx))};
+        // the eighth byte of the outpoint's hash, after version and type, the two counts and the amount, is the
+        // length of that script, which ends before the lock time
+        constexpr size_t LENGTH_POS{4 + 2 + 8};
+        bytes[LENGTH_POS] = static_cast<unsigned char>(bytes.size() - LENGTH_POS - 1 - sizeof(tx.nLockTime));
+        return HexStr(bytes);
+    }};
+    const CScript no_script{CScript{} << OP_INVALIDOPCODE};
+    for (const auto& [hex, inputs] : {std::pair{both_forms(P2PKH, 0), 1U}, std::pair{both_forms(no_script, 0), 0U},
+                                      std::pair{both_forms(no_script, CTxIn::SEQUENCE_FINAL), 1U}}) {
+        BOOST_REQUIRE(DecodeHexTx(read, hex));
+        BOOST_CHECK_EQUAL(read.vin.size(), inputs);
+    }
+
+    for (const auto& tx : {with_witness, stripped}) {
+        UniValue shown{UniValue::VOBJ};
+        TxToUniv(CTransaction{tx}, /*block_hash=*/uint256{}, shown);
+        BOOST_CHECK_EQUAL(shown["hash"].get_str(), CTransaction{tx}.GetWitnessHash().GetHex());
+        BOOST_CHECK_EQUAL(shown["size"].getInt<int64_t>(), static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(tx))));
+        BOOST_CHECK_EQUAL(shown["weight"].getInt<int64_t>(), GetTransactionWeight(CTransaction{tx}));
+        BOOST_CHECK_EQUAL(shown["vsize"].getInt<int64_t>(), VirtualSize(CTransaction{tx}));
+        BOOST_CHECK_EQUAL(shown["vin"][0].exists("txinwitness"), !tx.vin[0].scriptWitness.IsNull());
+        BOOST_CHECK_EQUAL(shown["hex"].get_str(), EncodeHexTx(CTransaction{tx}));
+    }
+    UniValue shown{UniValue::VOBJ};
+    TxToUniv(CTransaction{with_witness}, /*block_hash=*/uint256{}, shown);
+    BOOST_CHECK_EQUAL(shown["vin"][0]["txinwitness"][0].get_str(), HexStr(with_witness.vin[0].scriptWitness.stack[0]));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

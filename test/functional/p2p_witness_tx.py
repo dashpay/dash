@@ -40,7 +40,7 @@ from test_framework.messages import (
 from test_framework.p2p import P2PInterface
 from test_framework.script import CScript, OP_RETURN, OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
 
 IN_FORCE_HEIGHT = 150
@@ -103,6 +103,17 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         assert_equal(first.last_message["getdata"].inv[0].type, MSG_TX | MSG_WITNESS_FLAG)
         second.send_and_ping(msg_inv([CInv(MSG_TX, tx.sha256)]))
 
+        self.log.info("A caller's hex is read with its witness")
+        assert_equal(node.decoderawtransaction(early.serialize_with_witness().hex())["vin"][0]["txinwitness"], ["01"])
+        assert_equal(node.testmempoolaccept([early.serialize_with_witness().hex()])[0]["reject-reason"], "no-witness-yet")
+        assert "txinwitness" not in node.decoderawtransaction(tx.serialize().hex())["vin"][0]
+        # converttopsbt refuses a witness unless it is told to drop signature data
+        unsigned = self.with_witness(tx, [b"\x01"])
+        unsigned.vin[0].scriptSig = CScript()
+        assert_raises_rpc_error(-22, "Inputs must not have scriptSigs or witnesses", node.converttopsbt,
+                                unsigned.serialize_with_witness().hex())
+        assert_equal(node.converttopsbt(early.serialize_with_witness().hex(), True), node.converttopsbt(tx.serialize().hex(), True))
+
         self.log.info("Before pqai2 is in force, a copy with a witness is refused, and nobody is held to it")
         with node.assert_debug_log(["no-witness-yet"]):
             first.send_and_ping(msg_witness_tx(early))
@@ -137,6 +148,8 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         assert_equal(older.last_message["getdata"].inv[0].type, MSG_TX)
         older.send_and_ping(msg_tx(tx))
         assert tx.hash in node.getrawmempool()
+        # its wtxid is its txid
+        assert_equal(node.getmempoolentry(tx.hash)["wtxid"], tx.hash)
 
         self.log.info("Once it is in force, a copy whose witness fails its script costs its sender the connection")
         self.generate(node, IN_FORCE_HEIGHT - node.getblockcount())
