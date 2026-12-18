@@ -20,14 +20,18 @@
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
+#include <interfaces/mining.h>
 #include <key.h>
+#include <masternode/payments.h>
 #include <net.h>
 #include <net_processing.h>
 #include <netaddress.h>
 #include <node/blockstorage.h>
 #include <node/connection_types.h>
 #include <node/mempool_persist.h>
+#include <node/miner.h>
 #include <node/protocol_version.h>
+#include <policy/feerate.h>
 #include <policy/policy.h>
 #include <pow.h>
 #include <primitives/block.h>
@@ -64,6 +68,7 @@
 #include <fcntl.h>
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -72,6 +77,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+class CDeterministicMNList;
 
 using namespace std::chrono_literals;
 
@@ -1542,6 +1549,99 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlock
     BOOST_CHECK(!m_node.mempool->exists(tx->GetHash()));
 
     for (const auto& node : nodes) peerman.FinalizeNode(*node);
+}
+
+//! The part of a block that its header and its coinbase take is set aside before its transactions are chosen, where
+//! the coinbase takes more than the 1,000 bytes and 100 signature operations set aside for any, and where it turns out
+//! larger once the payments of a superblock are in it: the transactions are then chosen again
+BOOST_FIXTURE_TEST_CASE(a_block_is_assembled_around_its_coinbase, AdaptiveBlockSizeSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    const uint64_t limit{WITH_LOCK(::cs_main, return GetBlockSizeLimit(Tip(), Chainman().ActiveChainstate()))};
+    std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+    std::map<COutPoint, CAmount> values{coins.begin(), coins.end()};
+    for (const CMutableTransaction& tx : Fillers(coins, limit + 200'000)) {
+        CAmount fee{-CTransaction{tx}.GetValueOut()};
+        for (const CTxIn& in : tx.vin) fee += values.at(in.prevout);
+        for (uint32_t i{0}; i < tx.vout.size(); ++i) values.emplace(COutPoint{tx.GetHash(), i}, tx.vout[i].nValue);
+        LOCK2(::cs_main, m_node.mempool->cs);
+        m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(fee).FromTx(tx));
+    }
+    // CreateNewBlock() checks the block as a block that arrives is checked; the fillers pay no fee
+    const auto assemble{[&](const CScript& script) {
+        node::BlockAssembler::Options options;
+        options.blockMinFeeRate = CFeeRate{0};
+        return node::BlockAssembler{Chainman().ActiveChainstate(), m_node, m_node.mempool.get(), options}.CreateNewBlock(script);
+    }};
+    CScript large;
+    for (int i{0}; i < 150; ++i)
+        large << OP_CHECKSIG;
+    large << std::vector<unsigned char>(5'000, 0x42) << OP_DROP;
+    // full, short of a transaction
+    const auto full{[&](const CBlock& block) { return GetBlockVirtualSize(block) <= limit && GetBlockVirtualSize(block) + 100'000 > limit; }};
+    BOOST_CHECK(full(assemble(large)->block));
+
+    std::vector<bool> triggered{false, true};
+    size_t asked{0};
+    m_superblock_status = [&](const CDeterministicMNList&, int) {
+        SuperblockStatus status;
+        status.state = SuperblockStatus::State::NotTriggered;
+        if (triggered[std::min(asked++, triggered.size() - 1)]) {
+            status.state = SuperblockStatus::State::Triggered;
+            status.payments.assign(10, CTxOut{0, CScript{} << std::vector<unsigned char>(9'800, 0x42) << OP_DROP});
+        }
+        return status;
+    };
+    const auto paid{assemble(m_script)};
+    BOOST_CHECK_EQUAL(paid->voutSuperblockPayments.size(), 10U);
+    BOOST_CHECK(full(paid->block));
+    // where the payments were in it when its part was taken, and are no longer, the coinbase is without them
+    triggered = {true, false};
+    asked = 0;
+    BOOST_CHECK(assemble(m_script)->voutSuperblockPayments.empty());
+    m_superblock_status = nullptr;
+}
+
+//! A transaction with a witness, put into the mempool as it is (none passes its script yet), is taken into the block
+//! of a client that can write it into one, with the root of its witnesses, and left out of the block of one that
+//! cannot. The block, proposed or submitted in the base form, is checked with the witnesses of the mempool's copy.
+BOOST_FIXTURE_TEST_CASE(a_block_template_with_a_witness, WitnessBlocksSetup)
+{
+    MineTo(PQAI2_HEIGHT + 1);
+    // (on a tip whose next block has no quorum commitment)
+    while (CreateBlock({}, m_script, Chainman().ActiveChainstate()).vtx.size() > 1) {
+        BOOST_REQUIRE(Process(CreateBlock({}, m_script, Chainman().ActiveChainstate())));
+    }
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CTransactionRef tx{MakeTransactionRef(WithWitness(Spend(coin), {std::vector<unsigned char>(32, 0x5a)}))};
+    {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(10'000).Time(Now<NodeSeconds>()).FromTx(tx));
+    }
+    const auto mine{[&](bool include_witnesses) {
+        node::BlockAssembler::Options options;
+        options.include_witnesses = include_witnesses;
+        // the witness fails its script
+        options.test_block_validity = false;
+        CBlock block{node::BlockAssembler{Chainman().ActiveChainstate(), m_node, m_node.mempool.get(), options}.CreateNewBlock(m_script)->block};
+        Finalize(block);
+        return block;
+    }};
+    BOOST_CHECK_EQUAL(mine(/*include_witnesses=*/false).vtx.size(), 1U);
+    const CBlock block{mine(/*include_witnesses=*/true)};
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 2U);
+    BOOST_CHECK(block.vtx[1]->GetWitnessHash() == tx->GetWitnessHash());
+    BOOST_CHECK(GetTxPayload<CCbTx>(*block.vtx[0])->merkleRootWitnesses == BlockWitnessMerkleRoot(block));
+
+    // With the mempool's witnesses it fails their script, without them a check that counts them
+    const std::unique_ptr<interfaces::Mining> mining{interfaces::MakeMining(m_node)};
+    BOOST_REQUIRE_EQUAL(Validity(block), "block-validation-failed");
+    BOOST_REQUIRE_NE(Validity(Arriving(block)), Validity(block));
+    BlockValidationState state;
+    BOOST_CHECK(!mining->testBlockValidity(Arriving(block), /*check_merkle_root=*/true, state));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), Validity(block));
+    BOOST_CHECK(mining->processNewBlock(std::make_shared<const CBlock>(Arriving(block)), /*new_block=*/nullptr));
+    BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

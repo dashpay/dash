@@ -47,7 +47,7 @@ from test_framework.messages import (
 from test_framework.p2p import P2P_SERVICES, P2PInterface, P2PWitnessServer
 from test_framework.script import CScript, OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, force_finish_mnsync, set_node_times
+from test_framework.util import assert_equal, assert_raises_rpc_error, force_finish_mnsync, set_node_times
 from test_framework.wallet import MiniWallet
 
 IN_FORCE_HEIGHT = 150
@@ -107,6 +107,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
         node = self.nodes[0]
         wallet = MiniWallet(node)
         self.generate(wallet, IN_FORCE_HEIGHT - 12, sync_fun=self.no_op)
+        assert "weightlimit" not in node.getblocktemplate()
         self.log.info("Blocks without witnesses are connected as before where pqai2 is in force")
         self.generate(node, 12, sync_fun=self.no_op)
         assert_equal(node.getdeploymentinfo()["deployments"]["pqai2"]["active"], True)
@@ -141,6 +142,8 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.wait_until(lambda: assumes.getblockchaininfo()["headers"] == IN_FORCE_HEIGHT + 1 + BURY)
         assumes.submitblock(withheld.serialize().hex())
         assert_equal(assumes.getbestblockhash(), withheld.hash)
+        # a miner builds only on what its node checked
+        assert_raises_rpc_error(-10, "connected its tip without its witnesses", assumes.getblocktemplate)
         # close enough to the tip for a compact block, which needs the witnesses that this node does not have
         set_node_times([assumes], withheld.nTime + 10)
         asker = assumes.add_p2p_connection(P2PInterface())
@@ -287,6 +290,15 @@ class WitnessBlocksTest(BitcoinTestFramework):
             assumes.submitblock(block.serialize().hex())
         assert_equal(assumes.getbestblockhash(), competing.hash)
         assert_equal(self.tip_status(assumes, failing[-1]), ["invalid"])
+
+        self.log.info("A template gives the txid, the wtxid and the weight of each transaction, and the limit of the block's weight")
+        wallet.rescan_utxos()
+        tx = wallet.send_self_transfer(from_node=node)["tx"]
+        tmpl = node.getblocktemplate()
+        assert_equal(tmpl["weightlimit"], tmpl["sizelimit"] * 16)
+        assert "pqai2" in tmpl["rules"]
+        entry = next(entry for entry in tmpl["transactions"] if entry["txid"] == tx.hash)
+        assert_equal((entry["data"], entry["hash"], entry["weight"]), (tx.serialize().hex(), tx.hash, len(tx.serialize()) * 16))
 
 
 if __name__ == '__main__':
