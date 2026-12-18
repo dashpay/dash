@@ -9,7 +9,6 @@
 #include <bls/bls_batchverifier.h>
 #include <bls/bls_ies.h>
 #include <chain.h>
-#include <chainparams.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmnstate.h>
 #include <evo/netinfo.h>
@@ -573,7 +572,11 @@ void NetDKG::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStrea
     uint256 quorumHash;
     SpanReader{MakeUCharSpan(vRecv)} >> llmqType >> quorumHash;
 
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto [llmq_params_opt, inactive] = m_chainman.GetLLMQAtTip(llmqType);
+    if (inactive) {
+        LogPrint(BCLog::LLMQ_DKG, "NetDKG -- llmqType [%d] not enabled at the tip\n", std23::to_underlying(llmqType));
+        return;
+    }
     if (!llmq_params_opt.has_value()) {
         LogPrintf("NetDKG -- invalid llmqType [%d]\n", std23::to_underlying(llmqType));
         m_peer_manager->PeerMisbehaving(pfrom.GetId(), 100);

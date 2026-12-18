@@ -70,6 +70,11 @@ SUPPRESSED_WARNINGS = (
     "unknownMacro",
     "unusedStructMember",
 
+    # cppcheck resolves the BLS24-509 form of a BLS object (BLS24Form<ImplType> in src/bls/bls.h) to the primary
+    # template, std::monostate, and so takes every key and signature to be one of BLS12-381: whether an object is
+    # on BLS24-509 then reads as always false
+    "(?i:(Condition|Return value|Argument) '[^']*bls24[^']*' .*\\[(knownConditionTrueFalse|knownArgument)\\])",
+
     # Checks with pre-existing violations in the tree; suppressed wholesale so
     # the linter can be enforced. TODO: burn these down and re-enable them
     # one at a time. Note that any message matching ALWAYS_ENABLED_WARNINGS is

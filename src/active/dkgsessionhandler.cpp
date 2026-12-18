@@ -6,6 +6,7 @@
 
 #include <active/dkgsession.h>
 #include <active/masternode.h>
+#include <bls/scheme.h>
 #include <llmq/debug.h>
 #include <llmq/dkgsession.h>
 #include <llmq/utils.h>
@@ -92,6 +93,10 @@ bool ActiveDKGSessionHandler::InitNewQuorum(gsl::not_null<const CBlockIndex*> pQ
         return false;
     }
     if (!DeploymentActiveAfter(pQuorumBaseBlockIndex, Params().GetConsensus(), Consensus::DEPLOYMENT_V19)) {
+        return false;
+    }
+    // No DKG of a quorum type on BLS24-509 yet: its blocks carry null commitments
+    if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509) {
         return false;
     }
 
