@@ -20,6 +20,7 @@
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
+#include <interfaces/mining.h>
 #include <key.h>
 #include <masternode/payments.h>
 #include <mldsa/mldsa65.h>
@@ -1831,6 +1832,48 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlock
     BOOST_CHECK(!m_node.mempool->exists(tx->GetHash()));
 
     for (const auto& node : nodes) peerman.FinalizeNode(*node);
+}
+
+//! A transaction with a witness, put into the mempool as it is (none passes its script yet), is taken into the block
+//! of a client that can write it into one, with the root of its witnesses, and left out of the block of one that
+//! cannot. The block, proposed or submitted in the base form, is checked with the witnesses of the mempool's copy.
+BOOST_FIXTURE_TEST_CASE(a_block_template_with_a_witness, WitnessBlocksSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    // (on a tip whose next block has no quorum commitment)
+    while (CreateBlock({}, m_script, Chainman().ActiveChainstate()).vtx.size() > 1) {
+        BOOST_REQUIRE(Process(CreateBlock({}, m_script, Chainman().ActiveChainstate())));
+    }
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CTransactionRef tx{MakeTransactionRef(WithWitness(Spend(coin), {std::vector<unsigned char>(32, 0x5a)}))};
+    {
+        LOCK2(::cs_main, m_node.mempool->cs);
+        m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(10'000).Time(Now<NodeSeconds>()).FromTx(tx));
+    }
+    const auto mine{[&](bool include_witnesses) {
+        node::BlockAssembler::Options options;
+        options.include_witnesses = include_witnesses;
+        // the witness fails its script
+        options.test_block_validity = false;
+        CBlock block{node::BlockAssembler{Chainman().ActiveChainstate(), m_node, m_node.mempool.get(), options}.CreateNewBlock(m_script)->block};
+        Finalize(block);
+        return block;
+    }};
+    BOOST_CHECK_EQUAL(mine(/*include_witnesses=*/false).vtx.size(), 1U);
+    const CBlock block{mine(/*include_witnesses=*/true)};
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 2U);
+    BOOST_CHECK(block.vtx[1]->GetWitnessHash() == tx->GetWitnessHash());
+    BOOST_CHECK(GetTxPayload<CCbTx>(*block.vtx[0])->merkleRootWitnesses == BlockWitnessMerkleRoot(block));
+
+    // With the mempool's witnesses it fails their script, without them a check that counts them
+    const std::unique_ptr<interfaces::Mining> mining{interfaces::MakeMining(m_node)};
+    BOOST_REQUIRE_EQUAL(Validity(block), "block-validation-failed");
+    BOOST_REQUIRE_NE(Validity(Arriving(block)), Validity(block));
+    BlockValidationState state;
+    BOOST_CHECK(!mining->testBlockValidity(Arriving(block), /*check_merkle_root=*/true, state));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), Validity(block));
+    BOOST_CHECK(mining->processNewBlock(std::make_shared<const CBlock>(Arriving(block)), /*new_block=*/nullptr));
+    BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

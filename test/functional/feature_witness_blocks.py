@@ -9,7 +9,8 @@ them, checked as a set against its merkleRootWitnesses. A scripted peer serves t
 here are on inputs that do not spend post-quantum outputs: every witness fails the script of its input, and
 a block that has one is invalid.
 
-- blocks without witnesses are connected as before, and a proposed block is checked against its root;
+- blocks without witnesses are connected as before, and a proposed block is checked against its root; a submitted
+  block with a wrong root is refused where it can have no witness, and answered unknown-witnesses otherwise;
 - a block that commits to a witness is stored, and is neither connected nor marked invalid until its
   set comes; a block of the same height is connected meanwhile;
 - a set that is not the block's, and entries that do not fit it, change nothing for the block; the
@@ -34,15 +35,19 @@ from test_framework.messages import (
     CBlockHeader,
     CCbTx,
     CInv,
+    COutPoint,
     CTransaction,
+    CTxIn,
+    CTxOut,
     MSG_CMPCT_BLOCK,
     from_hex,
     msg_getdata,
     msg_headers,
 )
 from test_framework.p2p import P2PInterface, P2PWitnessServer
+from test_framework.script import CScript, OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, assert_greater_than, set_node_times
+from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, set_node_times
 from test_framework.wallet import MiniWallet, MiniWalletMode
 
 IN_FORCE_HEIGHT = 150
@@ -87,7 +92,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
     def store_heavy_record(self, node, peer, heavy):
         """Have node store the witnesses of a block with `heavy` beside the block it connects at that height"""
         withheld = block_from_template(node, heavy)
-        assert_equal(node.submitblock(withheld.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(withheld.serialize().hex()), "unknown-witnesses")
         self.generateblock(node, "raw(51)", [], sync_fun=self.no_op)
         before = node.getblockchaininfo()["size_on_disk"]
         peer.serve(withheld)
@@ -120,6 +125,7 @@ class WitnessBlocksTest(BitcoinTestFramework):
         node = self.nodes[0]
         wallet = MiniWallet(node)
         self.generate(wallet, IN_FORCE_HEIGHT - 12, sync_fun=self.no_op)
+        assert "weightlimit" not in node.getblocktemplate()
         self.log.info("Blocks without witnesses are connected as before where pqai is active")
         self.generate(node, 12, sync_fun=self.no_op)
         assert_equal(node.getdeploymentinfo()["deployments"]["pqai"]["active"], True)
@@ -136,6 +142,26 @@ class WitnessBlocksTest(BitcoinTestFramework):
         wrong_root = block_from_template(node, [], change_cbtx=lambda cbtx: setattr(cbtx, "merkleRootWitnesses", 1))
         assert_equal(node.getblocktemplate({"mode": "proposal", "data": wrong_root.serialize().hex()}), "bad-witness-merkle-match")
         assert_equal(node.getblocktemplate({"mode": "proposal", "data": competing.serialize().hex()}), None)
+
+        self.log.info("A submitted block whose merkleRootWitnesses is wrong is refused where it can have no witness")
+        assert_equal(node.submitblock(wrong_root.serialize().hex()), "bad-witness-merkle-match")
+        assert_equal(node.submitblock(wrong_root.serialize().hex()), "bad-witness-merkle-match")
+        node.invalidateblock(wrong_root.hash)
+        # a spend with an empty scriptSig may have a witness: a wrong root cannot be told from witnesses the node lacks
+        funding = wallet.create_self_transfer()["tx"]
+        funding.vout[0].scriptPubKey = CScript([OP_TRUE])
+        funding.rehash()
+        open_spend = CTransaction()
+        open_spend.vin = [CTxIn(COutPoint(funding.sha256, 0))]
+        open_spend.vout = [CTxOut(funding.vout[0].nValue - 1000, CScript([OP_TRUE]))]
+        open_spend.rehash()
+        unknown = block_from_template(node, [funding, open_spend], change_cbtx=lambda cbtx: setattr(cbtx, "merkleRootWitnesses", 1))
+        assert_equal(node.getblocktemplate({"mode": "proposal", "data": unknown.serialize().hex()}), "unknown-witnesses")
+        assert_equal(node.submitblock(unknown.serialize().hex()), "unknown-witnesses")
+        # and so again when it is submitted again
+        assert_equal(node.submitblock(unknown.serialize().hex()), "unknown-witnesses")
+        node.invalidateblock(unknown.hash)
+        assert_equal(node.getbestblockhash(), parent)
 
         self.log.info(f"A node that assumes the block valid connects it without its witnesses ({BURY} headers on it)")
         buried = self.bury(withheld)
@@ -154,6 +180,8 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.wait_until(lambda: assumes.getblockchaininfo()["headers"] == IN_FORCE_HEIGHT + 1 + BURY)
         assumes.submitblock(withheld.serialize().hex())
         assert_equal(assumes.getbestblockhash(), withheld.hash)
+        # a miner builds only on what its node checked
+        assert_raises_rpc_error(-10, "connected its tip without its witnesses", assumes.getblocktemplate)
         # close enough to the tip for a compact block, which needs the witnesses that this node does not have
         set_node_times([assumes], withheld.nTime + 10)
         asker = assumes.add_p2p_connection(P2PInterface())
@@ -170,7 +198,8 @@ class WitnessBlocksTest(BitcoinTestFramework):
         self.stop_node(1)
 
         self.log.info("A block that commits to a witness waits for it, and a block of the same height is connected")
-        assert_equal(node.submitblock(withheld.serialize().hex()), "inconclusive")
+        # its spend has a scriptSig, so no valid block has a witness for it: the set of empty entries is its only one
+        assert_equal(node.submitblock(withheld.serialize().hex()), "bad-witness-merkle-match")
         assert_equal(node.getbestblockhash(), parent)
         assert_equal(self.tip_status(node, withheld), ["valid-headers"])
         assert_equal(node.submitblock(competing.serialize().hex()), None)
@@ -234,6 +263,16 @@ class WitnessBlocksTest(BitcoinTestFramework):
             assumes.submitblock(block.serialize().hex())
         assert_equal(assumes.getbestblockhash(), competing.hash)
         assert_equal(self.tip_status(assumes, failing[-1]), ["invalid"])
+
+        self.log.info("A template gives the txid, the wtxid and the weight of each transaction, and the limit of the block's weight")
+        wallet.rescan_utxos()
+        tx = wallet.send_self_transfer(from_node=node)["tx"]
+        tmpl = node.getblocktemplate()
+        assert_equal(tmpl["weightlimit"], tmpl["sizelimit"] * 16)
+        assert "pqai" in tmpl["rules"]
+        entry = next(entry for entry in tmpl["transactions"] if entry["txid"] == tx.hash)
+        assert_equal((entry["data"], entry["hash"], entry["weight"]), (tx.serialize().hex(), tx.hash, len(tx.serialize()) * 16))
+
         self.stop_node(1)
 
         self.log.info("A pruned node counts the witnesses it stores toward its target and prunes them with their block files")

@@ -103,7 +103,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
     def block_with(self, txs):
         """A block on the tip with `txs`, which the node gets without their witnesses and keeps waiting"""
         block = block_from_template(self.nodes[0], txs)
-        assert_equal(self.nodes[0].submitblock(block.serialize().hex()), "inconclusive")
+        assert_equal(self.nodes[0].submitblock(block.serialize().hex()), "unknown-witnesses")
         assert_equal(self.tip_status(block), ["valid-headers"])
         return block
 
@@ -165,7 +165,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         good = node.add_p2p_connection(P2PWitnessServer())
         block = block_from_template(node, [self.witnessed()])
         good.blocks[block.sha256] = block
-        assert_equal(node.submitblock(block.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(block.serialize().hex()), "unknown-witnesses")
         # the older peer has the block too
         older.send_and_ping(msg_headers([CBlockHeader(block)]))
         for _ in range(3):
@@ -190,7 +190,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         signed.vin[0].scriptSig = CScript([OP_1])
         signed.rehash()
         block = block_from_template(node, [self.witnessed(), signed])
-        assert_equal(node.submitblock(block.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(block.serialize().hex()), "unknown-witnesses")
         good.serve(block)
         self.wait_invalid(block)
         start = len(block.vtx) - 2
@@ -201,7 +201,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         good.requests.clear()
         good.mode = "manual"
         block = block_from_template(node, [self.witnessed(HEAVY) for _ in range(90)])
-        assert_equal(node.submitblock(block.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(block.serialize().hex()), "unknown-witnesses")
         good.serve(block)
         good.wait_until(lambda: len(good.requests) == 1)
         with node.assert_debug_log(["Witness size limit exceeded"]):
@@ -249,7 +249,8 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
 
         self.log.info("A set that this node has without asking and that fails is handed over once")
         stuck = block_from_template(node, [], change_cbtx=lambda cbtx: setattr(cbtx, "merkleRootWitnesses", 1))
-        assert_equal(node.submitblock(stuck.serialize().hex()), "inconclusive")
+        # none of its transactions can have a witness: the set of empty entries, which fails, is its only one
+        assert_equal(node.submitblock(stuck.serialize().hex()), "bad-witness-merkle-match")
         refused = f"The witnesses of block {stuck.hash} are not its set"
         self.wait_until(lambda: refused in node.debug_log_path.read_text())
         for _ in range(5):
@@ -373,7 +374,7 @@ class WitnessBlocksP2PTest(BitcoinTestFramework):
         forged.shortids.append(1)
         forger.send_message(msg_cmpctblock(forged.to_p2p()))
         forger.wait_until(lambda: len(forger.requests) == 1)
-        assert_equal(node.submitblock(block.serialize().hex()), "inconclusive")
+        assert_equal(node.submitblock(block.serialize().hex()), "unknown-witnesses")
         # it does not answer, and is disconnected once its time is up
         self.bump_mocktime(2 * BLOCK_TIME + 1)
         forger.wait_for_disconnect()
