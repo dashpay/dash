@@ -256,7 +256,7 @@ public:
     std::vector<MnEntryCPtr> getProjectedMNPayees(const CBlockIndex* pindex) const override
     {
         std::vector<MnEntryCPtr> ret;
-        for (const auto& payee : m_list.GetProjectedMNPayees(pindex)) {
+        for (const auto& payee : m_list.GetProjectedMNPayees(pindex, Assert(Assert(m_context)->chainman)->GetConsensus())) {
             ret.emplace_back(std::make_shared<const MnEntryImpl>(payee));
         }
         return ret;

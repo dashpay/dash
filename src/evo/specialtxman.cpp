@@ -1003,7 +1003,7 @@ bool CSpecialTxProcessor::RebuildListFromBlock(const CBlock& block, gsl::not_nul
                                                CDeterministicMNList& mnListRet, CDeterministicMNCPtr* payeeRet)
 {
     CDeterministicMNList newList = BeginListForBlock(pindexPrev, prevList);
-    const CDeterministicMNCPtr payee{prevList.GetMNPayee(pindexPrev)};
+    const CDeterministicMNCPtr payee{prevList.GetMNPayee(pindexPrev, m_consensus_params)};
     if (payeeRet != nullptr) {
         *payeeRet = payee;
     }
@@ -1027,7 +1027,7 @@ CMNListBuilder::CMNListBuilder(const CSpecialTxProcessor& processor, const CDete
     m_is_v24_active{is_v24_active},
     m_view{&view},
     m_debug_logs{debugLogs},
-    m_payee{prevList.GetMNPayee(pindexPrev)},
+    m_payee{prevList.GetMNPayee(pindexPrev, processor.ConsensusParams())},
     m_list{processor.BeginListForBlock(pindexPrev, prevList)}
 {
 }

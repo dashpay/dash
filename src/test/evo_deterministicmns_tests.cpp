@@ -1052,7 +1052,7 @@ void FuncDIP3Protx(TestChainSetup& setup)
 
     // check MN reward payments
     for (size_t i = 0; i < 20; i++) {
-        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index());
+        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index(), chainman.GetConsensus());
         BOOST_REQUIRE(dmnExpectedPayee);
 
         CBlock block = setup.CreateAndProcessBlock({}, coinbase_pk);
@@ -1111,7 +1111,7 @@ void FuncDIP3Protx(TestChainSetup& setup)
 
     // test that the revoked MN does not get paid anymore
     for (size_t i = 0; i < 20; i++) {
-        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index());
+        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index(), chainman.GetConsensus());
         BOOST_REQUIRE(dmnExpectedPayee && dmnExpectedPayee->proTxHash != dmnHashes[0]);
 
         CBlock block = setup.CreateAndProcessBlock({}, coinbase_pk);
@@ -1163,7 +1163,7 @@ void FuncDIP3Protx(TestChainSetup& setup)
     // test that the revived MN gets payments again
     bool foundRevived = false;
     for (size_t i = 0; i < 20; i++) {
-        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index());
+        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index(), chainman.GetConsensus());
         BOOST_REQUIRE(dmnExpectedPayee);
         if (dmnExpectedPayee->proTxHash == dmnHashes[0]) {
             foundRevived = true;

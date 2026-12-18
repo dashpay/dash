@@ -8,7 +8,6 @@
 #include <bls/bls.h>
 #include <bls/scheme.h>
 #include <chain.h>
-#include <chainparams.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/params.h>
@@ -206,15 +205,16 @@ static bool CompareByLastPaid(const CDeterministicMN* _a, const CDeterministicMN
     return CompareByLastPaid(*_a, *_b);
 }
 
-CDeterministicMNCPtr CDeterministicMNList::GetMNPayee(gsl::not_null<const CBlockIndex*> pindexPrev) const
+CDeterministicMNCPtr CDeterministicMNList::GetMNPayee(gsl::not_null<const CBlockIndex*> pindexPrev,
+                                                      const Consensus::Params& consensus_params) const
 {
     if (mnMap.size() == 0) {
         return nullptr;
     }
 
     // The flag is-v19-activate is used for optimization; we don't need to go over all masternodes every pre-v19 block
-    const bool isv19Active{DeploymentActiveAfter(pindexPrev, Params().GetConsensus(), Consensus::DEPLOYMENT_V19)};
-    const bool isMNRewardReallocation{DeploymentActiveAfter(pindexPrev, Params().GetConsensus(), Consensus::DEPLOYMENT_MN_RR)};
+    const bool isv19Active{DeploymentActiveAfter(pindexPrev, consensus_params, Consensus::DEPLOYMENT_V19)};
+    const bool isMNRewardReallocation{DeploymentActiveAfter(pindexPrev, consensus_params, Consensus::DEPLOYMENT_MN_RR)};
     // EvoNodes are rewarded 4 blocks in a row until MNRewardReallocation (Platform release)
     // For optimization purposes we also check if v19 active to avoid loop over all masternodes
     if (isv19Active && !isMNRewardReallocation) {
@@ -241,13 +241,13 @@ CDeterministicMNCPtr CDeterministicMNList::GetMNPayee(gsl::not_null<const CBlock
     return GetMN(m_payee_queue.front().proTxHash);
 }
 
-std::vector<CDeterministicMNCPtr> CDeterministicMNList::GetProjectedMNPayees(gsl::not_null<const CBlockIndex* const> pindexPrev, int nCount) const
+std::vector<CDeterministicMNCPtr> CDeterministicMNList::GetProjectedMNPayees(
+    gsl::not_null<const CBlockIndex* const> pindexPrev, const Consensus::Params& consensus_params, int nCount) const
 {
     if (nCount < 0 ) {
         return {};
     }
-    const bool isMNRewardReallocation = DeploymentActiveAfter(pindexPrev, Params().GetConsensus(),
-                                                              Consensus::DEPLOYMENT_MN_RR);
+    const bool isMNRewardReallocation = DeploymentActiveAfter(pindexPrev, consensus_params, Consensus::DEPLOYMENT_MN_RR);
     const auto counts = GetCounts();
     const auto weighted_count = isMNRewardReallocation ? counts.enabled() : counts.m_valid_weighted;
     nCount = std::min(nCount, static_cast<int>(weighted_count));
