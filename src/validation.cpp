@@ -3073,7 +3073,6 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
                     m_isman->RemoveConflictingISLocksByTx(*tx);
                 } else {
                     // The node which relayed this should switch to correct chain.
-                    // TODO: relay instantsend data/proof.
                     LogPrintf("ERROR: ConnectBlock(DASH): transaction %s conflicts with transaction lock %s\n", tx->GetHash().ToString(), conflict_txid.ToString());
                     return state.Invalid(BlockValidationResult::BLOCK_CHAINLOCK, "conflict-tx-lock");
                 }
@@ -5181,7 +5180,6 @@ static uint64_t MaxBlockSizeOnArrival(const CBlockIndex* pindexPrev, const Chain
  */
 static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state, const ChainstateManager& chainman, const CBlockIndex* pindexPrev) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
 {
-    // TODO: validate - why do we need this cs_main ?
     AssertLockHeld(::cs_main);
     const int nHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
 
@@ -5253,7 +5251,6 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
 
     ASSERT_IF_DEBUG(hash == block.GetHash());
 
-    // TODO : ENABLE BLOCK CACHE IN SPECIFIC CASES
     BlockMap::iterator miSelf{m_blockman.m_block_index.find(hash)};
     if (hash != GetConsensus().hashGenesisBlock) {
         if (miSelf != m_blockman.m_block_index.end()) {
