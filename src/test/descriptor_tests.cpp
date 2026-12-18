@@ -113,7 +113,8 @@ void DoCheck(std::string prv, std::string pub, const std::string& norm_pub, int 
     BOOST_CHECK_MESSAGE(parse_pub, error);
 
     // We must be able to estimate the max satisfaction size for any solvable descriptor top descriptor (but combo).
-    const bool is_nontop_or_nonsolvable{!parse_priv->IsSolvable() || !parse_priv->GetOutputType()};
+    // In Dash, combo() has an OutputType (LEGACY), so it is excluded explicitly.
+    const bool is_nontop_or_nonsolvable{!parse_priv->IsSolvable() || !parse_priv->GetOutputType() || !parse_priv->IsSingleType()};
     const auto max_sat_maxsig{parse_priv->MaxSatisfactionWeight(true)};
     const auto max_sat_nonmaxsig{parse_priv->MaxSatisfactionWeight(true)};
     const auto max_elems{parse_priv->MaxSatisfactionElems()};
