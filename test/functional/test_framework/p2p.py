@@ -178,6 +178,7 @@ MESSAGEMAP = {
     b"notfound": msg_notfound,
     b"platformban": msg_platformban,
     b"qbsigs": None,
+    b"qbsigs24": None,
     b"qcomplaint": None,
     b"qcontrib": None,
     b"qdata": msg_qdata,

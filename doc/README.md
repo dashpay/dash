@@ -75,6 +75,7 @@ The Dash Core repo's [root README](/README.md) contains relevant information on 
 - [Fuzz-testing](fuzzing.md)
 - [I2P Support](i2p.md)
 - [Init Scripts (systemd/upstart/openrc)](init.md)
+- [Lattice Keys for Masternodes](masternode-lattice-keys.md)
 - [Managing Wallets](managing-wallets.md)
 - [Multisig Tutorial](multisig-tutorial.md)
 - [Offline Signing Tutorial](offline-signing-tutorial.md)

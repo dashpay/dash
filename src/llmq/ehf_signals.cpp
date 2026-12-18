@@ -5,6 +5,7 @@
 #include <llmq/ehf_signals.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/params.h>
@@ -134,6 +135,10 @@ void CEHFSignalsHandler::trySignEHFSignal(int bit, const CBlockIndex* const pind
 
 RecoveredSigResult CEHFSignalsHandler::HandleNewRecoveredSig(const CRecoveredSig& recoveredSig)
 {
+    // A quorum on BLS24-509 signs for no role yet
+    if (Consensus::LLMQCurve(recoveredSig.getLlmqType()) == BLSCurve::Bls24_509) {
+        return std::monostate{};
+    }
     if (g_txindex) {
         g_txindex->BlockUntilSyncedToCurrentChain();
     }

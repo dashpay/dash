@@ -47,6 +47,9 @@ public:
     static constexpr uint16_t LEGACY_BLS_INDEXED_QUORUM_VERSION = 2;
     static constexpr uint16_t BASIC_BLS_NON_INDEXED_QUORUM_VERSION = 3;
     static constexpr uint16_t BASIC_BLS_INDEXED_QUORUM_VERSION = 4;
+    //! A commitment of a quorum type on BLS24-509: a 256-byte quorum key and 64-byte signatures
+    static constexpr uint16_t BLS24_NON_INDEXED_QUORUM_VERSION = 5;
+    static constexpr uint16_t BLS24_INDEXED_QUORUM_VERSION = 6;
 
     uint16_t nVersion{LEGACY_BLS_NON_INDEXED_QUORUM_VERSION};
     Consensus::LLMQType llmqType{Consensus::LLMQType::LLMQ_NONE};
@@ -74,38 +77,62 @@ public:
         return int(std::count(validMembers.begin(), validMembers.end(), true));
     }
 
+    //! bls12_scheme: the scheme of BLS12-381 in force for the block; a commitment of a type on BLS24-509 is checked
+    //! on that curve
     bool VerifySignatureAsync(const llmq::UtilParameters& util_params,
-                              CCheckQueueControl<utils::BlsCheck>* queue_control, BLSScheme scheme) const;
+                              CCheckQueueControl<utils::BlsCheck>* queue_control, BLSScheme bls12_scheme) const;
     //! std::nullopt skips signature verification; a value verifies signatures under that scheme.
     bool Verify(const llmq::UtilParameters& util_params, std::optional<BLSScheme> sig_scheme) const;
     bool VerifyNull() const;
     bool VerifySizes(const Consensus::LLMQParams& params) const;
 
-    //! Legacy iff nVersion is one of the two legacy-BLS commitment versions.
+    //! Whether the commitment has a version of BLS24-509: 5 or 6, of a type on that curve. A commitment of another type
+    //! is read at these versions as at any other it does not know, as it always was.
+    [[nodiscard]] constexpr bool HasBls24Version() const
+    {
+        return Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509 &&
+               (nVersion == BLS24_NON_INDEXED_QUORUM_VERSION || nVersion == BLS24_INDEXED_QUORUM_VERSION);
+    }
+
+    //! Legacy iff nVersion is one of the two legacy-BLS commitment versions, Bls24 iff one of the two of BLS24-509
     [[nodiscard]] constexpr BLSScheme GetBLSScheme() const
     {
+        if (HasBls24Version()) return BLSScheme::Bls24;
         return nVersion == LEGACY_BLS_NON_INDEXED_QUORUM_VERSION || nVersion == LEGACY_BLS_INDEXED_QUORUM_VERSION
                    ? BLSScheme::Legacy // NOLINT(bls-legacy-scheme)
                    : BLSScheme::Basic;
     }
 
+    //! A type on BLS24-509 has versions 5 and 6 only
     [[nodiscard]] constexpr bool HasKnownVersion() const
     {
+        if (Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509) return HasBls24Version();
         return nVersion >= LEGACY_BLS_NON_INDEXED_QUORUM_VERSION && nVersion <= BASIC_BLS_INDEXED_QUORUM_VERSION;
     }
 
     //! Whether the commitment carries a quorum index, as one of a rotating quorum type does
     [[nodiscard]] constexpr bool IsIndexed() const
     {
-        return nVersion == LEGACY_BLS_INDEXED_QUORUM_VERSION || nVersion == BASIC_BLS_INDEXED_QUORUM_VERSION;
+        return nVersion == LEGACY_BLS_INDEXED_QUORUM_VERSION || nVersion == BASIC_BLS_INDEXED_QUORUM_VERSION ||
+               (HasBls24Version() && nVersion == BLS24_INDEXED_QUORUM_VERSION);
     }
 
     [[nodiscard]] static constexpr uint16_t GetVersion(const bool is_rotation_enabled, const BLSScheme scheme)
     {
+        if (scheme == BLSScheme::Bls24) {
+            return is_rotation_enabled ? BLS24_INDEXED_QUORUM_VERSION : BLS24_NON_INDEXED_QUORUM_VERSION;
+        }
         if (scheme == BLSScheme::Legacy) { // NOLINT(bls-legacy-scheme)
             return is_rotation_enabled ? LEGACY_BLS_INDEXED_QUORUM_VERSION : LEGACY_BLS_NON_INDEXED_QUORUM_VERSION;
         }
         return is_rotation_enabled ? BASIC_BLS_INDEXED_QUORUM_VERSION : BASIC_BLS_NON_INDEXED_QUORUM_VERSION;
+    }
+
+    //! The scheme of a commitment of this type: its curve's for a type on BLS24-509, otherwise the scheme of
+    //! BLS12-381 in force after the quorum's base block
+    [[nodiscard]] static constexpr BLSScheme SchemeOfType(const Consensus::LLMQType type, const BLSScheme bls12_scheme)
+    {
+        return Consensus::LLMQCurve(type) == BLSCurve::Bls24_509 ? BLSScheme::Bls24 : bls12_scheme;
     }
 
 public:

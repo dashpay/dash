@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+enum class BLSCurve : uint8_t;
 class DataStream;
 class uint256;
 namespace Consensus {
@@ -34,12 +35,13 @@ class CRecoveredSig;
 } // namespace llmq
 struct StaticSaltedHasher;
 
+class ChainstateManager;
 class CSporkManager;
 
 namespace llmq {
 class CSigningManager;
 
-//! Decode a QBSIGSHARES payload into its vector of CBatchedSigShares.
+//! Decode a QBSIGSHARES or QBSIGSHARES24 payload, whose shares are on @p curve, into its vector of CBatchedSigShares.
 //!
 //! The inner sigShares vector of each batch is bounded by CBatchedSigShares's
 //! SERIALIZE_METHODS via LIMITED_VECTOR, but many individually-valid batches
@@ -49,15 +51,16 @@ class CSigningManager;
 //! per-vector limits. A wire count above the cap (outer batch count or running
 //! inner total) throws std::ios_base::failure once detected, leaving the caller
 //! to log, ban, and rethrow uniformly.
-std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv);
+std::vector<CBatchedSigShares> UnserializeBatchedSigShares(DataStream& vRecv, BLSCurve curve);
 
 class NetSigning final : public NetHandler, public CValidationInterface
 {
 public:
-    NetSigning(PeerManagerInternal* peer_manager, ValidationSignals* signals, CSigningManager& sig_manager,
-               CSigSharesManager* shares_manager, const CSporkManager& sporkman) :
+    NetSigning(PeerManagerInternal* peer_manager, ValidationSignals* signals, const ChainstateManager& chainman,
+               CSigningManager& sig_manager, CSigSharesManager* shares_manager, const CSporkManager& sporkman) :
         NetHandler(peer_manager),
         m_signals{signals},
+        m_chainman{chainman},
         m_sig_manager{sig_manager},
         m_shares_manager{shares_manager},
         m_sporkman{sporkman}
@@ -87,6 +90,9 @@ private:
         std::unordered_map<NodeId, std::vector<CSigShare>>&& sigSharesByNodes,
         std::unordered_map<std::pair<Consensus::LLMQType, uint256>, CQuorumCPtr, StaticSaltedHasher>&& quorums);
 
+    //! Whether the node has, at its tip, a quorum type of the curve
+    [[nodiscard]] bool HasSigningTypeOfCurve(BLSCurve curve) const;
+
     void RemoveDiscouragedNodeStates();
     //! Score the peer with 100 misbehavior points and drop its not-yet-verified pending recovered
     //! sigs. mark_shares_banned additionally suppresses the peer's sig-share channel and must stay
@@ -96,6 +102,7 @@ private:
 
 private:
     ValidationSignals* const m_signals;
+    const ChainstateManager& m_chainman;
     CSigningManager& m_sig_manager;
     CSigSharesManager* m_shares_manager;
     const CSporkManager& m_sporkman;

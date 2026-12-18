@@ -5,10 +5,12 @@
 #include <llmq/utils.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <evo/deterministicmns.h>
 #include <evo/evodb.h>
 #include <llmq/cache.h>
 #include <llmq/snapshot.h>
+#include <pqmn/keys.h>
 #include <spork.h>
 #include <util/helpers.h>
 #include <util/std23.h>
@@ -54,8 +56,6 @@
 #include <stdexcept>
 #include <tuple>
 #include <utility>
-
-enum class BLSScheme : uint8_t;
 
 /**
  * Forward declarations
@@ -166,19 +166,44 @@ uint256 GetHashModifier(const Consensus::LLMQParams& llmqParams, const Consensus
     return ::SerializeHash(std::make_pair(llmqParams.type, pCycleQuorumBaseBlockIndex->GetBlockHash()));
 }
 
-std::vector<MasternodeScore> CalculateScoresForQuorum(QuorumMembers&& dmns, const uint256& modifier, const bool onlyEvoNodes)
+//! Which masternodes a quorum is drawn from: Evo masternodes only for Platform (once v19 is active), and for a
+//! type on BLS24-509 only those with an operator key on that curve (dips#201, "Members")
+struct QuorumCandidates {
+    bool evo_only{false};
+    BLSCurve curve{BLSCurve::Bls12_381};
+
+    [[nodiscard]] bool Takes(const CDeterministicMN& dmn) const
+    {
+        if (evo_only && dmn.nType != MnType::Evo) return false;
+        return curve != BLSCurve::Bls24_509 || dmn.pdmnState->pq.HasBls24OperatorKey();
+    }
+};
+
+QuorumCandidates CandidatesOf(const Consensus::LLMQParams& params)
+{
+    return {.curve = Consensus::LLMQCurve(params.type)};
+}
+
+//! Whether a quorum draws members from the list at all
+bool TakesMembers(const QuorumCandidates& candidates, const CDeterministicMNList& mn_list)
+{
+    return candidates.curve != BLSCurve::Bls24_509 || llmq::utils::HasBls24KeyShare(mn_list, candidates.evo_only);
+}
+
+std::vector<MasternodeScore> CalculateScoresForQuorum(QuorumMembers&& dmns, const uint256& modifier,
+                                                      const QuorumCandidates& candidates)
 {
     std::vector<MasternodeScore> scores;
     scores.reserve(dmns.size());
 
     for (auto& dmn : dmns) {
-        if (dmn->pdmnState->IsBanned()) continue;
+        if (!dmn->pdmnState->IsQuorumSelectable()) continue;
         if (dmn->pdmnState->confirmedHash.IsNull()) {
             // we only take confirmed MNs into account to avoid hash grinding on the ProRegTxHash to sneak MNs into a
             // future quorums
             continue;
         }
-        if (onlyEvoNodes && dmn->nType != MnType::Evo) {
+        if (!candidates.Takes(*dmn)) {
             continue;
         }
         scores.emplace_back(calculateQuorumScore(dmn, modifier), std::move(dmn));
@@ -187,18 +212,19 @@ std::vector<MasternodeScore> CalculateScoresForQuorum(QuorumMembers&& dmns, cons
 }
 
 std::vector<MasternodeScore> CalculateScoresForQuorum(const CDeterministicMNList& mn_list, const uint256& modifier,
-                                                      const bool onlyEvoNodes)
+                                                      const QuorumCandidates& candidates)
 {
     std::vector<MasternodeScore> scores;
     scores.reserve(mn_list.GetCounts().total());
 
     mn_list.ForEachMNShared(/*onlyValid=*/true, [&](const auto& dmn) {
+        if (dmn->pdmnState->pq.quorumExcluded) return;
         if (dmn->pdmnState->confirmedHash.IsNull()) {
             // we only take confirmed MNs into account to avoid hash grinding on the ProRegTxHash to sneak MNs into a
             // future quorums
             return;
         }
-        if (onlyEvoNodes && dmn->nType != MnType::Evo) {
+        if (!candidates.Takes(*dmn)) {
             return;
         }
         scores.emplace_back(calculateQuorumScore(dmn, modifier), dmn);
@@ -210,9 +236,10 @@ std::vector<MasternodeScore> CalculateScoresForQuorum(const CDeterministicMNList
  * Calculate a quorum based on the modifier. The resulting list is deterministically sorted by score
  */
 template <typename List>
-QuorumMembers CalculateQuorum(List&& mn_list, const uint256& modifier, size_t maxSize = 0, const bool onlyEvoNodes = false)
+QuorumMembers CalculateQuorum(List&& mn_list, const uint256& modifier, const QuorumCandidates& candidates,
+                              size_t maxSize = 0)
 {
-    auto scores = CalculateScoresForQuorum(std::forward<List>(mn_list), modifier, onlyEvoNodes);
+    auto scores = CalculateScoresForQuorum(std::forward<List>(mn_list), modifier, candidates);
 
     // sort is descending order
     std::sort(scores.rbegin(), scores.rend(), [](const MasternodeScore& a, const MasternodeScore& b) {
@@ -258,7 +285,7 @@ std::optional<std::vector<QuorumMembers>> GetQuorumQuarterMembersBySnapshot(cons
             pCycleQuorumBaseBlockIndex->nHeight - llmq::WORK_DIFF_DEPTH);
         auto mn_list = dmnman.GetListForBlock(pWorkBlockIndex);
         const auto modifier = GetHashModifier(llmqParams, consensus_params, blockman, pCycleQuorumBaseBlockIndex, qsnapman);
-        auto sortedAllMns = CalculateQuorum(mn_list, modifier);
+        auto sortedAllMns = CalculateQuorum(mn_list, modifier, CandidatesOf(llmqParams));
 
         if (snapshot.activeQuorumMembers.size() < sortedAllMns.size()) {
             LogPrintf("%s -- snapshot bitmap too short, llmqType[%d] h[%d] from[%d]\n", __func__,
@@ -271,7 +298,7 @@ std::optional<std::vector<QuorumMembers>> GetQuorumQuarterMembersBySnapshot(cons
             if (snapshot.activeQuorumMembers[i]) {
                 usedMNs.push_back(dmn);
             } else {
-                if (!dmn->pdmnState->IsBanned()) {
+                if (dmn->pdmnState->IsQuorumSelectable()) {
                     // the list begins with all the unused MNs
                     sortedCombinedMns.push_back(dmn);
                 }
@@ -336,8 +363,12 @@ QuorumMembers ComputeQuorumMembers(Consensus::LLMQType llmqType, const CChainPar
                                    const CDeterministicMNList& mn_list, const CBlockIndex* pQuorumBaseBlockIndex,
                                    const llmq::CQuorumSnapshotManager& qsnapman)
 {
-    bool EvoOnly = (chainparams.GetConsensus().llmqTypePlatform == llmqType) &&
-                   DeploymentActiveAfter(pQuorumBaseBlockIndex, chainparams.GetConsensus(), Consensus::DEPLOYMENT_V19);
+    const auto& consensus{chainparams.GetConsensus()};
+    QuorumCandidates candidates{.evo_only = (consensus.llmqTypePlatform == llmqType ||
+                                             consensus.llmqTypePlatformBls24 == llmqType) &&
+                                            DeploymentActiveAfter(pQuorumBaseBlockIndex, consensus,
+                                                                  Consensus::DEPLOYMENT_V19),
+                                .curve = Consensus::LLMQCurve(llmqType)};
     const auto& llmq_params_opt = chainparams.GetLLMQ(llmqType);
     assert(llmq_params_opt.has_value());
     if (llmq_params_opt->useRotation || pQuorumBaseBlockIndex->nHeight % llmq_params_opt->dkgInterval != 0) {
@@ -347,7 +378,8 @@ QuorumMembers ComputeQuorumMembers(Consensus::LLMQType llmqType, const CChainPar
 
     const auto modifier = GetHashModifier(llmq_params_opt.value(), chainparams.GetConsensus(), blockman, pQuorumBaseBlockIndex,
                                           qsnapman);
-    return CalculateQuorum(mn_list, modifier, llmq_params_opt->size, EvoOnly);
+    if (!TakesMembers(candidates, mn_list)) return {};
+    return CalculateQuorum(mn_list, modifier, candidates, llmq_params_opt->size);
 }
 
 void BuildQuorumSnapshot(const Consensus::LLMQParams& llmqParams, const CDeterministicMNList& allMns,
@@ -361,7 +393,7 @@ void BuildQuorumSnapshot(const Consensus::LLMQParams& llmqParams, const CDetermi
 
     const auto allMnsTotal = allMns.GetCounts().total();
     quorumSnapshot.activeQuorumMembers.resize(allMnsTotal);
-    auto sortedAllMns = CalculateQuorum(allMns, modifier);
+    auto sortedAllMns = CalculateQuorum(allMns, modifier, CandidatesOf(llmqParams));
 
     LogPrint(BCLog::LLMQ, "BuildQuorumSnapshot h[%d] numMns[%d]\n", pCycleQuorumBaseBlockIndex->nHeight,
              allMnsTotal);
@@ -425,6 +457,13 @@ std::optional<std::vector<QuorumMembers>> BuildNewQuorumQuarterMembers(const Con
                 if (allMns.IsMNPoSeBanned(mn->proTxHash)) {
                     continue;
                 }
+                // (pqmn) A masternode that may no longer be selected counts as used no more than
+                // a banned one does: it takes no new seat, and the quarter is filled without it. The same for one the
+                // type no longer draws (its key on BLS24-509 cleared), which the replay of the snapshot leaves out.
+                if (const auto current{allMns.GetMN(mn->proTxHash)};
+                    current && (current->pdmnState->pq.quorumExcluded || !CandidatesOf(llmqParams).Takes(*current))) {
+                    continue;
+                }
                 try {
                     MnsUsedAtH.AddMN(mn);
                 } catch (const std::runtime_error& e) {
@@ -440,14 +479,14 @@ std::optional<std::vector<QuorumMembers>> BuildNewQuorumQuarterMembers(const Con
     std::vector<CDeterministicMNCPtr> MnsNotUsedAtH;
     allMns.ForEachMNShared(/*onlyValid=*/false, [&MnsUsedAtH, &MnsNotUsedAtH](const auto& dmn) {
         if (!MnsUsedAtH.HasMN(dmn->proTxHash)) {
-            if (!dmn->pdmnState->IsBanned()) {
+            if (dmn->pdmnState->IsQuorumSelectable()) {
                 MnsNotUsedAtH.push_back(dmn);
             }
         }
     });
 
-    auto sortedMnsUsedAtHM = CalculateQuorum(MnsUsedAtH, modifier);
-    auto sortedCombinedMnsList = CalculateQuorum(std::move(MnsNotUsedAtH), modifier);
+    auto sortedMnsUsedAtHM = CalculateQuorum(MnsUsedAtH, modifier, CandidatesOf(llmqParams));
+    auto sortedCombinedMnsList = CalculateQuorum(std::move(MnsNotUsedAtH), modifier, CandidatesOf(llmqParams));
     for (auto& m : sortedMnsUsedAtHM) {
         sortedCombinedMnsList.push_back(std::move(m));
     }
@@ -647,6 +686,26 @@ std::vector<std::reference_wrapper<const Consensus::LLMQParams>> GetEnabledQuoru
 }
 
 namespace utils {
+CBLSPublicKey OperatorKeyOnCurve(const CDeterministicMNState& state, BLSCurve curve)
+{
+    if (curve != BLSCurve::Bls24_509) return state.pubKeyOperator.Get();
+    CBLSPublicKey key;
+    key.SetBytes(state.pq.bls24OperatorKey, BLSScheme::Bls24);
+    return key;
+}
+
+bool HasBls24KeyShare(const CDeterministicMNList& mn_list, bool evo_only)
+{
+    size_t selectable{0};
+    size_t keyed{0};
+    mn_list.ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) {
+        if (!dmn.pdmnState->IsQuorumSelectable() || (evo_only && dmn.nType != MnType::Evo)) return;
+        ++selectable;
+        if (dmn.pdmnState->pq.HasBls24OperatorKey()) ++keyed;
+    });
+    return keyed * 100 >= selectable * 80;
+}
+
 uint256 GetQuorumModifierForWorkBlock(const Consensus::LLMQParams& llmq_params, const node::BlockManager& blockman,
                                       gsl::not_null<const CBlockIndex*> work_index, const CQuorumSnapshotManager& qsnapman)
 {
@@ -841,7 +900,12 @@ BlsCheck::~BlsCheck() = default;
 
 bool BlsCheck::operator()()
 {
-    if (m_pubkeys.size() > 1) {
+    if (m_scheme == BLSScheme::Bls24) {
+        if (!m_sig.VerifyAggregatedOfPossessedKeys(m_pubkeys, m_msg_hash)) {
+            LogPrint(BCLog::LLMQ, "%s\n", m_id_string);
+            return false;
+        }
+    } else if (m_pubkeys.size() > 1) {
         if (!m_sig.VerifySecureAggregated(m_pubkeys, m_msg_hash, m_scheme)) {
             LogPrint(BCLog::LLMQ, "%s\n", m_id_string);
             return false;
@@ -892,6 +956,16 @@ std::vector<std::array<QuorumMembers, 4>> ComputeRotationQuarters(const Consensu
     CDeterministicMNList allMns = util_params.m_dmnman.GetListForBlock(pWorkBlockIndex);
     LogPrint(BCLog::LLMQ, "ComputeQuorumMembersByQuarterRotation llmqType[%d] nHeight[%d] allMns[%d]\n",
              std23::to_underlying(llmqParams.type), cycleBaseHeight, allMns.GetCounts().enabled());
+    if (!TakesMembers(CandidatesOf(llmqParams), allMns)) {
+        // No members, and an empty quarter stored for later cycles to build on
+        if (!predicting) {
+            util_params.m_qsnapman.StoreSnapshotForBlock(llmqParams.type, util_params.m_base_index,
+                                                         CQuorumSnapshot{std::vector<bool>(allMns.GetCounts().total()),
+                                                                         SnapshotSkipMode::MODE_ALL_SKIPPED,
+                                                                         {}});
+        }
+        return std::vector<std::array<QuorumMembers, 4>>(nQuorums);
+    }
 
     PreviousQuorumQuarters previousQuarters(nQuorums);
     auto prev_cycles{previousQuarters.GetCycles()};
@@ -1006,10 +1080,14 @@ std::optional<std::vector<CDeterministicMNCPtr>> ComputeQuorumMembersFromWorkBlo
         // Canonical member selection gates EvoOnly on V19 at the future quorum base block; V19
         // is a buried deployment, so that state is a pure height check even though the block
         // itself is not mined yet.
-        const bool EvoOnly = llmq_params.type == consensus.llmqTypePlatform &&
-                             quorumHeight + 1 >= consensus.DeploymentHeight(Consensus::DEPLOYMENT_V19);
-        return CalculateQuorum(util_params.m_dmnman.GetListForBlock(pWorkBlockIndex), modifier, llmq_params.size,
-                               EvoOnly);
+        const QuorumCandidates candidates{.evo_only = (llmq_params.type == consensus.llmqTypePlatform ||
+                                                       llmq_params.type == consensus.llmqTypePlatformBls24) &&
+                                                      quorumHeight + 1 >=
+                                                          consensus.DeploymentHeight(Consensus::DEPLOYMENT_V19),
+                                          .curve = Consensus::LLMQCurve(llmq_params.type)};
+        const CDeterministicMNList mn_list{util_params.m_dmnman.GetListForBlock(pWorkBlockIndex)};
+        if (!TakesMembers(candidates, mn_list)) return QuorumMembers{};
+        return CalculateQuorum(mn_list, modifier, candidates, llmq_params.size);
     }
 
     auto quorumMembers = ComputeQuorumMembersByQuarterRotation(llmq_params, util_params, pWorkBlockIndex,
