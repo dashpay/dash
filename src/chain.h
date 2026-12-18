@@ -128,6 +128,9 @@ enum BlockStatus : uint32_t {
 
     BLOCK_STATUS_RESERVED    =   256, //!< Unused flag that was previously set on assumeutxo snapshot blocks and their
                                       //!< ancestors before they were validated, and unset when they were validated.
+
+    BLOCK_HAVE_WITNESSES     =   512, //!< the witnesses of the block, checked as a set, available in wit*.dat
+    BLOCK_WITNESSES_NONE     =  1024, //!< found by a masternode's startup scan to have no witnesses (its set is that of empty entries)
 };
 
 /** The block chain is a tree shaped structure starting with the
@@ -158,6 +161,9 @@ public:
 
     //! Byte offset within rev?????.dat where this block's undo data is stored
     uint64_t nUndoPos GUARDED_BY(::cs_main){0};
+
+    //! Byte offset within wit?????.dat where this block's witnesses are stored
+    uint64_t nWitnessPos GUARDED_BY(::cs_main){0};
 
     //! (memory only) Total amount of work (expected number of hashes) in the chain up to and including this block
     arith_uint256 nChainWork{};
@@ -221,6 +227,17 @@ public:
         if (nStatus & BLOCK_HAVE_UNDO) {
             ret.nFile = nFile;
             ret.nPos = nUndoPos;
+        }
+        return ret;
+    }
+
+    FlatFilePos GetWitnessPos() const EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        AssertLockHeld(::cs_main);
+        FlatFilePos ret;
+        if (nStatus & BLOCK_HAVE_WITNESSES) {
+            ret.nFile = nFile;
+            ret.nPos = nWitnessPos;
         }
         return ret;
     }
@@ -397,6 +414,12 @@ public:
         READWRITE(obj.nTime);
         READWRITE(obj.nBits);
         READWRITE(obj.nNonce);
+        // last, so that a version that does not know the flag reads the rest of the record as before. Such
+        // a version keeps the flag and may write the record again without the position: it reads without either
+        if constexpr (decltype(ser_action)::ForRead()) {
+            if (s.empty()) obj.nStatus &= ~BLOCK_HAVE_WITNESSES;
+        }
+        if (obj.nStatus & BLOCK_HAVE_WITNESSES) READWRITE(VARINT(obj.nWitnessPos));
     }
 
     uint256 ConstructBlockHash() const
