@@ -10,7 +10,6 @@
 
 #include <bls/bls.h>
 #include <chain.h>
-#include <chainparams.h>
 #include <consensus/amount.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
@@ -111,8 +110,8 @@ std::string CAssetLockPayload::ToString() const
  */
 
 template <typename ScanQuorums, typename GetQuorum>
-static bool VerifyAssetUnlockSig(const CAssetUnlockPayload& payload, ScanQuorums&& scan_quorums,
-                                 GetQuorum&& get_quorum, const uint256& msgHash,
+static bool VerifyAssetUnlockSig(const CAssetUnlockPayload& payload, const Consensus::Params& consensus_params,
+                                 ScanQuorums&& scan_quorums, GetQuorum&& get_quorum, const uint256& msgHash,
                                  gsl::not_null<const CBlockIndex*> pindexTip, TxValidationState& state, bool check_sigs)
 {
     // That quourm hash must be active at `requestHeight`,
@@ -120,9 +119,9 @@ static bool VerifyAssetUnlockSig(const CAssetUnlockPayload& payload, ScanQuorums
     // and the sig must validate against that specific quorumHash.
 
 
-    Consensus::LLMQType llmqType = Params().GetConsensus().llmqTypePlatform;
+    Consensus::LLMQType llmqType = consensus_params.llmqTypePlatform;
 
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto& llmq_params_opt = consensus_params.GetLLMQ(llmqType);
     assert(llmq_params_opt.has_value());
 
     // We check all active quorums + 1 the latest inactive
@@ -167,7 +166,7 @@ bool CAssetUnlockPayload::VerifySig(const llmq::CQuorumManager& qman, const uint
                                     gsl::not_null<const CBlockIndex*> pindexTip, TxValidationState& state,
                                     bool check_sigs) const
 {
-    return VerifyAssetUnlockSig(*this, [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) {
+    return VerifyAssetUnlockSig(*this, qman.GetConsensus(), [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) {
         return qman.ScanQuorums(llmq_type, pindex, count);
     }, [&](Consensus::LLMQType llmq_type, const uint256& quorum_hash) {
         return qman.GetQuorum(llmq_type, quorum_hash);
@@ -179,7 +178,7 @@ bool CAssetUnlockPayload::VerifySig(const llmq::CQuorumManager& qman, const CCha
                                     bool check_sigs) const
 {
     AssertLockHeld(::cs_main);
-    return VerifyAssetUnlockSig(*this, [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) NO_THREAD_SAFETY_ANALYSIS {
+    return VerifyAssetUnlockSig(*this, qman.GetConsensus(), [&](Consensus::LLMQType llmq_type, const CBlockIndex* pindex, size_t count) NO_THREAD_SAFETY_ANALYSIS {
         return qman.ScanQuorums(llmq_type, pindex, count, chain);
     }, [&](Consensus::LLMQType llmq_type, const uint256& quorum_hash) NO_THREAD_SAFETY_ANALYSIS {
         return qman.GetQuorum(llmq_type, quorum_hash, chain);
