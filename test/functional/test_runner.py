@@ -106,6 +106,7 @@ BASE_SCRIPTS = [
     'p2p_witness_blocks.py',
     'feature_pq_outputs.py',
     'p2p_witness_tx.py',
+    'p2p_wtxid_relay.py',
     # vv Tests less than 2m vv
     'feature_maxuploadtarget.py',
     'feature_config_args.py',
