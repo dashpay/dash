@@ -55,6 +55,15 @@ public:
 
 private:
     bool HasAlreadyVotedFundingTrigger() const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Whether the trigger this masternode voted for is still there, still counts for its
+     *  superblock and still has the vote, signed by this masternode's keys. It does not after a
+     *  change of the operator keys of the masternode that made it, or of this one: the
+     *  masternode then votes anew, for a trigger that counts. */
+    bool VotedFundingTriggerStands() const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** This masternode's funding vote on the object. Where lattice signatures are accepted, a
+     *  vote that its keys at the tip did not sign is none, whether or not it has been cleaned
+     *  up yet. */
+    std::optional<vote_outcome_enum_t> GetFundingVote(const CGovernanceObject& govobj) const;
     bool VoteFundingTrigger(const uint256& nHash, const vote_outcome_enum_t outcome);
     std::optional<const CGovernanceObject> CreateGovernanceTrigger(const std::optional<const CSuperblock>& sb_opt);
     std::optional<const CSuperblock> CreateSuperblockCandidate(int nHeight) const EXCLUSIVE_LOCKS_REQUIRED(cs);
