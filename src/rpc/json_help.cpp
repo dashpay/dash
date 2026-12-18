@@ -160,7 +160,11 @@ RPCResult CCbTx::GetJsonHelp(const std::string& key, bool optional)
         {RPCResult::Type::STR_HEX, "merkleRootAssetUnlocks", /*optional=*/true, "Merkle root of the instance hashes of the block's version 2 asset unlock transactions"},
         {RPCResult::Type::NUM, "blockSizeControl", /*optional=*/true, "Control state of the adaptive block size limit the block is mined under, in 1/256 byte"},
         {RPCResult::Type::NUM, "blockSizeBuffer", /*optional=*/true, "Buffer state of the adaptive block size limit the block is mined under, in 1/256 byte"},
-        {RPCResult::Type::NUM, "blockSizeCounted", /*optional=*/true, "Serialized size of the block's transactions other than the coinbase, in bytes"},
+        {RPCResult::Type::NUM, "blockSizeCounted", /*optional=*/true, "Sum of the virtual sizes of the block's transactions other than the coinbase, in bytes (the virtual size of a transaction without witnesses is its serialized size)"},
+        {RPCResult::Type::STR_HEX, "merkleRootWitnesses", /*optional=*/true, "Merkle root of the wtxids of the block's transactions, with a leaf of zero for the coinbase"},
+        {RPCResult::Type::NUM, "bestCLScheme", /*optional=*/true, "Scheme of the best ChainLock proof; 0 until the BLS24-509 quorums are in use"},
+        {RPCResult::Type::STR_HEX, "bestCLProof", /*optional=*/true, "Best ChainLock proof; empty until the BLS24-509 quorums are in use"},
+        {RPCResult::Type::NUM, "bls24SwitchHeight", /*optional=*/true, "Height of the switch to the BLS24-509 quorums; 0 until it is decided"},
     }};
 }
 

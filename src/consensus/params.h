@@ -202,6 +202,8 @@ struct Params {
     uint256 nMinimumChainWork;
     /** By default assume that the signatures in ancestors of this block are valid */
     uint256 defaultAssumeValid;
+    /** The defaultAssumeValid of the previous major release, from which the retention point of masternodes follows */
+    uint256 previousReleaseAssumeValid;
 
     /** these parameters are only used on devnet and can be configured from the outside */
     int nMinimumDifficultyBlocks{0};
