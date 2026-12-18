@@ -156,7 +156,6 @@ build/test/functional/test_runner.py -j"$JOBS"
 test/lint/all-lint.py
 test/lint/lint-python.py
 test/lint/lint-shell.py
-test/lint/lint-whitespace.py
 test/lint/lint-circular-dependencies.py
 ```
 
