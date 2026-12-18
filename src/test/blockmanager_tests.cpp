@@ -180,6 +180,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_undo_record)
     KernelNotifications notifications{*Assert(m_node.shutdown), m_node.exit_status};
     const BlockManager::Options blockman_opts{
         .chainparams = *params,
+        .use_xor = false, // the raw undo file accesses below do not apply any XOR
         .block_compression = 3,
         .blocks_dir = blocks_dir,
         .notifications = notifications,

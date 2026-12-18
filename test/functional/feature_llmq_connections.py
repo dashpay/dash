@@ -178,7 +178,9 @@ class LLMQConnections(DashTestFramework):
                 for mn_info in members:
                     others = {m.proTxHash for m in members if m is not mn_info}
 
-                    def check_mn_peers(node=mn_info.get_node(self), others=others):
+                    def check_mn_peers(node=None, others=others):
+                        if node is None:
+                            node = mn_info.get_node(self)
                         peers = [p['verified_proregtx_hash'] for p in node.getpeerinfo() if p.get('verified_proregtx_hash')]
                         # a member listed twice still has a duplicate connection on its way out, and a sig
                         # share queued to that one is lost
