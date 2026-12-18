@@ -449,8 +449,7 @@ public:
         }
 
         try {
-            // TODO try to avoid copy transactionIt->first (we need a stream that allows reading from external buffers)
-            (curIsParent ? parentKey : DataStream{transactionIt->first}) >> key;
+            SpanReader{MakeUCharSpan(curIsParent ? parentKey : transactionIt->first)} >> key;
         } catch (const std::exception&) {
             return false;
         }
