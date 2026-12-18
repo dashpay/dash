@@ -314,7 +314,6 @@ int CWallet::GetRealOutpointCoinJoinRounds(const COutPoint& outpoint, int nRound
         return *nRoundsRef;
     }
 
-    // TODO wtx should refer to a CWalletTx object, not a pointer, based on surrounding code
     const CWalletTx* wtx{GetWalletTx(outpoint.hash)};
 
     if (wtx == nullptr || wtx->tx == nullptr) {

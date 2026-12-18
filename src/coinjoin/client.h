@@ -212,7 +212,6 @@ private:
     CoinJoinQueueManager* const m_queueman;
 
     mutable Mutex cs_deqsessions;
-    // TODO: or map<denom, CCoinJoinClientSession> ??
     std::deque<CCoinJoinClientSession> deqSessions GUARDED_BY(cs_deqsessions);
 
     int nCachedLastSuccessBlock{0};
