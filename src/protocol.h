@@ -212,6 +212,17 @@ inline constexpr const char* GETBLOCKTXN{"getblocktxn"};
  */
 inline constexpr const char* BLOCKTXN{"blocktxn"};
 /**
+ * Asks for the witnesses of a run of transactions of a block (block hash, first, count).
+ * @since protocol version 70244 as described by dashpay/dips#203
+ */
+inline constexpr const char* GETWITNESSES{"getwitnesses"};
+/**
+ * The witnesses of a run of transactions of a block, one entry for each (block hash, first, entries).
+ * Sent in response to a "getwitnesses" message.
+ * @since protocol version 70244 as described by dashpay/dips#203
+ */
+inline constexpr const char* WITNESSES{"witnesses"};
+/**
  * getcfilters requests compact filters for a range of blocks.
  * Only available with service bit NODE_COMPACT_FILTERS as described by
  * BIP 157 & 158.
@@ -328,6 +339,8 @@ inline const std::array ALL_NET_MESSAGE_TYPES{std::to_array<std::string>({
     NetMsgType::CMPCTBLOCK,
     NetMsgType::GETBLOCKTXN,
     NetMsgType::BLOCKTXN,
+    NetMsgType::GETWITNESSES,
+    NetMsgType::WITNESSES,
     NetMsgType::GETCFILTERS,
     NetMsgType::CFILTER,
     NetMsgType::GETCFHEADERS,
