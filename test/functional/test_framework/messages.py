@@ -64,6 +64,7 @@ NODE_P2P_V2 = (1 << 12)
 MSG_TX = 1
 MSG_BLOCK = 2
 MSG_FILTERED_BLOCK = 3
+MSG_WTX = 5
 MSG_DSTX = 16
 MSG_GOVERNANCE_OBJECT = 17
 MSG_GOVERNANCE_OBJECT_VOTE = 18
@@ -439,6 +440,7 @@ class CInv:
     typemap = {
         0: "Error",
         MSG_TX: "TX",
+        MSG_WTX: "WTX",
         MSG_BLOCK: "Block",
         MSG_FILTERED_BLOCK: "filtered Block",
         MSG_GOVERNANCE_OBJECT: "Governance Object",
@@ -1971,6 +1973,23 @@ class msg_sendaddrv2:
 
     def __repr__(self):
         return "msg_sendaddrv2()"
+
+
+class msg_wtxidrelay:
+    __slots__ = ()
+    msgtype = b"wtxidrelay"
+
+    def __init__(self):
+        pass
+
+    def deserialize(self, f):
+        pass
+
+    def serialize(self):
+        return b""
+
+    def __repr__(self):
+        return "msg_wtxidrelay()"
 
 
 class msg_inv:
