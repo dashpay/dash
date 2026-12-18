@@ -114,6 +114,36 @@ class WitnessTxP2PTest(BitcoinTestFramework):
                                 unsigned.serialize_with_witness().hex())
         assert_equal(node.converttopsbt(early.serialize_with_witness().hex(), True), node.converttopsbt(tx.serialize().hex(), True))
 
+        self.log.info("A combiner takes a witness only from copies of the same unsigned transaction, the first that has one")
+        later = self.with_witness(tx, [b"\x03"])
+        elsewhere = CTransaction(early)
+        elsewhere.vout[0].nValue -= 1
+        elsewhere.wit = [[b"\x02"]]
+        combined = node.combinerawtransaction([tx.serialize().hex(), elsewhere.serialize_with_witness().hex(),
+                                               early.serialize_with_witness().hex(), later.serialize_with_witness().hex()])
+        assert_equal(combined, early.serialize_with_witness().hex())
+        # where the witnesses it puts together would take more bytes than a transaction may have, it fails
+        pair = wallet.create_self_transfer_multi(utxos_to_spend=[wallet.get_utxo(), wallet.get_utxo()])["tx"]
+        halves = [CTransaction(pair), CTransaction(pair)]
+        for n, half in enumerate(halves):
+            half.wit = [[], []]
+            half.wit[n] = [b"\x11" * ITEM] * 50
+        assert_raises_rpc_error(-25, "take more bytes than a transaction may have", node.combinerawtransaction,
+                                [half.serialize_with_witness().hex() for half in halves])
+        # copies signed apart differ in their scriptSigs: a scriptSig input signed in one and a witness in the other
+        # combine to the same transaction in either order
+        signed = CTransaction(pair)
+        signed.vin[1].scriptSig = CScript()
+        witnessed = CTransaction(pair)
+        witnessed.vin[0].scriptSig = CScript()
+        witnessed.vin[1].scriptSig = CScript()
+        witnessed.wit = [[], [b"\x04"]]
+        both = node.combinerawtransaction([signed.serialize().hex(), witnessed.serialize_with_witness().hex()])
+        assert_equal(both, node.combinerawtransaction([witnessed.serialize_with_witness().hex(), signed.serialize().hex()]))
+        decoded = node.decoderawtransaction(both)
+        assert_equal(decoded["vin"][0]["scriptSig"]["hex"], pair.vin[0].scriptSig.hex())
+        assert_equal(decoded["vin"][1]["txinwitness"], ["04"])
+
         self.log.info("Before pqai2 is in force, a copy with a witness is refused, and nobody is held to it")
         with node.assert_debug_log(["no-witness-yet"]):
             first.send_and_ping(msg_witness_tx(early))
