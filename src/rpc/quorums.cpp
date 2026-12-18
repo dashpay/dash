@@ -1489,7 +1489,7 @@ static RPCHelpMan getchainlockbyheight()
             CBlockIndex* tip = WITH_LOCK(cs_main, return chainman.ActiveChain().Tip());
             CHECK_NONFATAL(tip != nullptr);
             try {
-                chainlock::CoinbaseChainLockReader reader(tip, chainman.m_blockman);
+                chainlock::CoinbaseChainLockReader reader(tip, chainman.m_blockman, chainman.GetConsensus());
                 const auto entry = reader.Find(height, height);
                 if (!entry) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Chainlock not found for height");
                 {
@@ -1555,7 +1555,7 @@ static RPCHelpMan getquorumproofchain()
                     throw JSONRPCError(RPC_INVALID_PARAMETER, "Checkpoint is not on the active chain");
             }
             try {
-                chainlock::CoinbaseChainLockReader reader(tip, chainman.m_blockman);
+                chainlock::CoinbaseChainLockReader reader(tip, chainman.m_blockman, chainman.GetConsensus());
                 const int64_t start = std::max<int64_t>(minimum, int64_t{checkpoint->nHeight} + 1);
                 if (start > tip->nHeight) throw std::runtime_error("No archived certificate within search budget");
                 const int maximum = static_cast<int>(std::min<int64_t>(tip->nHeight, start + int64_t{llmq::MAX_PROOF_HEADERS}));

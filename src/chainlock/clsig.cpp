@@ -7,7 +7,6 @@
 #include <bls/bls.h>
 #include <chain.h>
 #include <chainlock/chainlock.h>
-#include <chainparams.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
 #include <evo/cbtx.h>
@@ -184,7 +183,7 @@ CarrierEntry LoadCarrier(const node::BlockManager& blockman, const CBlockIndex* 
 std::optional<CoinbaseChainLock> CoinbaseChainLockReader::Read(int carrier_height)
 {
     const auto* carrier = m_tip ? m_tip->GetAncestor(carrier_height) : nullptr;
-    if (!carrier || carrier_height < Params().GetConsensus().V20Height) return std::nullopt;
+    if (!carrier || carrier_height < m_consensus_params.V20Height) return std::nullopt;
     if (const auto it = m_cache.find(carrier_height); it != m_cache.end()) return it->second;
     if (m_blockman.m_interrupt) throw std::runtime_error("ChainLock lookup interrupted");
     if (m_cache.size() >= MAX_HISTORICAL_CARRIER_LOOKUPS) throw std::runtime_error("ChainLock lookup budget exhausted");
@@ -222,7 +221,7 @@ std::optional<CoinbaseChainLock> CoinbaseChainLockReader::Find(int minimum_heigh
     const int tip_height = m_tip ? m_tip->nHeight : -1;
     if (minimum_height < 0 || minimum_height > maximum_height || minimum_height >= tip_height)
         return std::nullopt;
-    const int first_carrier = std::max(minimum_height + 1, Params().GetConsensus().V20Height);
+    const int first_carrier = std::max(minimum_height + 1, m_consensus_params.V20Height);
     if (first_carrier > tip_height) return std::nullopt;
 
     // CheckCbTxBestChainlock enforces nondecreasing certified heights and
