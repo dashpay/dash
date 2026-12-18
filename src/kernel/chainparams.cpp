@@ -14,7 +14,6 @@
 #include <consensus/amount.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
-#include <deploymentinfo.h>
 #include <kernel/messagestartchars.h>
 #include <logging.h>
 #include <primitives/block.h>
@@ -141,29 +140,6 @@ void CChainParams::UpdateAdaptiveBlockSize(const std::optional<AdaptiveBlockSize
     if (!opts) return;
     assert(opts->IsValid());
     consensus.adaptive_blocksize = ApplyAdaptiveBlockSizeOptions(consensus.adaptive_blocksize, *opts);
-}
-
-bool CChainParams::IsValidMNActivation(int nBit, int64_t timePast) const
-{
-    if (nBit < 0 || nBit >= VERSIONBITS_NUM_BITS) return false;
-
-    for (int index = 0; index < Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++index) {
-        if (consensus.vDeployments[index].bit == nBit) {
-            auto& deployment = consensus.vDeployments[index];
-            if (timePast > deployment.nTimeout || timePast < deployment.nStartTime) {
-                LogPrintf("%s: activation by bit=%d deployment='%s' is out of time range start=%lld timeout=%lld\n", __func__, nBit, VersionBitsDeploymentInfo[Consensus::DeploymentPos(index)].name, deployment.nStartTime, deployment.nTimeout);
-                continue;
-            }
-            if (!deployment.useEHF) {
-                LogPrintf("%s: trying to set MnEHF for non-masternode activation fork bit=%d\n", __func__, nBit);
-                return false;
-            }
-            LogPrintf("%s: set MnEHF for bit=%d is valid\n", __func__, nBit);
-            return true;
-        }
-    }
-    LogPrintf("%s: WARNING: unknown MnEHF fork bit=%d\n", __func__, nBit);
-    return true;
 }
 
 void CChainParams::AddLLMQ(Consensus::LLMQType llmqType)

@@ -205,6 +205,14 @@ private:
 };
 
 std::optional<uint8_t> extractEHFSignal(const CTransaction& tx);
+/**
+ * Validate params for Masternodes EHF
+ *
+ * @param[in] nBit The version bit to update
+ * @param[in] timePast The block time to validate if release is already time-outed
+ * @return Whether params are legit and params are updated (if release is known)
+ */
+bool IsValidMNActivation(const Consensus::Params& consensus, int nBit, int64_t timePast);
 //! With recent_quorum_only (DEPLOYMENT_PQAI active after pindexPrev) the signal's quorum must be one of the
 //! keepOldConnections newest quorums of llmqTypeMnhf mined at or below pindexPrev
 bool CheckMNHFTx(const node::BlockManager& blockman, const llmq::CQuorumManager& qman, const CTransaction& tx,

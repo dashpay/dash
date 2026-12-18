@@ -82,7 +82,7 @@ BOOST_AUTO_TEST_CASE(verify_mnhf_specialtx_tests)
     BOOST_CHECK(sig.VerifyInsecure(ag_pk, verHash));
 
     for (const int bit : {-1, VERSIONBITS_NUM_BITS, 255}) {
-        BOOST_CHECK(!Params().IsValidMNActivation(bit, 0));
+        BOOST_CHECK(!IsValidMNActivation(Params().GetConsensus(), bit, 0));
     }
 
     auto& chainman = Assert(m_node.chainman);
@@ -145,11 +145,11 @@ BOOST_FIXTURE_TEST_CASE(mnhf_bit_reuse_reindex_tests, MnhfBitReuseSetup)
     const int64_t before_window = reused.nStartTime - 1; // buried-signal era, before the reuse window
 
     // Sanity: a genuinely unknown/retired bit still validates (unchanged fallback).
-    BOOST_CHECK(params.IsValidMNActivation(/*nBit=*/5, before_window));
+    BOOST_CHECK(IsValidMNActivation(params.GetConsensus(), /*nBit=*/5, before_window));
 
     // Bit reuse: the buried signal predates the reused deployment's window.
     // DIP-0023 compatibility requires it to remain valid on reindex.
-    BOOST_CHECK(params.IsValidMNActivation(reused_bit, before_window));
+    BOOST_CHECK(IsValidMNActivation(params.GetConsensus(), reused_bit, before_window));
 }
 
 struct V20FromGenesisSetup : public RegTestingSetup {

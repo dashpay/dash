@@ -19,6 +19,7 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/params.h>
+#include <deploymentinfo.h>
 #include <gsl/pointers.h>
 #include <hash.h>
 #include <llmq/commitment.h>
@@ -133,6 +134,29 @@ bool MNHFTxPayload::IsTriviallyValid(TxValidationState& state) const
     return true;
 }
 
+bool IsValidMNActivation(const Consensus::Params& consensus, int nBit, int64_t timePast)
+{
+    if (nBit < 0 || nBit >= VERSIONBITS_NUM_BITS) return false;
+
+    for (int index = 0; index < Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++index) {
+        if (consensus.vDeployments[index].bit == nBit) {
+            auto& deployment = consensus.vDeployments[index];
+            if (timePast > deployment.nTimeout || timePast < deployment.nStartTime) {
+                LogPrintf("%s: activation by bit=%d deployment='%s' is out of time range start=%lld timeout=%lld\n", __func__, nBit, VersionBitsDeploymentInfo[Consensus::DeploymentPos(index)].name, deployment.nStartTime, deployment.nTimeout);
+                continue;
+            }
+            if (!deployment.useEHF) {
+                LogPrintf("%s: trying to set MnEHF for non-masternode activation fork bit=%d\n", __func__, nBit);
+                return false;
+            }
+            LogPrintf("%s: set MnEHF for bit=%d is valid\n", __func__, nBit);
+            return true;
+        }
+    }
+    LogPrintf("%s: WARNING: unknown MnEHF fork bit=%d\n", __func__, nBit);
+    return true;
+}
+
 template <typename GetQuorum, typename ScanQuorums>
 static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_quorum, ScanQuorums&& scan_quorums,
                             const CTransaction& tx, const CBlockIndex* pindexPrev, bool recent_quorum_only,
@@ -152,7 +176,7 @@ static bool CheckMNHFTxImpl(const node::BlockManager& blockman, GetQuorum&& get_
         return false;
     }
 
-    if (!Params().IsValidMNActivation(mnhfTx.signal.versionBit, pindexPrev->GetMedianTimePast())) {
+    if (!IsValidMNActivation(Params().GetConsensus(), mnhfTx.signal.versionBit, pindexPrev->GetMedianTimePast())) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-mnhf-non-ehf");
     }
 
@@ -284,7 +308,7 @@ std::optional<CMNHFManager::Signals> CMNHFManager::ProcessBlock(const CBlock& bl
                 return std::nullopt;
             }
 
-            if (!Params().IsValidMNActivation(versionBit, pindex->GetMedianTimePast())) {
+            if (!IsValidMNActivation(m_consensus_params, versionBit, pindex->GetMedianTimePast())) {
                 state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-mnhf-non-mn-fork");
                 return std::nullopt;
             }
