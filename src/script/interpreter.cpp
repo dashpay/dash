@@ -1672,6 +1672,11 @@ template class GenericTransactionSignatureChecker<CMutableTransaction>;
 
 bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
 {
+    return VerifyScript(scriptSig, scriptPubKey, /*witness=*/nullptr, flags, checker, serror);
+}
+
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+{
     set_error(serror, SCRIPT_ERR_UNKNOWN_ERROR);
 
     if ((flags & SCRIPT_VERIFY_SIGPUSHONLY) != 0 && !scriptSig.IsPushOnly()) {
@@ -1732,6 +1737,10 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigne
         if (stack.size() != 1) {
             return set_error(serror, SCRIPT_ERR_CLEANSTACK);
         }
+    }
+
+    if ((flags & SCRIPT_VERIFY_WITNESS) != 0 && witness != nullptr && !witness->IsNull()) {
+        return set_error(serror, SCRIPT_ERR_WITNESS_UNEXPECTED);
     }
 
     return set_success(serror);

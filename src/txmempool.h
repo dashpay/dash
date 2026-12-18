@@ -409,7 +409,7 @@ private:
     std::map<uint160, uint256> mapProTxPlatformNodeIDs;
     std::map<COutPoint, uint256> mapProTxCollaterals;
     std::map<uint256, int64_t /* expiry height */> mapAssetUnlockExpiry; // tx hash -> height (version 1 only)
-    /** Instance hash (see CTransaction::GetInstanceHash) -> txid of version 2+ asset unlocks.
+    /** Instance hash (see CTransaction::GetWitnessHash) -> txid of version 2+ asset unlocks.
      *  Relay identifies the re-signed instances of one withdrawal by instance hash. */
     std::map<uint256, uint256> m_asset_unlock_instances GUARDED_BY(cs);
     /** Withdrawal index -> txid of every asset unlock in the pool (any version). Instances of one

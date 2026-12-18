@@ -119,6 +119,7 @@ public:
     uint64_t GetShortID(const uint256& txhash) const;
 
     size_t BlockTxCount() const { return shorttxids.size() + prefilledtxn.size(); }
+    const std::vector<PrefilledTransaction>& PrefilledTxn() const { return prefilledtxn; }
 
     SERIALIZE_METHODS(CBlockHeaderAndShortTxIDs, obj)
     {
@@ -149,6 +150,8 @@ public:
     // extra_txn is a list of extra transactions to look at, in <hash, reference> form
     ReadStatus InitData(const CBlockHeaderAndShortTxIDs& cmpctblock, const std::vector<std::pair<uint256, CTransactionRef>>& extra_txn);
     bool IsTxAvailable(size_t index) const;
+    //! The transaction at `index`, prefilled or found, or null
+    const CTransactionRef& TxAvailable(size_t index) const { return txn_available[index]; }
     ReadStatus FillBlock(CBlock& block, const std::vector<CTransactionRef>& vtx_missing);
 };
 

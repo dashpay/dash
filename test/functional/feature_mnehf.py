@@ -26,9 +26,10 @@ class MnehfTest(DashTestFramework):
         self.add_wallet_options(parser)
 
     def set_test_params(self):
-        # testdummy and pqai start as NEVER_ACTIVE, run_test opens their signalling windows later
+        # testdummy and pqai start as NEVER_ACTIVE, run_test opens their signalling windows later; pqai2,
+        # which needs pqai, is never active
         extra_args = [["-vbparams=testdummy:-2:999999999999:0:4:4:4:5:1", "-persistmempool=0",
-                       "-vbparams=pqai:-2:999999999999:0:4:4:4:5:1"]] * 2
+                       "-vbparams=pqai:-2:999999999999:0:4:4:4:5:1", "-vbparams=pqai2:-2:999999999999"]] * 2
         # One masternode is enough: the EHF signal only needs a recovered signature of any quorum
         self.set_dash_test_params(2, 1, extra_args=extra_args)
         self.set_dash_llmq_test_params(1, 1)

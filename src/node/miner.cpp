@@ -342,7 +342,8 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
         CCbTx cbTx;
 
         if (block_size_state) {
-            cbTx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+            cbTx.nVersion = Pqai2InForceAfter(pindexPrev, m_chainstate.m_chainman) ? CCbTx::Version::MERKLE_ROOT_WITNESSES
+                                                                                  : CCbTx::Version::BLOCK_SIZE_STATE;
             cbTx.blockSizeControl = block_size_state->control;
             cbTx.blockSizeBuffer = block_size_state->buffer;
             cbTx.blockSizeCounted = CalcBlockSizeCounted(*pblock);
@@ -391,6 +392,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
                 if (cbTx.nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {
                     cbTx.merkleRootAssetUnlocks = CalcCbTxMerkleRootAssetUnlocks(*pblock);
+                }
+                if (cbTx.HasMerkleRootWitnesses()) {
+                    cbTx.merkleRootWitnesses = BlockWitnessMerkleRoot(*pblock);
                 }
             }
         }
