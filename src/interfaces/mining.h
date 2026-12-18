@@ -42,12 +42,14 @@ public:
      *
      * @param[in] script_pub_key the coinbase output
      * @param[in] use_mempool set false to omit mempool transactions
+     * @param[in] include_witnesses set false to omit transactions with witnesses
      * @returns a block template
      */
-    virtual std::unique_ptr<node::CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool = true) = 0;
+    virtual std::unique_ptr<node::CBlockTemplate> createNewBlock(const CScript& script_pub_key, bool use_mempool = true, bool include_witnesses = true) = 0;
 
     /**
      * Processes new block. A valid new block is automatically relayed to peers.
+     * A block in the base form is given the witnesses of the mempool's copies of its transactions.
      *
      * @param[in]   block The block we want to process.
      * @param[out]  new_block A boolean which is set to indicate if the block was first received via this call
@@ -63,6 +65,7 @@ public:
      * Check a block is completely valid from start to finish.
      * Only works on top of our current best block.
      * Does not check proof-of-work.
+     * A block in the base form is checked with the witnesses of the mempool's copies of its transactions.
      *
      * @param[in] block the block to validate
      * @param[in] check_merkle_root call CheckMerkleRoot()

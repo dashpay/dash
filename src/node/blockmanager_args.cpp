@@ -41,6 +41,13 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& args, BlockM
     if (auto value{args.GetBoolArg("-fastprune")}) opts.fast_prune = *value;
     if (auto value{args.GetBoolArg("-tinyblk")}) opts.tiny_blk = *value;
     if (auto value{args.GetIntArg("-blockcompression")}) opts.block_compression = *value;
+    if (auto value{args.GetIntArg("-keepwitnesses")}) {
+        if (*value != 0 && *value < kernel::MIN_KEEP_WITNESSES) {
+            return strprintf(_("-keepwitnesses must be 0 or at least %d."), kernel::MIN_KEEP_WITNESSES);
+        }
+        opts.keep_witnesses = *value;
+    }
+    opts.masternode = args.IsArgSet("-masternodeblsprivkey");
 
     return std::nullopt;
 }
