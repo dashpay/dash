@@ -325,7 +325,7 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
             entry.pushKV("assetUnlockTx", opt_assetUnlockTx->ToJson());
         }
         if (IsAssetUnlockWithStableTxid(tx)) {
-            entry.pushKV("instanceHash", tx.GetInstanceHash().ToString());
+            entry.pushKV("instanceHash", tx.GetWitnessHash().ToString());
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_DISSOLVE) {
         if (const auto opt_proTx = GetTxPayload<CProDisTx>(tx)) {
