@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #
 # Generate seeds.txt from "protx list valid 1"
-# then add some active onion services to onion_seeds.txt and I2P ones to i2p_seeds.txt; see README.md
+# then add some active onion services to onion_seeds.txt; see README.md
 #
 
 import argparse
