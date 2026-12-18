@@ -7,6 +7,7 @@ from test_framework.messages import (
     CInv,
     MSG_DSTX,
     MSG_TX,
+    MSG_WITNESS_FLAG,
     msg_inv,
     msg_notfound,
     msg_tx,
@@ -75,14 +76,14 @@ class PeerTxRelayer(P2PTxInvStore):
         self._getdata_received.append(message)
 
     def wait_for_parent_requests(self, txids):
-        """Wait for requests for missing parents by txid as MSG_DSTX. Requires that the getdata
+        """Wait for requests for missing parents by txid as MSG_DSTX, with their witnesses. Requires that the getdata
         message match these txids exactly; all txids must be requested and no additional requests
         are allowed."""
         def test_function():
             last_getdata = self.last_message.get('getdata')
             if not last_getdata:
                 return False
-            return len(last_getdata.inv) == len(txids) and all([item.type == MSG_DSTX and item.hash in txids for item in last_getdata.inv])
+            return len(last_getdata.inv) == len(txids) and all([item.type == MSG_DSTX | MSG_WITNESS_FLAG and item.hash in txids for item in last_getdata.inv])
         self.wait_until(test_function, timeout=10)
 
     def assert_never_requested(self, txhash):

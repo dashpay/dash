@@ -54,8 +54,11 @@ static const CFeeRate DEFAULT_MAX_RAW_TX_FEE_RATE{COIN / 10};
  * @param[in]  mempool         If provided, check mempool for tx
  * @param[in]  hash            The txid
  * @param[out] hashBlock       The block hash, if the tx was found via -txindex or block_index
+ * @param[in]  with_witnesses  Give a tx of a block with the witnesses that the node stored for the block, which reads
+ *                             the block where -txindex finds the tx
  * @returns                    The tx if found, otherwise nullptr
  */
+CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool, const uint256& hash, uint256& hashBlock, const BlockManager& blockman, bool with_witnesses);
 CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool, const uint256& hash, uint256& hashBlock, const BlockManager& blockman);
 } // namespace node
 
