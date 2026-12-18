@@ -218,7 +218,6 @@ QuorumMembers CalculateQuorum(List&& mn_list, const uint256& modifier, size_t ma
     std::sort(scores.rbegin(), scores.rend(), [](const MasternodeScore& a, const MasternodeScore& b) {
         if (a.m_score == b.m_score) {
             // this should actually never happen, but we should stay compatible with how the non-deterministic MNs did the sorting
-            // TODO - add assert ?
             return a.m_node->collateralOutpoint < b.m_node->collateralOutpoint;
         }
         return a.m_score < b.m_score;

@@ -369,7 +369,6 @@ bool CSigSharesManager::ProcessMessageSigShares(const CNode& pfrom, const CSigSh
             sessionInfo.signHash.ToString(), inv.ToString(), pfrom.GetId());
 
     if (msg_type == NetMsgType::QSIGSHARESINV && !sessionInfo.quorum->HasVerificationVector()) {
-        // TODO we should allow to ask other nodes for the quorum vvec if we missed it in the DKG
         LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- we don't have the quorum vvec for %s, not requesting sig shares. node=%d\n", __func__,
                   sessionInfo.quorumHash.ToString(), pfrom.GetId());
         return true;
@@ -404,7 +403,6 @@ static bool PreVerifySigShareQuorum(const CActiveMasternodeManager& mn_activeman
         return false;
     }
     if (!quorum->HasVerificationVector()) {
-        // TODO we should allow to ask other nodes for the quorum vvec if we missed it in the DKG
         LogPrint(BCLog::LLMQ_SIGS, "%s -- we don't have the quorum vvec for %s, no verification possible.\n", __func__,
                  quorum->qc->quorumHash.ToString());
         return false;

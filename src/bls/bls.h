@@ -226,9 +226,7 @@ public:
     {
         const auto bytes{ToBytes(scheme)};
         if (memcmp(vecBytes.data(), bytes.data(), SerSize)) {
-            // TODO not sure if this is actually possible with the BLS libs. I'm assuming here that somewhere deep inside
-            // these libs masking might happen, so that 2 different binary representations could result in the same object
-            // representation
+            // The BLS library might mask bits while parsing, so that two binary representations give the same object
             return false;
         }
         return true;
