@@ -1398,7 +1398,7 @@ std::optional<MempoolAcceptResult> MemPoolAccept::TryAssetUnlockRefresh(const CT
     const CTransactionRef held = (*held_it)->GetSharedTx();
 
     TxValidationState state;
-    if (held->GetInstanceHash() == ptx->GetInstanceHash()) {
+    if (held->GetWitnessHash() == ptx->GetWitnessHash()) {
         state.Invalid(TxValidationResult::TX_CONFLICT, "txn-already-in-mempool");
         return MempoolAcceptResult::Failure(state);
     }
@@ -1708,7 +1708,7 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptPackage(const Package& package, 
             if (IsAssetUnlockWithStableTxid(*tx)) {
                 const auto iter = m_pool.GetIter(txid);
                 assert(iter != std::nullopt);
-                if ((*iter)->GetTx().GetInstanceHash() != tx->GetInstanceHash()) {
+                if ((*iter)->GetTx().GetWitnessHash() != tx->GetWitnessHash()) {
                     if (auto refresh_result = TryAssetUnlockRefresh(tx, single_args)) {
                         // The outcome is settled here: a refreshed instance is in the mempool, and a
                         // rejected one is never re-evaluated as part of the package.

@@ -194,7 +194,7 @@ uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block)
     for (const auto& tx : block.vtx) {
         // The miner calls this while the coinbase slot is still an empty placeholder
         if (tx && IsAssetUnlockWithStableTxid(*tx)) {
-            instance_hashes.push_back(tx->GetInstanceHash());
+            instance_hashes.push_back(tx->GetWitnessHash());
         }
     }
     return ComputeMerkleRoot(std::move(instance_hashes));
