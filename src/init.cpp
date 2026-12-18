@@ -2029,7 +2029,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         [&chainman = node.chainman, &mempool = node.mempool](const uint256& txid) {
             assert(chainman);
             uint256 block_hash;
-            return node::GetTransaction(/*block_index=*/nullptr, mempool.get(), txid, block_hash, chainman->m_blockman);
+            return node::GetTransaction(/*block_index=*/nullptr, mempool.get(), txid, block_hash, chainman->m_blockman, /*with_witnesses=*/true);
         });
 
     if (g_zmq_notification_interface) {

@@ -63,16 +63,12 @@ using interfaces::Mining;
 using node::NodeContext;
 using node::UpdateTime;
 
-//! The form of the blocks and transactions of templates, proposals, and submitted and generated blocks: the base
-//! form, as dashpay/dips#203 is drafted, the node taking the witnesses from its mempool
-static constexpr TransactionSerParams MINING_FORM{TX_NO_WITNESS};
-
 static bool DecodeMiningBlock(CBlock& block, const std::string& hex)
 {
     const auto data{TryParseHex<unsigned char>(hex)};
     if (!data) return false;
     try {
-        SpanReader{*data} >> MINING_FORM(block);
+        SpanReader{*data} >> BLOCK_INTERFACE_FORM(block);
     } catch (const std::exception&) {
         return false;
     }
@@ -433,7 +429,7 @@ static RPCHelpMan generateblock()
     obj.pushKV("hash", block_out->GetHash().GetHex());
     if (!process_new_block) {
         DataStream block_ser;
-        block_ser << MINING_FORM(*block_out);
+        block_ser << BLOCK_INTERFACE_FORM(*block_out);
         obj.pushKV("hex", HexStr(block_ser));
     }
     return obj;
@@ -940,7 +936,7 @@ static RPCHelpMan getblocktemplate()
 
         UniValue entry(UniValue::VOBJ);
 
-        entry.pushKV("data", HexStr(DataStream{} << MINING_FORM(tx)));
+        entry.pushKV("data", HexStr(DataStream{} << BLOCK_INTERFACE_FORM(tx)));
 
         entry.pushKV("txid", txHash.GetHex());
         // A client from before witnesses builds the merkle root from hash

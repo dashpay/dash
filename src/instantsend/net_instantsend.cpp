@@ -65,6 +65,8 @@
 namespace node {
 CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool,
                                const uint256& hash, uint256& hashBlock, const BlockManager& blockman);
+CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool,
+                               const uint256& hash, uint256& hashBlock, const BlockManager& blockman, bool with_witnesses);
 } // namespace node
 
 using node::GetTransaction;
@@ -583,7 +585,10 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
         LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- notify about lock %s for tx %s\n", __func__,
                  hash.ToString(), tx->GetHash().ToString());
         if (m_chainman.m_options.signals) {
-            m_chainman.m_options.signals->NotifyTransactionLock(tx, islock);
+            // A mined transaction is notified with the witnesses that the node stored for its block
+            uint256 block_hash;
+            const auto with_witnesses{hashBlock.IsNull() ? nullptr : GetTransaction(nullptr, nullptr, islock->txid, block_hash, m_chainman.m_blockman, /*with_witnesses=*/true)};
+            m_chainman.m_options.signals->NotifyTransactionLock(with_witnesses ? with_witnesses : tx, islock);
         }
         // bump m_mempool counter to make sure newly locked txes are picked up by getblocktemplate
         m_mempool.AddTransactionsUpdated(1);

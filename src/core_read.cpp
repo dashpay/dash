@@ -4,6 +4,7 @@
 
 #include <core_io.h>
 
+#include <consensus/consensus.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
@@ -15,7 +16,9 @@
 #include <util/strencodings.h>
 
 #include <algorithm>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace {
 class OpCodeParser
@@ -101,18 +104,39 @@ CScript ParseScript(const std::string& s)
     return result;
 }
 
-static bool DecodeTx(CMutableTransaction& tx, const std::vector<unsigned char>& tx_data)
+//! Whether every script of the transaction decodes and none is longer than MAX_SCRIPT_SIZE
+static bool CheckTxScriptsSanity(const CMutableTransaction& tx)
 {
+    const auto sane{[](const CScript& script) { return script.HasValidOps() && script.size() <= MAX_SCRIPT_SIZE; }};
+    return (CTransaction{tx}.IsCoinBase() || std::ranges::all_of(tx.vin, [&](const CTxIn& in) { return sane(in.scriptSig); })) &&
+           std::ranges::all_of(tx.vout, [&](const CTxOut& out) { return sane(out.scriptPubKey); });
+}
+
+//! A reading of the whole of tx_data in the form of params, if there is one
+static std::optional<CMutableTransaction> ReadTx(const std::vector<unsigned char>& tx_data, const TransactionSerParams& params)
+{
+    CMutableTransaction tx;
     DataStream ssData(tx_data);
     try {
-        ssData >> TX_NO_WITNESS(tx);
-        if (!ssData.empty()) {
-            return false;
-        }
+        ssData >> params(tx);
     } catch (const std::exception&) {
-        return false;
+        return std::nullopt;
     }
+    if (!ssData.empty()) return std::nullopt;
+    return tx;
+}
 
+// A caller gives a transaction with its witnesses: hex is read in the extended form and in the base form (a transaction
+// without inputs and with one output begins as the extended form does). Where both readings take the whole input, the
+// one whose scripts are sane is taken, and the extended one where both or neither are (dashpay/dips#203).
+static bool DecodeTx(CMutableTransaction& tx, const std::vector<unsigned char>& tx_data)
+{
+    uint64_t witness_budget{MAX_TX_WITNESS_BYTES};
+    auto extended{ReadTx(tx_data, TransactionSerParams{.allow_witness = true, .witness_budget = &witness_budget})};
+    auto base{ReadTx(tx_data, TX_NO_WITNESS)};
+    if (extended && base && !CheckTxScriptsSanity(*extended) && CheckTxScriptsSanity(*base)) extended.reset();
+    if (!extended && !base) return false;
+    tx = std::move(extended ? *extended : *base);
     return true;
 }
 
