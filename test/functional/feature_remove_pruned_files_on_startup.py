@@ -24,10 +24,20 @@ class FeatureRemovePrunedFilesOnStartupTest(BitcoinTestFramework):
         self.generate(self.wallet, blocks % 250)
         self.sync_blocks()
 
+    def read_blocksdir_file(self, path):
+        with open(self.nodes[0].blocks_path / "xor.dat", "rb") as xor_f:
+            NUM_XOR_BYTES = 8 # From InitBlocksdirXorKey::xor_key.size()
+            xor_dat = xor_f.read(NUM_XOR_BYTES)
+        data = bytearray(path.read_bytes())
+        for i in range(len(data)):
+            data[i] ^= xor_dat[i % len(xor_dat)]
+        return bytes(data)
+
     def has_compressed_undo_record(self, rev_file):
-        data = rev_file.read_bytes()
+        data = self.read_blocksdir_file(rev_file)
+        raw = rev_file.read_bytes()  # preallocated space is zero on disk, not XOR'd
         pos = 0
-        while pos + 8 <= len(data) and data[pos:pos + 4] != bytes(4):
+        while pos + 8 <= len(data) and raw[pos:pos + 4] != bytes(4):
             size_field = int.from_bytes(data[pos + 4:pos + 8], "little")
             if size_field & 0x80000000:
                 return True
@@ -68,8 +78,7 @@ class FeatureRemovePrunedFilesOnStartupTest(BitcoinTestFramework):
         if self.is_zstd_compiled():
             self.log.info("Blocks left on disk are stored zstd-compressed")
             newest_blk = sorted(self.nodes[0].blocks_path.glob("blk*.dat"))[-1]
-            with open(newest_blk, "rb") as f:
-                size_field = int.from_bytes(f.read(8)[4:], "little")
+            size_field = int.from_bytes(self.read_blocksdir_file(newest_blk)[4:8], "little")
             assert size_field & 0x80000000, f"{newest_blk.name} first record is not compressed"
             newest_rev = sorted(self.nodes[0].blocks_path.glob("rev*.dat"))[-1]
             assert self.has_compressed_undo_record(newest_rev), f"{newest_rev.name} holds no compressed undo record"
