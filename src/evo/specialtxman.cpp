@@ -24,7 +24,6 @@
 #include <addresstype.h>
 #include <bls/bls.h>
 #include <chain.h>
-#include <chainparams.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/blocksize.h>
@@ -901,7 +900,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-qc-payload");
         }
         if (!opt_qc->commitment.IsNull()) {
-            const auto& llmq_params_opt = Params().GetLLMQ(opt_qc->commitment.llmqType);
+            const auto& llmq_params_opt = m_consensus_params.GetLLMQ(opt_qc->commitment.llmqType);
             if (!llmq_params_opt.has_value()) {
                 return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-qc-commitment-type");
             }
@@ -1560,7 +1559,7 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
             }
         }
 
-        if (!DeploymentDIP0003Enforced(pindexPrev->nHeight, Params().GetConsensus())) {
+        if (!DeploymentDIP0003Enforced(pindexPrev->nHeight, consensus_params)) {
             if (opt_ptx->keyIDOwner != opt_ptx->keyIDVoting) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-key-not-same");
             }
@@ -1790,7 +1789,7 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
     // Cross-scheme duplicates for this update are rejected earlier (see the collision guard after the
     // version-change check), which also covers the key-less migration case.
 
-    if (!DeploymentDIP0003Enforced(pindexPrev->nHeight, Params().GetConsensus())) {
+    if (!DeploymentDIP0003Enforced(pindexPrev->nHeight, consensus_params)) {
         if (dmn->pdmnState->keyIDOwner != opt_ptx->keyIDVoting) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-key-not-same");
         }
