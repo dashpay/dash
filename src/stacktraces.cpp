@@ -80,7 +80,6 @@ std::string DemangleSymbol(const std::string& name)
     free(str);
     return ret;
 #else
-    // TODO other platforms/compilers
     return name;
 #endif
 }
@@ -107,7 +106,6 @@ static ssize_t GetExeFileNameImpl(char* buf, size_t bufSize)
         // it's not entirely clear if the value returned by _NSGetExecutablePath includes the null character
         return bufSize2 + 1;
     }
-    // TODO do we have to call realpath()? The path returned by _NSGetExecutablePath may include ., .. symbolic links
     return strlen(buf);
 #else
     ssize_t len = readlink("/proc/self/exe", buf, bufSize - 1);
@@ -166,7 +164,7 @@ static uint64_t GetBaseAddress()
 #ifdef ENABLE_STACKTRACES
 // PC addresses returned by StackWalk64 are in the real mapped space, while libbacktrace expects them to be in the
 // default mapped space starting at 0x400000. This method converts the address.
-// TODO this is probably the same reason libbacktrace is not able to gather the stacktrace on Windows (returns pointers like 0x1 or 0xfffffff)
+// This is probably the same reason libbacktrace is not able to gather the stacktrace on Windows (returns pointers like 0x1 or 0xfffffff)
 // If they ever fix this problem, we might end up converting to invalid addresses here
 static uint64_t ConvertAddress(uint64_t addr)
 {

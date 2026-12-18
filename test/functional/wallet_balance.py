@@ -320,7 +320,7 @@ class WalletTest(BitcoinTestFramework):
             self.nodes[0].importprivkey(privkey)
             assert_equal(self.nodes[0].getbalances()['mine']['untrusted_pending'], Decimal('0.1'))
             self.log.info(f"balance: {self.nodes[0].getbalances()}")
-            # TODO: this code is diversed with bitcoin core, because we don't add `watchonly` in this particular case for 0 balance
+            # Unlike Bitcoin Core, `watchonly` is missing here when its balance is 0
             if 'watchonly' in self.nodes[0].getbalances():
                 assert_equal(self.nodes[0].getbalances()['watchonly']['untrusted_pending'], 0)
             self.nodes[0].unloadwallet('w1')
