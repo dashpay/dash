@@ -5,7 +5,6 @@
 #include <llmq/snapshot.h>
 
 #include <chain.h>
-#include <chainparams.h>
 #include <consensus/params.h>
 #include <dbwrapper.h>
 #include <evo/deterministicmns.h>
@@ -167,10 +166,10 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
     if (!CheckBlockDataAvailable(blockIndex, errorRet)) return false;
 
     // Quorum rotation is enabled only for InstantSend atm.
-    Consensus::LLMQType llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
+    Consensus::LLMQType llmqType = chainman.GetConsensus().llmqTypeDIP0024InstantSend;
 
     // Since the returned quorums are in reversed order, the most recent one is at index 0
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto& llmq_params_opt = chainman.GetConsensus().GetLLMQ(llmqType);
     assert(llmq_params_opt.has_value());
 
     const int cycleLength = llmq_params_opt->dkgInterval;
@@ -185,7 +184,8 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
     if (use_legacy_construction) {
         // Build MN list Diff always with highest baseblock
         if (!BuildSimplifiedMNListDiff(dmnman, chainman, qblockman, qman,
-                                       GetLastBaseBlockHash(baseBlockIndexes, cycle_base_opt->m_work_index),
+                                       GetLastBaseBlockHash(baseBlockIndexes, cycle_base_opt->m_work_index,
+                                                            chainman.GetConsensus()),
                                        cycle_base_opt->m_work_index->GetBlockHash(), response.mnListDiffH, errorRet)) {
             return false;
         }
@@ -204,7 +204,8 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
         }
         if (use_legacy_construction) {
             if (!BuildSimplifiedMNListDiff(dmnman, chainman, qblockman, qman,
-                                           GetLastBaseBlockHash(baseBlockIndexes, cycle_opt->m_work_index),
+                                           GetLastBaseBlockHash(baseBlockIndexes, cycle_opt->m_work_index,
+                                                                chainman.GetConsensus()),
                                            cycle_opt->m_work_index->GetBlockHash(), cycle_opt->m_diff, errorRet)) {
                 return false;
             }
@@ -240,7 +241,8 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
         response.quorumSnapshotList.push_back(cycle_opt->m_snap);
         CSimplifiedMNListDiff mnhneeded;
         if (!BuildSimplifiedMNListDiff(dmnman, chainman, qblockman, qman,
-                                       GetLastBaseBlockHash(baseBlockIndexes, cycle_opt->m_work_index),
+                                       GetLastBaseBlockHash(baseBlockIndexes, cycle_opt->m_work_index,
+                                                            chainman.GetConsensus()),
                                        cycle_opt->m_work_index->GetBlockHash(), mnhneeded, errorRet)) {
             return false;
         }
@@ -254,7 +256,8 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
         for (size_t n = target_cycles.size(); n > 0; --n) {
             auto* cycle{target_cycles[n - 1]};
             if (!BuildSimplifiedMNListDiff(dmnman, chainman, qblockman, qman,
-                                           GetLastBaseBlockHash(baseBlockIndexes, cycle->m_work_index),
+                                           GetLastBaseBlockHash(baseBlockIndexes, cycle->m_work_index,
+                                                                chainman.GetConsensus()),
                                            cycle->m_work_index->GetBlockHash(), cycle->m_diff, errorRet)) {
                 return false;
             }
@@ -262,14 +265,15 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
         }
 
         if (!BuildSimplifiedMNListDiff(dmnman, chainman, qblockman, qman,
-                                       GetLastBaseBlockHash(baseBlockIndexes, cycle_base_opt->m_work_index),
+                                       GetLastBaseBlockHash(baseBlockIndexes, cycle_base_opt->m_work_index,
+                                                            chainman.GetConsensus()),
                                        cycle_base_opt->m_work_index->GetBlockHash(), response.mnListDiffH, errorRet)) {
             return false;
         }
         InsertBaseBlockSorted(baseBlockIndexes, cycle_base_opt->m_work_index);
 
         if (!BuildSimplifiedMNListDiff(dmnman, chainman, qblockman, qman,
-                                       GetLastBaseBlockHash(baseBlockIndexes, tipBlockIndex),
+                                       GetLastBaseBlockHash(baseBlockIndexes, tipBlockIndex, chainman.GetConsensus()),
                                        tipBlockIndex->GetBlockHash(), response.mnListDiffTip, errorRet)) {
             return false;
         }
@@ -277,11 +281,12 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
     return true;
 }
 
-uint256 GetLastBaseBlockHash(Span<const CBlockIndex* const> baseBlockIndexes, const CBlockIndex* blockIndex)
+uint256 GetLastBaseBlockHash(Span<const CBlockIndex* const> baseBlockIndexes, const CBlockIndex* blockIndex,
+                             const Consensus::Params& consensus_params)
 {
     const auto pos{std::upper_bound(baseBlockIndexes.begin(), baseBlockIndexes.end(), blockIndex,
                                     CBlockIndexHeightOnlyComparator())};
-    if (pos == baseBlockIndexes.begin()) return Params().GetConsensus().hashGenesisBlock;
+    if (pos == baseBlockIndexes.begin()) return consensus_params.hashGenesisBlock;
     return (*std::prev(pos))->GetBlockHash();
 }
 
