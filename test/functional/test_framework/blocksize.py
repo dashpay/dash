@@ -10,7 +10,7 @@ is (control + buffer) // 256 bytes."""
 import random
 
 from .blocktools import create_block, create_coinbase
-from .messages import CCbTx, CTxOut, from_hex, tx_from_hex
+from .messages import CCbTx, CTxOut, from_hex, tx_from_hex, witness_merkle_root
 from .script import CScript, OP_PUSHDATA4, OP_RETURN
 
 FRAC_BITS = 8
@@ -102,18 +102,23 @@ def block_from_template(node, txs, *, change_cbtx=None, change_payload=None):
     """A solved block on node's tip that holds `txs` after its block template's transactions.
 
     With an empty mempool the template holds only what the block must hold, such as quorum
-    commitments. The coinbase payload is the template's, with the one field that depends on the
-    block's own transactions set as a miner that changes a template's transactions must set it."""
+    commitments. The coinbase payload is the template's, with the fields that depend on the block's
+    own transactions set as a miner that changes a template's transactions must set them."""
     assert node.getrawmempool() == []
     tmpl = node.getblocktemplate()
     tmpl_txs = [tx_from_hex(tx["data"]) for tx in tmpl["transactions"]]
     coinbase = create_coinbase(tmpl["height"], nValue=1)
+    for payment in tmpl.get("masternode", []) + tmpl.get("superblock", []):
+        coinbase.vout.append(CTxOut(payment["amount"], bytes.fromhex(payment["script"])))
     coinbase.nVersion = 3
     coinbase.nType = 5
     cbtx = from_hex(CCbTx(), tmpl["coinbase_payload"])
     if cbtx.nVersion >= 5:
-        assert cbtx.blockSizeCounted == sum(len(tx.serialize()) for tx in tmpl_txs)
-        cbtx.blockSizeCounted += sum(len(tx.serialize()) for tx in txs)
+        assert cbtx.blockSizeCounted == sum(tx.get_vsize() for tx in tmpl_txs)
+        cbtx.blockSizeCounted += sum(tx.get_vsize() for tx in txs)
+    if cbtx.nVersion >= 6:
+        assert cbtx.merkleRootWitnesses == witness_merkle_root(tmpl_txs)
+        cbtx.merkleRootWitnesses = witness_merkle_root(tmpl_txs + txs)
     if change_cbtx:
         change_cbtx(cbtx)
     coinbase.vExtraPayload = cbtx.serialize()

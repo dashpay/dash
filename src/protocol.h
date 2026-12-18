@@ -212,6 +212,17 @@ inline constexpr const char* GETBLOCKTXN{"getblocktxn"};
  */
 inline constexpr const char* BLOCKTXN{"blocktxn"};
 /**
+ * Asks for the witnesses of a run of transactions of a block (block hash, first, count).
+ * @since protocol version 70244 as described by dashpay/dips#203
+ */
+inline constexpr const char* GETWITNESSES{"getwitnesses"};
+/**
+ * The witnesses of a run of transactions of a block, one entry for each (block hash, first, entries).
+ * Sent in response to a "getwitnesses" message.
+ * @since protocol version 70244 as described by dashpay/dips#203
+ */
+inline constexpr const char* WITNESSES{"witnesses"};
+/**
  * getcfilters requests compact filters for a range of blocks.
  * Only available with service bit NODE_COMPACT_FILTERS as described by
  * BIP 157 & 158.
@@ -253,6 +264,11 @@ inline constexpr const char* CFCHECKPT{"cfcheckpt"};
  * txreconciliation, as described by BIP 330.
  */
 inline constexpr const char* SENDTXRCNCL{"sendtxrcncl"};
+/**
+ * Indicates that a node prefers to relay transactions via wtxid, rather than
+ * txid (BIP 339). Sent between version and verack, to peers of WITNESS_VERSION or later.
+ */
+inline constexpr const char* WTXIDRELAY{"wtxidrelay"};
 
 // Dash message types
 // NOTE: do NOT declare non-implmented here, we don't want them to be exposed to the outside
@@ -328,6 +344,8 @@ inline const std::array ALL_NET_MESSAGE_TYPES{std::to_array<std::string>({
     NetMsgType::CMPCTBLOCK,
     NetMsgType::GETBLOCKTXN,
     NetMsgType::BLOCKTXN,
+    NetMsgType::GETWITNESSES,
+    NetMsgType::WITNESSES,
     NetMsgType::GETCFILTERS,
     NetMsgType::CFILTER,
     NetMsgType::GETCFHEADERS,
@@ -335,6 +353,7 @@ inline const std::array ALL_NET_MESSAGE_TYPES{std::to_array<std::string>({
     NetMsgType::GETCFCHECKPT,
     NetMsgType::CFCHECKPT,
     NetMsgType::SENDTXRCNCL,
+    NetMsgType::WTXIDRELAY,
     // Dash message types
     // NOTE: do NOT include non-implmented here, we want them to be "Unknown command" in ProcessMessage()
     NetMsgType::SPORK,
@@ -393,6 +412,9 @@ enum ServiceFlags : uint64_t {
     NODE_NETWORK = (1 << 0),
     // NODE_BLOOM means the node is capable and willing to handle bloom-filtered connections.
     NODE_BLOOM = (1 << 2),
+    // NODE_WITNESS means the node gives the witnesses of at least the last 288 blocks of its chain
+    // (dashpay/dips#203).
+    NODE_WITNESS = (1 << 3),
     // NODE_COMPACT_FILTERS means the node will service basic block filter requests.
     // See BIP157 and BIP158 for details on how this is implemented.
     NODE_COMPACT_FILTERS = (1 << 6),
@@ -423,12 +445,10 @@ enum ServiceFlags : uint64_t {
 std::vector<std::string> serviceFlagsToStr(uint64_t flags);
 
 /**
- * State independent service flags.
- * If the return value is changed, contrib/seeds/makeseeds.py
- * should be updated appropriately to filter for nodes with
- * desired service flags (compatible with our new flags).
+ * State independent service flags: those assumed of an address that a seed gives, which a peer corrects when it
+ * connects. Seeds are asked for nodes by NODE_NETWORK alone.
  */
-constexpr ServiceFlags SeedsServiceFlags() { return ServiceFlags(NODE_NETWORK); }
+constexpr ServiceFlags SeedsServiceFlags() { return ServiceFlags(NODE_NETWORK | NODE_WITNESS); }
 
 /**
  * Checks if a peer with the given service flags may be capable of having a
@@ -543,6 +563,9 @@ public:
     }
 };
 
+/** getdata message type flags */
+const uint32_t MSG_WITNESS_FLAG = 1 << 30;
+
 /** getdata / inv message types.
  * These numbers are defined by the protocol. When adding a new value, be sure
  * to mention it in the respective BIP.
@@ -556,7 +579,7 @@ enum GetDataMsg : uint32_t {
     // Dash message types
     // NOTE: we must keep this enum consistent and backwards compatible
     /* MSG_LEGACY_TXLOCK_REQUEST = 4, */              // Legacy InstantSend and not used anymore
-    /* MSG_TXLOCK_VOTE = 5, */                        // Legacy InstantSend and not used anymore
+    MSG_WTX = 5,                                      //!< Defined in BIP 339 (5 was MSG_TXLOCK_VOTE, legacy InstantSend)
     MSG_SPORK = 6,
     /* 7 - 15 were used in old Dash versions and were mainly budget and MN broadcast/ping related*/
     MSG_DSTX = 16,
@@ -600,6 +623,7 @@ public:
 
     // Single-message helper methods
     bool IsMsgTx()        const { return type == MSG_TX; }
+    bool IsMsgWtx()       const { return type == MSG_WTX; }
     bool IsMsgBlk() const { return type == MSG_BLOCK; }
     bool IsMsgDstx()       const { return type == MSG_DSTX; }
     bool IsMsgAssetUnlock() const { return type == MSG_ASSET_UNLOCK; }
@@ -609,7 +633,7 @@ public:
     // Combined-message helper methods
     bool IsGenTxMsg() const
     {
-        return type == MSG_TX || type == MSG_DSTX || type == MSG_ASSET_UNLOCK;
+        return type == MSG_TX || type == MSG_WTX || type == MSG_DSTX || type == MSG_ASSET_UNLOCK;
     }
     bool IsGenBlkMsg() const
     {
