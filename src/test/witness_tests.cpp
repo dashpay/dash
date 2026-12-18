@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <addresstype.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
@@ -14,11 +15,14 @@
 #include <evo/cbtx.h>
 #include <evo/specialtx.h>
 #include <hash.h>
+#include <key.h>
 #include <policy/policy.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
 #include <script/script.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
 #include <serialize.h>
 #include <span.h>
 #include <streams.h>
@@ -26,6 +30,7 @@
 #include <uint256.h>
 #include <univalue.h>
 #include <util/strencodings.h>
+#include <util/translation.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
@@ -35,6 +40,7 @@
 #include <initializer_list>
 #include <ios>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -1075,6 +1081,44 @@ BOOST_AUTO_TEST_CASE(a_transaction_in_hex)
     UniValue shown{UniValue::VOBJ};
     TxToUniv(CTransaction{with_witness}, /*block_hash=*/uint256{}, shown);
     BOOST_CHECK_EQUAL(shown["vin"][0]["txinwitness"][0].get_str(), HexStr(with_witness.vin[0].scriptWitness.stack[0]));
+}
+
+//! Signing signs an input without a witness and leaves one with a witness as it is, reporting its script's failure
+BOOST_AUTO_TEST_CASE(signing_leaves_an_input_with_a_witness)
+{
+    CKey key;
+    key.MakeNewKey(true);
+    FillableSigningProvider keystore;
+    BOOST_REQUIRE(keystore.AddKey(key));
+    const CScript script{GetScriptForDestination(PKHash(key.GetPubKey()))};
+    std::map<COutPoint, Coin> coins;
+    CMutableTransaction tx;
+    for (uint32_t n{0}; n < 2; ++n) {
+        const COutPoint prevout{Txid::FromUint256(uint256::ONE), n};
+        coins.emplace(prevout, Coin{CTxOut{COIN, script}, /*nHeightIn=*/1, /*fCoinBaseIn=*/false});
+        tx.vin.emplace_back(prevout);
+    }
+    tx.vin[1].scriptWitness.stack = {valtype{0x01}};
+    // A post-quantum output is judged by its rule: its spend passes, and one of another leaf fails for its root
+    const valtype leaf{OP_TRUE};
+    const CScript pq_output{CScript{} << OP_2 << ToByteVector(ComputeTapleafHash(PQ_LEAF_VERSION, leaf))};
+    for (uint32_t n{2}; n < 4; ++n) {
+        const COutPoint prevout{Txid::FromUint256(uint256::ONE), n};
+        coins.emplace(prevout, Coin{CTxOut{COIN, pq_output}, /*nHeightIn=*/1, /*fCoinBaseIn=*/false});
+        tx.vin.emplace_back(prevout);
+    }
+    tx.vin[2].scriptWitness.stack = {leaf, valtype{PQ_LEAF_VERSION | 1}};
+    tx.vin[3].scriptWitness.stack = {valtype{OP_2}, valtype{PQ_LEAF_VERSION | 1}};
+    tx.vout.emplace_back(COIN, P2PKH);
+    std::map<int, bilingual_str> input_errors;
+    BOOST_CHECK(!SignTransaction(tx, &keystore, coins, SIGHASH_ALL, input_errors));
+    BOOST_CHECK(!tx.vin[0].scriptSig.empty());
+    BOOST_CHECK(tx.vin[1].scriptSig.empty());
+    BOOST_CHECK(tx.vin[1].scriptWitness.stack == std::vector<valtype>{valtype{0x01}});
+    BOOST_CHECK(!input_errors.contains(0));
+    BOOST_CHECK_EQUAL(input_errors.at(1).original, ScriptErrorString(SCRIPT_ERR_WITNESS_UNEXPECTED));
+    BOOST_CHECK(!input_errors.contains(2));
+    BOOST_CHECK_EQUAL(input_errors.at(3).original, ScriptErrorString(SCRIPT_ERR_PQ_WRONG_ROOT));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

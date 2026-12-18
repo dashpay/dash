@@ -31,6 +31,7 @@ import os
 import urllib.parse
 import urllib.request
 
+from test_framework.address import address_to_scriptpubkey
 from test_framework.blocksize import block_from_template
 from test_framework.key import ECKey
 from test_framework.messages import (
@@ -83,6 +84,9 @@ class OlderPeer(P2PInterface):
 
 
 class WitnessTxP2PTest(BitcoinTestFramework):
+    def add_options(self, parser):
+        self.add_wallet_options(parser)
+
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 1
@@ -133,6 +137,52 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         assert_raises_rpc_error(-22, "Inputs must not have scriptSigs or witnesses", node.converttopsbt,
                                 unsigned.serialize_with_witness().hex())
         assert_equal(node.converttopsbt(early.serialize_with_witness().hex(), True), node.converttopsbt(tx.serialize().hex(), True))
+
+        self.log.info("A combiner takes the witness of an input spending a post-quantum output only from copies of the same unsigned transaction, the first that has one")
+        funding = wallet.create_self_transfer_multi(num_outputs=4)["tx"]
+        for txout in funding.vout:
+            txout.scriptPubKey = merkle_root_script(b"\x07" * 32)
+        funding.rehash()
+        self.generateblock(node, "raw(51)", [funding.serialize().hex()])
+
+        def spending(*outputs):
+            spend = CTransaction()
+            spend.vin = [CTxIn(COutPoint(funding.sha256, n)) for n in outputs]
+            spend.vout = [CTxOut(1000, CScript([OP_TRUE]))]
+            spend.rehash()
+            return spend
+        pq = spending(0)
+        first_copy, later_copy = self.with_witness(pq, [b"\x01"]), self.with_witness(pq, [b"\x03"])
+        elsewhere = self.with_witness(pq, [b"\x02"])
+        elsewhere.vout[0].nValue -= 1
+        combined = node.combinerawtransaction([pq.serialize().hex(), elsewhere.serialize_with_witness().hex(),
+                                               first_copy.serialize_with_witness().hex(), later_copy.serialize_with_witness().hex()])
+        assert_equal(combined, first_copy.serialize_with_witness().hex())
+        # where the witnesses it puts together would take more bytes than a transaction may have, it fails
+        pair = spending(1, 2)
+        halves = [CTransaction(pair), CTransaction(pair)]
+        for n, half in enumerate(halves):
+            half.wit = [[], []]
+            half.wit[n] = [b"\x11" * ITEM] * 50
+        assert_raises_rpc_error(-25, "take more bytes than a transaction may have", node.combinerawtransaction,
+                                [half.serialize_with_witness().hex() for half in halves])
+        # copies signed apart differ in their scriptSigs: a scriptSig input signed in one and a witness in the other
+        # combine to the same transaction in either order
+        mixed = wallet.create_self_transfer()["tx"]
+        mixed.vin.append(CTxIn(COutPoint(funding.sha256, 3)))
+        signed = CTransaction(mixed)
+        witnessed = CTransaction(mixed)
+        witnessed.vin[0].scriptSig = CScript()
+        witnessed.wit = [[], [b"\x04"]]
+        both = node.combinerawtransaction([signed.serialize().hex(), witnessed.serialize_with_witness().hex()])
+        assert_equal(both, node.combinerawtransaction([witnessed.serialize_with_witness().hex(), signed.serialize().hex()]))
+        decoded = node.decoderawtransaction(both)
+        assert_equal(decoded["vin"][0]["scriptSig"]["hex"], mixed.vin[0].scriptSig.hex())
+        assert_equal(decoded["vin"][1]["txinwitness"], ["04"])
+        # an input whose output takes no witness gets none, and its signatures are merged
+        stray = CTransaction(witnessed)
+        stray.wit = [[b"\x05"], [b"\x04"]]
+        assert_equal(node.combinerawtransaction([stray.serialize_with_witness().hex(), signed.serialize().hex()]), both)
 
         self.log.info("Before pqai is active, a copy with a witness is refused, and nobody is held to it")
         with node.assert_debug_log(["no-witness-yet"]):
@@ -245,7 +295,11 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         self.generateblock(node, "raw(51)", [payment.serialize().hex()])
         spend = CTransaction()
         spend.vin = [CTxIn(COutPoint(payment.sha256, 0))]
-        spend.vout = [CTxOut(payment.vout[0].nValue - 20000, wallet.get_scriptPubKey())]
+        payee = wallet.get_scriptPubKey()
+        if self.options.descriptors is not None:
+            node.createwallet("payee")
+            payee = address_to_scriptpubkey(node.getnewaddress())
+        spend.vout = [CTxOut(payment.vout[0].nValue - 20000, payee)]
         message = leaf_signature_hash(spend, 0, [payment.vout[0]], SIGHASH_ALL, leaf, KEY_VERSION_ECDSA)
         spend.wit = [[key.sign_ecdsa(message) + bytes([SIGHASH_ALL]), bytes(leaf), bytes([LEAF_VERSION | 1])]]
         spend.rehash()
@@ -260,6 +314,15 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         rest = urllib.parse.urlparse(node.url)
         with urllib.request.urlopen(f"http://{rest.hostname}:{rest.port}/rest/tx/{spend.hash}.hex") as reply:
             assert_equal(reply.read().decode().strip(), spend.serialize_with_witness().hex())
+        if self.options.descriptors is not None:
+            self.log.info("The wallet stores the spend with its witness; imported from a proof it is stored without, and a rescan completes it")
+            node.syncwithvalidationinterfacequeue()
+            assert_equal(node.gettransaction(spend.hash)["hex"], spend.serialize_with_witness().hex())
+            node.removeprunedfunds(spend.hash)
+            node.importprunedfunds(spend.serialize_with_witness().hex(), node.gettxoutproof([spend.hash], block.hash))
+            assert_equal(node.gettransaction(spend.hash)["hex"], spend.serialize().hex())
+            node.rescanblockchain(node.getblockcount())
+            assert_equal(node.gettransaction(spend.hash)["hex"], spend.serialize_with_witness().hex())
         # a copy without the witness would be bad-witness-missing
         with node.assert_debug_log([], unexpected_msgs=["bad-witness-missing"]):
             node.invalidateblock(block.hash)
