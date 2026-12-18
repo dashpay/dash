@@ -1306,6 +1306,10 @@ Current subtrees include:
 - src/immer
   - Upstream at https://github.com/arximboldi/immer ; provides the immutable containers used by the deterministic masternode list.
 
+- src/slhdsa-c
+  - Upstream at https://github.com/pq-code-package/slhdsa-c ; maintained by the Post-Quantum Cryptography Alliance.
+    The SLH-DSA (FIPS 205) backend of src/slhdsa. Taken whole; only its SHA-2 parameter sets are built.
+
 - src/ipc/libmultiprocess
   - Upstream at https://github.com/bitcoin-core/libmultiprocess ; maintained by Core contributors.
 
