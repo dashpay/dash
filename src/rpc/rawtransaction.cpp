@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <coins.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <core_io.h>
@@ -1077,12 +1078,30 @@ static RPCHelpMan combinerawtransaction()
     // Use CTransaction for the constant parts of the
     // transaction to avoid rehashing.
     const CTransaction txConst(mergedTx);
+    // A witness is taken only from copies of the same unsigned transaction, the first that has one (dashpay/dips#203)
+    const auto unsigned_txid{[](CMutableTransaction tx) {
+        for (CTxIn& txin : tx.vin) txin.scriptSig.clear();
+        return tx.GetHash();
+    }};
+    const Txid merged_unsigned_txid{unsigned_txid(mergedTx)};
+    std::vector<const CMutableTransaction*> copies;
+    for (const CMutableTransaction& txv : txVariants) {
+        if (unsigned_txid(txv) == merged_unsigned_txid) copies.push_back(&txv);
+    }
     // Sign what we can:
     for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {
         CTxIn& txin = mergedTx.vin[i];
         const Coin& coin = view.AccessCoin(txin.prevout);
         if (coin.IsSpent()) {
             throw JSONRPCError(RPC_VERIFY_ERROR, "Input not found or already spent");
+        }
+        if (coin.out.scriptPubKey.IsPayToMerkleRoot()) {
+            for (const CMutableTransaction* copy : copies) {
+                if (txin.scriptWitness.IsNull()) txin.scriptWitness = copy->vin[i].scriptWitness;
+            }
+            if (!txin.scriptWitness.IsNull()) continue;
+        } else {
+            txin.scriptWitness.SetNull();
         }
         SignatureData sigdata;
 
@@ -1095,6 +1114,11 @@ static RPCHelpMan combinerawtransaction()
         ProduceSignature(DUMMY_SIGNING_PROVIDER, MutableTransactionSignatureCreator(mergedTx, i, coin.out.nValue, 1), coin.out.scriptPubKey, sigdata);
 
         UpdateInput(txin, sigdata);
+    }
+    uint64_t witness_size{0};
+    for (const CTxIn& txin : mergedTx.vin) witness_size += ::GetSerializeSize(txin.scriptWitness.stack);
+    if (witness_size > MAX_TX_WITNESS_BYTES) {
+        throw JSONRPCError(RPC_VERIFY_ERROR, "The witnesses of the combined transaction take more bytes than a transaction may have");
     }
 
     return EncodeHexTx(CTransaction(mergedTx));
