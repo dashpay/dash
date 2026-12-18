@@ -12,8 +12,10 @@
 #include <consensus/params.h>
 #include <consensus/validation.h>
 #include <cxxtimer.hpp>
+#include <evo/cbtx.h>
 #include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
+#include <gsl/pointers.h>
 #include <hash.h>
 #include <indirectmap.h>
 #include <instantsend/instantsend.h>
@@ -28,6 +30,7 @@
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
 #include <llmq/types.h>
+#include <llmq/utils.h>
 #include <logging.h>
 #include <masternode/sync.h>
 #include <net.h>
@@ -53,6 +56,7 @@
 
 #include <assert.h>
 #include <chrono>
+#include <compare>
 #include <set>
 #include <stddef.h>
 #include <unordered_map>
@@ -139,6 +143,56 @@ bool NetInstantSend::ValidateDeterministicCycleHeight(
     return false;
 }
 
+const CBlockIndex* NetInstantSend::ChainLockedFloor(const Chainstate& chainstate)
+{
+    // Each tip's coinbase certifies a ChainLock, also at start-up and while catching up, before ChainLocks arrive.
+    const CBlockIndex* tip{WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())};
+    if (WITH_LOCK(m_cl_floor_mutex, return m_cl_coinbase_read == tip)) tip = nullptr;
+    const auto coinbase_cl{tip != nullptr ? GetNonNullCoinbaseChainlock(m_chainman.m_blockman, tip) : std::nullopt};
+    const CBlockIndex* best_locked{m_chainlocks.GetBestChainlockWithPindex().second};
+
+    LOCK2(::cs_main, m_cl_floor_mutex);
+    const CChain& chain = chainstate.m_chain;
+    // Only a reorganisation below a ChainLock (invalidateblock) takes the floor off the active chain.
+    if (m_cl_floor != nullptr && !chain.Contains(m_cl_floor)) m_cl_floor = chain.FindFork(m_cl_floor);
+    const auto raise = [&](const CBlockIndex* locked) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, m_cl_floor_mutex) {
+        // Whatever a ChainLocked block shares with the active chain is final, even before that block is connected.
+        const CBlockIndex* candidate{chain.FindFork(locked)};
+        if (candidate != nullptr && (m_cl_floor == nullptr || candidate->nHeight > m_cl_floor->nHeight)) {
+            m_cl_floor = candidate;
+        }
+    };
+    if (tip != nullptr) {
+        m_cl_coinbase_read = tip;
+        if (coinbase_cl) raise(tip->GetAncestor(tip->nHeight - static_cast<int>(coinbase_cl->second) - 1));
+    }
+    if (best_locked != nullptr) raise(best_locked);
+    return m_cl_floor;
+}
+
+std::vector<llmq::QuorumPosition> NetInstantSend::QuorumsAtChainLockedFloor(const Chainstate& chainstate,
+                                                                            const Consensus::LLMQParams& llmq_params)
+{
+    const CBlockIndex* chainlocked{ChainLockedFloor(chainstate)};
+    if (chainlocked == nullptr) return {};
+    std::vector<llmq::CQuorumCPtr> newest;
+    try {
+        // Masternodes have to have upgraded for pqai to activate, and from then on they sign again the locks whose
+        // quorum is replaced: the floor is final, so every node at the same floor gives the same answer
+        if (!DeploymentActiveAfter(chainlocked, m_chainman, Consensus::DEPLOYMENT_PQAI)) return {};
+        newest = chainstate.Evo().qman->ScanQuorums(llmq_params.type, chainlocked, llmq_params.keepOldConnections);
+    } catch (const evo::LocalStateError&) {
+        // This is an extra filter: when the node cannot tell, it takes the lock as before.
+        return {};
+    }
+    std::vector<llmq::QuorumPosition> positions;
+    positions.reserve(newest.size());
+    for (const auto& quorum : newest) {
+        positions.push_back({quorum->qc->quorumIndex, quorum->m_quorum_base_block_index->nHeight});
+    }
+    return positions;
+}
+
 std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVerificationBatch(
     const Consensus::LLMQParams& llmq_params, int signOffset, bool ban,
     const std::vector<instantsend::PendingISLockEntry>& pend)
@@ -196,6 +250,8 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
     }
 
     const llmq::CQuorumManager& qman{*chainstate->Evo().qman};
+    // The banning pass only decides whether to score the peer, so retirement does not apply to it.
+    const auto final_quorums{ban ? std::vector<llmq::QuorumPosition>{} : QuorumsAtChainLockedFloor(*chainstate, llmq_params)};
 
     for (size_t i = 0; i < pend.size(); ++i) {
         const auto& pending = pend[i];
@@ -240,6 +296,15 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
             // Left unchecked, so it is dropped without a score or a retry: peers that predate this check accept
             // and relay such locks.
             LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: noncanonical cycleHash, peer=%d\n",
+                     __func__, islock->txid.ToString(), hash.ToString(), nodeId);
+            continue;
+        }
+        // A lock that was taken while it waited for its transaction keeps binding.
+        if (!pending.verified &&
+            llmq::IsQuorumReplaced(llmq_params, {quorum->qc->quorumIndex, quorum->m_quorum_base_block_index->nHeight},
+                                   final_quorums)) {
+            // Not scored: peers that predate this check accept and relay such locks.
+            LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: quorum retired, peer=%d\n",
                      __func__, islock->txid.ToString(), hash.ToString(), nodeId);
             continue;
         }
@@ -476,7 +541,11 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
     if (m_signer) {
         m_signer->ClearLockFromQueue(islock);
     }
-    if (!m_is_manager.PreVerifyIsLock(hash, islock, from)) return;
+    // A lock of the same transaction signed again by a quorum of a newer cycle takes the place of the one held
+    const auto held{m_is_manager.GetInstantSendLockByTxid(islock->txid)};
+    const bool replaces{held && held->inputs == islock->inputs && m_mempool.exists(islock->txid) &&
+                        ResolveCycleHeight(islock->cycleHash) > ResolveCycleHeight(held->cycleHash)};
+    if (!m_is_manager.PreVerifyIsLock(hash, islock, from, replaces)) return;
 
     uint256 hashBlock{};
     auto tx = GetTransaction(nullptr, &m_mempool, islock->txid, hashBlock, m_chainman.m_blockman);
@@ -507,6 +576,8 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
             return;
         }
         LOCK(m_mempool.cs);
+        // A block mining the transaction leaves the mempool before the held lock is recorded as mined
+        if (replaces && !m_mempool.exists(islock->txid)) return;
         m_mempool.PinInstantSendLocked(islock->txid);
         m_is_manager.WriteNewISLock(hash, islock, minedHeight);
         left_mempool = hashBlock.IsNull() && !m_mempool.exists(islock->txid);
@@ -533,7 +604,7 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
         return;
     }
 
-    if (found_transaction) {
+    if (found_transaction && !replaces) {
         RemoveMempoolConflictsForLock(hash, *islock);
         LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- notify about lock %s for tx %s\n", __func__,
                  hash.ToString(), tx->GetHash().ToString());
@@ -545,7 +616,10 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
     }
 
     CInv inv(MSG_ISDLOCK, hash);
-    if (found_transaction) {
+    if (replaces) {
+        // Masternodes that missed the recovered signature are not announced isdlocks otherwise
+        m_peer_manager->PeerRelayInv(inv);
+    } else if (found_transaction) {
         m_peer_manager->PeerRelayInvFiltered(inv, *tx);
     } else {
         m_peer_manager->PeerRelayInvFiltered(inv, islock->txid);
@@ -645,6 +719,10 @@ void NetInstantSend::SynchronousUpdatedBlockTip(const CBlockIndex* pindexNew, co
 
 void NetInstantSend::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex* pindexFork, bool fInitialDownload)
 {
+    if (m_signer && !fInitialDownload) {
+        m_signer->ResignLocks(pindexNew);
+    }
+
     bool fDIP0008Active = pindexNew->pprev && pindexNew->pprev->nHeight >= Params().GetConsensus().DIP0008Height;
 
     if (m_chainlocks.IsEnabled() && fDIP0008Active) {
@@ -868,6 +946,9 @@ void NetInstantSend::HandleFullyConfirmedBlock(const CBlockIndex* pindex)
         // And we don't need the recovered sig for the ISLOCK anymore, as the block in which it got mined is considered
         // fully confirmed now
         m_sigman.TruncateRecoveredSig(Params().GetConsensus().llmqTypeDIP0024InstantSend, islock->GetRequestId());
+        if (m_signer) {
+            m_signer->ClearLockFromQueue(islock);
+        }
 
         // No need to keep recovered sigs for fully confirmed IS locks, as there is no chance for conflicts
         // from now on. All inputs are spent now and can't be spend in any other TX.
