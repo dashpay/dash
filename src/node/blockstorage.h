@@ -275,6 +275,7 @@ private:
 
     const FlatFileSeq m_block_file_seq;
     const FlatFileSeq m_undo_file_seq;
+    const FlatFileSeq m_witness_file_seq;
 
 public:
     using Options = kernel::BlockManagerOpts;
@@ -286,6 +287,7 @@ public:
                                        m_opts.fast_prune ? 0x4000 /* 16kB */ :
                                         (m_opts.tiny_blk ? 0x10000 /* 64kB */ : BLOCKFILE_CHUNK_SIZE)}},
           m_undo_file_seq{FlatFileSeq{m_opts.blocks_dir, "rev", m_opts.tiny_blk ? 0x10000 /* 64kB */ : UNDOFILE_CHUNK_SIZE}},
+          m_witness_file_seq{FlatFileSeq{m_opts.blocks_dir, "wit", UNDOFILE_CHUNK_SIZE}},
           m_interrupt{interrupt} {};
 
     const util::SignalInterrupt& m_interrupt;
@@ -345,6 +347,21 @@ public:
 
     bool WriteUndoDataForBlock(const CBlockUndo& blockundo, BlockValidationState& state, CBlockIndex& block)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
+    /** Store the witnesses of a stored block, which passed the check of a set, apart from it: one record
+     *  of the block hash and the entries in the witness file (wit?????.dat) of the block's file number. A
+     *  block keeps the record it has. */
+    bool WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnessEntry>& entries) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** The entries of the transactions first to first + count - 1 of a block, as many of them as it has,
+     *  from its record at pos (CBlockIndex::GetWitnessPos()). nullopt where the record cannot be read
+     *  whole or its checksum or block hash does not match: damage, which the caller drops. */
+    std::optional<std::vector<TxWitnessEntry>> ReadWitnesses(const FlatFilePos& pos, const uint256& block_hash, size_t first = 0,
+                                                            size_t count = std::numeric_limits<size_t>::max()) const;
+    /** Forget the stored witnesses of a block, whose record is damaged */
+    void DropWitnesses(CBlockIndex& block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Find the witness record of each stored block by its hash in the witness files, after -reindex:
+     *  the records from the start of each file up to the first that is not whole with its checksum */
+    void FindWitnessRecords();
 
     /** Store block on disk and update block file statistics.
      *

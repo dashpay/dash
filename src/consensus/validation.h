@@ -6,6 +6,11 @@
 #ifndef BITCOIN_CONSENSUS_VALIDATION_H
 #define BITCOIN_CONSENSUS_VALIDATION_H
 
+#include <consensus/consensus.h>
+#include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <serialize.h>
+
 #include <string>
 
 /** A "reason" why a transaction was invalid, suitable for determining whether the
@@ -23,6 +28,16 @@ enum class TxValidationResult {
     TX_NOT_STANDARD,          //!< otherwise didn't meet our local policy rules
     TX_MISSING_INPUTS,        //!< transaction was missing some of its inputs
     TX_PREMATURE_SPEND,       //!< transaction spends a coinbase too early, or violates locktime/sequence locks
+    /**
+     * Transaction might have a witness prior to SegWit
+     * activation, or witness may have been malleated (which includes
+     * non-standard witnesses).
+     */
+    TX_WITNESS_MUTATED,
+    /**
+     * Transaction is missing a witness.
+     */
+    TX_WITNESS_STRIPPED,
     TX_BAD_SPECIAL,           //!< special transaction violates some rules that are not enough for insta-ban
     /**
      * Tx already in mempool or conflicts with a tx in the chain
@@ -139,5 +154,18 @@ public:
     }
     LocalEvoStateResult GetLocalEvoStateResult() const { return m_local_evo_result; }
 };
+
+// These implement the weight = (stripped_size * WITNESS_SCALE_FACTOR) + witness_size
+// formula, using only serialization with and without witness data. As witness_size
+// is equal to total_size - stripped_size, this formula is identical to:
+// weight = (stripped_size * (WITNESS_SCALE_FACTOR - 1)) + total_size.
+static inline int64_t GetTransactionWeight(const CTransaction& tx)
+{
+    return static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(tx))) * (WITNESS_SCALE_FACTOR - 1) + static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(tx)));
+}
+static inline int64_t GetBlockWeight(const CBlock& block)
+{
+    return static_cast<int64_t>(::GetSerializeSize(TX_NO_WITNESS(block))) * (WITNESS_SCALE_FACTOR - 1) + static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(block)));
+}
 
 #endif // BITCOIN_CONSENSUS_VALIDATION_H

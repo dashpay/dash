@@ -19,6 +19,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 class BlockValidationState;
 class CBlock;
@@ -45,6 +46,7 @@ public:
         CLSIG_AND_BALANCE = 3,
         MERKLE_ROOT_ASSETUNLOCKS = 4,
         BLOCK_SIZE_STATE = 5,
+        MERKLE_ROOT_WITNESSES = 6,
         UNKNOWN,
     };
 
@@ -65,8 +67,16 @@ public:
     uint64_t blockSizeControl{0};
     uint64_t blockSizeBuffer{0};
     uint32_t blockSizeCounted{0};
+    /** Version 6: Merkle root over the wtxids of the block's transactions, with a leaf of zero for
+     *  the coinbase (BlockWitnessMerkleRoot()), and the fields of the BLS24-509 quorum series,
+     *  which have to be 0, empty and 0 until that series gives them their rules. */
+    uint256 merkleRootWitnesses;
+    uint8_t bestCLScheme{0};
+    std::vector<unsigned char> bestCLProof;
+    uint32_t bls24SwitchHeight{0};
 
     [[nodiscard]] bool HasBlockSizeState() const { return nVersion >= Version::BLOCK_SIZE_STATE; }
+    [[nodiscard]] bool HasMerkleRootWitnesses() const { return nVersion >= Version::MERKLE_ROOT_WITNESSES; }
 
     SERIALIZE_METHODS(CCbTx, obj)
     {
@@ -82,6 +92,9 @@ public:
                     READWRITE(obj.merkleRootAssetUnlocks);
                     if (obj.nVersion >= Version::BLOCK_SIZE_STATE) {
                         READWRITE(obj.blockSizeControl, obj.blockSizeBuffer, obj.blockSizeCounted);
+                        if (obj.nVersion >= Version::MERKLE_ROOT_WITNESSES) {
+                            READWRITE(obj.merkleRootWitnesses, obj.bestCLScheme, obj.bestCLProof, obj.bls24SwitchHeight);
+                        }
                     }
                 }
             }

@@ -397,6 +397,15 @@ static void CheckPqaiFollowsV20AndV24(const Consensus::Params& consensus)
     }
 }
 
+/** pqai2 is in force only where pqai is active too: a chain that schedules pqai2 has to be able to activate pqai. */
+static void CheckPqai2NeedsPqai(const Consensus::Params& consensus)
+{
+    if (consensus.vDeployments[Consensus::DEPLOYMENT_PQAI2].nStartTime == Consensus::BIP9Deployment::NEVER_ACTIVE) return;
+    if (consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE) return;
+    throw std::runtime_error("The pqai2 deployment is scheduled and pqai is never active, so pqai2 can never be in force: "
+                             "give pqai a start time in -vbparams, or pqai2 the start time -2");
+}
+
 std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, const ChainType chain)
 {
     switch (chain) {
@@ -414,6 +423,7 @@ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, c
         ReadRegTestArgs(args, opts);
         auto params{CChainParams::RegTest(opts)};
         CheckPqaiFollowsV20AndV24(params->GetConsensus());
+        CheckPqai2NeedsPqai(params->GetConsensus());
         return params;
     }
     }
