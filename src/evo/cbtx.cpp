@@ -25,9 +25,11 @@
 #include <node/blockstorage.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <span.h>
 #include <streams.h>
 #include <tinyformat.h>
 #include <uint256.h>
+#include <util/strencodings.h>
 #include <util/time.h>
 
 #include <algorithm>
@@ -53,6 +55,11 @@ bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, CCbTx::Version 
                                  cbTx.nVersion == CCbTx::Version::MERKLE_ROOT_QUORUMS};
     if (cbTx.nVersion != version && !early_quorum_root) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-version");
+    }
+
+    if (cbTx.HasMerkleRootWitnesses() &&
+        (cbTx.bestCLScheme != 0 || !cbTx.bestCLProof.empty() || cbTx.bls24SwitchHeight != 0)) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cbtx-payload");
     }
 
     // The signature is deserialized lazily and is always basic. Get() resets the wrapper when
@@ -194,7 +201,7 @@ uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block)
     for (const auto& tx : block.vtx) {
         // The miner calls this while the coinbase slot is still an empty placeholder
         if (tx && IsAssetUnlockWithStableTxid(*tx)) {
-            instance_hashes.push_back(tx->GetInstanceHash());
+            instance_hashes.push_back(tx->GetWitnessHash());
         }
     }
     return ComputeMerkleRoot(std::move(instance_hashes));
@@ -208,6 +215,10 @@ std::string CCbTx::ToString() const
     if (HasBlockSizeState()) {
         str += strprintf(", blockSizeControl=%d, blockSizeBuffer=%d, blockSizeCounted=%d", blockSizeControl,
                          blockSizeBuffer, blockSizeCounted);
+    }
+    if (HasMerkleRootWitnesses()) {
+        str += strprintf(", merkleRootWitnesses=%s, bestCLScheme=%d, bestCLProof=%s, bls24SwitchHeight=%d",
+                         merkleRootWitnesses.ToString(), bestCLScheme, HexStr(bestCLProof), bls24SwitchHeight);
     }
     return str + ")";
 }
