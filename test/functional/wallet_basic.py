@@ -547,9 +547,7 @@ class WalletTest(BitcoinTestFramework):
             self.generate(self.nodes[0], 1, sync_fun=lambda: self.sync_all(self.nodes[0:3]))
             postbalance = self.nodes[2].getbalance()
             fee = prebalance - postbalance - amount
-            # TODO: remove workaround after bitcoin/bitcoin#22949 done
-            workaround_offset = 1
-            assert_fee_amount(fee, tx_size - workaround_offset, Decimal(fee_rate_btc_kvb))
+            assert_fee_amount(fee, tx_size, Decimal(fee_rate_btc_kvb))
 
             # Test setting explicit fee rate just below the minimum.
             self.log.info("Test sendtoaddress raises 'fee rate too low' if fee_rate of 0.99999999 is passed")
