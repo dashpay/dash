@@ -147,7 +147,7 @@ void ExpectQuorumMerkleRoot(const CBlock& block, const CBlockIndex* pindex, cons
 {
     uint256 merkle_root;
     BlockValidationState state;
-    BOOST_REQUIRE(CalcCbTxMerkleRootQuorums(block, pindex, qblockman, merkle_root, state));
+    BOOST_REQUIRE(CalcCbTxMerkleRootQuorums(block, pindex, Params().GetConsensus(), qblockman, merkle_root, state));
     BOOST_CHECK_EQUAL(merkle_root.ToString(), CalcQuorumMerkleRootForCommitment(qc).ToString());
 }
 

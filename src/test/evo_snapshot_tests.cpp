@@ -2736,7 +2736,7 @@ BOOST_FIXTURE_TEST_CASE(base_coinbase_serves_the_base_chainlock, CreditWindowSet
     const AbsentBodies absent{m_node, base->nHeight - 1, base->nHeight};
     // Without the block, the ordinary reader cannot tell a ChainLock from none.
     BOOST_CHECK(
-        !GetNonNullCoinbaseChainlock(m_node.chainman->m_blockman, base).has_value());
+        !GetNonNullCoinbaseChainlock(m_node.chainman->m_blockman, base, m_node.chainman->GetConsensus()).has_value());
 
     LOCK(::cs_main);
     {
@@ -3397,7 +3397,8 @@ uint256 QuorumRootAfter(node::NodeContext& node, EvoChainState& view, const CBlo
     block.vtx.push_back(SyntheticCoinbase(prev->nHeight + 1));
     uint256 root;
     BlockValidationState state;
-    BOOST_REQUIRE(CalcCbTxMerkleRootQuorums(block, prev, *view.quorum_block_processor, root, state));
+    BOOST_REQUIRE(CalcCbTxMerkleRootQuorums(block, prev, node.chainman->GetConsensus(), *view.quorum_block_processor,
+                                            root, state));
     return root;
 }
 

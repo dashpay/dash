@@ -1226,7 +1226,8 @@ bool CSpecialTxProcessor::ProcessSpecialTxsInBlock(Chainstate& chainstate, const
 
             if (opt_cbTx->nVersion >= CCbTx::Version::MERKLE_ROOT_QUORUMS) {
                 uint256 calculatedMerkleRootQuorums;
-                if (!CalcCbTxMerkleRootQuorums(block, pindex->pprev, m_qblockman, calculatedMerkleRootQuorums, state)) {
+                if (!CalcCbTxMerkleRootQuorums(block, pindex->pprev, m_consensus_params, m_qblockman,
+                                               calculatedMerkleRootQuorums, state)) {
                     // pass the state returned by the function above
                     return false;
                 }

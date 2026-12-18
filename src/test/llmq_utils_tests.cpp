@@ -1060,7 +1060,7 @@ struct RotationChainSetup : public TestChainSetup {
         const CBlockIndex* base = Assert(Tip()->GetAncestor(cycle_height));
         const CBlockIndex* work = Assert(base->GetAncestor(cycle_height - llmq::WORK_DIFF_DEPTH));
         // v20 modifier of a work block without a coinbase chainlock
-        BOOST_REQUIRE(!GetNonNullCoinbaseChainlock(chainman.m_blockman, work).has_value());
+        BOOST_REQUIRE(!GetNonNullCoinbaseChainlock(chainman.m_blockman, work, chainman.GetConsensus()).has_value());
         const uint256 modifier = ::SerializeHash(std::make_pair(llmq_params.type, work->GetBlockHash()));
         return llmq::utils::ComputeRotationQuarters(llmq_params, {dmnman, qsnapman, chainman, base}, work, cycle_height,
                                                     modifier, /*predicting=*/false);

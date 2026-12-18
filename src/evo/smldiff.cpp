@@ -40,7 +40,9 @@ enum class LLMQType : uint8_t;
 } // namespace Consensus
 
 // Forward declaration
-std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex);
+std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman,
+                                                                              const CBlockIndex* pindex,
+                                                                              const Consensus::Params& consensus_params);
 
 CSimplifiedMNListDiff::CSimplifiedMNListDiff() = default;
 
@@ -84,7 +86,9 @@ bool CSimplifiedMNListDiff::BuildQuorumsDiff(const CBlockIndex* baseBlockIndex, 
     return true;
 }
 
-bool CSimplifiedMNListDiff::BuildQuorumChainlockInfo(const llmq::CQuorumManager& qman, const node::BlockManager& blockman, const CBlockIndex* blockIndex)
+bool CSimplifiedMNListDiff::BuildQuorumChainlockInfo(const llmq::CQuorumManager& qman,
+                                                     const node::BlockManager& blockman, const CBlockIndex* blockIndex,
+                                                     const Consensus::Params& consensus_params)
 {
     // Group quorums (indexes corresponding to entries of newQuorums) per CBlockIndex containing the expected CL
     // signature in CbTx. We want to avoid to load CbTx now, as more than one quorum will target the same block: hence
@@ -113,7 +117,7 @@ bool CSimplifiedMNListDiff::BuildQuorumChainlockInfo(const llmq::CQuorumManager&
     for (auto it = workBaseBlockIndexMap.begin(); it != workBaseBlockIndexMap.end();) {
         // Process each key (CBlockIndex containing the expected CL signature in CbTx) of the std::multimap once
         const CBlockIndex* pWorkBaseBlockIndex = it->first;
-        const auto cbcl = GetNonNullCoinbaseChainlock(blockman, pWorkBaseBlockIndex);
+        const auto cbcl = GetNonNullCoinbaseChainlock(blockman, pWorkBaseBlockIndex, consensus_params);
         CBLSSignature sig;
         if (cbcl.has_value()) {
             sig = cbcl.value().first;
@@ -237,7 +241,7 @@ bool BuildSimplifiedMNListDiff(CDeterministicMNManager& dmnman, const Chainstate
     }
 
     if (DeploymentActiveAfter(blockIndex, chainman.GetConsensus(), Consensus::DEPLOYMENT_V20)) {
-        if (!mnListDiffRet.BuildQuorumChainlockInfo(qman, chainman.m_blockman, blockIndex)) {
+        if (!mnListDiffRet.BuildQuorumChainlockInfo(qman, chainman.m_blockman, blockIndex, chainman.GetConsensus())) {
             errorRet = strprintf("failed to build quorum chainlock info");
             return false;
         }
