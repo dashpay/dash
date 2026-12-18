@@ -395,6 +395,7 @@ static RPCHelpMan generateblock()
     block.vtx.insert(block.vtx.end(), txs.begin(), txs.end());
     if (auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)}; cbtx && cbtx->HasBlockSizeState()) {
         cbtx->blockSizeCounted = CalcBlockSizeCounted(block);
+        if (cbtx->HasMerkleRootWitnesses()) cbtx->merkleRootWitnesses = BlockWitnessMerkleRoot(block);
         CMutableTransaction coinbase{*block.vtx[0]};
         SetTxPayload(coinbase, *cbtx);
         block.vtx[0] = MakeTransactionRef(std::move(coinbase));
@@ -949,6 +950,10 @@ static RPCHelpMan getblocktemplate()
     for (int j = 0; j < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++j) {
         Consensus::DeploymentPos pos = Consensus::DeploymentPos(j);
         ThresholdState state = chainman.m_versionbitscache.State(pindexPrev, consensusParams, pos);
+        if (pos == Consensus::DEPLOYMENT_PQAI2 && state == ThresholdState::ACTIVE && !Pqai2InForceAfter(pindexPrev, chainman)) {
+            // Its rules are in force only where pqai is active too
+            continue;
+        }
         switch (state) {
             case ThresholdState::DEFINED:
             case ThresholdState::FAILED:

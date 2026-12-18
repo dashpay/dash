@@ -1532,6 +1532,15 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
  *  is active. Coinbase payload version 5 extends version 4, which needs v20 and v24: no chain
  *  schedules pqai before either, and CreateChainParams() refuses regtest arguments that would. */
 bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+/** Whether pqai2 is in force for the block after pindexPrev: the deployment is active for it, and so
+ *  is pqai, whose coinbase payload version 5 the version 6 of pqai2 extends. Each of the two stays
+ *  active along a chain once it is, so pqai2 is in force for every block after the first one for
+ *  which it is. Every rule of pqai2 asks this, and none asks for the deployment's own state. */
+bool Pqai2InForceAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
+/** The height of the first block for which pqai2 is in force, the larger of the activation heights
+ *  of pqai2 and pqai, where it is in force for the block after pindexPrev; nullopt where it is not.
+ *  Every rule that counts from the activation of pqai2 counts from this height. */
+std::optional<int> Pqai2InForceHeight(const CBlockIndex* pindexPrev, const ChainstateManager& chainman);
 /** Whether the rules were in force for pindex itself, whose coinbase then commits to its block
  *  size state. pindex has to be a chainstate's tip or below it on its chain. */
 bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chainman);

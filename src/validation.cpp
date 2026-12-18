@@ -1398,7 +1398,7 @@ std::optional<MempoolAcceptResult> MemPoolAccept::TryAssetUnlockRefresh(const CT
     const CTransactionRef held = (*held_it)->GetSharedTx();
 
     TxValidationState state;
-    if (held->GetInstanceHash() == ptx->GetInstanceHash()) {
+    if (held->GetWitnessHash() == ptx->GetWitnessHash()) {
         state.Invalid(TxValidationResult::TX_CONFLICT, "txn-already-in-mempool");
         return MempoolAcceptResult::Failure(state);
     }
@@ -1708,7 +1708,7 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptPackage(const Package& package, 
             if (IsAssetUnlockWithStableTxid(*tx)) {
                 const auto iter = m_pool.GetIter(txid);
                 assert(iter != std::nullopt);
-                if ((*iter)->GetTx().GetInstanceHash() != tx->GetInstanceHash()) {
+                if ((*iter)->GetTx().GetWitnessHash() != tx->GetWitnessHash()) {
                     if (auto refresh_result = TryAssetUnlockRefresh(tx, single_args)) {
                         // The outcome is settled here: a refreshed instance is in the mempool, and a
                         // rejected one is never re-evaluated as part of the package.
@@ -2916,7 +2916,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     const SpecialTxRules special_tx_rules{GetSpecialTxRules(pindex->pprev, m_chainman)};
 
     uint64_t max_block_sigops{FixedMaxBlockSigOps(fDIP0001Active_context)};
-    if (special_tx_rules.cbtx_version == CCbTx::Version::BLOCK_SIZE_STATE) {
+    if (special_tx_rules.cbtx_version >= CCbTx::Version::BLOCK_SIZE_STATE) {
         const auto size_limit{m_special_tx.CheckBlockSize(block, pindex, CommitsToBlockSize(pindex->pprev, m_chainman), state)};
         if (!size_limit) {
             LogError("ConnectBlock(DASH): CheckBlockSize for block %s failed with %s\n",
@@ -7948,6 +7948,7 @@ bool AdaptiveBlockSizeInForce(const CBlockIndex* pindexPrev, const ChainstateMan
 static CCbTx::Version CbTxVersionAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman, bool v24)
 {
     // Each version extends the one before it; v24 adds its field to those of v20
+    if (Pqai2InForceAfter(pindexPrev, chainman)) return CCbTx::Version::MERKLE_ROOT_WITNESSES;
     if (AdaptiveBlockSizeInForce(pindexPrev, chainman)) return CCbTx::Version::BLOCK_SIZE_STATE;
     if (DeploymentActiveAfter(pindexPrev, chainman.GetConsensus(), Consensus::DEPLOYMENT_V20)) {
         return v24 ? CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS : CCbTx::Version::CLSIG_AND_BALANCE;
@@ -7968,6 +7969,21 @@ SpecialTxRules GetSpecialTxRules(const CBlockIndex* pindexPrev, const Chainstate
         .ehf_recent_quorum = DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI),
         .bls_scheme = BLSSchemeAfter(pindexPrev, chainman.GetConsensus()),
     };
+}
+
+bool Pqai2InForceAfter(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    return DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2) &&
+           AdaptiveBlockSizeInForce(pindexPrev, chainman);
+}
+
+std::optional<int> Pqai2InForceHeight(const CBlockIndex* pindexPrev, const ChainstateManager& chainman)
+{
+    if (!Pqai2InForceAfter(pindexPrev, chainman)) return std::nullopt;
+    VersionBitsCache& cache{chainman.VersionBitsCacheFor(pindexPrev)};
+    const Consensus::Params& consensus{chainman.GetConsensus()};
+    return std::max(cache.StateSinceHeight(pindexPrev, consensus, Consensus::DEPLOYMENT_PQAI2),
+                    cache.StateSinceHeight(pindexPrev, consensus, Consensus::DEPLOYMENT_PQAI));
 }
 
 bool CommitsToBlockSize(const CBlockIndex* pindex, const ChainstateManager& chainman)
