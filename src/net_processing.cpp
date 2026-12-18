@@ -97,6 +97,8 @@ static constexpr int32_t MAX_PEER_LLMQ_REQUEST_IN_FLIGHT = 2 * MAX_PEER_OBJECT_R
 static constexpr int32_t MAX_PEER_OBJECT_ANNOUNCEMENTS = std::max<int32_t>(5000, 2 * MAX_INV_SZ);
 /** How long to delay requesting transactions from non-preferred peers */
 static constexpr auto NONPREF_PEER_TX_DELAY{2s};
+/** How long to delay requesting a transaction by txid while peers that relay by wtxid may announce it (BIP 339) */
+static constexpr auto TXID_RELAY_DELAY{2s};
 /** How long to delay requesting objects from overloaded peers (see
  *  MAX_PEER_OBJECT_REQUEST_IN_FLIGHT). */
 static constexpr auto OVERLOADED_PEER_OBJECT_DELAY{2s};
@@ -411,6 +413,8 @@ struct Peer {
     /** Whether the peer has signaled support for receiving ADDRv2 (BIP155)
      *  messages, indicating a preference to receive ADDRv2 instead of ADDR ones. */
     std::atomic_bool m_wants_addrv2{false};
+    /** Whether the peer announces and is announced transactions by wtxid (BIP 339), set before verack */
+    std::atomic_bool m_wtxid_relay{false};
 
     enum class WantsDSQ {
         NONE, // Peer doesn't want DSQs
@@ -685,7 +689,7 @@ public:
     void PeerRelayDSQ(const CCoinJoinQueue& queue) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void PeerRelayTransaction(const uint256& txid) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void PeerRelayRecoveredSig(const llmq::CRecoveredSig& sig, bool proactive_relay) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
-    void PeerAskPeersForTransaction(const uint256& txid) override
+    void PeerAskPeersForTransaction(const uint256& txid, NodeId from) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
     size_t PeerGetRequestedObjectCount(NodeId nodeid) const override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
@@ -695,8 +699,9 @@ public:
 private:
     void _RelayTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_main, !m_peer_mutex);
 
-    /** Ask peers that have a transaction in their inventory to relay it to us. */
-    void AskPeersForTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
+    /** Ask peers that have a transaction in their inventory to relay it to us; where none is known to, ask `from`
+     *  and outbound peers that relay by wtxid, which may have announced it by a wtxid that is not known here. */
+    void AskPeersForTransaction(const uint256& txid, NodeId from) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
 
     /** Relay inventories to peers that find it relevant */
     void RelayInvFiltered(const CInv& inv, const CTransaction& relatedTx) EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
@@ -1046,6 +1051,9 @@ private:
 
     /** Number of outbound peers with m_chain_sync.m_protect. */
     int m_outbound_peers_with_protect_from_disconnect GUARDED_BY(cs_main) = 0;
+
+    /** Number of peers that relay transactions by wtxid */
+    std::atomic<int> m_wtxid_relay_peers{0};
 
     /** Number of preferable block download peers. */
     int m_num_preferred_download_peers GUARDED_BY(cs_main){0};
@@ -1887,7 +1895,8 @@ bool PeerManagerImpl::AddObjectAnnouncement(const CNode& node, const CInv& inv, 
     // Decide the TxRequestTracker parameters for this announcement:
     // - "preferred": if fPreferredDownload is set (= outbound, or PF_NOBAN permission)
     // - "reqtime": current time plus delays for:
-    //   - NONPREF_PEER_TX_DELAY for MSG_TX announcements from non-preferred connections. Other
+    //   - NONPREF_PEER_TX_DELAY for MSG_TX and MSG_WTX announcements from non-preferred connections, and
+    //     TXID_RELAY_DELAY for MSG_TX ones while any peer relays by wtxid. Other
     //     object types -- including MSG_DSTX (used for the orphan-parent fetch, which wants the
     //     CoinJoin metadata) and the Dash-specific consensus types -- are never delayed, and
     //     neither is anything in masternode mode. This matches the pre-txrequest Dash behavior.
@@ -1897,7 +1906,9 @@ bool PeerManagerImpl::AddObjectAnnouncement(const CNode& node, const CInv& inv, 
     //     not stall lock propagation by 2s while still bounding per-peer in-flight load.
     const bool preferred = state->fPreferredDownload;
     auto delay{0us};
-    if (inv.IsMsgTx() && !preferred && m_nodeman == nullptr) delay += NONPREF_PEER_TX_DELAY;
+    if ((inv.IsMsgTx() || inv.IsMsgWtx()) && !preferred && m_nodeman == nullptr) delay += NONPREF_PEER_TX_DELAY;
+    // The tracker keys announcements by inv type: a transaction announced by txid and by wtxid would be fetched twice
+    if (inv.IsMsgTx() && m_wtxid_relay_peers > 0 && m_nodeman == nullptr) delay += TXID_RELAY_DELAY;
     const bool is_llmq_lock_inv = inv.type == MSG_ISDLOCK || inv.type == MSG_CLSIG || inv.type == MSG_QUORUM_RECOVERED_SIG;
     const size_t overload_limit = is_llmq_lock_inv ? MAX_PEER_LLMQ_REQUEST_IN_FLIGHT : MAX_PEER_OBJECT_REQUEST_IN_FLIGHT;
     const bool overloaded = m_object_request.CountInFlight(node.GetId()) >= overload_limit;
@@ -1920,6 +1931,7 @@ void PeerManagerImpl::ForgetTx(const CTransaction& tx)
     AssertLockHeld(cs_main);
     LOCK(m_object_request_mutex);
     m_object_request.ForgetTxHash(CInv(MSG_TX, tx.GetHash()));
+    m_object_request.ForgetTxHash(CInv(MSG_WTX, tx.GetWitnessHash()));
     m_object_request.ForgetTxHash(CInv(MSG_DSTX, tx.GetHash()));
     if (IsAssetUnlockWithStableTxid(tx)) {
         m_object_request.ForgetTxHash(CInv(MSG_ASSET_UNLOCK, tx.GetWitnessHash()));
@@ -2043,6 +2055,7 @@ void PeerManagerImpl::FinalizeNode(const CNode& node) {
         PeerRef peer = RemovePeer(nodeid);
         assert(peer != nullptr);
         misbehavior = WITH_LOCK(peer->m_misbehavior_mutex, return peer->m_misbehavior_score);
+        if (peer->m_wtxid_relay) --m_wtxid_relay_peers;
     }
     CNodeState *state = State(nodeid);
     assert(state != nullptr);
@@ -2491,9 +2504,9 @@ void PeerManagerImpl::BlockConnected(
         LOCK(m_recent_confirmed_transactions_mutex);
         for (const auto& ptx : pblock->vtx) {
             m_recent_confirmed_transactions.insert(ptx->GetHash().ToUint256());
-            // Version 2 asset unlocks are announced and deduplicated by instance hash; record the
-            // mined instance so AlreadyHave() stops re-requesting it once it leaves the mempool.
-            if (IsAssetUnlockWithStableTxid(*ptx)) {
+            // Version 2 asset unlocks are announced and deduplicated by instance hash, transactions with witnesses
+            // by wtxid; record the mined copy so AlreadyHave() stops re-requesting it once it leaves the mempool.
+            if (ptx->GetWitnessHash().ToUint256() != ptx->GetHash().ToUint256()) {
                 m_recent_confirmed_transactions.insert(ptx->GetWitnessHash().ToUint256());
             }
         }
@@ -2543,8 +2556,9 @@ void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::sha
         auto most_recent_block_txs = std::make_unique<std::map<uint256, CTransactionRef>>();
         for (const auto& tx : pblock->vtx) {
             most_recent_block_txs->emplace(tx->GetHash(), tx);
-            // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash
-            if (IsAssetUnlockWithStableTxid(*tx)) {
+            // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash, a MSG_WTX one a
+            // transaction by its wtxid
+            if (tx->GetWitnessHash().ToUint256() != tx->GetHash().ToUint256()) {
                 most_recent_block_txs->emplace(tx->GetWitnessHash(), tx);
             }
         }
@@ -2665,6 +2679,7 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
     switch (inv.type)
     {
     case MSG_TX:
+    case MSG_WTX:
     case MSG_DSTX:
     case MSG_ASSET_UNLOCK:
         {
@@ -2698,7 +2713,8 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
                 if (m_recent_confirmed_transactions.contains(inv.hash)) return true;
             }
 
-            if (m_mempool.exists(inv.hash) ||
+            // A MSG_WTX entry is the copy of that wtxid, whatever other copies of its txid there are
+            if ((inv.IsMsgWtx() ? m_mempool.GetByWtxid(inv.hash) != nullptr : m_mempool.exists(inv.hash)) ||
                 (inv.IsMsgDstx() && static_cast<bool>(m_dstxman.GetDSTX(inv.hash)))) {
                 return true;
             }
@@ -2790,10 +2806,12 @@ void PeerManagerImpl::SendPings()
     for(auto& it : m_peer_map) it.second->m_ping_queued = true;
 }
 
-void PeerManagerImpl::AskPeersForTransaction(const uint256& txid)
+void PeerManagerImpl::AskPeersForTransaction(const uint256& txid, NodeId from)
 {
     std::vector<PeerRef> peersToAsk;
     peersToAsk.reserve(4);
+    PeerRef sender;
+    std::vector<PeerRef> by_wtxid;
 
     {
         READ_LOCK(m_peer_mutex);
@@ -2804,15 +2822,27 @@ void PeerManagerImpl::AskPeersForTransaction(const uint256& txid)
             }
             if (IsInvInFilter(*peer, txid)) {
                 peersToAsk.emplace_back(peer);
+            } else if (peer->m_id == from) {
+                sender = peer;
+            } else if (peer->m_wtxid_relay && peer->GetTxRelay() != nullptr) {
+                by_wtxid.emplace_back(peer);
             }
         }
-    }
-    if (peersToAsk.empty()) {
-        return;
     }
     bool asked{false};
     {
         LOCK(cs_main);
+        if (peersToAsk.empty()) {
+            if (sender) peersToAsk.emplace_back(sender);
+            size_t outbound{0};
+            for (PeerRef& peer : by_wtxid) {
+                if (outbound == 4) break;
+                const CNodeState* state{State(peer->m_id)};
+                if (state == nullptr || state->m_is_inbound) continue;
+                peersToAsk.emplace_back(peer);
+                ++outbound;
+            }
+        }
         const auto current_time{GetTime<std::chrono::microseconds>()};
         // Register a fresh, preferred (undelayed) MSG_TX announcement from each peer we intend to
         // ask, so the transaction is requested ASAP. We deliberately do not forget existing
@@ -3315,7 +3345,10 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
 
         bool push = false;
         if (inv.IsGenTxMsg()) {
-            CTransactionRef tx = FindTxForGetData(*tx_relay, inv.hash);
+            // A MSG_WTX request, from a peer that relays by wtxid, is for the copy of that wtxid
+            const CTransactionRef by_wtxid{inv.IsMsgWtx() && peer.m_wtxid_relay ? m_mempool.GetByWtxid(inv.hash) : nullptr};
+            CTransactionRef tx = FindTxForGetData(*tx_relay, by_wtxid ? by_wtxid->GetHash().ToUint256() : inv.hash);
+            if (tx && inv.IsMsgWtx() && (!peer.m_wtxid_relay || tx->GetWitnessHash() != inv.hash)) tx = nullptr;
             if (tx && !PeerTakesTx(pfrom, *tx, WITH_LOCK(tx_relay->m_bloom_filter_mutex, return tx_relay->m_bloom_filter != nullptr))) {
                 tx = nullptr;
             }
@@ -3327,7 +3360,7 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
                 if (dstx) {
                     MakeAndPushMessage(pfrom, NetMsgType::DSTX, dstx);
                 } else {
-                    MakeAndPushMessage(pfrom, NetMsgType::TX, want_witness ? TX_WITH_WITNESS(*tx) : TX_NO_WITNESS(*tx));
+                    MakeAndPushMessage(pfrom, NetMsgType::TX, want_witness || inv.IsMsgWtx() ? TX_WITH_WITNESS(*tx) : TX_NO_WITNESS(*tx));
                 }
                 m_mempool.RemoveUnbroadcastTx(tx->GetHash());
                 push = true;
@@ -3731,7 +3764,11 @@ void PeerManagerImpl::ProcessInvalidTx(NodeId nodeid, const CTransactionRef& ptx
     const bool any_copy{RefusalHoldsForTxid(*ptx, state)};
     if (!state.IsError() && !stripped) m_recent_rejects.insert(ptx->GetWitnessHash().ToUint256());
     if (!state.IsError() && ptx->HasWitness() && any_copy) m_recent_rejects.insert(ptx->GetHash().ToUint256());
-    if (any_copy) ForgetTx(*ptx);
+    if (any_copy) {
+        ForgetTx(*ptx);
+    } else {
+        WITH_LOCK(m_object_request_mutex, m_object_request.ForgetTxHash(CInv(MSG_WTX, ptx->GetWitnessHash())));
+    }
 
     MaybePunishNodeForTx(nodeid, state);
 
@@ -3988,11 +4025,12 @@ static bool CanAnnounceDstxTo(const CCoinJoinBroadcastTx& dstx, int peer_version
 //! negotiated protocol version. Version 2 asset unlocks are announced by instance hash (MSG_ASSET_UNLOCK)
 //! so a re-signed instance of a withdrawal the peer already has (sharing its txid) is still announced;
 //! a getdata for it is served as a plain `tx`. Older peers get MSG_TX and never learn of refreshes.
-static std::pair<int, uint256> GetTxAnnouncement(const CTransaction& tx, int peer_version)
+static std::pair<int, uint256> GetTxAnnouncement(const CTransaction& tx, int peer_version, bool wtxid_relay)
 {
     if (IsAssetUnlockWithStableTxid(tx) && peer_version >= ASSET_UNLOCK_INV_VERSION) {
         return {MSG_ASSET_UNLOCK, tx.GetWitnessHash()};
     }
+    if (wtxid_relay) return {MSG_WTX, tx.GetWitnessHash()};
     return {MSG_TX, tx.GetHash()};
 }
 
@@ -4599,6 +4637,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             // it to nodes with a version before ADDRV2_PROTO_VERSION.
             MakeAndPushMessage(pfrom, NetMsgType::SENDADDRV2);
         }
+        if (greatest_common_version >= WITNESS_VERSION) MakeAndPushMessage(pfrom, NetMsgType::WTXIDRELAY);
 
         pfrom.m_has_all_wanted_services = HasAllDesirableServiceFlags(nServices);
         pfrom.m_version_services = nServices;
@@ -4834,6 +4873,17 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // save whether peer selects us as BIP152 high-bandwidth peer
         // (receiving sendcmpct(1) signals high-bandwidth, sendcmpct(0) low-bandwidth)
         pfrom.m_bip152_highbandwidth_from = sendcmpct_hb;
+        return;
+    }
+
+    // Wtxid relay is negotiated between VERSION and VERACK (BIP 339)
+    if (msg_type == NetMsgType::WTXIDRELAY) {
+        if (pfrom.fSuccessfullyConnected) {
+            LogPrint(BCLog::NET_NETCONN, "wtxidrelay received after verack from peer=%d; disconnecting\n", pfrom.GetId());
+            pfrom.fDisconnect = true;
+            return;
+        }
+        if (pfrom.GetCommonVersion() >= WITNESS_VERSION && !peer->m_wtxid_relay.exchange(true)) ++m_wtxid_relay_peers;
         return;
     }
 
@@ -5099,6 +5149,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     pfrom.fDisconnect = true;
                     return;
                 }
+                // A peer that relays by wtxid announces transactions as MSG_WTX, and no other peer does
+                if ((inv.IsMsgTx() || inv.IsMsgWtx()) && inv.IsMsgWtx() != peer->m_wtxid_relay) continue;
 
                 const bool deferred = DeferAnnouncement(inv);
                 const bool fAlreadyHave = !deferred && AlreadyHave(inv);
@@ -5457,6 +5509,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // so recording it would keep every later refresh of this withdrawal from reaching the
         // peer that sent the first instance.
         if (is_stable_unlock && pfrom.GetCommonVersion() < ASSET_UNLOCK_INV_VERSION) AddKnownInv(*peer, txid);
+        if (peer->m_wtxid_relay) AddKnownInv(*peer, tx.GetWitnessHash());
 
         CInv inv(nInvType, relay_hash);
         {
@@ -5466,6 +5519,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             // type the request was tracked under.
             LOCK(m_object_request_mutex);
             m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_TX, txid));
+            m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_WTX, tx.GetWitnessHash()));
             m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_DSTX, txid));
             if (is_stable_unlock) {
                 m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_ASSET_UNLOCK, relay_hash));
@@ -5514,11 +5568,18 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             // due to node policy (vs. consensus). So we can't blanket penalize a
             // peer simply for relaying a tx that our m_recent_rejects has caught,
             // regardless of false positives.
+            //
+            // A copy with other witnesses than the mempool's is refused (txn-same-nonwitness-data-in-mempool) and,
+            // as any refused copy, remembered by its wtxid, so that it is not fetched again from each announcer
+            if (const CTransactionRef in_mempool{m_mempool.get(tx.GetHash())};
+                in_mempool && !is_stable_unlock && in_mempool->GetWitnessHash() != tx.GetWitnessHash()) {
+                m_recent_rejects.insert(tx.GetWitnessHash().ToUint256());
+                WITH_LOCK(m_object_request_mutex, m_object_request.ForgetTxHash(CInv(MSG_WTX, tx.GetWitnessHash())));
+            }
             return;
         }
-        // A copy with witnesses that was refused is known by its wtxid alone, and looked at again only as AlreadyHave says
-        if (tx.HasWitness() && m_recent_rejects.contains(tx.GetWitnessHash().ToUint256()) && !m_isman.IsWaitingForTx(txid) &&
-            !m_isman.IsLocked(txid)) {
+        // A copy with witnesses is known by its wtxid alone; one that was refused is looked at again only for an InstantSend lock
+        if (tx.HasWitness() && AlreadyHave(CInv{MSG_WTX, tx.GetWitnessHash()}) && !m_isman.IsWaitingForTx(txid) && !m_isman.IsLocked(txid)) {
             return;
         }
 
@@ -5586,7 +5647,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 // We will continue to reject this tx since it has rejected
                 // parents so avoid re-requesting it from other peers.
                 m_recent_rejects.insert(tx.GetHash().ToUint256());
-                ForgetTx(tx.GetHash());
+                m_recent_rejects.insert(tx.GetWitnessHash().ToUint256());
+                ForgetTx(tx);
                 m_isman.TransactionIsRemoved(ptx);
             }
         } else {
@@ -7373,7 +7435,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                     if (tx_relay->m_bloom_filter && !tx_relay->m_bloom_filter->IsRelevantAndUpdate(*txinfo.tx)) continue;
                     if (!PeerTakesTx(*pto, *txinfo.tx, tx_relay->m_bloom_filter != nullptr)) continue;
 
-                    auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion());
+                    auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion(), peer->m_wtxid_relay);
                     // A DSTX this peer would reject as malformed is announced as a plain
                     // transaction instead of being dropped: the peer still gets the transaction
                     // (ProcessGetData serves a NetMsgType::TX for it), just without the mixing
@@ -7408,7 +7470,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 if (!txinfo.tx) {
                     return false;
                 }
-                auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion());
+                auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion(), peer->m_wtxid_relay);
                 // Check if not in the filter already
                 if (tx_relay->m_tx_inventory_known_filter.contains(announce_hash)) {
                     return false;
@@ -7831,9 +7893,9 @@ void PeerManagerImpl::PeerRelayTransaction(const uint256& txid)
     RelayTransaction(txid);
 }
 
-void PeerManagerImpl::PeerAskPeersForTransaction(const uint256& txid)
+void PeerManagerImpl::PeerAskPeersForTransaction(const uint256& txid, NodeId from)
 {
-    AskPeersForTransaction(txid);
+    AskPeersForTransaction(txid, from);
 }
 
 size_t PeerManagerImpl::PeerGetRequestedObjectCount(NodeId nodeid) const
