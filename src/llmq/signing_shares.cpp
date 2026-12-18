@@ -20,6 +20,7 @@
 #include <validation.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <cxxtimer.hpp>
 #include <evo/types.h>
 #include <hash.h>
@@ -301,7 +302,7 @@ void CSigSharesManager::UnregisterRecoveryInterface()
 bool CSigSharesManager::ProcessMessageSigSesAnn(const CNode& pfrom, const CSigSesAnn& ann)
 {
     auto llmqType = ann.getLlmqType();
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto llmq_params_opt{GetSigningLLMQ(llmqType)};
     if (!llmq_params_opt.has_value()) {
         return false;
     }
@@ -924,6 +925,8 @@ bool CSigSharesManager::AsyncSignIfMember(Consensus::LLMQType llmqType, const ui
     AssertLockNotHeld(cs_pendingSigns);
 
     if (m_mn_activeman.GetProTxHash().IsNull()) return false;
+    // No signing session of a quorum on BLS24-509 yet: its batched shares have no message of their own
+    if (Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509) return false;
 
     auto quorum = [&]() {
         if (quorumHash.IsNull()) {

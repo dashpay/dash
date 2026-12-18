@@ -6,6 +6,7 @@
 #define DASH_CRYPTO_BLS_WORKER_H
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 
 #include <ctpl_stl.h>
 #include <span.h>
@@ -66,7 +67,8 @@ public:
     void Stop();
 
 #ifndef BUILD_BITCOIN_INTERNAL
-    bool GenerateContributions(int threshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet, std::vector<CBLSSecretKey>& skSharesRet);
+    bool GenerateContributions(int threshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet,
+                               std::vector<CBLSSecretKey>& skSharesRet, BLSCurve curve = BLSCurve::Bls12_381);
 #endif
 
     // The following functions are all used to aggregate verification (public key) vectors

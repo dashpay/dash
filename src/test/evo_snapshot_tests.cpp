@@ -6,6 +6,7 @@
 #include <test/util/evo_snapshot.h>
 #include <test/util/setup_common.h>
 
+#include <addresstype.h>
 #include <bls/bls.h>
 #include <bls/scheme.h>
 #include <chain.h>
@@ -51,6 +52,8 @@
 #include <llmq/utils.h>
 #include <node/blockstorage.h>
 #include <pow.h>
+#include <pqmn/keys.h>
+#include <pqmn/signing.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
@@ -202,7 +205,24 @@ CTransactionRef SyntheticCoinbase(int height)
     return MakeTransactionRef(std::move(tx));
 }
 
-evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false, bool with_bootstrap = true)
+//! A commitment of a type on BLS24-509, version 5 or 6, with a key and signatures of that curve
+evo::MinedQuorumCommitment Bls24Commitment(Consensus::LLMQType type, uint8_t quorum, uint8_t mined, bool rotated,
+                                           int16_t index = 0)
+{
+    auto entry{Commitment(type, quorum, mined, rotated, index)};
+    auto& qc{entry.commitment};
+    qc.nVersion = rotated ? llmq::CFinalCommitment::BLS24_INDEXED_QUORUM_VERSION
+                          : llmq::CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION;
+    std::array<uint8_t, BLS24_SECKEY_SIZE> secret{};
+    secret.back() = quorum;
+    const CBLSSecretKey key{secret, BLSCurve::Bls24_509};
+    qc.quorumPublicKey = key.GetPublicKey();
+    qc.quorumSig = key.Sign(H(mined));
+    qc.membersSig = key.Sign(H(quorum));
+    return entry;
+}
+
+evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false, bool with_bootstrap = true, bool with_bls24 = false)
 {
     evo::EvoSnapshot snapshot;
     snapshot.base_block_hash = H(42);
@@ -249,6 +269,30 @@ evo::EvoSnapshot SyntheticSnapshot(bool reverse_representation = false, bool wit
     if (with_bootstrap) rotated.bootstrap_work = {{48, H(141)}, {72, H(142)}};
 
     snapshot.quorums = {std::move(plain), std::move(rotated)};
+    if (with_bls24) {
+        // Types on BLS24-509: commitments of versions 5 and 6, and a rotating cycle below the four-fifths share,
+        // whose quarter snapshot skips every masternode
+        evo::QuorumSnapshotData plain24;
+        plain24.llmq_type = Consensus::LLMQType::LLMQ_TEST_BLS24;
+        plain24.active_commitments = {Bls24Commitment(plain24.llmq_type, 13, 53, false),
+                                      Bls24Commitment(plain24.llmq_type, 14, 54, false)};
+        plain24.safety_commitments = {Bls24Commitment(plain24.llmq_type, 9, 49, false)};
+        evo::QuorumSnapshotData rotated24;
+        rotated24.llmq_type = Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24;
+        rotated24.rotation_enabled = true;
+        rotated24.active_commitments = {Bls24Commitment(rotated24.llmq_type, 33, 73, true, 0),
+                                        Bls24Commitment(rotated24.llmq_type, 34, 74, true, 1)};
+        rotated24.safety_commitments = {Bls24Commitment(rotated24.llmq_type, 23, 63, true, 0),
+                                        Bls24Commitment(rotated24.llmq_type, 24, 64, true, 1)};
+        for (uint8_t i{1}; i <= 4; ++i) {
+            const auto mode{i == 3 ? SnapshotSkipMode::MODE_ALL_SKIPPED : SnapshotSkipMode::MODE_NO_SKIPPING};
+            rotated24.rotation_snapshots.push_back(
+                {H(80 + i), H(110 + i),
+                 llmq::CQuorumSnapshot{i == 3 ? std::vector<bool>(4) : std::vector<bool>{true, false, true, false}, mode, {}}});
+        }
+        snapshot.quorums.push_back(std::move(plain24));
+        snapshot.quorums.push_back(std::move(rotated24));
+    }
     std::set<uint256> work_hashes;
     std::set<std::pair<Consensus::LLMQType, uint256>> modifier_keys;
     for (const auto& data : snapshot.quorums) {
@@ -375,6 +419,51 @@ BOOST_FIXTURE_TEST_CASE(populated_roundtrip_and_representation_independence, Bas
         BOOST_CHECK(by_owner->proTxHash == original->proTxHash);
         BOOST_CHECK(by_service->proTxHash == original->proTxHash);
     }
+}
+
+BOOST_FIXTURE_TEST_CASE(bls24_quorums_roundtrip, BasicTestingSetup)
+{
+    const auto snapshot{SyntheticSnapshot(/*reverse_representation=*/false, /*with_bootstrap=*/true, /*with_bls24=*/true)};
+    BOOST_REQUIRE_NO_THROW(snapshot.Validate());
+    const auto bytes{SerializeSnapshot(snapshot)};
+    DataStream input{bytes};
+    evo::EvoSnapshot decoded;
+    input >> decoded;
+    BOOST_CHECK(input.empty());
+    const auto decoded_bytes{SerializeSnapshot(decoded)};
+    BOOST_CHECK_EQUAL_COLLECTIONS(bytes.begin(), bytes.end(), decoded_bytes.begin(), decoded_bytes.end());
+    BOOST_CHECK(GetEvoSnapshotHash(decoded) == GetEvoSnapshotHash(snapshot));
+
+    size_t versions_5{0}, versions_6{0}, all_skipped{0};
+    for (const auto& data : decoded.quorums) {
+        if (Consensus::LLMQCurve(data.llmq_type) != BLSCurve::Bls24_509) continue;
+        for (const auto* commitments : {&data.active_commitments, &data.safety_commitments}) {
+            for (const auto& entry : *commitments) {
+                const auto& qc{entry.commitment};
+                BOOST_CHECK(qc.quorumPublicKey.IsBls24() && qc.quorumSig.IsBls24() && qc.membersSig.IsBls24());
+                versions_5 += qc.nVersion == llmq::CFinalCommitment::BLS24_NON_INDEXED_QUORUM_VERSION;
+                versions_6 += qc.nVersion == llmq::CFinalCommitment::BLS24_INDEXED_QUORUM_VERSION;
+            }
+        }
+        for (const auto& entry : data.rotation_snapshots) {
+            if (entry.snapshot.mnSkipListMode != SnapshotSkipMode::MODE_ALL_SKIPPED) continue;
+            ++all_skipped;
+            BOOST_CHECK_EQUAL(entry.snapshot.activeQuorumMembers.size(), 4U);
+            BOOST_CHECK(entry.snapshot.mnSkipList.empty());
+        }
+    }
+    BOOST_CHECK_EQUAL(versions_5, 3U);
+    BOOST_CHECK_EQUAL(versions_6, 4U);
+    BOOST_CHECK_EQUAL(all_skipped, 1U);
+
+    // A commitment of a type on BLS24-509 has no other version
+    auto wrong_version{snapshot};
+    for (auto& data : wrong_version.quorums) {
+        if (data.llmq_type == Consensus::LLMQType::LLMQ_TEST_BLS24) {
+            data.active_commitments.front().commitment.nVersion = llmq::CFinalCommitment::BASIC_BLS_NON_INDEXED_QUORUM_VERSION;
+        }
+    }
+    CheckInvalid(wrong_version);
 }
 
 BOOST_AUTO_TEST_CASE(rotation_bitset_larger_than_quorum_roundtrips)
@@ -3631,6 +3720,152 @@ BOOST_FIXTURE_TEST_CASE(constant_ehf_deployments_never_read_signals, MnhfSnapsho
     testdummy.nStartTime = 0;
     cache.Clear();
     BOOST_CHECK_THROW(cache.State(tip, consensus, Consensus::DEPLOYMENT_TESTDUMMY), EvoDbMissingStateError);
+}
+
+BOOST_FIXTURE_TEST_CASE(lattice_keys_of_the_base_list_travel_with_the_section, BasicTestingSetup)
+{
+    // A list that names no lattice key is written as it always was
+    auto snapshot{SyntheticSnapshot()};
+    // the historical lists are diffs from the base list, which changes below
+    snapshot.historical_mn_list_diffs.clear();
+    snapshot.quorums.clear();
+    snapshot.quorum_modifiers.clear();
+    snapshot.Validate();
+    const auto plain_bytes{SerializeSnapshot(snapshot)};
+    BOOST_CHECK_EQUAL(snapshot.WireVersion(), evo::EVO_SNAPSHOT_VERSION);
+
+    std::vector<CDeterministicMNCPtr> mns;
+    snapshot.mn_list.ForEachMNShared(/*onlyValid=*/false, [&](const auto& dmn) { mns.push_back(dmn); });
+    BOOST_REQUIRE_GE(mns.size(), 2U);
+    const auto operator_key{pqmn::CSecretKey::FromSeed(pqmn::Role::OPERATOR, std::vector<uint8_t>(32, 7))};
+    const auto owner_key{pqmn::CSecretKey::FromSeed(pqmn::Role::OWNER, std::vector<uint8_t>(32, 8))};
+    const auto bls24_key{pqmn::CSecretKey::FromSeed(pqmn::Role::BLS24_OPERATOR, std::vector<uint8_t>(32, 6))};
+    BOOST_REQUIRE(operator_key && owner_key && bls24_key);
+    for (const auto& dmn : {mns[0], mns[1]}) {
+        // two masternodes with one owner key: the key travels once
+        auto state{std::make_shared<CDeterministicMNState>(*dmn->pdmnState)};
+        BOOST_REQUIRE(state->pq.SetKeyId(pqmn::Role::OWNER, owner_key->GetKeyId(), 400));
+        if (dmn == mns[0]) {
+            BOOST_REQUIRE(state->pq.SetKeyId(pqmn::Role::OPERATOR, operator_key->GetKeyId(), 400));
+            // the operator's BLS24-509 key is held in the state, and travels with it
+            state->pq.bls24OperatorKey = bls24_key->PubKey();
+        }
+        if (dmn == mns[1]) {
+            // with a withdrawal address, and the height that set it
+            state->pq.withdrawalScript = GetScriptForDestination(PKHash{uint160{std::vector<uint8_t>(20, 5)}});
+            state->pq.lockSetHeight = 397;
+        }
+        snapshot.mn_list.UpdateMN(*dmn, state);
+    }
+    {
+        // ... and one operator key is one masternode's: the list takes no second holder, and
+        // the key is free again when its holder gives it up
+        const auto second{snapshot.mn_list.GetMN(mns[1]->proTxHash)};
+        auto with_same_key{std::make_shared<CDeterministicMNState>(*second->pdmnState)};
+        BOOST_REQUIRE(with_same_key->pq.SetKeyId(pqmn::Role::OPERATOR, operator_key->GetKeyId(), 401));
+        auto list{snapshot.mn_list};
+        BOOST_CHECK_THROW(list.UpdateMN(*second, with_same_key), std::runtime_error);
+        auto with_same_bls24_key{std::make_shared<CDeterministicMNState>(*second->pdmnState)};
+        with_same_bls24_key->pq.bls24OperatorKey = bls24_key->PubKey();
+        BOOST_CHECK_THROW(list.UpdateMN(*second, with_same_bls24_key), std::runtime_error);
+        const auto first{list.GetMN(mns[0]->proTxHash)};
+        auto without_key{std::make_shared<CDeterministicMNState>(*first->pdmnState)};
+        without_key->pq.ClearOperatorKey();
+        list.UpdateMN(*first, without_key);
+        BOOST_CHECK_NO_THROW(list.UpdateMN(*second, with_same_key));
+        list.RemoveMN(second->proTxHash);
+        auto again{std::make_shared<CDeterministicMNState>(*without_key)};
+        BOOST_REQUIRE(again->pq.SetKeyId(pqmn::Role::OPERATOR, operator_key->GetKeyId(), 402));
+        BOOST_CHECK_NO_THROW(list.UpdateMN(*list.GetMN(first->proTxHash), again));
+    }
+    for (const auto& [first_role, second_role] : {std::pair{pqmn::Role::OWNER, pqmn::Role::VOTING},
+                                                  std::pair{pqmn::Role::VOTING, pqmn::Role::OWNER}}) {
+        // A key that two masternodes name for different roles travels as the lower role,
+        // whichever of the two names it for which
+        auto list{snapshot.mn_list};
+        const uint256 shared_id{uint256::ONE};
+        for (const auto& [dmn, role] : {std::pair{mns[0], first_role}, std::pair{mns[1], second_role}}) {
+            const auto current{list.GetMN(dmn->proTxHash)};
+            auto state{std::make_shared<CDeterministicMNState>(*current->pdmnState)};
+            BOOST_REQUIRE(state->pq.SetKeyId(role, shared_id, 400));
+            list.UpdateMN(*current, state);
+        }
+        BOOST_CHECK(evo::LatticeKeyIdsOf(list).at(shared_id) == pqmn::Role::OWNER);
+    }
+    // A list that names keys which the section does not bring leaves a node unable to judge
+    // what they sign: it is no valid section
+    CheckInvalid(snapshot);
+    snapshot.lattice_keys.push_back({static_cast<uint8_t>(pqmn::Role::OWNER), owner_key->PubKey()});
+    CheckInvalid(snapshot);
+    snapshot.lattice_keys.push_back({static_cast<uint8_t>(pqmn::Role::OPERATOR), operator_key->PubKey()});
+    snapshot.version = evo::EVO_SNAPSHOT_VERSION;
+    CheckInvalid(snapshot); // the version says whether keys follow
+    snapshot.version = snapshot.WireVersion();
+    BOOST_CHECK_EQUAL(snapshot.version, evo::EVO_SNAPSHOT_VERSION_LATTICE);
+    snapshot.Validate();
+
+    const auto bytes{SerializeSnapshot(snapshot)};
+    DataStream input{bytes};
+    evo::EvoSnapshot decoded;
+    input >> decoded;
+    BOOST_CHECK(input.empty());
+    BOOST_CHECK_EQUAL(decoded.lattice_keys.size(), 2U);
+    BOOST_CHECK_EQUAL(decoded.mn_list.GetMN(mns[1]->proTxHash)->pdmnState->pq.lockSetHeight, 397);
+    BOOST_CHECK(decoded.mn_list.GetMN(mns[0]->proTxHash)->pdmnState->pq.bls24OperatorKey == bls24_key->PubKey());
+    BOOST_CHECK(decoded.mn_list.GetUniquePropertyMN(PqOperatorKeySlot{bls24_key->GetKeyId()})->proTxHash == mns[0]->proTxHash);
+    const auto decoded_bytes{SerializeSnapshot(decoded)};
+    BOOST_CHECK_EQUAL_COLLECTIONS(bytes.begin(), bytes.end(), decoded_bytes.begin(), decoded_bytes.end());
+    BOOST_CHECK(GetEvoSnapshotHash(decoded) == GetEvoSnapshotHash(snapshot));
+    // the order they are given in is not the order they are written in
+    auto reordered{snapshot};
+    std::swap(reordered.lattice_keys[0], reordered.lattice_keys[1]);
+    const auto reordered_bytes{SerializeSnapshot(reordered)};
+    BOOST_CHECK_EQUAL_COLLECTIONS(bytes.begin(), bytes.end(), reordered_bytes.begin(), reordered_bytes.end());
+
+    // a key of another role (another algorithm, another identifier), a key the list does not
+    // name, a key twice
+    auto wrong_key{snapshot};
+    wrong_key.lattice_keys[1].pubkey[0] ^= 1;
+    CheckInvalid(wrong_key);
+    auto extra_key{snapshot};
+    extra_key.lattice_keys.push_back(
+        {static_cast<uint8_t>(pqmn::Role::VOTING),
+         pqmn::CSecretKey::FromSeed(pqmn::Role::VOTING, std::vector<uint8_t>(32, 9))->PubKey()});
+    CheckInvalid(extra_key);
+    auto twice{snapshot};
+    twice.lattice_keys.push_back(twice.lattice_keys[0]);
+    CheckInvalid(twice);
+    auto bls24_in_section{snapshot};
+    bls24_in_section.lattice_keys.push_back({static_cast<uint8_t>(pqmn::Role::BLS24_OPERATOR), bls24_key->PubKey()});
+    CheckInvalid(bls24_in_section);
+    auto wrong_size{snapshot};
+    wrong_size.lattice_keys[0].pubkey.pop_back();
+    CheckInvalid(wrong_size);
+
+    // on the wire: the lattice version without keys
+    std::vector<std::byte> as_lattice{plain_bytes.begin(), plain_bytes.end()};
+    as_lattice[0] = std::byte{static_cast<uint8_t>(evo::EVO_SNAPSHOT_VERSION_LATTICE)};
+    DataStream lattice_without_keys{as_lattice};
+    evo::EvoSnapshot rejected;
+    BOOST_CHECK_THROW(lattice_without_keys >> rejected, std::ios_base::failure);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_seeded_lattice_key_is_found_by_its_identifier, TestingSetup)
+{
+    auto& dmnman{*Assert(m_node.chainman)->ActiveEvo().dmnman};
+    auto& evodb{*Assert(m_node.chainman)->ActiveEvo().evodb};
+    const auto key{pqmn::CSecretKey::FromSeed(pqmn::Role::VOTING, std::vector<uint8_t>(32, 3))};
+    BOOST_REQUIRE(key);
+    BOOST_CHECK(dmnman.GetPqKey(key->GetKeyId()) == nullptr);
+    {
+        LOCK(::cs_main);
+        auto transaction{evodb.BeginTransaction()};
+        BOOST_CHECK(dmnman.SeedPqKey(pqmn::Role::VOTING, key->PubKey()));
+        transaction->Commit();
+    }
+    const auto found{dmnman.GetPqKey(key->GetKeyId())};
+    BOOST_REQUIRE(found != nullptr);
+    BOOST_CHECK(*found == key->PubKey());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
