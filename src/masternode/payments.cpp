@@ -156,7 +156,6 @@ bool IsSuperblockValid(const SuperblockStatus& superblock, const CTransaction& t
     if (nMinerAndMasternodePayments < 0) {
         // This means the block cannot have all the superblock payments
         // so it is not valid.
-        // TODO: could that be that we just hit coinbase size limit?
         LogPrintf("%s -- ERROR: Block invalid, too few superblock payments\n", __func__);
         return false;
     }

@@ -339,7 +339,6 @@ bool CGovernanceManager::ProcessObject(const std::string& peer_str, const uint25
     LOCK(cs_store);
 
     if (mapObjects.count(nHash) || mapPostponedObjects.count(nHash) || mapErasedGovernanceObjects.count(nHash)) {
-        // TODO - print error code? what if it's GOVOBJ_ERROR_IMMATURE?
         LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- Received already seen object: %s\n", strHash);
         return true;
     }
