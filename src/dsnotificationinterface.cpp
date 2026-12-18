@@ -68,6 +68,8 @@ void CDSNotificationInterface::SynchronousUpdatedBlockTip(const CBlockIndex *pin
 
 void CDSNotificationInterface::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload)
 {
+    m_govman.UpdateLatticeSignatures(pindexNew);
+
     if (pindexNew == pindexFork) // blocks were disconnected without any new ones
         return;
 
