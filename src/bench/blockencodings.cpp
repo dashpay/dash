@@ -46,7 +46,7 @@ private:
     }
 
 public:
-    BenchCBHAST(FastRandomContext& rng, int txs) : CBlockHeaderAndShortTxIDs(DummyBlock())
+    BenchCBHAST(FastRandomContext& rng, int txs) : CBlockHeaderAndShortTxIDs(DummyBlock(), rng.rand64())
     {
         shorttxids.reserve(txs);
         while (txs-- > 0) {
