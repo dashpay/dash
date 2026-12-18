@@ -179,16 +179,6 @@ void CChainParams::AddLLMQ(Consensus::LLMQType llmqType)
     assert(false);
 }
 
-std::optional<Consensus::LLMQParams> CChainParams::GetLLMQ(Consensus::LLMQType llmqType) const
-{
-    for (const auto& llmq_param : consensus.llmqs) {
-        if (llmq_param.type == llmqType) {
-            return std::make_optional(llmq_param);
-        }
-    }
-    return std::nullopt;
-}
-
 /**
  * Main network on which people trade goods and services.
  */

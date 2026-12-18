@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace Consensus {
@@ -213,6 +214,15 @@ struct Params {
     LLMQType llmqTypeDIP0024InstantSend{LLMQType::LLMQ_NONE};
     LLMQType llmqTypePlatform{LLMQType::LLMQ_NONE};
     LLMQType llmqTypeMnhf{LLMQType::LLMQ_NONE};
+    [[nodiscard]] std::optional<LLMQParams> GetLLMQ(LLMQType llmqType) const
+    {
+        for (const auto& llmq_param : llmqs) {
+            if (llmq_param.type == llmqType) {
+                return std::make_optional(llmq_param);
+            }
+        }
+        return std::nullopt;
+    }
     //! Base blocks of the rotation cycles that keep the legacy quarter walk: the ones whose quarters it
     //! built differently from the step walk
     std::vector<uint256> llmqLegacyRotationCycles;
