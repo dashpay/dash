@@ -270,7 +270,7 @@ BasicTestingSetup::BasicTestingSetup(const ChainType chainType, const std::vecto
 
     m_node.mn_metaman = std::make_unique<CMasternodeMetaMan>(m_args.GetDataDirNet());
     m_node.netfulfilledman = std::make_unique<CNetFulfilledRequestManager>(m_args.GetDataDirNet());
-    m_node.sporkman = std::make_unique<CSporkManager>(m_args.GetDataDirNet());
+    m_node.sporkman = std::make_unique<CSporkManager>(m_args.GetDataDirNet(), Params().IsTestChain());
     m_node.chainlocks = std::make_unique<chainlock::Chainlocks>(*m_node.sporkman);
     m_node.sbman = std::make_unique<governance::SuperblockManager>();
     m_node.mn_sync = std::make_unique<CMasternodeSync>(std::make_unique<NodeSyncNotifierImpl>(*m_node.connman, *m_node.netfulfilledman));

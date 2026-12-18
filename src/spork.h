@@ -196,6 +196,7 @@ private:
 
 private:
     const std::unique_ptr<db_type> m_db;
+    const bool m_is_test_chain;
     bool is_valid{false};
 
     CKeyID sporkPubKeyID GUARDED_BY(cs);
@@ -210,7 +211,7 @@ private:
 public:
     CSporkManager(const CSporkManager&) = delete;
     CSporkManager& operator=(const CSporkManager&) = delete;
-    explicit CSporkManager(const fs::path& data_dir);
+    CSporkManager(const fs::path& data_dir, bool is_test_chain);
     ~CSporkManager();
 
     bool LoadCache();
