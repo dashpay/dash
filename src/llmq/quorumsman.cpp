@@ -5,7 +5,6 @@
 #include <llmq/quorumsman.h>
 
 #include <bls/bls.h>
-#include <evo/evodb.h>
 #include <evo/snapshot_types.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
@@ -34,7 +33,6 @@
 #include <node/blockstorage.h>
 #include <saltedhasher.h>
 #include <span.h>
-#include <streams.h>
 #include <sync.h>
 #include <tinyformat.h>
 #include <uint256.h>
@@ -43,10 +41,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <initializer_list>
 #include <ranges>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -54,7 +50,7 @@ template <typename Object>
 class CBLSIESEncryptedObject;
 
 namespace llmq {
-CQuorumManager::CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CEvoDB& _evoDb,
+CQuorumManager::CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman,
                                CQuorumBlockProcessor& _quorumBlockProcessor, CQuorumSnapshotManager& qsnapman,
                                const ChainstateManager& chainman, const util::DbWrapperParams& db_params) :
     blsWorker{_blsWorker},
@@ -66,7 +62,6 @@ CQuorumManager::CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& 
 {
     AssertLockHeld(::cs_main);
     mapQuorumsCache.Init(m_chainman.GetConsensus(), /*limit_by_connections=*/false);
-    MigrateOldQuorumDB(_evoDb);
     m_cache_thread = std::thread(&util::TraceThread, "q-cache", [this] { CacheWarmingThreadMain(); });
 }
 
@@ -772,69 +767,6 @@ void CQuorumManager::QueueQuorumForWarming(CQuorumCPtr pQuorum) const
         WITH_LOCK(m_cache_cs, m_cache_queue.push_back(std::move(pQuorum)));
         m_cache_cv.notify_one();
     }
-}
-
-// TODO: remove in v23
-void CQuorumManager::MigrateOldQuorumDB(CEvoDB& evoDb) const
-{
-    LOCK(cs_db);
-    if (!db->IsEmpty()) return;
-
-    const auto prefixes = {DB_QUORUM_QUORUM_VVEC, DB_QUORUM_SK_SHARE};
-
-    LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- start\n", __func__);
-
-    CDBBatch batch(*db);
-    std::unique_ptr<CDBIterator> pcursor(evoDb.GetRawDB().NewIterator());
-
-    for (const auto& prefix : prefixes) {
-        auto start = std::make_tuple(prefix, uint256());
-        pcursor->Seek(start);
-
-        int count{0};
-        while (pcursor->Valid()) {
-            decltype(start) k;
-            DataStream s{};
-            CBLSSecretKey sk;
-
-            if (!pcursor->GetKey(k) || std::get<0>(k) != prefix) {
-                break;
-            }
-
-            if (prefix == DB_QUORUM_QUORUM_VVEC) {
-                if (!evoDb.GetRawDB().ReadDataStream(k, s)) {
-                    break;
-                }
-                batch.Write(k, Span{s});
-            }
-            if (prefix == DB_QUORUM_SK_SHARE) {
-                if (!pcursor->GetValue(sk)) {
-                    break;
-                }
-                batch.Write(k, sk);
-            }
-
-            if (batch.SizeEstimate() >= (1 << 24)) {
-                db->WriteBatch(batch);
-                batch.Clear();
-            }
-
-            ++count;
-            pcursor->Next();
-        }
-
-        db->WriteBatch(batch);
-
-        LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- %s moved %d\n", __func__, prefix, count);
-    }
-
-    pcursor.reset();
-    db->CompactFull();
-
-    DataCleanupHelper(evoDb.GetRawDB(), {});
-    evoDb.CommitRootTransaction();
-
-    LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- done\n", __func__);
 }
 
 CBlockIndex* SelectQuorumForSigningStartBlock(const CChain& active_chain, int signHeight, int signOffset)

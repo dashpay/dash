@@ -27,8 +27,8 @@ EvoChainState::EvoChainState(const util::DbWrapperParams& db_params, CMasternode
     qsnapman{std::make_unique<llmq::CQuorumSnapshotManager>(*evodb, origin)},
     quorum_block_processor{std::make_unique<llmq::CQuorumBlockProcessor>(chainman, *dmnman, *evodb, *qsnapman,
                                                                          bls_check_queue, origin)},
-    qman{std::make_unique<llmq::CQuorumManager>(bls_worker, *dmnman, *evodb, *quorum_block_processor, *qsnapman,
-                                                chainman, db_params)},
+    qman{std::make_unique<llmq::CQuorumManager>(bls_worker, *dmnman, *quorum_block_processor, *qsnapman, chainman,
+                                                db_params)},
     special_tx{std::make_unique<CSpecialTxProcessor>(*evodb, *dmnman, *quorum_block_processor, *qsnapman, chainman,
                                                      chainman.m_blockman, chainman.GetConsensus(),
                                                      chainman.GetNotifications(), chainlocks, *qman, origin)}
