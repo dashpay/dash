@@ -15,6 +15,7 @@ from test_framework.messages import (
     CTransaction,
     CTxIn,
     CTxOut,
+    ser_string_vector,
 )
 from test_framework.psbt import (
     PSBT,
@@ -24,9 +25,11 @@ from test_framework.psbt import (
     PSBT_IN_SHA256,
     PSBT_IN_HASH160,
     PSBT_IN_HASH256,
+    PSBT_IN_FINAL_SCRIPTWITNESS,
     PSBT_IN_NON_WITNESS_UTXO,
+    PSBT_IN_WITNESS_UTXO,
 )
-from test_framework.script import CScript, OP_TRUE
+from test_framework.script import CScript, OP_2, OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_approx,
@@ -764,6 +767,20 @@ class PSBTTest(BitcoinTestFramework):
         psbt2 = PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: tx.serialize()}), i=[PSBTMap()], o=[PSBTMap()]).to_base64()
         assert_raises_rpc_error(-8, "PSBTs not compatible (different transactions)", self.nodes[0].combinepsbt, [psbt1, psbt2])
         assert_equal(self.nodes[0].combinepsbt([psbt1, psbt1]), psbt1)
+
+        self.log.info("Test a PSBT with the final witness of an input and the output it spends through a witness")
+        spent = CTxOut(nValue=1000, scriptPubKey=CScript([OP_2, b"\x07" * 32]))
+
+        def with_witness(item):
+            return PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: tx.serialize()}), o=[PSBTMap()],
+                        i=[PSBTMap({PSBT_IN_WITNESS_UTXO: spent.serialize(),
+                                    PSBT_IN_FINAL_SCRIPTWITNESS: ser_string_vector([item])})]).to_base64()
+        decoded = self.nodes[0].decodepsbt(with_witness(b"\x01"))["inputs"][0]
+        assert_equal(decoded["final_scriptwitness"], ["01"])
+        assert_equal(decoded["witness_utxo"]["scriptPubKey"]["hex"], spent.scriptPubKey.hex())
+        bare = PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: tx.serialize()}), i=[PSBTMap()], o=[PSBTMap()]).to_base64()
+        assert_equal(self.nodes[0].decodepsbt(self.nodes[0].combinepsbt([bare, with_witness(b"\x01")]))["inputs"][0]["final_scriptwitness"], ["01"])
+        assert_raises_rpc_error(-8, "PSBT is not well-formed", self.nodes[0].combinepsbt, [with_witness(b"\x01"), with_witness(b"\x02")])
 
         self.log.info("Test that PSBT inputs are being checked via script execution")
         acs_prev_tx = CTransaction()

@@ -19,6 +19,7 @@
 #include <policy/policy.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <psbt.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/sign.h>
@@ -29,6 +30,7 @@
 #include <test/util/setup_common.h>
 #include <uint256.h>
 #include <univalue.h>
+#include <util/error.h>
 #include <util/strencodings.h>
 #include <util/translation.h>
 #include <validation.h>
@@ -1089,6 +1091,90 @@ BOOST_AUTO_TEST_CASE(signing_leaves_an_input_with_a_witness)
     BOOST_CHECK(tx.vin[1].scriptWitness.stack == std::vector<valtype>{valtype{0x01}});
     BOOST_CHECK(!input_errors.contains(0));
     BOOST_CHECK(input_errors.contains(1));
+}
+
+//! A PSBT carries the final witness of an input and the output it spends through a witness, within the limits of a
+//! witness in a transaction; two PSBTs with different final witnesses for an input do not combine
+BOOST_AUTO_TEST_CASE(a_psbt_with_a_final_witness)
+{
+    CMutableTransaction unsigned_tx;
+    for (uint32_t n{0}; n < 2; ++n) unsigned_tx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), n});
+    unsigned_tx.vout.emplace_back(COIN, P2PKH);
+    const CScript witness_program{CScript{} << OP_2 << valtype(32, 0x07)};
+    const auto with{[&](const std::vector<valtype>& stack) {
+        PartiallySignedTransaction psbt{unsigned_tx};
+        psbt.inputs[0].witness_utxo = CTxOut{COIN, witness_program};
+        psbt.inputs[0].final_script_witness.stack = stack;
+        return psbt;
+    }};
+    const auto round_trip{[](const PartiallySignedTransaction& psbt) {
+        DataStream ss;
+        ss << psbt;
+        PartiallySignedTransaction read;
+        std::string error;
+        const bool ok{DecodeRawPSBT(read, MakeByteSpan(ss), error)};
+        return std::pair{ok, read};
+    }};
+
+    const auto [ok, read]{round_trip(with({valtype{0x01}, valtype(40, 0x02)}))};
+    BOOST_REQUIRE(ok);
+    BOOST_CHECK(read.inputs[0].final_script_witness.stack == (std::vector<valtype>{valtype{0x01}, valtype(40, 0x02)}));
+    BOOST_CHECK(read.inputs[0].witness_utxo == (CTxOut{COIN, witness_program}));
+    BOOST_CHECK(PSBTInputSigned(read.inputs[0]));
+    // a witness that fails its script is not final, and the input keeps it
+    CMutableTransaction extracted;
+    PartiallySignedTransaction finalized{read};
+    BOOST_CHECK(!FinalizeAndExtractPSBT(finalized, extracted));
+    BOOST_CHECK(finalized.inputs[0].final_script_witness.stack == read.inputs[0].final_script_witness.stack);
+    // nor does a signer that holds the key of the output it spends give it a scriptSig
+    CKey key;
+    key.MakeNewKey(true);
+    FillableSigningProvider keystore;
+    BOOST_REQUIRE(keystore.AddKey(key));
+    CMutableTransaction spent;
+    spent.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
+    spent.vout.emplace_back(COIN, GetScriptForDestination(PKHash(key.GetPubKey())));
+    CMutableTransaction spending;
+    spending.vin.emplace_back(COutPoint{spent.GetHash(), 0});
+    spending.vout.emplace_back(COIN, P2PKH);
+    PartiallySignedTransaction key_held{spending};
+    key_held.inputs[0].non_witness_utxo = MakeTransactionRef(spent);
+    key_held.inputs[0].final_script_witness.stack = {valtype{0x01}};
+    const PrecomputedTransactionData txdata{PrecomputePSBTData(key_held)};
+    BOOST_CHECK(!SignPSBTInput(keystore, key_held, 0, &txdata, SIGHASH_ALL, /*out_sigdata=*/nullptr, /*finalize=*/true));
+    BOOST_CHECK(key_held.inputs[0].final_script_sig.empty());
+
+    // an output given as spent through a witness that is not is not used
+    CTxOut utxo;
+    BOOST_CHECK(read.GetInputUTXO(utxo, 0) && utxo == (CTxOut{COIN, witness_program}));
+    PartiallySignedTransaction not_used{read};
+    not_used.inputs[0].witness_utxo = CTxOut{COIN, P2PKH};
+    BOOST_CHECK(!not_used.GetInputUTXO(utxo, 0));
+
+    // not read: a final scriptSig with a final witness; more witness bytes over the inputs than a transaction may have
+    PartiallySignedTransaction refused{with({valtype{0x01}})};
+    refused.inputs[0].final_script_sig = CScript{} << OP_1;
+    BOOST_CHECK(!round_trip(refused).first);
+    const std::vector<valtype> half(50, valtype(MAX_WITNESS_ITEM_SIZE, 0x11));
+    refused = with(half);
+    refused.inputs[1].final_script_witness.stack = half;
+    BOOST_CHECK(!round_trip(refused).first);
+    refused.inputs[1].final_script_witness.stack.resize(48);
+    BOOST_CHECK(round_trip(refused).first);
+
+    PartiallySignedTransaction combined;
+    PartiallySignedTransaction bare{unsigned_tx};
+    BOOST_CHECK(CombinePSBTs(combined, {bare, with({valtype{0x01}})}) == TransactionError::OK);
+    BOOST_CHECK(combined.inputs[0].final_script_witness.stack == std::vector<valtype>{valtype{0x01}});
+    BOOST_CHECK(CombinePSBTs(combined, {with({valtype{0x01}}), with({valtype{0x01}})}) == TransactionError::OK);
+    BOOST_CHECK(CombinePSBTs(combined, {with({valtype{0x01}}), with({valtype{0x02}})}) == TransactionError::INVALID_PSBT);
+    PartiallySignedTransaction script_signed{unsigned_tx};
+    script_signed.inputs[0].final_script_sig = CScript{} << OP_1;
+    BOOST_CHECK(CombinePSBTs(combined, {with({valtype{0x01}}), script_signed}) == TransactionError::INVALID_PSBT);
+    BOOST_CHECK(CombinePSBTs(combined, {script_signed, with({valtype{0x01}})}) == TransactionError::INVALID_PSBT);
+    PartiallySignedTransaction other_half{unsigned_tx};
+    other_half.inputs[1].final_script_witness.stack = half;
+    BOOST_CHECK(CombinePSBTs(combined, {with(half), other_half}) == TransactionError::INVALID_PSBT);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
