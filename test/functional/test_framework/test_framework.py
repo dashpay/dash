@@ -643,32 +643,6 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
         self.nodes.append(t_node)
         return t_node
 
-    # TODO: move it to DashTestFramework where it belongs
-    def dynamically_initialize_datadir(self, mnidx):
-        source_data_dir = get_datadir_path(self.options.tmpdir, 0)  # use node0 as a source
-        new_data_dir = get_datadir_path(self.options.tmpdir, len(self.nodes))
-
-        # In general, it's a pretty bad idea to copy datadir folder on the fly...
-        # But we flush all state changes to disk via gettxoutsetinfo call and
-        # we don't care about wallets, so it works
-        self.nodes[0].gettxoutsetinfo()
-        shutil.copytree(source_data_dir, new_data_dir)
-
-        shutil.rmtree(os.path.join(new_data_dir, self.chain, 'wallets'))
-        shutil.rmtree(os.path.join(new_data_dir, self.chain, 'llmq'))
-
-        for entry in os.listdir(os.path.join(new_data_dir, self.chain)):
-            if entry not in ['chainstate', 'blocks', 'indexes', 'evodb']:
-                os.remove(os.path.join(new_data_dir, self.chain, entry))
-
-        write_config(os.path.join(new_data_dir, "dash.conf"),
-                     n=mnidx, chain=self.chain, disable_autoconnect=self.disable_autoconnect)
-        self.append_dip3_config(new_data_dir)
-
-        os.makedirs(os.path.join(new_data_dir, 'stderr'), exist_ok=True)
-        os.makedirs(os.path.join(new_data_dir, 'stdout'), exist_ok=True)
-        return new_data_dir
-
     def start_node(self, i, *args, **kwargs):
         """Start a dashd"""
 
@@ -1770,6 +1744,31 @@ class DashTestFramework(BitcoinTestFramework):
 
         self.dynamically_start_masternode(mn_idx, created_mn_info)
         return created_mn_info
+
+    def dynamically_initialize_datadir(self, mnidx):
+        source_data_dir = get_datadir_path(self.options.tmpdir, 0)  # use node0 as a source
+        new_data_dir = get_datadir_path(self.options.tmpdir, len(self.nodes))
+
+        # In general, it's a pretty bad idea to copy datadir folder on the fly...
+        # But we flush all state changes to disk via gettxoutsetinfo call and
+        # we don't care about wallets, so it works
+        self.nodes[0].gettxoutsetinfo()
+        shutil.copytree(source_data_dir, new_data_dir)
+
+        shutil.rmtree(os.path.join(new_data_dir, self.chain, 'wallets'))
+        shutil.rmtree(os.path.join(new_data_dir, self.chain, 'llmq'))
+
+        for entry in os.listdir(os.path.join(new_data_dir, self.chain)):
+            if entry not in ['chainstate', 'blocks', 'indexes', 'evodb']:
+                os.remove(os.path.join(new_data_dir, self.chain, entry))
+
+        write_config(os.path.join(new_data_dir, "dash.conf"),
+                     n=mnidx, chain=self.chain, disable_autoconnect=self.disable_autoconnect)
+        self.append_dip3_config(new_data_dir)
+
+        os.makedirs(os.path.join(new_data_dir, 'stderr'), exist_ok=True)
+        os.makedirs(os.path.join(new_data_dir, 'stdout'), exist_ok=True)
+        return new_data_dir
 
     def dynamically_start_masternode(self, mn_idx, created_mn_info: MasternodeInfo, extra_args=None):
         self.dynamically_initialize_datadir(mn_idx)
