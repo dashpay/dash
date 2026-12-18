@@ -1397,7 +1397,7 @@ BOOST_FIXTURE_TEST_CASE(transactions_with_witnesses_in_the_mempool, WitnessBlock
 
 //! A transaction with a witness, put into the mempool as it is (none passes its script yet), is sent with its
 //! witnesses to a peer that asks so, and is neither announced nor sent to a peer from before witnesses unless that
-//! peer has loaded a filter. A compact block of it is completed from the mempool, and the set is handed over with
+//! peer has loaded a filter. A peer that relays by wtxid is announced and sent it by its wtxid. A compact block of it is completed from the mempool, and the set is handed over with
 //! the block.
 BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlocksSetup)
 {
@@ -1435,11 +1435,16 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlock
         return messages;
     }};
     std::vector<std::unique_ptr<CNode>> nodes;
-    const auto connect{[&](int version) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) -> CNode& {
+    const auto connect{[&](int version, bool wtxid_relay = false) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) -> CNode& {
         nodes.push_back(std::make_unique<CNode>(nodes.size(), /*sock=*/nullptr, CAddress{CService{}, NODE_NETWORK}, /*nKeyedNetGroupIn=*/0,
                                                 /*nLocalHostNonceIn=*/0, CAddress{}, /*addrNameIn=*/"", ConnectionType::INBOUND, /*inbound_onion=*/false));
-        connman.Handshake(*nodes.back(), /*successfully_connected=*/true, NODE_NETWORK, ServiceFlags(NODE_NETWORK | NODE_BLOOM), version,
+        connman.Handshake(*nodes.back(), /*successfully_connected=*/!wtxid_relay, NODE_NETWORK, ServiceFlags(NODE_NETWORK | NODE_BLOOM), version,
                           /*relay_txs=*/true);
+        for (const char* type : wtxid_relay ? std::vector{NetMsgType::WTXIDRELAY, NetMsgType::VERACK} : std::vector<const char*>{}) {
+            DataStream empty{};
+            std::atomic<bool> interrupt{false};
+            peerman.ProcessMessage(*nodes.back(), type, empty, GetTime<std::chrono::microseconds>(), interrupt);
+        }
         // what the node sends once connected
         peerman.SendMessages(nodes.back().get());
         sent(*nodes.back());
@@ -1458,14 +1463,20 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlock
         const auto span{MakeUCharSpan(stream)};
         return std::vector<std::pair<std::string, std::vector<unsigned char>>>{{type, {span.begin(), span.end()}}};
     }};
-    const auto ask{[&](CNode& node, uint32_t type) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
-        receive(node, NetMsgType::GETDATA, std::vector<CInv>{CInv{type, tx->GetHash()}});
+    const auto ask_for{[&](CNode& node, const CInv& inv) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        receive(node, NetMsgType::GETDATA, std::vector<CInv>{inv});
         return sent(node);
     }};
+    const auto ask{[&](CNode& node, uint32_t type) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        return ask_for(node, CInv{type, tx->GetHash()});
+    }};
+    const CInv by_txid{MSG_TX, tx->GetHash()};
+    const CInv by_wtxid{MSG_WTX, tx->GetWitnessHash()};
 
     CNode& reads{connect(PROTOCOL_VERSION)};
     CNode& older{connect(WITNESS_VERSION - 1)};
     CNode& filtered{connect(WITNESS_VERSION - 1)};
+    CNode& relays{connect(PROTOCOL_VERSION, /*wtxid_relay=*/true)};
     CBloomFilter filter{10, 0.000001, 0, BLOOM_UPDATE_ALL};
     filter.insert(tx->GetHash().ToUint256());
     receive(filtered, NetMsgType::FILTERLOAD, filter);
@@ -1477,24 +1488,40 @@ BOOST_FIXTURE_TEST_CASE(a_transaction_with_a_witness_between_peers, WitnessBlock
     BOOST_CHECK(ask(older, MSG_TX) == message(NetMsgType::NOTFOUND, std::vector<CInv>{CInv{MSG_TX, tx->GetHash()}}));
     BOOST_CHECK(ask(older, MSG_TX | MSG_WITNESS_FLAG).empty());
     BOOST_CHECK(ask(filtered, MSG_TX) == message(NetMsgType::TX, TX_NO_WITNESS(*tx)));
+    BOOST_CHECK(ask_for(relays, by_wtxid) == message(NetMsgType::TX, TX_WITH_WITNESS(*tx)));
+    BOOST_CHECK(ask_for(relays, CInv{MSG_WTX, tx->GetHash()}) == message(NetMsgType::NOTFOUND, std::vector{CInv{MSG_WTX, tx->GetHash()}}));
+    BOOST_CHECK(ask_for(reads, by_wtxid) == message(NetMsgType::NOTFOUND, std::vector{by_wtxid}));
+    BOOST_CHECK(ask(relays, MSG_TX | MSG_WITNESS_FLAG) == message(NetMsgType::TX, TX_WITH_WITNESS(*tx)));
 
-    // Announced to a peer that reads witnesses and one that loaded a filter
-    const auto announced{[&](CNode& node) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+    // Announced to a peer that reads witnesses and one that loaded a filter, by its wtxid to one that relays so
+    const auto messages_of{[&](CNode& node, const std::string& of_type) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
         peerman.SendMessages(&node);
+        std::vector<CInv> entries;
         for (const auto& [type, payload] : sent(node)) {
-            if (type != NetMsgType::INV) continue;
             std::vector<CInv> invs;
-            SpanReader{payload} >> invs;
-            if (std::ranges::find(invs, CInv{MSG_TX, tx->GetHash()}) != invs.end()) return true;
+            if (type == of_type) SpanReader{payload} >> invs;
+            entries.insert(entries.end(), invs.begin(), invs.end());
         }
-        return false;
+        return entries;
+    }};
+    const auto announced{[&](CNode& node) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        std::vector<CInv> invs{messages_of(node, NetMsgType::INV)};
+        std::erase_if(invs, [&](const CInv& inv) { return inv != by_txid && inv != by_wtxid; });
+        return invs;
     }};
     peerman.RelayTransaction(tx->GetHash());
     const auto now{GetTime<std::chrono::seconds>()};
     SetMockTime(now + 1min);
-    BOOST_CHECK(announced(reads));
-    BOOST_CHECK(!announced(older));
-    BOOST_CHECK(announced(filtered));
+    BOOST_CHECK(announced(reads) == std::vector{by_txid});
+    BOOST_CHECK(announced(older).empty());
+    BOOST_CHECK(announced(filtered) == std::vector{by_txid});
+    BOOST_CHECK(announced(relays) == std::vector{by_wtxid});
+
+    // A peer that relays by wtxid is not asked for the wtxid in the mempool, and is for another copy of the txid
+    const CInv other_copy{MSG_WTX, MakeTransactionRef(WithWitness(Spend(coin), {std::vector<unsigned char>(32, 0x5b)}))->GetWitnessHash()};
+    receive(relays, NetMsgType::INV, std::vector{by_wtxid, other_copy});
+    SetMockTime(now + 2min);
+    BOOST_CHECK(messages_of(relays, NetMsgType::GETDATA) == std::vector{other_copy});
     SetMockTime(now);
 
     // A compact block of a block with the transaction: the block is completed from the mempool with its

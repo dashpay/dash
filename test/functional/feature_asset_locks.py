@@ -53,7 +53,8 @@ ASSET_UNLOCK_TX_TYPE = 9 # TRANSACTION_ASSET_UNLOCK
 
 class InvListener(P2PInterface):
     def __init__(self):
-        super().__init__()
+        # a peer that relays by wtxid (BIP 339) is still announced version 2 unlocks as MSG_ASSET_UNLOCK
+        super().__init__(wtxidrelay=True)
         self.asset_unlock_invs = []
 
     def on_inv(self, message):
