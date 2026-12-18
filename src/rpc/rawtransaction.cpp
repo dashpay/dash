@@ -1226,6 +1226,11 @@ const RPCResult decodepsbt_inputs{
             {
                 {RPCResult::Type::ELISION, "",""},
             }},
+            {RPCResult::Type::OBJ, "witness_utxo", /*optional=*/true, "The output spent through a witness",
+            {
+                {RPCResult::Type::NUM, "amount", "The value in " + CURRENCY_UNIT},
+                {RPCResult::Type::OBJ, "scriptPubKey", "", ScriptPubKeyDoc()},
+            }},
             {RPCResult::Type::OBJ_DYN, "partial_signatures", /*optional=*/true, "",
             {
                 {RPCResult::Type::STR, "pubkey", "The public key and signature that corresponds to it."},
@@ -1250,6 +1255,10 @@ const RPCResult decodepsbt_inputs{
             {
                 {RPCResult::Type::STR, "asm", "Disassembly of the final signature script"},
                 {RPCResult::Type::STR_HEX, "hex", "The raw final signature script bytes, hex-encoded"},
+            }},
+            {RPCResult::Type::ARR, "final_scriptwitness", /*optional=*/true, "",
+            {
+                {RPCResult::Type::STR_HEX, "", "hex-encoded witness data (if any)"},
             }},
             {RPCResult::Type::OBJ_DYN, "ripemd160_preimages", /*optional=*/true, "",
             {
@@ -1444,6 +1453,18 @@ static RPCHelpMan decodepsbt()
 
             have_a_utxo = true;
         }
+        if (!input.witness_utxo.IsNull()) {
+            UniValue out(UniValue::VOBJ);
+            out.pushKV("amount", ValueFromAmount(input.witness_utxo.nValue));
+            UniValue o(UniValue::VOBJ);
+            ScriptToUniv(input.witness_utxo.scriptPubKey, /*out=*/o, /*include_hex=*/true, /*include_address=*/true);
+            out.pushKV("scriptPubKey", std::move(o));
+            in.pushKV("witness_utxo", std::move(out));
+            if (!have_a_utxo && SpentThroughWitness(input.witness_utxo.scriptPubKey)) {
+                txout = input.witness_utxo;
+                have_a_utxo = true;
+            }
+        }
         if (have_a_utxo) {
             if (MoneyRange(txout.nValue) && MoneyRange(total_in + txout.nValue)) {
                 total_in += txout.nValue;
@@ -1496,6 +1517,13 @@ static RPCHelpMan decodepsbt()
             scriptsig.pushKV("asm", ScriptToAsmStr(input.final_script_sig, true));
             scriptsig.pushKV("hex", HexStr(input.final_script_sig));
             in.pushKV("final_scriptSig", std::move(scriptsig));
+        }
+        if (!input.final_script_witness.IsNull()) {
+            UniValue txinwitness(UniValue::VARR);
+            for (const auto& item : input.final_script_witness.stack) {
+                txinwitness.push_back(HexStr(item));
+            }
+            in.pushKV("final_scriptwitness", std::move(txinwitness));
         }
 
         // Ripemd160 hash preimages
@@ -1720,7 +1748,7 @@ static RPCHelpMan finalizepsbt()
     std::string result_str;
 
     if (complete && extract) {
-        ssTx << TX_NO_WITNESS(mtx);
+        ssTx << TX_WITH_WITNESS(mtx);
         result_str = HexStr(ssTx);
         result.pushKV("hex", result_str);
     } else {
@@ -2132,7 +2160,7 @@ RPCHelpMan descriptorprocesspsbt()
         PartiallySignedTransaction psbtx_copy = psbtx;
         CHECK_NONFATAL(FinalizeAndExtractPSBT(psbtx_copy, mtx));
         DataStream ssTx_final;
-        ssTx_final << TX_NO_WITNESS(mtx);
+        ssTx_final << TX_WITH_WITNESS(mtx);
         result.pushKV("hex", HexStr(ssTx_final));
     }
     return result;
