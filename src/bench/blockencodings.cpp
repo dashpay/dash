@@ -91,7 +91,7 @@ static void BlockEncodingBench(benchmark::Bench& bench, size_t n_pool, size_t n_
         AddTx(refs[i], /*fee=*/refs[i]->vout[0].nValue, pool);
     }
     for (size_t i = n_pool; i < n_pool + n_extra; ++i) {
-        extratxn.emplace_back(refs[i]->GetInstanceHash(), refs[i]);
+        extratxn.emplace_back(refs[i]->GetWitnessHash(), refs[i]);
     }
 
     BenchCBHAST cmpctblock{rng, 3000};

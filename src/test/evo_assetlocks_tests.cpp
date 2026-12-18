@@ -537,27 +537,27 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock, TestChain100Setup)
         // Version 1 hashes the full serialization
         const CTransaction tx_v1{make_unlock_tx(1, 0x11, 2000, 500, uint256::ONE)};
         BOOST_CHECK(!IsAssetUnlockWithStableTxid(tx_v1));
-        BOOST_CHECK(tx_v1.GetHash() == tx_v1.GetInstanceHash());
+        BOOST_CHECK(tx_v1.GetHash() == tx_v1.GetWitnessHash().ToUint256());
         BOOST_CHECK(tx_v1.GetHash() == ::SerializeHash(tx_v1));
 
         const CTransaction tx_v2{make_unlock_tx(2, 0x11, 2000, 500, uint256::ONE)};
         BOOST_CHECK(IsAssetUnlockWithStableTxid(tx_v2));
         BOOST_CHECK(tx_v2.vExtraPayload.size() == ASSET_UNLOCK_PAYLOAD_SIZE);
-        BOOST_CHECK(tx_v2.GetHash() != tx_v2.GetInstanceHash());
-        BOOST_CHECK(tx_v2.GetInstanceHash() == ::SerializeHash(tx_v2));
+        BOOST_CHECK(tx_v2.GetHash() != tx_v2.GetWitnessHash().ToUint256());
+        BOOST_CHECK(tx_v2.GetWitnessHash() == ::SerializeHash(tx_v2));
 
         // Re-signing changes requestedHeight and quorumHash but not the txid; the instance
         // hash tells the two instances apart
         const CTransaction tx_v2_resigned{make_unlock_tx(2, 0x11, 2000, 700, uint256::TWO)};
         BOOST_CHECK(tx_v2_resigned.GetHash() == tx_v2.GetHash());
-        BOOST_CHECK(tx_v2_resigned.GetInstanceHash() != tx_v2.GetInstanceHash());
+        BOOST_CHECK(tx_v2_resigned.GetWitnessHash() != tx_v2.GetWitnessHash());
         // ...and so does a different quorumSig on its own
         const CTransaction tx_v2_sig_a{make_unlock_tx(2, 0x11, 2000, 500, uint256::ONE, sig_a)};
         const CTransaction tx_v2_sig_b{make_unlock_tx(2, 0x11, 2000, 500, uint256::ONE, sig_b)};
         BOOST_CHECK(tx_v2_sig_a.GetHash() == tx_v2.GetHash());
         BOOST_CHECK(tx_v2_sig_b.GetHash() == tx_v2.GetHash());
-        BOOST_CHECK(tx_v2_sig_a.GetInstanceHash() != tx_v2.GetInstanceHash());
-        BOOST_CHECK(tx_v2_sig_a.GetInstanceHash() != tx_v2_sig_b.GetInstanceHash());
+        BOOST_CHECK(tx_v2_sig_a.GetWitnessHash() != tx_v2.GetWitnessHash());
+        BOOST_CHECK(tx_v2_sig_a.GetWitnessHash() != tx_v2_sig_b.GetWitnessHash());
         // Version 1 commits to the signature in the txid
         BOOST_CHECK(make_unlock_tx(1, 0x11, 2000, 500, uint256::ONE, sig_a).GetHash() != tx_v1.GetHash());
         // A different withdrawal (index or fee) has a different txid
@@ -658,7 +658,7 @@ BOOST_FIXTURE_TEST_CASE(evo_assetunlock_cbtx_merkle_root, BasicTestingSetup)
     const auto unlock_a = make_unlock(2, 1, 500);
     block.vtx.push_back(unlock_a);
     const uint256 root_one{CalcCbTxMerkleRootAssetUnlocks(block)};
-    BOOST_CHECK(root_one == unlock_a->GetInstanceHash());
+    BOOST_CHECK(root_one == unlock_a->GetWitnessHash());
 
     block.vtx.push_back(make_unlock(2, 2, 500));
     const uint256 root_two{CalcCbTxMerkleRootAssetUnlocks(block)};
@@ -701,8 +701,8 @@ BOOST_FIXTURE_TEST_CASE(mempool_pending_asset_unlock_amount, TestChain100Setup)
     const auto unlock_v2_resigned = CreateCreditPoolUnlockTx(2, 7 * COIN, 2, 2000, 95);
     BOOST_CHECK(unlock_v2_resigned->GetHash() == unlock_v2->GetHash());
     pool.ReplaceAssetUnlockInstance(unlock_v2_resigned);
-    BOOST_CHECK(unlock_v2_resigned->GetInstanceHash() != unlock_v2->GetInstanceHash());
-    BOOST_CHECK(pool.get(unlock_v2->GetHash())->GetInstanceHash() == unlock_v2_resigned->GetInstanceHash());
+    BOOST_CHECK(unlock_v2_resigned->GetWitnessHash() != unlock_v2->GetWitnessHash());
+    BOOST_CHECK(pool.get(unlock_v2->GetHash())->GetWitnessHash() == unlock_v2_resigned->GetWitnessHash());
 
     // Compact block reconstruction finds the refreshed instance and treats the replaced one as missing
     const auto reconstructs_from_mempool = [&](const CTransactionRef& unlock) {

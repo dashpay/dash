@@ -60,7 +60,7 @@ TransactionError BroadcastTransaction(NodeContext& node, const CTransactionRef t
         // signing info is a re-signed instance of that withdrawal and must reach the mempool,
         // which accepts it as an in-place refresh.
         const bool is_unlock_refresh{mempool_tx && IsAssetUnlockWithStableTxid(*tx) &&
-                                     mempool_tx->GetInstanceHash() != tx->GetInstanceHash()};
+                                     mempool_tx->GetWitnessHash() != tx->GetWitnessHash()};
         if (mempool_tx && !is_unlock_refresh) {
             // There's already a transaction in the mempool with this txid. Don't
             // try to submit this transaction to the mempool (since it'll be

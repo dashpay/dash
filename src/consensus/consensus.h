@@ -21,6 +21,11 @@ inline unsigned int FixedMaxBlockSigOps(bool fDIP0001Active)
 {
     return FixedMaxBlockSize(fDIP0001Active) / 50;
 }
+/** The witness discount: what a byte of a transaction outside its witnesses weighs, where a witness
+ *  byte weighs 1. The limits that follow from it are multiples of it (network rule) */
+static const int WITNESS_SCALE_FACTOR = 16;
+/** The most items a witness may have; a parser refuses more at the count (network rule) */
+static const unsigned int MAX_WITNESS_ITEMS = 100;
 /** The maximum allowed size of version 3 extra payload */
 static const unsigned int MAX_TX_EXTRA_PAYLOAD = 10000;
 /** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */

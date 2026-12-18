@@ -239,7 +239,7 @@ void CInstantSendManager::AddNonLockedTx(const CTransactionRef& tx, const CBlock
                 nonLockedTxs[outpoint.hash].children.emplace(tx->GetHash());
                 nonLockedTxsByOutpoints.emplace(outpoint, tx->GetHash());
             }
-        } else if (nonLockedTxInfo.tx == nullptr || nonLockedTxInfo.tx->GetInstanceHash() != tx->GetInstanceHash()) {
+        } else if (nonLockedTxInfo.tx == nullptr || nonLockedTxInfo.tx->GetWitnessHash() != tx->GetWitnessHash()) {
             // A re-signed instance of a version 2 asset unlock shares the txid and the lock
             // inputs of the tracked one. Retries must evaluate the fresh instance, or an expired
             // one would be re-checked forever once its replacement arrives while not yet lockable.
