@@ -167,11 +167,12 @@ UniValue blockheaderToJSON(const CBlockIndex& tip, const CBlockIndex& blockindex
     return result;
 }
 
-UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIndex& tip, const CBlockIndex& blockindex, const chainlock::Chainlocks& chainlocks, const llmq::CInstantSendManager& isman, TxVerbosity verbosity)
+UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIndex& tip, const CBlockIndex& blockindex, const chainlock::Chainlocks& chainlocks, const llmq::CInstantSendManager& isman, TxVerbosity verbosity, bool has_witnesses)
 {
     UniValue result = blockheaderToJSON(tip, blockindex, chainlocks);
 
-    result.pushKV("size", (int)::GetSerializeSize(TX_NO_WITNESS(block)));
+    result.pushKV("size", (int)::GetSerializeSize(BLOCK_INTERFACE_FORM(block)));
+    if (has_witnesses) result.pushKV("weight", GetBlockWeight(block));
     UniValue txs(UniValue::VARR);
     switch (verbosity) {
         case TxVerbosity::SHOW_TXID:
@@ -780,7 +781,9 @@ static RPCHelpMan getblockheaders()
     };
 }
 
-static CBlock GetBlockChecked(BlockManager& blockman, const CBlockIndex& blockindex)
+//! The block; where `complete` is given, with the witnesses stored for it, and `complete` false where it lacks witnesses
+//! it commits to
+static CBlock GetBlockChecked(BlockManager& blockman, const CBlockIndex& blockindex, bool* complete = nullptr)
 {
     CBlock block;
     {
@@ -790,7 +793,7 @@ static CBlock GetBlockChecked(BlockManager& blockman, const CBlockIndex& blockin
         }
     }
 
-    if (!blockman.ReadBlockFromDisk(block, blockindex)) {
+    if (complete ? !ReadBlockWithWitnesses(blockman, blockindex, block, *complete) : !blockman.ReadBlockFromDisk(block, blockindex)) {
         // Block not found on disk. This could be because we have the block
         // header in our index but not yet have the block or did not accept the
         // block. Or if the block was pruned right after we released the lock above.
@@ -982,7 +985,8 @@ static RPCHelpMan getblock()
                     {RPCResult::Type::STR_HEX, "previousblockhash", /*optional=*/true, "The hash of the previous block (if available)"},
                     {RPCResult::Type::STR_HEX, "nextblockhash", /*optional=*/true, "The hash of the next block (if available)"},
                     {RPCResult::Type::BOOL, "chainlock", "The state of the block ChainLock"},
-                    {RPCResult::Type::NUM, "size", "The block size"},
+                    {RPCResult::Type::NUM, "size", "The block size, without witnesses"},
+                    {RPCResult::Type::NUM, "weight", /*optional=*/true, "The block weight, where the node has the block's witnesses"},
                     {RPCResult::Type::ARR, "tx", "The transaction ids",
                         {{RPCResult::Type::STR_HEX, "", "The transaction id"}}},
                     CCbTx::GetJsonHelp(/*key=*/"cbTx", /*optional=*/true),
@@ -1045,12 +1049,14 @@ static RPCHelpMan getblock()
         }
     }
 
-    const CBlock block{GetBlockChecked(chainman.m_blockman, *pblockindex)};
+    // the witnesses only where a decoded block shows them
+    bool has_witnesses{true};
+    const CBlock block{GetBlockChecked(chainman.m_blockman, *pblockindex, verbosity > 0 ? &has_witnesses : nullptr)};
 
     if (verbosity <= 0)
     {
         DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
+        ssBlock << BLOCK_INTERFACE_FORM(block);
         std::string strHex = HexStr(ssBlock);
         return strHex;
     }
@@ -1066,7 +1072,7 @@ static RPCHelpMan getblock()
         tx_verbosity = TxVerbosity::SHOW_DETAILS_AND_PREVOUT;
     }
 
-    return blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node.chainlocks, isman, tx_verbosity);
+    return blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node.chainlocks, isman, tx_verbosity, has_witnesses);
 },
     };
 }
@@ -2291,10 +2297,10 @@ static RPCHelpMan getblockstats()
             RPCResult::Type::OBJ, "", "",
             {
                 {RPCResult::Type::NUM, "avgfee", /*optional=*/true, "Average fee in the block"},
-                {RPCResult::Type::NUM, "avgfeerate", /*optional=*/true, "Average feerate (in duffs per byte)"},
+                {RPCResult::Type::NUM, "avgfeerate", /*optional=*/true, "Average feerate (in duffs per virtual byte)"},
                 {RPCResult::Type::NUM, "avgtxsize", /*optional=*/true, "Average transaction size"},
                 {RPCResult::Type::STR_HEX, "blockhash", /*optional=*/true, "The block hash (to check for potential reorgs)"},
-                {RPCResult::Type::ARR_FIXED, "feerate_percentiles", /*optional=*/true, "Feerates at the 10th, 25th, 50th, 75th, and 90th percentile size unit (in duffs per byte)",
+                {RPCResult::Type::ARR_FIXED, "feerate_percentiles", /*optional=*/true, "Feerates at the 10th, 25th, 50th, 75th, and 90th percentile virtual size unit (in duffs per virtual byte)",
                 {
                     {RPCResult::Type::NUM, "10th_percentile_feerate", "The 10th percentile feerate"},
                     {RPCResult::Type::NUM, "25th_percentile_feerate", "The 25th percentile feerate"},
@@ -2349,7 +2355,11 @@ static RPCHelpMan getblockstats()
         }
     }
 
-    const CBlock& block = GetBlockChecked(chainman.m_blockman, pindex);
+    bool has_witnesses;
+    const CBlock& block = GetBlockChecked(chainman.m_blockman, pindex, &has_witnesses);
+    if (!has_witnesses) {
+        throw JSONRPCError(RPC_MISC_ERROR, "Block witnesses not available");
+    }
     const CBlockUndo& blockUndo = GetUndoChecked(chainman.m_blockman, pindex);
 
     const bool do_all = stats.size() == 0; // Calculate everything if nothing selected (default)
@@ -2373,6 +2383,7 @@ static RPCHelpMan getblockstats()
     int64_t mintxsize = MAX_DIP0001_BLOCK_SIZE;
     int64_t outputs = 0;
     int64_t total_size = 0;
+    int64_t total_vsize = 0;
     int64_t utxos = 0;
     int64_t utxo_size_inc = 0;
     int64_t utxo_size_inc_actual = 0;
@@ -2411,9 +2422,12 @@ static RPCHelpMan getblockstats()
         total_out += tx_total_out; // Don't count coinbase reward
 
         int64_t tx_size = 0;
+        int64_t tx_vsize = 0;
         if (do_calculate_size) {
 
             tx_size = tx->GetTotalSize();
+            tx_vsize = WeightToVirtualSize(GetTransactionWeight(*tx));
+            total_vsize += tx_vsize;
             if (do_mediantxsize) {
                 txsize_array.push_back(tx_size);
             }
@@ -2450,9 +2464,9 @@ static RPCHelpMan getblockstats()
             minfee = std::min(minfee, txfee);
             totalfee += txfee;
 
-            CAmount feerate = tx_size ? txfee / tx_size : 0;
+            CAmount feerate = tx_vsize ? txfee / tx_vsize : 0;
             if (do_feerate_percentiles) {
-                feerate_array.emplace_back(feerate, tx_size);
+                feerate_array.emplace_back(feerate, tx_vsize);
             }
             maxfeerate = std::max(maxfeerate, feerate);
             minfeerate = std::min(minfeerate, feerate);
@@ -2460,7 +2474,7 @@ static RPCHelpMan getblockstats()
     }
 
     CAmount feerate_percentiles[NUM_GETBLOCKSTATS_PERCENTILES] = { 0 };
-    CalculatePercentilesBySize(feerate_percentiles, feerate_array, total_size);
+    CalculatePercentilesBySize(feerate_percentiles, feerate_array, total_vsize);
 
     UniValue feerates_res(UniValue::VARR);
     for (int64_t i = 0; i < NUM_GETBLOCKSTATS_PERCENTILES; i++) {
@@ -2469,7 +2483,7 @@ static RPCHelpMan getblockstats()
 
     UniValue ret_all(UniValue::VOBJ);
     ret_all.pushKV("avgfee", (block.vtx.size() > 1) ? totalfee / (block.vtx.size() - 1) : 0);
-    ret_all.pushKV("avgfeerate", total_size ? totalfee / total_size : 0); // Unit: sat/byte
+    ret_all.pushKV("avgfeerate", total_vsize ? totalfee / total_vsize : 0); // Unit: sat/vbyte
     ret_all.pushKV("avgtxsize", (block.vtx.size() > 1) ? total_size / (block.vtx.size() - 1) : 0);
     ret_all.pushKV("blockhash", pindex.GetBlockHash().GetHex());
     ret_all.pushKV("feerate_percentiles", std::move(feerates_res));

@@ -125,10 +125,17 @@ TransactionError BroadcastTransaction(NodeContext& node, const CTransactionRef t
 
 CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool, const uint256& hash, uint256& hashBlock, const BlockManager& blockman)
 {
+    return GetTransaction(block_index, mempool, hash, hashBlock, blockman, /*with_witnesses=*/false);
+}
+
+CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool, const uint256& hash, uint256& hashBlock, const BlockManager& blockman, bool with_witnesses)
+{
     if (mempool && !block_index) {
         CTransactionRef ptx = mempool->get(hash);
         if (ptx) return ptx;
     }
+    const CBlockIndex* in_block{block_index};
+    CTransactionRef indexed;
     if (g_txindex) {
         CTransactionRef tx;
         uint256 block_hash;
@@ -138,21 +145,27 @@ CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMe
                 // The case where a transaction appears in multiple blocks (e.g. reorgs or
                 // BIP30) is handled by the block lookup below.
                 hashBlock = block_hash;
-                return tx;
+                // The index holds the base form: a transaction of a block with stored witnesses is read with them
+                if (!with_witnesses) return tx;
+                in_block = WITH_LOCK(::cs_main, const CBlockIndex* index{blockman.LookupBlockIndex(block_hash)};
+                                     return index && (index->nStatus & BLOCK_HAVE_WITNESSES) ? index : nullptr);
+                if (!in_block) return tx;
+                indexed = tx;
             }
         }
     }
-    if (block_index) {
+    if (in_block) {
         CBlock block;
-        if (blockman.ReadBlockFromDisk(block, *block_index)) {
+        bool complete;
+        if (with_witnesses ? ReadBlockWithWitnesses(blockman, *in_block, block, complete) : blockman.ReadBlockFromDisk(block, *in_block)) {
             for (const auto& tx : block.vtx) {
                 if (tx->GetHash() == hash) {
-                    hashBlock = block_index->GetBlockHash();
+                    hashBlock = in_block->GetBlockHash();
                     return tx;
                 }
             }
         }
     }
-    return nullptr;
+    return indexed;
 }
 } // namespace node

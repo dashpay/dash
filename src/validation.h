@@ -408,6 +408,11 @@ bool IsBlockMutated(const CBlock& block);
  *  them empty): entries that do not fit count as entries that do not decode. */
 bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries);
 
+/** Read the block of `index` with the witnesses that the node stored for it. `complete` is false where the block
+ *  commits to witnesses that the node does not have: it then has them only as far as they are stored. */
+[[nodiscard]] bool ReadBlockWithWitnesses(const node::BlockManager& blockman, const CBlockIndex& index, CBlock& block, bool& complete)
+    LOCKS_EXCLUDED(::cs_main);
+
 /** The check of a set of witnesses attached to a block (dashpay/dips#203). The root over the wtxids
  *  has to be merkleRootWitnesses of the coinbase payload: a set that fails it, or a block whose
  *  payload has none, is BLOCK_MUTATED (bad-witness-merkle-match), not the witnesses of the block,

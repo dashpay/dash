@@ -5216,6 +5216,16 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
     return true;
 }
 
+bool ReadBlockWithWitnesses(const BlockManager& blockman, const CBlockIndex& index, CBlock& block, bool& complete)
+{
+    if (!blockman.ReadBlockFromDisk(block, index)) return false;
+    const auto pos{WITH_LOCK(::cs_main, return index.nStatus & BLOCK_HAVE_WITNESSES ? std::optional{index.GetWitnessPos()} : std::nullopt)};
+    if (const auto entries{pos ? blockman.ReadWitnesses(*pos, index.GetBlockHash()) : std::nullopt}) AttachWitnesses(block, *entries);
+    const auto cbtx{block.vtx.empty() ? std::nullopt : DecodeCbTxPayload(*block.vtx[0])};
+    complete = !cbtx || !cbtx->HasMerkleRootWitnesses() || cbtx->merkleRootWitnesses == BlockWitnessMerkleRoot(block);
+    return true;
+}
+
 bool AttachWitnesses(CBlock& block, const std::vector<TxWitnessEntry>& entries)
 {
     if (entries.size() != block.vtx.size()) return false;
