@@ -713,7 +713,7 @@ BOOST_FIXTURE_TEST_CASE(mempool_pending_asset_unlock_amount, TestChain100Setup)
         coinbase.vout.resize(1);
         block.vtx = {MakeTransactionRef(coinbase), unlock};
         PartiallyDownloadedBlock partial_block(&pool);
-        BOOST_REQUIRE(partial_block.InitData(CBlockHeaderAndShortTxIDs{block}, {}) == READ_STATUS_OK);
+        BOOST_REQUIRE(partial_block.InitData(CBlockHeaderAndShortTxIDs{block, 0}, {}) == READ_STATUS_OK);
         return partial_block.IsTxAvailable(1);
     };
     BOOST_CHECK(reconstructs_from_mempool(unlock_v2_resigned));
