@@ -505,8 +505,8 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
             return false;
         }
-        // Blocks are not assembled with witnesses yet
-        if (it->GetTx().HasWitness()) {
+        // A client that cannot write a transaction with witnesses into a block is given none
+        if (it->GetTx().HasWitness() && !m_options.include_witnesses) {
             return false;
         }
 

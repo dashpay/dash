@@ -35,6 +35,8 @@ ALLOWED_LINES = {
     },
     "src/rpc/mining.cpp": {
         "if (pos == Consensus::DEPLOYMENT_PQAI2 && state == ThresholdState::ACTIVE && !Pqai2InForceAfter(pindexPrev, chainman)) {": 1,
+        "const bool with_witnesses{setClientRules.contains(VersionBitsDeploymentInfo[Consensus::DEPLOYMENT_PQAI2].name)};": 1,
+        "aRules.push_back((pos == Consensus::DEPLOYMENT_PQAI2 && has_witnesses ? \"!\" : \"\") + gbt_vb_name(pos));": 1,
     },
     "src/validation.cpp": {
         "return DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_PQAI2) &&": 1,
