@@ -339,6 +339,8 @@ RPCHelpMan importprunedfunds()
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed. Make sure the tx has at least one input.");
     }
     uint256 hashTx = tx.GetHash();
+    // The proof binds the txid alone: witnesses that nothing checked are not kept
+    for (CTxIn& txin : tx.vin) txin.scriptWitness.SetNull();
 
     DataStream ssMB{ParseHexV(request.params[1], "proof")};
     CMerkleBlock merkleBlock;
