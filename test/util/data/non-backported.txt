@@ -43,6 +43,8 @@ src/messagesigner.*
 src/mldsa/*.cpp
 src/mldsa/*.h
 src/netfulfilledman.*
+src/pqmn/*.cpp
+src/pqmn/*.h
 src/protocol_ser_params.h
 src/qt/clientfeeds.*
 src/qt/descriptiondialog.*
@@ -115,6 +117,7 @@ src/test/fuzz/instantsend_dash.cpp
 src/test/fuzz/llmq_messages.cpp
 src/test/fuzz/mldsa.cpp
 src/test/fuzz/netinfo_dash.cpp
+src/test/fuzz/pqmn.cpp
 src/test/fuzz/process_message_dash.cpp
 src/test/fuzz/quorum_proofs.cpp
 src/test/fuzz/roundtrip_dash.cpp
@@ -133,6 +136,7 @@ src/test/quorum_proofs_tests.cpp
 src/test/slhdsa_tests.cpp
 src/test/masternode_params_tests.cpp
 src/test/masternode_payments_tests.cpp
+src/test/pqmn_keys_tests.cpp
 src/test/spork_tests.cpp
 src/test/unordered_lru_cache_tests.cpp
 src/test/util/evo_snapshot.h
@@ -158,4 +162,5 @@ src/wallet/test/backup_tests.cpp
 src/wallet/test/platformkeys_tests.cpp
 src/hash_x11.h
 src/test/bls24_tests.cpp
+src/test/bls_bls24_tests.cpp
 src/test/fuzz/bls24.cpp
