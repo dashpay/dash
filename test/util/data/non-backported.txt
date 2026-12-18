@@ -4,6 +4,7 @@ src/batchedlogger.*
 src/bench/blockfilter_index.cpp
 src/bench/blocksize.cpp
 src/bench/bls*.cpp
+src/bench/mldsa.cpp
 src/bench/net_processing.cpp
 src/bench/slhdsa.cpp
 src/bls/*.cpp
@@ -39,6 +40,8 @@ src/llmq/*.h
 src/masternode/*.cpp
 src/masternode/*.h
 src/messagesigner.*
+src/mldsa/*.cpp
+src/mldsa/*.h
 src/netfulfilledman.*
 src/protocol_ser_params.h
 src/qt/clientfeeds.*
@@ -110,6 +113,7 @@ src/test/fuzz/dkg_message_framing.cpp
 src/test/fuzz/governance_dash.cpp
 src/test/fuzz/instantsend_dash.cpp
 src/test/fuzz/llmq_messages.cpp
+src/test/fuzz/mldsa.cpp
 src/test/fuzz/netinfo_dash.cpp
 src/test/fuzz/process_message_dash.cpp
 src/test/fuzz/quorum_proofs.cpp
@@ -124,6 +128,7 @@ src/test/fuzz/special_tx_validation.cpp
 src/test/fuzz/slhdsa.cpp
 src/test/fuzz/util_dash.h
 src/test/llmq*.cpp
+src/test/mldsa_tests.cpp
 src/test/quorum_proofs_tests.cpp
 src/test/slhdsa_tests.cpp
 src/test/masternode_params_tests.cpp

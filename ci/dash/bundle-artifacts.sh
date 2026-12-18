@@ -44,8 +44,12 @@ if [ "${VERB}" = "create" ]; then
     ".libs"
     # Test binaries that only the unit tests, run before bundling, need
     "src/bench/bench_dash"
+    "src/bench/bench_dash.exe"
     "src/qt/test/test_dash-qt"
+    "src/qt/test/test_dash-qt.exe"
+    "src/test/fuzz/fuzz.exe"
     "src/test/test_dash"
+    "src/test/test_dash.exe"
   )
   if [ "${BUILD_TARGET}" = "linux64_fuzz" ]; then
     test -x "build-ci/dashcore-${BUILD_TARGET}/src/test/fuzz/fuzz"
