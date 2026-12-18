@@ -54,6 +54,13 @@ enum DeploymentPos : uint16_t {
 };
 constexpr bool ValidDeployment(DeploymentPos dep) { return dep < MAX_VERSION_BITS_DEPLOYMENTS; }
 
+/** The post-quantum masternode rules, which DEPLOYMENT_PQAI activates. Chain parameters, not options. */
+struct PQMNParams {
+    //! Blocks after the block that first gave a collateral its withdrawal address from which
+    //! every spend of the collateral must pay it
+    int lockDelayBlocks{576};
+};
+
 /**
  * Struct for each individual consensus rule change using BIP9.
  */
@@ -221,6 +228,15 @@ struct Params {
     //! Largest serialized block that any rule of this chain can accept: what bounds a block, a
     //! message or a stored record before the block's own limit is known
     [[nodiscard]] uint64_t MaxBlockSizeCeiling() const { return adaptive_blocksize.CeilingBytes(); }
+
+    PQMNParams pqmn;
+    //! Whether DEPLOYMENT_PQAI can ever be active on this chain. Where it cannot, nothing of the
+    //! post-quantum masternode rules exists: type 19 is unknown and no payload is larger than it
+    //! ever was.
+    [[nodiscard]] bool PqmnCanActivate() const
+    {
+        return vDeployments[DEPLOYMENT_PQAI].nStartTime != BIP9Deployment::NEVER_ACTIVE;
+    }
 
     int DeploymentHeight(BuriedDeployment dep) const
     {
