@@ -162,6 +162,10 @@ private:
     // Chain context for the block
     int nHeight;
     int64_t m_lock_time_cutoff;
+    //! What the header, the count of transactions and the coinbase take of the block before a
+    //! transaction is chosen for it: at least what is set aside for a coinbase of any kind
+    uint64_t m_skeleton_size{1000};
+    unsigned int m_skeleton_sigops{100};
 
     Chainstate& m_chainstate;
     CEvoDB& m_evoDb;
@@ -218,6 +222,9 @@ private:
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, mempool.cs);
 
     // helper functions for addPackageTxs()
+    /** Take for the header, the count of transactions and this coinbase their part of the block.
+     *  Returns whether that is more than was taken for them before. */
+    bool ReserveSkeleton(const CMutableTransaction& coinbase);
     /** Remove confirmed (inBlock) entries from given set */
     void onlyUnconfirmed(CTxMemPool::setEntries& testSet);
     /** Test if a new package would "fit" in the block */
