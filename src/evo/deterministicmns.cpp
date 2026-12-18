@@ -778,9 +778,11 @@ void CDeterministicMNList::RemoveMN(const uint256& proTxHash)
 }
 
 CDeterministicMNManager::CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman,
+                                                 const Consensus::Params& consensus_params,
                                                  const evo::StateOrigin& origin) :
     m_evoDb{evoDb},
     m_mn_metaman{mn_metaman},
+    m_consensus_params{consensus_params},
     m_origin{origin}
 {
 }
@@ -801,7 +803,7 @@ bool CDeterministicMNManager::AdoptNumbering(const node::BlockManager& blockman,
     if (!db.Read(std::make_pair(DB_LIST_SNAPSHOT, *m_origin.SnapshotBase()), own_base)) {
         const CBlockIndex* base_index{blockman.LookupBlockIndex(*m_origin.SnapshotBase())};
         return base_index != nullptr &&
-               !DeploymentActiveAt(*base_index, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003);
+               !DeploymentActiveAt(*base_index, m_consensus_params, Consensus::DEPLOYMENT_DIP0003);
     }
 
     std::map<uint64_t, uint64_t> base_ids;
@@ -876,7 +878,7 @@ bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pin
 {
     AssertLockHeld(::cs_main);
 
-    const auto& consensusParams = Params().GetConsensus();
+    const auto& consensusParams = m_consensus_params;
     if (!DeploymentActiveAt(*pindex, consensusParams, Consensus::DEPLOYMENT_DIP0003)) {
         return true;
     }
@@ -945,7 +947,7 @@ bool CDeterministicMNManager::ProcessBlock(gsl::not_null<const CBlockIndex*> pin
 void CDeterministicMNManager::ResetPlatformBans(const CBlock& block, const CBlockIndex& index)
 {
     AssertLockHeld(::cs_main);
-    if (!DeploymentActiveAt(index, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) return;
+    if (!DeploymentActiveAt(index, m_consensus_params, Consensus::DEPLOYMENT_DIP0003)) return;
 
     for (size_t i = 1; i < block.vtx.size(); ++i) {
         const CTransaction& tx = *block.vtx[i];
@@ -1004,7 +1006,7 @@ bool CDeterministicMNManager::UndoBlock(gsl::not_null<const CBlockIndex*> pindex
         updatesRet.diff = inversedDiff;
     }
 
-    const auto& consensusParams = Params().GetConsensus();
+    const auto& consensusParams = m_consensus_params;
     if (nHeight == consensusParams.DIP0003EnforcementHeight) {
         LogPrintf("CDeterministicMNManager::%s -- DIP3 is not enforced anymore. nHeight=%d\n", __func__, nHeight);
     }
@@ -1023,7 +1025,7 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
 {
     CDeterministicMNList snapshot;
 
-    if (!DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
+    if (!DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_DIP0003)) {
         return snapshot;
     }
 
@@ -1066,7 +1068,7 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
 
         CDeterministicMNListDiff diff;
         if (!m_evoDb.Read(std::make_pair(DB_LIST_DIFF, pindex->GetBlockHash()), diff)) {
-            if (m_origin.FromSnapshot() && DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
+            if (m_origin.FromSnapshot() && DeploymentActiveAt(*pindex, m_consensus_params, Consensus::DEPLOYMENT_DIP0003)) {
                 // Only state derived from genesis may bootstrap an empty list
                 // of a DIP3 block here: an EvoDB that predates the current DIP3 activation
                 // height (e.g. the functional-test cached chain) rebuilds via
@@ -1120,7 +1122,7 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
             mnListsCache.emplace(snapshot_hash, snapshot);
         } else {
             // keep snapshots for yet alive quorums
-            if (std::ranges::any_of(Params().GetConsensus().llmqs, [&snapshot, this](
+            if (std::ranges::any_of(m_consensus_params.llmqs, [&snapshot, this](
                                                                        const auto& params) EXCLUSIVE_LOCKS_REQUIRED(cs) {
                     AssertLockHeld(cs);
                     return (snapshot.GetHeight() % params.dkgInterval == 0) &&
@@ -1186,7 +1188,7 @@ void CDeterministicMNManager::CleanupCache(int nHeight)
             // it's a snapshot for the tip, keep it
             continue;
         }
-        bool fQuorumCache = std::ranges::any_of(Params().GetConsensus().llmqs, [&nHeight, &p](const auto& params) {
+        bool fQuorumCache = std::ranges::any_of(m_consensus_params.llmqs, [&nHeight, &p](const auto& params) {
             return (p.second.GetHeight() % params.dkgInterval == 0) &&
                    (p.second.GetHeight() + params.dkgInterval * (params.keepOldConnections + 1) >= nHeight);
         });
@@ -1266,7 +1268,7 @@ bool CDeterministicMNManager::MigrateLegacyDiffs(const CBlockIndex* const tip_in
     // Keep track of the list to get correct nVersion at the current height
     CDeterministicMNList snapshot;
 
-    const auto start_height{Params().GetConsensus().DeploymentHeight(Consensus::DEPLOYMENT_DIP0003)};
+    const auto start_height{m_consensus_params.DeploymentHeight(Consensus::DEPLOYMENT_DIP0003)};
     for (auto current_height : std::views::iota(start_height, tip_index->nHeight + 1)) {
         auto current_index = tip_index->GetAncestor(current_height);
         auto target_key{std::make_tuple(DB_LIST_DIFF_LEGACY, current_index->GetBlockHash())};
@@ -1425,7 +1427,7 @@ CDeterministicMNManager::RecalcDiffsResult CDeterministicMNManager::RecalculateA
     result.start_height = start_index->nHeight;
     result.stop_height = stop_index->nHeight;
 
-    const auto& consensus_params = Params().GetConsensus();
+    const auto& consensus_params = m_consensus_params;
 
     // Clamp start height to DIP0003 activation (no snapshots/diffs exist before this)
     if (start_index->nHeight < consensus_params.DIP0003Height) {

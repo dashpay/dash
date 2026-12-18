@@ -891,6 +891,7 @@ private:
 
     CEvoDB& m_evoDb;
     CMasternodeMetaMan& m_mn_metaman;
+    const Consensus::Params& m_consensus_params;
     const evo::StateOrigin& m_origin;
 
     Uint256HashMap<CDeterministicMNList> mnListsCache GUARDED_BY(cs);
@@ -903,6 +904,7 @@ public:
     CDeterministicMNManager(const CDeterministicMNManager&) = delete;
     CDeterministicMNManager& operator=(const CDeterministicMNManager&) = delete;
     explicit CDeterministicMNManager(CEvoDB& evoDb, CMasternodeMetaMan& mn_metaman,
+                                     const Consensus::Params& consensus_params,
                                      const evo::StateOrigin& origin = evo::GenesisOrigin());
 
     /** Store a full list for a snapshot chainstate, inside its open EvoDB
