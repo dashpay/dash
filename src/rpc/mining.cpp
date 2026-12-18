@@ -395,6 +395,7 @@ static RPCHelpMan generateblock()
     block.vtx.insert(block.vtx.end(), txs.begin(), txs.end());
     if (auto cbtx{GetTxPayload<CCbTx>(*block.vtx[0], /*assert_type=*/false)}; cbtx && cbtx->HasBlockSizeState()) {
         cbtx->blockSizeCounted = CalcBlockSizeCounted(block);
+        if (cbtx->HasMerkleRootWitnesses()) cbtx->merkleRootWitnesses = BlockWitnessMerkleRoot(block);
         CMutableTransaction coinbase{*block.vtx[0]};
         SetTxPayload(coinbase, *cbtx);
         block.vtx[0] = MakeTransactionRef(std::move(coinbase));
@@ -949,6 +950,10 @@ static RPCHelpMan getblocktemplate()
     for (int j = 0; j < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++j) {
         Consensus::DeploymentPos pos = Consensus::DeploymentPos(j);
         ThresholdState state = chainman.m_versionbitscache.State(pindexPrev, consensusParams, pos);
+        if (pos == Consensus::DEPLOYMENT_PQAI2 && state == ThresholdState::ACTIVE && !Pqai2InForceAfter(pindexPrev, chainman)) {
+            // Its rules are in force only where pqai is active too
+            continue;
+        }
         switch (state) {
             case ThresholdState::DEFINED:
             case ThresholdState::FAILED:
@@ -1167,6 +1172,33 @@ static RPCHelpMan submitheader()
     };
 }
 
+static RPCHelpMan submitblockwitnesses()
+{
+    return RPCHelpMan{"submitblockwitnesses",
+                "\nHand the witnesses of a stored block to validation as a set, as if a peer had sent them (for tests).\n",
+                {
+                    {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "the hash of the block"},
+                    {"entries", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "the entries of the set, serialized as in a witnesses message"},
+                },
+                RPCResult{RPCResult::Type::ANY, "", "null where the set was taken or not needed, otherwise the reason it was refused"},
+                RPCExamples{""},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    const uint256 hash{ParseHashV(request.params[0], "blockhash")};
+    std::vector<TxWitnessEntry> entries;
+    try {
+        SpanReader{ParseHexV(request.params[1], "entries")} >> entries;
+    } catch (const std::ios_base::failure&) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Entries decode failed");
+    }
+    BlockValidationState state;
+    if (EnsureAnyChainman(request.context).ProcessBlockWitnesses(hash, entries, state)) return UniValue::VNULL;
+    if (state.IsError()) throw JSONRPCError(RPC_VERIFY_ERROR, state.ToString());
+    return state.GetRejectReason();
+},
+    };
+}
+
 void RegisterMiningRPCCommands(CRPCTable& t)
 {
     static const CRPCCommand commands[]{
@@ -1181,6 +1213,7 @@ void RegisterMiningRPCCommands(CRPCTable& t)
         {"hidden", &generatetodescriptor},
         {"hidden", &generateblock},
         {"hidden", &generate},
+        {"hidden", &submitblockwitnesses},
     };
     for (const auto& c : commands) {
         t.appendCommand(c.name, &c);

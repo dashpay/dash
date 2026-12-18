@@ -31,7 +31,7 @@ CBlockHeaderAndShortTxIDs::CBlockHeaderAndShortTxIDs(const CBlock& block) :
         // re-signed instance of a version 2 asset unlock (same txid, different quorum signing
         // info) is treated as missing and requested, instead of being spliced into the block and
         // failing the coinbase asset unlock commitment.
-        shorttxids[i - 1] = GetShortID(tx.GetInstanceHash());
+        shorttxids[i - 1] = GetShortID(tx.GetWitnessHash());
     }
 }
 

@@ -444,14 +444,14 @@ BOOST_FIXTURE_TEST_CASE(nonlocked_asset_unlock_refresh_is_retried, TestChain100S
     const auto unlock = make_unlock(500);
     const auto unlock_resigned = make_unlock(700);
     BOOST_REQUIRE(unlock->GetHash() == unlock_resigned->GetHash());
-    BOOST_REQUIRE(unlock->GetInstanceHash() != unlock_resigned->GetInstanceHash());
+    BOOST_REQUIRE(unlock->GetWitnessHash() != unlock_resigned->GetWitnessHash());
 
     isman.AddNonLockedTx(unlock, nullptr);
     isman.AddNonLockedTx(unlock_resigned, nullptr);
     isman.RetryUnminedAssetUnlocks();
     const auto retry = isman.PrepareTxToRetry();
     BOOST_REQUIRE_EQUAL(retry.size(), 1U);
-    BOOST_CHECK(retry[0]->GetInstanceHash() == unlock_resigned->GetInstanceHash());
+    BOOST_CHECK(retry[0]->GetWitnessHash() == unlock_resigned->GetWitnessHash());
 
     // Once handed out, an unlock is not retried again until the next block or refresh re-queues
     // it; otherwise the worker would re-verify its signature on every iteration

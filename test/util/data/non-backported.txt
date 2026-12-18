@@ -127,6 +127,7 @@ src/test/fuzz/llmq_signing_db.cpp
 src/test/fuzz/special_tx_validation.cpp
 src/test/fuzz/slhdsa.cpp
 src/test/fuzz/util_dash.h
+src/test/fuzz/witness.cpp
 src/test/llmq*.cpp
 src/test/mldsa_tests.cpp
 src/test/quorum_proofs_tests.cpp
@@ -142,6 +143,7 @@ src/test/util/bls.h
 src/test/util/bls.cpp
 src/test/governance*.cpp
 src/test/index_migration_tests.cpp
+src/test/witness_tests.cpp
 src/unordered_lru_cache.h
 src/util/edge.*
 src/util/helpers.h
