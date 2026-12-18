@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #
 # Generate seeds.txt from "protx list valid 1"
-# then create onion_seeds.txt and add some active onion services to it; check tor.md for some
+# then add some active onion services to onion_seeds.txt; see README.md
 #
 
 import argparse
@@ -99,17 +99,21 @@ def filtermulticollateralhash(mns : List[Dict]) -> List[Dict]:
 
 def filtermulticollateraladdress(mns : List[Dict]) -> List[Dict]:
     '''Filter out MNs sharing the same collateral address'''
-    hist = collections.defaultdict(list)
-    for mn in mns:
-        hist[mn['collateralAddress']].append(mn)
-    return [mn for mn in mns if len(hist[mn['collateralAddress']]) == 1]
+    hist = collections.Counter(mn.get('collateralAddress') for mn in mns)
+    return [mn for mn in mns if 'collateralAddress' not in mn or hist[mn['collateralAddress']] == 1]
+
+def payoutaddresses(mn : Dict) -> set:
+    '''Payout addresses of a single-payout, multi-payout or shared MN'''
+    state = mn['state']
+    addresses = {state['payoutAddress']} if 'payoutAddress' in state else set()
+    addresses.update(payout['address'] for payout in state.get('payouts', []))
+    addresses.update(share['rewardAddress'] for share in state.get('shares', []))
+    return addresses - {''}
 
 def filtermultipayoutaddress(mns : List[Dict]) -> List[Dict]:
-    '''Filter out MNs sharing the same payout address'''
-    hist = collections.defaultdict(list)
-    for mn in mns:
-        hist[mn['state']['payoutAddress']].append(mn)
-    return [mn for mn in mns if len(hist[mn['state']['payoutAddress']]) == 1]
+    '''Filter out MNs sharing a payout address'''
+    hist = collections.Counter(address for mn in mns for address in payoutaddresses(mn))
+    return [mn for mn in mns if all(hist[address] == 1 for address in payoutaddresses(mn))]
 
 # Based on Greg Maxwell's seed_filter.py
 def filterbyasn(asmap: ASMap, ips: List[Dict], max_per_asn: Dict, max_per_net: int) -> List[Dict]:
@@ -162,7 +166,7 @@ def parse_args():
     argparser = argparse.ArgumentParser(description='Generate a list of dash node seed ip addresses.')
     argparser.add_argument("-a","--asmap", help='the location of the asmap asn database file (required)', required=True)
     argparser.add_argument("-p","--protx", help='the location of the protx list file, json as outputted by "protx list valid 1" (required)', required=True)
-    argparser.add_argument("-o","--onion", help='the location of the onion seeds file, one per line (optional)')
+    argparser.add_argument("-o","--onion", action='append', default=[], help='the location of an onion or I2P seeds file, one per line; can be given more than once (optional)')
     return argparser.parse_args()
 
 def main():
@@ -179,11 +183,14 @@ def main():
     print('Done.', file=sys.stderr)
 
     onions = []
-    if args.onion is not None:
-        with open(args.onion, 'r', encoding="utf8") as f:
-            onions = f.read().split('\n')
+    for path in args.onion:
+        with open(path, 'r', encoding="utf8") as f:
+            onions += f.read().split('\n')
 
     print(f'Total mns: {len(mns)}', file=sys.stderr)
+    missing = sum('collateralAddress' not in mn and 'shares' not in mn['state'] for mn in mns)
+    if missing:
+        sys.exit(f'{missing} non-shared MNs have no collateralAddress; run "protx list" on a node with -txindex')
     # Skip PoSe banned MNs
     mns = [mn for mn in mns if mn['state']['PoSeBanHeight'] == -1]
     print(f'After skip entries from PoSe banned MNs: {len(mns)}', file=sys.stderr)
