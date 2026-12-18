@@ -122,11 +122,14 @@ PSBTAnalysis AnalyzePSBT(PartiallySignedTransaction psbtx)
             PSBTInput& input = psbtx.inputs[i];
             Coin newcoin;
 
-            if (!SignPSBTInput(DUMMY_SIGNING_PROVIDER, psbtx, i, nullptr, 1) || !psbtx.GetInputUTXO(newcoin.out, i)) {
+            // An input with a final witness is taken as it is: no signature is made for it
+            if ((input.final_script_witness.IsNull() && !SignPSBTInput(DUMMY_SIGNING_PROVIDER, psbtx, i, nullptr, 1)) ||
+                !psbtx.GetInputUTXO(newcoin.out, i)) {
                 success = false;
                 break;
             } else {
                 mtx.vin[i].scriptSig = input.final_script_sig;
+                mtx.vin[i].scriptWitness = input.final_script_witness;
                 newcoin.nHeight = 1;
                 view.AddCoin(psbtx.tx->vin[i].prevout, std::move(newcoin), true);
             }
