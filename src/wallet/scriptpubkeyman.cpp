@@ -311,8 +311,7 @@ util::Result<CTxDestination> LegacyScriptPubKeyMan::GetReservedDestination(bool 
     if (!ReserveKeyFromKeyPool(index, keypool, internal)) {
         return util::Error{_("Error: Keypool ran out, please call keypoolrefill first")};
     }
-    // TODO: unify with bitcoin and use here GetDestinationForKey even if we have no type
-    return CTxDestination(PKHash(keypool.vchPubKey));
+    return GetDestinationForKey(keypool.vchPubKey, OutputType::LEGACY);
 }
 
 std::vector<WalletDestination> LegacyScriptPubKeyMan::MarkUnusedAddresses(WalletBatch &batch, const CScript& script, const std::optional<int64_t>& block_time)
@@ -327,8 +326,7 @@ std::vector<WalletDestination> LegacyScriptPubKeyMan::MarkUnusedAddresses(Wallet
             for (const auto& keypool : MarkReserveKeysAsUsed(mi->second)) {
                 // derive all possible destinations as any of them could have been used
                 { // [dashified] LEGACY_OUTPUT_TYPES is only one: LEGACY
-                    // TODO: maybe unify with bitcoin and use here GetDestinationForKey even if we have no type
-                    result.push_back({CTxDestination{PKHash{keypool.vchPubKey}}, keypool.fInternal});
+                    result.push_back({GetDestinationForKey(keypool.vchPubKey, OutputType::LEGACY), keypool.fInternal});
                 }
             }
 
