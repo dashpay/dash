@@ -15,6 +15,7 @@ from test_framework.messages import (
     CTransaction,
     CTxIn,
     CTxOut,
+    ser_string_vector,
 )
 from test_framework.psbt import (
     PSBT,
@@ -24,9 +25,23 @@ from test_framework.psbt import (
     PSBT_IN_SHA256,
     PSBT_IN_HASH160,
     PSBT_IN_HASH256,
+    PSBT_IN_FINAL_SCRIPTWITNESS,
     PSBT_IN_NON_WITNESS_UTXO,
+    PSBT_IN_WITNESS_UTXO,
 )
-from test_framework.script import CScript, OP_TRUE
+from test_framework.key import ECKey
+from test_framework.script import (
+    CScript,
+    KEY_VERSION_ECDSA,
+    LEAF_VERSION,
+    OP_2,
+    OP_CHECKSIG,
+    OP_TRUE,
+    SIGHASH_ALL,
+    leaf_hash,
+    leaf_signature_hash,
+    merkle_root_script,
+)
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_approx,
@@ -764,6 +779,66 @@ class PSBTTest(BitcoinTestFramework):
         psbt2 = PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: tx.serialize()}), i=[PSBTMap()], o=[PSBTMap()]).to_base64()
         assert_raises_rpc_error(-8, "PSBTs not compatible (different transactions)", self.nodes[0].combinepsbt, [psbt1, psbt2])
         assert_equal(self.nodes[0].combinepsbt([psbt1, psbt1]), psbt1)
+
+        self.log.info("Test a PSBT with the final witness of an input and the output it spends through a witness")
+        spent = CTxOut(nValue=1000, scriptPubKey=CScript([OP_2, b"\x07" * 32]))
+
+        def with_witness(item):
+            return PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: tx.serialize()}), o=[PSBTMap()],
+                        i=[PSBTMap({PSBT_IN_WITNESS_UTXO: spent.serialize(),
+                                    PSBT_IN_FINAL_SCRIPTWITNESS: ser_string_vector([item])})]).to_base64()
+        decoded = self.nodes[0].decodepsbt(with_witness(b"\x01"))["inputs"][0]
+        assert_equal(decoded["final_scriptwitness"], ["01"])
+        assert_equal(decoded["witness_utxo"]["scriptPubKey"]["hex"], spent.scriptPubKey.hex())
+        bare = PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: tx.serialize()}), i=[PSBTMap()], o=[PSBTMap()]).to_base64()
+        assert_equal(self.nodes[0].decodepsbt(self.nodes[0].combinepsbt([bare, with_witness(b"\x01")]))["inputs"][0]["final_scriptwitness"], ["01"])
+        assert_raises_rpc_error(-8, "PSBT is not well-formed", self.nodes[0].combinepsbt, [with_witness(b"\x01"), with_witness(b"\x02")])
+        # the size of a transaction with a final witness is estimated with it
+        assert "estimated_vsize" in self.nodes[0].analyzepsbt(with_witness(b"\x01"))
+        # a final witness counts as signed; the PSBT is complete only where its transaction extracts
+        processed = self.nodes[0].descriptorprocesspsbt(with_witness(b"\x01"), [])
+        assert_equal(processed["complete"], False)
+
+        self.log.info("Test that the final witness of an input spending a post-quantum output is checked by its rule")
+        key = ECKey()
+        key.set(bytes([7] * 32), compressed=True)
+        leaf = CScript([key.get_pubkey().get_bytes(), OP_CHECKSIG])
+        pq_spent = CTxOut(nValue=100000, scriptPubKey=merkle_root_script(leaf_hash(leaf)))
+        pq_tx = CTransaction()
+        pq_tx.vin = [CTxIn(outpoint=COutPoint(hash=int("ee" * 32, 16), n=0))]
+        pq_tx.vout = [CTxOut(nValue=90000, scriptPubKey=CScript([OP_TRUE]))]
+
+        def pq_psbt(tx, spent, message, inputs=()):
+            witness = [key.sign_ecdsa(message) + bytes([SIGHASH_ALL]), bytes(leaf), bytes([LEAF_VERSION | 1])]
+            return PSBT(g=PSBTMap({PSBT_GLOBAL_UNSIGNED_TX: tx.serialize()}), o=[PSBTMap()],
+                        i=[PSBTMap({PSBT_IN_WITNESS_UTXO: spent.serialize(),
+                                    PSBT_IN_FINAL_SCRIPTWITNESS: ser_string_vector(witness)}), *inputs]).to_base64()
+
+        def extracted_witness(hex):
+            return self.nodes[0].decoderawtransaction(hex)["vin"][0]["txinwitness"]
+        message = leaf_signature_hash(pq_tx, 0, [pq_spent], SIGHASH_ALL, leaf, KEY_VERSION_ECDSA)
+        for psbt, signed in ((pq_psbt(pq_tx, pq_spent, message), True), (pq_psbt(pq_tx, pq_spent, bytes(32)), False)):
+            analysis = self.nodes[0].analyzepsbt(psbt)
+            assert_equal(analysis["inputs"][0]["is_final"], signed)
+            assert_equal(analysis["next"], "extractor" if signed else "updater")
+            finalized, processed = self.nodes[0].finalizepsbt(psbt), self.nodes[0].descriptorprocesspsbt(psbt, [])
+            assert_equal((finalized["complete"], processed["complete"]), (signed, signed))
+            if signed:
+                witness = self.nodes[0].decodepsbt(psbt)["inputs"][0]["final_scriptwitness"]
+                assert_equal(extracted_witness(finalized["hex"]), witness)
+                assert_equal(extracted_witness(processed["hex"]), witness)
+        # the wallet signs its own input beside it, and gives the transaction with the witness
+        utxo = self.nodes[0].listunspent()[0]
+        mixed = CTransaction(pq_tx)
+        mixed.vin.append(CTxIn(outpoint=COutPoint(hash=int(utxo["txid"], 16), n=utxo["vout"])))
+        mixed.vout[0].nValue += int(utxo["amount"] * 100000000) - 10000
+        mixed_spent = [pq_spent, CTxOut(nValue=int(utxo["amount"] * 100000000), scriptPubKey=bytes.fromhex(utxo["scriptPubKey"]))]
+        message = leaf_signature_hash(mixed, 0, mixed_spent, SIGHASH_ALL, leaf, KEY_VERSION_ECDSA)
+        processed = self.nodes[0].walletprocesspsbt(pq_psbt(mixed, pq_spent, message, [PSBTMap()]))
+        assert_equal(processed["complete"], True)
+        decoded = self.nodes[0].decoderawtransaction(processed["hex"])
+        assert_equal(decoded["vin"][0]["txinwitness"], self.nodes[0].decodepsbt(processed["psbt"])["inputs"][0]["final_scriptwitness"])
+        assert decoded["vin"][1]["scriptSig"]["hex"]
 
         self.log.info("Test that PSBT inputs are being checked via script execution")
         acs_prev_tx = CTransaction()
