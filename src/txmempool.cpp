@@ -490,6 +490,7 @@ void CTxMemPool::addUnchecked(const CTxMemPoolEntry &entry, setEntries &setAnces
     m_total_fee += entry.GetFee();
 
     txns_randomized.emplace_back(entry.GetTx().GetWitnessHash(), newit);
+    if (entry.GetTx().HasWitness()) m_witness_txids.emplace(entry.GetTx().GetWitnessHash(), entry.GetTx().GetHash());
     newit->idx_randomized = txns_randomized.size() - 1;
 
     // Invalid ProTxes should never get this far because transactions should be
@@ -752,6 +753,7 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
         mapNextTx.erase(txin.prevout);
 
     RemoveUnbroadcastTx(it->GetTx().GetHash(), true /* add logging because unchecked */);
+    m_witness_txids.erase(it->GetTx().GetWitnessHash());
 
     if (txns_randomized.size() > 1) {
         // Remove entry from txns_randomized by replacing it with the back and deleting the back.
@@ -880,6 +882,14 @@ void CTxMemPool::removeAssetUnlockConflicts(const CTransaction& tx)
             removeRecursive(it->GetTx(), MemPoolRemovalReason::CONFLICT);
         }
     }
+}
+
+CTransactionRef CTxMemPool::GetByWtxid(const uint256& wtxid) const
+{
+    LOCK(cs);
+    const auto witness_it{m_witness_txids.find(wtxid)};
+    const CTransactionRef tx{get(witness_it != m_witness_txids.end() ? witness_it->second : wtxid)};
+    return tx && tx->GetWitnessHash() == wtxid ? tx : nullptr;
 }
 
 CTransactionRef CTxMemPool::GetAssetUnlockByInstanceHash(const uint256& instance_hash) const
@@ -2083,7 +2093,7 @@ void CCoinsViewMemPool::PackageAddTransaction(const CTransactionRef& tx)
 size_t CTxMemPool::DynamicMemoryUsage() const {
     LOCK(cs);
     // Estimate the overhead of mapTx to be 12 pointers + an allocation, as no exact formula for boost::multi_index_contained is implemented.
-    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(txns_randomized) + cachedInnerUsage;
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(txns_randomized) + memusage::DynamicUsage(m_witness_txids) + cachedInnerUsage;
 }
 
 void CTxMemPool::RemoveUnbroadcastTx(const uint256& txid, const bool unchecked) {

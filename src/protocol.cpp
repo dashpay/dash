@@ -48,6 +48,7 @@ static_assert(std::ranges::all_of(std::array{
     NetMsgType::GETCFCHECKPT,
     NetMsgType::CFCHECKPT,
     NetMsgType::SENDTXRCNCL,
+    NetMsgType::WTXIDRELAY,
     // Dash message types
     // NOTE: do NOT include non-implmented here, we want them to be "Unknown command" in ProcessMessage()
     NetMsgType::SPORK,
@@ -188,6 +189,7 @@ const char* CInv::GetCommandInternal() const
     switch (type)
     {
         case MSG_TX:                            return NetMsgType::TX;
+        case MSG_WTX:                           return NetMsgType::TX;
         case MSG_BLOCK:                         return NetMsgType::BLOCK;
         case MSG_FILTERED_BLOCK:                return NetMsgType::MERKLEBLOCK;
         case MSG_CMPCT_BLOCK:                   return NetMsgType::CMPCTBLOCK;
@@ -224,7 +226,7 @@ std::string CInv::GetCommand() const
 
 std::string CInv::ToString() const
 {
-    auto cmd = GetCommandInternal();
+    auto cmd = type == MSG_WTX ? "wtx" : GetCommandInternal();
     if (!cmd) {
         return strprintf("0x%08x %s", type, hash.ToString());
     } else {
