@@ -6,7 +6,6 @@
 #define BITCOIN_LLMQ_DKGSESSIONMGR_H
 
 #include <bls/bls.h>
-#include <consensus/params.h>
 #include <dbwrapper.h>
 #include <llmq/params.h>
 #include <sync.h>
@@ -14,10 +13,10 @@
 #include <util/check.h>
 #include <util/time.h>
 
+#include <compare>
 #include <functional>
 #include <map>
 #include <memory>
-#include <ranges>
 #include <stdint.h>
 #include <utility>
 #include <vector>

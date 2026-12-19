@@ -33,6 +33,7 @@
 #include <compare>
 #include <initializer_list>
 #include <limits>
+#include <ranges>
 #include <stddef.h>
 #include <string>
 #include <tuple>
