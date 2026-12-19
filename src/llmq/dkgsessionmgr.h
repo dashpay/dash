@@ -6,19 +6,17 @@
 #define BITCOIN_LLMQ_DKGSESSIONMGR_H
 
 #include <bls/bls.h>
-#include <chainparams.h>
-#include <consensus/params.h>
 #include <dbwrapper.h>
 #include <llmq/params.h>
 #include <sync.h>
 #include <uint256.h>
 #include <util/check.h>
-#include <util/helpers.h>
 #include <util/time.h>
 
+#include <compare>
+#include <functional>
 #include <map>
 #include <memory>
-#include <ranges>
 #include <stdint.h>
 #include <utility>
 #include <vector>
@@ -95,18 +93,8 @@ public:
                                 const util::DbWrapperParams& db_params);
     ~CDKGSessionManager();
 
-    template <typename HandlerFn>
-    void InitializeHandlers(HandlerFn&& handler_fn)
-    {
-        // TODO: move it to cpp file and drop chainparams.h and helpers.h
-        const Consensus::Params& consensus_params = Params().GetConsensus();
-        for (const auto& params : consensus_params.llmqs) {
-            auto session_count = (params.useRotation) ? params.signingActiveQuorumCount : 1;
-            for (const auto i : util::irange(session_count)) {
-                dkgSessionHandlers.emplace(SessionHandlerKey{params.type, i}, handler_fn(params, i));
-            }
-        }
-    }
+    using HandlerFactory = std::function<std::unique_ptr<CDKGSessionHandler>(const Consensus::LLMQParams&, int quorum_idx)>;
+    void InitializeHandlers(const HandlerFactory& make_handler);
 
     /**
      * Visit every registered handler with @p fn(CDKGSessionHandler&). Used by

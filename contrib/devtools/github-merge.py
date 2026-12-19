@@ -186,7 +186,7 @@ def tree_sha512sum(commit='HEAD'):
         metadata = line[:name_sep].split() # perms, 'blob', blobid
         if metadata[1] == b'commit':
             continue
-        assert(metadata[1] == b'blob')
+        assert metadata[1] == b'blob'
         name = line[name_sep+1:]
         files.append(name)
         blob_by_name[name] = metadata[2]
@@ -203,7 +203,7 @@ def tree_sha512sum(commit='HEAD'):
         p.stdin.flush()
         # read header: blob, "blob", size
         reply = p.stdout.readline().split()
-        assert(reply[0] == blob and reply[1] == b'blob')
+        assert reply[0] == blob and reply[1] == b'blob'
         size = int(reply[2])
         # hash the blob data
         intern = hashlib.sha512()
@@ -217,7 +217,7 @@ def tree_sha512sum(commit='HEAD'):
                 raise IOError('Premature EOF reading git cat-file output')
             ptr += bs
         dig = intern.hexdigest()
-        assert(p.stdout.read(1) == b'\n') # ignore LF that follows blob data
+        assert p.stdout.read(1) == b'\n' # ignore LF that follows blob data
         # update overall hash with file hash
         overall.update(dig.encode("utf-8"))
         overall.update("  ".encode("utf-8"))

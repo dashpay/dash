@@ -22,8 +22,7 @@
 
 using node::NodeContext;
 
-/* TODO: rename this file and test to llmq_options_test */
-BOOST_AUTO_TEST_SUITE(evo_utils_tests)
+BOOST_AUTO_TEST_SUITE(llmq_options_tests)
 
 void Test(NodeContext& node)
 {

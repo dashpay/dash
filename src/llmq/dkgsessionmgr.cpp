@@ -33,6 +33,7 @@
 #include <compare>
 #include <initializer_list>
 #include <limits>
+#include <ranges>
 #include <stddef.h>
 #include <string>
 #include <tuple>
@@ -55,6 +56,16 @@ CDKGSessionManager::CDKGSessionManager(CDeterministicMNManager& dmnman, CQuorumS
 }
 
 CDKGSessionManager::~CDKGSessionManager() = default;
+
+void CDKGSessionManager::InitializeHandlers(const HandlerFactory& make_handler)
+{
+    for (const auto& params : m_chainman.GetConsensus().llmqs) {
+        const int session_count{params.useRotation ? params.signingActiveQuorumCount : 1};
+        for (const auto i : util::irange(session_count)) {
+            dkgSessionHandlers.emplace(SessionHandlerKey{params.type, i}, make_handler(params, i));
+        }
+    }
+}
 
 void CDKGSessionManager::UpdatedBlockTip(const CBlockIndex* pindexNew, bool fInitialDownload)
 {

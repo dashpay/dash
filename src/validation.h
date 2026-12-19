@@ -207,7 +207,7 @@ struct MempoolAcceptResult {
     }
 
     static MempoolAcceptResult MempoolTx(int64_t vsize, CAmount fees) {
-        return MempoolAcceptResult(ResultType::MEMPOOL_ENTRY, vsize, fees);
+        return MempoolAcceptResult(vsize, fees);
     }
 
 // Private constructors. Use static methods MempoolAcceptResult::Success, etc. to construct.
@@ -239,12 +239,8 @@ private:
         m_txids_fee_calculations(txids_fee_calculations) {}
 
     /** Constructor for already-in-mempool case. It wouldn't replace any transactions. */
-    // TODO: result_type should always be MEMPOOL_ENTRY but currently there are no
-    //       arguments to differentiate between SUCCESS and MEMPOOL_ENTRY cases so we
-    //       allow setting any result_type to differentiate by argument. If the SUCCESS
-    //       case accepts any new arguments, this change should be reverted.
-    explicit MempoolAcceptResult(ResultType result_type, int64_t vsize, CAmount fees)
-        : m_result_type(result_type), m_vsize{vsize}, m_base_fees(fees) {}
+    explicit MempoolAcceptResult(int64_t vsize, CAmount fees)
+        : m_result_type(ResultType::MEMPOOL_ENTRY), m_vsize{vsize}, m_base_fees(fees) {}
 };
 
 /**

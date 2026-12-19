@@ -46,8 +46,7 @@ ENABLED = (
     'E272,'  # multiple spaces before keyword
     'E273,'  # tab after keyword
     'E274,'  # tab before keyword
-    # TODO: enable it after bitcoin/bitcoin#26257 - too many warnings with newer flake
-    # 'E275,'  # missing whitespace after keyword
+    'E275,'  # missing whitespace after keyword
     'E304,'  # blank lines found after function decorator
     'E306,'  # expected 1 blank line before a nested definition
     'E401,'  # multiple imports on one line
@@ -131,8 +130,7 @@ def main():
         exit(1)
 
     mypy_files = subprocess.check_output(MYPY_FILES_ARGS).decode("utf-8").splitlines()
-    # TODO: remove `--namespace-packages` after upgrade to mypy 0.991 or newer
-    mypy_args = ['mypy', '--namespace-packages', '--show-error-codes'] + mypy_files
+    mypy_args = ['mypy', '--show-error-codes'] + mypy_files
 
     try:
         subprocess.check_call(mypy_args)

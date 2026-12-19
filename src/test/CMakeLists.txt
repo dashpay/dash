@@ -68,7 +68,6 @@ add_executable(test_bitcoin
   evo_simplifiedmns_tests.cpp
   evo_snapshot_tests.cpp
   evo_trivialvalidation.cpp
-  evo_utils_tests.cpp
   feefrac_tests.cpp
   flatfile_tests.cpp
   fs_tests.cpp
@@ -94,6 +93,7 @@ add_executable(test_bitcoin
   llmq_dkg_tests.cpp
   llmq_hash_tests.cpp
   llmq_invalid_type_tests.cpp
+  llmq_options_tests.cpp
   llmq_params_tests.cpp
   llmq_qgetdata_tests.cpp
   llmq_snapshot_tests.cpp

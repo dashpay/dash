@@ -256,47 +256,87 @@ inline constexpr const char* SENDTXRCNCL{"sendtxrcncl"};
 
 // Dash message types
 // NOTE: do NOT declare non-implmented here, we don't want them to be exposed to the outside
-// TODO: add description
+/** Contains a signed spork value. Not used on mainnet. */
 inline constexpr const char* SPORK{"spork"};
+/** Requests all spork values known to the peer. */
 inline constexpr const char* GETSPORKS{"getsporks"};
+/** Asks a masternode to accept the sender into a mixing session of one denomination; carries a collateral transaction. */
 inline constexpr const char* DSACCEPT{"dsa"};
+/** Contains a participant's inputs, outputs and collateral for a mixing session. */
 inline constexpr const char* DSVIN{"dsi"};
+/** Contains the final mixing transaction of a session, sent by the masternode for signing. */
 inline constexpr const char* DSFINALTX{"dsf"};
+/** Contains a participant's signed inputs of the final mixing transaction. */
 inline constexpr const char* DSSIGNFINALTX{"dss"};
+/** Tells the participants that a mixing session has ended, and with what result. */
 inline constexpr const char* DSCOMPLETE{"dsc"};
+/** Contains the state of a mixing session, sent by the masternode to a participant. */
 inline constexpr const char* DSSTATUSUPDATE{"dssu"};
+/** Contains a mixing transaction with the masternode's signature, which lets it be relayed without a fee. */
 inline constexpr const char* DSTX{"dstx"};
+/** Announces a mixing queue of a masternode and whether it is ready. */
 inline constexpr const char* DSQUEUE{"dsq"};
+/** Tells the peer whether the sender wants to receive mixing queues. */
 inline constexpr const char* SENDDSQUEUE{"senddsq"};
+/** Contains the number of governance objects or votes that will be announced in reply to govsync. */
 inline constexpr const char* SYNCSTATUSCOUNT{"ssc"};
+/** Requests all governance objects, or the votes of one object that do not match a bloom filter. */
 inline constexpr const char* MNGOVERNANCESYNC{"govsync"};
+/** Contains a governance object: a proposal or a superblock trigger. */
 inline constexpr const char* MNGOVERNANCEOBJECT{"govobj"};
+/** Contains a masternode's vote on a governance object. */
 inline constexpr const char* MNGOVERNANCEOBJECTVOTE{"govobjvote"};
+/** Requests the difference between the masternode lists of two blocks (DIP4). */
 inline constexpr const char* GETMNLISTDIFF{"getmnlistd"};
+/** Contains a simplified masternode list difference, sent in reply to getmnlistd (DIP4). */
 inline constexpr const char* MNLISTDIFF{"mnlistdiff"};
+/** Tells the peer whether the sender wants to receive plain recovered signatures. */
 inline constexpr const char* QSENDRECSIGS{"qsendrecsigs"};
+/** Contains the final commitment of a quorum (DIP6). */
 inline constexpr const char* QFCOMMITMENT{"qfcommit"};
+/** Contains a member's contribution to a DKG session (DIP6). */
 inline constexpr const char* QCONTRIB{"qcontrib"};
+/** Contains a member's complaints about other members of a DKG session (DIP6). */
 inline constexpr const char* QCOMPLAINT{"qcomplaint"};
+/** Contains a member's answer to the complaints against it (DIP6). */
 inline constexpr const char* QJUSTIFICATION{"qjustify"};
+/** Contains a member's premature commitment to the result of a DKG session (DIP6). */
 inline constexpr const char* QPCOMMITMENT{"qpcommit"};
+/** Tells a masternode that the sender wants to watch its quorum communication. */
 inline constexpr const char* QWATCH{"qwatch"};
+/** Announces signing sessions and the session ids the sender uses for them (DIP7). */
 inline constexpr const char* QSIGSESANN{"qsigsesann"};
+/** Announces the signature shares the sender has in a signing session (DIP7). */
 inline constexpr const char* QSIGSHARESINV{"qsigsinv"};
+/** Requests signature shares of a signing session (DIP7). */
 inline constexpr const char* QGETSIGSHARES{"qgetsigs"};
+/** Contains batches of signature shares (DIP7). */
 inline constexpr const char* QBSIGSHARES{"qbsigs"};
+/** Contains a recovered threshold signature of a quorum (DIP7). */
 inline constexpr const char* QSIGREC{"qsigrec"};
+/** Contains signature shares sent directly to the member that recovers the signature. */
 inline constexpr const char* QSIGSHARE{"qsigshare"};
+/** Requests a quorum's verification vector or encrypted key contributions. */
 inline constexpr const char* QGETDATA{"qgetdata"};
+/** Contains the quorum data requested by qgetdata, or an error. */
 inline constexpr const char* QDATA{"qdata"};
+/** Contains a ChainLock signature (DIP8). */
 inline constexpr const char* CLSIG{"clsig"};
+/** Contains a deterministic InstantSend lock (DIP22). */
 inline constexpr const char* ISDLOCK{"isdlock"};
+/** Authenticates the sender as a masternode with a signature by its operator key. */
 inline constexpr const char* MNAUTH{"mnauth"};
+/** Same as getheaders, but asks for compressed headers (DIP25). */
 inline constexpr const char* GETHEADERS2{"getheaders2"};
+/** Asks the peer to announce new blocks with compressed headers (DIP25). */
 inline constexpr const char* SENDHEADERS2{"sendheaders2"};
+/** Contains compressed block headers (DIP25). */
 inline constexpr const char* HEADERS2{"headers2"};
+/** Requests the data needed to verify rotated quorums (DIP24). */
 inline constexpr const char* GETQUORUMROTATIONINFO{"getqrinfo"};
+/** Contains quorum rotation data, sent in reply to getqrinfo (DIP24). */
 inline constexpr const char* QUORUMROTATIONINFO{"qrinfo"};
+/** Contains a quorum-signed request of Platform to PoSe-ban an evonode. */
 inline constexpr const char* PLATFORMBAN{"platformban"};
 }; // namespace NetMsgType
 

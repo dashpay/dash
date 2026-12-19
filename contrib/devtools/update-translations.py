@@ -152,7 +152,7 @@ def all_ts_files(file_format=FORMAT_TS, suffix='', include_source=False):
         if suffix: # remove provided suffix
             filename = filename[0:-len(suffix)]
         filepath = os.path.join(LOCALE_DIR, filename)
-        yield(filename, filepath)
+        yield (filename, filepath)
 
 FIX_RE = re.compile(b'[\x00-\x09\x0b\x0c\x0e-\x1f]')
 def remove_invalid_characters(s):

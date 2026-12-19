@@ -475,7 +475,7 @@ I ReadVarInt(Stream& is)
     }
 }
 
-/** TODO: describe FixedBitSet */
+/** A fixed bitset is stored as ceil(size / 8) bytes, lowest bit first, with the unused high bits of the last byte zero. Its size is not stored. */
 inline unsigned int GetSizeOfFixedBitSet(size_t size)
 {
     return (size + 7) / 8;
@@ -668,7 +668,7 @@ static inline Wrapper<Formatter, T&> Using(T&& t) { return Wrapper<Formatter, T&
 #define LIMITED_STRING(obj,n) Using<LimitedStringFormatter<n>>(obj)
 #define LIMITED_VECTOR(obj,n) Using<LimitedVectorFormatter<n>>(obj)
 
-/** TODO: describe DynamicBitSet */
+/** Serializes a bitset as its size in bits (CompactSize), followed by the bits as a fixed bitset. */
 struct DynamicBitSetFormatter
 {
     template<typename Stream>
