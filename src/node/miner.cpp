@@ -296,7 +296,8 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
         coinbaseTx.nType = TRANSACTION_COINBASE;
 
         if (block_size_state) {
-            cbTx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+            cbTx.nVersion = Pqai2InForceAfter(pindexPrev, m_chainstate.m_chainman) ? CCbTx::Version::MERKLE_ROOT_WITNESSES
+                                                                                  : CCbTx::Version::BLOCK_SIZE_STATE;
         } else if (fV24Active_context && fV20Active_context) {
             cbTx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
         } else if (fV20Active_context) {
@@ -418,6 +419,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
                 if (cbTx.nVersion >= CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS) {
                     cbTx.merkleRootAssetUnlocks = CalcCbTxMerkleRootAssetUnlocks(*pblock);
+                }
+                if (cbTx.HasMerkleRootWitnesses()) {
+                    cbTx.merkleRootWitnesses = BlockWitnessMerkleRoot(*pblock);
                 }
             }
         }
