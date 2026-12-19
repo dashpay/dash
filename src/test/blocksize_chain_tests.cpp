@@ -17,7 +17,10 @@
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
 #include <key.h>
+#include <masternode/payments.h>
 #include <node/blockstorage.h>
+#include <node/miner.h>
+#include <policy/feerate.h>
 #include <pow.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
@@ -31,6 +34,8 @@
 #include <streams.h>
 #include <sync.h>
 #include <test/util/setup_common.h>
+#include <test/util/txmempool.h>
+#include <txmempool.h>
 #include <uint256.h>
 #include <validation.h>
 #include <validationinterface.h>
@@ -40,6 +45,7 @@
 #include <algorithm>
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stddef.h>
@@ -829,6 +835,57 @@ BOOST_FIXTURE_TEST_CASE(not_scheduled, NoPqaiSetup)
         BOOST_REQUIRE(Process(BlockOfSize(m_coins, 2'000'000)));
     BOOST_CHECK(!StateAfter(Tip()).has_value());
     BOOST_CHECK_EQUAL(LimitAfter(Tip()), 2'000'000U);
+}
+
+//! The part of a block that its header and its coinbase take is set aside before its transactions are chosen, where
+//! the coinbase takes more than the 1,000 bytes and 100 signature operations set aside for any, and where it turns out
+//! larger once the payments of a superblock are in it: the transactions are then chosen again
+BOOST_FIXTURE_TEST_CASE(a_block_is_assembled_around_its_coinbase, AdaptiveBlockSizeSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    const uint64_t limit{WITH_LOCK(::cs_main, return GetBlockSizeLimit(Tip(), Chainman().ActiveChainstate()))};
+    std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+    std::map<COutPoint, CAmount> values{coins.begin(), coins.end()};
+    for (const CMutableTransaction& tx : Fillers(coins, limit + 200'000)) {
+        CAmount fee{-CTransaction{tx}.GetValueOut()};
+        for (const CTxIn& in : tx.vin) fee += values.at(in.prevout);
+        for (uint32_t i{0}; i < tx.vout.size(); ++i) values.emplace(COutPoint{tx.GetHash(), i}, tx.vout[i].nValue);
+        LOCK2(::cs_main, m_node.mempool->cs);
+        m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(fee).FromTx(tx));
+    }
+    // CreateNewBlock() checks the block as a block that arrives is checked; the fillers pay no fee
+    const auto assemble{[&](const CScript& script) {
+        node::BlockAssembler::Options options;
+        options.blockMinFeeRate = CFeeRate{0};
+        return node::BlockAssembler{Chainman().ActiveChainstate(), m_node, m_node.mempool.get(), options}.CreateNewBlock(script);
+    }};
+    CScript large;
+    for (int i{0}; i < 150; ++i)
+        large << OP_CHECKSIG;
+    large << std::vector<unsigned char>(5'000, 0x42) << OP_DROP;
+    // full, short of a transaction
+    const auto full{[&](const CBlock& block) { return ::GetSerializeSize(block) <= limit && ::GetSerializeSize(block) + 100'000 > limit; }};
+    BOOST_CHECK(full(assemble(large)->block));
+
+    std::vector<bool> triggered{false, true};
+    size_t asked{0};
+    m_superblock_status = [&] {
+        SuperblockStatus status;
+        status.state = SuperblockStatus::State::NotTriggered;
+        if (triggered[std::min(asked++, triggered.size() - 1)]) {
+            status.state = SuperblockStatus::State::Triggered;
+            status.payments.assign(10, CTxOut{0, CScript{} << std::vector<unsigned char>(9'800, 0x42) << OP_DROP});
+        }
+        return status;
+    };
+    const auto paid{assemble(m_script)};
+    BOOST_CHECK_EQUAL(paid->voutSuperblockPayments.size(), 10U);
+    BOOST_CHECK(full(paid->block));
+    // where the payments were in it when its part was taken, and are no longer, the coinbase is without them
+    triggered = {true, false};
+    asked = 0;
+    BOOST_CHECK(assemble(m_script)->voutSuperblockPayments.empty());
+    m_superblock_status = nullptr;
 }
 
 BOOST_AUTO_TEST_SUITE_END()
