@@ -120,6 +120,7 @@ public:
 class CRecoveredSigsDb
 {
 private:
+    const Consensus::LLMQType m_llmq_type_platform;
     std::unique_ptr<CDBWrapper> db{nullptr};
 
     // Serialize index mutations with cache lookups and invalidation.
@@ -132,7 +133,7 @@ private:
     std::unordered_map<std::string, uint256> m_legacy_scan_resume GUARDED_BY(cs_cache){{"rs_h", {}}, {"rs_s", {}}};
 
 public:
-    explicit CRecoveredSigsDb(const util::DbWrapperParams& db_params);
+    CRecoveredSigsDb(Consensus::LLMQType llmq_type_platform, const util::DbWrapperParams& db_params);
     ~CRecoveredSigsDb();
 
     bool HasRecoveredSig(Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash) const

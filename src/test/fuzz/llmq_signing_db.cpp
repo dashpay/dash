@@ -42,7 +42,8 @@ FUZZ_TARGET(llmq_recovered_sigs_db, .init = initialize_llmq_signing_db)
 {
     FuzzedDataProvider fuzzed_data_provider(buffer.data(), buffer.size());
 
-    llmq::CRecoveredSigsDb db(util::DbWrapperParams{.path = {}, .memory = true, .wipe = true});
+    llmq::CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform,
+                              util::DbWrapperParams{.path = {}, .memory = true, .wipe = true});
 
     int64_t mock_time = 1700000000;
     SetMockTime(mock_time);
