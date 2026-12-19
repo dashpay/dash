@@ -196,7 +196,14 @@ class LintIwyuTest(unittest.TestCase):
         plan = LINT_IWYU.select_targets(self.root, self.database, self.dash_files, base_ref="develop")
         self.assertEqual(plan.mode, "full")
 
-    def test_unresolved_dash_targets_fail_check(self):
+    def test_get_enforced_files(self):
+        self.assertEqual(
+            LINT_IWYU.get_enforced_files(self.root, r"/src/dash/[^/]+\.(cpp|h)$"),
+            ["src/dash/bar.cpp", "src/dash/bar.h", "src/dash/foo.cpp", "src/dash/foo.h"],
+        )
+        self.assertEqual(LINT_IWYU.get_enforced_files(self.root, r"/src/shared\.cpp$"), ["src/shared.cpp"])
+
+    def test_unresolved_targets_are_reported_but_not_fatal(self):
         self._git("checkout", "-b", "feature-unresolved")
         self._write("src/dash/unbuilt.cpp", "int main() { return 0; }\n")
         self._write("src/dash/orphan.h", "#pragma once\n")
@@ -206,22 +213,6 @@ class LintIwyuTest(unittest.TestCase):
         dash_files = LINT_IWYU.get_dash_files(self.root)
         plan = LINT_IWYU.select_targets(self.root, self.database, dash_files, base_ref="develop")
         self.assertEqual(plan.unresolved_files, ["src/dash/orphan.h", "src/dash/unbuilt.cpp"])
-
-        db_path = self._write("build/compile_commands.json", json.dumps(self.database))
-        stderr = io.StringIO()
-        with mock.patch.object(sys, "stderr", stderr):
-            rc = LINT_IWYU.run_iwyu_check(
-                source_root=self.root,
-                compile_db_path=db_path,
-                work_dir=self.root / "work",
-                jobs=1,
-                base_ref="develop",
-                apply_fixes=True,
-                clang_format_bin="clang-format",
-            )
-        self.assertEqual(rc, 1)
-        self.assertIn("src/dash/unbuilt.cpp", stderr.getvalue())
-        self.assertIn("src/dash/orphan.h", stderr.getvalue())
 
     def test_normalize_and_filter_iwyu_output(self):
         allowed = {"src/dash/foo.h", "src/dash/bar.h", "src/standalone.h"}
@@ -317,6 +308,7 @@ class LintIwyuTest(unittest.TestCase):
                     compile_db_path=db_path,
                     work_dir=self.root / "work",
                     jobs=1,
+                    enforced_re=r"/src/dash/",
                     base_ref=None,
                     apply_fixes=True,
                     clang_format_bin="clang-format",

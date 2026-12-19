@@ -85,8 +85,11 @@ python3 "${CLANG_TIDY_CACHE_PY}" --show-stats 2>&1 || true
 python3 "${BASE_ROOT_DIR}/ci/dash/cleanup-ctcache.py" "${CTCACHE_DIR}" "${CTCACHE_MAXSIZE_MB}"
 echo "=========================="
 
+# TODO: Consider enforcing IWYU across the entire codebase.
+FILES_WITH_ENFORCED_IWYU="/src/(crypto|index)/[^/]+\\.(cpp|h)$"
 IWYU_ARGS=(
   --source-root "${BASE_ROOT_DIR}"
+  --enforced-re "${FILES_WITH_ENFORCED_IWYU}"
   --compile-db "${BASE_ROOT_DIR}/build-ci/dashcore-${BUILD_TARGET}/compile_commands.json"
   --work-dir "${BASE_ROOT_DIR}/build-ci/dashcore-${BUILD_TARGET}/iwyu-work"
   "--jobs=${MAKEJOBS:--j$(nproc)}"
