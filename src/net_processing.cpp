@@ -632,7 +632,6 @@ public:
     bool GetNodeStateStats(NodeId nodeid, CNodeStateStats& stats) const override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     PeerManagerInfo GetInfo() const override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void SendPings() override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);;
-    void PushInventory(NodeId nodeid, const CInv& inv) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void RelayInv(const CInv& inv) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void RelayInv(const CInv& inv, const int minProtoVersion) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void RelayTransaction(const uint256& txid) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
@@ -2778,15 +2777,6 @@ bool PeerManagerImpl::IsInvInFilter(Peer& peer, const uint256& hash) const
         return tx_relay->m_tx_inventory_known_filter.contains(hash);
     }
     return false;
-}
-
-void PeerManagerImpl::PushInventory(NodeId nodeid, const CInv& inv)
-{
-    // TODO: Get rid of this function at some point
-    PeerRef peer = GetPeerRef(nodeid);
-    if (peer == nullptr)
-        return;
-    PushInv(*peer, inv);
 }
 
 void PeerManagerImpl::RelayInv(const CInv& inv, const int minProtoVersion)
@@ -7355,7 +7345,10 @@ void PeerManagerImpl::PeerForgetObjectRequest(const CInv& inv)
 
 void PeerManagerImpl::PeerPushInventory(NodeId nodeid, const CInv& inv)
 {
-    PushInventory(nodeid, inv);
+    PeerRef peer = GetPeerRef(nodeid);
+    if (peer == nullptr)
+        return;
+    PushInv(*peer, inv);
 }
 
 void PeerManagerImpl::PeerRelayInv(const CInv& inv)

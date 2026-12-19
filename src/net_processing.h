@@ -117,6 +117,7 @@ public:
      *  turns true), so it is not requested from anyone anymore.
      *  Requires ::cs_main (see the PeerManagerImpl override). */
     virtual void PeerForgetObjectRequest(const CInv& inv) = 0;
+    /** Broadcast inventory message to a specific peer. */
     virtual void PeerPushInventory(NodeId nodeid, const CInv& inv) = 0;
     virtual void PeerRelayInv(const CInv& inv) = 0;
     virtual void PeerRelayInvFiltered(const CInv& inv, const CTransaction& relatedTx) = 0;
@@ -217,9 +218,6 @@ public:
 
     /** Send ping message to all peers */
     virtual void SendPings() = 0;
-
-    /** Broadcast inventory message to a specific peer. */
-    virtual void PushInventory(NodeId nodeid, const CInv& inv) = 0;
 
     /** Relay DSQ based on peer preference */
     virtual void RelayDSQ(const CCoinJoinQueue& queue) = 0;
