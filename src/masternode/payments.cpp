@@ -138,7 +138,7 @@ bool IsSuperblockHeight(const int nBlockHeight, const Consensus::Params& consens
            ((nBlockHeight % consensus_params.nSuperblockCycle) == 0);
 }
 
-bool IsSuperblockValid(const SuperblockStatus& superblock, const CTransaction& txNew, CAmount blockReward, bool is_v24, CAmount nPaymentsLimit)
+bool IsSuperblockValid(const SuperblockStatus& superblock, const CTransaction& txNew, CAmount blockReward, CAmount nPaymentsLimit)
 {
     const std::vector<CTxOut>& payments{superblock.payments};
 
@@ -184,15 +184,10 @@ bool IsSuperblockValid(const SuperblockStatus& superblock, const CTransaction& t
         const CTxOut& payment = payments[i];
         bool fPaymentMatch = false;
 
-        // From V24 on, start past the previously matched output so each expected
-        // payment consumes a distinct vout (two adjacent payments with the same
-        // script and amount must match two separate outputs, not the same one
-        // twice). Before V24 the scan restarted at the previously matched index
-        // (inclusive), which is kept for backwards compatibility.
-        // TODO: After V24 is hardened/finalized so historical duplicate-output
-        // blocks cannot be encountered, simplify this path to the V24 scan only.
-        const int nVoutStart = is_v24 ? nVoutIndex + 1 : std::max(nVoutIndex, 0);
-        for (int j = nVoutStart; j < nOutputs; j++) {
+        // Start past the previously matched output so each expected payment
+        // consumes a distinct vout (two adjacent payments with the same script
+        // and amount must match two separate outputs, not the same one twice).
+        for (int j = nVoutIndex + 1; j < nOutputs; j++) {
             // Find superblock payment
             fPaymentMatch = ((payment.scriptPubKey == txNew.vout[j].scriptPubKey) &&
                              (payment.nValue == txNew.vout[j].nValue));
