@@ -295,6 +295,7 @@ public:
 
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000c3f0567ec31177a47675"); // 2589000
         consensus.defaultAssumeValid = uint256S("0x000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7"); // 2589000
+        consensus.previousReleaseAssumeValid = uint256S("0x000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f"); // 2563000
 
         /**
          * The message start string is designed to be unlikely to occur in normal data.
@@ -543,6 +544,7 @@ public:
 
         consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000000003ed5862a742cb37"); // 1580000
         consensus.defaultAssumeValid = uint256S("0x0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324"); // 1580000
+        consensus.previousReleaseAssumeValid = uint256S("0x000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c"); // 1550000
 
         pchMessageStart[0] = 0xce;
         pchMessageStart[1] = 0xe2;

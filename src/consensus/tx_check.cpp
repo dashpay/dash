@@ -10,6 +10,8 @@
 #include <primitives/transaction.h>
 #include <consensus/validation.h>
 
+#include <algorithm>
+
 bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
 {
     bool allowEmptyTxIn = false;
@@ -70,5 +72,20 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
                 return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-prevout-null");
     }
 
+    return true;
+}
+
+bool CheckTransactionWitness(const CTransaction& tx, TxValidationState& state)
+{
+    for (const CTxIn& txin : tx.vin) {
+        const auto& stack{txin.scriptWitness.stack};
+        if (stack.size() > MAX_WITNESS_ITEMS || ::GetSerializeSize(stack) > MAX_WITNESS_SIZE ||
+            std::any_of(stack.begin(), stack.end(), [](const auto& item) { return item.size() > MAX_WITNESS_ITEM_SIZE; })) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-witness-size");
+        }
+    }
+    if (GetTransactionWeight(tx) > MAX_TX_WEIGHT) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-overweight");
+    }
     return true;
 }

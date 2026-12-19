@@ -212,6 +212,17 @@ inline constexpr const char* GETBLOCKTXN{"getblocktxn"};
  */
 inline constexpr const char* BLOCKTXN{"blocktxn"};
 /**
+ * Asks for the witnesses of a run of transactions of a block (block hash, first, count).
+ * @since protocol version 70244 as described by dashpay/dips#203
+ */
+inline constexpr const char* GETWITNESSES{"getwitnesses"};
+/**
+ * The witnesses of a run of transactions of a block, one entry for each (block hash, first, entries).
+ * Sent in response to a "getwitnesses" message.
+ * @since protocol version 70244 as described by dashpay/dips#203
+ */
+inline constexpr const char* WITNESSES{"witnesses"};
+/**
  * getcfilters requests compact filters for a range of blocks.
  * Only available with service bit NODE_COMPACT_FILTERS as described by
  * BIP 157 & 158.
@@ -368,6 +379,8 @@ inline const std::array ALL_NET_MESSAGE_TYPES{std::to_array<std::string>({
     NetMsgType::CMPCTBLOCK,
     NetMsgType::GETBLOCKTXN,
     NetMsgType::BLOCKTXN,
+    NetMsgType::GETWITNESSES,
+    NetMsgType::WITNESSES,
     NetMsgType::GETCFILTERS,
     NetMsgType::CFILTER,
     NetMsgType::GETCFHEADERS,
@@ -433,6 +446,9 @@ enum ServiceFlags : uint64_t {
     NODE_NETWORK = (1 << 0),
     // NODE_BLOOM means the node is capable and willing to handle bloom-filtered connections.
     NODE_BLOOM = (1 << 2),
+    // NODE_WITNESS means the node gives the witnesses of at least the last 288 blocks of its chain
+    // (dashpay/dips#203).
+    NODE_WITNESS = (1 << 3),
     // NODE_COMPACT_FILTERS means the node will service basic block filter requests.
     // See BIP157 and BIP158 for details on how this is implemented.
     NODE_COMPACT_FILTERS = (1 << 6),
@@ -463,12 +479,10 @@ enum ServiceFlags : uint64_t {
 std::vector<std::string> serviceFlagsToStr(uint64_t flags);
 
 /**
- * State independent service flags.
- * If the return value is changed, contrib/seeds/makeseeds.py
- * should be updated appropriately to filter for nodes with
- * desired service flags (compatible with our new flags).
+ * State independent service flags: those assumed of an address that a seed gives, which a peer corrects when it
+ * connects. Seeds are asked for nodes by NODE_NETWORK alone.
  */
-constexpr ServiceFlags SeedsServiceFlags() { return ServiceFlags(NODE_NETWORK); }
+constexpr ServiceFlags SeedsServiceFlags() { return ServiceFlags(NODE_NETWORK | NODE_WITNESS); }
 
 /**
  * Checks if a peer with the given service flags may be capable of having a
