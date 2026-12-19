@@ -11,9 +11,10 @@ but only reported as warnings.
 """
 
 import argparse
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -68,6 +69,7 @@ FIXER_ERROR_RE = re.compile(
     r"^(?:(?:FATAL )?ERROR:|Error writing '|Skipping '|Traceback \(most recent call last\):)",
     re.MULTILINE,
 )
+FIXER_FILE_RE = re.compile(r"^>>> Fixing #includes in '(.*)'$")
 
 
 @dataclass(frozen=True)
@@ -521,6 +523,71 @@ def fixer_failed(returncode: int, stdout: str, stderr: str) -> bool:
     return bool(FIXER_ERROR_RE.search(stdout) or FIXER_ERROR_RE.search(stderr))
 
 
+def run_fixer(source_root: Path, iwyu_output: str, dry_run: bool) -> Optional[str]:
+    """Run fix_includes.py on IWYU output; return its stdout, or None if it failed."""
+    fix_cmd = ["fix_includes.py", "--nosafe_headers", r"--ignore_re=\.capnp\."]
+    if dry_run:
+        fix_cmd.append("--dry_run")
+    fix_proc = subprocess.run(
+        fix_cmd,
+        cwd=source_root / "src",
+        input=iwyu_output,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf8",
+    )
+    if fixer_failed(fix_proc.returncode, fix_proc.stdout, fix_proc.stderr):
+        if fix_proc.stdout:
+            print(fix_proc.stdout, file=sys.stderr)
+        if fix_proc.stderr:
+            print(fix_proc.stderr, file=sys.stderr)
+        print(
+            f"^^^ Failure generated from fix_includes.py (exit code {fix_proc.returncode})",
+            file=sys.stderr,
+        )
+        return None
+    return fix_proc.stdout
+
+
+def parse_fixer_changes(fixer_output: str, source_root: Path) -> dict[str, list[str]]:
+    """Map each file in fix_includes.py --dry_run output to its net line changes.
+
+    fix_includes.py also regroups the surrounding include block when it edits a file.
+    Lines that are only moved cancel out, leaving the includes and forward declarations
+    that actually have to be added ("+ ...") or removed ("- ...").
+    """
+    diffs: dict[str, list[str]] = {}
+    current: Optional[list[str]] = None
+    for line in fixer_output.splitlines():
+        if match := FIXER_FILE_RE.match(line):
+            rel = normalize_rel_path(match.group(1), source_root) or match.group(1)
+            current = diffs.setdefault(rel, [])
+        elif current is not None and line.startswith(("+", "-")) and not line.startswith(("+++", "---")):
+            current.append(line)
+
+    changes: dict[str, list[str]] = {}
+    for rel, diff in diffs.items():
+        added = Counter(line[1:].strip() for line in diff if line[0] == "+" and line[1:].strip())
+        removed = Counter(line[1:].strip() for line in diff if line[0] == "-" and line[1:].strip())
+        net = [f"+ {line}" for line in sorted((added - removed).elements())]
+        net += [f"- {line}" for line in sorted((removed - added).elements())]
+        if net:
+            changes[rel] = net
+    return changes
+
+
+def report_changes(changes: dict[str, list[str]], level: str) -> None:
+    """Print net IWYU changes per file, plus GitHub Actions annotations when running there."""
+    in_github_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    for rel, net in sorted(changes.items()):
+        print(f"{rel}:")
+        for line in net:
+            print(f"  {line}")
+        if in_github_actions:
+            print(f"::{level} file={rel},title=IWYU::" + "%0A".join(net))
+
+
 def run_iwyu_check(
     source_root: Path,
     compile_db_path: Path,
@@ -529,7 +596,6 @@ def run_iwyu_check(
     enforced_re: str,
     base_ref: Optional[str],
     apply_fixes: bool,
-    clang_format_bin: str,
 ) -> int:
     database = json.loads(compile_db_path.read_text(encoding="utf8"))
     enforced_files = set(get_enforced_files(source_root, enforced_re))
@@ -599,80 +665,22 @@ def run_iwyu_check(
     )
     filtered_output_path.write_text(filtered_output, encoding="utf8")
 
-    fix_cmd = [
-        "fix_includes.py",
-        "--nosafe_headers",
-        r"--ignore_re=\.capnp\.",
-    ]
-    if not apply_fixes:
-        fix_cmd.append("--dry_run")
-    fix_proc = subprocess.run(
-        fix_cmd,
-        cwd=source_root / "src",
-        input=filtered_output,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf8",
-    )
-    if fixer_failed(fix_proc.returncode, fix_proc.stdout, fix_proc.stderr):
-        if fix_proc.stdout:
-            print(fix_proc.stdout, file=sys.stderr)
-        if fix_proc.stderr:
-            print(fix_proc.stderr, file=sys.stderr)
-        print(
-            f"^^^ Failure generated from fix_includes.py (exit code {fix_proc.returncode})",
-            file=sys.stderr,
-        )
+    fixer_output = run_fixer(source_root, filtered_output, dry_run=True)
+    if fixer_output is None:
         return 1
+    if apply_fixes and run_fixer(source_root, filtered_output, dry_run=False) is None:
+        return 1
+    changes = parse_fixer_changes(fixer_output, source_root)
 
-    if not apply_fixes:
-        combined_output = f"{fix_proc.stdout}\n{fix_proc.stderr}"
-        if ">>> Fixing #includes" in combined_output:
-            if fix_proc.stdout:
-                print(fix_proc.stdout)
-            if fix_proc.stderr:
-                print(fix_proc.stderr, file=sys.stderr)
-            print("^^^ Failure generated from IWYU (dry-run)", file=sys.stderr)
-            return 1
-        print("IWYU check passed (no changes needed).")
-        return 0
-
-    # Format modified lines with clang-format-diff.py so fixes match src/.clang-format.
-    diff_for_format = subprocess.run(
-        ["git", "diff", "-U1", "--", *sorted(plan.scope_files)],
-        cwd=source_root,
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-        encoding="utf8",
-    ).stdout
-    if diff_for_format:
-        subprocess.run(
-            [
-                sys.executable,
-                str(source_root / "contrib/devtools/clang-format-diff.py"),
-                f"-binary={clang_format_bin}",
-                "-p1",
-                "-i",
-                "-v",
-            ],
-            cwd=source_root,
-            input=diff_for_format,
-            check=True,
-            text=True,
-            encoding="utf8",
-        )
-
-    advisory_files = sorted(plan.scope_files - enforced_files)
-    if advisory_files:
-        print("IWYU suggestions for files outside FILES_WITH_ENFORCED_IWYU (not enforced):", flush=True)
-        subprocess.run(["git", "--no-pager", "diff", "--", *advisory_files], cwd=source_root, check=True)
-    final_diff = subprocess.run(
-        ["git", "--no-pager", "diff", "--exit-code", "--", *sorted(enforced_files)],
-        cwd=source_root,
-    )
-    if final_diff.returncode != 0:
+    advisory = {rel: net for rel, net in changes.items() if rel not in enforced_files}
+    enforced = {rel: net for rel, net in changes.items() if rel in enforced_files}
+    if advisory:
+        print("IWYU suggestions for files outside FILES_WITH_ENFORCED_IWYU (not enforced):")
+        report_changes(advisory, "warning")
+    if enforced:
+        print("IWYU changes required for files in FILES_WITH_ENFORCED_IWYU:")
+        report_changes(enforced, "error")
+        sys.stdout.flush()
         print("^^^ Failure generated from IWYU", file=sys.stderr)
         return 1
     print("IWYU check passed (no changes needed in enforced files).")
@@ -697,8 +705,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=parse_jobs, default=1)
     parser.add_argument("--enforced-re", required=True, help="Regex for \"/src/...\" paths where IWYU changes are errors")
     parser.add_argument("--base-ref", default=None, help="Git ref for PR-diff-scoped mode")
-    parser.add_argument("--dry-run", action="store_true", help="Report required fixes without modifying files")
-    parser.add_argument("--clang-format-binary", default="clang-format")
+    parser.add_argument("--fix", action="store_true", help="Also apply the fixes to the working tree")
 
     args = parser.parse_args()
     base_ref = args.base_ref.strip() if args.base_ref else None
@@ -709,8 +716,7 @@ def main() -> int:
         jobs=args.jobs,
         enforced_re=args.enforced_re,
         base_ref=base_ref or None,
-        apply_fixes=not args.dry_run,
-        clang_format_bin=args.clang_format_binary,
+        apply_fixes=args.fix,
     )
 
 
