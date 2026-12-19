@@ -113,8 +113,10 @@ ActiveDKGSession::ActiveDKGSession(CBLSWorker& bls_worker, CDeterministicMNManag
                                    const CQuorumBlockProcessor& qblockman, CQuorumSnapshotManager& qsnapman,
                                    const CActiveMasternodeManager& mn_activeman,
                                    const ChainstateManager& chainman, const CSporkManager& sporkman,
-                                   const CBlockIndex* base_block_index, const Consensus::LLMQParams& llmq_params) :
-    CDKGSession(bls_worker, dmnman, dkgdbgman, qdkgsman, qsnapman, chainman, base_block_index, llmq_params),
+                                   const CBlockIndex* base_block_index, const Consensus::LLMQParams& llmq_params,
+                                   const uint256& pro_tx_hash, int quorum_index) :
+    CDKGSession(bls_worker, dmnman, dkgdbgman, qdkgsman, qsnapman, chainman, base_block_index, llmq_params, pro_tx_hash,
+                quorum_index),
     m_mn_metaman{mn_metaman},
     m_qblockman{qblockman},
     m_mn_activeman{mn_activeman},

@@ -65,7 +65,7 @@ public:
                      const CQuorumBlockProcessor& qblockman, CQuorumSnapshotManager& qsnapman,
                      const CActiveMasternodeManager& mn_activeman, const ChainstateManager& chainman,
                      const CSporkManager& sporkman, const CBlockIndex* base_block_index,
-                     const Consensus::LLMQParams& params);
+                     const Consensus::LLMQParams& params, const uint256& pro_tx_hash, int quorum_index);
     ~ActiveDKGSession() override;
 
 public:

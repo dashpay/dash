@@ -95,7 +95,7 @@ CDKGMember::CDKGMember(const CDeterministicMNCPtr& _dmn, size_t _idx) :
 CDKGSession::CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CDKGDebugManager& _dkgDebugManager,
                          CDKGSessionManager& _dkgManager, CQuorumSnapshotManager& qsnapman,
                          const ChainstateManager& chainman, const CBlockIndex* pQuorumBaseBlockIndex,
-                         const Consensus::LLMQParams& _params) :
+                         const Consensus::LLMQParams& _params, const uint256& _myProTxHash, int _quorumIndex) :
     blsWorker{_blsWorker},
     cache{_blsWorker},
     m_dmnman{dmnman},
@@ -104,16 +104,10 @@ CDKGSession::CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman
     m_qsnapman{qsnapman},
     m_chainman{chainman},
     params{_params},
-    m_quorum_base_block_index{pQuorumBaseBlockIndex}
-{
-}
-
-CDKGSession::~CDKGSession() = default;
-
-bool CDKGSession::Init(const uint256& _myProTxHash, int _quorumIndex)
+    m_quorum_base_block_index{pQuorumBaseBlockIndex},
+    quorumIndex{_quorumIndex}
 {
     const auto mns = utils::GetAllQuorumMembers(params.type, {m_dmnman, m_qsnapman, m_chainman, m_quorum_base_block_index});
-    quorumIndex = _quorumIndex;
     members.resize(mns.size());
     memberIds.resize(members.size());
     receivedVvecs.resize(members.size());
@@ -150,9 +144,9 @@ bool CDKGSession::Init(const uint256& _myProTxHash, int _quorumIndex)
         logger.Batch("DKGComposition h[%d] i[%d] DKG:[%s]", pCycleQuorumBaseBlockIndex->nHeight, quorumIndex, ss.str());
     }
 
-    if (mns.size() < static_cast<size_t>(params.minSize)) {
+    if (!HasEnoughMembers()) {
         logger.Batch("not enough members (%d < %d), aborting init", mns.size(), params.minSize);
-        return false;
+        return;
     }
 
     if (!myProTxHash.IsNull()) {
@@ -173,9 +167,9 @@ bool CDKGSession::Init(const uint256& _myProTxHash, int _quorumIndex)
     } else {
         logger.Batch("initialized as member. mns=%d", mns.size());
     }
-
-    return true;
 }
+
+CDKGSession::~CDKGSession() = default;
 
 // only performs cheap verifications, but not the signature of the message. this is checked with batched verification
 bool CDKGSession::PreVerifyMessage(const CDKGContribution& qc, bool& retBan) const
