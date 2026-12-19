@@ -129,6 +129,23 @@ class LintIwyuTest(unittest.TestCase):
         self.assertEqual(plan.check_also, [])
         self.assertEqual(plan.unresolved_files, [])
 
+        # Enforced files are checked in every PR run, whatever changed.
+        plan = LINT_IWYU.select_targets(
+            self.root, self.database, self.dash_files, base_ref="develop", enforced_files=["src/dash/bar.cpp"]
+        )
+        self.assertEqual(plan.mode, "pr")
+        self.assertEqual(self._entry_rels(plan), ["src/dash/bar.cpp"])
+        self.assertEqual(plan.check_also, [])
+        self.assertEqual(plan.unresolved_files, [])
+
+        # An enforced header whose source is not enforced is checked through that source.
+        plan = LINT_IWYU.select_targets(
+            self.root, self.database, self.dash_files, base_ref="develop", enforced_files=["src/dash/foo.h"]
+        )
+        self.assertEqual(self._entry_rels(plan), ["src/dash/foo.cpp"])
+        self.assertEqual(plan.check_also, [])
+        self.assertEqual(plan.unresolved_files, [])
+
     def test_pr_mode_changed_dash_cpp_only(self):
         self._git("checkout", "-b", "feature-cpp")
         self._write("src/dash/foo.cpp", "#include <dash/foo.h>\n#include <standalone.h>\n// edit\n")

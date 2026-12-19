@@ -267,11 +267,16 @@ def select_targets(
     database: list[dict],
     scope_files: list[str],
     base_ref: Optional[str] = None,
+    enforced_files: Optional[list[str]] = None,
     changed_files_override: Optional[list[str]] = None,
     reverse_graph: Optional[dict[str, list[str]]] = None,
 ) -> IwyuPlan:
-    """Build the IWYU execution plan for either full mode or PR-diff mode."""
+    """Build the IWYU execution plan for either full mode or PR-diff mode.
+
+    PR mode checks the changed in-scope files plus every enforced file.
+    """
     scope_set = set(scope_files)
+    full_files = scope_files
     cc_by_rel = index_compile_commands(source_root, database)
 
     mode = "full"
@@ -294,7 +299,8 @@ def select_targets(
         else:
             mode = "pr"
             changed_scope = sorted(f for f in changed_files if f in scope_set)
-            if not changed_scope:
+            full_files = sorted(enforced_files or [])
+            if not changed_scope and not full_files:
                 return IwyuPlan(
                     mode="pr",
                     entries=[],
@@ -303,7 +309,10 @@ def select_targets(
                     unresolved_files=[],
                     reason=f"no in-scope C++ files changed since {merge_base[:12]}",
                 )
-            reason = f"{len(changed_scope)} in-scope C++ file(s) changed since {merge_base[:12]}"
+            reason = (
+                f"{len(changed_scope)} in-scope C++ file(s) changed since {merge_base[:12]}, "
+                f"plus {len(full_files)} enforced file(s)"
+            )
             for rel in changed_scope:
                 suffix = Path(rel).suffix.lower()
                 if suffix in CPP_SOURCE_EXTENSIONS:
@@ -314,22 +323,21 @@ def select_targets(
                 elif suffix in CPP_HEADER_EXTENSIONS:
                     target_headers.add(rel)
 
-    if mode == "full":
-        for rel in scope_files:
-            suffix = Path(rel).suffix.lower()
-            if suffix in CPP_SOURCE_EXTENSIONS:
-                if rel in cc_by_rel:
-                    target_cpps.add(rel)
-                else:
-                    unresolved.add(rel)
-            elif suffix in CPP_HEADER_EXTENSIONS:
-                has_matching_cpp = any(
-                    Path(rel).with_suffix(ext).as_posix() in cc_by_rel
-                    and Path(rel).with_suffix(ext).as_posix() in scope_set
-                    for ext in CPP_SOURCE_EXTENSIONS
-                )
-                if not has_matching_cpp:
-                    target_headers.add(rel)
+    full_set = set(full_files)
+    for rel in full_files:
+        suffix = Path(rel).suffix.lower()
+        if suffix in CPP_SOURCE_EXTENSIONS:
+            if rel in cc_by_rel:
+                target_cpps.add(rel)
+            else:
+                unresolved.add(rel)
+        elif suffix in CPP_HEADER_EXTENSIONS:
+            has_matching_cpp = any(
+                cpp in cc_by_rel and (cpp in full_set or cpp in target_cpps)
+                for cpp in (Path(rel).with_suffix(ext).as_posix() for ext in CPP_SOURCE_EXTENSIONS)
+            )
+            if not has_matching_cpp:
+                target_headers.add(rel)
 
     check_also: list[str] = []
     if target_headers:
@@ -600,7 +608,9 @@ def run_iwyu_check(
     database = json.loads(compile_db_path.read_text(encoding="utf8"))
     enforced_files = set(get_enforced_files(source_root, enforced_re))
     scope_files = sorted(enforced_files | set(get_dash_files(source_root)))
-    plan = select_targets(source_root, database, scope_files, base_ref=base_ref)
+    plan = select_targets(
+        source_root, database, scope_files, base_ref=base_ref, enforced_files=sorted(enforced_files)
+    )
 
     print(
         f"IWYU mode={plan.mode}: {plan.reason} "
