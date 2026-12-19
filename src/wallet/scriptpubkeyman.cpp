@@ -2242,6 +2242,28 @@ isminetype DescriptorScriptPubKeyMan::IsMine(const CTxDestination& dest) const
     return IsMine(script);
 }
 
+bool DescriptorScriptPubKeyMan::CheckCryptedMnemonic(const CKeyingMaterial& master_key, const CPubKey& pubkey) const
+{
+    AssertLockHeld(cs_desc_man);
+
+    const auto it = m_crypted_mnemonics.find(pubkey.GetID());
+    if (it == m_crypted_mnemonics.end()) return true;
+
+    const auto& [crypted_mnemonic, crypted_passphrase] = it->second;
+    if (crypted_mnemonic.empty()) return true;
+
+    CKeyingMaterial mnemonic;
+    if (!DecryptSecret(master_key, crypted_mnemonic, pubkey.GetHash(), mnemonic)) return false;
+    const SecureString mnemonic_str(mnemonic.begin(), mnemonic.end());
+    if (!CMnemonic::Check(mnemonic_str)) return false;
+
+    CKeyingMaterial passphrase;
+    if (!crypted_passphrase.empty() && !DecryptSecret(master_key, crypted_passphrase, pubkey.GetHash(), passphrase)) return false;
+
+    // A valid mnemonic that restores other keys is as useless as a corrupt one
+    return CMnemonic::ToMasterKey(mnemonic_str, SecureString(passphrase.begin(), passphrase.end())).key.GetPubKey() == pubkey;
+}
+
 bool DescriptorScriptPubKeyMan::CheckDecryptionKey(const CKeyingMaterial& master_key)
 {
     LOCK(cs_desc_man);
@@ -2259,7 +2281,10 @@ bool DescriptorScriptPubKeyMan::CheckDecryptionKey(const CKeyingMaterial& master
             keyFail = true;
             break;
         }
-        // TODO: test for mnemonics
+        if (!m_decryption_thoroughly_checked && !CheckCryptedMnemonic(master_key, pubkey)) {
+            // The keys are fine, so this must not prevent the unlock
+            WalletLogPrintf("WARNING: The mnemonic of this wallet is corrupted and can't be exported. Make a new backup of the wallet file.\n");
+        }
         keyPass = true;
         if (m_decryption_thoroughly_checked)
             break;
