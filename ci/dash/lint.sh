@@ -18,6 +18,6 @@ fi
 
 # Run linters if CHECK_DOC is set
 if [ "$CHECK_DOC" = 1 ]; then
-    # Run all linters; the subtree and documentation checks are disabled in the runner
+    # Run all linters; the subtree check is disabled in the runner
     RUST_BACKTRACE=1 cargo run --manifest-path "./test/lint/test_runner/Cargo.toml"
 fi
