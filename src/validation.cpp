@@ -1918,6 +1918,12 @@ PackageMempoolAcceptResult ProcessNewPackage(Chainstate& active_chainstate, CTxM
                 return MemPoolAccept(pool, active_chainstate).AcceptPackage(package, args);
             }
         } catch (const evo::LocalStateError& e) {
+            // Transactions accepted before the error are not trimmed yet: AcceptPackage trims
+            // the mempool once at its end, which was not reached.
+            if (!test_accept) {
+                LOCK(pool.cs);
+                LimitMempoolSize(pool, active_chainstate.CoinsTip());
+            }
             // This node's Evo state cannot judge the package: an error of this
             // mempool, not invalidity.
             PackageValidationState state;
