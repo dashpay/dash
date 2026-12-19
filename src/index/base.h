@@ -9,8 +9,8 @@
 #include <dbwrapper.h>
 #include <interfaces/chain.h>
 #include <kernel/cs_main.h>
+#include <primitives/block.h>
 #include <threadsafety.h>
-#include <tinyformat.h>
 #include <uint256.h>
 #include <util/fs.h>
 #include <util/threadinterrupt.h>
@@ -24,14 +24,12 @@
 #include <string>
 #include <thread>
 
-class CBlock;
 class CBlockIndex;
 class Chainstate;
 namespace node {
 class BlockManager;
 } // namespace node
 
-struct CBlockLocator;
 struct IndexSummary {
     std::string name;
     bool synced{false};

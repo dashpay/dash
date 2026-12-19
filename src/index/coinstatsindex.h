@@ -8,7 +8,7 @@
 #include <consensus/amount.h>
 #include <crypto/muhash.h>
 #include <index/base.h>
-#include <interfaces/chain.h>
+#include <primitives/block.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +16,10 @@
 #include <optional>
 
 class CBlockIndex;
+namespace interfaces {
+class Chain;
+}  // namespace interfaces
+
 namespace kernel {
 struct CCoinsStats;
 }

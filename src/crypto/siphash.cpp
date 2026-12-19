@@ -4,6 +4,7 @@
 
 #include <crypto/siphash.h>
 
+#include <span.h>
 #include <uint256.h>
 
 #include <bit>

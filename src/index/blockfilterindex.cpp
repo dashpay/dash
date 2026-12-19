@@ -15,6 +15,7 @@
 #include <logging.h>
 #include <node/blockstorage.h>
 #include <serialize.h>
+#include <span.h>
 #include <streams.h>
 #include <sync.h>
 #include <uint256.h>
@@ -25,6 +26,7 @@
 #include <util/hasher.h>
 #include <validation.h>
 
+#include <cstdio>
 #include <exception>
 #include <ios>
 #include <map>

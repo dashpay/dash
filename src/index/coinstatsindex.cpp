@@ -20,6 +20,7 @@
 #include <primitives/transaction.h>
 #include <script/script.h>
 #include <serialize.h>
+#include <sync.h>
 #include <uint256.h>
 #include <undo.h>
 #include <util/check.h>

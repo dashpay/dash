@@ -7,9 +7,8 @@
 
 #include <stdint.h>
 
-#include <span.h>
-
 class uint256;
+template <typename C> class Span;
 
 /** SipHash-2-4 */
 class CSipHasher

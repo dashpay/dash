@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 class uint256;
+template <typename C> class Span;
 
 class Num3072
 {

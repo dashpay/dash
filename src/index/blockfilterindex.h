@@ -8,7 +8,6 @@
 #include <attributes.h>
 #include <flatfile.h>
 #include <index/base.h>
-#include <interfaces/chain.h>
 #include <sync.h>
 #include <uint256.h>
 #include <util/hasher.h>
@@ -25,6 +24,9 @@ class AutoFile;
 class BlockFilter;
 class CBlockIndex;
 enum class BlockFilterType : uint8_t;
+namespace interfaces {
+class Chain;
+}  // namespace interfaces
 
 static const char* const DEFAULT_BLOCKFILTERINDEX = "0";
 

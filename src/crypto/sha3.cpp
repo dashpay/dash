@@ -9,6 +9,7 @@
 #include <crypto/common.h>
 #include <span.h>
 
+#include <algorithm>
 #include <bit>
 #include <cassert>
 #include <iterator>

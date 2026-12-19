@@ -6,7 +6,6 @@
 
 #include <chain.h>
 #include <common/args.h>
-#include <common/system.h>
 #include <dbwrapper.h>
 #include <interfaces/chain.h>
 #include <kernel/chain.h>
@@ -27,11 +26,11 @@
 #include <util/translation.h>
 #include <validation.h>
 #include <validationinterface.h>
-#include <warnings.h>
 
 #include <cassert>
 #include <compare>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
