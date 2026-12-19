@@ -361,6 +361,9 @@ public:
         return &it->second;
     }
 
+    //! All entries by sign hash and quorum member. Unlike with ForEach, a loop over them keeps the lock analysis working.
+    const auto& Buckets() const { return internalMap.Buckets(); }
+
     void EraseAllForSignHash(const uint256& signHash)
     {
         internalMap.EraseBucket(signHash);
@@ -671,6 +674,8 @@ private:
     void MaybeStartOptimisticRecovery(const CQuorumCPtr& quorum, const uint256& signHash) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     void RemoveSigSharesForSession(const uint256& signHash) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    //! Forget what was requested from this node, so that it's requested from another one
+    void ReleaseRequestedSigShares(const CSigSharesNodeState& nodeState) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
 public:
     void RemoveNodesIf(std::function<bool(NodeId)> predicate) EXCLUSIVE_LOCKS_REQUIRED(!cs);
