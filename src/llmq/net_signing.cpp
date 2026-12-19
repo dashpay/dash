@@ -233,6 +233,11 @@ void NetSigning::Stop()
     }
 }
 
+bool NetSigning::AlreadyHave(const CInv& inv)
+{
+    return inv.type == MSG_QUORUM_RECOVERED_SIG && m_sig_manager.AlreadyHave(inv);
+}
+
 void NetSigning::ProcessRecoveredSig(std::shared_ptr<const CRecoveredSig> recovered_sig, bool consider_proactive_relay)
 {
     if (recovered_sig == nullptr) return;

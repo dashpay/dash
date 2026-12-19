@@ -2669,6 +2669,8 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
 
     case MSG_GOVERNANCE_OBJECT:
     case MSG_GOVERNANCE_OBJECT_VOTE:
+    case MSG_QUORUM_RECOVERED_SIG:
+    case MSG_ISDLOCK:
         for (const auto& handler : m_handlers) {
             if (handler->AlreadyHave(inv)) return true;
         }
@@ -2676,14 +2678,8 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
 
     case MSG_QUORUM_FINAL_COMMITMENT:
         return m_chainman.ActiveEvo().quorum_block_processor->HasMineableCommitment(inv.hash);
-    case MSG_QUORUM_RECOVERED_SIG:
-    // TODO: move it to NetSigning
-        return m_llmq_ctx.sigman->AlreadyHave(inv);
     case MSG_CLSIG:
         return m_clhandler.AlreadyHave(inv);
-    // TODO: move it to NetInstantSend
-    case MSG_ISDLOCK:
-        return m_isman.AlreadyHave(inv);
     case MSG_PLATFORM_BAN:
         return m_mn_metaman.AlreadyHavePlatformBan(inv.hash);
 

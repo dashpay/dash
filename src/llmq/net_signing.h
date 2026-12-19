@@ -65,6 +65,7 @@ public:
         workInterrupt.reset();
     }
     void ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStream& vRecv) override;
+    bool AlreadyHave(const CInv& inv) override;
 
     [[nodiscard]] bool ProcessPendingRecoveredSigs();
     void ProcessRecoveredSig(std::shared_ptr<const CRecoveredSig> recoveredSig, bool consider_proactive_relay);
