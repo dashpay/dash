@@ -76,7 +76,7 @@ namespace {
  *  changes when it re-signs an expired withdrawal - so every re-signed instance of one withdrawal
  *  shares one txid and spends of its outputs stay valid across re-signs. The payload is the last
  *  field serialized (see CTransaction::Serialize), so the signing info occupies the trailing bytes
- *  of the stream. The full-serialization hash remains available as CTransaction::GetInstanceHash()
+ *  of the stream. The full-serialization hash remains available as CTransaction::GetWitnessHash()
  *  and is committed to by the coinbase transaction. */
 template <typename TxType>
 uint256 ComputeStableUnlockHash(const TxType& tx)
@@ -118,14 +118,14 @@ Txid CTransaction::ComputeHash() const
     return Txid::FromUint256((HashWriter{} << TX_NO_WITNESS(*this)).GetHash());
 }
 
-uint256 CTransaction::GetInstanceHash() const
+Wtxid CTransaction::ComputeWitnessHash() const
 {
-    if (IsAssetUnlockWithStableTxid(*this)) return SerializeHash(*this);
-    return hash.ToUint256();
+    if (!HasWitness() && !IsAssetUnlockWithStableTxid(*this)) return Wtxid::FromUint256(hash.ToUint256());
+    return Wtxid::FromUint256((HashWriter{} << TX_WITH_WITNESS(*this)).GetHash());
 }
 
-CTransaction::CTransaction(const CMutableTransaction& tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nType(tx.nType), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), hash{ComputeHash()} {}
-CTransaction::CTransaction(CMutableTransaction&& tx) : vin(std::move(tx.vin)), vout(std::move(tx.vout)), nVersion(tx.nVersion), nType(tx.nType), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), hash{ComputeHash()} {}
+CTransaction::CTransaction(const CMutableTransaction& tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nType(tx.nType), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), hash{ComputeHash()}, m_witness_hash{ComputeWitnessHash()} {}
+CTransaction::CTransaction(CMutableTransaction&& tx) : vin(std::move(tx.vin)), vout(std::move(tx.vout)), nVersion(tx.nVersion), nType(tx.nType), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), hash{ComputeHash()}, m_witness_hash{ComputeWitnessHash()} {}
 
 CAmount CTransaction::GetValueOut() const
 {
@@ -141,7 +141,7 @@ CAmount CTransaction::GetValueOut() const
 
 unsigned int CTransaction::GetTotalSize() const
 {
-    return ::GetSerializeSize(TX_NO_WITNESS(*this));
+    return ::GetSerializeSize(TX_WITH_WITNESS(*this));
 }
 
 std::string CTransaction::ToString() const
