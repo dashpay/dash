@@ -582,13 +582,18 @@ std::vector<QuorumMembers> ComputeQuorumMembersByQuarterRotation(const Consensus
 } // anonymous namespace
 
 namespace llmq {
+bool IsLargeQuorumType(const Consensus::LLMQType llmqType)
+{
+    return llmqType == Consensus::LLMQType::LLMQ_100_67 || llmqType == Consensus::LLMQType::LLMQ_400_60 ||
+           llmqType == Consensus::LLMQType::LLMQ_400_85;
+}
+
 static bool EvalSpork(const Consensus::LLMQType llmqType, const int64_t spork_value)
 {
     if (spork_value == 0) {
         return true;
     }
-    if (spork_value == 1 && llmqType != Consensus::LLMQType::LLMQ_100_67 &&
-        llmqType != Consensus::LLMQType::LLMQ_400_60 && llmqType != Consensus::LLMQType::LLMQ_400_85) {
+    if (spork_value == 1 && !IsLargeQuorumType(llmqType)) {
         return true;
     }
     return false;
