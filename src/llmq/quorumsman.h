@@ -47,7 +47,6 @@ class CBLSWorker;
 class CBlockIndex;
 class CChain;
 class CDeterministicMNManager;
-class CEvoDB;
 class ChainstateManager;
 
 namespace llmq {
@@ -123,7 +122,7 @@ public:
     CQuorumManager() = delete;
     CQuorumManager(const CQuorumManager&) = delete;
     CQuorumManager& operator=(const CQuorumManager&) = delete;
-    explicit CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CEvoDB& _evoDb,
+    explicit CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman,
                             CQuorumBlockProcessor& _quorumBlockProcessor, CQuorumSnapshotManager& qsnapman,
                             const ChainstateManager& chainman, const util::DbWrapperParams& db_params)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -244,7 +243,6 @@ private:
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db, !m_cs_maps, !m_cache_cs);
 
     void CacheWarmingThreadMain() const EXCLUSIVE_LOCKS_REQUIRED(!m_cache_cs);
-    void MigrateOldQuorumDB(CEvoDB& evoDb) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db);
 };
 
 /** The block a scan from `start` reads up to: inside a DKG mining window the
