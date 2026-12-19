@@ -3,12 +3,18 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-"""Run Dash-scoped include-what-you-use (IWYU) checks in CI and locally."""
+"""Run include-what-you-use (IWYU) checks in CI and locally.
+
+Files matching --enforced-re fail the check when IWYU wants to change them.
+Other Dash-specific files (test/util/data/non-backported.txt) are checked too,
+but only reported as warnings.
+"""
 
 import argparse
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -22,10 +28,10 @@ CPP_SOURCE_EXTENSIONS = {".c", ".cc", ".cpp", ".cxx"}
 CPP_HEADER_EXTENSIONS = {".h", ".hh", ".hpp", ".hxx"}
 CPP_EXTENSIONS = CPP_SOURCE_EXTENSIONS | CPP_HEADER_EXTENSIONS
 
-# Files under test/util/data/non-backported.txt that cannot be cleanly enforced by IWYU.
+# Files under test/util/data/non-backported.txt that cannot be cleanly checked by IWYU.
 EXCLUDED_DASH_FILES: set[str] = set()
 
-# Changes to IWYU configuration or scope definitions require a full Dash-scoped run.
+# Changes to IWYU configuration or scope definitions require a full run.
 INFRA_FULL_RUN_PREFIXES = ("contrib/devtools/iwyu/",)
 INFRA_FULL_RUN_FILES = {
     "ci/dash/dash_files.py",
@@ -63,6 +69,7 @@ FIXER_ERROR_RE = re.compile(
     r"^(?:(?:FATAL )?ERROR:|Error writing '|Skipping '|Traceback \(most recent call last\):)",
     re.MULTILINE,
 )
+FIXER_FILE_RE = re.compile(r"^>>> Fixing #includes in '(.*)'$")
 
 
 @dataclass(frozen=True)
@@ -70,7 +77,7 @@ class IwyuPlan:
     mode: str
     entries: list[dict]
     check_also: list[str]
-    enforced_files: set[str]
+    scope_files: set[str]
     unresolved_files: list[str]
     reason: str
 
@@ -106,11 +113,28 @@ def get_dash_files(source_root: Path, excluded: Optional[set[str]] = None) -> li
     return sorted(set(files))
 
 
+def get_enforced_files(source_root: Path, enforced_re: str) -> list[str]:
+    """Return sorted tracked C/C++ files under src/ whose "/"-prefixed path matches enforced_re."""
+    pattern = re.compile(enforced_re)
+    tracked = subprocess.run(
+        ["git", "ls-files", "--", "src"],
+        cwd=source_root,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf8",
+    ).stdout.splitlines()
+    return sorted(
+        rel for rel in tracked
+        if Path(rel).suffix.lower() in CPP_EXTENSIONS and pattern.search(f"/{rel}")
+    )
+
+
 def get_changed_files(source_root: Path, base_ref: str) -> tuple[str, list[str]]:
     """Return (merge_base, changed_files) between base_ref and HEAD.
 
     Includes deletions and disables rename detection so removing or moving an
-    IWYU configuration file still triggers a full Dash-scoped run.
+    IWYU configuration file still triggers a full run.
     """
     merge_base = subprocess.run(
         ["git", "merge-base", base_ref, "HEAD"],
@@ -141,9 +165,13 @@ def triggers_full_run(changed_files: list[str]) -> bool:
     return False
 
 
-def index_compile_commands(source_root: Path, database: list[dict]) -> dict[str, dict]:
-    """Map source-root-relative paths to their first compile_commands entry."""
-    indexed: dict[str, dict] = {}
+def index_compile_commands(source_root: Path, database: list[dict]) -> dict[str, list[dict]]:
+    """Map source-root-relative paths to their distinct compile_commands entries.
+
+    A file built by several targets (e.g. crypto sources in both the optimized and the
+    DISABLE_OPTIMIZED_SHA256 libraries) is analysed once per distinct command.
+    """
+    indexed: dict[str, list[dict]] = {}
     root_resolved = source_root.resolve()
     for entry in database:
         file_path = Path(entry["file"])
@@ -153,8 +181,9 @@ def index_compile_commands(source_root: Path, database: list[dict]) -> dict[str,
             rel = file_path.resolve().relative_to(root_resolved).as_posix()
         except ValueError:
             continue
-        if rel not in indexed:
-            indexed[rel] = entry
+        entries = indexed.setdefault(rel, [])
+        if entry not in entries:
+            entries.append(entry)
     return indexed
 
 
@@ -195,8 +224,8 @@ def build_include_reverse_graph(source_root: Path) -> dict[str, list[str]]:
 
 def find_header_consumer(
     header: str,
-    cc_by_rel: dict[str, dict],
-    dash_files: set[str],
+    cc_by_rel: dict[str, list[dict]],
+    scope_files: set[str],
     selected_cpps: set[str],
     reverse_graph: dict[str, list[str]],
 ) -> Optional[str]:
@@ -226,9 +255,9 @@ def find_header_consumer(
             already_selected = sorted(c for c in level_cpps if c in selected_cpps)
             if already_selected:
                 return already_selected[0]
-            dash_cpps = sorted(c for c in level_cpps if c in dash_files)
-            if dash_cpps:
-                return dash_cpps[0]
+            scope_cpps = sorted(c for c in level_cpps if c in scope_files)
+            if scope_cpps:
+                return scope_cpps[0]
             return sorted(level_cpps)[0]
     return None
 
@@ -236,17 +265,22 @@ def find_header_consumer(
 def select_targets(
     source_root: Path,
     database: list[dict],
-    dash_files: list[str],
+    scope_files: list[str],
     base_ref: Optional[str] = None,
+    enforced_files: Optional[list[str]] = None,
     changed_files_override: Optional[list[str]] = None,
     reverse_graph: Optional[dict[str, list[str]]] = None,
 ) -> IwyuPlan:
-    """Build the IWYU execution plan for either full Dash mode or PR-diff mode."""
-    dash_set = set(dash_files)
+    """Build the IWYU execution plan for either full mode or PR-diff mode.
+
+    PR mode checks the changed in-scope files plus every enforced file.
+    """
+    scope_set = set(scope_files)
+    full_files = scope_files
     cc_by_rel = index_compile_commands(source_root, database)
 
     mode = "full"
-    reason = "full Dash-scoped run"
+    reason = "full run"
     target_cpps: set[str] = set()
     target_headers: set[str] = set()
     unresolved: set[str] = set()
@@ -264,18 +298,22 @@ def select_targets(
             reason = f"IWYU infrastructure or non-backported.txt changed since {merge_base[:12]}"
         else:
             mode = "pr"
-            changed_dash = sorted(f for f in changed_files if f in dash_set)
-            if not changed_dash:
+            changed_scope = sorted(f for f in changed_files if f in scope_set)
+            full_files = sorted(enforced_files or [])
+            if not changed_scope and not full_files:
                 return IwyuPlan(
                     mode="pr",
                     entries=[],
                     check_also=[],
-                    enforced_files=dash_set,
+                    scope_files=scope_set,
                     unresolved_files=[],
-                    reason=f"no Dash-specific C++ files changed since {merge_base[:12]}",
+                    reason=f"no in-scope C++ files changed since {merge_base[:12]}",
                 )
-            reason = f"{len(changed_dash)} Dash-specific C++ file(s) changed since {merge_base[:12]}"
-            for rel in changed_dash:
+            reason = (
+                f"{len(changed_scope)} in-scope C++ file(s) changed since {merge_base[:12]}, "
+                f"plus {len(full_files)} enforced file(s)"
+            )
+            for rel in changed_scope:
                 suffix = Path(rel).suffix.lower()
                 if suffix in CPP_SOURCE_EXTENSIONS:
                     if rel in cc_by_rel:
@@ -285,28 +323,27 @@ def select_targets(
                 elif suffix in CPP_HEADER_EXTENSIONS:
                     target_headers.add(rel)
 
-    if mode == "full":
-        for rel in dash_files:
-            suffix = Path(rel).suffix.lower()
-            if suffix in CPP_SOURCE_EXTENSIONS:
-                if rel in cc_by_rel:
-                    target_cpps.add(rel)
-                else:
-                    unresolved.add(rel)
-            elif suffix in CPP_HEADER_EXTENSIONS:
-                has_matching_cpp = any(
-                    Path(rel).with_suffix(ext).as_posix() in cc_by_rel
-                    and Path(rel).with_suffix(ext).as_posix() in dash_set
-                    for ext in CPP_SOURCE_EXTENSIONS
-                )
-                if not has_matching_cpp:
-                    target_headers.add(rel)
+    full_set = set(full_files)
+    for rel in full_files:
+        suffix = Path(rel).suffix.lower()
+        if suffix in CPP_SOURCE_EXTENSIONS:
+            if rel in cc_by_rel:
+                target_cpps.add(rel)
+            else:
+                unresolved.add(rel)
+        elif suffix in CPP_HEADER_EXTENSIONS:
+            has_matching_cpp = any(
+                cpp in cc_by_rel and (cpp in full_set or cpp in target_cpps)
+                for cpp in (Path(rel).with_suffix(ext).as_posix() for ext in CPP_SOURCE_EXTENSIONS)
+            )
+            if not has_matching_cpp:
+                target_headers.add(rel)
 
     check_also: list[str] = []
     if target_headers:
         graph = build_include_reverse_graph(source_root) if reverse_graph is None else reverse_graph
         for header in sorted(target_headers):
-            consumer = find_header_consumer(header, cc_by_rel, dash_set, target_cpps, graph)
+            consumer = find_header_consumer(header, cc_by_rel, scope_set, target_cpps, graph)
             if consumer is None:
                 unresolved.add(header)
                 continue
@@ -320,12 +357,12 @@ def select_targets(
             if not is_matching_stem:
                 check_also.append(f"*/{header}")
 
-    entries = [cc_by_rel[rel] for rel in sorted(target_cpps) if rel in cc_by_rel]
+    entries = [entry for rel in sorted(target_cpps) for entry in cc_by_rel.get(rel, [])]
     return IwyuPlan(
         mode=mode,
         entries=entries,
         check_also=sorted(set(check_also)),
-        enforced_files=dash_set,
+        scope_files=scope_set,
         unresolved_files=sorted(unresolved),
         reason=reason,
     )
@@ -494,33 +531,96 @@ def fixer_failed(returncode: int, stdout: str, stderr: str) -> bool:
     return bool(FIXER_ERROR_RE.search(stdout) or FIXER_ERROR_RE.search(stderr))
 
 
+def run_fixer(source_root: Path, iwyu_output: str, dry_run: bool) -> Optional[str]:
+    """Run fix_includes.py on IWYU output; return its stdout, or None if it failed."""
+    fix_cmd = ["fix_includes.py", "--nosafe_headers", r"--ignore_re=\.capnp\."]
+    if dry_run:
+        fix_cmd.append("--dry_run")
+    fix_proc = subprocess.run(
+        fix_cmd,
+        cwd=source_root / "src",
+        input=iwyu_output,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf8",
+    )
+    if fixer_failed(fix_proc.returncode, fix_proc.stdout, fix_proc.stderr):
+        if fix_proc.stdout:
+            print(fix_proc.stdout, file=sys.stderr)
+        if fix_proc.stderr:
+            print(fix_proc.stderr, file=sys.stderr)
+        print(
+            f"^^^ Failure generated from fix_includes.py (exit code {fix_proc.returncode})",
+            file=sys.stderr,
+        )
+        return None
+    return fix_proc.stdout
+
+
+def parse_fixer_changes(fixer_output: str, source_root: Path) -> dict[str, list[str]]:
+    """Map each file in fix_includes.py --dry_run output to its net line changes.
+
+    fix_includes.py also regroups the surrounding include block when it edits a file.
+    Lines that are only moved cancel out, leaving the includes and forward declarations
+    that actually have to be added ("+ ...") or removed ("- ...").
+    """
+    diffs: dict[str, list[str]] = {}
+    current: Optional[list[str]] = None
+    for line in fixer_output.splitlines():
+        if match := FIXER_FILE_RE.match(line):
+            rel = normalize_rel_path(match.group(1), source_root) or match.group(1)
+            current = diffs.setdefault(rel, [])
+        elif current is not None and line.startswith(("+", "-")) and not line.startswith(("+++", "---")):
+            current.append(line)
+
+    changes: dict[str, list[str]] = {}
+    for rel, diff in diffs.items():
+        added = Counter(line[1:].strip() for line in diff if line[0] == "+" and line[1:].strip())
+        removed = Counter(line[1:].strip() for line in diff if line[0] == "-" and line[1:].strip())
+        net = [f"+ {line}" for line in sorted((added - removed).elements())]
+        net += [f"- {line}" for line in sorted((removed - added).elements())]
+        if net:
+            changes[rel] = net
+    return changes
+
+
+def report_changes(changes: dict[str, list[str]], level: str) -> None:
+    """Print net IWYU changes per file, plus GitHub Actions annotations when running there."""
+    in_github_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    for rel, net in sorted(changes.items()):
+        print(f"{rel}:")
+        for line in net:
+            print(f"  {line}")
+        if in_github_actions:
+            print(f"::{level} file={rel},title=IWYU::" + "%0A".join(net))
+
+
 def run_iwyu_check(
     source_root: Path,
     compile_db_path: Path,
     work_dir: Path,
     jobs: int,
+    enforced_re: str,
     base_ref: Optional[str],
     apply_fixes: bool,
-    clang_format_bin: str,
 ) -> int:
     database = json.loads(compile_db_path.read_text(encoding="utf8"))
-    dash_files = get_dash_files(source_root)
-    plan = select_targets(source_root, database, dash_files, base_ref=base_ref)
+    enforced_files = set(get_enforced_files(source_root, enforced_re))
+    scope_files = sorted(enforced_files | set(get_dash_files(source_root)))
+    plan = select_targets(
+        source_root, database, scope_files, base_ref=base_ref, enforced_files=sorted(enforced_files)
+    )
 
     print(
         f"IWYU mode={plan.mode}: {plan.reason} "
         f"({len(plan.entries)} TU(s), {len(plan.check_also)} --check_also header(s))"
     )
     if plan.unresolved_files:
-        print(
-            "Error: in-scope Dash file(s) have no compilation target or consumer in compile_commands.json "
-            "(add intentionally non-built files to EXCLUDED_DASH_FILES in ci/dash/lint-iwyu.py):",
-            file=sys.stderr,
-        )
+        # Platform-specific sources (e.g. sha256_arm_shani.cpp on x86_64) are not built everywhere.
+        print("Warning: not checked, no compilation target or consumer in compile_commands.json:")
         for rel in plan.unresolved_files:
-            print(f"  {rel}", file=sys.stderr)
-        print("^^^ Failure generated from IWYU", file=sys.stderr)
-        return 1
+            print(f"  {rel}")
 
     if not plan.entries:
         print("Skipping IWYU: no matching translation units to analyze.")
@@ -571,83 +671,29 @@ def run_iwyu_check(
         return proc.returncode
 
     filtered_output = normalize_and_filter_iwyu_output(
-        proc.stdout, source_root, plan.enforced_files
+        proc.stdout, source_root, plan.scope_files
     )
     filtered_output_path.write_text(filtered_output, encoding="utf8")
 
-    fix_cmd = [
-        "fix_includes.py",
-        "--nosafe_headers",
-        r"--ignore_re=\.capnp\.",
-    ]
-    if not apply_fixes:
-        fix_cmd.append("--dry_run")
-    fix_proc = subprocess.run(
-        fix_cmd,
-        cwd=source_root / "src",
-        input=filtered_output,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf8",
-    )
-    if fixer_failed(fix_proc.returncode, fix_proc.stdout, fix_proc.stderr):
-        if fix_proc.stdout:
-            print(fix_proc.stdout, file=sys.stderr)
-        if fix_proc.stderr:
-            print(fix_proc.stderr, file=sys.stderr)
-        print(
-            f"^^^ Failure generated from fix_includes.py (exit code {fix_proc.returncode})",
-            file=sys.stderr,
-        )
+    fixer_output = run_fixer(source_root, filtered_output, dry_run=True)
+    if fixer_output is None:
         return 1
+    if apply_fixes and run_fixer(source_root, filtered_output, dry_run=False) is None:
+        return 1
+    changes = parse_fixer_changes(fixer_output, source_root)
 
-    if not apply_fixes:
-        combined_output = f"{fix_proc.stdout}\n{fix_proc.stderr}"
-        if ">>> Fixing #includes" in combined_output:
-            if fix_proc.stdout:
-                print(fix_proc.stdout)
-            if fix_proc.stderr:
-                print(fix_proc.stderr, file=sys.stderr)
-            print("^^^ Failure generated from IWYU (dry-run)", file=sys.stderr)
-            return 1
-        print("IWYU check passed (no changes needed).")
-        return 0
-
-    # Format modified lines with clang-format-diff.py so fixes match src/.clang-format.
-    diff_for_format = subprocess.run(
-        ["git", "diff", "-U1", "--", *sorted(plan.enforced_files)],
-        cwd=source_root,
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-        encoding="utf8",
-    ).stdout
-    if diff_for_format:
-        subprocess.run(
-            [
-                sys.executable,
-                str(source_root / "contrib/devtools/clang-format-diff.py"),
-                f"-binary={clang_format_bin}",
-                "-p1",
-                "-i",
-                "-v",
-            ],
-            cwd=source_root,
-            input=diff_for_format,
-            check=True,
-            text=True,
-            encoding="utf8",
-        )
-
-    final_diff = subprocess.run(
-        ["git", "--no-pager", "diff", "--exit-code", "--", *sorted(plan.enforced_files)],
-        cwd=source_root,
-    )
-    if final_diff.returncode != 0:
+    advisory = {rel: net for rel, net in changes.items() if rel not in enforced_files}
+    enforced = {rel: net for rel, net in changes.items() if rel in enforced_files}
+    if advisory:
+        print("IWYU suggestions for files outside FILES_WITH_ENFORCED_IWYU (not enforced):")
+        report_changes(advisory, "warning")
+    if enforced:
+        print("IWYU changes required for files in FILES_WITH_ENFORCED_IWYU:")
+        report_changes(enforced, "error")
+        sys.stdout.flush()
         print("^^^ Failure generated from IWYU", file=sys.stderr)
         return 1
-    print("IWYU check passed (no changes needed).")
+    print("IWYU check passed (no changes needed in enforced files).")
     return 0
 
 
@@ -667,9 +713,9 @@ def main() -> int:
     parser.add_argument("--compile-db", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--jobs", type=parse_jobs, default=1)
+    parser.add_argument("--enforced-re", required=True, help="Regex for \"/src/...\" paths where IWYU changes are errors")
     parser.add_argument("--base-ref", default=None, help="Git ref for PR-diff-scoped mode")
-    parser.add_argument("--dry-run", action="store_true", help="Report required fixes without modifying files")
-    parser.add_argument("--clang-format-binary", default="clang-format")
+    parser.add_argument("--fix", action="store_true", help="Also apply the fixes to the working tree")
 
     args = parser.parse_args()
     base_ref = args.base_ref.strip() if args.base_ref else None
@@ -678,9 +724,9 @@ def main() -> int:
         compile_db_path=args.compile_db.resolve(),
         work_dir=args.work_dir.resolve(),
         jobs=args.jobs,
+        enforced_re=args.enforced_re,
         base_ref=base_ref or None,
-        apply_fixes=not args.dry_run,
-        clang_format_bin=args.clang_format_binary,
+        apply_fixes=args.fix,
     )
 
 

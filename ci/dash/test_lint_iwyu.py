@@ -6,6 +6,7 @@
 """Unit tests for ci/dash/lint-iwyu.py (no include-what-you-use binary required)."""
 
 import argparse
+import contextlib
 import importlib.util
 import io
 import json
@@ -128,6 +129,23 @@ class LintIwyuTest(unittest.TestCase):
         self.assertEqual(plan.check_also, [])
         self.assertEqual(plan.unresolved_files, [])
 
+        # Enforced files are checked in every PR run, whatever changed.
+        plan = LINT_IWYU.select_targets(
+            self.root, self.database, self.dash_files, base_ref="develop", enforced_files=["src/dash/bar.cpp"]
+        )
+        self.assertEqual(plan.mode, "pr")
+        self.assertEqual(self._entry_rels(plan), ["src/dash/bar.cpp"])
+        self.assertEqual(plan.check_also, [])
+        self.assertEqual(plan.unresolved_files, [])
+
+        # An enforced header whose source is not enforced is checked through that source.
+        plan = LINT_IWYU.select_targets(
+            self.root, self.database, self.dash_files, base_ref="develop", enforced_files=["src/dash/foo.h"]
+        )
+        self.assertEqual(self._entry_rels(plan), ["src/dash/foo.cpp"])
+        self.assertEqual(plan.check_also, [])
+        self.assertEqual(plan.unresolved_files, [])
+
     def test_pr_mode_changed_dash_cpp_only(self):
         self._git("checkout", "-b", "feature-cpp")
         self._write("src/dash/foo.cpp", "#include <dash/foo.h>\n#include <standalone.h>\n// edit\n")
@@ -139,6 +157,11 @@ class LintIwyuTest(unittest.TestCase):
         self.assertEqual(self._entry_rels(plan), ["src/dash/foo.cpp"])
         self.assertEqual(plan.check_also, [])
         self.assertEqual(plan.unresolved_files, [])
+
+        # A file compiled by two targets is analysed once per distinct command.
+        database = self.database + [{**self.database[0], "command": "clang++ -DOTHER -c foo.cpp"}]
+        plan = LINT_IWYU.select_targets(self.root, database, self.dash_files, base_ref="develop")
+        self.assertEqual(self._entry_rels(plan), ["src/dash/foo.cpp", "src/dash/foo.cpp"])
 
     def test_pr_mode_changed_dash_header_with_matching_cpp(self):
         self._git("checkout", "-b", "feature-header")
@@ -191,7 +214,52 @@ class LintIwyuTest(unittest.TestCase):
         plan = LINT_IWYU.select_targets(self.root, self.database, self.dash_files, base_ref="develop")
         self.assertEqual(plan.mode, "full")
 
-    def test_unresolved_dash_targets_fail_check(self):
+    def _run_check(self, enforced_re: str, fake_run=None, base_ref=None, apply_fixes=False):
+        db_path = self._write("build/compile_commands.json", json.dumps(self.database))
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(sys, "stdout", stdout))
+            stack.enter_context(mock.patch.object(sys, "stderr", stderr))
+            if fake_run is not None:
+                stack.enter_context(mock.patch.object(LINT_IWYU.subprocess, "run", side_effect=fake_run))
+            rc = LINT_IWYU.run_iwyu_check(
+                source_root=self.root,
+                compile_db_path=db_path,
+                work_dir=self.root / "work",
+                jobs=1,
+                enforced_re=enforced_re,
+                base_ref=base_ref,
+                apply_fixes=apply_fixes,
+            )
+        return rc, stdout.getvalue(), stderr.getvalue()
+
+    def _fake_iwyu_run(self, fixer_stdout: str, fixer_calls=None):
+        real_run = subprocess.run
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd[0] == "iwyu_tool.py":
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout=f"({self.root}/src/dash/foo.cpp has correct #includes/fwd-decls)\n",
+                )
+            if cmd[0] == "fix_includes.py":
+                if fixer_calls is not None:
+                    fixer_calls.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, stdout=fixer_stdout, stderr="")
+            return real_run(cmd, *args, **kwargs)
+
+        return fake_run
+
+    def test_get_enforced_files(self):
+        self.assertEqual(
+            LINT_IWYU.get_enforced_files(self.root, r"/src/dash/[^/]+\.(cpp|h)$"),
+            ["src/dash/bar.cpp", "src/dash/bar.h", "src/dash/foo.cpp", "src/dash/foo.h"],
+        )
+        self.assertEqual(LINT_IWYU.get_enforced_files(self.root, r"/src/shared\.cpp$"), ["src/shared.cpp"])
+
+    def test_unresolved_targets_are_reported_but_not_fatal(self):
         self._git("checkout", "-b", "feature-unresolved")
         self._write("src/dash/unbuilt.cpp", "int main() { return 0; }\n")
         self._write("src/dash/orphan.h", "#pragma once\n")
@@ -202,21 +270,64 @@ class LintIwyuTest(unittest.TestCase):
         plan = LINT_IWYU.select_targets(self.root, self.database, dash_files, base_ref="develop")
         self.assertEqual(plan.unresolved_files, ["src/dash/orphan.h", "src/dash/unbuilt.cpp"])
 
-        db_path = self._write("build/compile_commands.json", json.dumps(self.database))
-        stderr = io.StringIO()
-        with mock.patch.object(sys, "stderr", stderr):
-            rc = LINT_IWYU.run_iwyu_check(
-                source_root=self.root,
-                compile_db_path=db_path,
-                work_dir=self.root / "work",
-                jobs=1,
-                base_ref="develop",
-                apply_fixes=True,
-                clang_format_bin="clang-format",
-            )
+        rc, stdout, _ = self._run_check(r"/src/dash/", self._fake_iwyu_run(""), base_ref="develop")
+        self.assertEqual(rc, 0)
+        self.assertIn("Warning: not checked", stdout)
+        self.assertIn("src/dash/unbuilt.cpp", stdout)
+        self.assertIn("src/dash/orphan.h", stdout)
+
+    def test_parse_fixer_changes_ignores_moved_lines(self):
+        fixer_stdout = "\n".join([
+            f">>> Fixing #includes in '{self.root}/src/dash/foo.cpp'",
+            "@@ -1,8 +1,7 @@",
+            "-#include <dash/foo.h>",
+            "-",
+            " #include <standalone.h>",
+            "+#include <algorithm>",
+            "+#include <dash/foo.h>",
+            "-#include <streams.h>",
+            "-",
+            "-#include <algorithm>",
+            "",
+            "+class uint256;",
+            f">>> Fixing #includes in '{self.root}/src/dash/bar.cpp'",
+            "@@ -1,3 +1,3 @@",
+            "-#include <dash/timer.hpp>",
+            "+",
+            "+#include <dash/timer.hpp>",
+            "No changes in file src/dash/bar.cpp",
+            "IWYU edited 2 files on your behalf.",
+        ]) + "\n"
+        self.assertEqual(
+            LINT_IWYU.parse_fixer_changes(fixer_stdout, self.root),
+            {"src/dash/foo.cpp": ["+ class uint256;", "- #include <streams.h>"]},
+        )
+
+    def test_only_enforced_changes_fail_check(self):
+        fixer_stdout = "\n".join([
+            f">>> Fixing #includes in '{self.root}/src/dash/foo.cpp'",
+            "+#include <vector>",
+            f">>> Fixing #includes in '{self.root}/src/dash/bar.cpp'",
+            "-#include <dash/timer.hpp>",
+        ]) + "\n"
+
+        fixer_calls: list[list[str]] = []
+        with mock.patch.dict(LINT_IWYU.os.environ, {"GITHUB_ACTIONS": "true"}):
+            rc, stdout, stderr = self._run_check(r"/src/dash/foo\.cpp$", self._fake_iwyu_run(fixer_stdout, fixer_calls))
         self.assertEqual(rc, 1)
-        self.assertIn("src/dash/unbuilt.cpp", stderr.getvalue())
-        self.assertIn("src/dash/orphan.h", stderr.getvalue())
+        self.assertIn("Failure generated from IWYU", stderr)
+        self.assertIn("::error file=src/dash/foo.cpp,title=IWYU::+ #include <vector>", stdout)
+        self.assertIn("::warning file=src/dash/bar.cpp,title=IWYU::- #include <dash/timer.hpp>", stdout)
+        self.assertEqual([call[-1] for call in fixer_calls], ["--dry_run"])
+
+        fixer_calls.clear()
+        with mock.patch.dict(LINT_IWYU.os.environ, {"GITHUB_ACTIONS": "false"}):
+            rc, stdout, _ = self._run_check(r"/src/shared\.cpp$", self._fake_iwyu_run(fixer_stdout, fixer_calls), apply_fixes=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("not enforced", stdout)
+        self.assertNotIn("::warning", stdout)
+        self.assertEqual(len(fixer_calls), 2)
+        self.assertNotIn("--dry_run", fixer_calls[1])
 
     def test_normalize_and_filter_iwyu_output(self):
         allowed = {"src/dash/foo.h", "src/dash/bar.h", "src/standalone.h"}
@@ -282,8 +393,7 @@ class LintIwyuTest(unittest.TestCase):
         # Quoted duplicate kernel/cs_main.h must be dropped from adds and deduped in full list.
         self.assertEqual(filtered.count("kernel/cs_main.h"), 1)
 
-    def test_apply_mode_fails_when_fixer_fails_without_editing_files(self):
-        db_path = self._write("build/compile_commands.json", json.dumps(self.database))
+    def test_fails_when_fixer_fails(self):
         real_run = subprocess.run
 
         for fixer_rc, fixer_out, fixer_err in [
@@ -303,21 +413,9 @@ class LintIwyuTest(unittest.TestCase):
                     return subprocess.CompletedProcess(cmd, fixer_rc, stdout=fixer_out, stderr=fixer_err)
                 return real_run(cmd, *args, **kwargs)
 
-            stderr = io.StringIO()
-            with mock.patch.object(LINT_IWYU.subprocess, "run", side_effect=fake_run), mock.patch.object(
-                sys, "stderr", stderr
-            ):
-                rc = LINT_IWYU.run_iwyu_check(
-                    source_root=self.root,
-                    compile_db_path=db_path,
-                    work_dir=self.root / "work",
-                    jobs=1,
-                    base_ref=None,
-                    apply_fixes=True,
-                    clang_format_bin="clang-format",
-                )
+            rc, _, stderr = self._run_check(r"/src/dash/", fake_run)
             self.assertEqual(rc, 1)
-            self.assertIn("Failure generated from fix_includes.py", stderr.getvalue())
+            self.assertIn("Failure generated from fix_includes.py", stderr)
 
     def test_generate_filtered_qt_mapping(self):
         src_imp = self._write(

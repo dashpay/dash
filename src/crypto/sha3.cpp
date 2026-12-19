@@ -9,8 +9,10 @@
 #include <crypto/common.h>
 #include <span.h>
 
-#include <array> // For std::begin and std::end.
+#include <algorithm>
 #include <bit>
+#include <cassert>
+#include <iterator>
 
 #include <stdint.h>
 

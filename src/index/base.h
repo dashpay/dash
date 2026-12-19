@@ -5,27 +5,30 @@
 #ifndef BITCOIN_INDEX_BASE_H
 #define BITCOIN_INDEX_BASE_H
 
+#include <attributes.h>
 #include <dbwrapper.h>
 #include <interfaces/chain.h>
-#include <tinyformat.h>
+#include <kernel/cs_main.h>
+#include <primitives/block.h>
+#include <threadsafety.h>
+#include <uint256.h>
+#include <util/fs.h>
 #include <util/threadinterrupt.h>
 #include <validationinterface.h>
 
 #include <atomic>
+#include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 
-class CBlock;
 class CBlockIndex;
 class Chainstate;
-class ChainstateManager;
 namespace node {
 class BlockManager;
 } // namespace node
-namespace interfaces {
-class Chain;
-} // namespace interfaces
 
 struct IndexSummary {
     std::string name;
