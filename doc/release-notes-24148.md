@@ -11,7 +11,7 @@ Wallet
   is accepted but gives a much shorter lock than written.
   The redeem script must fit in 520 bytes. A spend in which an empty signature matches an `OP_0`
   of the redeem script (from the `0`, `l:`, `u:` and `and_n` fragments) is valid but non-standard,
-  and the wallet reports its signature as incomplete.
+  so a descriptor that allows such a spend is rejected.
   You can find more about Miniscript on the [reference website](https://bitcoin.sipa.be/miniscript/).
 
 

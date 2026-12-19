@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <addresstype.h>
 #include <key_io.h>
 #include <pubkey.h>
 #include <script/descriptor.h>
@@ -514,6 +515,77 @@ BOOST_AUTO_TEST_CASE(descriptor_test)
     // Infer pk() from p2pk with uncompressed key
     CheckInferDescriptor("4104032540df1d3c7070a8ab3a9cdd304dfc7fd1e6541369c53c4c3310b2537d91059afc8b8e7673eb812a32978dabb78c40f2e423f7757dca61d11838c7aeeb5220ac", "pk(04032540df1d3c7070a8ab3a9cdd304dfc7fd1e6541369c53c4c3310b2537d91059afc8b8e7673eb812a32978dabb78c40f2e423f7757dca61d11838c7aeeb5220)", {}, {{"04032540df1d3c7070a8ab3a9cdd304dfc7fd1e6541369c53c4c3310b2537d91059afc8b8e7673eb812a32978dabb78c40f2e423f7757dca61d11838c7aeeb5220", ""}});
 
+    // A P2SH Miniscript is only inferred if the descriptor can be parsed back, as the wallet migration parses it.
+    {
+        const std::vector<std::string> pubkeys_hex{
+            "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+            "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+            "02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+            "02e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13",
+            "022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4",
+            "03fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a1460297556",
+            "025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc",
+            "022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a01",
+            "03acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe",
+            "03a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c7",
+            "03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb",
+            "03d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a",
+            "03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8",
+            "03499fdf9e895e719cfd64e67f07d38e3226aa7b63678949e6e49b241a60e823e4",
+            "02d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e",
+            "03e60fce93b59e9ec53011aabc21c23e97b2a31369b87a5ae9c44ee89e2a6dec0a",
+        };
+        // Infer the descriptor of the P2SH of thresh(k,pkh(K1),a:pkh(K2),...,a:pkh(Kn)).
+        const auto infer_thresh{[&](int64_t k, size_t n_keys) {
+            CScript redeem;
+            FlatSigningProvider provider;
+            for (size_t i = 0; i < n_keys; ++i) {
+                const CPubKey pubkey{ParseHex(pubkeys_hex[i])};
+                provider.pubkeys.emplace(pubkey.GetID(), pubkey);
+                if (i > 0) redeem << OP_TOALTSTACK;
+                redeem << OP_DUP << OP_HASH160 << ToByteVector(pubkey.GetID()) << OP_EQUALVERIFY << OP_CHECKSIG;
+                if (i > 0) redeem << OP_FROMALTSTACK << OP_ADD;
+            }
+            redeem << k << OP_EQUAL;
+            provider.scripts.emplace(CScriptID(redeem), redeem);
+            const std::string desc_str{InferDescriptor(GetScriptForDestination(ScriptHash(redeem)), provider)->ToString()};
+            FlatSigningProvider keys;
+            std::string error;
+            BOOST_CHECK_MESSAGE(Parse(desc_str, keys, error, /*require_checksum=*/true), desc_str + ": " + error);
+            return desc_str;
+        }};
+        BOOST_CHECK(infer_thresh(1, 2).rfind("sh(thresh(1,pkh(", 0) == 0);
+        // More than 15 signature operations.
+        BOOST_CHECK(infer_thresh(1, 16).rfind("addr(", 0) == 0);
+        // A scriptSig over 1650 bytes.
+        BOOST_CHECK(infer_thresh(15, 15).rfind("addr(", 0) == 0);
+        // Infer the descriptor of the P2SH of thresh(k,pkh(K1),a:and_n(pkh(K2),n:older(2))), which has an OP_0.
+        const auto infer_thresh_and_n{[&](int64_t k) {
+            const CPubKey pubkey1{ParseHex(pubkeys_hex[0])}, pubkey2{ParseHex(pubkeys_hex[1])};
+            CScript redeem;
+            redeem << OP_DUP << OP_HASH160 << ToByteVector(pubkey1.GetID()) << OP_EQUALVERIFY << OP_CHECKSIG;
+            redeem << OP_TOALTSTACK << OP_DUP << OP_HASH160 << ToByteVector(pubkey2.GetID()) << OP_EQUALVERIFY
+                   << OP_CHECKSIG;
+            redeem << OP_NOTIF << OP_0 << OP_ELSE << 2 << OP_CHECKSEQUENCEVERIFY << OP_0NOTEQUAL << OP_ENDIF;
+            redeem << OP_FROMALTSTACK << OP_ADD << k << OP_EQUAL;
+            FlatSigningProvider provider;
+            provider.pubkeys.emplace(pubkey1.GetID(), pubkey1);
+            provider.pubkeys.emplace(pubkey2.GetID(), pubkey2);
+            provider.scripts.emplace(CScriptID(redeem), redeem);
+            return InferDescriptor(GetScriptForDestination(ScriptHash(redeem)), provider)->ToString();
+        }};
+        // Both satisfied: no key is dissatisfied.
+        BOOST_CHECK(infer_thresh_and_n(2).rfind("sh(thresh(2,pkh(", 0) == 0);
+        // A satisfaction dissatisfies a key with an empty signature, which matches the OP_0.
+        BOOST_CHECK(infer_thresh_and_n(1).rfind("addr(", 0) == 0);
+        // An unsatisfiable Miniscript does not parse.
+        const CScript redeem_0{CScript() << OP_0};
+        FlatSigningProvider provider_0;
+        provider_0.scripts.emplace(CScriptID(redeem_0), redeem_0);
+        const auto desc_0{InferDescriptor(GetScriptForDestination(ScriptHash(redeem_0)), provider_0)};
+        BOOST_CHECK(desc_0->ToString().rfind("addr(", 0) == 0);
+    }
+
     // Miniscript tests
 
     // Invalid checksum
@@ -538,12 +610,33 @@ BOOST_AUTO_TEST_CASE(descriptor_test)
     Check("sh(and_v(v:pk(xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U/2147483647'/0),pk(xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U/2147483647'/1)))", "sh(and_v(v:pk(xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB/2147483647'/0),pk(xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB/2147483647'/1)))", "sh(and_v(v:pk([bd16bee5/2147483647h]xpub69H7F5dQzmVd3vPuLKtcXJziMEQByuDidnX3YdwgtNsecY5HRGtAAQC5mXTt4dsv9RzyjgDjAQs9VGVV6ydYCHnprc9vvaA5YtqWyL6hyds/0),pk([bd16bee5/2147483647h]xpub69H7F5dQzmVd3vPuLKtcXJziMEQByuDidnX3YdwgtNsecY5HRGtAAQC5mXTt4dsv9RzyjgDjAQs9VGVV6ydYCHnprc9vvaA5YtqWyL6hyds/1)))", HARDENED, {{"a914a22fd5d46c99bbfba73e3f72106ccd84fe115c8987"}}, OutputType::LEGACY, {{0xFFFFFFFFUL, 0}, {0xFFFFFFFFUL, 1}});
     // But the same key twice is.
     CheckUnparsable("sh(and_v(v:pk(xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U/2147483647'/0),pk(xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U/2147483647'/0)))", "sh(and_v(v:pk(xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB/2147483647'/0),pk(xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB/2147483647'/0)))", "and_v(v:pk(xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB/2147483647'/0),pk(xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB/2147483647'/0)) is not sane: contains duplicate public keys");
+    // A spend of the P2SH output would not be standard: more than 15 signature operations, or a scriptSig over 1650 bytes.
+    CheckUnparsable("sh(thresh(1,pkh(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),a:pkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5),a:pkh(02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9),a:pkh(02e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13),a:pkh(022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4),a:pkh(03fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a1460297556),a:pkh(025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc),a:pkh(022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a01),a:pkh(03acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe),a:pkh(03a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c7),a:pkh(03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb),a:pkh(03d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a),a:pkh(03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8),a:pkh(03499fdf9e895e719cfd64e67f07d38e3226aa7b63678949e6e49b241a60e823e4),a:pkh(02d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e),a:pkh(03e60fce93b59e9ec53011aabc21c23e97b2a31369b87a5ae9c44ee89e2a6dec0a)))", "sh(thresh(1,pkh(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),a:pkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5),a:pkh(02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9),a:pkh(02e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13),a:pkh(022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4),a:pkh(03fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a1460297556),a:pkh(025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc),a:pkh(022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a01),a:pkh(03acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe),a:pkh(03a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c7),a:pkh(03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb),a:pkh(03d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a),a:pkh(03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8),a:pkh(03499fdf9e895e719cfd64e67f07d38e3226aa7b63678949e6e49b241a60e823e4),a:pkh(02d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e),a:pkh(03e60fce93b59e9ec53011aabc21c23e97b2a31369b87a5ae9c44ee89e2a6dec0a)))", "P2SH script has too many signature operations, 16 is more than 15");
+    CheckUnparsable("sh(thresh(15,pkh(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),a:pkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5),a:pkh(02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9),a:pkh(02e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13),a:pkh(022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4),a:pkh(03fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a1460297556),a:pkh(025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc),a:pkh(022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a01),a:pkh(03acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe),a:pkh(03a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c7),a:pkh(03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb),a:pkh(03d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a),a:pkh(03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8),a:pkh(03499fdf9e895e719cfd64e67f07d38e3226aa7b63678949e6e49b241a60e823e4),a:pkh(02d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e)))", "sh(thresh(15,pkh(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),a:pkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5),a:pkh(02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9),a:pkh(02e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13),a:pkh(022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4),a:pkh(03fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a1460297556),a:pkh(025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc),a:pkh(022f01e5e15cca351daff3843fb70f3c2f0a1bdd05e5af888a67784ef3e10a2a01),a:pkh(03acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe),a:pkh(03a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c7),a:pkh(03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb),a:pkh(03d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a),a:pkh(03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8),a:pkh(03499fdf9e895e719cfd64e67f07d38e3226aa7b63678949e6e49b241a60e823e4),a:pkh(02d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e)))", "P2SH script may need a scriptSig that is too large, 2027 bytes is larger than 1650 bytes");
     // Valid with extended keys.
     Check("sh(and_v(v:ripemd160(095ff41131e5946f3c85f79e44adbcf8e27e080e),multi(1,xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc,xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPdGZ2y9WACViL4L/0)))", "sh(and_v(v:ripemd160(095ff41131e5946f3c85f79e44adbcf8e27e080e),multi(1,xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL,xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7gwQN3ih19Zm4Y/0)))", "sh(and_v(v:ripemd160(095ff41131e5946f3c85f79e44adbcf8e27e080e),multi(1,xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL,xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7gwQN3ih19Zm4Y/0)))", DEFAULT, {{"a914ac0e1b67558d393c43e36c8b05c9f7e7050a700c87"}}, OutputType::LEGACY, {{},{0}});
-    // Valid with a mix of xpubs and raw keys.
-    // Signing fails in P2SH: the empty signature that dissatisfies multi() matches the OP_0 of and_n(), which
-    // SCRIPT_VERIFY_CONST_SCRIPTCODE (policy) rejects. The spend is valid by consensus but non-standard.
-    Check("sh(thresh(1,pkh(XJkGTWa1Gy1GpKsdiuihJ2rMcqq1FqPCBBAYzsJCtTuGs62mWBnD),a:and_n(multi(1,xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc,xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPdGZ2y9WACViL4L/0),n:older(2))))", "sh(thresh(1,pkh(03cdabb7f2dce7bfbd8a0b9570c6fd1e712e5d64045e9d6b517b3d5072251dc204),a:and_n(multi(1,xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL,xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7gwQN3ih19Zm4Y/0),n:older(2))))", "sh(thresh(1,pkh(03cdabb7f2dce7bfbd8a0b9570c6fd1e712e5d64045e9d6b517b3d5072251dc204),a:and_n(multi(1,xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL,xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7gwQN3ih19Zm4Y/0),n:older(2))))", SIGNABLE_FAILS | MIXED_PUBKEYS, {{"a9146af5a5f1741cf5beab8921295fd16f16469f80ed87"}}, OutputType::LEGACY, {{},{0}});
+    // A mix of xpubs and raw keys, but each satisfaction dissatisfies pkh() or multi() with an empty signature, which
+    // matches the OP_0 of and_n() and fails SCRIPT_VERIFY_CONST_SCRIPTCODE (policy).
+    CheckUnparsable("sh(thresh(1,pkh(XJkGTWa1Gy1GpKsdiuihJ2rMcqq1FqPCBBAYzsJCtTuGs62mWBnD),a:and_n(multi(1,"
+                    "xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbL"
+                    "YnMpCqE2VbFWc,"
+                    "xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPd"
+                    "GZ2y9WACViL4L/0),n:older(2))))",
+                    "sh(thresh(1,pkh(03cdabb7f2dce7bfbd8a0b9570c6fd1e712e5d64045e9d6b517b3d5072251dc204),a:and_n(multi("
+                    "1,"
+                    "xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLc"
+                    "gJvLJuZZvRcEL,"
+                    "xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7"
+                    "gwQN3ih19Zm4Y/0),n:older(2))))",
+                    "P2SH script has a non-standard satisfaction: it dissatisfies a key with an empty signature, "
+                    "which matches an OP_0 of the script");
+    // The first key alone spends in a standard way, but the second key alone has to dissatisfy the first one.
+    CheckUnparsable("sh(or_d(pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),and_n(pk("
+                    "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5),older(1))))",
+                    "sh(or_d(pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),and_n(pk("
+                    "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5),older(1))))",
+                    "P2SH script has a non-standard satisfaction: it dissatisfies a key with an empty signature, "
+                    "which matches an OP_0 of the script");
     // An exotic multisig, we can sign for both branches
     Check("sh(thresh(1,pk(xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc),a:pkh(xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPdGZ2y9WACViL4L/0)))", "sh(thresh(1,pk(xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL),a:pkh(xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7gwQN3ih19Zm4Y/0)))", "sh(thresh(1,pk(xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL),a:pkh(xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7gwQN3ih19Zm4Y/0)))", SIGNABLE, {{"a9149818b15f35a24e4ee77465a593c365c49188bd2087"}}, OutputType::LEGACY, {{},{0}});
     // We can sign for a script requiring the two kinds of timelock.

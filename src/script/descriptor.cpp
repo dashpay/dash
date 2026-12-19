@@ -5,6 +5,7 @@
 #include <script/descriptor.h>
 
 #include <key_io.h>
+#include <policy/policy.h>
 #include <pubkey.h>
 #include <script/miniscript.h>
 #include <script/script.h>
@@ -20,6 +21,7 @@
 #include <util/strencodings.h>
 #include <util/vector.h>
 
+#include <array>
 #include <compare>
 #include <memory>
 #include <numeric>
@@ -1295,6 +1297,149 @@ struct KeyParser {
     }
 };
 
+//! Whether a kind of input to a Miniscript exists, and whether one of them dissatisfies a key.
+struct KeyDsatInput {
+    bool exists;
+    bool key_dsat;
+};
+
+//! Both inputs together.
+KeyDsatInput Both(KeyDsatInput a, KeyDsatInput b)
+{
+    if (!a.exists || !b.exists) return {false, false};
+    return {true, a.key_dsat || b.key_dsat};
+}
+
+//! One input or the other.
+KeyDsatInput Either(KeyDsatInput a, KeyDsatInput b)
+{
+    if (!a.exists) return b;
+    if (!b.exists) return a;
+    return {true, a.key_dsat || b.key_dsat};
+}
+
+//! The dissatisfactions and the satisfactions of a Miniscript.
+struct KeyDsat {
+    KeyDsatInput dsat;
+    KeyDsatInput sat;
+};
+
+/** Compute KeyDsat for a Miniscript, from the canonical (dis)satisfactions that the satisfier builds. */
+KeyDsat GetKeyDsat(const miniscript::Node<uint32_t>& node)
+{
+    std::vector<KeyDsat> subs;
+    subs.reserve(node.subs.size());
+    for (const auto& sub : node.subs) {
+        subs.push_back(GetKeyDsat(*sub));
+    }
+    constexpr KeyDsatInput NONE{false, false}, NO_KEY{true, false}, KEY{true, true};
+    using miniscript::Fragment;
+    switch (node.fragment) {
+    case Fragment::PK_K:
+    case Fragment::PK_H:
+    case Fragment::MULTI:
+        return {KEY, NO_KEY};
+    case Fragment::OLDER:
+    case Fragment::AFTER:
+    case Fragment::JUST_1:
+        return {NONE, NO_KEY};
+    case Fragment::SHA256:
+    case Fragment::HASH256:
+    case Fragment::RIPEMD160:
+    case Fragment::HASH160:
+        return {NO_KEY, NO_KEY};
+    case Fragment::JUST_0:
+        return {NO_KEY, NONE};
+    case Fragment::WRAP_A:
+    case Fragment::WRAP_S:
+    case Fragment::WRAP_C:
+    case Fragment::WRAP_N:
+        return subs[0];
+    case Fragment::WRAP_D:
+    case Fragment::WRAP_J:
+        return {NO_KEY, subs[0].sat};
+    case Fragment::WRAP_V:
+        return {NONE, subs[0].sat};
+    case Fragment::AND_V:
+        return {NONE, Both(subs[0].sat, subs[1].sat)};
+    case Fragment::AND_B:
+        return {Both(subs[0].dsat, subs[1].dsat), Both(subs[0].sat, subs[1].sat)};
+    case Fragment::OR_B:
+        return {Both(subs[0].dsat, subs[1].dsat), Either(Both(subs[0].sat, subs[1].dsat), Both(subs[0].dsat, subs[1].sat))};
+    case Fragment::OR_C:
+        return {NONE, Either(subs[0].sat, Both(subs[0].dsat, subs[1].sat))};
+    case Fragment::OR_D:
+        return {Both(subs[0].dsat, subs[1].dsat), Either(subs[0].sat, Both(subs[0].dsat, subs[1].sat))};
+    case Fragment::OR_I:
+        return {Either(subs[0].dsat, subs[1].dsat), Either(subs[0].sat, subs[1].sat)};
+    case Fragment::ANDOR:
+        return {Both(subs[0].dsat, subs[2].dsat), Either(Both(subs[0].sat, subs[1].sat), Both(subs[0].dsat, subs[2].sat))};
+    case Fragment::THRESH: {
+        // counts[j]: j of the subexpressions so far are satisfied and the others dissatisfied.
+        std::vector<KeyDsatInput> counts{NO_KEY};
+        for (const auto& sub : subs) {
+            std::vector<KeyDsatInput> next(counts.size() + 1, NONE);
+            for (size_t j = 0; j < counts.size(); ++j) {
+                next[j] = Either(next[j], Both(counts[j], sub.dsat));
+                next[j + 1] = Either(next[j + 1], Both(counts[j], sub.sat));
+            }
+            counts = std::move(next);
+        }
+        KeyDsatInput dsat{NONE};
+        for (size_t j = 0; j < counts.size(); ++j) {
+            if (j != node.k) dsat = Either(dsat, counts[j]);
+        }
+        return {dsat, counts[node.k]};
+    }
+    }
+    assert(false);
+    return {NONE, NONE};
+}
+
+/** Check that a spend of a P2SH output with this sane Miniscript as the redeem script can be standard. */
+bool CheckP2SHMiniscript(const miniscript::Node<uint32_t>& node, size_t n_keys, std::string& error)
+{
+    if (node.ScriptSize() > MAX_SCRIPT_ELEMENT_SIZE) {
+        error = strprintf("P2SH script is too large, %d bytes is larger than %d bytes", node.ScriptSize(),
+                          MAX_SCRIPT_ELEMENT_SIZE);
+        return false;
+    }
+    // The signature operations and the opcodes do not depend on the keys, so placeholder keys are used to build the
+    // redeem script.
+    std::array<unsigned char, CPubKey::COMPRESSED_SIZE> placeholder_key{0x02};
+    const std::vector<CPubKey> placeholder_keys(n_keys, CPubKey{placeholder_key});
+    const CScript script{node.ToScript(ScriptMaker(placeholder_keys))};
+    const unsigned int sigops{script.GetSigOpCount(/*fAccurate=*/true)};
+    if (sigops > MAX_P2SH_SIGOPS) {
+        error = strprintf("P2SH script has too many signature operations, %u is more than %u", sigops, MAX_P2SH_SIGOPS);
+        return false;
+    }
+    // The scriptSig pushes the satisfaction and the redeem script. The witness size of the
+    // satisfaction is an upper bound of its pushes in a scriptSig.
+    const size_t script_size{node.ScriptSize()};
+    const size_t script_push_size{script_size < OP_PUSHDATA1 ? 1U : script_size <= 0xff ? 2U : 3U};
+    const size_t scriptsig_size{*CHECK_NONFATAL(node.GetWitnessSize()) + script_push_size + script_size};
+    if (scriptsig_size > MAX_STANDARD_SCRIPTSIG_SIZE) {
+        error = strprintf("P2SH script may need a scriptSig that is too large, %u bytes is larger than %u bytes",
+                          scriptsig_size, MAX_STANDARD_SCRIPTSIG_SIZE);
+        return false;
+    }
+    // A P2SH spend runs as SigVersion::BASE: there, an empty signature that dissatisfies a key matches an OP_0 of the
+    // redeem script, which SCRIPT_VERIFY_CONST_SCRIPTCODE rejects. If the script has an OP_0, no satisfaction may
+    // dissatisfy a key. Only the canonical (dis)satisfactions are considered: the satisfier never picks another one.
+    bool has_op_0{false};
+    opcodetype opcode;
+    for (CScript::const_iterator it{script.begin()}; !has_op_0 && script.GetOp(it, opcode);) {
+        has_op_0 = opcode == OP_0;
+    }
+    if (has_op_0 && GetKeyDsat(node).sat.key_dsat) {
+        error = "P2SH script has a non-standard satisfaction: it dissatisfies a key with an empty signature, "
+                "which matches an OP_0 of the script";
+        return false;
+    }
+    return true;
+}
+
 /** Parse a script in a particular context. */
 std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const char>& sp, ParseScriptContext ctx, FlatSigningProvider& out, std::string& error)
 {
@@ -1453,10 +1598,7 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
             // A signature check is required for a miniscript to be sane. Therefore no sane miniscript
             // may have an empty list of public keys.
             CHECK_NONFATAL(!parser.m_keys.empty());
-            if (node->ScriptSize() > MAX_SCRIPT_ELEMENT_SIZE) {
-                error = strprintf("P2SH script is too large, %d bytes is larger than %d bytes", node->ScriptSize(), MAX_SCRIPT_ELEMENT_SIZE);
-                return nullptr;
-            }
+            if (!CheckP2SHMiniscript(*node, parser.m_keys.size(), error)) return nullptr;
             return std::make_unique<MiniscriptDescriptor>(std::move(parser.m_keys), std::move(node));
         }
     }
@@ -1516,7 +1658,9 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
     if (ctx == ParseScriptContext::P2SH) {
         KeyParser parser(nullptr, &provider);
         auto node = miniscript::FromScript(script, parser);
-        if (node && node->IsSane()) {
+        // A descriptor is only inferred if it can be parsed back.
+        std::string error;
+        if (node && node->IsSane() && !node->IsNotSatisfiable() && CheckP2SHMiniscript(*node, parser.m_keys.size(), error)) {
             return std::make_unique<MiniscriptDescriptor>(std::move(parser.m_keys), std::move(node));
         }
     }
