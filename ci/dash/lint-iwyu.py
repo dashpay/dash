@@ -141,9 +141,13 @@ def triggers_full_run(changed_files: list[str]) -> bool:
     return False
 
 
-def index_compile_commands(source_root: Path, database: list[dict]) -> dict[str, dict]:
-    """Map source-root-relative paths to their first compile_commands entry."""
-    indexed: dict[str, dict] = {}
+def index_compile_commands(source_root: Path, database: list[dict]) -> dict[str, list[dict]]:
+    """Map source-root-relative paths to their distinct compile_commands entries.
+
+    A file built by several targets (e.g. crypto sources in both the optimized and the
+    DISABLE_OPTIMIZED_SHA256 libraries) is analysed once per distinct command.
+    """
+    indexed: dict[str, list[dict]] = {}
     root_resolved = source_root.resolve()
     for entry in database:
         file_path = Path(entry["file"])
@@ -153,8 +157,9 @@ def index_compile_commands(source_root: Path, database: list[dict]) -> dict[str,
             rel = file_path.resolve().relative_to(root_resolved).as_posix()
         except ValueError:
             continue
-        if rel not in indexed:
-            indexed[rel] = entry
+        entries = indexed.setdefault(rel, [])
+        if entry not in entries:
+            entries.append(entry)
     return indexed
 
 
@@ -195,7 +200,7 @@ def build_include_reverse_graph(source_root: Path) -> dict[str, list[str]]:
 
 def find_header_consumer(
     header: str,
-    cc_by_rel: dict[str, dict],
+    cc_by_rel: dict[str, list[dict]],
     dash_files: set[str],
     selected_cpps: set[str],
     reverse_graph: dict[str, list[str]],
@@ -320,7 +325,7 @@ def select_targets(
             if not is_matching_stem:
                 check_also.append(f"*/{header}")
 
-    entries = [cc_by_rel[rel] for rel in sorted(target_cpps) if rel in cc_by_rel]
+    entries = [entry for rel in sorted(target_cpps) for entry in cc_by_rel.get(rel, [])]
     return IwyuPlan(
         mode=mode,
         entries=entries,

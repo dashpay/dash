@@ -140,6 +140,11 @@ class LintIwyuTest(unittest.TestCase):
         self.assertEqual(plan.check_also, [])
         self.assertEqual(plan.unresolved_files, [])
 
+        # A file compiled by two targets is analysed once per distinct command.
+        database = self.database + [{**self.database[0], "command": "clang++ -DOTHER -c foo.cpp"}]
+        plan = LINT_IWYU.select_targets(self.root, database, self.dash_files, base_ref="develop")
+        self.assertEqual(self._entry_rels(plan), ["src/dash/foo.cpp", "src/dash/foo.cpp"])
+
     def test_pr_mode_changed_dash_header_with_matching_cpp(self):
         self._git("checkout", "-b", "feature-header")
         self._write("src/dash/foo.h", "#pragma once\n// edit\n")
