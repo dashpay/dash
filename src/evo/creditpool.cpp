@@ -11,12 +11,12 @@
 #include <evo/specialtx.h>
 
 #include <chain.h>
-#include <chainparams.h>
 #include <consensus/amount.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <gsl/pointers.h>
+#include <kernel/chainparams.h>
 #include <kernel/notifications_interface.h>
 #include <logging.h>
 #include <masternode/payments.h>
@@ -70,21 +70,6 @@ static bool GetDataFromUnlockTx(const CTransaction& tx, CAmount& toUnlock, uint6
     return true;
 }
 
-namespace {
-struct CreditPoolDataPerBlock {
-    CAmount credit_pool{0};
-    CAmount unlocked{0};
-    std::unordered_set<uint64_t> indexes;
-};
-} // anonymous namespace
-
-static GlobalMutex cache_mutex;
-static Uint256LruHashMap<CreditPoolDataPerBlock>& BlockDataCache() EXCLUSIVE_LOCKS_REQUIRED(cache_mutex)
-{
-    static Uint256LruHashMap<CreditPoolDataPerBlock> cache{static_cast<size_t>(Params().CreditPoolPeriodBlocks()) * 2};
-    return cache;
-}
-
 // it throws exception if anything went wrong
 static std::optional<CreditPoolDataPerBlock> ReadCreditData(const CBlock& block, int height)
 {
@@ -119,17 +104,17 @@ static std::optional<CreditPoolDataPerBlock> ReadCreditData(const CBlock& block,
 }
 
 // it throws exception if anything went wrong
-static std::optional<CreditPoolDataPerBlock> GetCreditDataFromBlock(const gsl::not_null<const CBlockIndex*> block_index,
-                                                                    const node::BlockManager& blockman,
-                                                                    const Consensus::Params& consensusParams)
+std::optional<CreditPoolDataPerBlock> CCreditPoolManager::GetCreditDataFromBlock(const gsl::not_null<const CBlockIndex*> block_index)
 {
+    const node::BlockManager& blockman{m_chainman.m_blockman};
+    const Consensus::Params& consensusParams{m_chainman.GetConsensus()};
     // There's no CbTx before DIP0003 activation
     if (!DeploymentActiveAt(*block_index, consensusParams, Consensus::DEPLOYMENT_DIP0003)) {
         return std::nullopt;
     }
 
     CreditPoolDataPerBlock blockData;
-    if (LOCK(cache_mutex); BlockDataCache().get(block_index->GetBlockHash(), blockData)) {
+    if (LOCK(block_data_mutex); blockDataCache.get(block_index->GetBlockHash(), blockData)) {
         return blockData;
     }
 
@@ -148,8 +133,8 @@ static std::optional<CreditPoolDataPerBlock> GetCreditDataFromBlock(const gsl::n
 
     const std::optional<CreditPoolDataPerBlock> opt_block_data{ReadCreditData(block, block_index->nHeight)};
     if (opt_block_data) {
-        LOCK(cache_mutex);
-        BlockDataCache().insert(block_index->GetBlockHash(), *opt_block_data);
+        LOCK(block_data_mutex);
+        blockDataCache.insert(block_index->GetBlockHash(), *opt_block_data);
     }
     return opt_block_data;
 }
@@ -160,8 +145,8 @@ void CCreditPoolManager::CacheBlockData(const CBlock& block, const gsl::not_null
         return;
     }
     if (const std::optional<CreditPoolDataPerBlock> opt_block_data{ReadCreditData(block, block_index->nHeight)}) {
-        LOCK(::cache_mutex);
-        BlockDataCache().insert(block_index->GetBlockHash(), *opt_block_data);
+        LOCK(block_data_mutex);
+        blockDataCache.insert(block_index->GetBlockHash(), *opt_block_data);
     }
 }
 
@@ -225,7 +210,7 @@ void CCreditPoolManager::AddToCache(const uint256& block_hash, int height, const
 
 CCreditPool CCreditPoolManager::ConstructCreditPool(const gsl::not_null<const CBlockIndex*> block_index, CCreditPool prev)
 {
-    std::optional<CreditPoolDataPerBlock> opt_block_data = GetCreditDataFromBlock(block_index, m_chainman.m_blockman, m_chainman.GetConsensus());
+    std::optional<CreditPoolDataPerBlock> opt_block_data = GetCreditDataFromBlock(block_index);
     if (!opt_block_data) {
         // If reading of previous block is not successfully, but
         // prev contains credit pool related data, something strange happened
@@ -290,10 +275,9 @@ CCreditPool CCreditPoolManager::ConstructCreditPool(const gsl::not_null<const CB
 
 }
 
-CAmount CCreditPoolManager::GetBalanceAt(const gsl::not_null<const CBlockIndex*> block_index,
-                                         const node::BlockManager& blockman, const Consensus::Params& consensusParams)
+CAmount CCreditPoolManager::GetBalanceAt(const gsl::not_null<const CBlockIndex*> block_index)
 {
-    const std::optional<CreditPoolDataPerBlock> block_data{GetCreditDataFromBlock(block_index, blockman, consensusParams)};
+    const std::optional<CreditPoolDataPerBlock> block_data{GetCreditDataFromBlock(block_index)};
     return block_data ? block_data->credit_pool : CAmount{0};
 }
 
@@ -319,6 +303,7 @@ CCreditPool CCreditPoolManager::GetCreditPool(const CBlockIndex* block_index)
 }
 
 CCreditPoolManager::CCreditPoolManager(CEvoDB& _evoDb, const ChainstateManager& chainman, const evo::StateOrigin& origin) :
+    blockDataCache{static_cast<size_t>(chainman.GetParams().CreditPoolPeriodBlocks()) * 2},
     evoDb{_evoDb},
     m_chainman{chainman},
     m_origin{origin}
@@ -372,7 +357,7 @@ std::optional<CreditHistoryEntry> CCreditPoolManager::GetDistantEntry(gsl::not_n
 {
     const auto& consensus{m_chainman.GetConsensus()};
     if (!m_origin.IsCarried(block_index->nHeight)) {
-        const auto data{GetCreditDataFromBlock(block_index, m_chainman.m_blockman, consensus)};
+        const auto data{GetCreditDataFromBlock(block_index)};
         if (!data) return std::nullopt;
         return CreditHistoryEntry{data->credit_pool, data->unlocked};
     }

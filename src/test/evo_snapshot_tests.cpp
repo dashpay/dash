@@ -2496,8 +2496,7 @@ public:
         const CBlockIndex* tip{node.chainman->ActiveTip()};
         for (int height{tip->nHeight}; height >= 0; --height) {
             if (height < first || height > last) {
-                (void)CCreditPoolManager::GetBalanceAt(tip->GetAncestor(height), node.chainman->m_blockman,
-                                                       Params().GetConsensus());
+                (void)node.chainman->ActiveEvo().special_tx->m_cpoolman->GetBalanceAt(tip->GetAncestor(height));
             }
         }
     }
