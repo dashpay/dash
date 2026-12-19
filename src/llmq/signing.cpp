@@ -10,7 +10,6 @@
 #include <llmq/signhash.h>
 
 #include <bls/bls.h>
-#include <chainparams.h>
 #include <compat/endian.h>
 #include <consensus/params.h>
 #include <dbwrapper.h>
@@ -801,7 +800,7 @@ bool IsQuorumActive(Consensus::LLMQType llmqType, const CQuorumManager& qman, co
     // sig shares and recovered sigs are only accepted from recent/active quorums
     // we allow one more active quorum as specified in consensus, as otherwise there is a small window where things could
     // fail while we are on the brink of a new quorum
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto& llmq_params_opt = qman.GetConsensus().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
         return false;
     }
