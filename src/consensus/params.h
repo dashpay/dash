@@ -6,6 +6,7 @@
 #ifndef BITCOIN_CONSENSUS_PARAMS_H
 #define BITCOIN_CONSENSUS_PARAMS_H
 
+#include <consensus/amount.h>
 #include <consensus/blocksize.h>
 #include <uint256.h>
 #include <llmq/params.h>
@@ -208,6 +209,14 @@ struct Params {
     int nMinimumDifficultyBlocks{0};
     int nHighSubsidyBlocks{0};
     int nHighSubsidyFactor{1};
+    /** Devnet subsidy rules: nHighSubsidyFactor times the subsidy before nHighSubsidyBlocks, a fixed base subsidy
+     *  from then on */
+    bool devnet_subsidy{false};
+    /** Up to and including this previous block height the subsidy computes the difficulty from the nBits mantissa
+     *  only, as the original code did */
+    std::optional<int> subsidy_legacy_diff_until;
+    /** The coinbase value of the genesis block */
+    CAmount genesis_subsidy{0};
 
     std::vector<LLMQParams> llmqs;
     LLMQType llmqTypeChainLocks;
