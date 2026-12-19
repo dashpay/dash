@@ -944,8 +944,6 @@ std::vector<std::array<QuorumMembers, 4>> ComputeRotationQuarters(const Consensu
     if (!newQuarterMembers) {
         return {};
     }
-    // TODO: Check if it is triggered from outside (P2P, block validation) and maybe throw an exception
-    // assert (!newQuarterMembers->empty());
 
     if (LogAcceptDebug(BCLog::LLMQ)) {
         for (const size_t i : util::irange(nQuorums)) {
