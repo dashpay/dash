@@ -86,7 +86,7 @@ python3 "${BASE_ROOT_DIR}/ci/dash/cleanup-ctcache.py" "${CTCACHE_DIR}" "${CTCACH
 echo "=========================="
 
 # TODO: Consider enforcing IWYU across the entire codebase.
-FILES_WITH_ENFORCED_IWYU="/src/(crypto|index)/[^/]+\\.(cpp|h)$"
+FILES_WITH_ENFORCED_IWYU="/src/(bls|crypto|index|mldsa|slhdsa)/[^/]+\\.(cpp|h)$"
 IWYU_ARGS=(
   --source-root "${BASE_ROOT_DIR}"
   --enforced-re "${FILES_WITH_ENFORCED_IWYU}"
