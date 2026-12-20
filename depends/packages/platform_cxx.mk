@@ -37,6 +37,10 @@ ifeq ($(host_arch)_$(host_os),powerpc64_linux)
 $(error platform_cxx: PLATFORM_GUI is not supported on $(host): Rust $(native_rust_version) cannot link big-endian POWER (ELFv1))
 endif
 
+ifneq ($(GUIX_ENVIRONMENT),)
+$(error platform_cxx: PLATFORM_GUI is not supported in Guix builds yet)
+endif
+
 # The system libraries the archive needs, which dash_sdk_cxx.pc passes on
 # to configure. The build fails if rustc reports one (--print=native-static-libs)
 # that is neither here nor in the ignored list below. The Linux and macOS

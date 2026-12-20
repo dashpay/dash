@@ -145,6 +145,15 @@ export GUIX_LD_WRAPPER_DISABLE_RPATH=yes
 [ -e /usr/bin/file ] || ln -s --no-dereference "$(command -v file)" /usr/bin/file
 [ -e /usr/bin/env ]  || ln -s --no-dereference "$(command -v env)"  /usr/bin/env
 
+# Prebuilt native tools name the loader by its conventional path
+for loader in "${NATIVE_GCC}"/lib/ld-linux-*.so.*; do
+    [ -e "$loader" ] || continue
+    for dir in /lib /lib64; do
+        mkdir -p "$dir"
+        [ -e "${dir}/${loader##*/}" ] || ln -s --no-dereference "$loader" "${dir}/${loader##*/}"
+    done
+done
+
 # Determine the correct value for -Wl,--dynamic-linker for the current $HOST
 case "$HOST" in
     *linux*)
