@@ -145,7 +145,6 @@ std::optional<const CGovernanceObject> GovernanceSigner::CreateGovernanceTrigger
     // no sb_opt, no trigger
     if (!sb_opt.has_value()) return std::nullopt;
 
-    // TODO: Check if nHashParentIn, nRevision and nCollateralHashIn are correct
     LOCK(::cs_main);
 
     // Check if identical trigger (equal DataHash()) is already created (signed by other masternode)

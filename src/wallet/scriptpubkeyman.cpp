@@ -1509,7 +1509,6 @@ bool LegacyScriptPubKeyMan::TopUpInner(unsigned int kpSize)
                 fInternal = true;
             }
 
-            // TODO: implement keypools for all accounts?
             CPubKey pubkey(GenerateNewKey(batch, 0, fInternal));
             AddKeypoolPubkeyWithDB(pubkey, fInternal, batch);
 
@@ -1608,7 +1607,6 @@ bool LegacyScriptPubKeyMan::GetKeyFromPool(CPubKey& result)
         int64_t nIndex;
         if (!ReserveKeyFromKeyPool(nIndex, keypool, /*fRequestedInternal=*/ false) && !m_storage.IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS)) {
             if (m_storage.IsLocked(true)) return false;
-            // TODO: implement keypool for all accouts?
             WalletBatch batch(m_storage.GetDatabase());
             result = GenerateNewKey(batch, 0, /*fInternal=*/false);
             return true;

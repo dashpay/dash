@@ -303,7 +303,6 @@ class BIP68Test(BitcoinTestFramework):
         if tx4.hash == utxo['txid']:
             # get_utxo returns the hash of tx4, but bitcoin's implementation of get_utxo() doesn't do it.
             # Calling it second time helps to avoid `bad-txns-inputs-duplicate` error
-            # TODO: remove this workaround in the future if this behavior will be changed at some point
             utxo = self.wallet.get_utxo()
         tx5.vin.append(CTxIn(COutPoint(int(utxo["txid"], 16), utxo["vout"]), nSequence=1))
         tx5.vout[0].nValue += int(utxo["value"]*COIN)

@@ -139,7 +139,6 @@ UniValue CDKGDebugManager::ToJson(int detailLevel) const
     ret.pushKV("time", time);
     ret.pushKV("timeStr", FormatISO8601DateTime(time));
 
-    // TODO Support array of sessions
     UniValue sessionsArrJson(UniValue::VARR);
     for (const auto& p : localStatus.sessions) {
         const auto& llmq_params_opt = Params().GetLLMQ(p.first.first);

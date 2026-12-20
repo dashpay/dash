@@ -127,7 +127,7 @@ CSuperblock::CSuperblock(const CGovernanceObject& govObj, uint256& nHash) :
 
 CSuperblock::CSuperblock(int nBlockHeight, std::vector<CGovernancePayment> vecPayments) : nBlockHeight(nBlockHeight), vecPayments(std::move(vecPayments))
 {
-    nStatus = SeenObjectStatus::Valid; //TODO: Investigate this
+    nStatus = SeenObjectStatus::Valid;
     nGovObjHash = GetHash();
 }
 
@@ -593,10 +593,6 @@ SuperblockStatus SuperblockManager::GetStatus(const CDeterministicMNList& tip_mn
     }
     ret.state = SuperblockStatus::State::Triggered;
 
-    // TODO: How many payments can we add before things blow up?
-    //       Consider at least following limits:
-    //          - max coinbase tx size
-    //          - max "budget" available
     for (int i = 0; i < pSuperblock->CountPayments(); i++) {
         CGovernancePayment payment;
         if (pSuperblock->GetPayment(i, payment)) {

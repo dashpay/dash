@@ -1887,7 +1887,6 @@ bool CCoinJoinClientSession::PrepareDenominate(int nMinRounds, int nMaxRounds, s
             scriptDenom = CScript();
         } else {
             // randomly skip some inputs when we have at least one of the same denom already
-            // TODO: make it adjustable via options/cmd-line params
             if (nSteps >= 1 && GetRand<size_t>(/*nMax=*/5) == 0) {
                 // still count it as a step to randomize number of inputs
                 // if we have more than (or exactly) COINJOIN_ENTRY_MAX_SIZE of them

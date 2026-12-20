@@ -198,7 +198,7 @@ static RPCHelpMan getwalletinfo()
     obj.pushKV("unconfirmed_balance", ValueFromAmount(bal.m_mine_untrusted_pending));
     obj.pushKV("immature_balance", ValueFromAmount(bal.m_mine_immature));
     obj.pushKV("txcount",       (int)pwallet->mapWallet.size());
-    // TODO: implement timefirstkey for Descriptor KeyMan or explain why it's not provided
+    // Descriptor wallets report birthtime instead
     if (spk_man) {
         const int64_t time_first_key = spk_man->GetTimeFirstKey();
         obj.pushKV("timefirstkey", time_first_key == UNKNOWN_TIME ? 0 : time_first_key);

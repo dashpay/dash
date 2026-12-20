@@ -1685,7 +1685,7 @@ std::vector<std::pair<uint256, CDeterministicMNListDiff>> CDeterministicMNManage
             temp_diffs.emplace_back(pIndex->GetBlockHash(), recalc_diff);
 
             // Move forward
-            current_list = next_list; // TODO: make CDeterministicMNList moveable
+            current_list = next_list;
         }
 
         // Verify that applying all diffs results in the target snapshot

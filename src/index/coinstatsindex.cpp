@@ -135,7 +135,6 @@ bool CoinStatsIndex::CustomAppend(const interfaces::BlockInfo& block)
     // pindex variable gives indexing code access to node internals. It
     // will be removed in upcoming commit
     const CBlockIndex* pindex = WITH_LOCK(cs_main, return m_chainstate->m_blockman.LookupBlockIndex(block.hash));
-    // TODO: get rid of pindex for GetBlockSubsidy
     const CAmount block_subsidy{GetBlockSubsidy(pindex, Params().GetConsensus())};
     m_total_subsidy += block_subsidy;
 
