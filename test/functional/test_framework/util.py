@@ -319,6 +319,13 @@ def sha256sum_file(filename):
     return h.digest()
 
 
+def util_xor(data, key, *, offset):
+    data = bytearray(data)
+    for i in range(len(data)):
+        data[i] ^= key[(i + offset) % len(key)]
+    return bytes(data)
+
+
 # RPC/P2P connection constants and functions
 ############################################
 
@@ -633,6 +640,13 @@ def get_mnemonic(node):
         else:
             raise AssertionError(f"Unknown descriptor type: {desc['desc']}")
     return (mnemonic, mnemonic_passphrase)
+
+
+def read_xor_key(*, node):
+    with open(node.blocks_path / "xor.dat", "rb") as xor_f:
+        NUM_XOR_BYTES = 8 # From InitBlocksdirXorKey::xor_key.size()
+        return xor_f.read(NUM_XOR_BYTES)
+
 
 # Transaction/Block functions
 #############################
