@@ -46,11 +46,6 @@ $(package)_cargo_sha256_hash:=$($(package)_cargo_sha256_hash_$(build_arch)_$(bui
 $(package)_fetched_id:=$($(package)_cargo_sha256_hash)
 $(package)_extra_sources:=$($(package)_cargo_file_name)
 
-# The prebuilt toolchain cannot run inside a Guix environment as is.
-ifneq ($(GUIX_ENVIRONMENT),)
-$(error native_rust: PLATFORM_GUI is not supported in Guix builds yet)
-endif
-
 define $(package)_fetch_cmds
 $(call fetch_file,$(package),$($(package)_download_path),$($(package)_file_name),$($(package)_file_name),$($(package)_sha256_hash)) && \
 $(call fetch_file,$(package),$($(package)_download_path),$($(package)_cargo_file_name),$($(package)_cargo_file_name),$($(package)_cargo_sha256_hash))
