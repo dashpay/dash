@@ -30,6 +30,7 @@
 #include <type_traits>
 #include <vector>
 
+class arith_uint256;
 class CFeeRate;
 namespace Consensus {
 struct Params;
@@ -258,6 +259,11 @@ std::unique_ptr<T> MakeNoLogFileContext(const ChainType chain_type = ChainType::
 
 CBlock getBlock13b8a();
 
+// Make types usable in BOOST_CHECK_*
+std::ostream& operator<<(std::ostream& os, const arith_uint256& num);
+std::ostream& operator<<(std::ostream& os, const uint160& num);
+std::ostream& operator<<(std::ostream& os, const uint256& num);
+
 /**
  * BOOST_CHECK_EXCEPTION predicates to check the specific validation error.
  * Use as
@@ -275,8 +281,5 @@ public:
 private:
     const std::string m_reason;
 };
-
-// define an implicit conversion here so that uint256 may be used directly in BOOST_CHECK_*
-std::ostream& operator<<(std::ostream& os, const uint256& num);
 
 #endif // BITCOIN_TEST_UTIL_SETUP_COMMON_H
