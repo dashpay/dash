@@ -3517,7 +3517,6 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
     walletInstance->m_mnemonic_bits = args.GetIntArg("-mnemonicbits", CHDChain::DEFAULT_MNEMONIC_BITS);
     walletInstance->m_notify_tx_changed_script = args.GetArg("-walletnotify", "");
     walletInstance->m_notify_tx_locked_script = args.GetArg("-instantsendnotify", "");
-    // TODO: refactor this condition: validation of error looks like workaround
     if (!walletInstance->AutoBackupWallet(fs::PathFromString(walletFile), error, warnings) && !error.original.empty()) {
         return nullptr;
     }

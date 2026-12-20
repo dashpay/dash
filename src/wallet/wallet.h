@@ -1171,6 +1171,10 @@ public:
 
     /* AutoBackup functionality */
     static void InitAutoBackup(const ArgsManager& args);
+    /**
+     * Returns false if no backup was made. That is fine if backups are disabled or not supported;
+     * error_string is set only if the caller must not go on with this wallet.
+     */
     bool AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings);
 
     bool BackupWallet(const std::string& strDest) const;
