@@ -28,6 +28,7 @@
 
 #include <crypto/pkcs5_pbkdf2_hmac_sha512.h>
 #include <crypto/sha256.h>
+#include <key.h>
 #include <random.h>
 #include <span.h>
 #include <support/allocators/secure.h>
@@ -153,4 +154,14 @@ void CMnemonic::ToSeed(const SecureString& mnemonic, const SecureString& passphr
     seedRet.resize(64);
     // NOTE: c_str() here is fine because mnemonic has only [a-z ] characters
     PKCS5_PBKDF2_HMAC_SHA512(mnemonic.c_str(), mnemonic.size(), vchSalt.data(), vchSalt.size(), 2048, 64, seedRet.data());
+}
+
+CExtKey CMnemonic::ToMasterKey(const SecureString& mnemonic, const SecureString& passphrase)
+{
+    SecureVector seed;
+    ToSeed(mnemonic, passphrase, seed);
+
+    CExtKey master_key;
+    master_key.SetSeed(MakeByteSpan(seed));
+    return master_key;
 }

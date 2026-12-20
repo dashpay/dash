@@ -28,6 +28,8 @@
 
 #include <cstddef>
 
+struct CExtKey;
+
 class CMnemonic
 {
 public:
@@ -40,6 +42,8 @@ public:
     static SecureString FromData(const SecureVector& data, int len);
     static bool Check(const SecureString& mnemonic);
     static void ToSeed(const SecureString& mnemonic, const SecureString& passphrase, SecureVector& seedRet);
+    //! The BIP32 master key of the seed that ToSeed makes
+    static CExtKey ToMasterKey(const SecureString& mnemonic, const SecureString& passphrase);
 };
 
 #endif // BITCOIN_WALLET_BIP39_H

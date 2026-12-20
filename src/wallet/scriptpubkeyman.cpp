@@ -2541,13 +2541,7 @@ bool DescriptorScriptPubKeyMan::SetupDescriptorGeneration(WalletBatch& batch, co
     }
 
     if (!secure_mnemonic.empty()) {
-        // TODO: remove duplicated code with AddKey()
-        SecureVector seed_key_tmp;
-        CMnemonic::ToSeed(secure_mnemonic, secure_mnemonic_passphrase, seed_key_tmp);
-
-        CExtKey master_key_tmp;
-        master_key_tmp.SetSeed(MakeByteSpan(seed_key_tmp));
-        assert(master_key == master_key_tmp);
+        assert(master_key == CMnemonic::ToMasterKey(secure_mnemonic, secure_mnemonic_passphrase));
     }
 
     int64_t creation_time = GetTime();
@@ -2976,14 +2970,8 @@ void DescriptorScriptPubKeyMan::SetCache(const DescriptorCache& cache)
 bool DescriptorScriptPubKeyMan::AddKey(const CKeyID& key_id, const CKey& key, const SecureString& mnemonic, const SecureString& mnemonic_passphrase)
 {
     LOCK(cs_desc_man);
-    if (!mnemonic.empty()) {
-        // TODO: remove duplicated code with AddKey()
-        SecureVector seed_key_tmp;
-        CMnemonic::ToSeed(mnemonic, mnemonic_passphrase, seed_key_tmp);
-
-        CExtKey master_key_tmp;
-        master_key_tmp.SetSeed(MakeByteSpan(seed_key_tmp));
-        if (key != master_key_tmp.key) return false;
+    if (!mnemonic.empty() && key != CMnemonic::ToMasterKey(mnemonic, mnemonic_passphrase).key) {
+        return false;
     }
 
     m_map_keys[key_id] = key;

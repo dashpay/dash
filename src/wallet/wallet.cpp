@@ -70,7 +70,7 @@
 #ifdef USE_BDB
 #include <wallet/bdb.h>
 #endif
-#include <wallet/bip39.h> // TODO(refactor): move dependency it to scriptpubkeyman.cpp
+#include <wallet/bip39.h>
 #include <wallet/coincontrol.h>
 #include <wallet/context.h>
 #include <wallet/crypter.h>
@@ -5049,20 +5049,12 @@ void CWallet::SetupOwnDescriptorScriptPubKeyMans(WalletBatch& batch, const Secur
 {
     AssertLockHeld(cs_wallet);
     assert(!IsWalletFlagSet(WALLET_FLAG_EXTERNAL_SIGNER));
-    // Make a seed
-    // TODO: remove duplicated code with CHDChain::SetMnemonic
     const SecureString mnemonic = mnemonic_arg.empty() ? CMnemonic::Generate(m_mnemonic_bits) : mnemonic_arg;
     if (!CMnemonic::Check(mnemonic)) {
         throw std::runtime_error(std::string(__func__) + ": invalid mnemonic");
     }
-    SecureVector seed_key;
-    CMnemonic::ToSeed(mnemonic, mnemonic_passphrase, seed_key);
 
-    // Get the extended key
-    CExtKey master_key;
-    master_key.SetSeed(MakeByteSpan(seed_key));
-
-    SetupDescriptorScriptPubKeyMans(batch, master_key, mnemonic, mnemonic_passphrase);
+    SetupDescriptorScriptPubKeyMans(batch, CMnemonic::ToMasterKey(mnemonic, mnemonic_passphrase), mnemonic, mnemonic_passphrase);
 }
 
 static bool IsBIP44Descriptor(const Descriptor& desc, const SigningProvider& provider)
