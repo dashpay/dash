@@ -9,6 +9,7 @@
 import copy
 import http.client
 import subprocess
+from contextlib import ExitStack
 from decimal import Decimal
 from io import BytesIO
 
@@ -1048,6 +1049,8 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         blocker = self.create_assetunlock(805, 4001 * COIN, pubkey, version=1,
                                           requested_height=tip_height - HEIGHT_DIFF_EXPIRING + 2)
         blocker_txid = self.send_tx_simple(blocker)
+        # Masternodes that get the withdrawal before the blocker sign it, and it gets locked
+        self.sync_mempools()
         unlock_old = self.create_assetunlock(806, COIN, pubkey, version=2)
         retry_lock_txid = self.get_v2_txid(unlock_old)
         assert_equal(self.send_tx_simple(unlock_old), retry_lock_txid)
@@ -1055,16 +1058,20 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         # Empty blocks keep the withdrawal unmined while the blocker is pending
         self.generateblock(node, node_wallet.getnewaddress(), [])
         unlock_new = self.create_assetunlock(806, COIN, pubkey, version=2)
-        assert_equal(self.send_tx_simple(unlock_new), retry_lock_txid)
-        self.sync_unlock_instance(retry_lock_txid, unlock_new.rehash())
-        assert blocker_txid in node_wallet.getrawmempool()
-        assert_equal(node_wallet.getrawtransaction(retry_lock_txid, 1)['instantlock'], False)
+        # A peer that announced the older instance before the newer one reached it may have relayed it
+        # already; the masternode then drops the resend below as a known reject without logging it
+        with ExitStack() as stack:
+            for mn in self.mninfo:
+                stack.enter_context(mn.get_node(self).assert_debug_log([f"{retry_lock_txid} from peer=", "assetunlock-stale-instance"]))
+            assert_equal(self.send_tx_simple(unlock_new), retry_lock_txid)
+            self.sync_unlock_instance(retry_lock_txid, unlock_new.rehash())
+            assert blocker_txid in node_wallet.getrawmempool()
+            assert_equal(node_wallet.getrawtransaction(retry_lock_txid, 1)['instantlock'], False)
 
-        for mn in self.mninfo:
-            mn_node = mn.get_node(self)
-            with mn_node.assert_debug_log([f"{retry_lock_txid} from peer=", "assetunlock-stale-instance"]):
+            for mn in self.mninfo:
+                mn_node = mn.get_node(self)
                 mn_node.add_p2p_connection(P2PInterface()).send_and_ping(msg_tx(unlock_old))
-            mn_node.disconnect_p2ps()
+                mn_node.disconnect_p2ps()
 
         self.log.info("Once the blocking withdrawal expires, the per-block retry locks the unlock")
         for _ in range(3):
