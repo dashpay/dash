@@ -2681,11 +2681,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             }
         }
 
-        // Seed InstantSend tip-height cache; NetInstantSend receives future
-        // updates via CValidationInterface but misses InitializeCurrentBlockTip.
-        // TODO: move cache updates from NetInstantSend to g_ds_notification due to specific of Tip's processing
-        node.isman->CacheTipHeight(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()));
-
         if (skip_evodb_repair_on_reindex) {
             LogPrintf("Skipping evodb repair during reindex\n");
             complete_repair(); // Mark as repaired since we're rebuilding fresh
