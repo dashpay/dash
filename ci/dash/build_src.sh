@@ -20,6 +20,15 @@ BUILD_DIR="build-ci/dashcore-${BUILD_TARGET}"
 BITCOIN_CONFIG_ALL="-DBUILD_BENCH=ON -DBUILD_FUZZ_BINARY=ON -DENABLE_EXTERNAL_SIGNER=ON"
 if [ -z "$NO_DEPENDS" ]; then
   BITCOIN_CONFIG_ALL="${BITCOIN_CONFIG_ALL} -DCMAKE_TOOLCHAIN_FILE=${DEPENDS_DIR}/${HOST}/toolchain.cmake"
+else
+  # dash-pkc has no system package, so depends builds that library alone.
+  DASHPKC_CACHED="$(make -s -C "${DEPENDS_DIR}" print-dashpkc_cached | cut -d= -f2)"
+  make -C "${DEPENDS_DIR}" "${MAKEJOBS}" "${DASHPKC_CACHED}"
+  DASHPKC_PREFIX="${DEPENDS_DIR}/dashpkc-prefix"
+  rm -rf "${DASHPKC_PREFIX}"
+  mkdir -p "${DASHPKC_PREFIX}"
+  tar --no-same-owner -xf "${DASHPKC_CACHED}" -C "${DASHPKC_PREFIX}"
+  export PKG_CONFIG_PATH="${DASHPKC_PREFIX}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
 fi
 BITCOIN_CONFIG_ALL="${BITCOIN_CONFIG_ALL} -DCMAKE_INSTALL_PREFIX=${BASE_OUTDIR}"
 if [ -z "$NO_WERROR" ]; then
