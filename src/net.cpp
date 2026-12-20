@@ -14,6 +14,7 @@
 #include <addrdb.h>
 #include <addrman.h>
 #include <banman.h>
+#include <chainparams.h>
 #include <clientversion.h>
 #include <common/args.h>
 #include <common/netif.h>
@@ -4747,7 +4748,7 @@ bool CConnman::OutboundTargetReached(bool historicalBlockServingLimit) const
     {
         // keep a large enough buffer to at least relay each block once
         const std::chrono::seconds timeLeftInCycle = GetMaxOutboundTimeLeftInCycle_();
-        const uint64_t buffer = timeLeftInCycle / std::chrono::minutes{10} * MAX_DIP0001_BLOCK_SIZE;
+        const uint64_t buffer = timeLeftInCycle / m_params.GetConsensus().PowTargetSpacing() * MAX_DIP0001_BLOCK_SIZE;
         if (buffer >= nMaxOutboundLimit || nMaxOutboundTotalBytesSentInCycle >= nMaxOutboundLimit - buffer)
             return true;
     }

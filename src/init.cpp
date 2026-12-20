@@ -1461,7 +1461,7 @@ bool AppInitParameterInteraction(const ArgsManager& args)
         if (!args.GetBoolArg("-peerblockfilters", DEFAULT_PEERBLOCKFILTERS)) {
             return InitError(Untranslated("Masternode must serve compact block filters, set -peerblockfilters=1"));
         }
-        // Once the daily budget minus a reserve of up to one max-size block per 10 minutes is used
+        // Once the daily budget minus a reserve of up to one max-size block per block interval is used
         // up, the node refuses filtered blocks, historical blocks and BIP35 mempool requests while
         // still advertising NODE_BLOOM. A cap that never triggers is equivalent to no cap.
         if (ParseByteUnits(args.GetArg("-maxuploadtarget", DEFAULT_MAX_UPLOAD_TARGET), ByteUnit::M).value_or(0) != 0) {
