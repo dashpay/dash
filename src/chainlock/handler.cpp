@@ -309,12 +309,8 @@ void ChainlockHandler::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBloc
         return;
     if (fInitialDownload) return;
 
-    // TODO: reconsider removing scheduler from here, because UpdatedBlockTip is already async call from notification
-    // scheduler don't call TrySignChainTip directly but instead let the scheduler call it. This way we ensure that
-    // cs_main is never locked and TrySignChainTip is not called twice in parallel. Also avoids recursive calls due to
-    // EnforceBestChainLock switching chains.
-    // atomic[If tryLockChainTipScheduled is false, do (set it to true] and schedule signing).
-
+    // EnforceBestChainLock can switch chains, and ActivateBestChain may wait for the validation interface queue. This
+    // runs on that queue, so it would wait for itself: let our own scheduler do it, once for all tips until it runs.
     if (bool expected = false; tryLockChainTipScheduled.compare_exchange_strong(expected, true)) {
         scheduler->scheduleFromNow(
             [&]() {
