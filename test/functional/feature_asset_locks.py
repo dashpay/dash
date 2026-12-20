@@ -37,7 +37,7 @@ from test_framework.messages import (
 from test_framework.p2p import P2PInterface
 from test_framework.script import hash160
 from test_framework.script_util import key_to_p2pkh_script
-from test_framework.test_framework import DashTestFramework
+from test_framework.test_framework import DashTestFramework, throttled
 from test_framework.util import (
     assert_equal,
     assert_greater_than,
@@ -148,6 +148,24 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         result = node_wallet.submitblock(block.serialize().hex())
         if result != expected_error:
             raise AssertionError('mining the block should have failed with error %s, but submitblock returned %s' % (expected_error, result))
+
+    def wait_for_platform_quorum_connections(self):
+        # Sig shares travel only between connected quorum members, and one queued to a duplicate
+        # connection on its way out is lost
+        bump_mocktime = throttled(lambda: self.bump_mocktime(1))
+
+        def connected():
+            bump_mocktime()
+            for quorum_hash in self.nodes[0].quorum('list')['llmq_test_platform']:
+                members = self.get_quorum_masternodes(quorum_hash, llmq_type_test)
+                for mn in members:
+                    others = {other.proTxHash for other in members if other is not mn}
+                    peers = [p.get('verified_proregtx_hash') for p in mn.get_node(self).getpeerinfo()
+                             if p.get('verified_proregtx_hash') in others]
+                    if set(peers) != others or len(peers) != len(others):
+                        return False
+            return True
+        self.wait_until(connected)
 
     def ensure_tx_is_not_mined(self, tx_id):
         try:
@@ -396,6 +414,9 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         self.create_and_check_block([asset_unlock_tx_duplicate_index], expected_error = "bad-assetunlock-duplicated-index")
 
         self.log.info("Forcibly mine an asset unlock with a fresh index and a wrong signature and ensure block is invalid")
+        # Reconsidering one node at a time, a node still on the other chain disconnects the peers that
+        # announce the reconsidered one, which may be the platform quorum's only member connection
+        self.wait_for_platform_quorum_connections()
         asset_unlock_tx_bad_sig = self.create_assetunlock(106, COIN, pubkey)
         asset_unlock_tx_bad_sig.vout[0].nValue += COIN
         asset_unlock_tx_bad_sig.rehash()
