@@ -26,6 +26,7 @@ from test_framework.messages import (
     COIN,
     CTxOut,
     MSG_BLOCK,
+    MSG_TX,
     from_hex,
     msg_block,
     msg_getdata,
@@ -79,6 +80,17 @@ class CompactBlockPeer(P2PInterface):
 
     def on_cmpctblock(self, message):
         self.compact_blocks.add(message.header_and_shortids.header.rehash())
+
+
+class TxAnnouncementPeer(P2PInterface):
+    """A peer that counts the transactions announced to it and requests none of them."""
+
+    def __init__(self):
+        super().__init__()
+        self.tx_announcements = 0
+
+    def on_inv(self, message):
+        self.tx_announcements += sum(1 for inv in message.inv if inv.type == MSG_TX)
 
 
 class AdaptiveBlockSizeTest(BitcoinTestFramework):
@@ -237,6 +249,27 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         self.pool.extend(change)
         return self.advance(node, blockhash, own_counted=counted)
 
+    def check_tx_announcements(self, node, coins, expected, p2p_idx):
+        """Queue a transaction for each coin, and count those node announces to an outbound peer in one interval."""
+        peer = node.add_outbound_p2p_connection(TxAnnouncementPeer(), p2p_idx=p2p_idx)
+        peer.sync_with_ping()
+        change = []
+        for coin in coins:
+            tx = self.wallet.create_self_transfer(utxo_to_spend=coin)
+            node.sendrawtransaction(tx["hex"])
+            change.append(tx["new_utxo"])
+        peer.sync_with_ping()
+        assert_equal(peer.tx_announcements, 0)
+        # Mocktime stands still between bumps, so the bump lets exactly one interval pass. Other nodes
+        # stay still, so that they do not rebroadcast transactions of their own to node meanwhile.
+        self.bump_mocktime(600, nodes=[node])
+        peer.wait_until(lambda: peer.tx_announcements > 0)
+        peer.sync_with_ping()
+        assert_equal(peer.tx_announcements, expected)
+        peer.peer_disconnect()
+        peer.wait_for_disconnect()
+        return change
+
     # --- the test ---
 
     def run_test(self):
@@ -246,11 +279,17 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
 
         self.wallet = MiniWallet(node, mode=MiniWalletMode.RAW_OP_TRUE)
         self.generate(self.wallet, 105, sync_fun=self.no_op)
+        announce_coins = self.wallet.send_self_transfer_multi(from_node=node, utxos_to_spend=[self.wallet.get_utxo()], num_outputs=2400)["new_utxos"]
+        announce_coins, tip_update_coins = announce_coins[:1200], announce_coins[1200:]
         # A block at the ceiling holds 81 transactions of the largest size a transaction may have
         self.pool = []
         for coinbase in [self.wallet.get_utxo() for _ in range(5)]:
             self.pool.extend(self.wallet.send_self_transfer_multi(from_node=node, utxos_to_spend=[coinbase], num_outputs=50)["new_utxos"])
-        self.generate(self.wallet, ACTIVATION_HEIGHT - 5 - 105, sync_fun=self.no_op)
+        self.generate(self.wallet, 1, sync_fun=self.no_op)
+
+        self.log.info("Before activation: 280 transactions are announced to a peer per interval, and 5 more for each 1,000 queued")
+        announce_coins = self.check_tx_announcements(node, announce_coins, 285, p2p_idx=0)
+        self.generate(self.wallet, ACTIVATION_HEIGHT - 5 - 106, sync_fun=self.no_op)
         self.sync_blocks(self.nodes[:3])
         assert_equal(node.getdeploymentinfo()["deployments"]["v24"]["active"], True)
         assert_equal(node.getdeploymentinfo()["deployments"]["pqai"]["active"], False)
@@ -367,11 +406,14 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         assert_equal(self.check_state(peer), CEILING)
         ceiling_tip = node.getbestblockhash()
 
-        self.log.info("Stored and loaded: a restart, a reindex and a reindex of the chainstate keep the chain and the limit")
-        for args in ([], ["-reindex"], ["-reindex-chainstate"]):
+        self.log.info("Stored and loaded: a reindex, a reindex of the chainstate and a restart keep the chain and the limit")
+        for args in (["-reindex"], ["-reindex-chainstate"], []):
             self.restart_node(1, ADAPTIVE_ARGS + args)
             self.wait_until(lambda: peer.getbestblockhash() == ceiling_tip, timeout=240)
             assert_equal(self.check_state(peer), CEILING)
+
+        self.log.info("At the ceiling, after a restart without a new block: the transactions announced per interval scale with the limit")
+        self.check_tx_announcements(peer, announce_coins, 1125, p2p_idx=1)
         self.connect_nodes(1, 0)
 
         initialize_datadir(self.options.tmpdir, 3, self.chain, self.disable_autoconnect)
@@ -390,6 +432,14 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         self.connect_nodes(3, 0)
         self.sync_adaptive(timeout=240)
         assert_equal(self.check_state(late), CEILING)
+
+        self.log.info("At the ceiling, on a node that connected every block since it started: the transactions announced per interval scale with the limit")
+        self.check_tx_announcements(node, tip_update_coins, 1125, p2p_idx=2)
+        # Node 1 may not have relayed its transactions: each node mines its own
+        for miner in (node, peer):
+            blockhash = self.generate(miner, 1, sync_fun=self.no_op)[0]
+            self.sync_adaptive()
+            self.advance(node, blockhash)
 
         self.log.info("Without demand the limit falls back to the floor")
         blocks_down = 0
