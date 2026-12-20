@@ -9,6 +9,7 @@
 import copy
 import http.client
 import subprocess
+from contextlib import ExitStack
 from decimal import Decimal
 from io import BytesIO
 
@@ -36,7 +37,7 @@ from test_framework.messages import (
 from test_framework.p2p import P2PInterface
 from test_framework.script import hash160
 from test_framework.script_util import key_to_p2pkh_script
-from test_framework.test_framework import DashTestFramework
+from test_framework.test_framework import DashTestFramework, throttled
 from test_framework.util import (
     assert_equal,
     assert_greater_than,
@@ -147,6 +148,24 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         result = node_wallet.submitblock(block.serialize().hex())
         if result != expected_error:
             raise AssertionError('mining the block should have failed with error %s, but submitblock returned %s' % (expected_error, result))
+
+    def wait_for_platform_quorum_connections(self):
+        # Sig shares travel only between connected quorum members, and one queued to a duplicate
+        # connection on its way out is lost
+        bump_mocktime = throttled(lambda: self.bump_mocktime(1))
+
+        def connected():
+            bump_mocktime()
+            for quorum_hash in self.nodes[0].quorum('list')['llmq_test_platform']:
+                members = self.get_quorum_masternodes(quorum_hash, llmq_type_test)
+                for mn in members:
+                    others = {other.proTxHash for other in members if other is not mn}
+                    peers = [p.get('verified_proregtx_hash') for p in mn.get_node(self).getpeerinfo()
+                             if p.get('verified_proregtx_hash') in others]
+                    if set(peers) != others or len(peers) != len(others):
+                        return False
+            return True
+        self.wait_until(connected)
 
     def ensure_tx_is_not_mined(self, tx_id):
         try:
@@ -395,6 +414,9 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         self.create_and_check_block([asset_unlock_tx_duplicate_index], expected_error = "bad-assetunlock-duplicated-index")
 
         self.log.info("Forcibly mine an asset unlock with a fresh index and a wrong signature and ensure block is invalid")
+        # Reconsidering one node at a time, a node still on the other chain disconnects the peers that
+        # announce the reconsidered one, which may be the platform quorum's only member connection
+        self.wait_for_platform_quorum_connections()
         asset_unlock_tx_bad_sig = self.create_assetunlock(106, COIN, pubkey)
         asset_unlock_tx_bad_sig.vout[0].nValue += COIN
         asset_unlock_tx_bad_sig.rehash()
@@ -1048,6 +1070,8 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         blocker = self.create_assetunlock(805, 4001 * COIN, pubkey, version=1,
                                           requested_height=tip_height - HEIGHT_DIFF_EXPIRING + 2)
         blocker_txid = self.send_tx_simple(blocker)
+        # Masternodes that get the withdrawal before the blocker sign it, and it gets locked
+        self.sync_mempools()
         unlock_old = self.create_assetunlock(806, COIN, pubkey, version=2)
         retry_lock_txid = self.get_v2_txid(unlock_old)
         assert_equal(self.send_tx_simple(unlock_old), retry_lock_txid)
@@ -1055,16 +1079,20 @@ class AssetLocksTest(AssetLocksMixin, DashTestFramework):
         # Empty blocks keep the withdrawal unmined while the blocker is pending
         self.generateblock(node, node_wallet.getnewaddress(), [])
         unlock_new = self.create_assetunlock(806, COIN, pubkey, version=2)
-        assert_equal(self.send_tx_simple(unlock_new), retry_lock_txid)
-        self.sync_unlock_instance(retry_lock_txid, unlock_new.rehash())
-        assert blocker_txid in node_wallet.getrawmempool()
-        assert_equal(node_wallet.getrawtransaction(retry_lock_txid, 1)['instantlock'], False)
+        # A peer that announced the older instance before the newer one reached it may have relayed it
+        # already; the masternode then drops the resend below as a known reject without logging it
+        with ExitStack() as stack:
+            for mn in self.mninfo:
+                stack.enter_context(mn.get_node(self).assert_debug_log([f"{retry_lock_txid} from peer=", "assetunlock-stale-instance"]))
+            assert_equal(self.send_tx_simple(unlock_new), retry_lock_txid)
+            self.sync_unlock_instance(retry_lock_txid, unlock_new.rehash())
+            assert blocker_txid in node_wallet.getrawmempool()
+            assert_equal(node_wallet.getrawtransaction(retry_lock_txid, 1)['instantlock'], False)
 
-        for mn in self.mninfo:
-            mn_node = mn.get_node(self)
-            with mn_node.assert_debug_log([f"{retry_lock_txid} from peer=", "assetunlock-stale-instance"]):
+            for mn in self.mninfo:
+                mn_node = mn.get_node(self)
                 mn_node.add_p2p_connection(P2PInterface()).send_and_ping(msg_tx(unlock_old))
-            mn_node.disconnect_p2ps()
+                mn_node.disconnect_p2ps()
 
         self.log.info("Once the blocking withdrawal expires, the per-block retry locks the unlock")
         for _ in range(3):
