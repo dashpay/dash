@@ -55,38 +55,27 @@ BOOST_AUTO_TEST_CASE(isvalid_duplicate_payments_require_distinct_outputs)
     const CScript scriptMinerOrMN = CScript() << OP_RETURN;
     const CAmount blockReward = 500 * COIN;
 
-    // Case 1 (regression, V24): coinbase carries only ONE output matching the
+    // Case 1 (regression): coinbase carries only ONE output matching the
     // duplicate expected payment. With the buggy forward scan that restarted
     // at the previously matched index, both expected payments would match the
     // single matching vout and IsValid would (incorrectly) return true.
-    // From V24 on, the second expected payment must find a distinct output
-    // and validation must fail.
+    // The second expected payment must find a distinct output and validation
+    // must fail.
     {
         CMutableTransaction txNew;
         txNew.vout.emplace_back(blockReward - nPayAmount, scriptMinerOrMN);
         txNew.vout.emplace_back(nPayAmount, scriptPayee); // single matching output
-        BOOST_CHECK(!IsSuperblockValid(superblock, CTransaction(txNew), blockReward, /*is_v24=*/true, nPaymentsLimit));
+        BOOST_CHECK(!IsSuperblockValid(superblock, CTransaction(txNew), blockReward, nPaymentsLimit));
     }
 
-    // Case 2 (V24): coinbase carries TWO outputs matching the duplicate expected
+    // Case 2: coinbase carries TWO outputs matching the duplicate expected
     // payments. The fix must still accept this legitimate case.
     {
         CMutableTransaction txNew;
         txNew.vout.emplace_back(blockReward - 2 * nPayAmount, scriptMinerOrMN);
         txNew.vout.emplace_back(nPayAmount, scriptPayee);
         txNew.vout.emplace_back(nPayAmount, scriptPayee);
-        BOOST_CHECK(IsSuperblockValid(superblock, CTransaction(txNew), blockReward, /*is_v24=*/true, nPaymentsLimit));
-    }
-
-    // Case 3 (pre-V24): the stricter distinct-output rule is gated behind V24.
-    // Before activation the legacy scan is preserved, so the single-output
-    // coinbase from Case 1 must still be accepted to avoid changing consensus
-    // for already-validated history.
-    {
-        CMutableTransaction txNew;
-        txNew.vout.emplace_back(blockReward - nPayAmount, scriptMinerOrMN);
-        txNew.vout.emplace_back(nPayAmount, scriptPayee); // single matching output
-        BOOST_CHECK(IsSuperblockValid(superblock, CTransaction(txNew), blockReward, /*is_v24=*/false, nPaymentsLimit));
+        BOOST_CHECK(IsSuperblockValid(superblock, CTransaction(txNew), blockReward, nPaymentsLimit));
     }
 }
 
@@ -112,7 +101,7 @@ BOOST_AUTO_TEST_CASE(isvalid_payments_must_fit_the_limit)
         CMutableTransaction txNew;
         txNew.vout = coinbase_outputs;
         const SuperblockStatus superblock{.state = SuperblockStatus::State::Triggered, .payments = payments};
-        return IsSuperblockValid(superblock, CTransaction(txNew), blockReward, /*is_v24=*/true, nPaymentsLimit);
+        return IsSuperblockValid(superblock, CTransaction(txNew), blockReward, nPaymentsLimit);
     };
 
     BOOST_CHECK(is_valid(pays({nPaymentsLimit}), pays({nPaymentsLimit})));

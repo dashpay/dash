@@ -2675,8 +2675,7 @@ bool Chainstate::IsBlockValueValid(const CBlock& block, const CBlockIndex* pinde
     }
 
     // this actually also checks for correct payees and not only amount
-    const bool is_v24{DeploymentActiveAfter(pindex->pprev, m_chainman, Consensus::DEPLOYMENT_V24)};
-    if (!IsSuperblockValid(superblock, *block.vtx[0], blockReward, is_v24, nSuperblockPaymentsLimit)) {
+    if (!IsSuperblockValid(superblock, *block.vtx[0], blockReward, nSuperblockPaymentsLimit)) {
         // triggered but invalid? that's weird
         LogPrintf("%s -- ERROR! Invalid superblock detected at height %d: %s", __func__, nBlockHeight, block.vtx[0]->ToString()); // NOLINT(bitcoin-unterminated-logprintf)
         // should NOT allow invalid superblocks, when superblocks are enabled
