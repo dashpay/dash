@@ -642,12 +642,6 @@ def get_mnemonic(node):
     return (mnemonic, mnemonic_passphrase)
 
 
-def read_xor_key(*, node):
-    with open(node.blocks_path / "xor.dat", "rb") as xor_f:
-        NUM_XOR_BYTES = 8 # From InitBlocksdirXorKey::xor_key.size()
-        return xor_f.read(NUM_XOR_BYTES)
-
-
 # Transaction/Block functions
 #############################
 
