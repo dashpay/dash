@@ -292,14 +292,23 @@ download-one: check-sources $(all_sources)
 
 download-osx:
 	@$(MAKE) -s HOST=x86_64-apple-darwin download-one
+	@$(MAKE) -s HOST=arm64-apple-darwin download-rust-std
+
 download-linux:
 	@$(MAKE) -s HOST=x86_64-unknown-linux-gnu download-one
+	@$(foreach host,$(rust_std_linux_hosts),$(MAKE) -s HOST=$(host) download-rust-std &&) true
+
 download-win:
 	@$(MAKE) -s HOST=x86_64-w64-mingw32 download-one
+
 download: download-osx download-linux download-win
+
+# Every other source is the same for each host except for the Rust standard library.
+rust_std_linux_hosts := aarch64-linux-gnu arm-linux-gnueabihf powerpc64-linux-gnu riscv64-linux-gnu
+download-rust-std: $(if $(filter rust_stdlib,$(all_packages)),$(rust_stdlib_fetched))
 
 $(foreach package,$(all_packages),$(eval $(call ext_add_stages,$(package))))
 
-.PHONY: install cached clean clean-all download-one download-osx download-linux download-win download check-packages check-sources
+.PHONY: install cached clean clean-all download-one download-rust-std download-osx download-linux download-win download check-packages check-sources
 .PHONY: FORCE
 $(V).SILENT:
