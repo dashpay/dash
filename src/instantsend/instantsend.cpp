@@ -125,19 +125,20 @@ instantsend::PendingState CInstantSendManager::FetchPendingLocks()
     return ret;
 }
 
-bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from) const
+bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock,
+                                          NodeId from, bool upgrades_held) const
 {
     if (db.KnownInstantSendLock(hash)) {
         return false;
     }
 
-    if (const auto sameTxIsLock = db.GetInstantSendLockByTxid(islock->txid)) {
+    if (const auto sameTxIsLock = db.GetInstantSendLockByTxid(islock->txid); sameTxIsLock && !upgrades_held) {
         // can happen, nothing to do
         return false;
     }
     for (const auto& in : islock->inputs) {
         const auto sameOutpointIsLock = db.GetInstantSendLockByInput(in);
-        if (sameOutpointIsLock != nullptr) {
+        if (sameOutpointIsLock != nullptr && sameOutpointIsLock->txid != islock->txid) {
             // The lock we hold stays until a ChainLock decides between the two
             LogPrintf("CInstantSendManager::%s -- txid=%s, islock=%s: conflicting outpoint in islock. input=%s, other islock=%s, peer=%d\n", __func__,
                       islock->txid.ToString(), hash.ToString(), in.ToStringShort(), ::SerializeHash(*sameOutpointIsLock).ToString(), from);
@@ -150,7 +151,7 @@ bool CInstantSendManager::PreVerifyIsLock(const uint256& hash, const instantsend
 void CInstantSendManager::WriteNewISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock,
                                          std::optional<int> minedHeight)
 {
-    db.WriteNewInstantSendLock(hash, islock);
+    db.WriteNewInstantSendLock(hash, islock, GetTipHeight());
     if (minedHeight.has_value()) {
         db.WriteInstantSendLockMined(hash, *minedHeight);
     }
@@ -206,8 +207,13 @@ void CInstantSendManager::RemoveBlockISLocks(const std::shared_ptr<const CBlock>
 instantsend::InstantSendLockPtr CInstantSendManager::AttachISLockToTx(const CTransactionRef& tx)
 {
     LOCK(cs_pendingLocks);
-    for (auto it = pendingNoTxInstantSendLocks.begin(); it != pendingNoTxInstantSendLocks.end(); ++it) {
-        if (it->second.islock->txid != tx->GetHash()) continue;
+    // A lock signed again by a newer quorum may wait for the same transaction, so every one is attached
+    instantsend::InstantSendLockPtr attached;
+    for (auto it = pendingNoTxInstantSendLocks.begin(); it != pendingNoTxInstantSendLocks.end();) {
+        if (it->second.islock->txid != tx->GetHash()) {
+            ++it;
+            continue;
+        }
 
         // we received an islock earlier, let's put it back into pending and verify/lock
         LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__,
@@ -219,10 +225,10 @@ instantsend::InstantSendLockPtr CInstantSendManager::AttachISLockToTx(const CTra
             m_pending_islocks_bytes += EstimatePendingISLockBytes(*islock);
         }
         entry_it->second.verified = true;
-        pendingNoTxInstantSendLocks.erase(it);
-        return islock;
+        it = pendingNoTxInstantSendLocks.erase(it);
+        attached = std::move(islock);
     }
-    return nullptr;
+    return attached;
 }
 
 void CInstantSendManager::AddNonLockedTx(const CTransactionRef& tx, const CBlockIndex* pindexMined)

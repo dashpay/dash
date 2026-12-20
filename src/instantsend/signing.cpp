@@ -16,15 +16,18 @@
 #include <evo/snapshot_types.h>
 #include <evo/specialtx.h>
 #include <evo/specialtxman.h>
+#include <gsl/pointers.h>
 #include <hash.h>
 #include <index/txindex.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
+#include <llmq/commitment.h>
 #include <llmq/params.h>
 #include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
+#include <llmq/types.h>
 #include <logging.h>
 #include <masternode/sync.h>
 #include <node/blockstorage.h>
@@ -43,10 +46,12 @@
 
 #include <algorithm>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <ranges>
 #include <stddef.h>
 #include <stdint.h>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -625,5 +630,63 @@ void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
     }
 
     m_shareman.AsyncSignIfMember(llmqType, id, tx.GetHash(), quorum->m_quorum_base_block_index->GetBlockHash());
+}
+
+void InstantSendSigner::ResignLocks(gsl::not_null<const CBlockIndex*> tip)
+{
+    if (!m_isman.IsInstantSendEnabled() || !m_mn_sync.IsBlockchainSynced() || !IsInstantSendMempoolSigningEnabled()) {
+        return;
+    }
+    const auto llmq_type{m_chainman.GetConsensus().llmqTypeDIP0024InstantSend};
+    const auto llmq_params{m_chainman.GetParams().GetLLMQ(llmq_type)};
+    const CBlockIndex* start{tip->GetAncestor(tip->nHeight - llmq::SIGN_HEIGHT_OFFSET)};
+    if (!llmq_params || start == nullptr) return;
+    const auto cycle_of = [&](const CBlockIndex& block) { return block.nHeight - block.nHeight % llmq_params->dkgInterval; };
+
+    struct Resign {
+        int cycle_height{0};
+        uint256 id;
+        InstantSendLockPtr islock;
+        llmq::CQuorumCPtr quorum;
+    };
+    std::vector<Resign> resigns;
+    int newest_cycle{-1};
+    for (const auto& quorum : m_qman.ScanQuorums(llmq_type, start, llmq_params->signingActiveQuorumCount)) {
+        newest_cycle = std::max(newest_cycle, cycle_of(*quorum->m_quorum_base_block_index));
+    }
+    if (newest_cycle < 0) return;
+    const uint256 newest_hash{start->GetAncestor(newest_cycle)->GetBlockHash()};
+    Uint256HashMap<int> cycle_heights;
+    for (auto& islock : m_isman.GetInstantSendLocks([&](const InstantSendLock& l) { return l.cycleHash != newest_hash; })) {
+        const auto [it, inserted] = cycle_heights.try_emplace(islock->cycleHash, newest_cycle);
+        if (inserted) {
+            LOCK(::cs_main);
+            if (const auto* cycle = m_chainman.m_blockman.LookupBlockIndex(islock->cycleHash)) {
+                it->second = cycle->nHeight;
+            }
+        }
+        if (it->second >= newest_cycle || !m_mempool.exists(islock->txid)) continue;
+        const uint256 id{islock->GetRequestId()};
+        auto quorum{llmq::SelectQuorumForSigning(*llmq_params, m_qman, id, start)};
+        if (quorum && cycle_of(*quorum->m_quorum_base_block_index) > it->second) {
+            resigns.push_back({it->second, id, std::move(islock), std::move(quorum)});
+        }
+    }
+    std::ranges::sort(resigns, {}, [](const Resign& resign) { return std::tie(resign.cycle_height, resign.id); });
+
+    Uint256HashMap<int> started;
+    for (const auto& [cycle_height, id, islock, quorum] : resigns) {
+        if (started[quorum->qc->quorumHash]++ >= MAX_LOCKS_RESIGNED_PER_QUORUM) continue;
+        LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: re-signing the lock of cycle height %d with quorum %s\n", __func__,
+                 islock->txid.ToString(), cycle_height, quorum->qc->quorumHash.ToString());
+        {
+            LOCK(cs_creating);
+            const auto it{creatingInstantSendLocks.insert_or_assign(id, *islock).first};
+            txToCreatingInstantSendLocks.insert_or_assign(islock->txid, &it->second);
+        }
+        // Without this, the recovered signature of the held lock would make the new session count as recovered
+        m_sigman.TruncateRecoveredSig(llmq_type, id);
+        m_shareman.AsyncSignIfMember(llmq_type, id, islock->txid, quorum->qc->quorumHash, /*allowReSign=*/true);
+    }
 }
 } // namespace instantsend

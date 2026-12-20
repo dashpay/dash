@@ -17,6 +17,7 @@
 #include <util/hasher.h>
 #include <util/time.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stddef.h>
@@ -149,14 +150,18 @@ public:
 
     void RemoveBlockISLocks(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex);
     void WriteBlockISLocks(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex);
-    void WriteNewISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, std::optional<int> minedHeight);
+    void WriteNewISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, std::optional<int> minedHeight)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_height_cache);
     //! Returns whether the lock is stored, possibly from before: a new one is dropped while the queue is full.
     [[nodiscard]] bool AddPendingISLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     //! Forget a lock that waits for its transaction.
     void RemovePendingNoTxLock(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
-    bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from) const;
+    //! With upgrades_held, the lock is the held lock of its transaction signed again by a quorum of a newer cycle and
+    //! takes its place; both pin the same inputs.
+    bool PreVerifyIsLock(const uint256& hash, const instantsend::InstantSendLockPtr& islock, NodeId from,
+                         bool upgrades_held = false) const;
 
     bool AlreadyHave(const CInv& inv) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     bool GetInstantSendLockByHash(const uint256& hash, instantsend::InstantSendLock& ret) const
@@ -165,6 +170,12 @@ public:
     instantsend::InstantSendLockPtr GetProcessedInstantSendLock(const uint256& hash) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     instantsend::InstantSendLockPtr GetInstantSendLockByTxid(const uint256& txid) const;
+    /** The locks whose transactions are not in a ChainLocked block yet and which filter accepts */
+    std::vector<instantsend::InstantSendLockPtr> GetInstantSendLocks(
+        const std::function<bool(const instantsend::InstantSendLock&)>& filter) const
+    {
+        return db.GetInstantSendLocks(filter);
+    }
 
     void TransactionIsRemoved(const CTransactionRef& tx)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked, !cs_pendingRetry, !cs_timingsTxSeen);

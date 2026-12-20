@@ -23,6 +23,7 @@ namespace Consensus {
 enum class LLMQType : uint8_t;
 } // namespace Consensus
 
+class CBlockIndex;
 class CMasternodeSync;
 class ChainstateManager;
 class CSporkManager;
@@ -31,6 +32,10 @@ class CTxMemPool;
 namespace Consensus {
 struct Params;
 } // namespace Consensus
+namespace gsl {
+template <class T>
+class not_null;
+} // namespace gsl
 namespace chainlock {
 class Chainlocks;
 }
@@ -49,6 +54,12 @@ bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::
 
 class InstantSendSigner final : public llmq::CRecoveredSigsListener
 {
+public:
+    //! How many held locks one quorum starts signing again on a new block; each lock is signed again once.
+    //! Its members announce these sessions at once, and a node takes a limited number of open sessions from a
+    //! peer for all the quorums of a type the two share (100 on regtest, 240 on mainnet)
+    static constexpr int MAX_LOCKS_RESIGNED_PER_QUORUM{32};
+
 private:
     const ChainstateManager& m_chainman;
     const chainlock::Chainlocks& m_chainlocks;
@@ -114,6 +125,9 @@ public:
     /** Try to lock those of the unconfirmed transactions that pay the feerate asked for a lock */
     void RetryTxsPayingLockFee(const std::vector<CTransactionRef>& txs)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_input_requests);
+    /** Sign again, with the quorum that signs its request id now, each lock of a transaction in the mempool whose
+     *  quorum belongs to an older cycle: oldest cycle first, at most MAX_LOCKS_RESIGNED_PER_QUORUM for each quorum */
+    void ResignLocks(gsl::not_null<const CBlockIndex*> tip) EXCLUSIVE_LOCKS_REQUIRED(!cs_creating);
 
 private:
     [[nodiscard]] bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const;
