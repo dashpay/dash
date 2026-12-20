@@ -65,6 +65,7 @@ public:
         workInterrupt.reset();
     }
     void ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStream& vRecv) override;
+    bool AlreadyHave(const CInv& inv) override;
 
     void Start() override;
     void Stop() override;

@@ -637,6 +637,11 @@ void NetInstantSend::RemoveMempoolConflictsForLock(const uint256& hash, const in
     ClearConflicting(toDelete);
 }
 
+bool NetInstantSend::AlreadyHave(const CInv& inv)
+{
+    return inv.type == MSG_ISDLOCK && m_is_manager.AlreadyHave(inv);
+}
+
 void NetInstantSend::SynchronousUpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex* pindexFork,
                                                 bool fInitialDownload)
 {

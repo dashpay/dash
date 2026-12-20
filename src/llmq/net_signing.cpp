@@ -9,6 +9,7 @@
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
+#include <llmq/utils.h>
 #include <spork.h>
 
 #include <logging.h>
@@ -232,6 +233,11 @@ void NetSigning::Stop()
     }
 }
 
+bool NetSigning::AlreadyHave(const CInv& inv)
+{
+    return inv.type == MSG_QUORUM_RECOVERED_SIG && m_sig_manager.AlreadyHave(inv);
+}
+
 void NetSigning::ProcessRecoveredSig(std::shared_ptr<const CRecoveredSig> recovered_sig, bool consider_proactive_relay)
 {
     if (recovered_sig == nullptr) return;
@@ -247,10 +253,7 @@ void NetSigning::ProcessRecoveredSig(std::shared_ptr<const CRecoveredSig> recove
         }
     }
 
-    // TODO refactor to use a better abstraction analogous to IsAllMembersConnectedEnabled
-    auto proactive_relay = consider_proactive_relay && recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_100_67 &&
-                           recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_400_60 &&
-                           recovered_sig->getLlmqType() != Consensus::LLMQType::LLMQ_400_85;
+    const bool proactive_relay = consider_proactive_relay && !IsLargeQuorumType(recovered_sig->getLlmqType());
     if (m_signals) {
         m_signals->NotifyRecoveredSig(recovered_sig, recovered_sig->GetHash().ToString(), proactive_relay);
     }

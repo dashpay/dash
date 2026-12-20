@@ -183,11 +183,12 @@ protected:
 public:
     CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CDKGDebugManager& _dkgDebugManager,
                 CDKGSessionManager& _dkgManager, CQuorumSnapshotManager& qsnapman, const ChainstateManager& chainman,
-                const CBlockIndex* pQuorumBaseBlockIndex, const Consensus::LLMQParams& _params);
+                const CBlockIndex* pQuorumBaseBlockIndex, const Consensus::LLMQParams& _params,
+                const uint256& _myProTxHash, int _quorumIndex);
     virtual ~CDKGSession();
 
-    // TODO: remove Init completely
-    bool Init(const uint256& _myProTxHash, int _quorumIndex);
+    //! A session without enough members must not be used
+    bool HasEnoughMembers() const { return members.size() >= static_cast<size_t>(params.minSize); }
 
     /**
      * The following sets of methods are for the first 4 phases handled in the session. The flow of message calls

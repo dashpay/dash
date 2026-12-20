@@ -56,6 +56,8 @@ public:
     }
 };
 
+/** Quorums with too many members to connect all of them to each other or to relay recovered signatures proactively */
+bool IsLargeQuorumType(const Consensus::LLMQType llmqType);
 bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);
 bool IsQuorumDKGEnabled(const CSporkManager& sporkman);
 bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);

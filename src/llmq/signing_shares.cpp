@@ -669,21 +669,20 @@ bool CSigSharesManager::CollectPendingSigSharesToVerify(
         // batch to the full pending-share cap, and, together with the in-flight batch cap, keep tens of thousands
         // of shares outside the pending accounting.
         size_t sharesAdded{0};
+        // The lock analysis doesn't know that the lambdas below run under cs, so they only get what they need
+        const auto& known_shares{sigShares};
         IterateNodesRandom(
             nodeStates,
             [&]() {
                 return sharesAdded < maxShares;
-                // TODO: remove NO_THREAD_SAFETY_ANALYSIS
-                // using here template IterateNodesRandom makes impossible to use lock annotation
             },
-            [&](NodeId nodeId, CSigSharesNodeState& ns) NO_THREAD_SAFETY_ANALYSIS {
+            [&](NodeId nodeId, CSigSharesNodeState& ns) {
                 if (ns.pendingIncomingSigShares.Empty()) {
                     return false;
                 }
                 const auto& sigShare = *ns.pendingIncomingSigShares.GetFirst();
 
-                AssertLockHeld(cs);
-                if (const bool alreadyHave = this->sigShares.Has(sigShare.GetKey()); !alreadyHave) {
+                if (const bool alreadyHave = known_shares.Has(sigShare.GetKey()); !alreadyHave) {
                     retSigShares[nodeId].emplace_back(sigShare);
                     ++sharesAdded;
                 }
@@ -1217,52 +1216,48 @@ void CSigSharesManager::CollectSigSharesToAnnounce(std::unordered_map<NodeId, Ui
 
     std::unordered_map<std::pair<Consensus::LLMQType, uint256>, std::unordered_set<NodeId>, StaticSaltedHasher> quorumNodesMap;
 
-    // TODO: remove NO_THREAD_SAFETY_ANALYSIS
-    // using here template ForEach makes impossible to use lock annotation
-    sigSharesQueuedToAnnounce.ForEach([this, &quorumNodesMap, &sigSharesToAnnounce](const SigShareKey& sigShareKey,
-                                                                                    bool) NO_THREAD_SAFETY_ANALYSIS {
-        AssertLockHeld(cs);
-        const auto& signHash = sigShareKey.first;
-        auto quorumMember = sigShareKey.second;
-        const CSigShare* sigShare = sigShares.Get(sigShareKey);
-        if (sigShare == nullptr) {
-            return;
-        }
-
-        // announce to the nodes which we know through the intra-quorum-communication system
-        auto quorumKey = std::make_pair(sigShare->getLlmqType(), sigShare->getQuorumHash());
-        auto it = quorumNodesMap.find(quorumKey);
-        if (it == quorumNodesMap.end()) {
-            auto nodeIds = m_connman.GetMasternodeQuorumNodes(quorumKey.first, quorumKey.second);
-            it = quorumNodesMap.emplace(std::piecewise_construct, std::forward_as_tuple(quorumKey), std::forward_as_tuple(nodeIds.begin(), nodeIds.end())).first;
-        }
-
-        const auto& quorumNodes = it->second;
-
-        for (const auto& nodeId : quorumNodes) {
-            auto& nodeState = nodeStates[nodeId];
-
-            if (nodeState.banned) {
+    for (const auto& [signHash, members] : sigSharesQueuedToAnnounce.Buckets()) {
+        for (const auto& [quorumMember, _] : members) {
+            const CSigShare* sigShare = sigShares.Get({signHash, quorumMember});
+            if (sigShare == nullptr) {
                 continue;
             }
 
-            auto& session = nodeState.GetOrCreateSessionFromShare(*sigShare);
-
-            if (session.knows.inv[quorumMember]) {
-                // he already knows that one
-                continue;
+            // announce to the nodes which we know through the intra-quorum-communication system
+            auto quorumKey = std::make_pair(sigShare->getLlmqType(), sigShare->getQuorumHash());
+            auto it = quorumNodesMap.find(quorumKey);
+            if (it == quorumNodesMap.end()) {
+                auto nodeIds = m_connman.GetMasternodeQuorumNodes(quorumKey.first, quorumKey.second);
+                it = quorumNodesMap.emplace(std::piecewise_construct, std::forward_as_tuple(quorumKey), std::forward_as_tuple(nodeIds.begin(), nodeIds.end())).first;
             }
 
-            auto& inv = sigSharesToAnnounce[nodeId][signHash];
-            if (inv.inv.empty()) {
-                const auto& llmq_params_opt = Params().GetLLMQ(sigShare->getLlmqType());
-                assert(llmq_params_opt.has_value());
-                inv.Init(llmq_params_opt->size);
+            const auto& quorumNodes = it->second;
+
+            for (const auto& nodeId : quorumNodes) {
+                auto& nodeState = nodeStates[nodeId];
+
+                if (nodeState.banned) {
+                    continue;
+                }
+
+                auto& session = nodeState.GetOrCreateSessionFromShare(*sigShare);
+
+                if (session.knows.inv[quorumMember]) {
+                    // he already knows that one
+                    continue;
+                }
+
+                auto& inv = sigSharesToAnnounce[nodeId][signHash];
+                if (inv.inv.empty()) {
+                    const auto& llmq_params_opt = Params().GetLLMQ(sigShare->getLlmqType());
+                    assert(llmq_params_opt.has_value());
+                    inv.Init(llmq_params_opt->size);
+                }
+                inv.inv[quorumMember] = true;
+                session.knows.inv[quorumMember] = true;
             }
-            inv.inv[quorumMember] = true;
-            session.knows.inv[quorumMember] = true;
         }
-    });
+    }
 
     // don't announce these anymore
     sigSharesQueuedToAnnounce.Clear();
@@ -1563,13 +1558,7 @@ void CSigSharesManager::Cleanup()
         if (it == nodeStates.end()) {
             continue;
         }
-        // remove global requested state to force a re-request from another node
-        // TODO: remove NO_THREAD_SAFETY_ANALYSIS
-        // using here template ForEach makes impossible to use lock annotation
-        it->second.requestedSigShares.ForEach([this](const SigShareKey& k, bool) NO_THREAD_SAFETY_ANALYSIS {
-            AssertLockHeld(cs);
-            sigSharesRequested.Erase(k);
-        });
+        ReleaseRequestedSigShares(it->second);
         nodeStates.erase(nodeId);
     }
 }
@@ -1588,18 +1577,23 @@ void CSigSharesManager::RemoveSigSharesForSession(const uint256& signHash)
     m_session_table.Erase(signHash);
 }
 
+void CSigSharesManager::ReleaseRequestedSigShares(const CSigSharesNodeState& nodeState)
+{
+    AssertLockHeld(cs);
+
+    for (const auto& [signHash, members] : nodeState.requestedSigShares.Buckets()) {
+        for (const auto& [quorumMember, _] : members) {
+            sigSharesRequested.Erase({signHash, quorumMember});
+        }
+    }
+}
+
 void CSigSharesManager::RemoveNodesIf(std::function<bool(NodeId)> predicate)
 {
     LOCK(cs);
     for (auto it = nodeStates.begin(); it != nodeStates.end();) {
         if (predicate(it->first)) {
-            // re-request sigshares from other nodes
-            // TODO: remove NO_THREAD_SAFETY_ANALYSIS
-            // using here template ForEach makes impossible to use lock annotation
-            it->second.requestedSigShares.ForEach([this](const SigShareKey& k, int64_t) NO_THREAD_SAFETY_ANALYSIS {
-                AssertLockHeld(cs);
-                sigSharesRequested.Erase(k);
-            });
+            ReleaseRequestedSigShares(it->second);
             it = nodeStates.erase(it);
         } else {
             ++it;
@@ -1620,13 +1614,7 @@ void CSigSharesManager::MarkAsBanned(NodeId nodeId)
     }
 
     auto& nodeState = it->second;
-    // Whatever we requested from him, let's request it from someone else now
-    // TODO: remove NO_THREAD_SAFETY_ANALYSIS
-    // using here template ForEach makes impossible to use lock annotation
-    nodeState.requestedSigShares.ForEach([this](const SigShareKey& k, int64_t) NO_THREAD_SAFETY_ANALYSIS {
-        AssertLockHeld(cs);
-        sigSharesRequested.Erase(k);
-    });
+    ReleaseRequestedSigShares(nodeState);
     nodeState.requestedSigShares.Clear();
     nodeState.pendingIncomingSigShares.Clear();
     nodeState.deferredSigShares.Clear();
