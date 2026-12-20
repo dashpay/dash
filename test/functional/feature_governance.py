@@ -145,6 +145,25 @@ class DashGovernanceTest (DashTestFramework):
         block.solve()
         assert_equal(node.submitblock(block.serialize().hex()), "bad-cb-amount")
 
+    def test_voteraw(self, proposal_hash, mn):
+        self.log.info("Cast a vote that was signed outside of the voting RPCs")
+        node = self.nodes[0]
+        yes_count = node.gobject("get", proposal_hash)["FundingResult"]["YesCount"]
+        vote_time = self.mocktime
+
+        def sign(outcome):
+            # See CGovernanceVote::GetSignatureString; the funding signal is 1
+            message = f"{mn.collateral_txid}-{mn.collateral_vout}|{proposal_hash}|1|{outcome}|{vote_time}"
+            return node.signmessage(mn.votingAddr, message)
+
+        vote = [mn.collateral_txid, mn.collateral_vout, proposal_hash, "funding", "yes", vote_time]
+        assert_raises_rpc_error(-5, "Malformed base64 encoding", node.voteraw, *vote, "not base64!")
+        assert_raises_rpc_error(-32603, "Failure to verify vote.", node.voteraw, *vote, sign(outcome=2))
+        assert_equal(node.gobject("get", proposal_hash)["FundingResult"]["YesCount"], yes_count)
+
+        assert_equal(node.voteraw(*vote, sign(outcome=1)), "Voted successfully")
+        assert_equal(node.gobject("get", proposal_hash)["FundingResult"]["YesCount"], yes_count + 1)
+
     def run_test(self):
         self.log.info("Start testing...")
         governance_info = self.nodes[0].getgovernanceinfo()
@@ -240,6 +259,8 @@ class DashGovernanceTest (DashTestFramework):
 
         self.log.info("Cast votes")
         self.nodes[0].gobject("vote-alias", self.p0_hash, map_vote_signals[1], map_vote_outcomes[2], self.mninfo[0].proTxHash)
+        # vote-many can't vote again for this masternode, so the totals below include its raw vote
+        self.test_voteraw(self.p0_hash, self.mninfo[1])
         self.nodes[0].gobject("vote-many", self.p0_hash, map_vote_signals[1], map_vote_outcomes[1])
         assert_equal(self.nodes[0].gobject("get", self.p0_hash)["FundingResult"]["YesCount"], self.mn_count - 1)
         assert_equal(self.nodes[0].gobject("get", self.p0_hash)["FundingResult"]["NoCount"], 1)

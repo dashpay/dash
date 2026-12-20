@@ -312,7 +312,6 @@ the header. Consider removing the unused include.
     Ok(())
 }
 
-#[allow(dead_code)]
 fn lint_doc() -> LintResult {
     if Command::new("test/lint/check-doc.py")
         .status()
@@ -359,8 +358,7 @@ fn main() -> ExitCode {
         ("trailing whitespace check", lint_trailing_whitespace),
         ("no-tabs check", lint_tabs_whitespace),
         ("build config includes check", lint_includes_build_config),
-        // TODO: Check docs (re-enable after all Bitcoin PRs have been merged and docs fully fixed)
-        // ("-help=1 documentation check", lint_doc),
+        ("-help=1 documentation check", lint_doc),
         ("lint-*.py scripts", lint_all),
     ];
 

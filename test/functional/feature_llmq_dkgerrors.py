@@ -118,9 +118,16 @@ class LLMQDKGErrors(DashTestFramework):
         self.test_invalid(block, 'bad-qc-invalid', lambda qc : (setattr(qc, 'quorumSig', getattr(qc, 'membersSig')), qc)[1])
         self.test_invalid(block, 'bad-qc-invalid', lambda qc : (setattr(qc, 'membersSig', getattr(qc, 'quorumSig')), qc)[1])
         self.test_invalid(block, 'bad-qc-invalid', lambda qc : (setattr(qc, 'quorumPublicKey', b'\x00' * 48), qc)[1])
-        # TODO: test quorumVvecHash
-        # TODO: test signers
-        # TODO: test validMembers
+        self.test_invalid(block, 'bad-qc-invalid', lambda qc : (setattr(qc, 'quorumVvecHash', 0), qc)[1])
+        # Well-formed, but not what was signed
+        self.test_invalid(block, 'bad-qc-invalid', lambda qc : (setattr(qc, 'quorumVvecHash', qc.quorumVvecHash ^ 1), qc)[1])
+        for field in ('signers', 'validMembers'):
+            # Well-formed, but not what was signed
+            self.test_invalid(block, 'bad-qc-invalid', lambda qc : (setattr(qc, field, [not getattr(qc, field)[0]] + getattr(qc, field)[1:]), qc)[1])
+            # Fewer members than the quorum needs
+            self.test_invalid(block, 'bad-qc-invalid', lambda qc : (setattr(qc, field, [True, False, False]), qc)[1])
+            # More members than the quorum has
+            self.test_invalid(block, 'bad-qc-invalid', lambda qc : (setattr(qc, field, [True] * 4), qc)[1])
 
         # The commitment is mineable again after invalidateblock and must stay so when a block that
         # carries it is rejected by a check that runs after the commitments were processed
