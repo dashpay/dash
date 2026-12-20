@@ -521,6 +521,7 @@ inspecting signatures in Mach-O binaries.")
         tar
         gzip
         xz
+        zlib
         ;; Build tools
         gcc-toolchain-13
         cmake-minimal
