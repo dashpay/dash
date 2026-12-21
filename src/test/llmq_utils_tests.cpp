@@ -130,14 +130,14 @@ BOOST_AUTO_TEST_CASE(platform_recovered_sigs_persistence_and_expiry)
     const auto path = m_args.GetDataDirBase() / "platform_sigs";
     const int64_t now = GetTime();
     {
-        CRecoveredSigsDb db({.path = path, .wipe = true});
+        CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path, .wipe = true});
         SetMockTime(now);
         db.WriteRecoveredSig(first);
         SetMockTime(now + 100);
         db.WriteRecoveredSig(second);
     }
     {
-        CRecoveredSigsDb db({.path = path});
+        CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path});
         for (const auto* sig : {&first, &second}) {
             CRecoveredSig stored;
             BOOST_REQUIRE(db.GetRecoveredSig(type, id, sig->getMsgHash(), stored));
@@ -179,7 +179,7 @@ BOOST_AUTO_TEST_CASE(truncated_recovered_sig_markers_expire_after_reopen)
     const auto now = GetTime();
     SetMockTime(now);
     {
-        CRecoveredSigsDb db({.path = path, .wipe = true});
+        CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path, .wipe = true});
         db.WriteRecoveredSig(sig);
         db.TruncateRecoveredSig(type, id);
         BOOST_CHECK(!db.HasRecoveredSigForId(type, id));
@@ -194,7 +194,7 @@ BOOST_AUTO_TEST_CASE(truncated_recovered_sig_markers_expire_after_reopen)
         BOOST_CHECK(legacy_reader->Exists(std::make_pair(std::string("rs_s"), sig.buildSignHash().Get())));
     }
     {
-        CRecoveredSigsDb db({.path = path});
+        CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path});
         BOOST_CHECK(db.HasRecoveredSigForHash(sig.GetHash()));
         BOOST_CHECK(db.HasRecoveredSigForSession(sig.buildSignHash().Get()));
         SetMockTime(now + 99);
@@ -207,7 +207,7 @@ BOOST_AUTO_TEST_CASE(truncated_recovered_sig_markers_expire_after_reopen)
         BOOST_CHECK(!db.HasRecoveredSigForSession(sig.buildSignHash().Get()));
     }
     {
-        CRecoveredSigsDb db({.path = path});
+        CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path});
         BOOST_CHECK(!db.HasRecoveredSigForHash(sig.GetHash()));
         BOOST_CHECK(!db.HasRecoveredSigForSession(sig.buildSignHash().Get()));
     }
@@ -231,7 +231,7 @@ BOOST_AUTO_TEST_CASE(recovered_sig_reinsertion_survives_stale_expiry)
         const auto second = make_sig(same_message ? 3 : 4);
         const auto path = m_args.GetDataDirBase() / (same_message ? "refreshed_sigs" : "reinserted_sigs");
         {
-            CRecoveredSigsDb db({.path = path, .wipe = true});
+            CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path, .wipe = true});
             SetMockTime(now);
             db.WriteRecoveredSig(first);
             db.TruncateRecoveredSig(type, id);
@@ -239,7 +239,7 @@ BOOST_AUTO_TEST_CASE(recovered_sig_reinsertion_survives_stale_expiry)
             db.WriteRecoveredSig(second);
         }
         {
-            CRecoveredSigsDb db({.path = path});
+            CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path});
             SetMockTime(now + 101);
             db.CleanupOldRecoveredSigs(100);
             CRecoveredSig stored;
@@ -279,7 +279,7 @@ BOOST_AUTO_TEST_CASE(legacy_recovered_sig_markers_migrate_with_bounded_grace)
         BOOST_REQUIRE(legacy->WriteBatch(batch));
     }
     {
-        CRecoveredSigsDb db({.path = path});
+        CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path});
         SetMockTime(now);
         db.CleanupOldRecoveredSigs(100);
         for (uint32_t i = 1; i <= 3; ++i) {
@@ -301,7 +301,7 @@ BOOST_AUTO_TEST_CASE(legacy_recovered_sig_markers_migrate_with_bounded_grace)
         legacy->Write(std::make_pair(std::string("rs_s"), later), uint8_t{1});
     }
     {
-        CRecoveredSigsDb db({.path = path});
+        CRecoveredSigsDb db(Params().GetConsensus().llmqTypePlatform, {.path = path});
         SetMockTime(now + 300);
         db.CleanupOldRecoveredSigs(100);
         BOOST_CHECK(db.HasRecoveredSigForHash(later));
@@ -1060,7 +1060,7 @@ struct RotationChainSetup : public TestChainSetup {
         const CBlockIndex* base = Assert(Tip()->GetAncestor(cycle_height));
         const CBlockIndex* work = Assert(base->GetAncestor(cycle_height - llmq::WORK_DIFF_DEPTH));
         // v20 modifier of a work block without a coinbase chainlock
-        BOOST_REQUIRE(!GetNonNullCoinbaseChainlock(chainman.m_blockman, work).has_value());
+        BOOST_REQUIRE(!GetNonNullCoinbaseChainlock(chainman.m_blockman, work, chainman.GetConsensus()).has_value());
         const uint256 modifier = ::SerializeHash(std::make_pair(llmq_params.type, work->GetBlockHash()));
         return llmq::utils::ComputeRotationQuarters(llmq_params, {dmnman, qsnapman, chainman, base}, work, cycle_height,
                                                     modifier, /*predicting=*/false);

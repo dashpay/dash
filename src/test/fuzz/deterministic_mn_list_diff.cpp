@@ -4,6 +4,7 @@
 
 #include <bls/bls.h>
 #include <chain.h>
+#include <chainparams.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmn_types.h>
 #include <evo/dmnstate.h>
@@ -186,8 +187,8 @@ FUZZ_TARGET(deterministic_mn_list_diff, .init = initialize_deterministic_mn_list
     });
 
     // 2. Also exercise PoSe scoring, payment queries, lookups, renumbering, and JSON serialization
-    (void)applied.GetMNPayee(&target_block.m_index);
-    (void)applied.GetProjectedMNPayees(&target_block.m_index, 4);
+    (void)applied.GetMNPayee(&target_block.m_index, Params().GetConsensus());
+    (void)applied.GetProjectedMNPayees(&target_block.m_index, Params().GetConsensus(), 4);
     (void)applied.CalcMaxPoSePenalty();
     (void)applied.CalcPenalty(66);
     (void)applied.GetConsecutivelyPaidMNs();

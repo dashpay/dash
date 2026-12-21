@@ -169,7 +169,7 @@ std::optional<const CGovernanceObject> GovernanceSigner::CreateGovernanceTrigger
         LogPrint(BCLog::GOBJECT, "%s -- masternode list unavailable: %s\n", __func__, e.what());
         return std::nullopt;
     }
-    const auto mn_payees = mnList.GetProjectedMNPayees(tip);
+    const auto mn_payees = mnList.GetProjectedMNPayees(tip, m_chainman.GetConsensus());
 
     if (mn_payees.empty()) {
         LogPrint(BCLog::GOBJECT, "%s -- payee list is empty\n", __func__);

@@ -428,7 +428,7 @@ static RPCHelpMan quorum_dkgstatus()
         const auto llmq_params_opt = Params().GetLLMQ(type);
         CHECK_NONFATAL(llmq_params_opt.has_value());
         const auto& llmq_params = llmq_params_opt.value();
-        bool rotation_enabled = llmq::IsQuorumRotationEnabled(llmq_params, pindexTip);
+        bool rotation_enabled = llmq::IsQuorumRotationEnabled(chainman.GetConsensus(), llmq_params, pindexTip);
         int quorums_num = rotation_enabled ? llmq_params.signingActiveQuorumCount : 1;
 
         for (const int quorumIndex : util::irange(quorums_num)) {
@@ -703,7 +703,8 @@ static bool VerifyRecoveredSigLatestQuorums(const Consensus::LLMQParams& llmq_pa
 {
     // First check against the current active set, if it fails check against the last active set
     for (int signOffset : {0, llmq_params.dkgInterval}) {
-        if (llmq::VerifyRecoveredSig(llmq_params.type, active_chain, qman, signHeight, id, msgHash, sig, signOffset) == llmq::VerifyRecSigStatus::Valid) {
+        if (llmq::VerifyRecoveredSig(llmq_params, active_chain, qman, signHeight, id, msgHash, sig, signOffset) ==
+            llmq::VerifyRecSigStatus::Valid) {
             return true;
         }
     }
@@ -1488,7 +1489,7 @@ static RPCHelpMan getchainlockbyheight()
             CBlockIndex* tip = WITH_LOCK(cs_main, return chainman.ActiveChain().Tip());
             CHECK_NONFATAL(tip != nullptr);
             try {
-                chainlock::CoinbaseChainLockReader reader(tip, chainman.m_blockman);
+                chainlock::CoinbaseChainLockReader reader(tip, chainman.m_blockman, chainman.GetConsensus());
                 const auto entry = reader.Find(height, height);
                 if (!entry) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Chainlock not found for height");
                 {
@@ -1554,7 +1555,7 @@ static RPCHelpMan getquorumproofchain()
                     throw JSONRPCError(RPC_INVALID_PARAMETER, "Checkpoint is not on the active chain");
             }
             try {
-                chainlock::CoinbaseChainLockReader reader(tip, chainman.m_blockman);
+                chainlock::CoinbaseChainLockReader reader(tip, chainman.m_blockman, chainman.GetConsensus());
                 const int64_t start = std::max<int64_t>(minimum, int64_t{checkpoint->nHeight} + 1);
                 if (start > tip->nHeight) throw std::runtime_error("No archived certificate within search budget");
                 const int maximum = static_cast<int>(std::min<int64_t>(tip->nHeight, start + int64_t{llmq::MAX_PROOF_HEADERS}));

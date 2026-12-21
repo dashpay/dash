@@ -265,9 +265,9 @@ FUZZ_TARGET(llmq_commitment_verify, .init = initialize_llmq_commitment)
     (void)qc.CountValidMembers();
     (void)qc.GetBLSScheme();
     (void)qc.IsNull();
-    (void)qc.VerifyNull();
     for (const auto type : ALL_LLMQ_TYPES) {
         if (const auto params_opt = Params().GetLLMQ(type)) {
+            (void)qc.VerifyNull(*params_opt);
             (void)qc.VerifySizes(*params_opt);
         }
     }

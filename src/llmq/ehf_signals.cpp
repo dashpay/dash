@@ -78,7 +78,8 @@ void CEHFSignalsHandler::UpdatedBlockTip(const CBlockIndex* const pindexNew)
         // and bits outside of any window), so only sign inside the deployment's own start/timeout window
         if (!IsSignalWindowOpen(deployment, time_past)) continue;
         // Try to sign only activable deployments that haven't been mined yet
-        if (ehfSignals.find(deployment.bit) == ehfSignals.end() && Params().IsValidMNActivation(deployment.bit, time_past)) {
+        if (ehfSignals.find(deployment.bit) == ehfSignals.end() &&
+            IsValidMNActivation(m_chainman.GetConsensus(), deployment.bit, time_past)) {
             trySignEHFSignal(deployment.bit, pindexNew);
         }
     }

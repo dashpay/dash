@@ -134,12 +134,20 @@ private:
     bool Unlock(const CTransaction& tx, TxValidationState& state, std::optional<uint64_t>* inserted_index = nullptr);
 };
 
+struct CreditPoolDataPerBlock {
+    CAmount credit_pool{0};
+    CAmount unlocked{0};
+    std::unordered_set<uint64_t> indexes;
+};
+
 class CCreditPoolManager
 {
 private:
     static constexpr size_t CreditPoolCacheSize = 1000;
     Mutex cache_mutex;
     Uint256LruHashMap<CCreditPool> creditPoolCache GUARDED_BY(cache_mutex){CreditPoolCacheSize};
+    Mutex block_data_mutex;
+    Uint256LruHashMap<CreditPoolDataPerBlock> blockDataCache GUARDED_BY(block_data_mutex);
 
     CEvoDB& evoDb;
     const ChainstateManager& m_chainman;
@@ -178,8 +186,7 @@ public:
     /** The credit pool balance after `block_index` as its CbTx records it, 0 when the block has
      *  no credit pool; the read the v24 rule makes for its window start. Throws if the block
      *  cannot be read. */
-    static CAmount GetBalanceAt(gsl::not_null<const CBlockIndex*> block_index, const node::BlockManager& blockman,
-                                const Consensus::Params& consensusParams);
+    CAmount GetBalanceAt(gsl::not_null<const CBlockIndex*> block_index) EXCLUSIVE_LOCKS_REQUIRED(!block_data_mutex);
 
     CCreditPoolManager() = delete;
     CCreditPoolManager(const CCreditPoolManager&) = delete;
@@ -193,15 +200,17 @@ public:
       * In case if block is invalid the function GetCreditPool throws an exception
       * it can happen if there limits of withdrawal (unlock) exceed
       */
-    CCreditPool GetCreditPool(const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
+    CCreditPool GetCreditPool(const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex, !block_data_mutex);
 
     /** The entry of the block leaving the window: the carried record at or
      *  below a snapshot base, the block body otherwise. */
-    std::optional<CreditHistoryEntry> GetDistantEntry(gsl::not_null<const CBlockIndex*> block_index);
+    std::optional<CreditHistoryEntry> GetDistantEntry(gsl::not_null<const CBlockIndex*> block_index)
+        EXCLUSIVE_LOCKS_REQUIRED(!block_data_mutex);
 
     /** Records the credit pool data of a block being connected, so that the next block's pool is
      *  constructed from it without reading this block back from disk. */
-    void CacheBlockData(const CBlock& block, gsl::not_null<const CBlockIndex*> block_index);
+    void CacheBlockData(const CBlock& block, gsl::not_null<const CBlockIndex*> block_index)
+        EXCLUSIVE_LOCKS_REQUIRED(!block_data_mutex);
 
     /** Store the full pool at a snapshot base for a snapshot chainstate,
      *  inside its open EvoDB transaction. */
@@ -224,7 +233,10 @@ private:
     void MaybeWriteSnapshot(const uint256& block_hash, int height, const CCreditPool& pool);
 
     CCreditPool ConstructCreditPool(const gsl::not_null<const CBlockIndex*> block_index, CCreditPool prev)
-        EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex);
+        EXCLUSIVE_LOCKS_REQUIRED(!cache_mutex, !block_data_mutex);
+    /** The credit pool data of a block, from the cache or its body; throws if the body cannot be read */
+    std::optional<CreditPoolDataPerBlock> GetCreditDataFromBlock(gsl::not_null<const CBlockIndex*> block_index)
+        EXCLUSIVE_LOCKS_REQUIRED(!block_data_mutex);
 };
 
 std::optional<CCreditPoolDiff> GetCreditPoolDiffForBlock(CCreditPoolManager& cpoolman,

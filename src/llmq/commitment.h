@@ -78,7 +78,7 @@ public:
                               CCheckQueueControl<utils::BlsCheck>* queue_control, BLSScheme scheme) const;
     //! std::nullopt skips signature verification; a value verifies signatures under that scheme.
     bool Verify(const llmq::UtilParameters& util_params, std::optional<BLSScheme> sig_scheme) const;
-    bool VerifyNull() const;
+    bool VerifyNull(const Consensus::LLMQParams& llmq_params) const;
     bool VerifySizes(const Consensus::LLMQParams& params) const;
 
     //! Legacy iff nVersion is one of the two legacy-BLS commitment versions.

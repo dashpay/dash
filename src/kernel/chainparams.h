@@ -154,20 +154,15 @@ public:
     void UpdateDIP8Parameters(int nActivationHeight);
     void UpdateBudgetParameters(int nMasternodePaymentsStartBlock, int nBudgetPaymentsStartBlock, int nSuperblockStartBlock);
     void UpdateLLMQInstantSend(Consensus::LLMQType llmqType);
-    /**
-     * Validate params for Masternodes EHF
-     *
-     * @param[in] nBit The version bit to update
-     * @param[in] timePast The block time to validate if release is already time-outed
-     * @return Whether params are legit and params are updated (if release is known)
-     */
-    bool IsValidMNActivation(int nBit, int64_t timePast) const;
     int PoolMinParticipants() const { return nPoolMinParticipants; }
     int PoolMaxParticipants() const { return nPoolMaxParticipants; }
     int FulfilledRequestExpireTime() const { return nFulfilledRequestExpireTime; }
     const std::string& SporkAddress() const { return strSporkAddress; }
     int CreditPoolPeriodBlocks() const { return nCreditPoolPeriodBlocks; }
-    [[nodiscard]] std::optional<Consensus::LLMQParams> GetLLMQ(Consensus::LLMQType llmqType) const;
+    [[nodiscard]] std::optional<Consensus::LLMQParams> GetLLMQ(Consensus::LLMQType llmqType) const
+    {
+        return consensus.GetLLMQ(llmqType);
+    }
 
     /**
      * VersionBitsParameters holds activation parameters

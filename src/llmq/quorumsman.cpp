@@ -16,8 +16,8 @@
 #include <util/helpers.h>
 #include <util/std23.h>
 
-#include <chainparams.h>
 #include <dbwrapper.h>
+#include <kernel/chainparams.h>
 #include <logging.h>
 #include <util/thread.h>
 #include <validation.h>
@@ -73,6 +73,8 @@ CQuorumManager::~CQuorumManager()
         m_cache_thread.join();
     }
 }
+
+const Consensus::Params& CQuorumManager::GetConsensus() const { return m_chainman.GetConsensus(); }
 
 bool CQuorumManager::GetEncryptedContributions(Consensus::LLMQType llmq_type, const CBlockIndex* block_index,
                                                const std::vector<bool>& valid_members, const uint256& protx_hash,
@@ -835,7 +837,7 @@ CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, con
     if (pindexStart == nullptr) {
         return nullptr;
     }
-    const bool rotation = IsQuorumRotationEnabled(llmq_params, pindexStart);
+    const bool rotation = IsQuorumRotationEnabled(qman.GetConsensus(), llmq_params, pindexStart);
     auto quorums = qman.ScanQuorums(llmq_params.type, pindexStart, llmq_params.signingActiveQuorumCount);
     const auto selected = SelectSigningCandidate(llmq_params, rotation, selectionHash, quorums);
     return selected ? quorums[*selected] : nullptr;
@@ -848,18 +850,16 @@ CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, con
     return SelectQuorumForSigning(llmq_params, qman, selectionHash, pindexStart);
 }
 
-VerifyRecSigStatus VerifyRecoveredSig(Consensus::LLMQType llmqType, const CQuorumManager& qman,
+VerifyRecSigStatus VerifyRecoveredSig(const Consensus::LLMQParams& llmq_params, const CQuorumManager& qman,
                                       const CBlockIndex* pindexStart, const uint256& id, const uint256& msgHash,
                                       const CBLSSignature& sig)
 {
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
-    assert(llmq_params_opt.has_value());
-    auto quorum = SelectQuorumForSigning(llmq_params_opt.value(), qman, id, pindexStart);
+    auto quorum = SelectQuorumForSigning(llmq_params, qman, id, pindexStart);
     if (!quorum) {
         return VerifyRecSigStatus::NoQuorum;
     }
 
-    SignHash signHash{llmqType, quorum->qc->quorumHash, id, msgHash};
+    SignHash signHash{llmq_params.type, quorum->qc->quorumHash, id, msgHash};
     const bool ret = sig.VerifyInsecure(quorum->qc->quorumPublicKey, signHash.Get());
     return ret ? VerifyRecSigStatus::Valid : VerifyRecSigStatus::Invalid;
 }
@@ -867,7 +867,7 @@ VerifyRecSigStatus VerifyRecoveredSig(Consensus::LLMQType llmqType, const CQuoru
 std::optional<CFinalCommitment> SelectCommitmentForSigning(const Consensus::LLMQParams& llmq_params, const CQuorumManager& qman,
                                                            const uint256& selectionHash, const CBlockIndex* pindexStart)
 {
-    const bool rotation = IsQuorumRotationEnabled(llmq_params, pindexStart);
+    const bool rotation = IsQuorumRotationEnabled(qman.GetConsensus(), llmq_params, pindexStart);
     auto commitments = qman.ScanCommitments(llmq_params.type, pindexStart, llmq_params.signingActiveQuorumCount);
     const auto selected = SelectSigningCandidate(llmq_params, rotation, selectionHash, commitments);
     if (!selected) {
@@ -876,11 +876,11 @@ std::optional<CFinalCommitment> SelectCommitmentForSigning(const Consensus::LLMQ
     return std::move(commitments[*selected]);
 }
 
-VerifyRecSigStatus VerifyRecoveredSig(Consensus::LLMQType llmqType, const CChain& active_chain, const CQuorumManager& qman,
-                        int signedAtHeight, const uint256& id, const uint256& msgHash, const CBLSSignature& sig,
-                        const int signOffset)
+VerifyRecSigStatus VerifyRecoveredSig(const Consensus::LLMQParams& llmq_params, const CChain& active_chain,
+                                      const CQuorumManager& qman, int signedAtHeight, const uint256& id,
+                                      const uint256& msgHash, const CBLSSignature& sig, const int signOffset)
 {
     const CBlockIndex* pindexStart = WITH_LOCK(::cs_main, return SelectQuorumForSigningStartBlock(active_chain, signedAtHeight, signOffset));
-    return VerifyRecoveredSig(llmqType, qman, pindexStart, id, msgHash, sig);
+    return VerifyRecoveredSig(llmq_params, qman, pindexStart, id, msgHash, sig);
 }
 } // namespace llmq

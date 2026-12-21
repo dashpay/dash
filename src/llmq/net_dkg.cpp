@@ -611,7 +611,7 @@ void NetDKG::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStrea
             return;
         }
         quorumIndex = pQuorumBaseBlockIndex->nHeight % llmq_params.dkgInterval;
-        const int quorumIndexMax = IsQuorumRotationEnabled(llmq_params, pQuorumBaseBlockIndex)
+        const int quorumIndexMax = IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmq_params, pQuorumBaseBlockIndex)
                                        ? llmq_params.signingActiveQuorumCount - 1
                                        : 0;
         if (quorumIndex > quorumIndexMax) {

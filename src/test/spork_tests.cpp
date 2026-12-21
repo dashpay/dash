@@ -29,7 +29,7 @@ BOOST_FIXTURE_TEST_SUITE(spork_tests, RegTestingSetup)
 
 BOOST_AUTO_TEST_CASE(extreme_timestamps_are_handled_without_overflow)
 {
-    CSporkManager sporkman{m_args.GetDataDirNet()};
+    CSporkManager sporkman{m_args.GetDataDirNet(), /*is_test_chain=*/true};
     CKey key;
     key.MakeNewKey(/*fCompressed=*/true);
     BOOST_REQUIRE(sporkman.SetSporkAddress(EncodeDestination(PKHash{key.GetPubKey()})));
@@ -49,7 +49,7 @@ BOOST_AUTO_TEST_CASE(extreme_timestamps_are_handled_without_overflow)
 
 BOOST_AUTO_TEST_CASE(sporks_signed_by_an_unknown_key_are_rejected)
 {
-    CSporkManager sporkman{m_args.GetDataDirNet()};
+    CSporkManager sporkman{m_args.GetDataDirNet(), /*is_test_chain=*/true};
     CKey spork_key;
     spork_key.MakeNewKey(/*fCompressed=*/true);
     BOOST_REQUIRE(sporkman.SetSporkAddress(EncodeDestination(PKHash{spork_key.GetPubKey()})));
@@ -67,7 +67,7 @@ BOOST_AUTO_TEST_CASE(sporks_signed_by_an_unknown_key_are_rejected)
 
 BOOST_AUTO_TEST_CASE(check_and_remove_drops_sporks_not_signed_by_the_spork_key)
 {
-    CSporkManager sporkman{m_args.GetDataDirNet()};
+    CSporkManager sporkman{m_args.GetDataDirNet(), /*is_test_chain=*/true};
     CKey key;
     key.MakeNewKey(/*fCompressed=*/true);
     BOOST_REQUIRE(sporkman.SetSporkAddress(EncodeDestination(PKHash{key.GetPubKey()})));
@@ -108,8 +108,8 @@ BOOST_AUTO_TEST_CASE(spork_signature_binds_value_and_time)
 
 BOOST_AUTO_TEST_CASE(rapid_updates_are_accepted_by_peers)
 {
-    CSporkManager signer{m_args.GetDataDirNet()};
-    CSporkManager peer{m_args.GetDataDirNet()};
+    CSporkManager signer{m_args.GetDataDirNet(), /*is_test_chain=*/true};
+    CSporkManager peer{m_args.GetDataDirNet(), /*is_test_chain=*/true};
     CKey key;
     key.MakeNewKey(/*fCompressed=*/true);
     const auto address = EncodeDestination(PKHash{key.GetPubKey()});
@@ -152,7 +152,7 @@ BOOST_FIXTURE_TEST_CASE(mainnet_neither_loads_nor_stores_sporks, BasicTestingSet
     const CSporkMessage spork{SPORK_2_INSTANTSEND_ENABLED, 1, NodeClock::now()};
     const fs::path cache{m_args.GetDataDirNet() / "sporks.dat"};
     {
-        CSporkManager sporkman{m_args.GetDataDirNet()};
+        CSporkManager sporkman{m_args.GetDataDirNet(), /*is_test_chain=*/false};
         BOOST_REQUIRE(sporkman.LoadCache());
         BOOST_REQUIRE(sporkman.ProcessSpork(spork));
         BOOST_REQUIRE((CFlatDB<SporkStore>{m_args.GetDataDirNet(), "other.dat", "magicSporkCache"}.Store(sporkman)));
@@ -161,7 +161,7 @@ BOOST_FIXTURE_TEST_CASE(mainnet_neither_loads_nor_stores_sporks, BasicTestingSet
 
     // A cache left by an older version
     fs::rename(m_args.GetDataDirNet() / "other.dat", cache);
-    CSporkManager reloaded{m_args.GetDataDirNet()};
+    CSporkManager reloaded{m_args.GetDataDirNet(), /*is_test_chain=*/false};
     BOOST_REQUIRE(reloaded.LoadCache());
     BOOST_CHECK(!reloaded.GetSporkByHash(spork.GetHash()).has_value());
     BOOST_CHECK(reloaded.ActiveSporks().empty());

@@ -53,10 +53,17 @@ class CoinbaseChainLockReader
 {
     const CBlockIndex* m_tip;
     const node::BlockManager& m_blockman;
+    const Consensus::Params& m_consensus_params;
     std::map<int, std::optional<CoinbaseChainLock>> m_cache;
 
 public:
-    CoinbaseChainLockReader(const CBlockIndex* tip, const node::BlockManager& blockman) : m_tip(tip), m_blockman(blockman) {}
+    CoinbaseChainLockReader(const CBlockIndex* tip, const node::BlockManager& blockman,
+                            const Consensus::Params& consensus_params) :
+        m_tip(tip),
+        m_blockman(blockman),
+        m_consensus_params(consensus_params)
+    {
+    }
     std::optional<CoinbaseChainLock> Read(int carrier_height);
     /** First certificate at or above minimum_height, limited by maximum_height. */
     std::optional<CoinbaseChainLock> Find(int minimum_height, int maximum_height);

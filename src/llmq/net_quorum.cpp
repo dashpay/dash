@@ -441,7 +441,7 @@ Uint256HashSet NetQuorum::GetQuorumsToDelete(const Consensus::LLMQParams& llmqPa
 {
     auto connmanQuorumsToDelete = m_connman.GetMasternodeQuorums(llmqParams.type);
 
-    if (IsQuorumRotationEnabled(llmqParams, pindexNew)) {
+    if (IsQuorumRotationEnabled(m_chainman.GetConsensus(), llmqParams, pindexNew)) {
         int cycleIndexTipHeight = pindexNew->nHeight % llmqParams.dkgInterval;
         int cycleQuorumBaseHeight = pindexNew->nHeight - cycleIndexTipHeight;
         std::stringstream ss;

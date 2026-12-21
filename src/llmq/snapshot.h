@@ -258,7 +258,8 @@ bool BuildQuorumRotationInfo(CDeterministicMNManager& dmnman, CQuorumSnapshotMan
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 //! Highest base block at or below blockIndex, or the genesis hash if there is none.
 //! baseBlockIndexes must be sorted by height.
-uint256 GetLastBaseBlockHash(Span<const CBlockIndex* const> baseBlockIndexes, const CBlockIndex* blockIndex);
+uint256 GetLastBaseBlockHash(Span<const CBlockIndex* const> baseBlockIndexes, const CBlockIndex* blockIndex,
+                             const Consensus::Params& consensus_params);
 
 class CQuorumSnapshotManager
 {

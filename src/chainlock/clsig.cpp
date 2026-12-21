@@ -7,7 +7,6 @@
 #include <bls/bls.h>
 #include <chain.h>
 #include <chainlock/chainlock.h>
-#include <chainparams.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
 #include <evo/cbtx.h>
@@ -184,7 +183,7 @@ CarrierEntry LoadCarrier(const node::BlockManager& blockman, const CBlockIndex* 
 std::optional<CoinbaseChainLock> CoinbaseChainLockReader::Read(int carrier_height)
 {
     const auto* carrier = m_tip ? m_tip->GetAncestor(carrier_height) : nullptr;
-    if (!carrier || carrier_height < Params().GetConsensus().V20Height) return std::nullopt;
+    if (!carrier || carrier_height < m_consensus_params.V20Height) return std::nullopt;
     if (const auto it = m_cache.find(carrier_height); it != m_cache.end()) return it->second;
     if (m_blockman.m_interrupt) throw std::runtime_error("ChainLock lookup interrupted");
     if (m_cache.size() >= MAX_HISTORICAL_CARRIER_LOOKUPS) throw std::runtime_error("ChainLock lookup budget exhausted");
@@ -222,7 +221,7 @@ std::optional<CoinbaseChainLock> CoinbaseChainLockReader::Find(int minimum_heigh
     const int tip_height = m_tip ? m_tip->nHeight : -1;
     if (minimum_height < 0 || minimum_height > maximum_height || minimum_height >= tip_height)
         return std::nullopt;
-    const int first_carrier = std::max(minimum_height + 1, Params().GetConsensus().V20Height);
+    const int first_carrier = std::max(minimum_height + 1, m_consensus_params.V20Height);
     if (first_carrier > tip_height) return std::nullopt;
 
     // CheckCbTxBestChainlock enforces nondecreasing certified heights and
@@ -260,19 +259,21 @@ uint256 GenSigRequestId(const int32_t nHeight)
 llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const CChain& chain,
                                          const llmq::CQuorumManager& qman, const chainlock::ChainLockSig& clsig)
 {
-    const auto llmqType = params.llmqTypeChainLocks;
+    const auto llmq_params_opt = params.GetLLMQ(params.llmqTypeChainLocks);
+    assert(llmq_params_opt.has_value());
     const uint256 request_id = GenSigRequestId(clsig.getHeight());
 
-    return llmq::VerifyRecoveredSig(llmqType, chain, qman, clsig.getHeight(), request_id, clsig.getBlockHash(),
+    return llmq::VerifyRecoveredSig(*llmq_params_opt, chain, qman, clsig.getHeight(), request_id, clsig.getBlockHash(),
                                     clsig.getSig());
 }
 
 llmq::VerifyRecSigStatus VerifyChainLock(const Consensus::Params& params, const llmq::CQuorumManager& qman,
                                          const chainlock::ChainLockSig& clsig, const CBlockIndex* pindexStart)
 {
-    const auto llmqType = params.llmqTypeChainLocks;
+    const auto llmq_params_opt = params.GetLLMQ(params.llmqTypeChainLocks);
+    assert(llmq_params_opt.has_value());
     const uint256 request_id = GenSigRequestId(clsig.getHeight());
 
-    return llmq::VerifyRecoveredSig(llmqType, qman, pindexStart, request_id, clsig.getBlockHash(), clsig.getSig());
+    return llmq::VerifyRecoveredSig(*llmq_params_opt, qman, pindexStart, request_id, clsig.getBlockHash(), clsig.getSig());
 }
 } // namespace chainlock

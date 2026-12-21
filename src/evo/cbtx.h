@@ -26,6 +26,9 @@ class CBlockIndex;
 class TxValidationState;
 struct RPCResult;
 
+namespace Consensus {
+struct Params;
+} // namespace Consensus
 namespace node {
 class BlockManager;
 } // namespace node
@@ -101,6 +104,7 @@ template<> struct is_serializable_enum<CCbTx::Version> : std::true_type {};
 bool CheckCbTx(const CCbTx& cbTx, const CBlockIndex* pindexPrev, CCbTx::Version version, TxValidationState& state);
 
 bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPrev,
+                               const Consensus::Params& consensus_params,
                                const llmq::CQuorumBlockProcessor& quorum_block_processor, uint256& merkleRootRet,
                                BlockValidationState& state);
 uint256 CalcCbTxMerkleRootAssetUnlocks(const CBlock& block);
@@ -110,7 +114,9 @@ uint64_t CalcBlockSizeCounted(const CBlock& block);
 /** Decode a coinbase's CbTx payload; nothing may follow it. The ChainLock
  *  signature is decoded on first use, as in block validation. */
 std::optional<CCbTx> DecodeCbTxPayload(const CTransaction& tx);
-std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex);
+std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman,
+                                                                              const CBlockIndex* pindex,
+                                                                              const Consensus::Params& consensus_params);
 std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const CBlock& block, int32_t height);
 
 #endif // BITCOIN_EVO_CBTX_H

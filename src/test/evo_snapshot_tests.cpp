@@ -2496,8 +2496,7 @@ public:
         const CBlockIndex* tip{node.chainman->ActiveTip()};
         for (int height{tip->nHeight}; height >= 0; --height) {
             if (height < first || height > last) {
-                (void)CCreditPoolManager::GetBalanceAt(tip->GetAncestor(height), node.chainman->m_blockman,
-                                                       Params().GetConsensus());
+                (void)node.chainman->ActiveEvo().special_tx->m_cpoolman->GetBalanceAt(tip->GetAncestor(height));
             }
         }
     }
@@ -2736,7 +2735,7 @@ BOOST_FIXTURE_TEST_CASE(base_coinbase_serves_the_base_chainlock, CreditWindowSet
     const AbsentBodies absent{m_node, base->nHeight - 1, base->nHeight};
     // Without the block, the ordinary reader cannot tell a ChainLock from none.
     BOOST_CHECK(
-        !GetNonNullCoinbaseChainlock(m_node.chainman->m_blockman, base).has_value());
+        !GetNonNullCoinbaseChainlock(m_node.chainman->m_blockman, base, m_node.chainman->GetConsensus()).has_value());
 
     LOCK(::cs_main);
     {
@@ -3277,7 +3276,7 @@ BOOST_FIXTURE_TEST_CASE(scans_prove_their_prefix_in_the_snapshot_view, EvoSnapsh
         const llmq::SignHash sign_hash{m_plain.type, At(quorum_height)->GetBlockHash(), id, msg_hash};
         const CBLSSignature signature{key.Sign(sign_hash.Get())};
         const auto verify = [&](EvoChainState& view) {
-            return llmq::VerifyRecoveredSig(m_plain.type, *view.qman, At(171), id, msg_hash, signature);
+            return llmq::VerifyRecoveredSig(m_plain, *view.qman, At(171), id, msg_hash, signature);
         };
         BOOST_CHECK(verify(*seeded) == verify(Normal()));
     }
@@ -3397,7 +3396,8 @@ uint256 QuorumRootAfter(node::NodeContext& node, EvoChainState& view, const CBlo
     block.vtx.push_back(SyntheticCoinbase(prev->nHeight + 1));
     uint256 root;
     BlockValidationState state;
-    BOOST_REQUIRE(CalcCbTxMerkleRootQuorums(block, prev, *view.quorum_block_processor, root, state));
+    BOOST_REQUIRE(CalcCbTxMerkleRootQuorums(block, prev, node.chainman->GetConsensus(), *view.quorum_block_processor,
+                                            root, state));
     return root;
 }
 
@@ -3509,7 +3509,7 @@ BOOST_FIXTURE_TEST_CASE(rotating_types_enabled_after_the_base_read_empty, EvoSna
             const CBlockIndex* quorum{At(cycle)};
             const bool enabled{
                 WITH_LOCK(::cs_main, return m_node.chainman->IsQuorumTypeEnabled(m_rotated.type, quorum->pprev))};
-            BOOST_CHECK_EQUAL(enabled, llmq::IsQuorumRotationEnabled(m_rotated, quorum));
+            BOOST_CHECK_EQUAL(enabled, llmq::IsQuorumRotationEnabled(m_node.chainman->GetConsensus(), m_rotated, quorum));
         }
     }
     // DIP0024 at 150: the rotated type forms quorums from cycle 156 on, so a base

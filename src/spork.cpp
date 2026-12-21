@@ -5,7 +5,6 @@
 #include <spork.h>
 
 #include <addresstype.h>
-#include <chainparams.h>
 #include <flat-database.h>
 #include <hash.h>
 #include <key.h>
@@ -51,8 +50,9 @@ void SporkStore::Clear()
     // we should not alter them here.
 }
 
-CSporkManager::CSporkManager(const fs::path& data_dir) :
-    m_db{std::make_unique<db_type>(data_dir, "sporks.dat", "magicSporkCache")}
+CSporkManager::CSporkManager(const fs::path& data_dir, bool is_test_chain) :
+    m_db{std::make_unique<db_type>(data_dir, "sporks.dat", "magicSporkCache")},
+    m_is_test_chain{is_test_chain}
 {
 }
 
@@ -66,7 +66,7 @@ bool CSporkManager::LoadCache()
 {
     assert(m_db != nullptr);
     // Sporks are not used on mainnet: a sporks.dat left by an older version is not read, and none is written.
-    if (!Params().IsTestChain()) return true;
+    if (!m_is_test_chain) return true;
     is_valid = m_db->Load(*this);
     if (is_valid) {
         CheckAndRemove();
@@ -198,7 +198,7 @@ bool CSporkManager::IsSporkActive(SporkId nSporkID) const
 SporkValue CSporkManager::GetSporkValue(SporkId nSporkID) const
 {
     // Harden all sporks on Mainnet
-    if (!Params().IsTestChain()) {
+    if (!m_is_test_chain) {
         switch (nSporkID) {
             case SPORK_21_QUORUM_ALL_CONNECTED:
                 return 1;

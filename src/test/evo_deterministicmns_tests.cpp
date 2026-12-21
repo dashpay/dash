@@ -1052,7 +1052,7 @@ void FuncDIP3Protx(TestChainSetup& setup)
 
     // check MN reward payments
     for (size_t i = 0; i < 20; i++) {
-        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index());
+        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index(), chainman.GetConsensus());
         BOOST_REQUIRE(dmnExpectedPayee);
 
         CBlock block = setup.CreateAndProcessBlock({}, coinbase_pk);
@@ -1111,7 +1111,7 @@ void FuncDIP3Protx(TestChainSetup& setup)
 
     // test that the revoked MN does not get paid anymore
     for (size_t i = 0; i < 20; i++) {
-        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index());
+        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index(), chainman.GetConsensus());
         BOOST_REQUIRE(dmnExpectedPayee && dmnExpectedPayee->proTxHash != dmnHashes[0]);
 
         CBlock block = setup.CreateAndProcessBlock({}, coinbase_pk);
@@ -1163,7 +1163,7 @@ void FuncDIP3Protx(TestChainSetup& setup)
     // test that the revived MN gets payments again
     bool foundRevived = false;
     for (size_t i = 0; i < 20; i++) {
-        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index());
+        auto dmnExpectedPayee = dmnman.GetListAtChainTip().GetMNPayee(tip_index(), chainman.GetConsensus());
         BOOST_REQUIRE(dmnExpectedPayee);
         if (dmnExpectedPayee->proTxHash == dmnHashes[0]) {
             foundRevived = true;
@@ -5645,7 +5645,8 @@ BOOST_AUTO_TEST_CASE(platform_ban_reset_requires_successful_connection)
     const auto rejected_list = dmnman.GetListForBlock(rejected_index);
     const auto rejected_dmn = rejected_list.GetMN(protx_hash);
     BOOST_CHECK(!rejected_dmn || rejected_dmn->pdmnState->netInfo->GetPrimary().GetPort() != 2);
-    CDeterministicMNManager fresh_dmnman{*setup.m_node.chainman->ActiveEvo().evodb, metaman};
+    CDeterministicMNManager fresh_dmnman{*setup.m_node.chainman->ActiveEvo().evodb, metaman,
+                                         setup.m_node.chainman->GetConsensus()};
     BOOST_CHECK(rejected_list == fresh_dmnman.GetListForBlock(rejected_index));
 
     BOOST_REQUIRE(chainman.ProcessNewBlock(std::make_shared<CBlock>(good), /*force_processing=*/true, nullptr));

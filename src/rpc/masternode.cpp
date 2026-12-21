@@ -364,7 +364,7 @@ static RPCHelpMan masternode_winners()
     const auto tip_mn_list = dmnman.GetListAtChainTip();
     for (int h = nStartHeight; h <= nChainTipHeight; h++) {
         const CBlockIndex* pIndex = pindexTip->GetAncestor(h - 1);
-        auto payee = dmnman.GetListForBlock(pIndex).GetMNPayee(pIndex);
+        auto payee = dmnman.GetListForBlock(pIndex).GetMNPayee(pIndex, chainman.GetConsensus());
         if (payee) {
             std::string strPayments = GetRequiredPaymentsString(*CHECK_NONFATAL(node.sbman),
                                                                 tip_mn_list, h, payee);
@@ -373,7 +373,8 @@ static RPCHelpMan masternode_winners()
         }
     }
 
-    auto projection = dmnman.GetListForBlock(pindexTip).GetProjectedMNPayees(pindexTip, /*nCount=*/20);
+    auto projection = dmnman.GetListForBlock(pindexTip).GetProjectedMNPayees(pindexTip, chainman.GetConsensus(),
+                                                                             /*nCount=*/20);
     for (size_t i = 0; i < projection.size(); i++) {
         int h = nChainTipHeight + 1 + i;
         std::string strPayments = GetRequiredPaymentsString(*node.sbman, tip_mn_list, h, projection[i]);
@@ -499,8 +500,9 @@ static RPCHelpMan masternode_payments()
         CAmount blockSubsidy = GetBlockSubsidy(pindex, Params().GetConsensus());
         const MnRewardEra mn_reward_era{GetMnRewardEraAfter(pindex->pprev, chainman)};
         const CDeterministicMNList mn_list{dmnman.GetListForBlock(pindex->pprev)};
-        if (!GetMasternodePayments(mn_list, pindex->pprev, mn_list.GetMNPayee(pindex->pprev), blockSubsidy, nBlockFees,
-                                   mn_reward_era, Params().GetConsensus(), voutMasternodePayments)) {
+        if (!GetMasternodePayments(mn_list, pindex->pprev, mn_list.GetMNPayee(pindex->pprev, chainman.GetConsensus()),
+                                   blockSubsidy, nBlockFees, mn_reward_era, chainman.GetConsensus(),
+                                   voutMasternodePayments)) {
             LogPrint(BCLog::MNPAYMENTS, "%s -- No masternode to pay (MN list probably empty)\n", self.m_name);
         }
 
@@ -524,7 +526,7 @@ static RPCHelpMan masternode_payments()
         }
 
         // NOTE: we use _previous_ block to find a payee for the current one
-        const auto dmnPayee = dmnman.GetListForBlock(pindex->pprev).GetMNPayee(pindex->pprev);
+        const auto dmnPayee = dmnman.GetListForBlock(pindex->pprev).GetMNPayee(pindex->pprev, chainman.GetConsensus());
         protxObj.pushKV("proTxHash", dmnPayee == nullptr ? "" : dmnPayee->proTxHash.ToString());
         protxObj.pushKV("amount", payedPerMasternode);
         protxObj.pushKV("payees", payeesArr);

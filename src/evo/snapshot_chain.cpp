@@ -108,7 +108,7 @@ bool IsApplicableRotationCycle(const ChainstateManager& chainman, const Consensu
 {
     if (cycle_height < 0 || cycle_height > base_index->nHeight || cycle_height % params.dkgInterval != 0) return false;
     const CBlockIndex* cycle{base_index->GetAncestor(cycle_height)};
-    return cycle != nullptr && llmq::IsQuorumRotationEnabled(params, cycle) &&
+    return cycle != nullptr && llmq::IsQuorumRotationEnabled(chainman.GetConsensus(), params, cycle) &&
            chainman.IsQuorumTypeEnabled(params.type, cycle->pprev);
 }
 
@@ -406,7 +406,7 @@ bool PlanEvoSnapshotDependencies(const ChainstateManager& chainman, const CBlock
     const int interval{params.dkgInterval};
     const int h{base_height - base_height % interval};
     const int next{h + interval};
-    plan.rotation_enabled = llmq::IsQuorumRotationEnabled(params, base_index);
+    plan.rotation_enabled = llmq::IsQuorumRotationEnabled(chainman.GetConsensus(), params, base_index);
 
     // A_T for a rotating type (cycle heights), or the quorum heights K_T ∪ {h, N}.
     std::set<int> cycles;
@@ -558,7 +558,7 @@ bool BuildEvoSnapshot(const CChainParams& chainparams, const ChainstateManager& 
     for (const auto& params : consensus.llmqs) {
         QuorumSnapshotData data;
         data.llmq_type = params.type;
-        data.rotation_enabled = llmq::IsQuorumRotationEnabled(params, base_index);
+        data.rotation_enabled = llmq::IsQuorumRotationEnabled(consensus, params, base_index);
 
         const size_t active_count{static_cast<size_t>(params.signingActiveQuorumCount)};
         const size_t total_count{SnapshotCommitmentCount(params, data.rotation_enabled)};
@@ -820,7 +820,7 @@ bool ValidateEvoSnapshotAgainstChain(const EvoSnapshot& snapshot, const Chainsta
         // A disabled type is carried only for the retained commitments it
         // still contributes to the CbTx quorum merkle root.
         if (!enabled && data.active_commitments.empty()) return fail("empty disabled evo quorum type");
-        const bool rotation_enabled{llmq::IsQuorumRotationEnabled(params, base_index)};
+        const bool rotation_enabled{llmq::IsQuorumRotationEnabled(consensus, params, base_index)};
         const size_t active_count{static_cast<size_t>(params.signingActiveQuorumCount)};
         const size_t total_count{SnapshotCommitmentCount(params, rotation_enabled)};
         if (data.rotation_enabled != rotation_enabled || data.active_commitments.size() > active_count ||

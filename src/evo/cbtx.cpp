@@ -12,7 +12,6 @@
 
 #include <bls/bls.h>
 #include <chain.h>
-#include <chainparams.h>
 #include <consensus/amount.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
@@ -83,6 +82,7 @@ auto CalcHashCountFromQCHashes(const QcHashMap& qcHashes)
 }
 
 bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPrev,
+                               const Consensus::Params& consensus_params,
                                const llmq::CQuorumBlockProcessor& quorum_block_processor, uint256& merkleRootRet,
                                BlockValidationState& state)
 {
@@ -116,13 +116,13 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
                 // having null commitments is ok but we don't use them here, move to the next tx
                 continue;
             }
-            const auto& llmq_params_opt = Params().GetLLMQ(opt_qc->commitment.llmqType);
+            const auto& llmq_params_opt = consensus_params.GetLLMQ(opt_qc->commitment.llmqType);
             if (!llmq_params_opt.has_value()) {
                 return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-qc-commitment-type-calc-cbtx-quorummerkleroot");
             }
             const auto& llmq_params = llmq_params_opt.value();
             const auto qcHash = ::SerializeHash(opt_qc->commitment);
-            if (llmq::IsQuorumRotationEnabled(llmq_params, pindexPrev)) {
+            if (llmq::IsQuorumRotationEnabled(consensus_params, llmq_params, pindexPrev)) {
                 auto& map_indexed_hashes = qcIndexedHashes[opt_qc->commitment.llmqType];
                 map_indexed_hashes[opt_qc->commitment.quorumIndex] = qcHash;
             } else {
@@ -149,7 +149,7 @@ bool CalcCbTxMerkleRootQuorums(const CBlock& block, const CBlockIndex* pindexPre
     vec_hashes_final.reserve(CalcHashCountFromQCHashes(qcHashes));
 
     for (const auto& [llmqType, vec_hashes] : qcHashes) {
-        const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+        const auto& llmq_params_opt = consensus_params.GetLLMQ(llmqType);
         assert(llmq_params_opt.has_value());
         if (vec_hashes.size() > static_cast<size_t>(llmq_params_opt->signingActiveQuorumCount)) {
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "excess-quorums-calc-cbtx-quorummerkleroot");
@@ -218,14 +218,16 @@ std::optional<CCbTx> DecodeCbTxPayload(const CTransaction& tx)
     return GetTxPayload<CCbTx>(tx, /*assert_type=*/false);
 }
 
-std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman, const CBlockIndex* pindex)
+std::optional<std::pair<CBLSSignature, uint32_t>> GetNonNullCoinbaseChainlock(const node::BlockManager& blockman,
+                                                                              const CBlockIndex* pindex,
+                                                                              const Consensus::Params& consensus_params)
 {
     if (pindex == nullptr) {
         return std::nullopt;
     }
 
     // There's no CL in CbTx before v20 activation
-    if (!DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_V20)) {
+    if (!DeploymentActiveAt(*pindex, consensus_params, Consensus::DEPLOYMENT_V20)) {
         return std::nullopt;
     }
 

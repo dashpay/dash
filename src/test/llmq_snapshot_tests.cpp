@@ -116,6 +116,7 @@ BOOST_AUTO_TEST_CASE(quorum_snapshot_serialization_test)
 
 BOOST_AUTO_TEST_CASE(get_last_base_block_hash_repeated_base_blocks_test)
 {
+    const Consensus::Params& consensus_params{Params().GetConsensus()};
     std::vector<CBlockIndex> blocks(4);
     std::vector<uint256> hashes{
         GetTestBlockHash(10),
@@ -143,18 +144,18 @@ BOOST_AUTO_TEST_CASE(get_last_base_block_hash_repeated_base_blocks_test)
         &blocks[1],
         &blocks[2],
     };
-    BOOST_CHECK(GetLastBaseBlockHash(sorted_repeated_base_blocks, &blocks[3]) == hashes[2]);
-    BOOST_CHECK(GetLastBaseBlockHash(sorted_repeated_base_blocks, &blocks[1]) == hashes[1]);
+    BOOST_CHECK(GetLastBaseBlockHash(sorted_repeated_base_blocks, &blocks[3], consensus_params) == hashes[2]);
+    BOOST_CHECK(GetLastBaseBlockHash(sorted_repeated_base_blocks, &blocks[1], consensus_params) == hashes[1]);
     // Duplicate vs unique input produces the same hash.
-    BOOST_CHECK(GetLastBaseBlockHash(sorted_repeated_base_blocks, &blocks[3]) ==
-                GetLastBaseBlockHash(sorted_unique_base_blocks, &blocks[3]));
-    BOOST_CHECK(GetLastBaseBlockHash(sorted_repeated_base_blocks, &blocks[1]) ==
-                GetLastBaseBlockHash(sorted_unique_base_blocks, &blocks[1]));
+    BOOST_CHECK(GetLastBaseBlockHash(sorted_repeated_base_blocks, &blocks[3], consensus_params) ==
+                GetLastBaseBlockHash(sorted_unique_base_blocks, &blocks[3], consensus_params));
+    BOOST_CHECK(GetLastBaseBlockHash(sorted_repeated_base_blocks, &blocks[1], consensus_params) ==
+                GetLastBaseBlockHash(sorted_unique_base_blocks, &blocks[1], consensus_params));
 
     // No base at or below the target falls back to the genesis hash.
     std::vector<const CBlockIndex*> above_target{&blocks[2], &blocks[3]};
-    BOOST_CHECK(GetLastBaseBlockHash(above_target, &blocks[0]) == Params().GetConsensus().hashGenesisBlock);
-    BOOST_CHECK(GetLastBaseBlockHash({}, &blocks[3]) == Params().GetConsensus().hashGenesisBlock);
+    BOOST_CHECK(GetLastBaseBlockHash(above_target, &blocks[0], consensus_params) == consensus_params.hashGenesisBlock);
+    BOOST_CHECK(GetLastBaseBlockHash({}, &blocks[3], consensus_params) == consensus_params.hashGenesisBlock);
 }
 
 BOOST_AUTO_TEST_CASE(get_quorum_rotation_info_serialization_test)

@@ -22,6 +22,7 @@
 #include <uint256.h>
 #include <util/std23.h>
 #include <util/time.h>
+#include <validation.h>
 
 #include <compare>
 #include <stdint.h>
@@ -55,7 +56,7 @@ void ActiveDKGSessionHandler::UpdatedBlockTip(const CBlockIndex* pindexNew)
 {
     //AssertLockNotHeld(cs_main);
     //Indexed quorums (greater than 0) are enabled with Quorum Rotation
-    if (quorumIndex > 0 && !IsQuorumRotationEnabled(params, pindexNew)) {
+    if (quorumIndex > 0 && !IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, pindexNew)) {
         return;
     }
     LOCK(cs_phase_qhash);

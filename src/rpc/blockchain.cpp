@@ -1832,7 +1832,7 @@ static RPCHelpMan getcreditpoolinfo()
     if (pindex_window_start && snapshot_base && pindex->nHeight > snapshot_base->nHeight) {
         if (const auto entry{cpoolman.GetDistantEntry(pindex_window_start)}) window_start_balance = entry->credit_pool;
     } else if (pindex_window_start) {
-        window_start_balance = CCreditPoolManager::GetBalanceAt(pindex_window_start, chainman.m_blockman, chainman.GetConsensus());
+        window_start_balance = cpoolman.GetBalanceAt(pindex_window_start);
     }
 
     UniValue result(UniValue::VOBJ);
