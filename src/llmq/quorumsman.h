@@ -265,6 +265,10 @@ CBlockIndex* SelectQuorumForSigningStartBlock(const CChain& active_chain, int si
 CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, const CQuorumManager& qman,
                                    const uint256& selectionHash, const CBlockIndex* pindexStart);
 
+//! As above, from the quorums ScanQuorums returned for the start block, and whether rotation is enabled at it
+CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, bool rotation,
+                                   const uint256& selectionHash, const std::vector<CQuorumCPtr>& quorums);
+
 CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, const CChain& active_chain, const CQuorumManager& qman,
                                    const uint256& selectionHash, int signHeight = -1 /*chain tip*/, int signOffset = SIGN_HEIGHT_OFFSET);
 
