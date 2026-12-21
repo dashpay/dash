@@ -75,11 +75,6 @@ CSimplifiedMNListEntry CDeterministicMN::to_sml_entry() const
                                   state.scriptOperatorPayout, state.nVersion, nType);
 }
 
-std::string CDeterministicMN::ToString() const
-{
-    return strprintf("CDeterministicMN(proTxHash=%s, collateralOutpoint=%s, nOperatorReward=%f, state=%s", proTxHash.ToString(), collateralOutpoint.ToStringShort(), static_cast<double>(nOperatorReward) / 100, pdmnState->ToString());
-}
-
 bool CDeterministicMNList::IsMNValid(const uint256& proTxHash) const
 {
     auto p = mnMap.find(proTxHash);

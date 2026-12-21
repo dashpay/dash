@@ -5,7 +5,6 @@
 #include <evo/providertx.h>
 
 #include <evo/dmn_types.h>
-#include <util/std23.h>
 
 #include <addresstype.h>
 #include <bls/bls.h>
@@ -451,21 +450,6 @@ std::string CProRegTx::MakeSignString() const
     return s;
 }
 
-std::string CProRegTx::ToString() const
-{
-    const std::string payee = IsShared() ? PayoutListToString(shares, nEarlyPeriodBlocks, nEarlyPenalty)
-                                       : PayoutListToString(GetOwnerPayouts(*this));
-
-    return strprintf("CProRegTx(nVersion=%d, nType=%d, collateralOutpoint=%s, netInfo=%s, nOperatorReward=%f, "
-                     "ownerAddress=%s, pubKeyOperator=%s, votingAddress=%s, scriptPayout=%s, platformNodeID=%s%s)\n",
-                     nVersion, std23::to_underlying(nType), collateralOutpoint.ToStringShort(), netInfo->ToString(),
-                     static_cast<double>(nOperatorReward) / 100, EncodeDestination(PKHash(keyIDOwner)),
-                     OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)), payee, platformNodeID.ToString(),
-                     (nVersion >= ProTxVersion::ExtAddr
-                          ? ""
-                          : strprintf(", platformP2PPort=%d, platformHTTPPort=%d", platformP2PPort, platformHTTPPort)));
-}
-
 bool CProUpServTx::IsTriviallyValid(TxValidationState& state) const
 {
     if (nVersion == 0 || nVersion > ProTxVersion::ExtAddr) {
@@ -491,23 +475,6 @@ bool CProUpServTx::IsTriviallyValid(TxValidationState& state) const
     return true;
 }
 
-std::string CProUpServTx::ToString() const
-{
-    CTxDestination dest;
-    std::string payee = "unknown";
-    if (ExtractDestination(scriptOperatorPayout, dest)) {
-        payee = EncodeDestination(dest);
-    }
-
-    return strprintf("CProUpServTx(nVersion=%d, nType=%d, proTxHash=%s, netInfo=%s, operatorPayoutAddress=%s, "
-                     "platformNodeID=%s%s)\n",
-                     nVersion, std23::to_underlying(nType), proTxHash.ToString(), netInfo->ToString(), payee,
-                     platformNodeID.ToString(),
-                     (nVersion >= ProTxVersion::ExtAddr
-                          ? ""
-                          : strprintf(", platformP2PPort=%d, platformHTTPPort=%d", platformP2PPort, platformHTTPPort)));
-}
-
 bool CProUpRegTx::IsTriviallyValid(TxValidationState& state) const
 {
     if (nVersion == 0 || nVersion > ProTxVersion::ExtAddr) {
@@ -522,15 +489,6 @@ bool CProUpRegTx::IsTriviallyValid(TxValidationState& state) const
     }
     if (!IsPayoutListTriviallyValid(GetOwnerPayouts(*this), CKeyID{}, keyIDVoting, state)) return false;
     return true;
-}
-
-std::string CProUpRegTx::ToString() const
-{
-    const std::string payee = PayoutListToString(GetOwnerPayouts(*this));
-
-    return strprintf("CProUpRegTx(nVersion=%d, proTxHash=%s, pubKeyOperator=%s, votingAddress=%s, payoutAddress=%s)",
-                     nVersion, proTxHash.ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)),
-                     payee);
 }
 
 bool CProUpRevTx::IsTriviallyValid(TxValidationState& state) const
@@ -613,14 +571,6 @@ bool CProUpShareTx::IsTriviallyValid(TxValidationState& state) const
     return true;
 }
 
-std::string CProUpShareTx::ToString() const
-{
-    CTxDestination dest;
-    const std::string reward = ExtractDestination(scriptReward, dest) ? EncodeDestination(dest) : HexStr(scriptReward);
-    return strprintf("CProUpShareTx(nVersion=%d, proTxHash=%s, shareIndex=%d, rewardAddress=%s)",
-        nVersion, proTxHash.ToString(), shareIndex, reward);
-}
-
 bool CProUpSharedRegTx::IsTriviallyValid(TxValidationState& state) const
 {
     if (nVersion == 0 || nVersion > CURRENT_VERSION) {
@@ -633,11 +583,4 @@ bool CProUpSharedRegTx::IsTriviallyValid(TxValidationState& state) const
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-proupsharedreg-sig-count");
     }
     return true;
-}
-
-std::string CProUpSharedRegTx::ToString() const
-{
-    return strprintf("CProUpSharedRegTx(nVersion=%d, proTxHash=%s, pubKeyOperator=%s, votingAddress=%s, sigCount=%d)",
-                     nVersion, proTxHash.ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)),
-                     vchSigs.size());
 }

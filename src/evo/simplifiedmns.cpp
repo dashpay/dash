@@ -5,9 +5,7 @@
 #include <evo/simplifiedmns.h>
 
 #include <evo/netinfo.h>
-#include <util/std23.h>
 
-#include <addresstype.h>
 #include <bls/bls.h>
 #include <consensus/merkle.h>
 #include <consensus/validation.h>
@@ -15,12 +13,10 @@
 #include <evo/types.h>
 #include <gsl/pointers.h>
 #include <hash.h>
-#include <key_io.h>
 #include <logging.h>
 #include <protocol_ser_params.h>
 #include <serialize.h>
 #include <sync.h>
-#include <tinyformat.h>
 #include <uint256.h>
 #include <util/time.h>
 
@@ -62,27 +58,6 @@ uint256 CSimplifiedMNListEntry::CalcHash() const
     HashWriter hw;
     hw << PROTOCOL_DISK(*this);
     return hw.GetHash();
-}
-
-std::string CSimplifiedMNListEntry::ToString() const
-{
-    CTxDestination dest;
-    std::string payoutAddress = "unknown";
-    std::string operatorPayoutAddress = "none";
-    if (ExtractDestination(scriptPayout, dest)) {
-        payoutAddress = EncodeDestination(dest);
-    }
-    if (ExtractDestination(scriptOperatorPayout, dest)) {
-        operatorPayoutAddress = EncodeDestination(dest);
-    }
-
-    return strprintf("CSimplifiedMNListEntry(nVersion=%d, nType=%d, proRegTxHash=%s, confirmedHash=%s, netInfo=%s, "
-                     "pubKeyOperator=%s, votingAddress=%s, isValid=%d, payoutAddress=%s, operatorPayoutAddress=%s, "
-                     "platformNodeID=%s%s)\n",
-                     nVersion, std23::to_underlying(nType), proRegTxHash.ToString(), confirmedHash.ToString(),
-                     netInfo->ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)), isValid,
-                     payoutAddress, operatorPayoutAddress, platformNodeID.ToString(),
-                     (nVersion >= ProTxVersion::ExtAddr ? "" : strprintf(", platformHTTPPort=%d", platformHTTPPort)));
 }
 
 CSimplifiedMNList::CSimplifiedMNList(std::vector<std::unique_ptr<CSimplifiedMNListEntry>>&& smlEntries) :

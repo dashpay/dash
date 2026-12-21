@@ -4,6 +4,7 @@
 
 #include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
+#include <evo/deterministicmns.h>
 #include <evo/dmn_types.h>
 #include <evo/dmnstate.h>
 #include <evo/mnhftx.h>
@@ -266,6 +267,35 @@ UniValue CCbTx::ToJson() const
     return ret;
 }
 
+std::string CDeterministicMN::ToString() const
+{
+    return strprintf("CDeterministicMN(proTxHash=%s, collateralOutpoint=%s, nOperatorReward=%f, state=%s", proTxHash.ToString(), collateralOutpoint.ToStringShort(), static_cast<double>(nOperatorReward) / 100, pdmnState->ToString());
+}
+
+std::string CDeterministicMNState::ToString() const
+{
+    CTxDestination dest;
+    std::string payoutAddress = "unknown";
+    std::string operatorPayoutAddress = "none";
+    if (ExtractDestination(scriptPayout, dest)) {
+        payoutAddress = EncodeDestination(dest);
+    }
+    const std::string payoutList = IsShared() ? PayoutListToString(shares, nEarlyPeriodBlocks, nEarlyPenalty)
+                                            : PayoutListToString(GetOwnerPayouts(*this));
+    if (ExtractDestination(scriptOperatorPayout, dest)) {
+        operatorPayoutAddress = EncodeDestination(dest);
+    }
+
+    return strprintf("CDeterministicMNState(nVersion=%d, nRegisteredHeight=%d, nLastPaidHeight=%d, nPoSePenalty=%d, "
+                     "nPoSeRevivedHeight=%d, nPoSeBanHeight=%d, nRevocationReason=%d, "
+                     "ownerAddress=%s, pubKeyOperator=%s, votingAddress=%s, netInfo=%s, payoutAddress=%s, payouts=%s, "
+                     "operatorPayoutAddress=%s)\n",
+                     nVersion, nRegisteredHeight, nLastPaidHeight, nPoSePenalty, nPoSeRevivedHeight, nPoSeBanHeight,
+                     nRevocationReason, EncodeDestination(PKHash(keyIDOwner)), OperatorKey().ToString(),
+                     EncodeDestination(PKHash(keyIDVoting)), netInfo->ToString(), payoutAddress, payoutList,
+                     operatorPayoutAddress);
+}
+
 UniValue CDeterministicMNState::ToJson(MnType nType) const
 {
     UniValue obj(UniValue::VOBJ);
@@ -432,6 +462,21 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
     return obj;
 }
 
+std::string CProRegTx::ToString() const
+{
+    const std::string payee = IsShared() ? PayoutListToString(shares, nEarlyPeriodBlocks, nEarlyPenalty)
+                                       : PayoutListToString(GetOwnerPayouts(*this));
+
+    return strprintf("CProRegTx(nVersion=%d, nType=%d, collateralOutpoint=%s, netInfo=%s, nOperatorReward=%f, "
+                     "ownerAddress=%s, pubKeyOperator=%s, votingAddress=%s, scriptPayout=%s, platformNodeID=%s%s)\n",
+                     nVersion, std23::to_underlying(nType), collateralOutpoint.ToStringShort(), netInfo->ToString(),
+                     static_cast<double>(nOperatorReward) / 100, EncodeDestination(PKHash(keyIDOwner)),
+                     OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)), payee, platformNodeID.ToString(),
+                     (nVersion >= ProTxVersion::ExtAddr
+                          ? ""
+                          : strprintf(", platformP2PPort=%d, platformHTTPPort=%d", platformP2PPort, platformHTTPPort)));
+}
+
 UniValue CProRegTx::ToJson() const
 {
     UniValue ret(UniValue::VOBJ);
@@ -467,6 +512,15 @@ UniValue CProRegTx::ToJson() const
     }
     ret.pushKV("inputsHash", inputsHash.ToString());
     return ret;
+}
+
+std::string CProUpRegTx::ToString() const
+{
+    const std::string payee = PayoutListToString(GetOwnerPayouts(*this));
+
+    return strprintf("CProUpRegTx(nVersion=%d, proTxHash=%s, pubKeyOperator=%s, votingAddress=%s, payoutAddress=%s)",
+                     nVersion, proTxHash.ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)),
+                     payee);
 }
 
 UniValue CProUpRegTx::ToJson() const
@@ -505,6 +559,14 @@ UniValue CProDisTx::ToJson() const
     return ret;
 }
 
+std::string CProUpShareTx::ToString() const
+{
+    CTxDestination dest;
+    const std::string reward = ExtractDestination(scriptReward, dest) ? EncodeDestination(dest) : HexStr(scriptReward);
+    return strprintf("CProUpShareTx(nVersion=%d, proTxHash=%s, shareIndex=%d, rewardAddress=%s)",
+        nVersion, proTxHash.ToString(), shareIndex, reward);
+}
+
 UniValue CProUpShareTx::ToJson() const
 {
     UniValue ret(UniValue::VOBJ);
@@ -518,6 +580,13 @@ UniValue CProUpShareTx::ToJson() const
     return ret;
 }
 
+std::string CProUpSharedRegTx::ToString() const
+{
+    return strprintf("CProUpSharedRegTx(nVersion=%d, proTxHash=%s, pubKeyOperator=%s, votingAddress=%s, sigCount=%d)",
+                     nVersion, proTxHash.ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)),
+                     vchSigs.size());
+}
+
 UniValue CProUpSharedRegTx::ToJson() const
 {
     UniValue ret(UniValue::VOBJ);
@@ -528,6 +597,23 @@ UniValue CProUpSharedRegTx::ToJson() const
     ret.pushKV("inputsHash", inputsHash.ToString());
     ret.pushKV("sigCount", static_cast<uint64_t>(vchSigs.size()));
     return ret;
+}
+
+std::string CProUpServTx::ToString() const
+{
+    CTxDestination dest;
+    std::string payee = "unknown";
+    if (ExtractDestination(scriptOperatorPayout, dest)) {
+        payee = EncodeDestination(dest);
+    }
+
+    return strprintf("CProUpServTx(nVersion=%d, nType=%d, proTxHash=%s, netInfo=%s, operatorPayoutAddress=%s, "
+                     "platformNodeID=%s%s)\n",
+                     nVersion, std23::to_underlying(nType), proTxHash.ToString(), netInfo->ToString(), payee,
+                     platformNodeID.ToString(),
+                     (nVersion >= ProTxVersion::ExtAddr
+                          ? ""
+                          : strprintf(", platformP2PPort=%d, platformHTTPPort=%d", platformP2PPort, platformHTTPPort)));
 }
 
 UniValue CProUpServTx::ToJson() const
@@ -615,6 +701,27 @@ UniValue CSimplifiedMNListDiff::ToJson(bool extended) const
     }
     obj.pushKV("quorumsCLSigs", quorumsCLSigsArr);
     return obj;
+}
+
+std::string CSimplifiedMNListEntry::ToString() const
+{
+    CTxDestination dest;
+    std::string payoutAddress = "unknown";
+    std::string operatorPayoutAddress = "none";
+    if (ExtractDestination(scriptPayout, dest)) {
+        payoutAddress = EncodeDestination(dest);
+    }
+    if (ExtractDestination(scriptOperatorPayout, dest)) {
+        operatorPayoutAddress = EncodeDestination(dest);
+    }
+
+    return strprintf("CSimplifiedMNListEntry(nVersion=%d, nType=%d, proRegTxHash=%s, confirmedHash=%s, netInfo=%s, "
+                     "pubKeyOperator=%s, votingAddress=%s, isValid=%d, payoutAddress=%s, operatorPayoutAddress=%s, "
+                     "platformNodeID=%s%s)\n",
+                     nVersion, std23::to_underlying(nType), proRegTxHash.ToString(), confirmedHash.ToString(),
+                     netInfo->ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)), isValid,
+                     payoutAddress, operatorPayoutAddress, platformNodeID.ToString(),
+                     (nVersion >= ProTxVersion::ExtAddr ? "" : strprintf(", platformHTTPPort=%d", platformHTTPPort)));
 }
 
 UniValue CSimplifiedMNListEntry::ToJson(bool extended) const

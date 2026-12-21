@@ -4,40 +4,13 @@
 
 #include <evo/dmnstate.h>
 
-#include <addresstype.h>
 #include <bls/bls.h>
 #include <bls/scheme.h>
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
-#include <key_io.h>
 #include <script/script.h>
 #include <span.h>
 #include <streams.h>
-#include <tinyformat.h>
-
-std::string CDeterministicMNState::ToString() const
-{
-    CTxDestination dest;
-    std::string payoutAddress = "unknown";
-    std::string operatorPayoutAddress = "none";
-    if (ExtractDestination(scriptPayout, dest)) {
-        payoutAddress = EncodeDestination(dest);
-    }
-    const std::string payoutList = IsShared() ? PayoutListToString(shares, nEarlyPeriodBlocks, nEarlyPenalty)
-                                            : PayoutListToString(GetOwnerPayouts(*this));
-    if (ExtractDestination(scriptOperatorPayout, dest)) {
-        operatorPayoutAddress = EncodeDestination(dest);
-    }
-
-    return strprintf("CDeterministicMNState(nVersion=%d, nRegisteredHeight=%d, nLastPaidHeight=%d, nPoSePenalty=%d, "
-                     "nPoSeRevivedHeight=%d, nPoSeBanHeight=%d, nRevocationReason=%d, "
-                     "ownerAddress=%s, pubKeyOperator=%s, votingAddress=%s, netInfo=%s, payoutAddress=%s, payouts=%s, "
-                     "operatorPayoutAddress=%s)\n",
-                     nVersion, nRegisteredHeight, nLastPaidHeight, nPoSePenalty, nPoSeRevivedHeight, nPoSeBanHeight,
-                     nRevocationReason, EncodeDestination(PKHash(keyIDOwner)), OperatorKey().ToString(),
-                     EncodeDestination(PKHash(keyIDVoting)), netInfo->ToString(), payoutAddress, payoutList,
-                     operatorPayoutAddress);
-}
 
 void CDeterministicMNStateDiffLegacy::MaterializeOperatorKeyFromBytes()
 {
