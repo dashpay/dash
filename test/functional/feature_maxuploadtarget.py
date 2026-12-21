@@ -10,6 +10,8 @@ if uploadtarget has been reached.
 if uploadtarget has been reached.
 * Verify that mempool requests lead to a disconnect if uploadtarget has been reached.
 * Verify that the upload counters are reset after 24 hours.
+* Verify that the reserve for new blocks holds one block per 2.5-minute block
+interval left in the cycle.
 """
 from collections import defaultdict
 
@@ -31,6 +33,10 @@ from test_framework.wallet import MiniWallet
 
 
 UPLOAD_TARGET_MB = 400
+BLOCK_INTERVAL = 150
+CYCLE = 24 * 60 * 60
+# Requests are made this long before the end of an upload cycle, which keeps the reserve below the target
+TIME_LEFT_IN_CYCLE = 6 * 60 * 60
 
 
 class TestP2PConn(P2PInterface):
@@ -62,9 +68,18 @@ class MaxUploadTest(BitcoinTestFramework):
         assert_equal(uploadtarget["target_reached"], target_reached)
         assert_equal(uploadtarget["serve_historical_blocks"], serve_historical_blocks)
 
+    def start_cycle_and_skip_ahead(self, peer, cycle_start):
+        self.nodes[0].setmocktime(cycle_start)
+        peer.sync_with_ping()
+        # The node starts the cycle when it counts the bytes of its pong, which is after it sent them
+        self.wait_until(lambda: self.nodes[0].getnettotals()["uploadtarget"]["time_left_in_cycle"] == CYCLE)
+        self.nodes[0].setmocktime(cycle_start + CYCLE - TIME_LEFT_IN_CYCLE)
+        assert_equal(self.nodes[0].getnettotals()["uploadtarget"]["time_left_in_cycle"], TIME_LEFT_IN_CYCLE)
+
     def run_test(self):
-        # Initially, neither historical blocks serving limit nor total limit are reached
-        self.assert_uploadtarget_state(target_reached=False, serve_historical_blocks=True)
+        # Initially, the total limit isn't reached, but a whole cycle's reserve of 576 blocks of
+        # MAX_BLOCK_SIZE is larger than the target, so historical blocks are not served
+        self.assert_uploadtarget_state(target_reached=False, serve_historical_blocks=False)
 
         # Advance all nodes 2 weeks in the future
         old_mocktime = self.mocktime
@@ -108,6 +123,8 @@ class MaxUploadTest(BitcoinTestFramework):
         big_new_block = self.nodes[0].getbestblockhash()
         big_new_block = int(big_new_block, 16)
 
+        self.start_cycle_and_skip_ahead(p2p_conns[0], current_mocktime - 2*60*60*24)
+
         # p2p_conns[0] will test what happens if we just keep requesting the
         # the same big old block too many times (expect: disconnect)
 
@@ -115,12 +132,12 @@ class MaxUploadTest(BitcoinTestFramework):
         getdata_request.inv.append(CInv(MSG_BLOCK, big_old_block))
 
         max_bytes_per_day = UPLOAD_TARGET_MB * 1024 *1024
-        daily_buffer = 144 * MAX_BLOCK_SIZE
-        max_bytes_available = max_bytes_per_day - daily_buffer
+        reserve = TIME_LEFT_IN_CYCLE // BLOCK_INTERVAL * MAX_BLOCK_SIZE
+        max_bytes_available = max_bytes_per_day - reserve
         success_count = max_bytes_available // old_block_size
 
-        # 144MB will be reserved for relaying new blocks, so expect this to
-        # succeed for ~70 tries.
+        # 288MB will be reserved for relaying new blocks, so expect this to
+        # succeed for ~140 tries.
         for i in range(success_count):
             p2p_conns[0].send_and_ping(getdata_request)
             assert_equal(p2p_conns[0].block_receive_map[big_old_block], i+1)
@@ -164,8 +181,7 @@ class MaxUploadTest(BitcoinTestFramework):
 
         # If we advance the time by 24 hours, then the counters should reset,
         # and p2p_conns[2] should be able to retrieve the old block.
-        self.nodes[0].setmocktime(current_mocktime)
-        p2p_conns[2].sync_with_ping()
+        self.start_cycle_and_skip_ahead(p2p_conns[2], current_mocktime)
         p2p_conns[2].send_and_ping(getdata_request)
         assert_equal(p2p_conns[2].block_receive_map[big_old_block], 1)
         self.assert_uploadtarget_state(target_reached=False, serve_historical_blocks=True)
