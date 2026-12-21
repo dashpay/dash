@@ -34,7 +34,7 @@
 #include <node/chainstate.h>
 #include <random.h>
 #include <script/sigcache.h>
-#include <spork.h>
+#include <spork_values.h>
 #include <util/chaintype.h>
 #include <util/fs.h>
 #include <util/signalinterrupt.h>
@@ -132,8 +132,9 @@ int main(int argc, char* argv[])
     ChainstateManager chainman{interrupt, chainman_opts, blockman_opts};
 
     CMasternodeMetaMan metaman{abs_datadir, chainparams->MessageStart()};
-    CSporkManager sporkman{abs_datadir, chainparams->MessageStart(), chainparams->IsTestChain()};
-    chainlock::Chainlocks chainlocks(sporkman);
+    // No network, so no signed spork message ever arrives
+    const DefaultSporks sporks{chainparams->IsTestChain()};
+    chainlock::Chainlocks chainlocks(sporks);
 
     const util::DbWrapperParams dash_db_params{.path = abs_datadir, .memory = false, .wipe = false};
     auto llmq_ctx = std::make_unique<LLMQContext>(chainman, dash_db_params, llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT,

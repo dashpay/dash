@@ -29,7 +29,7 @@ class CBLSIESEncryptedObject;
 class CBlockIndex;
 class CDeterministicMNManager;
 class ChainstateManager;
-class CSporkManager;
+class SporkReader;
 
 namespace llmq
 {
@@ -58,7 +58,7 @@ private:
     CDeterministicMNManager& m_dmnman;
     CQuorumSnapshotManager& m_qsnapman;
     const ChainstateManager& m_chainman;
-    const CSporkManager& m_sporkman;
+    const SporkReader& m_sporkman;
 
 private:
     std::unique_ptr<CDBWrapper> db{nullptr};
@@ -89,7 +89,7 @@ public:
     CDKGSessionManager(const CDKGSessionManager&) = delete;
     CDKGSessionManager& operator=(const CDKGSessionManager&) = delete;
     explicit CDKGSessionManager(CDeterministicMNManager& dmnman, CQuorumSnapshotManager& qsnapman,
-                                const ChainstateManager& chainman, const CSporkManager& sporkman,
+                                const ChainstateManager& chainman, const SporkReader& sporkman,
                                 const util::DbWrapperParams& db_params);
     ~CDKGSessionManager();
 

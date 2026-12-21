@@ -103,7 +103,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../script/sigcache.cpp
   ../script/solver.cpp
   ../streams.cpp
-  ../spork.cpp
   ../support/cleanse.cpp
   ../support/lockedpool.cpp
   ../sync.cpp

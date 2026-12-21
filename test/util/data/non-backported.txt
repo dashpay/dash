@@ -89,6 +89,7 @@ src/saltedhasher.*
 src/slhdsa/*.cpp
 src/slhdsa/*.h
 src/spork.*
+src/spork_values.h
 src/stacktraces.*
 src/stats/*.cpp
 src/stats/*.h

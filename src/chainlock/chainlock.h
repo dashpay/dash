@@ -20,7 +20,7 @@ class not_null;
 } // namespace gsl
 
 class CBlockIndex;
-class CSporkManager;
+class SporkReader;
 
 namespace chainlock {
 
@@ -54,7 +54,7 @@ public:
 class Chainlocks
 {
 private:
-    const CSporkManager& m_sporks;
+    const SporkReader& m_sporks;
 
     mutable Mutex cs;
     const CBlockIndex* bestChainLockBlockIndex GUARDED_BY(cs){nullptr};
@@ -65,7 +65,7 @@ private:
     chainlock::ChainLockSig bestChainLockWithKnownBlock GUARDED_BY(cs);
 
 public:
-    explicit Chainlocks(const CSporkManager& sporkman);
+    explicit Chainlocks(const SporkReader& sporkman);
 
     [[nodiscard]] bool IsEnabled() const;
     [[nodiscard]] bool IsSigningEnabled() const;

@@ -14,6 +14,7 @@
 #include <llmq/signing.h>
 #include <llmq/utils.h>
 #include <netmessagemaker.h>
+#include <spork.h>
 #include <util/helpers.h>
 #include <util/std23.h>
 #include <util/time.h>

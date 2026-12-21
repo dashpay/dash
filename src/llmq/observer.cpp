@@ -7,6 +7,7 @@
 #include <llmq/debug.h>
 #include <llmq/dkgsessionmgr.h>
 #include <llmq/quorumsman.h>
+#include <spork.h>
 
 class ChainstateManager;
 

@@ -10,6 +10,7 @@
 #include <pubkey.h>
 #include <saltedhasher.h>
 #include <serialize.h>
+#include <spork_values.h>
 #include <sync.h>
 #include <util/fs.h>
 #include <util/time.h>
@@ -29,42 +30,7 @@ class CFlatDB;
 class uint256;
 class CInv;
 
-/*
-    Don't ever reuse these IDs for other sporks
-    - This would result in old clients getting confused about which spork is for what
-*/
-enum SporkId : int32_t {
-    SPORK_2_INSTANTSEND_ENABLED                            = 10001,
-    SPORK_17_QUORUM_DKG_ENABLED                            = 10016,
-    SPORK_19_CHAINLOCKS_ENABLED                            = 10018,
-    SPORK_21_QUORUM_ALL_CONNECTED                          = 10020,
-    SPORK_23_QUORUM_POSE                                   = 10022,
-    // SPORK_24_DEPRECATED = 10023,
-
-    SPORK_INVALID                                          = -1,
-};
 template<> struct is_serializable_enum<SporkId> : std::true_type {};
-
-using SporkValue = int64_t;
-struct CSporkDef
-{
-    SporkId sporkId{SPORK_INVALID};
-    SporkValue defaultValue{0};
-    std::string_view name;
-};
-
-// Default values used on test chains (testnet, devnet, regtest) when no signed
-// spork message has been received. Mainnet ignores these defaults and hardcodes
-// all spork values in CSporkManager::GetSporkValue().
-#define MAKE_SPORK_DEF(name, defaultValue) CSporkDef{name, defaultValue, #name}
-[[maybe_unused]] static constexpr std::array<CSporkDef, 5> sporkDefs = {
-    MAKE_SPORK_DEF(SPORK_2_INSTANTSEND_ENABLED,            4070908800ULL), // OFF
-    MAKE_SPORK_DEF(SPORK_17_QUORUM_DKG_ENABLED,            4070908800ULL), // OFF
-    MAKE_SPORK_DEF(SPORK_19_CHAINLOCKS_ENABLED,            4070908800ULL), // OFF
-    MAKE_SPORK_DEF(SPORK_21_QUORUM_ALL_CONNECTED,          4070908800ULL), // OFF
-    MAKE_SPORK_DEF(SPORK_23_QUORUM_POSE,                   4070908800ULL), // OFF
-};
-#undef MAKE_SPORK_DEF
 
 /**
  * Sporks are test-chain-only network parameters (`testnet`, `devnet`, `regtest`)
@@ -190,7 +156,7 @@ public:
  * messages, rules for which sporks should be considered active/inactive, and
  * processing for certain sporks (e.g. spork 12).
  */
-class CSporkManager : public SporkStore
+class CSporkManager : public SporkStore, public SporkReader
 {
 private:
     using db_type = CFlatDB<SporkStore>;
@@ -213,7 +179,7 @@ public:
     CSporkManager(const CSporkManager&) = delete;
     CSporkManager& operator=(const CSporkManager&) = delete;
     CSporkManager(const fs::path& data_dir, const MessageStartChars& message_start, bool is_test_chain);
-    ~CSporkManager();
+    ~CSporkManager() override;
 
     bool LoadCache();
 
@@ -263,7 +229,7 @@ public:
      * On mainnet this always returns true for all sporks (values are hardcoded).
      * For non-timestamp integer sporks, inspect GetSporkValue() instead.
      */
-    bool IsSporkActive(SporkId nSporkID) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    bool IsSporkActive(SporkId nSporkID) const override EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     /**
      * GetSporkValue returns the spork value given a Spork ID.
@@ -272,7 +238,7 @@ public:
      * if no active spork message has yet been received by the node, it returns
      * the default value from sporkDefs.
      */
-    SporkValue GetSporkValue(SporkId nSporkID) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    SporkValue GetSporkValue(SporkId nSporkID) const override EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     /**
      * GetSporkIDByName returns the internal Spork ID given the spork name.

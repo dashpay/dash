@@ -45,7 +45,7 @@ static const std::string DB_SKCONTRIB = "qdkg_S";
 static const std::string DB_ENC_CONTRIB = "qdkg_E";
 
 CDKGSessionManager::CDKGSessionManager(CDeterministicMNManager& dmnman, CQuorumSnapshotManager& qsnapman,
-                                       const ChainstateManager& chainman, const CSporkManager& sporkman,
+                                       const ChainstateManager& chainman, const SporkReader& sporkman,
                                        const util::DbWrapperParams& db_params) :
     m_dmnman{dmnman},
     m_qsnapman{qsnapman},
