@@ -39,6 +39,7 @@
 #include <uint256.h>
 #include <validation.h>
 #include <validationinterface.h>
+#include <versionbits.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -314,6 +315,26 @@ struct ConnectResult : public CValidationInterface {
 struct SignalledPqaiSetup : public AdaptiveBlockSizeSetup {
     SignalledPqaiSetup() :
         AdaptiveBlockSizeSetup{"-vbparams=pqai:0:9999999999:0:250:200:150:5:1"}
+    {
+    }
+};
+
+constexpr int PQAI2_HEIGHT{160};
+
+//! The same chain with pqai2 active from PQAI2_HEIGHT, ten blocks after pqai
+struct Pqai2Setup : public AdaptiveBlockSizeSetup {
+    Pqai2Setup() :
+        AdaptiveBlockSizeSetup{"-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0",
+                               "-vbparams=pqai2:1598888070:9999999999:160:1:1:1:5:0"}
+    {
+    }
+};
+
+//! The same chain with pqai2 active from height 140, ten blocks before pqai
+struct Pqai2BeforePqaiSetup : public AdaptiveBlockSizeSetup {
+    Pqai2BeforePqaiSetup() :
+        AdaptiveBlockSizeSetup{"-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0",
+                               "-vbparams=pqai2:1598888070:9999999999:140:1:1:1:5:0"}
     {
     }
 };
@@ -772,6 +793,34 @@ BOOST_AUTO_TEST_CASE(payload_version_at_each_activation)
         BOOST_REQUIRE(Process(block));
     }
 }
+
+//! Walks the chain to two blocks past the later of pqai (ACTIVATION_HEIGHT) and pqai2 and checks, for each
+//! block, the deployment's own state, whether pqai2 is in force, and from which height
+static void CheckPqai2InForce(AdaptiveBlockSizeSetup& setup, int pqai2_height)
+{
+    const int in_force_height{std::max(ACTIVATION_HEIGHT, pqai2_height)};
+    while (setup.Height() < in_force_height + 2) {
+        const int height{setup.Height() + 1};
+        const CBlockIndex* prev{setup.Tip()};
+        const ChainstateManager& chainman{setup.Chainman()};
+        const ThresholdState own_state{
+            chainman.m_versionbitscache.State(prev, chainman.GetConsensus(), Consensus::DEPLOYMENT_PQAI2)};
+        BOOST_CHECK_MESSAGE((own_state == ThresholdState::ACTIVE) == (height >= pqai2_height),
+                            "state at height " << height);
+        BOOST_CHECK_EQUAL(Pqai2InForceAfter(prev, chainman), height >= in_force_height);
+        const std::optional<int> in_force_at{Pqai2InForceHeight(prev, chainman)};
+        BOOST_CHECK_MESSAGE(in_force_at.has_value() == (height >= in_force_height), "in-force height at height " << height);
+        if (in_force_at) BOOST_CHECK_EQUAL(*in_force_at, in_force_height);
+        BOOST_REQUIRE(setup.Process(setup.CreateBlock({}, setup.m_script, setup.Chainman().ActiveChainstate())));
+    }
+}
+
+//! pqai2 is in force for a block only where pqai is active for it too, from the later of the two
+//! activation heights: here pqai2 is active alone from height 140, and pqai from ACTIVATION_HEIGHT
+BOOST_FIXTURE_TEST_CASE(pqai2_in_force_after_pqai, Pqai2BeforePqaiSetup) { CheckPqai2InForce(*this, 140); }
+
+//! and here pqai from ACTIVATION_HEIGHT, pqai2 from PQAI2_HEIGHT
+BOOST_FIXTURE_TEST_CASE(pqai2_in_force_with_its_own_state, Pqai2Setup) { CheckPqai2InForce(*this, PQAI2_HEIGHT); }
 
 //! Whether pqai is active after a block follows from the masternode signals up to it, which a node
 //! has once it connected the block. A block that arrives before its parent is held to the ceiling
