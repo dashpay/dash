@@ -12,6 +12,7 @@
 #include <chainparams.h>
 #include <common/args.h>
 #include <consensus/amount.h>
+#include <consensus/blocksize.h>
 #include <consensus/validation.h>
 #include <hash.h>
 #include <index/blockfilterindex.h>
@@ -200,9 +201,11 @@ static constexpr auto OUTBOUND_INVENTORY_BROADCAST_INTERVAL{2s};
 static constexpr unsigned int INVENTORY_BROADCAST_PER_SECOND = 7;
 /** Maximum number of inventory items to send per transmission. */
 static constexpr unsigned int INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK = 4 * INVENTORY_BROADCAST_PER_SECOND * count_seconds(INBOUND_INVENTORY_BROADCAST_INTERVAL);
-static constexpr unsigned int INVENTORY_BROADCAST_MAX = 1000;
-static_assert(INVENTORY_BROADCAST_MAX >= INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK, "INVENTORY_BROADCAST_MAX too low");
-static_assert(INVENTORY_BROADCAST_MAX <= MAX_PEER_OBJECT_ANNOUNCEMENTS, "INVENTORY_BROADCAST_MAX too high");
+/** Maximum number of inventory items to send per transmission under a 2 MB block size limit; it scales with the limit. */
+static constexpr unsigned int INVENTORY_BROADCAST_MAX_PER_2MB_BLOCK = 1000;
+static_assert(INVENTORY_BROADCAST_MAX_PER_2MB_BLOCK >= INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * 2, "INVENTORY_BROADCAST_MAX_PER_2MB_BLOCK too low");
+static_assert(INVENTORY_BROADCAST_MAX_PER_2MB_BLOCK * Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES / MAX_DIP0001_BLOCK_SIZE <= MAX_PEER_OBJECT_ANNOUNCEMENTS,
+              "INVENTORY_BROADCAST_MAX_PER_2MB_BLOCK too high");
 /** Maximum number of compact filters that may be requested with one getcfilters. See BIP 157. */
 static constexpr uint32_t MAX_GETCFILTERS_SIZE = 1000;
 /** Maximum number of cf hashes that may be requested with one getcfheaders. See BIP 157. */
@@ -686,6 +689,8 @@ public:
 private:
     void _RelayTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_main, !m_peer_mutex);
 
+    void UpdateBlockSizeLimit();
+
     /** Ask peers that have a transaction in their inventory to relay it to us. */
     void AskPeersForTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
 
@@ -894,6 +899,8 @@ private:
     std::atomic<int> m_best_height{-1};
     /** The time of the best chain tip block */
     std::atomic<std::chrono::seconds> m_best_block_time{0s};
+    /** The block size limit of the block after the tip, never below MAX_DIP0001_BLOCK_SIZE */
+    std::atomic<uint64_t> m_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
 
     /** Next time to check for stale tip */
     std::chrono::seconds m_stale_tip_check_time GUARDED_BY(cs_main){0s};
@@ -2343,6 +2350,15 @@ PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* ba
     if (opts.reconcile_txs) {
         m_txreconciliation = std::make_unique<TxReconciliationTracker>(TXRECONCILIATION_VERSION);
     }
+    UpdateBlockSizeLimit();
+}
+
+void PeerManagerImpl::UpdateBlockSizeLimit()
+{
+    LOCK(::cs_main);
+    const CBlockIndex* tip{m_chainman.ActiveChain().Tip()};
+    if (tip == nullptr) return;
+    m_block_size_limit = std::max<uint64_t>(MAX_DIP0001_BLOCK_SIZE, GetBlockSizeLimit(tip, m_chainman.ActiveChainstate()));
 }
 
 void PeerManagerImpl::StartScheduledTasks(CScheduler& scheduler)
@@ -2511,6 +2527,7 @@ void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::sha
 void PeerManagerImpl::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload)
 {
     SetBestBlock(pindexNew->nHeight, std::chrono::seconds{pindexNew->GetBlockTime()});
+    UpdateBlockSizeLimit();
 
     // Don't relay inventory during initial block download.
     if (fInitialDownload) return;
@@ -6900,10 +6917,11 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         // Message: inventory
         //
         std::vector<CInv> vInv;
+        const uint64_t block_size_limit{m_block_size_limit};
         {
             LOCK(peer->m_block_inv_mutex);
 
-            size_t reserve = INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * MAX_DIP0001_BLOCK_SIZE / 1000000;
+            size_t reserve = INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * block_size_limit / 1000000;
             if (auto tx_relay = peer->GetTxRelay(); tx_relay != nullptr) {
                 LOCK(tx_relay->m_tx_inventory_mutex);
                 reserve = std::min<size_t>(tx_relay->m_tx_inventory_to_send.size(), reserve);
@@ -7055,8 +7073,8 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 // No reason to drain out at many times the network's capacity,
                 // especially since we have many peers and some will draw much shorter delays.
                 unsigned int nRelayedTransactions = 0;
-                size_t broadcast_max{INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * MAX_DIP0001_BLOCK_SIZE / 1000000 + (tx_relay->m_tx_inventory_to_send.size()/1000)*5};
-                broadcast_max = std::min<size_t>(INVENTORY_BROADCAST_MAX, broadcast_max);
+                uint64_t broadcast_max{INVENTORY_BROADCAST_MAX_PER_1MB_BLOCK * block_size_limit / 1000000 + (tx_relay->m_tx_inventory_to_send.size()/1000)*5};
+                broadcast_max = std::min<uint64_t>(INVENTORY_BROADCAST_MAX_PER_2MB_BLOCK * block_size_limit / MAX_DIP0001_BLOCK_SIZE, broadcast_max);
 
                 while (!vInvTx.empty() && nRelayedTransactions < broadcast_max) {
                     // Fetch the top element from the heap
