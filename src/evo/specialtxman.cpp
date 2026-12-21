@@ -651,8 +651,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.AddMN(dmn);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s added at height %d: %s\n", __func__, tx.GetHash().ToString(), nHeight,
-                      proTx.ToString());
+            LogPrintf("%s -- MN %s added at height %d\n", __func__, tx.GetHash().ToString(), nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SERVICE) {
         const auto opt_proTx = GetTxPayload<CProUpServTx>(tx);
@@ -718,8 +717,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
 
         newList.UpdateMN(opt_proTx->proTxHash, newState);
         if (debugLogs) {
-            LogPrintf("%s -- MN %s updated at height %d: %s\n", __func__, opt_proTx->proTxHash.ToString(), nHeight,
-                      opt_proTx->ToString());
+            LogPrintf("%s -- MN %s updated at height %d\n", __func__, opt_proTx->proTxHash.ToString(), nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REGISTRAR) {
         const auto opt_proTx = GetTxPayload<CProUpRegTx>(tx);
@@ -783,8 +781,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(opt_proTx->proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s updated at height %d: %s\n", __func__, opt_proTx->proTxHash.ToString(), nHeight,
-                      opt_proTx->ToString());
+            LogPrintf("%s -- MN %s updated at height %d\n", __func__, opt_proTx->proTxHash.ToString(), nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
         const auto opt_proTx = GetTxPayload<CProUpRevTx>(tx);
@@ -816,8 +813,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(opt_proTx->proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s revoked operator key at height %d: %s\n", __func__,
-                      opt_proTx->proTxHash.ToString(), nHeight, opt_proTx->ToString());
+            LogPrintf("%s -- MN %s revoked operator key at height %d\n", __func__, opt_proTx->proTxHash.ToString(),
+                      nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SHARE) {
         const auto opt_proTx = GetTxPayload<CProUpShareTx>(tx);
@@ -846,8 +843,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(opt_proTx->proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s updated share at height %d: %s\n", __func__, opt_proTx->proTxHash.ToString(),
-                      nHeight, opt_proTx->ToString());
+            LogPrintf("%s -- MN %s updated share at height %d\n", __func__, opt_proTx->proTxHash.ToString(), nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR) {
         const auto opt_proTx = GetTxPayload<CProUpSharedRegTx>(tx);
@@ -895,8 +891,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(opt_proTx->proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s updated shared registrar at height %d: %s\n", __func__,
-                      opt_proTx->proTxHash.ToString(), nHeight, opt_proTx->ToString());
+            LogPrintf("%s -- MN %s updated shared registrar at height %d\n", __func__, opt_proTx->proTxHash.ToString(),
+                      nHeight);
         }
     } else if (tx.nType == TRANSACTION_QUORUM_COMMITMENT) {
         const auto opt_qc = m_qblockman.GetCommitmentTxPayload(tx);
