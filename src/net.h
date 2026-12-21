@@ -12,6 +12,7 @@
 #include <common/system.h>
 #include <compat/compat.h>
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <consensus/params.h>
 #include <crypto/siphash.h>
 #include <hash.h>
@@ -1566,6 +1567,9 @@ public:
     uint64_t GetMaxOutboundTarget() const EXCLUSIVE_LOCKS_REQUIRED(!m_total_bytes_sent_mutex);
     std::chrono::seconds GetMaxOutboundTimeframe() const;
 
+    //! Sets the block size the reserve for serving new blocks is sized by
+    void SetBlockSizeLimit(uint64_t limit) { m_block_size_limit = limit; }
+
     //! check if the outbound target is reached
     //! if param historicalBlockServingLimit is set true, the function will
     //! response true if the limit for serving historical blocks has been reached
@@ -1826,6 +1830,7 @@ private:
     uint64_t nMaxOutboundTotalBytesSentInCycle GUARDED_BY(m_total_bytes_sent_mutex) {0};
     std::chrono::seconds nMaxOutboundCycleStartTime GUARDED_BY(m_total_bytes_sent_mutex) {0};
     uint64_t nMaxOutboundLimit GUARDED_BY(m_total_bytes_sent_mutex);
+    std::atomic<uint64_t> m_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
 
     // P2P timeout in seconds
     std::chrono::seconds m_peer_connect_timeout;

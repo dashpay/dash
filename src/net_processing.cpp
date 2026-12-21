@@ -2358,7 +2358,9 @@ void PeerManagerImpl::UpdateBlockSizeLimit()
     LOCK(::cs_main);
     const CBlockIndex* tip{m_chainman.ActiveChain().Tip()};
     if (tip == nullptr) return;
-    m_block_size_limit = std::max<uint64_t>(MAX_DIP0001_BLOCK_SIZE, GetBlockSizeLimit(tip, m_chainman.ActiveChainstate()));
+    const uint64_t limit{std::max<uint64_t>(MAX_DIP0001_BLOCK_SIZE, GetBlockSizeLimit(tip, m_chainman.ActiveChainstate()))};
+    m_block_size_limit = limit;
+    m_connman.SetBlockSizeLimit(limit);
 }
 
 void PeerManagerImpl::StartScheduledTasks(CScheduler& scheduler)
