@@ -65,7 +65,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   disconnected_transactions.cpp
   mempool_removal_reason.cpp
   ../key.cpp
-  ../key_io.cpp
   ../llmq/blockprocessor.cpp
   ../llmq/commitment.cpp
   ../llmq/context.cpp
