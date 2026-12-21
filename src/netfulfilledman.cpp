@@ -18,8 +18,8 @@ namespace fs {
 class path;
 } // namespace fs
 
-CNetFulfilledRequestManager::CNetFulfilledRequestManager(const fs::path& data_dir) :
-    m_db{std::make_unique<db_type>(data_dir, "netfulfilled.dat", "magicFulfilledCache")}
+CNetFulfilledRequestManager::CNetFulfilledRequestManager(const fs::path& data_dir, const MessageStartChars& message_start) :
+    m_db{std::make_unique<db_type>(data_dir, "netfulfilled.dat", "magicFulfilledCache", message_start)}
 {
 }
 

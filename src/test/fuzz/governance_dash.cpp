@@ -174,7 +174,7 @@ FUZZ_TARGET(governance_superblock, .init = initialize_governance_dash)
         mn_outpoints.push_back(editable->collateralOutpoint);
     }
 
-    CMasternodeMetaMan mn_metaman(g_setup->m_args.GetDataDirNet());
+    CMasternodeMetaMan mn_metaman(g_setup->m_args.GetDataDirNet(), Params().MessageStart());
     const bool meta_loaded = mn_metaman.LoadCache(/*load_cache=*/false);
     assert(meta_loaded);
     int64_t sb_mock_time = 1700000000;
@@ -336,7 +336,7 @@ FUZZ_TARGET(governance_object_votes, .init = initialize_governance_dash)
     (void)gobj.GetDataAsHexString();
     (void)gobj.GetMinCollateralFee();
 
-    CMasternodeMetaMan mn_metaman(g_setup->m_args.GetDataDirNet());
+    CMasternodeMetaMan mn_metaman(g_setup->m_args.GetDataDirNet(), Params().MessageStart());
     const bool meta_loaded = mn_metaman.LoadCache(/*load_cache=*/false);
     assert(meta_loaded);
 

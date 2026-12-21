@@ -6,6 +6,7 @@
 #define BITCOIN_MASTERNODE_META_H
 
 #include <bls/bls.h>
+#include <kernel/messagestartchars.h>
 #include <saltedhasher.h>
 #include <serialize.h>
 #include <sync.h>
@@ -213,7 +214,7 @@ private:
 public:
     CMasternodeMetaMan(const CMasternodeMetaMan&) = delete;
     CMasternodeMetaMan& operator=(const CMasternodeMetaMan&) = delete;
-    explicit CMasternodeMetaMan(const fs::path& data_dir);
+    CMasternodeMetaMan(const fs::path& data_dir, const MessageStartChars& message_start);
     ~CMasternodeMetaMan();
 
     bool LoadCache(bool load_cache);

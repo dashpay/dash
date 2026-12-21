@@ -5,6 +5,7 @@
 #ifndef BITCOIN_SPORK_H
 #define BITCOIN_SPORK_H
 
+#include <kernel/messagestartchars.h>
 #include <key.h>
 #include <pubkey.h>
 #include <saltedhasher.h>
@@ -211,7 +212,7 @@ private:
 public:
     CSporkManager(const CSporkManager&) = delete;
     CSporkManager& operator=(const CSporkManager&) = delete;
-    CSporkManager(const fs::path& data_dir, bool is_test_chain);
+    CSporkManager(const fs::path& data_dir, const MessageStartChars& message_start, bool is_test_chain);
     ~CSporkManager();
 
     bool LoadCache();

@@ -1784,15 +1784,15 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     }
 
     assert(!node.mn_metaman);
-    node.mn_metaman = std::make_unique<CMasternodeMetaMan>(args.GetDataDirNet());
+    node.mn_metaman = std::make_unique<CMasternodeMetaMan>(args.GetDataDirNet(), chainparams.MessageStart());
 
     assert(!node.netfulfilledman);
-    node.netfulfilledman = std::make_unique<CNetFulfilledRequestManager>(args.GetDataDirNet());
+    node.netfulfilledman = std::make_unique<CNetFulfilledRequestManager>(args.GetDataDirNet(), chainparams.MessageStart());
 
     bool is_governance_enabled{!args.GetBoolArg("-disablegovernance", !DEFAULT_GOVERNANCE_ENABLE)};
 
     assert(!node.sporkman);
-    node.sporkman = std::make_unique<CSporkManager>(args.GetDataDirNet(), chainparams.IsTestChain());
+    node.sporkman = std::make_unique<CSporkManager>(args.GetDataDirNet(), chainparams.MessageStart(), chainparams.IsTestChain());
     node.chainlocks = std::make_unique<chainlock::Chainlocks>(*node.sporkman);
     node.sbman = std::make_unique<governance::SuperblockManager>();
 

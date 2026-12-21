@@ -29,8 +29,8 @@ namespace {
 static const CMasternodeMetaInfo default_meta_info{};
 } // anonymous namespace
 
-CMasternodeMetaMan::CMasternodeMetaMan(const fs::path& data_dir) :
-    m_db{std::make_unique<db_type>(data_dir, "mncache.dat", "magicMasternodeCache")}
+CMasternodeMetaMan::CMasternodeMetaMan(const fs::path& data_dir, const MessageStartChars& message_start) :
+    m_db{std::make_unique<db_type>(data_dir, "mncache.dat", "magicMasternodeCache", message_start)}
 {
 }
 

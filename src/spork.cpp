@@ -50,8 +50,8 @@ void SporkStore::Clear()
     // we should not alter them here.
 }
 
-CSporkManager::CSporkManager(const fs::path& data_dir, bool is_test_chain) :
-    m_db{std::make_unique<db_type>(data_dir, "sporks.dat", "magicSporkCache")},
+CSporkManager::CSporkManager(const fs::path& data_dir, const MessageStartChars& message_start, bool is_test_chain) :
+    m_db{std::make_unique<db_type>(data_dir, "sporks.dat", "magicSporkCache", message_start)},
     m_is_test_chain{is_test_chain}
 {
 }

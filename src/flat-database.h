@@ -5,7 +5,6 @@
 #ifndef BITCOIN_FLAT_DATABASE_H
 #define BITCOIN_FLAT_DATABASE_H
 
-#include <chainparams.h>
 #include <hash.h>
 #include <kernel/messagestartchars.h>
 #include <logging.h>
@@ -43,6 +42,7 @@ private:
     fs::path pathDB;
     std::string strFilename;
     std::string strMagicMessage;
+    const MessageStartChars m_message_start;
 
     [[nodiscard]] bool CoreWrite(const T& objToSave)
     {
@@ -53,7 +53,7 @@ private:
         // serialize, checksum data up to that point, then append checksum
         DataStream ssObj{};
         ssObj << strMagicMessage; // specific magic message for this type of object
-        ssObj << Params().MessageStart(); // network specific magic number
+        ssObj << m_message_start; // network specific magic number
         ssObj << objToSave;
         uint256 hash = Hash(ssObj);
         ssObj << hash;
@@ -145,7 +145,7 @@ private:
             ssObj >> pchMsgTmp;
 
             // ... verify the network matches ours
-            if (pchMsgTmp != Params().MessageStart())
+            if (pchMsgTmp != m_message_start)
             {
                 LogError("%s: Invalid network magic number\n", __func__);
                 return ReadResult::IncorrectMagicNumber;
@@ -185,10 +185,12 @@ private:
     }
 
 public:
-    CFlatDB(const fs::path& data_dir, std::string&& strFilenameIn, std::string&& strMagicMessageIn) :
+    CFlatDB(const fs::path& data_dir, std::string&& strFilenameIn, std::string&& strMagicMessageIn,
+            const MessageStartChars& message_start) :
         pathDB{data_dir / fs::u8path(strFilenameIn)},
         strFilename{strFilenameIn},
-        strMagicMessage{strMagicMessageIn}
+        strMagicMessage{strMagicMessageIn},
+        m_message_start{message_start}
     {
     }
 

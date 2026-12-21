@@ -131,8 +131,8 @@ int main(int argc, char* argv[])
     util::SignalInterrupt interrupt;
     ChainstateManager chainman{interrupt, chainman_opts, blockman_opts};
 
-    CMasternodeMetaMan metaman{abs_datadir};
-    CSporkManager sporkman{abs_datadir, chainparams->IsTestChain()};
+    CMasternodeMetaMan metaman{abs_datadir, chainparams->MessageStart()};
+    CSporkManager sporkman{abs_datadir, chainparams->MessageStart(), chainparams->IsTestChain()};
     chainlock::Chainlocks chainlocks(sporkman);
 
     const util::DbWrapperParams dash_db_params{.path = abs_datadir, .memory = false, .wipe = false};
