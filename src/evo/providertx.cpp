@@ -219,9 +219,9 @@ static bool IsNetInfoTriviallyValid(const std::shared_ptr<NetInfoInterface>& net
     return true;
 }
 
-static bool CheckNetInfo(const NetInfoInterface& net_info, TxValidationState& state)
+static bool CheckNetInfo(NetInfoStatus status, TxValidationState& state)
 {
-    switch (net_info.Validate()) {
+    switch (status) {
     case NetInfoStatus::BadAddress:
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-netinfo-addr");
     case NetInfoStatus::BadPort:
@@ -272,7 +272,7 @@ static bool CheckIPv4Primaries(const NetInfoInterface& net_info, TxValidationSta
 bool CheckProviderNetworkFields(const std::shared_ptr<NetInfoInterface>& net_info, MnType type, uint16_t version,
                                 const uint160* platform_node_id, uint16_t platform_p2p_port,
                                 uint16_t platform_http_port, bool allow_empty, bool ipv4_optional,
-                                TxValidationState& state)
+                                const Consensus::Params& params, TxValidationState& state)
 {
     if (!net_info || net_info->CanStorePlatform() != (version >= ProTxVersion::ExtAddr)) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-netinfo-version");
@@ -282,7 +282,8 @@ bool CheckProviderNetworkFields(const std::shared_ptr<NetInfoInterface>& net_inf
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-netinfo-empty");
         }
     } else {
-        if (!IsNetInfoTriviallyValid(net_info, type, state) || !CheckNetInfo(*net_info, state)) {
+        if (!IsNetInfoTriviallyValid(net_info, type, state) || !CheckNetInfo(net_info->Validate(), state) ||
+            !CheckNetInfo(CheckNetInfoChainRules(*net_info, params), state)) {
             return false;
         }
         // Checked here rather than in Validate(), which also checks stored masternode states without a height
@@ -305,7 +306,7 @@ bool CheckProviderNetworkFields(const std::shared_ptr<NetInfoInterface>& net_inf
         return true;
     }
 
-    if (::IsNodeOnMainnet()) {
+    if (!params.is_test_chain) {
         if (platform_p2p_port != ::MainParams().GetDefaultPlatformP2PPort()) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-platform-p2p-port");
         }

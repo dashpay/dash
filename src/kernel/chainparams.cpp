@@ -325,6 +325,7 @@ public:
 
         fDefaultConsistencyChecks = false;
         fRequireRoutableExternalIP = true;
+        consensus.mn_routable_addresses = true;
         fAllowMultipleAddressesFromGroup = false;
         nLLMQConnectionRetryTimeout = 60;
         m_is_mockable_chain = false;
@@ -412,6 +413,7 @@ class CTestNetParams : public CChainParams {
 public:
     CTestNetParams() {
         m_chain_type = ChainType::TESTNET;
+        consensus.is_test_chain = true;
         consensus.nSubsidyHalvingInterval = 210240;
         consensus.nMasternodePaymentsStartBlock = 4010; // not true, but it's ok as long as it's less then nMasternodePaymentsIncreaseBlock
         consensus.nMasternodePaymentsIncreaseBlock = 4030;
@@ -582,6 +584,7 @@ public:
 
         fDefaultConsistencyChecks = false;
         fRequireRoutableExternalIP = true;
+        consensus.mn_routable_addresses = true;
         fAllowMultipleAddressesFromGroup = false;
         nLLMQConnectionRetryTimeout = 60;
         m_is_mockable_chain = false;
@@ -649,6 +652,7 @@ public:
 
     explicit CDevNetParams(const DevNetOptions& opts) {
         m_chain_type = ChainType::DEVNET;
+        consensus.is_test_chain = true;
         consensus.devnet_subsidy = true;
         consensus.nSubsidyHalvingInterval = 210240;
         consensus.nMasternodePaymentsStartBlock = 4010; // not true, but it's ok as long as it's less then nMasternodePaymentsIncreaseBlock
@@ -812,6 +816,7 @@ public:
 
         fDefaultConsistencyChecks = false;
         fRequireRoutableExternalIP = true;
+        consensus.mn_routable_addresses = true;
         fAllowMultipleAddressesFromGroup = true;
         nLLMQConnectionRetryTimeout = 60;
         m_is_mockable_chain = false;
@@ -969,6 +974,7 @@ class CRegTestParams : public CChainParams {
 public:
     explicit CRegTestParams(const RegTestOptions& opts) {
         m_chain_type = ChainType::REGTEST;
+        consensus.is_test_chain = true;
         consensus.nSubsidyHalvingInterval = 150;
         consensus.nMasternodePaymentsStartBlock = 240;
         consensus.nMasternodePaymentsIncreaseBlock = 350;

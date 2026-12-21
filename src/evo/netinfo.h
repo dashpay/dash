@@ -28,6 +28,9 @@
 #include <vector>
 
 class CChainParams;
+namespace Consensus {
+struct Params;
+} // namespace Consensus
 
 class UniValue;
 
@@ -116,9 +119,6 @@ constexpr std::string_view PurposeToString(const NetInfoPurpose purpose)
     } // no default case, so the compiler can warn about missing cases
     return "";
 }
-
-/** Will return true if node is running on mainnet */
-bool IsNodeOnMainnet();
 
 /** Creates a one-element array using CService::ToStringPortAddr() output */
 UniValue ArrFromService(const CService& addr);
@@ -476,6 +476,9 @@ private:
         return m_version == rhs_obj.m_version && m_data == rhs_obj.m_data;
     }
 };
+
+/** Checks the chain-specific rules for masternode addresses: routable addresses and mainnet ports */
+NetInfoStatus CheckNetInfoChainRules(const NetInfoInterface& net_info, const Consensus::Params& params);
 
 class NetInfoSerWrapper
 {

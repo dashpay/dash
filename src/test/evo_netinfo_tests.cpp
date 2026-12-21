@@ -106,19 +106,38 @@ void ValidateGetEntries(const NetInfoList& entries, const size_t expected_size)
     }
 }
 
+//! AddEntry() followed by the chain rules of the selected chain, as the ProTx RPCs check each entry. The entry is
+//! kept only if both pass.
+template <typename T>
+NetInfoStatus AddEntryChecked(T& net_info, NetInfoPurpose purpose, const std::string& addr)
+{
+    T candidate{net_info};
+    auto ret{candidate.AddEntry(purpose, addr)};
+    if (ret == NetInfoStatus::Success) ret = CheckNetInfoChainRules(candidate, Params().GetConsensus());
+    if (ret == NetInfoStatus::Success) net_info = candidate;
+    return ret;
+}
+
+//! Validate() followed by the chain rules of the selected chain, as ProTx validation checks a payload
+NetInfoStatus ValidateChecked(const NetInfoInterface& net_info)
+{
+    const auto ret{net_info.Validate()};
+    return ret != NetInfoStatus::Success ? ret : CheckNetInfoChainRules(net_info, Params().GetConsensus());
+}
+
 void TestMnNetInfo(const std::vector<TestEntry>& vals)
 {
     for (const auto& [input, expected_ret, _] : vals) {
         const auto& [purpose, addr] = input;
         MnNetInfo netInfo;
-        BOOST_CHECK_EQUAL(netInfo.AddEntry(purpose, addr), expected_ret);
+        BOOST_CHECK_EQUAL(AddEntryChecked(netInfo, purpose, addr), expected_ret);
         if (expected_ret != NetInfoStatus::Success) {
             // An empty MnNetInfo is considered malformed
-            BOOST_CHECK_EQUAL(netInfo.Validate(), NetInfoStatus::Malformed);
+            BOOST_CHECK_EQUAL(ValidateChecked(netInfo), NetInfoStatus::Malformed);
             BOOST_CHECK(!netInfo.HasEntries(purpose));
             BOOST_CHECK(netInfo.GetEntries().empty());
         } else {
-            BOOST_CHECK_EQUAL(netInfo.Validate(), NetInfoStatus::Success);
+            BOOST_CHECK_EQUAL(ValidateChecked(netInfo), NetInfoStatus::Success);
             BOOST_CHECK(netInfo.HasEntries(purpose));
             ValidateGetEntries(netInfo.GetEntries(), /*expected_size=*/1);
         }
@@ -129,7 +148,7 @@ void TestExtNetInfo(const std::vector<TestEntry>& vals)
 {
     // Mainnet has fixed rules for the first entry of each purpose (see provider_network_fields_main), so
     // there the table checks the rules for additional entries, added behind valid primaries
-    const bool add_primaries{IsNodeOnMainnet()};
+    const bool add_primaries{!Params().GetConsensus().is_test_chain};
     const size_t primaries_count{add_primaries ? 3U : 0U};
     for (const auto& [input, _, expected_ret] : vals) {
         const auto& [purpose, addr] = input;
@@ -138,17 +157,17 @@ void TestExtNetInfo(const std::vector<TestEntry>& vals)
             for (const auto& [primary_purpose, primary] : {std::pair{NetInfoPurpose::CORE_P2P, "1.2.3.4:9999"},
                                                            std::pair{NetInfoPurpose::PLATFORM_P2P, "1.2.3.4:26656"},
                                                            std::pair{NetInfoPurpose::PLATFORM_HTTPS, "1.2.3.4:443"}}) {
-                BOOST_REQUIRE_EQUAL(netInfo.AddEntry(primary_purpose, primary), NetInfoStatus::Success);
+                BOOST_REQUIRE_EQUAL(AddEntryChecked(netInfo, primary_purpose, primary), NetInfoStatus::Success);
             }
         }
-        BOOST_CHECK_EQUAL(netInfo.AddEntry(purpose, addr), expected_ret);
+        BOOST_CHECK_EQUAL(AddEntryChecked(netInfo, purpose, addr), expected_ret);
         if (expected_ret != NetInfoStatus::Success) {
             // An empty ExtNetInfo is considered malformed
-            BOOST_CHECK_EQUAL(netInfo.Validate(), add_primaries ? NetInfoStatus::Success : NetInfoStatus::Malformed);
+            BOOST_CHECK_EQUAL(ValidateChecked(netInfo), add_primaries ? NetInfoStatus::Success : NetInfoStatus::Malformed);
             BOOST_CHECK_EQUAL(netInfo.HasEntries(purpose), add_primaries && IsValidPurpose(purpose));
             BOOST_CHECK_EQUAL(netInfo.GetEntries().size(), primaries_count);
         } else {
-            BOOST_CHECK_EQUAL(netInfo.Validate(), NetInfoStatus::Success);
+            BOOST_CHECK_EQUAL(ValidateChecked(netInfo), NetInfoStatus::Success);
             BOOST_CHECK(netInfo.HasEntries(purpose));
             ValidateGetEntries(netInfo.GetEntries(), /*expected_size=*/primaries_count + 1);
         }
@@ -353,7 +372,7 @@ BOOST_FIXTURE_TEST_CASE(extnetinfo_ports_mainnet_only, TestNetSetup)
     const auto check_fields = [](const std::shared_ptr<ExtNetInfo>& net_info, MnType type, TxValidationState& state) {
         return CheckProviderNetworkFields(net_info, type, ProTxVersion::ExtAddr, /*platform_node_id=*/nullptr,
                                           /*platform_p2p_port=*/0, /*platform_http_port=*/0, /*allow_empty=*/false,
-                                          /*ipv4_optional=*/false, state);
+                                          /*ipv4_optional=*/false, Params().GetConsensus(), state);
     };
 
     // Outside mainnet, these port rules don't apply
@@ -361,9 +380,9 @@ BOOST_FIXTURE_TEST_CASE(extnetinfo_ports_mainnet_only, TestNetSetup)
     for (const auto& [type, entries, _] : vals) {
         ExtNetInfo net_info;
         for (const auto& [purpose, entry] : entries) {
-            BOOST_CHECK_EQUAL(net_info.AddEntry(purpose, entry), NetInfoStatus::Success);
+            BOOST_CHECK_EQUAL(AddEntryChecked(net_info, purpose, entry), NetInfoStatus::Success);
         }
-        BOOST_CHECK_EQUAL(net_info.Validate(), NetInfoStatus::Success);
+        BOOST_CHECK_EQUAL(ValidateChecked(net_info), NetInfoStatus::Success);
         TxValidationState state;
         BOOST_CHECK(check_fields(std::make_shared<ExtNetInfo>(net_info), type, state));
         serialized.emplace_back() << net_info;
@@ -375,7 +394,7 @@ BOOST_FIXTURE_TEST_CASE(extnetinfo_ports_mainnet_only, TestNetSetup)
     for (size_t idx{0}; idx < vals.size(); ++idx) {
         const auto& [type, _, valid_on_mainnet] = vals[idx];
         const auto net_info{std::make_shared<ExtNetInfo>(deserialize, serialized[idx])};
-        BOOST_CHECK_EQUAL(net_info->Validate(), valid_on_mainnet ? NetInfoStatus::Success : NetInfoStatus::BadPort);
+        BOOST_CHECK_EQUAL(ValidateChecked(*net_info), valid_on_mainnet ? NetInfoStatus::Success : NetInfoStatus::BadPort);
         TxValidationState state;
         BOOST_CHECK_EQUAL(check_fields(net_info, type, state), valid_on_mainnet);
         BOOST_CHECK_EQUAL(state.GetRejectReason(), valid_on_mainnet ? "" : "bad-protx-netinfo-port");
@@ -424,12 +443,14 @@ BOOST_FIXTURE_TEST_CASE(ipv4_primaries_follow_activation, TestNetSetup)
           {NetInfoPurpose::PLATFORM_HTTPS, "platform.example.com:443"}}},
     };
     const auto check = [](const std::shared_ptr<ExtNetInfo>& net_info, const Case& val) {
-        BOOST_CHECK_EQUAL(net_info->Validate(), NetInfoStatus::Success);
+        BOOST_CHECK_EQUAL(ValidateChecked(*net_info), NetInfoStatus::Success);
         TxValidationState state;
         BOOST_CHECK(CheckProviderNetworkFields(net_info, val.type, ProTxVersion::ExtAddr, nullptr, 0, 0,
-                                               /*allow_empty=*/false, /*ipv4_optional=*/true, state));
+                                               /*allow_empty=*/false, /*ipv4_optional=*/true, Params().GetConsensus(),
+                                               state));
         BOOST_CHECK_EQUAL(CheckProviderNetworkFields(net_info, val.type, ProTxVersion::ExtAddr, nullptr, 0, 0,
-                                                     /*allow_empty=*/false, /*ipv4_optional=*/false, state),
+                                                     /*allow_empty=*/false, /*ipv4_optional=*/false,
+                                                     Params().GetConsensus(), state),
                           val.reject_reason.empty());
         BOOST_CHECK_EQUAL(state.GetRejectReason(), val.reject_reason);
     };
@@ -438,7 +459,7 @@ BOOST_FIXTURE_TEST_CASE(ipv4_primaries_follow_activation, TestNetSetup)
     for (const auto& val : vals) {
         auto net_info{std::make_shared<ExtNetInfo>()};
         for (const auto& [purpose, entry] : val.entries) {
-            BOOST_CHECK_EQUAL(net_info->AddEntry(purpose, entry), NetInfoStatus::Success);
+            BOOST_CHECK_EQUAL(AddEntryChecked(*net_info, purpose, entry), NetInfoStatus::Success);
         }
         check(net_info, val);
         serialized.emplace_back() << *net_info;

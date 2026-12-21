@@ -238,7 +238,7 @@ static bool IsSchemeMigration(int old_version, int new_version)
 }
 
 static bool SetStateVersion(CDeterministicMNState& state_mn, uint16_t nVersion, MnType nType,
-                            BlockValidationState& state)
+                            const Consensus::Params& consensus_params, BlockValidationState& state)
 {
     const bool needs_extended = nVersion >= ProTxVersion::ExtAddr;
     // Before the early-return: ProUpServ pre-sets nVersion, so migrate scriptPayout into the ExtAddr
@@ -276,6 +276,9 @@ static bool SetStateVersion(CDeterministicMNState& state_mn, uint16_t nVersion, 
                                   state_mn.netInfo->GetEntries(NetInfoPurpose::CORE_P2P), state)) {
         return false;
     }
+    if (CheckNetInfoChainRules(*converted_netinfo, consensus_params) != NetInfoStatus::Success) {
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-netinfo-version");
+    }
 
     state_mn.nVersion = nVersion;
     state_mn.netInfo = std::move(converted_netinfo);
@@ -285,7 +288,7 @@ static bool SetStateVersion(CDeterministicMNState& state_mn, uint16_t nVersion, 
 // Shared by BuildNewListFromBlock and CheckProUpServTx so that a service update whose state-version
 // migration fails is rejected on entry to the mempool rather than aborting block assembly.
 static bool ApplyProUpServTx(CDeterministicMNState& state_mn, const CProUpServTx& proTx, bool is_v24_active,
-                             BlockValidationState& state)
+                             const Consensus::Params& consensus_params, BlockValidationState& state)
 {
     const uint16_t current_version{static_cast<uint16_t>(state_mn.nVersion)};
     const uint16_t target_version{is_v24_active ? std::max<uint16_t>(current_version, proTx.nVersion) : current_version};
@@ -310,7 +313,7 @@ static bool ApplyProUpServTx(CDeterministicMNState& state_mn, const CProUpServTx
             state_mn.platformHTTPPort = 0;
         }
     }
-    return !is_v24_active || SetStateVersion(state_mn, target_version, proTx.nType, state);
+    return !is_v24_active || SetStateVersion(state_mn, target_version, proTx.nType, consensus_params, state);
 }
 
 bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const Consensus::Params& consensus_params,
@@ -688,7 +691,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         const uint16_t current_version{static_cast<uint16_t>(newState->nVersion)};
         const uint16_t target_version{is_v24_active ? std::max<uint16_t>(current_version, opt_proTx->nVersion)
                                                     : current_version};
-        if (!ApplyProUpServTx(*newState, *opt_proTx, is_v24_active, state)) {
+        if (!ApplyProUpServTx(*newState, *opt_proTx, is_v24_active, m_consensus_params, state)) {
             return false;
         }
         if (newState->IsBanned()) {
@@ -764,7 +767,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         // The state version selects the operator key's encoding, so the stored key
         // stays consistent with its version whether it was carried in this payload (possibly
         // under a different version's encoding) or kept while the version changes.
-        if (!SetStateVersion(*newState, target_version, dmn->nType, state)) {
+        if (!SetStateVersion(*newState, target_version, dmn->nType, m_consensus_params, state)) {
             return false;
         }
         if (target_version >= ProTxVersion::ExtAddr) {
@@ -803,7 +806,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             target_version = std::max<uint16_t>(old_version, opt_proTx->nVersion);
         }
         newState->ResetOperatorFields();
-        if (target_version >= ProTxVersion::BasicBLS && !SetStateVersion(*newState, target_version, dmn->nType, state)) {
+        if (target_version >= ProTxVersion::BasicBLS &&
+            !SetStateVersion(*newState, target_version, dmn->nType, m_consensus_params, state)) {
             return false;
         }
         newState->BanIfNotBanned(nHeight);
@@ -872,7 +876,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newState->keyIDVoting = opt_proTx->keyIDVoting;
         // Shared masternodes are always ExtAddr or later; restore the state version that
         // ResetOperatorFields() cleared
-        if (!SetStateVersion(*newState, old_version, dmn->nType, state)) {
+        if (!SetStateVersion(*newState, old_version, dmn->nType, m_consensus_params, state)) {
             return false;
         }
         // CheckProUpSharedRegTx ran against pindexPrev, so transactions earlier in this same
@@ -1451,7 +1455,7 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
     // issues later. If any of both is set, it must be valid however
     if (!CheckProviderNetworkFields(opt_ptx->netInfo, opt_ptx->nType, opt_ptx->nVersion, &opt_ptx->platformNodeID,
                                     opt_ptx->platformP2PPort, opt_ptx->platformHTTPPort, /*allow_empty=*/true,
-                                    rules.ipv4_optional, state)) {
+                                    rules.ipv4_optional, consensus_params, state)) {
         return false;
     }
 
@@ -1611,7 +1615,7 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
 
     if (!CheckProviderNetworkFields(opt_ptx->netInfo, opt_ptx->nType, opt_ptx->nVersion, &opt_ptx->platformNodeID,
                                     opt_ptx->platformP2PPort, opt_ptx->platformHTTPPort, /*allow_empty=*/false,
-                                    rules.ipv4_optional, state)) {
+                                    rules.ipv4_optional, consensus_params, state)) {
         return false;
     }
 
@@ -1643,7 +1647,7 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
     if (rules.v24) {
         CDeterministicMNState new_state{*dmn->pdmnState};
         BlockValidationState migration_state;
-        if (!ApplyProUpServTx(new_state, *opt_ptx, rules.v24, migration_state)) {
+        if (!ApplyProUpServTx(new_state, *opt_ptx, rules.v24, consensus_params, migration_state)) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, migration_state.GetRejectReason());
         }
     }
@@ -1752,7 +1756,7 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
             CDeterministicMNState new_state{*dmn->pdmnState};
             BlockValidationState migration_state;
             if (!SetStateVersion(new_state, std::max<uint16_t>(dmn->pdmnState->nVersion, opt_ptx->nVersion), dmn->nType,
-                                 migration_state)) {
+                                 consensus_params, migration_state)) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, migration_state.GetRejectReason());
             }
         }

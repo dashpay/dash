@@ -15,6 +15,10 @@
 
 enum class MnType : uint16_t;
 
+namespace Consensus {
+struct Params;
+} // namespace Consensus
+
 namespace interfaces {
 class Wallet;
 } // namespace interfaces
@@ -29,7 +33,8 @@ interfaces::ProviderTxCapabilities GetCapabilities(node::NodeContext& node,
                                                    std::optional<bool> basic_override = std::nullopt);
 
 std::optional<interfaces::ProviderTxError> ValidateNetInfo(const interfaces::ProviderNetInfo& net_info, MnType type,
-                                                           uint16_t version, bool ipv4_optional, bool optional);
+                                                           uint16_t version, bool ipv4_optional, bool optional,
+                                                           const Consensus::Params& params);
 
 std::optional<std::string> FindNetInfoInUse(const node::NodeContext& node, const interfaces::ProviderNetInfo& net_info,
                                             MnType type, uint16_t version, bool ipv4_optional);
