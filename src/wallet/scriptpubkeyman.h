@@ -601,6 +601,9 @@ private:
     //! keeps track of whether Unlock has run a thorough check before
     bool m_decryption_thoroughly_checked = false;
 
+    //! Whether the mnemonic stored with this key, if any, can be decrypted and restores this key
+    bool CheckCryptedMnemonic(const CKeyingMaterial& master_key, const CPubKey& pubkey) const EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
+
     //! Number of pre-generated keys/scripts (part of the look-ahead process, used to detect payments)
     int64_t m_keypool_size GUARDED_BY(cs_desc_man){DEFAULT_KEYPOOL_SIZE};
 

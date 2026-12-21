@@ -584,7 +584,6 @@ bool CSigningManager::CollectPendingRecoveredSigsToVerify(
             return false;
         }
 
-        // TODO: refactor it to remove duplicated code with `CSigSharesManager::CollectPendingSigSharesToVerify`
         std::unordered_set<std::pair<NodeId, uint256>, StaticSaltedHasher> uniqueSignHashes;
         size_t erasedCount{0};
         IterateNodesRandom(pendingRecoveredSigs, [&]() {

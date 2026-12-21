@@ -247,7 +247,6 @@ bool BuildSimplifiedMNListDiff(CDeterministicMNManager& dmnman, const Chainstate
         }
     }
 
-    // TODO store coinbase TX in CBlockIndex
     CBlock block;
     if (!chainman.m_blockman.ReadBlockFromDisk(block, *blockIndex)) {
         errorRet = strprintf("failed to read block %s from disk", blockHash.ToString());

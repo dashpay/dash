@@ -10,6 +10,7 @@
 #include <evo/mnauth.h>
 #include <governance/governance.h>
 #include <gsl/pointers.h>
+#include <instantsend/instantsend.h>
 #include <kernel/chain.h>
 #include <kernel/mempool_entry.h>
 #include <masternode/sync.h>
@@ -38,7 +39,10 @@ void CDSNotificationInterface::InitializeCurrentBlockTip(const CBlockIndex* tip,
         // A snapshot activated since the caller read the tip has seeded its own
         // Evo state's tip; only the chainstate whose tip this still is takes it.
         LOCK(::cs_main);
-        if (m_chainman.ActiveTip() == tip) m_chainman.ActiveEvo().dmnman->UpdatedBlockTip(tip);
+        if (m_chainman.ActiveTip() == tip) {
+            m_chainman.ActiveEvo().dmnman->UpdatedBlockTip(tip);
+            if (const auto* isman = m_chainman.ActiveChainstate().m_isman) isman->CacheTipHeight(tip);
+        }
     }
     UpdatedBlockTip(tip, nullptr, ibd);
 }

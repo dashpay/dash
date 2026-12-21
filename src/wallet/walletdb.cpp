@@ -542,6 +542,18 @@ struct LoadResult
     int m_records{0};
 };
 
+//! Read the mnemonic stored next to a descriptor key. There is none if the wallet was created
+//! in an older version of Dash Core or by importing a descriptor.
+template <typename T>
+static void ReadOptionalMnemonic(DataStream& value, T& mnemonic, T& mnemonic_passphrase)
+{
+    try {
+        value >> mnemonic;
+        value >> mnemonic_passphrase;
+    } catch (const std::ios_base::failure&) {
+    }
+}
+
 using LoadFunc = std::function<DBErrors(CWallet* pwallet, DataStream& key, DataStream& value, std::string& err)>;
 static LoadResult LoadRecords(CWallet* pwallet, DatabaseBatch& batch, const std::string& key, DataStream& prefix, LoadFunc load_func)
 {
@@ -919,14 +931,7 @@ static DBErrors LoadDescriptorWalletRecords(CWallet* pwallet, DatabaseBatch& bat
 
             SecureString mnemonic;
             SecureString mnemonic_passphrase;
-            // it's okay if wallet doesn't have mnemonic.
-            // The wallet may be created in an older version of Dash Core or by importing descriptor
-            try
-            {
-                value >> mnemonic;
-                value >> mnemonic_passphrase;
-            }
-            catch (const std::ios_base::failure&) {}
+            ReadOptionalMnemonic(value, mnemonic, mnemonic_passphrase);
 
             if (mnemonic.empty()) {
                 spk_man->AddKey(pubkey.GetID(), privkey, "", "");
@@ -956,18 +961,9 @@ static DBErrors LoadDescriptorWalletRecords(CWallet* pwallet, DatabaseBatch& bat
             std::vector<unsigned char> privkey;
             value >> privkey;
 
-
-            // TODO : remove copy-paste with plain-text key
             std::vector<unsigned char> mnemonic;
             std::vector<unsigned char> mnemonic_passphrase;
-            // it's okay if wallet doesn't have mnemonic.
-            // The wallet may be created in an older version of Dash Core or by importing descriptor
-            try
-            {
-                value >> mnemonic;
-                value >> mnemonic_passphrase;
-            }
-            catch (const std::ios_base::failure&) {}
+            ReadOptionalMnemonic(value, mnemonic, mnemonic_passphrase);
 
             if (mnemonic.empty()) {
                 spk_man->AddCryptedKey(pubkey.GetID(), pubkey, privkey, {}, {});

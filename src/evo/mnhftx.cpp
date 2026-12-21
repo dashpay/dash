@@ -467,12 +467,6 @@ std::optional<CMNHFManager::Signals> CMNHFManager::GetFromCache(const CBlockInde
     // The genesis block is never connected, so nothing is stored for it even when V20 is active from height 0.
     if (pindex == nullptr || pindex->pprev == nullptr) return signals;
 
-    // TODO: remove this check of phashBlock to nullptr
-    // This check is needed only because unit test 'versionbits_tests.cpp'
-    // lets `phashBlock` to be nullptr
-    if (pindex->phashBlock == nullptr) return signals;
-
-
     const uint256& blockHash = pindex->GetBlockHash();
     {
         LOCK(cs_cache);
