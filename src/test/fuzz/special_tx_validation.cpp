@@ -428,7 +428,8 @@ FUZZ_TARGET(special_tx_signed_lifecycle, .init = initialize_special_tx_validatio
             }
             ptx.inputsHash = CalcTxInputsHash(CTransaction(mtx));
             if (!in_tx_coll) {
-                (void)CMessageSigner::SignMessage(ptx.MakeSignString(), ptx.vchSig, coll_key);
+                (void)CMessageSigner::SignMessage(ptx.MakeSignString(Params().GetConsensus().is_test_chain), ptx.vchSig,
+                                                  coll_key);
                 if (corrupt_sig && !ptx.vchSig.empty()) ptx.vchSig[0] ^= 1;
             }
             SetTxPayload(mtx, ptx);

@@ -639,12 +639,16 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
         payload.vchSig.clear();
         SetTxPayload(tx, payload);
         collateral_lock.Keep();
-        return RegistrationOutcome{PreparedProviderRegistration{MakeTransactionRef(std::move(tx)), collateral_destination,
-                                                                payload.MakeSignString(), collateral_lock.Acquired()}};
+        return RegistrationOutcome{
+            PreparedProviderRegistration{MakeTransactionRef(std::move(tx)), collateral_destination,
+                                         payload.MakeSignString(Assert(node.chainman)->GetConsensus().is_test_chain),
+                                         collateral_lock.Acquired()}};
     }
 
     std::string signature;
-    const SigningResult signing_result{wallet.signMessage(payload.MakeSignString(), *collateral_key, signature)};
+    const SigningResult signing_result{
+        wallet.signMessage(payload.MakeSignString(Assert(node.chainman)->GetConsensus().is_test_chain), *collateral_key,
+                           signature)};
     if (signing_result != SigningResult::OK) {
         return Error(signing_result == SigningResult::SIGNING_FAILED ? ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY
                                                                      : ProviderTxErrorCode::WALLET_ERROR,

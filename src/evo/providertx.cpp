@@ -15,7 +15,6 @@
 #include <evo/specialtx.h>
 #include <evo/types.h>
 #include <hash.h>
-#include <key_io.h>
 #include <netaddress.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
@@ -428,7 +427,7 @@ uint256 CProRegTx::MakeSharedRegConsentHash(const CTransaction& tx) const
     return hw.GetHash();
 }
 
-std::string CProRegTx::MakeSignString() const
+std::string CProRegTx::MakeSignString(bool is_test_chain) const
 {
     std::string s;
 
@@ -436,13 +435,14 @@ std::string CProRegTx::MakeSignString() const
 
     CTxDestination dest;
     const std::string strPayout = nVersion >= ProTxVersion::ExtAddr
-        ? PayoutListToString(payouts)
-        : (ExtractDestination(scriptPayout, dest) ? EncodeDestination(dest) : HexStr(scriptPayout));
+                                      ? PayoutListToString(payouts, is_test_chain)
+                                      : (ExtractDestination(scriptPayout, dest) ? EncodeBase58Address(dest, is_test_chain)
+                                                                                : HexStr(scriptPayout));
 
     s += strPayout + "|";
     s += strprintf("%d", nOperatorReward) + "|";
-    s += EncodeDestination(PKHash(keyIDOwner)) + "|";
-    s += EncodeDestination(PKHash(keyIDVoting)) + "|";
+    s += EncodeBase58Address(PKHash(keyIDOwner), is_test_chain) + "|";
+    s += EncodeBase58Address(PKHash(keyIDVoting), is_test_chain) + "|";
 
     // ... and also the full hash of the payload as a protection against malleability and replays
     s += ::SerializeSigHash(*this).ToString();

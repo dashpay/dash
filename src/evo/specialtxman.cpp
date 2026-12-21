@@ -1353,10 +1353,10 @@ static bool CheckHashSig(const ProTx& proTx, const PKHash& pkhash, TxValidationS
 }
 
 template <typename ProTx>
-static bool CheckStringSig(const ProTx& proTx, const PKHash& pkhash, TxValidationState& state)
+static bool CheckStringSig(const ProTx& proTx, const PKHash& pkhash, bool is_test_chain, TxValidationState& state)
 {
     if (std::string strError;
-        !CMessageSigner::VerifyMessage(ToKeyID(pkhash), proTx.vchSig, proTx.MakeSignString(), strError)) {
+        !CMessageSigner::VerifyMessage(ToKeyID(pkhash), proTx.vchSig, proTx.MakeSignString(is_test_chain), strError)) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-sig");
     }
     return true;
@@ -1573,7 +1573,7 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
 
     if (keyForPayloadSig) {
         // collateral is not part of this ProRegTx, so we must verify ownership of the collateral
-        if (check_sigs && !CheckStringSig(*opt_ptx, *keyForPayloadSig, state)) {
+        if (check_sigs && !CheckStringSig(*opt_ptx, *keyForPayloadSig, consensus_params.is_test_chain, state)) {
             // pass the state returned by the function above
             return false;
         }

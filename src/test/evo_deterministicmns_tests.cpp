@@ -147,7 +147,7 @@ static CMutableTransaction CreateProRegTxExternalCollateral(const ChainstateMana
     // The collateral is external (referenced via collateralOutpoint), so this tx only needs to fund a fee.
     const auto spent = FundTransaction(chainman, tx, utxos, scriptPayout, /*amount=*/1 * COIN);
     proTx.inputsHash = CalcTxInputsHash(CTransaction(tx));
-    CMessageSigner::SignMessage(proTx.MakeSignString(), proTx.vchSig, collateralKey);
+    CMessageSigner::SignMessage(proTx.MakeSignString(Params().GetConsensus().is_test_chain), proTx.vchSig, collateralKey);
     SetTxPayload(tx, proTx);
     SignTransaction(tx, spent, coinbaseKey);
 
@@ -662,7 +662,8 @@ void FuncProUpRegTxV2CannotBypassV3PayoutCollateralReuse(TestChainSetup& setup)
     const auto spent_reg = FundTransaction(chainman, tx_reg, utxos, GetScriptForDestination(PKHash(setup.coinbaseKey.GetPubKey())),
                                            1 * COIN);
     pro_reg.inputsHash = CalcTxInputsHash(CTransaction(tx_reg));
-    CMessageSigner::SignMessage(pro_reg.MakeSignString(), pro_reg.vchSig, collateral_key);
+    CMessageSigner::SignMessage(pro_reg.MakeSignString(Params().GetConsensus().is_test_chain), pro_reg.vchSig,
+                                collateral_key);
     SetTxPayload(tx_reg, pro_reg);
     SignTransaction(tx_reg, spent_reg, setup.coinbaseKey);
     const auto proTxHash = tx_reg.GetHash();
@@ -768,7 +769,8 @@ void FuncMNPaymentMultiplicityV24Boundary(TestChainSetup& setup)
     const auto spent_reg = FundTransaction(chainman, tx_reg, utxos, GetScriptForDestination(PKHash(setup.coinbaseKey.GetPubKey())),
                                            1 * COIN);
     pro_reg.inputsHash = CalcTxInputsHash(CTransaction(tx_reg));
-    CMessageSigner::SignMessage(pro_reg.MakeSignString(), pro_reg.vchSig, collateral_key);
+    CMessageSigner::SignMessage(pro_reg.MakeSignString(Params().GetConsensus().is_test_chain), pro_reg.vchSig,
+                                collateral_key);
     SetTxPayload(tx_reg, pro_reg);
     SignTransaction(tx_reg, spent_reg, setup.coinbaseKey);
     const auto proTxHash = tx_reg.GetHash();

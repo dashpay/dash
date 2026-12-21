@@ -110,7 +110,9 @@ template<class T>
 [[nodiscard]] bool IsPayoutListKeySafe(const MasternodePayoutShares& payouts, const CTxDestination& collateral_dest,
                                        const CKeyID& keyIDOwner, const CKeyID& keyIDVoting,
                                        bool check_payout_collateral_reuse, TxValidationState& state);
-[[nodiscard]] std::string PayoutListToString(const MasternodePayoutShares& payouts);
+/** Base58 address of a P2PKH or P2SH destination, with mainnet's prefixes or with those all test chains share */
+[[nodiscard]] std::string EncodeBase58Address(const CTxDestination& dest, bool is_test_chain);
+[[nodiscard]] std::string PayoutListToString(const MasternodePayoutShares& payouts, bool is_test_chain);
 [[nodiscard]] UniValue PayoutListToJson(const MasternodePayoutShares& payouts);
 
 /** Validate all provider network fields using the same rules as special transaction validation.
@@ -252,7 +254,7 @@ public:
 
     // When signing with the collateral key, we don't sign the hash but a generated message instead
     // This is needed for HW wallet support which can only sign text messages as of now
-    std::string MakeSignString() const;
+    std::string MakeSignString(bool is_test_chain) const;
 
     std::string ToString() const;
 

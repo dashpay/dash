@@ -109,6 +109,19 @@ UniValue PayoutListToJson(const MasternodePayoutShares& payouts)
     return ret;
 }
 
+std::string PayoutListToString(const CollateralShares& shares, uint32_t early_period_blocks, CAmount early_penalty)
+{
+    std::string ret;
+    for (const auto& share : shares) {
+        CTxDestination dest;
+        const std::string refund_str = ExtractDestination(share.scriptRefund, dest) ? EncodeDestination(dest)
+                                                                                    : HexStr(share.scriptRefund);
+        if (!ret.empty()) ret += ",";
+        ret += strprintf("%s:%d", refund_str, share.amount);
+    }
+    return strprintf("shares(%s), earlyPeriodBlocks=%d, earlyPenalty=%d", ret, early_period_blocks, early_penalty);
+}
+
 UniValue ShareListToJson(const CollateralShares& shares)
 {
     UniValue ret(UniValue::VARR);
@@ -281,7 +294,7 @@ std::string CDeterministicMNState::ToString() const
         payoutAddress = EncodeDestination(dest);
     }
     const std::string payoutList = IsShared() ? PayoutListToString(shares, nEarlyPeriodBlocks, nEarlyPenalty)
-                                            : PayoutListToString(GetOwnerPayouts(*this));
+                                              : PayoutListToString(GetOwnerPayouts(*this), Params().IsTestChain());
     if (ExtractDestination(scriptOperatorPayout, dest)) {
         operatorPayoutAddress = EncodeDestination(dest);
     }
@@ -465,7 +478,7 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
 std::string CProRegTx::ToString() const
 {
     const std::string payee = IsShared() ? PayoutListToString(shares, nEarlyPeriodBlocks, nEarlyPenalty)
-                                       : PayoutListToString(GetOwnerPayouts(*this));
+                                         : PayoutListToString(GetOwnerPayouts(*this), Params().IsTestChain());
 
     return strprintf("CProRegTx(nVersion=%d, nType=%d, collateralOutpoint=%s, netInfo=%s, nOperatorReward=%f, "
                      "ownerAddress=%s, pubKeyOperator=%s, votingAddress=%s, scriptPayout=%s, platformNodeID=%s%s)\n",
@@ -516,7 +529,7 @@ UniValue CProRegTx::ToJson() const
 
 std::string CProUpRegTx::ToString() const
 {
-    const std::string payee = PayoutListToString(GetOwnerPayouts(*this));
+    const std::string payee = PayoutListToString(GetOwnerPayouts(*this), Params().IsTestChain());
 
     return strprintf("CProUpRegTx(nVersion=%d, proTxHash=%s, pubKeyOperator=%s, votingAddress=%s, payoutAddress=%s)",
                      nVersion, proTxHash.ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)),
