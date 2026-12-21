@@ -21,7 +21,7 @@ struct FlatFilePos
         READWRITE(VARINT_MODE(obj.nFile, VarIntMode::NONNEGATIVE_SIGNED), VARINT(obj.nPos));
     }
 
-    FlatFilePos() {}
+    FlatFilePos() = default;
 
     FlatFilePos(int nFileIn, uint64_t nPosIn) :
         nFile(nFileIn),
