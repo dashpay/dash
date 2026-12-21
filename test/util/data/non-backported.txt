@@ -40,6 +40,7 @@ src/llmq/*.h
 src/masternode/*.cpp
 src/masternode/*.h
 src/messagesigner.*
+src/messagesigner_verify.cpp
 src/mldsa/*.cpp
 src/mldsa/*.h
 src/netfulfilledman.*

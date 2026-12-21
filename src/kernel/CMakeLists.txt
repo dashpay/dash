@@ -80,7 +80,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../masternode/meta.cpp
   ../masternode/payments.cpp
   ../merkleblock.cpp
-  ../messagesigner.cpp
+  ../messagesigner_verify.cpp
   ../netaddress.cpp
   ../node/blockstorage.cpp
   ../node/chainstate.cpp
@@ -116,7 +116,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../util/fs.cpp
   ../util/fs_helpers.cpp
   ../util/hasher.cpp
-  ../util/message.cpp
   ../util/moneystr.cpp
   ../util/ranges_set.cpp
   ../util/serfloat.cpp

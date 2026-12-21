@@ -41,6 +41,7 @@ add_library(bitcoin_util STATIC EXCLUDE_FROM_ALL
   ../coinjoin/options.cpp
   ../logging.cpp
   ../messagesigner.cpp
+  ../messagesigner_verify.cpp
   ../random.cpp
   ../randomenv.cpp
   ../stacktraces.cpp
