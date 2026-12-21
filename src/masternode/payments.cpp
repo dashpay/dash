@@ -6,17 +6,16 @@
 
 #include <evo/deterministicmns.h>
 
-#include <addresstype.h>
 #include <chain.h>
 #include <consensus/amount.h>
 #include <consensus/params.h>
 #include <evo/dmnstate.h>
 #include <evo/providertx.h>
 #include <evo/types.h>
-#include <key_io.h>
 #include <logging.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
+#include <util/strencodings.h>
 
 #include <algorithm>
 #include <cassert>
@@ -200,9 +199,8 @@ bool IsSuperblockValid(const SuperblockStatus& superblock, const CTransaction& t
         if (!fPaymentMatch) {
             // Superblock payment not found!
 
-            CTxDestination dest;
-            ExtractDestination(payment.scriptPubKey, dest);
-            LogPrintf("%s -- ERROR: Block invalid: %d payment %d to %s not found\n", __func__, i, payment.nValue, EncodeDestination(dest));
+            LogPrintf("%s -- ERROR: Block invalid: %d payment %d to %s not found\n", __func__, i, payment.nValue,
+                      HexStr(payment.scriptPubKey));
 
             return false;
         }

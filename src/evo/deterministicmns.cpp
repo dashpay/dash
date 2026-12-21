@@ -4,7 +4,6 @@
 
 #include <evo/deterministicmns.h>
 
-#include <addresstype.h>
 #include <bls/bls.h>
 #include <bls/scheme.h>
 #include <chain.h>
@@ -24,7 +23,6 @@
 #include <evo/specialtx.h>
 #include <evo/types.h>
 #include <hash.h>
-#include <key_io.h>
 #include <logging.h>
 #include <masternode/meta.h>
 #include <netaddress.h>
@@ -542,14 +540,14 @@ void CDeterministicMNList::AddMN(const CDeterministicMNCPtr& dmn, bool fBumpTota
         for (const auto& share : dmn->pdmnState->shares) {
             if (!AddUniqueProperty(*dmn, share.keyIDOwner)) {
                 mnUniquePropertyMap = mnUniquePropertyMapSaved;
-                throw(std::runtime_error(strprintf("%s: Can't add a masternode %s with a duplicate share ownerKeyID=%s", __func__,
-                        dmn->proTxHash.ToString(), EncodeDestination(PKHash(share.keyIDOwner)))));
+                throw(std::runtime_error(strprintf("%s: Can't add a masternode %s with a duplicate share ownerKeyID=%s",
+                                                   __func__, dmn->proTxHash.ToString(), share.keyIDOwner.ToString())));
             }
         }
     } else if (!AddUniqueProperty(*dmn, dmn->pdmnState->keyIDOwner)) {
         mnUniquePropertyMap = mnUniquePropertyMapSaved;
         throw(std::runtime_error(strprintf("%s: Can't add a masternode %s with a duplicate keyIDOwner=%s", __func__,
-                dmn->proTxHash.ToString(), EncodeDestination(PKHash(dmn->pdmnState->keyIDOwner)))));
+                                           dmn->proTxHash.ToString(), dmn->pdmnState->keyIDOwner.ToString())));
     }
     if (dmn->pdmnState->pubKeyOperator != CBLSLazyPublicKey() && !AddUniqueProperty(*dmn, dmn->pdmnState->OperatorKey())) {
         mnUniquePropertyMap = mnUniquePropertyMapSaved;
@@ -640,7 +638,7 @@ void CDeterministicMNList::UpdateMN(const CDeterministicMN& oldDmn, const std::s
     if (!UpdateUniqueProperty(*dmn, oldState->keyIDOwner, pdmnState->keyIDOwner)) {
         mnUniquePropertyMap = mnUniquePropertyMapSaved;
         throw(std::runtime_error(strprintf("%s: Can't update a masternode %s with a duplicate keyIDOwner=%s", __func__,
-                oldDmn.proTxHash.ToString(), EncodeDestination(PKHash(pdmnState->keyIDOwner)))));
+                                           oldDmn.proTxHash.ToString(), pdmnState->keyIDOwner.ToString())));
     }
     if (!UpdateUniqueProperty(*dmn, oldState->OperatorKey(), pdmnState->OperatorKey())) {
         mnUniquePropertyMap = mnUniquePropertyMapSaved;
@@ -742,14 +740,14 @@ void CDeterministicMNList::RemoveMN(const uint256& proTxHash)
         for (const auto& share : dmn->pdmnState->shares) {
             if (!DeleteUniqueProperty(*dmn, share.keyIDOwner)) {
                 mnUniquePropertyMap = mnUniquePropertyMapSaved;
-                throw(std::runtime_error(strprintf("%s: Can't delete a masternode %s with a share ownerKeyID=%s", __func__,
-                        proTxHash.ToString(), EncodeDestination(PKHash(share.keyIDOwner)))));
+                throw(std::runtime_error(strprintf("%s: Can't delete a masternode %s with a share ownerKeyID=%s",
+                                                   __func__, proTxHash.ToString(), share.keyIDOwner.ToString())));
             }
         }
     } else if (!DeleteUniqueProperty(*dmn, dmn->pdmnState->keyIDOwner)) {
         mnUniquePropertyMap = mnUniquePropertyMapSaved;
         throw(std::runtime_error(strprintf("%s: Can't delete a masternode %s with a keyIDOwner=%s", __func__,
-                proTxHash.ToString(), EncodeDestination(PKHash(dmn->pdmnState->keyIDOwner)))));
+                                           proTxHash.ToString(), dmn->pdmnState->keyIDOwner.ToString())));
     }
     if (dmn->pdmnState->pubKeyOperator != CBLSLazyPublicKey() &&
         !DeleteUniqueProperty(*dmn, dmn->pdmnState->OperatorKey())) {

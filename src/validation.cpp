@@ -77,7 +77,6 @@
 #include <evo/specialtxman.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
-#include <key_io.h>
 #include <masternode/payments.h>
 #include <masternode/sync.h>
 #include <stats/client.h>
@@ -2791,14 +2790,8 @@ bool Chainstate::IsBlockPayeeValid(const CBlock& block, const CBlockIndex* pinde
     const int unmatched_idx = FindUnmatchedMasternodePayment(voutMasternodePayments, txNew.vout, strict_multiplicity);
     if (unmatched_idx >= 0) {
         const auto& txout = voutMasternodePayments[unmatched_idx];
-        std::string str_payout;
-        if (CTxDestination dest; ExtractDestination(txout.scriptPubKey, dest)) {
-            str_payout = "address=" + EncodeDestination(dest);
-        } else {
-            str_payout = "scriptPubKey=" + HexStr(txout.scriptPubKey);
-        }
-        LogPrintf("%s -- ERROR! Failed to find expected payee %s amount=%lld height=%d\n",
-                  __func__, str_payout, txout.nValue, nBlockHeight);
+        LogPrintf("%s -- ERROR! Failed to find expected payee scriptPubKey=%s amount=%lld height=%d\n", __func__,
+                  HexStr(txout.scriptPubKey), txout.nValue, nBlockHeight);
         LogPrintf("%s -- ERROR! Invalid masternode payment detected at height %d: %s", __func__, nBlockHeight, txNew.ToString()); // NOLINT(bitcoin-unterminated-logprintf)
         return false;
     }
