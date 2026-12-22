@@ -689,8 +689,6 @@ public:
 private:
     void _RelayTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_main, !m_peer_mutex);
 
-    void UpdateBlockSizeLimit();
-
     /** Ask peers that have a transaction in their inventory to relay it to us. */
     void AskPeersForTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
 
@@ -899,8 +897,6 @@ private:
     std::atomic<int> m_best_height{-1};
     /** The time of the best chain tip block */
     std::atomic<std::chrono::seconds> m_best_block_time{0s};
-    /** The block size limit of the block after the tip, never below MAX_DIP0001_BLOCK_SIZE */
-    std::atomic<uint64_t> m_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
 
     /** Next time to check for stale tip */
     std::chrono::seconds m_stale_tip_check_time GUARDED_BY(cs_main){0s};
@@ -2352,15 +2348,6 @@ PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* ba
     if (opts.reconcile_txs) {
         m_txreconciliation = std::make_unique<TxReconciliationTracker>(TXRECONCILIATION_VERSION);
     }
-    UpdateBlockSizeLimit();
-}
-
-void PeerManagerImpl::UpdateBlockSizeLimit()
-{
-    LOCK(::cs_main);
-    const CBlockIndex* tip{m_chainman.ActiveChain().Tip()};
-    if (tip == nullptr) return;
-    m_block_size_limit = std::max<uint64_t>(MAX_DIP0001_BLOCK_SIZE, GetBlockSizeLimit(tip, m_chainman.ActiveChainstate()));
 }
 
 void PeerManagerImpl::StartScheduledTasks(CScheduler& scheduler)
@@ -2529,7 +2516,6 @@ void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::sha
 void PeerManagerImpl::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload)
 {
     SetBestBlock(pindexNew->nHeight, std::chrono::seconds{pindexNew->GetBlockTime()});
-    UpdateBlockSizeLimit();
 
     // Don't relay inventory during initial block download.
     if (fInitialDownload) return;
@@ -6918,7 +6904,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         // Message: inventory
         //
         std::vector<CInv> vInv;
-        const uint64_t block_size_limit{m_block_size_limit};
+        const uint64_t block_size_limit{m_chainman.ActiveEvo().next_block_size_limit};
         {
             LOCK(peer->m_block_inv_mutex);
 

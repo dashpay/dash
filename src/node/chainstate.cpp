@@ -257,6 +257,7 @@ static ChainstateLoadResult CompleteChainstateInitialization(ChainstateManager& 
     // The EHF signals of every tip can be read now
     for (Chainstate* chainstate : chainman.GetAll()) {
         chainstate->UpdateRelayFeeSignalled();
+        chainstate->UpdateBlockSizeLimit();
     }
 
     // Now that chainstates are loaded and we're able to flush to

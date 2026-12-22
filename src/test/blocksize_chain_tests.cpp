@@ -99,6 +99,9 @@ struct AdaptiveBlockSizeSetup : public TestChainSetup {
         return GetBlockSizeLimit(index, Chainman().ActiveChainstate());
     }
 
+    //! The limit that network code reads
+    uint64_t PublishedLimit() { return Chainman().ActiveEvo().next_block_size_limit; }
+
     //! A transaction of exactly `size` bytes that spends `coin` and returns it as its first output.
     //! Its signature does not cover the outputs, so the padding can be sized after signing.
     CMutableTransaction Filler(std::pair<COutPoint, CAmount>& coin, size_t size, unsigned int sigops = 0)
@@ -584,6 +587,7 @@ BOOST_AUTO_TEST_CASE(reorganisations)
     const CBlockIndex* const a_tip{Tip()};
     const BlockSizeState a_state{*StateAfter(a_tip)};
     BOOST_CHECK_GT(BlockSizeLimit(a_state), 3'000'000U);
+    BOOST_CHECK_EQUAL(PublishedLimit(), BlockSizeLimit(a_state));
     BOOST_CHECK(Recomputed(a_tip) == a_state);
     const std::vector<std::pair<COutPoint, CAmount>> a_coins{m_coins};
 
@@ -591,6 +595,7 @@ BOOST_AUTO_TEST_CASE(reorganisations)
     Invalidate(a_first);
     BOOST_REQUIRE(Tip() == fork_point);
     BOOST_CHECK(!StateAfter(Tip()).has_value());
+    BOOST_CHECK_EQUAL(PublishedLimit(), 2'000'000U);
     MineTo(a_tip->nHeight + 2);
     const CBlockIndex* const b_tip{Tip()};
     const CBlockIndex* const b_first{b_tip->GetAncestor(fork_point->nHeight + 1)};
@@ -606,6 +611,7 @@ BOOST_AUTO_TEST_CASE(reorganisations)
     Invalidate(b_first);
     BOOST_REQUIRE(Tip() == a_tip);
     BOOST_CHECK(*StateAfter(a_tip) == a_state);
+    BOOST_CHECK_EQUAL(PublishedLimit(), BlockSizeLimit(a_state));
     BOOST_CHECK(Recomputed(a_tip) == a_state);
     m_coins = a_coins;
     BOOST_REQUIRE(Process(BlockOfSize(m_coins, BlockSizeLimit(a_state))));
@@ -686,10 +692,16 @@ BOOST_AUTO_TEST_CASE(missing_commitment)
     BOOST_CHECK(Validity(block).find("is missing") != std::string::npos);
     BOOST_CHECK(!Process(block));
     BOOST_CHECK(Tip() == tip);
-    LOCK(::cs_main);
-    const CBlockIndex* const index{Chainman().m_blockman.LookupBlockIndex(block.GetHash())};
-    BOOST_REQUIRE(index != nullptr);
-    BOOST_CHECK(!(index->nStatus & BLOCK_FAILED_MASK));
+    {
+        LOCK(::cs_main);
+        const CBlockIndex* const index{Chainman().m_blockman.LookupBlockIndex(block.GetHash())};
+        BOOST_REQUIRE(index != nullptr);
+        BOOST_CHECK(!(index->nStatus & BLOCK_FAILED_MASK));
+        // The published limit is kept rather than computed from nothing
+        Chainman().ActiveEvo().next_block_size_limit = 3'000'000;
+        Chainman().ActiveChainstate().UpdateBlockSizeLimit();
+    }
+    BOOST_CHECK_EQUAL(PublishedLimit(), 3'000'000U);
 }
 
 //! A stored commitment that is not a state of this chain is the node's error as well

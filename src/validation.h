@@ -819,6 +819,10 @@ public:
      *  deployment itself activates nothing. Needs the tip's EHF signals in the EvoDB. */
     void UpdateRelayFeeSignalled() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
+    /** Set EvoChainState::next_block_size_limit from the tip. Has to be called whenever the tip changes. If the
+     *  EvoDB lacks what the limit follows from, the last value stays: connecting the next block reports that. */
+    void UpdateBlockSizeLimit() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
     //! Dictates whether we need to flush the cache to disk or not.
     //!
     //! @return the state of the size of the coins cache.

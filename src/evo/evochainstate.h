@@ -5,10 +5,13 @@
 #ifndef BITCOIN_EVO_EVOCHAINSTATE_H
 #define BITCOIN_EVO_EVOCHAINSTATE_H
 
+#include <consensus/consensus.h>
 #include <evo/snapshot_types.h>
 #include <kernel/cs_main.h>
 #include <threadsafety.h>
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <optional>
 
@@ -65,6 +68,11 @@ public:
     const std::unique_ptr<llmq::CQuorumBlockProcessor> quorum_block_processor;
     const std::unique_ptr<llmq::CQuorumManager> qman;
     const std::unique_ptr<CSpecialTxProcessor> special_tx;
+
+    //! GetBlockSizeLimit() of the block after the tip, but never below
+    //! MAX_DIP0001_BLOCK_SIZE. Chainstate::UpdateBlockSizeLimit() keeps it, so
+    //! that network code can read the limit without ::cs_main.
+    std::atomic<uint64_t> next_block_size_limit{MAX_DIP0001_BLOCK_SIZE};
 };
 
 #endif // BITCOIN_EVO_EVOCHAINSTATE_H
