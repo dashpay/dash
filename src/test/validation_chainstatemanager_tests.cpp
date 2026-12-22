@@ -2290,11 +2290,11 @@ struct EvoSnapshotTestSetup : public SnapshotTestSetup {
         auto& active = m_node.chainman->ActiveChainstate();
         auto* tip = active.m_chain.Tip();
         if (tip->pprev) {
-            active.m_chain.SetTip(*(tip->pprev));
+            WITH_LOCK(::cs_main, active.m_chain.SetTip(*(tip->pprev)));
         }
         auto res{m_node.chainman->ActivateSnapshot(in, metadata, /*in_memory=*/false)};
         if (!res) LogPrintf("[snapshot] activation failed: %s\n", util::ErrorString(res).original);
-        active.m_chain.SetTip(*tip);
+        WITH_LOCK(::cs_main, active.m_chain.SetTip(*tip));
         return !!res;
     }
 
