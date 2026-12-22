@@ -1,8 +1,7 @@
 RPC
 ---
 
-- the `warnings` field in `getblockchaininfo`, `getmininginfo` and
-  `getnetworkinfo` now returns all the active node warnings as an array
-  of strings, instead of just a single warning. The current behaviour
-  can temporarily be restored by running dashd with configuration
-  option `-deprecatedrpc=warnings`.
+- The `warnings` field in `getblockchaininfo`, `getmininginfo` and
+  `getnetworkinfo` still returns a single string by default. Run dashd with
+  `-nodeprecatedrpc` to get all active node warnings as an array of strings
+  instead. The array will be the default in v25.0.
