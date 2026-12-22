@@ -123,24 +123,44 @@ constexpr CAmount GetMaxCollateralAmount() { return GetCollateralAmount() * 4; }
 
 // Promotion/demotion constants
 constexpr int PROMOTION_RATIO = 10;   // 10 smaller denomination coins = 1 larger denomination coin
-constexpr int GAP_DIVISOR = 5;        // Deficit gap required to trigger promotion/demotion, as 1/N of the goal
-/**
- * Smallest gap that stops a conversion from making the opposite conversion worthwhile. A
- * conversion needs the receiving deficit to exceed the other by more than the gap, and it moves
- * the two deficits by at most PROMOTION_RATIO and 1, so reversing it right away would need
- * 2 * gap + 1 <= PROMOTION_RATIO. Any gap with 2 * gap + 1 > PROMOTION_RATIO rules that out.
- */
-constexpr int MIN_GAP_THRESHOLD = (PROMOTION_RATIO + 1) / 2;
 
 /**
- * How far behind the other denomination a denomination has to be before converting is worth it;
- * the gap is what keeps promotion and demotion from oscillating. It is a fraction of the goal
- * rather than a constant because the largest gap two denominations can show is the goal itself:
- * a constant of 10 was unsatisfiable at MIN_COINJOIN_DENOMS_GOAL (also 10) and silently
- * disabled the feature there. At the default goal of 50 this still yields 10; below a goal of 25
- * it is floored at MIN_GAP_THRESHOLD.
+ * Below this many coins a denomination can no longer cover a payment digit on its own, so it is
+ * refilled from any larger coin, however few of those are left.
  */
-constexpr int GetGapThreshold(int nGoal) { return std::max(nGoal / GAP_DIVISOR, MIN_GAP_THRESHOLD); }
+constexpr int REBALANCE_CRITICAL_COUNT = PROMOTION_RATIO;
+
+/**
+ * A denomination below this count is refilled by demoting a coin of a well-stocked larger one. It
+ * follows the goal up to a few payments' worth of coins: a higher goal must not keep converting
+ * coins, or empty the largest denomination, to hold more small coins than payments use.
+ */
+constexpr int REBALANCE_MAX_REFILL_COUNT = 4 * PROMOTION_RATIO;
+constexpr int GetRebalanceRefillCount(int nGoal)
+{
+    return std::clamp(nGoal - nGoal / 5, REBALANCE_CRITICAL_COUNT, REBALANCE_MAX_REFILL_COUNT);
+}
+
+/** A larger denomination above this count can give up a coin to refill the next one down. */
+constexpr int GetRebalanceHealthyCount(int nGoal) { return std::min(nGoal / 2, GetRebalanceRefillCount(nGoal)); }
+
+/**
+ * A denomination at or above this count has more coins than the goal asks for and is promoted.
+ * The wallet runs one conversion at a time, and the refill count never exceeds the goal, so a
+ * demotion leaves the smaller denomination below this count and a promotion leaves it at or
+ * above the goal: neither can make the opposite conversion worthwhile.
+ */
+constexpr int GetRebalanceSurplusCount(int nGoal) { return nGoal + PROMOTION_RATIO; }
+
+/**
+ * A conversion's outputs start mixing over, and the wallet only mixes while its anonymized balance
+ * is below the target. Spending the conversion's fully-mixed inputs lowers that balance by one
+ * coin of the larger denomination, so the outputs are only mixed again if that brings it below.
+ */
+constexpr bool IsConversionRemixed(CAmount nBalanceNeedsAnonymized, int nLargerDenom)
+{
+    return nBalanceNeedsAnonymized + DenominationToAmount(nLargerDenom) > 0;
+}
 
 /**
  * Which side(s) of the session denomination a participant occupies. A standard entry mixes at
@@ -227,39 +247,36 @@ constexpr int GetSmallerAdjacentDenom(int nDenom)
 }
 
 /**
- * Core promotion decision: combine PROMOTION_RATIO fully-mixed coins of the
- * smaller denomination into one coin of the larger adjacent denomination when the larger
- * denomination is further from the per-denom goal by more than the gap threshold (which
- * prevents promote/demote oscillation). Callers resolve wallet counts and validate that
- * the denominations are adjacent.
+ * Core promotion decision: combine PROMOTION_RATIO fully-mixed coins of the smaller denomination
+ * into one coin of the larger adjacent denomination, only out of a genuine surplus. A shortfall of
+ * the larger denomination is not a reason to promote: payments need the small coins, and the
+ * largest denomination holds whatever the others do not, so it is never short. Callers resolve
+ * wallet counts and validate that the denominations are adjacent.
  */
-constexpr bool ShouldPromoteDenoms(int nSmallerCount, int nLargerCount, int nSmallerFullyMixedCount, int nGoal)
+constexpr bool ShouldPromoteDenoms(int nSmallerCount, int nLargerCount, int nSmallerFullyMixedCount,
+                                   bool fLargerIsLargest, int nGoal)
 {
-    // Don't sacrifice a denomination that's still being built up
-    if (nSmallerCount < nGoal / 2) return false;
-    // A promotion consumes PROMOTION_RATIO fully-mixed coins
     if (nSmallerFullyMixedCount < PROMOTION_RATIO) return false;
-    const int nSmallerDeficit = nSmallerCount < nGoal ? nGoal - nSmallerCount : 0;
-    const int nLargerDeficit = nLargerCount < nGoal ? nGoal - nLargerCount : 0;
-    return nLargerDeficit > nSmallerDeficit + GetGapThreshold(nGoal);
+    const int nSurplus{GetRebalanceSurplusCount(nGoal)};
+    return nSmallerCount >= nSurplus && (fLargerIsLargest || nLargerCount < nSurplus);
 }
 
 /**
- * Core demotion decision: split one coin of the larger denomination into
- * PROMOTION_RATIO coins of the smaller adjacent denomination when the smaller denomination
- * is further from the per-denom goal by more than the gap threshold. Like promotion, demotion
- * only spends a fully-mixed coin: the conversion's public 1:10 shape clusters its outputs,
- * which start mixing over, so only an input with a protected history is worth converting.
+ * Core demotion decision: split one coin of the larger denomination into PROMOTION_RATIO coins
+ * of the smaller adjacent denomination when the smaller one runs low. A nearly empty denomination
+ * is refilled from any larger coin, so value held in larger coins never becomes unspendable for
+ * payments; above that, only a well-stocked larger denomination (or the largest, which holds the
+ * remainder) gives up a coin. Like promotion, demotion only spends a
+ * fully-mixed coin: the conversion's public 1:10 shape clusters its outputs, which start mixing
+ * over, so only an input with a protected history is worth converting.
  */
-constexpr bool ShouldDemoteDenoms(int nLargerCount, int nSmallerCount, int nLargerFullyMixedCount, int nGoal)
+constexpr bool ShouldDemoteDenoms(int nLargerCount, int nSmallerCount, int nLargerFullyMixedCount,
+                                  bool fLargerIsLargest, int nGoal)
 {
-    // Don't sacrifice a denomination that's still being built up
-    if (nLargerCount < nGoal / 2) return false;
-    // A demotion consumes one fully-mixed coin
     if (nLargerFullyMixedCount < 1) return false;
-    const int nSmallerDeficit = nSmallerCount < nGoal ? nGoal - nSmallerCount : 0;
-    const int nLargerDeficit = nLargerCount < nGoal ? nGoal - nLargerCount : 0;
-    return nSmallerDeficit > nLargerDeficit + GetGapThreshold(nGoal);
+    if (nSmallerCount < REBALANCE_CRITICAL_COUNT) return true;
+    return nSmallerCount < GetRebalanceRefillCount(nGoal) &&
+           (fLargerIsLargest || nLargerCount > GetRebalanceHealthyCount(nGoal));
 }
 
 constexpr bool IsCollateralAmount(CAmount nInputAmount)
