@@ -14,7 +14,7 @@ jobs:
   build-image:
     permissions:
       packages: write
-    runs-on: ${{ vars.RUNNER_GUIX_BUILD || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ vars.RUNNER_GUIX_BUILD || 'ubuntu-24.04' }}
     if: |
       (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/') || vars.RUN_GUIX_ON_ALL_PUSH == 'true')) ||
       github.event.label.name == 'guix-build' ||
@@ -79,7 +79,7 @@ jobs:
   build:
     needs: build-image
     # runs-on: [ "self-hosted", "linux", "x64", "ubuntu-core" ]
-    runs-on: ${{ vars.RUNNER_GUIX_BUILD || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ vars.RUNNER_GUIX_BUILD || 'ubuntu-24.04' }}
     permissions:
       packages: read
     strategy:
@@ -121,10 +121,10 @@ jobs:
             ${{ github.workspace }}/.cache
             ${{ github.workspace }}/dash/depends/built
             /gnu/store
-          key: ${{ runner.os }}-guix-${{ matrix.build_target }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-guix-${{ matrix.build_target }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-guix-${{ matrix.build_target }}
-            ${{ runner.os }}-guix-
+            ${{ runner.os }}-${{ runner.arch }}-guix-${{ matrix.build_target }}
+            ${{ runner.os }}-${{ runner.arch }}-guix-
 
       - name: Create .cache folder if missing
         if: steps.guix-cache-restore.outputs.cache-hit != 'true'
@@ -159,7 +159,7 @@ jobs:
             ${{ github.workspace }}/.cache
             ${{ github.workspace }}/dash/depends/built
             /gnu/store
-          key: ${{ runner.os }}-guix-${{ matrix.build_target }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-guix-${{ matrix.build_target }}-${{ github.sha }}
 
       - name: Compute SHA256 checksums
         continue-on-error: true # It will complain on depending on only some hosts

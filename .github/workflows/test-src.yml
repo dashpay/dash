@@ -16,7 +16,7 @@ on:
         required: true
         type: string
       runs-on:
-        description: "Runner label to use (e.g., ubuntu-24.04 or ubuntu-24.04-arm)"
+        description: "Runner label to use (e.g., ubuntu-24.04)"
         required: true
         type: string
       cancel-stale:
@@ -46,7 +46,10 @@ jobs:
       # SYS_PTRACE is required by LeakSanitizer's stop-the-world
       # (https://github.com/google/sanitizers/issues/764)
       # LINUX_IMMUTABLE lets feature_reindex_readonly.py run chattr +i
-      options: --user root --cap-add LINUX_IMMUTABLE --cap-add SYS_PTRACE
+      # TSan re-executes itself without ASLR (personality ADDR_NO_RANDOMIZE) on
+      # x86_64 kernels whose vm.mmap_rnd_bits is above 28, and Docker's default
+      # seccomp profile blocks that call.
+      options: --user root --cap-add LINUX_IMMUTABLE --cap-add SYS_PTRACE${{ inputs.build-target == 'linux64_tsan' && ' --security-opt seccomp=unconfined' || '' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6

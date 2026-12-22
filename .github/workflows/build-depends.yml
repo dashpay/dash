@@ -12,17 +12,12 @@ on:
         required: true
         type: string
       runs-on:
-        description: "Runner label to use (e.g., ubuntu-24.04 or ubuntu-24.04-arm)"
+        description: "Runner label to use (e.g., ubuntu-24.04)"
         required: true
         type: string
       runs-on-check:
-        description: "Runner label for the check-cache job; any arch, see runs-on-arch"
+        description: "Runner label for the check-cache job; must be x86_64, like the runner that builds"
         required: true
-        type: string
-      runs-on-arch:
-        description: "Machine arch (uname -m) of the runs-on runner, so check-cache (which may run on another arch) computes the same HOST the build runner would"
-        required: false
-        default: x86_64
         type: string
       runs-on-build:
         description: "Runner label for the build job if not runs-on; runs-on still names the cache key, so either one saves the entry every consumer of this target restores"
@@ -79,13 +74,7 @@ jobs:
         env:
           BUILD_TARGET: ${{ inputs.build-target }}
           RUNS_ON: ${{ inputs.runs-on }}
-          # This job may not run on the build runner's arch, so name that arch
-          # for the targets whose HOST follows the machine (see ci/test).
-          DEPENDS_ARCH: ${{ inputs.runs-on-arch }}
         run: |
-          if [ "${DEPENDS_ARCH}" = "x86_64" ]; then
-            export HOST="x86_64-pc-linux-gnu"
-          fi
           source ./ci/dash/matrix.sh
           echo "DEP_OPTS=${DEP_OPTS}" >> "${GITHUB_OUTPUT}"
           echo "HOST=${HOST}" >> "${GITHUB_OUTPUT}"
@@ -137,15 +126,15 @@ jobs:
           persist-credentials: false
 
       - name: Check depends host matches this runner
-        # check-cache computed HOST from runs-on-arch; fail loudly if the
-        # runner that builds disagrees instead of caching for the wrong host.
+        # Some targets take HOST from the machine they run on; fail loudly if
+        # check-cache ran on another arch instead of caching for the wrong host.
         env:
           BUILD_TARGET: ${{ inputs.build-target }}
           EXPECTED_HOST: ${{ needs.check-cache.outputs.host }}
         run: |
           source ./ci/dash/matrix.sh
           if [ "${HOST}" != "${EXPECTED_HOST}" ]; then
-            echo "::error::Build runner computes HOST=${HOST} but check-cache used ${EXPECTED_HOST}; fix runs-on-arch for ${BUILD_TARGET}"
+            echo "::error::Build runner computes HOST=${HOST} but check-cache used ${EXPECTED_HOST}; ${BUILD_TARGET} needs both on x86_64 runners"
             exit 1
           fi
         shell: bash

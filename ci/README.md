@@ -108,16 +108,18 @@ Run the cleanup regression tests without a compiler or build artifacts:
 python3 -m unittest discover -s ci/dash -p test_cleanup_ctcache.py -v
 ```
 
-### amd64 runner tiers
+### Runner tiers
 
-`.github/workflows/select_dynamic_runner.py` places the amd64 jobs in two
-tiers, each with its own self-hosted runner label. The jobs keep their names
-and steps, so required checks are unchanged.
+`.github/workflows/select_dynamic_runner.py` places the jobs in two tiers,
+each with its own self-hosted runner label. Every job runs on x86_64; the
+`aarch64-linux` build is a cross-compile. Its tests do not run, so CI compiles
+the arm64-only code (such as the ARMv8 SHA256 and X11 hashing) but never
+executes it.
 
 | Tier | Jobs | Label variable |
 | --- | --- | --- |
-| fast | lint, cppcheck, cache-sources, the amd64 pull request container builds and manifests, the `linux64` and `linux64_platform_gui` depends, and the `linux64` build and test | `RUNNER_SELFHOSTED_FAST` |
-| build | every other amd64 depends, build and test job (`aarch64-linux`, `linux64_asan`, `linux64_fuzz`, `linux64_nowallet`, `mac`, `win64`) | `RUNNER_SELFHOSTED_BUILD` |
+| fast | lint, cppcheck, cache-sources, the pull request container builds, the `linux64`, `linux64_platform_gui` and `linux64_multiprocess` depends, and the `linux64` and `linux64_multiprocess` build, lint and test | `RUNNER_SELFHOSTED_FAST` |
+| build | every other depends, build and test job (`aarch64-linux`, `linux64_asan`, `linux64_fuzz`, `linux64_nowallet`, `linux64_tsan`, `mac`, `win64`) | `RUNNER_SELFHOSTED_BUILD` |
 
 Each tier picks the first of these that applies:
 
@@ -148,20 +150,19 @@ label share its queue.
   using it. Jobs already queued for the label must be cancelled and re-run.
 - The depends jobs build on the tier's runner, but their cache key still names
   the hosted ladder's runner, so every consumer restores the same entry.
-- Container builds on push, and every arm64 job, keep the hosted ladder:
-  GitHub-hosted, then `RUNNER_AMD64`/`RUNNER_ARM64` once more than
-  `BACKLOG_THRESHOLD` (10) or `BACKLOG_THRESHOLD_ARM64` (30) hosted jobs are
-  queued. The arm64 pull request container builds may use
-  `RUNNER_SELFHOSTED_ARM64` for allowlisted runs.
+- Container builds on push keep the hosted ladder: GitHub-hosted, then
+  `RUNNER_AMD64` once more than `BACKLOG_THRESHOLD` (10) hosted jobs are
+  queued.
 
 Runners registered for either label must provide x86_64 Linux with a Docker
-daemon (the jobs run in the CI container with `--cap-add SYS_PTRACE`), about 8
-CPUs and 16 GiB of memory or more, roughly 40 GiB of free disk, and access to
-GitHub's cache service and the remote ccache (`CCACHE_REMOTE_URL`). The fast
-tier's label also runs Docker Buildx for the container builds, which push to
-GHCR, and `make -C depends download` directly on the host for cache-sources. These runs
-execute pull request code with access to that Docker daemon, so give each job
-a fresh, single-use machine.
+daemon (the jobs run in the CI container with `--cap-add SYS_PTRACE`, and the
+`linux64_tsan` jobs with `--security-opt seccomp=unconfined`), about 8 CPUs and
+16 GiB of memory or more, roughly 40 GiB of free disk, and access to GitHub's
+cache service and the remote ccache (`CCACHE_REMOTE_URL`). The fast tier's
+label also runs Docker Buildx for the container builds, which push to GHCR, and
+`make -C depends download` directly on the host for cache-sources. These runs
+execute pull request code with access to that Docker daemon, so give each job a
+fresh, single-use machine.
 
 ### Runner variables
 
@@ -174,12 +175,11 @@ single-use machine.
 
 | Variable | Workflow | Default |
 |---|---|---|
-| `RUNNER_DEFAULT_AMD64` | `build.yml` amd64 jobs | `ubuntu-24.04` |
-| `RUNNER_DEFAULT_ARM64` | `build.yml` arm64 jobs | `ubuntu-24.04-arm` |
-| `RUNNER_AMD64`, `RUNNER_ARM64` | `build.yml` runs moved off the default runners by the backlog, the `blacksmith-ci` label or an amd64 tier's last step | the defaults above |
-| `RUNNER_CHECK_SKIP` | `build.yml` `Check skip conditions`, existing-container checks, ccache pruning and, for runs trusted with the remote ccache write credential, the depends `Check cache` jobs | `ubuntu-24.04-arm` |
-| `RUNNER_CACHE_DEPENDS_SOURCES` | scheduled `cache-depends-sources.yml` | `ubuntu-24.04-arm` |
-| `RUNNER_GUIX_BUILD` | `guix-build.yml` image and build jobs | `ubuntu-24.04-arm` |
+| `RUNNER_DEFAULT_AMD64` | `build.yml` jobs | `ubuntu-24.04` |
+| `RUNNER_AMD64` | `build.yml` runs moved off the default runner by the backlog, the `blacksmith-ci` label or a tier's last step | the default above |
+| `RUNNER_CHECK_SKIP` | `build.yml` `Check skip conditions`, existing-container checks, ccache pruning and, for runs trusted with the remote ccache write credential, the depends `Check cache` jobs | `ubuntu-24.04` |
+| `RUNNER_CACHE_DEPENDS_SOURCES` | scheduled `cache-depends-sources.yml` | `ubuntu-24.04` |
+| `RUNNER_GUIX_BUILD` | `guix-build.yml` image and build jobs | `ubuntu-24.04` |
 | `RUNNER_GUIX_ATTEST` | `guix-build.yml` `attest-build` and release-tag `attest` jobs | `ubuntu-24.04` |
 | `RUNNER_CLANG_DIFF_FORMAT` | `clang-diff-format.yml` | `ubuntu-latest` |
 | `RUNNER_PREVENT_MASTER_PR` | `prevent-master-pr.yml` | `DASH_LIGHT_RUNNER`, then `ubuntu-latest` |
@@ -190,22 +190,23 @@ single-use machine.
 | `RUNNER_SEMANTIC_PULL_REQUEST` | `semantic-pull-request.yml` | `DASH_LIGHT_RUNNER`, then `ubuntu-latest` |
 | `RUNNER_DOCKER_RELEASE` | `release_docker_hub.yml` | `ubuntu-22.04` |
 
-`RUNNER_DEFAULT_AMD64` and `RUNNER_AMD64` must name x86_64 runners, and
-`RUNNER_DEFAULT_ARM64` and `RUNNER_ARM64` aarch64 runners, because the
-container images and depends cache keys are per architecture.
-`RUNNER_DEFAULT_AMD64` also stands in for GitHub-hosted in the amd64 tiers
+Every `build.yml` runner, `RUNNER_CHECK_SKIP` included, and
+`RUNNER_CACHE_DEPENDS_SOURCES` must be x86_64: the container images are built
+for it alone, and the depends cache keys and some of the downloaded sources
+follow the machine that computes them.
+`RUNNER_DEFAULT_AMD64` also stands in for GitHub-hosted in the tiers
 above: it is each tier's first step, where untrusted runs stay, and its
 Blacksmith step while `RUNNER_AMD64` is unset.
 `RUNNER_GUIX_BUILD` must resolve to runners of a single architecture, because
 its build jobs run the image its image job builds.
 Jobs without a `container:` run straight on the runner and expect the tools
 GitHub's Ubuntu images ship, such as `gh`, `jq`, `python3` and Docker; ccache
-pruning on `RUNNER_DEFAULT_ARM64`, for example, calls `gh` and `jq`.
+pruning, for example, calls `gh` and `jq`.
 
 The depends `Check cache` jobs source the pull request's `ci/dash/matrix.sh`,
 so they run on `RUNNER_CHECK_SKIP` only for pushes and allowlisted pull
 requests (the runs given `CCACHE_REMOTE_AUTH`), and otherwise on
-`RUNNER_DEFAULT_ARM64`. The other `RUNNER_CHECK_SKIP` jobs run only
+`RUNNER_DEFAULT_AMD64`. The other `RUNNER_CHECK_SKIP` jobs run only
 base-branch code, which is why it may name our own hardware; keep it that way.
 A cache hit in `Check cache` skips the depends build. Blacksmith runners use
 their own cache rather than GitHub's, so the check runners and the runners
@@ -213,13 +214,12 @@ that build depends must use the same one: with Blacksmith default runners,
 set `RUNNER_CHECK_SKIP` to a Blacksmith label and leave
 `RUNNER_SELFHOSTED_FAST` and `RUNNER_SELFHOSTED_BUILD` unset.
 
-The backlog that moves runs to `RUNNER_AMD64`/`RUNNER_ARM64` counts queued
-jobs in the dashpay repositories listed in `select_dynamic_runner.py`, and
-treats every label that is not `self-hosted`, a self-hosted label below, a
-`blacksmith-` label or a default runner set to something other than one of
-GitHub's image labels (such as `ubuntu-24.04` or `ubuntu-latest`) as
-GitHub-hosted. A fork that sets the default runners
-does not need to set `RUNNER_AMD64`/`RUNNER_ARM64`.
+The backlog that moves runs to `RUNNER_AMD64` counts queued jobs in the dashpay
+repositories listed in `select_dynamic_runner.py`, and treats every label that
+is not `self-hosted`, a self-hosted label below, a `blacksmith-` label or
+`RUNNER_DEFAULT_AMD64` set to something other than one of GitHub's image labels
+(such as `ubuntu-24.04` or `ubuntu-latest`) as GitHub-hosted. A fork that sets
+`RUNNER_DEFAULT_AMD64` does not need to set `RUNNER_AMD64`.
 
-The self-hosted labels (`RUNNER_SELFHOSTED_FAST`, `RUNNER_SELFHOSTED_BUILD`,
-`RUNNER_SELFHOSTED_ARM64`) are described above and in `build.yml`.
+The self-hosted labels (`RUNNER_SELFHOSTED_FAST`, `RUNNER_SELFHOSTED_BUILD`)
+are described above and in `build.yml`.
