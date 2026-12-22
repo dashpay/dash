@@ -37,43 +37,30 @@ elif [ ! -f "${OUTPUT_ARCHIVE}" ] && [ "${VERB}" = "extract" ]; then
 fi
 
 if [ "${VERB}" = "create" ]; then
-  EXCLUSIONS=(
-    "*.a"
-    "*.o"
-    ".deps"
-    ".libs"
-    # Test binaries that only the unit tests, run before bundling, need
-    "src/bench/bench_dash"
-    "src/bench/bench_dash.exe"
-    "src/qt/test/test_dash-qt"
-    "src/qt/test/test_dash-qt.exe"
-    "src/test/bls24_kat"
-    "src/test/bls24_kat.exe"
-    "src/test/bls24_unit_tests"
-    "src/test/bls24_unit_tests.exe"
-    "src/test/bls24_vector_tests"
-    "src/test/bls24_vector_tests.exe"
-    "src/test/fuzz/fuzz.exe"
-    "src/test/test_dash"
-    "src/test/test_dash.exe"
-  )
-  if [ "${BUILD_TARGET}" = "linux64_fuzz" ]; then
-    test -x "build-ci/dashcore-${BUILD_TARGET}/src/test/fuzz/fuzz"
-  else
-    EXCLUSIONS+=("src/test/fuzz/fuzz")
-  fi
+  BUILD_DIR="build-ci/dashcore-${BUILD_TARGET}"
+  list_contents() {
+    find "${BUILD_DIR}/test" -print0
+    if [ "${BUILD_TARGET}" = "linux64_fuzz" ]; then
+      printf '%s\0' "${BUILD_DIR}/src/test/fuzz/fuzz"
+    else
+      # The binaries that test/functional/test_framework/test_framework.py runs
+      printf '%s\0' "${BUILD_DIR}/src/"{dashd,dash-cli,dash-util}
+      if [ "${BUILD_TARGET}" != "linux64_nowallet" ]; then
+        printf '%s\0' "${BUILD_DIR}/src/dash-wallet"
+      fi
+    fi
+    if [ "${BUILD_TARGET}" = "linux64_multiprocess" ]; then
+      # The lint job consumes the compilation database and generated sources. It
+      # runs in the directories the database names, even those without sources.
+      printf '%s\0' "${BUILD_DIR}/compile_commands.json"
+      find "${BUILD_DIR}/src" \( -type d -o -type f -regex '.*\.\(h\|inc\|moc\|c\|cpp\|c\+\+\)' -not -name 'qrc_*.cpp' \) -print0
+    fi
+  }
   if [ "${BUILD_TARGET}" = "linux64_multiprocess" ]; then
-    # The lint job consumes the compilation database and generated sources.
-    test -s "build-ci/dashcore-${BUILD_TARGET}/compile_commands.json"
+    test -s "${BUILD_DIR}/compile_commands.json"
   fi
-  EXCLUSIONS_ARG=""
-  for excl in "${EXCLUSIONS[@]}"
-  do
-    EXCLUSIONS_ARG+=" --exclude=${excl}";
-  done
 
-  # shellcheck disable=SC2086
-  tar ${EXCLUSIONS_ARG} --use-compress-program="zstd -T0 -5" -cf "${OUTPUT_ARCHIVE}" "build-ci";
+  list_contents | tar --use-compress-program="zstd -T0 -5" -cf "${OUTPUT_ARCHIVE}" --no-recursion --null -T -;
 elif [ "${VERB}" = "extract" ]; then
   tar --use-compress-program="unzstd" -xf "${OUTPUT_ARCHIVE}";
 else

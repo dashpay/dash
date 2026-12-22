@@ -472,6 +472,7 @@ jobs:
       depends-dep-opts: ${{ needs.depends-linux64_nowallet.outputs.dep-opts }}
       depends-artifact: ${{ needs.depends-linux64_nowallet.outputs.built-artifact }}
       runs-on: ${{ needs.check-skip.outputs['runner-build'] }}
+      upload-artifacts: ${{ needs.check-skip.outputs.run-pr == 'true' }}
     secrets: *remote-ccache-auth
 
   src-linux64_tsan:
