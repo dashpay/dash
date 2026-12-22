@@ -337,7 +337,9 @@ def merge_inputs(*, fuzz_pool, corpus, test_list, src_dir, fuzz_bin, merge_dirs)
 
 def run_once(*, fuzz_pool, corpus, test_list, src_dir, fuzz_bin, using_libfuzzer, use_valgrind, empty_min_time):
     jobs = []
-    for t in test_list:
+    # Dash: utxo_total_supply takes longer than any other target. Start it first,
+    # so that it does not run alone at the end.
+    for t in sorted(test_list, key=lambda t: t != "utxo_total_supply"):
         corpus_path = corpus / t
         os.makedirs(corpus_path, exist_ok=True)
         args = [
