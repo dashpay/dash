@@ -21,7 +21,6 @@ class CBLSSignature;
 namespace chainlock {
 
 ChainLockSig::ChainLockSig() = default;
-ChainLockSig::~ChainLockSig() = default;
 
 ChainLockSig::ChainLockSig(int32_t nHeight, const uint256& blockHash, const CBLSSignature& sig) :
     nHeight{nHeight},
