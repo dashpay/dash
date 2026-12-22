@@ -12,8 +12,20 @@ the approved proposals. Each scenario uses its own short-lived proposals, so suc
 matters within that scenario.
 """
 
+from decimal import Decimal
 import json
 
+from test_framework.crypto.bls12_381 import sign as bls_sign
+from test_framework.governance import have_trigger_for_height
+from test_framework.messages import (
+    CGovernanceObject,
+    CInv,
+    COutPoint,
+    MSG_GOVERNANCE_OBJECT,
+    msg_govobj,
+    msg_inv,
+)
+from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework, DashTestFramework
 from test_framework.util import assert_equal
 
@@ -26,6 +38,26 @@ PROPOSAL_LIFETIME = 60 * 60
 # Long enough for the proposals of the previous scenario to leave the payment window, and for every
 # masternode to get clear of the trigger rate limit
 SCENARIO_GAP = 4 * 60 * 60
+
+
+class GovernanceObjectSender(P2PInterface):
+    """Announces governance objects and serves them when the node asks for them."""
+    def __init__(self):
+        super().__init__()
+        self.objects = {}
+
+    def on_getdata(self, message):
+        for inv in message.inv:
+            if inv.type == MSG_GOVERNANCE_OBJECT and inv.hash in self.objects:
+                self.send_message(msg_govobj(self.objects[inv.hash]))
+
+    def send_object(self, govobj):
+        """Send the object and return once the node has processed it."""
+        obj_hash = govobj.rehash()
+        self.objects[obj_hash] = govobj
+        self.send_message(msg_inv([CInv(MSG_GOVERNANCE_OBJECT, obj_hash)]))
+        self.wait_for_getdata([obj_hash])
+        self.sync_with_ping()
 
 
 class GovernanceTriggerVotingTest(DashTestFramework):
@@ -206,6 +238,24 @@ class GovernanceTriggerVotingTest(DashTestFramework):
                 assert_equal(self.own_vote(mn, trigger), None)
         return creator, trigger
 
+    def make_trigger(self, mn, sb_height, payments):
+        """A trigger signed with mn's operator key, with data in the form masternodes create it in.
+        payments are (proposal hash, address, amount) tuples."""
+        payments = sorted(payments, key=lambda payment: int(payment[0], 16), reverse=True)
+        data = (f'{{"event_block_height": {sb_height}, '
+                f'"payment_addresses": "{"|".join(p[1] for p in payments)}", '
+                f'"payment_amounts": "{"|".join(p[2] for p in payments)}", '
+                f'"proposal_hashes": "{"|".join(p[0] for p in payments)}", "type":2}}')
+        collateral_hash, collateral_index = self.collateral[mn.proTxHash]
+        trigger = CGovernanceObject()
+        trigger.nRevision = 1
+        trigger.nTime = self.mocktime
+        trigger.vchData = data.encode()
+        trigger.nObjectType = 2
+        trigger.masternodeOutpoint = COutPoint(int(collateral_hash, 16), collateral_index)
+        trigger.vchSig = bls_sign(bytes.fromhex(mn.keyOperator), trigger.signature_hash())
+        return trigger
+
     def run_test(self):
         node = self.nodes[0]
         governance_info = node.getgovernanceinfo()
@@ -224,6 +274,8 @@ class GovernanceTriggerVotingTest(DashTestFramework):
         self.test_creator_votes_after_unfunded_cycle(restart=True)
         self.test_own_no_vote_is_kept()
         self.test_yes_vote_survives_tip_below_window()
+        self.test_trigger_arrival_order(junk_triggers=True)
+        self.test_trigger_arrival_order(junk_triggers=False)
         # May leave a masternode that does not know the trigger the superblock pays, so it runs last
         self.test_no_votes_wait_for_deadline()
 
@@ -396,6 +448,66 @@ class GovernanceTriggerVotingTest(DashTestFramework):
         paid = self.paid_addresses(sb_height)
         assert self.proposal_address[p_kept] in paid
         assert self.proposal_address[p_dropped] not in paid
+
+    def test_trigger_arrival_order(self, junk_triggers):
+        kind = "triggers that are not superblocks" if junk_triggers else "triggers for the same superblock"
+        self.log.info(f"A masternode that sends {kind} to some nodes ahead of a trigger with the honest "
+                      "payments cannot split the network at the superblock")
+        sb_height, (proposal,) = self.start_scenario(1)
+        self.set_approval({proposal: True})
+        window_start = sb_height - SB_MATURITY_WINDOW
+        self.mine_to(window_start - 1)
+
+        attacker = self.mninfo[0]
+        address = self.proposal_address[proposal]
+        live = self.make_trigger(attacker, sb_height, [(proposal, address, "1.00000000")])
+        live_hash = "%064x" % live.rehash()
+        # A rate buffer that holds RATE_BUFFER_SIZE - 1 recent triggers refuses the next one
+        first_triggers = [self.make_trigger(attacker, 1 if junk_triggers else sb_height,
+                                            [(proposal, address, f"{i + 2}.00000000")]) for i in range(4)]
+        targeted = [self.nodes[mn.nodeIdx] for mn in self.mninfo[3:]]
+        others = [node for node in self.nodes if node not in targeted]
+        for node in targeted:
+            for peer in node.getpeerinfo():
+                node.disconnectnode(nodeid=peer["id"])
+            self.wait_until(lambda: node.getconnectioncount() == 0)
+
+        for node in targeted:
+            sender = node.add_p2p_connection(GovernanceObjectSender())
+            for trigger in first_triggers + [live]:
+                sender.send_object(trigger)
+            if junk_triggers:
+                # Triggers that are not live are dropped before the rate check, so they use up nothing
+                assert live_hash in node.gobject("list", "valid", "triggers")
+            else:
+                # Triggers that are kept use up the masternode's allowance on these nodes
+                assert live_hash not in node.gobject("list", "valid", "triggers")
+        self.nodes[0].add_p2p_connection(GovernanceObjectSender()).send_object(live)
+        self.wait_relayed(lambda: all(live_hash in node.gobject("list", "valid", "triggers") for node in others))
+        for node in self.nodes:
+            node.disconnect_p2ps()
+        for node in targeted:
+            self.connect_to_controller(node.index)
+
+        self.mine()
+        for mn in self.mninfo[:3]:
+            assert_equal(self.own_vote(mn, live_hash), "yes")
+        self.mine_to(sb_height - 1)
+
+        # Give every node the time to learn the funded trigger; the outcome is checked below
+        def funded_everywhere():
+            self.flush_relay()
+            return have_trigger_for_height(self.nodes, sb_height)
+        self.wait_until(funded_everywhere, timeout=10, do_assert=False)
+        for _ in range(3):
+            self.bump_mocktime(1)
+            self.generate(self.nodes[0], 1, sync_fun=self.no_op)
+            self.wait_until(lambda: all(node.getbestblockhash() == self.nodes[0].getbestblockhash()
+                                        for node in self.nodes), timeout=20)
+        assert_equal(self.nodes[0].getblockcount(), sb_height + 2)
+        coinbase = self.nodes[0].getblock(self.nodes[0].getblockhash(sb_height), 2)["tx"][0]
+        paid = sum(txout["value"] for txout in coinbase["vout"] if txout["scriptPubKey"].get("address") == address)
+        assert_equal(paid, Decimal("1.00000000"))
 
     def test_no_votes_wait_for_deadline(self):
         self.log.info("Without a trigger for its own candidate, a masternode votes NO on other triggers only "

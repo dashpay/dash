@@ -71,8 +71,6 @@ from test_framework.messages import (
     msg_headers,
     msg_inv,
     msg_isdlock,
-    ser_string,
-    ser_uint256,
     uint256_from_str,
 )
 from test_framework.p2p import P2PInterface
@@ -109,23 +107,12 @@ UNAVAILABLE = "is not available (pruned or below an unvalidated snapshot base)"
 COMMON_ARGS = [f"-testactivationheight=v19@{V19_HEIGHT}"]
 
 
-def governance_object_hash(obj):
-    """CGovernanceObject::GetHash(), which hashes these fields rather than the serialization."""
-    data = ser_uint256(obj.nHashParent)
-    data += obj.nRevision.to_bytes(4, "little", signed=True)
-    data += obj.nTime.to_bytes(8, "little", signed=True)
-    data += ser_string(obj.vchData.hex().encode())
-    data += obj.masternodeOutpoint.serialize() + b"\x00" + b"\xff" * 4
-    data += ser_string(obj.vchSig)
-    return uint256_from_str(hash256(data))
-
-
 class ProposalPeer(P2PInterface):
     """Serves one governance object on request, and no blocks."""
     def __init__(self, obj):
         super().__init__()
         self.obj = obj
-        self.hash = governance_object_hash(obj)
+        self.hash = obj.rehash()
         self.requests = 0
 
     def on_getdata(self, message):
@@ -932,7 +919,7 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
 
     def proposal_known(self, node):
         try:
-            node.gobject("get", f"{governance_object_hash(self.proposal):064x}")
+            node.gobject("get", f"{self.proposal.rehash():064x}")
             return True
         except Exception:
             return False
@@ -940,7 +927,7 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
     def test_governance_waits(self, n1):
         """The node's collateral index follows its background chainstate, which
         lacks the proposal's collateral."""
-        proposal_hash = governance_object_hash(self.proposal)
+        proposal_hash = self.proposal.rehash()
         peer = n1.add_p2p_connection(ProposalPeer(self.proposal))
         peer_id = n1.getpeerinfo()[-1]['id']
         n1.mnsync("next")
