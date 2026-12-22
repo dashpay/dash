@@ -38,6 +38,9 @@ on:
         description: "Digest reference to the container this run uses: existing-image, or the one it just built"
         value: ${{ inputs.existing-image || jobs.build.outputs.path }}
 
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
 jobs:
   use-existing:
     # Runs instead of the build job. A called workflow must run at least one

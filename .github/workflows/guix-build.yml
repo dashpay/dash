@@ -10,6 +10,9 @@ on:
     # Run weekly at 3 AM UTC on Sunday on the default branch
     - cron: '0 3 * * 0'
 
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
 jobs:
   build-image:
     permissions:
@@ -172,11 +175,17 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: guix-artifacts-${{ matrix.build_target }}
+          # Debug symbols are most of the size and can be rebuilt from the commit;
+          # keep them for releases only
           path: |
             ${{ github.workspace }}/dash/guix-build*/output/${{ matrix.build_target }}/
+            ${{ github.ref_type != 'tag' && format('!{0}/dash/guix-build*/output/{1}/*-debug.*', github.workspace, matrix.build_target) || '' }}
+          if-no-files-found: error
           compression-level: 0
+          retention-days: ${{ github.ref_type == 'tag' && 90 || 14 }}
 
       - name: Upload SHA256SUMS fragment
+        if: github.ref_type == 'tag'
         uses: actions/upload-artifact@v6
         with:
           name: guix-sha256sums-${{ matrix.build_target }}
