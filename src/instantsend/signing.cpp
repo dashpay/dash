@@ -28,6 +28,7 @@
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
 #include <llmq/types.h>
+#include <llmq/utils.h>
 #include <logging.h>
 #include <masternode/sync.h>
 #include <node/blockstorage.h>
@@ -47,6 +48,7 @@
 #include <algorithm>
 #include <exception>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <ranges>
 #include <stddef.h>
@@ -643,50 +645,67 @@ void InstantSendSigner::ResignLocks(gsl::not_null<const CBlockIndex*> tip)
     if (!llmq_params || start == nullptr) return;
     const auto cycle_of = [&](const CBlockIndex& block) { return block.nHeight - block.nHeight % llmq_params->dkgInterval; };
 
-    struct Resign {
-        int cycle_height{0};
-        uint256 id;
-        InstantSendLockPtr islock;
-        llmq::CQuorumCPtr quorum;
-    };
-    std::vector<Resign> resigns;
+    const auto quorums{m_qman.ScanQuorums(llmq_type, start, llmq_params->signingActiveQuorumCount)};
     int newest_cycle{-1};
-    for (const auto& quorum : m_qman.ScanQuorums(llmq_type, start, llmq_params->signingActiveQuorumCount)) {
+    for (const auto& quorum : quorums) {
         newest_cycle = std::max(newest_cycle, cycle_of(*quorum->m_quorum_base_block_index));
     }
     if (newest_cycle < 0) return;
     const uint256 newest_hash{start->GetAncestor(newest_cycle)->GetBlockHash()};
+    const bool rotation{llmq::IsQuorumRotationEnabled(m_chainman.GetConsensus(), *llmq_params, start)};
+
+    struct Resign {
+        int cycle_height{0};
+        uint256 id;
+        InstantSendLock islock;
+        llmq::CQuorumCPtr quorum;
+    };
+    const auto order = [](const Resign& resign) { return std::tie(resign.cycle_height, resign.id); };
+    // For each quorum, a max-heap of the locks it signs again first
+    Uint256HashMap<std::vector<Resign>> by_quorum;
     Uint256HashMap<int> cycle_heights;
-    for (auto& islock : m_isman.GetInstantSendLocks([&](const InstantSendLock& l) { return l.cycleHash != newest_hash; })) {
-        const auto [it, inserted] = cycle_heights.try_emplace(islock->cycleHash, newest_cycle);
+    m_isman.ForEachInstantSendLock([&](InstantSendLock&& islock) {
+        if (islock.cycleHash == newest_hash) return;
+        const auto [it, inserted] = cycle_heights.try_emplace(islock.cycleHash, newest_cycle);
         if (inserted) {
             LOCK(::cs_main);
-            if (const auto* cycle = m_chainman.m_blockman.LookupBlockIndex(islock->cycleHash)) {
+            if (const auto* cycle = m_chainman.m_blockman.LookupBlockIndex(islock.cycleHash)) {
                 it->second = cycle->nHeight;
             }
         }
-        if (it->second >= newest_cycle || !m_mempool.exists(islock->txid)) continue;
-        const uint256 id{islock->GetRequestId()};
-        auto quorum{llmq::SelectQuorumForSigning(*llmq_params, m_qman, id, start)};
-        if (quorum && cycle_of(*quorum->m_quorum_base_block_index) > it->second) {
-            resigns.push_back({it->second, id, std::move(islock), std::move(quorum)});
+        const int cycle_height{it->second};
+        if (cycle_height >= newest_cycle) return;
+        const uint256 id{islock.GetRequestId()};
+        auto quorum{llmq::SelectQuorumForSigning(*llmq_params, rotation, id, quorums)};
+        if (!quorum || cycle_of(*quorum->m_quorum_base_block_index) <= cycle_height) return;
+        auto& heap{by_quorum[quorum->qc->quorumHash]};
+        const bool full{heap.size() >= MAX_LOCKS_RESIGNED_PER_QUORUM};
+        if (full && std::tie(cycle_height, id) >= order(heap.front())) return;
+        if (!m_mempool.exists(islock.txid)) return;
+        if (full) {
+            std::ranges::pop_heap(heap, {}, order);
+            heap.pop_back();
         }
-    }
-    std::ranges::sort(resigns, {}, [](const Resign& resign) { return std::tie(resign.cycle_height, resign.id); });
+        heap.push_back({cycle_height, id, std::move(islock), std::move(quorum)});
+        std::ranges::push_heap(heap, {}, order);
+    });
 
-    Uint256HashMap<int> started;
+    std::vector<Resign> resigns;
+    for (auto& [_, heap] : by_quorum) {
+        std::ranges::move(heap, std::back_inserter(resigns));
+    }
+    std::ranges::sort(resigns, {}, order);
     for (const auto& [cycle_height, id, islock, quorum] : resigns) {
-        if (started[quorum->qc->quorumHash]++ >= MAX_LOCKS_RESIGNED_PER_QUORUM) continue;
         LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: re-signing the lock of cycle height %d with quorum %s\n", __func__,
-                 islock->txid.ToString(), cycle_height, quorum->qc->quorumHash.ToString());
+                 islock.txid.ToString(), cycle_height, quorum->qc->quorumHash.ToString());
         {
             LOCK(cs_creating);
-            const auto it{creatingInstantSendLocks.insert_or_assign(id, *islock).first};
-            txToCreatingInstantSendLocks.insert_or_assign(islock->txid, &it->second);
+            const auto it{creatingInstantSendLocks.insert_or_assign(id, islock).first};
+            txToCreatingInstantSendLocks.insert_or_assign(islock.txid, &it->second);
         }
         // Without this, the recovered signature of the held lock would make the new session count as recovered
         m_sigman.TruncateRecoveredSig(llmq_type, id);
-        m_shareman.AsyncSignIfMember(llmq_type, id, islock->txid, quorum->qc->quorumHash, /*allowReSign=*/true);
+        m_shareman.AsyncSignIfMember(llmq_type, id, islock.txid, quorum->qc->quorumHash, /*allowReSign=*/true);
     }
 }
 } // namespace instantsend

@@ -327,19 +327,17 @@ size_t CInstantSendDb::GetInstantSendLockCount() const
     return cnt;
 }
 
-std::vector<InstantSendLockPtr> CInstantSendDb::GetInstantSendLocks(const std::function<bool(const InstantSendLock&)>& filter) const
+void CInstantSendDb::ForEachInstantSendLock(const std::function<void(InstantSendLock&&)>& fn) const
 {
-    LOCK(cs_db);
-    auto it = std::unique_ptr<CDBIterator>(db->NewIterator());
+    // The iterator reads a snapshot of the database taken here, so the scan does not need cs_db
+    const std::unique_ptr<CDBIterator> it{WITH_LOCK(cs_db, return db->NewIterator())};
     auto firstKey = std::make_tuple(std::string{DB_ISLOCK_BY_HASH}, uint256());
-    std::vector<InstantSendLockPtr> ret;
     for (it->Seek(firstKey); it->Valid(); it->Next()) {
         decltype(firstKey) curKey;
         if (!it->GetKey(curKey) || std::get<0>(curKey) != DB_ISLOCK_BY_HASH) break;
         InstantSendLock islock;
-        if (it->GetValue(islock) && filter(islock)) ret.push_back(std::make_shared<InstantSendLock>(std::move(islock)));
+        if (it->GetValue(islock)) fn(std::move(islock));
     }
-    return ret;
 }
 
 InstantSendLockPtr CInstantSendDb::GetInstantSendLockByHashInternal(const uint256& hash, bool use_cache) const

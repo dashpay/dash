@@ -838,7 +838,13 @@ CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, con
         return nullptr;
     }
     const bool rotation = IsQuorumRotationEnabled(qman.GetConsensus(), llmq_params, pindexStart);
-    auto quorums = qman.ScanQuorums(llmq_params.type, pindexStart, llmq_params.signingActiveQuorumCount);
+    return SelectQuorumForSigning(llmq_params, rotation, selectionHash,
+                                  qman.ScanQuorums(llmq_params.type, pindexStart, llmq_params.signingActiveQuorumCount));
+}
+
+CQuorumCPtr SelectQuorumForSigning(const Consensus::LLMQParams& llmq_params, bool rotation,
+                                   const uint256& selectionHash, const std::vector<CQuorumCPtr>& quorums)
+{
     const auto selected = SelectSigningCandidate(llmq_params, rotation, selectionHash, quorums);
     return selected ? quorums[*selected] : nullptr;
 }

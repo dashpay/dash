@@ -128,6 +128,10 @@ class LLMQISResignTest(DashTestFramework):
         assert_equal(len(rest), count - len(first))
         assert_equal(set(raws), {txid for txid, _ in first} | {txid for txid, _ in rest})
         assert all(txid in node.getrawmempool() for txid in raws)
+        # All of one cycle, so each quorum starts with its lowest request ids
+        for quorum in {q for _, q in rest}:
+            assert_greater_than(min(request_id_order(old_locks[txid]) for txid, q in rest if q == quorum),
+                                max(request_id_order(old_locks[txid]) for txid, q in first if q == quorum))
 
         self.log.info("Locks of the newest cycle are not signed again")
         offset = self.log_size(mn)
@@ -185,6 +189,11 @@ def isdlock(lock):
 
 def lock_hash(lock):
     return hash256(bytes.fromhex(lock['hex']))[::-1].hex()
+
+
+def request_id_order(lock):
+    """The lock's request id as uint256 compares it: by the bytes of the hex from the last"""
+    return bytes.fromhex(lock['id'])[::-1]
 
 
 if __name__ == '__main__':

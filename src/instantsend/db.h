@@ -126,11 +126,10 @@ public:
      */
     size_t GetInstantSendLockCount() const EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
     /**
-     * Gets the IS Locks which have not been confirmed by a block and which filter accepts
-     * @param filter Called for every such IS Lock, with cs_db held
+     * Calls fn for each IS Lock which has not been confirmed by a block, as the database held them when called
+     * @param fn Called without cs_db held
      */
-    std::vector<InstantSendLockPtr> GetInstantSendLocks(const std::function<bool(const InstantSendLock&)>& filter) const
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
+    void ForEachInstantSendLock(const std::function<void(InstantSendLock&&)>& fn) const EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
     /**
      * Gets a pointer to the IS Lock based on the hash
      * @param hash The hash of the IS Lock

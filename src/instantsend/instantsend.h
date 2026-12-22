@@ -170,11 +170,10 @@ public:
     instantsend::InstantSendLockPtr GetProcessedInstantSendLock(const uint256& hash) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
     instantsend::InstantSendLockPtr GetInstantSendLockByTxid(const uint256& txid) const;
-    /** The locks whose transactions are not in a ChainLocked block yet and which filter accepts */
-    std::vector<instantsend::InstantSendLockPtr> GetInstantSendLocks(
-        const std::function<bool(const instantsend::InstantSendLock&)>& filter) const
+    /** Calls fn for each lock whose transaction is not in a ChainLocked block yet */
+    void ForEachInstantSendLock(const std::function<void(instantsend::InstantSendLock&&)>& fn) const
     {
-        return db.GetInstantSendLocks(filter);
+        db.ForEachInstantSendLock(fn);
     }
 
     void TransactionIsRemoved(const CTransactionRef& tx)
