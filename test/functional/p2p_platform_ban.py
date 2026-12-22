@@ -3,6 +3,8 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+import copy
+
 from test_framework.messages import msg_platformban, hash256, ser_string, ser_uint256
 from test_framework.p2p import (
     p2p_lock,
@@ -80,8 +82,14 @@ class PlatformBanMessagesTest(DashTestFramework):
         newest_quorums = node.quorum("list", 4)["llmq_test_platform"]
         assert f"{stale.quorum_hash:064x}" not in newest_quorums
 
+        self.log.info("A forged ban naming a retired quorum is scored")
+        forged = copy.deepcopy(stale)
+        forged.sig = late.sig
+        with node.assert_debug_log(["(0 -> 100) DISCOURAGE THRESHOLD EXCEEDED"]):
+            node.add_p2p_connection(P2PInterface()).send_and_ping(forged)
+
         self.log.info("A ban signed by a quorum that had retired by the signed height is not taken")
-        with node.assert_debug_log([], unexpected_msgs=["Misbehaving"]):
+        with node.assert_debug_log(["is not a signing quorum at height"], unexpected_msgs=["Misbehaving"]):
             p2p_node.send_and_ping(stale)
         assert not self.is_platform_banned(self.mninfo[2])
 

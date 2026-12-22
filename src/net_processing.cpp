@@ -4144,9 +4144,6 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
         return ret;
     }
 
-    LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s height: %d peer=%d\n", hash.ToString(),
-              ban_msg.m_protx_hash.ToString(), ban_msg.m_requested_height, node);
-
     const auto list = m_chainman.ActiveEvo().dmnman->GetListAtChainTip();
     auto dmn = list.GetMN(ban_msg.m_protx_hash);
     if (!dmn) {
@@ -4176,19 +4173,32 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
     }
 
     Consensus::LLMQType llmq_type = m_chainparams.GetConsensus().llmqTypePlatform;
+    const auto& quorum_block_processor = *m_chainman.ActiveEvo().quorum_block_processor;
+    if (!llmq::CQuorumManager::HasQuorum(llmq_type, quorum_block_processor, ban_msg.m_quorum_hash)) {
+        LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s missing quorum_hash: %s llmq_type: %d\n", hash.ToString(),
+                  ban_msg.m_protx_hash.ToString(), ban_msg.m_quorum_hash.ToString(), std23::to_underlying(llmq_type));
+        ret.m_error = MisbehavingError{100};
+        return ret;
+    }
+    const auto commitment = quorum_block_processor.GetMinedCommitment(llmq_type, ban_msg.m_quorum_hash).first;
+
+    const std::string PLATFORM_BAN_REQUESTID_PREFIX = "PlatformPoSeBan";
+    const auto data = std::make_pair(ban_msg.m_protx_hash, ban_msg.m_requested_height);
+    const uint256 request_id = ::SerializeHash(std::make_pair(PLATFORM_BAN_REQUESTID_PREFIX, data));
+    const uint256 msg_hash = ::SerializeHash(data);
+
+    auto signHash = llmq::SignHash(llmq_type, ban_msg.m_quorum_hash, request_id, msg_hash);
+
+    if (!ban_msg.m_signature.VerifyInsecure(commitment.quorumPublicKey, signHash.Get())) {
+        LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s request_id: %s msg_hash: %s sig validation failed\n", hash.ToString(), ban_msg.m_protx_hash.ToString(), request_id.ToString(), msg_hash.ToString());
+        ret.m_error = MisbehavingError{100};
+        return ret;
+    }
+
     // DIP-0031: the signing quorum must exist at the signed height, so one that had retired by then is refused.
     const auto signing_quorums = m_chainman.ActiveEvo().qman->ScanQuorums(
         llmq_type, requested_block, llmq::PlatformEligibleQuorumCount(*Assert(m_chainparams.GetLLMQ(llmq_type))));
-    const auto it = std::ranges::find_if(signing_quorums,
-                                         [&](const auto& q) { return q->qc->quorumHash == ban_msg.m_quorum_hash; });
-    if (it == signing_quorums.end()) {
-        if (!llmq::CQuorumManager::HasQuorum(llmq_type, *m_chainman.ActiveEvo().quorum_block_processor,
-                                             ban_msg.m_quorum_hash)) {
-            LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s missing quorum_hash: %s llmq_type: %d\n", hash.ToString(),
-                      ban_msg.m_protx_hash.ToString(), ban_msg.m_quorum_hash.ToString(), std23::to_underlying(llmq_type));
-            ret.m_error = MisbehavingError{100};
-            return ret;
-        }
+    if (std::ranges::none_of(signing_quorums, [&](const auto& q) { return q->qc->quorumHash == ban_msg.m_quorum_hash; })) {
         // Not scored: peers that predate this check accept and relay a ban signed by any mined quorum.
         LogPrint(BCLog::NET,
                  "PLATFORMBAN -- hash: %s protx_hash: %s quorum_hash: %s is not a signing quorum at height: %d\n",
@@ -4196,20 +4206,9 @@ MessageProcessingResult PeerManagerImpl::ProcessPlatformBanMessage(NodeId node, 
                  ban_msg.m_requested_height);
         return ret;
     }
-    const auto& quorum = *it;
 
-    const std::string PLATFORM_BAN_REQUESTID_PREFIX = "PlatformPoSeBan";
-    const auto data = std::make_pair(ban_msg.m_protx_hash, ban_msg.m_requested_height);
-    const uint256 request_id = ::SerializeHash(std::make_pair(PLATFORM_BAN_REQUESTID_PREFIX, data));
-    const uint256 msg_hash = ::SerializeHash(data);
-
-    auto signHash = llmq::SignHash(llmq_type, quorum->qc->quorumHash, request_id, msg_hash);
-
-    if (!ban_msg.m_signature.VerifyInsecure(quorum->qc->quorumPublicKey, signHash.Get())) {
-        LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s request_id: %s msg_hash: %s sig validation failed\n", hash.ToString(), ban_msg.m_protx_hash.ToString(), request_id.ToString(), msg_hash.ToString());
-        ret.m_error = MisbehavingError{100};
-        return ret;
-    }
+    LogPrintf("PLATFORMBAN -- hash: %s protx_hash: %s height: %d peer=%d\n", hash.ToString(),
+              ban_msg.m_protx_hash.ToString(), ban_msg.m_requested_height, node);
 
     // At this point, the outgoing message serialization version can't change.
     if (m_mn_metaman.SetPlatformBan(hash, std::move(ban_msg))) {
