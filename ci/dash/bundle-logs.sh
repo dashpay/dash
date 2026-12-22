@@ -24,5 +24,5 @@ if [ -f "${LOG_ARCHIVE}" ]; then
   exit 1;
 fi
 
-tar --use-compress-program="zstd -T0 -9" -cf "${LOG_ARCHIVE}" "${LOG_DIRECTORY}"
-sha256sum "${LOG_ARCHIVE}" > "${LOG_ARCHIVE}.sha256";
+# Status 1 means a file changed while tar read it: interrupted tests may still log
+tar --use-compress-program="zstd -T0 -9" -cf "${LOG_ARCHIVE}" "${LOG_DIRECTORY}" || [ $? -eq 1 ]

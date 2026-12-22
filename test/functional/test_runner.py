@@ -898,12 +898,13 @@ class TestHandler:
                         status = "Skipped"
                         skip_reason = re.search(r"Test Skipped: (.*)", stdout).group(1)
                     elif attempt < self.attempts and proc.returncode != TEST_EXIT_NODES_NOT_REAPED:
-                        # cleanup
                         if self.use_term_control:
                             clearline = '\r' + (' ' * dot_count) + '\r'
                             print(clearline, end='', flush=True)
                         dot_count = 0
-                        shutil.rmtree(testdir, ignore_errors=True)
+                        # Keep the failed attempt's data, the retry needs its directory name
+                        if os.path.isdir(testdir):
+                            os.rename(testdir, f"{testdir}_attempt{attempt}")
                         self.jobs.remove(job)
                         print(f"{name} failed at attempt {attempt}/{self.attempts}, Duration: {int(time.time() - start_time)} s")
                         # start over

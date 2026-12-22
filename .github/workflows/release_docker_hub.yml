@@ -9,6 +9,7 @@ permissions:
 
 env:
   RELEASE_TAG: ${{ github.event.release.tag_name }}
+  DOCKER_BUILD_RECORD_UPLOAD: false
 
 jobs:
   release:

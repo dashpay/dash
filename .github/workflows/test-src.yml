@@ -101,13 +101,11 @@ jobs:
       - name: Upload test logs
         uses: actions/upload-artifact@v6
         if: |
-          success() || (failure() && steps.test.outcome == 'failure')
+          (success() || (failure() && steps.test.outcome == 'failure'))
           && steps.bundle.outputs.upload-logs == 'true'
         with:
           name: test_logs-${{ inputs.build-target }}-${{ steps.bundle.outputs.short-sha }}
-          path: |
-            test_logs-${{ inputs.build-target }}.tar.zst
-            test_logs-${{ inputs.build-target }}.tar.zst.sha256
+          path: test_logs-${{ inputs.build-target }}.tar.zst
           compression-level: 0
           overwrite: true
-          retention-days: 1
+          retention-days: 7
