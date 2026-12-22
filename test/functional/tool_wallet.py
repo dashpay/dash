@@ -306,7 +306,8 @@ class ToolWalletTest(BitcoinTestFramework):
     def test_salvage(self):
         # TODO: Check salvage actually salvages and doesn't break things. https://github.com/bitcoin/bitcoin/issues/7463
         self.log.info('Check salvage')
-        self.start_node(0)
+        # Use a keypool large enough for the wallet's btree to span several pages
+        self.start_node(0, ['-keypool=100', '-nowallet'])
         self.nodes[0].createwallet("salvage")
         self.stop_node(0)
 
