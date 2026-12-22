@@ -187,7 +187,10 @@ protected:
 protected:
     static constexpr int MAX_CACHE_SIZE = 1000000;
     //! One masternode key can sign votes for any number of parents that do not exist, so the orphan
-    //! vote cache is kept small: about 40 MB when full, at roughly 800 bytes an entry
+    //! vote cache is kept small: about 40 MB when full, at roughly 800 bytes an entry.
+    //! Such a flood evicts the votes of other masternodes, but in practice it does not keep out a trigger they
+    //! fund: each of their votes makes us request the trigger again, and at 2000 flood votes per second a vote
+    //! stays for about 25 seconds. Per-masternode limits are not worth their complexity.
     static constexpr uint32_t MAX_ORPHAN_VOTES{50'000};
     static const std::string SERIALIZATION_VERSION_STRING;
 

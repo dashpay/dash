@@ -123,13 +123,15 @@ private:
     const Consensus::LLMQType m_llmq_type_platform;
     std::unique_ptr<CDBWrapper> db{nullptr};
 
-    // Serialize index mutations with cache lookups and invalidation.
+    // Serialize index mutations with cache lookups and invalidation. Held across disk I/O and cleanup on purpose:
+    // a full cleanup pass was measured at about 25 ms every 5 seconds, too little to justify a lock for lookups only.
     mutable Mutex cs_cache;
     mutable unordered_lru_cache<std::pair<Consensus::LLMQType, uint256>, bool, StaticSaltedHasher, 30000> hasSigForIdCache GUARDED_BY(cs_cache);
     mutable Uint256LruHashMap<bool, 30000> hasSigForSessionCache GUARDED_BY(cs_cache);
     mutable Uint256LruHashMap<bool, 30000> hasSigForHashCache GUARDED_BY(cs_cache);
-    // Legacy marker values only appear after a downgrade, which needs a restart, so one bounded scan per
-    // process adopts them all. A prefix is dropped once scanned through.
+    // Releases before v24.1 write markers without a timestamp, so these exist after an upgrade or a downgrade. Both
+    // need a restart, so one scan per process, spread over the cleanup passes, adopts them all. A prefix is dropped
+    // once scanned through.
     std::unordered_map<std::string, uint256> m_legacy_scan_resume GUARDED_BY(cs_cache){{"rs_h", {}}, {"rs_s", {}}};
 
 public:
