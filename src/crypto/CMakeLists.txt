@@ -86,6 +86,16 @@ target_compile_definitions(bitcoin_crypto_sph
 if(NOT MSVC)
   target_compile_options(bitcoin_crypto_sph PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
 endif()
+# sphlib wraps, rotates and narrows words by design. Under clang's integer
+# sanitizer each of those operations calls the sanitizer's handler, which took
+# most of the time of an X11 hash, and test/sanitizer_suppressions/ubsan then
+# dropped the report. Leave those checks out instead. Source properties, so that
+# the options come after the -fsanitize of core_interface.
+if(SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  set_source_files_properties(${crypto_sph_sources} PROPERTIES
+    COMPILE_OPTIONS "-fno-sanitize=unsigned-integer-overflow,unsigned-shift-base,shift-base,implicit-integer-conversion"
+  )
+endif()
 target_link_libraries(bitcoin_crypto_sph PRIVATE core_interface)
 target_link_libraries(bitcoin_crypto PRIVATE bitcoin_crypto_sph)
 
