@@ -10,6 +10,7 @@
 #include <governance/common.h>
 #include <governance/governance.h>
 #include <governance/object.h>
+#include <governance/superblock.h>
 #include <governance/vote.h>
 #include <logging.h>
 #include <masternode/sync.h>
@@ -185,6 +186,9 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
 
         if (WITH_LOCK(::cs_main, return m_gov_manager.ProcessObject(peer.GetLogString(), nHash, govobj))) {
             WITH_LOCK(::cs_main, m_peer_manager->PeerForgetObjectRequest(CInv{MSG_GOVERNANCE_OBJECT, nHash}));
+        } else if (govobj.Object().vchData.size() > governance::MAX_TRIGGER_DATA_SIZE) {
+            WITH_LOCK(::cs_main, m_peer_manager->PeerForgetObjectRequest(CInv{MSG_GOVERNANCE_OBJECT, nHash}));
+            m_peer_manager->PeerMisbehaving(peer.GetId(), 100, "oversized governance object");
         } else if (govobj.GetObjectType() != GovernanceObject::TRIGGER ||
                    !m_gov_manager.GetMNManager().GetListAtChainTip().IsCollateralAlias(govobj.GetMasternodeOutpoint())) {
             // apply node's ban score

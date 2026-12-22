@@ -2,7 +2,7 @@
 # Copyright (c) 2026 The Dash Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Test that an oversized govsync bloom filter is rejected.
+"""Test that oversized governance messages are rejected.
 
 A MNGOVERNANCESYNC ("govsync") request carries a peer-supplied CBloomFilter. For a
 per-object request the node tests that filter against every cached vote, and
@@ -10,10 +10,24 @@ CBloomFilter::contains() loops nHashFuncs times. nHashFuncs is deserialized with
 bounds, so an unbounded value would force an enormous amount of work while the message
 processing mutex is held. The handler must reject any filter that is not within the
 standard size constraints (vData <= 36000 bytes, nHashFuncs <= 50), matching filterload.
+
+A governance trigger with more than 512 KiB of data gets its sender discouraged.
 """
 
-from test_framework.messages import msg_generic, ser_compact_size, ser_string, ser_uint256
-from test_framework.p2p import P2PInterface
+import time
+
+from test_framework.messages import (
+    CGovernanceObject,
+    CInv,
+    MSG_GOVERNANCE_OBJECT,
+    msg_generic,
+    msg_govobj,
+    msg_inv,
+    ser_compact_size,
+    ser_string,
+    ser_uint256,
+)
+from test_framework.p2p import P2PInterface, p2p_lock
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import force_finish_mnsync
 
@@ -22,6 +36,7 @@ MAX_HASH_FUNCS = 50
 # serialize.h MAX_SIZE: the largest count ReadCompactSize() accepts, so a declared
 # vData length of this value reaches the vData cap, not the compact-size guard.
 MAX_SIZE = 0x02000000
+MAX_TRIGGER_DATA_SIZE = 512 * 1024  # src/governance/superblock.h
 
 
 class msg_govsync:
@@ -75,6 +90,24 @@ class GovsyncBloomCapTest(BitcoinTestFramework):
         with node.assert_debug_log(['Misbehaving']):
             raw_peer.send_message(msg_generic(b'govsync', raw_payload))
             raw_peer.wait_for_disconnect()
+
+        self.log.info("The sender of an oversized trigger is discouraged, and no other peer is asked for that trigger")
+        trigger = CGovernanceObject()
+        trigger.nObjectType = 2
+        trigger.vchData = b" " * (MAX_TRIGGER_DATA_SIZE + 1)
+        announcement = msg_inv([CInv(MSG_GOVERNANCE_OBJECT, trigger.rehash())])
+        sender = node.add_p2p_connection(P2PInterface())
+        sender.send_message(announcement)
+        sender.wait_for_getdata([trigger.rehash()])
+        with node.assert_debug_log(["(0 -> 100) DISCOURAGE THRESHOLD EXCEEDED: oversized governance object"]):
+            sender.send_message(msg_govobj(trigger))
+            sender.wait_for_disconnect()
+        other_peer = node.add_p2p_connection(P2PInterface())
+        other_peer.send_and_ping(announcement)
+        node.setmocktime(int(time.time()) + 60)
+        other_peer.sync_with_ping()
+        with p2p_lock:
+            assert "getdata" not in other_peer.last_message
 
 
 if __name__ == '__main__':

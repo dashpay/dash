@@ -68,6 +68,7 @@
 #include <optional>
 #include <stddef.h>
 #include <stdint.h>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -942,12 +943,17 @@ struct GovernanceTriggerSetup : GovernanceVoteSetup {
     }
 
     //! Different amounts give different payment lists from the same masternode at the same time.
-    CGovernanceObject MakeTrigger(int64_t creation_time, CAmount amount, int superblock_height = SUPERBLOCK_HEIGHT) const
+    //! The data is padded with whitespace up to data_size bytes, which leaves the trigger valid.
+    CGovernanceObject MakeTrigger(int64_t creation_time, CAmount amount, int superblock_height = SUPERBLOCK_HEIGHT,
+                                  size_t data_size = 0) const
     {
         const CGovernancePayment payment{DecodeDestination(proposal_payment_address), amount, uint256::ONE};
         BOOST_REQUIRE(payment.IsValid());
         const CSuperblock sb{superblock_height, {payment}};
-        CGovernanceObject govobj{uint256{}, /*nRevisionIn=*/1, creation_time, uint256{}, sb.GetHexStrData()};
+        std::string data_hex{sb.GetHexStrData()};
+        while (data_hex.size() < 2 * data_size)
+            data_hex += "20";
+        CGovernanceObject govobj{uint256{}, /*nRevisionIn=*/1, creation_time, uint256{}, data_hex};
         BOOST_REQUIRE(govobj.GetObjectType() == GovernanceObject::TRIGGER);
         govobj.SetMasternodeOutpoint(mn_collateral);
         govobj.SetSignature(mn_operator_key.Sign(govobj.GetSignatureHash()).ToByteVector());
@@ -991,9 +997,19 @@ BOOST_FIXTURE_TEST_CASE(rejected_triggers_are_not_verified_stored_or_counted, Go
         }
     }
 
-    CGovernanceObject live{MakeTrigger(now, COIN)};
-    BOOST_CHECK(ProcessObject(live));
-    BOOST_CHECK(m_node.govman->HaveSyncableObjectForHash(live.GetHash()));
+    // A larger trigger is refused and isn't fetched again however often it is announced
+    CGovernanceObject too_large{MakeTrigger(now, COIN, SUPERBLOCK_HEIGHT, governance::MAX_TRIGGER_DATA_SIZE + 1)};
+    const CInv too_large_inv{MSG_GOVERNANCE_OBJECT, too_large.GetHash()};
+    BOOST_CHECK(m_node.govman->ConfirmInventoryRequest(too_large_inv));
+    BOOST_CHECK(!ProcessObject(too_large));
+    BOOST_CHECK(!m_node.govman->HaveObjectForHash(too_large.GetHash()));
+    BOOST_CHECK(!m_node.govman->ConfirmInventoryRequest(too_large_inv));
+
+    for (const size_t data_size : {size_t{0}, governance::MAX_TRIGGER_DATA_SIZE}) {
+        CGovernanceObject live{MakeTrigger(now, COIN, SUPERBLOCK_HEIGHT, data_size)};
+        BOOST_CHECK(ProcessObject(live));
+        BOOST_CHECK(m_node.govman->HaveSyncableObjectForHash(live.GetHash()));
+    }
 }
 
 // Which of a masternode's live triggers pass its rate limit depends on the order a node received

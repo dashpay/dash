@@ -10,9 +10,11 @@
 #include <governance/vote.h>
 #include <kernel/cs_main.h> // IWYU pragma: export
 #include <primitives/transaction.h>
+#include <saltedhasher.h>
 #include <serialize.h>
 #include <sync.h>
 #include <uint256.h>
+#include <unordered_lru_cache.h>
 #include <util/fs.h>
 #include <util/time.h>
 
@@ -276,6 +278,9 @@ private:
     object_ref_cm_t cmapVoteToObject;
     std::map<uint256, std::shared_ptr<CGovernanceObject>> mapPostponedObjects;
     std::set<uint256> setAdditionalRelayObjects;
+    //! Triggers refused for their size. Versions without the limit relay them, so remember each one: we then fetch it
+    //! from, and discourage, a single peer.
+    Uint256LruHashMap<bool, 1000> m_oversized_triggers GUARDED_BY(cs_store);
     bool fRateChecksEnabled{true};
 
     mutable Mutex cs_relay;
