@@ -2914,16 +2914,25 @@ bool CWallet::SetAddressBook(const CTxDestination& address, const std::string& s
 
 bool CWallet::DelAddressBook(const CTxDestination& address)
 {
-    return RunWithinTxn(GetDatabase(), /*process_desc=*/"address book entry removal", [&](WalletBatch& batch){
-        return DelAddressBookWithDB(batch, address);
-    });
+    // Writers take cs_wallet before the database's write semaphore, which RunWithinTxn() acquires
+    {
+        LOCK(cs_wallet);
+        const bool deleted{RunWithinTxn(GetDatabase(), /*process_desc=*/"address book entry removal",
+                                        [&](WalletBatch& batch) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) {
+                                            return DelAddressBookWithDB(batch, address);
+                                        })};
+        if (!deleted) return false;
+    }
+
+    NotifyAddressBookChanged(address, "", /*is_mine=*/false, AddressPurpose::SEND, CT_DELETED);
+    return true;
 }
 
 bool CWallet::DelAddressBookWithDB(WalletBatch& batch, const CTxDestination& address)
 {
     const std::string& dest = EncodeDestination(address);
     {
-        LOCK(cs_wallet);
+        AssertLockHeld(cs_wallet);
         // If we want to delete receiving addresses, we should avoid calling EraseAddressData because it will delete the previously_spent value. Could instead just erase the label so it becomes a change address, and keep the data.
         // NOTE: This isn't a problem for sending addresses because they don't have any data that needs to be kept.
         // When adding new address data, it should be considered here whether to retain or delete it.
@@ -2953,8 +2962,6 @@ bool CWallet::DelAddressBookWithDB(WalletBatch& batch, const CTxDestination& add
         m_address_book.erase(address);
     }
 
-    // All good, signal changes
-    NotifyAddressBookChanged(address, "", /*is_mine=*/false, AddressPurpose::SEND, CT_DELETED);
     return true;
 }
 
