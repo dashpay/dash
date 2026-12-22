@@ -31,6 +31,16 @@
 #include <ranges>
 #include <type_traits>
 
+// Workaround MSVC bug triggering C7595 when calling consteval constructors in
+// initializer lists.
+// A fix may be on the way:
+// https://developercommunity.visualstudio.com/t/consteval-conversion-function-fails/1579014
+#if defined(_MSC_VER)
+auto consteval_ctor(auto&& input) { return input; }
+#else
+#define consteval_ctor(input) (input)
+#endif
+
 static CBlock CreateGenesisBlock(const char* pszTimestamp, const CScript& genesisOutputScript, uint32_t nTime, uint32_t nNonce, uint32_t nBits, int32_t nVersion, const CAmount& genesisReward)
 {
     CMutableTransaction txNew;
@@ -173,14 +183,14 @@ public:
         consensus.nBudgetPaymentsCycleBlocks = 16616; // ~(60*24*30)/2.6, actual number of blocks per month is 200700 / 12 = 16725
         consensus.nBudgetPaymentsWindowBlocks = 100;
         consensus.nSuperblockStartBlock = 614820; // The block at which 12.1 goes live (end of final 12.0 budget cycle)
-        consensus.nSuperblockStartHash = uint256S("0000000000020cb27c7ef164d21003d5d20cdca2f54dd9a9ca6d45f4d47f8aa3");
+        consensus.nSuperblockStartHash = uint256{"0000000000020cb27c7ef164d21003d5d20cdca2f54dd9a9ca6d45f4d47f8aa3"};
         consensus.nSuperblockCycle = 16616; // ~(60*24*30)/2.6, actual number of blocks per month is 200700 / 12 = 16725
         consensus.nSuperblockMaturityWindow = 1662; // ~(60*24*3)/2.6, ~3 days before actual Superblock is emitted
         consensus.nGovernanceMinQuorum = 10;
         consensus.nGovernanceFilterElements = 20000;
         consensus.nMasternodeMinimumConfirmations = 15;
         consensus.BIP34Height = 951;
-        consensus.BIP34Hash = uint256S("0x000001f35e70f7c5705f64c6c5cc3dea9449e74d5b5c7cf74dad1bcca14a8012");
+        consensus.BIP34Hash = uint256{"000001f35e70f7c5705f64c6c5cc3dea9449e74d5b5c7cf74dad1bcca14a8012"};
         consensus.BIP65Height = 619382; // 00000000000076d8fcea02ec0963de4abfd01e771fec0863f960c2c64fe6f357
         consensus.BIP66Height = 245817; // 00000000000b1fa2dfa312863570e13fae9ca7b5566cb27e55422620b469aefa
         consensus.BIP147Height = 939456; // 00000000000000117befca4fab5622514772f608852e5edd8df9c55464b6fe37
@@ -188,7 +198,7 @@ public:
         consensus.DIP0001Height = 782208; // 000000000000000cbc9cb551e8ee1ac7aa223585cbdfb755d3683bafd93679e4
         consensus.DIP0003Height = 1028160;
         consensus.DIP0003EnforcementHeight = 1047200;
-        consensus.DIP0003EnforcementHash = uint256S("000000000000002d1734087b4c5afc3133e4e1c3e1a89218f62bcd9bb3d17f81");
+        consensus.DIP0003EnforcementHash = uint256{"000000000000002d1734087b4c5afc3133e4e1c3e1a89218f62bcd9bb3d17f81"};
         consensus.DIP0008Height = 1088640; // 00000000000000112e41e4b3afda8b233b8cc07c532d2eac5de097b68358c43e
         consensus.BRRHeight = 1374912; // 000000000000000c5a124f3eccfbe6e17876dca79cec9e63dfa70d269113c926
         consensus.DIP0020Height = 1516032; // 000000000000000f64ed3bd9af1078177ac026f6aa2677aa4d8beeae43be56cc
@@ -201,7 +211,7 @@ public:
         consensus.IPv4OptionalHeight = std::numeric_limits<int>::max(); // Not scheduled
         consensus.V24Height = 2588544; // 000000000000000d235c0e56d587ac9582b9b5a0b5e82a3fb9b059178ab4d708
         consensus.MinBIP9WarningHeight = 2588544 + 2016; // v24 activation height + miner confirmation window
-        consensus.powLimit = uint256S("00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 20
+        consensus.powLimit = uint256{"00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}; // ~uint256(0) >> 20
         consensus.nPowTargetTimespan = 24 * 60 * 60; // Dash: 1 day
         consensus.nPowTargetSpacing = 2.5 * 60; // Dash: 2.5 minutes
         consensus.fPowAllowMinDifficultyBlocks = false;
@@ -260,8 +270,8 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].useEHF = true;
 
-        consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000c3f0567ec31177a47675"); // 2589000
-        consensus.defaultAssumeValid = uint256S("0x000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7"); // 2589000
+        consensus.nMinimumChainWork = uint256{"00000000000000000000000000000000000000000000c3f0567ec31177a47675"}; // 2589000
+        consensus.defaultAssumeValid = uint256{"000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7"}; // 2589000
 
         /**
          * The message start string is designed to be unlikely to occur in normal data.
@@ -283,8 +293,8 @@ public:
         genesis = CreateGenesisBlock(1390095618, 28917698, 0x1e0ffff0, 1, 50 * COIN);
         consensus.hashGenesisBlock = genesis.GetHash();
         consensus.genesis_subsidy = genesis.vtx[0]->GetValueOut();
-        assert(consensus.hashGenesisBlock == uint256S("0x00000ffd590b1485b3caadc19b22e6379c733355108f107a430458cdf3407ab6"));
-        assert(genesis.hashMerkleRoot == uint256S("0xe0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7"));
+        assert(consensus.hashGenesisBlock == uint256{"00000ffd590b1485b3caadc19b22e6379c733355108f107a430458cdf3407ab6"});
+        assert(genesis.hashMerkleRoot == uint256{"e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7"});
 
         // Note that of those which support the service bits prefix, most only support a subset of
         // possible options.
@@ -342,57 +352,57 @@ public:
 
         checkpointData = {
             {
-                {1500, uint256S("0x000000aaf0300f59f49bc3e970bad15c11f961fe2347accffff19d96ec9778e3")},
-                {4991, uint256S("0x000000003b01809551952460744d5dbb8fcbd6cbae3c220267bf7fa43f837367")},
-                {9918, uint256S("0x00000000213e229f332c0ffbe34defdaa9e74de87f2d8d1f01af8d121c3c170b")},
-                {16912, uint256S("0x00000000075c0d10371d55a60634da70f197548dbbfa4123e12abfcbc5738af9")},
-                {23912, uint256S("0x0000000000335eac6703f3b1732ec8b2f89c3ba3a7889e5767b090556bb9a276")},
-                {35457, uint256S("0x0000000000b0ae211be59b048df14820475ad0dd53b9ff83b010f71a77342d9f")},
-                {45479, uint256S("0x000000000063d411655d590590e16960f15ceea4257122ac430c6fbe39fbf02d")},
-                {55895, uint256S("0x0000000000ae4c53a43639a4ca027282f69da9c67ba951768a20415b6439a2d7")},
-                {68899, uint256S("0x0000000000194ab4d3d9eeb1f2f792f21bb39ff767cb547fe977640f969d77b7")},
-                {74619, uint256S("0x000000000011d28f38f05d01650a502cc3f4d0e793fbc26e2a2ca71f07dc3842")},
-                {75095, uint256S("0x0000000000193d12f6ad352a9996ee58ef8bdc4946818a5fec5ce99c11b87f0d")},
-                {88805, uint256S("0x00000000001392f1652e9bf45cd8bc79dc60fe935277cd11538565b4a94fa85f")},
-                {107996, uint256S("0x00000000000a23840ac16115407488267aa3da2b9bc843e301185b7d17e4dc40")},
-                {137993, uint256S("0x00000000000cf69ce152b1bffdeddc59188d7a80879210d6e5c9503011929c3c")},
-                {167996, uint256S("0x000000000009486020a80f7f2cc065342b0c2fb59af5e090cd813dba68ab0fed")},
-                {207992, uint256S("0x00000000000d85c22be098f74576ef00b7aa00c05777e966aff68a270f1e01a5")},
-                {312645, uint256S("0x0000000000059dcb71ad35a9e40526c44e7aae6c99169a9e7017b7d84b1c2daf")},
-                {407452, uint256S("0x000000000003c6a87e73623b9d70af7cd908ae22fee466063e4ffc20be1d2dbc")},
-                {523412, uint256S("0x000000000000e54f036576a10597e0e42cc22a5159ce572f999c33975e121d4d")},
-                {523930, uint256S("0x0000000000000bccdb11c2b1cfb0ecab452abf267d89b7f46eaf2d54ce6e652c")},
-                {750000, uint256S("0x00000000000000b4181bbbdddbae464ce11fede5d0292fb63fdede1e7c8ab21c")},
-                {888900, uint256S("0x0000000000000026c29d576073ab51ebd1d3c938de02e9a44c7ee9e16f82db28")},
-                {967800, uint256S("0x0000000000000024e26c7df7e46d673724d223cf4ca2b2adc21297cc095600f4")},
-                {1067570, uint256S("0x000000000000001e09926bcf5fa4513d23e870a34f74e38200db99eb3f5b7a70")},
-                {1167570, uint256S("0x000000000000000fb7b1e9b81700283dff0f7d87cf458e5edfdae00c669de661")},
-                {1364585, uint256S("0x00000000000000022f355c52417fca9b73306958f7c0832b3a7bce006ca369ef")},
-                {1450000, uint256S("0x00000000000000105cfae44a995332d8ec256850ea33a1f7b700474e3dad82bc")},
-                {1796500, uint256S("0x000000000000001d531f36005159f19351bd49ca676398a561e55dcccb84eacd")},
-                {1850400, uint256S("0x00000000000000261bdbe99c01fcba992e577efa6cc41aae564b8ca9f112b2a3")},
-                {1889000, uint256S("0x00000000000000075300e852d5bf5380f905b2768241f8b442498442084807a7")},
-                {1969000, uint256S("0x000000000000000c8b7a3bdcd8b9f516462122314529c8342244c685a4c899bf")},
-                {2029000, uint256S("0x0000000000000020d5e38b6aef5bc8e430029444d7977b46f710c7d281ef1281")},
-                {2109672, uint256S("0x000000000000001889bd33ef019065e250d32bd46911f4003d3fdd8128b5358d")},
-                {2175051, uint256S("0x000000000000001cf26547602d982dcaa909231bbcd1e70c0eb3c65de25473ba")},
-                {2216986, uint256S("0x0000000000000010b1135dc743f27f6fc8a138c6420a9d963fc676f96c2048f4")},
-                {2361500, uint256S("0x0000000000000009ba1e8f47851d036bb618a4f6565eb3c32d1f647d450ff195")},
-                {2421800, uint256S("0x000000000000000718ed026ebd644a8b70b42d4cbd7b25304c066c9bf15f85b7")},
-                {2471728, uint256S("0x000000000000001a19ad7270422a00f86123ea94e0b295a3a796d6861bd7b032")},
-                {2487500, uint256S("0x00000000000000119fe42827219e0686d3f7b494ae65f823194c740c5dbab492")},
-                {2563000, uint256S("0x000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f")},
-                {2589000, uint256S("0x000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7")},
+                {1500, uint256{"000000aaf0300f59f49bc3e970bad15c11f961fe2347accffff19d96ec9778e3"}},
+                {4991, uint256{"000000003b01809551952460744d5dbb8fcbd6cbae3c220267bf7fa43f837367"}},
+                {9918, uint256{"00000000213e229f332c0ffbe34defdaa9e74de87f2d8d1f01af8d121c3c170b"}},
+                {16912, uint256{"00000000075c0d10371d55a60634da70f197548dbbfa4123e12abfcbc5738af9"}},
+                {23912, uint256{"0000000000335eac6703f3b1732ec8b2f89c3ba3a7889e5767b090556bb9a276"}},
+                {35457, uint256{"0000000000b0ae211be59b048df14820475ad0dd53b9ff83b010f71a77342d9f"}},
+                {45479, uint256{"000000000063d411655d590590e16960f15ceea4257122ac430c6fbe39fbf02d"}},
+                {55895, uint256{"0000000000ae4c53a43639a4ca027282f69da9c67ba951768a20415b6439a2d7"}},
+                {68899, uint256{"0000000000194ab4d3d9eeb1f2f792f21bb39ff767cb547fe977640f969d77b7"}},
+                {74619, uint256{"000000000011d28f38f05d01650a502cc3f4d0e793fbc26e2a2ca71f07dc3842"}},
+                {75095, uint256{"0000000000193d12f6ad352a9996ee58ef8bdc4946818a5fec5ce99c11b87f0d"}},
+                {88805, uint256{"00000000001392f1652e9bf45cd8bc79dc60fe935277cd11538565b4a94fa85f"}},
+                {107996, uint256{"00000000000a23840ac16115407488267aa3da2b9bc843e301185b7d17e4dc40"}},
+                {137993, uint256{"00000000000cf69ce152b1bffdeddc59188d7a80879210d6e5c9503011929c3c"}},
+                {167996, uint256{"000000000009486020a80f7f2cc065342b0c2fb59af5e090cd813dba68ab0fed"}},
+                {207992, uint256{"00000000000d85c22be098f74576ef00b7aa00c05777e966aff68a270f1e01a5"}},
+                {312645, uint256{"0000000000059dcb71ad35a9e40526c44e7aae6c99169a9e7017b7d84b1c2daf"}},
+                {407452, uint256{"000000000003c6a87e73623b9d70af7cd908ae22fee466063e4ffc20be1d2dbc"}},
+                {523412, uint256{"000000000000e54f036576a10597e0e42cc22a5159ce572f999c33975e121d4d"}},
+                {523930, uint256{"0000000000000bccdb11c2b1cfb0ecab452abf267d89b7f46eaf2d54ce6e652c"}},
+                {750000, uint256{"00000000000000b4181bbbdddbae464ce11fede5d0292fb63fdede1e7c8ab21c"}},
+                {888900, uint256{"0000000000000026c29d576073ab51ebd1d3c938de02e9a44c7ee9e16f82db28"}},
+                {967800, uint256{"0000000000000024e26c7df7e46d673724d223cf4ca2b2adc21297cc095600f4"}},
+                {1067570, uint256{"000000000000001e09926bcf5fa4513d23e870a34f74e38200db99eb3f5b7a70"}},
+                {1167570, uint256{"000000000000000fb7b1e9b81700283dff0f7d87cf458e5edfdae00c669de661"}},
+                {1364585, uint256{"00000000000000022f355c52417fca9b73306958f7c0832b3a7bce006ca369ef"}},
+                {1450000, uint256{"00000000000000105cfae44a995332d8ec256850ea33a1f7b700474e3dad82bc"}},
+                {1796500, uint256{"000000000000001d531f36005159f19351bd49ca676398a561e55dcccb84eacd"}},
+                {1850400, uint256{"00000000000000261bdbe99c01fcba992e577efa6cc41aae564b8ca9f112b2a3"}},
+                {1889000, uint256{"00000000000000075300e852d5bf5380f905b2768241f8b442498442084807a7"}},
+                {1969000, uint256{"000000000000000c8b7a3bdcd8b9f516462122314529c8342244c685a4c899bf"}},
+                {2029000, uint256{"0000000000000020d5e38b6aef5bc8e430029444d7977b46f710c7d281ef1281"}},
+                {2109672, uint256{"000000000000001889bd33ef019065e250d32bd46911f4003d3fdd8128b5358d"}},
+                {2175051, uint256{"000000000000001cf26547602d982dcaa909231bbcd1e70c0eb3c65de25473ba"}},
+                {2216986, uint256{"0000000000000010b1135dc743f27f6fc8a138c6420a9d963fc676f96c2048f4"}},
+                {2361500, uint256{"0000000000000009ba1e8f47851d036bb618a4f6565eb3c32d1f647d450ff195"}},
+                {2421800, uint256{"000000000000000718ed026ebd644a8b70b42d4cbd7b25304c066c9bf15f85b7"}},
+                {2471728, uint256{"000000000000001a19ad7270422a00f86123ea94e0b295a3a796d6861bd7b032"}},
+                {2487500, uint256{"00000000000000119fe42827219e0686d3f7b494ae65f823194c740c5dbab492"}},
+                {2563000, uint256{"000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f"}},
+                {2589000, uint256{"000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7"}},
             }
         };
 
         m_assumeutxo_data = {
             {
                 .height = 2588700,
-                .hash_serialized = AssumeutxoHash{uint256S("0x1b09fc9d5bd191ed0a030eb8c813448fe9246d139f17cd8b67e2e972138315bf")},
-                .evo_hash = EvoSnapshotHash{uint256S("0x198a5370fe49dc93db9aeb0ff41d8fb33a487492e0710114ba3cbdd05054d267")},
+                .hash_serialized = AssumeutxoHash{uint256{"1b09fc9d5bd191ed0a030eb8c813448fe9246d139f17cd8b67e2e972138315bf"}},
+                .evo_hash = EvoSnapshotHash{uint256{"198a5370fe49dc93db9aeb0ff41d8fb33a487492e0710114ba3cbdd05054d267"}},
                 .m_chain_tx_count = 71916486,
-                .blockhash = uint256S("0x000000000000001a4276985a037421a4fc7f3a279e90938f42fd28dbbba5a130"),
+                .blockhash = consteval_ctor(uint256{"000000000000001a4276985a037421a4fc7f3a279e90938f42fd28dbbba5a130"}),
             },
         };
 
@@ -431,7 +441,7 @@ public:
         consensus.nGovernanceFilterElements = 500;
         consensus.nMasternodeMinimumConfirmations = 1;
         consensus.BIP34Height = 76;
-        consensus.BIP34Hash = uint256S("0x000008ebb1db2598e897d17275285767717c6acfeac4c73def49fbea1ddcbcb6");
+        consensus.BIP34Hash = uint256{"000008ebb1db2598e897d17275285767717c6acfeac4c73def49fbea1ddcbcb6"};
         consensus.BIP65Height = 2431; // 0000039cf01242c7f921dcb4806a5994bc003b48c1973ae0c89b67809c2bb2ab
         consensus.BIP66Height = 2075; // 0000002acdd29a14583540cb72e1c5cc83783560e38fa7081495d474fe1671f7
         consensus.BIP147Height = 4300; // 0000000040c1480d413c9203664253ab18da284130c329bf88fcfc84312bcbe0
@@ -439,7 +449,7 @@ public:
         consensus.DIP0001Height = 5500; // 00000001d60a01d8f1f39011cc6b26e3a1c97a24238cab856c2da71a4dd801a9
         consensus.DIP0003Height = 7000;
         consensus.DIP0003EnforcementHeight = 7300;
-        consensus.DIP0003EnforcementHash = uint256S("00000055ebc0e974ba3a3fb785c5ad4365a39637d4df168169ee80d313612f8f");
+        consensus.DIP0003EnforcementHash = uint256{"00000055ebc0e974ba3a3fb785c5ad4365a39637d4df168169ee80d313612f8f"};
         consensus.DIP0008Height = 78800; // 000000000e9329d964d80e7dab2e704b43b6bd2b91fea1e9315d38932e55fb55
         consensus.BRRHeight = 387500; // 0000001537dbfd09dea69f61c1f8b2afa27c8dc91c934e144797761c9f10367b
         consensus.DIP0020Height = 414100; // 000000cf961868662fbfbb5d1af6f1caa1809f6a4e390efe5f8cd3031adea668
@@ -452,7 +462,7 @@ public:
         consensus.IPv4OptionalHeight = 0; // Version 3 ProTxs without IPv4 primary addresses are already mined
         consensus.V24Height = 1578000; // 0000009c0b6cbd13862a8049d0a117a4210ae6eeb90d8022cd2276e875fe639c
         consensus.MinBIP9WarningHeight = 1578000 + 2016;  // v24 activation height + miner confirmation window
-        consensus.powLimit = uint256S("00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 20
+        consensus.powLimit = uint256{"00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}; // ~uint256(0) >> 20
         consensus.nPowTargetTimespan = 24 * 60 * 60; // Dash: 1 day
         consensus.nPowTargetSpacing = 2.5 * 60; // Dash: 2.5 minutes
         consensus.fPowAllowMinDifficultyBlocks = true;
@@ -511,8 +521,8 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_ECDSA_FREEZE].useEHF = true;
 
-        consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000000003ed5862a742cb37"); // 1580000
-        consensus.defaultAssumeValid = uint256S("0x0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324"); // 1580000
+        consensus.nMinimumChainWork = uint256{"00000000000000000000000000000000000000000000000003ed5862a742cb37"}; // 1580000
+        consensus.defaultAssumeValid = uint256{"0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324"}; // 1580000
 
         pchMessageStart[0] = 0xce;
         pchMessageStart[1] = 0xe2;
@@ -529,8 +539,8 @@ public:
         genesis = CreateGenesisBlock(1390666206UL, 3861367235UL, 0x1e0ffff0, 1, 50 * COIN);
         consensus.hashGenesisBlock = genesis.GetHash();
         consensus.genesis_subsidy = genesis.vtx[0]->GetValueOut();
-        assert(consensus.hashGenesisBlock == uint256S("0x00000bafbc94add76cb75e2ec92894837288a481e5c005f6563d91623bf8bc2c"));
-        assert(genesis.hashMerkleRoot == uint256S("0xe0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7"));
+        assert(consensus.hashGenesisBlock == uint256{"00000bafbc94add76cb75e2ec92894837288a481e5c005f6563d91623bf8bc2c"});
+        assert(genesis.hashMerkleRoot == uint256{"e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7"});
 
         vFixedSeeds.clear();
         vFixedSeeds = std::vector<uint8_t>(std::begin(chainparams_seed_test), std::end(chainparams_seed_test));
@@ -568,18 +578,18 @@ public:
         consensus.llmqTypePlatform = Consensus::LLMQType::LLMQ_25_67;
         consensus.llmqTypeMnhf = Consensus::LLMQType::LLMQ_50_60;
         consensus.llmqLegacyRotationCycles = {
-            uint256S("0x000000c2b743330194753dd04612d315c6d6fa82bb2dd8133390d322665652a8"), // 838368
-            uint256S("0x0000019b49d8472cf7a61eebcde5b3ae76899fda0eb6977b4c4b89e83a61c5d6"), // 901152
-            uint256S("0x0000002ebb49b371fc4048530d4a86120ad7df05494f4f6796486794e074cbb0"), // 901440
-            uint256S("0x0000006bf3f118e89b51caabdf52ffbf25307fa3de29dbaaf4fd8885767b4a9b"), // 901728
-            uint256S("0x000000c62c4ec85e413a688ab555063cdb20f286b93f2ea30baa57a3ead62c32"), // 902016
-            uint256S("0x00000032576582b5908013c96bbccbeecb29266aaa65db56ef2a7a3f52d2e7f1"), // 902304
-            uint256S("0x0000008725d64d01965d95ae510dfcc74f00cfec09ac152e0b2e0eb2899b4e41"), // 902592
-            uint256S("0x00000130a955271036c1661e1892549d22b0089c03619446066cda443dd44dc8"), // 902880
-            uint256S("0x00000273417c2fdb13dcf3c35fcab3ace02605c67bd7b6c37df4f75038c357fc"), // 903168
-            uint256S("0x0000007dba91b5abb6003250d435f1e84e28999fa46486f67fb47e5a91eebca3"), // 1366560
-            uint256S("0x000000bbf499d2303e41488c13296197a01647d7e1712e64390c8bbbf7e70906"), // 1366848
-            uint256S("0x0000017466c3129af87638058f3abc27096061a8b06d0894095ad7b640f46c79"), // 1367136
+            uint256{"000000c2b743330194753dd04612d315c6d6fa82bb2dd8133390d322665652a8"}, // 838368
+            uint256{"0000019b49d8472cf7a61eebcde5b3ae76899fda0eb6977b4c4b89e83a61c5d6"}, // 901152
+            uint256{"0000002ebb49b371fc4048530d4a86120ad7df05494f4f6796486794e074cbb0"}, // 901440
+            uint256{"0000006bf3f118e89b51caabdf52ffbf25307fa3de29dbaaf4fd8885767b4a9b"}, // 901728
+            uint256{"000000c62c4ec85e413a688ab555063cdb20f286b93f2ea30baa57a3ead62c32"}, // 902016
+            uint256{"00000032576582b5908013c96bbccbeecb29266aaa65db56ef2a7a3f52d2e7f1"}, // 902304
+            uint256{"0000008725d64d01965d95ae510dfcc74f00cfec09ac152e0b2e0eb2899b4e41"}, // 902592
+            uint256{"00000130a955271036c1661e1892549d22b0089c03619446066cda443dd44dc8"}, // 902880
+            uint256{"00000273417c2fdb13dcf3c35fcab3ace02605c67bd7b6c37df4f75038c357fc"}, // 903168
+            uint256{"0000007dba91b5abb6003250d435f1e84e28999fa46486f67fb47e5a91eebca3"}, // 1366560
+            uint256{"000000bbf499d2303e41488c13296197a01647d7e1712e64390c8bbbf7e70906"}, // 1366848
+            uint256{"0000017466c3129af87638058f3abc27096061a8b06d0894095ad7b640f46c79"}, // 1367136
         };
 
         fDefaultConsistencyChecks = false;
@@ -599,37 +609,37 @@ public:
 
         checkpointData = {
             {
-                {255, uint256S("0x0000080b600e06f4c07880673f027210f9314575f5f875fafe51971e268b886a")},
-                {261, uint256S("0x00000c26026d0815a7e2ce4fa270775f61403c040647ff2c3091f99e894a4618")},
-                {1999, uint256S("0x00000052e538d27fa53693efe6fb6892a0c1d26c0235f599171c48a3cce553b1")},
-                {2999, uint256S("0x0000024bc3f4f4cb30d29827c13d921ad77d2c6072e586c7f60d83c2722cdcc5")},
-                {96090, uint256S("0x00000000033df4b94d17ab43e999caaf6c4735095cc77703685da81254d09bba")},
-                {200000, uint256S("0x000000001015eb5ef86a8fe2b3074d947bc972c5befe32b28dd5ce915dc0d029")},
-                {395750, uint256S("0x000008b78b6aef3fd05ab78db8b76c02163e885305545144420cb08704dce538")},
-                {470000, uint256S("0x0000009303aeadf8cf3812f5c869691dbd4cb118ad20e9bf553be434bafe6a52")},
-                {794950, uint256S("0x000001860e4c7248a9c5cc3bc7106041750560dc5cd9b3a2641b49494bcff5f2")},
-                {808000, uint256S("0x00000104cb60a2b5e00a8a4259582756e5bf0dca201c0993c63f0e54971ea91a")},
-                {840000, uint256S("0x000000cd7c3084499912ae893125c13e8c3c656abb6e511dcec6619c3d65a510")},
-                {851000, uint256S("0x0000014d3b875540ff75517b7fbb1714e25d50ce92f65d7086cfce357928bb02")},
-                {905100, uint256S("0x0000020c5e0f86f385cbf8e90210de9a9fd63633f01433bf47a6b3227a2851fd")},
-                {960000, uint256S("0x0000000386cf5061ea16404c66deb83eb67892fa4f79b9e58e5eaab097ec2bd6")},
-                {1069875, uint256S("0x00000034bfeb926662ba547c0b8dd4ba8cbb6e0c581f4e7d1bddce8f9ca3a608")},
-                {1143608, uint256S("0x000000eef20eb0062abd4e799967e98bdebb165dd1c567ab4118c1c86c6e948f")},
-                {1189000, uint256S("0x000001690314036dfbbecbdf382b230ead8e9c584241290a51f9f05a87a9cf7e")},
-                {1295700, uint256S("0x00000107d42829a38e31c1a38c660d621e1ca376a880df1520e85e38af175d3a")},
-                {1380000, uint256S("0x000000a98084beaf77ed26a905a7d59979009e23367a55b5d634962d7d65a1f9")},
-                {1550000, uint256S("0x000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c")},
-                {1580000, uint256S("0x0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324")},
+                {255, uint256{"0000080b600e06f4c07880673f027210f9314575f5f875fafe51971e268b886a"}},
+                {261, uint256{"00000c26026d0815a7e2ce4fa270775f61403c040647ff2c3091f99e894a4618"}},
+                {1999, uint256{"00000052e538d27fa53693efe6fb6892a0c1d26c0235f599171c48a3cce553b1"}},
+                {2999, uint256{"0000024bc3f4f4cb30d29827c13d921ad77d2c6072e586c7f60d83c2722cdcc5"}},
+                {96090, uint256{"00000000033df4b94d17ab43e999caaf6c4735095cc77703685da81254d09bba"}},
+                {200000, uint256{"000000001015eb5ef86a8fe2b3074d947bc972c5befe32b28dd5ce915dc0d029"}},
+                {395750, uint256{"000008b78b6aef3fd05ab78db8b76c02163e885305545144420cb08704dce538"}},
+                {470000, uint256{"0000009303aeadf8cf3812f5c869691dbd4cb118ad20e9bf553be434bafe6a52"}},
+                {794950, uint256{"000001860e4c7248a9c5cc3bc7106041750560dc5cd9b3a2641b49494bcff5f2"}},
+                {808000, uint256{"00000104cb60a2b5e00a8a4259582756e5bf0dca201c0993c63f0e54971ea91a"}},
+                {840000, uint256{"000000cd7c3084499912ae893125c13e8c3c656abb6e511dcec6619c3d65a510"}},
+                {851000, uint256{"0000014d3b875540ff75517b7fbb1714e25d50ce92f65d7086cfce357928bb02"}},
+                {905100, uint256{"0000020c5e0f86f385cbf8e90210de9a9fd63633f01433bf47a6b3227a2851fd"}},
+                {960000, uint256{"0000000386cf5061ea16404c66deb83eb67892fa4f79b9e58e5eaab097ec2bd6"}},
+                {1069875, uint256{"00000034bfeb926662ba547c0b8dd4ba8cbb6e0c581f4e7d1bddce8f9ca3a608"}},
+                {1143608, uint256{"000000eef20eb0062abd4e799967e98bdebb165dd1c567ab4118c1c86c6e948f"}},
+                {1189000, uint256{"000001690314036dfbbecbdf382b230ead8e9c584241290a51f9f05a87a9cf7e"}},
+                {1295700, uint256{"00000107d42829a38e31c1a38c660d621e1ca376a880df1520e85e38af175d3a"}},
+                {1380000, uint256{"000000a98084beaf77ed26a905a7d59979009e23367a55b5d634962d7d65a1f9"}},
+                {1550000, uint256{"000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c"}},
+                {1580000, uint256{"0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324"}},
             }
         };
 
         m_assumeutxo_data = {
             {
                 .height = 1599687,
-                .hash_serialized = AssumeutxoHash{uint256S("0x4ba6fb243e38624fac1f2f434027b381c3cdf900f3da981e996d113be148d772")},
-                .evo_hash = EvoSnapshotHash{uint256S("0x574ddf5486e18f81998b2a49a37b7ba9562ac4e134d14a7225bdd04b0c1b4afd")},
+                .hash_serialized = AssumeutxoHash{uint256{"4ba6fb243e38624fac1f2f434027b381c3cdf900f3da981e996d113be148d772"}},
+                .evo_hash = EvoSnapshotHash{uint256{"574ddf5486e18f81998b2a49a37b7ba9562ac4e134d14a7225bdd04b0c1b4afd"}},
                 .m_chain_tx_count = 9019675,
-                .blockhash = uint256S("0x0000006e4b85a1f38f3224ead2865de8e7f29d98229b58b00a1b1bedab624872"),
+                .blockhash = consteval_ctor(uint256{"0000006e4b85a1f38f3224ead2865de8e7f29d98229b58b00a1b1bedab624872"}),
             },
         };
 
@@ -691,7 +701,7 @@ public:
         consensus.IPv4OptionalHeight = 0;  // same as testnet
         consensus.V24Height = 2;           // v24 activated immediately on devnet
         consensus.MinBIP9WarningHeight = 2 + 2016; // v24 activation height + miner confirmation window
-        consensus.powLimit = uint256S("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 1
+        consensus.powLimit = uint256{"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}; // ~uint256(0) >> 1
         consensus.nPowTargetTimespan = 24 * 60 * 60; // Dash: 1 day
         consensus.nPowTargetSpacing = 2.5 * 60; // Dash: 2.5 minutes
         consensus.fPowAllowMinDifficultyBlocks = true;
@@ -766,8 +776,8 @@ public:
         genesis = CreateGenesisBlock(1417713337, 1096447, 0x207fffff, 1, 50 * COIN);
         consensus.hashGenesisBlock = genesis.GetHash();
         consensus.genesis_subsidy = genesis.vtx[0]->GetValueOut();
-        assert(consensus.hashGenesisBlock == uint256S("0x000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e"));
-        assert(genesis.hashMerkleRoot == uint256S("0xe0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7"));
+        assert(consensus.hashGenesisBlock == uint256{"000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e"});
+        assert(genesis.hashMerkleRoot == uint256{"e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7"});
 
         devnetGenesis = FindDevNetGenesisBlock(genesis, opts.name, 50 * COIN);
         consensus.hashDevnetGenesisBlock = devnetGenesis.GetHash();
@@ -831,7 +841,7 @@ public:
 
         checkpointData = (CCheckpointData) {
             {
-                { 0, uint256S("0x000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e")},
+                { 0, uint256{"000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e"}},
                 { 1, devnetGenesis.GetHash() },
             }
         };
@@ -1014,7 +1024,7 @@ public:
         consensus.IPv4OptionalHeight = std::numeric_limits<int>::max(); // see -testactivationheight
         consensus.V24Height = consensus.V20Height; // Moving v20 does not move v24; see -testactivationheight
         consensus.MinBIP9WarningHeight = 0;
-        consensus.powLimit = uint256S("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // ~uint256(0) >> 1
+        consensus.powLimit = uint256{"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}; // ~uint256(0) >> 1
         consensus.nPowTargetTimespan = 24 * 60 * 60; // Dash: 1 day
         consensus.nPowTargetSpacing = 2.5 * 60; // Dash: 2.5 minutes
         consensus.fPowAllowMinDifficultyBlocks = true;
@@ -1097,8 +1107,8 @@ public:
         genesis = CreateGenesisBlock(1417713337, 1096447, 0x207fffff, 1, 50 * COIN);
         consensus.hashGenesisBlock = genesis.GetHash();
         consensus.genesis_subsidy = genesis.vtx[0]->GetValueOut();
-        assert(consensus.hashGenesisBlock == uint256S("0x000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e"));
-        assert(genesis.hashMerkleRoot == uint256S("0xe0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7"));
+        assert(consensus.hashGenesisBlock == uint256{"000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e"});
+        assert(genesis.hashMerkleRoot == uint256{"e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7"});
 
         vFixedSeeds.clear(); //!< Regtest mode doesn't have any fixed seeds.
         vSeeds.clear();
@@ -1121,33 +1131,33 @@ public:
 
         checkpointData = {
             {
-                {0, uint256S("0x000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e")},
+                {0, uint256{"000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e"}},
             }
         };
 
         m_assumeutxo_data = {
             {   // For use by unit tests
                 .height = 110,
-                .hash_serialized = AssumeutxoHash{uint256S("0xffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f")},
+                .hash_serialized = AssumeutxoHash{uint256{"ffb210087e1ed14526c0c08a3ec3a7c8e288079eaa68acb87d3d4d9fd746079f"}},
                 .evo_hash = EvoSnapshotHash{uint256{}},
                 .m_chain_tx_count = 111,
-                .blockhash = uint256S("0x729bcb1479ff9f4968439f0276bd76bcb2de0f0720b7a16f383321f6a41cb238")
+                .blockhash = consteval_ctor(uint256{"729bcb1479ff9f4968439f0276bd76bcb2de0f0720b7a16f383321f6a41cb238"})
             },
             {
                 // For use by fuzz target src/test/fuzz/utxo_snapshot.cpp
                 .height = 200,
-                .hash_serialized = AssumeutxoHash{uint256S("0x2306cbae1e872114c240dfc4a39233aa9e708e36f4edfc2694ca4cb7942cfe8c")},
+                .hash_serialized = AssumeutxoHash{uint256{"2306cbae1e872114c240dfc4a39233aa9e708e36f4edfc2694ca4cb7942cfe8c"}},
                 .evo_hash = EvoSnapshotHash{uint256{}},
                 .m_chain_tx_count = 201,
-                .blockhash = uint256S("0x2188a7af6c25473f23e766094fd17d982cd116f26c7d256bccc7fcdf23f7e11d"),
+                .blockhash = consteval_ctor(uint256{"2188a7af6c25473f23e766094fd17d982cd116f26c7d256bccc7fcdf23f7e11d"}),
             },
             {
                 // For use by test/functional/feature_assumeutxo.py
                 .height = 299,
-                .hash_serialized = AssumeutxoHash{uint256S("0x2ee1812c676957d3ea0223ff45b2ade86c9e3fff43c6a2be26650ea53331eebf")},
-                .evo_hash = EvoSnapshotHash{uint256S("0xbbf56141a3674075027760a62350be3369ffaff0b069882217a9d7bfd6f31d6b")},
+                .hash_serialized = AssumeutxoHash{uint256{"2ee1812c676957d3ea0223ff45b2ade86c9e3fff43c6a2be26650ea53331eebf"}},
+                .evo_hash = EvoSnapshotHash{uint256{"bbf56141a3674075027760a62350be3369ffaff0b069882217a9d7bfd6f31d6b"}},
                 .m_chain_tx_count = 334,
-                .blockhash = uint256S("0x0851a2c4118a9177be8018a94df4f6d5206d90beba3619bddf7e0213e7779bc6")
+                .blockhash = consteval_ctor(uint256{"0851a2c4118a9177be8018a94df4f6d5206d90beba3619bddf7e0213e7779bc6"})
             },
         };
         for (const auto& data : opts.assumeutxo_data) {
