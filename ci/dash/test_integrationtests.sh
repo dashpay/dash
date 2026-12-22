@@ -53,33 +53,21 @@ EXTRA_ARGS="--dashd-arg=-socketevents=$SOCKETEVENTS"
 
 set +e
 # shellcheck disable=SC2086
-./test/functional/test_runner.py --ci --attempts=3 --ansi --combinedlogslen=4000 --timeout-factor="${TEST_RUNNER_TIMEOUT_FACTOR}" --jobs="${FUNCTIONAL_TEST_JOBS:-${TEST_RUNNER_JOBS:-4}}" ${TEST_RUNNER_EXTRA} --failfast --nocleanup --tmpdir="$(pwd)/testdatadirs" $PASS_ARGS $EXTRA_ARGS
+./test/functional/test_runner.py --ci --attempts=3 --ansi --combinedlogslen=4000 --timeout-factor="${TEST_RUNNER_TIMEOUT_FACTOR}" --jobs="${FUNCTIONAL_TEST_JOBS:-${TEST_RUNNER_JOBS:-4}}" ${TEST_RUNNER_EXTRA} --failfast --tmpdir="$(pwd)/testdatadirs" $PASS_ARGS $EXTRA_ARGS
 RESULT=$?
 set -e
 
+# Passing tests remove their datadirs, so what is left belongs to failed attempts
+# and to tests that --failfast interrupted.
 echo "Collecting logs..."
-BASEDIR="$(ls testdatadirs)"
-if [ "$BASEDIR" != "" ]; then
-  mkdir testlogs
-  TESTDATADIRS=$(ls "testdatadirs/$BASEDIR")
-  for d in $TESTDATADIRS; do
-    [[ "$d" ]] || break # found nothing
-    [[ "$d" != "cache" ]] || continue # skip cache dir
-    mkdir "testlogs/$d"
-    PYTHONIOENCODING=UTF-8 ./test/functional/combine_logs.py -c "./testdatadirs/$BASEDIR/$d" > "./testlogs/$d/combined.log"
-    # Disabled creation of combined.html: 40% smaller CI job artifacts
-    # PYTHONIOENCODING=UTF-8 ./test/functional/combine_logs.py --html ./testdatadirs/$BASEDIR/$d > ./testlogs/$d/combined.html
-    cd "testdatadirs/$BASEDIR/$d"
-    LOGFILES="$(find . -name 'debug.log' -or -name "test_framework.log")"
-    cd ../../..
-    for f in $LOGFILES; do
-      d2="testlogs/$d/$(dirname "$f")"
-      mkdir -p "$d2"
-      mv "testdatadirs/$BASEDIR/$d/$f" "$d2/"
-    done
+cd testdatadirs
+find . -type f \( -name debug.log -o -name test_framework.log -o -path '*/stdout/*' -o -path '*/stderr/*' \) -print0 |
+  while IFS= read -r -d '' f; do
+    # Drop the test runner's own directory, ./test_runner_*/
+    d="../../../testlogs/$(dirname "${f#./*/}")"
+    mkdir -p "$d"
+    # An interrupted test may still be running and remove its files
+    mv "$f" "$d/" || true
   done
-fi
-
-mv testlogs ../../
 
 exit $RESULT
