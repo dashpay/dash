@@ -6,14 +6,17 @@
 #include <chainparams.h>
 #include <consensus/amount.h>
 #include <governance/superblock.h>
-#include <masternode/payments.h>
 #include <key.h>
+#include <masternode/payments.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
 
 #include <consensus/params.h>
+#include <serialize.h>
 #include <test/util/logging.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -115,6 +118,21 @@ BOOST_AUTO_TEST_CASE(isvalid_payments_must_fit_the_limit)
         const std::vector<CTxOut> unpaid(count, CTxOut{0, scriptPayee});
         ASSERT_DEBUG_LOG("payments limit exceeded");
         BOOST_CHECK(!is_valid(schedule, unpaid));
+    }
+}
+
+// A node that refuses a trigger the network funds rejects the superblock paying it, so every trigger whose payments
+// fit in a coinbase must be within the trigger data limit.
+BOOST_AUTO_TEST_CASE(largest_payable_trigger_fits_the_data_limit)
+{
+    const uint160 max_hash{std::vector<unsigned char>(uint160::size(), 0xff)};
+    for (const CTxDestination& dest : {CTxDestination{PKHash{max_hash}}, CTxDestination{ScriptHash{max_hash}}}) {
+        const CGovernancePayment payment{dest, MAX_MONEY, uint256::ONE};
+        BOOST_REQUIRE(payment.IsValid());
+        const size_t max_payments{MAX_STANDARD_TX_SIZE / ::GetSerializeSize(CTxOut{payment.nAmount, payment.script})};
+        const CSuperblock superblock{std::numeric_limits<int>::max(),
+                                     std::vector<CGovernancePayment>(max_payments, payment)};
+        BOOST_CHECK_LE(superblock.GetHexStrData().size() / 2, governance::MAX_TRIGGER_DATA_SIZE);
     }
 }
 
