@@ -187,6 +187,10 @@ protected:
     //! One masternode key can sign votes for any number of parents that do not exist, so the orphan
     //! vote cache is kept small: about 40 MB when full, at roughly 800 bytes an entry
     static constexpr uint32_t MAX_ORPHAN_VOTES{50'000};
+    //! How many parents a masternode can have a vote for in m_orphan_trigger_votes. A masternode votes to
+    //! fund every trigger that carries the payments it supports, and one key gets four triggers past the
+    //! rate limit.
+    static constexpr size_t MAX_ORPHAN_TRIGGER_VOTES_PER_MN{8};
     static const std::string SERIALIZATION_VERSION_STRING;
 
 protected:
@@ -200,6 +204,12 @@ protected:
     //   value - expiration time for deleted objects
     std::map<uint256, int64_t> mapErasedGovernanceObjects GUARDED_BY(cs_store);
     vote_cmm_t cmmapOrphanVotes GUARDED_BY(cs_store);
+    //! A second copy of the orphan votes that can lift a trigger's rate limit. Votes for parents that do not
+    //! exist flush cmmapOrphanVotes for every masternode, but here a masternode's vote only makes way for a
+    //! later vote of the same masternode. Not written to disk.
+    vote_cmm_t m_orphan_trigger_votes GUARDED_BY(cs_store);
+    //! The parents a masternode may have a vote for in m_orphan_trigger_votes, oldest first
+    std::map<COutPoint, std::vector<uint256>> m_orphan_trigger_parents GUARDED_BY(cs_store);
     txout_m_t mapLastMasternodeObject GUARDED_BY(cs_store);
     // used to check for changed voting keys
     std::shared_ptr<CDeterministicMNList> lastMNListForVotingKeys GUARDED_BY(cs_store);

@@ -21,6 +21,7 @@
 #include <interfaces/chain.h>
 #include <key.h>
 #include <key_io.h>
+#include <logging.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 #include <messagesigner.h>
@@ -291,6 +292,7 @@ size_t StoredOrphanCount(const GovernanceStore& store)
 
 struct TestGovernanceStore : GovernanceStore {
     using GovernanceStore::last_object_rec;
+    using GovernanceStore::MAX_ORPHAN_TRIGGER_VOTES_PER_MN;
     using GovernanceStore::MAX_ORPHAN_VOTES;
 
     size_t ObjectCount() const
@@ -1048,6 +1050,64 @@ BOOST_FIXTURE_TEST_CASE(funding_votes_override_the_masternode_rate_limit, Govern
         BOOST_CHECK_EQUAL(govman.HaveSyncableObjectForHash(hash), c.accepted);
         BOOST_CHECK_EQUAL(govman.HaveVoteForHash(vote.GetHash()), c.accepted);
     }
+
+    // One masternode key can sign votes for any number of parents that do not exist, and enough of them
+    // flush every masternode's votes from the shared orphan cache. That must not cost a rate-limited
+    // trigger the votes of other masternodes. A masternode does displace its own votes: the voter below
+    // votes for one parent more than it may hold, so its first vote is gone and its last one is kept.
+    CKey voter_owner_key;
+    CBLSSecretKey voter_operator_key;
+    const auto registration{CreateProRegTx(*m_node.chainman, utxos, /*port=*/2, payout_script(), coinbaseKey,
+                                           voter_owner_key, voter_operator_key)};
+    MineBlock({registration});
+    const COutPoint voter{registration.GetHash(), 0};
+
+    uint32_t unknown_parents{0};
+    const auto process_orphan_vote = [&](const COutPoint& masternode, const uint256& parent, const auto& sign) {
+        CGovernanceVote vote{masternode, parent, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
+        vote.SetTime(NodeClock::now());
+        sign(vote);
+        CGovernanceException exception;
+        uint256 hash_to_request;
+        BOOST_REQUIRE(!govman.ProcessVote(vote, exception, hash_to_request));
+        BOOST_REQUIRE_EQUAL(hash_to_request, parent);
+        return vote.GetHash();
+    };
+    const auto voter_votes = [&](const uint256& parent) {
+        return process_orphan_vote(voter, parent, [&](auto& vote) { SignWithOperatorKey(vote, voter_operator_key); });
+    };
+
+    CGovernanceObject displaced{MakeTrigger(now, 3 * COIN)};
+    CGovernanceObject funded{MakeTrigger(now, 4 * COIN)};
+    for (auto* trigger : {&displaced, &funded}) {
+        BOOST_CHECK(ProcessObject(*trigger));
+        BOOST_REQUIRE(!govman.HaveObjectForHash(trigger->GetHash()));
+    }
+    voter_votes(displaced.GetHash());
+    for (uint32_t i{1}; i < TestGovernanceStore::MAX_ORPHAN_TRIGGER_VOTES_PER_MN; ++i) {
+        voter_votes(ArithToUint256(++unknown_parents));
+    }
+    const uint256 funding_vote{voter_votes(funded.GetHash())};
+
+    // The first votes of the flood are of the kind that lifts the rate limit, the rest are cheaper to sign.
+    LogInstance().DisableCategory(BCLog::GOBJECT);
+    for (uint32_t i{0}; i < TestGovernanceStore::MAX_ORPHAN_VOTES; ++i) {
+        process_orphan_vote(mn_collateral, ArithToUint256(++unknown_parents), [&](auto& vote) {
+            if (i < 2 * TestGovernanceStore::MAX_ORPHAN_TRIGGER_VOTES_PER_MN) {
+                SignWithOperatorKey(vote, mn_operator_key);
+            } else {
+                SignWithVotingKey(vote, mn_voting_key);
+            }
+        });
+    }
+    LogInstance().EnableCategory(BCLog::GOBJECT);
+    BOOST_CHECK_EQUAL(StoredOrphanCount(govman), TestGovernanceStore::MAX_ORPHAN_VOTES);
+
+    BOOST_CHECK(ProcessObject(displaced));
+    BOOST_CHECK(!govman.HaveObjectForHash(displaced.GetHash()));
+    BOOST_CHECK(ProcessObject(funded));
+    BOOST_CHECK(govman.HaveSyncableObjectForHash(funded.GetHash()));
+    BOOST_CHECK(govman.HaveVoteForHash(funding_vote));
 }
 
 // Scheduling the deferred re-announcement of a trigger created close to the future-deviation limit

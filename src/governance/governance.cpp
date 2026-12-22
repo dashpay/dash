@@ -86,6 +86,12 @@ bool UsesVotingKey(const CGovernanceVote& vote)
     return vote.GetSignal() == VOTE_SIGNAL_FUNDING && vote.GetSignatureSize() == CGovernanceVote::COMPACT_SIG_SIZE;
 }
 
+//! Whether the vote counts in CGovernanceManager::OrphanVotesReachFundingThreshold()
+bool FundsTrigger(const CGovernanceVote& vote)
+{
+    return vote.GetSignal() == VOTE_SIGNAL_FUNDING && vote.GetOutcome() == VOTE_OUTCOME_YES && !UsesVotingKey(vote);
+}
+
 void InsertOrphanVote(CacheMultiMap<uint256, governance::OrphanVote>& cache, const CDeterministicMNList& tip_mn_list,
                       const governance::OrphanVote& orphan_vote)
 {
@@ -98,6 +104,18 @@ void InsertOrphanVote(CacheMultiMap<uint256, governance::OrphanVote>& cache, con
         cache.Erase(parent, *cached);
     }
     cache.Insert(parent, orphan_vote);
+}
+
+void EraseExpiredOrphanVotes(CacheMultiMap<uint256, governance::OrphanVote>& cache, NodeSeconds now)
+{
+    const auto& items = cache.GetItemList();
+    for (auto it = items.begin(); it != items.end();) {
+        auto prevIt = it;
+        ++it;
+        if (prevIt->value.expiration < now) {
+            cache.Erase(prevIt->key, prevIt->value);
+        }
+    }
 }
 
 //! A trigger must be dated within the last two superblock cycles and not too far in the future.
@@ -168,6 +186,7 @@ GovernanceStore::GovernanceStore() :
     mapObjects(),
     mapErasedGovernanceObjects(),
     cmmapOrphanVotes(MAX_ORPHAN_VOTES),
+    m_orphan_trigger_votes(MAX_ORPHAN_VOTES),
     mapLastMasternodeObject(),
     lastMNListForVotingKeys(std::make_shared<CDeterministicMNList>())
 {
@@ -412,6 +431,7 @@ bool CGovernanceManager::OrphanVotesReachFundingThreshold(const uint256& nHash, 
 
     std::vector<governance::OrphanVote> orphan_votes;
     cmmapOrphanVotes.GetAll(nHash, orphan_votes);
+    m_orphan_trigger_votes.GetAll(nHash, orphan_votes);
 
     struct YesVote {
         const CGovernanceVote& vote;
@@ -423,10 +443,7 @@ bool CGovernanceManager::OrphanVotesReachFundingThreshold(const uint256& nHash, 
     const auto now{Now<NodeSeconds>()};
     for (const auto& orphan_vote : orphan_votes) {
         const auto& vote{orphan_vote.vote};
-        if (orphan_vote.expiration < now || vote.GetSignal() != VOTE_SIGNAL_FUNDING ||
-            vote.GetOutcome() != VOTE_OUTCOME_YES) {
-            continue;
-        }
+        if (orphan_vote.expiration < now || !FundsTrigger(vote)) continue;
         const auto dmn{tip_mn_list.GetMNByCollateral(vote.GetMasternodeOutpoint())};
         if (!dmn) continue;
         const int weight{GetMnType(dmn->nType).voting_weight};
@@ -462,6 +479,7 @@ void CGovernanceManager::CheckOrphanVotes(const std::shared_ptr<CGovernanceObjec
     uint256 nHash = Assert(govobj)->GetHash();
     std::vector<governance::OrphanVote> orphan_votes;
     cmmapOrphanVotes.GetAll(nHash, orphan_votes);
+    m_orphan_trigger_votes.GetAll(nHash, orphan_votes);
     // Rate checks are off below, so apply each masternode's newest vote first: its older votes are then
     // rejected as obsolete before they are verified or relayed.
     std::vector<std::reference_wrapper<const governance::OrphanVote>> newest_first(orphan_votes.begin(),
@@ -488,6 +506,7 @@ void CGovernanceManager::CheckOrphanVotes(const std::shared_ptr<CGovernanceObjec
         }
         if (fRemove) {
             cmmapOrphanVotes.Erase(nHash, orphan_vote);
+            m_orphan_trigger_votes.Erase(nHash, orphan_vote);
         }
     }
 }
@@ -598,14 +617,9 @@ void CGovernanceManager::CheckAndRemove()
 
     // Clean up expired orphan votes
     const auto now{Now<NodeSeconds>()};
-    const vote_cmm_t::list_t& items = cmmapOrphanVotes.GetItemList();
-    for (auto it = items.begin(); it != items.end();) {
-        auto prevIt = it;
-        ++it;
-        if (prevIt->value.expiration < now) {
-            cmmapOrphanVotes.Erase(prevIt->key, prevIt->value);
-        }
-    }
+    EraseExpiredOrphanVotes(cmmapOrphanVotes, now);
+    EraseExpiredOrphanVotes(m_orphan_trigger_votes, now);
+    if (m_orphan_trigger_votes.GetSize() == 0) m_orphan_trigger_parents.clear();
 
     // Clean up any expired or invalid triggers
     m_superblocks.Clean(nCachedBlockHeight);
@@ -1028,8 +1042,18 @@ bool CGovernanceManager::ProcessVote(const CGovernanceVote& vote, CGovernanceExc
         // which routinely happens during governance sync. Misbehaviour scores never decay.
         exception = CGovernanceException(msg, GOVERNANCE_EXCEPTION_WARNING);
         if (const auto now{Now<NodeSeconds>()}; vote.Time() >= now - MAX_ORPHAN_VOTE_AGE) {
-            InsertOrphanVote(cmmapOrphanVotes, tip_mn_list,
-                             governance::OrphanVote{vote, now + GOVERNANCE_ORPHAN_EXPIRATION_TIME});
+            const governance::OrphanVote orphan_vote{vote, now + GOVERNANCE_ORPHAN_EXPIRATION_TIME};
+            InsertOrphanVote(cmmapOrphanVotes, tip_mn_list, orphan_vote);
+            if (FundsTrigger(vote)) {
+                auto& parents{m_orphan_trigger_parents[vote.GetMasternodeOutpoint()]};
+                if (std::ranges::find(parents, nHashGovobj) == parents.end()) parents.push_back(nHashGovobj);
+                if (parents.size() > MAX_ORPHAN_TRIGGER_VOTES_PER_MN) {
+                    // The votes of a masternode that pass FundsTrigger() all compare equal, whatever their parent
+                    m_orphan_trigger_votes.Erase(parents.front(), orphan_vote);
+                    parents.erase(parents.begin());
+                }
+                InsertOrphanVote(m_orphan_trigger_votes, tip_mn_list, orphan_vote);
+            }
         }
         // Ask every peer that relays the vote, even if we already hold it: the first one asked may not deliver
         hashToRequest = nHashGovobj;
@@ -1208,6 +1232,8 @@ void GovernanceStore::Clear()
     mapObjects.clear();
     mapErasedGovernanceObjects.clear();
     cmmapOrphanVotes.Clear();
+    m_orphan_trigger_votes.Clear();
+    m_orphan_trigger_parents.clear();
     mapLastMasternodeObject.clear();
     lastMNListForVotingKeys = std::make_shared<CDeterministicMNList>();
 }
