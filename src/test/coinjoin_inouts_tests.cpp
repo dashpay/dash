@@ -184,7 +184,7 @@ BOOST_AUTO_TEST_CASE(entry_addscriptsig_matches_and_rejects)
 
     // Wrong prevout (sequence matches an existing input) -> rejected.
     {
-        const COutPoint op_wrong(TxidFromString("ff"), 9);
+        const COutPoint op_wrong(Txid::FromUint256(uint256S("ff")), 9);
         CTxIn wrong_in(op_wrong, scriptSig0, seq1);
         BOOST_CHECK(!entry.AddScriptSig(wrong_in));
         BOOST_CHECK(!entry.vecTxDSIn[1].fHasSig);
@@ -606,7 +606,7 @@ BOOST_AUTO_TEST_CASE(server_addentry_binds_entries_to_accepted_collaterals)
     };
     // Distinct mixing inputs per entry so none of the checks below trip the duplicate-txin path.
     auto make_entry = [](const CMutableTransaction& txCollateral, uint8_t tag) {
-        std::vector<CTxDSIn> dsins{CTxDSIn(CTxIn(COutPoint(TxidFromString("aa"), tag)), P2PKHScript(tag), /*nRounds=*/0)};
+        std::vector<CTxDSIn> dsins{CTxDSIn(CTxIn(COutPoint(Txid::FromUint256(uint256S("aa")), tag)), P2PKHScript(tag), /*nRounds=*/0)};
         std::vector<CTxOut> outs{CTxOut(COIN / 1000 + 1, P2PKHScript(tag))};
         return CCoinJoinEntry(dsins, outs, CTransaction(txCollateral));
     };
@@ -654,7 +654,7 @@ BOOST_AUTO_TEST_CASE(server_addentry_rejects_entries_once_the_session_finalized)
     txCollateral.vin.emplace_back(COutPoint(Txid::FromUint256(uint256::ONE), 1));
     txCollateral.vout.emplace_back(COIN / 10, P2PKHScript(1));
 
-    std::vector<CTxDSIn> dsins{CTxDSIn(CTxIn(COutPoint(TxidFromString("aa"), 1)), P2PKHScript(1), /*nRounds=*/0)};
+    std::vector<CTxDSIn> dsins{CTxDSIn(CTxIn(COutPoint(Txid::FromUint256(uint256S("aa")), 1)), P2PKHScript(1), /*nRounds=*/0)};
     std::vector<CTxOut> outs{CTxOut(COIN / 1000 + 1, P2PKHScript(1))};
     const CCoinJoinEntry entry(dsins, outs, CTransaction(txCollateral));
 

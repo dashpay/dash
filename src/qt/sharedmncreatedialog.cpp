@@ -187,7 +187,7 @@ bool SpendsReleasedCoins(const MnShareSession::Contribution& contribution, const
 {
     return contribution.label == released.label &&
            std::any_of(contribution.inputs.begin(), contribution.inputs.end(), [&](const MnShareSession::Input& input) {
-               return ContributesOutpoint(released.inputs, COutPoint(TxidFromString(input.txid.toStdString()), input.vout));
+               return ContributesOutpoint(released.inputs, COutPoint(Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout));
            });
 }
 
@@ -2686,7 +2686,7 @@ QString SharedMnCreateDialog::ownContributionError() const
     // one of its keys can spend (signing the transaction signs both)
     CAmount ours{0};
     for (const auto& input : mine->inputs) {
-        const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
+        const COutPoint outpoint{Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout};
         CTxOut txout{wallet.getCoins({outpoint}).front().txout};
         if (txout.IsNull()) {
             if (const auto coin{m_node.getUnspentOutput(outpoint)}) txout = coin->out;
@@ -3506,7 +3506,7 @@ bool SharedMnCreateDialog::fundsShareAgain(const MnShareSession::Contribution& r
     const auto candidates{fundingCandidates()};
     CAmount total{0};
     for (const auto& input : released.inputs) {
-        const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
+        const COutPoint outpoint{Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout};
         const auto coin{std::find_if(candidates.begin(), candidates.end(),
                                      [&](const auto& candidate) { return candidate.second == outpoint; })};
         if (coin == candidates.end()) return false;
@@ -3659,7 +3659,7 @@ void SharedMnCreateDialog::reserveCoins()
     // Coins reserved again are no longer released
     for (auto& released : m_released_contributions) {
         std::erase_if(released.inputs, [&](const MnShareSession::Input& input) {
-            return ContributesOutpoint(contribution.inputs, COutPoint(TxidFromString(input.txid.toStdString()), input.vout));
+            return ContributesOutpoint(contribution.inputs, COutPoint(Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout));
         });
     }
     std::erase_if(m_released_contributions, [](const auto& released) { return released.inputs.empty(); });
@@ -3712,7 +3712,7 @@ bool SharedMnCreateDialog::hasLockedContributedCoins() const
     if (m_wallet_model == nullptr) return false;
     for (const auto& contribution : m_session.contributions()) {
         for (const auto& input : contribution.inputs) {
-            const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
+            const COutPoint outpoint{Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout};
             if (!m_wallet_model->wallet().isLockedCoin(outpoint)) continue;
             const auto known{m_wallet_model->wallet().getCoins({outpoint})};
             if (!known.empty() && known.front().depth_in_main_chain >= 0 && !known.front().is_spent &&
@@ -3741,7 +3741,7 @@ void SharedMnCreateDialog::setContributionLocked(const MnShareSession::Contribut
 {
     if (m_wallet_model == nullptr) return;
     for (const auto& input : contribution.inputs) {
-        const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
+        const COutPoint outpoint{Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout};
         if (lock) {
             m_wallet_model->wallet().lockCoin(outpoint, /*write_to_db=*/true);
         } else {
@@ -3762,7 +3762,7 @@ void SharedMnCreateDialog::lockKnownContributedCoins()
     if (m_wallet_model == nullptr) return;
     for (const auto& contribution : m_session.contributions()) {
         for (const auto& input : contribution.inputs) {
-            const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
+            const COutPoint outpoint{Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout};
             const auto known{m_wallet_model->wallet().getCoins({outpoint})};
             if (known.empty() || known.front().depth_in_main_chain < 0 || known.front().is_spent) continue;
             // A transaction this wallet knows can pay other participants too,
@@ -3793,7 +3793,7 @@ QString SharedMnCreateDialog::deadReason(const MnShareSession& session) const
     }
     for (const auto& contribution : session.contributions()) {
         for (const auto& input : contribution.inputs) {
-            const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
+            const COutPoint outpoint{Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout};
             if (m_node.getUnspentOutput(outpoint)) continue;
             // Absence from the confirmed UTXO set proves nothing on its own:
             // another participant's unconfirmed coin looks exactly the same.
@@ -3821,7 +3821,7 @@ const MnShareSession::Contribution* SharedMnCreateDialog::myContribution() const
 
 std::optional<CAmount> SharedMnCreateDialog::resolveInputValue(const MnShareSession::Input& input) const
 {
-    const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
+    const COutPoint outpoint{Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout};
     // The chainstate UTXO set still reports a coin as unspent while the
     // transaction spending it sits in the mempool, so this wallet's own view
     // decides for the coins it tracks. Other participants' coins are only
@@ -3866,7 +3866,7 @@ SharedMnOwnFunding SharedMnCreateDialog::ownFunding() const
             funding.change += contribution.changeAmount;
         }
         for (const auto& input : contribution.inputs) {
-            const COutPoint outpoint{TxidFromString(input.txid.toStdString()), input.vout};
+            const COutPoint outpoint{Txid::FromUint256(uint256S(input.txid.toStdString())), input.vout};
             CTxOut txout{wallet.getCoins({outpoint}).front().txout};
             if (txout.IsNull()) {
                 if (const auto coin{m_node.getUnspentOutput(outpoint)}) txout = coin->out;

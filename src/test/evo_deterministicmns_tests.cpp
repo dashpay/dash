@@ -4947,7 +4947,7 @@ BOOST_AUTO_TEST_CASE(proregtx_reusing_aliased_collateral_replaces_slot_holder)
     holder_state->pubKeyOperator.Set(holder_operator.GetPublicKey());
     auto holder = std::make_shared<CDeterministicMN>(/*_internalId=*/0, MnType::Regular);
     holder->proTxHash = uint256S("aa");
-    holder->collateralOutpoint = COutPoint{TxidFromString("bb"), 0};
+    holder->collateralOutpoint = COutPoint{Txid::FromUint256(uint256S("bb")), 0};
     holder->pdmnState = holder_state;
     CDeterministicMNList prev_list{tip->GetBlockHash(), tip->nHeight, /*_totalRegisteredCount=*/1};
     prev_list.AddMN(holder);

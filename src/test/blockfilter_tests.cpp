@@ -209,7 +209,7 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
     proRegPayload.nVersion = 1;
     proRegPayload.nType = MnType::Regular;
     proRegPayload.nMode = 0;
-    proRegPayload.collateralOutpoint = COutPoint(TxidFromString("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"), 0);
+    proRegPayload.collateralOutpoint = COutPoint(Txid::FromHex("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef").value(), 0);
 
     // Set up network info (required for serialization)
     proRegPayload.netInfo = NetInfoInterface::MakeNetInfo(1);  // Version 1
@@ -363,7 +363,7 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_edge_cases)
     proRegPayload_empty.nVersion = 1;
     proRegPayload_empty.nType = MnType::Regular;
     proRegPayload_empty.nMode = 0;
-    proRegPayload_empty.collateralOutpoint = COutPoint(TxidFromString("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"), 0);
+    proRegPayload_empty.collateralOutpoint = COutPoint(Txid::FromHex("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef").value(), 0);
     proRegPayload_empty.netInfo = NetInfoInterface::MakeNetInfo(1);
     proRegPayload_empty.keyIDOwner = CKeyID(uint160(ParseHex("1111111111111111111111111111111111111111")));
     proRegPayload_empty.keyIDVoting = CKeyID(uint160(ParseHex("2222222222222222222222222222222222222222")));

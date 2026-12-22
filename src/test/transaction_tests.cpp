@@ -184,7 +184,7 @@ BOOST_AUTO_TEST_CASE(tx_valid)
                     break;
                 }
 
-                mapprevOutScriptPubKeys[COutPoint{TxidFromString(vinput[0].get_str()), uint32_t(vinput[1].getInt<int>())}] = ParseScript(vinput[2].get_str());
+                mapprevOutScriptPubKeys[COutPoint{Txid::FromHex(vinput[0].get_str()).value(), uint32_t(vinput[1].getInt<int>())}] = ParseScript(vinput[2].get_str());
             }
             if (!fValid)
             {
@@ -268,7 +268,7 @@ BOOST_AUTO_TEST_CASE(tx_invalid)
                     break;
                 }
 
-                mapprevOutScriptPubKeys[COutPoint{TxidFromString(vinput[0].get_str()), uint32_t(vinput[1].getInt<int>())}] = ParseScript(vinput[2].get_str());
+                mapprevOutScriptPubKeys[COutPoint{Txid::FromHex(vinput[0].get_str()).value(), uint32_t(vinput[1].getInt<int>())}] = ParseScript(vinput[2].get_str());
             }
             if (!fValid)
             {
@@ -614,14 +614,6 @@ BOOST_AUTO_TEST_CASE(test_IsStandard)
     CheckIsStandard(t);
     t.vout[0].nValue = 539;
     CheckIsNotStandard(t, "dust");
-}
-
-BOOST_AUTO_TEST_CASE(test_TxidFromString)
-{
-    // Make sure TxidFromString respects string_view length and stops reading at
-    // end of the substring.
-    BOOST_CHECK_EQUAL(TxidFromString(std::string_view("ABCD1234", 4)).ToString(),
-        "000000000000000000000000000000000000000000000000000000000000abcd");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

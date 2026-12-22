@@ -88,7 +88,7 @@ BOOST_AUTO_TEST_CASE(vote_signature_verification_is_cached)
     sk.MakeNewKey();
     const CBLSPublicKey pk{sk.GetPublicKey()};
 
-    CGovernanceVote vote{MakeSignedVote(sk, COutPoint{TxidFromString("01"), /*nIn=*/0}, uint256S("02"), VOTE_SIGNAL_VALID,
+    CGovernanceVote vote{MakeSignedVote(sk, COutPoint{Txid::FromUint256(uint256S("01")), /*nIn=*/0}, uint256S("02"), VOTE_SIGNAL_VALID,
                                         1'700'000'000)};
 
     // Nothing memoised yet, so the first check has to run the pairing.
@@ -120,7 +120,7 @@ BOOST_AUTO_TEST_CASE(stored_vote_file_reuses_signature_cache)
     sk.MakeNewKey();
     const CBLSPublicKey pk{sk.GetPublicKey()};
 
-    CGovernanceVote vote{MakeSignedVote(sk, COutPoint{TxidFromString("11"), /*nIn=*/1}, uint256S("22"), VOTE_SIGNAL_DELETE,
+    CGovernanceVote vote{MakeSignedVote(sk, COutPoint{Txid::FromUint256(uint256S("11")), /*nIn=*/1}, uint256S("22"), VOTE_SIGNAL_DELETE,
                                         1'700'000'100)};
 
     CGovernanceObjectVoteFile file;
@@ -146,7 +146,7 @@ BOOST_AUTO_TEST_CASE(copy_assigned_vote_file_indexes_its_own_votes)
     CBLSSecretKey sk;
     sk.MakeNewKey();
     const CGovernanceVote vote{
-        MakeSignedVote(sk, COutPoint{TxidFromString("11"), /*nIn=*/1}, uint256S("22"), VOTE_SIGNAL_FUNDING, 1'700'000'100)};
+        MakeSignedVote(sk, COutPoint{Txid::FromUint256(uint256S("11")), /*nIn=*/1}, uint256S("22"), VOTE_SIGNAL_FUNDING, 1'700'000'100)};
 
     CGovernanceObjectVoteFile copy;
     {
@@ -175,7 +175,7 @@ BOOST_AUTO_TEST_CASE(signature_cache_invalidated_by_signed_field_mutation)
     sk.MakeNewKey();
     const CBLSPublicKey pk{sk.GetPublicKey()};
 
-    CGovernanceVote vote{MakeSignedVote(sk, COutPoint{TxidFromString("33"), /*nIn=*/2}, uint256S("44"), VOTE_SIGNAL_FUNDING,
+    CGovernanceVote vote{MakeSignedVote(sk, COutPoint{Txid::FromUint256(uint256S("33")), /*nIn=*/2}, uint256S("44"), VOTE_SIGNAL_FUNDING,
                                         1'700'000'200)};
 
     BOOST_REQUIRE(vote.CheckSignature(pk));
@@ -205,7 +205,7 @@ BOOST_AUTO_TEST_CASE(signature_cache_does_not_confuse_key_types)
     sk.MakeNewKey();
     const CBLSPublicKey pk{sk.GetPublicKey()};
 
-    CGovernanceVote vote{MakeSignedVote(sk, COutPoint{TxidFromString("55"), /*nIn=*/3}, uint256S("66"), VOTE_SIGNAL_VALID,
+    CGovernanceVote vote{MakeSignedVote(sk, COutPoint{Txid::FromUint256(uint256S("55")), /*nIn=*/3}, uint256S("66"), VOTE_SIGNAL_VALID,
                                         1'700'000'300)};
 
     // Warm the memo with a *valid* BLS verdict.
