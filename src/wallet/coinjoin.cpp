@@ -425,7 +425,7 @@ bool CWallet::IsFullyMixed(const COutPoint& outpoint) const
     return true;
 }
 
-CoinJoinDenomCounts CWallet::GetDenominationCounts() const
+CoinJoinDenomCounts CWallet::GetDenominationCounts(const std::set<COutPoint>& setMixingLocked) const
 {
     CoinJoinDenomCounts counts;
     if (!CCoinJoinClientOptions::IsEnabled()) return counts;
@@ -437,18 +437,26 @@ CoinJoinDenomCounts CWallet::GetDenominationCounts() const
         const auto it{mapWallet.find(outpoint.hash)};
         if (it == mapWallet.end()) continue;
 
-        if (IsSpent(outpoint) || IsLockedCoin(outpoint)) continue;
+        if (IsSpent(outpoint)) continue;
+        const bool fLocked{IsLockedCoin(outpoint)};
+        if (fLocked && setMixingLocked.count(outpoint) == 0) continue;
 
         const CAmount nValue = it->second.tx->vout[outpoint.n].nValue;
         const auto denom_it = std::find(denoms.begin(), denoms.end(), nValue);
         if (denom_it == denoms.end()) continue;
 
-        // Skip unconfirmed or conflicted
-        if (GetTxDepthInMainChain(it->second) < 1) continue;
+        // A conversion's outputs count as soon as they reach the mempool, so the wallet does not
+        // repeat a completed conversion while it waits for a block; only confirmed coins can be
+        // spent by the next one. A conversion spends our own coins: someone else's unconfirmed
+        // payment does not stand in for the coins the wallet is waiting for.
+        const int nDepth{GetTxDepthInMainChain(it->second)};
+        if (nDepth < 0 || (nDepth == 0 && !(it->second.InMempool() && IsFromMe(*it->second.tx)))) continue;
 
         const size_t idx = static_cast<size_t>(denom_it - denoms.begin());
+        // Coins locked by mixing come back at the same denomination, so they count towards the
+        // totals; coins the user locked do not. A locked coin cannot be spent by a conversion.
         counts.total[idx]++;
-        if (IsFullyMixed(outpoint)) counts.fully_mixed[idx]++;
+        if (nDepth > 0 && !fLocked && IsFullyMixed(outpoint)) counts.fully_mixed[idx]++;
     }
 
     return counts;

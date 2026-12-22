@@ -891,6 +891,41 @@ size_t CCoinJoinClientManager::GetPendingObservationCount() const
     return m_pending_obs.size();
 }
 
+std::set<COutPoint> CCoinJoinClientManager::GetMixingLockedCoins() const
+{
+    AssertLockHeld(cs_deqsessions);
+    AssertLockNotHeld(cs_pending_obs);
+    std::set<COutPoint> setLocked;
+    for (const auto& session : deqSessions) {
+        session.AddLockedCoins(setLocked);
+    }
+    LOCK(cs_pending_obs);
+    for (const auto& [outpoint, _] : m_pending_obs) {
+        setLocked.insert(outpoint);
+    }
+    return setLocked;
+}
+
+void CCoinJoinClientManager::MarkUnobservedSpends(wallet::CoinJoinDenomCounts& counts) const
+{
+    AssertLockNotHeld(cs_pending_obs);
+    LOCK(m_wallet->cs_wallet);
+    LOCK(cs_pending_obs);
+    // Until the persisted entries are loaded any denomination may have one
+    if (!m_pending_obs_loaded) {
+        counts.unobserved_spend.fill(true);
+        return;
+    }
+    const auto& denoms = CoinJoin::GetStandardDenominations();
+    for (const auto& [outpoint, _] : m_pending_obs) {
+        if (m_wallet->IsSpent(outpoint)) continue;
+        const wallet::CWalletTx* wtx{m_wallet->GetWalletTx(outpoint.hash)};
+        if (wtx == nullptr || outpoint.n >= wtx->tx->vout.size()) continue;
+        const auto denom_it = std::find(denoms.begin(), denoms.end(), wtx->tx->vout[outpoint.n].nValue);
+        if (denom_it != denoms.end()) counts.unobserved_spend[denom_it - denoms.begin()] = true;
+    }
+}
+
 bool CCoinJoinClientManager::WaitForAnotherBlock() const
 {
     if (!m_mn_sync.IsBlockchainSynced()) return true;
@@ -969,7 +1004,8 @@ bool CCoinJoinClientManager::CheckAutomaticBackup()
 // Passively run mixing in the background to mix funds based on the given configuration.
 //
 bool CCoinJoinClientSession::DoAutomaticDenominating(ChainstateManager& chainman, CConnman& connman,
-                                                     const CTxMemPool& mempool, bool fDryRun)
+                                                     const CTxMemPool& mempool, bool fDryRun, bool fConversionInFlight,
+                                                     const std::set<COutPoint>& setMixingLocked)
 {
     if (nState != POOL_STATE_IDLE) return false;
 
@@ -1020,22 +1056,22 @@ bool CCoinJoinClientSession::DoAutomaticDenominating(ChainstateManager& chainman
         nBalanceNeedsAnonymized = CCoinJoinClientOptions::GetAmount() * COIN - nBalanceAnonymized;
 
         // Check for promotion/demotion opportunities before the "nothing to do"
-        // exits below - rebalancing matters precisely when the anonymization target is
-        // reached and all coins are already fully mixed
+        // exits below - a conversion is worthwhile with the anonymization target reached and
+        // all coins fully mixed, as long as its outputs are then mixed again
         // Single wallet scan covering all denominations, reused across every
         // adjacent-pair check instead of re-scanning per pair.
-        const auto denomCounts = m_wallet->GetDenominationCounts();
-        // Denominations: 10, 1, 0.1, 0.01, 0.001 (indices 0-4, smaller index = larger denom)
-        for (size_t i = 0; i + 1 < CoinJoin::vecStandardDenominations.size(); ++i) {
-            const int nLargerDenom = 1 << i;
-            const int nSmallerDenom = 1 << (i + 1);
-            if (m_clientman.ShouldPromote(nSmallerDenom, nLargerDenom, denomCounts)) {
-                WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Promotion opportunity: %d x %s -> 1 x %s\n",
-                    CoinJoin::PROMOTION_RATIO,
-                    CoinJoin::DenominationToString(nSmallerDenom),
-                    CoinJoin::DenominationToString(nLargerDenom));
-                vecRebalances.push_back({nSmallerDenom, /*fPromotion=*/true});
-            }
+        auto denomCounts = m_wallet->GetDenominationCounts(setMixingLocked);
+        m_clientman.MarkUnobservedSpends(denomCounts);
+        // Denominations: 10, 1, 0.1, 0.01, 0.001 (indices 0-4, smaller index = larger denom).
+        // Demotions come first, so a denomination that payments drained is refilled before any
+        // surplus is promoted away, and from the largest down: refilling a small denomination
+        // spends the next one up, which would then need refilling in turn.
+        std::vector<Rebalance> vecPromotions;
+        // One conversion at a time: the counts only reflect a conversion once it completes
+        for (size_t i = 1; !fConversionInFlight && i < CoinJoin::vecStandardDenominations.size(); ++i) {
+            const int nLargerDenom = 1 << (i - 1);
+            const int nSmallerDenom = 1 << i;
+            if (!CoinJoin::IsConversionRemixed(nBalanceNeedsAnonymized, nLargerDenom)) continue;
             if (m_clientman.ShouldDemote(nLargerDenom, nSmallerDenom, denomCounts)) {
                 WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Demotion opportunity: 1 x %s -> %d x %s\n",
                     CoinJoin::DenominationToString(nLargerDenom),
@@ -1043,7 +1079,15 @@ bool CCoinJoinClientSession::DoAutomaticDenominating(ChainstateManager& chainman
                     CoinJoin::DenominationToString(nSmallerDenom));
                 vecRebalances.push_back({nSmallerDenom, /*fPromotion=*/false});
             }
+            if (m_clientman.ShouldPromote(nSmallerDenom, nLargerDenom, denomCounts)) {
+                WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Promotion opportunity: %d x %s -> 1 x %s\n",
+                    CoinJoin::PROMOTION_RATIO,
+                    CoinJoin::DenominationToString(nSmallerDenom),
+                    CoinJoin::DenominationToString(nLargerDenom));
+                vecPromotions.push_back({nSmallerDenom, /*fPromotion=*/true});
+            }
         }
+        vecRebalances.insert(vecRebalances.end(), vecPromotions.begin(), vecPromotions.end());
         const bool fRebalanceOpportunity{!vecRebalances.empty()};
 
         if (nBalanceNeedsAnonymized < 0 && !fRebalanceOpportunity) {
@@ -1241,7 +1285,10 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
             return false;
         }
 
-        fResult &= session.DoAutomaticDenominating(chainman, connman, mempool, fDryRun);
+        const bool fConversionInFlight{std::any_of(deqSessions.begin(), deqSessions.end(),
+                                                   [](const auto& other) { return other.IsConverting(); })};
+        fResult &= session.DoAutomaticDenominating(chainman, connman, mempool, fDryRun, fConversionInFlight,
+                                                   GetMixingLockedCoins());
     }
 
     return fResult;
@@ -2484,8 +2531,10 @@ bool CCoinJoinClientManager::ShouldPromote(int nSmallerDenom, int nLargerDenom, 
     const int idxSmaller = CoinJoin::GetDenominationIndex(nSmallerDenom);
     const int idxLarger = CoinJoin::GetDenominationIndex(nLargerDenom);
 
-    return CoinJoin::ShouldPromoteDenoms(counts.total[idxSmaller], counts.total[idxLarger],
-                                         counts.fully_mixed[idxSmaller], CCoinJoinClientOptions::GetDenomsGoal());
+    // Wait for an earlier promotion of these coins to show up in the counts
+    if (counts.unobserved_spend[idxSmaller]) return false;
+    return CoinJoin::ShouldPromoteDenoms(counts.total[idxSmaller], counts.total[idxLarger], counts.fully_mixed[idxSmaller],
+                                         /*fLargerIsLargest=*/idxLarger == 0, CCoinJoinClientOptions::GetDenomsGoal());
 }
 
 bool CCoinJoinClientManager::ShouldDemote(int nLargerDenom, int nSmallerDenom, const wallet::CoinJoinDenomCounts& counts)
@@ -2498,7 +2547,9 @@ bool CCoinJoinClientManager::ShouldDemote(int nLargerDenom, int nSmallerDenom, c
     const int idxLarger = CoinJoin::GetDenominationIndex(nLargerDenom);
     const int idxSmaller = CoinJoin::GetDenominationIndex(nSmallerDenom);
 
-    return CoinJoin::ShouldDemoteDenoms(counts.total[idxLarger], counts.total[idxSmaller],
-                                        counts.fully_mixed[idxLarger], CCoinJoinClientOptions::GetDenomsGoal());
+    // Wait for an earlier demotion of these coins to show up in the counts
+    if (counts.unobserved_spend[idxLarger]) return false;
+    return CoinJoin::ShouldDemoteDenoms(counts.total[idxLarger], counts.total[idxSmaller], counts.fully_mixed[idxLarger],
+                                        /*fLargerIsLargest=*/idxLarger == 0, CCoinJoinClientOptions::GetDenomsGoal());
 }
 

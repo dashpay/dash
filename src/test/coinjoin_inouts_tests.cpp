@@ -1124,85 +1124,123 @@ BOOST_AUTO_TEST_CASE(isvalidstructure_postv24_count_relations)
 namespace {
 
 // Adapters over the live decision functions; both adapters treat every coin as
-// fully mixed so the count-based cases below isolate the deficit logic
+// fully mixed so the count-based cases below isolate the threshold logic
 // (the fully-mixed gates have their own tests)
-bool TestShouldPromote(int smallerCount, int largerCount, int goal)
+bool TestShouldPromote(int smallerCount, int largerCount, int goal, bool largerIsLargest = false)
 {
-    return CoinJoin::ShouldPromoteDenoms(smallerCount, largerCount, /*nSmallerFullyMixedCount=*/smallerCount, goal);
+    return CoinJoin::ShouldPromoteDenoms(smallerCount, largerCount, /*nSmallerFullyMixedCount=*/smallerCount,
+                                         largerIsLargest, goal);
 }
 
-bool TestShouldDemote(int largerCount, int smallerCount, int goal)
+bool TestShouldDemote(int largerCount, int smallerCount, int goal, bool largerIsLargest = false)
 {
-    return CoinJoin::ShouldDemoteDenoms(largerCount, smallerCount, /*nLargerFullyMixedCount=*/largerCount, goal);
+    return CoinJoin::ShouldDemoteDenoms(largerCount, smallerCount, /*nLargerFullyMixedCount=*/largerCount,
+                                        largerIsLargest, goal);
 }
 
 } // anonymous namespace
 
 BOOST_AUTO_TEST_CASE(should_promote_requires_fully_mixed_coins)
 {
-    // Deficit logic says promote (100 smaller vs 0 larger), but fewer than
+    // The thresholds say promote (a surplus of smaller coins), but fewer than
     // PROMOTION_RATIO fully-mixed coins must block the promotion
-    BOOST_CHECK(CoinJoin::ShouldPromoteDenoms(100, 0, CoinJoin::PROMOTION_RATIO, 100));
-    BOOST_CHECK(!CoinJoin::ShouldPromoteDenoms(100, 0, CoinJoin::PROMOTION_RATIO - 1, 100));
-    BOOST_CHECK(!CoinJoin::ShouldPromoteDenoms(100, 0, 0, 100));
+    const int goal = DEFAULT_COINJOIN_DENOMS_GOAL;
+    const int surplus = CoinJoin::GetRebalanceSurplusCount(goal);
+    BOOST_CHECK(CoinJoin::ShouldPromoteDenoms(surplus, 0, CoinJoin::PROMOTION_RATIO, false, goal));
+    BOOST_CHECK(!CoinJoin::ShouldPromoteDenoms(surplus, 0, CoinJoin::PROMOTION_RATIO - 1, false, goal));
+    BOOST_CHECK(!CoinJoin::ShouldPromoteDenoms(surplus, 0, 0, false, goal));
 }
 
 BOOST_AUTO_TEST_CASE(should_demote_requires_fully_mixed_coin)
 {
-    // Deficit logic says demote (100 larger vs 0 smaller), but without a fully-mixed
+    // The thresholds say demote (no smaller coins left), but without a fully-mixed
     // coin of the larger denomination the demotion must be blocked
-    BOOST_CHECK(CoinJoin::ShouldDemoteDenoms(100, 0, /*nLargerFullyMixedCount=*/1, 100));
-    BOOST_CHECK(!CoinJoin::ShouldDemoteDenoms(100, 0, /*nLargerFullyMixedCount=*/0, 100));
+    const int goal = DEFAULT_COINJOIN_DENOMS_GOAL;
+    BOOST_CHECK(CoinJoin::ShouldDemoteDenoms(100, 0, /*nLargerFullyMixedCount=*/1, false, goal));
+    BOOST_CHECK(!CoinJoin::ShouldDemoteDenoms(100, 0, /*nLargerFullyMixedCount=*/0, false, goal));
+}
+
+BOOST_AUTO_TEST_CASE(rebalance_thresholds)
+{
+    BOOST_CHECK_EQUAL(CoinJoin::GetRebalanceRefillCount(DEFAULT_COINJOIN_DENOMS_GOAL), 40);
+    BOOST_CHECK_EQUAL(CoinJoin::GetRebalanceHealthyCount(DEFAULT_COINJOIN_DENOMS_GOAL), 25);
+    BOOST_CHECK_EQUAL(CoinJoin::GetRebalanceSurplusCount(DEFAULT_COINJOIN_DENOMS_GOAL), 60);
+    // The refill count never drops below the critical count, so the smallest goal still keeps a
+    // payment digit's worth of every denomination
+    BOOST_CHECK_EQUAL(CoinJoin::GetRebalanceRefillCount(MIN_COINJOIN_DENOMS_GOAL), CoinJoin::REBALANCE_CRITICAL_COUNT);
+    // Nor does it grow past a few payments' worth of coins with a high goal
+    BOOST_CHECK_EQUAL(CoinJoin::GetRebalanceRefillCount(1000), CoinJoin::REBALANCE_MAX_REFILL_COUNT);
+    BOOST_CHECK_EQUAL(CoinJoin::GetRebalanceHealthyCount(1000), CoinJoin::REBALANCE_MAX_REFILL_COUNT);
+    BOOST_CHECK_EQUAL(CoinJoin::GetRebalanceSurplusCount(1000), 1010);
+    // A promotion always leaves at least the goal behind
+    BOOST_CHECK_EQUAL(CoinJoin::GetRebalanceSurplusCount(MIN_COINJOIN_DENOMS_GOAL), MIN_COINJOIN_DENOMS_GOAL + CoinJoin::PROMOTION_RATIO);
+}
+
+BOOST_AUTO_TEST_CASE(conversion_remixed_only_below_target)
+{
+    // A conversion of a 1-DASH coin, or of ten 0.1-DASH coins into one, takes 1.00001 DASH of
+    // fully-mixed value; its outputs are only mixed again if that leaves the wallet below target
+    const int nOneDash{1 << 1};
+    const CAmount nOneDashAmount{CoinJoin::DenominationToAmount(nOneDash)};
+    BOOST_CHECK(CoinJoin::IsConversionRemixed(COIN, nOneDash));
+    BOOST_CHECK(CoinJoin::IsConversionRemixed(0, nOneDash));
+    BOOST_CHECK(CoinJoin::IsConversionRemixed(-nOneDashAmount + 1, nOneDash));
+    BOOST_CHECK(!CoinJoin::IsConversionRemixed(-nOneDashAmount, nOneDash));
+    BOOST_CHECK(!CoinJoin::IsConversionRemixed(-20 * COIN, nOneDash));
 }
 
 BOOST_AUTO_TEST_CASE(denom_rebalance_decision)
 {
-    // Count branches of ShouldPromoteDenoms / ShouldDemoteDenoms. Fully-mixed gates
-    // and the minimum-goal threshold stay in their own cases.
-    const int goal = 100;
-    BOOST_CHECK(!TestShouldPromote(49, 0, goal));
-    BOOST_CHECK(TestShouldPromote(50, 0, goal));
-    BOOST_CHECK(TestShouldPromote(60, 0, goal));
-    BOOST_CHECK(!TestShouldDemote(49, 0, goal));
-    BOOST_CHECK(TestShouldDemote(50, 0, goal));
-    BOOST_CHECK(TestShouldDemote(99, 0, goal));
-    BOOST_CHECK(!TestShouldPromote(100, 100, goal));
-    BOOST_CHECK(!TestShouldDemote(100, 100, goal));
-}
+    const int goal = DEFAULT_COINJOIN_DENOMS_GOAL;
+    const int surplus = CoinJoin::GetRebalanceSurplusCount(goal);
 
-BOOST_AUTO_TEST_CASE(gap_threshold_reachable_at_every_goal)
-{
-    // The gap between two denominations can never exceed the goal, so a threshold that equals
-    // the goal makes promotion/demotion unsatisfiable. Check the extreme imbalance converts at
-    // the smallest configurable goal, which a constant threshold of 10 silently disabled.
-    const int min_goal = MIN_COINJOIN_DENOMS_GOAL;
-    BOOST_CHECK(TestShouldPromote(min_goal, 0, min_goal));
-    BOOST_CHECK(TestShouldDemote(min_goal, 0, min_goal));
+    // A nearly empty denomination is refilled from any larger coin, however few are left
+    BOOST_CHECK(TestShouldDemote(1, CoinJoin::REBALANCE_CRITICAL_COUNT - 1, goal));
+    BOOST_CHECK(!TestShouldDemote(1, CoinJoin::REBALANCE_CRITICAL_COUNT, goal));
 
-    // The gap still has to be cleared: at the minimum goal a one-coin difference is not enough
-    BOOST_CHECK(!TestShouldPromote(min_goal, min_goal - 1, min_goal));
-    BOOST_CHECK(!TestShouldDemote(min_goal, min_goal - 1, min_goal));
+    // Below the refill count only a well-stocked larger denomination gives up a coin
+    BOOST_CHECK(TestShouldDemote(goal / 2 + 1, 39, goal));
+    BOOST_CHECK(!TestShouldDemote(goal / 2, 39, goal));
+    BOOST_CHECK(!TestShouldDemote(goal / 2 + 1, 40, goal));
 
-    // The default goal keeps the threshold it was tuned with
-    BOOST_CHECK_EQUAL(CoinJoin::GetGapThreshold(DEFAULT_COINJOIN_DENOMS_GOAL), 10);
+    // The largest denomination holds the remainder of the balance, so it refills the next one
+    // down however few coins it has
+    BOOST_CHECK(TestShouldDemote(1, 39, goal, /*largerIsLargest=*/true));
+    BOOST_CHECK(!TestShouldDemote(1, 40, goal, /*largerIsLargest=*/true));
+
+    // A high goal keeps the refill count: the largest denomination is not split while the next
+    // one down has plenty, and a larger denomination above the refill count still refills
+    BOOST_CHECK(!TestShouldDemote(20, 300, 1000, /*largerIsLargest=*/true));
+    BOOST_CHECK(TestShouldDemote(300, 39, 1000));
+
+    // Promotion happens only out of a surplus, never because the larger denomination is short
+    BOOST_CHECK(!TestShouldPromote(surplus - 1, 0, goal));
+    BOOST_CHECK(TestShouldPromote(surplus, 0, goal));
+    BOOST_CHECK(TestShouldPromote(surplus, surplus - 1, goal));
+    BOOST_CHECK(!TestShouldPromote(surplus, surplus, goal));
+    BOOST_CHECK(TestShouldPromote(surplus, 5 * surplus, goal, /*largerIsLargest=*/true));
+    BOOST_CHECK(!TestShouldPromote(surplus - 1, 0, goal, /*largerIsLargest=*/true));
 }
 
 BOOST_AUTO_TEST_CASE(rebalance_never_immediately_reverses)
 {
     // A conversion must never leave the wallet in a state where the opposite conversion fires,
-    // otherwise the wallet keeps paying for 10:1 and 1:10 conversions that undo each other
-    // (with a gap of 2, 10 smaller and 7 larger coins at goal 10 would promote to 0/8 and then
-    // demote straight back).
-    // Counts above the goal are included so the deficit cap is covered as well.
+    // otherwise the wallet keeps paying for 10:1 and 1:10 conversions that undo each other.
+    // Counts above the surplus are included so both promotion bounds are covered as well.
     const int ratio = CoinJoin::PROMOTION_RATIO;
     for (int goal = MIN_COINJOIN_DENOMS_GOAL; goal <= 200; ++goal) {
-        for (int smaller = 0; smaller <= 2 * goal; ++smaller) {
-            for (int larger = 0; larger <= 2 * goal; ++larger) {
-                if (TestShouldPromote(smaller, larger, goal) && TestShouldDemote(larger + 1, smaller - ratio, goal)) {
-                    BOOST_ERROR(strprintf("goal %d: promoting %d/%d is undone by a demotion", goal, smaller, larger));
-                }
-                if (TestShouldDemote(larger, smaller, goal) && TestShouldPromote(smaller + ratio, larger - 1, goal)) {
-                    BOOST_ERROR(strprintf("goal %d: demoting %d/%d is undone by a promotion", goal, larger, smaller));
+        const int max_count = CoinJoin::GetRebalanceSurplusCount(goal) + 2 * ratio;
+        for (bool largest : {false, true}) {
+            for (int smaller = 0; smaller <= max_count; ++smaller) {
+                for (int larger = 0; larger <= max_count; ++larger) {
+                    if (TestShouldPromote(smaller, larger, goal, largest) &&
+                        TestShouldDemote(larger + 1, smaller - ratio, goal, largest)) {
+                        BOOST_ERROR(strprintf("goal %d: promoting %d/%d is undone by a demotion", goal, smaller, larger));
+                    }
+                    if (TestShouldDemote(larger, smaller, goal, largest) &&
+                        TestShouldPromote(smaller + ratio, larger - 1, goal, largest)) {
+                        BOOST_ERROR(strprintf("goal %d: demoting %d/%d is undone by a promotion", goal, larger, smaller));
+                    }
                 }
             }
         }
