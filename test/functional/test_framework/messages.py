@@ -1621,6 +1621,18 @@ class CGovernanceObject:
         r += self.vchSig
         return r
 
+    def rehash(self):
+        """The object hash (Governance::Object::GetHash), as an int."""
+        r = b""
+        r += ser_uint256(self.nHashParent)
+        r += self.nRevision.to_bytes(4, "little", signed=True)
+        r += self.nTime.to_bytes(8, "little", signed=True)
+        r += ser_string(self.vchData.hex().encode())
+        # The masternode outpoint is hashed as the old CTxIn with an empty script and final sequence
+        r += self.masternodeOutpoint.serialize() + b"\x00" + (0xffffffff).to_bytes(4, "little")
+        r += ser_string(self.vchSig)
+        return uint256_from_str(hash256(r))
+
 
 class CGovernanceVote:
     __slots__ = ("masternodeOutpoint", "nParentHash", "nVoteOutcome", "nVoteSignal", "nTime", "vchSig")

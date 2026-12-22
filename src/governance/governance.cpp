@@ -319,6 +319,12 @@ bool CGovernanceManager::ProcessObject(const std::string& peer_str, const uint25
     // that is not live at our tip can come from an honest peer, one whose tip is a few blocks away or
     // that runs a version which keeps triggers for any height; data that cannot be read cannot.
     if (govobj.GetObjectType() == GovernanceObject::TRIGGER) {
+        if (const size_t data_size{govobj.Object().vchData.size()}; data_size > governance::MAX_TRIGGER_DATA_SIZE) {
+            LogPrint(BCLog::GOBJECT, "MNGOVERNANCEOBJECT -- trigger data is too large (%d bytes) - %s\n", data_size,
+                     strHash);
+            m_oversized_triggers.insert(nHash, true);
+            return false;
+        }
         switch (governance::CheckTrigger(govobj, nCachedBlockHeight)) {
         case governance::TriggerStatus::Live:
             break;
@@ -790,6 +796,11 @@ bool CGovernanceManager::ConfirmInventoryRequest(const CInv& inv)
     case MSG_GOVERNANCE_OBJECT: {
         if (mapObjects.count(inv.hash) == 1 || mapPostponedObjects.count(inv.hash) == 1) {
             LogPrint(BCLog::GOBJECT, "CGovernanceManager::ConfirmInventoryRequest already have governance object, returning false\n");
+            return false;
+        }
+        if (m_oversized_triggers.exists(inv.hash)) {
+            LogPrint(BCLog::GOBJECT,
+                     "CGovernanceManager::ConfirmInventoryRequest trigger is too large, returning false\n");
             return false;
         }
         break;

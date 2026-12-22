@@ -16,6 +16,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <stddef.h>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -143,6 +144,11 @@ int CountRemainingPayments(const ProposalWindow& window, int next_superblock, in
 /** Payments a proposal's window was built for: every superblock, past or future, estimated to lie inside it. */
 int CountRequestedPayments(const ProposalWindow& window, int next_superblock, int superblock_cycle, int ref_height,
                            int64_t ref_time);
+
+//! Larger than any trigger a block can pay out, so refusing larger ones cannot make a node reject a superblock. A
+//! coinbase of MAX_STANDARD_TX_SIZE (100000) bytes has room for at most 3125 outputs of at least 32 bytes, and a
+//! payment takes at most 119 bytes of trigger data: address (35), amount (17), proposal hash (64) and three separators.
+static constexpr size_t MAX_TRIGGER_DATA_SIZE{512 * 1024};
 
 enum class TriggerStatus {
     Live,
