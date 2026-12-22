@@ -638,6 +638,13 @@ jobs:
           fi
           CACHE_DIR="/cache"
           source ./ci/dash/matrix.sh
+          # clang-tidy peaks near 3 GiB on the largest files, and an
+          # out-of-memory kill fails this step without a diagnostic. Our
+          # runners have more CPUs than that allows for.
+          MAX_JOBS=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / (3 * 1024 * 1024) ))
+          MAX_JOBS=$(( MAX_JOBS < 1 ? 1 : MAX_JOBS ))
+          CPUS="$(nproc)"
+          export MAKEJOBS="-j$(( MAX_JOBS < CPUS ? MAX_JOBS : CPUS ))"
           ./ci/dash/lint-tidy.sh
         shell: bash
 
