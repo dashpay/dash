@@ -2616,6 +2616,9 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Chainst
 
 bool Chainstate::IsSuperblockValidationRequired(const CBlockIndex* const pindex) const
 {
+    AssertLockHeld(::cs_main);
+    // The sync state describes the active chain. Governance data for the older blocks connected here may be gone.
+    if (this->GetRole() == ChainstateRole::BACKGROUND) return false;
     if (m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash())) {
         LogPrint(BCLog::MNPAYMENTS, "%s -- validation of chainlocked block=%s is skipped\n", __func__, pindex->GetBlockHash().ToString());
         return false;

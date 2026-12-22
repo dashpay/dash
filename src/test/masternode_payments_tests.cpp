@@ -129,16 +129,21 @@ BOOST_FIXTURE_TEST_CASE(old_budget_window_accepted_while_unsynced, TestingSetup)
     const CDeterministicMNList mn_list;
 
     std::string strError;
-    BOOST_CHECK(chainstate.IsBlockValueValid(block, &pindex, mn_list, blockReward, strError));
+    BOOST_CHECK(WITH_LOCK(::cs_main, return chainstate.IsBlockValueValid(block, &pindex, mn_list, blockReward, strError)));
     BOOST_CHECK(strError.empty());
 
     // The enforcing branch is only reached by a node that is synced and has no
     // chainlock at that height, and it still rejects the over-reward block.
     BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
     while (!m_node.mn_sync->IsSynced()) m_node.mn_sync->SwitchToNextAsset();
-    BOOST_CHECK(!chainstate.IsBlockValueValid(block, &pindex, mn_list, blockReward, strError));
+    BOOST_CHECK(!WITH_LOCK(::cs_main, return chainstate.IsBlockValueValid(block, &pindex, mn_list, blockReward, strError)));
     BOOST_CHECK_EQUAL(strError, "coinbase pays too much at height 332320 (actual=118108031847 vs limit=508031847), "
                                 "exceeded block reward, old budgets are disabled");
+
+    // The same block is accepted once this chainstate only validates a snapshot in the background.
+    LOCK(::cs_main);
+    m_node.chainman->ActivateExistingSnapshot(m_node.chainman->ActiveTip()->GetBlockHash());
+    BOOST_CHECK(chainstate.IsBlockValueValid(block, &pindex, mn_list, blockReward, strError));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
