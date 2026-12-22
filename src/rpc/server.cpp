@@ -373,6 +373,9 @@ bool RPCIsInWarmup(std::string *outStatus)
 
 bool IsDeprecatedRPCEnabled(const std::string& method)
 {
+    // v24.1 keeps returning `warnings` as a string, as v24.0 does. v25.0 returns an array.
+    if (method == "warnings") return !gArgs.IsArgNegated("-deprecatedrpc");
+
     const std::vector<std::string> enabled_methods = gArgs.GetArgs("-deprecatedrpc");
 
     return find(enabled_methods.begin(), enabled_methods.end(), method) != enabled_methods.end();
