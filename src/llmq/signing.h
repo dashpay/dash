@@ -123,14 +123,20 @@ private:
     const Consensus::LLMQType m_llmq_type_platform;
     std::unique_ptr<CDBWrapper> db{nullptr};
 
-    // Serialize index mutations with cache lookups and invalidation.
+    // Serializes writers and cleanup. Held across disk I/O and whole cleanup passes, so lookups must never take it.
+    Mutex cs_write;
+    // Lookups under cs_main wait on this, so never hold it across disk I/O. Taken after cs_write.
     mutable Mutex cs_cache;
     mutable unordered_lru_cache<std::pair<Consensus::LLMQType, uint256>, bool, StaticSaltedHasher, 30000> hasSigForIdCache GUARDED_BY(cs_cache);
     mutable Uint256LruHashMap<bool, 30000> hasSigForSessionCache GUARDED_BY(cs_cache);
     mutable Uint256LruHashMap<bool, 30000> hasSigForHashCache GUARDED_BY(cs_cache);
-    // Legacy marker values only appear after a downgrade, which needs a restart, so one bounded scan per
-    // process adopts them all. A prefix is dropped once scanned through.
-    std::unordered_map<std::string, uint256> m_legacy_scan_resume GUARDED_BY(cs_cache){{"rs_h", {}}, {"rs_s", {}}};
+    // A lookup may cache what it read from disk only if no write overlapped that read, see CanCache().
+    bool m_write_in_progress GUARDED_BY(cs_cache){false};
+    uint64_t m_writes_done GUARDED_BY(cs_cache){0};
+    // Older releases write markers without a timestamp. All of them are like that after an upgrade, and more can only
+    // appear after a downgrade, which needs a restart, so one scan per process, spread over many cleanup passes, adopts
+    // them all. A prefix is dropped once scanned through.
+    std::unordered_map<std::string, uint256> m_legacy_scan_resume GUARDED_BY(cs_write){{"rs_h", {}}, {"rs_s", {}}};
 
 public:
     CRecoveredSigsDb(Consensus::LLMQType llmq_type_platform, const util::DbWrapperParams& db_params);
@@ -146,10 +152,11 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
     bool GetRecoveredSig(Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash, CRecoveredSig& ret) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
-    void WriteRecoveredSig(const CRecoveredSig& recSig) EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
-    void TruncateRecoveredSig(Consensus::LLMQType llmqType, const uint256& id) EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
+    void WriteRecoveredSig(const CRecoveredSig& recSig) EXCLUSIVE_LOCKS_REQUIRED(!cs_write, !cs_cache);
+    void TruncateRecoveredSig(Consensus::LLMQType llmqType, const uint256& id)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_write, !cs_cache);
 
-    void CleanupOldRecoveredSigs(int64_t maxAge) EXCLUSIVE_LOCKS_REQUIRED(!cs_cache);
+    void CleanupOldRecoveredSigs(int64_t maxAge) EXCLUSIVE_LOCKS_REQUIRED(!cs_write, !cs_cache);
 
     // votes are removed when the recovered sig is written to the db
     bool HasVotedOnId(Consensus::LLMQType llmqType, const uint256& id) const;
@@ -159,12 +166,18 @@ public:
     void CleanupOldVotes(int64_t maxAge);
 
 private:
-    void MigrateLegacyMarkers(const std::string& prefix) EXCLUSIVE_LOCKS_REQUIRED(cs_cache);
-    void CleanupOldMarkers(int64_t maxAge) EXCLUSIVE_LOCKS_REQUIRED(cs_cache);
-    void CleanupOldPlatformSigs(int64_t maxAge) EXCLUSIVE_LOCKS_REQUIRED(cs_cache);
+    void MigrateLegacyMarkers(const std::string& prefix) EXCLUSIVE_LOCKS_REQUIRED(cs_write);
+    void CleanupOldMarkers(int64_t maxAge) EXCLUSIVE_LOCKS_REQUIRED(cs_write, !cs_cache);
+    void CleanupOldPlatformSigs(int64_t maxAge) EXCLUSIVE_LOCKS_REQUIRED(cs_write);
     bool ReadRecoveredSig(Consensus::LLMQType llmqType, const uint256& id, CRecoveredSig& ret) const;
-    bool RemoveRecoveredSig(CDBBatch& batch, Consensus::LLMQType llmqType, const uint256& id)
-        EXCLUSIVE_LOCKS_REQUIRED(cs_cache);
+    // Writes a batch that changes cached state. drop_cached runs under cs_cache before the write and must erase every
+    // affected key, so that lookups of them read the database until their new state is known.
+    template <typename DropCached>
+    void CommitBatch(CDBBatch& batch, DropCached&& drop_cached) EXCLUSIVE_LOCKS_REQUIRED(cs_write, !cs_cache);
+    bool CanCache(uint64_t writes_done_before_read) const EXCLUSIVE_LOCKS_REQUIRED(cs_cache)
+    {
+        return !m_write_in_progress && m_writes_done == writes_done_before_read;
+    }
 };
 
 class CRecoveredSigsListener
@@ -191,6 +204,8 @@ private:
     const ChainstateManager& m_chainman;
     const int64_t m_max_recsigs_age;
 
+    // Makes ProcessRecoveredSig's check for an existing recovered sig and its write a single step.
+    Mutex cs_process;
     mutable Mutex cs_pending;
     // Incoming and not verified yet
     std::unordered_map<NodeId, std::list<std::shared_ptr<const CRecoveredSig>>> pendingRecoveredSigs GUARDED_BY(cs_pending);
@@ -243,7 +258,7 @@ public:
     [[nodiscard]] std::vector<CRecoveredSigsListener*> GetListeners() const EXCLUSIVE_LOCKS_REQUIRED(!cs_listeners);
     // Returns true if recovered sigs should be send to listeners
     [[nodiscard]] bool ProcessRecoveredSig(const std::shared_ptr<const CRecoveredSig>& recoveredSig)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_process, !cs_pending);
 
 private:
     // Used by CSigSharesManager

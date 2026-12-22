@@ -40,7 +40,7 @@
 namespace llmq
 {
 namespace {
-// Cleanup holds cs_cache, which lookups under cs_main wait on, so each pass examines a bounded
+// Cleanup holds cs_write, which writers of new recovered sigs wait on, so each pass examines a bounded
 // number of index entries. Expiry indexes erase every examined entry; the next pass resumes there.
 constexpr size_t MAX_CLEANUP_ENTRIES{1000};
 } // namespace
@@ -69,47 +69,62 @@ bool CRecoveredSigsDb::HasRecoveredSig(Consensus::LLMQType llmqType, const uint2
 bool CRecoveredSigsDb::HasRecoveredSigForId(Consensus::LLMQType llmqType, const uint256& id) const
 {
     auto cacheKey = std::make_pair(llmqType, id);
-    LOCK(cs_cache);
     bool ret;
-    if (hasSigForIdCache.get(cacheKey, ret)) {
-        return ret;
+    uint64_t writes_done;
+    {
+        LOCK(cs_cache);
+        if (hasSigForIdCache.get(cacheKey, ret)) {
+            return ret;
+        }
+        writes_done = m_writes_done;
     }
 
 
     auto k = std::make_tuple(std::string("rs_r"), llmqType, id);
     ret = db->Exists(k);
 
-    hasSigForIdCache.insert(cacheKey, ret);
+    LOCK(cs_cache);
+    if (CanCache(writes_done)) hasSigForIdCache.insert(cacheKey, ret);
     return ret;
 }
 
 bool CRecoveredSigsDb::HasRecoveredSigForSession(const uint256& signHash) const
 {
-    LOCK(cs_cache);
     bool ret;
-    if (hasSigForSessionCache.get(signHash, ret)) {
-        return ret;
+    uint64_t writes_done;
+    {
+        LOCK(cs_cache);
+        if (hasSigForSessionCache.get(signHash, ret)) {
+            return ret;
+        }
+        writes_done = m_writes_done;
     }
 
     auto k = std::make_tuple(std::string("rs_s"), signHash);
     ret = db->Exists(k);
 
-    hasSigForSessionCache.insert(signHash, ret);
+    LOCK(cs_cache);
+    if (CanCache(writes_done)) hasSigForSessionCache.insert(signHash, ret);
     return ret;
 }
 
 bool CRecoveredSigsDb::HasRecoveredSigForHash(const uint256& hash) const
 {
-    LOCK(cs_cache);
     bool ret;
-    if (hasSigForHashCache.get(hash, ret)) {
-        return ret;
+    uint64_t writes_done;
+    {
+        LOCK(cs_cache);
+        if (hasSigForHashCache.get(hash, ret)) {
+            return ret;
+        }
+        writes_done = m_writes_done;
     }
 
     auto k = std::make_tuple(std::string("rs_h"), hash);
     ret = db->Exists(k);
 
-    hasSigForHashCache.insert(hash, ret);
+    LOCK(cs_cache);
+    if (CanCache(writes_done)) hasSigForHashCache.insert(hash, ret);
     return ret;
 }
 
@@ -167,9 +182,24 @@ bool CRecoveredSigsDb::GetRecoveredSig(Consensus::LLMQType llmqType, const uint2
     return ReadRecoveredSig(llmqType, id, ret) && ret.getMsgHash() == msgHash;
 }
 
+template <typename DropCached>
+void CRecoveredSigsDb::CommitBatch(CDBBatch& batch, DropCached&& drop_cached)
+{
+    AssertLockHeld(cs_write);
+    {
+        LOCK(cs_cache);
+        m_write_in_progress = true;
+        drop_cached();
+    }
+    db->WriteBatch(batch);
+    LOCK(cs_cache);
+    m_write_in_progress = false;
+    ++m_writes_done;
+}
+
 void CRecoveredSigsDb::WriteRecoveredSig(const llmq::CRecoveredSig& recSig)
 {
-    LOCK(cs_cache);
+    LOCK(cs_write);
     CDBBatch batch(*db);
 
     uint32_t curTime = GetTime<std::chrono::seconds>().count();
@@ -202,31 +232,25 @@ void CRecoveredSigsDb::WriteRecoveredSig(const llmq::CRecoveredSig& recSig)
         batch.Write(std::make_tuple(std::string("rs_e"), htobe32_internal(curTime), prefix, hash), uint8_t{1});
     }
 
-    db->WriteBatch(batch);
+    const auto idKey = std::make_pair(recSig.getLlmqType(), recSig.getId());
+    CommitBatch(batch, [&]() EXCLUSIVE_LOCKS_REQUIRED(cs_cache) {
+        hasSigForIdCache.erase(idKey);
+        hasSigForSessionCache.erase(signHash.Get());
+        hasSigForHashCache.erase(recSig.GetHash());
+    });
 
+    LOCK(cs_cache);
     if (recSig.getLlmqType() != m_llmq_type_platform) {
-        hasSigForIdCache.insert(std::make_pair(recSig.getLlmqType(), recSig.getId()), true);
+        hasSigForIdCache.insert(idKey, true);
     }
     hasSigForSessionCache.insert(signHash.Get(), true);
     hasSigForHashCache.insert(recSig.GetHash(), true);
 }
 
-bool CRecoveredSigsDb::RemoveRecoveredSig(CDBBatch& batch, Consensus::LLMQType llmqType, const uint256& id)
+static void EraseRecoveredSig(CDBBatch& batch, Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash)
 {
-    AssertLockHeld(cs_cache);
-    const auto cacheKey = std::make_pair(llmqType, id);
-    if (bool has_sig{false}; hasSigForIdCache.get(cacheKey, has_sig) && !has_sig) {
-        return false;
-    }
-    CRecoveredSig recSig;
-    if (!ReadRecoveredSig(llmqType, id, recSig)) {
-        hasSigForIdCache.insert(cacheKey, false);
-        return false;
-    }
     batch.Erase(std::make_tuple(std::string("rs_r"), llmqType, id));
-    batch.Erase(std::make_tuple(std::string("rs_r"), llmqType, id, recSig.getMsgHash()));
-    hasSigForIdCache.insert(cacheKey, false);
-    return true;
+    batch.Erase(std::make_tuple(std::string("rs_r"), llmqType, id, msgHash));
 }
 
 // Remove the recovered sig itself and all keys required to get from id -> recSig
@@ -234,18 +258,21 @@ bool CRecoveredSigsDb::RemoveRecoveredSig(CDBBatch& batch, Consensus::LLMQType l
 // late-share filtering still returns true
 void CRecoveredSigsDb::TruncateRecoveredSig(Consensus::LLMQType llmqType, const uint256& id)
 {
-    LOCK(cs_cache);
-    if (bool has_sig{false}; hasSigForIdCache.get(std::make_pair(llmqType, id), has_sig) && !has_sig) {
+    LOCK(cs_write);
+    CRecoveredSig recSig;
+    if (!HasRecoveredSigForId(llmqType, id) || !ReadRecoveredSig(llmqType, id, recSig)) {
         return;
     }
     CDBBatch batch(*db);
-    if (RemoveRecoveredSig(batch, llmqType, id)) {
-        db->WriteBatch(batch);
-    }
+    EraseRecoveredSig(batch, llmqType, id, recSig.getMsgHash());
+    const auto cacheKey = std::make_pair(llmqType, id);
+    CommitBatch(batch, [&]() EXCLUSIVE_LOCKS_REQUIRED(cs_cache) { hasSigForIdCache.erase(cacheKey); });
+    WITH_LOCK(cs_cache, hasSigForIdCache.insert(cacheKey, false));
 }
 
 void CRecoveredSigsDb::CleanupOldPlatformSigs(int64_t maxAge)
 {
+    AssertLockHeld(cs_write);
     std::unique_ptr<CDBIterator> cursor(db->NewIterator());
     auto start = std::make_tuple(std::string("rs_u"), uint32_t{0}, uint256{});
     const auto end_time = static_cast<uint32_t>(GetTime<std::chrono::seconds>().count() - maxAge);
@@ -306,7 +333,7 @@ std::optional<RecoveredSigMarker> ReadRecoveredSigMarker(const CDBWrapper& db, c
 
 void CRecoveredSigsDb::MigrateLegacyMarkers(const std::string& prefix)
 {
-    AssertLockHeld(cs_cache);
+    AssertLockHeld(cs_write);
     const auto resume = m_legacy_scan_resume.find(prefix);
     if (resume == m_legacy_scan_resume.end()) return;
     std::unique_ptr<CDBIterator> cursor{db->NewIterator()};
@@ -338,11 +365,25 @@ void CRecoveredSigsDb::MigrateLegacyMarkers(const std::string& prefix)
 
 void CRecoveredSigsDb::CleanupOldMarkers(int64_t maxAge)
 {
-    AssertLockHeld(cs_cache);
+    AssertLockHeld(cs_write);
     std::unique_ptr<CDBIterator> cursor{db->NewIterator()};
     auto start = std::make_tuple(std::string("rs_e"), uint32_t{0}, std::string{}, uint256{});
     const auto end_time = static_cast<uint32_t>(GetTime<std::chrono::seconds>().count() - maxAge);
     CDBBatch batch(*db);
+    std::vector<uint256> expired_hashes, expired_sessions;
+    const auto commit = [&]() EXCLUSIVE_LOCKS_REQUIRED(cs_write, !cs_cache) {
+        CommitBatch(batch, [&]() EXCLUSIVE_LOCKS_REQUIRED(cs_cache) {
+            for (const auto& hash : expired_hashes) {
+                hasSigForHashCache.erase(hash);
+            }
+            for (const auto& hash : expired_sessions) {
+                hasSigForSessionCache.erase(hash);
+            }
+        });
+        batch.Clear();
+        expired_hashes.clear();
+        expired_sessions.clear();
+    };
     cursor->Seek(start);
     for (size_t examined{0}; examined < MAX_CLEANUP_ENTRIES && cursor->Valid(); ++examined, cursor->Next()) {
         decltype(start) key;
@@ -352,21 +393,18 @@ void CRecoveredSigsDb::CleanupOldMarkers(int64_t maxAge)
         const auto marker = ReadRecoveredSigMarker(*db, prefix, hash);
         if (marker && marker->time == be32toh_internal(std::get<1>(key))) {
             batch.Erase(std::make_pair(prefix, hash));
-            if (prefix == "rs_h") hasSigForHashCache.erase(hash);
-            if (prefix == "rs_s") hasSigForSessionCache.erase(hash);
+            if (prefix == "rs_h") expired_hashes.push_back(hash);
+            if (prefix == "rs_s") expired_sessions.push_back(hash);
         }
         batch.Erase(key);
-        if (batch.SizeEstimate() >= (1 << 24)) {
-            db->WriteBatch(batch);
-            batch.Clear();
-        }
+        if (batch.SizeEstimate() >= (1 << 24)) commit();
     }
-    db->WriteBatch(batch);
+    commit();
 }
 
 void CRecoveredSigsDb::CleanupOldRecoveredSigs(int64_t maxAge)
 {
-    LOCK(cs_cache);
+    LOCK(cs_write);
     MigrateLegacyMarkers("rs_h");
     MigrateLegacyMarkers("rs_s");
     CleanupOldMarkers(maxAge);
@@ -375,6 +413,16 @@ void CRecoveredSigsDb::CleanupOldRecoveredSigs(int64_t maxAge)
     auto start = std::make_tuple(std::string("rs_t"), uint32_t{0}, static_cast<Consensus::LLMQType>(0), uint256{});
     const auto end_time = static_cast<uint32_t>(GetTime<std::chrono::seconds>().count() - maxAge);
     CDBBatch batch(*db);
+    std::vector<std::pair<Consensus::LLMQType, uint256>> expired_ids;
+    const auto commit = [&]() EXCLUSIVE_LOCKS_REQUIRED(cs_write, !cs_cache) {
+        CommitBatch(batch, [&]() EXCLUSIVE_LOCKS_REQUIRED(cs_cache) {
+            for (const auto& expired_id : expired_ids) {
+                hasSigForIdCache.erase(expired_id);
+            }
+        });
+        batch.Clear();
+        expired_ids.clear();
+    };
     size_t removed{0};
     cursor->Seek(start);
     for (size_t examined{0}; examined < MAX_CLEANUP_ENTRIES && cursor->Valid(); ++examined, cursor->Next()) {
@@ -387,16 +435,14 @@ void CRecoveredSigsDb::CleanupOldRecoveredSigs(int64_t maxAge)
         if (ReadRecoveredSig(type, id, rec_sig) &&
             db->Read(std::make_tuple(std::string("rs_r"), type, id, rec_sig.getMsgHash()), write_time) &&
             write_time == be32toh_internal(std::get<1>(key))) {
-            RemoveRecoveredSig(batch, type, id);
+            EraseRecoveredSig(batch, type, id, rec_sig.getMsgHash());
+            expired_ids.emplace_back(type, id);
             ++removed;
         }
         batch.Erase(key);
-        if (batch.SizeEstimate() >= (1 << 24)) {
-            db->WriteBatch(batch);
-            batch.Clear();
-        }
+        if (batch.SizeEstimate() >= (1 << 24)) commit();
     }
-    db->WriteBatch(batch);
+    commit();
     LogPrint(BCLog::LLMQ, "CRecoveredSigsDb::%s -- deleted %d entries\n", __func__, removed);
 }
 
@@ -671,6 +717,7 @@ Uint256HashMap<std::shared_ptr<const CRecoveredSig>> CSigningManager::FetchPendi
 // signature must be verified already
 bool CSigningManager::ProcessRecoveredSig(const std::shared_ptr<const CRecoveredSig>& recoveredSig)
 {
+    LOCK(cs_process);
     auto llmqType = recoveredSig->getLlmqType();
 
     if (db.HasRecoveredSigForHash(recoveredSig->GetHash())) {
