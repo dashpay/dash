@@ -14,6 +14,7 @@ from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import msg_block
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
+from test_framework.util import assert_equal
 
 VB_PERIOD = 144           # versionbits period length for regtest
 VB_THRESHOLD = 108        # versionbits activation threshold for regtest
@@ -73,8 +74,8 @@ class VersionBitsWarningTest(BitcoinTestFramework):
         self.generatetoaddress(node, VB_PERIOD - VB_THRESHOLD + 1, node_deterministic_address)
 
         # Check that we're not getting any versionbit-related errors in get*info()
-        assert not VB_PATTERN.match(",".join(node.getmininginfo()["warnings"]))
-        assert not VB_PATTERN.match(",".join(node.getnetworkinfo()["warnings"]))
+        assert not VB_PATTERN.match(node.getmininginfo()["warnings"])
+        assert not VB_PATTERN.match(node.getnetworkinfo()["warnings"])
 
         # Build one period of blocks with VB_THRESHOLD blocks signaling some unknown bit
         self.send_blocks_with_version(peer, VB_THRESHOLD, VB_UNKNOWN_VERSION)
@@ -85,17 +86,20 @@ class VersionBitsWarningTest(BitcoinTestFramework):
         # is cleared. This will move the versionbit state to ACTIVE.
         self.generatetoaddress(node, VB_PERIOD, node_deterministic_address)
 
-        # Stop-start the node. This is required because dashd will only warn once about unknown versions or unknown rules activating.
-        self.restart_node(0)
+        # The warnings are a single string by default and an array with -nodeprecatedrpc.
+        for args, as_string in ((["-nodeprecatedrpc"], ",".join), ([], str)):
+            # Stop-start the node. This is required because dashd will only warn once about unknown versions or unknown rules activating.
+            self.restart_node(0, extra_args=self.extra_args[0] + args)
 
-        # Generating one block guarantees that we'll get out of IBD
-        self.generatetoaddress(node, 1, node_deterministic_address)
-        self.wait_until(lambda: not node.getblockchaininfo()['initialblockdownload'])
-        # Generating one more block will be enough to generate an error.
-        self.generatetoaddress(node, 1, node_deterministic_address)
-        # Check that get*info() shows the versionbits unknown rules warning
-        assert WARN_UNKNOWN_RULES_ACTIVE in ",".join(node.getmininginfo()["warnings"])
-        assert WARN_UNKNOWN_RULES_ACTIVE in ",".join(node.getnetworkinfo()["warnings"])
+            # Generating one block guarantees that we'll get out of IBD
+            self.generatetoaddress(node, 1, node_deterministic_address)
+            self.wait_until(lambda: not node.getblockchaininfo()['initialblockdownload'])
+            # Generating one more block will be enough to generate an error.
+            self.generatetoaddress(node, 1, node_deterministic_address)
+            # Check that get*info() shows the versionbits unknown rules warning
+            for info in (node.getblockchaininfo(), node.getmininginfo(), node.getnetworkinfo()):
+                assert_equal(type(info["warnings"]), list if args else str)
+                assert WARN_UNKNOWN_RULES_ACTIVE in as_string(info["warnings"])
         # Check that the alert file shows the versionbits unknown rules warning
         self.wait_until(lambda: self.versionbits_in_alert_file())
 

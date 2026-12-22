@@ -25,6 +25,7 @@
 #include <util/chaintype.h>
 #include <util/exception.h>
 #include <util/strencodings.h>
+#include <util/string.h>
 #include <util/time.h>
 #include <util/translation.h>
 
@@ -1141,7 +1142,10 @@ static void ParseGetInfoResult(UniValue& result)
         result_string += "\n";
     }
 
-    const std::string warnings{result["warnings"].getValStr()};
+    const UniValue& node_warnings{result["warnings"]};
+    const std::string warnings{node_warnings.isArray() ?
+        Join(node_warnings.getValues(), "\n", [](const UniValue& warning) { return warning.get_str(); }) :
+        node_warnings.getValStr()};
     result_string += strprintf("%sWarnings:%s %s", YELLOW, RESET, warnings.empty() ? "(none)" : warnings);
 
     result.setStr(result_string);
