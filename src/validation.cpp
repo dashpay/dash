@@ -2616,6 +2616,9 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Chainst
 
 bool Chainstate::IsSuperblockValidationRequired(const CBlockIndex* const pindex) const
 {
+    AssertLockHeld(::cs_main);
+    // The sync state describes the active chain. Governance data for the older blocks connected here may be gone.
+    if (this->GetRole() == ChainstateRole::BACKGROUND) return false;
     if (m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash())) {
         LogPrint(BCLog::MNPAYMENTS, "%s -- validation of chainlocked block=%s is skipped\n", __func__, pindex->GetBlockHash().ToString());
         return false;
@@ -3134,7 +3137,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     // DASH : CHECK TRANSACTIONS FOR INSTANTSEND
 
-    if (m_isman != nullptr && !m_chainman.IsInitialBlockDownload()) {
+    if (m_isman != nullptr && !m_chainman.IsInitialBlockDownload() && this->GetRole() != ChainstateRole::BACKGROUND) {
         // Require other nodes to comply, send them some data in case they are missing it.
         const bool has_chainlock = m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash());
         for (const auto& tx : block.vtx) {
