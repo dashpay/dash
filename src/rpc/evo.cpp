@@ -2598,7 +2598,12 @@ static RPCHelpMan getnewoperatorkey()
         "Keys follow m/9'/coin'/3'/3'/index with the BLS HD scheme of the DashPay mobile wallets, so restoring\n"
         "the mnemonic anywhere reproduces the same keys in the same order. Indexes whose key is in the masternode\n"
         "list at the chain tip are skipped. A key that was assigned and rotated away is skipped only if a rescan\n"
-        "has seen it: run rescanblockchain first in a wallet restored from a mnemonic that was used before.\n"
+        "has seen it.\n"
+        "If a recovery phrase was used before, complete a rescanblockchain before the first getnewoperatorkey call;\n"
+        "if that rescan fails or is aborted, run it again first. This is enough only if the phrase was restored into\n"
+        "the wallet with a version that has getnewoperatorkey. In any other wallet, call getnewoperatorkey once and\n"
+        "do not use the key it returns, because it may have been used before. Then complete the rescan and call\n"
+        "getnewoperatorkey again.\n"
         "Use getoperatorkey to read a key issued earlier.\n" +
             HELP_REQUIRING_PASSPHRASE,
         {},
