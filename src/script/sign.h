@@ -90,7 +90,7 @@ bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreato
  * @param provider   Utility containing the information necessary to solve a script.
  * @param fromPubKey The script to produce a satisfaction for.
  * @param txTo       The spending transaction.
- * @param nIn        The index of the input in `txTo` refering the output being spent.
+ * @param nIn        The index of the input in `txTo` referring the output being spent.
  * @param amount     The value of the output being spent.
  * @param nHashType  Signature hash type.
  * @param sig_data   Additional data provided to solve a script. Filled with the resulting satisfying
@@ -106,12 +106,6 @@ bool SignSignature(const SigningProvider &provider, const CTransaction& txFrom, 
 /** Extract signature data from a transaction input, and insert it. */
 SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nIn, const CTxOut& txout);
 void UpdateInput(CTxIn& input, const SignatureData& data);
-
-/* Check whether we know how to sign for an output like this, assuming we
- * have all private keys. While this function does not need private keys, the passed
- * provider is used to look up public keys and redeemscripts by hash.
- * Solvability is unrelated to whether we consider this output to be ours. */
-bool IsSolvable(const SigningProvider& provider, const CScript& script);
 
 /** Sign the CMutableTransaction */
 bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* provider, const std::map<COutPoint, Coin>& coins, int sighash, std::map<int, bilingual_str>& input_errors);

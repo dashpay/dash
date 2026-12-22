@@ -5,7 +5,9 @@
 #include <script/descriptor.h>
 
 #include <key_io.h>
+#include <policy/policy.h>
 #include <pubkey.h>
+#include <script/miniscript.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
@@ -19,7 +21,10 @@
 #include <util/strencodings.h>
 #include <util/vector.h>
 
+#include <array>
+#include <compare>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <vector>
@@ -519,12 +524,12 @@ public:
 /** Base class for all Descriptor implementations. */
 class DescriptorImpl : public Descriptor
 {
+protected:
     //! Public key arguments for this descriptor (size 1 for PK, PKH; any size for Multisig).
     const std::vector<std::unique_ptr<PubkeyProvider>> m_pubkey_args;
     //! The string name of the descriptor function.
     const std::string m_name;
 
-protected:
     //! The sub-descriptor arguments (empty for everything but SH and WSH).
     //! In doc/descriptors.m this is referred to as SCRIPT expressions sh(SCRIPT)
     //! and wsh(SCRIPT), and distinct from KEY expressions and ADDR expressions.
@@ -588,7 +593,7 @@ public:
         return true;
     }
 
-    bool ToStringHelper(const SigningProvider* arg, std::string& out, const StringType type, const DescriptorCache* cache = nullptr) const
+    virtual bool ToStringHelper(const SigningProvider* arg, std::string& out, const StringType type, const DescriptorCache* cache = nullptr) const
     {
         std::string extra = ToStringExtra();
         size_t pos = extra.size() > 0 ? 1 : 0;
@@ -712,6 +717,19 @@ public:
         }
     }
     std::optional<OutputType> GetOutputType() const override { return std::nullopt; }
+
+    std::optional<int64_t> ScriptSize() const override { return {}; }
+
+    /** A helper for MaxSatisfactionWeight.
+     *
+     * @param use_max_sig Whether to assume ECDSA signatures will have a high-r.
+     * @return The maximum size of the satisfaction in raw bytes (with no witness meaning).
+     */
+    virtual std::optional<int64_t> MaxSatSize(bool use_max_sig) const { return {}; }
+
+    std::optional<int64_t> MaxSatisfactionWeight(bool) const override { return {}; }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override { return {}; }
 };
 
 /** A parsed addr(A) descriptor. */
@@ -736,6 +754,8 @@ public:
     }
     bool IsSingleType() const final { return true; }
     bool ToPrivateString(const SigningProvider& arg, std::string& out) const final { return false; }
+
+    std::optional<int64_t> ScriptSize() const override { return GetScriptForDestination(m_destination).size(); }
 };
 
 /** A parsed raw(H) descriptor. */
@@ -762,6 +782,8 @@ public:
     }
     bool IsSingleType() const final { return true; }
     bool ToPrivateString(const SigningProvider& arg, std::string& out) const final { return false; }
+
+    std::optional<int64_t> ScriptSize() const override { return m_script.size(); }
 };
 
 /** A parsed pk(P) descriptor. */
@@ -773,6 +795,21 @@ public:
     PKDescriptor(std::unique_ptr<PubkeyProvider> prov) : DescriptorImpl(Vector(std::move(prov)), "pk") {}
     std::optional<OutputType> GetOutputType() const override { return OutputType::LEGACY; }
     bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override {
+        return 1 + m_pubkey_args[0]->GetSize() + 1;
+    }
+
+    std::optional<int64_t> MaxSatSize(bool use_max_sig) const override {
+        const auto ecdsa_sig_size = use_max_sig ? 72 : 71;
+        return 1 + ecdsa_sig_size;
+    }
+
+    std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override {
+        return *MaxSatSize(use_max_sig);
+    }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override { return 1; }
 };
 
 /** A parsed pkh(P) descriptor. */
@@ -789,6 +826,19 @@ public:
     PKHDescriptor(std::unique_ptr<PubkeyProvider> prov) : DescriptorImpl(Vector(std::move(prov)), "pkh") {}
     std::optional<OutputType> GetOutputType() const override { return OutputType::LEGACY; }
     bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 1 + 20 + 1 + 1; }
+
+    std::optional<int64_t> MaxSatSize(bool use_max_sig) const override {
+        const auto sig_size = use_max_sig ? 72 : 71;
+        return 1 + sig_size + 1 + m_pubkey_args[0]->GetSize();
+    }
+
+    std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override {
+        return *MaxSatSize(use_max_sig);
+    }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override { return 2; }
 };
 
 /** A parsed multi(...) or sortedmulti(...) descriptor */
@@ -809,6 +859,24 @@ protected:
 public:
     MultisigDescriptor(int threshold, std::vector<std::unique_ptr<PubkeyProvider>> providers, bool sorted = false) : DescriptorImpl(std::move(providers), sorted ? "sortedmulti" : "multi"), m_threshold(threshold), m_sorted(sorted) {}
     bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override {
+        const auto n_keys = m_pubkey_args.size();
+        auto op = [](int64_t acc, const std::unique_ptr<PubkeyProvider>& pk) { return acc + 1 + pk->GetSize();};
+        const auto pubkeys_size{std::accumulate(m_pubkey_args.begin(), m_pubkey_args.end(), int64_t{0}, op)};
+        return 1 + BuildScript(n_keys).size() + BuildScript(m_threshold).size() + pubkeys_size;
+    }
+
+    std::optional<int64_t> MaxSatSize(bool use_max_sig) const override {
+        const auto sig_size = use_max_sig ? 72 : 71;
+        return (1 + (1 + sig_size) * m_threshold);
+    }
+
+    std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override {
+        return *MaxSatSize(use_max_sig);
+    }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override { return 1 + m_threshold; }
 };
 
 /** A parsed sh(...) descriptor. */
@@ -830,6 +898,25 @@ public:
         return OutputType::LEGACY;
     }
     bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 20 + 1; }
+
+    std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override {
+        if (const auto sat_size = m_subdescriptor_args[0]->MaxSatSize(use_max_sig)) {
+            if (const auto subscript_size = m_subdescriptor_args[0]->ScriptSize()) {
+                // The redeem script is pushed with OP_PUSHDATA1 above 75 bytes and OP_PUSHDATA2 above 255 bytes.
+                const int64_t push_size{*subscript_size < OP_PUSHDATA1 ? 1 : *subscript_size <= 0xff ? 2 : 3};
+                const auto subscript_weight = push_size + *subscript_size;
+                return subscript_weight + *sat_size;
+            }
+        }
+        return {};
+    }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override {
+        if (const auto sub_elems = m_subdescriptor_args[0]->MaxSatisfactionElems()) return 1 + *sub_elems;
+        return {};
+    }
 };
 
 /** A parsed combo(P) descriptor. */
@@ -855,6 +942,110 @@ public:
     ComboDescriptor(std::unique_ptr<PubkeyProvider> prov) : DescriptorImpl(Vector(std::move(prov)), "combo") {}
     std::optional<OutputType> GetOutputType() const override { return OutputType::LEGACY; }
     bool IsSingleType() const final { return false; }
+};
+
+/* We instantiate Miniscript here with a simple integer as key type.
+ * The value of these key integers are an index in the
+ * DescriptorImpl::m_pubkey_args vector.
+ */
+
+/**
+ * The context for converting a Miniscript descriptor into a Script.
+ */
+class ScriptMaker {
+    //! Keys contained in the Miniscript (the evaluation of DescriptorImpl::m_pubkey_args).
+    const std::vector<CPubKey>& m_keys;
+
+public:
+    ScriptMaker(const std::vector<CPubKey>& keys LIFETIMEBOUND) : m_keys(keys) {}
+
+    std::vector<unsigned char> ToPKBytes(uint32_t key) const {
+        return {m_keys[key].begin(), m_keys[key].end()};
+    }
+
+    std::vector<unsigned char> ToPKHBytes(uint32_t key) const {
+        auto id = m_keys[key].GetID();
+        return {id.begin(), id.end()};
+    }
+};
+
+/**
+ * The context for converting a Miniscript descriptor to its textual form.
+ */
+class StringMaker {
+    //! To convert private keys for private descriptors.
+    const SigningProvider* m_arg;
+    //! Keys contained in the Miniscript (a reference to DescriptorImpl::m_pubkey_args).
+    const std::vector<std::unique_ptr<PubkeyProvider>>& m_pubkeys;
+    //! StringType to serialize keys
+    const DescriptorImpl::StringType m_type;
+    const DescriptorCache* m_cache;
+
+public:
+    StringMaker(const SigningProvider* arg LIFETIMEBOUND,
+                const std::vector<std::unique_ptr<PubkeyProvider>>& pubkeys LIFETIMEBOUND,
+                DescriptorImpl::StringType type,
+                const DescriptorCache* cache LIFETIMEBOUND)
+        : m_arg(arg), m_pubkeys(pubkeys), m_type(type), m_cache(cache) {}
+
+    std::optional<std::string> ToString(uint32_t key) const
+    {
+        std::string ret;
+        switch (m_type) {
+        case DescriptorImpl::StringType::PUBLIC:
+            ret = m_pubkeys[key]->ToString();
+            break;
+        case DescriptorImpl::StringType::PRIVATE:
+            if (!m_pubkeys[key]->ToPrivateString(*m_arg, ret)) return {};
+            break;
+        case DescriptorImpl::StringType::NORMALIZED:
+            if (!m_pubkeys[key]->ToNormalizedString(*m_arg, ret, m_cache)) return {};
+            break;
+        }
+        return ret;
+    }
+};
+
+class MiniscriptDescriptor final : public DescriptorImpl
+{
+private:
+    miniscript::NodeRef<uint32_t> m_node;
+
+protected:
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>& keys, Span<const CScript> scripts,
+                                     FlatSigningProvider& provider) const override
+    {
+        for (const auto& key : keys) provider.pubkeys.emplace(key.GetID(), key);
+        return Vector(m_node->ToScript(ScriptMaker(keys)));
+    }
+
+public:
+    MiniscriptDescriptor(std::vector<std::unique_ptr<PubkeyProvider>> providers, miniscript::NodeRef<uint32_t> node)
+        : DescriptorImpl(std::move(providers), "?"), m_node(std::move(node)) {}
+
+    bool ToStringHelper(const SigningProvider* arg, std::string& out, const StringType type,
+                        const DescriptorCache* cache = nullptr) const override
+    {
+        if (const auto res = m_node->ToString(StringMaker(arg, m_pubkey_args, type, cache))) {
+            out = *res;
+            return true;
+        }
+        return false;
+    }
+
+    bool IsSolvable() const override { return true; }
+    bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override { return m_node->ScriptSize(); }
+
+    std::optional<int64_t> MaxSatSize(bool) const override {
+        // For Miniscript we always assume high-R ECDSA signatures.
+        return m_node->GetWitnessSize();
+    }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override {
+        return m_node->GetStackSize();
+    }
 };
 
 ////////////////////////////////////////////////////////////////////////////
@@ -1006,6 +1197,249 @@ std::unique_ptr<PubkeyProvider> ParsePubkey(uint32_t key_exp_index, const Span<c
     return std::make_unique<OriginPubkeyProvider>(key_exp_index, std::move(info), std::move(provider), apostrophe);
 }
 
+std::unique_ptr<PubkeyProvider> InferPubkey(const CPubKey& pubkey, ParseScriptContext ctx, const SigningProvider& provider)
+{
+    // Key cannot be hybrid
+    if (!pubkey.IsValidNonHybrid()) {
+        return nullptr;
+    }
+    // Uncompressed is only allowed in TOP and P2SH contexts
+    if (ctx != ParseScriptContext::TOP && ctx != ParseScriptContext::P2SH && !pubkey.IsCompressed()) {
+        return nullptr;
+    }
+    std::unique_ptr<PubkeyProvider> key_provider = std::make_unique<ConstPubkeyProvider>(0, pubkey);
+    KeyOriginInfo info;
+    if (provider.GetKeyOrigin(pubkey.GetID(), info)) {
+        return std::make_unique<OriginPubkeyProvider>(0, std::move(info), std::move(key_provider), /*apostrophe=*/false);
+    }
+    return key_provider;
+}
+
+/**
+ * The context for parsing a Miniscript descriptor (either from Script or from its textual representation).
+ */
+struct KeyParser {
+    //! The Key type is an index in DescriptorImpl::m_pubkey_args
+    using Key = uint32_t;
+    //! Must not be nullptr if parsing from string.
+    FlatSigningProvider* m_out;
+    //! Must not be nullptr if parsing from Script.
+    const SigningProvider* m_in;
+    //! List of keys contained in the Miniscript.
+    mutable std::vector<std::unique_ptr<PubkeyProvider>> m_keys;
+    //! Used to detect key parsing errors within a Miniscript.
+    mutable std::string m_key_parsing_error;
+
+    KeyParser(FlatSigningProvider* out LIFETIMEBOUND, const SigningProvider* in LIFETIMEBOUND) : m_out(out), m_in(in) {}
+
+    bool KeyCompare(const Key& a, const Key& b) const {
+        // Deriving a hardened step needs the private key, so use the provider that was filled
+        // while parsing, or the one we are inferring from, rather than an empty one.
+        const SigningProvider& provider{m_out ? *m_out : (m_in ? *m_in : DUMMY_SIGNING_PROVIDER)};
+        const PubkeyProvider& key_a{*m_keys.at(a)};
+        const PubkeyProvider& key_b{*m_keys.at(b)};
+        CPubKey pub_a, pub_b;
+        KeyOriginInfo info_a, info_b;
+        const bool has_a{key_a.GetPubKey(0, provider, pub_a, info_a)};
+        const bool has_b{key_b.GetPubKey(0, provider, pub_b, info_b)};
+        if (has_a && has_b) return pub_a < pub_b;
+        // Keys that cannot be derived sort before the ones that can, and are compared by their
+        // expression so that two different keys are not taken for duplicates.
+        if (has_a != has_b) return !has_a;
+        return key_a.ToString() < key_b.ToString();
+    }
+
+    template<typename I> std::optional<Key> FromString(I begin, I end) const
+    {
+        assert(m_out);
+        Key key = m_keys.size();
+        auto pk = ParsePubkey(key, {&*begin, &*end}, ParseScriptContext::P2SH, *m_out, m_key_parsing_error);
+        if (!pk) return {};
+        if (pk->GetSize() != CPubKey::COMPRESSED_SIZE) {
+            m_key_parsing_error = "Uncompressed keys are not allowed";
+            return {};
+        }
+        m_keys.push_back(std::move(pk));
+        return key;
+    }
+
+    std::optional<std::string> ToString(const Key& key) const
+    {
+        return m_keys.at(key)->ToString();
+    }
+
+    template<typename I> std::optional<Key> FromPKBytes(I begin, I end) const
+    {
+        assert(m_in);
+        CPubKey pubkey(begin, end);
+        if (pubkey.IsValid()) {
+            Key key = m_keys.size();
+            m_keys.push_back(InferPubkey(pubkey, ParseScriptContext::P2SH, *m_in));
+            return key;
+        }
+        return {};
+    }
+
+    template<typename I> std::optional<Key> FromPKHBytes(I begin, I end) const
+    {
+        assert(end - begin == 20);
+        assert(m_in);
+        uint160 hash;
+        std::copy(begin, end, hash.begin());
+        CKeyID keyid(hash);
+        CPubKey pubkey;
+        if (m_in->GetPubKey(keyid, pubkey) && pubkey.IsCompressed()) {
+            Key key = m_keys.size();
+            m_keys.push_back(InferPubkey(pubkey, ParseScriptContext::P2SH, *m_in));
+            return key;
+        }
+        return {};
+    }
+};
+
+//! Whether a kind of input to a Miniscript exists, and whether one of them dissatisfies a key.
+struct KeyDsatInput {
+    bool exists;
+    bool key_dsat;
+};
+
+//! Both inputs together.
+KeyDsatInput Both(KeyDsatInput a, KeyDsatInput b)
+{
+    if (!a.exists || !b.exists) return {false, false};
+    return {true, a.key_dsat || b.key_dsat};
+}
+
+//! One input or the other.
+KeyDsatInput Either(KeyDsatInput a, KeyDsatInput b)
+{
+    if (!a.exists) return b;
+    if (!b.exists) return a;
+    return {true, a.key_dsat || b.key_dsat};
+}
+
+//! The dissatisfactions and the satisfactions of a Miniscript.
+struct KeyDsat {
+    KeyDsatInput dsat;
+    KeyDsatInput sat;
+};
+
+/** Compute KeyDsat for a Miniscript, from the canonical (dis)satisfactions that the satisfier builds. */
+KeyDsat GetKeyDsat(const miniscript::Node<uint32_t>& node)
+{
+    std::vector<KeyDsat> subs;
+    subs.reserve(node.subs.size());
+    for (const auto& sub : node.subs) {
+        subs.push_back(GetKeyDsat(*sub));
+    }
+    constexpr KeyDsatInput NONE{false, false}, NO_KEY{true, false}, KEY{true, true};
+    using miniscript::Fragment;
+    switch (node.fragment) {
+    case Fragment::PK_K:
+    case Fragment::PK_H:
+    case Fragment::MULTI:
+        return {KEY, NO_KEY};
+    case Fragment::OLDER:
+    case Fragment::AFTER:
+    case Fragment::JUST_1:
+        return {NONE, NO_KEY};
+    case Fragment::SHA256:
+    case Fragment::HASH256:
+    case Fragment::RIPEMD160:
+    case Fragment::HASH160:
+        return {NO_KEY, NO_KEY};
+    case Fragment::JUST_0:
+        return {NO_KEY, NONE};
+    case Fragment::WRAP_A:
+    case Fragment::WRAP_S:
+    case Fragment::WRAP_C:
+    case Fragment::WRAP_N:
+        return subs[0];
+    case Fragment::WRAP_D:
+    case Fragment::WRAP_J:
+        return {NO_KEY, subs[0].sat};
+    case Fragment::WRAP_V:
+        return {NONE, subs[0].sat};
+    case Fragment::AND_V:
+        return {NONE, Both(subs[0].sat, subs[1].sat)};
+    case Fragment::AND_B:
+        return {Both(subs[0].dsat, subs[1].dsat), Both(subs[0].sat, subs[1].sat)};
+    case Fragment::OR_B:
+        return {Both(subs[0].dsat, subs[1].dsat), Either(Both(subs[0].sat, subs[1].dsat), Both(subs[0].dsat, subs[1].sat))};
+    case Fragment::OR_C:
+        return {NONE, Either(subs[0].sat, Both(subs[0].dsat, subs[1].sat))};
+    case Fragment::OR_D:
+        return {Both(subs[0].dsat, subs[1].dsat), Either(subs[0].sat, Both(subs[0].dsat, subs[1].sat))};
+    case Fragment::OR_I:
+        return {Either(subs[0].dsat, subs[1].dsat), Either(subs[0].sat, subs[1].sat)};
+    case Fragment::ANDOR:
+        return {Both(subs[0].dsat, subs[2].dsat), Either(Both(subs[0].sat, subs[1].sat), Both(subs[0].dsat, subs[2].sat))};
+    case Fragment::THRESH: {
+        // counts[j]: j of the subexpressions so far are satisfied and the others dissatisfied.
+        std::vector<KeyDsatInput> counts{NO_KEY};
+        for (const auto& sub : subs) {
+            std::vector<KeyDsatInput> next(counts.size() + 1, NONE);
+            for (size_t j = 0; j < counts.size(); ++j) {
+                next[j] = Either(next[j], Both(counts[j], sub.dsat));
+                next[j + 1] = Either(next[j + 1], Both(counts[j], sub.sat));
+            }
+            counts = std::move(next);
+        }
+        KeyDsatInput dsat{NONE};
+        for (size_t j = 0; j < counts.size(); ++j) {
+            if (j != node.k) dsat = Either(dsat, counts[j]);
+        }
+        return {dsat, counts[node.k]};
+    }
+    }
+    assert(false);
+    return {NONE, NONE};
+}
+
+/** Check that a spend of a P2SH output with this sane Miniscript as the redeem script can be standard. */
+bool CheckP2SHMiniscript(const miniscript::Node<uint32_t>& node, size_t n_keys, std::string& error)
+{
+    if (node.ScriptSize() > MAX_SCRIPT_ELEMENT_SIZE) {
+        error = strprintf("P2SH script is too large, %d bytes is larger than %d bytes", node.ScriptSize(),
+                          MAX_SCRIPT_ELEMENT_SIZE);
+        return false;
+    }
+    // The signature operations and the opcodes do not depend on the keys, so placeholder keys are used to build the
+    // redeem script.
+    std::array<unsigned char, CPubKey::COMPRESSED_SIZE> placeholder_key{0x02};
+    const std::vector<CPubKey> placeholder_keys(n_keys, CPubKey{placeholder_key});
+    const CScript script{node.ToScript(ScriptMaker(placeholder_keys))};
+    const unsigned int sigops{script.GetSigOpCount(/*fAccurate=*/true)};
+    if (sigops > MAX_P2SH_SIGOPS) {
+        error = strprintf("P2SH script has too many signature operations, %u is more than %u", sigops, MAX_P2SH_SIGOPS);
+        return false;
+    }
+    // The scriptSig pushes the satisfaction and the redeem script. The witness size of the
+    // satisfaction is an upper bound of its pushes in a scriptSig.
+    const size_t script_size{node.ScriptSize()};
+    const size_t script_push_size{script_size < OP_PUSHDATA1 ? 1U : script_size <= 0xff ? 2U : 3U};
+    const size_t scriptsig_size{*CHECK_NONFATAL(node.GetWitnessSize()) + script_push_size + script_size};
+    if (scriptsig_size > MAX_STANDARD_SCRIPTSIG_SIZE) {
+        error = strprintf("P2SH script may need a scriptSig that is too large, %u bytes is larger than %u bytes",
+                          scriptsig_size, MAX_STANDARD_SCRIPTSIG_SIZE);
+        return false;
+    }
+    // A P2SH spend runs as SigVersion::BASE: there, an empty signature that dissatisfies a key matches an OP_0 of the
+    // redeem script, which SCRIPT_VERIFY_CONST_SCRIPTCODE rejects. If the script has an OP_0, no satisfaction may
+    // dissatisfy a key. Only the canonical (dis)satisfactions are considered: the satisfier never picks another one.
+    bool has_op_0{false};
+    opcodetype opcode;
+    for (CScript::const_iterator it{script.begin()}; !has_op_0 && script.GetOp(it, opcode);) {
+        has_op_0 = opcode == OP_0;
+    }
+    if (has_op_0 && GetKeyDsat(node).sat.key_dsat) {
+        error = "P2SH script has a non-standard satisfaction: it dissatisfies a key with an empty signature, "
+                "which matches an OP_0 of the script";
+        return false;
+    }
+    return true;
+}
+
 /** Parse a script in a particular context. */
 std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const char>& sp, ParseScriptContext ctx, FlatSigningProvider& out, std::string& error)
 {
@@ -1123,30 +1557,57 @@ std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const 
         error = "Can only have raw() at top level";
         return nullptr;
     }
+    // Process miniscript expressions.
+    {
+        KeyParser parser(&out, nullptr);
+        auto node = miniscript::FromString(std::string(expr.begin(), expr.end()), parser);
+        if (parser.m_key_parsing_error != "") {
+            error = std::move(parser.m_key_parsing_error);
+            return nullptr;
+        }
+        if (node) {
+            if (ctx != ParseScriptContext::P2SH) {
+                error = "Miniscript expressions can only be used in sh";
+                return nullptr;
+            }
+            if (!node->IsSane() || node->IsNotSatisfiable()) {
+                // Try to find the first insane sub for better error reporting.
+                auto insane_node = node.get();
+                if (const auto sub = node->FindInsaneSub()) insane_node = sub;
+                if (const auto str = insane_node->ToString(parser)) error = *str;
+                if (!insane_node->IsValid()) {
+                    error += " is invalid";
+                } else if (!node->IsSane()) {
+                    error += " is not sane";
+                    if (!insane_node->IsNonMalleable()) {
+                        error += ": malleable witnesses exist";
+                    } else if (insane_node == node.get() && !insane_node->NeedsSignature()) {
+                        error += ": witnesses without signature exist";
+                    } else if (!insane_node->CheckTimeLocksMix()) {
+                        error += ": contains mixes of timelocks expressed in blocks and seconds";
+                    } else if (!insane_node->CheckDuplicateKey()) {
+                        error += ": contains duplicate public keys";
+                    } else if (!insane_node->ValidSatisfactions()) {
+                        error += ": needs witnesses that may exceed resource limits";
+                    }
+                } else {
+                    error += " is not satisfiable";
+                }
+                return nullptr;
+            }
+            // A signature check is required for a miniscript to be sane. Therefore no sane miniscript
+            // may have an empty list of public keys.
+            CHECK_NONFATAL(!parser.m_keys.empty());
+            if (!CheckP2SHMiniscript(*node, parser.m_keys.size(), error)) return nullptr;
+            return std::make_unique<MiniscriptDescriptor>(std::move(parser.m_keys), std::move(node));
+        }
+    }
     if (ctx == ParseScriptContext::P2SH) {
         error = "A function is needed within P2SH";
         return nullptr;
     }
     error = strprintf("'%s' is not a valid descriptor function", std::string(expr.begin(), expr.end()));
     return nullptr;
-}
-
-std::unique_ptr<PubkeyProvider> InferPubkey(const CPubKey& pubkey, ParseScriptContext ctx, const SigningProvider& provider)
-{
-    // Key cannot be hybrid
-    if (!pubkey.IsValidNonHybrid()) {
-        return nullptr;
-    }
-    // Uncompressed is only allowed in TOP and P2SH contexts
-    if (ctx != ParseScriptContext::TOP && ctx != ParseScriptContext::P2SH && !pubkey.IsCompressed()) {
-        return nullptr;
-    }
-    std::unique_ptr<PubkeyProvider> key_provider = std::make_unique<ConstPubkeyProvider>(0, pubkey);
-    KeyOriginInfo info;
-    if (provider.GetKeyOrigin(pubkey.GetID(), info)) {
-        return std::make_unique<OriginPubkeyProvider>(0, std::move(info), std::move(key_provider), /*apostrophe=*/false);
-    }
-    return key_provider;
 }
 
 std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptContext ctx, const SigningProvider& provider)
@@ -1191,6 +1652,16 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
         if (provider.GetCScript(scriptid, subscript)) {
             auto sub = InferScript(subscript, ParseScriptContext::P2SH, provider);
             if (sub) return std::make_unique<SHDescriptor>(std::move(sub));
+        }
+    }
+
+    if (ctx == ParseScriptContext::P2SH) {
+        KeyParser parser(nullptr, &provider);
+        auto node = miniscript::FromScript(script, parser);
+        // A descriptor is only inferred if it can be parsed back.
+        std::string error;
+        if (node && node->IsSane() && !node->IsNotSatisfiable() && CheckP2SHMiniscript(*node, parser.m_keys.size(), error)) {
+            return std::make_unique<MiniscriptDescriptor>(std::move(parser.m_keys), std::move(node));
         }
     }
 
