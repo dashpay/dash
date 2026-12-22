@@ -133,21 +133,16 @@ class SelectDynamicRunnerTest(unittest.TestCase):
             event_name="pull_request_target",
             event={"pull_request": {"labels": [{"name": "blacksmith-ci"}]}},
             threshold=10,
-            arm64_threshold=30,
             runner_amd64_var="blacksmith-amd64",
-            runner_arm64_var="blacksmith-arm64",
             fetch_json=lambda _url: ({"workflow_runs": []}, {}),
             repos=["dashpay/dash"],
         )
 
         self.assertEqual(outputs["use_blacksmith"], "true")
-        self.assertEqual(outputs["use_blacksmith_amd64"], "true")
-        self.assertEqual(outputs["use_blacksmith_arm64"], "true")
         self.assertEqual(outputs["runner_amd64"], "blacksmith-amd64")
-        self.assertEqual(outputs["runner_arm64"], "blacksmith-arm64")
         self.assertIn("label:blacksmith-ci", outputs["decision_reason"])
 
-    def test_backlog_threshold_selects_blacksmith_amd64_only(self):
+    def test_backlog_threshold_selects_blacksmith(self):
         repo = "dashpay/dash"
         queued_url = (
             "https://api.github.com/repos/{}/actions/runs?status=queued&per_page=100"
@@ -169,59 +164,15 @@ class SelectDynamicRunnerTest(unittest.TestCase):
             event_name="push",
             event={},
             threshold=10,
-            arm64_threshold=30,
             runner_amd64_var="blacksmith-amd64",
-            runner_arm64_var="blacksmith-arm64",
             fetch_json=lambda url: responses[url],
             repos=[repo],
         )
 
         self.assertEqual(outputs["use_blacksmith"], "true")
-        self.assertEqual(outputs["use_blacksmith_amd64"], "true")
-        self.assertEqual(outputs["use_blacksmith_arm64"], "false")
         self.assertEqual(outputs["backlog_count"], "11")
         self.assertEqual(outputs["runner_amd64"], "blacksmith-amd64")
-        self.assertEqual(outputs["runner_arm64"], MODULE.DEFAULT_RUNNER_ARM64)
-        self.assertIn("amd64:backlog:11>10", outputs["decision_reason"])
-        self.assertIn("arm64:backlog:11<=30", outputs["decision_reason"])
-
-    def test_arm64_requires_higher_backlog_threshold(self):
-        repo = "dashpay/dash"
-        queued_url = (
-            "https://api.github.com/repos/{}/actions/runs?status=queued&per_page=100"
-        ).format(repo)
-        in_progress_url = (
-            "https://api.github.com/repos/{}/actions/runs?status=in_progress&per_page=100"
-        ).format(repo)
-        jobs_url = (
-            "https://api.github.com/repos/{}/actions/runs/101/jobs?per_page=100"
-        ).format(repo)
-
-        responses = {
-            queued_url: ({"workflow_runs": [{"id": 101}]}, {}),
-            in_progress_url: ({"workflow_runs": []}, {}),
-            jobs_url: ({"jobs": [{"status": "queued", "labels": ["ubuntu-24.04"]}] * 31}, {}),
-        }
-
-        outputs = MODULE.select_runners(
-            event_name="push",
-            event={},
-            threshold=10,
-            arm64_threshold=30,
-            runner_amd64_var="blacksmith-amd64",
-            runner_arm64_var="blacksmith-arm64",
-            fetch_json=lambda url: responses[url],
-            repos=[repo],
-        )
-
-        self.assertEqual(outputs["use_blacksmith"], "true")
-        self.assertEqual(outputs["use_blacksmith_amd64"], "true")
-        self.assertEqual(outputs["use_blacksmith_arm64"], "true")
-        self.assertEqual(outputs["backlog_count"], "31")
-        self.assertEqual(outputs["runner_amd64"], "blacksmith-amd64")
-        self.assertEqual(outputs["runner_arm64"], "blacksmith-arm64")
-        self.assertIn("amd64:backlog:31>10", outputs["decision_reason"])
-        self.assertIn("arm64:backlog:31>30", outputs["decision_reason"])
+        self.assertIn("backlog:11>10", outputs["decision_reason"])
 
     def test_measurement_failure_falls_back_to_github(self):
         def fetch_json(_url):
@@ -231,35 +182,27 @@ class SelectDynamicRunnerTest(unittest.TestCase):
             event_name="push",
             event={},
             threshold=10,
-            arm64_threshold=30,
             runner_amd64_var="blacksmith-amd64",
-            runner_arm64_var="blacksmith-arm64",
             fetch_json=fetch_json,
             repos=["dashpay/dash"],
         )
 
         self.assertEqual(outputs["use_blacksmith"], "false")
-        self.assertEqual(outputs["use_blacksmith_amd64"], "false")
-        self.assertEqual(outputs["use_blacksmith_arm64"], "false")
         self.assertEqual(outputs["runner_amd64"], MODULE.DEFAULT_RUNNER_AMD64)
-        self.assertEqual(outputs["runner_arm64"], MODULE.DEFAULT_RUNNER_ARM64)
         self.assertEqual(outputs["backlog_count"], "unknown")
         self.assertIn("metric-unavailable", outputs["decision_reason"])
 
-    def test_missing_runner_vars_fall_back_per_arch(self):
+    def test_missing_runner_var_falls_back(self):
         outputs = MODULE.select_runners(
             event_name="pull_request_target",
             event={"pull_request": {"labels": [{"name": "blacksmith-ci"}]}},
             threshold=10,
-            arm64_threshold=30,
             runner_amd64_var="",
-            runner_arm64_var="blacksmith-arm64",
             fetch_json=lambda _url: ({"workflow_runs": []}, {}),
             repos=["dashpay/dash"],
         )
 
         self.assertEqual(outputs["runner_amd64"], MODULE.DEFAULT_RUNNER_AMD64)
-        self.assertEqual(outputs["runner_arm64"], "blacksmith-arm64")
         self.assertIn("amd64-default-fallback", outputs["decision_reason"])
 
     def test_default_runner_vars_replace_hosted_defaults(self):
@@ -270,19 +213,14 @@ class SelectDynamicRunnerTest(unittest.TestCase):
             event_name="push",
             event={},
             threshold=10,
-            arm64_threshold=30,
             runner_amd64_var="",
-            runner_arm64_var="",
             fetch_json=fetch_json,
             repos=[REPO],
             runner_default_amd64_var="default-amd64",
-            runner_default_arm64_var="default-arm64",
         )
 
         self.assertEqual(outputs["use_blacksmith"], "false")
         self.assertEqual(outputs["runner_amd64"], "default-amd64")
-        self.assertEqual(outputs["runner_arm64"], "default-arm64")
-        self.assertEqual(outputs["runner_prelint_arm64"], "default-arm64")
         self.assertEqual(outputs["runner_fast"], "default-amd64")
         self.assertEqual(outputs["runner_build"], "default-amd64")
 
@@ -291,17 +229,13 @@ class SelectDynamicRunnerTest(unittest.TestCase):
             event_name="push",
             event={},
             threshold=10,
-            arm64_threshold=30,
             runner_amd64_var="blacksmith-amd64",
-            runner_arm64_var="blacksmith-arm64",
             fetch_json=lambda url: backlog_responses(11)[url],
             repos=[REPO],
             runner_default_amd64_var="default-amd64",
-            runner_default_arm64_var="default-arm64",
         )
 
         self.assertEqual(outputs["runner_amd64"], "blacksmith-amd64")
-        self.assertEqual(outputs["runner_arm64"], "default-arm64")
 
     def test_tiers_use_default_runner_var_in_place_of_github_hosted(self):
         outputs = self._select(queued_jobs=0, runner_default_amd64_var="default-amd64")
@@ -326,16 +260,14 @@ class SelectDynamicRunnerTest(unittest.TestCase):
         self.assertEqual(outputs["runner_build"], "default-amd64")
         self.assertEqual(outputs["build_decision_reason"], "selfhosted-build-disabled")
 
-    # --- amd64 tiers ---------------------------------------------------------
+    # --- tiers ---------------------------------------------------------------
 
     def _select(self, **overrides):
         kwargs = dict(
             event_name="pull_request_target",
             event=pull_request_event("PastaPastaPasta"),
             threshold=10,
-            arm64_threshold=30,
             runner_amd64_var="blacksmith-amd64",
-            runner_arm64_var="blacksmith-arm64",
             repos=[REPO],
             selfhosted_authors=ALLOWED,
             actor="PastaPastaPasta",
@@ -584,14 +516,6 @@ class SelectDynamicRunnerTest(unittest.TestCase):
         self.assertEqual(moved["runner_fast"], "own-amd64")
         self.assertEqual(moved["fast_decision_reason"], "hosted:queued:0")
 
-        responses_arm64 = add_queued_jobs(backlog_responses(0), "own-arm64", 31)
-        moved_arm64 = self._select(
-            runner_default_arm64_var="own-arm64",
-            fetch_json=lambda url: responses_arm64[url],
-        )
-        self.assertEqual(moved_arm64["backlog_count"], "0")
-        self.assertEqual(moved_arm64["runner_arm64"], "own-arm64")
-
         # A default naming one of GitHub's images still counts its jobs.
         explicit = self._select(
             queued_jobs=11,
@@ -616,64 +540,6 @@ class SelectDynamicRunnerTest(unittest.TestCase):
         for label in ("ubuntu-core", "own-amd64", "dash-x64-build", "ubuntu-24.04 "):
             with self.subTest(label=label):
                 self.assertFalse(MODULE.GITHUB_HOSTED_IMAGE_LABEL.fullmatch(label))
-
-    # --- arm64 pre-lint rung -------------------------------------------------
-
-    def test_prelint_arm64_is_off_until_its_label_is_set(self):
-        outputs = self._select()
-
-        self.assertEqual(outputs["runner_prelint_arm64"], MODULE.DEFAULT_RUNNER_ARM64)
-        self.assertEqual(
-            outputs["prelint_arm64_decision_reason"], "selfhosted-arm64-disabled"
-        )
-
-    def test_prelint_arm64_uses_its_label_for_allowlisted_runs(self):
-        outputs = self._select(runner_selfhosted_arm64_var="ubuntu-core-arm64")
-        self.assertEqual(outputs["runner_prelint_arm64"], "ubuntu-core-arm64")
-        self.assertEqual(
-            outputs["prelint_arm64_decision_reason"], "selfhosted:backlog:3>0;queued:0<=6"
-        )
-
-        outputs = self._select(
-            runner_selfhosted_arm64_var="ubuntu-core-arm64",
-            event=pull_request_event("mallory"),
-            actor="mallory",
-        )
-        self.assertEqual(outputs["runner_prelint_arm64"], MODULE.DEFAULT_RUNNER_ARM64)
-        self.assertEqual(outputs["prelint_arm64_decision_reason"], "actor-not-allowed")
-
-    def test_prelint_arm64_stays_hosted_without_backlog(self):
-        outputs = self._select(queued_jobs=0, runner_selfhosted_arm64_var="ubuntu-core-arm64")
-
-        self.assertEqual(outputs["runner_prelint_arm64"], MODULE.DEFAULT_RUNNER_ARM64)
-        self.assertEqual(outputs["prelint_arm64_decision_reason"], "backlog:0<=0")
-
-    def test_prelint_arm64_yields_to_label_and_measurement_errors(self):
-        outputs = self._select(
-            runner_selfhosted_arm64_var="ubuntu-core-arm64",
-            event=pull_request_event("PastaPastaPasta", labels=["blacksmith-ci"]),
-        )
-        self.assertEqual(outputs["runner_prelint_arm64"], "blacksmith-arm64")
-        self.assertEqual(outputs["prelint_arm64_decision_reason"], "label:blacksmith-ci")
-
-        def fetch_json(_url):
-            raise RuntimeError("boom")
-
-        outputs = self._select(
-            runner_selfhosted_arm64_var="ubuntu-core-arm64", fetch_json=fetch_json
-        )
-        self.assertEqual(outputs["runner_prelint_arm64"], MODULE.DEFAULT_RUNNER_ARM64)
-        self.assertEqual(outputs["prelint_arm64_decision_reason"], "metric-unavailable")
-
-    def test_prelint_arm64_saturates_above_six_queued(self):
-        for queued, expected in ((6, "ubuntu-core-arm64"), (7, MODULE.DEFAULT_RUNNER_ARM64)):
-            with self.subTest(queued=queued):
-                outputs = self._select(
-                    runner_selfhosted_arm64_var="ubuntu-core-arm64",
-                    selfhosted_queued={"ubuntu-core-arm64": queued},
-                )
-                self.assertEqual(outputs["backlog_count"], "3")
-                self.assertEqual(outputs["runner_prelint_arm64"], expected)
 
     # --- remote ccache write gate --------------------------------------------
 

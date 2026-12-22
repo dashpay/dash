@@ -45,7 +45,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
     dash-ci-slim bash -c 'git config --global --add safe.directory "$PWD" && test/lint/cppcheck-dash.py'
 ```
 
-CI builds `ci-slim` for both `linux/amd64` and `linux/arm64`, so a native build is fine;
+CI builds `ci-slim` for `linux/amd64` only, but the Dockerfile also supports `linux/arm64`, so a native build is fine;
 rebuild it whenever `ci-slim.Dockerfile` changes. Unlike CI, the container runs as your
 user instead of root so files it writes stay owned by you, and the second mount is what
 makes it work from a git worktree. `COMMIT_RANGE` uses your local `develop`, so keep that

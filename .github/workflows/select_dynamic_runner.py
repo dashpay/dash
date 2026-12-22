@@ -20,7 +20,6 @@ DEFAULT_REPOS = (
 )
 DEFAULT_STATUSES = ("queued", "in_progress")
 DEFAULT_RUNNER_AMD64 = "ubuntu-24.04"
-DEFAULT_RUNNER_ARM64 = "ubuntu-24.04-arm"
 REQUEST_TIMEOUT_SECONDS = 10
 # Prefixes — any label starting with one of these indicates a non-GitHub-hosted runner
 NON_GITHUB_HOSTED_RUNNER_PREFIXES = ("blacksmith-",)
@@ -30,21 +29,15 @@ SELF_HOSTED_LABEL = "self-hosted"
 GITHUB_HOSTED_IMAGE_LABEL = re.compile(
     r"(ubuntu|windows|macos)-(latest|slim|\d[\d.]*)(-[a-z0-9]+)*", re.IGNORECASE
 )
-# Any queued GitHub-hosted job at all is enough to prefer our own hardware for
-# the arm64 pre-lint jobs.
-SELFHOSTED_BACKLOG_THRESHOLD = 0
-# Above this many queued jobs for the arm64 pre-lint label, our own runners are
-# the bottleneck and those jobs go back to the hosted ladder.
-DEFAULT_SELFHOSTED_MAX_QUEUED = 6
 # Each tier uses its self-hosted label while fewer than this many jobs are
 # queued for it, and Blacksmith once that many are.
 DEFAULT_FAST_SELFHOSTED_QUEUE_LIMIT = 16
-# The build tier (every other amd64 job) stays GitHub-hosted while fewer than
+# The build tier (every other job) stays GitHub-hosted while fewer than
 # this many GitHub-hosted jobs are queued.
 DEFAULT_BUILD_HOSTED_QUEUE_LIMIT = 20
 DEFAULT_BUILD_SELFHOSTED_QUEUE_LIMIT = 24
 # Pushes to these branches only ever carry merged code, so they may use the
-# amd64 self-hosted tiers whoever pushed them.
+# self-hosted tiers whoever pushed them.
 TRUSTED_PUSH_REFS = ("refs/heads/develop", "refs/heads/master")
 
 
@@ -249,16 +242,16 @@ def is_selfhosted_allowed(
     return False
 
 
-def is_amd64_selfhosted_allowed(
+def is_tier_selfhosted_allowed(
     event_name: str,
     event: Dict,
     actor: str,
     allowed_authors: Set[str],
     ref: str = "",
 ) -> bool:
-    """Whether this event may use the amd64 fast and build tiers' self-hosted labels.
+    """Whether this event may use the fast and build tiers' self-hosted labels.
 
-    The arm64 pre-lint rung's trust, plus pushes or scheduled runs on develop
+    The allowlist's trust, plus pushes or scheduled runs on develop
     and master: those refs only ever carry merged code.
     """
     effective_ref = ref or event.get("ref") or ""
@@ -289,57 +282,6 @@ def allows_cache_write(
     )
 
 
-def select_selfhosted_runner(
-    allowed: bool,
-    backlog_count_value: Optional[int],
-    measurement_error: Optional[str],
-    selfhosted_label: str,
-    fallback_runner: str,
-    label_override: bool = False,
-    selfhosted_queued: int = 0,
-    selfhosted_max_queued: int = DEFAULT_SELFHOSTED_MAX_QUEUED,
-    disabled_reason: str = "selfhosted-disabled",
-) -> Tuple[str, str]:
-    """Pick between a self-hosted label and fallback_runner, and the reason.
-
-    Inserts a self-hosted rung into the hosted -> Blacksmith ladder: once any
-    GitHub-hosted job is queued, the jobs go to our own hardware instead of
-    competing for the account-wide concurrency limit, unless our own runners
-    already have more than selfhosted_max_queued jobs waiting. When the rung
-    is not available they keep the caller's existing decision for the arch.
-
-    allowed says whether this event may run on our own hardware at all.
-    """
-    if not selfhosted_label:
-        return fallback_runner, disabled_reason
-
-    if label_override:
-        # Someone asked for Blacksmith explicitly; do not quietly send them to
-        # our own hardware instead.
-        return fallback_runner, "label:blacksmith-ci"
-
-    if measurement_error is not None:
-        return fallback_runner, "metric-unavailable"
-
-    if backlog_count_value is None or backlog_count_value <= SELFHOSTED_BACKLOG_THRESHOLD:
-        return fallback_runner, "backlog:{}<={}".format(
-            backlog_count_value, SELFHOSTED_BACKLOG_THRESHOLD
-        )
-
-    if not allowed:
-        return fallback_runner, "actor-not-allowed"
-
-    if selfhosted_queued > selfhosted_max_queued:
-        return fallback_runner, "selfhosted-saturated:queued:{}>{}".format(
-            selfhosted_queued, selfhosted_max_queued
-        )
-
-    return selfhosted_label, "selfhosted:backlog:{}>{};queued:{}<={}".format(
-        backlog_count_value, SELFHOSTED_BACKLOG_THRESHOLD,
-        selfhosted_queued, selfhosted_max_queued,
-    )
-
-
 def select_tier_runner(
     hosted_available: bool,
     hosted_reason: str,
@@ -353,7 +295,7 @@ def select_tier_runner(
     measurement_error: Optional[str],
     disabled_reason: str,
 ) -> Tuple[str, str]:
-    """Pick an amd64 tier's runner: default, then self-hosted, then Blacksmith.
+    """Pick a tier's runner: default, then self-hosted, then Blacksmith.
 
     default_runner is RUNNER_DEFAULT_AMD64, GitHub-hosted unless set. Runs
     that may not use our own hardware stay on it, so Blacksmith is only ever
@@ -389,22 +331,17 @@ def select_runners(
     event_name: str,
     event: Dict,
     threshold: int,
-    arm64_threshold: int,
     runner_amd64_var: str,
-    runner_arm64_var: str,
     fetch_json: Callable[[str], Tuple[Dict, Dict[str, str]]],
     repos: Sequence[str] = DEFAULT_REPOS,
     selfhosted_authors: str = "",
     actor: str = "",
-    runner_selfhosted_arm64_var: str = "",
-    selfhosted_max_queued: int = DEFAULT_SELFHOSTED_MAX_QUEUED,
     runner_selfhosted_fast_var: str = "",
     fast_selfhosted_queue_limit: int = DEFAULT_FAST_SELFHOSTED_QUEUE_LIMIT,
     runner_selfhosted_build_var: str = "",
     build_hosted_queue_limit: int = DEFAULT_BUILD_HOSTED_QUEUE_LIMIT,
     build_selfhosted_queue_limit: int = DEFAULT_BUILD_SELFHOSTED_QUEUE_LIMIT,
     runner_default_amd64_var: str = "",
-    runner_default_arm64_var: str = "",
     ref: str = "",
 ) -> Dict[str, str]:
     label_names = [
@@ -422,10 +359,8 @@ def select_runners(
 
     # A default runner set to a label other than one of GitHub's images names
     # our own hardware, so its queued jobs must not count towards the backlog.
-    moved_default_labels = tuple(
-        label
-        for label in (runner_default_amd64_var, runner_default_arm64_var)
-        if label and not GITHUB_HOSTED_IMAGE_LABEL.fullmatch(label)
+    default_is_hosted = GITHUB_HOSTED_IMAGE_LABEL.fullmatch(
+        runner_default_amd64_var or DEFAULT_RUNNER_AMD64
     )
 
     try:
@@ -433,10 +368,10 @@ def select_runners(
             fetch_json,
             repos,
             non_hosted_labels=(
-                runner_selfhosted_arm64_var,
                 runner_selfhosted_fast_var,
                 runner_selfhosted_build_var,
-            ) + moved_default_labels,
+                "" if default_is_hosted else runner_default_amd64_var,
+            ),
         )
         backlog_count = str(backlog_count_value)
     except Exception as exc:  # noqa: BLE001
@@ -450,43 +385,25 @@ def select_runners(
         decision_parts.append("metric-unavailable")
     else:
         decision_parts.append(
-            "amd64:backlog:{}{}".format(
+            "backlog:{}{}".format(
                 backlog_count_value,
                 ">{}".format(threshold)
                 if backlog_count_value > threshold else "<={}".format(threshold),
             )
         )
-        decision_parts.append(
-            "arm64:backlog:{}{}".format(
-                backlog_count_value,
-                ">{}".format(arm64_threshold)
-                if backlog_count_value > arm64_threshold else "<={}".format(arm64_threshold),
-            )
-        )
 
-    use_blacksmith_amd64 = label_override or (
+    use_blacksmith = label_override or (
         measurement_error is None and backlog_count_value > threshold
     )
-    use_blacksmith_arm64 = label_override or (
-        measurement_error is None and backlog_count_value > arm64_threshold
-    )
-
     default_amd64 = runner_default_amd64_var or DEFAULT_RUNNER_AMD64
     runner_amd64 = default_amd64
-    runner_arm64 = runner_default_arm64_var or DEFAULT_RUNNER_ARM64
     fallback_parts: List[str] = []
 
-    if use_blacksmith_amd64:
+    if use_blacksmith:
         if runner_amd64_var:
             runner_amd64 = runner_amd64_var
         else:
             fallback_parts.append("amd64-default-fallback")
-
-    if use_blacksmith_arm64:
-        if runner_arm64_var:
-            runner_arm64 = runner_arm64_var
-        else:
-            fallback_parts.append("arm64-default-fallback")
 
     if measurement_error is not None:
         decision_parts.append("error:{}".format(measurement_error[:180]))
@@ -494,36 +411,7 @@ def select_runners(
 
     allowed_authors = parse_author_allowlist(selfhosted_authors)
 
-    def selfhosted(
-        allowed: bool,
-        selfhosted_label: str,
-        fallback_runner: str,
-        max_queued: int,
-        disabled_reason: str,
-    ) -> Tuple[str, str]:
-        return select_selfhosted_runner(
-            allowed=allowed,
-            backlog_count_value=backlog_count_value,
-            measurement_error=measurement_error,
-            selfhosted_label=selfhosted_label,
-            fallback_runner=fallback_runner,
-            label_override=label_override,
-            selfhosted_queued=selfhosted_queued.get(selfhosted_label.lower(), 0),
-            selfhosted_max_queued=max_queued,
-            disabled_reason=disabled_reason,
-        )
-
-    # The arm64 pre-lint jobs (the arm64 container builds) run pull request
-    # head code in their Dockerfile RUN steps, so they need the allowlist.
-    runner_prelint_arm64, prelint_arm64_decision_reason = selfhosted(
-        allowed=is_selfhosted_allowed(event_name, event, actor, allowed_authors),
-        selfhosted_label=runner_selfhosted_arm64_var,
-        fallback_runner=runner_arm64,
-        max_queued=selfhosted_max_queued,
-        disabled_reason="selfhosted-arm64-disabled",
-    )
-
-    trusted = is_amd64_selfhosted_allowed(
+    trusted = is_tier_selfhosted_allowed(
         event_name, event, actor, allowed_authors, ref=ref
     )
     blacksmith_amd64 = runner_amd64_var or default_amd64
@@ -549,8 +437,8 @@ def select_runners(
             disabled_reason=disabled_reason,
         )
 
-    # The fast tier: lint, cppcheck, cache-sources, the amd64 pull request
-    # container builds and manifests, and the linux64 depends, build and test.
+    # The fast tier: lint, cppcheck, cache-sources, the pull request container
+    # builds, and the linux64 and linux64_multiprocess jobs.
     runner_fast, fast_decision_reason = tier(
         hosted_available=backlog_count_value == 0,
         hosted_reason="hosted:queued:0",
@@ -558,7 +446,7 @@ def select_runners(
         queue_limit=fast_selfhosted_queue_limit,
         disabled_reason="selfhosted-fast-disabled",
     )
-    # The build tier: every other amd64 depends, build and test job.
+    # The build tier: every other depends, build and test job.
     runner_build, build_decision_reason = tier(
         hosted_available=(
             backlog_count_value is not None
@@ -577,16 +465,11 @@ def select_runners(
 
     return {
         "runner_amd64": runner_amd64,
-        "runner_arm64": runner_arm64,
-        "runner_prelint_arm64": runner_prelint_arm64,
-        "prelint_arm64_decision_reason": prelint_arm64_decision_reason,
         "runner_fast": runner_fast,
         "fast_decision_reason": fast_decision_reason,
         "runner_build": runner_build,
         "build_decision_reason": build_decision_reason,
-        "use_blacksmith": "true" if use_blacksmith_amd64 or use_blacksmith_arm64 else "false",
-        "use_blacksmith_amd64": "true" if use_blacksmith_amd64 else "false",
-        "use_blacksmith_arm64": "true" if use_blacksmith_arm64 else "false",
+        "use_blacksmith": "true" if use_blacksmith else "false",
         "backlog_count": backlog_count,
         "cache_write": "true" if cache_write else "false",
         "decision_reason": ";".join(decision_parts),
@@ -618,23 +501,14 @@ def write_step_summary(path: Optional[str], outputs: Dict[str, str]) -> None:
         )
         fh.write("- Aggregated queued jobs: {}\n".format(outputs["backlog_count"]))
         fh.write(
-            "- Use Blacksmith amd64: {}\n".format(
-                "yes" if outputs["use_blacksmith_amd64"] == "true" else "no"
+            "- Use Blacksmith: {}\n".format(
+                "yes" if outputs["use_blacksmith"] == "true" else "no"
             )
         )
-        fh.write(
-            "- Use Blacksmith arm64: {}\n".format(
-                "yes" if outputs["use_blacksmith_arm64"] == "true" else "no"
-            )
-        )
-        fh.write("- amd64 runner: `{}`\n".format(outputs["runner_amd64"]))
-        fh.write("- arm64 runner: `{}`\n".format(outputs["runner_arm64"]))
-        fh.write("- pre-lint arm64 runner: `{}`\n".format(outputs["runner_prelint_arm64"]))
-        fh.write("- amd64 fast tier runner: `{}`\n".format(outputs["runner_fast"]))
-        fh.write("- amd64 build tier runner: `{}`\n".format(outputs["runner_build"]))
+        fh.write("- Default runner: `{}`\n".format(outputs["runner_amd64"]))
+        fh.write("- Fast tier runner: `{}`\n".format(outputs["runner_fast"]))
+        fh.write("- Build tier runner: `{}`\n".format(outputs["runner_build"]))
         fh.write("- Decision: `{}`\n".format(outputs["decision_reason"]))
-        fh.write("- Pre-lint arm64 decision: `{}`\n".format(
-            outputs["prelint_arm64_decision_reason"]))
         fh.write("- Fast tier decision: `{}`\n".format(outputs["fast_decision_reason"]))
         fh.write("- Build tier decision: `{}`\n".format(outputs["build_decision_reason"]))
         fh.write(
@@ -652,7 +526,6 @@ def env_int(name: str, default: int) -> int:
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
-    default_backlog_threshold = env_int("BACKLOG_THRESHOLD", 10)
     parser = argparse.ArgumentParser(description="Select GitHub Actions runners dynamically.")
     parser.add_argument(
         "--event-name",
@@ -667,50 +540,23 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--backlog-threshold",
         type=int,
-        default=default_backlog_threshold,
+        default=env_int("BACKLOG_THRESHOLD", 10),
         help="Queued job threshold for switching to Blacksmith",
-    )
-    parser.add_argument(
-        "--arm64-backlog-threshold",
-        type=int,
-        default=env_int("BACKLOG_THRESHOLD_ARM64", default_backlog_threshold * 3),
-        help="Queued job threshold for switching arm64 jobs to Blacksmith",
     )
     parser.add_argument(
         "--runner-default-amd64-var",
         default=os.environ.get("RUNNER_DEFAULT_AMD64_VAR", ""),
-        help="amd64 runner label used without escalation; empty means {}".format(DEFAULT_RUNNER_AMD64),
-    )
-    parser.add_argument(
-        "--runner-default-arm64-var",
-        default=os.environ.get("RUNNER_DEFAULT_ARM64_VAR", ""),
-        help="arm64 runner label used without escalation; empty means {}".format(DEFAULT_RUNNER_ARM64),
+        help="Runner label used without escalation; empty means {}".format(DEFAULT_RUNNER_AMD64),
     )
     parser.add_argument(
         "--runner-amd64-var",
         default=os.environ.get("RUNNER_AMD64_VAR", ""),
-        help="Blacksmith runner label for amd64",
-    )
-    parser.add_argument(
-        "--runner-arm64-var",
-        default=os.environ.get("RUNNER_ARM64_VAR", ""),
-        help="Blacksmith runner label for arm64",
-    )
-    parser.add_argument(
-        "--runner-selfhosted-arm64-var",
-        default=os.environ.get("RUNNER_SELFHOSTED_ARM64_VAR", ""),
-        help="Self-hosted arm64 runner label for the arm64 pre-lint jobs; empty disables the rung",
-    )
-    parser.add_argument(
-        "--selfhosted-max-queued",
-        type=int,
-        default=env_int("SELFHOSTED_MAX_QUEUED", DEFAULT_SELFHOSTED_MAX_QUEUED),
-        help="Use the arm64 pre-lint label only while at most this many jobs are queued for it",
+        help="Blacksmith runner label",
     )
     parser.add_argument(
         "--runner-selfhosted-fast-var",
         default=os.environ.get("RUNNER_SELFHOSTED_FAST_VAR", ""),
-        help="Self-hosted amd64 runner label for the fast tier; empty disables it",
+        help="Self-hosted runner label for the fast tier; empty disables it",
     )
     parser.add_argument(
         "--fast-selfhosted-queue-limit",
@@ -721,7 +567,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--runner-selfhosted-build-var",
         default=os.environ.get("RUNNER_SELFHOSTED_BUILD_VAR", ""),
-        help="Self-hosted amd64 runner label for the build tier; empty disables it",
+        help="Self-hosted runner label for the build tier; empty disables it",
     )
     parser.add_argument(
         "--build-hosted-queue-limit",
@@ -787,22 +633,17 @@ def main(argv: Sequence[str]) -> int:
         event_name=args.event_name,
         event=event,
         threshold=args.backlog_threshold,
-        arm64_threshold=args.arm64_backlog_threshold,
         runner_amd64_var=args.runner_amd64_var,
-        runner_arm64_var=args.runner_arm64_var,
         fetch_json=fetch_json,
         repos=repos,
         selfhosted_authors=args.selfhosted_authors,
         actor=args.actor,
-        runner_selfhosted_arm64_var=args.runner_selfhosted_arm64_var,
-        selfhosted_max_queued=args.selfhosted_max_queued,
         runner_selfhosted_fast_var=args.runner_selfhosted_fast_var,
         fast_selfhosted_queue_limit=args.fast_selfhosted_queue_limit,
         runner_selfhosted_build_var=args.runner_selfhosted_build_var,
         build_hosted_queue_limit=args.build_hosted_queue_limit,
         build_selfhosted_queue_limit=args.build_selfhosted_queue_limit,
         runner_default_amd64_var=args.runner_default_amd64_var,
-        runner_default_arm64_var=args.runner_default_arm64_var,
         ref=args.ref,
     )
 

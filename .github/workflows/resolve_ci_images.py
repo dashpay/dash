@@ -47,7 +47,7 @@ INDEX_MEDIA_TYPES = (
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
 )
-REQUIRED_PLATFORMS = frozenset({("linux", "amd64"), ("linux", "arm64")})
+REQUIRED_PLATFORM = ("linux", "amd64")
 REQUEST_TIMEOUT_SECONDS = 10
 # Commit and tree ids, SHA-1 or SHA-256 repositories
 OBJECT_ID_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
@@ -140,8 +140,8 @@ def registry_token(get: HttpGet, image_path: str, token: str, actor: str) -> str
     raise last_error
 
 
-def multi_arch_digest(get: HttpGet, image_path: str, tag: str, token: str) -> str:
-    """Digest of the multi-arch index tagged `tag`, after checking it is usable."""
+def usable_image_digest(get: HttpGet, image_path: str, tag: str, token: str) -> str:
+    """Digest of the image index tagged `tag`, after checking it is usable."""
     url = "https://{}/v2/{}/manifests/{}".format(REGISTRY, image_path, tag)
     headers = {
         "Accept": ", ".join(INDEX_MEDIA_TYPES),
@@ -151,7 +151,7 @@ def multi_arch_digest(get: HttpGet, image_path: str, tag: str, token: str) -> st
 
     media_type = response_headers.get("content-type", "").split(";")[0].strip()
     if media_type not in INDEX_MEDIA_TYPES:
-        raise ValueError("{} is {}, not a multi-arch index".format(tag, media_type or "untyped"))
+        raise ValueError("{} is {}, not an image index".format(tag, media_type or "untyped"))
 
     # Hash what we received rather than trusting the header, so the reference
     # handed to the build jobs names exactly the index that was checked.
@@ -164,10 +164,8 @@ def multi_arch_digest(get: HttpGet, image_path: str, tag: str, token: str) -> st
     for manifest in json.loads(body).get("manifests", []):
         platform = manifest.get("platform") or {}
         platforms.add((str(platform.get("os")), str(platform.get("architecture"))))
-    missing = REQUIRED_PLATFORMS - platforms
-    if missing:
-        raise ValueError("{} lacks {}".format(
-            tag, ", ".join(sorted("/".join(p) for p in missing))))
+    if REQUIRED_PLATFORM not in platforms:
+        raise ValueError("{} lacks {}".format(tag, "/".join(REQUIRED_PLATFORM)))
     return digest
 
 
@@ -217,7 +215,7 @@ def resolve_images(
         image_path = "{}/{}".format(repo.lower(), name)
         try:
             registry = registry_token(get, image_path, token, actor)
-            digest = multi_arch_digest(get, image_path, tag, registry)
+            digest = usable_image_digest(get, image_path, tag, registry)
         except Exception as exc:  # noqa: BLE001
             if isinstance(exc, HttpError) and exc.status == 404:
                 reason = "build: no trusted image tagged {}".format(tag)
