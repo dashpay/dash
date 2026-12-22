@@ -3137,7 +3137,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     // DASH : CHECK TRANSACTIONS FOR INSTANTSEND
 
-    if (m_isman != nullptr && !m_chainman.IsInitialBlockDownload()) {
+    if (m_isman != nullptr && !m_chainman.IsInitialBlockDownload() && this->GetRole() != ChainstateRole::BACKGROUND) {
         // Require other nodes to comply, send them some data in case they are missing it.
         const bool has_chainlock = m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash());
         for (const auto& tx : block.vtx) {
