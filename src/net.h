@@ -1568,8 +1568,9 @@ public:
 
     //! check if the outbound target is reached
     //! if param historicalBlockServingLimit is set true, the function will
-    //! response true if the limit for serving historical blocks has been reached
-    bool OutboundTargetReached(bool historicalBlockServingLimit) const EXCLUSIVE_LOCKS_REQUIRED(!m_total_bytes_sent_mutex);
+    //! response true if the limit for serving historical blocks has been reached,
+    //! which keeps room for new blocks of block_size_limit bytes
+    bool OutboundTargetReached(bool historicalBlockServingLimit, uint64_t block_size_limit) const EXCLUSIVE_LOCKS_REQUIRED(!m_total_bytes_sent_mutex);
 
     //! response the bytes left in the current max outbound cycle
     //! in case of no limit, it will always response 0

@@ -110,7 +110,7 @@ FUZZ_TARGET(connman, .init = initialize_connman)
                 (void)connman.GetNodeCount(fuzzed_data_provider.PickValueInArray({ConnectionDirection::None, ConnectionDirection::In, ConnectionDirection::Out, ConnectionDirection::Both}));
             },
             [&] {
-                (void)connman.OutboundTargetReached(fuzzed_data_provider.ConsumeBool());
+                (void)connman.OutboundTargetReached(fuzzed_data_provider.ConsumeBool(), fuzzed_data_provider.ConsumeIntegral<uint64_t>());
             },
             [&] {
                 CSerializedNetMsg serialized_net_msg;

@@ -4737,7 +4737,7 @@ std::chrono::seconds CConnman::GetMaxOutboundTimeLeftInCycle_() const
     return (cycleEndTime < now) ? 0s : cycleEndTime - now;
 }
 
-bool CConnman::OutboundTargetReached(bool historicalBlockServingLimit) const
+bool CConnman::OutboundTargetReached(bool historicalBlockServingLimit, uint64_t block_size_limit) const
 {
     AssertLockNotHeld(m_total_bytes_sent_mutex);
     LOCK(m_total_bytes_sent_mutex);
@@ -4748,7 +4748,7 @@ bool CConnman::OutboundTargetReached(bool historicalBlockServingLimit) const
     {
         // keep a large enough buffer to at least relay each block once
         const std::chrono::seconds timeLeftInCycle = GetMaxOutboundTimeLeftInCycle_();
-        const uint64_t buffer = timeLeftInCycle / m_params.GetConsensus().PowTargetSpacing() * MAX_DIP0001_BLOCK_SIZE;
+        const uint64_t buffer = timeLeftInCycle / m_params.GetConsensus().PowTargetSpacing() * block_size_limit;
         if (buffer >= nMaxOutboundLimit || nMaxOutboundTotalBytesSentInCycle >= nMaxOutboundLimit - buffer)
             return true;
     }
