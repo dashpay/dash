@@ -123,7 +123,7 @@ public:
         m_operator_reward{operator_reward},
         m_core_endpoint{strprintf("127.0.0.1:%d", Params().GetDefaultPort())}
     {
-        m_hash.SetHex("01");
+        m_hash.SetHexDeprecated("01");
         m_primary_service = LookupNumeric("127.0.0.1", 19999);
         setOperatorKey(operator_display_scheme);
     }
@@ -164,7 +164,7 @@ public:
     //! table; every share gets a distinct owner key and refund script
     void makeShared(const std::vector<CAmount>& amounts, CAmount early_penalty, uint32_t early_period_blocks)
     {
-        m_hash.SetHex("2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f");
+        m_hash.SetHexDeprecated("2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f");
         m_early_penalty = early_penalty;
         m_early_period_blocks = early_period_blocks;
         m_shares.clear();
@@ -224,7 +224,7 @@ private:
     {
         static unsigned int counter{1};
         CKeyID key_id;
-        key_id.SetHex(strprintf("%040u", counter++));
+        key_id.SetHexDeprecated(strprintf("%040u", counter++));
         return key_id;
     }
 
@@ -669,10 +669,10 @@ void MasternodeMaintenanceTests::registrarRequestConstruction()
         dialog.m_operator_pubkey_edit->setText(QString::fromStdString(
             replacement.GetPublicKey().ToString(ProTxVersion::GetBLSScheme(capabilities.version))));
         CKeyID voting;
-        voting.SetHex("42");
+        voting.SetHexDeprecated("42");
         dialog.m_voting_edit->setText(QString::fromStdString(EncodeDestination(PKHash{voting})));
         CKeyID payout;
-        payout.SetHex("43");
+        payout.SetHexDeprecated("43");
         dialog.m_payout_edit->setText(QString::fromStdString(EncodeDestination(PKHash{payout})));
 
         error.clear();
@@ -897,7 +897,7 @@ void MasternodeMaintenanceTests::updateShareRewardValidation()
     const QString& voting{entry.votingAddress()};
     const QString owner{QString::fromStdString(EncodeDestination(PKHash(shares.front().keyIDOwner)))};
     CKeyID unrelated;
-    unrelated.SetHex("7e");
+    unrelated.SetHexDeprecated("7e");
     const QString fresh{QString::fromStdString(EncodeDestination(PKHash{unrelated}))};
 
     QVERIFY(!UpdateShareDialog::RewardAddressProblem("", voting, shares).isEmpty());
@@ -1259,7 +1259,7 @@ void MasternodeMaintenanceTests::dissolveRequestMustReturnPrincipal()
     // An output nobody's share asked for
     {
         CKeyID stranger;
-        stranger.SetHex("99");
+        stranger.SetHexDeprecated("99");
         CMutableTransaction tx{MakeDissolveTemplate(protx, /*actor_index=*/0, shares, TEST_DISSOLVE_FEE)};
         tx.vout.emplace_back(1000, GetScriptForDestination(PKHash{stranger}));
         QString error;

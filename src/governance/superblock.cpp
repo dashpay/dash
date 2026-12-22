@@ -204,8 +204,8 @@ void CSuperblock::ParsePaymentSchedule(const std::string& strPaymentAddresses, c
 
         CAmount nAmount = ParsePaymentAmount(vecPaymentAmounts[i]);
 
-        uint256 proposalHash;
-        if (!ParseHashStr(vecProposalHashes[i], proposalHash)) {
+        auto proposalHash{uint256::FromHex(vecProposalHashes[i])};
+        if (!proposalHash) {
             std::string msg{strprintf("CSuperblock::%s -- Invalid proposal hash: %s", __func__, vecProposalHashes[i])};
             LogPrintf("%s\n", msg);
             throw std::runtime_error(msg);
@@ -213,9 +213,9 @@ void CSuperblock::ParsePaymentSchedule(const std::string& strPaymentAddresses, c
 
         LogPrint(BCLog::GOBJECT,
                  "CSuperblock::%s -- i = %d, amount string = %s, nAmount = %lld, proposalHash = %s\n", __func__,
-                 i, vecPaymentAmounts[i], nAmount, proposalHash.ToString());
+                 i, vecPaymentAmounts[i], nAmount, proposalHash->ToString());
 
-        CGovernancePayment payment(dest, nAmount, proposalHash);
+        CGovernancePayment payment(dest, nAmount, *proposalHash);
         if (payment.IsValid()) {
             vecPayments.push_back(payment);
         } else {

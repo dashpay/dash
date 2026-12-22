@@ -68,7 +68,7 @@ bool IsValidPlatformNodeId(const QString& text)
 {
     if (!IsHexString(text, 40)) return false;
     uint160 platform_node_id;
-    platform_node_id.SetHex(text.toStdString());
+    platform_node_id.SetHexDeprecated(text.toStdString());
     return !platform_node_id.IsNull();
 }
 
@@ -592,7 +592,7 @@ std::optional<interfaces::ProviderUpdateServiceRequest> UpdateServiceDialog::bui
             return std::nullopt;
         }
         uint160 platform_node_id;
-        platform_node_id.SetHex(platform_node_id_text.toStdString());
+        platform_node_id.SetHexDeprecated(platform_node_id_text.toStdString());
         request.platform_node_id = platform_node_id;
     }
 

@@ -41,8 +41,8 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_merkleroots)
         CSimplifiedMNListEntry smle;
         smle.nVersion = ProTxVersion::LegacyBLS;
         smle.netInfo = NetInfoInterface::MakeNetInfo(smle.nVersion);
-        smle.proRegTxHash.SetHex(strprintf("%064x", i));
-        smle.confirmedHash.SetHex(strprintf("%064x", i));
+        smle.proRegTxHash.SetHexDeprecated(strprintf("%064x", i));
+        smle.confirmedHash.SetHexDeprecated(strprintf("%064x", i));
 
         BOOST_CHECK_EQUAL(smle.netInfo->AddEntry(NetInfoPurpose::CORE_P2P, strprintf("%d.%d.%d.%d:%d", 0, 0, 0, i, i)),
                           NetInfoStatus::Success);
@@ -51,7 +51,7 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_merkleroots)
         vecBytes.resize(CBLSSecretKey::SerSize);
 
         smle.pubKeyOperator.Set(CBLSSecretKey(vecBytes).GetPublicKey());
-        smle.keyIDVoting.SetHex(strprintf("%040x", i));
+        smle.keyIDVoting.SetHexDeprecated(strprintf("%040x", i));
         smle.isValid = true;
 
         entries.emplace_back(std::make_unique<CSimplifiedMNListEntry>(smle));
@@ -97,14 +97,14 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_extended_diff_share_reward)
 {
     auto make_keyid = [](uint8_t i) {
         CKeyID ret;
-        ret.SetHex(strprintf("%040x", i));
+        ret.SetHexDeprecated(strprintf("%040x", i));
         return ret;
     };
     auto make_p2pkh = [&](uint8_t i) { return GetScriptForDestination(PKHash(make_keyid(i))); };
 
     auto state = std::make_shared<CDeterministicMNState>();
     state->nVersion = ProTxVersion::ExtAddr;
-    state->confirmedHash.SetHex(strprintf("%064x", 1));
+    state->confirmedHash.SetHexDeprecated(strprintf("%064x", 1));
     state->netInfo = NetInfoInterface::MakeNetInfo(state->nVersion);
     BOOST_CHECK_EQUAL(state->netInfo->AddEntry(NetInfoPurpose::CORE_P2P, "1.1.1.1:9999"), NetInfoStatus::Success);
     std::vector<unsigned char> vecBytes{1};
@@ -115,7 +115,7 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_extended_diff_share_reward)
                                      CCollateralShare(400 * COIN, make_p2pkh(5), CScript(), make_keyid(6))};
 
     auto dmn = std::make_shared<CDeterministicMN>(/*_internalId=*/1, MnType::Regular);
-    dmn->proTxHash.SetHex(strprintf("%064x", 7));
+    dmn->proTxHash.SetHexDeprecated(strprintf("%064x", 7));
     dmn->collateralOutpoint = COutPoint(Txid::FromUint256(uint256::ONE), 0);
     dmn->pdmnState = state;
 

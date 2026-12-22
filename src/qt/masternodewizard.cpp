@@ -875,7 +875,7 @@ void RegisterMasternodeWizard::enterPage(Page page)
         std::optional<COutPoint> excluded_outpoint;
         if (m_col_wallet->isChecked() && m_col_utxo_combo->currentIndex() >= 0) {
             uint256 hash;
-            hash.SetHex(m_col_utxo_combo->currentData().toString().toStdString());
+            hash.SetHexDeprecated(m_col_utxo_combo->currentData().toString().toStdString());
             excluded_outpoint.emplace(
                 Txid::FromUint256(hash), static_cast<uint32_t>(m_col_utxo_combo->itemData(m_col_utxo_combo->currentIndex(), VOUT_ROLE).toInt()));
         }
@@ -923,7 +923,7 @@ bool RegisterMasternodeWizard::validatePage(Page page, QString& err)
         } else {
             const QString txid{m_col_txid->text().trimmed()};
             uint256 hash;
-            hash.SetHex(txid.toStdString());
+            hash.SetHexDeprecated(txid.toStdString());
             if (txid.length() != 64 || !IsHex(txid.toStdString()) || hash.IsNull()) {
                 err = tr("Enter the collateral transaction id as 64 hexadecimal characters.");
             }
@@ -986,7 +986,7 @@ bool RegisterMasternodeWizard::validatePage(Page page, QString& err)
     case PagePlatform: {
         const QString nodeid{m_platform_nodeid->text().trimmed()};
         uint160 platform_node_id;
-        platform_node_id.SetHex(nodeid.toStdString());
+        platform_node_id.SetHexDeprecated(nodeid.toStdString());
         if (nodeid.length() != 40 || !IsHex(nodeid.toStdString()) || platform_node_id.IsNull()) {
             err = tr("Enter the Platform node ID as 40 hexadecimal characters.");
             break;
@@ -1399,7 +1399,7 @@ std::optional<interfaces::ProviderRegistrationRequest> RegisterMasternodeWizard:
         request.collateral = interfaces::FundProviderCollateral{destination};
     } else if (m_col_wallet->isChecked()) {
         uint256 hash;
-        hash.SetHex(m_col_utxo_combo->currentData().toString().toStdString());
+        hash.SetHexDeprecated(m_col_utxo_combo->currentData().toString().toStdString());
         const COutPoint outpoint{Txid::FromUint256(hash),
                                  static_cast<uint32_t>(
                                      m_col_utxo_combo->itemData(m_col_utxo_combo->currentIndex(), VOUT_ROLE).toInt())};
@@ -1410,7 +1410,7 @@ std::optional<interfaces::ProviderRegistrationRequest> RegisterMasternodeWizard:
         request.collateral = interfaces::ExistingProviderCollateral{outpoint};
     } else {
         uint256 hash;
-        hash.SetHex(m_col_txid->text().trimmed().toStdString());
+        hash.SetHexDeprecated(m_col_txid->text().trimmed().toStdString());
         request.collateral = interfaces::ExistingProviderCollateral{
             COutPoint{Txid::FromUint256(hash), static_cast<uint32_t>(m_col_vout->value())}};
     }
@@ -1452,7 +1452,7 @@ std::optional<interfaces::ProviderRegistrationRequest> RegisterMasternodeWizard:
 
     if (isEvo()) {
         uint160 platform_node_id;
-        platform_node_id.SetHex(m_platform_nodeid->text().trimmed().toStdString());
+        platform_node_id.SetHexDeprecated(m_platform_nodeid->text().trimmed().toStdString());
         request.platform_node_id = platform_node_id;
     }
 
