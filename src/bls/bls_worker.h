@@ -112,19 +112,19 @@ public:
     static constexpr size_t CONTRIBUTION_VERIFY_BATCH_SIZE{8};
 
     // The following functions verify multiple verification vectors and contributions for the same id
-    // This is parallelized by performing batched verification. Each verification vector of a batch and the public key of
-    // its contribution are multiplied by the same secret random 64-bit weight, so that errors in the contributions of
-    // several dealers can't cancel out, and aggregated. The public key share recovered from the aggregated verification
-    // vector must match the aggregated public key. If it does, the whole batch is marked as valid. If the batch
-    // verification fails, the individual entries are verified in a non-aggregated manner
+    // This is parallelized by performing batched verification. Each batch is checked at once by
+    // CBLSPublicKey::VerifyKeyShares(). If it passes, the whole batch is marked as valid. If it fails, the individual
+    // entries are verified in a non-aggregated manner
     // The weighting is only sound for points that passed subgroup checks, so callers that may hold objects deserialized
     // under the legacy scheme must pass aggregated=false
+#ifndef BUILD_BITCOIN_INTERNAL
     void AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
                                        bool parallel, bool aggregated, std::function<void(const std::vector<bool>&)> doneCallback);
     std::future<std::vector<bool> > AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
                                                                   bool parallel, bool aggregated);
     std::vector<bool> VerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
                                                bool parallel = true, bool aggregated = true);
+#endif
 
     std::future<bool> AsyncVerifyContributionShare(const CBLSId& forId, const BLSVerificationVectorPtr& vvec, const CBLSSecretKey& skContribution);
 

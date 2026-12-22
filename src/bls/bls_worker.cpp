@@ -3,7 +3,6 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <bls/bls_worker.h>
-#include <random.h>
 
 #include <bls/bls.h>
 #include <ctpl_stl.h>
@@ -393,6 +392,7 @@ struct VectorAggregator : public std::enable_shared_from_this<VectorAggregator<T
     }
 };
 
+#ifndef BUILD_BITCOIN_INTERNAL
 // See comment of AsyncVerifyContributionShares for a description on what this does
 // Same rules as in Aggregator apply for the inputs
 struct ContributionVerifier : public std::enable_shared_from_this<ContributionVerifier> {
@@ -486,7 +486,7 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
         auto self(this->shared_from_this());
         auto f = [this, self, batchIdx](int threadId) {
             auto& batchState = batchStates[batchIdx];
-            if (VerifyWeightedBatch(batchState)) {
+            if (VerifyBatch(batchState)) {
                 // whole batch is valid
                 batchState.verifyResults.assign(batchState.count, 1);
                 HandleVerifyDone(batchState.count);
@@ -498,50 +498,10 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
         PushOrDoWork(std::move(f));
     }
 
-    // Each contribution's vvec and the public key of its share are multiplied by the same secret random weight before
-    // they are aggregated, so that errors in the contributions of several dealers can't cancel out. 64-bit weights
-    // let a batch with an invalid contribution pass with a probability of at most 2^-64.
-    bool VerifyWeightedBatch(const BatchState& batchState) const
+    bool VerifyBatch(const BatchState& batchState) const
     {
-        static constexpr size_t WEIGHT_BYTES{8};
-        FastRandomContext rng;
-        std::vector<CBLSPublicKey> aggVvec;
-        std::vector<CBLSPublicKey> pubKeys;
-        pubKeys.reserve(batchState.count);
-        for (size_t i = batchState.start; i < batchState.start + batchState.count; i++) {
-            const auto& vvec = vvecs[i];
-            if (vvec == nullptr || vvec->empty() || !skShares[i].IsValid() ||
-                (!aggVvec.empty() && vvec->size() != aggVvec.size())) {
-                return false;
-            }
-            const CBLSSecretKey weight{MakeBatchVerificationWeight(rng, WEIGHT_BYTES)};
-            CBLSPublicKey pubKey{skShares[i].GetPublicKey()};
-            pubKey.MulInsecure(weight, WEIGHT_BYTES * 8);
-            pubKeys.emplace_back(pubKey);
-            const bool first{aggVvec.empty()};
-            for (size_t j = 0; j < vvec->size(); j++) {
-                CBLSPublicKey coefficient{(*vvec)[j]};
-                if (!coefficient.IsValid()) {
-                    return false;
-                }
-                coefficient.MulInsecure(weight, WEIGHT_BYTES * 8);
-                if (first) {
-                    aggVvec.emplace_back(coefficient);
-                } else {
-                    aggVvec[j].AggregateInsecure(coefficient);
-                }
-                if (!aggVvec[j].IsValid()) {
-                    // AggregateInsecure() asserts on an invalid operand, so leave this to the one-by-one fallback
-                    return false;
-                }
-            }
-        }
-
-        CBLSPublicKey expected;
-        if (!expected.PublicKeyShare(aggVvec, forId)) {
-            return false;
-        }
-        return expected == CBLSPublicKey::AggregateInsecure(pubKeys);
+        return CBLSPublicKey::VerifyKeyShares(vvecs.subspan(batchState.start, batchState.count),
+                                              skShares.subspan(batchState.start, batchState.count), forId);
     }
 
     void HandleVerifyDone(size_t count)
@@ -588,6 +548,7 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
         }
     }
 };
+#endif // BUILD_BITCOIN_INTERNAL
 
 void CBLSWorker::AsyncBuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs, bool parallel,
                                                     std::function<void(const BLSVerificationVectorPtr&)> doneCallback)
@@ -690,6 +651,7 @@ CBLSPublicKey CBLSWorker::BuildPubKeyShare(const BLSVerificationVectorPtr& vvec,
     return pkShare;
 }
 
+#ifndef BUILD_BITCOIN_INTERNAL
 void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
                                                bool parallel, bool aggregated, std::function<void(const std::vector<bool>&)> doneCallback)
 {
@@ -753,6 +715,7 @@ std::vector<bool> CBLSWorker::VerifyContributionShares(const CBLSId& forId, Span
 {
     return AsyncVerifyContributionShares(forId, vvecs, skShares, parallel, aggregated).get();
 }
+#endif // BUILD_BITCOIN_INTERNAL
 
 std::future<bool> CBLSWorker::AsyncVerifyContributionShare(const CBLSId& forId,
                                                            const BLSVerificationVectorPtr& vvec,

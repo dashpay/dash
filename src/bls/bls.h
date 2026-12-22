@@ -18,7 +18,6 @@
 
 #include <algorithm>
 #include <array>
-#include <assert.h>
 #include <ios>
 #include <memory>
 #include <mutex>
@@ -292,6 +291,8 @@ public:
 
 static_assert(!BLSSetBytesTakesScheme<CBLSSecretKey>);
 
+using BLSVerificationVectorPtr = std::shared_ptr<std::vector<CBLSPublicKey>>;
+
 class CBLSPublicKey : public CBLSWrapper<blst_p1, BLS_CURVE_PUBKEY_SIZE, CBLSPublicKey>
 {
     friend class CBLSSecretKey;
@@ -313,6 +314,14 @@ public:
     void MulInsecure(const CBLSSecretKey& factor, size_t factor_bits = 256);
 
     bool PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& id);
+#ifndef BUILD_BITCOIN_INTERNAL
+    //! Whether the public key of every secret key share is the PublicKeyShare() of its verification vector for id.
+    //! All of them are checked at once, which takes less time than one by one: each share and its vector are weighted
+    //! by a secret random number, so that errors in several of them can't cancel out. Says only whether all of them
+    //! are right. Only for verification vectors whose points are in the subgroup.
+    [[nodiscard]] static bool VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs,
+                                              Span<const CBLSSecretKey> skShares, const CBLSId& id);
+#endif
     bool DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk);
 
 };
@@ -624,7 +633,5 @@ public:
 
     std::string ToString(const BLSScheme scheme) const { return CBLSLazyWrapper::Get().ToString(scheme); }
 };
-
-using BLSVerificationVectorPtr = std::shared_ptr<std::vector<CBLSPublicKey>>;
 
 #endif // DASH_CRYPTO_BLS_H
