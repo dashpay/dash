@@ -28,6 +28,8 @@
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
 
+#include <algorithm>
+
 #include <boost/test/unit_test.hpp>
 
 namespace wallet {
@@ -275,6 +277,12 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_pending_observation_tests, CTransactionBuilderT
     const COutPoint outpointPending = tallyItem.outpoints[1];
     const COutPoint outpointTimeout = tallyItem.outpoints[2];
     const COutPoint outpointInMempool = tallyItem.outpoints[3];
+    const int idxDenom{CoinJoin::GetDenominationIndex(CoinJoin::AmountToDenomination(nDenomAmount))};
+    const auto unobserved = [&](const CCoinJoinClientManager& cj_man) {
+        CoinJoinDenomCounts counts;
+        cj_man.MarkUnobservedSpends(counts);
+        return counts.unobserved_spend;
+    };
 
     // A denominated coin the user locked themselves, e.g. via `lockunspent`
     WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(outpointUserLocked));
@@ -288,10 +296,15 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_pending_observation_tests, CTransactionBuilderT
 
         const int64_t nStart{GetTime()};
         SetMockTime(nStart);
+        BOOST_CHECK(!unobserved(cj_man)[idxDenom]);
         cj_man.AddPendingObservation({outpointPending});
         BOOST_CHECK(cj_man.IsPendingObservation(outpointPending));
         BOOST_CHECK_EQUAL(cj_man.GetPendingObservationCount(), 1);
         BOOST_CHECK(WITH_LOCK(wallet->cs_wallet, return wallet->IsLockedCoin(outpointPending)));
+        // Rebalancing holds back conversions of this denomination until the spend is seen
+        const auto unobserved_pending = unobserved(cj_man);
+        BOOST_CHECK(unobserved_pending[idxDenom]);
+        BOOST_CHECK_EQUAL(std::count(unobserved_pending.begin(), unobserved_pending.end(), true), 1);
 
         // Pending inputs are excluded from coin selection while unrelated inputs are not
         {
@@ -325,6 +338,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_pending_observation_tests, CTransactionBuilderT
         mtxSpend.vin.emplace_back(outpointPending);
         mtxSpend.vout.emplace_back(nDenomAmount - 1000, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
         BOOST_REQUIRE(wallet->AddToWallet(MakeTransactionRef(mtxSpend), TxStateInMempool{}));
+        BOOST_CHECK(!unobserved(cj_man)[idxDenom]);
         cj_man.CheckPendingObservations(*m_node.mempool);
         BOOST_CHECK(!cj_man.IsPendingObservation(outpointPending));
         BOOST_CHECK(!WITH_LOCK(wallet->cs_wallet, return wallet->IsLockedCoin(outpointPending)));
@@ -401,8 +415,12 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_pending_observation_reload_tests, CTransactionB
     m_node.cj_walletman->addWallet(wallet);
 
     BOOST_CHECK(m_node.cj_walletman->doForClient("", [&](CCoinJoinClientManager& cj_man) {
-        // The record is read lazily, on the first check
+        // The record is read lazily, on the first check; until then any denomination may
+        // have a spend the wallet has not seen
         BOOST_CHECK_EQUAL(cj_man.GetPendingObservationCount(), 0);
+        CoinJoinDenomCounts counts;
+        cj_man.MarkUnobservedSpends(counts);
+        BOOST_CHECK(std::all_of(counts.unobserved_spend.begin(), counts.unobserved_spend.end(), [](bool b) { return b; }));
         cj_man.CheckPendingObservations(*m_node.mempool);
         BOOST_CHECK(cj_man.IsPendingObservation(outpointPending));
         BOOST_CHECK_EQUAL(cj_man.GetPendingObservationCount(), 1);
@@ -677,13 +695,14 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_promotion_prefers_coins_from_distinct_txs_tests
     };
 
     // A full mixing entry's worth of fully-mixed coins sharing one parent tx, as standard mixing
-    // clusters them, plus one coin of its own: the promotion is reported, and selection takes
-    // the lone coin and fills the rest with siblings
+    // clusters them, plus one coin of its own: they are enough for a promotion once the
+    // denomination has a surplus, and selection takes the lone coin and fills the rest with siblings
     mix_fully(GetTallyItem(std::vector<CAmount>(COINJOIN_ENTRY_MAX_SIZE, nSmallerAmount)).outpoints,
               COINJOIN_ENTRY_MAX_SIZE);
     mix_fully(GetTallyItem({nSmallerAmount}).outpoints, 1);
-    const auto counts = wallet->GetDenominationCounts();
+    auto counts = wallet->GetDenominationCounts();
     BOOST_CHECK_EQUAL(counts.fully_mixed[idxSmaller], CoinJoin::PROMOTION_RATIO);
+    counts.total[idxSmaller] = CoinJoin::GetRebalanceSurplusCount(MIN_COINJOIN_DENOMS_GOAL);
     BOOST_CHECK(CCoinJoinClientManager::ShouldPromote(nSmallerDenom, nLargerDenom, counts));
     auto vecSelected = wallet->SelectFullyMixedForPromotion(nSmallerDenom, CoinJoin::PROMOTION_RATIO);
     BOOST_CHECK_EQUAL(vecSelected.size(), static_cast<size_t>(CoinJoin::PROMOTION_RATIO));
@@ -696,9 +715,89 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_promotion_prefers_coins_from_distinct_txs_tests
     BOOST_CHECK_EQUAL(vecSelected.size(), static_cast<size_t>(CoinJoin::PROMOTION_RATIO));
     BOOST_CHECK_EQUAL(count_parents(vecSelected), static_cast<size_t>(CoinJoin::PROMOTION_RATIO));
 
+    // Outputs of our own transaction in the mempool count towards the totals before they confirm,
+    // but are not spendable by a conversion yet; an incoming payment in the mempool or a
+    // transaction outside it does not count at all
+    const auto counts_before = wallet->GetDenominationCounts();
+    CMutableTransaction mtxPending;
+    mtxPending.vin.emplace_back(vecSelected.front());
+    for (int i = 0; i < CoinJoin::PROMOTION_RATIO; ++i) {
+        mtxPending.vout.emplace_back(nSmallerAmount, scriptOurs);
+    }
+    BOOST_REQUIRE(wallet->AddToWallet(MakeTransactionRef(mtxPending), TxStateInMempool{}));
+    CMutableTransaction mtxIncoming;
+    mtxIncoming.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
+    mtxIncoming.vout.emplace_back(nSmallerAmount, scriptOurs);
+    BOOST_REQUIRE(wallet->AddToWallet(MakeTransactionRef(mtxIncoming), TxStateInMempool{}));
+    CMutableTransaction mtxInactive;
+    mtxInactive.vin.emplace_back(COutPoint{Txid::FromUint256(GetRandHash()), 0});
+    mtxInactive.vout.emplace_back(nSmallerAmount, scriptOurs);
+    BOOST_REQUIRE(wallet->AddToWallet(MakeTransactionRef(mtxInactive), TxStateInactive{}));
+    const auto counts_after = wallet->GetDenominationCounts();
+    BOOST_CHECK_EQUAL(counts_after.total[idxSmaller], counts_before.total[idxSmaller] - 1 + CoinJoin::PROMOTION_RATIO);
+    BOOST_CHECK_EQUAL(counts_after.fully_mixed[idxSmaller], counts_before.fully_mixed[idxSmaller] - 1);
+
+    // A coin locked by mixing still counts, but a conversion cannot spend it; a coin the user
+    // locked does not count at all
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(vecSelected.back()));
+    const auto counts_user_locked = wallet->GetDenominationCounts();
+    BOOST_CHECK_EQUAL(counts_user_locked.total[idxSmaller], counts_after.total[idxSmaller] - 1);
+    BOOST_CHECK_EQUAL(counts_user_locked.fully_mixed[idxSmaller], counts_after.fully_mixed[idxSmaller] - 1);
+    const auto counts_mixing_locked = wallet->GetDenominationCounts({vecSelected.back()});
+    BOOST_CHECK_EQUAL(counts_mixing_locked.total[idxSmaller], counts_after.total[idxSmaller]);
+    BOOST_CHECK_EQUAL(counts_mixing_locked.fully_mixed[idxSmaller], counts_after.fully_mixed[idxSmaller] - 1);
+
     CCoinJoinClientOptions::SetDenomsGoal(nGoalPrev);
     CCoinJoinClientOptions::SetRounds(nRoundsPrev);
     CCoinJoinClientOptions::SetEnabled(fEnabledPrev);
+}
+
+BOOST_AUTO_TEST_CASE(coinjoin_rebalance_keeps_payment_denoms_tests)
+{
+    const int nGoalPrev{CCoinJoinClientOptions::GetDenomsGoal()};
+    CCoinJoinClientOptions::SetDenomsGoal(DEFAULT_COINJOIN_DENOMS_GOAL);
+
+    // Denominations 10, 1, 0.1, 0.01 and 0.001, every coin fully mixed
+    const auto make_counts = [](const std::array<int, 5>& coins) {
+        wallet::CoinJoinDenomCounts counts;
+        counts.total = coins;
+        counts.fully_mixed = coins;
+        return counts;
+    };
+    const auto denom = [](size_t idx) { return 1 << idx; };
+
+    // A wallet that spent its small coins on payments, left with 10- and 1-DASH coins it
+    // could no longer spend privately: both denominations refill the next one down
+    auto counts = make_counts({32, 22, 0, 5, 0});
+    BOOST_CHECK(CCoinJoinClientManager::ShouldDemote(denom(0), denom(1), counts));
+    BOOST_CHECK(CCoinJoinClientManager::ShouldDemote(denom(1), denom(2), counts));
+    BOOST_CHECK(CCoinJoinClientManager::ShouldDemote(denom(3), denom(4), counts));
+    BOOST_CHECK(!CCoinJoinClientManager::ShouldDemote(denom(2), denom(3), counts));
+
+    // Coins of a single denomination are split down for payments rather than promoted into the
+    // largest denomination, which would leave the wallet without small coins
+    counts = make_counts({0, CoinJoin::GetRebalanceSurplusCount(DEFAULT_COINJOIN_DENOMS_GOAL) - 1, 0, 0, 0});
+    BOOST_CHECK(!CCoinJoinClientManager::ShouldPromote(denom(1), denom(0), counts));
+    BOOST_CHECK(CCoinJoinClientManager::ShouldDemote(denom(1), denom(2), counts));
+
+    // Only the largest denomination refills from a short supply of its own
+    counts = make_counts({1, 39, 0, 0, 0});
+    BOOST_CHECK(CCoinJoinClientManager::ShouldDemote(denom(0), denom(1), counts));
+    counts = make_counts({0, 1, 39, 0, 0});
+    BOOST_CHECK(!CCoinJoinClientManager::ShouldDemote(denom(1), denom(2), counts));
+
+    // A conversion whose outputs the wallet has not seen yet holds back the next one out of
+    // the same denomination, so they cannot pile up before they are counted
+    counts = make_counts({32, 22, 0, 5, 0});
+    counts.unobserved_spend[1] = true;
+    BOOST_CHECK(!CCoinJoinClientManager::ShouldDemote(denom(1), denom(2), counts));
+    BOOST_CHECK(CCoinJoinClientManager::ShouldDemote(denom(0), denom(1), counts));
+    counts = make_counts({0, 0, CoinJoin::GetRebalanceSurplusCount(DEFAULT_COINJOIN_DENOMS_GOAL), 0, 0});
+    BOOST_CHECK(CCoinJoinClientManager::ShouldPromote(denom(2), denom(1), counts));
+    counts.unobserved_spend[2] = true;
+    BOOST_CHECK(!CCoinJoinClientManager::ShouldPromote(denom(2), denom(1), counts));
+
+    CCoinJoinClientOptions::SetDenomsGoal(nGoalPrev);
 }
 
 BOOST_FIXTURE_TEST_CASE(coinjoin_rounds_cache_unknown_tx_tests, CTransactionBuilderTestSetup)

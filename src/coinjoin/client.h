@@ -18,9 +18,11 @@
 #include <util/translation.h>
 #include <wallet/wallet.h>
 
+#include <atomic>
 #include <deque>
 #include <map>
 #include <memory>
+#include <set>
 #include <stddef.h>
 #include <stdint.h>
 #include <utility>
@@ -106,8 +108,8 @@ private:
     CKeyHolderStorage keyHolderStorage; // storage for keys used in PrepareDenominate
 
     // Promotion/demotion session state
-    bool m_fPromotion{false};  // True if this session is promoting smaller -> larger denom
-    bool m_fDemotion{false};   // True if this session is demoting larger -> smaller denom
+    std::atomic<bool> m_fPromotion{false};        // True if this session is promoting smaller -> larger denom
+    std::atomic<bool> m_fDemotion{false};         // True if this session is demoting larger -> smaller denom
     std::vector<COutPoint> m_vecRebalanceInputs;  // Selected inputs for promotion/demotion rebalancing
 
     /// Create denominations
@@ -186,7 +188,14 @@ public:
 
     /// Passively run mixing in the background according to the configuration in settings
     bool DoAutomaticDenominating(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool,
-                                 bool fDryRun = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
+                                 bool fDryRun = false, bool fConversionInFlight = false,
+                                 const std::set<COutPoint>& setMixingLocked = {}) EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
+
+    bool IsConverting() const { return m_fPromotion || m_fDemotion; }
+    void AddLockedCoins(std::set<COutPoint>& setLocked) const
+    {
+        setLocked.insert(vecOutPointLocked.begin(), vecOutPointLocked.end());
+    }
 
     /// As a client, submit part of a future mixing transaction to a Masternode to start the process
     bool SubmitDenominate(CConnman& connman);
@@ -267,7 +276,7 @@ public:
 
     /// Passively run mixing in the background according to the configuration in settings
     bool DoAutomaticDenominating(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool,
-                                 bool fDryRun = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+                                 bool fDryRun = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !cs_pending_obs);
 
     bool TrySubmitDenominate(const uint256& proTxHash, CConnman& connman) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
     bool MarkAlreadyJoinedQueueAsTried(CCoinJoinQueue& dsq) const EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
@@ -286,11 +295,15 @@ public:
     void CheckPendingObservations(const CTxMemPool& mempool) EXCLUSIVE_LOCKS_REQUIRED(!cs_pending_obs);
     bool IsPendingObservation(const COutPoint& outpoint) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pending_obs);
     size_t GetPendingObservationCount() const EXCLUSIVE_LOCKS_REQUIRED(!cs_pending_obs);
+    /// Flag the denominations of pending inputs whose spend the wallet has not seen yet
+    void MarkUnobservedSpends(wallet::CoinJoinDenomCounts& counts) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pending_obs);
+    /// Coins locked by this wallet's mixing: inputs of running sessions and pending observations
+    std::set<COutPoint> GetMixingLockedCoins() const EXCLUSIVE_LOCKS_REQUIRED(cs_deqsessions, !cs_pending_obs);
 
     void UpdatedBlockTip(const CBlockIndex* pindex);
 
     void DoMaintenance(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !cs_pending_obs);
 
     // interfaces::CoinJoin::Client overrides
     void disableAutobackups() override { fCreateAutoBackups = false; }
