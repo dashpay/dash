@@ -89,11 +89,17 @@ std::string ScriptErrorString(const ScriptError serror)
         case SCRIPT_ERR_CLEANSTACK:
             return "Stack size must be exactly one after execution";
         case SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT:
-            return "Too much signature validation relative to witness weight";
+            return "Signature checks exceed the validation budget of the witness";
         case SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG:
             return "OP_CHECKMULTISIG(VERIFY) is not available in tapscript";
         case SCRIPT_ERR_TAPSCRIPT_MINIMALIF:
             return "OP_IF/NOTIF argument must be minimal in tapscript";
+        case SCRIPT_ERR_PQ_PUBKEY_SIZE:
+            return "Public key of the wrong size for its signature opcode";
+        case SCRIPT_ERR_PQ_SIG_SIZE:
+            return "Signature of the wrong size for its signature opcode";
+        case SCRIPT_ERR_PQ_SIG:
+            return "Invalid signature in a leaf script";
         case SCRIPT_ERR_OP_CODESEPARATOR:
             return "Using OP_CODESEPARATOR";
         case SCRIPT_ERR_SIG_FINDANDDELETE:

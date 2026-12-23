@@ -48,8 +48,11 @@ static const unsigned int LOCKTIME_THRESHOLD = 500000000; // Tue Nov  5 00:53:20
 // SEQUENCE_FINAL).
 static const uint32_t LOCKTIME_MAX = 0xFFFFFFFFU;
 
-// Validation weight per passing signature (Tapscript only, see BIP 342).
+// The validation weight of a check with a non-empty signature in a leaf script of a post-quantum
+// output (dashpay/dips#202), by its scheme: ECDSA, ML-DSA-65 and SLH-DSA-SHA2-128s
 static constexpr int64_t VALIDATION_WEIGHT_PER_SIGOP_PASSED{50};
+static constexpr int64_t LEAF_VALIDATION_COST_MLDSA65{400};
+static constexpr int64_t LEAF_VALIDATION_COST_SLHDSA128S{1000};
 
 // How much weight budget is added to the witness size (Tapscript only, see BIP 342).
 static constexpr int64_t VALIDATION_WEIGHT_OFFSET{50};

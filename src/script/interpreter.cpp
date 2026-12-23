@@ -9,8 +9,10 @@
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
 #include <hash.h>
+#include <mldsa/mldsa65.h>
 #include <pubkey.h>
 #include <script/script.h>
+#include <slhdsa/slhdsa128s.h>
 #include <uint256.h>
 
 #include <algorithm>
@@ -85,7 +87,7 @@ bool static IsCompressedOrUncompressedPubKey(const valtype &vchPubKey) {
     return true;
 }
 
-[[maybe_unused]] bool static IsCompressedPubKey(const valtype &vchPubKey) {
+bool static IsCompressedPubKey(const valtype &vchPubKey) {
     if (vchPubKey.size() != CPubKey::COMPRESSED_SIZE) {
         //  Non-canonical public key: invalid length for compressed key
         return false;
@@ -342,51 +344,79 @@ static bool EvalChecksigPreTapscript(const valtype& vchSig, const valtype& vchPu
     return true;
 }
 
-static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, ScriptExecutionData& execdata, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
+namespace {
+//! The scheme that a signature opcode of a leaf script checks
+struct LeafScheme {
+    LeafKeyVersion key_version;
+    size_t key_size;
+    int64_t cost;
+};
+
+LeafScheme SchemeOfLeafOpcode(opcodetype opcode)
+{
+    switch (opcode) {
+    case OP_CHECKMLDSA65SIG:
+    case OP_CHECKMLDSA65SIGVERIFY:
+        return {LeafKeyVersion::MLDSA65, mldsa65::PUBLIC_KEY_SIZE, LEAF_VALIDATION_COST_MLDSA65};
+    case OP_CHECKSLHDSA128SSIG:
+    case OP_CHECKSLHDSA128SSIGVERIFY:
+        return {LeafKeyVersion::SLHDSA128S, slhdsa128s::PUBLIC_KEY_SIZE, LEAF_VALIDATION_COST_SLHDSA128S};
+    default:
+        return {LeafKeyVersion::ECDSA, CPubKey::COMPRESSED_SIZE, VALIDATION_WEIGHT_PER_SIGOP_PASSED};
+    }
+}
+} // namespace
+
+/**
+ * A signature check of a leaf script (dashpay/dips#202). The key is checked first: a key of the
+ * wrong size for the opcode, or a secp256k1 key that is not compressed, fails the script. An
+ * empty signature makes the check false at no cost; any other signature costs the scheme's
+ * share of the validation budget and must be valid.
+ */
+static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, opcodetype opcode, ScriptExecutionData& execdata, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
 {
     assert(sigversion == SigVersion::TAPSCRIPT);
 
-    /*
-     *  The following validation sequence is consensus critical. Please note how --
-     *    upgradable public key versions precede other rules;
-     *    the script execution fails when using empty signature with invalid public key;
-     *    the script execution fails when using non-empty invalid signature.
-     */
-    success = !sig.empty();
-    if (success) {
-        // Implement the sigops/witnesssize ratio test.
-        // Passing with an upgradable public key version is also counted.
-        assert(execdata.m_validation_weight_left_init);
-        execdata.m_validation_weight_left -= VALIDATION_WEIGHT_PER_SIGOP_PASSED;
-        if (execdata.m_validation_weight_left < 0) {
-            return set_error(serror, SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
-        }
+    const LeafScheme scheme{SchemeOfLeafOpcode(opcode)};
+    if (pubkey.size() != scheme.key_size || (scheme.key_version == LeafKeyVersion::ECDSA && !IsCompressedPubKey(pubkey))) {
+        return set_error(serror, SCRIPT_ERR_PQ_PUBKEY_SIZE);
     }
-    if (pubkey.size() == 0) {
-        return set_error(serror, SCRIPT_ERR_PUBKEYTYPE);
-    } else {
-        /*
-         *  New public key version softforks should be defined before this `else` block.
-         *  Generally, the new code should not do anything but failing the script execution. To avoid
-         *  consensus bugs, it should not modify any existing values (including `success`).
-         */
+    success = !sig.empty();
+    if (!success) return true;
+
+    assert(execdata.m_validation_weight_left_init);
+    execdata.m_validation_weight_left -= scheme.cost;
+    if (execdata.m_validation_weight_left < 0) {
+        return set_error(serror, SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
     }
 
-    return true;
+    switch (scheme.key_version) {
+    case LeafKeyVersion::ECDSA:
+        if (!IsLowDERSignature(sig, serror)) return false;
+        break;
+    case LeafKeyVersion::MLDSA65:
+        if (sig.size() != mldsa65::SIGNATURE_SIZE + 1) return set_error(serror, SCRIPT_ERR_PQ_SIG_SIZE);
+        break;
+    case LeafKeyVersion::SLHDSA128S:
+        if (sig.size() != slhdsa128s::SIGNATURE_SIZE + 1) return set_error(serror, SCRIPT_ERR_PQ_SIG_SIZE);
+        break;
+    }
+    return checker.CheckLeafSignature(sig, pubkey, scheme.key_version, execdata, serror);
 }
 
-/** Helper for OP_CHECKSIG and OP_CHECKSIGVERIFY
+/** Helper for OP_CHECKSIG and OP_CHECKSIGVERIFY, and in leaf scripts for the signature opcodes of the
+ * post-quantum schemes
  *
  * A return value of false means the script fails entirely. When true is returned, the
  * success variable indicates whether the signature check itself succeeded.
  */
-static bool EvalChecksig(const valtype& sig, const valtype& pubkey, CScript::const_iterator pbegincodehash, CScript::const_iterator pend, ScriptExecutionData& execdata, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
+static bool EvalChecksig(const valtype& sig, const valtype& pubkey, CScript::const_iterator pbegincodehash, CScript::const_iterator pend, opcodetype opcode, ScriptExecutionData& execdata, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
 {
     switch (sigversion) {
     case SigVersion::BASE:
         return EvalChecksigPreTapscript(sig, pubkey, pbegincodehash, pend, flags, checker, sigversion, serror, success);
     case SigVersion::TAPSCRIPT:
-        return EvalChecksigTapscript(sig, pubkey, execdata, flags, checker, sigversion, serror, success);
+        return EvalChecksigTapscript(sig, pubkey, opcode, execdata, checker, sigversion, serror, success);
     }
     assert(false);
 }
@@ -1080,6 +1110,13 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 }
                 break;
 
+                case OP_CHECKMLDSA65SIG:
+                case OP_CHECKMLDSA65SIGVERIFY:
+                case OP_CHECKSLHDSA128SSIG:
+                case OP_CHECKSLHDSA128SSIGVERIFY:
+                    // Defined only in leaf scripts
+                    if (sigversion != SigVersion::TAPSCRIPT) return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
+                    [[fallthrough]];
                 case OP_CHECKSIG:
                 case OP_CHECKSIGVERIFY:
                 {
@@ -1091,11 +1128,11 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     valtype& vchPubKey = stacktop(-1);
 
                     bool fSuccess = true;
-                    if (!EvalChecksig(vchSig, vchPubKey, pbegincodehash, pend, execdata, flags, checker, sigversion, serror, fSuccess)) return false;
+                    if (!EvalChecksig(vchSig, vchPubKey, pbegincodehash, pend, opcode, execdata, flags, checker, sigversion, serror, fSuccess)) return false;
                     popstack(stack);
                     popstack(stack);
                     stack.push_back(fSuccess ? vchTrue : vchFalse);
-                    if (opcode == OP_CHECKSIGVERIFY)
+                    if (opcode == OP_CHECKSIGVERIFY || opcode == OP_CHECKMLDSA65SIGVERIFY || opcode == OP_CHECKSLHDSA128SSIGVERIFY)
                     {
                         if (fSuccess)
                             popstack(stack);
@@ -1747,7 +1784,7 @@ bool GenericTransactionSignatureChecker<T>::CheckDataSig(const std::vector<unsig
     // An invalid key serializes to no bytes in the signature cache entry, so it must not reach the cache
     const CPubKey pubkey(vchPubKey);
     if (!pubkey.IsValid()) return false;
-    // Through the virtual VerifySignature, so CachingTransactionSignatureChecker caches the result
+    // Through the virtual VerifyECDSASignature, so CachingTransactionSignatureChecker caches the result
     return VerifyECDSASignature(vchSig, pubkey, DataSignatureHash(vchMessage));
 }
 
@@ -1771,6 +1808,38 @@ bool GenericTransactionSignatureChecker<T>::CheckECDSASignature(const std::vecto
         return false;
 
     return true;
+}
+
+template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey,
+                                                               LeafKeyVersion key_version, const ScriptExecutionData& execdata,
+                                                               ScriptError* serror) const
+{
+    assert(!sig.empty());
+    if (!this->txdata || !this->txdata->m_bip341_taproot_ready) {
+        HandleMissingData(m_mdb);
+        return set_error(serror, SCRIPT_ERR_PQ_SIG);
+    }
+    const uint8_t hashtype{SpanPopBack(sig)};
+    uint256 sighash;
+    if (!SignatureHashLeaf(sighash, execdata, *txTo, nIn, hashtype, key_version, *this->txdata, m_mdb)) {
+        return set_error(serror, SCRIPT_ERR_SIG_HASHTYPE);
+    }
+
+    bool valid{false};
+    switch (key_version) {
+    case LeafKeyVersion::ECDSA:
+        // Through the virtual VerifyECDSASignature, so CachingTransactionSignatureChecker caches the result
+        valid = VerifyECDSASignature(std::vector<unsigned char>(sig.begin(), sig.end()), CPubKey{pubkey}, sighash);
+        break;
+    case LeafKeyVersion::MLDSA65:
+        valid = mldsa65::Verify(pubkey, sighash, {}, sig);
+        break;
+    case LeafKeyVersion::SLHDSA128S:
+        valid = slhdsa128s::Verify(pubkey, sighash, {}, sig);
+        break;
+    }
+    return valid || set_error(serror, SCRIPT_ERR_PQ_SIG);
 }
 
 template <class T>
