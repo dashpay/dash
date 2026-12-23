@@ -384,6 +384,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
             cbTx.blockSizeControl = block_size_state->control;
             cbTx.blockSizeBuffer = block_size_state->buffer;
             cbTx.blockSizeCounted = CalcBlockSizeCounted(*pblock);
+            cbTx.merkleRootWitnesses = BlockWitnessMerkleRoot(*pblock);
         }
 
         BlockValidationState state;

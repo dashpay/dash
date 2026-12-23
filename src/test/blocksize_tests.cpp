@@ -343,7 +343,7 @@ BOOST_AUTO_TEST_CASE(bounds_follow_the_ceiling_on_every_chain)
     version4.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
     DataStream stream_v4{};
     stream_v4 << version4;
-    BOOST_CHECK_EQUAL(stream.size(), stream_v4.size() + 20);
+    BOOST_CHECK_EQUAL(stream.size(), stream_v4.size() + 52);
     CCbTx read;
     stream >> read;
     BOOST_CHECK(read.HasBlockSizeState());

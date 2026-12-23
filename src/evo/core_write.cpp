@@ -273,6 +273,7 @@ UniValue CCbTx::ToJson() const
                     ret.pushKV("blockSizeControl", blockSizeControl);
                     ret.pushKV("blockSizeBuffer", blockSizeBuffer);
                     ret.pushKV("blockSizeCounted", blockSizeCounted);
+                    ret.pushKV("merkleRootWitnesses", merkleRootWitnesses.ToString());
                 }
             }
         }
