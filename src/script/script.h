@@ -628,7 +628,7 @@ CScript BuildScript(Ts&&... inputs)
     return ret;
 }
 
-/** Test for OP_SUCCESSx opcodes as defined by BIP342. */
+/** Test for OP_SUCCESSx opcodes of leaf scripts of post-quantum outputs (dashpay/dips#202): 0xc0 to 0xfe */
 bool IsOpSuccess(const opcodetype& opcode);
 
 #endif // BITCOIN_SCRIPT_SCRIPT_H

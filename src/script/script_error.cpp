@@ -91,9 +91,9 @@ std::string ScriptErrorString(const ScriptError serror)
         case SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT:
             return "Signature checks exceed the validation budget of the witness";
         case SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG:
-            return "OP_CHECKMULTISIG(VERIFY) is not available in tapscript";
+            return "Opcode not allowed in a leaf script";
         case SCRIPT_ERR_TAPSCRIPT_MINIMALIF:
-            return "OP_IF/NOTIF argument must be minimal in tapscript";
+            return "OP_IF/NOTIF argument must be minimal";
         case SCRIPT_ERR_PQ_PUBKEY_SIZE:
             return "Public key of the wrong size for its signature opcode";
         case SCRIPT_ERR_PQ_SIG_SIZE:
