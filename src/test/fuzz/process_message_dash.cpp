@@ -184,7 +184,7 @@ FUZZ_TARGET(process_message_dash, .init = initialize_process_message_dash)
         g_setup->m_node.connman->StopNodes();
         return;
     }
-    net_msg.data = ConsumeRandomLengthByteVector(fuzzed_data_provider, MAX_PROTOCOL_MESSAGE_LENGTH);
+    net_msg.data = ConsumeRandomLengthByteVector(fuzzed_data_provider, MaxProtocolMessageLength(p2p_node.GetCommonVersion()));
 
     connman.FlushSendBuffer(p2p_node);
     (void)connman.ReceiveMsgFrom(p2p_node, std::move(net_msg));

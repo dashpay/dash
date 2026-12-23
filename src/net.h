@@ -82,6 +82,14 @@ static constexpr auto EXTRA_BLOCK_RELAY_ONLY_PEER_INTERVAL = 5min;
  *  that carries one holds. */
 static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 9 * 1024 * 1024;
 static_assert(Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES + 1024 * 1024 <= MAX_PROTOCOL_MESSAGE_LENGTH);
+/** Maximum length of protocol messages with a peer older than INCREASE_MAX_MESSAGE_LENGTH_VERSION, or
+ *  whose version is not known yet. */
+static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY = 3 * 1024 * 1024;
+/** Maximum length of protocol messages with a peer of the given common version */
+constexpr unsigned int MaxProtocolMessageLength(int version)
+{
+    return version >= INCREASE_MAX_MESSAGE_LENGTH_VERSION ? MAX_PROTOCOL_MESSAGE_LENGTH : MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY;
+}
 /** Maximum length of the user agent string in `version` message */
 static const unsigned int MAX_SUBVERSION_LENGTH = 256;
 /** Maximum number of automatic outgoing nodes over which we'll relay everything (blocks, tx, addrs, etc) */
@@ -410,12 +418,12 @@ public:
     /** Return the memory usage of this transport attributable to buffered data to send. */
     virtual size_t GetSendMemoryUsage() const noexcept = 0;
 
-    /** Set the peer's protocol version (used for v2 short ID negotiation).
+    /** Set the peer's protocol version.
      *
-     * This is a no-op for V1 transport. V2 transport uses it to determine which
-     * short IDs are supported by the peer.
+     * It determines the maximum length of a received message. V2 transport also uses it to
+     * determine which short IDs are supported by the peer.
      */
-    virtual void SetPeerVersion(int version) noexcept {}
+    virtual void SetPeerVersion(int version) noexcept = 0;
 
     // 3. Miscellaneous functions.
 
@@ -428,6 +436,7 @@ class V1Transport final : public Transport
 private:
     const MessageStartChars m_magic_bytes;
     const NodeId m_node_id; // Only for logging
+    std::atomic<unsigned int> m_max_message_length{MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY}; //!< Maximum length of a received message
     mutable Mutex m_recv_mutex; //!< Lock for receive state
     mutable CHash256 hasher GUARDED_BY(m_recv_mutex);
     mutable uint256 data_hash GUARDED_BY(m_recv_mutex);
@@ -502,6 +511,7 @@ public:
     BytesToSend GetBytesToSend(bool have_next_message) const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
     void MarkBytesSent(size_t bytes_sent) noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
     size_t GetSendMemoryUsage() const noexcept override EXCLUSIVE_LOCKS_REQUIRED(!m_send_mutex);
+    void SetPeerVersion(int version) noexcept override { m_max_message_length = MaxProtocolMessageLength(version); }
     bool ShouldReconnectV1() const noexcept override { return false; }
 };
 
@@ -637,6 +647,8 @@ private:
     const bool m_initiating;
     /** NodeId (for debug logging). */
     const NodeId m_nodeid;
+    /** Maximum length of a received message. */
+    std::atomic<unsigned int> m_max_message_length{MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY};
     /** Encapsulate a V1Transport to fall back to. */
     V1Transport m_v1_fallback;
 
