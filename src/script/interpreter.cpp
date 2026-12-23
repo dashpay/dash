@@ -8,9 +8,12 @@
 #include <crypto/ripemd160.h>
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
+#include <hash.h>
 #include <pubkey.h>
 #include <script/script.h>
 #include <uint256.h>
+
+#include <algorithm>
 
 typedef std::vector<unsigned char> valtype;
 
@@ -1549,7 +1552,9 @@ template PrecomputedTransactionData::PrecomputedTransactionData(const CMutableTr
     assert(!"Unknown MissingDataBehavior value");
 }
 
-static const HashWriter HASHER_TAPSIGHASH = TaggedHash("TapSighash");
+const HashWriter HASHER_TAPSIGHASH{TaggedHash("TapSighash")};
+const HashWriter HASHER_TAPLEAF{TaggedHash("TapLeaf")};
+const HashWriter HASHER_TAPBRANCH{TaggedHash("TapBranch")};
 
 template<typename T>
 bool SignatureHashSchnorr(uint256& hash_out, const ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, SigVersion sigversion, const PrecomputedTransactionData& cache, MissingDataBehavior mdb)
@@ -1803,6 +1808,37 @@ bool GenericTransactionSignatureChecker<T>::CheckSequence(const CScriptNum& nSeq
 // explicit instantiation
 template class GenericTransactionSignatureChecker<CTransaction>;
 template class GenericTransactionSignatureChecker<CMutableTransaction>;
+
+uint256 ComputeTapleafHash(uint8_t leaf_version, Span<const unsigned char> script)
+{
+    return (HashWriter{HASHER_TAPLEAF} << leaf_version << CompactSizeWriter(script.size()) << script).GetSHA256();
+}
+
+uint256 ComputeTapbranchHash(Span<const unsigned char> a, Span<const unsigned char> b)
+{
+    HashWriter ss_branch{HASHER_TAPBRANCH};
+    if (std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end())) {
+        ss_branch << a << b;
+    } else {
+        ss_branch << b << a;
+    }
+    return ss_branch.GetSHA256();
+}
+
+uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& tapleaf_hash)
+{
+    assert(control.size() >= PQ_CONTROL_BASE_SIZE);
+    assert(control.size() <= PQ_CONTROL_MAX_SIZE);
+    assert((control.size() - PQ_CONTROL_BASE_SIZE) % PQ_CONTROL_NODE_SIZE == 0);
+
+    const int path_len = (control.size() - PQ_CONTROL_BASE_SIZE) / PQ_CONTROL_NODE_SIZE;
+    uint256 k = tapleaf_hash;
+    for (int i = 0; i < path_len; ++i) {
+        Span node{Span{control}.subspan(PQ_CONTROL_BASE_SIZE + PQ_CONTROL_NODE_SIZE * i, PQ_CONTROL_NODE_SIZE)};
+        k = ComputeTapbranchHash(k, node);
+    }
+    return k;
+}
 
 bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
 {

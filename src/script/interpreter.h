@@ -7,6 +7,7 @@
 #define BITCOIN_SCRIPT_INTERPRETER_H
 
 #include <consensus/amount.h>
+#include <hash.h>
 #include <primitives/transaction.h>
 #include <script/script_error.h> // IWYU pragma: export
 #include <span.h>
@@ -177,6 +178,20 @@ struct ScriptExecutionData
 /** Signature hash sizes */
 static constexpr size_t WITNESS_V1_TAPROOT_SIZE = 32;
 
+/** The script tree of a post-quantum output (dashpay/dips#202) is BIP 341's, with its own leaf
+ *  version and no internal key: a control block is its first byte, the leaf version with its
+ *  lowest bit set, and a path of up to 128 nodes. Upstream's TAPROOT_LEAF_TAPSCRIPT is 0xc0 and its
+ *  TAPROOT_CONTROL_BASE_SIZE is 33. */
+static constexpr uint8_t PQ_LEAF_VERSION = 0xd0;
+static constexpr size_t PQ_CONTROL_BASE_SIZE = 1;
+static constexpr size_t PQ_CONTROL_NODE_SIZE = 32;
+static constexpr size_t PQ_CONTROL_MAX_NODE_COUNT = 128;
+static constexpr size_t PQ_CONTROL_MAX_SIZE = PQ_CONTROL_BASE_SIZE + PQ_CONTROL_NODE_SIZE * PQ_CONTROL_MAX_NODE_COUNT;
+
+extern const HashWriter HASHER_TAPSIGHASH; //!< Hasher with tag "TapSighash" pre-fed to it.
+extern const HashWriter HASHER_TAPLEAF;    //!< Hasher with tag "TapLeaf" pre-fed to it.
+extern const HashWriter HASHER_TAPBRANCH;  //!< Hasher with tag "TapBranch" pre-fed to it.
+
 template <class T>
 uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache = nullptr);
 
@@ -266,6 +281,15 @@ public:
         return m_checker.CheckDataSig(vchSig, vchMessage, vchPubKey);
     }
 };
+
+/** Compute the BIP341 tapleaf hash from leaf version & script. */
+uint256 ComputeTapleafHash(uint8_t leaf_version, Span<const unsigned char> script);
+/** Compute the BIP341 tapbranch hash from two branches.
+  * Spans must be 32 bytes each. */
+uint256 ComputeTapbranchHash(Span<const unsigned char> a, Span<const unsigned char> b);
+/** Compute the root of the script tree of a post-quantum output from control block and leaf hash.
+ *  Requires control block to have valid length (1 + k*32, with k in {0,1,..,128}). */
+uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& tapleaf_hash);
 
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* error = nullptr);
 bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr);
