@@ -12,6 +12,7 @@
 #include <mldsa/mldsa65.h>
 #include <pubkey.h>
 #include <script/script.h>
+#include <serialize.h>
 #include <slhdsa/slhdsa128s.h>
 #include <uint256.h>
 
@@ -1955,7 +1956,7 @@ bool GenericTransactionSignatureChecker<T>::CheckSequence(const CScriptNum& nSeq
 template class GenericTransactionSignatureChecker<CTransaction>;
 template class GenericTransactionSignatureChecker<CMutableTransaction>;
 
-[[maybe_unused]] static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CScript& exec_script, unsigned int flags, SigVersion sigversion, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
+static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CScript& exec_script, unsigned int flags, SigVersion sigversion, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
 {
     std::vector<valtype> stack{stack_span.begin(), stack_span.end()};
 
@@ -1974,13 +1975,16 @@ template class GenericTransactionSignatureChecker<CMutableTransaction>;
             }
         }
 
-        // Tapscript enforces initial stack size limits (altstack is empty here)
+        // A leaf script has at most MAX_LEAF_SCRIPT_SIZE bytes
+        if (exec_script.size() > MAX_LEAF_SCRIPT_SIZE) return set_error(serror, SCRIPT_ERR_SCRIPT_SIZE);
+
+        // The stack size limit applies to the initial stack of a leaf script, as to a tapscript's (altstack is empty here)
         if (stack.size() > MAX_STACK_SIZE) return set_error(serror, SCRIPT_ERR_STACK_SIZE);
     }
 
-    // Disallow stack item size > MAX_SCRIPT_ELEMENT_SIZE in witness stack
+    // Disallow stack item size > MAX_LEAF_STACK_ELEMENT_SIZE in witness stack
     for (const valtype& elem : stack) {
-        if (elem.size() > MAX_SCRIPT_ELEMENT_SIZE) return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
+        if (elem.size() > MAX_LEAF_STACK_ELEMENT_SIZE) return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
     }
 
     // Run the script interpreter.
@@ -2023,9 +2027,55 @@ uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& 
     return k;
 }
 
-bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+/**
+ * Spend an output OP_2 <root> through its witness: from the top, the control block, the leaf script
+ * and the leaf script's initial stack (dashpay/dips#202, "Spending"). This is the script path of
+ * BIP 341 for a tree without an internal key.
+ */
+static bool VerifyScriptTreeSpend(const CScriptWitness& witness, Span<const unsigned char> root, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
 {
+    Span<const valtype> stack{witness.stack};
+    ScriptExecutionData execdata;
+
+    if (stack.size() < 2) return set_error(serror, SCRIPT_ERR_PQ_WITNESS_STACK);
+    const valtype& control = SpanPopBack(stack);
+    const valtype& script = SpanPopBack(stack);
+    if (control.size() < PQ_CONTROL_BASE_SIZE || control.size() > PQ_CONTROL_MAX_SIZE ||
+        ((control.size() - PQ_CONTROL_BASE_SIZE) % PQ_CONTROL_NODE_SIZE) != 0 || (control[0] & 1) == 0) {
+        return set_error(serror, SCRIPT_ERR_PQ_CONTROL_SIZE);
+    }
+    const uint8_t leaf_version{static_cast<uint8_t>(control[0] & PQ_LEAF_MASK)};
+    execdata.m_tapleaf_hash = ComputeTapleafHash(leaf_version, script);
+    const uint256 computed_root{ComputeScriptTreeRoot(control, execdata.m_tapleaf_hash)};
+    if (!std::equal(computed_root.begin(), computed_root.end(), root.begin(), root.end())) {
+        return set_error(serror, SCRIPT_ERR_PQ_WRONG_ROOT);
+    }
+    execdata.m_tapleaf_hash_init = true;
+    if (leaf_version == PQ_LEAF_VERSION) {
+        execdata.m_validation_weight_left = ::GetSerializeSize(witness.stack) + VALIDATION_WEIGHT_OFFSET;
+        execdata.m_validation_weight_left_init = true;
+        return ExecuteWitnessScript(stack, CScript(script.begin(), script.end()), flags, SigVersion::TAPSCRIPT, checker, execdata, serror);
+    }
+    // Other leaf versions are upgrade hooks
+    return set_success(serror);
+}
+
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+{
+    static const CScriptWitness emptyWitness;
+    if (witness == nullptr) {
+        witness = &emptyWitness;
+    }
+
     set_error(serror, SCRIPT_ERR_UNKNOWN_ERROR);
+
+    if ((flags & SCRIPT_VERIFY_PQ_OUTPUTS) != 0 && scriptPubKey.IsPayToMerkleRoot()) {
+        // The spend is the input's witness, and its scriptSig is empty (dashpay/dips#203)
+        if (scriptSig.size() != 0) return set_error(serror, SCRIPT_ERR_WITNESS_MALLEATED);
+        if (witness->IsNull()) return set_error(serror, SCRIPT_ERR_PQ_WITNESS_REQUIRED);
+        if (!VerifyScriptTreeSpend(*witness, Span{scriptPubKey}.subspan(2), flags, checker, serror)) return false;
+        return set_success(serror);
+    }
 
     if ((flags & SCRIPT_VERIFY_SIGPUSHONLY) != 0 && !scriptSig.IsPushOnly()) {
         return set_error(serror, SCRIPT_ERR_SIG_PUSHONLY);
@@ -2088,4 +2138,9 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigne
     }
 
     return set_success(serror);
+}
+
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+{
+    return VerifyScript(scriptSig, scriptPubKey, /*witness=*/nullptr, flags, checker, serror);
 }

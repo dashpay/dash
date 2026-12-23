@@ -37,7 +37,8 @@ enum
 /** Script verification flags.
  *
  *  All flags are intended to be soft forks: the set of acceptable scripts under
- *  flags (A | B) is a subset of the acceptable scripts under flag (A).
+ *  flags (A | B) is a subset of the acceptable scripts under flag (A). The one exception is
+ *  SCRIPT_VERIFY_PQ_OUTPUTS, the rule of a hard fork.
  */
 enum : uint32_t {
     SCRIPT_VERIFY_NONE      = 0,
@@ -112,6 +113,12 @@ enum : uint32_t {
     //
     SCRIPT_VERIFY_CONST_SCRIPTCODE = (1U << 16),
 
+    // An output OP_2 <32 bytes> is spent only through the witness of its input, by a leaf script of
+    // the tree it commits to (dashpay/dips#202). Unlike the flags above, this one makes scripts
+    // valid that are invalid without it: the deployment that sets it is a hard fork.
+    //
+    SCRIPT_VERIFY_PQ_OUTPUTS = (1U << 21),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -153,7 +160,7 @@ struct PrecomputedTransactionData
 enum class SigVersion
 {
     BASE = 0, //!< Bare scripts and BIP16 P2SH-wrapped redeemscripts
-    TAPSCRIPT = 3,   //!< Witness v1 with 32-byte program, not BIP16 P2SH-wrapped, script path spending, leaf version 0xc0; see BIP 342
+    TAPSCRIPT = 4,   //!< A leaf script of a post-quantum output, leaf version 0xd0 (dashpay/dips#202), built on BIP 342
 };
 
 struct ScriptExecutionData
@@ -182,6 +189,7 @@ enum class LeafKeyVersion : uint8_t {
  *  lowest bit set, and a path of up to 128 nodes. Upstream's TAPROOT_LEAF_TAPSCRIPT is 0xc0 and its
  *  TAPROOT_CONTROL_BASE_SIZE is 33. */
 static constexpr uint8_t PQ_LEAF_VERSION = 0xd0;
+static constexpr uint8_t PQ_LEAF_MASK = 0xfe;
 static constexpr size_t PQ_CONTROL_BASE_SIZE = 1;
 static constexpr size_t PQ_CONTROL_NODE_SIZE = 32;
 static constexpr size_t PQ_CONTROL_MAX_NODE_COUNT = 128;
@@ -317,6 +325,9 @@ uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& 
 
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* error = nullptr);
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* error = nullptr);
+/** Verify an input: `witness` is the input's witness, which a spend of a post-quantum output reads
+ *  (nullptr: an input without one) */
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr);
 bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr);
 
 int FindAndDelete(CScript& script, const CScript& b);
