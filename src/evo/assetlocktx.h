@@ -12,7 +12,6 @@
 #include <serialize.h>
 #include <threadsafety.h>
 #include <uint256.h>
-#include <univalue.h>
 
 #include <optional>
 #include <stddef.h>
@@ -29,6 +28,7 @@ class CBlockIndex;
 class CChain;
 class CRangesSet;
 class TxValidationState;
+class UniValue;
 struct RPCResult;
 namespace llmq {
 class CQuorumManager;

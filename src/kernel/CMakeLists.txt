@@ -16,13 +16,8 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../chain.cpp
   ../chainlock/chainlock.cpp
   ../chainlock/clsig.cpp
-  ../chainparams.cpp
-  ../chainparamsbase.cpp
   ../coins.cpp
-  ../common/args.cpp
   ../common/bloom.cpp
-  ../common/config.cpp
-  ../common/settings.cpp
   ../compressor.cpp
   ../consensus/blocksize.cpp
   ../consensus/merkle.cpp
@@ -65,7 +60,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   disconnected_transactions.cpp
   mempool_removal_reason.cpp
   ../key.cpp
-  ../key_io.cpp
   ../llmq/blockprocessor.cpp
   ../llmq/commitment.cpp
   ../llmq/context.cpp
@@ -80,7 +74,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../masternode/meta.cpp
   ../masternode/payments.cpp
   ../merkleblock.cpp
-  ../messagesigner.cpp
+  ../messagesigner_verify.cpp
   ../netaddress.cpp
   ../node/blockstorage.cpp
   ../node/chainstate.cpp
@@ -103,7 +97,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../script/sigcache.cpp
   ../script/solver.cpp
   ../streams.cpp
-  ../spork.cpp
   ../support/cleanse.cpp
   ../support/lockedpool.cpp
   ../sync.cpp
@@ -117,7 +110,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../util/fs.cpp
   ../util/fs_helpers.cpp
   ../util/hasher.cpp
-  ../util/message.cpp
   ../util/moneystr.cpp
   ../util/ranges_set.cpp
   ../util/serfloat.cpp
@@ -149,6 +141,5 @@ target_link_libraries(bitcoinkernel
     Boost::headers
     blst
     leveldb
-    univalue
     secp256k1
 )

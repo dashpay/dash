@@ -164,7 +164,8 @@ ChainSnapshot SnapshotChain(node::NodeContext& node, std::optional<uint256> pro_
 }
 
 template <typename ProTx>
-std::optional<ProviderTxError> ApplyCoreNetInfo(ProTx& payload, const std::vector<std::string>& entries, bool optional)
+std::optional<ProviderTxError> ApplyCoreNetInfo(ProTx& payload, const std::vector<std::string>& entries, bool optional,
+                                                const Consensus::Params& params)
 {
     CHECK_NONFATAL(payload.netInfo);
     if (!optional && entries.empty()) {
@@ -175,8 +176,9 @@ std::optional<ProviderTxError> ApplyCoreNetInfo(ProTx& payload, const std::vecto
             return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                          strprintf("Invalid param for coreP2PAddrs[%zu], cannot be empty", index));
         }
-        if (const auto status{payload.netInfo->AddEntry(NetInfoPurpose::CORE_P2P, entries[index])};
-            status != NetInfoStatus::Success) {
+        auto status{payload.netInfo->AddEntry(NetInfoPurpose::CORE_P2P, entries[index])};
+        if (status == NetInfoStatus::Success) status = CheckNetInfoChainRules(*payload.netInfo, params);
+        if (status != NetInfoStatus::Success) {
             return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                          strprintf("Error setting coreP2PAddrs[%zu] to '%s' (%s)", index, entries[index],
                                    NISToString(status)));
@@ -200,7 +202,7 @@ bool HasPlatformEndpoints(const ProviderPlatformEndpoints& input)
 template <typename ProTx>
 std::optional<ProviderTxError> ApplyPlatformField(ProTx& payload, const ProviderPlatformEndpoints& input,
                                                   NetInfoPurpose purpose, std::string_view field_name,
-                                                  uint16_t& legacy_port, bool optional)
+                                                  uint16_t& legacy_port, bool optional, const Consensus::Params& params)
 {
     CHECK_NONFATAL(payload.netInfo);
 
@@ -209,7 +211,9 @@ std::optional<ProviderTxError> ApplyPlatformField(ProTx& payload, const Provider
             return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                          strprintf("Invalid param for %s[%zu], cannot be empty", field_name, index));
         }
-        if (const auto status{payload.netInfo->AddEntry(purpose, entry)}; status != NetInfoStatus::Success) {
+        auto status{payload.netInfo->AddEntry(purpose, entry)};
+        if (status == NetInfoStatus::Success) status = CheckNetInfoChainRules(*payload.netInfo, params);
+        if (status != NetInfoStatus::Success) {
             return Error(ProviderTxErrorCode::INVALID_PARAMETER,
                          strprintf("Error setting %s[%zu] to '%s' (%s)", field_name, index, entry, NISToString(status)));
         }
@@ -264,9 +268,10 @@ std::optional<ProviderTxError> ApplyPlatformField(ProTx& payload, const Provider
 }
 
 template <typename ProTx>
-std::optional<ProviderTxError> ApplyNetInfo(ProTx& payload, const ProviderNetInfo& net_info, bool platform, bool optional)
+std::optional<ProviderTxError> ApplyNetInfo(ProTx& payload, const ProviderNetInfo& net_info, bool platform,
+                                            bool optional, const Consensus::Params& params)
 {
-    if (auto error{ApplyCoreNetInfo(payload, net_info.core_p2p, optional)}) return error;
+    if (auto error{ApplyCoreNetInfo(payload, net_info.core_p2p, optional, params)}) return error;
     if (!platform) {
         if (HasPlatformEndpoints(net_info.platform_p2p) || HasPlatformEndpoints(net_info.platform_https)) {
             return Error(ProviderTxErrorCode::INVALID_PARAMETER, "Platform endpoints are only valid for an EvoNode");
@@ -274,23 +279,23 @@ std::optional<ProviderTxError> ApplyNetInfo(ProTx& payload, const ProviderNetInf
         return std::nullopt;
     }
     if (auto error{ApplyPlatformField(payload, net_info.platform_p2p, NetInfoPurpose::PLATFORM_P2P, "platformP2PAddrs",
-                                      payload.platformP2PPort, optional)}) {
+                                      payload.platformP2PPort, optional, params)}) {
         return error;
     }
     return ApplyPlatformField(payload, net_info.platform_https, NetInfoPurpose::PLATFORM_HTTPS, "platformHTTPSAddrs",
-                              payload.platformHTTPPort, optional);
+                              payload.platformHTTPPort, optional, params);
 }
 
 template <typename ProTx>
-std::optional<ProviderTxError> ValidateNetworkFields(const ProTx& payload, bool allow_empty,
-                                                    bool check_platform_node_id, bool ipv4_optional)
+std::optional<ProviderTxError> ValidateNetworkFields(const ProTx& payload, bool allow_empty, bool check_platform_node_id,
+                                                     bool ipv4_optional, const Consensus::Params& params)
 {
     TxValidationState state;
     const uint160* platform_node_id{check_platform_node_id && payload.nType == MnType::Evo ? &payload.platformNodeID
                                                                                            : nullptr};
     if (!CheckProviderNetworkFields(payload.netInfo, payload.nType, payload.nVersion, platform_node_id,
                                     payload.platformP2PPort, payload.platformHTTPPort, allow_empty, ipv4_optional,
-                                    state)) {
+                                    params, state)) {
         return Error(ProviderTxErrorCode::CONSENSUS_REJECTED, state.ToString(), state.GetRejectReason());
     }
     return std::nullopt;
@@ -558,7 +563,8 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
         }
     }
 
-    if (auto error{ApplyNetInfo(payload, request.net_info, request.type == MnType::Evo, /*optional=*/true)}) {
+    if (auto error{ApplyNetInfo(payload, request.net_info, request.type == MnType::Evo, /*optional=*/true,
+                                Assert(node.chainman)->GetConsensus())}) {
         return *error;
     }
     payload.keyIDOwner = request.owner_key;
@@ -576,7 +582,7 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
 
     if (auto error{ApplyPlatformNodeId(payload, request.platform_node_id)}) return *error;
     if (auto error{ValidateNetworkFields(payload, /*allow_empty=*/true, /*check_platform_node_id=*/true,
-                                         IPv4OptionalActive(node))}) {
+                                         IPv4OptionalActive(node), Assert(node.chainman)->GetConsensus())}) {
         return *error;
     }
 
@@ -633,12 +639,16 @@ RegistrationResult BuildRegistration(node::NodeContext& node, Wallet& wallet,
         payload.vchSig.clear();
         SetTxPayload(tx, payload);
         collateral_lock.Keep();
-        return RegistrationOutcome{PreparedProviderRegistration{MakeTransactionRef(std::move(tx)), collateral_destination,
-                                                                payload.MakeSignString(), collateral_lock.Acquired()}};
+        return RegistrationOutcome{
+            PreparedProviderRegistration{MakeTransactionRef(std::move(tx)), collateral_destination,
+                                         payload.MakeSignString(Assert(node.chainman)->GetConsensus().is_test_chain),
+                                         collateral_lock.Acquired()}};
     }
 
     std::string signature;
-    const SigningResult signing_result{wallet.signMessage(payload.MakeSignString(), *collateral_key, signature)};
+    const SigningResult signing_result{
+        wallet.signMessage(payload.MakeSignString(Assert(node.chainman)->GetConsensus().is_test_chain), *collateral_key,
+                           signature)};
     if (signing_result != SigningResult::OK) {
         return Error(signing_result == SigningResult::SIGNING_FAILED ? ProviderTxErrorCode::INVALID_ADDRESS_OR_KEY
                                                                      : ProviderTxErrorCode::WALLET_ERROR,
@@ -867,7 +877,7 @@ interfaces::ProviderTxCapabilities GetCapabilities(node::NodeContext& node, std:
 }
 
 std::optional<ProviderTxError> ValidateNetInfo(const ProviderNetInfo& net_info, MnType type, uint16_t version,
-                                               bool ipv4_optional, bool optional)
+                                               bool ipv4_optional, bool optional, const Consensus::Params& params)
 {
     if (!IsValidMnType(type)) {
         return Error(ProviderTxErrorCode::INVALID_PARAMETER, "invalid masternode type");
@@ -880,22 +890,25 @@ std::optional<ProviderTxError> ValidateNetInfo(const ProviderNetInfo& net_info, 
     payload.nType = type;
     payload.nVersion = version;
     payload.netInfo = NetInfoInterface::MakeNetInfo(version);
-    if (auto error{ApplyNetInfo(payload, net_info, type == MnType::Evo, optional)}) return error;
-    return ValidateNetworkFields(payload, optional, /*check_platform_node_id=*/false, ipv4_optional);
+    if (auto error{ApplyNetInfo(payload, net_info, type == MnType::Evo, optional, params)}) return error;
+    return ValidateNetworkFields(payload, optional, /*check_platform_node_id=*/false, ipv4_optional, params);
 }
 
 std::optional<std::string> FindNetInfoInUse(const node::NodeContext& node, const ProviderNetInfo& net_info, MnType type,
                                             uint16_t version, bool ipv4_optional)
 {
     const auto* evo_state{node.chainman ? node.chainman->ActiveEvoIfLoaded() : nullptr};
-    if (ValidateNetInfo(net_info, type, version, ipv4_optional, /*optional=*/true) || !evo_state) {
+    if (!evo_state ||
+        ValidateNetInfo(net_info, type, version, ipv4_optional, /*optional=*/true, node.chainman->GetConsensus())) {
         return std::nullopt;
     }
     CProRegTx payload;
     payload.nType = type;
     payload.nVersion = version;
     payload.netInfo = NetInfoInterface::MakeNetInfo(version);
-    if (ApplyNetInfo(payload, net_info, type == MnType::Evo, /*optional=*/true)) return std::nullopt;
+    if (ApplyNetInfo(payload, net_info, type == MnType::Evo, /*optional=*/true, node.chainman->GetConsensus())) {
+        return std::nullopt;
+    }
 
     const auto mn_list{evo_state->dmnman->GetListAtChainTip()};
     for (const auto& entry : payload.netInfo->GetEntries()) {
@@ -987,12 +1000,13 @@ ProviderTxResult<ProviderTxSubmission> UpdateService(node::NodeContext& node, Wa
     payload.nType = request.type;
     payload.nVersion = chain_snapshot.provider_tx_version;
     payload.netInfo = NetInfoInterface::MakeNetInfo(payload.nVersion);
-    if (auto error{ApplyNetInfo(payload, request.net_info, request.type == MnType::Evo, /*optional=*/false)}) {
+    if (auto error{ApplyNetInfo(payload, request.net_info, request.type == MnType::Evo, /*optional=*/false,
+                                Assert(node.chainman)->GetConsensus())}) {
         return *error;
     }
     if (auto error{ApplyPlatformNodeId(payload, request.platform_node_id)}) return *error;
     if (auto error{ValidateNetworkFields(payload, /*allow_empty=*/false, /*check_platform_node_id=*/true,
-                                         IPv4OptionalActive(node))}) {
+                                         IPv4OptionalActive(node), Assert(node.chainman)->GetConsensus())}) {
         return *error;
     }
     payload.scriptOperatorPayout = request.operator_payout ? GetScriptForDestination(*request.operator_payout)
@@ -1191,12 +1205,13 @@ ProviderTxResult<PreparedSharedRegistration> PrepareSharedRegistration(node::Nod
                                     share.reward ? GetScriptForDestination(*share.reward) : CScript{}, share.owner);
     }
 
-    if (auto error{ApplyNetInfo(payload, request.net_info, /*platform=*/payload.nType == MnType::Evo, /*optional=*/true)}) {
+    if (auto error{ApplyNetInfo(payload, request.net_info, /*platform=*/payload.nType == MnType::Evo, /*optional=*/true,
+                                Assert(node.chainman)->GetConsensus())}) {
         return *error;
     }
     if (auto error{ApplyPlatformNodeId(payload, request.platform_node_id)}) return *error;
     if (auto error{ValidateNetworkFields(payload, /*allow_empty=*/true, /*check_platform_node_id=*/true,
-                                         IPv4OptionalActive(node))}) {
+                                         IPv4OptionalActive(node), Assert(node.chainman)->GetConsensus())}) {
         return *error;
     }
 

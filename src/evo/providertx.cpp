@@ -5,7 +5,6 @@
 #include <evo/providertx.h>
 
 #include <evo/dmn_types.h>
-#include <util/std23.h>
 
 #include <addresstype.h>
 #include <bls/bls.h>
@@ -16,7 +15,6 @@
 #include <evo/specialtx.h>
 #include <evo/types.h>
 #include <hash.h>
-#include <key_io.h>
 #include <netaddress.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
@@ -219,9 +217,9 @@ static bool IsNetInfoTriviallyValid(const std::shared_ptr<NetInfoInterface>& net
     return true;
 }
 
-static bool CheckNetInfo(const NetInfoInterface& net_info, TxValidationState& state)
+static bool CheckNetInfo(NetInfoStatus status, TxValidationState& state)
 {
-    switch (net_info.Validate()) {
+    switch (status) {
     case NetInfoStatus::BadAddress:
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-netinfo-addr");
     case NetInfoStatus::BadPort:
@@ -272,7 +270,7 @@ static bool CheckIPv4Primaries(const NetInfoInterface& net_info, TxValidationSta
 bool CheckProviderNetworkFields(const std::shared_ptr<NetInfoInterface>& net_info, MnType type, uint16_t version,
                                 const uint160* platform_node_id, uint16_t platform_p2p_port,
                                 uint16_t platform_http_port, bool allow_empty, bool ipv4_optional,
-                                TxValidationState& state)
+                                const Consensus::Params& params, TxValidationState& state)
 {
     if (!net_info || net_info->CanStorePlatform() != (version >= ProTxVersion::ExtAddr)) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-netinfo-version");
@@ -282,7 +280,8 @@ bool CheckProviderNetworkFields(const std::shared_ptr<NetInfoInterface>& net_inf
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-netinfo-empty");
         }
     } else {
-        if (!IsNetInfoTriviallyValid(net_info, type, state) || !CheckNetInfo(*net_info, state)) {
+        if (!IsNetInfoTriviallyValid(net_info, type, state) || !CheckNetInfo(net_info->Validate(), state) ||
+            !CheckNetInfo(CheckNetInfoChainRules(*net_info, params), state)) {
             return false;
         }
         // Checked here rather than in Validate(), which also checks stored masternode states without a height
@@ -305,7 +304,7 @@ bool CheckProviderNetworkFields(const std::shared_ptr<NetInfoInterface>& net_inf
         return true;
     }
 
-    if (::IsNodeOnMainnet()) {
+    if (!params.is_test_chain) {
         if (platform_p2p_port != ::MainParams().GetDefaultPlatformP2PPort()) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-platform-p2p-port");
         }
@@ -428,7 +427,7 @@ uint256 CProRegTx::MakeSharedRegConsentHash(const CTransaction& tx) const
     return hw.GetHash();
 }
 
-std::string CProRegTx::MakeSignString() const
+std::string CProRegTx::MakeSignString(bool is_test_chain) const
 {
     std::string s;
 
@@ -436,33 +435,19 @@ std::string CProRegTx::MakeSignString() const
 
     CTxDestination dest;
     const std::string strPayout = nVersion >= ProTxVersion::ExtAddr
-        ? PayoutListToString(payouts)
-        : (ExtractDestination(scriptPayout, dest) ? EncodeDestination(dest) : HexStr(scriptPayout));
+                                      ? PayoutListToString(payouts, is_test_chain)
+                                      : (ExtractDestination(scriptPayout, dest) ? EncodeBase58Address(dest, is_test_chain)
+                                                                                : HexStr(scriptPayout));
 
     s += strPayout + "|";
     s += strprintf("%d", nOperatorReward) + "|";
-    s += EncodeDestination(PKHash(keyIDOwner)) + "|";
-    s += EncodeDestination(PKHash(keyIDVoting)) + "|";
+    s += EncodeBase58Address(PKHash(keyIDOwner), is_test_chain) + "|";
+    s += EncodeBase58Address(PKHash(keyIDVoting), is_test_chain) + "|";
 
     // ... and also the full hash of the payload as a protection against malleability and replays
     s += ::SerializeSigHash(*this).ToString();
 
     return s;
-}
-
-std::string CProRegTx::ToString() const
-{
-    const std::string payee = IsShared() ? PayoutListToString(shares, nEarlyPeriodBlocks, nEarlyPenalty)
-                                       : PayoutListToString(GetOwnerPayouts(*this));
-
-    return strprintf("CProRegTx(nVersion=%d, nType=%d, collateralOutpoint=%s, netInfo=%s, nOperatorReward=%f, "
-                     "ownerAddress=%s, pubKeyOperator=%s, votingAddress=%s, scriptPayout=%s, platformNodeID=%s%s)\n",
-                     nVersion, std23::to_underlying(nType), collateralOutpoint.ToStringShort(), netInfo->ToString(),
-                     static_cast<double>(nOperatorReward) / 100, EncodeDestination(PKHash(keyIDOwner)),
-                     OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)), payee, platformNodeID.ToString(),
-                     (nVersion >= ProTxVersion::ExtAddr
-                          ? ""
-                          : strprintf(", platformP2PPort=%d, platformHTTPPort=%d", platformP2PPort, platformHTTPPort)));
 }
 
 bool CProUpServTx::IsTriviallyValid(TxValidationState& state) const
@@ -490,23 +475,6 @@ bool CProUpServTx::IsTriviallyValid(TxValidationState& state) const
     return true;
 }
 
-std::string CProUpServTx::ToString() const
-{
-    CTxDestination dest;
-    std::string payee = "unknown";
-    if (ExtractDestination(scriptOperatorPayout, dest)) {
-        payee = EncodeDestination(dest);
-    }
-
-    return strprintf("CProUpServTx(nVersion=%d, nType=%d, proTxHash=%s, netInfo=%s, operatorPayoutAddress=%s, "
-                     "platformNodeID=%s%s)\n",
-                     nVersion, std23::to_underlying(nType), proTxHash.ToString(), netInfo->ToString(), payee,
-                     platformNodeID.ToString(),
-                     (nVersion >= ProTxVersion::ExtAddr
-                          ? ""
-                          : strprintf(", platformP2PPort=%d, platformHTTPPort=%d", platformP2PPort, platformHTTPPort)));
-}
-
 bool CProUpRegTx::IsTriviallyValid(TxValidationState& state) const
 {
     if (nVersion == 0 || nVersion > ProTxVersion::ExtAddr) {
@@ -521,15 +489,6 @@ bool CProUpRegTx::IsTriviallyValid(TxValidationState& state) const
     }
     if (!IsPayoutListTriviallyValid(GetOwnerPayouts(*this), CKeyID{}, keyIDVoting, state)) return false;
     return true;
-}
-
-std::string CProUpRegTx::ToString() const
-{
-    const std::string payee = PayoutListToString(GetOwnerPayouts(*this));
-
-    return strprintf("CProUpRegTx(nVersion=%d, proTxHash=%s, pubKeyOperator=%s, votingAddress=%s, payoutAddress=%s)",
-                     nVersion, proTxHash.ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)),
-                     payee);
 }
 
 bool CProUpRevTx::IsTriviallyValid(TxValidationState& state) const
@@ -612,14 +571,6 @@ bool CProUpShareTx::IsTriviallyValid(TxValidationState& state) const
     return true;
 }
 
-std::string CProUpShareTx::ToString() const
-{
-    CTxDestination dest;
-    const std::string reward = ExtractDestination(scriptReward, dest) ? EncodeDestination(dest) : HexStr(scriptReward);
-    return strprintf("CProUpShareTx(nVersion=%d, proTxHash=%s, shareIndex=%d, rewardAddress=%s)",
-        nVersion, proTxHash.ToString(), shareIndex, reward);
-}
-
 bool CProUpSharedRegTx::IsTriviallyValid(TxValidationState& state) const
 {
     if (nVersion == 0 || nVersion > CURRENT_VERSION) {
@@ -632,11 +583,4 @@ bool CProUpSharedRegTx::IsTriviallyValid(TxValidationState& state) const
         return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-proupsharedreg-sig-count");
     }
     return true;
-}
-
-std::string CProUpSharedRegTx::ToString() const
-{
-    return strprintf("CProUpSharedRegTx(nVersion=%d, proTxHash=%s, pubKeyOperator=%s, votingAddress=%s, sigCount=%d)",
-                     nVersion, proTxHash.ToString(), OperatorKey().ToString(), EncodeDestination(PKHash(keyIDVoting)),
-                     vchSigs.size());
 }

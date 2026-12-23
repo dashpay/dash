@@ -17,7 +17,6 @@
 #include <uint256.h>
 #include <unordered_lru_cache.h>
 
-#include <univalue.h>
 
 #include <optional>
 #include <stddef.h>
@@ -35,6 +34,7 @@ class CBlockIndex;
 class CChain;
 class CEvoDB;
 class TxValidationState;
+class UniValue;
 struct RPCResult;
 namespace kernel {
 class Notifications;

@@ -7,7 +7,7 @@
 #include <chain.h>
 #include <gsl/pointers.h>
 #include <logging.h>
-#include <spork.h>
+#include <spork_values.h>
 #include <sync.h>
 #include <tinyformat.h>
 #include <uint256.h>
@@ -34,7 +34,7 @@ std::string ChainLockSig::ToString() const
     return strprintf("ChainLockSig(nHeight=%d, blockHash=%s)", nHeight, blockHash.ToString());
 }
 
-Chainlocks::Chainlocks(const CSporkManager& sporkman) :
+Chainlocks::Chainlocks(const SporkReader& sporkman) :
     m_sporks(sporkman)
 {
 }

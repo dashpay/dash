@@ -4,13 +4,13 @@
 
 #include <evo/netinfo.h>
 
-#include <chainparams.h>
+#include <consensus/params.h>
 #include <evo/types.h>
+#include <kernel/chainparams.h>
 #include <netaddress.h>
 #include <netbase.h>
 #include <span.h>
 #include <tinyformat.h>
-#include <util/chaintype.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 #include <util/string.h>
@@ -84,21 +84,41 @@ uint16_t GetPrimaryAddrPort(NetInfoPurpose purpose)
     Assume(false);
     return 0;
 }
-
-//! On mainnet, the first entry of a purpose must use that purpose's standard port
-NetInfoStatus ValidateMainnetPrimaryPort(NetInfoPurpose purpose, const NetInfoEntry& primary)
-{
-    if (!IsNodeOnMainnet() || primary.GetPort() == GetPrimaryAddrPort(purpose)) return NetInfoStatus::Success;
-    return NetInfoStatus::BadPort;
-}
 } // anonymous namespace
-
-bool IsNodeOnMainnet() { return Params().GetChainType() == ChainType::MAIN; }
 
 const CChainParams& MainParams()
 {
     std::call_once(g_main_params_flag, [&]() { g_main_params = CChainParams::Main(); });
     return *Assert(g_main_params);
+}
+
+NetInfoStatus CheckNetInfoChainRules(const NetInfoInterface& net_info, const Consensus::Params& params)
+{
+    if (params.mn_routable_addresses) {
+        for (const auto& entry : net_info.GetEntries()) {
+            const auto service_opt{entry.GetAddrPort()};
+            if (service_opt && (service_opt->IsRFC1918() || !service_opt->IsRoutable())) {
+                return NetInfoStatus::NotRoutable;
+            }
+        }
+    }
+    if (!net_info.CanStorePlatform()) {
+        // Must use mainnet port on mainnet.
+        // Must NOT use mainnet port on other networks.
+        if (!net_info.IsEmpty() &&
+            params.is_test_chain == (net_info.GetPrimary().GetPort() == MainParams().GetDefaultPort())) {
+            return NetInfoStatus::BadPort;
+        }
+    } else if (!params.is_test_chain) {
+        // On mainnet, the first entry of a purpose must use that purpose's standard port
+        for (const auto purpose : {NetInfoPurpose::CORE_P2P, NetInfoPurpose::PLATFORM_P2P, NetInfoPurpose::PLATFORM_HTTPS}) {
+            const auto entries{net_info.GetEntries(purpose)};
+            if (!entries.empty() && entries.front().GetPort() != GetPrimaryAddrPort(purpose)) {
+                return NetInfoStatus::BadPort;
+            }
+        }
+    }
+    return NetInfoStatus::Success;
 }
 
 DomainPort::Status DomainPort::ValidateDomain(const std::string& addr)
@@ -305,15 +325,6 @@ NetInfoStatus MnNetInfo::ValidateService(const CService& service)
     if (!service.IsIPv4()) {
         return NetInfoStatus::BadType;
     }
-    if (Params().RequireRoutableExternalIP() && (service.IsRFC1918() || !service.IsRoutable())) {
-        return NetInfoStatus::NotRoutable;
-    }
-
-    if (IsNodeOnMainnet() != (service.GetPort() == MainParams().GetDefaultPort())) {
-        // Must use mainnet port on mainnet.
-        // Must NOT use mainnet port on other networks.
-        return NetInfoStatus::BadPort;
-    }
 
     return NetInfoStatus::Success;
 }
@@ -413,11 +424,6 @@ NetInfoStatus ExtNetInfo::ProcessCandidate(const NetInfoPurpose purpose, const N
         // Domains only allowed for Platform HTTPS API
         return NetInfoStatus::BadInput;
     }
-    if (!HasEntries(purpose)) {
-        if (const auto ret{ValidateMainnetPrimaryPort(purpose, candidate)}; ret != NetInfoStatus::Success) {
-            return ret;
-        }
-    }
     if (auto it{m_data.find(purpose)}; it != m_data.end()) {
         // Existing entries list found, check limit
         auto& [_, entries] = *it;
@@ -443,9 +449,6 @@ NetInfoStatus ExtNetInfo::ValidateService(const NetInfoPurpose purpose, const CS
     }
     if (!service.IsCJDNS() && !service.IsI2P() && !service.IsIPv4() && !service.IsIPv6() && !service.IsTor()) {
         return NetInfoStatus::BadType;
-    }
-    if (Params().RequireRoutableExternalIP() && (service.IsRFC1918() || !service.IsRoutable())) {
-        return NetInfoStatus::NotRoutable;
     }
     const uint16_t service_port{service.GetPort()};
     if (service.IsI2P()) {
@@ -570,11 +573,6 @@ NetInfoStatus ExtNetInfo::Validate() const
             if (ret != NetInfoStatus::Success) {
                 return ret;
             }
-        }
-    }
-    for (const auto& [purpose, entries] : m_data) {
-        if (const auto ret{ValidateMainnetPrimaryPort(purpose, entries.front())}; ret != NetInfoStatus::Success) {
-            return ret;
         }
     }
     return NetInfoStatus::Success;

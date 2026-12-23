@@ -31,6 +31,7 @@
 #include <test/util/setup_common.h>
 #include <test/util/validation.h>
 #include <uint256.h>
+#include <univalue.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 #include <util/time.h>

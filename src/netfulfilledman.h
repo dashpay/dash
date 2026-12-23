@@ -5,6 +5,7 @@
 #ifndef BITCOIN_NETFULFILLEDMAN_H
 #define BITCOIN_NETFULFILLEDMAN_H
 
+#include <kernel/messagestartchars.h>
 #include <netaddress.h>
 #include <serialize.h>
 #include <sync.h>
@@ -58,7 +59,7 @@ private:
 public:
     CNetFulfilledRequestManager(const CNetFulfilledRequestManager&) = delete;
     CNetFulfilledRequestManager& operator=(const CNetFulfilledRequestManager&) = delete;
-    explicit CNetFulfilledRequestManager(const fs::path& data_dir);
+    CNetFulfilledRequestManager(const fs::path& data_dir, const MessageStartChars& message_start);
     ~CNetFulfilledRequestManager();
 
     bool LoadCache(bool load_cache);

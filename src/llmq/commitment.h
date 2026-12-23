@@ -16,7 +16,6 @@
 #include <uint256.h>
 #include <util/strencodings.h>
 
-#include <univalue.h>
 
 #include <algorithm>
 #include <limits>
@@ -26,6 +25,7 @@
 #include <vector>
 
 class TxValidationState;
+class UniValue;
 template <typename T>
 class CCheckQueueControl;
 struct RPCResult;

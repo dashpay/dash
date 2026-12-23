@@ -17,6 +17,7 @@
 #include <llmq/quorumsman.h>
 #include <llmq/signing_shares.h>
 #include <span.h>
+#include <spork.h>
 #include <uint256.h>
 #include <util/check.h>
 #include <validation.h>

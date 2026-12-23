@@ -12,7 +12,11 @@
 
 class CKey;
 
-extern const std::string MESSAGE_MAGIC;
+/**
+ * Text used to signify that a signed message follows and to prevent
+ * inadvertently signing a transaction.
+ */
+inline const std::string MESSAGE_MAGIC{"DarkCoin Signed Message:\n"};
 
 /** The result of a signed message verification.
  * Message verification takes as an input:

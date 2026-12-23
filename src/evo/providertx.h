@@ -21,7 +21,6 @@
 #include <serialize.h>
 #include <uint256.h>
 
-#include <univalue.h>
 
 #include <array>
 #include <ios>
@@ -34,6 +33,7 @@
 #include <vector>
 
 class SigHashWriter;
+class UniValue;
 
 struct RPCResult;
 
@@ -110,7 +110,9 @@ template<class T>
 [[nodiscard]] bool IsPayoutListKeySafe(const MasternodePayoutShares& payouts, const CTxDestination& collateral_dest,
                                        const CKeyID& keyIDOwner, const CKeyID& keyIDVoting,
                                        bool check_payout_collateral_reuse, TxValidationState& state);
-[[nodiscard]] std::string PayoutListToString(const MasternodePayoutShares& payouts);
+/** Base58 address of a P2PKH or P2SH destination, with mainnet's prefixes or with those all test chains share */
+[[nodiscard]] std::string EncodeBase58Address(const CTxDestination& dest, bool is_test_chain);
+[[nodiscard]] std::string PayoutListToString(const MasternodePayoutShares& payouts, bool is_test_chain);
 [[nodiscard]] UniValue PayoutListToJson(const MasternodePayoutShares& payouts);
 
 /** Validate all provider network fields using the same rules as special transaction validation.
@@ -119,7 +121,7 @@ template<class T>
 [[nodiscard]] bool CheckProviderNetworkFields(const std::shared_ptr<NetInfoInterface>& net_info, MnType type,
                                               uint16_t version, const uint160* platform_node_id, uint16_t platform_p2p_port,
                                               uint16_t platform_http_port, bool allow_empty, bool ipv4_optional,
-                                              TxValidationState& state);
+                                              const Consensus::Params& params, TxValidationState& state);
 
 /** The count, per-share bound and sum rules of IsShareListTriviallyValid, usable before any share address exists */
 [[nodiscard]] bool AreShareAmountsValid(const std::vector<CAmount>& amounts, CAmount required_collateral,
@@ -252,7 +254,7 @@ public:
 
     // When signing with the collateral key, we don't sign the hash but a generated message instead
     // This is needed for HW wallet support which can only sign text messages as of now
-    std::string MakeSignString() const;
+    std::string MakeSignString(bool is_test_chain) const;
 
     std::string ToString() const;
 

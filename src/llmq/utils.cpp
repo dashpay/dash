@@ -9,7 +9,7 @@
 #include <evo/evodb.h>
 #include <llmq/cache.h>
 #include <llmq/snapshot.h>
-#include <spork.h>
+#include <spork_values.h>
 #include <util/helpers.h>
 #include <util/std23.h>
 #include <util/translation.h>
@@ -598,14 +598,14 @@ static bool EvalSpork(const Consensus::LLMQType llmqType, const int64_t spork_va
     return false;
 }
 
-bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman)
+bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const SporkReader& sporkman)
 {
     return EvalSpork(llmqType, sporkman.GetSporkValue(SPORK_21_QUORUM_ALL_CONNECTED));
 }
 
-bool IsQuorumDKGEnabled(const CSporkManager& sporkman) { return sporkman.IsSporkActive(SPORK_17_QUORUM_DKG_ENABLED); }
+bool IsQuorumDKGEnabled(const SporkReader& sporkman) { return sporkman.IsSporkActive(SPORK_17_QUORUM_DKG_ENABLED); }
 
-bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman)
+bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const SporkReader& sporkman)
 {
     return EvalSpork(llmqType, sporkman.GetSporkValue(SPORK_23_QUORUM_POSE));
 }
@@ -1169,7 +1169,7 @@ uint256 DeterministicOutboundConnection(const uint256& proTxHash1, const uint256
     return proTxHash2;
 }
 
-Uint256HashSet GetQuorumConnections(const Consensus::LLMQParams& llmqParams, const CSporkManager& sporkman,
+Uint256HashSet GetQuorumConnections(const Consensus::LLMQParams& llmqParams, const SporkReader& sporkman,
                                     const UtilParameters& util_params, const uint256& forMember, bool onlyOutbound)
 {
     if (IsAllMembersConnectedEnabled(llmqParams.type, sporkman)) {

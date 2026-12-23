@@ -50,8 +50,8 @@ void SporkStore::Clear()
     // we should not alter them here.
 }
 
-CSporkManager::CSporkManager(const fs::path& data_dir, bool is_test_chain) :
-    m_db{std::make_unique<db_type>(data_dir, "sporks.dat", "magicSporkCache")},
+CSporkManager::CSporkManager(const fs::path& data_dir, const MessageStartChars& message_start, bool is_test_chain) :
+    m_db{std::make_unique<db_type>(data_dir, "sporks.dat", "magicSporkCache", message_start)},
     m_is_test_chain{is_test_chain}
 {
 }
@@ -189,22 +189,14 @@ std::optional<CInv> CSporkManager::UpdateSpork(SporkId nSporkID, SporkValue nVal
 
 bool CSporkManager::IsSporkActive(SporkId nSporkID) const
 {
-    const SporkValue nSporkValue = GetSporkValue(nSporkID);
-    const NodeSeconds activation_time{std::chrono::seconds{nSporkValue}};
-    const auto now{std::chrono::time_point_cast<std::chrono::seconds>(NodeClock::now())};
-    return activation_time < now;
+    return IsSporkValueActive(GetSporkValue(nSporkID));
 }
 
 SporkValue CSporkManager::GetSporkValue(SporkId nSporkID) const
 {
     // Harden all sporks on Mainnet
     if (!m_is_test_chain) {
-        switch (nSporkID) {
-            case SPORK_21_QUORUM_ALL_CONNECTED:
-                return 1;
-            default:
-                return 0;
-        }
+        return *GetDefaultSporkValue(nSporkID, /*is_test_chain=*/false);
     }
 
     LOCK(cs);
@@ -213,9 +205,8 @@ SporkValue CSporkManager::GetSporkValue(SporkId nSporkID) const
         return *opt_sporkValue;
     }
 
-    if (auto optSpork = util::find_if_opt(sporkDefs,
-                                          [&nSporkID](const auto& sporkDef) { return sporkDef.sporkId == nSporkID; })) {
-        return optSpork->defaultValue;
+    if (const auto default_value{GetDefaultSporkValue(nSporkID, /*is_test_chain=*/true)}) {
+        return *default_value;
     } else {
         LogPrint(BCLog::SPORK, "CSporkManager::GetSporkValue -- Unknown Spork ID %d\n", nSporkID);
         return -1;

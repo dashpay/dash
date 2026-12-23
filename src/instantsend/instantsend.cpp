@@ -15,7 +15,7 @@
 #include <primitives/transaction.h>
 #include <protocol.h>
 #include <saltedhasher.h>
-#include <spork.h>
+#include <spork_values.h>
 #include <stats/client.h>
 #include <sync.h>
 #include <uint256.h>
@@ -33,7 +33,7 @@ using node::fImporting;
 using node::fReindex;
 
 namespace llmq {
-CInstantSendManager::CInstantSendManager(CSporkManager& sporkman, const util::DbWrapperParams& db_params) :
+CInstantSendManager::CInstantSendManager(const SporkReader& sporkman, const util::DbWrapperParams& db_params) :
     db{db_params},
     spork_manager{sporkman}
 {

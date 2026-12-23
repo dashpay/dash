@@ -6,8 +6,9 @@
 
 #include <addresstype.h>
 #include <arith_uint256.h>
+#include <base58.h>
 #include <consensus/amount.h>
-#include <key_io.h>
+#include <kernel/chainparams.h>
 #include <script/script.h>
 #include <span.h>
 #include <tinyformat.h>
@@ -15,6 +16,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <variant>
 #include <vector>
 
 // Owner payout list helpers that operate purely on the serialized representation. They live in
@@ -27,29 +29,44 @@ MasternodePayoutShares LegacyPayoutAsList(const CScript& script_payout)
     return {{script_payout, MasternodePayoutShare::MAX_REWARD}};
 }
 
-std::string PayoutListToString(const MasternodePayoutShares& payouts)
+namespace {
+//! The chain parameters holding a chain's Base58 prefixes: mainnet's, or testnet's, which all test chains share
+const CChainParams& Base58Params(bool is_test_chain)
+{
+    static const auto main_params{CChainParams::Main()};
+    static const auto test_params{CChainParams::TestNet()};
+    return is_test_chain ? *test_params : *main_params;
+}
+} // anonymous namespace
+
+std::string EncodeBase58Address(const CTxDestination& dest, bool is_test_chain)
+{
+    const CChainParams& params{Base58Params(is_test_chain)};
+    std::vector<unsigned char> data;
+    if (const auto* id{std::get_if<PKHash>(&dest)}) {
+        data = params.Base58Prefix(CChainParams::PUBKEY_ADDRESS);
+        data.insert(data.end(), id->begin(), id->end());
+    } else if (const auto* id{std::get_if<ScriptHash>(&dest)}) {
+        data = params.Base58Prefix(CChainParams::SCRIPT_ADDRESS);
+        data.insert(data.end(), id->begin(), id->end());
+    } else {
+        return {};
+    }
+    return EncodeBase58Check(data);
+}
+
+std::string PayoutListToString(const MasternodePayoutShares& payouts, bool is_test_chain)
 {
     std::string ret;
     for (const auto& payout : payouts) {
         CTxDestination dest;
-        const std::string payout_str = ExtractDestination(payout.scriptPayout, dest) ? EncodeDestination(dest) : HexStr(payout.scriptPayout);
+        const std::string payout_str = ExtractDestination(payout.scriptPayout, dest)
+                                           ? EncodeBase58Address(dest, is_test_chain)
+                                           : HexStr(payout.scriptPayout);
         if (!ret.empty()) ret += ",";
         ret += strprintf("%s:%d", payout_str, payout.reward);
     }
     return ret;
-}
-
-std::string PayoutListToString(const CollateralShares& shares, uint32_t early_period_blocks, CAmount early_penalty)
-{
-    std::string ret;
-    for (const auto& share : shares) {
-        CTxDestination dest;
-        const std::string refund_str = ExtractDestination(share.scriptRefund, dest) ? EncodeDestination(dest)
-                                                                                    : HexStr(share.scriptRefund);
-        if (!ret.empty()) ret += ",";
-        ret += strprintf("%s:%d", refund_str, share.amount);
-    }
-    return strprintf("shares(%s), earlyPeriodBlocks=%d, earlyPenalty=%d", ret, early_period_blocks, early_penalty);
 }
 
 CAmount ProRataFloor(const CAmount total, const CAmount weight, const CAmount weight_total)

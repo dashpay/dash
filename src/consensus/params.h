@@ -217,6 +217,11 @@ struct Params {
     std::optional<int> subsidy_legacy_diff_until;
     /** The coinbase value of the genesis block */
     CAmount genesis_subsidy{0};
+    /** A test chain (testnet, devnet, regtest) rather than mainnet. Masternode addresses on mainnet must use the
+     *  mainnet default ports as primary ports, legacy ones on test chains must not use the mainnet Core P2P port */
+    bool is_test_chain{false};
+    /** Masternode addresses must be publicly routable */
+    bool mn_routable_addresses{false};
 
     std::vector<LLMQParams> llmqs;
     LLMQType llmqTypeChainLocks;

@@ -8,6 +8,7 @@
 #include <chainlock/clsig.h>
 #include <gsl/pointers.h>
 #include <hash.h>
+#include <spork.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util_dash.h>

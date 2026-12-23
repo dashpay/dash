@@ -298,7 +298,7 @@ public:
     std::optional<ProviderTxError> validateProviderNetInfo(const ProviderNetInfo& net_info, MnType type,
                                                            uint16_t version, bool ipv4_optional, bool optional) override
     {
-        return evo::provider::ValidateNetInfo(net_info, type, version, ipv4_optional, optional);
+        return evo::provider::ValidateNetInfo(net_info, type, version, ipv4_optional, optional, Params().GetConsensus());
     }
     std::optional<std::string> findProviderNetInfoInUse(const ProviderNetInfo& net_info, MnType type, uint16_t version,
                                                         bool ipv4_optional) override

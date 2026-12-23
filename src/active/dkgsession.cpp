@@ -36,6 +36,7 @@
 #include <random.h>
 #include <saltedhasher.h>
 #include <span.h>
+#include <spork.h>
 #include <sync.h>
 #include <uint256.h>
 

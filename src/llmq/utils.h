@@ -34,7 +34,7 @@ class CBlock;
 class CBlockIndex;
 class CDeterministicMNManager;
 class ChainstateManager;
-class CSporkManager;
+class SporkReader;
 namespace llmq {
 class CQuorumSnapshotManager;
 } // namespace llmq
@@ -58,9 +58,9 @@ public:
 
 /** Quorums with too many members to connect all of them to each other or to relay recovered signatures proactively */
 bool IsLargeQuorumType(const Consensus::LLMQType llmqType);
-bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);
-bool IsQuorumDKGEnabled(const CSporkManager& sporkman);
-bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const CSporkManager& sporkman);
+bool IsAllMembersConnectedEnabled(const Consensus::LLMQType llmqType, const SporkReader& sporkman);
+bool IsQuorumDKGEnabled(const SporkReader& sporkman);
+bool IsQuorumPoseEnabled(const Consensus::LLMQType llmqType, const SporkReader& sporkman);
 bool IsQuorumRotationEnabled(const Consensus::Params& consensus_params, const Consensus::LLMQParams& llmqParams,
                              gsl::not_null<const CBlockIndex*> pindex);
 
@@ -182,7 +182,7 @@ std::optional<std::vector<CDeterministicMNCPtr>> ComputeQuorumMembersFromWorkBlo
     Consensus::LLMQType llmqType, const UtilParameters& util_params, gsl::not_null<const CBlockIndex*> pWorkBlockIndex,
     int quorumHeight);
 
-Uint256HashSet GetQuorumConnections(const Consensus::LLMQParams& llmqParams, const CSporkManager& sporkman,
+Uint256HashSet GetQuorumConnections(const Consensus::LLMQParams& llmqParams, const SporkReader& sporkman,
                                     const UtilParameters& util_params, const uint256& forMember, bool onlyOutbound);
 
 Uint256HashSet GetQuorumRelayMembers(const Consensus::LLMQParams& llmqParams, const UtilParameters& util_params,

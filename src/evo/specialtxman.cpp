@@ -238,7 +238,7 @@ static bool IsSchemeMigration(int old_version, int new_version)
 }
 
 static bool SetStateVersion(CDeterministicMNState& state_mn, uint16_t nVersion, MnType nType,
-                            BlockValidationState& state)
+                            const Consensus::Params& consensus_params, BlockValidationState& state)
 {
     const bool needs_extended = nVersion >= ProTxVersion::ExtAddr;
     // Before the early-return: ProUpServ pre-sets nVersion, so migrate scriptPayout into the ExtAddr
@@ -276,6 +276,9 @@ static bool SetStateVersion(CDeterministicMNState& state_mn, uint16_t nVersion, 
                                   state_mn.netInfo->GetEntries(NetInfoPurpose::CORE_P2P), state)) {
         return false;
     }
+    if (CheckNetInfoChainRules(*converted_netinfo, consensus_params) != NetInfoStatus::Success) {
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-protx-netinfo-version");
+    }
 
     state_mn.nVersion = nVersion;
     state_mn.netInfo = std::move(converted_netinfo);
@@ -285,7 +288,7 @@ static bool SetStateVersion(CDeterministicMNState& state_mn, uint16_t nVersion, 
 // Shared by BuildNewListFromBlock and CheckProUpServTx so that a service update whose state-version
 // migration fails is rejected on entry to the mempool rather than aborting block assembly.
 static bool ApplyProUpServTx(CDeterministicMNState& state_mn, const CProUpServTx& proTx, bool is_v24_active,
-                             BlockValidationState& state)
+                             const Consensus::Params& consensus_params, BlockValidationState& state)
 {
     const uint16_t current_version{static_cast<uint16_t>(state_mn.nVersion)};
     const uint16_t target_version{is_v24_active ? std::max<uint16_t>(current_version, proTx.nVersion) : current_version};
@@ -310,7 +313,7 @@ static bool ApplyProUpServTx(CDeterministicMNState& state_mn, const CProUpServTx
             state_mn.platformHTTPPort = 0;
         }
     }
-    return !is_v24_active || SetStateVersion(state_mn, target_version, proTx.nType, state);
+    return !is_v24_active || SetStateVersion(state_mn, target_version, proTx.nType, consensus_params, state);
 }
 
 bool CheckCbTxBestChainlock(const CCbTx& cbTx, const CBlockIndex* pindex, const Consensus::Params& consensus_params,
@@ -648,8 +651,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.AddMN(dmn);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s added at height %d: %s\n", __func__, tx.GetHash().ToString(), nHeight,
-                      proTx.ToString());
+            LogPrintf("%s -- MN %s added at height %d\n", __func__, tx.GetHash().ToString(), nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SERVICE) {
         const auto opt_proTx = GetTxPayload<CProUpServTx>(tx);
@@ -688,7 +690,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         const uint16_t current_version{static_cast<uint16_t>(newState->nVersion)};
         const uint16_t target_version{is_v24_active ? std::max<uint16_t>(current_version, opt_proTx->nVersion)
                                                     : current_version};
-        if (!ApplyProUpServTx(*newState, *opt_proTx, is_v24_active, state)) {
+        if (!ApplyProUpServTx(*newState, *opt_proTx, is_v24_active, m_consensus_params, state)) {
             return false;
         }
         if (newState->IsBanned()) {
@@ -715,8 +717,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
 
         newList.UpdateMN(opt_proTx->proTxHash, newState);
         if (debugLogs) {
-            LogPrintf("%s -- MN %s updated at height %d: %s\n", __func__, opt_proTx->proTxHash.ToString(), nHeight,
-                      opt_proTx->ToString());
+            LogPrintf("%s -- MN %s updated at height %d\n", __func__, opt_proTx->proTxHash.ToString(), nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REGISTRAR) {
         const auto opt_proTx = GetTxPayload<CProUpRegTx>(tx);
@@ -764,7 +765,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         // The state version selects the operator key's encoding, so the stored key
         // stays consistent with its version whether it was carried in this payload (possibly
         // under a different version's encoding) or kept while the version changes.
-        if (!SetStateVersion(*newState, target_version, dmn->nType, state)) {
+        if (!SetStateVersion(*newState, target_version, dmn->nType, m_consensus_params, state)) {
             return false;
         }
         if (target_version >= ProTxVersion::ExtAddr) {
@@ -780,8 +781,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(opt_proTx->proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s updated at height %d: %s\n", __func__, opt_proTx->proTxHash.ToString(), nHeight,
-                      opt_proTx->ToString());
+            LogPrintf("%s -- MN %s updated at height %d\n", __func__, opt_proTx->proTxHash.ToString(), nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
         const auto opt_proTx = GetTxPayload<CProUpRevTx>(tx);
@@ -803,7 +803,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
             target_version = std::max<uint16_t>(old_version, opt_proTx->nVersion);
         }
         newState->ResetOperatorFields();
-        if (target_version >= ProTxVersion::BasicBLS && !SetStateVersion(*newState, target_version, dmn->nType, state)) {
+        if (target_version >= ProTxVersion::BasicBLS &&
+            !SetStateVersion(*newState, target_version, dmn->nType, m_consensus_params, state)) {
             return false;
         }
         newState->BanIfNotBanned(nHeight);
@@ -812,8 +813,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(opt_proTx->proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s revoked operator key at height %d: %s\n", __func__,
-                      opt_proTx->proTxHash.ToString(), nHeight, opt_proTx->ToString());
+            LogPrintf("%s -- MN %s revoked operator key at height %d\n", __func__, opt_proTx->proTxHash.ToString(),
+                      nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SHARE) {
         const auto opt_proTx = GetTxPayload<CProUpShareTx>(tx);
@@ -842,8 +843,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(opt_proTx->proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s updated share at height %d: %s\n", __func__, opt_proTx->proTxHash.ToString(),
-                      nHeight, opt_proTx->ToString());
+            LogPrintf("%s -- MN %s updated share at height %d\n", __func__, opt_proTx->proTxHash.ToString(), nHeight);
         }
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR) {
         const auto opt_proTx = GetTxPayload<CProUpSharedRegTx>(tx);
@@ -872,7 +872,7 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newState->keyIDVoting = opt_proTx->keyIDVoting;
         // Shared masternodes are always ExtAddr or later; restore the state version that
         // ResetOperatorFields() cleared
-        if (!SetStateVersion(*newState, old_version, dmn->nType, state)) {
+        if (!SetStateVersion(*newState, old_version, dmn->nType, m_consensus_params, state)) {
             return false;
         }
         // CheckProUpSharedRegTx ran against pindexPrev, so transactions earlier in this same
@@ -891,8 +891,8 @@ bool CSpecialTxProcessor::ApplyTxToList(const CTransaction& tx, gsl::not_null<co
         newList.UpdateMN(opt_proTx->proTxHash, newState);
 
         if (debugLogs) {
-            LogPrintf("%s -- MN %s updated shared registrar at height %d: %s\n", __func__,
-                      opt_proTx->proTxHash.ToString(), nHeight, opt_proTx->ToString());
+            LogPrintf("%s -- MN %s updated shared registrar at height %d\n", __func__, opt_proTx->proTxHash.ToString(),
+                      nHeight);
         }
     } else if (tx.nType == TRANSACTION_QUORUM_COMMITMENT) {
         const auto opt_qc = m_qblockman.GetCommitmentTxPayload(tx);
@@ -1353,10 +1353,10 @@ static bool CheckHashSig(const ProTx& proTx, const PKHash& pkhash, TxValidationS
 }
 
 template <typename ProTx>
-static bool CheckStringSig(const ProTx& proTx, const PKHash& pkhash, TxValidationState& state)
+static bool CheckStringSig(const ProTx& proTx, const PKHash& pkhash, bool is_test_chain, TxValidationState& state)
 {
     if (std::string strError;
-        !CMessageSigner::VerifyMessage(ToKeyID(pkhash), proTx.vchSig, proTx.MakeSignString(), strError)) {
+        !CMessageSigner::VerifyMessage(ToKeyID(pkhash), proTx.vchSig, proTx.MakeSignString(is_test_chain), strError)) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-sig");
     }
     return true;
@@ -1451,7 +1451,7 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
     // issues later. If any of both is set, it must be valid however
     if (!CheckProviderNetworkFields(opt_ptx->netInfo, opt_ptx->nType, opt_ptx->nVersion, &opt_ptx->platformNodeID,
                                     opt_ptx->platformP2PPort, opt_ptx->platformHTTPPort, /*allow_empty=*/true,
-                                    rules.ipv4_optional, state)) {
+                                    rules.ipv4_optional, consensus_params, state)) {
         return false;
     }
 
@@ -1573,7 +1573,7 @@ bool CheckProRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> pin
 
     if (keyForPayloadSig) {
         // collateral is not part of this ProRegTx, so we must verify ownership of the collateral
-        if (check_sigs && !CheckStringSig(*opt_ptx, *keyForPayloadSig, state)) {
+        if (check_sigs && !CheckStringSig(*opt_ptx, *keyForPayloadSig, consensus_params.is_test_chain, state)) {
             // pass the state returned by the function above
             return false;
         }
@@ -1611,7 +1611,7 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
 
     if (!CheckProviderNetworkFields(opt_ptx->netInfo, opt_ptx->nType, opt_ptx->nVersion, &opt_ptx->platformNodeID,
                                     opt_ptx->platformP2PPort, opt_ptx->platformHTTPPort, /*allow_empty=*/false,
-                                    rules.ipv4_optional, state)) {
+                                    rules.ipv4_optional, consensus_params, state)) {
         return false;
     }
 
@@ -1643,7 +1643,7 @@ bool CheckProUpServTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> 
     if (rules.v24) {
         CDeterministicMNState new_state{*dmn->pdmnState};
         BlockValidationState migration_state;
-        if (!ApplyProUpServTx(new_state, *opt_ptx, rules.v24, migration_state)) {
+        if (!ApplyProUpServTx(new_state, *opt_ptx, rules.v24, consensus_params, migration_state)) {
             return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, migration_state.GetRejectReason());
         }
     }
@@ -1752,7 +1752,7 @@ bool CheckProUpRegTx(const CTransaction& tx, gsl::not_null<const CBlockIndex*> p
             CDeterministicMNState new_state{*dmn->pdmnState};
             BlockValidationState migration_state;
             if (!SetStateVersion(new_state, std::max<uint16_t>(dmn->pdmnState->nVersion, opt_ptx->nVersion), dmn->nType,
-                                 migration_state)) {
+                                 consensus_params, migration_state)) {
                 return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, migration_state.GetRejectReason());
             }
         }

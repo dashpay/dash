@@ -41,6 +41,7 @@
 #include <saltedhasher.h>
 #include <serialize.h>
 #include <span.h>
+#include <spork.h>
 #include <streams.h>
 #include <sync.h>
 #include <tinyformat.h>

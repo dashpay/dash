@@ -28,7 +28,6 @@
 #include <immer/flex_vector.hpp>
 #include <immer/map.hpp>
 #include <immer/set.hpp>
-#include <univalue.h>
 
 #include <algorithm>
 #include <array>
@@ -67,6 +66,7 @@ class CEvoDB;
 class CSimplifiedMNList;
 class CSimplifiedMNListEntry;
 class CMasternodeMetaMan;
+class UniValue;
 struct RPCResult;
 
 class CDeterministicMN

@@ -22,6 +22,8 @@
 #include <test/util/setup_common.h>
 #include <uint256.h>
 
+#include <univalue.h>
+
 #include <cassert>
 #include <cstdint>
 #include <exception>
