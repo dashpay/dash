@@ -703,18 +703,6 @@ BOOST_AUTO_TEST_CASE(aggregation_is_a_sum)
     sig.SubInsecure(sigs[0]);
     sig.SubInsecure(sigs[2]);
     BOOST_CHECK(sig == sigs[1]);
-
-    // multiplying by a secret key is the same as that many additions
-    const CBLSSecretKey three{SecretFromHex(std::string(63, '0') + "3")};
-    CBLSPublicKey tripled_pk{pks[0]};
-    CBLSSignature tripled_sig{sigs[0]};
-    tripled_pk.MulInsecure(three);
-    tripled_sig.MulInsecure(three);
-    std::vector<CBLSPublicKey> same_pk(3, pks[0]);
-    std::vector<CBLSSignature> same_sig(3, sigs[0]);
-    BOOST_CHECK(tripled_pk == CBLSPublicKey::AggregateInsecure(same_pk));
-    BOOST_CHECK(tripled_sig == CBLSSignature::AggregateInsecure(same_sig));
-    BOOST_CHECK(tripled_sig.VerifyInsecure(tripled_pk, hash, BASIC));
 }
 
 BOOST_AUTO_TEST_CASE(stream_round_trip)

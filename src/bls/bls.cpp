@@ -256,22 +256,9 @@ bool IsZero(const blst_scalar& scalar)
 }
 
 //! blst reads a scalar from the bytes it is kept in, so that no copy of a secret one is made.
-//! The time a multiplication takes grows with the number of bits that are read.
-void Multiply(blst_p1& out, const blst_p1& point, const blst_scalar& scalar, size_t bits = 256)
+void Multiply(blst_p1& out, const blst_p1& point, const blst_scalar& scalar)
 {
-    blst_p1_mult(&out, &point, scalar.b, bits);
-}
-
-void Multiply(blst_p2& out, const blst_p2& point, const blst_scalar& scalar, size_t bits = 256)
-{
-    blst_p2_mult(&out, &point, scalar.b, bits);
-}
-
-//! Whether a number has no bits set above its lowest ones
-bool FitsIn(const blst_scalar& scalar, size_t bits)
-{
-    assert(bits % 8 == 0 && bits <= 256);
-    return std::all_of(scalar.b + bits / 8, std::end(scalar.b), [](uint8_t byte) { return byte == 0; });
+    blst_p1_mult(&out, &point, scalar.b, 256);
 }
 } // namespace
 
@@ -518,13 +505,6 @@ bool CBLSPublicKey::VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs, 
 }
 #endif
 
-void CBLSPublicKey::MulInsecure(const CBLSSecretKey& factor, size_t factor_bits)
-{
-    assert(IsValid() && factor.IsValid() && FitsIn(Scalar(factor.impl), factor_bits));
-    Multiply(impl, impl, Scalar(factor.impl), factor_bits);
-    cachedHash.SetNull();
-}
-
 bool CBLSPublicKey::DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk)
 {
     fValid = false;
@@ -586,13 +566,6 @@ void CBLSSignature::SubInsecure(const CBLSSignature& o)
     blst_p2 negated{o.impl};
     blst_p2_cneg(&negated, true);
     blst_p2_add_or_double(&impl, &impl, &negated);
-    cachedHash.SetNull();
-}
-
-void CBLSSignature::MulInsecure(const CBLSSecretKey& factor, size_t factor_bits)
-{
-    assert(IsValid() && factor.IsValid() && FitsIn(Scalar(factor.impl), factor_bits));
-    Multiply(impl, impl, Scalar(factor.impl), factor_bits);
     cachedHash.SetNull();
 }
 

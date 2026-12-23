@@ -44,19 +44,35 @@ BLSScheme SchemeForNextBlock(const ChainstateManager& chainman)
                : BLSScheme::Legacy;
 }
 
+static blst_p2 PointOf(const CBLSSignature& sig)
+{
+    blst_p2_affine affine;
+    Assert(blst_p2_uncompress(&affine, sig.ToBytes().data()) == BLST_SUCCESS);
+    blst_p2 point;
+    blst_p2_from_affine(&point, &affine);
+    return point;
+}
+
+static CBLSSignature SignatureOf(const blst_p2& point)
+{
+    std::array<uint8_t, BLS_CURVE_SIG_SIZE> bytes;
+    blst_p2_compress(bytes.data(), &point);
+    return CBLSSignature{bytes};
+}
+
 CBLSSignature SignBLS(const CBLSSecretKey& sk, const uint256& hash, const BLSScheme scheme)
 {
     if (scheme == BLSScheme::Basic || !sk.IsValid()) {
         return sk.Sign(hash);
     }
-    // A signature is the secret key times the point of the message, which the legacy scheme maps in its own way.
+    // As CBLSSecretKey::Sign(), with the message mapped to a point the way the legacy scheme does
+    blst_scalar scalar;
+    blst_scalar_from_bendian(&scalar, sk.ToBytes().data());
     blst_p2 point;
     bls::ep2_map_legacy(&point, hash.begin(), hash.size());
-    std::array<uint8_t, BLS_CURVE_SIG_SIZE> bytes;
-    blst_p2_compress(bytes.data(), &point);
-    CBLSSignature sig{bytes};
-    sig.MulInsecure(sk);
-    return sig;
+    blst_p2 sig;
+    blst_sign_pk_in_g1(&sig, &point, &scalar);
+    return SignatureOf(sig);
 }
 
 CBLSSignature AggregateSecureBLS(Span<CBLSSignature> sigs, Span<CBLSPublicKey> pks, const uint256& hash,
@@ -81,23 +97,19 @@ CBLSSignature AggregateSecureBLS(Span<CBLSSignature> sigs, Span<CBLSPublicKey> p
     std::array<uint8_t, 4 + CSHA256::OUTPUT_SIZE> preimage;
     hasher.Finalize(preimage.data() + 4);
 
-    CBLSSignature ret;
+    // As CBLSSignature::AggregateSecure(): the sum of the signatures, each times its number modulo the group order
+    blst_p2 sum{};
     for (size_t i = 0; i < signers.size(); i++) {
         WriteBE32(preimage.data(), i);
-        std::array<uint8_t, CSHA256::OUTPUT_SIZE> factor;
-        CSHA256().Write(preimage.data(), preimage.size()).Finalize(factor.data());
-        // A secret key holds a number below the group order
-        blst_scalar reduced;
-        blst_scalar_from_be_bytes(&reduced, factor.data(), factor.size());
-        blst_bendian_from_scalar(factor.data(), &reduced);
+        std::array<uint8_t, CSHA256::OUTPUT_SIZE> hash_i;
+        CSHA256().Write(preimage.data(), preimage.size()).Finalize(hash_i.data());
+        blst_scalar factor;
+        blst_scalar_from_be_bytes(&factor, hash_i.data(), hash_i.size());
 
-        CBLSSignature& term{signers[i].second};
-        term.MulInsecure(CBLSSecretKey{factor});
-        if (i == 0) {
-            ret = term;
-        } else {
-            ret.AggregateInsecure(term);
-        }
+        const blst_p2 sig{PointOf(signers[i].second)};
+        blst_p2 term;
+        blst_p2_mult(&term, &sig, factor.b, 256);
+        blst_p2_add_or_double(&sum, &sum, &term);
     }
-    return ret;
+    return SignatureOf(sum);
 }
