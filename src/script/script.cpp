@@ -458,7 +458,7 @@ bool CheckMinimalPush(const std::vector<unsigned char>& data, opcodetype opcode)
     return true;
 }
 
-bool IsOpSuccess(const opcodetype& opcode)
+bool IsLeafOpSuccess(const opcodetype& opcode)
 {
     return opcode >= 0xc0 && opcode <= 0xfe;
 }

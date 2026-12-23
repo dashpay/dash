@@ -98,11 +98,11 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Invalid control block";
         case SCRIPT_ERR_PQ_WRONG_ROOT:
             return "Leaf script and path do not match the Merkle root";
-        case SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT:
+        case SCRIPT_ERR_PQ_VALIDATION_BUDGET:
             return "Signature checks exceed the validation budget of the witness";
-        case SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG:
+        case SCRIPT_ERR_PQ_OPCODE:
             return "Opcode not allowed in a leaf script";
-        case SCRIPT_ERR_TAPSCRIPT_MINIMALIF:
+        case SCRIPT_ERR_MINIMALIF:
             return "OP_IF/NOTIF argument must be minimal";
         case SCRIPT_ERR_PQ_PUBKEY_SIZE:
             return "Public key of the wrong size for its signature opcode";
