@@ -160,7 +160,7 @@ struct PrecomputedTransactionData
 enum class SigVersion
 {
     BASE = 0, //!< Bare scripts and BIP16 P2SH-wrapped redeemscripts
-    TAPSCRIPT = 4,   //!< A leaf script of a post-quantum output, leaf version 0xd0 (dashpay/dips#202), built on BIP 342
+    LEAF = 4,   //!< A leaf script of a post-quantum output, leaf version 0xd0 (dashpay/dips#202), built on BIP 342
 };
 
 struct ScriptExecutionData

@@ -363,14 +363,14 @@ LeafScheme SchemeOfLeafOpcode(opcodetype opcode)
     case OP_CHECKSLHDSA128SSIGVERIFY:
         return {LeafKeyVersion::SLHDSA128S, slhdsa128s::PUBLIC_KEY_SIZE, LEAF_VALIDATION_COST_SLHDSA128S};
     default:
-        return {LeafKeyVersion::ECDSA, CPubKey::COMPRESSED_SIZE, VALIDATION_WEIGHT_PER_SIGOP_PASSED};
+        return {LeafKeyVersion::ECDSA, CPubKey::COMPRESSED_SIZE, LEAF_VALIDATION_COST_ECDSA};
     }
 }
 
 //! A copy that a leaf script makes of a stack element has at most MAX_SCRIPT_ELEMENT_SIZE bytes
 bool CheckLeafCopy(SigVersion sigversion, const valtype& element, ScriptError* serror)
 {
-    if (sigversion == SigVersion::TAPSCRIPT && element.size() > MAX_SCRIPT_ELEMENT_SIZE) {
+    if (sigversion == SigVersion::LEAF && element.size() > MAX_SCRIPT_ELEMENT_SIZE) {
         return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
     }
     return true;
@@ -383,9 +383,9 @@ bool CheckLeafCopy(SigVersion sigversion, const valtype& element, ScriptError* s
  * empty signature makes the check false at no cost; any other signature costs the scheme's
  * share of the validation budget and must be valid.
  */
-static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, opcodetype opcode, ScriptExecutionData& execdata, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
+static bool EvalChecksigLeaf(const valtype& sig, const valtype& pubkey, opcodetype opcode, ScriptExecutionData& execdata, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
 {
-    assert(sigversion == SigVersion::TAPSCRIPT);
+    assert(sigversion == SigVersion::LEAF);
 
     const LeafScheme scheme{SchemeOfLeafOpcode(opcode)};
     if (pubkey.size() != scheme.key_size || (scheme.key_version == LeafKeyVersion::ECDSA && !IsCompressedPubKey(pubkey))) {
@@ -397,7 +397,7 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, opc
     assert(execdata.m_validation_weight_left_init);
     execdata.m_validation_weight_left -= scheme.cost;
     if (execdata.m_validation_weight_left < 0) {
-        return set_error(serror, SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
+        return set_error(serror, SCRIPT_ERR_PQ_VALIDATION_BUDGET);
     }
 
     switch (scheme.key_version) {
@@ -425,8 +425,8 @@ static bool EvalChecksig(const valtype& sig, const valtype& pubkey, CScript::con
     switch (sigversion) {
     case SigVersion::BASE:
         return EvalChecksigPreTapscript(sig, pubkey, pbegincodehash, pend, flags, checker, sigversion, serror, success);
-    case SigVersion::TAPSCRIPT:
-        return EvalChecksigTapscript(sig, pubkey, opcode, execdata, checker, sigversion, serror, success);
+    case SigVersion::LEAF:
+        return EvalChecksigLeaf(sig, pubkey, opcode, execdata, checker, sigversion, serror, success);
     }
     assert(false);
 }
@@ -452,7 +452,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
     if (script.size() > MAX_SCRIPT_SIZE)
         return set_error(serror, SCRIPT_ERR_SCRIPT_SIZE);
     int nOpCount = 0;
-    const bool leaf{sigversion == SigVersion::TAPSCRIPT};
+    const bool leaf{sigversion == SigVersion::LEAF};
     bool fRequireMinimal = (flags & SCRIPT_VERIFY_MINIMALDATA) != 0;
     // Minimal pushes are consensus in a leaf script; minimal numbers are what the flags say
     const bool require_minimal_push{leaf || fRequireMinimal};
@@ -487,7 +487,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
             // These fail a leaf script wherever they appear
             if (leaf && (opcode == OP_CHECKMULTISIG || opcode == OP_CHECKMULTISIGVERIFY || opcode == OP_CHECKDATASIG ||
                          opcode == OP_CHECKDATASIGVERIFY || opcode == OP_CODESEPARATOR)) {
-                return set_error(serror, SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG);
+                return set_error(serror, SCRIPT_ERR_PQ_OPCODE);
             }
 
             // With SCRIPT_VERIFY_CONST_SCRIPTCODE, OP_CODESEPARATOR is rejected even in an unexecuted branch
@@ -630,11 +630,11 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                             return set_error(serror, SCRIPT_ERR_UNBALANCED_CONDITIONAL);
                         valtype& vch = stacktop(-1);
                         // A leaf script requires minimal IF/NOTIF inputs as a consensus rule, as a tapscript does.
-                        if (sigversion == SigVersion::TAPSCRIPT) {
+                        if (sigversion == SigVersion::LEAF) {
                             // The input argument to the OP_IF and OP_NOTIF opcodes must be either
                             // exactly 0 (the empty vector) or exactly 1 (the one-byte vector with value 1).
                             if (vch.size() > 1 || (vch.size() == 1 && vch[0] != 1)) {
-                                return set_error(serror, SCRIPT_ERR_TAPSCRIPT_MINIMALIF);
+                                return set_error(serror, SCRIPT_ERR_MINIMALIF);
                             }
                         }
                         fValue = CastToBool(vch);
@@ -1143,7 +1143,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 case OP_CHECKSLHDSA128SSIG:
                 case OP_CHECKSLHDSA128SSIGVERIFY:
                     // Defined only in leaf scripts
-                    if (sigversion != SigVersion::TAPSCRIPT) return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
+                    if (sigversion != SigVersion::LEAF) return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
                     [[fallthrough]];
                 case OP_CHECKSIG:
                 case OP_CHECKSIGVERIFY:
@@ -1960,7 +1960,7 @@ static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CS
 {
     std::vector<valtype> stack{stack_span.begin(), stack_span.end()};
 
-    if (sigversion == SigVersion::TAPSCRIPT) {
+    if (sigversion == SigVersion::LEAF) {
         // OP_SUCCESSx processing overrides everything, including stack element size limits
         CScript::const_iterator pc = exec_script.begin();
         while (pc < exec_script.end()) {
@@ -1970,7 +1970,7 @@ static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CS
                 return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
             }
             // New opcodes will be listed here. May use a different sigversion to modify existing opcodes.
-            if (IsOpSuccess(opcode)) {
+            if (IsLeafOpSuccess(opcode)) {
                 return set_success(serror);
             }
         }
@@ -2052,9 +2052,9 @@ static bool VerifyScriptTreeSpend(const CScriptWitness& witness, Span<const unsi
     }
     execdata.m_tapleaf_hash_init = true;
     if (leaf_version == PQ_LEAF_VERSION) {
-        execdata.m_validation_weight_left = ::GetSerializeSize(witness.stack) + VALIDATION_WEIGHT_OFFSET;
+        execdata.m_validation_weight_left = ::GetSerializeSize(witness.stack) + LEAF_VALIDATION_BUDGET_BASE;
         execdata.m_validation_weight_left_init = true;
-        return ExecuteWitnessScript(stack, CScript(script.begin(), script.end()), flags, SigVersion::TAPSCRIPT, checker, execdata, serror);
+        return ExecuteWitnessScript(stack, CScript(script.begin(), script.end()), flags, SigVersion::LEAF, checker, execdata, serror);
     }
     // Other leaf versions are upgrade hooks
     return set_success(serror);
