@@ -190,7 +190,11 @@ bool RecoverDatabaseFile(const ArgsManager& args, const fs::path& file_path, bil
         std::string strType, strErr;
 
         // We only care about KEY, MASTER_KEY, CRYPTED_KEY, HDCHAIN, and CRYPTED_HDCHAIN types
-        ssKey >> strType;
+        try {
+            ssKey >> strType;
+        } catch (const std::ios_base::failure&) {
+            continue;
+        }
         bool fReadOK = false;
         if (strType == DBKeys::KEY) {
             fReadOK = LoadKey(&dummyWallet, ssKey, ssValue, strErr);
