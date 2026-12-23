@@ -12,8 +12,9 @@ Adaptive block size limit
   mainnet or testnet in this release: until a later release schedules it, no block larger than
   2 MB is valid on those networks. (#8334)
 - Once the rules are in force, the coinbase payload has version 5, which appends
-  `blockSizeControl`, `blockSizeBuffer` and `blockSizeCounted` to version 4. Software that parses
-  the coinbase payload has to accept version 5 before `pqai` activates. (#8334)
+  `blockSizeControl`, `blockSizeBuffer`, `blockSizeCounted` and `merkleRootWitnesses` to version 4.
+  Software that parses the coinbase payload has to accept version 5 before `pqai` activates.
+  (#8334, #8476)
 - Devnets and regtest schedule `pqai`. Blocks that an earlier release mined there once `pqai`
   was active do not carry the block size state, and a node of this release neither accepts nor
   extends them: upgrade the nodes of such a chain before `pqai` activates, or start the chain
