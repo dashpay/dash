@@ -16,7 +16,6 @@
 #include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
 #include <llmq/quorums.h>
-#include <llmq/types.h>
 #include <logging.h>
 #include <net_types.h>
 #include <protocol.h>
@@ -805,6 +804,15 @@ bool IsQuorumActive(Consensus::LLMQType llmqType, const CQuorumManager& qman, co
     }
     auto quorums = qman.ScanQuorums(llmqType, llmq_params_opt->keepOldConnections);
     return std::ranges::any_of(quorums, [&quorumHash](const auto& q) { return q->qc->quorumHash == quorumHash; });
+}
+
+bool IsQuorumReplaced(const CQuorum& quorum, const std::vector<CQuorumCPtr>& newest)
+{
+    const auto newer = std::ranges::count_if(newest, [&quorum](const auto& other) {
+        return other->qc->quorumIndex == quorum.qc->quorumIndex &&
+               other->m_quorum_base_block_index->nHeight > quorum.m_quorum_base_block_index->nHeight;
+    });
+    return newer >= quorum.params.max_cycles(quorum.params.keepOldConnections);
 }
 
 } // namespace llmq
