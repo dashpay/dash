@@ -70,6 +70,7 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_magic_bytes()
         self.test_checksum()
         self.test_size()
+        self.test_send_size()
         self.test_msgtype()
         self.test_addrv2_empty()
         self.test_addrv2_no_addresses()
@@ -176,6 +177,15 @@ class InvalidMessagesTest(BitcoinTestFramework):
                 conn.send_raw_message(msg)
                 conn.wait_for_disconnect(timeout=5)
             self.nodes[0].disconnect_p2ps()
+
+    def test_send_size(self):
+        self.log.info("Test node disconnects an old peer instead of sending it a message over its limit")
+        conn = self.connect_with_version(70242)
+        peer_id = self.nodes[0].getpeerinfo()[-1]['id']
+        with self.nodes[0].assert_debug_log([f"unknown ({MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY + 1} bytes) is too large for the peer's version"]):
+            self.nodes[0].sendmsgtopeer(peer_id=peer_id, msg_type="unknown", msg="00" * (MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY + 1))
+            conn.wait_for_disconnect(timeout=5)
+        self.nodes[0].disconnect_p2ps()
 
     def test_msgtype(self):
         self.log.info("Test message with invalid message type logs an error")

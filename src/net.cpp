@@ -4925,6 +4925,12 @@ void CConnman::PushMessage(CNode* pnode, CSerializedNetMsg&& msg)
 {
     AssertLockNotHeld(m_total_bytes_sent_mutex);
     size_t nMessageSize = msg.data.size();
+    if (nMessageSize > MaxProtocolMessageLength(pnode->GetCommonVersion())) {
+        // The peer would disconnect us when it reads the size
+        LogPrint(BCLog::NET, "%s (%d bytes) is too large for the peer's version, disconnecting peer=%d\n", msg.m_type, nMessageSize, pnode->GetId());
+        pnode->fDisconnect = true;
+        return;
+    }
     LogPrint(BCLog::NET, "sending %s (%d bytes) peer=%d\n", msg.m_type, nMessageSize, pnode->GetId());
     if (gArgs.GetBoolArg("-capturemessages", false)) {
         CaptureMessage(pnode->addr, msg.m_type, msg.data, /*is_incoming=*/false);
