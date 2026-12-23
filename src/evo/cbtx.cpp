@@ -206,8 +206,8 @@ std::string CCbTx::ToString() const
         static_cast<uint16_t>(nVersion), nHeight, merkleRootMNList.ToString(), merkleRootQuorums.ToString(), bestCLHeightDiff, bestCLSignature.ToString(),
         creditPoolBalance / COIN, creditPoolBalance % COIN, merkleRootAssetUnlocks.ToString())};
     if (HasBlockSizeState()) {
-        str += strprintf(", blockSizeControl=%d, blockSizeBuffer=%d, blockSizeCounted=%d", blockSizeControl,
-                         blockSizeBuffer, blockSizeCounted);
+        str += strprintf(", blockSizeControl=%d, blockSizeBuffer=%d, blockSizeCounted=%d, merkleRootWitnesses=%s",
+                         blockSizeControl, blockSizeBuffer, blockSizeCounted, merkleRootWitnesses.ToString());
     }
     return str + ")";
 }

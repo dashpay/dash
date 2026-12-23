@@ -729,6 +729,7 @@ CBlock TestChainSetup::CreateBlock(const std::vector<CMutableTransaction>& txns,
         }
         if (cbTx->HasBlockSizeState()) {
             cbTx->blockSizeCounted = CalcBlockSizeCounted(block);
+            cbTx->merkleRootWitnesses = BlockWitnessMerkleRoot(block);
         }
         CMutableTransaction tmpTx{*block.vtx[0]};
         SetTxPayload(tmpTx, *cbTx);

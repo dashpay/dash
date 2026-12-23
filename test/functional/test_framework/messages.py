@@ -746,6 +746,9 @@ class CBlock(CBlockHeader):
             hashes.append(ser_uint256(tx.sha256))
         return self.get_merkle_root(hashes)
 
+    def calc_witness_merkle_root(self):
+        return witness_merkle_root(self.vtx[1:])
+
     def is_valid(self):
         self.calc_sha256()
         target = uint256_from_compact(self.nBits)
@@ -1230,9 +1233,16 @@ class CProRegTx:
         return r
 
 
+def witness_merkle_root(txs):
+    """The merkleRootWitnesses of a block whose transactions after the coinbase are txs: the root over
+    their wtxids, with a leaf of zero for the coinbase. A transaction here has no witness, so its wtxid
+    is the hash of its serialization (for a version 2 asset unlock, its instance hash)."""
+    return CBlock.get_merkle_root([ser_uint256(0)] + [hash256(tx.serialize()) for tx in txs])
+
+
 class CCbTx:
     __slots__ = ("nVersion", "nHeight", "merkleRootMNList", "merkleRootQuorums", "bestCLHeightDiff", "bestCLSignature", "assetLockedAmount",
-                 "merkleRootAssetUnlocks", "blockSizeControl", "blockSizeBuffer", "blockSizeCounted")
+                 "merkleRootAssetUnlocks", "blockSizeControl", "blockSizeBuffer", "blockSizeCounted", "merkleRootWitnesses")
 
     def __init__(self, version=None, height=None, merkleRootMNList=None, merkleRootQuorums=None, bestCLHeightDiff=None, bestCLSignature=None, assetLockedAmount=None, merkleRootAssetUnlocks=None):
         self.set_null()
@@ -1265,6 +1275,7 @@ class CCbTx:
         self.blockSizeControl = 0
         self.blockSizeBuffer = 0
         self.blockSizeCounted = 0
+        self.merkleRootWitnesses = 0
 
     def deserialize(self, f):
         self.nVersion = int.from_bytes(f.read(2), "little")
@@ -1282,6 +1293,7 @@ class CCbTx:
                         self.blockSizeControl = int.from_bytes(f.read(8), "little")
                         self.blockSizeBuffer = int.from_bytes(f.read(8), "little")
                         self.blockSizeCounted = int.from_bytes(f.read(4), "little")
+                        self.merkleRootWitnesses = deser_uint256(f)
 
     def serialize(self):
         r = b""
@@ -1300,6 +1312,7 @@ class CCbTx:
                         r += self.blockSizeControl.to_bytes(8, "little")
                         r += self.blockSizeBuffer.to_bytes(8, "little")
                         r += self.blockSizeCounted.to_bytes(4, "little")
+                        r += ser_uint256(self.merkleRootWitnesses)
         return r
 
     def __repr__(self):

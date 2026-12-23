@@ -20,6 +20,7 @@ import re
 
 from test_framework.blocksize import AdaptiveBlockSize, block_from_template, pad_tx_to, split_sizes
 from test_framework.messages import (
+    CBlock,
     CBlockHeader,
     CCbTx,
     CInv,
@@ -32,6 +33,7 @@ from test_framework.messages import (
     msg_getdata,
     msg_headers,
     msg_sendcmpct,
+    ser_uint256,
 )
 from test_framework.p2p import P2PDataStore, P2PInterface
 from test_framework.script import CScript, OP_CHECKSIG
@@ -235,6 +237,9 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         if own_counted is not None:
             assert own_counted <= cbtx["blockSizeCounted"] <= own_counted + 2000
         assert block["size"] <= self.model.limit(self.state)
+        # No transaction here has a witness, so the wtxid of each is its txid
+        leaves = [ser_uint256(0)] + [ser_uint256(int(txid, 16)) for txid in block["tx"][1:]]
+        assert_equal(cbtx["merkleRootWitnesses"], f"{CBlock.get_merkle_root(leaves):064x}")
         self.state = self.model.next(self.state, cbtx["blockSizeCounted"])
         return block
 

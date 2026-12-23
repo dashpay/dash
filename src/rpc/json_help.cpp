@@ -161,6 +161,7 @@ RPCResult CCbTx::GetJsonHelp(const std::string& key, bool optional)
         {RPCResult::Type::NUM, "blockSizeControl", /*optional=*/true, "Control state of the adaptive block size limit the block is mined under, in 1/256 byte"},
         {RPCResult::Type::NUM, "blockSizeBuffer", /*optional=*/true, "Buffer state of the adaptive block size limit the block is mined under, in 1/256 byte"},
         {RPCResult::Type::NUM, "blockSizeCounted", /*optional=*/true, "Serialized size of the block's transactions other than the coinbase, in bytes"},
+        {RPCResult::Type::STR_HEX, "merkleRootWitnesses", /*optional=*/true, "Merkle root of the wtxids of the block's transactions, with a leaf of zero for the coinbase"},
     }};
 }
 

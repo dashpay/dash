@@ -67,8 +67,12 @@ public:
     uint64_t blockSizeControl{0};
     uint64_t blockSizeBuffer{0};
     uint32_t blockSizeCounted{0};
+    /** Version 5: Merkle root over the wtxids of the block's transactions, with a leaf of zero for
+     *  the coinbase (BlockWitnessMerkleRoot()) */
+    uint256 merkleRootWitnesses;
 
     [[nodiscard]] bool HasBlockSizeState() const { return nVersion >= Version::BLOCK_SIZE_STATE; }
+    [[nodiscard]] bool HasMerkleRootWitnesses() const { return nVersion >= Version::BLOCK_SIZE_STATE; }
 
     SERIALIZE_METHODS(CCbTx, obj)
     {
@@ -83,7 +87,7 @@ public:
                 if (obj.nVersion >= Version::MERKLE_ROOT_ASSETUNLOCKS) {
                     READWRITE(obj.merkleRootAssetUnlocks);
                     if (obj.nVersion >= Version::BLOCK_SIZE_STATE) {
-                        READWRITE(obj.blockSizeControl, obj.blockSizeBuffer, obj.blockSizeCounted);
+                        READWRITE(obj.blockSizeControl, obj.blockSizeBuffer, obj.blockSizeCounted, obj.merkleRootWitnesses);
                     }
                 }
             }

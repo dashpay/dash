@@ -160,6 +160,12 @@ def create_block_with_mnpayments(mninfo, node, vtx=None, mn_payee=None, mn_amoun
         if tx2.nType == 6:
             block.vtx.append(tx2)
 
+    if len(bt['coinbase_payload']) != 0 and cbtx.nVersion >= 5:
+        cbtx.blockSizeCounted = sum(len(tx.serialize()) for tx in block.vtx[1:])
+        cbtx.merkleRootWitnesses = block.calc_witness_merkle_root()
+        coinbase.vExtraPayload = cbtx.serialize()
+        coinbase.rehash()
+
     block.hashMerkleRoot = block.calc_merkle_root()
     block.solve()
     return block

@@ -223,6 +223,7 @@ struct AdaptiveBlockSizeSetup : public TestChainSetup {
             BOOST_REQUIRE(cbtx && cbtx->nVersion == CCbTx::Version::BLOCK_SIZE_STATE);
             BOOST_REQUIRE(state == (BlockSizeState{cbtx->blockSizeControl, cbtx->blockSizeBuffer}));
             BOOST_REQUIRE_EQUAL(cbtx->blockSizeCounted, counted);
+            BOOST_REQUIRE(cbtx->merkleRootWitnesses == BlockWitnessMerkleRoot(block));
             BOOST_REQUIRE_LE(::GetSerializeSize(block), BlockSizeLimit(state));
             state = NextBlockSizeState(m_params, state, counted);
         }
@@ -484,7 +485,8 @@ BOOST_AUTO_TEST_CASE(commitment_and_limits)
     BOOST_CHECK(Recomputed(Tip()) == *StateAfter(Tip()));
 }
 
-//! A version 5 payload is version 4's fields and then the 20 bytes of the state, nothing else
+//! A version 5 payload is version 4's fields, the 20 bytes of the state and the 32 bytes of the
+//! witness root, nothing else
 BOOST_AUTO_TEST_CASE(payload_version5)
 {
     MineTo(ACTIVATION_HEIGHT - 2);
@@ -497,8 +499,10 @@ BOOST_AUTO_TEST_CASE(payload_version5)
     stream << version4;
     const std::vector<unsigned char> head{UCharCast(stream.data()), UCharCast(stream.data()) + stream.size()};
     // blockSizeControl 0x0102030405060708, blockSizeBuffer 0x1112131415161718, blockSizeCounted 0x21222324
-    const std::vector<unsigned char> state_fields{0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x18, 0x17,
-                                                  0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x24, 0x23, 0x22, 0x21};
+    std::vector<unsigned char> state_fields{0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x18, 0x17,
+                                            0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x24, 0x23, 0x22, 0x21};
+    const uint256 witness_root{uint256S("3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a29282726252423222120")};
+    state_fields.insert(state_fields.end(), witness_root.begin(), witness_root.end());
 
     const auto payload = [&](uint8_t version, size_t extra_bytes, bool short_by_one = false) {
         std::vector<unsigned char> bytes{head};
@@ -528,11 +532,12 @@ BOOST_AUTO_TEST_CASE(payload_version5)
     BOOST_CHECK_EQUAL(cbtx->blockSizeControl, 0x0102030405060708U);
     BOOST_CHECK_EQUAL(cbtx->blockSizeBuffer, 0x1112131415161718U);
     BOOST_CHECK_EQUAL(cbtx->blockSizeCounted, 0x21222324U);
+    BOOST_CHECK(cbtx->merkleRootWitnesses == witness_root);
     BOOST_CHECK_EQUAL(cbtx->merkleRootAssetUnlocks, version4.merkleRootAssetUnlocks);
     DataStream written{};
     written << *cbtx;
     BOOST_CHECK(std::ranges::equal(MakeUCharSpan(written), payload(5, 0)));
-    BOOST_CHECK_EQUAL(written.size(), stream.size() + 20);
+    BOOST_CHECK_EQUAL(written.size(), stream.size() + 52);
     // Neither fewer nor more bytes
     BOOST_CHECK(!decode(payload(5, 1)).has_value());
     BOOST_CHECK(!decode(payload(5, 0, /*short_by_one=*/true)).has_value());
@@ -865,7 +870,9 @@ BOOST_FIXTURE_TEST_CASE(a_block_is_assembled_around_its_coinbase, AdaptiveBlockS
     large << std::vector<unsigned char>(5'000, 0x42) << OP_DROP;
     // full, short of a transaction
     const auto full{[&](const CBlock& block) { return ::GetSerializeSize(block) <= limit && ::GetSerializeSize(block) + 100'000 > limit; }};
-    BOOST_CHECK(full(assemble(large)->block));
+    const CBlock assembled{assemble(large)->block};
+    BOOST_CHECK(full(assembled));
+    BOOST_CHECK(Assert(GetTxPayload<CCbTx>(*assembled.vtx[0]))->merkleRootWitnesses == BlockWitnessMerkleRoot(assembled));
 
     std::vector<bool> triggered{false, true};
     size_t asked{0};
