@@ -88,6 +88,16 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Public key is neither compressed or uncompressed";
         case SCRIPT_ERR_CLEANSTACK:
             return "Stack size must be exactly one after execution";
+        case SCRIPT_ERR_WITNESS_MALLEATED:
+            return "Witness requires empty scriptSig";
+        case SCRIPT_ERR_PQ_WITNESS_REQUIRED:
+            return "Post-quantum output spent without a witness";
+        case SCRIPT_ERR_PQ_WITNESS_STACK:
+            return "Witness has no leaf script and control block";
+        case SCRIPT_ERR_PQ_CONTROL_SIZE:
+            return "Invalid control block";
+        case SCRIPT_ERR_PQ_WRONG_ROOT:
+            return "Leaf script and path do not match the Merkle root";
         case SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT:
             return "Signature checks exceed the validation budget of the witness";
         case SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG:
