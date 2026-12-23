@@ -66,10 +66,13 @@ typedef enum ScriptError_t
     /* softfork safeness */
     SCRIPT_ERR_DISCOURAGE_UPGRADABLE_NOPS,
 
-    /* Taproot */
+    /* Leaf scripts of post-quantum outputs */
     SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT,
     SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG,
     SCRIPT_ERR_TAPSCRIPT_MINIMALIF,
+    SCRIPT_ERR_PQ_PUBKEY_SIZE,
+    SCRIPT_ERR_PQ_SIG_SIZE,
+    SCRIPT_ERR_PQ_SIG,
 
     /* Constant scriptCode */
     SCRIPT_ERR_OP_CODESEPARATOR,

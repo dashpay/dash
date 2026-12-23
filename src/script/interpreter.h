@@ -165,7 +165,7 @@ struct ScriptExecutionData
 
     //! Whether m_validation_weight_left is initialized.
     bool m_validation_weight_left_init = false;
-    //! How much validation weight is left (decremented for every successful non-empty signature check).
+    //! How much validation weight is left (decremented by its scheme's cost for every non-empty signature).
     int64_t m_validation_weight_left;
 };
 
@@ -198,6 +198,15 @@ class BaseSignatureChecker
 {
 public:
     virtual bool CheckECDSASignature(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const
+    {
+        return false;
+    }
+
+    /** Verify a signature of a leaf script: `sig` is non-empty and ends in its hash type byte,
+     *  `pubkey` has the size of its scheme's keys. On failure `serror` says why. */
+    virtual bool CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey,
+                                    LeafKeyVersion key_version, const ScriptExecutionData& execdata,
+                                    ScriptError* serror) const
     {
         return false;
     }
@@ -254,6 +263,8 @@ public:
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(nullptr) {}
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, const PrecomputedTransactionData& txdataIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(&txdataIn) {}
     bool CheckECDSASignature(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override;
+    bool CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, LeafKeyVersion key_version,
+                            const ScriptExecutionData& execdata, ScriptError* serror) const override;
     bool CheckLockTime(const CScriptNum& nLockTime) const override;
     bool CheckSequence(const CScriptNum& nSequence) const override;
     bool CheckDataSig(const std::vector<unsigned char>& vchSig, const std::vector<unsigned char>& vchMessage,
@@ -274,6 +285,11 @@ public:
     bool CheckECDSASignature(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override
     {
         return m_checker.CheckECDSASignature(scriptSig, vchPubKey, scriptCode, sigversion);
+    }
+    bool CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, LeafKeyVersion key_version,
+                            const ScriptExecutionData& execdata, ScriptError* serror) const override
+    {
+        return m_checker.CheckLeafSignature(sig, pubkey, key_version, execdata, serror);
     }
     bool CheckLockTime(const CScriptNum& nLockTime) const override
     {
