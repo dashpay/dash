@@ -148,14 +148,13 @@ std::vector<llmq::CQuorumCPtr> NetInstantSend::NewestChainLockedQuorums(const Ch
     const CBlockIndex* tip{WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())};
     if (tip == nullptr) return {};
     if (m_coinbase_locked.tip != tip) {
-        m_coinbase_locked = {};
         try {
             const CoinbaseChainlock clsig{chainstate.Evo().special_tx->GetCoinbaseChainlock(tip)};
             const bool certified{clsig.status == CoinbaseChainlock::Status::CERTIFIED};
             m_coinbase_locked = {tip, certified ? tip->GetAncestor(tip->nHeight - static_cast<int>(clsig.height_diff) - 1)
                                                 : nullptr};
         } catch (const evo::LocalStateError&) {
-            // The block cannot be read: the best ChainLock still counts, and the next batch tries again.
+            // The block cannot be read: what the last tip read locks still counts, and the next batch tries again.
         }
     }
     const CBlockIndex* locked{
