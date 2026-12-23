@@ -371,6 +371,9 @@ class WalletRescanReserver; //forward declarations for ScanForWalletTransactions
 struct CoinJoinDenomCounts {
     std::array<int, 5> total{};
     std::array<int, 5> fully_mixed{};
+    //! A coin of this denomination went into a completed mixing transaction whose outputs the
+    //! wallet has not seen yet, so `total` misses them (filled in by the CoinJoin client)
+    std::array<bool, 5> unobserved_spend{};
 };
 
 /**
@@ -744,9 +747,9 @@ public:
 
     /**
      * Count coins across all standard denominations in a single wallet scan
-     * (promotion/demotion feature).
+     * (promotion/demotion feature). Locked coins only count if they are in setMixingLocked.
      */
-    CoinJoinDenomCounts GetDenominationCounts() const;
+    CoinJoinDenomCounts GetDenominationCounts(const std::set<COutPoint>& setMixingLocked = {}) const;
 
     /**
      * Select fully-mixed coins for promotion: spendable coins only,
@@ -1072,7 +1075,7 @@ public:
     bool SetAddressBook(const CTxDestination& address, const std::string& strName, const std::optional<AddressPurpose>& purpose);
 
     bool DelAddressBook(const CTxDestination& address);
-    bool DelAddressBookWithDB(WalletBatch& batch, const CTxDestination& address);
+    bool DelAddressBookWithDB(WalletBatch& batch, const CTxDestination& address) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     bool IsAddressPreviouslySpent(const CTxDestination& dest) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool SetAddressPreviouslySpent(WalletBatch& batch, const CTxDestination& dest, bool used) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);

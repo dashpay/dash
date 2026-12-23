@@ -38,6 +38,12 @@ Wallet
   without applying the coin age discount (and `settxfee`, `-paytxfee`, and `-maxtxfee` require at
   least `-minrelaytxfee` as before). (#8303)
 
+- Before the signal is mined, remove `-paytxfee` from the configuration or raise it to at least
+  0.001 DASH/kB, and make sure `-maxtxfee`, if set, is at least 0.001 DASH. A node that loads a
+  wallet at startup with a lower value keeps running when the signal is mined, but refuses to start
+  the next time it is restarted. These limits assume the default `-minrelaytxfee`; a node that sets
+  its own needs both options to be at least that value, before and after the signal. (#8303)
+
 Updated RPCs
 ------------
 
