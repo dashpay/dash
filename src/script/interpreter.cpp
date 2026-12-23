@@ -1508,9 +1508,8 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
     // Determine which precomputation-impacting features this transaction uses.
     bool uses_bip341_taproot = force;
     for (size_t inpos = 0; inpos < txTo.vin.size() && !uses_bip341_taproot; ++inpos) {
-        if (m_spent_outputs_ready && m_spent_outputs[inpos].scriptPubKey.size() == 2 + WITNESS_V1_TAPROOT_SIZE &&
-            m_spent_outputs[inpos].scriptPubKey[0] == OP_1) {
-            // Treat every spend with 34-byte scriptPubKey that starts with OP_1 as a Taproot spend. This only
+        if (m_spent_outputs_ready && m_spent_outputs[inpos].scriptPubKey.IsPayToMerkleRoot()) {
+            // The spend of a post-quantum output (dashpay/dips#202), whose signatures sign BIP 341's message. This only
             // works if spent_outputs was provided as well, but if it wasn't, actual validation will fail anyway.
             uses_bip341_taproot = true;
         }
@@ -1522,6 +1521,9 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
 
         m_spent_amounts_single_hash = GetSpentAmountsSHA256(m_spent_outputs);
         m_spent_scripts_single_hash = GetSpentScriptsSHA256(m_spent_outputs);
+        // A transaction serializes a payload only if it is a special transaction
+        const bool has_payload = txTo.nVersion >= CTransaction::SPECIAL_VERSION && txTo.nType != TRANSACTION_NORMAL;
+        m_payload_single_hash = (HashWriter{} << (has_payload ? txTo.vExtraPayload : std::vector<uint8_t>{})).GetSHA256();
         m_bip341_taproot_ready = true;
     }
 
@@ -1540,7 +1542,7 @@ template void PrecomputedTransactionData::Init(const CMutableTransaction& txTo, 
 template PrecomputedTransactionData::PrecomputedTransactionData(const CTransaction& txTo);
 template PrecomputedTransactionData::PrecomputedTransactionData(const CMutableTransaction& txTo);
 
-[[maybe_unused]] static bool HandleMissingData(MissingDataBehavior mdb)
+static bool HandleMissingData(MissingDataBehavior mdb)
 {
     switch (mdb) {
     case MissingDataBehavior::ASSERT_FAIL:
@@ -1557,25 +1559,10 @@ const HashWriter HASHER_TAPLEAF{TaggedHash("TapLeaf")};
 const HashWriter HASHER_TAPBRANCH{TaggedHash("TapBranch")};
 
 template<typename T>
-bool SignatureHashSchnorr(uint256& hash_out, const ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, SigVersion sigversion, const PrecomputedTransactionData& cache, MissingDataBehavior mdb)
+bool SignatureHashLeaf(uint256& hash_out, const ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, LeafKeyVersion key_version, const PrecomputedTransactionData& cache, MissingDataBehavior mdb)
 {
-    uint8_t ext_flag, key_version;
-    switch (sigversion) {
-    case SigVersion::TAPROOT:
-        ext_flag = 0;
-        // key_version is not used and left uninitialized.
-        break;
-    case SigVersion::TAPSCRIPT:
-        ext_flag = 1;
-        // key_version must be 0 for now, representing the current version of
-        // 32-byte public keys in the tapscript signature opcode execution.
-        // An upgradable public key version (with a size not 32-byte) may
-        // request a different key_version with a new sigversion.
-        key_version = 0;
-        break;
-    default:
-        assert(false);
-    }
+    // A post-quantum output is spent through a leaf script only: there is no key path.
+    static constexpr uint8_t ext_flag = 1;
     assert(in_pos < tx_to.vin.size());
     if (!(cache.m_bip341_taproot_ready && cache.m_spent_outputs_ready)) {
         return HandleMissingData(mdb);
@@ -1588,13 +1575,13 @@ bool SignatureHashSchnorr(uint256& hash_out, const ScriptExecutionData& execdata
     ss << EPOCH;
 
     // Hash type
-    const uint8_t output_type = (hash_type == SIGHASH_DEFAULT) ? SIGHASH_ALL : (hash_type & SIGHASH_OUTPUT_MASK); // Default (no sighash byte) is equivalent to SIGHASH_ALL
+    const uint8_t output_type = hash_type & SIGHASH_OUTPUT_MASK; // A signature always ends in its hash type: there is no default
     const uint8_t input_type = hash_type & SIGHASH_INPUT_MASK;
-    if (!(hash_type <= 0x03 || (hash_type >= 0x81 && hash_type <= 0x83))) return false;
+    if (!((hash_type >= 0x01 && hash_type <= 0x03) || (hash_type >= 0x81 && hash_type <= 0x83))) return false;
     ss << hash_type;
 
     // Transaction level data
-    ss << tx_to.nVersion;
+    ss << PackVersionAndType(tx_to.nVersion, tx_to.nType); // The first four bytes of a transaction: its version and its type
     ss << tx_to.nLockTime;
     if (input_type != SIGHASH_ANYONECANPAY) {
         ss << cache.m_prevouts_single_hash;
@@ -1607,9 +1594,7 @@ bool SignatureHashSchnorr(uint256& hash_out, const ScriptExecutionData& execdata
     }
 
     // Data about the input/prevout being spent
-    assert(execdata.m_annex_init);
-    const bool have_annex = execdata.m_annex_present;
-    const uint8_t spend_type = (ext_flag << 1) + (have_annex ? 1 : 0); // The low bit indicates whether an annex is present.
+    const uint8_t spend_type = ext_flag << 1; // The low bit indicates whether an annex is present: a post-quantum spend has none.
     ss << spend_type;
     if (input_type == SIGHASH_ANYONECANPAY) {
         ss << tx_to.vin[in_pos].prevout;
@@ -1617,9 +1602,6 @@ bool SignatureHashSchnorr(uint256& hash_out, const ScriptExecutionData& execdata
         ss << tx_to.vin[in_pos].nSequence;
     } else {
         ss << in_pos;
-    }
-    if (have_annex) {
-        ss << execdata.m_annex_hash;
     }
 
     // Data about the output (if only one).
@@ -1631,17 +1613,22 @@ bool SignatureHashSchnorr(uint256& hash_out, const ScriptExecutionData& execdata
     }
 
     // Additional data for BIP 342 signatures
-    if (sigversion == SigVersion::TAPSCRIPT) {
-        assert(execdata.m_tapleaf_hash_init);
-        ss << execdata.m_tapleaf_hash;
-        ss << key_version;
-        assert(execdata.m_codeseparator_pos_init);
-        ss << execdata.m_codeseparator_pos;
-    }
+    assert(execdata.m_tapleaf_hash_init);
+    ss << execdata.m_tapleaf_hash;
+    ss << static_cast<uint8_t>(key_version);
+    // OP_CODESEPARATOR fails a leaf script, so none was executed
+    static constexpr uint32_t CODESEPARATOR_POS = 0xFFFFFFFFUL;
+    ss << CODESEPARATOR_POS;
+
+    // The special transaction payload, which the fields above do not cover
+    ss << cache.m_payload_single_hash;
 
     hash_out = ss.GetSHA256();
     return true;
 }
+
+template bool SignatureHashLeaf(uint256& hash_out, const ScriptExecutionData& execdata, const CTransaction& tx_to, uint32_t in_pos, uint8_t hash_type, LeafKeyVersion key_version, const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
+template bool SignatureHashLeaf(uint256& hash_out, const ScriptExecutionData& execdata, const CMutableTransaction& tx_to, uint32_t in_pos, uint8_t hash_type, LeafKeyVersion key_version, const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
 
 template <class T>
 uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache)
