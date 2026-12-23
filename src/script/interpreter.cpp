@@ -365,6 +365,15 @@ LeafScheme SchemeOfLeafOpcode(opcodetype opcode)
         return {LeafKeyVersion::ECDSA, CPubKey::COMPRESSED_SIZE, VALIDATION_WEIGHT_PER_SIGOP_PASSED};
     }
 }
+
+//! A copy that a leaf script makes of a stack element has at most MAX_SCRIPT_ELEMENT_SIZE bytes
+bool CheckLeafCopy(SigVersion sigversion, const valtype& element, ScriptError* serror)
+{
+    if (sigversion == SigVersion::TAPSCRIPT && element.size() > MAX_SCRIPT_ELEMENT_SIZE) {
+        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
+    }
+    return true;
+}
 } // namespace
 
 /**
@@ -439,11 +448,13 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
     ConditionStack vfExec;
     std::vector<valtype> altstack;
     set_error(serror, SCRIPT_ERR_UNKNOWN_ERROR);
-    if ((sigversion == SigVersion::BASE) && script.size() > MAX_SCRIPT_SIZE) {
+    if (script.size() > MAX_SCRIPT_SIZE)
         return set_error(serror, SCRIPT_ERR_SCRIPT_SIZE);
-    }
     int nOpCount = 0;
+    const bool leaf{sigversion == SigVersion::TAPSCRIPT};
     bool fRequireMinimal = (flags & SCRIPT_VERIFY_MINIMALDATA) != 0;
+    // Minimal pushes are consensus in a leaf script; minimal numbers are what the flags say
+    const bool require_minimal_push{leaf || fRequireMinimal};
 
     try
     {
@@ -456,15 +467,13 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
             //
             if (!script.GetOp(pc, opcode, vchPushValue))
                 return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
-            if (vchPushValue.size() > MAX_SCRIPT_ELEMENT_SIZE)
+            // A leaf script, at most MAX_LEAF_SCRIPT_SIZE bytes, may push more
+            if (!leaf && vchPushValue.size() > MAX_SCRIPT_ELEMENT_SIZE)
                 return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
 
-            if (sigversion == SigVersion::BASE) {
-                // Note how OP_RESERVED does not count towards the opcode limit.
-                if (opcode > OP_16 && ++nOpCount > MAX_OPS_PER_SCRIPT) {
-                    return set_error(serror, SCRIPT_ERR_OP_COUNT);
-                }
-            }
+            // Note how OP_RESERVED does not count towards the opcode limit.
+            if (opcode > OP_16 && ++nOpCount > MAX_OPS_PER_SCRIPT)
+                return set_error(serror, SCRIPT_ERR_OP_COUNT);
 
             if (opcode == OP_INVERT ||
                 opcode == OP_2MUL ||
@@ -474,12 +483,18 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 opcode == OP_RSHIFT)
                 return set_error(serror, SCRIPT_ERR_DISABLED_OPCODE); // Disabled opcodes (CVE-2010-5137).
 
+            // These fail a leaf script wherever they appear
+            if (leaf && (opcode == OP_CHECKMULTISIG || opcode == OP_CHECKMULTISIGVERIFY || opcode == OP_CHECKDATASIG ||
+                         opcode == OP_CHECKDATASIGVERIFY || opcode == OP_CODESEPARATOR)) {
+                return set_error(serror, SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG);
+            }
+
             // With SCRIPT_VERIFY_CONST_SCRIPTCODE, OP_CODESEPARATOR is rejected even in an unexecuted branch
             if (opcode == OP_CODESEPARATOR && sigversion == SigVersion::BASE && (flags & SCRIPT_VERIFY_CONST_SCRIPTCODE))
                 return set_error(serror, SCRIPT_ERR_OP_CODESEPARATOR);
 
             if (fExec && 0 <= opcode && opcode <= OP_PUSHDATA4) {
-                if (fRequireMinimal && !CheckMinimalPush(vchPushValue, opcode)) {
+                if (require_minimal_push && !CheckMinimalPush(vchPushValue, opcode)) {
                     return set_error(serror, SCRIPT_ERR_MINIMALDATA);
                 }
                 stack.push_back(vchPushValue);
@@ -613,7 +628,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         if (stack.size() < 1)
                             return set_error(serror, SCRIPT_ERR_UNBALANCED_CONDITIONAL);
                         valtype& vch = stacktop(-1);
-                        // Tapscript requires minimal IF/NOTIF inputs as a consensus rule.
+                        // A leaf script requires minimal IF/NOTIF inputs as a consensus rule, as a tapscript does.
                         if (sigversion == SigVersion::TAPSCRIPT) {
                             // The input argument to the OP_IF and OP_NOTIF opcodes must be either
                             // exactly 0 (the empty vector) or exactly 1 (the one-byte vector with value 1).
@@ -705,6 +720,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch1 = stacktop(-2);
                     valtype vch2 = stacktop(-1);
+                    if (!CheckLeafCopy(sigversion, vch1, serror) || !CheckLeafCopy(sigversion, vch2, serror)) return false;
                     stack.push_back(vch1);
                     stack.push_back(vch2);
                 }
@@ -718,6 +734,10 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     valtype vch1 = stacktop(-3);
                     valtype vch2 = stacktop(-2);
                     valtype vch3 = stacktop(-1);
+                    if (!CheckLeafCopy(sigversion, vch1, serror) || !CheckLeafCopy(sigversion, vch2, serror) ||
+                        !CheckLeafCopy(sigversion, vch3, serror)) {
+                        return false;
+                    }
                     stack.push_back(vch1);
                     stack.push_back(vch2);
                     stack.push_back(vch3);
@@ -731,6 +751,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch1 = stacktop(-4);
                     valtype vch2 = stacktop(-3);
+                    if (!CheckLeafCopy(sigversion, vch1, serror) || !CheckLeafCopy(sigversion, vch2, serror)) return false;
                     stack.push_back(vch1);
                     stack.push_back(vch2);
                 }
@@ -765,8 +786,10 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 1)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-1);
-                    if (CastToBool(vch))
+                    if (CastToBool(vch)) {
+                        if (!CheckLeafCopy(sigversion, vch, serror)) return false;
                         stack.push_back(vch);
+                    }
                 }
                 break;
 
@@ -793,6 +816,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 1)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-1);
+                    if (!CheckLeafCopy(sigversion, vch, serror)) return false;
                     stack.push_back(vch);
                 }
                 break;
@@ -812,6 +836,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 2)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-2);
+                    if (!CheckLeafCopy(sigversion, vch, serror)) return false;
                     stack.push_back(vch);
                 }
                 break;
@@ -828,6 +853,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (n < 0 || n >= (int)stack.size())
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-n-1);
+                    if (opcode == OP_PICK && !CheckLeafCopy(sigversion, vch, serror)) return false;
                     if (opcode == OP_ROLL)
                         stack.erase(stack.end()-n-1);
                     stack.push_back(vch);
@@ -861,6 +887,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 2)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-1);
+                    if (!CheckLeafCopy(sigversion, vch, serror)) return false;
                     stack.insert(stack.end()-2, vch);
                 }
                 break;
@@ -1184,8 +1211,6 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 case OP_CHECKMULTISIG:
                 case OP_CHECKMULTISIGVERIFY:
                 {
-                    if (sigversion == SigVersion::TAPSCRIPT) return set_error(serror, SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG);
-
                     // ([sig ...] num_of_signatures [pubkey ...] num_of_pubkeys -- bool)
 
                     int i = 1;
