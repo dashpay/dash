@@ -16,6 +16,7 @@ from test_framework.messages import (
     MAX_HEADERS_UNCOMPRESSED_RESULT,
     MAX_INV_SIZE,
     MAX_PROTOCOL_MESSAGE_LENGTH,
+    MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY,
     msg_getdata,
     msg_headers,
     msg_headers2,
@@ -25,7 +26,11 @@ from test_framework.messages import (
     from_hex,
 )
 from test_framework.p2p import (
-    P2PDataStore, P2PInterface
+    P2P_SERVICES,
+    P2P_SUBVERSION,
+    P2P_VERSION,
+    P2PDataStore,
+    P2PInterface,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
@@ -65,6 +70,7 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_magic_bytes()
         self.test_checksum()
         self.test_size()
+        self.test_send_size()
         self.test_msgtype()
         self.test_addrv2_empty()
         self.test_addrv2_no_addresses()
@@ -137,17 +143,47 @@ class InvalidMessagesTest(BitcoinTestFramework):
         assert_equal(self.nodes[0].getpeerinfo()[0]['bytesrecv_per_msg']['*other*'], 26)
         self.nodes[0].disconnect_p2ps()
 
+    def connect_with_version(self, version):
+        conn = self.nodes[0].add_p2p_connection(P2PDataStore(), send_version=False, wait_for_verack=False)
+        if version is not None:
+            msg = msg_version()
+            msg.nVersion = version
+            msg.strSubVer = P2P_SUBVERSION
+            msg.nServices = P2P_SERVICES
+            conn.send_message(msg)
+            conn.wait_for_verack()
+            # The node accepts sendmsgtopeer only once it has processed our verack
+            conn.sync_with_ping()
+        return conn
+
     def test_size(self):
-        self.log.info("Test message with oversized payload disconnects peer")
-        conn = self.nodes[0].add_p2p_connection(P2PDataStore())
-        error_msg = (
-            [f'V2 transport error: packet too large ({MAX_PROTOCOL_MESSAGE_LENGTH + 14} bytes)'] if self.options.v2transport
-            else [f'Header error: Size too large (badmsg, {MAX_PROTOCOL_MESSAGE_LENGTH + 1} bytes)']
-        )
-        with self.nodes[0].assert_debug_log(error_msg):
-            msg = msg_unrecognized(str_data="d"*(VALID_DATA_LIMIT + 1))
-            msg = conn.build_message(msg)
-            conn.send_raw_message(msg)
+        for version, limit in (
+            (P2P_VERSION, MAX_PROTOCOL_MESSAGE_LENGTH),
+            (70242, MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY),
+            (None, MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY),
+        ):
+            self.log.info(f"Test message with oversized payload disconnects peer of version {version}")
+            valid_data_limit = limit - 5  # Account for the 5-byte length prefix
+            conn = self.connect_with_version(version)
+            if version is not None:
+                conn.send_and_ping(msg_unrecognized(str_data="d" * valid_data_limit))
+            error_msg = (
+                [f'V2 transport error: packet too large ({limit + 14} bytes)'] if self.options.v2transport
+                else [f'Header error: Size too large (badmsg, {limit + 1} bytes)']
+            )
+            with self.nodes[0].assert_debug_log(error_msg):
+                msg = msg_unrecognized(str_data="d" * (valid_data_limit + 1))
+                msg = conn.build_message(msg)
+                conn.send_raw_message(msg)
+                conn.wait_for_disconnect(timeout=5)
+            self.nodes[0].disconnect_p2ps()
+
+    def test_send_size(self):
+        self.log.info("Test node disconnects an old peer instead of sending it a message over its limit")
+        conn = self.connect_with_version(70242)
+        peer_id = self.nodes[0].getpeerinfo()[-1]['id']
+        with self.nodes[0].assert_debug_log([f"unknown ({MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY + 1} bytes) is too large for the peer's version"]):
+            self.nodes[0].sendmsgtopeer(peer_id=peer_id, msg_type="unknown", msg="00" * (MAX_PROTOCOL_MESSAGE_LENGTH_LEGACY + 1))
             conn.wait_for_disconnect(timeout=5)
         self.nodes[0].disconnect_p2ps()
 
