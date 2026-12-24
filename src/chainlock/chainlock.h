@@ -37,7 +37,6 @@ private:
 
 public:
     ChainLockSig();
-    ~ChainLockSig();
 
     ChainLockSig(int32_t nHeight, const uint256& blockHash, const CBLSSignature& sig);
 

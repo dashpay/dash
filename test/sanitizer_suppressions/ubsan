@@ -99,7 +99,6 @@ shift-base:crypto/
 shift-base:ROTL32
 shift-base:streams.h
 shift-base:FormatHDKeypath
-vptr:bls/bls.h
 
 # -fsanitize=float-cast-overflow suppressions
 # ===============================
