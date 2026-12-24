@@ -889,7 +889,8 @@ void NetDKG::HandleDKGRound(ActiveDKGSessionHandler& handler)
     const auto curSession = handler.GetCurSession();
     if (handler.params.is_single_member()) {
         auto finalCommitment = curSession->FinalizeSingleCommitment();
-        if (!finalCommitment.IsNull()) { // it can be null only if we are not member
+        // A non-member or a single signer that fails its self-check returns a null commitment.
+        if (!finalCommitment.IsNull()) {
             if (auto inv_opt = active.qblockman.AddMineableCommitment(finalCommitment); inv_opt.has_value()) {
                 m_peer_manager->PeerRelayInv(inv_opt.value());
             }
