@@ -10,7 +10,6 @@
 #include <evo/deterministicmns.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
-#include <llmq/context.h>
 #include <llmq/debug.h>
 #include <llmq/dkgsession.h>
 #include <llmq/dkgsessionhandler.h>
@@ -785,14 +784,14 @@ static RPCHelpMan quorum_hasrecsig()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
+    const llmq::CSigningManager& sigman = EnsureSigningManager(node);
 
     const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
 
     const uint256 id(ParseHashV(request.params[1], "id"));
     const uint256 msgHash(ParseHashV(request.params[2], "msgHash"));
 
-    return llmq_ctx.sigman->HasRecoveredSig(llmqType, id, msgHash);
+    return sigman.HasRecoveredSig(llmqType, id, msgHash);
 },
     };
 }
@@ -811,7 +810,7 @@ static RPCHelpMan quorum_getrecsig()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
+    const llmq::CSigningManager& sigman = EnsureSigningManager(node);
 
     const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
 
@@ -819,7 +818,7 @@ static RPCHelpMan quorum_getrecsig()
     const uint256 msgHash(ParseHashV(request.params[2], "msgHash"));
 
     llmq::CRecoveredSig recSig;
-    if (!llmq_ctx.sigman->GetRecoveredSig(llmqType, id, msgHash, recSig)) {
+    if (!sigman.GetRecoveredSig(llmqType, id, msgHash, recSig)) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "recovered signature not found");
     }
     return recSig.ToJson();
@@ -841,14 +840,14 @@ static RPCHelpMan quorum_isconflicting()
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
     const NodeContext& node = EnsureAnyNodeContext(request.context);
-    const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
+    const llmq::CSigningManager& sigman = EnsureSigningManager(node);
 
     const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
 
     const uint256 id(ParseHashV(request.params[1], "id"));
     const uint256 msgHash(ParseHashV(request.params[2], "msgHash"));
 
-    return llmq_ctx.sigman->IsConflicting(llmqType, id, msgHash);
+    return sigman.IsConflicting(llmqType, id, msgHash);
 },
     };
 }

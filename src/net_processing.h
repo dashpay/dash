@@ -27,13 +27,13 @@ class CMasternodeSync;
 class CSporkManager;
 class CTransaction;
 class CTxMemPool;
-struct LLMQContext;
 namespace chainlock {
 class Chainlocks;
 class ChainlockHandler;
 } // namespace chainlock
 namespace llmq {
 class CInstantSendManager;
+class CSigningManager;
 } // namespace llmq
 
 /** Whether transaction reconciliation protocol should be enabled by default. */
@@ -195,7 +195,7 @@ public:
                                              CActiveMasternodeManager* nodeman,
                                              CJWalletManager* cj_walletman,
                                              llmq::CInstantSendManager& isman,
-                                             LLMQContext& llmq_ctx, Options opts);
+                                             llmq::CSigningManager& sigman, Options opts);
     virtual ~PeerManager() { }
 
     /**

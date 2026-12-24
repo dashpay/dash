@@ -6,7 +6,6 @@
 #include <governance/governance.h>
 #include <governance/net_governance.h>
 #include <instantsend/net_instantsend.h>
-#include <llmq/context.h>
 #include <llmq/net_dkg.h>
 #include <llmq/net_quorum.h>
 #include <llmq/net_signing.h>
@@ -72,10 +71,10 @@ struct DashMessageTestingSetup : public TestingSetup {
         // Masternode-role DKG and quorum payload parsing are covered by dedicated targets
         // (llmq_messages.cpp, dkg_message_framing.cpp, deserialize_dash.cpp).
         m_node.peerman->AddExtraHandler(std::make_unique<NetInstantSend>(m_node.peerman.get(), *m_node.isman,
-                                                                         /*signer=*/nullptr, *m_node.llmq_ctx->sigman,
+                                                                         /*signer=*/nullptr, *m_node.sigman,
                                                                          *m_node.chainlocks, *m_node.chainman,
                                                                          *m_node.mempool, *m_node.mn_sync));
-        m_node.peerman->AddExtraHandler(std::make_unique<llmq::NetSigning>(m_node.peerman.get(), m_node.validation_signals.get(), *m_node.llmq_ctx->sigman,
+        m_node.peerman->AddExtraHandler(std::make_unique<llmq::NetSigning>(m_node.peerman.get(), m_node.validation_signals.get(), *m_node.sigman,
                                                                            /*shares_manager=*/nullptr, *m_node.sporkman));
         m_node.peerman->AddExtraHandler(
             std::make_unique<llmq::NetQuorum>(m_node.peerman.get(), *m_node.connman,

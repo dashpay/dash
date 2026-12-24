@@ -20,9 +20,9 @@ class ChainstateManager;
 class EvoChainState;
 class PeerManager;
 class BanMan;
-struct LLMQContext;
 namespace llmq {
 class CInstantSendManager;
+class CSigningManager;
 } // namespace llmq
 namespace node {
 struct NodeContext;
@@ -42,7 +42,7 @@ ChainstateManager& EnsureChainman(const node::NodeContext& node);
 ChainstateManager& EnsureAnyChainman(const CoreContext& context);
 CBlockPolicyEstimator& EnsureFeeEstimator(const node::NodeContext& node);
 CBlockPolicyEstimator& EnsureAnyFeeEstimator(const CoreContext& context);
-LLMQContext& EnsureLLMQContext(const node::NodeContext& node);
+llmq::CSigningManager& EnsureSigningManager(const node::NodeContext& node);
 //! The active chainstate's Evo state.
 EvoChainState& EnsureActiveEvo(const node::NodeContext& node);
 //! Refuse `what` while an unvalidated snapshot chainstate is active, unless
@@ -54,7 +54,6 @@ void EnsureEvoHistoryAvailable(const ChainstateManager& chainman, std::string_vi
 //! index covers the active tip: until background validation completes and the
 //! index is rebound, it follows the background chainstate instead.
 void EnsureIndexCoversActiveChain(const ChainstateManager& chainman, const BaseIndex& index, std::string_view name);
-LLMQContext& EnsureAnyLLMQContext(const CoreContext& context);
 llmq::CInstantSendManager& EnsureInstantSendManager(const node::NodeContext& node);
 CConnman& EnsureConnman(const node::NodeContext& node);
 interfaces::Mining& EnsureMining(const node::NodeContext& node);

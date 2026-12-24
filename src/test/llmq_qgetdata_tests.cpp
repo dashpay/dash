@@ -4,7 +4,6 @@
 
 #include <arith_uint256.h>
 #include <evo/evochainstate.h>
-#include <llmq/context.h>
 #include <llmq/net_quorum.h>
 #include <llmq/options_args.h>
 #include <llmq/quorums.h>
@@ -68,7 +67,7 @@ struct QGetDataSetup : public TestingSetup {
         BOOST_REQUIRE(m_node.connman);
         BOOST_REQUIRE(m_node.peerman);
         BOOST_REQUIRE(m_node.chainman->ActiveEvo().dmnman);
-        BOOST_REQUIRE(m_node.llmq_ctx);
+        BOOST_REQUIRE(m_node.sigman);
         BOOST_REQUIRE(m_node.mn_sync);
         BOOST_REQUIRE(m_node.sporkman);
         BOOST_REQUIRE(m_node.chainman);

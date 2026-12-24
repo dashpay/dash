@@ -61,7 +61,6 @@
 #include <instantsend/lock.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
-#include <llmq/context.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
@@ -596,7 +595,7 @@ public:
                     CActiveMasternodeManager* nodeman,
                     CJWalletManager* cj_walletman,
                     llmq::CInstantSendManager& isman,
-                    LLMQContext& llmq_ctx, Options opts);
+                    llmq::CSigningManager& sigman, Options opts);
 
     ~PeerManagerImpl()
     {
@@ -885,7 +884,7 @@ private:
     CActiveMasternodeManager* const m_nodeman; //!< null if non-masternode mode; non-null implies masternode mode
     CJWalletManager* const m_cj_walletman; //!< null in masternode mode and in wallet-disabled builds
     llmq::CInstantSendManager& m_isman;
-    LLMQContext& m_llmq_ctx;
+    llmq::CSigningManager& m_sigman;
     CMasternodeMetaMan& m_mn_metaman;
     CMasternodeSync& m_mn_sync;
     CSporkManager& m_sporkman;
@@ -2027,7 +2026,7 @@ void PeerManagerImpl::FinalizeNode(const CNode& node) {
         // after the peer's last ProcessMessages call and node ids are never reused, so it is
         // final. Peers that disconnect without misbehaving keep their queue and drain as before:
         // their pending sigs may be the only copy we ever receive.
-        m_llmq_ctx.sigman->RemoveNode(nodeid);
+        m_sigman.RemoveNode(nodeid);
     }
 
     if (node.fSuccessfullyConnected && misbehavior == 0 && !node.IsBlockOnlyConn() && !node.IsInboundConn()) {
@@ -2309,9 +2308,9 @@ std::unique_ptr<PeerManager> PeerManager::make(CConnman& connman, AddrMan& addrm
                                                CActiveMasternodeManager* nodeman,
                                                CJWalletManager* cj_walletman,
                                                llmq::CInstantSendManager& isman,
-                                               LLMQContext& llmq_ctx, Options opts)
+                                               llmq::CSigningManager& sigman, Options opts)
 {
-    return std::make_unique<PeerManagerImpl>(connman, addrman, banman, dstxman, chainman, pool, mn_metaman, mn_sync, sporkman, chainlocks, clhandler, nodeman, cj_walletman, isman, llmq_ctx, opts);
+    return std::make_unique<PeerManagerImpl>(connman, addrman, banman, dstxman, chainman, pool, mn_metaman, mn_sync, sporkman, chainlocks, clhandler, nodeman, cj_walletman, isman, sigman, opts);
 }
 
 PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* banman,
@@ -2323,7 +2322,7 @@ PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* ba
                                  CActiveMasternodeManager* nodeman,
                                  CJWalletManager* cj_walletman,
                                  llmq::CInstantSendManager& isman,
-                                 LLMQContext& llmq_ctx, Options opts)
+                                 llmq::CSigningManager& sigman, Options opts)
     : m_rng{opts.deterministic_rng},
       m_chainparams(chainman.GetParams()),
       m_connman(connman),
@@ -2335,7 +2334,7 @@ PeerManagerImpl::PeerManagerImpl(CConnman& connman, AddrMan& addrman, BanMan* ba
       m_nodeman(nodeman),
       m_cj_walletman(cj_walletman),
       m_isman(isman),
-      m_llmq_ctx(llmq_ctx),
+      m_sigman(sigman),
       m_mn_metaman(mn_metaman),
       m_mn_sync(mn_sync),
       m_sporkman(sporkman),
@@ -3262,7 +3261,7 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
 
         if (!push && (inv.type == MSG_QUORUM_RECOVERED_SIG)) {
             llmq::CRecoveredSig o;
-            if (m_llmq_ctx.sigman->GetRecoveredSigForGetData(inv.hash, o)) {
+            if (m_sigman.GetRecoveredSigForGetData(inv.hash, o)) {
                 MakeAndPushMessage(pfrom, NetMsgType::QSIGREC, o);
                 push = true;
             }

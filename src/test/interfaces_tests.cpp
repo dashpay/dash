@@ -14,7 +14,6 @@
 #include <interfaces/chain.h>
 #include <interfaces/node.h>
 #include <llmq/commitment.h>
-#include <llmq/context.h>
 #include <llmq/params.h>
 #include <node/protocol_version.h>
 #include <script/solver.h>
