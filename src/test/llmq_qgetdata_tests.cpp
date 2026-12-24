@@ -51,6 +51,10 @@ struct MockMasternodeRole final : public QuorumRole {
     {
         return false;
     }
+    BLSVerificationVectorPtr BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> /*vvecs*/) const override
+    {
+        return nullptr;
+    }
 };
 
 struct QGetDataSetup : public TestingSetup {

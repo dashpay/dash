@@ -125,3 +125,8 @@ bool ActiveContext::SetQuorumSecretKeyShare(llmq::CQuorum& quorum, Span<CBLSSecr
 {
     return quorum.SetSecretKeyShare(m_bls_worker.AggregateSecretKeys(skContributions), nodeman->GetProTxHash());
 }
+
+BLSVerificationVectorPtr ActiveContext::BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const
+{
+    return m_bls_worker.BuildQuorumVerificationVector(vvecs);
+}

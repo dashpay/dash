@@ -137,8 +137,7 @@ int main(int argc, char* argv[])
                                                   llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
     chainman.m_make_evo_chainstate = [&](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe}, metaman,
-                                               chainman, *llmq_ctx->bls_worker, *llmq_ctx->bls_check_queue, chainlocks,
-                                               snapshot_base);
+                                               chainman, *llmq_ctx->bls_check_queue, chainlocks, snapshot_base);
     };
 
     node::CacheSizes cache_sizes;
