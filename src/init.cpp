@@ -542,7 +542,6 @@ void Shutdown(NodeContext& node)
     node.mempool.reset();
     node.fee_estimator.reset();
     node.chainman.reset();
-    // The chainstates' Evo state uses the BLS check queue.
     node.llmq_ctx.reset();
     node.validation_signals.reset();
     node.scheduler.reset();
@@ -2208,17 +2207,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         options.wipe_block_tree_db = do_reindex;
         options.wipe_chainstate_db = do_reindex || do_reindex_chainstate;
         options.prune = chainman.m_blockman.IsPruneMode();
-        const int8_t bls_threads = [&args]() -> int8_t {
-            int64_t threads = args.GetIntArg("-parbls", llmq::DEFAULT_BLSCHECK_THREADS);
-            if (threads <= 0) {
-                // -parbls=0 means autodetect (number of cores - 1 validator threads)
-                // -parbls=-n means "leave n cores free" (number of cores - n - 1 validator threads)
-                threads += GetNumCores();
-            }
-            // Subtract 1 because the main thread counts towards the par threads
-            const int64_t adjusted_threads = std::clamp<int64_t>(threads, 1, int64_t{llmq::MAX_BLSCHECK_THREADS} + 1) - 1;
-            return static_cast<int8_t>(adjusted_threads);
-        }();
         const int64_t max_recsigs_age = args.GetIntArg("-maxrecsigsage", llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
         options.check_blocks = args.GetIntArg("-checkblocks", DEFAULT_CHECKBLOCKS);
         options.check_level = args.GetIntArg("-checklevel", DEFAULT_CHECKLEVEL);
@@ -2236,11 +2224,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             options.isman = Assert(node.isman.get());
             std::tie(status, error) = catch_exceptions([&]() -> node::ChainstateLoadResult {
                 node.llmq_ctx = std::make_unique<LLMQContext>(chainman, util::DbWrapperParams{.path = args.GetDataDirNet(), .memory = false, .wipe = node::fReindex || fReindexChainState, .options = dash_db_options},
-                                                              bls_threads, llmq::DEFAULT_WORKER_COUNT, max_recsigs_age);
+                                                              llmq::DEFAULT_WORKER_COUNT, max_recsigs_age);
                 chainman.m_make_evo_chainstate = [&node, &chainman, dash_db_options](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
                     return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe, .options = dash_db_options},
-                                                           *node.mn_metaman, chainman, *node.llmq_ctx->bls_check_queue,
-                                                           *node.chainlocks, snapshot_base);
+                                                           *node.mn_metaman, chainman, *node.chainlocks, snapshot_base);
                 };
                 return LoadChainstate(chainman, cache_sizes, options);
             });

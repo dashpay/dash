@@ -380,7 +380,6 @@ ChainTestingSetup::~ChainTestingSetup()
     m_node.mempool.reset();
     m_node.fee_estimator.reset();
     m_node.chainman.reset();
-    // The chainstates' Evo state uses the BLS check queue.
     m_node.llmq_ctx.reset();
     m_node.validation_signals.reset();
     m_node.scheduler.reset();
@@ -418,14 +417,12 @@ void ChainTestingSetup::MakeDashChainContexts(const bool llmq_dbs_wipe)
     m_node.llmq_ctx.reset();
     m_node.llmq_ctx = std::make_unique<LLMQContext>(chainman,
                                                     util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = llmq_dbs_wipe},
-                                                    llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT,
-                                                    llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
+                                                    llmq::DEFAULT_WORKER_COUNT, llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
     chainman.m_make_evo_chainstate = [this, &chainman](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         // A fixture's first chainstate starts from empty Dash databases.
         wipe = !std::exchange(m_dash_dbs_opened, true) || wipe;
         return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = m_dash_dbs_in_memory, .wipe = wipe},
-                                               *m_node.mn_metaman, chainman, *m_node.llmq_ctx->bls_check_queue,
-                                               *Assert(m_node.chainlocks), snapshot_base);
+                                               *m_node.mn_metaman, chainman, *Assert(m_node.chainlocks), snapshot_base);
     };
 }
 

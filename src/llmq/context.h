@@ -9,15 +9,10 @@
 #include <memory>
 
 class CBLSWorker;
-template <typename T>
-class CCheckQueue;
 class ChainstateManager;
 
 namespace llmq {
 class CSigningManager;
-namespace utils {
-struct BlsCheck;
-} // namespace utils
 } // namespace llmq
 namespace util {
 struct DbWrapperParams;
@@ -29,7 +24,7 @@ public:
     LLMQContext(const LLMQContext&) = delete;
     LLMQContext& operator=(const LLMQContext&) = delete;
     explicit LLMQContext(const ChainstateManager& chainman, const util::DbWrapperParams& db_params,
-                         int8_t bls_threads, int16_t worker_count, int64_t max_recsigs_age);
+                         int16_t worker_count, int64_t max_recsigs_age);
     ~LLMQContext();
 
     /** Guaranteed if LLMQContext is initialized then all members are valid too
@@ -38,8 +33,6 @@ public:
      *  because initialization some of them requires other member initialized.
      */
     const std::shared_ptr<CBLSWorker> bls_worker;
-    //! Checks the BLS signatures of the quorum commitments every chainstate connects.
-    const std::unique_ptr<CCheckQueue<llmq::utils::BlsCheck>> bls_check_queue;
     const std::unique_ptr<llmq::CSigningManager> sigman;
 };
 

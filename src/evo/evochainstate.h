@@ -18,8 +18,6 @@
 class uint256;
 
 class CChain;
-template <typename T>
-class CCheckQueue;
 class CDeterministicMNManager;
 class CEvoDB;
 class ChainstateManager;
@@ -29,9 +27,6 @@ namespace chainlock {
 class Chainlocks;
 } // namespace chainlock
 namespace llmq {
-namespace utils {
-struct BlsCheck;
-} // namespace utils
 class CQuorumBlockProcessor;
 class CQuorumManager;
 class CQuorumSnapshotManager;
@@ -52,8 +47,7 @@ public:
     //! Opens the EvoDB and the quorum database under `db_params.path`. The
     //! state of a snapshot chainstate starts at `snapshot_base`.
     EvoChainState(const util::DbWrapperParams& db_params, CMasternodeMetaMan& mn_metaman, ChainstateManager& chainman,
-                  CCheckQueue<llmq::utils::BlsCheck>& bls_check_queue, const chainlock::Chainlocks& chainlocks,
-                  std::optional<uint256> snapshot_base) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+                  const chainlock::Chainlocks& chainlocks, std::optional<uint256> snapshot_base) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     ~EvoChainState();
 
     //! Bind the managers that read the chain this state describes to it.

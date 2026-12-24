@@ -71,6 +71,9 @@ struct Params;
 } // namespace Consensus
 namespace llmq {
 class CInstantSendManager;
+namespace utils {
+struct BlsCheck;
+} // namespace utils
 } // namespace llmq
 namespace node {
 class SnapshotMetadata;
@@ -1132,6 +1135,8 @@ private:
 
     //! A queue for script verifications that have to be performed by worker threads.
     CCheckQueue<CScriptCheck> m_script_check_queue;
+    //! Dash: a queue for the BLS signature checks of the quorum commitments every chainstate connects.
+    const std::unique_ptr<CCheckQueue<llmq::utils::BlsCheck>> m_bls_check_queue;
 
 public:
     using Options = kernel::ChainstateManagerOpts;
@@ -1518,6 +1523,7 @@ public:
     void RecalculateBestHeader() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
     CCheckQueue<CScriptCheck>& GetCheckQueue() { return m_script_check_queue; }
+    CCheckQueue<llmq::utils::BlsCheck>& GetBlsCheckQueue() { return *m_bls_check_queue; }
 
     ~ChainstateManager();
 };
