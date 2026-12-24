@@ -25,7 +25,6 @@
 #include <interfaces/mining.h>
 #include <key_io.h>
 #include <llmq/blockprocessor.h>
-#include <llmq/context.h>
 #include <evo/cbtx.h>
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
@@ -172,7 +171,7 @@ static bool GenerateBlock(ChainstateManager& chainman, Mining& miner, CBlock& bl
 static UniValue generateBlocks(ChainstateManager& chainman, const NodeContext& node, Mining& miner, const CScript& coinbase_script,
                                int nGenerate, uint64_t nMaxTries)
 {
-    EnsureLLMQContext(node);
+    EnsureActiveEvo(node);
 
     UniValue blockHashes(UniValue::VARR);
     while (nGenerate > 0 && !chainman.m_interrupt) {
@@ -880,7 +879,7 @@ static RPCHelpMan getblocktemplate()
 
         // Create new block
         CScript scriptDummy = CScript() << OP_TRUE;
-        EnsureLLMQContext(node);
+        EnsureActiveEvo(node);
         pblocktemplate = miner.createNewBlock(scriptDummy);
         if (!pblocktemplate) {
             throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");

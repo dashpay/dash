@@ -6,7 +6,6 @@
 #include <bls/bls_ies.h>
 #include <chainparams.h>
 #include <llmq/commitment.h>
-#include <llmq/context.h>
 #include <llmq/dkgmessages.h>
 #include <llmq/net_dkg.h>
 #include <llmq/net_quorum.h>

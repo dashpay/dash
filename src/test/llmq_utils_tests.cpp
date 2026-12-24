@@ -31,7 +31,6 @@
 #include <hash.h>
 #include <key.h>
 #include <llmq/commitment.h>
-#include <llmq/context.h>
 #include <llmq/net_signing.h>
 #include <llmq/params.h>
 #include <llmq/quorums.h>
@@ -93,7 +92,7 @@ BOOST_FIXTURE_TEST_SUITE(llmq_utils_tests, BasicTestingSetup)
 
 BOOST_FIXTURE_TEST_CASE(platform_recovered_sigs_preserve_each_message, TestingSetup)
 {
-    auto& sigman = *m_node.llmq_ctx->sigman;
+    auto& sigman = *m_node.sigman;
     const auto type = Params().GetConsensus().llmqTypePlatform;
     const auto id = GetTestQuorumHash(1);
     const auto quorum = GetTestQuorumHash(2);

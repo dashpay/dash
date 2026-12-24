@@ -369,7 +369,6 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   instantsend/signing.cpp
   llmq/blockprocessor.cpp
   llmq/commitment.cpp
-  llmq/context.cpp
   llmq/debug.cpp
   llmq/dkgsession.cpp
   llmq/dkgsessionhandler.cpp

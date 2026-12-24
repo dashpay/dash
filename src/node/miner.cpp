@@ -39,7 +39,6 @@
 #include <evo/specialtxman.h>
 #include <instantsend/instantsend.h>
 #include <llmq/blockprocessor.h>
-#include <llmq/context.h>
 #include <llmq/snapshot.h>
 #include <llmq/utils.h>
 #include <masternode/payments.h>

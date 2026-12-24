@@ -35,8 +35,8 @@
 #include <governance/superblock.h>
 #include <instantsend/instantsend.h>
 #include <interfaces/coinjoin.h>
-#include <llmq/context.h>
 #include <llmq/observer.h>
+#include <llmq/signing.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 #include <spork.h>

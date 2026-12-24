@@ -12,7 +12,6 @@ class ArgsManager;
 class ChainstateManager;
 class CTxMemPool;
 class CBlockPolicyEstimator;
-struct LLMQContext;
 namespace node {
 struct NodeContext;
 } // namespace node
@@ -26,8 +25,7 @@ using CoreContext = std::variant<std::monostate,
                                  std::reference_wrapper<wallet::WalletContext>,
                                  std::reference_wrapper<CTxMemPool>,
                                  std::reference_wrapper<ChainstateManager>,
-                                 std::reference_wrapper<CBlockPolicyEstimator>,
-                                 std::reference_wrapper<LLMQContext>>;
+                                 std::reference_wrapper<CBlockPolicyEstimator>>;
 
 template<typename T>
 T* GetContext(const CoreContext& context) noexcept
