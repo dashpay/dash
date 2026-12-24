@@ -6,10 +6,15 @@
 #define BITCOIN_ACTIVE_CONTEXT_H
 
 #include <llmq/quorumsman.h>
+#include <sync.h>
 
 #include <validationinterface.h>
 
+#include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <memory>
+#include <thread>
 
 class CBLSSecretKey;
 class CDeterministicMNManager;
@@ -89,6 +94,7 @@ public:
     uint256 GetProTxHash() const override;
     bool SetQuorumSecretKeyShare(llmq::CQuorum& quorum, Span<CBLSSecretKey> skContributions) const override;
     BLSVerificationVectorPtr BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const override;
+    void QueueQuorumForWarming(llmq::CQuorumCPtr pQuorum) const override EXCLUSIVE_LOCKS_REQUIRED(!m_cache_cs);
 
 protected:
     // CValidationInterface
@@ -109,6 +115,16 @@ private:
     const std::unique_ptr<GovernanceSigner> gov_signer;
     const std::unique_ptr<llmq::CEHFSignalsHandler> ehf_sighandler;
     const std::unique_ptr<chainlock::ChainLockSigner> cl_signer;
+
+    // Recovery of public key shares is very slow, so a background thread pre-populates the caches of new quorums,
+    // which signature share verification reads
+    mutable Mutex m_cache_cs;
+    mutable std::condition_variable m_cache_cv;
+    mutable std::deque<llmq::CQuorumCPtr> m_cache_queue GUARDED_BY(m_cache_cs);
+    mutable std::atomic<bool> m_cache_stop{false};
+    mutable std::thread m_cache_thread;
+
+    void CacheWarmingThreadMain() const EXCLUSIVE_LOCKS_REQUIRED(!m_cache_cs);
 
 public:
     const std::unique_ptr<instantsend::InstantSendSigner> is_signer;

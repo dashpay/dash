@@ -6,22 +6,31 @@
 
 #include <active/masternode.h>
 #include <bls/bls_worker.h>
+#include <chain.h>
 #include <chainlock/signing.h>
+#include <cxxtimer.hpp>
 #include <governance/signing.h>
 #include <gsl/pointers.h>
 #include <instantsend/signing.h>
+#include <llmq/commitment.h>
 #include <llmq/debug.h>
 #include <llmq/dkgsessionmgr.h>
 #include <llmq/ehf_signals.h>
 #include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signing_shares.h>
+#include <logging.h>
 #include <span.h>
 #include <spork.h>
 #include <uint256.h>
 #include <util/check.h>
+#include <util/helpers.h>
+#include <util/std23.h>
+#include <util/thread.h>
 #include <validation.h>
 #include <validationinterface.h>
+
+#include <utility>
 
 class CBLSSecretKey;
 class CDeterministicMNManager;
@@ -52,9 +61,17 @@ ActiveContext::ActiveContext(CBLSWorker& bls_worker, ChainstateManager& chainman
     is_signer{std::make_unique<instantsend::InstantSendSigner>(chainman, chainlocks, isman, sigman,
                                                                *shareman, qman, sporkman, mempool, mn_sync)}
 {
+    m_cache_thread = std::thread(&util::TraceThread, "q-cache", [this] { CacheWarmingThreadMain(); });
 }
 
-ActiveContext::~ActiveContext() = default;
+ActiveContext::~ActiveContext()
+{
+    if (m_cache_thread.joinable()) {
+        WITH_LOCK(m_cache_cs, m_cache_stop = true);
+        m_cache_cv.notify_all();
+        m_cache_thread.join();
+    }
+}
 
 void ActiveContext::Start()
 {
@@ -129,4 +146,45 @@ bool ActiveContext::SetQuorumSecretKeyShare(llmq::CQuorum& quorum, Span<CBLSSecr
 BLSVerificationVectorPtr ActiveContext::BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const
 {
     return m_bls_worker.BuildQuorumVerificationVector(vvecs);
+}
+
+void ActiveContext::QueueQuorumForWarming(llmq::CQuorumCPtr pQuorum) const
+{
+    WITH_LOCK(m_cache_cs, m_cache_queue.push_back(std::move(pQuorum)));
+    m_cache_cv.notify_one();
+}
+
+void ActiveContext::CacheWarmingThreadMain() const
+{
+    while (!m_cache_stop) {
+        llmq::CQuorumCPtr pQuorum;
+        {
+            WAIT_LOCK(m_cache_cs, lock);
+            while (!m_cache_stop && m_cache_queue.empty()) {
+                m_cache_cv.wait(lock);
+            }
+            if (m_cache_stop) break;
+            pQuorum = std::move(m_cache_queue.front());
+            m_cache_queue.pop_front();
+        }
+
+        cxxtimer::Timer t(true);
+        LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- type=%d height=%d hash=%s start\n", __func__,
+                 std23::to_underlying(pQuorum->params.type), pQuorum->m_quorum_base_block_index->nHeight,
+                 pQuorum->m_quorum_base_block_index->GetBlockHash().ToString());
+
+        // when then later some other thread tries to get keys, it will be much faster
+        for (const auto i : util::irange(pQuorum->members.size())) {
+            if (m_cache_stop) {
+                break;
+            }
+            if (pQuorum->qc->validMembers[i]) {
+                pQuorum->GetPubKeyShare(i);
+            }
+        }
+
+        LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- type=%d height=%d hash=%s done. time=%d\n", __func__,
+                 std23::to_underlying(pQuorum->params.type), pQuorum->m_quorum_base_block_index->nHeight,
+                 pQuorum->m_quorum_base_block_index->GetBlockHash().ToString(), t.count());
+    }
 }
