@@ -59,6 +59,16 @@ std::optional<bilingual_str> ApplyArgsManOptions(const ArgsManager& args, Chains
     opts.worker_threads_num = std::clamp(script_threads - 1, 0, MAX_SCRIPTCHECK_THREADS);
     LogPrintf("Script verification uses %d additional threads\n", opts.worker_threads_num);
 
+    int64_t bls_threads = args.GetIntArg("-parbls", llmq::DEFAULT_BLSCHECK_THREADS);
+    if (bls_threads <= 0) {
+        // -parbls=0 means autodetect (number of cores - 1 validator threads)
+        // -parbls=-n means "leave n cores free" (number of cores - n - 1 validator threads)
+        bls_threads += GetNumCores();
+    }
+    // Subtract 1 because the main thread counts towards the par threads
+    opts.bls_check_threads_num = std::clamp<int64_t>(bls_threads, 1, int64_t{llmq::MAX_BLSCHECK_THREADS} + 1) - 1;
+    LogPrintf("BLS verification uses %d additional threads\n", opts.bls_check_threads_num);
+
     return std::nullopt;
 }
 } // namespace node
