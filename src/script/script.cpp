@@ -152,6 +152,12 @@ std::string GetOpName(opcodetype opcode)
     case OP_CHECKDATASIG           : return "OP_CHECKDATASIG";
     case OP_CHECKDATASIGVERIFY     : return "OP_CHECKDATASIGVERIFY";
 
+    // post-quantum crypto
+    case OP_CHECKMLDSA65SIG        : return "OP_CHECKMLDSA65SIG";
+    case OP_CHECKMLDSA65SIGVERIFY  : return "OP_CHECKMLDSA65SIGVERIFY";
+    case OP_CHECKSLHDSA128SSIG     : return "OP_CHECKSLHDSA128SSIG";
+    case OP_CHECKSLHDSA128SSIGVERIFY: return "OP_CHECKSLHDSA128SSIGVERIFY";
+
     case OP_INVALIDOPCODE          : return "OP_INVALIDOPCODE";
 
     default:

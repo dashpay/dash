@@ -7,6 +7,7 @@
 #define BITCOIN_SCRIPT_INTERPRETER_H
 
 #include <consensus/amount.h>
+#include <hash.h>
 #include <primitives/transaction.h>
 #include <script/script_error.h> // IWYU pragma: export
 #include <span.h>
@@ -28,6 +29,9 @@ enum
     SIGHASH_NONE = 2,
     SIGHASH_SINGLE = 3,
     SIGHASH_ANYONECANPAY = 0x80,
+
+    SIGHASH_OUTPUT_MASK = 3,
+    SIGHASH_INPUT_MASK = 0x80,
 };
 
 /** Script verification flags.
@@ -119,7 +123,23 @@ struct PrecomputedTransactionData
 {
     uint256 hashPrevouts, hashSequence, hashOutputs;
     bool m_ready = false;
+
+    // BIP341 precomputed data.
+    // These are single-SHA256, see https://github.com/bitcoin/bips/blob/master/bip-0341.mediawiki#cite_note-15.
+    uint256 m_prevouts_single_hash;
+    uint256 m_sequences_single_hash;
+    uint256 m_outputs_single_hash;
+    uint256 m_spent_amounts_single_hash;
+    uint256 m_spent_scripts_single_hash;
+    //! Single-SHA256 of the special transaction payload as the transaction serializes it, with its
+    //! length: of an empty payload for a transaction that has none.
+    uint256 m_payload_single_hash;
+    //! Whether the 6 fields above are initialized.
+    bool m_bip341_taproot_ready = false;
+
     std::vector<CTxOut> m_spent_outputs;
+    //! Whether m_spent_outputs is initialized.
+    bool m_spent_outputs_ready = false;
 
     PrecomputedTransactionData() = default;
 
@@ -132,8 +152,38 @@ struct PrecomputedTransactionData
 
 enum class SigVersion
 {
-    BASE = 0,
+    BASE = 0, //!< Bare scripts and BIP16 P2SH-wrapped redeemscripts
 };
+
+struct ScriptExecutionData
+{
+    //! Whether m_tapleaf_hash is initialized.
+    bool m_tapleaf_hash_init = false;
+    //! The tapleaf hash.
+    uint256 m_tapleaf_hash;
+};
+
+/** The scheme of a signature check in a leaf script of a post-quantum output, which is the
+ *  key_version of its signature message (dashpay/dips#202). */
+enum class LeafKeyVersion : uint8_t {
+    ECDSA = 0x00,
+    MLDSA65 = 0x01,
+    SLHDSA128S = 0x02,
+};
+
+/** The script tree of a post-quantum output (dashpay/dips#202) is BIP 341's, with its own leaf
+ *  version and no internal key: a control block is its first byte, the leaf version with its
+ *  lowest bit set, and a path of up to 128 nodes. Upstream's TAPROOT_LEAF_TAPSCRIPT is 0xc0 and its
+ *  TAPROOT_CONTROL_BASE_SIZE is 33. */
+static constexpr uint8_t PQ_LEAF_VERSION = 0xd0;
+static constexpr size_t PQ_CONTROL_BASE_SIZE = 1;
+static constexpr size_t PQ_CONTROL_NODE_SIZE = 32;
+static constexpr size_t PQ_CONTROL_MAX_NODE_COUNT = 128;
+static constexpr size_t PQ_CONTROL_MAX_SIZE = PQ_CONTROL_BASE_SIZE + PQ_CONTROL_NODE_SIZE * PQ_CONTROL_MAX_NODE_COUNT;
+
+extern const HashWriter HASHER_TAPSIGHASH; //!< Hasher with tag "TapSighash" pre-fed to it.
+extern const HashWriter HASHER_TAPLEAF;    //!< Hasher with tag "TapLeaf" pre-fed to it.
+extern const HashWriter HASHER_TAPBRANCH;  //!< Hasher with tag "TapBranch" pre-fed to it.
 
 template <class T>
 uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache = nullptr);
@@ -171,6 +221,15 @@ enum class MissingDataBehavior
     ASSERT_FAIL,  //!< Abort execution through assertion failure (for consensus code)
     FAIL,         //!< Just act as if the signature was invalid
 };
+
+/** The message that a signature check in a leaf script of a post-quantum output signs
+ *  (dashpay/dips#202): BIP 342's, for the leaf of `execdata` and `key_version`, followed by the
+ *  hash of the special transaction payload. False for a hash type other than ALL, NONE or SINGLE,
+ *  with or without ANYONECANPAY, and for SINGLE without an output at the index of the input. Where
+ *  `cache` has no BIP 341 hashes (it was not given the spent outputs, or none of them is such an
+ *  output and the precomputation was not forced), `mdb` decides. */
+template<typename T>
+bool SignatureHashLeaf(uint256& hash_out, const ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, LeafKeyVersion key_version, const PrecomputedTransactionData& cache, MissingDataBehavior mdb);
 
 template <class T>
 class GenericTransactionSignatureChecker : public BaseSignatureChecker
@@ -224,6 +283,15 @@ public:
         return m_checker.CheckDataSig(vchSig, vchMessage, vchPubKey);
     }
 };
+
+/** Compute the BIP341 tapleaf hash from leaf version & script. */
+uint256 ComputeTapleafHash(uint8_t leaf_version, Span<const unsigned char> script);
+/** Compute the BIP341 tapbranch hash from two branches.
+  * Spans must be 32 bytes each. */
+uint256 ComputeTapbranchHash(Span<const unsigned char> a, Span<const unsigned char> b);
+/** Compute the root of the script tree of a post-quantum output from control block and leaf hash.
+ *  Requires control block to have valid length (1 + k*32, with k in {0,1,..,128}). */
+uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& tapleaf_hash);
 
 bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* error = nullptr);
 bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* error = nullptr);
