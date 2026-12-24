@@ -22,7 +22,6 @@
 #include <util/thread.h>
 #include <validation.h>
 
-#include <bls/bls_worker.h>
 #include <chain.h>
 #include <cxxtimer.hpp>
 #include <gsl/pointers.h>
@@ -50,10 +49,9 @@ template <typename Object>
 class CBLSIESEncryptedObject;
 
 namespace llmq {
-CQuorumManager::CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman,
-                               CQuorumBlockProcessor& _quorumBlockProcessor, CQuorumSnapshotManager& qsnapman,
-                               const ChainstateManager& chainman, const util::DbWrapperParams& db_params) :
-    blsWorker{_blsWorker},
+CQuorumManager::CQuorumManager(CDeterministicMNManager& dmnman, CQuorumBlockProcessor& _quorumBlockProcessor,
+                               CQuorumSnapshotManager& qsnapman, const ChainstateManager& chainman,
+                               const util::DbWrapperParams& db_params) :
     m_dmnman{dmnman},
     quorumBlockProcessor{_quorumBlockProcessor},
     m_qsnapman{qsnapman},
@@ -139,21 +137,21 @@ bool CQuorumManager::BuildQuorumContributions(const CFinalCommitmentPtr& fqc, co
     std::vector<uint16_t> memberIndexes;
     std::vector<BLSVerificationVectorPtr> vvecs;
     std::vector<CBLSSecretKey> skContributions;
-    if (!m_qdkgsman ||
+    if (!m_qdkgsman || !m_handler ||
         !m_qdkgsman->GetVerifiedContributions(fqc->llmqType, quorum->m_quorum_base_block_index,
                                             fqc->validMembers, memberIndexes, vvecs, skContributions)) {
         return false;
     }
 
     cxxtimer::Timer t2(true);
-    quorum->SetVerificationVector(blsWorker.BuildQuorumVerificationVector(vvecs));
+    quorum->SetVerificationVector(m_handler->BuildQuorumVerificationVector(vvecs));
     if (!quorum->HasVerificationVector()) {
         LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- failed to build quorumVvec\n", __func__);
         // without the quorum vvec, there can't be a skShare, so we fail here. Failure is not fatal here, as it still
         // allows to use the quorum as a non-member (verification through the quorum pub key)
         return false;
     }
-    if (!m_handler || !m_handler->SetQuorumSecretKeyShare(*quorum, skContributions)) {
+    if (!m_handler->SetQuorumSecretKeyShare(*quorum, skContributions)) {
         LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- failed to build skShare\n", __func__);
         // We don't bail out here as this is not a fatal error and still allows us to recover public key shares (as we
         // have a valid quorum vvec at this point)

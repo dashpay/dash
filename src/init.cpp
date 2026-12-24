@@ -542,7 +542,7 @@ void Shutdown(NodeContext& node)
     node.mempool.reset();
     node.fee_estimator.reset();
     node.chainman.reset();
-    // The chainstates' Evo state uses the BLS worker.
+    // The chainstates' Evo state uses the BLS check queue.
     node.llmq_ctx.reset();
     node.validation_signals.reset();
     node.scheduler.reset();
@@ -2239,8 +2239,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                                                               bls_threads, llmq::DEFAULT_WORKER_COUNT, max_recsigs_age);
                 chainman.m_make_evo_chainstate = [&node, &chainman, dash_db_options](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
                     return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe, .options = dash_db_options},
-                                                           *node.mn_metaman, chainman, *node.llmq_ctx->bls_worker,
-                                                           *node.llmq_ctx->bls_check_queue, *node.chainlocks, snapshot_base);
+                                                           *node.mn_metaman, chainman, *node.llmq_ctx->bls_check_queue,
+                                                           *node.chainlocks, snapshot_base);
                 };
                 return LoadChainstate(chainman, cache_sizes, options);
             });
@@ -2342,8 +2342,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                                                           *node.mn_sync, operator_sk, dash_db_params, quorums_watch);
         validation_signals.RegisterValidationInterface(node.active_ctx.get());
     } else if (quorums_watch) {
-        node.observer_ctx = std::make_unique<llmq::ObserverContext>(*chainman.ActiveEvo().dmnman, *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman,
-                                                                    chainman, *node.sporkman, dash_db_params);
+        node.observer_ctx = std::make_unique<llmq::ObserverContext>(*node.llmq_ctx->bls_worker, *chainman.ActiveEvo().dmnman, *chainman.ActiveEvo().qman,
+                                                                    *chainman.ActiveEvo().qsnapman, chainman, *node.sporkman, dash_db_params);
         validation_signals.RegisterValidationInterface(node.observer_ctx.get());
     }
 

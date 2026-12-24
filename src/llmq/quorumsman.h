@@ -44,7 +44,6 @@ template <typename Object>
 class CBLSIESEncryptedObject;
 
 class CBLSSignature;
-class CBLSWorker;
 class CBlockIndex;
 class CChain;
 class CDeterministicMNManager;
@@ -81,7 +80,6 @@ enum class DataRequestRegistration : uint8_t {
 class CQuorumManager final
 {
 private:
-    CBLSWorker& blsWorker;
     CDeterministicMNManager& m_dmnman;
     CQuorumBlockProcessor& quorumBlockProcessor;
     CQuorumSnapshotManager& m_qsnapman;
@@ -123,8 +121,7 @@ public:
     CQuorumManager() = delete;
     CQuorumManager(const CQuorumManager&) = delete;
     CQuorumManager& operator=(const CQuorumManager&) = delete;
-    explicit CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman,
-                            CQuorumBlockProcessor& _quorumBlockProcessor, CQuorumSnapshotManager& qsnapman,
+    explicit CQuorumManager(CDeterministicMNManager& dmnman, CQuorumBlockProcessor& _quorumBlockProcessor, CQuorumSnapshotManager& qsnapman,
                             const ChainstateManager& chainman, const util::DbWrapperParams& db_params)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     ~CQuorumManager();
@@ -305,6 +302,7 @@ public:
     virtual bool IsWatching() const = 0;
     virtual uint256 GetProTxHash() const { return {}; }
     virtual bool SetQuorumSecretKeyShare(CQuorum& quorum, Span<CBLSSecretKey> skContributions) const = 0;
+    virtual BLSVerificationVectorPtr BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const = 0;
 };
 
 } // namespace llmq

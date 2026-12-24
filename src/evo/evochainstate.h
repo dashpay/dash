@@ -17,7 +17,6 @@
 
 class uint256;
 
-class CBLSWorker;
 class CChain;
 template <typename T>
 class CCheckQueue;
@@ -53,8 +52,7 @@ public:
     //! Opens the EvoDB and the quorum database under `db_params.path`. The
     //! state of a snapshot chainstate starts at `snapshot_base`.
     EvoChainState(const util::DbWrapperParams& db_params, CMasternodeMetaMan& mn_metaman, ChainstateManager& chainman,
-                  CBLSWorker& bls_worker, CCheckQueue<llmq::utils::BlsCheck>& bls_check_queue,
-                  const chainlock::Chainlocks& chainlocks,
+                  CCheckQueue<llmq::utils::BlsCheck>& bls_check_queue, const chainlock::Chainlocks& chainlocks,
                   std::optional<uint256> snapshot_base) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     ~EvoChainState();
 

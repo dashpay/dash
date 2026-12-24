@@ -88,6 +88,7 @@ public:
     bool IsWatching() const override;
     uint256 GetProTxHash() const override;
     bool SetQuorumSecretKeyShare(llmq::CQuorum& quorum, Span<CBLSSecretKey> skContributions) const override;
+    BLSVerificationVectorPtr BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const override;
 
 protected:
     // CValidationInterface
