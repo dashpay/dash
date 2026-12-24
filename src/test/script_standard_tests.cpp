@@ -88,6 +88,13 @@ BOOST_AUTO_TEST_CASE(script_standard_Solver_success)
     BOOST_CHECK_EQUAL(Solver(s, solutions), TxoutType::NULL_DATA);
     BOOST_CHECK_EQUAL(solutions.size(), 0U);
 
+    // TxoutType::MERKLE_ROOT
+    s.clear();
+    s << OP_2 << ToByteVector(uint256::ONE);
+    BOOST_CHECK_EQUAL(Solver(s, solutions), TxoutType::MERKLE_ROOT);
+    BOOST_CHECK_EQUAL(solutions.size(), 1U);
+    BOOST_CHECK(solutions[0] == ToByteVector(uint256::ONE));
+
     // TxoutType::NONSTANDARD
     s.clear();
     s << OP_9 << OP_ADD << OP_11 << OP_EQUAL;
@@ -141,6 +148,16 @@ BOOST_AUTO_TEST_CASE(script_standard_Solver_failure)
     s.clear();
     s << OP_RETURN << std::vector<unsigned char>({75}) << OP_ADD;
     BOOST_CHECK_EQUAL(Solver(s, solutions), TxoutType::NONSTANDARD);
+
+    // TxoutType::MERKLE_ROOT with another version or a root of another size
+    for (const size_t size : {20, 31, 33}) {
+        s.clear();
+        s << OP_2 << std::vector<unsigned char>(size, 0x01);
+        BOOST_CHECK_EQUAL(Solver(s, solutions), TxoutType::NONSTANDARD);
+    }
+    s.clear();
+    s << OP_1 << ToByteVector(uint256::ONE);
+    BOOST_CHECK_EQUAL(Solver(s, solutions), TxoutType::NONSTANDARD);
 }
 
 BOOST_AUTO_TEST_CASE(script_standard_ExtractDestination)
@@ -179,6 +196,12 @@ BOOST_AUTO_TEST_CASE(script_standard_ExtractDestination)
     s.clear();
     s << OP_RETURN << std::vector<unsigned char>({75});
     BOOST_CHECK(!ExtractDestination(s, address));
+
+    // TxoutType::MERKLE_ROOT
+    s.clear();
+    s << OP_2 << ToByteVector(uint256::ONE);
+    BOOST_CHECK(!ExtractDestination(s, address));
+    BOOST_CHECK(std::get<CNoDestination>(address) == CNoDestination(s));
 }
 
 BOOST_AUTO_TEST_CASE(script_standard_GetScriptFor_)
