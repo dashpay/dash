@@ -762,8 +762,8 @@ int V1Transport::readHeader(Span<const uint8_t> msg_bytes)
         return -1;
     }
 
-    // reject messages larger than MAX_SIZE or MAX_PROTOCOL_MESSAGE_LENGTH
-    if (hdr.nMessageSize > MAX_SIZE || hdr.nMessageSize > MAX_PROTOCOL_MESSAGE_LENGTH) {
+    // reject messages larger than MAX_SIZE or the maximum length for the peer's version
+    if (hdr.nMessageSize > MAX_SIZE || hdr.nMessageSize > m_max_message_length) {
         LogPrint(BCLog::NET, "Header error: Size too large (%s, %u bytes), peer=%d\n", SanitizeString(hdr.GetCommand()), hdr.nMessageSize, m_node_id);
         return -1;
     }
@@ -1322,14 +1322,14 @@ bool V2Transport::ProcessReceivedPacketBytes() noexcept
     // - 0x00 byte: indicating long message type encoding
     // - 12 bytes of message type
     // - payload
-    static constexpr size_t MAX_CONTENTS_LEN =
+    const size_t max_contents_len =
         1 + CMessageHeader::COMMAND_SIZE +
-        std::min<size_t>(MAX_SIZE, MAX_PROTOCOL_MESSAGE_LENGTH);
+        std::min<size_t>(MAX_SIZE, m_max_message_length);
 
     if (m_recv_buffer.size() == BIP324Cipher::LENGTH_LEN) {
         // Length descriptor received.
         m_recv_len = m_cipher.DecryptLength(MakeByteSpan(m_recv_buffer));
-        if (m_recv_len > MAX_CONTENTS_LEN) {
+        if (m_recv_len > max_contents_len) {
             LogPrint(BCLog::NET, "V2 transport error: packet too large (%u bytes), peer=%d\n", m_recv_len, m_nodeid);
             return false;
         }
@@ -1628,6 +1628,8 @@ bool V2Transport::SetMessageToSend(CSerializedNetMsg& msg) noexcept
 void V2Transport::SetPeerVersion(int version) noexcept
 {
     AssertLockNotHeld(m_send_mutex);
+    m_max_message_length = MaxProtocolMessageLength(version);
+    m_v1_fallback.SetPeerVersion(version);
     LOCK(m_send_mutex);
     m_peer_version = version;
 }
@@ -4923,6 +4925,12 @@ void CConnman::PushMessage(CNode* pnode, CSerializedNetMsg&& msg)
 {
     AssertLockNotHeld(m_total_bytes_sent_mutex);
     size_t nMessageSize = msg.data.size();
+    if (nMessageSize > MaxProtocolMessageLength(pnode->GetCommonVersion())) {
+        // The peer would disconnect us when it reads the size
+        LogPrint(BCLog::NET, "%s (%d bytes) is too large for the peer's version, disconnecting peer=%d\n", msg.m_type, nMessageSize, pnode->GetId());
+        pnode->fDisconnect = true;
+        return;
+    }
     LogPrint(BCLog::NET, "sending %s (%d bytes) peer=%d\n", msg.m_type, nMessageSize, pnode->GetId());
     if (gArgs.GetBoolArg("-capturemessages", false)) {
         CaptureMessage(pnode->addr, msg.m_type, msg.data, /*is_incoming=*/false);

@@ -73,4 +73,7 @@ static const int COINJOIN_REBALANCE_VERSION = 70241;
 //! so that re-signed instances of one withdrawal (sharing its txid) propagate
 static const int ASSET_UNLOCK_INV_VERSION = 70242;
 
+//! Maximum length of a protocol message was increased from 3 MiB to 9 MiB in this version
+static const int INCREASE_MAX_MESSAGE_LENGTH_VERSION = 70243;
+
 #endif // BITCOIN_NODE_PROTOCOL_VERSION_H
