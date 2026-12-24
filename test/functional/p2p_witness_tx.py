@@ -23,8 +23,8 @@ copies that peers send it:
   the limit of the network (bad-witness-size) costs the connection;
 - a copy of a transaction that is in the mempool is dropped, whatever its witness, and its sender kept;
 - a tx message with more than 1,600,000 bytes of witnesses does not decode;
-- a valid spend of a post-quantum output, connected in a block and disconnected again, is offered back to the mempool
-  with its witness (which refuses it for its input until the relay rules of those outputs).
+- a valid spend of a post-quantum output, connected in a block and disconnected again, returns to the mempool with
+  its witness.
 """
 
 import os
@@ -218,7 +218,7 @@ class WitnessTxP2PTest(BitcoinTestFramework):
 
     def valid_spend_through_a_witness(self, wallet):
         node = self.nodes[0]
-        self.log.info("A valid spend through a witness, its block disconnected, is offered back to the mempool with the witness")
+        self.log.info("A valid spend through a witness, its block disconnected, returns to the mempool with the witness")
         # the block below is built from a template of an empty mempool
         self.generate(node, 1)
         key = ECKey()
@@ -239,10 +239,10 @@ class WitnessTxP2PTest(BitcoinTestFramework):
         node.submitblock(block.serialize().hex())
         server.serve(block)
         self.wait_until(lambda: node.getbestblockhash() == block.hash)
-        # the mempool takes no spend of a post-quantum output before its relay rules: it refuses the spend for its
-        # input, which it does only to a copy that has the witness (without, it is bad-witness-missing)
-        with node.assert_debug_log([f"AcceptToMemoryPool: {spend.hash} bad-txns-nonstandard-inputs"], unexpected_msgs=["bad-witness-missing"]):
+        # a copy without the witness would be bad-witness-missing
+        with node.assert_debug_log([], unexpected_msgs=["bad-witness-missing"]):
             node.invalidateblock(block.hash)
+        assert spend.hash in node.getrawmempool()
 
 
 if __name__ == '__main__':

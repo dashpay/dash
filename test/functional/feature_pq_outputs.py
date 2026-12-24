@@ -20,7 +20,14 @@ other than its own.
 - verifychain at level 4, a restart with -checklevel=4, -reindex-chainstate and -reindex give the same
   chain from the stored witnesses;
 - a block whose stored witnesses cannot be read is sent whole where its compact block is asked for, also
-  once the record is dropped, and getwitnesses gives no entries for it.
+  once the record is dropped, and getwitnesses gives no entries for it;
+- before pqai, a payment to such an output and a spend of one are not relayed; once it is active, a
+  payment and spends through each leaf are relayed between the nodes and mined from their templates;
+- a spend that breaks a rule is refused with its reason and its sender disconnected; a spend through an
+  upgrade hook or with too many ECDSA checks for its witness is valid in a block and not relayed, and
+  its sender is kept; an output below 1,242 duffs is dust;
+- a block with a transaction that the mempool holds, and another witness, has its scripts checked again;
+- RPC names the output type merkle_root.
 """
 
 from test_framework.blocksize import block_from_template
@@ -36,6 +43,7 @@ from test_framework.messages import (
     CTxOut,
     msg_getdata,
     msg_getwitnesses,
+    msg_witness_tx,
     ser_compact_size,
 )
 from test_framework.p2p import P2PInterface, P2PWitnessServer
@@ -45,9 +53,13 @@ from test_framework.script import (
     KEY_VERSION_MLDSA65,
     KEY_VERSION_SLHDSA128S,
     LEAF_VERSION,
+    OP_2DUP,
     OP_CHECKMLDSA65SIG,
     OP_CHECKSIG,
+    OP_CHECKSIGVERIFY,
     OP_CHECKSLHDSA128SSIG,
+    OP_RETURN,
+    CScriptOp,
     SIGHASH_ALL,
     branch_hash,
     leaf_hash,
@@ -66,6 +78,7 @@ COMMON_ARGS = [
     f"-vbparams=pqai:0:999999999999:{ACTIVATION_HEIGHT}:10:8:6:5:0",
 ]
 SCRIPT_FAILURE = "mandatory-script-verify-flag-failed"
+NON_STANDARD = "non-mandatory-script-verify-flag"
 
 
 class PqOutputsTest(BitcoinTestFramework):
@@ -97,10 +110,14 @@ class PqOutputsTest(BitcoinTestFramework):
 
     def pay(self, count, value=COIN // 10):
         """A transaction of the MiniWallet with `count` outputs to the tree"""
+        return self.pay_to([self.output] * count, value)
+
+    def pay_to(self, scripts, value=COIN // 10):
+        """A transaction of the MiniWallet with an output of `value` to each script, and its change"""
         tx = self.wallet.create_self_transfer()["tx"]
-        change = tx.vout[0].nValue - count * value - 10000
+        change = tx.vout[0].nValue - len(scripts) * value - 10000
         assert change > 0
-        tx.vout = [CTxOut(value, self.output) for _ in range(count)] + [CTxOut(change, self.wallet.get_scriptPubKey())]
+        tx.vout = [CTxOut(value, script) for script in scripts] + [CTxOut(change, self.wallet.get_scriptPubKey())]
         tx.rehash()
         return tx
 
@@ -124,6 +141,35 @@ class PqOutputsTest(BitcoinTestFramework):
         tx.wit = [self.witness(leaf, tx, i, spent) for i, leaf in enumerate(leaves)]
         tx.rehash()
         return tx
+
+    def spend_with(self, payment, n, stack_of):
+        """A transaction that spends output `n` of the payment with the witness stack_of(tx, spent) gives"""
+        tx = CTransaction()
+        tx.vin = [CTxIn(COutPoint(payment.sha256, n))]
+        tx.vout = [CTxOut(payment.vout[n].nValue - 20000, self.wallet.get_scriptPubKey())]
+        tx.wit = [stack_of(tx, [payment.vout[n]])]
+        tx.rehash()
+        return tx
+
+    def refused(self, tx, reason):
+        """node0 refuses a transaction without witnesses for `reason`"""
+        assert_equal(self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]["reject-reason"], reason)
+
+    def refused_from_peer(self, tx, reason, *, kept):
+        """node0 refuses a transaction with witnesses from a peer for `reason`, and keeps the peer or not"""
+        peer = self.nodes[0].add_p2p_connection(P2PInterface())
+        with self.nodes[0].assert_debug_log([f"was not accepted: {reason}"]):
+            peer.send_message(msg_witness_tx(tx))
+            if kept:
+                peer.sync_with_ping()
+            else:
+                peer.wait_for_disconnect()
+        assert tx.hash not in self.nodes[0].getrawmempool()
+
+    def send(self, n, tx):
+        """A test peer of node n sends it the transaction with its witnesses, and the node takes it"""
+        self.senders[n].send_and_ping(msg_witness_tx(tx))
+        assert tx.hash in self.nodes[n].getrawmempool()
 
     def witnesses_received(self):
         return self.nodes[1].getpeerinfo()[0]["bytesrecv_per_msg"].get("witnesses", 0)
@@ -167,12 +213,14 @@ class PqOutputsTest(BitcoinTestFramework):
 
         self.log.info("Before pqai, an output OP_2 <32 bytes> is spent as anyone could")
         early = self.pay(2)
+        self.refused(early, "scriptpubkey")
         self.mine([early])
         assert not node0.getdeploymentinfo()["deployments"]["pqai"]["active"]
         anyone = CTransaction()
         anyone.vin = [CTxIn(COutPoint(early.sha256, 0))]
         anyone.vout = [CTxOut(early.vout[0].nValue - 20000, self.wallet.get_scriptPubKey())]
         anyone.rehash()
+        self.refused(anyone, "bad-txns-nonstandard-inputs")
         self.mine([anyone])
 
         self.generate(node0, ACTIVATION_HEIGHT - 1 - node0.getblockcount())
@@ -265,6 +313,86 @@ class PqOutputsTest(BitcoinTestFramework):
         asker.peer_disconnect()
         self.connect_nodes(0, 1)
         self.generate(node0, 1)
+        self.relay_and_mining()
+
+    def relay_and_mining(self):
+        node0, node1 = self.nodes
+
+        self.log.info("A payment to the tree, and spends through each leaf, are relayed and mined")
+        self.senders = [node.add_p2p_connection(P2PInterface()) for node in self.nodes]
+        payment = self.pay(6)
+        txid = node0.sendrawtransaction(payment.serialize().hex())
+        self.sync_mempools()
+        self.generate(node1, 1)
+        assert_equal(node0.getrawtransaction(txid, 1)["vout"][0]["scriptPubKey"]["type"], "merkle_root")
+        spends = [self.spend(payment, [n], [leaf]) for n, leaf in enumerate(["mldsa", "slhdsa", "ecdsa"])]
+        for n, spend in enumerate(spends):
+            self.send(n % 2, spend)
+        self.sync_mempools()
+        assert_equal(len(node1.getrawmempool()), 3)
+        block = self.generate(node0, 1)[0]
+        for spend in spends:
+            assert_equal(node1.getrawtransaction(spend.hash, 1, block)["confirmations"], 1)
+
+        self.log.info("Spends that break a rule are refused with its reason")
+        wrong_signature = self.spend(payment, [3], ["mldsa"])
+        wrong_signature.wit[0][0] = bytes([wrong_signature.wit[0][0][0] ^ 1]) + wrong_signature.wit[0][0][1:]
+        self.refused_from_peer(wrong_signature, f"{SCRIPT_FAILURE} (Invalid signature in a leaf script)", kept=False)
+        wrong_path = self.spend(payment, [3], ["mldsa"])
+        wrong_path.wit[0][2] = wrong_path.wit[0][2][:-1] + bytes([wrong_path.wit[0][2][-1] ^ 1])
+        self.refused_from_peer(wrong_path, f"{SCRIPT_FAILURE} (Leaf script and path do not match the Merkle root)", kept=False)
+        large_element = self.spend(payment, [3], ["mldsa"])
+        large_element.wit[0] = [b"\x01" * 8001] + large_element.wit[0]
+        self.refused_from_peer(large_element, f"{SCRIPT_FAILURE} (Push value size limit exceeded)", kept=False)
+        large_item = self.spend(payment, [3], ["mldsa"])
+        large_item.wit[0] = [b"\x01" * 16226] + large_item.wit[0]
+        self.refused_from_peer(large_item, "bad-witness-size", kept=False)
+
+        self.log.info("Spends through upgrade hooks, and too many ECDSA checks for the witness, are valid and not relayed")
+        pubkey = self.ecdsa.get_pubkey().get_bytes()
+        unknown_version = CScript([OP_RETURN])
+        success = CScript([OP_RETURN, CScriptOp(0xc0)])
+        dense = CScript([pubkey, OP_2DUP, OP_CHECKSIGVERIFY, OP_2DUP, OP_CHECKSIGVERIFY, OP_CHECKSIG])
+
+        def dense_witness(tx, spent):
+            message = leaf_signature_hash(tx, 0, spent, SIGHASH_ALL, dense, KEY_VERSION_ECDSA)
+            return [self.ecdsa.sign_ecdsa(message) + bytes([SIGHASH_ALL]), bytes(dense), bytes([LEAF_VERSION | 1])]
+        hooks = self.pay_to([merkle_root_script(leaf_hash(unknown_version, 0xc0)), merkle_root_script(leaf_hash(success)),
+                             merkle_root_script(leaf_hash(dense))])
+        node0.sendrawtransaction(hooks.serialize().hex())
+        self.generate(node0, 1)
+        for n, (stack_of, reason) in enumerate([
+            (lambda tx, spent: [bytes(unknown_version), bytes([0xc1])], "Leaf version reserved for soft-fork upgrades"),
+            (lambda tx, spent: [bytes(success), bytes([LEAF_VERSION | 1])], "OP_SUCCESSx reserved for soft-fork upgrades"),
+            (dense_witness, "Too many ECDSA signature checks for the size of the witness"),
+        ]):
+            tx = self.spend_with(hooks, n, stack_of)
+            self.refused_from_peer(tx, f"{NON_STANDARD} ({reason})", kept=True)
+            self.mine([tx])
+
+        self.log.info("An output below 1,242 duffs is dust")
+        self.refused(self.pay(1, 1241), "dust")
+        assert_equal(node0.testmempoolaccept([self.pay(1, 1242).serialize().hex()])[0]["allowed"], True)
+
+        self.log.info("A block with a transaction of the mempool and another witness has its scripts checked again")
+        self.disconnect_nodes(0, 1)
+        valid = self.spend(payment, [3], ["mldsa"])
+        self.send(0, valid)
+        block = block_from_template(node1, [wrong_signature])
+        assert_equal(wrong_signature.sha256, valid.sha256)
+        with node0.assert_debug_log([f"failed with {SCRIPT_FAILURE} (Invalid signature in a leaf script)"]):
+            self.give(block)
+            self.wait_until(lambda: self.tip_status(node0, block) == ["invalid"])
+        assert valid.hash in node0.getrawmempool()
+        self.connect_nodes(0, 1)
+        self.generate(node0, 1)
+        assert_equal(node1.gettxout(payment.hash, 3, include_mempool=False), None)
+
+        self.log.info("RPC names the output type")
+        decoded = node0.decodescript(self.output.hex())
+        assert_equal(decoded["type"], "merkle_root")
+        assert "address" not in decoded
+        assert "p2sh" not in decoded
 
 
 if __name__ == '__main__':

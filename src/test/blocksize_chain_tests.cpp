@@ -1876,4 +1876,66 @@ BOOST_FIXTURE_TEST_CASE(a_block_template_with_a_witness, WitnessBlocksSetup)
     BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
 }
 
+//! Once pqai is active for the next block the mempool takes payments to post-quantum outputs and spends
+//! of them, with the script flags of that block; it drops both when the chain goes back below activation.
+//! A transaction it holds has its scripts cached by its wtxid, so a block with the same transaction and
+//! another witness has its scripts checked again.
+BOOST_FIXTURE_TEST_CASE(post_quantum_outputs_in_the_mempool, PqOutputsSetup)
+{
+    const auto accept{[&](const CMutableTransaction& tx) {
+        const MempoolAcceptResult result{WITH_LOCK(::cs_main, return Chainman().ProcessTransaction(MakeTransactionRef(tx)))};
+        return result.m_result_type == MempoolAcceptResult::ResultType::VALID ? "" : result.m_state.GetRejectReason();
+    }};
+    const auto in_mempool{[&](const CMutableTransaction& tx) { return m_node.mempool->exists(CTransaction{tx}.GetHash()); }};
+
+    MineTo(ACTIVATION_HEIGHT - 3);
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction paid{Pay(coin, std::vector<std::pair<CAmount, CScript>>(4, {COIN, m_output}))};
+    BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
+    // standard transactions, whose other outputs are P2PKH
+    const CScript p2pkh{GetScriptForDestination(PKHash(coinbaseKey.GetPubKey()))};
+    CMutableTransaction payment;
+    payment.vin.emplace_back(m_coins[1].first);
+    payment.vout.emplace_back(COIN, m_output);
+    payment.vout.emplace_back(m_coins[1].second - COIN - 10'000, p2pkh);
+    SignatureData sig_data;
+    BOOST_REQUIRE(SignSignature(m_keystore, m_script, payment, 0, m_coins[1].second, SIGHASH_ALL, sig_data));
+    const auto spend_of{[&](uint32_t n, bool with_witness) {
+        auto [tx, spent] = Unsigned(paid, {n});
+        tx.vout[0].scriptPubKey = p2pkh;
+        if (with_witness) tx.vin[0].scriptWitness.stack = Witness(tx, 0, spent, Leaf::MLDSA);
+        return tx;
+    }};
+    const CMutableTransaction mldsa_spend{spend_of(0, true)};
+
+    // Before: the output is not standard, nor is an input that spends it
+    BOOST_REQUIRE(!DeploymentActiveAfter(Tip(), Chainman(), Consensus::DEPLOYMENT_PQAI));
+    BOOST_CHECK_EQUAL(accept(payment), "scriptpubkey");
+    BOOST_CHECK_EQUAL(accept(spend_of(1, false)), "bad-txns-nonstandard-inputs");
+
+    // From the tip after which pqai is active, both, with the flags of the block after the tip
+    MineTo(ACTIVATION_HEIGHT - 1);
+    BOOST_REQUIRE(DeploymentActiveAfter(Tip(), Chainman(), Consensus::DEPLOYMENT_PQAI));
+    BOOST_CHECK_EQUAL(accept(payment), "");
+    BOOST_CHECK_EQUAL(accept(mldsa_spend), "");
+
+    // A reorganisation to a tip after which pqai is not active takes both out
+    const CBlockIndex* const activating_tip{Tip()};
+    Invalidate(activating_tip);
+    BOOST_CHECK(!in_mempool(payment));
+    BOOST_CHECK(!in_mempool(mldsa_spend));
+    Reconsider(activating_tip);
+    BOOST_REQUIRE(Tip() == activating_tip);
+
+    BOOST_CHECK_EQUAL(accept(mldsa_spend), "");
+    CMutableTransaction wrong_signature{mldsa_spend};
+    wrong_signature.vin[0].scriptWitness.stack[0][10] ^= 1;
+    BOOST_REQUIRE(CTransaction{wrong_signature}.GetHash() == CTransaction{mldsa_spend}.GetHash());
+    const CBlock block{CreateBlock({wrong_signature}, m_script, Chainman().ActiveChainstate())};
+    BOOST_CHECK(!Connect(block));
+    BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
+    BOOST_CHECK(in_mempool(mldsa_spend));
+    BOOST_CHECK(Connect(CreateBlock({mldsa_spend}, m_script, Chainman().ActiveChainstate())));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
