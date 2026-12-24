@@ -2224,7 +2224,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             options.isman = Assert(node.isman.get());
             std::tie(status, error) = catch_exceptions([&]() -> node::ChainstateLoadResult {
                 node.llmq_ctx = std::make_unique<LLMQContext>(chainman, util::DbWrapperParams{.path = args.GetDataDirNet(), .memory = false, .wipe = node::fReindex || fReindexChainState, .options = dash_db_options},
-                                                              llmq::DEFAULT_WORKER_COUNT, max_recsigs_age);
+                                                              max_recsigs_age);
                 chainman.m_make_evo_chainstate = [&node, &chainman, dash_db_options](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
                     return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe, .options = dash_db_options},
                                                            *node.mn_metaman, chainman, *node.chainlocks, snapshot_base);
@@ -2322,15 +2322,15 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             return InitError(_("Invalid masternodeblsprivkey. Please see documentation."));
         }
         // Will init later in the initload thread
-        node.active_ctx = std::make_unique<ActiveContext>(*node.llmq_ctx->bls_worker, chainman, *node.connman, *chainman.ActiveEvo().dmnman,
+        node.active_ctx = std::make_unique<ActiveContext>(chainman, *node.connman, *chainman.ActiveEvo().dmnman,
                                                           *node.govman, *chainman.ActiveEvo().special_tx->m_mnhfman, *node.sbman,
                                                           *node.sporkman, *node.chainlocks, *node.mempool, *node.clhandler, *node.isman,
                                                           *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman, *node.llmq_ctx->sigman,
                                                           *node.mn_sync, operator_sk, dash_db_params, quorums_watch);
         validation_signals.RegisterValidationInterface(node.active_ctx.get());
     } else if (quorums_watch) {
-        node.observer_ctx = std::make_unique<llmq::ObserverContext>(*node.llmq_ctx->bls_worker, *chainman.ActiveEvo().dmnman, *chainman.ActiveEvo().qman,
-                                                                    *chainman.ActiveEvo().qsnapman, chainman, *node.sporkman, dash_db_params);
+        node.observer_ctx = std::make_unique<llmq::ObserverContext>(*chainman.ActiveEvo().dmnman, *chainman.ActiveEvo().qman, *chainman.ActiveEvo().qsnapman,
+                                                                    chainman, *node.sporkman, dash_db_params);
         validation_signals.RegisterValidationInterface(node.observer_ctx.get());
     }
 
@@ -2365,7 +2365,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         llmq::QuorumRole* quorum_role = node.active_ctx ? static_cast<llmq::QuorumRole*>(node.active_ctx.get())
                                                         : static_cast<llmq::QuorumRole*>(node.observer_ctx.get());
         auto net_quorum = std::make_unique<llmq::NetQuorum>(
-            node.peerman.get(), *node.llmq_ctx->bls_worker, *node.connman, chainman,
+            node.peerman.get(), *node.connman, chainman,
             *node.mn_sync, *node.sporkman, quorum_role,
             node.active_ctx ? node.active_ctx->nodeman.get() : nullptr,
             llmq::DEFAULT_WORKER_COUNT, sync_map, quorums_recovery);
@@ -2376,7 +2376,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         node.peerman->AddExtraHandler(std::make_unique<llmq::NetDKG>(
             node.peerman.get(), *node.sporkman, *node.active_ctx->qdkgsman, chainman, quorums_watch,
             *chainman.ActiveEvo().qman, *node.active_ctx,
-            *node.llmq_ctx->bls_worker, *chainman.ActiveEvo().dmnman, *node.mn_metaman,
+            *node.active_ctx->bls_worker, *chainman.ActiveEvo().dmnman, *node.mn_metaman,
             *node.active_ctx->dkgdbgman, *chainman.ActiveEvo().quorum_block_processor, *chainman.ActiveEvo().qsnapman,
             *node.active_ctx->nodeman, *node.connman));
     } else if (node.observer_ctx) {

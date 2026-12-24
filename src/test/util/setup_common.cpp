@@ -417,7 +417,7 @@ void ChainTestingSetup::MakeDashChainContexts(const bool llmq_dbs_wipe)
     m_node.llmq_ctx.reset();
     m_node.llmq_ctx = std::make_unique<LLMQContext>(chainman,
                                                     util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = llmq_dbs_wipe},
-                                                    llmq::DEFAULT_WORKER_COUNT, llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
+                                                    llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
     chainman.m_make_evo_chainstate = [this, &chainman](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         // A fixture's first chainstate starts from empty Dash databases.
         wipe = !std::exchange(m_dash_dbs_opened, true) || wipe;
