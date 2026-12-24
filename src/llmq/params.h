@@ -122,6 +122,9 @@ struct LLMQParams {
 
     // How many members should we try to send all sigShares to before we give up.
     int recoveryMembers{0};
+
+    // Regtest only: keep the configured bitset width but select just one signer and skip DKG.
+    bool single_signer{false};
 public:
     [[nodiscard]] constexpr int max_cycles(int quorums_count) const
     {
@@ -130,7 +133,9 @@ public:
 
     // For how many blocks recent DKG info should be kept
     [[nodiscard]] constexpr int max_store_depth() const { return max_cycles(keepOldKeys) * dkgInterval; }
-    [[nodiscard]] constexpr bool is_single_member() const { return size == 1; }
+    [[nodiscard]] constexpr bool is_single_member() const { return size == 1 || single_signer; }
+    // Existing size-one regtest and devnet chains encode an unaggregated member signature.
+    [[nodiscard]] constexpr bool uses_plain_members_sig() const { return size == 1; }
 };
 
 //static_assert(std::is_trivial_v<Consensus::LLMQParams>, "LLMQParams is not a trivial type");

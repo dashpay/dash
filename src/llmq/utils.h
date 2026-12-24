@@ -138,11 +138,12 @@ struct BlsCheck {
     uint256 m_msg_hash;
     std::string m_id_string;
     BLSScheme m_scheme{BLSScheme::Basic};
+    bool m_secure_aggregate{false};
 
 public:
     BlsCheck();
     BlsCheck(CBLSSignature sig, std::vector<CBLSPublicKey> pubkeys, uint256 msg_hash, std::string id_string,
-             BLSScheme scheme);
+             BLSScheme scheme, bool secure_aggregate = false);
     ~BlsCheck();
 
     bool operator()();

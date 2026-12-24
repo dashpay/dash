@@ -833,12 +833,13 @@ std::vector<int> LegacySkipListForWalk(size_t list_size, const QuarterWalkResult
 BlsCheck::BlsCheck() = default;
 
 BlsCheck::BlsCheck(CBLSSignature sig, std::vector<CBLSPublicKey> pubkeys, uint256 msg_hash, std::string id_string,
-                   BLSScheme scheme) :
+                   BLSScheme scheme, bool secure_aggregate) :
     m_sig(sig),
     m_pubkeys(std::move(pubkeys)),
     m_msg_hash(msg_hash),
     m_id_string(std::move(id_string)),
-    m_scheme(scheme)
+    m_scheme(scheme),
+    m_secure_aggregate(secure_aggregate)
 {
 }
 
@@ -846,7 +847,7 @@ BlsCheck::~BlsCheck() = default;
 
 bool BlsCheck::operator()()
 {
-    if (m_pubkeys.size() > 1) {
+    if (m_pubkeys.size() > 1 || (m_secure_aggregate && !m_pubkeys.empty())) {
         if (!m_sig.VerifySecureAggregated(m_pubkeys, m_msg_hash, m_scheme)) {
             LogPrint(BCLog::LLMQ, "%s\n", m_id_string);
             return false;
@@ -871,6 +872,7 @@ void BlsCheck::swap(BlsCheck& obj) noexcept
     std::swap(m_msg_hash, obj.m_msg_hash);
     std::swap(m_id_string, obj.m_id_string);
     std::swap(m_scheme, obj.m_scheme);
+    std::swap(m_secure_aggregate, obj.m_secure_aggregate);
 }
 
 // Computes the quarters of all quorum indexes of the cycle starting at cycleBaseHeight, which
