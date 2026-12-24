@@ -11,7 +11,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../batchedlogger.cpp
   ../bech32.cpp
   ../bls/bls.cpp
-  ../bls/bls_worker.cpp
   ../bls/legacy.cpp
   ../chain.cpp
   ../chainlock/chainlock.cpp
@@ -63,12 +62,10 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../key.cpp
   ../llmq/blockprocessor.cpp
   ../llmq/commitment.cpp
-  ../llmq/context.cpp
   ../llmq/dkgsessionmgr.cpp
   ../llmq/quorums.cpp
   ../llmq/quorumsman.cpp
   ../llmq/signhash.cpp
-  ../llmq/signing.cpp
   ../llmq/snapshot.cpp
   ../llmq/utils.cpp
   ../logging.cpp
@@ -107,7 +104,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../uint256.cpp
   ../util/chaintype.cpp
   ../util/check.cpp
-  ../util/exception.cpp
   ../util/feefrac.cpp
   ../util/fs.cpp
   ../util/fs_helpers.cpp
@@ -119,7 +115,6 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../util/strencodings.cpp
   ../util/string.cpp
   ../util/syserror.cpp
-  ../util/thread.cpp
   ../util/threadnames.cpp
   ../util/time.cpp
   ../util/tokenpipe.cpp
