@@ -1520,4 +1520,116 @@ BOOST_FIXTURE_TEST_CASE(spends_of_post_quantum_outputs, PqOutputsSetup)
                 VerifyDBResult::SUCCESS);
 }
 
+//! The limits of a block with witnesses are reached by valid spends: its virtual size, also where the
+//! coinbase counts more than the limit by rounding; its signature operations, those of witnesses
+//! included; and the validation budget of an input
+BOOST_FIXTURE_TEST_CASE(valid_blocks_at_the_limits, PqOutputsSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    const valtype pubkey{ToByteVector(m_ecdsa_key.GetPubKey())};
+
+    // A leaf whose witness is padded, which the signature does not cover, so that its weight is one
+    // more than a multiple of WITNESS_SCALE_FACTOR: each spend's virtual size is rounded up by 15/16
+    const CScript padded_leaf{CScript{} << OP_DROP << pubkey << OP_CHECKSIG};
+    // A leaf of 100 signature checks with empty signatures, each false at no cost
+    CScript checks_leaf;
+    for (int i{0}; i < 100; ++i) checks_leaf << OP_0 << pubkey << OP_CHECKSIG << OP_DROP;
+    checks_leaf << OP_1;
+    // A leaf of ten checks of one signature, which cost 50 each
+    constexpr int BUDGET_CHECKS{10};
+    CScript budget_leaf{CScript{} << pubkey};
+    for (int i{1}; i < BUDGET_CHECKS; ++i) budget_leaf << OP_2DUP << OP_CHECKSIGVERIFY;
+    budget_leaf << OP_CHECKSIG << OP_NIP;
+
+    constexpr uint32_t PADDED{600}, MLDSA{20};
+    std::vector<std::pair<CAmount, CScript>> outputs(PADDED, {COIN / 10, OutputOf(LeafHash(padded_leaf))});
+    outputs.insert(outputs.end(), MLDSA, {COIN / 10, m_output});
+    outputs.emplace_back(COIN, OutputOf(LeafHash(checks_leaf)));
+    outputs.emplace_back(COIN, OutputOf(LeafHash(budget_leaf)));
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction paid{Pay(coin, outputs)};
+    BOOST_REQUIRE(Process(CreateBlock({paid}, m_script, Chainman().ActiveChainstate())));
+
+    const auto ecdsa_sig{[&](const CMutableTransaction& tx, const std::vector<CTxOut>& spent, const CScript& leaf) {
+        return SignEcdsa(Message(tx, 0, spent, LeafHash(leaf), LeafKeyVersion::ECDSA));
+    }};
+
+    {
+        std::vector<CMutableTransaction> spends;
+        for (uint32_t n{0}; n < PADDED; ++n) {
+            auto [tx, spent]{Unsigned(paid, {n})};
+            const valtype sig{ecdsa_sig(tx, spent, padded_leaf)};
+            for (size_t pad{0};; ++pad) {
+                tx.vin[0].scriptWitness.stack = {sig, valtype(pad, 0x42), Bytes(padded_leaf), Control()};
+                if (GetTransactionWeight(CTransaction{tx}) % WITNESS_SCALE_FACTOR == 1) break;
+            }
+            spends.push_back(tx);
+        }
+        for (uint32_t n{PADDED}; n < PADDED + MLDSA; ++n) spends.push_back(Spend(paid, {n}, {Leaf::MLDSA}));
+        const uint64_t spends_size{GetBlockVirtualSize(CreateBlock(spends, m_script, Chainman().ActiveChainstate()))};
+        const auto block_of{[&](uint64_t virtual_size) {
+            std::vector<std::pair<COutPoint, CAmount>> filler_coins{m_coins[1]};
+            std::vector<CMutableTransaction> txs{spends};
+            for (const CMutableTransaction& filler : Fillers(filler_coins, virtual_size - spends_size))
+                txs.push_back(filler);
+            const CBlock block{CreateBlock(txs, m_script, Chainman().ActiveChainstate())};
+            BOOST_REQUIRE_EQUAL(GetBlockVirtualSize(block), virtual_size);
+            return block;
+        }};
+        const uint64_t limit{LimitAfter(Tip())};
+        BOOST_CHECK_EQUAL(Validity(block_of(limit + 1)), "bad-blk-length");
+        const CBlock at_limit{block_of(limit)};
+        BOOST_CHECK_GT(::GetSerializeSize(TX_WITH_WITNESS(at_limit)), limit);
+        const uint64_t counted{GetTxPayload<CCbTx>(*at_limit.vtx[0])->blockSizeCounted};
+        BOOST_REQUIRE_GT(counted, limit);
+        const BlockSizeState state{*Assert(StateAfter(Tip()))};
+        BOOST_CHECK(Connect(at_limit));
+        BOOST_CHECK(*Assert(StateAfter(Tip())) == NextBlockSizeState(m_params, state, counted));
+    }
+
+    {
+        CMutableTransaction checks{Unsigned(paid, {PADDED + MLDSA}).first};
+        checks.vin[0].scriptWitness.stack = {Bytes(checks_leaf), Control()};
+        const unsigned int witness_sigops{GetWitnessSigOpCount(checks.vin[0].scriptWitness)};
+        BOOST_REQUIRE_GE(witness_sigops, 100U);
+        const auto block_with{[&](unsigned int legacy_sigops) {
+            std::vector<std::pair<COutPoint, CAmount>> filler_coins{m_coins[2]};
+            std::vector<CMutableTransaction> txs{checks};
+            for (const CMutableTransaction& filler : Fillers(filler_coins, 60'000, legacy_sigops))
+                txs.push_back(filler);
+            return CreateBlock(txs, m_script, Chainman().ActiveChainstate());
+        }};
+        unsigned int base_sigops{0};
+        for (const auto& tx : block_with(0).vtx) base_sigops += GetLegacySigOpCount(*tx);
+        const uint64_t sigops_limit{Consensus::BlockSigOpsLimit(LimitAfter(Tip()))};
+        const unsigned int legacy{static_cast<unsigned int>(sigops_limit - base_sigops - witness_sigops)};
+        BOOST_CHECK_EQUAL(Validity(block_with(legacy + 1)), "bad-blk-sigops");
+        BOOST_CHECK(Connect(block_with(legacy)));
+        BOOST_CHECK(!Unspent(checks.vin[0].prevout));
+    }
+
+    {
+        const auto [tx, spent]{Unsigned(paid, {PADDED + MLDSA + 1})};
+        const valtype sig{ecdsa_sig(tx, spent, budget_leaf)};
+        const CMutableTransaction unsigned_tx{tx};
+        const auto with_pad{[&](size_t pad) {
+            CMutableTransaction padded{unsigned_tx};
+            padded.vin[0].scriptWitness.stack = {valtype(pad, 0x42), sig, Bytes(budget_leaf), Control()};
+            return padded;
+        }};
+        // The budget is 50 plus the size of the witness; the checks cost 50 each
+        size_t pad{0};
+        while (::GetSerializeSize(with_pad(pad).vin[0].scriptWitness.stack) + LEAF_VALIDATION_BUDGET_BASE <
+               BUDGET_CHECKS * LEAF_VALIDATION_COST_ECDSA)
+            ++pad;
+        BOOST_REQUIRE_EQUAL(::GetSerializeSize(with_pad(pad).vin[0].scriptWitness.stack) + LEAF_VALIDATION_BUDGET_BASE,
+                            BUDGET_CHECKS * LEAF_VALIDATION_COST_ECDSA);
+        const CBlock over_budget{CreateBlock({with_pad(pad - 1)}, m_script, Chainman().ActiveChainstate())};
+        BOOST_CHECK(!Connect(over_budget));
+        BOOST_CHECK(Status(over_budget) & BLOCK_FAILED_VALID);
+        BOOST_CHECK(Connect(CreateBlock({with_pad(pad)}, m_script, Chainman().ActiveChainstate())));
+        BOOST_CHECK(!Unspent(tx.vin[0].prevout));
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
