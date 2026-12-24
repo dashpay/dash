@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <memory>
 
-class CBLSWorker;
 class ChainstateManager;
 
 namespace llmq {
@@ -24,7 +23,7 @@ public:
     LLMQContext(const LLMQContext&) = delete;
     LLMQContext& operator=(const LLMQContext&) = delete;
     explicit LLMQContext(const ChainstateManager& chainman, const util::DbWrapperParams& db_params,
-                         int16_t worker_count, int64_t max_recsigs_age);
+                         int64_t max_recsigs_age);
     ~LLMQContext();
 
     /** Guaranteed if LLMQContext is initialized then all members are valid too
@@ -32,7 +31,6 @@ public:
      *  Please note, that members here should not be re-ordered without careful consideration,
      *  because initialization some of them requires other member initialized.
      */
-    const std::shared_ptr<CBLSWorker> bls_worker;
     const std::unique_ptr<llmq::CSigningManager> sigman;
 };
 

@@ -64,7 +64,6 @@ struct DbWrapperParams;
 
 struct ActiveContext final : public llmq::QuorumRole, public CValidationInterface {
 private:
-    CBLSWorker& m_bls_worker;
     const bool m_quorums_watch{false};
     ValidationSignals* const m_signals;
 
@@ -72,7 +71,7 @@ public:
     ActiveContext() = delete;
     ActiveContext(const ActiveContext&) = delete;
     ActiveContext& operator=(const ActiveContext&) = delete;
-    explicit ActiveContext(CBLSWorker& bls_worker, ChainstateManager& chainman, CConnman& connman,
+    explicit ActiveContext(ChainstateManager& chainman, CConnman& connman,
                            CDeterministicMNManager& dmnman, CGovernanceManager& govman, CMNHFManager& mnhfman,
                            governance::SuperblockManager& superblocks, CSporkManager& sporkman,
                            const chainlock::Chainlocks& chainlocks, CTxMemPool& mempool,
@@ -106,6 +105,7 @@ public:
      * Entities that are only utilized when masternode mode is enabled
      * and are accessible in their own right
      */
+    const std::unique_ptr<CBLSWorker> bls_worker;
     const std::unique_ptr<CActiveMasternodeManager> nodeman;
     const std::unique_ptr<llmq::CDKGDebugManager> dkgdbgman;
     const std::unique_ptr<llmq::CDKGSessionManager> qdkgsman;

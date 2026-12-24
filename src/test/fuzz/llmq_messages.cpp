@@ -70,7 +70,7 @@ void initialize_llmq_messages()
     Assert(g_setup->m_node.mn_metaman->LoadCache(/*load_cache=*/false));
     g_setup->m_node.peerman->AddExtraHandler(std::make_unique<llmq::NetDKGStub>(g_setup->m_node.peerman.get()));
     g_setup->m_node.peerman->AddExtraHandler(std::make_unique<llmq::NetQuorum>(
-        g_setup->m_node.peerman.get(), *g_setup->m_node.llmq_ctx->bls_worker, *g_setup->m_node.connman,
+        g_setup->m_node.peerman.get(), *g_setup->m_node.connman,
         *g_setup->m_node.chainman, *g_setup->m_node.mn_sync, *g_setup->m_node.sporkman, /*quorum_role=*/nullptr,
         /*nodeman=*/nullptr, llmq::DEFAULT_WORKER_COUNT, llmq::QvvecSyncModeMap{}, /*quorums_recovery=*/false));
     for (int i = 0; i < 4; ++i) {

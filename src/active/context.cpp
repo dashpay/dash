@@ -16,6 +16,7 @@
 #include <llmq/debug.h>
 #include <llmq/dkgsessionmgr.h>
 #include <llmq/ehf_signals.h>
+#include <llmq/options_args.h>
 #include <llmq/quorums.h>
 #include <llmq/quorumsman.h>
 #include <llmq/signing_shares.h>
@@ -38,7 +39,7 @@ namespace llmq {
 class CQuorumSnapshotManager;
 } // namespace llmq
 
-ActiveContext::ActiveContext(CBLSWorker& bls_worker, ChainstateManager& chainman, CConnman& connman,
+ActiveContext::ActiveContext(ChainstateManager& chainman, CConnman& connman,
                              CDeterministicMNManager& dmnman, CGovernanceManager& govman, CMNHFManager& mnhfman,
                              governance::SuperblockManager& superblocks, CSporkManager& sporkman,
                              const chainlock::Chainlocks& chainlocks, CTxMemPool& mempool,
@@ -47,9 +48,9 @@ ActiveContext::ActiveContext(CBLSWorker& bls_worker, ChainstateManager& chainman
                              llmq::CSigningManager& sigman, const CMasternodeSync& mn_sync,
                              const CBLSSecretKey& operator_sk, const util::DbWrapperParams& db_params, bool quorums_watch) :
     llmq::QuorumRole{qman},
-    m_bls_worker{bls_worker},
     m_quorums_watch{quorums_watch},
     m_signals{chainman.m_options.signals},
+    bls_worker{std::make_unique<CBLSWorker>()},
     nodeman{std::make_unique<CActiveMasternodeManager>(connman, dmnman, operator_sk)},
     dkgdbgman{std::make_unique<llmq::CDKGDebugManager>(dmnman, qsnapman, chainman)},
     qdkgsman{std::make_unique<llmq::CDKGSessionManager>(dmnman, qsnapman, chainman, sporkman, db_params)},
@@ -61,6 +62,7 @@ ActiveContext::ActiveContext(CBLSWorker& bls_worker, ChainstateManager& chainman
     is_signer{std::make_unique<instantsend::InstantSendSigner>(chainman, chainlocks, isman, sigman,
                                                                *shareman, qman, sporkman, mempool, mn_sync)}
 {
+    bls_worker->Start(llmq::DEFAULT_WORKER_COUNT);
     m_cache_thread = std::thread(&util::TraceThread, "q-cache", [this] { CacheWarmingThreadMain(); });
 }
 
@@ -140,12 +142,12 @@ uint256 ActiveContext::GetProTxHash() const
 
 bool ActiveContext::SetQuorumSecretKeyShare(llmq::CQuorum& quorum, Span<CBLSSecretKey> skContributions) const
 {
-    return quorum.SetSecretKeyShare(m_bls_worker.AggregateSecretKeys(skContributions), nodeman->GetProTxHash());
+    return quorum.SetSecretKeyShare(bls_worker->AggregateSecretKeys(skContributions), nodeman->GetProTxHash());
 }
 
 BLSVerificationVectorPtr ActiveContext::BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const
 {
-    return m_bls_worker.BuildQuorumVerificationVector(vvecs);
+    return bls_worker->BuildQuorumVerificationVector(vvecs);
 }
 
 void ActiveContext::QueueQuorumForWarming(llmq::CQuorumCPtr pQuorum) const

@@ -30,15 +30,15 @@ struct DbWrapperParams;
 namespace llmq {
 struct ObserverContext final : public QuorumRole, public CValidationInterface {
 private:
-    CBLSWorker& m_bls_worker;
+    const std::unique_ptr<CBLSWorker> m_bls_worker;
 
 public:
     ObserverContext() = delete;
     ObserverContext(const ObserverContext&) = delete;
     ObserverContext& operator=(const ObserverContext&) = delete;
-    ObserverContext(CBLSWorker& bls_worker, CDeterministicMNManager& dmnman, llmq::CQuorumManager& qman,
-                    llmq::CQuorumSnapshotManager& qsnapman, const ChainstateManager& chainman,
-                    const CSporkManager& sporkman, const util::DbWrapperParams& db_params);
+    ObserverContext(CDeterministicMNManager& dmnman, llmq::CQuorumManager& qman, llmq::CQuorumSnapshotManager& qsnapman,
+                    const ChainstateManager& chainman, const CSporkManager& sporkman,
+                    const util::DbWrapperParams& db_params);
     ~ObserverContext() override;
 
     // QuorumRole

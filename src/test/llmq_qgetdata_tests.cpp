@@ -76,7 +76,7 @@ struct QGetDataSetup : public TestingSetup {
         // Mirror init.cpp: TestingSetup does not register NetQuorum, so install
         // one with a masternode role so the QGETDATA gate opens for qwatch peers.
         m_net_quorum = std::make_unique<NetQuorum>(
-            m_node.peerman.get(), *m_node.llmq_ctx->bls_worker, *m_node.connman, *m_node.chainman, *m_node.mn_sync,
+            m_node.peerman.get(), *m_node.connman, *m_node.chainman, *m_node.mn_sync,
             *m_node.sporkman, &m_role, /*nodeman=*/nullptr, DEFAULT_WORKER_COUNT, QvvecSyncModeMap{},
             /*quorums_recovery=*/false);
     }
