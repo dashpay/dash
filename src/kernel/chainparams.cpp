@@ -1090,6 +1090,7 @@ public:
         m_assumed_chain_state_size = 0;
 
         UpdateActivationParameters(opts);
+        if (opts.dip0024_quorums_height) consensus.DIP0024QuorumsHeight = *opts.dip0024_quorums_height;
         UpdateDIP3Parameters(opts);
         UpdateBudgetParameters(opts);
         UpdateAdaptiveBlockSize(opts.adaptive_blocksize);
@@ -1195,6 +1196,7 @@ public:
         consensus.llmqTypeMnhf = Consensus::LLMQType::LLMQ_TEST;
 
         UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST);
+        UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST_V17);
         UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST_INSTANTSEND);
         UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST_PLATFORM);
         UpdateLLMQTestParameters(opts, Consensus::LLMQType::LLMQ_TEST_DIP0024);
@@ -1321,7 +1323,9 @@ private:
      */
     void UpdateLLMQTestParameters(const RegTestOptions& opts, const Consensus::LLMQType llmqType)
     {
-        assert(llmqType == Consensus::LLMQType::LLMQ_TEST || llmqType == Consensus::LLMQType::LLMQ_TEST_INSTANTSEND || llmqType == Consensus::LLMQType::LLMQ_TEST_PLATFORM || llmqType == Consensus::LLMQType::LLMQ_TEST_DIP0024);
+        assert(llmqType == Consensus::LLMQType::LLMQ_TEST || llmqType == Consensus::LLMQType::LLMQ_TEST_V17 ||
+               llmqType == Consensus::LLMQType::LLMQ_TEST_INSTANTSEND || llmqType == Consensus::LLMQType::LLMQ_TEST_PLATFORM ||
+               llmqType == Consensus::LLMQType::LLMQ_TEST_DIP0024);
 
         const auto it = opts.llmq_test_parameters.find(llmqType);
         if (it == opts.llmq_test_parameters.end()) return;
@@ -1331,6 +1335,7 @@ private:
         params->size = it->second.size;
         params->minSize = it->second.threshold;
         params->threshold = it->second.threshold;
+        params->single_signer = params->size > 1 && params->threshold == 1;
         params->dkgBadVotesThreshold = it->second.threshold;
     }
 

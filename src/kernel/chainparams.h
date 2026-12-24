@@ -249,7 +249,8 @@ public:
         bool fastprune{false};
         std::optional<DIP3Parameters> dip3_parameters{};
         std::optional<BudgetParameters> budget_parameters{};
-        //! Size and threshold overrides for LLMQ_TEST, LLMQ_TEST_INSTANTSEND and LLMQ_TEST_PLATFORM
+        std::optional<int> dip0024_quorums_height{};
+        //! Size and threshold overrides for regtest quorums
         std::unordered_map<Consensus::LLMQType, LLMQParameters> llmq_test_parameters{};
         //! Name of the LLMQ to use for InstantSend (DIP0024)
         std::optional<std::string> llmq_dip0024_instantsend{};

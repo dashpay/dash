@@ -36,10 +36,10 @@ enum class LLMQType : uint8_t {
     LLMQ_DEVNET_PLATFORM = 107, // 12 members, 8 (67%) threshold, one per hour.
 
     // for testing activation of new quorums only
-    LLMQ_TEST_V17 = 102, // 3 members, 2 (66%) threshold, one per hour. Params might differ when -llmqtestparams is used
+    LLMQ_TEST_V17 = 102, // 3 members, 2 (66%) threshold, one per hour. Params might differ when -llmqtestv17params is used
 
     // for testing only
-    LLMQ_TEST_DIP0024 = 103,     // 4 members, 3 (75%) threshold, one per hour.
+    LLMQ_TEST_DIP0024 = 103,     // 4 members, 3 (75%) threshold, two per hour. Params might differ when -llmqtestdip0024params is used
     LLMQ_TEST_INSTANTSEND = 104, // 3 members, 2 (66%) threshold, one per hour. Params might differ when -llmqtestinstantsendparams is used
     LLMQ_TEST_PLATFORM = 106,    // 3 members, 2 (66%) threshold, one per hour.
 
@@ -518,6 +518,10 @@ static constexpr std::array<LLMQParams, 14> available_llmqs = {
     },
 
 }; // available_llmqs
+
+static_assert(std::ranges::none_of(available_llmqs, [](const auto& params) {
+    return params.threshold == 1 || params.is_single_member();
+}));
 
 } // namespace Consensus
 
