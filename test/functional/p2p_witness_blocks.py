@@ -5,9 +5,9 @@
 """Test fetching the witnesses of a block from peers (getwitnesses and witnesses, protocol 70244).
 
 A block is sent without the witnesses of its transactions; where pqai is active a node asks peers for
-them and checks them as a set. Scripted peers serve the sets here. The scripts of a block are not checked
-with the rule of post-quantum outputs yet, so a block that gets its set is connected and is invalid for
-its script: that is how this test sees that a set was taken.
+them and checks them as a set. Scripted peers serve the sets here. The witnesses here are on inputs that
+do not spend post-quantum outputs, so a block that gets its set is connected and is invalid for its
+script: that is how this test sees that a set was taken.
 
 - a block for which pqai is active is sent as a compact block once it was connected with its set, whose
   witnesses the short ids need;
