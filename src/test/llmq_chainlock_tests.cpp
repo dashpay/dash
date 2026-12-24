@@ -427,8 +427,18 @@ BOOST_FIXTURE_TEST_CASE(can_build_only_on_best_chainlock_chain, RegTestingSetup)
     const CBlockIndex& tip = indexes[9];
     const CBlockIndex& fork_tip = indexes[12];
 
+    CChain chain;
+    chain.SetTip(indexes[9]);
+
     auto& chainlocks = *m_node.chainlocks;
+    // Without a ChainLock message only the coinbase of the tip locks a block.
+    const auto locked_block = [&](const CBlockIndex* coinbase_locked) {
+        return WITH_LOCK(::cs_main, return chainlocks.FindLockedBlock(chain, coinbase_locked));
+    };
     BOOST_CHECK(chainlocks.CanBuildOn(tip));
+    BOOST_CHECK(locked_block(nullptr) == nullptr);
+    BOOST_CHECK(locked_block(&indexes[8]) == &indexes[8]);
+    BOOST_CHECK(locked_block(&fork_tip) == &indexes[4]);
 
     const auto lock = [&](int height, const uint256& hash, const CBlockIndex* index) {
         chainlocks.ResetChainlock();
@@ -441,23 +451,35 @@ BOOST_FIXTURE_TEST_CASE(can_build_only_on_best_chainlock_chain, RegTestingSetup)
     BOOST_CHECK(chainlocks.CanBuildOn(tip));
     BOOST_CHECK(!chainlocks.CanBuildOn(indexes[7]));
     BOOST_CHECK(!chainlocks.CanBuildOn(fork_tip));
+    BOOST_CHECK(locked_block(&indexes[8]) == &tip);
 
     lock_index(indexes[3]);
     BOOST_CHECK(chainlocks.CanBuildOn(tip));
     BOOST_CHECK(chainlocks.CanBuildOn(fork_tip));
+    BOOST_CHECK(locked_block(nullptr) == &indexes[3]);
+    BOOST_CHECK(locked_block(&indexes[8]) == &indexes[8]);
 
     lock_index(fork_tip);
     BOOST_CHECK(chainlocks.CanBuildOn(fork_tip));
     BOOST_CHECK(!chainlocks.CanBuildOn(tip));
+    BOOST_CHECK(locked_block(nullptr) == &indexes[4]);
+
+    // The locked block is ahead of the chain, which has not connected it yet.
+    chain.SetTip(indexes[6]);
+    lock_index(tip);
+    BOOST_CHECK(locked_block(nullptr) == &indexes[6]);
+    chain.SetTip(indexes[9]);
 
     // The locked block is not known yet.
     lock(10, GetTestBlockHash(1000), nullptr);
     BOOST_CHECK(!chainlocks.CanBuildOn(tip));
+    BOOST_CHECK(locked_block(nullptr) == nullptr);
     lock(6, GetTestBlockHash(1000), nullptr);
     BOOST_CHECK(!chainlocks.CanBuildOn(tip));
 
     BOOST_REQUIRE(m_node.sporkman->UpdateSpork(SPORK_19_CHAINLOCKS_ENABLED, 4070908800).has_value());
     BOOST_CHECK(chainlocks.CanBuildOn(tip));
+    BOOST_CHECK(locked_block(&indexes[8]) == nullptr);
 }
 
 // A CLSIG is only ever sent in reply to a GETDATA, so one that the peer neither announced nor was

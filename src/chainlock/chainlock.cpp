@@ -6,6 +6,7 @@
 
 #include <chain.h>
 #include <gsl/pointers.h>
+#include <kernel/cs_main.h>
 #include <logging.h>
 #include <spork_values.h>
 #include <sync.h>
@@ -131,6 +132,24 @@ bool Chainlocks::CanBuildOn(const CBlockIndex& tip) const
 
     const auto* pAncestor = tip.GetAncestor(bestChainLock.getHeight());
     return pAncestor != nullptr && pAncestor->GetBlockHash() == bestChainLock.getBlockHash();
+}
+
+const CBlockIndex* Chainlocks::FindLockedBlock(const CChain& chain, const CBlockIndex* coinbase_locked) const
+{
+    AssertLockHeld(::cs_main);
+    LOCK(cs);
+
+    if (!IsEnabled()) {
+        return nullptr;
+    }
+
+    // Whatever a ChainLocked block shares with the chain is final, even before that block is connected.
+    const CBlockIndex* best{chain.FindFork(bestChainLockBlockIndex)};
+    const CBlockIndex* from_coinbase{chain.FindFork(coinbase_locked)};
+    if (best == nullptr || (from_coinbase != nullptr && from_coinbase->nHeight > best->nHeight)) {
+        return from_coinbase;
+    }
+    return best;
 }
 
 void Chainlocks::ResetChainlock()

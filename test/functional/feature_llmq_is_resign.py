@@ -9,7 +9,8 @@ feature_llmq_is_resign.py
 Masternodes sign the InstantSend lock of a transaction that is still unmined again once a quorum of a newer cycle
 signs its request id, at most MAX_LOCKS_RESIGNED_PER_QUORUM a quorum and block, and every node takes the newer lock in
 place of the one it holds. A node that starts afterwards takes the newer lock and refuses a block that conflicts
-with it.
+with it. With pqai active, a node refuses a lock once its quorum is replaced twice below the ChainLocked chain, unless
+it verified the lock before.
 '''
 
 import re
@@ -18,7 +19,7 @@ from collections import Counter
 from test_framework.messages import COIN, CInv, from_hex, hash256, msg_getdata, msg_isdlock, tx_from_hex
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
-from test_framework.util import assert_equal, assert_greater_than
+from test_framework.util import assert_equal, assert_greater_than, force_finish_mnsync, softfork_active
 
 MAX_LOCKS_RESIGNED_PER_QUORUM = 32
 MSG_ISDLOCK = 31
@@ -30,7 +31,7 @@ class LLMQISResignTest(DashTestFramework):
 
     def set_test_params(self):
         # Node 1 is a plain node that starts once the locks were signed again; the masternodes are nodes 2 to 5
-        self.set_dash_test_params(6, 4)
+        self.set_dash_test_params(6, 4, extra_args=[["-vbparams=pqai:0:999999999999:200:10:8:6:5:0"]] * 6)
         self.set_dash_llmq_test_params(4, 4)
         self.supports_cli = False
 
@@ -182,6 +183,43 @@ class LLMQISResignTest(DashTestFramework):
 
         self.log.info("It refuses a block with a transaction that conflicts with the lock")
         assert_equal(late.submitblock(conflicting_block), "conflict-tx-lock")
+
+        self.log.info("A lock verified before its quorum retires keeps binding")
+        assert softfork_active(node, 'pqai')
+        (kept_txid, kept_raw), (retired_txid, retired_raw) = list(raws.items())[2:4]
+        # Without other nodes, so that it can't get the transaction of the lock
+        self.isolate_node(1)
+        late.disconnect_p2ps()
+        late.setnetworkactive(True)
+        peer = late.add_p2p_connection(P2PInterface())
+        with late.assert_debug_log([f"ProcessInstantSendLock -- txid={kept_txid}"], timeout=10):
+            peer.send_and_ping(isdlock(old_locks[kept_txid]))
+        late.disconnect_p2ps()
+        self.mine_cycle_quorum()
+        # The coinbase of the second block has the ChainLock of the first
+        self.chainlocked_block()
+        self.chainlocked_block()
+        self.wait_until(lambda: self.cycle_of(node, retired_txid) not in (old_cycle, new_cycle))
+        self.reconnect_isolated_node(1, 0)
+        self.sync_blocks()
+        force_finish_mnsync(late)
+        assert kept_txid not in late.getrawmempool()
+        late.sendrawtransaction(kept_raw)
+        self.wait_until(lambda: late.getrawtransaction(kept_txid, True)['instantlock'])
+        assert_equal(late.getislocks([kept_txid])[0]['hex'], old_locks[kept_txid]['hex'])
+
+        self.log.info("After a restart, with only the ChainLock of the tip's coinbase, it refuses a retired lock and takes the newest")
+        self.restart_node(1, extra_args=self.extra_args[1] + ["-connect=0"])
+        force_finish_mnsync(late)
+        peer = late.add_p2p_connection(P2PInterface())
+        late.sendrawtransaction(retired_raw)
+        with late.assert_debug_log([f"txid={retired_txid}", "quorum retired"], unexpected_msgs=["Misbehaving"], timeout=20):
+            peer.send_and_ping(isdlock(old_locks[retired_txid]))
+        assert not late.getrawtransaction(retired_txid, True)['instantlock']
+        newest_lock = node.getislocks([retired_txid])[0]
+        peer.send_and_ping(isdlock(newest_lock))
+        self.wait_until(lambda: late.getrawtransaction(retired_txid, True)['instantlock'])
+        assert_equal(late.getislocks([retired_txid])[0]['hex'], newest_lock['hex'])
 
 def isdlock(lock):
     return from_hex(msg_isdlock(), lock['hex'])

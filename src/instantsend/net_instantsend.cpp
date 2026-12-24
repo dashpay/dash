@@ -14,6 +14,7 @@
 #include <cxxtimer.hpp>
 #include <evo/evochainstate.h>
 #include <evo/snapshot_types.h>
+#include <evo/specialtxman.h>
 #include <gsl/pointers.h>
 #include <hash.h>
 #include <indirectmap.h>
@@ -141,6 +142,34 @@ bool NetInstantSend::ValidateDeterministicCycleHeight(
     return false;
 }
 
+std::vector<llmq::CQuorumCPtr> NetInstantSend::NewestChainLockedQuorums(const Chainstate& chainstate,
+                                                                        const Consensus::LLMQParams& llmq_params)
+{
+    const CBlockIndex* tip{WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())};
+    if (tip == nullptr) return {};
+    if (m_coinbase_locked.tip != tip) {
+        try {
+            const CoinbaseChainlock clsig{chainstate.Evo().special_tx->GetCoinbaseChainlock(tip)};
+            const bool certified{clsig.status == CoinbaseChainlock::Status::CERTIFIED};
+            m_coinbase_locked = {tip, certified ? tip->GetAncestor(tip->nHeight - static_cast<int>(clsig.height_diff) - 1)
+                                                : nullptr};
+        } catch (const evo::LocalStateError&) {
+            // The block cannot be read: what the last tip read locks still counts, and the next batch tries again.
+        }
+    }
+    const CBlockIndex* locked{
+        WITH_LOCK(::cs_main, return m_chainlocks.FindLockedBlock(chainstate.m_chain, m_coinbase_locked.block))};
+    try {
+        // Masternodes have to have upgraded for pqai to activate, and from then on they sign again the locks whose
+        // quorum is replaced: the locked block is final, so every node at the same one gives the same answer
+        if (locked == nullptr || !DeploymentActiveAfter(locked, m_chainman, Consensus::DEPLOYMENT_PQAI)) return {};
+        return chainstate.Evo().qman->ScanQuorums(llmq_params.type, locked, llmq_params.keepOldConnections);
+    } catch (const evo::LocalStateError&) {
+        // This is an extra filter: when the node cannot tell, it takes the lock as before.
+        return {};
+    }
+}
+
 std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVerificationBatch(
     const Consensus::LLMQParams& llmq_params, int signOffset, bool ban,
     const std::vector<instantsend::PendingISLockEntry>& pend)
@@ -198,6 +227,8 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
     }
 
     const llmq::CQuorumManager& qman{*chainstate->Evo().qman};
+    // The banning pass only decides whether to score the peer, so retirement does not apply to it.
+    const auto newest_quorums{ban ? std::vector<llmq::CQuorumCPtr>{} : NewestChainLockedQuorums(*chainstate, llmq_params)};
 
     for (size_t i = 0; i < pend.size(); ++i) {
         const auto& pending = pend[i];
@@ -242,6 +273,13 @@ std::unique_ptr<NetInstantSend::BatchVerificationData> NetInstantSend::BuildVeri
             // Left unchecked, so it is dropped without a score or a retry: peers that predate this check accept
             // and relay such locks.
             LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: noncanonical cycleHash, peer=%d\n",
+                     __func__, islock->txid.ToString(), hash.ToString(), nodeId);
+            continue;
+        }
+        // A lock that was taken while it waited for its transaction keeps binding.
+        if (!pending.verified && llmq::IsQuorumReplaced(*quorum, newest_quorums)) {
+            // Not scored: peers that predate this check accept and relay such locks.
+            LogPrint(BCLog::INSTANTSEND, "NetInstantSend::%s -- txid=%s, islock=%s: quorum retired, peer=%d\n",
                      __func__, islock->txid.ToString(), hash.ToString(), nodeId);
             continue;
         }

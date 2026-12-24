@@ -9,6 +9,7 @@
 #include <dbwrapper.h>
 #include <hash.h>
 #include <llmq/params.h>
+#include <llmq/types.h>
 #include <net_types.h>
 #include <random.h>
 #include <saltedhasher.h>
@@ -306,6 +307,11 @@ void IterateNodesRandom(NodesContainer& nodeStates, Continue&& cont, Callback&& 
 }
 
 bool IsQuorumActive(Consensus::LLMQType llmqType, const CQuorumManager& qman, const uint256& quorumHash);
+
+//! Whether enough newer quorums took this one's place, among the `newest` that ScanQuorums returns for
+//! keepOldConnections, that masternodes no longer keep its connections. With rotation only quorums of its own index
+//! count: an index whose DKGs fail keeps signing with its last quorum.
+bool IsQuorumReplaced(const CQuorum& quorum, const std::vector<CQuorumCPtr>& newest);
 
 } // namespace llmq
 

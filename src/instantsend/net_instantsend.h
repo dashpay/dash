@@ -5,6 +5,7 @@
 #ifndef BITCOIN_INSTANTSEND_NET_INSTANTSEND_H
 #define BITCOIN_INSTANTSEND_NET_INSTANTSEND_H
 
+#include <llmq/types.h>
 #include <net.h>
 #include <net_processing.h>
 #include <primitives/transaction.h>
@@ -22,6 +23,7 @@
 #include <vector>
 
 class CBlockIndex;
+class Chainstate;
 class ChainstateManager;
 
 namespace Consensus {
@@ -95,6 +97,11 @@ private:
     bool ValidateIncomingISLock(const instantsend::InstantSendLock& islock, NodeId node_id);
     std::optional<int> ResolveCycleHeight(const uint256& cycle_hash);
     bool ValidateDeterministicCycleHeight(int cycle_height, const Consensus::LLMQParams& llmq_params, NodeId node_id);
+    //! The quorums that llmq::IsQuorumReplaced() judges a lock's quorum against: those mined at or below the highest
+    //! ChainLocked block. No honest member signs with a quorum they replaced, and no block the node can still connect
+    //! is at or below that block. Empty before pqai is active for the block after it, or while the node cannot tell.
+    std::vector<llmq::CQuorumCPtr> NewestChainLockedQuorums(const Chainstate& chainstate,
+                                                            const Consensus::LLMQParams& llmq_params);
 
     std::unique_ptr<BatchVerificationData> BuildVerificationBatch(const Consensus::LLMQParams& llmq_params,
                                                                   int signOffset, bool ban,
@@ -134,6 +141,13 @@ private:
     // A lock processed before the tip it saw was notified is checked for conflicts once it has been.
     std::atomic<const CBlockIndex*> m_notified_tip{nullptr};
     std::vector<DeferredConflictCheck> m_deferred_conflict_checks; // worker thread only
+
+    //! The block that the ChainLock in the coinbase of `tip` locks, so that the coinbase is read once per tip
+    struct CoinbaseLocked {
+        const CBlockIndex* tip{nullptr};
+        const CBlockIndex* block{nullptr};
+    };
+    CoinbaseLocked m_coinbase_locked; // worker thread only
 
     std::thread workThread;
     CThreadInterrupt workInterrupt;

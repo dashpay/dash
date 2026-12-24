@@ -10,6 +10,7 @@
 #include <addresstype.h>
 #include <arith_uint256.h>
 #include <bls/bls.h>
+#include <bls/bls_worker.h>
 #include <bls/scheme.h>
 #include <chain.h>
 #include <chainparams.h>
@@ -26,6 +27,7 @@
 #include <evo/netinfo.h>
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
+#include <evo/types.h>
 #include <gsl/pointers.h>
 #include <hash.h>
 #include <key.h>
@@ -33,10 +35,12 @@
 #include <llmq/context.h>
 #include <llmq/net_signing.h>
 #include <llmq/params.h>
+#include <llmq/quorums.h>
 #include <llmq/signhash.h>
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
 #include <llmq/snapshot.h>
+#include <llmq/types.h>
 #include <llmq/utils.h>
 #include <net_types.h>
 #include <node/blockstorage.h>
@@ -68,6 +72,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <initializer_list>
 #include <ios>
@@ -728,6 +733,54 @@ BOOST_AUTO_TEST_CASE(deterministic_outbound_connection_edge_cases_test)
     // Should return the same hash
     BOOST_CHECK(connSame == sameHash);
     BOOST_CHECK(!connSame.IsNull());
+}
+
+BOOST_AUTO_TEST_CASE(a_quorum_is_replaced_by_newer_quorums_of_its_own_index)
+{
+    CBLSWorker bls_worker;
+    std::deque<CBlockIndex> bases;
+    const auto make_quorum = [&](const Consensus::LLMQParams& params, int16_t quorum_index, int base_height) {
+        bases.emplace_back().nHeight = base_height;
+        auto qc = std::make_unique<CFinalCommitment>(params, uint256{});
+        qc->quorumIndex = quorum_index;
+        return std::make_shared<const CQuorum>(params, bls_worker, std::move(qc), &bases.back(), uint256{},
+                                               Span<CDeterministicMNCPtr>{});
+    };
+    using Positions = std::vector<std::pair<int16_t, int>>;
+    const auto replaced = [&](const Consensus::LLMQParams& params, int16_t quorum_index, int base_height,
+                              const Positions& newest) {
+        std::vector<CQuorumCPtr> quorums;
+        for (const auto& [index, height] : newest) {
+            quorums.push_back(make_quorum(params, index, height));
+        }
+        return IsQuorumReplaced(*make_quorum(params, quorum_index, base_height), quorums);
+    };
+
+    const auto& rotated = GetLLMQParams(Consensus::LLMQType::LLMQ_TEST_DIP0024);
+    BOOST_REQUIRE(rotated.useRotation);
+    BOOST_REQUIRE_EQUAL(rotated.max_cycles(rotated.keepOldConnections), 2);
+
+    const Positions two_cycles{{0, 200}, {1, 201}, {0, 176}, {1, 177}};
+    BOOST_CHECK(replaced(rotated, 1, 153, two_cycles));
+    BOOST_CHECK(replaced(rotated, 0, 152, two_cycles));
+    BOOST_CHECK(!replaced(rotated, 1, 177, two_cycles));
+    BOOST_CHECK(!replaced(rotated, 0, 176, two_cycles));
+    BOOST_CHECK(!replaced(rotated, 1, 201, two_cycles));
+
+    // Index 0 stopped forming quorums: its last ones fill the scan, and it keeps signing with base 72.
+    const Positions index_0_stalled{{0, 72}, {1, 193}, {0, 48}, {1, 169}};
+    BOOST_CHECK(replaced(rotated, 1, 97, index_0_stalled));
+    BOOST_CHECK(!replaced(rotated, 1, 169, index_0_stalled));
+    BOOST_CHECK(!replaced(rotated, 0, 72, index_0_stalled));
+    BOOST_CHECK(!replaced(rotated, 0, 48, index_0_stalled));
+    BOOST_CHECK(replaced(rotated, 0, 24, index_0_stalled));
+
+    const auto& plain = GetLLMQParams(Consensus::LLMQType::LLMQ_TEST);
+    BOOST_REQUIRE(!plain.useRotation);
+    BOOST_REQUIRE_EQUAL(plain.keepOldConnections, 3);
+    BOOST_CHECK(replaced(plain, 0, 0, {{0, 72}, {0, 48}, {0, 24}}));
+    BOOST_CHECK(!replaced(plain, 0, 24, {{0, 72}, {0, 48}, {0, 24}}));
+    BOOST_CHECK(!replaced(plain, 0, 0, {{0, 48}, {0, 24}}));
 }
 
 BOOST_AUTO_TEST_CASE(legacy_quarter_walk_pinned)

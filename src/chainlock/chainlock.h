@@ -6,6 +6,7 @@
 #define BITCOIN_CHAINLOCK_CHAINLOCK_H
 
 #include <bls/bls.h>
+#include <kernel/cs_main.h>
 #include <serialize.h>
 #include <sync.h>
 #include <uint256.h>
@@ -20,6 +21,7 @@ class not_null;
 } // namespace gsl
 
 class CBlockIndex;
+class CChain;
 class SporkReader;
 
 namespace chainlock {
@@ -84,6 +86,12 @@ public:
 
     //! Whether a new block on top of `tip` would be consistent with the best ChainLock.
     [[nodiscard]] bool CanBuildOn(const CBlockIndex& tip) const EXCLUSIVE_LOCKS_REQUIRED(!cs);
+
+    //! The highest block of `chain` known to be final: the last one it shares with the best ChainLock whose block is
+    //! known, or with `coinbase_locked`, the block that the ChainLock in the coinbase of its tip locks (null if none).
+    //! The coinbase is what a node has at start-up and while it catches up, before any ChainLock message arrives.
+    [[nodiscard]] const CBlockIndex* FindLockedBlock(const CChain& chain, const CBlockIndex* coinbase_locked) const
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs);
 
     bool UpdateBestChainlock(const uint256& hash, const chainlock::ChainLockSig& clsig, const CBlockIndex* pindex)
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
