@@ -19,7 +19,6 @@
 #include <dbwrapper.h>
 #include <kernel/chainparams.h>
 #include <logging.h>
-#include <util/thread.h>
 #include <validation.h>
 
 #include <chain.h>
@@ -60,17 +59,9 @@ CQuorumManager::CQuorumManager(CDeterministicMNManager& dmnman, CQuorumBlockProc
 {
     AssertLockHeld(::cs_main);
     mapQuorumsCache.Init(m_chainman.GetConsensus(), /*limit_by_connections=*/false);
-    m_cache_thread = std::thread(&util::TraceThread, "q-cache", [this] { CacheWarmingThreadMain(); });
 }
 
-CQuorumManager::~CQuorumManager()
-{
-    if (m_cache_thread.joinable()) {
-        WITH_LOCK(m_cache_cs, m_cache_stop = true);
-        m_cache_cv.notify_all();
-        m_cache_thread.join();
-    }
-}
+CQuorumManager::~CQuorumManager() = default;
 
 const Consensus::Params& CQuorumManager::GetConsensus() const { return m_chainman.GetConsensus(); }
 
@@ -726,46 +717,10 @@ void CQuorumManager::WriteContributions(const CQuorumPtr& quorum) const
     quorum->WriteContributions(*db);
 }
 
-void CQuorumManager::CacheWarmingThreadMain() const
-{
-    while (!m_cache_stop) {
-        CQuorumCPtr pQuorum;
-        {
-            WAIT_LOCK(m_cache_cs, lock);
-            while (!m_cache_stop && m_cache_queue.empty()) {
-                m_cache_cv.wait(lock);
-            }
-            if (m_cache_stop) break;
-            pQuorum = std::move(m_cache_queue.front());
-            m_cache_queue.pop_front();
-        }
-
-        cxxtimer::Timer t(true);
-        LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- type=%d height=%d hash=%s start\n", __func__,
-                 std23::to_underlying(pQuorum->params.type), pQuorum->m_quorum_base_block_index->nHeight,
-                 pQuorum->m_quorum_base_block_index->GetBlockHash().ToString());
-
-        // when then later some other thread tries to get keys, it will be much faster
-        for (const auto i : util::irange(pQuorum->members.size())) {
-            if (m_cache_stop) {
-                break;
-            }
-            if (pQuorum->qc->validMembers[i]) {
-                pQuorum->GetPubKeyShare(i);
-            }
-        }
-
-        LogPrint(BCLog::LLMQ, "CQuorumManager::%s -- type=%d height=%d hash=%s done. time=%d\n", __func__,
-                 std23::to_underlying(pQuorum->params.type), pQuorum->m_quorum_base_block_index->nHeight,
-                 pQuorum->m_quorum_base_block_index->GetBlockHash().ToString(), t.count());
-    }
-}
-
 void CQuorumManager::QueueQuorumForWarming(CQuorumCPtr pQuorum) const
 {
-    if (pQuorum->HasVerificationVector()) {
-        WITH_LOCK(m_cache_cs, m_cache_queue.push_back(std::move(pQuorum)));
-        m_cache_cv.notify_one();
+    if (m_handler && pQuorum->HasVerificationVector()) {
+        m_handler->QueueQuorumForWarming(std::move(pQuorum));
     }
 }
 
