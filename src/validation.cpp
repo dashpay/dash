@@ -2279,8 +2279,7 @@ void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txund
 bool CScriptCheck::operator()() {
     const CScript &scriptSig = ptxTo->vin[nIn].scriptSig;
     const CScriptWitness& witness = ptxTo->vin[nIn].scriptWitness;
-    PrecomputedTransactionData txdata(*ptxTo);
-    return VerifyScript(scriptSig, m_tx_out.scriptPubKey, &witness, nFlags, CachingTransactionSignatureChecker(ptxTo, nIn, m_tx_out.nValue, txdata, cacheStore), &error);
+    return VerifyScript(scriptSig, m_tx_out.scriptPubKey, &witness, nFlags, CachingTransactionSignatureChecker(ptxTo, nIn, m_tx_out.nValue, *Assert(txdata), cacheStore), &error);
 }
 
 static CuckooCache::cache<uint256, SignatureCacheHasher> g_scriptExecutionCache;
@@ -2350,7 +2349,15 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
     }
 
     if (!txdata.m_ready) {
-        txdata.Init(tx, {});
+        // The signature message of a leaf script commits to every output the transaction spends
+        std::vector<CTxOut> spent_outputs;
+        spent_outputs.reserve(tx.vin.size());
+        for (const CTxIn& txin : tx.vin) {
+            const Coin& coin = inputs.AccessCoin(txin.prevout);
+            assert(!coin.IsSpent());
+            spent_outputs.emplace_back(coin.out);
+        }
+        txdata.Init(tx, std::move(spent_outputs));
     }
 
     for (unsigned int i = 0; i < tx.vin.size(); i++) {
@@ -2607,7 +2614,7 @@ unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const ChainstateMana
     }
 
     if (DeploymentActiveAfter(pindex->pprev, chainman, Consensus::DEPLOYMENT_PQAI)) {
-        flags |= SCRIPT_VERIFY_WITNESS;
+        flags |= SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQ_OUTPUTS;
     }
 
     return flags;

@@ -5,9 +5,9 @@
 """Test blocks whose transactions have witnesses, where pqai is active.
 
 A block is sent and stored without the witnesses of its transactions, and a node connects it only with
-them, checked as a set against its merkleRootWitnesses. A scripted peer serves the sets here. The scripts
-of a block are not checked with the rule of post-quantum outputs yet: every witness fails the script of
-its input, and a block that has one is invalid.
+them, checked as a set against its merkleRootWitnesses. A scripted peer serves the sets here. The witnesses
+here are on inputs that do not spend post-quantum outputs: every witness fails the script of its input, and
+a block that has one is invalid.
 
 - blocks without witnesses are connected as before, and a proposed block is checked against its root;
 - a block that commits to a witness is stored, and is neither connected nor marked invalid until its
