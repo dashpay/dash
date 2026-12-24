@@ -346,7 +346,7 @@ QuorumMembers ComputeQuorumMembers(Consensus::LLMQType llmqType, const CChainPar
 
     const auto modifier = GetHashModifier(llmq_params_opt.value(), chainparams.GetConsensus(), blockman, pQuorumBaseBlockIndex,
                                           qsnapman);
-    return CalculateQuorum(mn_list, modifier, llmq_params_opt->size, EvoOnly);
+    return CalculateQuorum(mn_list, modifier, llmq_params_opt->single_signer ? 1 : llmq_params_opt->size, EvoOnly);
 }
 
 void BuildQuorumSnapshot(const Consensus::LLMQParams& llmqParams, const CDeterministicMNList& allMns,
@@ -569,6 +569,10 @@ std::vector<QuorumMembers> ComputeQuorumMembersByQuarterRotation(const Consensus
     for (const size_t i : util::irange(quarters.size())) {
         for (auto& quarter : quarters[i]) {
             std::move(quarter.begin(), quarter.end(), std::back_inserter(quorumMembers[i]));
+        }
+        // Keep full quarters in snapshots, but never penalize unselected signers for missing a commitment.
+        if (llmqParams.single_signer && quorumMembers[i].size() > 1) {
+            quorumMembers[i].resize(1);
         }
         if (LogAcceptDebug(BCLog::LLMQ)) {
             LogPrint(BCLog::LLMQ, "QuorumComposition h[%d] i[%d]: [%s]\n", cycleBaseHeight, i,
@@ -1014,8 +1018,8 @@ std::optional<std::vector<CDeterministicMNCPtr>> ComputeQuorumMembersFromWorkBlo
         // itself is not mined yet.
         const bool EvoOnly = llmq_params.type == consensus.llmqTypePlatform &&
                              quorumHeight + 1 >= consensus.DeploymentHeight(Consensus::DEPLOYMENT_V19);
-        return CalculateQuorum(util_params.m_dmnman.GetListForBlock(pWorkBlockIndex), modifier, llmq_params.size,
-                               EvoOnly);
+        return CalculateQuorum(util_params.m_dmnman.GetListForBlock(pWorkBlockIndex), modifier,
+                               llmq_params.single_signer ? 1 : llmq_params.size, EvoOnly);
     }
 
     auto quorumMembers = ComputeQuorumMembersByQuarterRotation(llmq_params, util_params, pWorkBlockIndex,

@@ -880,16 +880,16 @@ CFinalCommitment ActiveDKGSession::FinalizeSingleCommitment()
 
     CFinalCommitment fqc(params, m_quorum_base_block_index->GetBlockHash());
 
-
-    fqc.signers = {true};
-    fqc.validMembers = {true};
+    fqc.signers[0] = true;
+    fqc.validMembers[0] = true;
 
     // Without DKG the operator key doubles as the quorum key.
     fqc.quorumPublicKey = m_mn_activeman.GetPubKey();
-    const bool isQuorumRotationEnabled{false};
+    const bool isQuorumRotationEnabled{
+        IsQuorumRotationEnabled(m_chainman.GetConsensus(), params, m_quorum_base_block_index)};
     fqc.nVersion = CFinalCommitment::GetVersion(isQuorumRotationEnabled,
                                                 BLSSchemeAfter(m_quorum_base_block_index, m_chainman.GetConsensus()));
-    fqc.quorumIndex = 0;
+    fqc.quorumIndex = isQuorumRotationEnabled ? quorumIndex : 0;
 
     uint256 commitmentHash = BuildCommitmentHash(fqc.llmqType, fqc.quorumHash, fqc.validMembers, fqc.quorumPublicKey,
                                                  fqc.quorumVvecHash, BLSScheme::Basic);
