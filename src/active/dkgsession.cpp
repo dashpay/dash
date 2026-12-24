@@ -226,10 +226,7 @@ std::optional<CDKGContribution> ActiveDKGSession::SendContributions()
     return qc;
 }
 
-// Verifies all pending secret key contributions in one batch
-// This is done by aggregating randomly weighted verification vectors belonging to the secret key contributions
-// The resulting aggregated vvec is then used to recover a public key share
-// The public key share must match the equally weighted public keys of the secret key contributions
+// Verifies all pending secret key contributions in batches, each checked against its verification vector
 // See CBLSWorker::VerifyContributionShares for more details.
 void ActiveDKGSession::VerifyPendingContributions()
 {

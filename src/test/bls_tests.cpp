@@ -1217,25 +1217,12 @@ BOOST_AUTO_TEST_CASE(bls_batch_verifier_weighted_pippenger_tests)
 {
     FastRandomContext rng(/*fDeterministic=*/true);
 
-    // 1. Exact bit-length MulInsecure matches 256-bit MulInsecure for 64-bit and 128-bit weights.
     const auto sk = SecretFromScalar(7);
     const auto pk = sk.GetPublicKey();
     const uint256 h0 = rng.rand256();
     const auto sig = sk.Sign(h0);
-    for (const size_t num_bytes : {size_t{8}, size_t{16}}) {
-        const CBLSSecretKey w = MakeBatchVerificationWeight(rng, num_bytes);
-        CBLSPublicKey pk_full{pk}, pk_short{pk};
-        pk_full.MulInsecure(w, 256);
-        pk_short.MulInsecure(w, num_bytes * 8);
-        BOOST_CHECK(pk_full == pk_short);
 
-        CBLSSignature sig_full{sig}, sig_short{sig};
-        sig_full.MulInsecure(w, 256);
-        sig_short.MulInsecure(w, num_bytes * 8);
-        BOOST_CHECK(sig_full == sig_short);
-    }
-
-    // 2. Single-item fast path (valid and invalid) for both insecure and secure modes.
+    // 1. Single-item fast path (valid and invalid) for both insecure and secure modes.
     for (const bool secure : {false, true}) {
         CBLSBatchVerifier<int, int> v_ok(secure, /*perMessageFallback=*/true);
         v_ok.PushMessage(1, 10, h0, sig, pk);
@@ -1250,7 +1237,7 @@ BOOST_AUTO_TEST_CASE(bls_batch_verifier_weighted_pippenger_tests)
         BOOST_CHECK_EQUAL(v_bad.badMessages.count(10), 1U);
     }
 
-    // 3. Same-pubkey, distinct-hashes batch (InstantSend lock / recsig grouping path) + cancelling attack.
+    // 2. Same-pubkey, distinct-hashes batch (InstantSend lock / recsig grouping path) + cancelling attack.
     {
         const auto qsk1 = SecretFromScalar(11);
         const auto qpk1 = qsk1.GetPublicKey();
@@ -1293,7 +1280,7 @@ BOOST_AUTO_TEST_CASE(bls_batch_verifier_weighted_pippenger_tests)
         BOOST_CHECK_EQUAL(verifier_attack.badMessages.size(), 2U);
     }
 
-    // 4. Same-hash, distinct-pubkeys batch (LLMQ sig shares grouping path) + bad-source isolation.
+    // 3. Same-hash, distinct-pubkeys batch (LLMQ sig shares grouping path) + bad-source isolation.
     {
         const uint256 shared_hash = rng.rand256();
         std::vector<CBLSPublicKey> pks;
@@ -1321,7 +1308,7 @@ BOOST_AUTO_TEST_CASE(bls_batch_verifier_weighted_pippenger_tests)
         BOOST_CHECK_EQUAL(verifier_bad.badMessages.count(7), 1U);
     }
 
-    // 5. VerifyWeightedBatchInsecure (DKG distinct-pubkey/distinct-hash path): 1-item, valid batch, cancelling attack.
+    // 4. VerifyWeightedBatchInsecure (DKG distinct-pubkey/distinct-hash path): 1-item, valid batch, cancelling attack.
     {
         std::vector<CBLSPublicKey> pks;
         std::vector<CBLSSignature> sigs;

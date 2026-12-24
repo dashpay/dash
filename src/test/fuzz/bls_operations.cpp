@@ -334,7 +334,7 @@ FUZZ_TARGET(bls_operations)
             break;
         }
         case 9: {
-            // SubInsecure / MulInsecure algebraic identity: (sig1 + sig2) - sig2 == sig1
+            // SubInsecure algebraic identity: (sig1 + sig2) - sig2 == sig1
             const CBLSSecretKey sk1 = MakeSecretKey(fuzzed_data_provider);
             const CBLSSecretKey sk2 = MakeSecretKey(fuzzed_data_provider);
             const uint256 hash = ConsumeUInt256(fuzzed_data_provider);

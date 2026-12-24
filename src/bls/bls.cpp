@@ -16,8 +16,8 @@
 
 #include <algorithm>
 #include <array>
+#include <assert.h>
 #include <cstring>
-#include <iterator>
 #include <numeric>
 #include <string_view>
 #include <utility>
@@ -217,6 +217,18 @@ blst_p2 WeightedSum(const std::vector<const blst_p2*>& points, const std::vector
     return WeightedSumOf<blst_p2, blst_p2_affine>(points, factors, bits);
 }
 
+//! x^0, x^1, ... x^(count - 1)
+std::vector<blst_scalar> PowersOf(const blst_scalar& x, size_t count)
+{
+    assert(count > 0);
+    std::vector<blst_scalar> powers(count);
+    powers[0].b[0] = 1;
+    for (size_t i = 1; i < count; i++) {
+        blst_sk_mul_n_check(&powers[i], &powers[i - 1], &x);
+    }
+    return powers;
+}
+
 //! The points that objects hold, as WeightedSum() takes them
 template <typename T, typename Point, typename Base>
 std::vector<const Point*> PointsOf(Span<T> objects, Point Base::* impl)
@@ -244,22 +256,9 @@ bool IsZero(const blst_scalar& scalar)
 }
 
 //! blst reads a scalar from the bytes it is kept in, so that no copy of a secret one is made.
-//! The time a multiplication takes grows with the number of bits that are read.
-void Multiply(blst_p1& out, const blst_p1& point, const blst_scalar& scalar, size_t bits = 256)
+void Multiply(blst_p1& out, const blst_p1& point, const blst_scalar& scalar)
 {
-    blst_p1_mult(&out, &point, scalar.b, bits);
-}
-
-void Multiply(blst_p2& out, const blst_p2& point, const blst_scalar& scalar, size_t bits = 256)
-{
-    blst_p2_mult(&out, &point, scalar.b, bits);
-}
-
-//! Whether a number has no bits set above its lowest ones
-bool FitsIn(const blst_scalar& scalar, size_t bits)
-{
-    assert(bits % 8 == 0 && bits <= 256);
-    return std::all_of(scalar.b + bits / 8, std::end(scalar.b), [](uint8_t byte) { return byte == 0; });
+    blst_p1_mult(&out, &point, scalar.b, 256);
 }
 } // namespace
 
@@ -454,24 +453,57 @@ bool CBLSPublicKey::PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& _id)
     }
 
     // The polynomial with these coefficients, evaluated at the id: every coefficient times a power of it
-    const blst_scalar x{ScalarFromId(_id.impl)};
-    std::vector<blst_scalar> powers(mpk.size());
-    powers[0].b[0] = 1;
-    for (size_t i = 1; i < powers.size(); i++) {
-        blst_sk_mul_n_check(&powers[i], &powers[i - 1], &x);
-    }
-    impl = WeightedSum(PointsOf(mpk, &CBLSPublicKey::impl), powers);
+    impl = WeightedSum(PointsOf(mpk, &CBLSPublicKey::impl), PowersOf(ScalarFromId(_id.impl), mpk.size()));
 
     fValid = true;
     return true;
 }
 
-void CBLSPublicKey::MulInsecure(const CBLSSecretKey& factor, size_t factor_bits)
+#ifndef BUILD_BITCOIN_INTERNAL
+bool CBLSPublicKey::VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs, Span<const CBLSSecretKey> skShares,
+                                    const CBLSId& id)
 {
-    assert(IsValid() && factor.IsValid() && FitsIn(Scalar(factor.impl), factor_bits));
-    Multiply(impl, impl, Scalar(factor.impl), factor_bits);
-    cachedHash.SetNull();
+    assert(vvecs.size() == skShares.size());
+    if (!id.IsValid() || vvecs.empty() || vvecs[0] == nullptr || vvecs[0]->size() < 2) {
+        return false;
+    }
+    const size_t threshold{vvecs[0]->size()};
+    const std::vector<blst_scalar> powers{PowersOf(ScalarFromId(id.impl), threshold)};
+
+    // With w_i the weight of share s_i and vector V_i: sum_i w_i * s_i * G == sum_i sum_j (w_i * x^j) * V_i[j].
+    // The left side is computed on numbers, in secure memory, the right one in one multi-scalar multiplication.
+    FastRandomContext rng;
+    CBLSSecretKey weighted_share;
+    CBLSSecretKey weighted_sum;
+    blst_scalar& sum{Scalar(weighted_sum.impl)};
+    std::vector<const blst_p1*> points;
+    std::vector<blst_scalar> factors;
+    points.reserve(vvecs.size() * threshold);
+    factors.reserve(vvecs.size() * threshold);
+    for (size_t i = 0; i < vvecs.size(); i++) {
+        const auto& vvec{vvecs[i]};
+        if (vvec == nullptr || vvec->size() != threshold || !skShares[i].IsValid()) {
+            return false;
+        }
+        const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
+        const blst_scalar& w{Scalar(weight.impl)};
+        blst_sk_mul_n_check(&Scalar(weighted_share.impl), &w, &Scalar(skShares[i].impl));
+        blst_sk_add_n_check(&sum, &sum, &Scalar(std::as_const(weighted_share.impl)));
+        for (size_t j = 0; j < threshold; j++) {
+            if (!(*vvec)[j].IsValid()) {
+                return false;
+            }
+            points.push_back(&(*vvec)[j].impl);
+            blst_sk_mul_n_check(&factors.emplace_back(), &w, &powers[j]);
+        }
+    }
+
+    blst_p1 expected;
+    blst_sk_to_pk_in_g1(&expected, &sum);
+    const blst_p1 actual{WeightedSum(points, factors)};
+    return blst_p1_is_equal(&expected, &actual);
 }
+#endif
 
 bool CBLSPublicKey::DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk)
 {
@@ -534,13 +566,6 @@ void CBLSSignature::SubInsecure(const CBLSSignature& o)
     blst_p2 negated{o.impl};
     blst_p2_cneg(&negated, true);
     blst_p2_add_or_double(&impl, &impl, &negated);
-    cachedHash.SetNull();
-}
-
-void CBLSSignature::MulInsecure(const CBLSSecretKey& factor, size_t factor_bits)
-{
-    assert(IsValid() && factor.IsValid() && FitsIn(Scalar(factor.impl), factor_bits));
-    Multiply(impl, impl, Scalar(factor.impl), factor_bits);
     cachedHash.SetNull();
 }
 

@@ -18,7 +18,6 @@
 
 #include <algorithm>
 #include <array>
-#include <assert.h>
 #include <ios>
 #include <memory>
 #include <mutex>
@@ -292,6 +291,8 @@ public:
 
 static_assert(!BLSSetBytesTakesScheme<CBLSSecretKey>);
 
+using BLSVerificationVectorPtr = std::shared_ptr<std::vector<CBLSPublicKey>>;
+
 class CBLSPublicKey : public CBLSWrapper<blst_p1, BLS_CURVE_PUBKEY_SIZE, CBLSPublicKey>
 {
     friend class CBLSSecretKey;
@@ -308,11 +309,15 @@ public:
     void AggregateInsecure(const CBLSPublicKey& o);
     static CBLSPublicKey AggregateInsecure(Span<CBLSPublicKey> pks);
 
-    //! A factor known to be below 2^factor_bits is multiplied by in less time. The bits above are not read.
-    //! factor_bits is a multiple of 8.
-    void MulInsecure(const CBLSSecretKey& factor, size_t factor_bits = 256);
-
     bool PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& id);
+#ifndef BUILD_BITCOIN_INTERNAL
+    //! Whether the public key of every secret key share is the PublicKeyShare() of its verification vector for id.
+    //! All of them are checked at once, which takes less time than one by one: each share and its vector are weighted
+    //! by a secret random number, so that errors in several of them can't cancel out. Says only whether all of them
+    //! are right. Only for verification vectors whose points are in the subgroup.
+    [[nodiscard]] static bool VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs,
+                                              Span<const CBLSSecretKey> skShares, const CBLSId& id);
+#endif
     bool DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk);
 
 };
@@ -344,18 +349,17 @@ struct BLSEncoded {
     [[nodiscard]] std::string ToString() const { return obj.ToString(scheme); }
 };
 
-//! The size of the weights of a batch of signatures
+//! The size of the weights of a batch
 constexpr size_t BLS_BATCH_WEIGHT_BYTES{16};
 
-//! A secret random nonzero scalar of numBytes bytes (at most 16, so well below the group order). Weighting each
-//! signature and its public key by one makes errors in several signatures unable to cancel out in an aggregate.
-inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng, size_t numBytes = BLS_BATCH_WEIGHT_BYTES)
+//! A secret random nonzero scalar of BLS_BATCH_WEIGHT_BYTES bytes, so well below the group order. Weighting each item
+//! of a batch by one makes errors in several items unable to cancel out in an aggregate.
+inline CBLSSecretKey MakeBatchVerificationWeight(FastRandomContext& rng)
 {
-    assert(numBytes > 0 && numBytes <= 16);
     std::array<uint8_t, BLS_CURVE_SECKEY_SIZE> bytes{};
     do {
         const uint256 rand{rng.rand256()};
-        std::copy(rand.begin(), rand.begin() + numBytes, bytes.end() - numBytes);
+        std::copy(rand.begin(), rand.begin() + BLS_BATCH_WEIGHT_BYTES, bytes.end() - BLS_BATCH_WEIGHT_BYTES);
     } while (std::all_of(bytes.begin(), bytes.end(), [](uint8_t b) { return b == 0; }));
     return CBLSSecretKey{bytes};
 }
@@ -382,8 +386,6 @@ public:
     static CBLSSignature AggregateSecure(Span<CBLSSignature> sigs, Span<CBLSPublicKey> pks, const uint256& hash);
 
     void SubInsecure(const CBLSSignature& o);
-    //! As CBLSPublicKey::MulInsecure()
-    void MulInsecure(const CBLSSecretKey& factor, size_t factor_bits = 256);
     [[nodiscard]] bool VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash,
                                       const BLSScheme scheme = BLSScheme::Basic) const;
     [[nodiscard]] bool VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes) const;
@@ -624,7 +626,5 @@ public:
 
     std::string ToString(const BLSScheme scheme) const { return CBLSLazyWrapper::Get().ToString(scheme); }
 };
-
-using BLSVerificationVectorPtr = std::shared_ptr<std::vector<CBLSPublicKey>>;
 
 #endif // DASH_CRYPTO_BLS_H
