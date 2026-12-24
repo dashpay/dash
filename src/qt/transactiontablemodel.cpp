@@ -346,7 +346,7 @@ void TransactionTableModel::updateAmountColumnTitle()
 void TransactionTableModel::updateTransaction(const QString &hash, int status, bool showTransaction)
 {
     uint256 updated;
-    updated.SetHex(hash.toStdString());
+    updated.SetHexDeprecated(hash.toStdString());
 
     priv->m_pending_updates.push_back({updated, status, showTransaction});
     // Each insert costs the sorting proxies and views time linear in the wallet size, so during

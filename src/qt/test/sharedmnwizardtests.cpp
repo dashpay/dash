@@ -226,7 +226,7 @@ CompactSignature OtherApproval(const CKey& key, const uint256& hash)
 //! Coins nobody here holds
 std::array<COutPoint, 2> FakeCoins()
 {
-    return {COutPoint(TxidFromString(FakeTxid('1').toStdString()), 0), COutPoint(TxidFromString(FakeTxid('3').toStdString()), 0)};
+    return {COutPoint(Txid::FromUint256(uint256S(FakeTxid('1').toStdString())), 0), COutPoint(Txid::FromUint256(uint256S(FakeTxid('3').toStdString())), 0)};
 }
 
 CScript FreshScript()
@@ -1153,8 +1153,8 @@ void SharedMnWizardTests::unauthorisedSignedInputsAreDetected()
     };
 
     CMutableTransaction before;
-    before.vin.emplace_back(COutPoint(TxidFromString(FakeTxid('1').toStdString()), 0));
-    before.vin.emplace_back(COutPoint(TxidFromString(FakeTxid('2').toStdString()), 1));
+    before.vin.emplace_back(COutPoint(Txid::FromUint256(uint256S(FakeTxid('1').toStdString())), 0));
+    before.vin.emplace_back(COutPoint(Txid::FromUint256(uint256S(FakeTxid('2').toStdString())), 1));
     before.vout.emplace_back(COIN, CScript() << OP_TRUE);
     const QString before_hex{hex(before)};
 
@@ -1185,14 +1185,14 @@ void SharedMnWizardTests::unauthorisedSignedInputsAreDetected()
 
     // A rewritten prevout spends a coin nobody agreed to, even in our own slot
     CMutableTransaction swapped{before};
-    swapped.vin[0].prevout = COutPoint(TxidFromString(FakeTxid('3').toStdString()), 0);
+    swapped.vin[0].prevout = COutPoint(Txid::FromUint256(uint256S(FakeTxid('3').toStdString())), 0);
     QVERIFY(!SharedMnCreateDialog::signedOnlyOwnInputs(before_hex, hex(swapped), &mine, outpoint));
     QCOMPARE(outpoint, FakeTxid('3') + QStringLiteral(":0"));
 
     // A different input count, or a reply that is not a transaction at all, is
     // refused without an outpoint to name
     CMutableTransaction extra{before};
-    extra.vin.emplace_back(COutPoint(TxidFromString(FakeTxid('4').toStdString()), 0));
+    extra.vin.emplace_back(COutPoint(Txid::FromUint256(uint256S(FakeTxid('4').toStdString())), 0));
     QVERIFY(!SharedMnCreateDialog::signedOnlyOwnInputs(before_hex, hex(extra), &mine, outpoint));
     QVERIFY(outpoint.isEmpty());
     QVERIFY(!SharedMnCreateDialog::signedOnlyOwnInputs(before_hex, QStringLiteral("nonsense"), &mine, outpoint));

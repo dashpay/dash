@@ -156,8 +156,7 @@ BOOST_AUTO_TEST_CASE(blockfilters_json_test)
 
         unsigned int pos = 0;
         /*int block_height =*/ test[pos++].getInt<int>();
-        uint256 block_hash;
-        BOOST_CHECK(ParseHashStr(test[pos++].get_str(), block_hash));
+        BOOST_CHECK(uint256::FromHex(test[pos++].get_str()));
 
         CBlock block;
         BOOST_REQUIRE(DecodeHexBlk(block, test[pos++].get_str()));
@@ -172,11 +171,9 @@ BOOST_AUTO_TEST_CASE(blockfilters_json_test)
             tx_undo.vprevout.emplace_back(txout, 0, false);
         }
 
-        uint256 prev_filter_header_basic;
-        BOOST_CHECK(ParseHashStr(test[pos++].get_str(), prev_filter_header_basic));
+        uint256 prev_filter_header_basic{*Assert(uint256::FromHex(test[pos++].get_str()))};
         std::vector<unsigned char> filter_basic = ParseHex(test[pos++].get_str());
-        uint256 filter_header_basic;
-        BOOST_CHECK(ParseHashStr(test[pos++].get_str(), filter_header_basic));
+        uint256 filter_header_basic{*Assert(uint256::FromHex(test[pos++].get_str()))};
 
         BlockFilter computed_filter_basic(BlockFilterType::BASIC_FILTER, block, block_undo);
         BOOST_CHECK(computed_filter_basic.GetFilter().GetEncoded() == filter_basic);
@@ -212,7 +209,7 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_test)
     proRegPayload.nVersion = 1;
     proRegPayload.nType = MnType::Regular;
     proRegPayload.nMode = 0;
-    proRegPayload.collateralOutpoint = COutPoint(TxidFromString("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"), 0);
+    proRegPayload.collateralOutpoint = COutPoint(Txid::FromHex("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef").value(), 0);
 
     // Set up network info (required for serialization)
     proRegPayload.netInfo = NetInfoInterface::MakeNetInfo(1);  // Version 1
@@ -366,7 +363,7 @@ BOOST_AUTO_TEST_CASE(blockfilter_special_transactions_edge_cases)
     proRegPayload_empty.nVersion = 1;
     proRegPayload_empty.nType = MnType::Regular;
     proRegPayload_empty.nMode = 0;
-    proRegPayload_empty.collateralOutpoint = COutPoint(TxidFromString("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"), 0);
+    proRegPayload_empty.collateralOutpoint = COutPoint(Txid::FromHex("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef").value(), 0);
     proRegPayload_empty.netInfo = NetInfoInterface::MakeNetInfo(1);
     proRegPayload_empty.keyIDOwner = CKeyID(uint160(ParseHex("1111111111111111111111111111111111111111")));
     proRegPayload_empty.keyIDVoting = CKeyID(uint160(ParseHex("2222222222222222222222222222222222222222")));

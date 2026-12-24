@@ -626,7 +626,7 @@ static uint160 ParsePlatformNodeID(const UniValue& value)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "platformNodeID must be hexadecimal string");
     }
     uint160 platform_node_id;
-    platform_node_id.SetHex(value.get_str());
+    platform_node_id.SetHexDeprecated(value.get_str());
     return platform_node_id;
 }
 

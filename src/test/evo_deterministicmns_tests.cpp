@@ -1219,7 +1219,7 @@ void FuncProUpServInvalidNType(TestChainSetup& setup)
         BOOST_REQUIRE_EQUAL(proTx.netInfo->AddEntry(NetInfoPurpose::CORE_P2P, "1.1.1.1:42"), NetInfoStatus::Success);
         if (nType == MnType::Evo) {
             // Platform fields required by CheckProUpServTx when nType claims Evo.
-            proTx.platformNodeID.SetHex("00112233445566778899aabbccddeeff00112233");
+            proTx.platformNodeID.SetHexDeprecated("00112233445566778899aabbccddeeff00112233");
             proTx.platformP2PPort = 20001;
             proTx.platformHTTPPort = 20002;
         }
@@ -3077,7 +3077,7 @@ void FuncPlatformHTTPSAddrsViaNodeInterface(TestChainV24SignalBeforeV19Setup& se
     pro_reg.netInfo = NetInfoInterface::MakeNetInfo(pro_reg.nVersion);
     pro_reg.collateralOutpoint.n = 0;
     BOOST_REQUIRE_EQUAL(pro_reg.netInfo->AddEntry(NetInfoPurpose::CORE_P2P, "1.1.1.2:20100"), NetInfoStatus::Success);
-    pro_reg.platformNodeID.SetHex("00112233445566778899aabbccddeeff00112233");
+    pro_reg.platformNodeID.SetHexDeprecated("00112233445566778899aabbccddeeff00112233");
     pro_reg.platformP2PPort = 20101;
     pro_reg.platformHTTPPort = 20102;
     pro_reg.keyIDOwner = evo_owner_key.GetPubKey().GetID();
@@ -3120,7 +3120,7 @@ void FuncPlatformHTTPSAddrsViaNodeInterface(TestChainV24SignalBeforeV19Setup& se
                         NetInfoStatus::Success);
     BOOST_REQUIRE_EQUAL(pro_reg2.netInfo->AddEntry(NetInfoPurpose::PLATFORM_HTTPS, "platform.example.com:443"),
                         NetInfoStatus::Success);
-    pro_reg2.platformNodeID.SetHex("445566778899aabbccddeeff0011223344556677");
+    pro_reg2.platformNodeID.SetHexDeprecated("445566778899aabbccddeeff0011223344556677");
     pro_reg2.keyIDOwner = evo2_owner_key.GetPubKey().GetID();
     pro_reg2.pubKeyOperator.Set(evo2_operator_key.GetPublicKey());
     pro_reg2.keyIDVoting = evo2_owner_key.GetPubKey().GetID();
@@ -3203,7 +3203,7 @@ static uint256 RegisterBasicEvoNode(TestChainV24SignalBeforeV19Setup& setup, con
     pro_reg.collateralOutpoint.n = 0;
     BOOST_REQUIRE_EQUAL(pro_reg.netInfo->AddEntry(NetInfoPurpose::CORE_P2P, strprintf("%s:20300", addr)),
                         NetInfoStatus::Success);
-    pro_reg.platformNodeID.SetHex("8899aabbccddeeff00112233445566778899aabb");
+    pro_reg.platformNodeID.SetHexDeprecated("8899aabbccddeeff00112233445566778899aabb");
     pro_reg.platformP2PPort = 20301;
     pro_reg.platformHTTPPort = platform_http_port;
     pro_reg.keyIDOwner = owner_key.GetPubKey().GetID();
@@ -3255,7 +3255,7 @@ static CMutableTransaction CreateEvoProUpServTx(TestChainV24SignalBeforeV19Setup
     proTx.proTxHash = proTxHash;
     BOOST_REQUIRE_EQUAL(proTx.netInfo->AddEntry(NetInfoPurpose::CORE_P2P, strprintf("%s:20300", addr)),
                         NetInfoStatus::Success);
-    proTx.platformNodeID.SetHex("8899aabbccddeeff00112233445566778899aabb");
+    proTx.platformNodeID.SetHexDeprecated("8899aabbccddeeff00112233445566778899aabb");
     if (version >= ProTxVersion::ExtAddr) {
         BOOST_REQUIRE_EQUAL(proTx.netInfo->AddEntry(NetInfoPurpose::PLATFORM_P2P, strprintf("%s:20301", addr)),
                             NetInfoStatus::Success);
@@ -4431,7 +4431,7 @@ void FuncTemplateSkipsConflictingProviderPackage(TestChainSetup& setup)
     // Two EvoNode registrations with distinct owner keys and the same platformNodeID: the list
     // rejects the second one by throwing from AddMN, so it must be left out like a failing one.
     uint160 platform_node_id;
-    platform_node_id.SetHex("00112233445566778899aabbccddeeff00112233");
+    platform_node_id.SetHexDeprecated("00112233445566778899aabbccddeeff00112233");
     CKey evo_owner_keys[2];
     for (auto& key : evo_owner_keys) key.MakeNewKey(true);
     const auto tx_evo_first = make_reg(21007, evo_owner_keys[0], std::nullopt, platform_node_id);
@@ -4947,7 +4947,7 @@ BOOST_AUTO_TEST_CASE(proregtx_reusing_aliased_collateral_replaces_slot_holder)
     holder_state->pubKeyOperator.Set(holder_operator.GetPublicKey());
     auto holder = std::make_shared<CDeterministicMN>(/*_internalId=*/0, MnType::Regular);
     holder->proTxHash = uint256S("aa");
-    holder->collateralOutpoint = COutPoint{TxidFromString("bb"), 0};
+    holder->collateralOutpoint = COutPoint{Txid::FromUint256(uint256S("bb")), 0};
     holder->pdmnState = holder_state;
     CDeterministicMNList prev_list{tip->GetBlockHash(), tip->nHeight, /*_totalRegisteredCount=*/1};
     prev_list.AddMN(holder);
@@ -5583,7 +5583,7 @@ BOOST_AUTO_TEST_CASE(platform_ban_reset_requires_successful_connection)
     pro_reg.pubKeyOperator.Set(operator_key.GetPublicKey());
     pro_reg.scriptPayout = GetScriptForDestination(PKHash(setup.coinbaseKey.GetPubKey()));
     pro_reg.collateralOutpoint.n = 0;
-    pro_reg.platformNodeID.SetHex("00112233445566778899aabbccddeeff00112233");
+    pro_reg.platformNodeID.SetHexDeprecated("00112233445566778899aabbccddeeff00112233");
     pro_reg.platformP2PPort = 20001;
     pro_reg.platformHTTPPort = 20002;
     CMutableTransaction tx_reg;

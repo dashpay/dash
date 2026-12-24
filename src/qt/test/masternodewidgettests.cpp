@@ -1348,7 +1348,7 @@ void MasternodeWidgetTests::wizardInteractionLifecycle()
     // Discarding a prepared external registration releases the collateral
     // lock acquired by this session after explicit confirmation.
     uint256 collateral_txid;
-    collateral_txid.SetHex("1");
+    collateral_txid.SetHexDeprecated("1");
     const COutPoint collateral_outpoint{Txid::FromUint256(collateral_txid), 0};
     QVERIFY(wallet_model.wallet().lockCoin(collateral_outpoint, /*write_to_db=*/false));
     wizard.m_col_external->setChecked(true);

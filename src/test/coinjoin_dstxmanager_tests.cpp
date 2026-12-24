@@ -53,7 +53,7 @@ static CCoinJoinBroadcastTx MakeDSTX(int vin_vout_count = 3)
     CMutableTransaction mtx;
     const int count = std::max(vin_vout_count, 1);
     for (int i = 0; i < count; ++i) {
-        mtx.vin.emplace_back(COutPoint(TxidFromString("0a"), i));
+        mtx.vin.emplace_back(COutPoint(Txid::FromUint256(uint256S("0a")), i));
         // Use denominated P2PKH outputs
         CScript spk;
         spk << OP_DUP << OP_HASH160 << std::vector<unsigned char>(20, i) << OP_EQUALVERIFY << OP_CHECKSIG;
@@ -189,7 +189,7 @@ BOOST_AUTO_TEST_CASE(mempool_event_unrelated_tx_does_not_mutate_dstx)
 
     // Build an unrelated transaction by mutating one input of the tracked tx so it hashes differently.
     CMutableTransaction other_mtx(*dstx.tx);
-    other_mtx.vin[0].prevout = COutPoint(TxidFromString("ee"), 7);
+    other_mtx.vin[0].prevout = COutPoint(Txid::FromUint256(uint256S("ee")), 7);
     auto other_tx = MakeTransactionRef(other_mtx);
     BOOST_REQUIRE(other_tx->GetHash() != dstx.tx->GetHash());
 

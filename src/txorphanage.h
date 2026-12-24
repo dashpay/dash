@@ -105,6 +105,9 @@ protected:
     /** Cumulative size of all transactions in the orphan map */
     size_t m_orphan_tx_size GUARDED_BY(m_mutex){0};
 
+    /** Timestamp for the next scheduled sweep of expired orphans */
+    NodeSeconds m_next_sweep GUARDED_BY(m_mutex){0s};
+
     /** Erase an orphan by txid */
     int EraseTxNoLock(const Txid& txid) EXCLUSIVE_LOCKS_REQUIRED(m_mutex);
 };

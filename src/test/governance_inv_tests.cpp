@@ -189,7 +189,7 @@ void ProcessGovernanceObject(NetGovernance& net_gov, CNode& peer, const CGoverna
 
 CGovernanceVote MakeGovernanceVote(const uint256& parent_hash)
 {
-    CGovernanceVote vote{COutPoint{TxidFromString("11"), 1}, parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
+    CGovernanceVote vote{COutPoint{Txid::FromUint256(uint256S("11")), 1}, parent_hash, VOTE_SIGNAL_FUNDING, VOTE_OUTCOME_YES};
     vote.SetTime(GetTime<std::chrono::seconds>().count());
     vote.SetSignature(std::vector<unsigned char>(CGovernanceVote::COMPACT_SIG_SIZE));
     return vote;
