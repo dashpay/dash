@@ -411,7 +411,9 @@ static bool EvalChecksigLeaf(const valtype& sig, const valtype& pubkey, opcodety
         if (sig.size() != slhdsa128s::SIGNATURE_SIZE + 1) return set_error(serror, SCRIPT_ERR_PQ_SIG_SIZE);
         break;
     }
-    return checker.CheckLeafSignature(sig, pubkey, scheme.key_version, execdata, serror);
+    if (!checker.CheckLeafSignature(sig, pubkey, scheme.key_version, execdata, serror)) return false;
+    if (scheme.key_version == LeafKeyVersion::ECDSA) ++execdata.m_leaf_ecdsa_checks;
+    return true;
 }
 
 /** Helper for OP_CHECKSIG and OP_CHECKSIGVERIFY, and in leaf scripts for the signature opcodes of the
@@ -1971,6 +1973,9 @@ static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CS
             }
             // New opcodes will be listed here. May use a different sigversion to modify existing opcodes.
             if (IsLeafOpSuccess(opcode)) {
+                if (flags & SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS) {
+                    return set_error(serror, SCRIPT_ERR_DISCOURAGE_OP_SUCCESS);
+                }
                 return set_success(serror);
             }
         }
@@ -2052,11 +2057,20 @@ static bool VerifyScriptTreeSpend(const CScriptWitness& witness, Span<const unsi
     }
     execdata.m_tapleaf_hash_init = true;
     if (leaf_version == PQ_LEAF_VERSION) {
-        execdata.m_validation_weight_left = ::GetSerializeSize(witness.stack) + LEAF_VALIDATION_BUDGET_BASE;
+        const size_t witness_size{::GetSerializeSize(witness.stack)};
+        execdata.m_validation_weight_left = witness_size + LEAF_VALIDATION_BUDGET_BASE;
         execdata.m_validation_weight_left_init = true;
-        return ExecuteWitnessScript(stack, CScript(script.begin(), script.end()), flags, SigVersion::LEAF, checker, execdata, serror);
+        if (!ExecuteWitnessScript(stack, CScript(script.begin(), script.end()), flags, SigVersion::LEAF, checker, execdata, serror)) return false;
+        if ((flags & SCRIPT_VERIFY_LEAF_ECDSA_DENSITY) &&
+            execdata.m_leaf_ecdsa_checks * LEAF_ECDSA_DENSITY_UNIT > LEAF_ECDSA_DENSITY_BASE + static_cast<int64_t>(witness_size)) {
+            return set_error(serror, SCRIPT_ERR_LEAF_ECDSA_DENSITY);
+        }
+        return set_success(serror);
     }
     // Other leaf versions are upgrade hooks
+    if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION) {
+        return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_LEAF_VERSION);
+    }
     return set_success(serror);
 }
 
@@ -2135,6 +2149,10 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const C
         if (stack.size() != 1) {
             return set_error(serror, SCRIPT_ERR_CLEANSTACK);
         }
+    }
+
+    if ((flags & SCRIPT_VERIFY_WITNESS) != 0 && !witness->IsNull()) {
+        return set_error(serror, SCRIPT_ERR_WITNESS_UNEXPECTED);
     }
 
     return set_success(serror);
