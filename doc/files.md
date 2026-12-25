@@ -49,7 +49,8 @@ Subdirectory       | File(s)               | Description
 `blocks/index/`    | LevelDB database      | Block index; `-blocksdir` option does not affect this path
 `blocks/`          | `blkNNNNN.dat`<sup>[\[2\]](#note2)</sup> | Actual Dash blocks (dumped in network format, optionally zstd-compressed with `-blockcompression`, 128 MiB per file)
 `blocks/`          | `revNNNNN.dat`<sup>[\[2\]](#note2)</sup> | Block undo data (custom format, optionally zstd-compressed with `-blockcompression`)
-`blocks/`          | `xor.dat`             | Rolling XOR pattern for block and undo data files
+`blocks/`          | `witNNNNN.dat`<sup>[\[2\]](#note2)</sup> | Witnesses of the transactions of stored blocks, apart from the blocks (custom format)
+`blocks/`          | `xor.dat`             | Rolling XOR pattern for block, undo and witness data files
 `chainstate/`      | LevelDB database      | Blockchain state (a compact representation of all currently unspent transaction outputs (UTXOs) and metadata about the transactions they are from)
 `indexes/txindex/` | LevelDB database      | Transaction index; *optional*, used if `-txindex=1`
 `indexes/addressindex/` | LevelDB database | Address index; *optional*, used if `-addressindex=1`

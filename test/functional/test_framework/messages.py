@@ -36,6 +36,7 @@ MAX_BASE_BLOCK_HASHES = 4096
 MAX_MNLIST_REQUEST_TOKEN_BUCKET = 100  # Burst of mnlistdiffs built per peer for getmnlistd/getqrinfo
 MAX_MNLIST_REQUEST_RATE_PER_SECOND = 0.1  # Refill rate of that burst
 MAX_BLOCK_SIZE = 2000000
+WITNESS_SCALE_FACTOR = 16
 MAX_BLOOM_FILTER_SIZE = 36000
 MAX_BLOOM_HASH_FUNCS = 50
 
@@ -212,6 +213,10 @@ def deser_uint256_vector(f):
         t = deser_uint256(f)
         r.append(t)
     return r
+
+
+def ser_string_vector(l):
+    return ser_compact_size(len(l)) + b"".join(ser_string(item) for item in l)
 
 
 def ser_uint256_vector(l):
@@ -560,8 +565,11 @@ class CTxOut:
 
 
 class CTransaction:
+    """A transaction. `wit` holds the witness stack (a list of items) of each input, or is empty. The
+    serialization without witnesses is the one a block message has; the extended one, with them, is
+    what the wtxid hashes."""
     __slots__ = ("hash", "nLockTime", "nVersion", "sha256", "vin", "vout",
-                 "nType", "vExtraPayload")
+                 "nType", "vExtraPayload", "wit")
 
     def __init__(self, tx=None):
         if tx is None:
@@ -571,6 +579,7 @@ class CTransaction:
             self.vout = []
             self.nLockTime = 0
             self.vExtraPayload = None
+            self.wit = []
             self.sha256 = None
             self.hash = None
         else:
@@ -580,6 +589,7 @@ class CTransaction:
             self.vout = copy.deepcopy(tx.vout)
             self.nLockTime = tx.nLockTime
             self.vExtraPayload = tx.vExtraPayload
+            self.wit = copy.deepcopy(tx.wit)
             self.sha256 = tx.sha256
             self.hash = tx.hash
 
@@ -606,6 +616,30 @@ class CTransaction:
             r += ser_string(self.vExtraPayload)
         return r
 
+    def has_witness(self):
+        return any(self.wit)
+
+    def witness_stacks(self):
+        return [self.wit[i] if i < len(self.wit) else [] for i in range(len(self.vin))]
+
+    def serialize_with_witness(self):
+        """The extended serialization of BIP 144, for a transaction with a witness"""
+        if not self.has_witness():
+            return self.serialize()
+        r = int(self.nVersion | (self.nType << 16)).to_bytes(4, "little", signed=True)
+        r += b"\x00\x01" + ser_vector(self.vin) + ser_vector(self.vout)
+        r += b"".join(ser_string_vector(stack) for stack in self.witness_stacks())
+        r += self.nLockTime.to_bytes(4, "little")
+        if self.nType != 0:
+            r += ser_string(self.vExtraPayload)
+        return r
+
+    def witness_entry(self):
+        """The entry of the transaction in the witnesses of a block"""
+        if not self.has_witness():
+            return ser_compact_size(0)
+        return ser_compact_size(len(self.vin)) + b"".join(ser_string_vector(stack) for stack in self.witness_stacks())
+
     def rehash(self):
         self.sha256 = None
         self.calc_sha256()
@@ -623,10 +657,11 @@ class CTransaction:
                 return False
         return True
 
-    # Calculate the virtual transaction size using
+    # Calculate the virtual transaction size using witness and non-witness
     # serialization size (does NOT use sigops).
     def get_vsize(self):
-        return len(self.serialize())
+        base = len(self.serialize())
+        return -(-((WITNESS_SCALE_FACTOR - 1) * base + len(self.serialize_with_witness())) // WITNESS_SCALE_FACTOR)
 
     # it's just a helper that return vsize to reduce conflicts during backporting
     def get_weight(self):
@@ -1236,9 +1271,15 @@ class CProRegTx:
 
 def witness_merkle_root(txs):
     """The merkleRootWitnesses of a block whose transactions after the coinbase are txs: the root over
-    their wtxids, with a leaf of zero for the coinbase. A transaction here has no witness, so its wtxid
-    is the hash of its serialization (for a version 2 asset unlock, its instance hash)."""
-    return CBlock.get_merkle_root([ser_uint256(0)] + [hash256(tx.serialize()) for tx in txs])
+    their wtxids, with a leaf of zero for the coinbase. The wtxid is the hash of the serialization with
+    witnesses (for a version 2 asset unlock, its instance hash)."""
+    return CBlock.get_merkle_root([ser_uint256(0)] + [hash256(tx.serialize_with_witness()) for tx in txs])
+
+
+def witness_entries(block, first=0, count=None):
+    """The entries of the witnesses of a run of a block's transactions, as a witnesses message carries them"""
+    txs = block.vtx[first:] if count is None else block.vtx[first:first + count]
+    return ser_compact_size(len(txs)) + b"".join(tx.witness_entry() for tx in txs)
 
 
 class CCbTx:
@@ -2458,6 +2499,49 @@ class msg_getblocktxn:
 
     def __repr__(self):
         return "msg_getblocktxn(block_txn_request=%s)" % (repr(self.block_txn_request))
+
+
+class msg_getwitnesses:
+    __slots__ = ("block_hash", "first", "count")
+    msgtype = b"getwitnesses"
+
+    def __init__(self, block_hash=0, first=0, count=0):
+        self.block_hash = block_hash
+        self.first = first
+        self.count = count
+
+    def deserialize(self, f):
+        self.block_hash = deser_uint256(f)
+        self.first = int.from_bytes(f.read(4), "little")
+        self.count = int.from_bytes(f.read(4), "little")
+
+    def serialize(self):
+        return ser_uint256(self.block_hash) + self.first.to_bytes(4, "little") + self.count.to_bytes(4, "little")
+
+    def __repr__(self):
+        return "msg_getwitnesses(block_hash=%064x first=%d count=%d)" % (self.block_hash, self.first, self.count)
+
+
+class msg_witnesses:
+    """`entries` are the serialized entries, with their count, as witness_entries() gives them"""
+    __slots__ = ("block_hash", "first", "entries")
+    msgtype = b"witnesses"
+
+    def __init__(self, block_hash=0, first=0, entries=b"\x00"):
+        self.block_hash = block_hash
+        self.first = first
+        self.entries = entries
+
+    def deserialize(self, f):
+        self.block_hash = deser_uint256(f)
+        self.first = int.from_bytes(f.read(4), "little")
+        self.entries = f.read()
+
+    def serialize(self):
+        return ser_uint256(self.block_hash) + self.first.to_bytes(4, "little") + self.entries
+
+    def __repr__(self):
+        return "msg_witnesses(block_hash=%064x first=%d entries=%d bytes)" % (self.block_hash, self.first, len(self.entries))
 
 
 class msg_blocktxn:

@@ -39,6 +39,8 @@ static_assert(std::ranges::all_of(std::array{
     NetMsgType::CMPCTBLOCK,
     NetMsgType::GETBLOCKTXN,
     NetMsgType::BLOCKTXN,
+    NetMsgType::GETWITNESSES,
+    NetMsgType::WITNESSES,
     NetMsgType::GETCFILTERS,
     NetMsgType::CFILTER,
     NetMsgType::GETCFHEADERS,

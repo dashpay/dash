@@ -154,9 +154,10 @@ Consensus::BlockSizeState CSpecialTxProcessor::GetBlockSizeState(const CBlockInd
     const Consensus::AdaptiveBlockSizeParams& params{m_consensus_params.adaptive_blocksize};
     BlockSizeCommitment parent;
     if (pindexPrev != nullptr && m_evodb.Read(std::make_pair(DB_BLOCK_SIZE_COMMITMENT, pindexPrev->GetBlockHash()), parent)) {
+        // The counted size is not bounded by the limit: virtual sizes rounded up one by one add up to
+        // more than the block's, and NextBlockSizeState() counts a size above the limit as the limit
         if (parent.control < params.control_floor || parent.buffer < params.buffer_floor ||
-            parent.control > params.ceiling || parent.buffer > params.ceiling - parent.control ||
-            parent.counted > Consensus::BlockSizeLimit({parent.control, parent.buffer})) {
+            parent.control > params.ceiling || parent.buffer > params.ceiling - parent.control) {
             throw EvoDbInconsistencyError(strprintf("block size commitment of block %s is not a state of this chain",
                                                     pindexPrev->GetBlockHash().ToString()));
         }
@@ -170,7 +171,8 @@ Consensus::BlockSizeState CSpecialTxProcessor::GetBlockSizeState(const CBlockInd
 }
 
 std::optional<uint64_t> CSpecialTxProcessor::CheckBlockSize(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex,
-                                                            bool parent_commits, BlockValidationState& state) const
+                                                            bool parent_commits, bool with_witnesses,
+                                                            BlockValidationState& state) const
 {
     Consensus::BlockSizeState expected;
     try {
@@ -197,13 +199,13 @@ std::optional<uint64_t> CSpecialTxProcessor::CheckBlockSize(const CBlock& block,
         return std::nullopt;
     }
     const uint64_t counted{CalcBlockSizeCounted(block)};
-    if (cbtx->blockSizeCounted != counted) {
+    if (with_witnesses && cbtx->blockSizeCounted != counted) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cbtx-blocksize-counted",
                       strprintf("counted %d, expected %d", cbtx->blockSizeCounted, counted));
         return std::nullopt;
     }
     const uint64_t size_limit{Consensus::BlockSizeLimit(expected)};
-    if (::GetSerializeSize(block) > size_limit) {
+    if (GetBlockVirtualSize(block) > size_limit) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-length",
                       strprintf("size limits failed: limit %d", size_limit));
         return std::nullopt;
