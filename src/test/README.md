@@ -83,7 +83,7 @@ so no leftover state is used.)
 
 ```bash
 $ build/src/test/test_dash --run_test=getarg_tests/doubledash -- -testdatadir=/somewhere/mydatadir
-Test directory (will not be deleted): "/somewhere/mydatadir/test_common_Dash Core/getarg_tests/doubledash/datadir
+Test directory (will not be deleted): "/somewhere/mydatadir/test_common_Dash Core/getarg_tests/doubledash/datadir"
 Running 1 test case...
 
 *** No errors detected
@@ -150,5 +150,5 @@ You can then explore the core dump using
 ```bash
 gdb build/src/test/test_dash core
 
-(gbd) bt  # produce a backtrace for where a segfault occurred
+(gdb) bt  # produce a backtrace for where a segfault occurred
 ```
