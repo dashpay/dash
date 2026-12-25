@@ -75,8 +75,9 @@ If you do not want to keep the downloaded binaries, specify the cleanup option.
 ./contrib/verify-binaries/verify.py pub --cleanup 22.0.0
 ```
 
-Use the bin subcommand to verify all files listed in a local checksum file. `SHA256SUMS`
-is extracted from the clearsigned `SHA256SUMS.asc` next to it.
+Use the bin subcommand to verify all files listed in a local checksum file. The checksums
+are read from the clearsigned `SHA256SUMS.asc` next to it; `SHA256SUMS` itself is neither
+read nor written.
 
 ```sh
 ./contrib/verify-binaries/verify.py bin SHA256SUMS

@@ -141,6 +141,9 @@ def verify_with_gpg(
 
         gpg_data = status_file.read().decode().rstrip()
 
+    if not os.path.exists(filename):
+        raise RuntimeError(f"gpg did not extract {signature_filename}:\n{result.stdout.decode()}")
+
     log.debug(f'Result from GPG ({result.returncode}): {result.stdout.decode()}')
     log.debug(f"{gpg_data}")
     return result.returncode, gpg_data
@@ -326,10 +329,6 @@ def get_files_from_hosts_and_compare(
 
 def check_multisig(sums_file: str, sigfilename: str, args: argparse.Namespace) -> t.Tuple[int, str, t.List[SigData], t.List[SigData], t.List[SigData]]:
     # check signature
-    #
-    # We don't write output to a file because this command will almost certainly
-    # fail with GPG exit code '2' (and so not writing to --output) because of the
-    # likely presence of multiple untrusted signatures.
     retval, output = verify_with_gpg(sums_file, sigfilename)
 
     if args.verbose:
@@ -489,19 +488,21 @@ def verify_published_handler(args: argparse.Namespace) -> ReturnCode:
         return got_sig_status
 
     # Verify the signature on the SHA256SUMS file
-    sigs_status, good_trusted, good_untrusted, unknown, bad = verify_shasums_signature(SIGNATUREFILENAME, SUMS_FILENAME, args)
-    if sigs_status != ReturnCode.SUCCESS:
-        if sigs_status == ReturnCode.INTEGRITY_FAILURE:
-            cleanup()
-        return sigs_status
+    with tempfile.TemporaryDirectory() as sums_dir:
+        signed_sums_file = os.path.join(sums_dir, SUMS_FILENAME)
+        sigs_status, good_trusted, good_untrusted, unknown, bad = verify_shasums_signature(SIGNATUREFILENAME, signed_sums_file, args)
+        if sigs_status != ReturnCode.SUCCESS:
+            if sigs_status == ReturnCode.INTEGRITY_FAILURE:
+                cleanup()
+            return sigs_status
 
-    # Extract hashes and filenames
-    hashes_to_verify = parse_sums_file(SUMS_FILENAME, [os_filter])
-    if not hashes_to_verify:
-        available_versions = ["-".join(line[1].split("-")[2:]) for line in parse_sums_file(SUMS_FILENAME, [])]
-        closest_match = difflib.get_close_matches(os_filter, available_versions, cutoff=0, n=1)[0]
-        log.error(f"No files matched the platform specified. Did you mean: {closest_match}")
-        return ReturnCode.NO_BINARIES_MATCH
+        # Extract hashes and filenames
+        hashes_to_verify = parse_sums_file(signed_sums_file, [os_filter])
+        if not hashes_to_verify:
+            available_versions = ["-".join(line[1].split("-")[2:]) for line in parse_sums_file(signed_sums_file, [])]
+            closest_match = difflib.get_close_matches(os_filter, available_versions, cutoff=0, n=1)[0]
+            log.error(f"No files matched the platform specified. Did you mean: {closest_match}")
+            return ReturnCode.NO_BINARIES_MATCH
 
     # remove binaries that are known not to be hosted by github.com
     fragments_to_remove = ['-unsigned', '-debug', '-codesignatures']
@@ -575,12 +576,15 @@ def verify_binaries_handler(args: argparse.Namespace) -> ReturnCode:
         sums_sig_path = Path(args.sums_file).with_suffix(".asc")
 
     # Verify the signature on the SHA256SUMS file
-    sigs_status, good_trusted, good_untrusted, unknown, bad = verify_shasums_signature(str(sums_sig_path), args.sums_file, args)
-    if sigs_status != ReturnCode.SUCCESS:
-        return sigs_status
+    with tempfile.TemporaryDirectory() as sums_dir:
+        signed_sums_file = os.path.join(sums_dir, SUMS_FILENAME)
+        sigs_status, good_trusted, good_untrusted, unknown, bad = verify_shasums_signature(str(sums_sig_path), signed_sums_file, args)
+        if sigs_status != ReturnCode.SUCCESS:
+            return sigs_status
 
-    # Extract hashes and filenames
-    hashes_to_verify = parse_sums_file(args.sums_file, [k for k, n in binary_to_basename.items()])
+        # Extract hashes and filenames
+        hashes_to_verify = parse_sums_file(signed_sums_file, [k for k, n in binary_to_basename.items()])
+
     if not hashes_to_verify:
         log.error(f"No files in {args.sums_file} match the specified binaries")
         return ReturnCode.NO_BINARIES_MATCH
@@ -691,7 +695,7 @@ def main():
     bin_parser = subparsers.add_parser("bin", help="Verify local binaries.")
     bin_parser.set_defaults(func=verify_binaries_handler)
     bin_parser.add_argument("--sums-sig-file", "-s", help="Path to the SHA256SUMS.asc file to verify")
-    bin_parser.add_argument("sums_file", help="Path the SHA256SUMS file is extracted to from the clearsigned SHA256SUMS.asc")
+    bin_parser.add_argument("sums_file", help="Path to the SHA256SUMS file; its checksums are read from the clearsigned SHA256SUMS.asc")
     bin_parser.add_argument(
         "binary", nargs="*",
         help="Path to a binary distribution file to verify. Can be specified multiple times for multiple files to verify."
