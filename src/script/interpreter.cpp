@@ -9,8 +9,11 @@
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
 #include <hash.h>
+#include <mldsa/mldsa65.h>
 #include <pubkey.h>
 #include <script/script.h>
+#include <serialize.h>
+#include <slhdsa/slhdsa128s.h>
 #include <uint256.h>
 
 #include <algorithm>
@@ -85,7 +88,7 @@ bool static IsCompressedOrUncompressedPubKey(const valtype &vchPubKey) {
     return true;
 }
 
-[[maybe_unused]] bool static IsCompressedPubKey(const valtype &vchPubKey) {
+bool static IsCompressedPubKey(const valtype &vchPubKey) {
     if (vchPubKey.size() != CPubKey::COMPRESSED_SIZE) {
         //  Non-canonical public key: invalid length for compressed key
         return false;
@@ -316,13 +319,10 @@ public:
 };
 }
 
-/** Helper for OP_CHECKSIG and OP_CHECKSIGVERIFY
- *
- * A return value of false means the script fails entirely. When true is returned, the
- * fSuccess variable indicates whether the signature check itself succeeded.
- */
-static bool EvalChecksig(const valtype& vchSig, const valtype& vchPubKey, CScript::const_iterator pbegincodehash, CScript::const_iterator pend, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& fSuccess)
+static bool EvalChecksigPreTapscript(const valtype& vchSig, const valtype& vchPubKey, CScript::const_iterator pbegincodehash, CScript::const_iterator pend, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& fSuccess)
 {
+    assert(sigversion == SigVersion::BASE);
+
     // Subset of script starting at the most recent codeseparator
     CScript scriptCode(pbegincodehash, pend);
 
@@ -337,7 +337,7 @@ static bool EvalChecksig(const valtype& vchSig, const valtype& vchPubKey, CScrip
         //serror is set
         return false;
     }
-    fSuccess = checker.CheckSig(vchSig, vchPubKey, scriptCode, sigversion);
+    fSuccess = checker.CheckECDSASignature(vchSig, vchPubKey, scriptCode, sigversion);
 
     if (!fSuccess && (flags & SCRIPT_VERIFY_NULLFAIL) && vchSig.size())
         return set_error(serror, SCRIPT_ERR_SIG_NULLFAIL);
@@ -345,8 +345,93 @@ static bool EvalChecksig(const valtype& vchSig, const valtype& vchPubKey, CScrip
     return true;
 }
 
+namespace {
+//! The scheme that a signature opcode of a leaf script checks
+struct LeafScheme {
+    LeafKeyVersion key_version;
+    size_t key_size;
+    int64_t cost;
+};
 
-bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror)
+LeafScheme SchemeOfLeafOpcode(opcodetype opcode)
+{
+    switch (opcode) {
+    case OP_CHECKMLDSA65SIG:
+    case OP_CHECKMLDSA65SIGVERIFY:
+        return {LeafKeyVersion::MLDSA65, mldsa65::PUBLIC_KEY_SIZE, LEAF_VALIDATION_COST_MLDSA65};
+    case OP_CHECKSLHDSA128SSIG:
+    case OP_CHECKSLHDSA128SSIGVERIFY:
+        return {LeafKeyVersion::SLHDSA128S, slhdsa128s::PUBLIC_KEY_SIZE, LEAF_VALIDATION_COST_SLHDSA128S};
+    default:
+        return {LeafKeyVersion::ECDSA, CPubKey::COMPRESSED_SIZE, LEAF_VALIDATION_COST_ECDSA};
+    }
+}
+
+//! A copy that a leaf script makes of a stack element has at most MAX_SCRIPT_ELEMENT_SIZE bytes
+bool CheckLeafCopy(SigVersion sigversion, const valtype& element, ScriptError* serror)
+{
+    if (sigversion == SigVersion::LEAF && element.size() > MAX_SCRIPT_ELEMENT_SIZE) {
+        return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
+    }
+    return true;
+}
+} // namespace
+
+/**
+ * A signature check of a leaf script (dashpay/dips#202). The key is checked first: a key of the
+ * wrong size for the opcode, or a secp256k1 key that is not compressed, fails the script. An
+ * empty signature makes the check false at no cost; any other signature costs the scheme's
+ * share of the validation budget and must be valid.
+ */
+static bool EvalChecksigLeaf(const valtype& sig, const valtype& pubkey, opcodetype opcode, ScriptExecutionData& execdata, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
+{
+    assert(sigversion == SigVersion::LEAF);
+
+    const LeafScheme scheme{SchemeOfLeafOpcode(opcode)};
+    if (pubkey.size() != scheme.key_size || (scheme.key_version == LeafKeyVersion::ECDSA && !IsCompressedPubKey(pubkey))) {
+        return set_error(serror, SCRIPT_ERR_PQ_PUBKEY_SIZE);
+    }
+    success = !sig.empty();
+    if (!success) return true;
+
+    assert(execdata.m_validation_weight_left_init);
+    execdata.m_validation_weight_left -= scheme.cost;
+    if (execdata.m_validation_weight_left < 0) {
+        return set_error(serror, SCRIPT_ERR_PQ_VALIDATION_BUDGET);
+    }
+
+    switch (scheme.key_version) {
+    case LeafKeyVersion::ECDSA:
+        if (!IsLowDERSignature(sig, serror)) return false;
+        break;
+    case LeafKeyVersion::MLDSA65:
+        if (sig.size() != mldsa65::SIGNATURE_SIZE + 1) return set_error(serror, SCRIPT_ERR_PQ_SIG_SIZE);
+        break;
+    case LeafKeyVersion::SLHDSA128S:
+        if (sig.size() != slhdsa128s::SIGNATURE_SIZE + 1) return set_error(serror, SCRIPT_ERR_PQ_SIG_SIZE);
+        break;
+    }
+    return checker.CheckLeafSignature(sig, pubkey, scheme.key_version, execdata, serror);
+}
+
+/** Helper for OP_CHECKSIG and OP_CHECKSIGVERIFY, and in leaf scripts for the signature opcodes of the
+ * post-quantum schemes
+ *
+ * A return value of false means the script fails entirely. When true is returned, the
+ * success variable indicates whether the signature check itself succeeded.
+ */
+static bool EvalChecksig(const valtype& sig, const valtype& pubkey, CScript::const_iterator pbegincodehash, CScript::const_iterator pend, opcodetype opcode, ScriptExecutionData& execdata, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
+{
+    switch (sigversion) {
+    case SigVersion::BASE:
+        return EvalChecksigPreTapscript(sig, pubkey, pbegincodehash, pend, flags, checker, sigversion, serror, success);
+    case SigVersion::LEAF:
+        return EvalChecksigLeaf(sig, pubkey, opcode, execdata, checker, sigversion, serror, success);
+    }
+    assert(false);
+}
+
+bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror)
 {
     static const CScriptNum bnZero(0);
     static const CScriptNum bnOne(1);
@@ -367,7 +452,10 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
     if (script.size() > MAX_SCRIPT_SIZE)
         return set_error(serror, SCRIPT_ERR_SCRIPT_SIZE);
     int nOpCount = 0;
+    const bool leaf{sigversion == SigVersion::LEAF};
     bool fRequireMinimal = (flags & SCRIPT_VERIFY_MINIMALDATA) != 0;
+    // Minimal pushes are consensus in a leaf script; minimal numbers are what the flags say
+    const bool require_minimal_push{leaf || fRequireMinimal};
 
     try
     {
@@ -380,7 +468,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
             //
             if (!script.GetOp(pc, opcode, vchPushValue))
                 return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
-            if (vchPushValue.size() > MAX_SCRIPT_ELEMENT_SIZE)
+            // A leaf script, at most MAX_LEAF_SCRIPT_SIZE bytes, may push more
+            if (!leaf && vchPushValue.size() > MAX_SCRIPT_ELEMENT_SIZE)
                 return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
 
             // Note how OP_RESERVED does not count towards the opcode limit.
@@ -395,12 +484,18 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 opcode == OP_RSHIFT)
                 return set_error(serror, SCRIPT_ERR_DISABLED_OPCODE); // Disabled opcodes (CVE-2010-5137).
 
+            // These fail a leaf script wherever they appear
+            if (leaf && (opcode == OP_CHECKMULTISIG || opcode == OP_CHECKMULTISIGVERIFY || opcode == OP_CHECKDATASIG ||
+                         opcode == OP_CHECKDATASIGVERIFY || opcode == OP_CODESEPARATOR)) {
+                return set_error(serror, SCRIPT_ERR_PQ_OPCODE);
+            }
+
             // With SCRIPT_VERIFY_CONST_SCRIPTCODE, OP_CODESEPARATOR is rejected even in an unexecuted branch
             if (opcode == OP_CODESEPARATOR && sigversion == SigVersion::BASE && (flags & SCRIPT_VERIFY_CONST_SCRIPTCODE))
                 return set_error(serror, SCRIPT_ERR_OP_CODESEPARATOR);
 
             if (fExec && 0 <= opcode && opcode <= OP_PUSHDATA4) {
-                if (fRequireMinimal && !CheckMinimalPush(vchPushValue, opcode)) {
+                if (require_minimal_push && !CheckMinimalPush(vchPushValue, opcode)) {
                     return set_error(serror, SCRIPT_ERR_MINIMALDATA);
                 }
                 stack.push_back(vchPushValue);
@@ -534,6 +629,14 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         if (stack.size() < 1)
                             return set_error(serror, SCRIPT_ERR_UNBALANCED_CONDITIONAL);
                         valtype& vch = stacktop(-1);
+                        // A leaf script requires minimal IF/NOTIF inputs as a consensus rule, as a tapscript does.
+                        if (sigversion == SigVersion::LEAF) {
+                            // The input argument to the OP_IF and OP_NOTIF opcodes must be either
+                            // exactly 0 (the empty vector) or exactly 1 (the one-byte vector with value 1).
+                            if (vch.size() > 1 || (vch.size() == 1 && vch[0] != 1)) {
+                                return set_error(serror, SCRIPT_ERR_MINIMALIF);
+                            }
+                        }
                         fValue = CastToBool(vch);
                         if (opcode == OP_NOTIF)
                             fValue = !fValue;
@@ -618,6 +721,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch1 = stacktop(-2);
                     valtype vch2 = stacktop(-1);
+                    if (!CheckLeafCopy(sigversion, vch1, serror) || !CheckLeafCopy(sigversion, vch2, serror)) return false;
                     stack.push_back(vch1);
                     stack.push_back(vch2);
                 }
@@ -631,6 +735,10 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     valtype vch1 = stacktop(-3);
                     valtype vch2 = stacktop(-2);
                     valtype vch3 = stacktop(-1);
+                    if (!CheckLeafCopy(sigversion, vch1, serror) || !CheckLeafCopy(sigversion, vch2, serror) ||
+                        !CheckLeafCopy(sigversion, vch3, serror)) {
+                        return false;
+                    }
                     stack.push_back(vch1);
                     stack.push_back(vch2);
                     stack.push_back(vch3);
@@ -644,6 +752,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch1 = stacktop(-4);
                     valtype vch2 = stacktop(-3);
+                    if (!CheckLeafCopy(sigversion, vch1, serror) || !CheckLeafCopy(sigversion, vch2, serror)) return false;
                     stack.push_back(vch1);
                     stack.push_back(vch2);
                 }
@@ -678,8 +787,10 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 1)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-1);
-                    if (CastToBool(vch))
+                    if (CastToBool(vch)) {
+                        if (!CheckLeafCopy(sigversion, vch, serror)) return false;
                         stack.push_back(vch);
+                    }
                 }
                 break;
 
@@ -706,6 +817,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 1)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-1);
+                    if (!CheckLeafCopy(sigversion, vch, serror)) return false;
                     stack.push_back(vch);
                 }
                 break;
@@ -725,6 +837,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 2)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-2);
+                    if (!CheckLeafCopy(sigversion, vch, serror)) return false;
                     stack.push_back(vch);
                 }
                 break;
@@ -741,6 +854,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (n < 0 || n >= (int)stack.size())
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-n-1);
+                    if (opcode == OP_PICK && !CheckLeafCopy(sigversion, vch, serror)) return false;
                     if (opcode == OP_ROLL)
                         stack.erase(stack.end()-n-1);
                     stack.push_back(vch);
@@ -774,6 +888,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     if (stack.size() < 2)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
                     valtype vch = stacktop(-1);
+                    if (!CheckLeafCopy(sigversion, vch, serror)) return false;
                     stack.insert(stack.end()-2, vch);
                 }
                 break;
@@ -1023,6 +1138,13 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 }
                 break;
 
+                case OP_CHECKMLDSA65SIG:
+                case OP_CHECKMLDSA65SIGVERIFY:
+                case OP_CHECKSLHDSA128SSIG:
+                case OP_CHECKSLHDSA128SSIGVERIFY:
+                    // Defined only in leaf scripts
+                    if (sigversion != SigVersion::LEAF) return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
+                    [[fallthrough]];
                 case OP_CHECKSIG:
                 case OP_CHECKSIGVERIFY:
                 {
@@ -1034,11 +1156,11 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                     valtype& vchPubKey = stacktop(-1);
 
                     bool fSuccess = true;
-                    if (!EvalChecksig(vchSig, vchPubKey, pbegincodehash, pend, flags, checker, sigversion, serror, fSuccess)) return false;
+                    if (!EvalChecksig(vchSig, vchPubKey, pbegincodehash, pend, opcode, execdata, flags, checker, sigversion, serror, fSuccess)) return false;
                     popstack(stack);
                     popstack(stack);
                     stack.push_back(fSuccess ? vchTrue : vchFalse);
-                    if (opcode == OP_CHECKSIGVERIFY)
+                    if (opcode == OP_CHECKSIGVERIFY || opcode == OP_CHECKMLDSA65SIGVERIFY || opcode == OP_CHECKSLHDSA128SSIGVERIFY)
                     {
                         if (fSuccess)
                             popstack(stack);
@@ -1147,7 +1269,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         }
 
                         // Check signature
-                        bool fOk = checker.CheckSig(vchSig, vchPubKey, scriptCode, sigversion);
+                        bool fOk = checker.CheckECDSASignature(vchSig, vchPubKey, scriptCode, sigversion);
 
                         if (fOk) {
                             isig++;
@@ -1334,6 +1456,12 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
         return set_error(serror, SCRIPT_ERR_UNBALANCED_CONDITIONAL);
 
     return set_success(serror);
+}
+
+bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& script, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror)
+{
+    ScriptExecutionData execdata;
+    return EvalScript(stack, script, flags, checker, sigversion, execdata, serror);
 }
 
 namespace {
@@ -1669,7 +1797,7 @@ bool BaseSignatureChecker::CheckDataSig(const std::vector<unsigned char>& vchSig
 }
 
 template <class T>
-bool GenericTransactionSignatureChecker<T>::VerifySignature(const std::vector<unsigned char>& vchSig, const CPubKey& pubkey, const uint256& sighash) const
+bool GenericTransactionSignatureChecker<T>::VerifyECDSASignature(const std::vector<unsigned char>& vchSig, const CPubKey& pubkey, const uint256& sighash) const
 {
     return pubkey.Verify(sighash, vchSig);
 }
@@ -1682,12 +1810,12 @@ bool GenericTransactionSignatureChecker<T>::CheckDataSig(const std::vector<unsig
     // An invalid key serializes to no bytes in the signature cache entry, so it must not reach the cache
     const CPubKey pubkey(vchPubKey);
     if (!pubkey.IsValid()) return false;
-    // Through the virtual VerifySignature, so CachingTransactionSignatureChecker caches the result
-    return VerifySignature(vchSig, pubkey, DataSignatureHash(vchMessage));
+    // Through the virtual VerifyECDSASignature, so CachingTransactionSignatureChecker caches the result
+    return VerifyECDSASignature(vchSig, pubkey, DataSignatureHash(vchMessage));
 }
 
 template <class T>
-bool GenericTransactionSignatureChecker<T>::CheckSig(const std::vector<unsigned char>& vchSigIn, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const
+bool GenericTransactionSignatureChecker<T>::CheckECDSASignature(const std::vector<unsigned char>& vchSigIn, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const
 {
     CPubKey pubkey(vchPubKey);
     if (!pubkey.IsValid())
@@ -1702,10 +1830,42 @@ bool GenericTransactionSignatureChecker<T>::CheckSig(const std::vector<unsigned 
 
     uint256 sighash = SignatureHash(scriptCode, *txTo, nIn, nHashType, amount, sigversion, this->txdata);
 
-    if (!VerifySignature(vchSig, pubkey, sighash))
+    if (!VerifyECDSASignature(vchSig, pubkey, sighash))
         return false;
 
     return true;
+}
+
+template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckLeafSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey,
+                                                               LeafKeyVersion key_version, const ScriptExecutionData& execdata,
+                                                               ScriptError* serror) const
+{
+    assert(!sig.empty());
+    if (!this->txdata || !this->txdata->m_bip341_taproot_ready) {
+        HandleMissingData(m_mdb);
+        return set_error(serror, SCRIPT_ERR_PQ_SIG);
+    }
+    const uint8_t hashtype{SpanPopBack(sig)};
+    uint256 sighash;
+    if (!SignatureHashLeaf(sighash, execdata, *txTo, nIn, hashtype, key_version, *this->txdata, m_mdb)) {
+        return set_error(serror, SCRIPT_ERR_SIG_HASHTYPE);
+    }
+
+    bool valid{false};
+    switch (key_version) {
+    case LeafKeyVersion::ECDSA:
+        // Through the virtual VerifyECDSASignature, so CachingTransactionSignatureChecker caches the result
+        valid = VerifyECDSASignature(std::vector<unsigned char>(sig.begin(), sig.end()), CPubKey{pubkey}, sighash);
+        break;
+    case LeafKeyVersion::MLDSA65:
+        valid = mldsa65::Verify(pubkey, sighash, {}, sig);
+        break;
+    case LeafKeyVersion::SLHDSA128S:
+        valid = slhdsa128s::Verify(pubkey, sighash, {}, sig);
+        break;
+    }
+    return valid || set_error(serror, SCRIPT_ERR_PQ_SIG);
 }
 
 template <class T>
@@ -1796,6 +1956,46 @@ bool GenericTransactionSignatureChecker<T>::CheckSequence(const CScriptNum& nSeq
 template class GenericTransactionSignatureChecker<CTransaction>;
 template class GenericTransactionSignatureChecker<CMutableTransaction>;
 
+static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CScript& exec_script, unsigned int flags, SigVersion sigversion, const BaseSignatureChecker& checker, ScriptExecutionData& execdata, ScriptError* serror)
+{
+    std::vector<valtype> stack{stack_span.begin(), stack_span.end()};
+
+    if (sigversion == SigVersion::LEAF) {
+        // OP_SUCCESSx processing overrides everything, including stack element size limits
+        CScript::const_iterator pc = exec_script.begin();
+        while (pc < exec_script.end()) {
+            opcodetype opcode;
+            if (!exec_script.GetOp(pc, opcode)) {
+                // Note how this condition would not be reached if an unknown OP_SUCCESSx was found
+                return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
+            }
+            // New opcodes will be listed here. May use a different sigversion to modify existing opcodes.
+            if (IsLeafOpSuccess(opcode)) {
+                return set_success(serror);
+            }
+        }
+
+        // A leaf script has at most MAX_LEAF_SCRIPT_SIZE bytes
+        if (exec_script.size() > MAX_LEAF_SCRIPT_SIZE) return set_error(serror, SCRIPT_ERR_SCRIPT_SIZE);
+
+        // The stack size limit applies to the initial stack of a leaf script, as to a tapscript's (altstack is empty here)
+        if (stack.size() > MAX_STACK_SIZE) return set_error(serror, SCRIPT_ERR_STACK_SIZE);
+    }
+
+    // Disallow stack item size > MAX_LEAF_STACK_ELEMENT_SIZE in witness stack
+    for (const valtype& elem : stack) {
+        if (elem.size() > MAX_LEAF_STACK_ELEMENT_SIZE) return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
+    }
+
+    // Run the script interpreter.
+    if (!EvalScript(stack, exec_script, flags, checker, sigversion, execdata, serror)) return false;
+
+    // Scripts inside witness implicitly require cleanstack behaviour
+    if (stack.size() != 1) return set_error(serror, SCRIPT_ERR_CLEANSTACK);
+    if (!CastToBool(stack.back())) return set_error(serror, SCRIPT_ERR_EVAL_FALSE);
+    return true;
+}
+
 uint256 ComputeTapleafHash(uint8_t leaf_version, Span<const unsigned char> script)
 {
     return (HashWriter{HASHER_TAPLEAF} << leaf_version << CompactSizeWriter(script.size()) << script).GetSHA256();
@@ -1827,9 +2027,55 @@ uint256 ComputeScriptTreeRoot(Span<const unsigned char> control, const uint256& 
     return k;
 }
 
-bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+/**
+ * Spend an output OP_2 <root> through its witness: from the top, the control block, the leaf script
+ * and the leaf script's initial stack (dashpay/dips#202, "Spending"). This is the script path of
+ * BIP 341 for a tree without an internal key.
+ */
+static bool VerifyScriptTreeSpend(const CScriptWitness& witness, Span<const unsigned char> root, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
 {
+    Span<const valtype> stack{witness.stack};
+    ScriptExecutionData execdata;
+
+    if (stack.size() < 2) return set_error(serror, SCRIPT_ERR_PQ_WITNESS_STACK);
+    const valtype& control = SpanPopBack(stack);
+    const valtype& script = SpanPopBack(stack);
+    if (control.size() < PQ_CONTROL_BASE_SIZE || control.size() > PQ_CONTROL_MAX_SIZE ||
+        ((control.size() - PQ_CONTROL_BASE_SIZE) % PQ_CONTROL_NODE_SIZE) != 0 || (control[0] & 1) == 0) {
+        return set_error(serror, SCRIPT_ERR_PQ_CONTROL_SIZE);
+    }
+    const uint8_t leaf_version{static_cast<uint8_t>(control[0] & PQ_LEAF_MASK)};
+    execdata.m_tapleaf_hash = ComputeTapleafHash(leaf_version, script);
+    const uint256 computed_root{ComputeScriptTreeRoot(control, execdata.m_tapleaf_hash)};
+    if (!std::equal(computed_root.begin(), computed_root.end(), root.begin(), root.end())) {
+        return set_error(serror, SCRIPT_ERR_PQ_WRONG_ROOT);
+    }
+    execdata.m_tapleaf_hash_init = true;
+    if (leaf_version == PQ_LEAF_VERSION) {
+        execdata.m_validation_weight_left = ::GetSerializeSize(witness.stack) + LEAF_VALIDATION_BUDGET_BASE;
+        execdata.m_validation_weight_left_init = true;
+        return ExecuteWitnessScript(stack, CScript(script.begin(), script.end()), flags, SigVersion::LEAF, checker, execdata, serror);
+    }
+    // Other leaf versions are upgrade hooks
+    return set_success(serror);
+}
+
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const CScriptWitness* witness, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+{
+    static const CScriptWitness emptyWitness;
+    if (witness == nullptr) {
+        witness = &emptyWitness;
+    }
+
     set_error(serror, SCRIPT_ERR_UNKNOWN_ERROR);
+
+    if ((flags & SCRIPT_VERIFY_PQ_OUTPUTS) != 0 && scriptPubKey.IsPayToMerkleRoot()) {
+        // The spend is the input's witness, and its scriptSig is empty (dashpay/dips#203)
+        if (scriptSig.size() != 0) return set_error(serror, SCRIPT_ERR_WITNESS_MALLEATED);
+        if (witness->IsNull()) return set_error(serror, SCRIPT_ERR_PQ_WITNESS_REQUIRED);
+        if (!VerifyScriptTreeSpend(*witness, Span{scriptPubKey}.subspan(2), flags, checker, serror)) return false;
+        return set_success(serror);
+    }
 
     if ((flags & SCRIPT_VERIFY_SIGPUSHONLY) != 0 && !scriptSig.IsPushOnly()) {
         return set_error(serror, SCRIPT_ERR_SIG_PUSHONLY);
@@ -1891,5 +2137,14 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigne
         }
     }
 
+    if ((flags & SCRIPT_VERIFY_WITNESS) != 0 && !witness->IsNull()) {
+        return set_error(serror, SCRIPT_ERR_WITNESS_UNEXPECTED);
+    }
+
     return set_success(serror);
+}
+
+bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror)
+{
+    return VerifyScript(scriptSig, scriptPubKey, /*witness=*/nullptr, flags, checker, serror);
 }

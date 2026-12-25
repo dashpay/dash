@@ -7,6 +7,7 @@
 #include <crypto/sha256.h>
 #include <span.h>
 #include <test/data/mldsa65_acvp.json.h>
+#include <test/data/mldsa65_strict.json.h>
 #include <test/util/json.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
@@ -113,6 +114,51 @@ BOOST_AUTO_TEST_CASE(acvp_sigver)
         }
     }
     BOOST_CHECK_EQUAL(accepted, 3U);
+}
+
+BOOST_AUTO_TEST_CASE(strict_verification)
+{
+    // The ML-DSA-65 strict verification vectors of dashpay/dips#203
+    std::array<uint8_t, mldsa65::SEED_SIZE> seed;
+    for (size_t i = 0; i < seed.size(); ++i) seed[i] = static_cast<uint8_t>(i);
+    mldsa65::PublicKey public_key;
+    mldsa65::SecretKeyBytes secret_key;
+    BOOST_REQUIRE(mldsa65::KeyGen(seed, public_key, secret_key));
+    BOOST_CHECK_EQUAL(Sha256Hex(public_key), "d666806e11cee19a7c989f7445f90dd419cf4d2d51db8c0fdb4c0f0a542238c9");
+    std::vector<uint8_t> message(32, 0x5a);
+    message[0] = 0x00;
+
+    mldsa65::Signature valid;
+    BOOST_REQUIRE(mldsa65::Sign(secret_key, message, {}, mldsa65::Randomness{}, valid));
+    BOOST_CHECK_EQUAL(Sha256Hex(valid), "37e7bcb9f334dcf6805f460c3bfaf8b36f5869c29da49daeb515a3354393ee79");
+    BOOST_CHECK(mldsa65::Verify(public_key, message, {}, valid));
+
+    // The hint occupies the last 61 bytes: 55 positions and 6 cumulative counts
+    BOOST_REQUIRE_EQUAL(valid[3308], 3286 - 3248);
+    auto swapped{valid};
+    std::swap(swapped[3248], swapped[3249]);
+    auto unused_position{valid};
+    unused_position[3286] = 1;
+    auto last_count{valid};
+    last_count[3308] = 56;
+    auto second_count{valid};
+    second_count[3304] = valid[3303] - 1;
+    const UniValue z_vectors{read_json(json_tests::mldsa65_strict)[0]};
+    const std::vector<std::pair<std::vector<uint8_t>, std::string>> refused{
+        {{swapped.begin(), swapped.end()}, "1d8b2dbf985597cf3c6e7f379ec4643885abd76d3582fb1c1b4441075f4addd6"},
+        {{unused_position.begin(), unused_position.end()}, "4e7b7c42f1bfbbd74db59eb2ea4d2c0c3db9a1564308b8a344ce7a7cfaea546f"},
+        {{last_count.begin(), last_count.end()}, "d34674078ac998d31735a286717ac97ce0231d6b3d3e7f1c040931ad79748082"},
+        {{second_count.begin(), second_count.end()}, "897aa455148e49c1fee0487f07346d1f5501be9bee639c4653d550cc2d20fed3"},
+        {Bytes(z_vectors["z_at_bound"]), "22a709db7628a189b17664f5d3c1f86c6272a9a1373a12adf4b5399fe3ea3953"},
+        {Bytes(z_vectors["z_above_bound"]), "cb6c6ea0940c95b04e8e793a90c6da82cbc5e48b1172962d892e590b511f3a3f"},
+    };
+    for (const auto& [signature, sha256] : refused) {
+        BOOST_TEST_CONTEXT(sha256)
+        {
+            BOOST_CHECK_EQUAL(Sha256Hex(signature), sha256);
+            BOOST_CHECK(!mldsa65::Verify(public_key, message, {}, signature));
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(sign_hedged_and_verify)
