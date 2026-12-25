@@ -20,7 +20,7 @@ export BITCOIN_CONFIG="\
  -DCMAKE_C_COMPILER=clang-19 \
  -DCMAKE_CXX_COMPILER=clang++-19 \
  -DAPPEND_CFLAGS='-ftrivial-auto-var-init=pattern' \
- -DAPPEND_CXXFLAGS='-ftrivial-auto-var-init=pattern' \
+ -DAPPEND_CXXFLAGS='-ftrivial-auto-var-init=pattern -Wno-error=deprecated-declarations -std=c++23' \
  -DAPPEND_CPPFLAGS='-DARENA_DEBUG' \
 "
 export PYZMQ=true
