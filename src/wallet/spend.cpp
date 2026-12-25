@@ -234,6 +234,9 @@ util::Result<PreSelectedInputs> FetchSelectedInputs(const CWallet& wallet, const
     PreSelectedInputs result;
     const bool can_grind_r = wallet.CanGrindR();
     std::map<COutPoint, CAmount> map_of_bump_fees = wallet.chain().calculateIndividualBumpFees(coin_control.ListSelected(), coin_selection_params.m_effective_feerate);
+    if (map_of_bump_fees.empty() && coin_control.HasSelected()) {
+        return util::Error{_("Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.")};
+    }
     for (const COutPoint& outpoint : coin_control.ListSelected()) {
         int input_bytes = -1;
         CTxOut txout;
@@ -434,6 +437,16 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
     if (feerate.has_value()) {
         std::map<COutPoint, CAmount> map_of_bump_fees = wallet.chain().calculateIndividualBumpFees(outpoints, feerate.value());
+        if (map_of_bump_fees.empty() && !outpoints.empty()) {
+            // Confirmed coins never need a bump fee, so they stay available
+            std::unordered_set<COutPoint, SaltedOutpointHasher> unconfirmed;
+            for (const COutput& output : result.All()) {
+                if (output.depth == 0) unconfirmed.insert(output.outpoint);
+            }
+            result.Erase(unconfirmed);
+            result.bump_fees_unavailable = true;
+            return result;
+        }
 
         for (auto& [_, outputs] : result.coins) {
             for (auto& output : outputs) {
@@ -1186,6 +1199,9 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         // 'SelectCoins' either returns a specific error message or, if empty, means a general "Insufficient funds".
         const bilingual_str& err = util::ErrorString(select_coins_res);
         if (!err.empty()) return util::Error{err};
+        if (available_coins.bump_fees_unavailable) {
+            return util::Error{_("Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.")};
+        }
         if (coin_control.nCoinType == CoinType::ONLY_NONDENOMINATED) {
             return util::Error{_("Unable to locate enough non-denominated funds for this transaction.")};
         } else if (coin_control.nCoinType == CoinType::ONLY_FULLY_MIXED) {

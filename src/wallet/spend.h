@@ -59,6 +59,9 @@ struct CoinsResult {
     void Shuffle(FastRandomContext& rng_fast);
     void Add(OutputType type, const COutput& out);
 
+    /** Whether unconfirmed coins were left out because their bump fees could not be calculated */
+    bool bump_fees_unavailable{false};
+
     CAmount GetTotalAmount() { return total_amount; }
     std::optional<CAmount> GetEffectiveTotalAmount() {return total_effective_amount; }
 
