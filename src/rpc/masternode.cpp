@@ -234,7 +234,8 @@ static RPCHelpMan masternode_status()
                 {RPCResult::Type::STR, "status", "Masternode status (human-readable string, based on current state)"},
                 {RPCResult::Type::OBJ, "signingHistory", /*optional=*/true, "Final commitments of recent quorums this masternode was a valid member of. "
                     "An estimate: each DKG session gathers the history at its own block, and counts it since the registration or revival "
-                    "known at its quorum base block",
+                    "known at its quorum base block. Absent unless the masternode state is READY, e.g. while it is PoSe-banned, "
+                    "or if the history could not be gathered, e.g. during a reorg",
                 {
                     {RPCResult::Type::NUM, "gatheringHeight", "Height the history was gathered at"},
                     {RPCResult::Type::NUM, "window", "Number of blocks before the gathering height the history covers"},
@@ -246,7 +247,8 @@ static RPCHelpMan masternode_status()
                     {RPCResult::Type::BOOL, "expiringSoon", "Whether the history leaving the window over the next day alone would get it voted bad"},
                     {RPCResult::Type::BOOL, "atRisk", "Whether it is heading towards being voted bad for not signing. "
                         "Several unsigned commitments mined within an hour can still get it voted bad without this being set first"},
-                    {RPCResult::Type::BOOL, "votedBad", "Whether DKG sessions gathering at this height would vote it bad for not signing"},
+                    {RPCResult::Type::BOOL, "votedBad", "Whether this history is enough to be voted bad for not signing. "
+                        "A DKG session does not cast such votes when they would leave it with too few members"},
                 }},
             }
         },

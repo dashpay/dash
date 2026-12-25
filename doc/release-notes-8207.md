@@ -7,7 +7,8 @@ final commitments, before it happens (#8207).
 - `masternode status` reports a `signingHistory` object: how many commitments of the last 4032 blocks (about a
   week) the masternode was a valid member of and how many of those it signed, counted since its registration or
   last revival, `recentUnsigned` (unsigned ones since the last signed one), `oneMissAway`, `expiringSoon`, `atRisk`
-  and `votedBad`. The object is absent while the masternode is PoSe-banned or not in the masternode list.
+  and `votedBad`. The object is absent unless the masternode state is `READY`, e.g. while it is PoSe-banned, or if
+  the history could not be gathered, e.g. during a reorg. Its absence alone does not mean a ban.
 - Members in `quorum info` report `signed`, and entries in `quorum memberof` report `isSigner`.
 - A masternode logs a `WARNING` during the DKG sessions it is a member of while its history is at risk or already
   gets it voted bad.
