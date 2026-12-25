@@ -220,7 +220,7 @@ class UpgradeWalletTest(BitcoinTestFramework):
         #  obj.mapAccounts            map<> accounts
         assert_greater_than(220, len(hd_chain))
         assert_greater_than(len(hd_chain), 180)
-        hd_chain_version, seed_id, is_crypted = struct.unpack('<i32s?', hd_chain[:37])
+        hd_chain_version, seed_id, _is_crypted = struct.unpack('<i32s?', hd_chain[:37])
         assert_equal(1, hd_chain_version)
         seed_id = bytearray(seed_id)
         seed_id.reverse()
