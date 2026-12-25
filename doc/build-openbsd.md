@@ -1,6 +1,6 @@
 # OpenBSD Build Guide
 
-**Updated for OpenBSD [7.5](https://www.openbsd.org/75.html)**
+**Updated for OpenBSD [7.6](https://www.openbsd.org/76.html)**
 
 This guide describes how to build dashd, command-line utilities, and GUI on OpenBSD.
 
@@ -13,6 +13,8 @@ Run the following as root to install the base dependencies for building.
 pkg_add cmake git gmake libevent boost zstd
 # Select Python 3.10 or newer:
 pkg_add python
+# Optional, for the ZeroMQ functional tests:
+pkg_add py3-zmq
 ```
 
 See [dependencies.md](dependencies.md) for a complete overview.
