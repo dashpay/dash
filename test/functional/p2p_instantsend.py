@@ -13,9 +13,12 @@ from test_framework.messages import (
     CRecoveredSig,
     hash256,
     msg_isdlock,
+    msg_notfound,
     msg_qsendrecsigs,
     msg_qsigrec,
+    msg_tx,
     ser_string,
+    tx_from_hex,
 )
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
@@ -86,6 +89,7 @@ class InstantSendTest(DashTestFramework):
         self.test_isdlock_relayed_to_recsigs_observer()
         self.test_genesis_cycle_islock_isolated()
         self.test_cached_recsig_islock_isolated()
+        self.test_islock_asks_sender_for_unknown_tx()
         self.test_provider_tx_not_locked()
         self.test_full_mempool_keeps_locked_txs()
 
@@ -286,6 +290,43 @@ class InstantSendTest(DashTestFramework):
         honest.send_message(genuine)
         self.wait_until(lambda: target.getrawtransaction(txid, True)["instantlock"], timeout=20)
         assert_equal(target.getislocks([txid])[0]["hex"], genuine.serialize().hex())
+
+        target.disconnect_p2ps()
+        self.reconnect_isolated_node(self.isolated_idx, 0)
+
+    def test_islock_asks_sender_for_unknown_tx(self):
+        self.log.info("A lock for a transaction that no peer is known to have is asked of its sender and of outbound peers that relay transactions by wtxid")
+        controller = self.nodes[0]
+        target = self.nodes[self.isolated_idx]
+        connected = [n for i, n in enumerate(self.nodes) if i != self.isolated_idx]
+        self.isolate_node(self.isolated_idx)
+        target.setnetworkactive(True)
+        sender = target.add_p2p_connection(P2PInterface())
+        inbound = target.add_p2p_connection(P2PInterface(wtxidrelay=True))
+        outbound = target.add_outbound_p2p_connection(P2PInterface(wtxidrelay=True), p2p_idx=0)
+        # a block-relay-only peer is not asked for transactions
+        block_only = target.add_outbound_p2p_connection(P2PInterface(wtxidrelay=True), p2p_idx=1, connection_type="block-relay-only")
+
+        txid = controller.sendtoaddress(controller.getnewaddress(), 1)
+        self.wait_for_instantlock(txid, nodes=connected)
+        islock = msg_isdlock()
+        islock.deserialize(BytesIO(bytes.fromhex(controller.getislocks([txid])[0]["hex"])))
+
+        def asked(peer):
+            return [inv for inv in peer.last_message["getdata"].inv if inv.hash == int(txid, 16)] if "getdata" in peer.last_message else []
+
+        # one request at a time: the first peer asked does not have it
+        sender.send_message(islock)
+        self.wait_until(lambda: asked(sender) or asked(outbound))
+        first, second = (sender, outbound) if asked(sender) else (outbound, sender)
+        first.send_message(msg_notfound(vec=asked(first)))
+        self.wait_until(lambda: asked(second))
+        inbound.sync_with_ping()
+        block_only.sync_with_ping()
+        assert_equal(asked(inbound), [])
+        assert_equal(asked(block_only), [])
+        second.send_message(msg_tx(tx_from_hex(controller.getrawtransaction(txid))))
+        self.wait_until(lambda: target.getrawtransaction(txid, True).get("instantlock"))
 
         target.disconnect_p2ps()
         self.reconnect_isolated_node(self.isolated_idx, 0)

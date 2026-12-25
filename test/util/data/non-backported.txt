@@ -127,12 +127,14 @@ src/test/fuzz/evo_snapshot.cpp
 src/test/fuzz/llmq_rotation_quarters.cpp
 src/test/fuzz/llmq_signing_db.cpp
 src/test/fuzz/special_tx_validation.cpp
+src/test/fuzz/script_tree.cpp
 src/test/fuzz/slhdsa.cpp
 src/test/fuzz/util_dash.h
 src/test/fuzz/witness.cpp
 src/test/llmq*.cpp
 src/test/mldsa_tests.cpp
 src/test/quorum_proofs_tests.cpp
+src/test/pq_script_tests.cpp
 src/test/script_tree_tests.cpp
 src/test/slhdsa_tests.cpp
 src/test/masternode_params_tests.cpp
