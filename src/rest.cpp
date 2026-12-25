@@ -342,14 +342,17 @@ static bool rest_block(const CoreContext& context,
         }
     }
 
-    if (!chainman.m_blockman.ReadBlockFromDisk(block, *pblockindex)) {
+    // the witnesses only where a decoded block shows them
+    bool has_witnesses{true};
+    if (rf == RESTResponseFormat::JSON ? !ReadBlockWithWitnesses(chainman.m_blockman, *pblockindex, block, has_witnesses)
+                                       : !chainman.m_blockman.ReadBlockFromDisk(block, *pblockindex)) {
         return RESTERR(req, HTTP_NOT_FOUND, hashStr + " not found");
     }
 
     switch (rf) {
     case RESTResponseFormat::BINARY: {
         DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
+        ssBlock << BLOCK_INTERFACE_FORM(block);
         req->WriteHeader("Content-Type", "application/octet-stream");
         req->WriteReply(HTTP_OK, ssBlock);
         return true;
@@ -357,7 +360,7 @@ static bool rest_block(const CoreContext& context,
 
     case RESTResponseFormat::HEX: {
         DataStream ssBlock;
-        ssBlock << TX_NO_WITNESS(block);
+        ssBlock << BLOCK_INTERFACE_FORM(block);
         std::string strHex = HexStr(ssBlock) + "\n";
         req->WriteHeader("Content-Type", "text/plain");
         req->WriteReply(HTTP_OK, strHex);
@@ -371,7 +374,7 @@ static bool rest_block(const CoreContext& context,
         const llmq::CInstantSendManager* isman = GetInstantSendManager(context, req);
         if (!isman) return false;
 
-        UniValue objBlock = blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node->chainlocks, *isman, tx_verbosity);
+        UniValue objBlock = blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, *node->chainlocks, *isman, tx_verbosity, has_witnesses);
         std::string strJSON = objBlock.write() + "\n";
         req->WriteHeader("Content-Type", "application/json");
         req->WriteReply(HTTP_OK, strJSON);
@@ -760,7 +763,7 @@ static bool rest_tx(const CoreContext& context, HTTPRequest* req, const std::str
     const NodeContext* const node = GetNodeContext(context, req);
     if (!node) return false;
     uint256 hashBlock = uint256();
-    const CTransactionRef tx{GetTransaction(/*block_index=*/nullptr, node->mempool.get(), *hash, hashBlock, node->chainman->m_blockman)};
+    const CTransactionRef tx{GetTransaction(/*block_index=*/nullptr, node->mempool.get(), *hash, hashBlock, node->chainman->m_blockman, /*with_witnesses=*/true)};
     if (!tx) {
         return RESTERR(req, HTTP_NOT_FOUND, hashStr + " not found");
     }
@@ -768,7 +771,7 @@ static bool rest_tx(const CoreContext& context, HTTPRequest* req, const std::str
     switch (rf) {
     case RESTResponseFormat::BINARY: {
         DataStream ssTx;
-        ssTx << TX_NO_WITNESS(tx);
+        ssTx << TX_WITH_WITNESS(tx);
 
         req->WriteHeader("Content-Type", "application/octet-stream");
         req->WriteReply(HTTP_OK, ssTx);
@@ -777,7 +780,7 @@ static bool rest_tx(const CoreContext& context, HTTPRequest* req, const std::str
 
     case RESTResponseFormat::HEX: {
         DataStream ssTx;
-        ssTx << TX_NO_WITNESS(tx);
+        ssTx << TX_WITH_WITNESS(tx);
 
         std::string strHex = HexStr(ssTx) + "\n";
         req->WriteHeader("Content-Type", "text/plain");

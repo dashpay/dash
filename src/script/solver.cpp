@@ -24,6 +24,7 @@ std::string GetTxnOutputType(TxoutType t)
     case TxoutType::SCRIPTHASH: return "scripthash";
     case TxoutType::MULTISIG: return "multisig";
     case TxoutType::NULL_DATA: return "nulldata";
+    case TxoutType::MERKLE_ROOT: return "merkle_root";
     } // no default case, so the compiler can warn about missing cases
     assert(false);
 }
@@ -112,6 +113,11 @@ TxoutType Solver(const CScript& scriptPubKey, std::vector<std::vector<unsigned c
         std::vector<unsigned char> hashBytes(scriptPubKey.begin()+2, scriptPubKey.begin()+22);
         vSolutionsRet.push_back(hashBytes);
         return TxoutType::SCRIPTHASH;
+    }
+
+    if (scriptPubKey.IsPayToMerkleRoot()) {
+        vSolutionsRet.emplace_back(scriptPubKey.begin() + 2, scriptPubKey.end());
+        return TxoutType::MERKLE_ROOT;
     }
 
     // Provably prunable, data-carrying output

@@ -13,6 +13,7 @@
 #include <common/args.h>
 #include <consensus/amount.h>
 #include <consensus/blocksize.h>
+#include <consensus/consensus.h>
 #include <consensus/validation.h>
 #include <hash.h>
 #include <index/blockfilterindex.h>
@@ -96,6 +97,8 @@ static constexpr int32_t MAX_PEER_LLMQ_REQUEST_IN_FLIGHT = 2 * MAX_PEER_OBJECT_R
 static constexpr int32_t MAX_PEER_OBJECT_ANNOUNCEMENTS = std::max<int32_t>(5000, 2 * MAX_INV_SZ);
 /** How long to delay requesting transactions from non-preferred peers */
 static constexpr auto NONPREF_PEER_TX_DELAY{2s};
+/** How long to delay requesting a transaction by txid while peers that relay by wtxid may announce it (BIP 339) */
+static constexpr auto TXID_RELAY_DELAY{2s};
 /** How long to delay requesting objects from overloaded peers (see
  *  MAX_PEER_OBJECT_REQUEST_IN_FLIGHT). */
 static constexpr auto OVERLOADED_PEER_OBJECT_DELAY{2s};
@@ -173,6 +176,10 @@ static const unsigned int BLOCK_DOWNLOAD_WINDOW = 1024;
 static constexpr double BLOCK_DOWNLOAD_TIMEOUT_BASE = 1;
 /** Additional block download timeout per parallel downloading peer (i.e. 5 min) */
 static constexpr double BLOCK_DOWNLOAD_TIMEOUT_PER_PEER = 0.5;
+/** The most bytes of entries a witnesses message carries (dashpay/dips#203) */
+static constexpr uint64_t MAX_WITNESSES_ENTRY_BYTES{4'000'000};
+/** The entries of a block's witnesses come to less than its weight, and this is the most weight a block may have */
+static constexpr uint64_t MAX_WITNESS_SET_BYTES{WITNESS_SCALE_FACTOR * Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES};
 /** Maximum number of headers to announce when relaying blocks with headers message.*/
 static const unsigned int MAX_BLOCKS_TO_ANNOUNCE = 8;
 /** Maximum number of unconnecting headers announcements before DoS score */
@@ -406,6 +413,8 @@ struct Peer {
     /** Whether the peer has signaled support for receiving ADDRv2 (BIP155)
      *  messages, indicating a preference to receive ADDRv2 instead of ADDR ones. */
     std::atomic_bool m_wants_addrv2{false};
+    /** Whether the peer announces and is announced transactions by wtxid (BIP 339), set before verack */
+    std::atomic_bool m_wtxid_relay{false};
 
     enum class WantsDSQ {
         NONE, // Peer doesn't want DSQs
@@ -644,6 +653,7 @@ public:
     {
         m_best_height = height;
         m_best_block_time = time;
+        m_witness_peers_wanted = WITH_LOCK(cs_main, return DeploymentActiveAfter(m_chainman.ActiveChain().Tip(), m_chainman, Consensus::DEPLOYMENT_PQAI));
     };
     void UnitTestMisbehaving(NodeId peer_id, int howmuch) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex) { Misbehaving(*Assert(GetPeerRef(peer_id)), howmuch, ""); };
     void ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStream& vRecv,
@@ -679,7 +689,7 @@ public:
     void PeerRelayDSQ(const CCoinJoinQueue& queue) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void PeerRelayTransaction(const uint256& txid) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void PeerRelayRecoveredSig(const llmq::CRecoveredSig& sig, bool proactive_relay) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
-    void PeerAskPeersForTransaction(const uint256& txid) override
+    void PeerAskPeersForTransaction(const uint256& txid, NodeId from) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
     size_t PeerGetRequestedObjectCount(NodeId nodeid) const override
         EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
@@ -689,8 +699,9 @@ public:
 private:
     void _RelayTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_main, !m_peer_mutex);
 
-    /** Ask peers that have a transaction in their inventory to relay it to us. */
-    void AskPeersForTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
+    /** Ask peers that have a transaction in their inventory to relay it to us; where none is known to, ask `from`
+     *  and outbound peers that relay by wtxid, which may have announced it by a wtxid that is not known here. */
+    void AskPeersForTransaction(const uint256& txid, NodeId from) EXCLUSIVE_LOCKS_REQUIRED(!m_object_request_mutex, !m_peer_mutex);
 
     /** Relay inventories to peers that find it relevant */
     void RelayInvFiltered(const CInv& inv, const CTransaction& relatedTx) EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
@@ -897,6 +908,8 @@ private:
     std::atomic<int> m_best_height{-1};
     /** The time of the best chain tip block */
     std::atomic<std::chrono::seconds> m_best_block_time{0s};
+    /** Whether pqai is active for the block after the tip, from which on outbound peers have to give witnesses */
+    std::atomic<bool> m_witness_peers_wanted{false};
 
     /** Next time to check for stale tip */
     std::chrono::seconds m_stale_tip_check_time GUARDED_BY(cs_main){0s};
@@ -1038,6 +1051,9 @@ private:
 
     /** Number of outbound peers with m_chain_sync.m_protect. */
     int m_outbound_peers_with_protect_from_disconnect GUARDED_BY(cs_main) = 0;
+
+    /** Number of peers that relay transactions by wtxid */
+    std::atomic<int> m_wtxid_relay_peers{0};
 
     /** Number of preferable block download peers. */
     int m_num_preferred_download_peers GUARDED_BY(cs_main){0};
@@ -1187,9 +1203,56 @@ private:
     /** Process a new block. Perform any post-processing housekeeping */
     void ProcessBlock(CNode& from, const std::shared_ptr<const CBlock>& pblock, bool force_processing, const uint256* known_hash = nullptr);
 
+    /** The witnesses of a block being collected (dashpay/dips#203): an entry for each transaction, and the open
+     *  request. A set is asked of one peer at a time and starts from the stored block each time it is given to
+     *  a peer. `from_elsewhere` is set where an entry did not come from that peer (the scriptSig rule, the
+     *  mempool, a compact block), so that a set that fails counts against the peer only where it gave all. */
+    struct WitnessCollection {
+        std::vector<std::optional<TxWitnessEntry>> entries;
+        //! For each transaction, the number of witnesses its entry has where it has any; nullopt where unknown
+        std::vector<std::optional<size_t>> inputs;
+        NodeId peer{-1};
+        uint32_t first{0}, count{0};
+        std::chrono::microseconds since{0};
+        uint64_t bytes{0};
+        bool from_elsewhere{false}, failed{false};
+        std::set<NodeId> passed_over;
+        //! What this node has of the entry of `tx` at `index` without asking: none for a type that never has a
+        //! witness, and, until a set failed, none for a transaction all of whose inputs have a scriptSig
+        void Fill(size_t index, const CTransaction& tx);
+        //! Give up the open request: the set starts again from the stored block
+        void Release() { peer = -1; entries.clear(); inputs.clear(); }
+    };
+    std::map<uint256, WitnessCollection> m_witness_collections GUARDED_BY(cs_main);
+    /** Ask `node` for the next run of transactions whose entries the collection lacks; false where it lacks none */
+    bool AskWitnesses(CNode& node, const uint256& hash, WitnessCollection& collection) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    /** Hand a complete set to validation, and start again where it is not the block's */
+    void HandWitnesses(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!cs_main, !m_peer_mutex);
+    /** Start again after a set that is not the block's, without the scriptSig rule. Returns the peer that gave
+     *  every entry of it, if one did, which is then not asked for it again. */
+    std::optional<NodeId> FailWitnesses(WitnessCollection& collection) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    /** Start collecting the witnesses of a compact block whose missing transactions are asked of `node` */
+    void AskWitnessesWithCompactBlock(CNode& node, const CBlockIndex& block, const CBlockHeaderAndShortTxIDs& cmpctblock,
+                                      const PartiallyDownloadedBlock& partial) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    /** Whether a compact block is made of `block`: where pqai is active its short ids need its witnesses */
+    bool MakesCompactBlock(const CBlockIndex& block) const EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    /** `block` with its witnesses attached, from which the short ids of its compact block are made: its stored set,
+     *  or, where pqai is active and none is stored, the set of empty entries if that is the block's. nullopt where
+     *  the block has neither. */
+    std::optional<CBlock> WithStoredWitnesses(const CBlockIndex& index, CBlock block);
+    /** The stored witnesses of the block `hash` from its record at `pos`, as BlockManager::ReadWitnesses() gives them; a
+     *  record that cannot be read is dropped (DropDamagedWitnesses()) */
+    std::optional<std::vector<TxWitnessEntry>> ReadStoredWitnesses(const uint256& hash, const FlatFilePos& pos, size_t first = 0,
+                                                                   size_t count = std::numeric_limits<size_t>::max(),
+                                                                   uint64_t max_bytes = std::numeric_limits<uint64_t>::max());
+    /** Drop the damaged record at `pos` of the block `hash`, as validation drops one, unless the block's record changed meanwhile */
+    void DropDamagedWitnesses(const uint256& hash, const FlatFilePos& pos);
+    /** The protocol version this node reports and speaks: -pushversion on a test chain, PROTOCOL_VERSION otherwise */
+    int ReportedProtocolVersion() const;
+
     /** Process compact block txns  */
     void ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const BlockTransactions& block_transactions)
-        EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex, !m_most_recent_block_mutex);
+        EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex, !m_most_recent_block_mutex, !m_peer_mutex);
 
     /**
      * When a peer sends us a valid block, instruct it to announce blocks to us
@@ -1529,6 +1592,15 @@ bool PeerManagerImpl::CanDirectFetch()
     return m_chainman.ActiveChain().Tip()->Time() > NodeClock::now() - m_chainparams.GetConsensus().PowTargetSpacing() * 20;
 }
 
+/** Whether the refusal of a copy holds for every copy of its txid: never for a copy that lacks a witness its input
+ *  needs, always for one without witnesses, and for one with witnesses only where no witness changes the refusal */
+static bool RefusalHoldsForTxid(const CTransaction& tx, const TxValidationState& state)
+{
+    if (state.GetResult() == TxValidationResult::TX_WITNESS_STRIPPED) return false;
+    return !tx.HasWitness() || state.GetResult() == TxValidationResult::TX_INPUTS_NOT_STANDARD ||
+           state.GetResult() == TxValidationResult::TX_CONFLICT_LOCK;
+}
+
 static bool PeerHasHeader(CNodeState *state, const CBlockIndex *pindex) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
 {
     if (state->pindexBestKnownBlock && pindex == state->pindexBestKnownBlock->GetAncestor(pindex->nHeight))
@@ -1752,10 +1824,7 @@ void PeerManagerImpl::PushNodeVersion(CNode& pnode, const Peer& peer)
     GetRandBytes({mnauthChallenge.begin(), mnauthChallenge.size()});
     pnode.SetSentMNAuthChallenge(mnauthChallenge);
 
-    int nProtocolVersion = PROTOCOL_VERSION;
-    if (m_chainparams.GetChainType() != ChainType::MAIN && gArgs.IsArgSet("-pushversion")) {
-        nProtocolVersion = gArgs.GetIntArg("-pushversion", PROTOCOL_VERSION);
-    }
+    const int nProtocolVersion{ReportedProtocolVersion()};
 
     const bool tx_relay{!RejectIncomingTxs(pnode)};
     MakeAndPushMessage(pnode, NetMsgType::VERSION, nProtocolVersion, my_services, nTime,
@@ -1826,7 +1895,8 @@ bool PeerManagerImpl::AddObjectAnnouncement(const CNode& node, const CInv& inv, 
     // Decide the TxRequestTracker parameters for this announcement:
     // - "preferred": if fPreferredDownload is set (= outbound, or PF_NOBAN permission)
     // - "reqtime": current time plus delays for:
-    //   - NONPREF_PEER_TX_DELAY for MSG_TX announcements from non-preferred connections. Other
+    //   - NONPREF_PEER_TX_DELAY for MSG_TX and MSG_WTX announcements from non-preferred connections, and
+    //     TXID_RELAY_DELAY for MSG_TX ones while any peer relays by wtxid. Other
     //     object types -- including MSG_DSTX (used for the orphan-parent fetch, which wants the
     //     CoinJoin metadata) and the Dash-specific consensus types -- are never delayed, and
     //     neither is anything in masternode mode. This matches the pre-txrequest Dash behavior.
@@ -1836,7 +1906,9 @@ bool PeerManagerImpl::AddObjectAnnouncement(const CNode& node, const CInv& inv, 
     //     not stall lock propagation by 2s while still bounding per-peer in-flight load.
     const bool preferred = state->fPreferredDownload;
     auto delay{0us};
-    if (inv.IsMsgTx() && !preferred && m_nodeman == nullptr) delay += NONPREF_PEER_TX_DELAY;
+    if ((inv.IsMsgTx() || inv.IsMsgWtx()) && !preferred && m_nodeman == nullptr) delay += NONPREF_PEER_TX_DELAY;
+    // The tracker keys announcements by inv type: a transaction announced by txid and by wtxid would be fetched twice
+    if (inv.IsMsgTx() && m_wtxid_relay_peers > 0 && m_nodeman == nullptr) delay += TXID_RELAY_DELAY;
     const bool is_llmq_lock_inv = inv.type == MSG_ISDLOCK || inv.type == MSG_CLSIG || inv.type == MSG_QUORUM_RECOVERED_SIG;
     const size_t overload_limit = is_llmq_lock_inv ? MAX_PEER_LLMQ_REQUEST_IN_FLIGHT : MAX_PEER_OBJECT_REQUEST_IN_FLIGHT;
     const bool overloaded = m_object_request.CountInFlight(node.GetId()) >= overload_limit;
@@ -1859,6 +1931,7 @@ void PeerManagerImpl::ForgetTx(const CTransaction& tx)
     AssertLockHeld(cs_main);
     LOCK(m_object_request_mutex);
     m_object_request.ForgetTxHash(CInv(MSG_TX, tx.GetHash()));
+    m_object_request.ForgetTxHash(CInv(MSG_WTX, tx.GetWitnessHash()));
     m_object_request.ForgetTxHash(CInv(MSG_DSTX, tx.GetHash()));
     if (IsAssetUnlockWithStableTxid(tx)) {
         m_object_request.ForgetTxHash(CInv(MSG_ASSET_UNLOCK, tx.GetWitnessHash()));
@@ -1970,6 +2043,9 @@ void PeerManagerImpl::FinalizeNode(const CNode& node) {
     int misbehavior{0};
     {
     LOCK(cs_main);
+    for (auto& [_, collection] : m_witness_collections) {
+        if (collection.peer == nodeid) collection.Release();
+    }
     {
         // We remove the PeerRef from g_peer_map here, but we don't always
         // destruct the Peer. Sometimes another thread is still holding a
@@ -1979,6 +2055,7 @@ void PeerManagerImpl::FinalizeNode(const CNode& node) {
         PeerRef peer = RemovePeer(nodeid);
         assert(peer != nullptr);
         misbehavior = WITH_LOCK(peer->m_misbehavior_mutex, return peer->m_misbehavior_score);
+        if (peer->m_wtxid_relay) --m_wtxid_relay_peers;
     }
     CNodeState *state = State(nodeid);
     assert(state != nullptr);
@@ -2048,13 +2125,14 @@ bool PeerManagerImpl::HasAllDesirableServiceFlags(ServiceFlags services) const
 
 ServiceFlags PeerManagerImpl::GetDesirableServiceFlags(ServiceFlags services) const
 {
+    const ServiceFlags witness{m_witness_peers_wanted ? NODE_WITNESS : NODE_NONE};
     if (services & NODE_NETWORK_LIMITED) {
         // Limited peers are desirable when we are close to the tip.
         if (ApproximateBestBlockDepth() < NODE_NETWORK_LIMITED_ALLOW_CONN_BLOCKS) {
-            return ServiceFlags(NODE_NETWORK_LIMITED);
+            return ServiceFlags(NODE_NETWORK_LIMITED | witness);
         }
     }
-    return ServiceFlags(NODE_NETWORK);
+    return ServiceFlags(NODE_NETWORK | witness);
 }
 
 PeerRef PeerManagerImpl::GetPeerRef(NodeId id) const
@@ -2426,9 +2504,9 @@ void PeerManagerImpl::BlockConnected(
         LOCK(m_recent_confirmed_transactions_mutex);
         for (const auto& ptx : pblock->vtx) {
             m_recent_confirmed_transactions.insert(ptx->GetHash().ToUint256());
-            // Version 2 asset unlocks are announced and deduplicated by instance hash; record the
-            // mined instance so AlreadyHave() stops re-requesting it once it leaves the mempool.
-            if (IsAssetUnlockWithStableTxid(*ptx)) {
+            // Version 2 asset unlocks are announced and deduplicated by instance hash, transactions with witnesses
+            // by wtxid; record the mined copy so AlreadyHave() stops re-requesting it once it leaves the mempool.
+            if (ptx->GetWitnessHash().ToUint256() != ptx->GetHash().ToUint256()) {
                 m_recent_confirmed_transactions.insert(ptx->GetWitnessHash().ToUint256());
             }
         }
@@ -2456,9 +2534,13 @@ void PeerManagerImpl::BlockDisconnected(const std::shared_ptr<const CBlock> &blo
  * to compatible peers.
  */
 void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::shared_ptr<const CBlock>& pblock) {
-    // A block that compact blocks cannot index is announced by header and served whole
+    // A block that compact blocks cannot index, or whose short ids need witnesses, is announced by header and
+    // served whole
     const std::shared_ptr<const CBlockHeaderAndShortTxIDs> pcmpctblock{
-        FitsCompactBlock(pblock->vtx.size()) ? std::make_shared<const CBlockHeaderAndShortTxIDs>(*pblock, GetRand<uint64_t>()) : nullptr};
+        FitsCompactBlock(pblock->vtx.size()) &&
+                WITH_LOCK(cs_main, return !DeploymentActiveAfter(pindex->pprev, m_chainman, Consensus::DEPLOYMENT_PQAI))
+            ? std::make_shared<const CBlockHeaderAndShortTxIDs>(*pblock, GetRand<uint64_t>())
+            : nullptr};
 
     LOCK(cs_main);
 
@@ -2474,8 +2556,9 @@ void PeerManagerImpl::NewPoWValidBlock(const CBlockIndex *pindex, const std::sha
         auto most_recent_block_txs = std::make_unique<std::map<uint256, CTransactionRef>>();
         for (const auto& tx : pblock->vtx) {
             most_recent_block_txs->emplace(tx->GetHash(), tx);
-            // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash
-            if (IsAssetUnlockWithStableTxid(*tx)) {
+            // A MSG_ASSET_UNLOCK getdata identifies a version 2 asset unlock by its instance hash, a MSG_WTX one a
+            // transaction by its wtxid
+            if (tx->GetWitnessHash().ToUint256() != tx->GetHash().ToUint256()) {
                 most_recent_block_txs->emplace(tx->GetWitnessHash(), tx);
             }
         }
@@ -2596,6 +2679,7 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
     switch (inv.type)
     {
     case MSG_TX:
+    case MSG_WTX:
     case MSG_DSTX:
     case MSG_ASSET_UNLOCK:
         {
@@ -2629,7 +2713,8 @@ bool PeerManagerImpl::AlreadyHave(const CInv& inv)
                 if (m_recent_confirmed_transactions.contains(inv.hash)) return true;
             }
 
-            if (m_mempool.exists(inv.hash) ||
+            // A MSG_WTX entry is the copy of that wtxid, whatever other copies of its txid there are
+            if ((inv.IsMsgWtx() ? m_mempool.GetByWtxid(inv.hash) != nullptr : m_mempool.exists(inv.hash)) ||
                 (inv.IsMsgDstx() && static_cast<bool>(m_dstxman.GetDSTX(inv.hash)))) {
                 return true;
             }
@@ -2721,10 +2806,12 @@ void PeerManagerImpl::SendPings()
     for(auto& it : m_peer_map) it.second->m_ping_queued = true;
 }
 
-void PeerManagerImpl::AskPeersForTransaction(const uint256& txid)
+void PeerManagerImpl::AskPeersForTransaction(const uint256& txid, NodeId from)
 {
     std::vector<PeerRef> peersToAsk;
     peersToAsk.reserve(4);
+    PeerRef sender;
+    std::vector<PeerRef> by_wtxid;
 
     {
         READ_LOCK(m_peer_mutex);
@@ -2735,15 +2822,27 @@ void PeerManagerImpl::AskPeersForTransaction(const uint256& txid)
             }
             if (IsInvInFilter(*peer, txid)) {
                 peersToAsk.emplace_back(peer);
+            } else if (peer->m_id == from) {
+                sender = peer;
+            } else if (peer->m_wtxid_relay && peer->GetTxRelay() != nullptr) {
+                by_wtxid.emplace_back(peer);
             }
         }
-    }
-    if (peersToAsk.empty()) {
-        return;
     }
     bool asked{false};
     {
         LOCK(cs_main);
+        if (peersToAsk.empty()) {
+            if (sender) peersToAsk.emplace_back(sender);
+            size_t outbound{0};
+            for (PeerRef& peer : by_wtxid) {
+                if (outbound == 4) break;
+                const CNodeState* state{State(peer->m_id)};
+                if (state == nullptr || state->m_is_inbound) continue;
+                peersToAsk.emplace_back(peer);
+                ++outbound;
+            }
+        }
         const auto current_time{GetTime<std::chrono::microseconds>()};
         // Register a fresh, preferred (undelayed) MSG_TX announcement from each peer we intend to
         // ask, so the transaction is requested ASAP. We deliberately do not forget existing
@@ -3128,14 +3227,16 @@ void PeerManagerImpl::ProcessGetBlockData(CNode& pfrom, Peer& peer, const CInv& 
             // they won't have a useful mempool to match against a compact block,
             // and we don't feel like constructing the object for them, so
             // instead we respond with the full, non-compact block.
-            if (can_direct_fetch && FitsCompactBlock(pblock->vtx.size()) &&
+            if (can_direct_fetch && WITH_LOCK(::cs_main, return MakesCompactBlock(*pindex)) &&
                 pindex->nHeight >= tip->nHeight - MAX_CMPCTBLOCK_DEPTH) {
                 if (a_recent_compact_block &&
                     a_recent_compact_block->header.GetHash() == pindex->GetBlockHash()) {
                     MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, *a_recent_compact_block);
-                } else {
-                    CBlockHeaderAndShortTxIDs cmpctblock{*pblock, GetRand<uint64_t>()};
+                } else if (const auto witnessed{WithStoredWitnesses(*pindex, *pblock)}) {
+                    CBlockHeaderAndShortTxIDs cmpctblock{*witnessed, GetRand<uint64_t>()};
                     MakeAndPushMessage(pfrom, NetMsgType::CMPCTBLOCK, cmpctblock);
+                } else {
+                    MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_NO_WITNESS(*pblock));
                 }
             } else {
                 MakeAndPushMessage(pfrom, NetMsgType::BLOCK, TX_NO_WITNESS(*pblock));
@@ -3192,6 +3293,21 @@ CTransactionRef PeerManagerImpl::FindTxForGetData(const Peer::TxRelay& tx_relay,
     return {};
 }
 
+/** A transaction with a witness is no use to a peer below WITNESS_VERSION, which finds a hash where it looks
+ *  for a signature, unless it has loaded a filter: such a peer gets it without witnesses, as in a merkleblock */
+static bool PeerTakesTx(const CNode& node, const CTransaction& tx, bool has_filter)
+{
+    return !tx.HasWitness() || node.GetCommonVersion() >= WITNESS_VERSION || has_filter;
+}
+
+/** What an entry of a getdata or notfound message asks for, and whether with witnesses */
+static std::pair<CInv, bool> ReadTxWitnessFlag(const CInv& inv)
+{
+    const uint32_t type{inv.type & ~MSG_WITNESS_FLAG};
+    if (type == inv.type || (type != MSG_TX && type != MSG_DSTX)) return {inv, false};
+    return {CInv{type, inv.hash}, true};
+}
+
 void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic<bool>& interruptMsgProc)
 {
     AssertLockNotHeld(cs_main);
@@ -3204,15 +3320,16 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
     // Process as many TX items from the front of the getdata queue as
     // possible, since they're common and it's efficient to batch process
     // them.
-    while (it != peer.m_getdata_requests.end() && it->IsKnownType()) {
+    while (it != peer.m_getdata_requests.end()) {
+        // The flag means nothing from a peer that does not read witnesses
+        const auto [inv, want_witness] = pfrom.GetCommonVersion() >= WITNESS_VERSION ? ReadTxWitnessFlag(*it) : std::pair{*it, false};
+        if (!inv.IsKnownType()) break;
         if (interruptMsgProc)
             return;
         // The send buffer provides backpressure. If there's no space in
         // the buffer, pause processing until the next call.
         if (pfrom.fPauseSend)
             break;
-
-        const CInv &inv = *it;
 
         if (inv.type == MSG_BLOCK || inv.type == MSG_FILTERED_BLOCK || inv.type == MSG_CMPCT_BLOCK) {
             break;
@@ -3228,7 +3345,13 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
 
         bool push = false;
         if (inv.IsGenTxMsg()) {
-            CTransactionRef tx = FindTxForGetData(*tx_relay, inv.hash);
+            // A MSG_WTX request, from a peer that relays by wtxid, is for the copy of that wtxid
+            const CTransactionRef by_wtxid{inv.IsMsgWtx() && peer.m_wtxid_relay ? m_mempool.GetByWtxid(inv.hash) : nullptr};
+            CTransactionRef tx = FindTxForGetData(*tx_relay, by_wtxid ? by_wtxid->GetHash().ToUint256() : inv.hash);
+            if (tx && inv.IsMsgWtx() && (!peer.m_wtxid_relay || tx->GetWitnessHash() != inv.hash)) tx = nullptr;
+            if (tx && !PeerTakesTx(pfrom, *tx, WITH_LOCK(tx_relay->m_bloom_filter_mutex, return tx_relay->m_bloom_filter != nullptr))) {
+                tx = nullptr;
+            }
             if (tx) {
                 CCoinJoinBroadcastTx dstx;
                 if (inv.IsMsgDstx()) {
@@ -3237,7 +3360,7 @@ void PeerManagerImpl::ProcessGetData(CNode& pfrom, Peer& peer, const std::atomic
                 if (dstx) {
                     MakeAndPushMessage(pfrom, NetMsgType::DSTX, dstx);
                 } else {
-                    MakeAndPushMessage(pfrom, NetMsgType::TX, TX_NO_WITNESS(*tx));
+                    MakeAndPushMessage(pfrom, NetMsgType::TX, want_witness || inv.IsMsgWtx() ? TX_WITH_WITNESS(*tx) : TX_NO_WITNESS(*tx));
                 }
                 m_mempool.RemoveUnbroadcastTx(tx->GetHash());
                 push = true;
@@ -3633,16 +3756,25 @@ void PeerManagerImpl::ProcessInvalidTx(NodeId nodeid, const CTransactionRef& ptx
         return;
     }
     // Version 2 asset unlocks are deduplicated by instance hash, so that a rejected instance
-    // does not block another instance sharing its txid.
-    const uint256 relay_hash{IsAssetUnlockWithStableTxid(*ptx) ? ptx->GetWitnessHash().ToUint256() : ptx->GetHash().ToUint256()};
-    if (!state.IsError()) m_recent_rejects.insert(relay_hash);
-    ForgetTx(*ptx);
+    // does not block another instance sharing its txid. A copy with witnesses is remembered by its
+    // wtxid, and the requests for its txid stand, since another copy may be the transaction, unless
+    // it is refused for what no witness changes.
+    // Nothing is remembered of a copy that lacks a witness: it says nothing about the transaction
+    const bool stripped{state.GetResult() == TxValidationResult::TX_WITNESS_STRIPPED};
+    const bool any_copy{RefusalHoldsForTxid(*ptx, state)};
+    if (!state.IsError() && !stripped) m_recent_rejects.insert(ptx->GetWitnessHash().ToUint256());
+    if (!state.IsError() && ptx->HasWitness() && any_copy) m_recent_rejects.insert(ptx->GetHash().ToUint256());
+    if (any_copy) {
+        ForgetTx(*ptx);
+    } else {
+        WITH_LOCK(m_object_request_mutex, m_object_request.ForgetTxHash(CInv(MSG_WTX, ptx->GetWitnessHash())));
+    }
 
     MaybePunishNodeForTx(nodeid, state);
 
     // If the tx failed in ProcessOrphanTx, it should be removed from the orphanage unless the
     // tx was still missing inputs. If the tx was not in the orphanage, EraseTx does nothing and returns 0.
-    if (Assume(state.GetResult() != TxValidationResult::TX_MISSING_INPUTS) && m_orphanage.EraseTx(ptx->GetHash()) > 0) {
+    if (Assume(state.GetResult() != TxValidationResult::TX_MISSING_INPUTS) && m_orphanage.EraseTx(ptx->GetWitnessHash()) > 0) {
         LogDebug(BCLog::TXPACKAGES, "   removed orphan tx %s\n", ptx->GetHash().ToString());
     }
 }
@@ -3658,7 +3790,7 @@ void PeerManagerImpl::ProcessValidTx(NodeId nodeid, const CTransactionRef& tx)
 
     m_orphanage.AddChildrenToWorkSet(*tx);
     // If it came from the orphanage, remove it. No-op if the tx is not in txorphanage.
-    m_orphanage.EraseTx(tx->GetHash());
+    m_orphanage.EraseTx(tx->GetWitnessHash());
 
     LogDebug(BCLog::MEMPOOL, "AcceptToMemoryPool: peer=%d: accepted %s (poolsz %u txn, %u kB)\n",
              nodeid,
@@ -3893,11 +4025,12 @@ static bool CanAnnounceDstxTo(const CCoinJoinBroadcastTx& dstx, int peer_version
 //! negotiated protocol version. Version 2 asset unlocks are announced by instance hash (MSG_ASSET_UNLOCK)
 //! so a re-signed instance of a withdrawal the peer already has (sharing its txid) is still announced;
 //! a getdata for it is served as a plain `tx`. Older peers get MSG_TX and never learn of refreshes.
-static std::pair<int, uint256> GetTxAnnouncement(const CTransaction& tx, int peer_version)
+static std::pair<int, uint256> GetTxAnnouncement(const CTransaction& tx, int peer_version, bool wtxid_relay)
 {
     if (IsAssetUnlockWithStableTxid(tx) && peer_version >= ASSET_UNLOCK_INV_VERSION) {
         return {MSG_ASSET_UNLOCK, tx.GetWitnessHash()};
     }
+    if (wtxid_relay) return {MSG_WTX, tx.GetWitnessHash()};
     return {MSG_TX, tx.GetHash()};
 }
 
@@ -4004,6 +4137,166 @@ void PeerManagerImpl::ProcessBlock(CNode& node, const std::shared_ptr<const CBlo
     }
 }
 
+void PeerManagerImpl::WitnessCollection::Fill(size_t index, const CTransaction& tx)
+{
+    // A type that never has a witness; a transaction all of whose inputs have a scriptSig, which has no
+    // witness in a valid block
+    inputs[index] = TxMayHaveWitness(tx.nType) ? tx.vin.size() : 0;
+    if (inputs[index] == 0u) {
+        entries[index] = TxWitnessEntry{};
+    } else if (!failed && std::ranges::none_of(tx.vin, [](const CTxIn& in) { return in.scriptSig.empty(); })) {
+        entries[index] = TxWitnessEntry{};
+        from_elsewhere = true;
+    }
+}
+
+bool PeerManagerImpl::AskWitnesses(CNode& node, const uint256& hash, WitnessCollection& collection)
+{
+    const auto missing{std::ranges::find_if(collection.entries, [](const auto& entry) { return !entry; })};
+    if (missing == collection.entries.end()) return false;
+    const auto end{std::find_if(missing, collection.entries.end(), [](const auto& entry) { return entry.has_value(); })};
+    collection.first = missing - collection.entries.begin();
+    collection.count = end - missing;
+    MakeAndPushMessage(node, NetMsgType::GETWITNESSES, hash, collection.first, collection.count);
+    return true;
+}
+
+void PeerManagerImpl::AskWitnessesWithCompactBlock(CNode& node, const CBlockIndex& block, const CBlockHeaderAndShortTxIDs& cmpctblock,
+                                                   const PartiallyDownloadedBlock& partial)
+{
+    // Whether pqai is active for the block is known only once its parent is connected
+    if (node.GetCommonVersion() < WITNESS_VERSION || m_witness_collections.contains(block.GetBlockHash()) ||
+        !m_chainman.ActiveChain().Contains(block.pprev) || !DeploymentActiveAfter(block.pprev, m_chainman, Consensus::DEPLOYMENT_PQAI) ||
+        !m_chainman.ChecksScriptsOf(block)) {
+        return;
+    }
+    std::set<size_t> prefilled;
+    for (size_t index{0}; const auto& tx : cmpctblock.PrefilledTxn()) {
+        prefilled.insert(index += tx.index);
+        ++index;
+    }
+    // Nothing the compact block gives is checked against the header yet: a set that fails is held against
+    // nobody, and starts again from the stored block
+    WitnessCollection collection;
+    collection.from_elsewhere = true;
+    collection.entries.resize(cmpctblock.BlockTxCount());
+    collection.inputs.resize(cmpctblock.BlockTxCount());
+    for (size_t i{0}; i < collection.entries.size(); ++i) {
+        if (!partial.IsTxAvailable(i)) continue;
+        const CTransaction& tx{*partial.TxAvailable(i)};
+        collection.Fill(i, tx);
+        if (prefilled.contains(i)) continue;
+        // a transaction found by its wtxid is the block's copy, witnesses included
+        TxWitnessEntry& entry{collection.entries[i].emplace()};
+        if (tx.HasWitness()) {
+            for (const CTxIn& in : tx.vin) entry.witnesses.push_back(in.scriptWitness);
+        }
+    }
+    collection.peer = node.GetId();
+    collection.since = GetTime<std::chrono::microseconds>();
+    if (!AskWitnesses(node, block.GetBlockHash(), collection)) collection.peer = -1;
+    m_witness_collections.emplace(block.GetBlockHash(), std::move(collection));
+}
+
+void PeerManagerImpl::HandWitnesses(const uint256& hash)
+{
+    std::vector<TxWitnessEntry> entries;
+    {
+        LOCK(cs_main);
+        const auto it{m_witness_collections.find(hash)};
+        // A collection given up between the locks has no entries
+        if (it == m_witness_collections.end() || it->second.entries.empty() ||
+            std::ranges::any_of(it->second.entries, [](const auto& entry) { return !entry; })) {
+            return;
+        }
+        // The collection is erased or given up below, whatever validation makes of the set
+        for (auto& entry : it->second.entries) entries.push_back(std::move(*entry));
+    }
+    BlockValidationState state;
+    const bool taken{m_chainman.ProcessBlockWitnesses(hash, entries, state)};
+    std::optional<NodeId> only_source;
+    {
+        LOCK(cs_main);
+        const auto it{m_witness_collections.find(hash)};
+        if (it == m_witness_collections.end()) return;
+        if (taken || state.GetResult() != BlockValidationResult::BLOCK_MUTATED) {
+            m_witness_collections.erase(it);
+            return;
+        }
+        LogPrint(BCLog::NET, "The witnesses of block %s are not its set: %s\n", hash.ToString(), state.ToString());
+        only_source = FailWitnesses(it->second);
+    }
+    // A set all of whose entries came from one peer counts as a block that does not match its header
+    if (only_source) {
+        if (PeerRef peer{GetPeerRef(*only_source)}) Misbehaving(*peer, 100, "witnesses that are not those of the block");
+    }
+}
+
+std::optional<NodeId> PeerManagerImpl::FailWitnesses(WitnessCollection& collection)
+{
+    std::optional<NodeId> only_source;
+    if (!collection.from_elsewhere && collection.bytes > 0) {
+        only_source = collection.peer;
+        collection.passed_over.insert(collection.peer);
+    }
+    collection.failed = true;
+    collection.Release();
+    return only_source;
+}
+
+bool PeerManagerImpl::MakesCompactBlock(const CBlockIndex& block) const
+{
+    // The witnesses of a block are its stored set, or, where its scripts were checked without one, the set of
+    // empty entries
+    return FitsCompactBlock(block.nTx) &&
+           (!DeploymentActiveAfter(block.pprev, m_chainman, Consensus::DEPLOYMENT_PQAI) || (block.nStatus & BLOCK_HAVE_WITNESSES) ||
+            (block.IsValid(BLOCK_VALID_SCRIPTS) && m_chainman.ChecksScriptsOf(block)));
+}
+
+std::optional<CBlock> PeerManagerImpl::WithStoredWitnesses(const CBlockIndex& index, CBlock block)
+{
+    std::optional<FlatFilePos> pos;
+    bool pqai;
+    {
+        LOCK(cs_main);
+        if (index.nStatus & BLOCK_HAVE_WITNESSES) pos = index.GetWitnessPos();
+        pqai = DeploymentActiveAfter(index.pprev, m_chainman, Consensus::DEPLOYMENT_PQAI);
+    }
+    if (pos) {
+        const auto entries{ReadStoredWitnesses(index.GetBlockHash(), *pos)};
+        if (!entries) return std::nullopt;
+        if (!AttachWitnesses(block, *entries)) {
+            DropDamagedWitnesses(index.GetBlockHash(), *pos);
+            return std::nullopt;
+        }
+        return block;
+    }
+    BlockValidationState state;
+    if (pqai && !CheckBlockWitnesses(block, state)) return std::nullopt;
+    return block;
+}
+
+std::optional<std::vector<TxWitnessEntry>> PeerManagerImpl::ReadStoredWitnesses(const uint256& hash, const FlatFilePos& pos, size_t first,
+                                                                                size_t count, uint64_t max_bytes)
+{
+    auto entries{m_chainman.m_blockman.ReadWitnesses(pos, hash, first, count, max_bytes)};
+    if (!entries) DropDamagedWitnesses(hash, pos);
+    return entries;
+}
+
+void PeerManagerImpl::DropDamagedWitnesses(const uint256& hash, const FlatFilePos& pos)
+{
+    LOCK(cs_main);
+    CBlockIndex* index{m_chainman.m_blockman.LookupBlockIndex(hash)};
+    if (index && (index->nStatus & BLOCK_HAVE_WITNESSES) && index->GetWitnessPos() == pos) m_chainman.m_blockman.DropWitnesses(*index);
+}
+
+int PeerManagerImpl::ReportedProtocolVersion() const
+{
+    if (m_chainparams.GetChainType() == ChainType::MAIN || !gArgs.IsArgSet("-pushversion")) return PROTOCOL_VERSION;
+    return gArgs.GetIntArg("-pushversion", PROTOCOL_VERSION);
+}
+
 void PeerManagerImpl::ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const BlockTransactions& block_transactions)
 {
     std::shared_ptr<CBlock> pblock = std::make_shared<CBlock>();
@@ -4084,6 +4377,8 @@ void PeerManagerImpl::ProcessCompactBlockTxns(CNode& pfrom, Peer& peer, const Bl
         // protections in the compact block handler -- see related comment
         // in compact block optimistic reconstruction handling.
         ProcessBlock(pfrom, pblock, /*force_processing=*/true, &block_transactions.blockhash);
+        // A set completed from the mempool is the block's once it is stored
+        HandWitnesses(block_transactions.blockhash);
     }
     return;
 }
@@ -4331,7 +4626,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         // Change version
-        const int greatest_common_version = std::min(nVersion, PROTOCOL_VERSION);
+        const int greatest_common_version = std::min({nVersion, PROTOCOL_VERSION, ReportedProtocolVersion()});
         pfrom.SetCommonVersion(greatest_common_version);
         pfrom.nVersion = nVersion;
 
@@ -4342,6 +4637,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             // it to nodes with a version before ADDRV2_PROTO_VERSION.
             MakeAndPushMessage(pfrom, NetMsgType::SENDADDRV2);
         }
+        if (greatest_common_version >= WITNESS_VERSION) MakeAndPushMessage(pfrom, NetMsgType::WTXIDRELAY);
 
         pfrom.m_has_all_wanted_services = HasAllDesirableServiceFlags(nServices);
         pfrom.m_version_services = nServices;
@@ -4577,6 +4873,17 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // save whether peer selects us as BIP152 high-bandwidth peer
         // (receiving sendcmpct(1) signals high-bandwidth, sendcmpct(0) low-bandwidth)
         pfrom.m_bip152_highbandwidth_from = sendcmpct_hb;
+        return;
+    }
+
+    // Wtxid relay is negotiated between VERSION and VERACK (BIP 339)
+    if (msg_type == NetMsgType::WTXIDRELAY) {
+        if (pfrom.fSuccessfullyConnected) {
+            LogPrint(BCLog::NET_NETCONN, "wtxidrelay received after verack from peer=%d; disconnecting\n", pfrom.GetId());
+            pfrom.fDisconnect = true;
+            return;
+        }
+        if (pfrom.GetCommonVersion() >= WITNESS_VERSION && !peer->m_wtxid_relay.exchange(true)) ++m_wtxid_relay_peers;
         return;
     }
 
@@ -4842,6 +5149,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     pfrom.fDisconnect = true;
                     return;
                 }
+                // A peer that relays by wtxid announces transactions as MSG_WTX, and no other peer does
+                if ((inv.IsMsgTx() || inv.IsMsgWtx()) && inv.IsMsgWtx() != peer->m_wtxid_relay) continue;
 
                 const bool deferred = DeferAnnouncement(inv);
                 const bool fAlreadyHave = !deferred && AlreadyHave(inv);
@@ -5177,6 +5486,10 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             vRecv >> dstx;
             ptx = dstx.tx;
             nInvType = MSG_DSTX;
+        } else if (pfrom.GetCommonVersion() >= WITNESS_VERSION) {
+            uint64_t witness_budget{MAX_TX_WITNESS_BYTES};
+            const TransactionSerParams read_params{.allow_witness = true, .witness_budget = &witness_budget};
+            vRecv >> read_params(ptx);
         } else {
             vRecv >> TX_NO_WITNESS(ptx);
         }
@@ -5196,6 +5509,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         // so recording it would keep every later refresh of this withdrawal from reaching the
         // peer that sent the first instance.
         if (is_stable_unlock && pfrom.GetCommonVersion() < ASSET_UNLOCK_INV_VERSION) AddKnownInv(*peer, txid);
+        if (peer->m_wtxid_relay) AddKnownInv(*peer, tx.GetWitnessHash());
 
         CInv inv(nInvType, relay_hash);
         {
@@ -5205,6 +5519,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             // type the request was tracked under.
             LOCK(m_object_request_mutex);
             m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_TX, txid));
+            m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_WTX, tx.GetWitnessHash()));
             m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_DSTX, txid));
             if (is_stable_unlock) {
                 m_object_request.ReceivedResponse(pfrom.GetId(), CInv(MSG_ASSET_UNLOCK, relay_hash));
@@ -5253,6 +5568,18 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             // due to node policy (vs. consensus). So we can't blanket penalize a
             // peer simply for relaying a tx that our m_recent_rejects has caught,
             // regardless of false positives.
+            //
+            // A copy with other witnesses than the mempool's is refused (txn-same-nonwitness-data-in-mempool) and,
+            // as any refused copy, remembered by its wtxid, so that it is not fetched again from each announcer
+            if (const CTransactionRef in_mempool{m_mempool.get(tx.GetHash())};
+                in_mempool && !is_stable_unlock && in_mempool->GetWitnessHash() != tx.GetWitnessHash()) {
+                m_recent_rejects.insert(tx.GetWitnessHash().ToUint256());
+                WITH_LOCK(m_object_request_mutex, m_object_request.ForgetTxHash(CInv(MSG_WTX, tx.GetWitnessHash())));
+            }
+            return;
+        }
+        // A copy with witnesses is known by its wtxid alone; one that was refused is looked at again only for an InstantSend lock
+        if (tx.HasWitness() && AlreadyHave(CInv{MSG_WTX, tx.GetWitnessHash()}) && !m_isman.IsWaitingForTx(txid) && !m_isman.IsLocked(txid)) {
             return;
         }
 
@@ -5304,7 +5631,9 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     if (!AlreadyHave(_inv)) AddObjectAnnouncement(pfrom, _inv, current_time);
                 }
 
-                if (m_orphanage.AddTx(ptx, pfrom.GetId())) {
+                // A copy with witnesses is kept for reconstruction only while it is small in memory, which its
+                // witnesses can take far more of than of bytes
+                if (m_orphanage.AddTx(ptx, pfrom.GetId()) && (!tx.HasWitness() || RecursiveDynamicUsage(*ptx) < 100000)) {
                     AddToCompactExtraTransactions(ptx);
                 }
                 // Once added to the orphan pool, a tx is considered AlreadyHave, and we shouldn't
@@ -5318,7 +5647,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 // We will continue to reject this tx since it has rejected
                 // parents so avoid re-requesting it from other peers.
                 m_recent_rejects.insert(tx.GetHash().ToUint256());
-                ForgetTx(tx.GetHash());
+                m_recent_rejects.insert(tx.GetWitnessHash().ToUint256());
+                ForgetTx(tx);
                 m_isman.TransactionIsRemoved(ptx);
             }
         } else {
@@ -5330,7 +5660,8 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             ProcessInvalidTx(pfrom.GetId(), ptx, state);
             // A rejected instance of a version 2 asset unlock says nothing about another instance
             // sharing its txid, which may be held in the mempool and locked
-            if (state.IsInvalid() && !is_stable_unlock) m_isman.TransactionIsRemoved(ptx);
+            // A copy refused for its witnesses changes nothing of what InstantSend keeps of the transaction
+            if (state.IsInvalid() && !is_stable_unlock && RefusalHoldsForTxid(*ptx, state)) m_isman.TransactionIsRemoved(ptx);
         }
         return;
     }
@@ -5482,11 +5813,13 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 }
                 if (req.indexes.empty()) {
                     fProcessBLOCKTXN = true;
+                    AskWitnessesWithCompactBlock(pfrom, *pindex, cmpctblock, partialBlock);
                 } else if (first_in_flight) {
                     // We will try to round-trip any compact blocks we get on failure,
                     // as long as it's first...
                     req.blockhash = pindex->GetBlockHash();
                     MakeAndPushMessage(pfrom, NetMsgType::GETBLOCKTXN, req);
+                    AskWitnessesWithCompactBlock(pfrom, *pindex, cmpctblock, partialBlock);
                 } else if (pfrom.m_bip152_highbandwidth_to &&
                     (!pfrom.IsInboundConn() ||
                     IsBlockRequestedFromOutbound(blockhash) ||
@@ -5497,6 +5830,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                     // - it's not the final parallel download slot (which we may reserve for first outbound)
                     req.blockhash = pindex->GetBlockHash();
                     MakeAndPushMessage(pfrom, NetMsgType::GETBLOCKTXN, req);
+                    AskWitnessesWithCompactBlock(pfrom, *pindex, cmpctblock, partialBlock);
                 } else {
                     // Give up for this peer and wait for other peer(s)
                     RemoveBlockRequest(pindex->GetBlockHash(), pfrom.GetId());
@@ -5575,6 +5909,122 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
                 RemoveBlockRequest(blockhash, std::nullopt);
             }
         }
+        return;
+    }
+
+    if (msg_type == NetMsgType::GETWITNESSES) {
+        if (pfrom.GetCommonVersion() < WITNESS_VERSION) return;
+        uint256 hash;
+        uint32_t first, count;
+        vRecv >> hash >> first >> count;
+        const CBlockIndex* index{WITH_LOCK(cs_main, return m_chainman.m_blockman.LookupBlockIndex(hash))};
+        std::optional<FlatFilePos> pos;
+        bool recent{false};
+        {
+            LOCK(cs_main);
+            // Checked wherever the number of transactions is known, so that it does not tell whether the block is stored
+            if (index && index->nTx > 0 && (count == 0 || first >= index->nTx || count > index->nTx - first)) {
+                Misbehaving(*peer, 100, "getwitnesses with out-of-bounds tx indices");
+                return;
+            }
+            if (index && (index->nStatus & BLOCK_HAVE_DATA)) {
+                // The witnesses of a block are served where the block is, within the same limits for old blocks
+                const bool limit_reached{m_connman.OutboundTargetReached(true, m_chainman.ActiveEvo().next_block_size_limit) && !pfrom.HasPermission(NetPermissionFlags::Download) &&
+                                         m_chainman.m_best_header->GetBlockTime() - index->GetBlockTime() > HISTORICAL_BLOCK_AGE};
+                const bool below_prune_threshold{!pfrom.HasPermission(NetPermissionFlags::NoBan) &&
+                                                 (peer->m_our_services & NODE_NETWORK_LIMITED) && !(peer->m_our_services & NODE_NETWORK) &&
+                                                 m_chainman.ActiveChain().Height() - index->nHeight > static_cast<int>(NODE_NETWORK_LIMITED_MIN_BLOCKS) + 2};
+                if (BlockRequestAllowed(index) && !limit_reached && !below_prune_threshold) {
+                    if (index->nStatus & BLOCK_HAVE_WITNESSES) pos = index->GetWitnessPos();
+                    recent = index->nHeight >= m_chainman.ActiveChain().Height() - MAX_BLOCKTXN_DEPTH;
+                }
+            }
+        }
+        // As many entries as 4,000,000 bytes hold, one at least: only the parts of the record that hold them are read
+        std::vector<TxWitnessEntry> entries;
+        CBlock block;
+        BlockValidationState state;
+        // a record that cannot be read is dropped, and the block answered as one without a stored set
+        auto stored{pos ? ReadStoredWitnesses(hash, *pos, first, count, MAX_WITNESSES_ENTRY_BYTES) : std::nullopt};
+        if (stored) {
+            entries = std::move(*stored);
+        } else if (recent && m_chainman.m_blockman.ReadBlockFromDisk(block, *index) && CheckBlockWitnesses(block, state)) {
+            // A block whose set is not stored, as a block whose compact block this node may have sent: its set is
+            // that of empty entries where it passes the check against the block's root
+            entries.resize(std::min<uint64_t>(count, MAX_WITNESSES_ENTRY_BYTES / ::GetSerializeSize(TxWitnessEntry{})));
+        }
+        MakeAndPushMessage(pfrom, NetMsgType::WITNESSES, hash, first, entries);
+        return;
+    }
+
+    if (msg_type == NetMsgType::WITNESSES) {
+        uint256 hash;
+        uint32_t first;
+        vRecv >> hash >> first;
+        const uint64_t count{ReadCompactSize(vRecv)};
+        const auto open_request{[&]() EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+            const auto it{m_witness_collections.find(hash)};
+            return it != m_witness_collections.end() && it->second.peer == pfrom.GetId() && it->second.first == first &&
+                           count <= it->second.count ? &it->second : nullptr;
+        }};
+        // Only the answer to the open request to this peer is read: the answer to a request given up may come late
+        if (!WITH_LOCK(cs_main, return open_request())) return;
+        uint64_t budget{MAX_WITNESSES_ENTRY_BYTES};
+        const TransactionSerParams params{.allow_witness = true, .witness_budget = &budget};
+        ParamsStream bounded{vRecv, params};
+        std::vector<TxWitnessEntry> entries(count);
+        for (TxWitnessEntry& entry : entries) bounded >> entry;
+        // The transactions of a compact block that this node lacked are known once its block is stored, which
+        // is read once for them. The answer to a request for a block that is not stored yet is not taken.
+        const auto known{[&]() EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+            const auto& inputs{open_request()->inputs};
+            return std::all_of(inputs.begin() + first, inputs.begin() + first + count, [](const auto& n) { return n.has_value(); });
+        }};
+        if (WITH_LOCK(cs_main, return open_request() && !known())) {
+            const CBlockIndex* index{WITH_LOCK(cs_main, return m_chainman.m_blockman.LookupBlockIndex(hash))};
+            CBlock block;
+            const bool stored{index && (WITH_LOCK(cs_main, return index->nStatus) & BLOCK_HAVE_DATA) &&
+                              m_chainman.m_blockman.ReadBlockFromDisk(block, *index)};
+            LOCK(cs_main);
+            WitnessCollection* collection{open_request()};
+            if (!collection) return;
+            if (!stored || block.vtx.size() != collection->inputs.size()) return collection->Release();
+            for (size_t i{0}; i < block.vtx.size(); ++i) {
+                if (!collection->inputs[i]) collection->inputs[i] = TxMayHaveWitness(block.vtx[i]->nType) ? block.vtx[i]->vin.size() : 0;
+            }
+        }
+        std::optional<NodeId> only_source;
+        bool complete{false};
+        {
+            LOCK(cs_main);
+            WitnessCollection* collection{open_request()};
+            if (!collection) return;
+            // A peer that does not have them answers with no entries
+            if (entries.empty()) {
+                collection->passed_over.insert(pfrom.GetId());
+                return collection->Release();
+            }
+            // An entry with another number of witnesses than its transaction can have, or heavier than a transaction
+            // may be, makes a message that does not decode, as an entry that does not decode does
+            for (size_t i{0}; i < entries.size(); ++i) {
+                if (!entries[i].witnesses.empty() && entries[i].witnesses.size() != collection->inputs[first + i]) {
+                    throw std::ios_base::failure("Witness entry does not fit its transaction");
+                }
+                if (::GetSerializeSize(entries[i]) > MAX_TX_WEIGHT) throw std::ios_base::failure("Witness entry heavier than a transaction");
+            }
+            std::ranges::move(entries, collection->entries.begin() + first);
+            collection->bytes += MAX_WITNESSES_ENTRY_BYTES - budget;
+            if (collection->bytes > MAX_WITNESS_SET_BYTES) {
+                // More than the set of any block holds: the peer's own bytes, whatever came without it
+                FailWitnesses(*collection);
+                collection->passed_over.insert(pfrom.GetId());
+                only_source = pfrom.GetId();
+            } else {
+                complete = !AskWitnesses(pfrom, hash, *collection);
+            }
+        }
+        if (only_source) Misbehaving(*peer, 100, "witnesses that are not those of the block");
+        if (complete) HandWitnesses(hash);
         return;
     }
 
@@ -6080,7 +6530,9 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         LOCK(m_object_request_mutex);
-        for (CInv &inv : vInv) {
+        for (const CInv& not_found : vInv) {
+            // What was asked for with witnesses is tracked without the flag
+            const CInv inv{ReadTxWitnessFlag(not_found).first};
             if (inv.IsKnownType()) {
                 // If we receive a NOTFOUND message for an inv we requested, mark the announcement
                 // as completed, so a fallback peer can be tried.
@@ -6683,6 +7135,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
     MaybeSendAddr(*pto, *peer, current_time);
 
     std::vector<CInv> vGetData;
+    std::optional<uint256> complete_set;
     {
         LOCK(cs_main);
 
@@ -6820,28 +7273,33 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 }
             }
             if (!fRevertToInv && !vHeaders.empty()) {
-                if (vHeaders.size() == 1 && state.m_requested_hb_cmpctblocks && FitsCompactBlock(pBestIndex->nTx)) {
+                std::optional<CSerializedNetMsg> cmpctblock_msg;
+                if (vHeaders.size() == 1 && state.m_requested_hb_cmpctblocks && MakesCompactBlock(*pBestIndex)) {
+                    {
+                        LOCK(m_most_recent_block_mutex);
+                        if (m_most_recent_block_hash == pBestIndex->GetBlockHash() && m_most_recent_compact_block) {
+                            cmpctblock_msg = NetMsg::Make(NetMsgType::CMPCTBLOCK, *m_most_recent_compact_block);
+                        }
+                    }
+                    if (!cmpctblock_msg) {
+                        CBlock block;
+                        const bool ret{m_chainman.m_blockman.ReadBlockFromDisk(block, *pBestIndex)};
+                        assert(ret);
+                        // A block whose witnesses cannot be read is announced by header
+                        if (auto witnessed{WithStoredWitnesses(*pBestIndex, std::move(block))}) {
+                            const auto cmpctblock{std::make_shared<const CBlockHeaderAndShortTxIDs>(std::move(*witnessed), GetRand<uint64_t>())};
+                            // The compact block of the newest block, made only once it was connected with its witnesses
+                            WITH_LOCK(m_most_recent_block_mutex, if (m_most_recent_block_hash == pBestIndex->GetBlockHash()) m_most_recent_compact_block = cmpctblock);
+                            cmpctblock_msg = NetMsg::Make(NetMsgType::CMPCTBLOCK, *cmpctblock);
+                        }
+                    }
+                }
+                if (cmpctblock_msg) {
                     // We only send up to 1 block as header-and-ids, as otherwise
                     // probably means we're doing an initial-ish-sync or they're slow
                     LogPrint(BCLog::NET, "%s sending header-and-ids %s to peer=%d\n", __func__,
                             vHeaders.front().GetHash().ToString(), pto->GetId());
-
-                    std::optional<CSerializedNetMsg> cached_cmpctblock_msg;
-                    {
-                        LOCK(m_most_recent_block_mutex);
-                        if (m_most_recent_block_hash == pBestIndex->GetBlockHash()) {
-                            cached_cmpctblock_msg = NetMsg::Make(NetMsgType::CMPCTBLOCK, *m_most_recent_compact_block);
-                        }
-                    }
-                    if (cached_cmpctblock_msg.has_value()) {
-                        PushMessage(*pto, std::move(cached_cmpctblock_msg.value()));
-                    } else {
-                        CBlock block;
-                        const bool ret{m_chainman.m_blockman.ReadBlockFromDisk(block, *pBestIndex)};
-                        assert(ret);
-                        CBlockHeaderAndShortTxIDs cmpctblock{block, GetRand<uint64_t>()};
-                        MakeAndPushMessage(*pto, NetMsgType::CMPCTBLOCK, cmpctblock);
-                    }
+                    PushMessage(*pto, std::move(*cmpctblock_msg));
                     state.pindexBestHeaderSent = pBestIndex;
                 } else if (peer->m_prefers_headers_compressed) {
                     std::vector<CompressibleBlockHeader> vHeadersCompressed;
@@ -6975,8 +7433,9 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                     const uint256& hash = txinfo.tx->GetHash();
                     tx_relay->m_tx_inventory_to_send.erase(hash);
                     if (tx_relay->m_bloom_filter && !tx_relay->m_bloom_filter->IsRelevantAndUpdate(*txinfo.tx)) continue;
+                    if (!PeerTakesTx(*pto, *txinfo.tx, tx_relay->m_bloom_filter != nullptr)) continue;
 
-                    auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion());
+                    auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion(), peer->m_wtxid_relay);
                     // A DSTX this peer would reject as malformed is announced as a plain
                     // transaction instead of being dropped: the peer still gets the transaction
                     // (ProcessGetData serves a NetMsgType::TX for it), just without the mixing
@@ -7011,12 +7470,15 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 if (!txinfo.tx) {
                     return false;
                 }
-                auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion());
+                auto [nInvType, announce_hash] = GetTxAnnouncement(*txinfo.tx, pto->GetCommonVersion(), peer->m_wtxid_relay);
                 // Check if not in the filter already
                 if (tx_relay->m_tx_inventory_known_filter.contains(announce_hash)) {
                     return false;
                 }
                 if (tx_relay->m_bloom_filter && !tx_relay->m_bloom_filter->IsRelevantAndUpdate(*txinfo.tx)) {
+                    return false;
+                }
+                if (!PeerTakesTx(*pto, *txinfo.tx, tx_relay->m_bloom_filter != nullptr)) {
                     return false;
                 }
                 // See the mempool-request path above: a DSTX this peer would reject as
@@ -7137,6 +7599,18 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 return true;
             }
         }
+        // A peer asked for the witnesses of a block has the time of a block for them, and that again for each
+        // 4,000,000 bytes of entries it gave: one that takes longer counts as one that does not deliver a block
+        for (const auto& [hash, collection] : m_witness_collections) {
+            if (collection.peer != pto->GetId()) continue;
+            const auto block_time{std::chrono::seconds{consensusParams.nPowTargetSpacing} *
+                                  (BLOCK_DOWNLOAD_TIMEOUT_BASE + BLOCK_DOWNLOAD_TIMEOUT_PER_PEER * std::max(m_peers_downloading_from - 1, 0))};
+            if (current_time > collection.since + block_time * static_cast<double>(1 + collection.bytes / MAX_WITNESSES_ENTRY_BYTES)) {
+                LogPrintf("Timeout downloading the witnesses of block %s from peer=%d, disconnecting\n", hash.ToString(), pto->GetId());
+                pto->fDisconnect = true;
+                return true;
+            }
+        }
         // Check for headers sync timeouts
         if (state.fSyncStarted && peer->m_headers_sync_timeout < std::chrono::microseconds::max()) {
             // Detect whether this is a stalling initial-headers-sync peer
@@ -7210,7 +7684,49 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 }
             }
         }
+
+        //
+        // Message: getwitnesses, for a block that awaits its witnesses: one set at a time from a peer
+        //
+        // A collection ends with its block, once the block has its set or failed, and once it is stored and no
+        // chainstate waits for its witnesses
+        const std::vector<const CBlockIndex*> awaiting{m_chainman.BlocksAwaitingWitnesses()};
+        std::erase_if(m_witness_collections, [&](const auto& entry) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+            const CBlockIndex* block{m_chainman.m_blockman.LookupBlockIndex(entry.first)};
+            return !block || (block->nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_FAILED_MASK)) ||
+                   ((block->nStatus & BLOCK_HAVE_DATA) && std::ranges::find(awaiting, block) == awaiting.end());
+        });
+        if (pto->GetCommonVersion() >= WITNESS_VERSION && !pto->fDisconnect &&
+            std::ranges::none_of(m_witness_collections, [&](const auto& entry) { return entry.second.peer == pto->GetId(); })) {
+            for (const CBlockIndex* block : awaiting) {
+                if (block->nStatus & (BLOCK_HAVE_WITNESSES | BLOCK_FAILED_MASK)) continue;
+                WitnessCollection& collection{m_witness_collections[block->GetBlockHash()]};
+                if (collection.peer != -1 || collection.passed_over.contains(pto->GetId())) continue;
+                if (collection.entries.empty()) {
+                    CBlock stored;
+                    if (!m_chainman.m_blockman.ReadBlockFromDisk(stored, *block)) continue;
+                    collection.entries.assign(stored.vtx.size(), std::nullopt);
+                    collection.inputs.assign(stored.vtx.size(), std::nullopt);
+                    collection.bytes = 0;
+                    collection.from_elsewhere = false;
+                    for (size_t i{0}; i < stored.vtx.size(); ++i) collection.Fill(i, *stored.vtx[i]);
+                }
+                if (std::ranges::any_of(collection.entries, [](const auto& entry) { return !entry; })) {
+                    // Only a peer that has the block is asked, so that an empty answer means it lacks the witnesses
+                    if (!PeerHasHeader(&state, block)) continue;
+                    collection.peer = pto->GetId();
+                    collection.since = current_time;
+                    AskWitnesses(*pto, block->GetBlockHash(), collection);
+                    break;
+                }
+                // Nothing to ask: a set that did not fail yet is handed over; after one that did, there is none
+                if (collection.failed) continue;
+                complete_set = block->GetBlockHash();
+                break;
+            }
+        }
     } // release cs_main
+    if (complete_set) HandWitnesses(*complete_set);
 
     // Handlers defer by state, so the oldest held announcement tells whether any can be requested now
     if (!peer->m_deferred_announcements.empty() && !DeferAnnouncement(peer->m_deferred_announcements.front())) {
@@ -7256,7 +7772,9 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
                 continue;
             }
             LogPrint(BCLog::NET, "Requesting %s peer=%d\n", inv.ToString(), pto->GetId());
-            vGetData.push_back(inv);
+            // A transaction is asked for with its witnesses of every peer that reads them
+            const bool with_witness{pto->GetCommonVersion() >= WITNESS_VERSION && (inv.type == MSG_TX || inv.type == MSG_DSTX)};
+            vGetData.emplace_back(with_witness ? inv.type | MSG_WITNESS_FLAG : inv.type, inv.hash);
             requested.push_back(inv);
             if (vGetData.size() >= MAX_GETDATA_SZ) {
                 MakeAndPushMessage(*pto, NetMsgType::GETDATA, vGetData);
@@ -7375,9 +7893,9 @@ void PeerManagerImpl::PeerRelayTransaction(const uint256& txid)
     RelayTransaction(txid);
 }
 
-void PeerManagerImpl::PeerAskPeersForTransaction(const uint256& txid)
+void PeerManagerImpl::PeerAskPeersForTransaction(const uint256& txid, NodeId from)
 {
-    AskPeersForTransaction(txid);
+    AskPeersForTransaction(txid, from);
 }
 
 size_t PeerManagerImpl::PeerGetRequestedObjectCount(NodeId nodeid) const

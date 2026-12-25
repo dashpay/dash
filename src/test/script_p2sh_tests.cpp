@@ -386,6 +386,16 @@ BOOST_AUTO_TEST_CASE(AreInputsStandard)
 
     BOOST_CHECK(!::AreInputsStandard(CTransaction(txToNonStd2), coins));
     BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(txToNonStd2), coins), 20U);
+
+    // An input that spends a post-quantum output is standard once pqai is active for the next block
+    CMutableTransaction txFromRoot;
+    txFromRoot.vout.emplace_back(1000, CScript() << OP_2 << std::vector<unsigned char>(32, 7));
+    AddCoins(coins, CTransaction(txFromRoot), 0);
+    CMutableTransaction txToRoot;
+    txToRoot.vin.emplace_back(COutPoint{txFromRoot.GetHash(), 0});
+    txToRoot.vout.emplace_back(900, pay1);
+    BOOST_CHECK(!::AreInputsStandard(CTransaction(txToRoot), coins));
+    BOOST_CHECK(::AreInputsStandard(CTransaction(txToRoot), coins, /*pq_outputs_active=*/true));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

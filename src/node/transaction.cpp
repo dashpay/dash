@@ -125,10 +125,34 @@ TransactionError BroadcastTransaction(NodeContext& node, const CTransactionRef t
 
 CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool, const uint256& hash, uint256& hashBlock, const BlockManager& blockman)
 {
+    return GetTransaction(block_index, mempool, hash, hashBlock, blockman, /*with_witnesses=*/false);
+}
+
+//! Whether a transaction may have a witness in a valid block: by its type, and where an input has no scriptSig
+static bool MayHaveWitness(const CTransaction& tx)
+{
+    return TxMayHaveWitness(tx.nType) && std::ranges::any_of(tx.vin, [](const CTxIn& in) { return in.scriptSig.empty(); });
+}
+
+//! The transaction at `position` in the block of `index`, with the witness that the node stored for it
+static CTransactionRef WithStoredWitness(const BlockManager& blockman, const CBlockIndex& index, size_t position, const CTransactionRef& tx)
+{
+    const auto pos{WITH_LOCK(::cs_main, return index.nStatus & BLOCK_HAVE_WITNESSES ? std::optional{index.GetWitnessPos()} : std::nullopt)};
+    const auto entries{pos ? blockman.ReadWitnesses(*pos, index.GetBlockHash(), position, 1) : std::nullopt};
+    if (!entries || entries->size() != 1 || entries->front().witnesses.size() != tx->vin.size()) return tx;
+    CMutableTransaction mtx{*tx};
+    for (size_t i{0}; i < mtx.vin.size(); ++i) mtx.vin[i].scriptWitness = entries->front().witnesses[i];
+    return MakeTransactionRef(std::move(mtx));
+}
+
+CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMemPool* const mempool, const uint256& hash, uint256& hashBlock, const BlockManager& blockman, bool with_witnesses)
+{
     if (mempool && !block_index) {
         CTransactionRef ptx = mempool->get(hash);
         if (ptx) return ptx;
     }
+    const CBlockIndex* in_block{block_index};
+    CTransactionRef indexed;
     if (g_txindex) {
         CTransactionRef tx;
         uint256 block_hash;
@@ -138,21 +162,27 @@ CTransactionRef GetTransaction(const CBlockIndex* const block_index, const CTxMe
                 // The case where a transaction appears in multiple blocks (e.g. reorgs or
                 // BIP30) is handled by the block lookup below.
                 hashBlock = block_hash;
-                return tx;
+                // The index holds the base form, of connected blocks: a transaction that may have a witness there is
+                // read with the one stored for it
+                if (!with_witnesses || !MayHaveWitness(*tx)) return tx;
+                in_block = WITH_LOCK(::cs_main, const CBlockIndex* index{blockman.LookupBlockIndex(block_hash)};
+                                     return index && (index->nStatus & BLOCK_HAVE_WITNESSES) ? index : nullptr);
+                if (!in_block) return tx;
+                indexed = tx;
             }
         }
     }
-    if (block_index) {
+    if (in_block) {
         CBlock block;
-        if (blockman.ReadBlockFromDisk(block, *block_index)) {
-            for (const auto& tx : block.vtx) {
-                if (tx->GetHash() == hash) {
-                    hashBlock = block_index->GetBlockHash();
-                    return tx;
+        if (blockman.ReadBlockFromDisk(block, *in_block)) {
+            for (size_t i{0}; i < block.vtx.size(); ++i) {
+                if (block.vtx[i]->GetHash() == hash) {
+                    hashBlock = in_block->GetBlockHash();
+                    return with_witnesses ? WithStoredWitness(blockman, *in_block, i, block.vtx[i]) : block.vtx[i];
                 }
             }
         }
     }
-    return nullptr;
+    return indexed;
 }
 } // namespace node

@@ -36,6 +36,10 @@ Responds with 404 if the transaction doesn't exist.
 By default, this endpoint will only search the mempool.
 To query for a confirmed transaction, enable the transaction index via "txindex=1" command line / configuration option.
 
+The binary and hex formats give a transaction with its witnesses (dashpay/dips#203), in the extended serialization
+of BIP 144; a transaction without a witness is serialized as before. A transaction of a block whose witnesses the
+node does not have is given without them.
+
 #### Blocks
 - `GET /rest/block/<BLOCK-HASH>.<bin|hex|json>`
 - `GET /rest/block/notxdetails/<BLOCK-HASH>.<bin|hex|json>`
@@ -46,6 +50,9 @@ Responds with 404 if the block doesn't exist.
 The HTTP request and response are both handled entirely in-memory.
 
 With the /notxdetails/ option JSON response will only contain the transaction hash instead of the complete transaction details. The option only affects the JSON response.
+
+The binary and hex formats give a block in the base form, without the witnesses of its transactions. The JSON
+format shows the witnesses that the node has for the block (`txinwitness`).
 
 #### Blockheaders
 `GET /rest/headers/<BLOCK-HASH>.<bin|hex|json>?count=<COUNT=5>`
