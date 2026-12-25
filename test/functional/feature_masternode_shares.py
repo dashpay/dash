@@ -381,7 +381,7 @@ class MasternodeSharesTest(DashTestFramework):
         assert_equal(set(node.getrawmempool()), {pending_txid, share_txid})
 
         self.bump_mocktime(10 * 60 + 1)
-        block_hash = self.generate(node, 1, sync_fun=self.no_op)[0]
+        block_hash = self.generate(node, 1, sync_fun=self.sync_blocks)[0]
         assert {pending_txid, share_txid}.issubset(node.getblock(block_hash)["tx"])
         state = node.protx("info", protx_hash)["state"]
         assert_equal(state["pubKeyOperator"], pending_operator)
