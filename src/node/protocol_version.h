@@ -11,7 +11,7 @@
  */
 
 
-static const int PROTOCOL_VERSION = 70243;
+static const int PROTOCOL_VERSION = 70244;
 
 //! initial proto version, to be increased after version/verack negotiation
 static const int INIT_PROTO_VERSION = 209;
@@ -75,5 +75,8 @@ static const int ASSET_UNLOCK_INV_VERSION = 70242;
 
 //! Maximum length of a protocol message was increased from 3 MiB to 9 MiB in this version
 static const int INCREASE_MAX_MESSAGE_LENGTH_VERSION = 70243;
+
+//! getwitnesses and witnesses: the witnesses of a block, which is sent without them (dashpay/dips#203)
+static const int WITNESS_VERSION = 70244;
 
 #endif // BITCOIN_NODE_PROTOCOL_VERSION_H

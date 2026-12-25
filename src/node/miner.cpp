@@ -503,6 +503,10 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
             return false;
         }
+        // Blocks are not assembled with witnesses yet
+        if (it->GetTx().HasWitness()) {
+            return false;
+        }
 
         // A special transaction that was valid when it entered the mempool can be invalidated by
         // intervening state, most sharply by a fork activating a rule it violates, and nothing

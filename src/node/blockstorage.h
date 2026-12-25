@@ -202,13 +202,13 @@ private:
         ChainstateManager& chainman);
 
     /**
-     * Prune block and undo files (blk???.dat and rev???.dat) so that the disk space used is less than a user-defined target.
+     * Prune block, undo and witness files (blk???.dat, rev???.dat and wit???.dat) so that the disk space used is less than a user-defined target.
      * The user sets the target (in MB) on the command line or in config file.  This will be run on startup and whenever new
      * space is allocated in a block or undo file, staying below the target. Changing back to unpruned requires a reindex
      * (which in this case means the blockchain must be re-downloaded.)
      *
      * Pruning functions are called from FlushStateToDisk when the m_check_for_pruning flag has been set.
-     * Block and undo files are deleted in lock-step (when blk00003.dat is deleted, so is rev00003.dat.)
+     * Block, undo and witness files are deleted in lock-step (when blk00003.dat is deleted, so are rev00003.dat and wit00003.dat.)
      * Pruning cannot take place until the longest chain is at least a certain length (CChainParams::nPruneAfterHeight).
      * Pruning will never delete a block within CChainParams::MinBlocksToKeep() of the active chain's tip.
      * The block index is updated by unsetting HAVE_DATA and HAVE_UNDO for any blocks that were stored in the deleted files.
@@ -225,6 +225,12 @@ private:
 
     RecursiveMutex cs_LastBlockFile;
     std::vector<CBlockFileInfo> m_blockfile_info;
+    //! The size on disk of the witness file of each block file number, which pruning removes with the block file:
+    //! read from the files with the block index and after -reindex, and kept on each write
+    std::vector<uint64_t> m_witness_file_sizes GUARDED_BY(cs_LastBlockFile);
+    void UpdateWitnessFileSize(int file_num) EXCLUSIVE_LOCKS_REQUIRED(cs_LastBlockFile);
+    //! The witness files written since the block index was last written, which are synced before it
+    std::set<int> m_dirty_witness_files GUARDED_BY(cs_LastBlockFile);
 
     //! Since assumedvalid chainstates may be syncing a range of the chain that is very
     //! far away from the normal/background validation process, we should segment blockfiles
@@ -277,6 +283,7 @@ private:
 
     const FlatFileSeq m_block_file_seq;
     const FlatFileSeq m_undo_file_seq;
+    const FlatFileSeq m_witness_file_seq;
 
 public:
     using Options = kernel::BlockManagerOpts;
@@ -341,6 +348,27 @@ public:
     bool WriteUndoDataForBlock(const CBlockUndo& blockundo, BlockValidationState& state, CBlockIndex& block)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
+    /** Store the witnesses of a stored block, which passed the check of a set, apart from it: one record
+     *  (SerializeWitnessRecord()) in the witness file (wit?????.dat) of the block's file number, synced
+     *  before the block index names it. A block keeps the record it has. A record that cannot be written
+     *  is a fatal error, as for block and undo data. */
+    bool WriteWitnesses(CBlockIndex& block, const std::vector<TxWitnessEntry>& entries, BlockValidationState& state)
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** The entries of the transactions first to first + count - 1 of a block, as many of them as it has
+     *  and as max_bytes hold (one at least), from its record at pos (CBlockIndex::GetWitnessPos()). Only
+     *  the header of the record and the parts that hold these entries are read. nullopt where they cannot
+     *  be read or a checksum or the block hash does not match: damage, which the caller drops. */
+    std::optional<std::vector<TxWitnessEntry>> ReadWitnesses(const FlatFilePos& pos, const uint256& block_hash, size_t first = 0,
+                                                            size_t count = std::numeric_limits<size_t>::max(),
+                                                            uint64_t max_bytes = std::numeric_limits<uint64_t>::max()) const;
+    /** Forget the stored witnesses of a block, whose record is damaged */
+    void DropWitnesses(CBlockIndex& block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Find the witness record of each stored block by its hash in the witness files, after -reindex:
+     *  the records from the start of each file up to the first that is not whole with its checksum */
+    void FindWitnessRecords();
+    /** Read the size of the witness file of each block file that is not pruned from disk */
+    void LoadWitnessFileSizes();
+
     /** Store block on disk and update block file statistics.
      *
      * @param[in]  block        the block to be stored
@@ -369,7 +397,7 @@ public:
 
     [[nodiscard]] bool LoadingBlocks() const { return fImporting || fReindex; }
 
-    /** Calculate the amount of disk space the block & undo files currently use */
+    /** Calculate the amount of disk space the block, undo and witness files currently use */
     uint64_t CalculateCurrentUsage();
 
     //! Returns last CBlockIndex* that is a checkpoint
@@ -439,6 +467,16 @@ public:
 
     void CleanupBlockRevFiles() const;
 };
+
+/** The most bytes of entries a part of a witness record holds, as many as a witnesses message carries */
+static constexpr uint64_t MAX_WITNESS_PART_BYTES{4'000'000};
+/** The record of the witnesses of a block in a witness file: the network magic and the size of what follows;
+ *  the block hash and a table of the parts, each with its number of entries, its size and its checksum;
+ *  the checksum of the hash and the table; then the parts, one after another. A part holds the entries of
+ *  a run of the block's transactions, as a witnesses message carries them, as many as fit in
+ *  MAX_WITNESS_PART_BYTES and one at least. */
+std::vector<std::byte> SerializeWitnessRecord(const MessageStartChars& magic, const uint256& block_hash,
+                                              const std::vector<TxWitnessEntry>& entries);
 
 /** Position of the 8-byte header of the record whose payload starts at pos, null when pos leaves no room for one */
 FlatFilePos RecordHeaderPos(const FlatFilePos& pos);
