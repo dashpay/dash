@@ -27,6 +27,7 @@ from test_framework.messages import (
     COIN,
     CTxOut,
     MSG_BLOCK,
+    MSG_FILTERED_BLOCK,
     MSG_TX,
     from_hex,
     msg_block,
@@ -40,7 +41,7 @@ from test_framework.script import CScript, OP_CHECKSIG
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.test_node import ErrorMatch
 from test_framework.authproxy import JSONRPCException
-from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, initialize_datadir
+from test_framework.util import assert_equal, assert_greater_than, assert_greater_than_or_equal, assert_raises_rpc_error, initialize_datadir
 from test_framework.wallet import MiniWallet, MiniWalletMode
 
 ACTIVATION_HEIGHT = 150
@@ -53,6 +54,11 @@ FILL_MARGIN = 5000
 
 # Transactions pay this many duffs per byte
 FEE_RATE = 2
+
+BLOCK_INTERVAL = 150
+# Between the reserve for new blocks at the start of an upload cycle at the floor (576 * 2 MB) and at the
+# ceiling (576 * 8 MB)
+UPLOAD_TARGET_ARGS = ["-maxuploadtarget=3000m"]
 
 COMMON_ARGS = [
     "-dip3params=2:2",
@@ -100,7 +106,7 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         self.setup_clean_chain = True
         # Node 0 mines, node 1 follows it and node 2 does not have the rules. A fourth node joins late.
         self.num_nodes = 3
-        self.extra_args = [ADAPTIVE_ARGS, ADAPTIVE_ARGS, COMMON_ARGS + V24_ARGS]
+        self.extra_args = [ADAPTIVE_ARGS + UPLOAD_TARGET_ARGS, ADAPTIVE_ARGS + UPLOAD_TARGET_ARGS, COMMON_ARGS + V24_ARGS]
         self.rpc_timeout = 480
         # The hex of a transaction or block of this size is longer than one command-line argument may be
         self.supports_cli = False
@@ -275,6 +281,23 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         peer.wait_for_disconnect()
         return change
 
+    def check_upload_reserve(self, node, limit):
+        """node keeps one block of limit per block interval left in its upload cycle for new blocks: with the
+        bytes left between the reserve at the floor and at the ceiling, it serves historical blocks only at the floor."""
+        uploadtarget = node.getnettotals()["uploadtarget"]
+        blocks_left = uploadtarget["time_left_in_cycle"] // BLOCK_INTERVAL
+        assert_greater_than(uploadtarget["bytes_left_in_cycle"], blocks_left * FLOOR)
+        assert_greater_than_or_equal(blocks_left * CEILING, uploadtarget["bytes_left_in_cycle"])
+        assert_equal(uploadtarget["serve_historical_blocks"], limit == FLOOR)
+
+    @staticmethod
+    def check_filtered_block_refused(node):
+        """A filtered block of any age is refused like a historical block."""
+        peer = node.add_p2p_connection(P2PInterface())
+        with node.assert_debug_log(["historical block serving limit reached"]):
+            peer.send_message(msg_getdata([CInv(MSG_FILTERED_BLOCK, int(node.getbestblockhash(), 16))]))
+            peer.wait_for_disconnect()
+
     # --- the test ---
 
     def run_test(self):
@@ -301,6 +324,8 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
 
         self.log.info("Before activation: today's limit, no state in the coinbase, and a node without the rules follows")
         self.check_state(node, active=False)
+        for n in (node, peer):
+            self.check_upload_reserve(n, FLOOR)
         txs, change = self.fill_mempool(node, FLOOR - FILL_MARGIN)
         blockhash = self.generate(node, 1, sync_fun=self.no_op)[0]
         self.pool.extend(change)
@@ -412,12 +437,16 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         ceiling_tip = node.getbestblockhash()
 
         self.log.info("Stored and loaded: a reindex, a reindex of the chainstate and a restart keep the chain and the limit")
-        for args in (["-reindex"], ["-reindex-chainstate"], []):
-            self.restart_node(1, ADAPTIVE_ARGS + args)
+        # A noban peer may exceed the upload target, so one of the runs has none
+        for args in (["-reindex"], ["-reindex-chainstate", "-nowhitelist"], []):
+            self.restart_node(1, ADAPTIVE_ARGS + UPLOAD_TARGET_ARGS + args)
             self.wait_until(lambda: peer.getbestblockhash() == ceiling_tip, timeout=240)
             assert_equal(self.check_state(peer), CEILING)
+            if "-nowhitelist" in args:
+                self.check_filtered_block_refused(peer)
 
-        self.log.info("At the ceiling, after a restart without a new block: the transactions announced per interval scale with the limit")
+        self.log.info("At the ceiling, after a restart without a new block: the reserve for new blocks and the transactions announced per interval scale with the limit")
+        self.check_upload_reserve(peer, CEILING)
         self.check_tx_announcements(peer, announce_coins, 1125, p2p_idx=1)
         self.connect_nodes(1, 0)
 
@@ -438,7 +467,8 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         self.sync_adaptive(timeout=240)
         assert_equal(self.check_state(late), CEILING)
 
-        self.log.info("At the ceiling, on a node that connected every block since it started: the transactions announced per interval scale with the limit")
+        self.log.info("At the ceiling, on a node that connected every block since it started: the reserve for new blocks and the transactions announced per interval scale with the limit")
+        self.check_upload_reserve(node, CEILING)
         self.check_tx_announcements(node, tip_update_coins, 1125, p2p_idx=2)
         # Node 1 may not have relayed its transactions: each node mines its own
         for miner in (node, peer):
@@ -459,6 +489,7 @@ class AdaptiveBlockSizeTest(BitcoinTestFramework):
         assert_equal(self.state, self.model.initial())
         for n in self.adaptive_nodes():
             assert_equal(self.check_state(n), FLOOR)
+        self.check_upload_reserve(node, FLOOR)
         self.log.info(f"The floor was reached after {blocks_down} empty blocks")
 
         self.reorganise_across_limit_change()

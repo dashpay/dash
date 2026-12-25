@@ -26,6 +26,8 @@
 #include <pow.h>
 #include <random.h>
 #include <rpc/blockchain.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
 #include <spork.h>
 #include <sync.h>
 #include <test/util/chainstate.h>
@@ -2563,14 +2565,43 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_block_before_its_parent, 
 struct BlockSizeEvoSnapshotTestSetup : public EvoSnapshotTestSetup {
     BlockSizeEvoSnapshotTestSetup() :
         EvoSnapshotTestSetup{{"-testactivationheight=v24@140",
-                              "-vbparams=pqai:1598888060:9999999999:150:1:1:1:5:0"}}
+                              "-vbparams=pqai:1598888060:9999999999:150:1:1:1:5:0",
+                              "-adaptiveblocksizeparams=8000000:20:20"}}
     {
+    }
+
+    //! Mine a block of about 1 MB, which raises the limit above its floor
+    void MineLargeBlock()
+    {
+        const CScript script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
+        FillableSigningProvider keystore;
+        BOOST_REQUIRE(keystore.AddKey(coinbaseKey));
+        const auto coinbase{std::find_if(m_coinbase_txns.begin(), m_coinbase_txns.end(), [&](const auto& tx) {
+            LOCK(::cs_main);
+            return m_node.chainman->ActiveChainstate().CoinsTip().HaveCoin({tx->GetHash(), 0});
+        })};
+        BOOST_REQUIRE(coinbase != m_coinbase_txns.end());
+        COutPoint coin{(*coinbase)->GetHash(), 0};
+        const CAmount value{(*coinbase)->vout[0].nValue};
+        std::vector<CMutableTransaction> txs;
+        for (int i{0}; i < 11; ++i) {
+            CMutableTransaction& tx{txs.emplace_back()};
+            tx.vin.emplace_back(coin);
+            tx.vout.emplace_back(value, script);
+            tx.vout.emplace_back(0, CScript{} << OP_RETURN << std::vector<unsigned char>(90'000));
+            SignatureData sig_data;
+            BOOST_REQUIRE(SignSignature(keystore, script, tx, 0, value, SIGHASH_ALL, sig_data));
+            coin = COutPoint{tx.GetHash(), 0};
+        }
+        const CBlock block{CreateAndProcessBlock(txs, script)};
+        BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip()->GetBlockHash()), block.GetHash());
     }
 };
 
 //! A snapshot chainstate whose base is under the adaptive block size rules
 //! takes the state from the base coinbase it carries: it reports the limit of
-//! the block after the base, and connects that block and mines on it.
+//! the block after the base, also to network code, and connects that block and
+//! mines on it.
 BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_block_size_state, BlockSizeEvoSnapshotTestSetup)
 {
     ChainstateManager& chainman{*m_node.chainman};
@@ -2579,19 +2610,25 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_evo_snapshot_block_size_state, BlockSi
         return GetBlockSizeLimit(chainman.ActiveTip(), chainman.ActiveChainstate());
     };
     BOOST_REQUIRE(WITH_LOCK(::cs_main, return AdaptiveBlockSizeInForce(chainman.ActiveTip()->pprev, chainman)));
+    MineLargeBlock();
+    const int base_height{BASE_HEIGHT + 1};
     const uint64_t limit{limit_after_tip()};
+    BOOST_REQUIRE_GT(limit, MAX_DIP0001_BLOCK_SIZE);
     PinTip();
     const fs::path path{DumpEvoSnapshot()};
-    MineTo(BASE_HEIGHT + 1);
+    MineTo(base_height + 1);
     ForgetChainstate();
+    BOOST_CHECK_EQUAL(chainman.ActiveEvo().next_block_size_limit.load(), MAX_DIP0001_BLOCK_SIZE);
     BOOST_REQUIRE(LoadEvoSnapshot(path));
     BOOST_REQUIRE(chainman.IsSnapshotActive());
 
     BOOST_CHECK_EQUAL(limit_after_tip(), limit);
+    BOOST_CHECK_EQUAL(chainman.ActiveEvo().next_block_size_limit.load(), limit);
     BOOST_CHECK(WITH_LOCK(::cs_main, return CommitsToBlockSize(chainman.ActiveTip(), chainman)));
-    BOOST_REQUIRE(chainman.ProcessNewBlock(m_blocks[BASE_HEIGHT + 1], /*force_processing=*/true, /*new_block=*/nullptr));
-    BOOST_CHECK_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveTip()->GetBlockHash()), m_blocks[BASE_HEIGHT + 1]->GetHash());
-    MineTo(BASE_HEIGHT + 3);
+    BOOST_REQUIRE(chainman.ProcessNewBlock(m_blocks[base_height + 1], /*force_processing=*/true, /*new_block=*/nullptr));
+    BOOST_CHECK_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveTip()->GetBlockHash()),
+                      m_blocks[base_height + 1]->GetHash());
+    MineTo(base_height + 3);
     BOOST_CHECK(!AnyBlockFailed());
 }
 

@@ -3506,12 +3506,26 @@ void Chainstate::UpdateRelayFeeSignalled()
     m_mempool->SetRelayFeeSignalled(signals.count(bit) > 0);
 }
 
+void Chainstate::UpdateBlockSizeLimit()
+{
+    AssertLockHeld(::cs_main);
+    const CBlockIndex* tip{m_chain.Tip()};
+    if (!tip) return;
+    try {
+        m_evo->next_block_size_limit = std::max<uint64_t>(MAX_DIP0001_BLOCK_SIZE, GetBlockSizeLimit(tip, *this));
+    } catch (const EvoDbInconsistencyError& e) {
+        LogError("%s: %s\n", __func__, e.what());
+    }
+}
+
 void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
 {
     AssertLockHeld(::cs_main);
     const auto& coins_tip = this->CoinsTip();
 
     const CChainParams& params{m_chainman.GetParams()};
+
+    UpdateBlockSizeLimit();
 
     // The remainder of the function isn't relevant if we are not acting on
     // the active chainstate, so return if need be.
@@ -7147,6 +7161,8 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
     if (m_snapshot_chainstate->m_isman) m_snapshot_chainstate->m_isman->CacheTipHeight(snapshot_tip);
     SetActiveChainstate(m_snapshot_chainstate.get());
     m_blockman.m_snapshot_height = this->GetSnapshotBaseHeight();
+    // Not before the switch, which makes the EHF signals of the snapshot readable
+    m_snapshot_chainstate->UpdateBlockSizeLimit();
     {
         // No UpdatedBlockTip: the base may lack block data, which ZMQ and
         // block relay would try to read. Skipped once a later block moved
