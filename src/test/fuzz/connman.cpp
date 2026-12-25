@@ -5,6 +5,7 @@
 #include <addrman.h>
 #include <chainparams.h>
 #include <common/args.h>
+#include <consensus/blocksize.h>
 #include <net.h>
 #include <netaddress.h>
 #include <protocol.h>
@@ -110,7 +111,9 @@ FUZZ_TARGET(connman, .init = initialize_connman)
                 (void)connman.GetNodeCount(fuzzed_data_provider.PickValueInArray({ConnectionDirection::None, ConnectionDirection::In, ConnectionDirection::Out, ConnectionDirection::Both}));
             },
             [&] {
-                (void)connman.OutboundTargetReached(fuzzed_data_provider.ConsumeBool(), fuzzed_data_provider.ConsumeIntegral<uint64_t>());
+                (void)connman.OutboundTargetReached(
+                    /*historicalBlockServingLimit=*/fuzzed_data_provider.ConsumeBool(),
+                    /*block_size_limit=*/fuzzed_data_provider.ConsumeIntegralInRange<uint64_t>(0, Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES));
             },
             [&] {
                 CSerializedNetMsg serialized_net_msg;
