@@ -40,7 +40,9 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     if (txout.scriptPubKey.IsUnspendable())
         return 0;
 
-    size_t nSize = GetSerializeSize(txout)+148u;
+    // A post-quantum output is spent with a witness, which is larger
+    const size_t spend_size{txout.scriptPubKey.IsPayToMerkleRoot() ? DUST_SPEND_SIZE_MERKLE_ROOT : 148u};
+    size_t nSize = GetSerializeSize(txout) + spend_size;
     return dustRelayFeeIn.GetFee(nSize);
 }
 
@@ -101,13 +103,17 @@ bool IsCoinJoinCollateral(const CTransaction& tx, const CCoinsViewCache& inputs)
     return input_value <= MAX_COINJOIN_COLLATERAL_VALUE && input_value - txout.nValue >= COINJOIN_COLLATERAL_FEE;
 }
 
-bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType)
+bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_datacarrier_bytes, TxoutType& whichType,
+                bool pq_outputs_active)
 {
     std::vector<std::vector<unsigned char> > vSolutions;
     whichType = Solver(scriptPubKey, vSolutions);
 
     if (whichType == TxoutType::NONSTANDARD) {
         return false;
+    } else if (whichType == TxoutType::MERKLE_ROOT) {
+        // Until post-quantum outputs are active anyone can spend such an output
+        return pq_outputs_active;
     } else if (whichType == TxoutType::MULTISIG) {
         unsigned char m = vSolutions.front()[0];
         unsigned char n = vSolutions.back()[0];
@@ -125,7 +131,7 @@ bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_
     return true;
 }
 
-bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason)
+bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason, bool pq_outputs_active)
 {
     if (tx.nVersion > TX_MAX_STANDARD_VERSION || tx.nVersion < 1) {
         reason = "version";
@@ -160,13 +166,17 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
             reason = "scriptsig-not-pushonly";
             return false;
         }
+        if (::GetSerializeSize(txin.scriptWitness.stack) > MAX_STANDARD_WITNESS_SIZE) {
+            reason = "bad-witness-nonstandard";
+            return false;
+        }
     }
 
     unsigned int nDataOut = 0;
     TxoutType whichType;
     for (uint32_t i = 0; i < tx.vout.size(); i++) {
         const CTxOut& txout = tx.vout[i];
-        if (!::IsStandard(txout.scriptPubKey, max_datacarrier_bytes, whichType)) {
+        if (!::IsStandard(txout.scriptPubKey, max_datacarrier_bytes, whichType, pq_outputs_active)) {
             // The shared-collateral template is intentionally nonstandard everywhere except in the
             // one shape the consensus creation rule can accept: the declared collateral output of a
             // shared registration. A template output in any other shape can never be spent, so
@@ -222,7 +232,7 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
  * expensive-to-check-upon-redemption script like:
  *   DUP CHECKSIG DROP ... repeated 100 times... OP_1
  */
-bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
+bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, bool pq_outputs_active)
 {
     if (tx.IsCoinBase())
         return true; // Coinbases don't use vin normally
@@ -242,6 +252,8 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 continue;
             }
             return false;
+        } else if (whichType == TxoutType::MERKLE_ROOT) {
+            if (!pq_outputs_active) return false;
         } else if (whichType == TxoutType::SCRIPTHASH) {
             std::vector<std::vector<unsigned char> > stack;
             // convert the scriptSig into a stack, so we can inspect the redeemScript
@@ -273,5 +285,5 @@ int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigOp, unsigned int by
 
 int64_t GetVirtualTransactionSize(const CTransaction& tx, int64_t nSigOp, unsigned int bytes_per_sigop)
 {
-    return GetVirtualTransactionSize(tx.GetTotalSize(), nSigOp, bytes_per_sigop);
+    return GetVirtualTransactionSize(WeightToVirtualSize(GetTransactionWeight(tx)), nSigOp, bytes_per_sigop);
 }

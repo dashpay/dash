@@ -99,6 +99,11 @@ enum : uint32_t {
     // See BIP112 for details
     SCRIPT_VERIFY_CHECKSEQUENCEVERIFY = (1U << 10),
 
+    // Refuse a witness on an input whose spent output is not spent through one (BIP 141). Only an
+    // output OP_2 <32 bytes> under SCRIPT_VERIFY_PQ_OUTPUTS is.
+    //
+    SCRIPT_VERIFY_WITNESS = (1U << 11),
+
     // Signature(s) must be empty vector if a CHECK(MULTI)SIG operation failed
     //
     SCRIPT_VERIFY_NULLFAIL = (1U << 14),
@@ -118,6 +123,14 @@ enum : uint32_t {
     // valid that are invalid without it: the deployment that sets it is a hard fork.
     //
     SCRIPT_VERIFY_PQ_OUTPUTS = (1U << 21),
+
+    // Relay policy for spends of post-quantum outputs: fail a leaf version other than 0xd0 and an
+    // OP_SUCCESSx, which are upgrade hooks, and a leaf that verifies more ECDSA signatures than its
+    // witness pays for (dashpay/dips#202, dashpay/dips#203)
+    //
+    SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_LEAF_VERSION = (1U << 22),
+    SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS = (1U << 23),
+    SCRIPT_VERIFY_LEAF_ECDSA_DENSITY = (1U << 24),
 
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
@@ -174,7 +187,16 @@ struct ScriptExecutionData
     bool m_validation_weight_left_init = false;
     //! How much validation weight is left (decremented by its scheme's cost for every non-empty signature).
     int64_t m_validation_weight_left;
+
+    //! The ECDSA signatures a leaf script has verified
+    int64_t m_leaf_ecdsa_checks{0};
 };
+
+/** Under SCRIPT_VERIFY_LEAF_ECDSA_DENSITY a leaf script verifies at most one ECDSA signature per
+ *  LEAF_ECDSA_DENSITY_UNIT of LEAF_ECDSA_DENSITY_BASE plus the size of its witness: the density of
+ *  the densest standard input without a witness */
+static constexpr int64_t LEAF_ECDSA_DENSITY_BASE{300};
+static constexpr int64_t LEAF_ECDSA_DENSITY_UNIT{168};
 
 /** The scheme of a signature check in a leaf script of a post-quantum output, which is the
  *  key_version of its signature message (dashpay/dips#202). */

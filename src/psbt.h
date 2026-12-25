@@ -5,6 +5,7 @@
 #ifndef BITCOIN_PSBT_H
 #define BITCOIN_PSBT_H
 
+#include <consensus/consensus.h>
 #include <node/transaction.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
@@ -28,11 +29,13 @@ static constexpr uint8_t PSBT_GLOBAL_PROPRIETARY = 0xFC;
 
 // Input types
 static constexpr uint8_t PSBT_IN_NON_WITNESS_UTXO = 0x00;
+static constexpr uint8_t PSBT_IN_WITNESS_UTXO = 0x01;
 static constexpr uint8_t PSBT_IN_PARTIAL_SIG = 0x02;
 static constexpr uint8_t PSBT_IN_SIGHASH = 0x03;
 static constexpr uint8_t PSBT_IN_REDEEMSCRIPT = 0x04;
 static constexpr uint8_t PSBT_IN_BIP32_DERIVATION = 0x06;
 static constexpr uint8_t PSBT_IN_SCRIPTSIG = 0x07;
+static constexpr uint8_t PSBT_IN_SCRIPTWITNESS = 0x08;
 static constexpr uint8_t PSBT_IN_RIPEMD160 = 0x0A;
 static constexpr uint8_t PSBT_IN_SHA256 = 0x0B;
 static constexpr uint8_t PSBT_IN_HASH160 = 0x0C;
@@ -165,8 +168,13 @@ void SerializeHDKeypaths(Stream& s, const std::map<CPubKey, KeyOriginInfo>& hd_k
 struct PSBTInput
 {
     CTransactionRef non_witness_utxo;
+    //! The output that the input spends, which is used only where that output is spent through a witness
+    //! (dashpay/dips#203)
+    CTxOut witness_utxo;
     CScript redeem_script;
     CScript final_script_sig;
+    //! The witness of a finalized input, which then has no final scriptSig
+    CScriptWitness final_script_witness;
     std::map<CPubKey, KeyOriginInfo> hd_keypaths;
     std::map<CKeyID, SigPair> partial_sigs;
     std::map<uint160, std::vector<unsigned char>> ripemd160_preimages;
@@ -190,8 +198,7 @@ struct PSBTInput
             SerializeToVector(s, CompactSizeWriter(PSBT_IN_NON_WITNESS_UTXO));
             SerializeToVector(s, TX_NO_WITNESS(non_witness_utxo));
         }
-
-        if (final_script_sig.empty()) {
+        if (final_script_sig.empty() && final_script_witness.IsNull()) {
             // Write any partial signatures
             for (const auto& sig_pair : partial_sigs) {
                 SerializeToVector(s, CompactSizeWriter(PSBT_IN_PARTIAL_SIG), Span{sig_pair.second.first});
@@ -243,6 +250,10 @@ struct PSBTInput
             SerializeToVector(s, CompactSizeWriter(PSBT_IN_SCRIPTSIG));
             s << final_script_sig;
         }
+        if (!final_script_witness.IsNull()) {
+            SerializeToVector(s, CompactSizeWriter(PSBT_IN_SCRIPTWITNESS));
+            SerializeToVector(s, final_script_witness.stack);
+        }
 
         // Write proprietary things
         for (const auto& entry : m_proprietary) {
@@ -250,8 +261,15 @@ struct PSBTInput
             s << entry.value;
         }
 
-        // Write unknown things
-        for (auto& entry : unknown) {
+        // Write unknown things, and the witness utxo in their order, where earlier versions passed it through
+        auto entries{unknown};
+        if (!witness_utxo.IsNull()) {
+            DataStream value;
+            value << witness_utxo;
+            const auto bytes{MakeUCharSpan(value)};
+            entries.emplace(std::vector<unsigned char>{PSBT_IN_WITNESS_UTXO}, std::vector<unsigned char>{bytes.begin(), bytes.end()});
+        }
+        for (auto& entry : entries) {
             s << entry.first;
             s << entry.second;
         }
@@ -291,7 +309,35 @@ struct PSBTInput
                     } else if (key.size() != 1) {
                         throw std::ios_base::failure("Non-witness utxo key is more than one byte type");
                     }
-                    UnserializeFromVector(s, TX_NO_WITNESS(non_witness_utxo));
+                    {
+                        // in either form, the extended one first: the base reading of a transaction with a witness can
+                        // take the whole value too, and a transaction of a type that may have witnesses has inputs, so
+                        // reads the same in both where it has none. Only the outputs and the txid are used, which the
+                        // outpoint then checks.
+                        std::vector<unsigned char> value;
+                        s >> value;
+                        const auto read{[&](const TransactionSerParams& params) {
+                            SpanReader reader{value};
+                            CMutableTransaction tx;
+                            reader >> params(tx);
+                            if (!reader.empty()) throw std::ios_base::failure("Size of value was not the stated size");
+                            non_witness_utxo = MakeTransactionRef(std::move(tx));
+                        }};
+                        try {
+                            uint64_t witness_budget{MAX_TX_WITNESS_BYTES};
+                            read(TransactionSerParams{.allow_witness = true, .witness_budget = &witness_budget});
+                        } catch (const std::ios_base::failure&) {
+                            read(TX_NO_WITNESS);
+                        }
+                    }
+                    break;
+                case PSBT_IN_WITNESS_UTXO:
+                    if (!key_lookup.emplace(key).second) {
+                        throw std::ios_base::failure("Duplicate Key, input witness utxo already provided");
+                    } else if (key.size() != 1) {
+                        throw std::ios_base::failure("Witness utxo key is more than one byte type");
+                    }
+                    UnserializeFromVector(s, witness_utxo);
                     break;
                 case PSBT_IN_PARTIAL_SIG:
                 {
@@ -349,6 +395,21 @@ struct PSBTInput
                         throw std::ios_base::failure("Final scriptSig key is more than one byte type");
                     }
                     s >> final_script_sig;
+                    break;
+                }
+                case PSBT_IN_SCRIPTWITNESS:
+                {
+                    if (!key_lookup.emplace(key).second) {
+                        throw std::ios_base::failure("Duplicate Key, input final scriptWitness already provided");
+                    } else if (key.size() != 1) {
+                        throw std::ios_base::failure("Final scriptWitness key is more than one byte type");
+                    }
+                    std::vector<unsigned char> value;
+                    s >> value;
+                    SpanReader reader{value};
+                    uint64_t witness_budget{MAX_TX_WITNESS_BYTES};
+                    UnserializeWitness(reader, final_script_witness.stack, &witness_budget);
+                    if (!reader.empty()) throw std::ios_base::failure("Size of value was not the stated size");
                     break;
                 }
                 case PSBT_IN_RIPEMD160:
@@ -464,6 +525,9 @@ struct PSBTInput
 
         if (!found_sep) {
             throw std::ios_base::failure("Separator is missing at the end of an input map");
+        }
+        if (!final_script_sig.empty() && !final_script_witness.IsNull()) {
+            throw std::ios_base::failure("Input has a final scriptSig and a final scriptWitness");
         }
     }
 
@@ -817,11 +881,16 @@ struct PartiallySignedTransaction
         }
 
         // Read input data
+        uint64_t final_witness_bytes{0};
         unsigned int i = 0;
         while (!s.empty() && i < tx->vin.size()) {
             PSBTInput input;
             s >> input;
             inputs.push_back(input);
+            final_witness_bytes += ::GetSerializeSize(input.final_script_witness.stack);
+            if (final_witness_bytes > MAX_TX_WITNESS_BYTES) {
+                throw std::ios_base::failure("Final witnesses take more bytes than a transaction may have");
+            }
 
             // Make sure the non-witness utxo matches the outpoint
             if (input.non_witness_utxo) {

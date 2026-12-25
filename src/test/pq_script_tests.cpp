@@ -7,6 +7,7 @@
 #include <core_io.h>
 #include <key.h>
 #include <mldsa/mldsa65.h>
+#include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
@@ -24,6 +25,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -685,6 +687,65 @@ BOOST_AUTO_TEST_CASE(outside_the_rule)
     with_spent.Init(sig_tx, std::vector<CTxOut>{sig_spent});
     const MutableTransactionSignatureChecker complete{&sig_tx, 0, AMOUNT, with_spent, MissingDataBehavior::FAIL};
     BOOST_CHECK(VerifyScript(sig_tx.vin[0].scriptSig, sig_spent[0].scriptPubKey, &sig_tx.vin[0].scriptWitness, FLAGS, complete, &error));
+}
+
+BOOST_AUTO_TEST_CASE(relay_policy)
+{
+    constexpr unsigned int POLICY{STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQ_OUTPUTS};
+
+    // Upgrade hooks are valid and not relayed
+    const CScript failing{CScript{} << OP_RETURN};
+    const uint256 hook{ComputeTapleafHash(0xc0, Bytes(failing))};
+    const auto [tx, spent]{SpendOf(hook)};
+    CHECK_ERROR(Verify(tx, spent, {Bytes(failing), Control(0xc0)}, FLAGS), SCRIPT_ERR_OK);
+    CHECK_ERROR(Verify(tx, spent, {Bytes(failing), Control(0xc0)}, POLICY), SCRIPT_ERR_DISCOURAGE_UPGRADABLE_LEAF_VERSION);
+    const CScript success{CScript{} << OP_RETURN << static_cast<opcodetype>(0xc0)};
+    CHECK_ERROR(VerifyLeaf(success, {}, FLAGS), SCRIPT_ERR_OK);
+    CHECK_ERROR(VerifyLeaf(success, {}, POLICY), SCRIPT_ERR_DISCOURAGE_OP_SUCCESS);
+    // A spend that fails is reported for its failure
+    CHECK_ERROR(VerifyLeaf(CScript{} << OP_0, {}, POLICY), SCRIPT_ERR_EVAL_FALSE);
+    CHECK_ERROR(VerifyLeaf(CScript{} << OP_1, {}, POLICY), SCRIPT_ERR_OK);
+
+    // At most one verified ECDSA signature per 168 units of 300 plus the size of the witness: the
+    // same signature checked n + 1 times, after a push of `padding` bytes that the leaf drops
+    const auto spend_of{[&](int checks, size_t padding) {
+        CScript leaf;
+        if (padding > 0) leaf << valtype(padding, 0x42) << OP_DROP;
+        for (int i = 0; i < checks; ++i) leaf << OP_DUP << EcdsaKey() << OP_CHECKSIGVERIFY;
+        leaf << EcdsaKey() << OP_CHECKSIG;
+        const uint256 leaf_hash{ComputeTapleafHash(PQ_LEAF_VERSION, Bytes(leaf))};
+        const auto [spend, outputs] = SpendOf(leaf_hash);
+        Stack witness{SignEcdsa(Message(spend, outputs, leaf_hash, LeafKeyVersion::ECDSA, SIGHASH_ALL)), Bytes(leaf), Control(PQ_LEAF_VERSION)};
+        return std::make_tuple(spend, outputs, witness);
+    }};
+    int dense{0};
+    for (int checks = 0; checks < 6; ++checks) {
+        const auto [spend, outputs, witness]{spend_of(checks, 0)};
+        const bool too_dense{(checks + 1) * 168 > 300 + static_cast<int64_t>(::GetSerializeSize(witness))};
+        CHECK_ERROR(Verify(spend, outputs, witness, FLAGS), SCRIPT_ERR_OK);
+        CHECK_ERROR(Verify(spend, outputs, witness, POLICY), too_dense ? SCRIPT_ERR_LEAF_ECDSA_DENSITY : SCRIPT_ERR_OK);
+        dense += too_dense;
+    }
+    BOOST_CHECK(dense > 0 && dense < 6);
+    // Four signatures need a witness of 4 * 168 - 300 = 372 bytes: one byte less is too dense
+    bool at_limit{false}, below_limit{false};
+    for (size_t padding = 2; padding < 300; ++padding) {
+        const auto [spend, outputs, witness]{spend_of(3, padding)};
+        const int64_t witness_size{static_cast<int64_t>(::GetSerializeSize(witness))};
+        if (witness_size == 372) {
+            CHECK_ERROR(Verify(spend, outputs, witness, POLICY), SCRIPT_ERR_OK);
+            at_limit = true;
+        } else if (witness_size == 371) {
+            CHECK_ERROR(Verify(spend, outputs, witness, FLAGS), SCRIPT_ERR_OK);
+            CHECK_ERROR(Verify(spend, outputs, witness, POLICY), SCRIPT_ERR_LEAF_ECDSA_DENSITY);
+            below_limit = true;
+        }
+    }
+    BOOST_CHECK(at_limit && below_limit);
+    // Checks with empty signatures verify nothing and count nothing
+    CScript empties;
+    for (int i = 0; i < 10; ++i) empties << OP_0 << EcdsaKey() << OP_CHECKSIG << OP_DROP;
+    CHECK_ERROR(VerifyLeaf(empties << OP_1, {}, POLICY), SCRIPT_ERR_OK);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

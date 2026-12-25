@@ -13,6 +13,7 @@ from test_framework.messages import (
     MSG_BLOCK,
     NODE_BLOOM,
     NODE_HEADERS_COMPRESSED,
+    NODE_WITNESS,
     NODE_NETWORK_LIMITED,
     NODE_P2P_V2,
     msg_getdata,
@@ -124,7 +125,7 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
     def run_test(self):
         node = self.nodes[0].add_p2p_connection(P2PIgnoreInv())
 
-        expected_services = NODE_BLOOM | NODE_NETWORK_LIMITED | NODE_HEADERS_COMPRESSED
+        expected_services = NODE_BLOOM | NODE_NETWORK_LIMITED | NODE_HEADERS_COMPRESSED | NODE_WITNESS
         if self.options.v2transport:
             expected_services |= NODE_P2P_V2
 

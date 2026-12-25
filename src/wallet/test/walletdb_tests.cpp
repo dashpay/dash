@@ -6,7 +6,9 @@
 #include <clientversion.h>
 #include <hash.h>
 #include <key_io.h>
+#include <primitives/transaction.h>
 #include <script/descriptor.h>
+#include <script/script.h>
 #include <streams.h>
 #include <uint256.h>
 #include <util/message.h>
@@ -16,11 +18,13 @@
 #include <wallet/hdchain.h>
 #include <wallet/test/util.h>
 #include <wallet/test/wallet_test_fixture.h>
+#include <wallet/transaction.h>
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <utility>
@@ -277,6 +281,89 @@ BOOST_AUTO_TEST_CASE(walletdb_descriptor_mnemonic_consistency)
         std::string signature;
         BOOST_CHECK(wallet.SignMessage("descriptor load regression", PKHash(pubkey), signature) == SigningResult::OK);
         BOOST_CHECK(MessageVerify(EncodeDestination(PKHash(pubkey)), signature, "descriptor load regression") == MessageVerificationResult::OK);
+    }
+}
+
+//! A wallet stores its transactions with their witnesses, after a flag that older versions refuse, and a held copy
+//! without witnesses is completed by the transaction with them
+BOOST_AUTO_TEST_CASE(walletdb_tx_with_witnesses)
+{
+    CMutableTransaction mtx;
+    mtx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0}, CScript{} << OP_1);
+    mtx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 1});
+    mtx.vin[1].scriptWitness.stack = {{0x01, 0x02}, std::vector<unsigned char>(80, 0x03)};
+    mtx.vout.emplace_back(COIN, CScript{} << OP_TRUE);
+    const CTransactionRef complete{MakeTransactionRef(mtx)};
+    mtx.vin[1].scriptWitness.stack[0][0] ^= 1;
+    const CTransactionRef other{MakeTransactionRef(mtx)};
+    mtx.vin[1].scriptWitness.SetNull();
+    const CTransactionRef stripped{MakeTransactionRef(mtx)};
+    BOOST_REQUIRE(stripped->GetHash() == complete->GetHash() && other->GetHash() == complete->GetHash());
+
+    const auto add{[](CWallet& wallet, const CTransactionRef& tx) {
+        LOCK(wallet.cs_wallet);
+        BOOST_REQUIRE(wallet.AddToWallet(tx, TxStateInactive{}));
+        return wallet.mapWallet.at(tx->GetHash()).tx;
+    }};
+    const auto reload{[&](CWallet& wallet) {
+        auto reloaded{std::make_unique<CWallet>(m_node.chain.get(), "", DuplicateMockDatabase(wallet.GetDatabase()))};
+        BOOST_REQUIRE(reloaded->LoadWallet() == DBErrors::LOAD_OK);
+        return reloaded;
+    }};
+
+    {
+        CWallet wallet(m_node.chain.get(), "", CreateMockableWalletDatabase());
+        BOOST_CHECK(add(wallet, complete)->GetWitnessHash() == complete->GetWitnessHash());
+        BOOST_CHECK(wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+        const auto reloaded{reload(wallet)};
+        BOOST_CHECK(reloaded->IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+        LOCK(reloaded->cs_wallet);
+        BOOST_CHECK(reloaded->mapWallet.at(complete->GetHash()).tx->GetWitnessHash() == complete->GetWitnessHash());
+    }
+
+    // A transaction without witnesses is stored as before, and sets no flag
+    {
+        CWallet wallet(m_node.chain.get(), "", CreateMockableWalletDatabase());
+        add(wallet, stripped);
+        BOOST_CHECK(!wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+        DataStream key;
+        key << std::make_pair(DBKeys::TX, stripped->GetHash());
+        DataStream base_form;
+        base_form << TX_NO_WITNESS(*stripped);
+        const SerializeData& record{GetMockableDatabase(wallet).m_records.at(SerializeData{key.begin(), key.end()})};
+        BOOST_CHECK(std::equal(base_form.begin(), base_form.end(), record.begin()));
+
+        // and is completed by the transaction with witnesses, which another copy with witnesses does not replace
+        BOOST_CHECK(add(wallet, complete)->GetWitnessHash() == complete->GetWitnessHash());
+        BOOST_CHECK(wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+        BOOST_CHECK(add(wallet, other)->GetWitnessHash() == complete->GetWitnessHash());
+        BOOST_CHECK(add(wallet, stripped)->GetWitnessHash() == complete->GetWitnessHash());
+        const auto reloaded{reload(wallet)};
+        LOCK(reloaded->cs_wallet);
+        BOOST_CHECK(reloaded->mapWallet.at(complete->GetHash()).tx->GetWitnessHash() == complete->GetWitnessHash());
+    }
+
+    // A wallet that holds a transaction with witnesses without the flag gets it when it is loaded
+    {
+        CWallet wallet(m_node.chain.get(), "", CreateMockableWalletDatabase());
+        add(wallet, complete);
+        // (witness_txs is the only flag of this wallet)
+        BOOST_REQUIRE(WalletBatch{wallet.GetDatabase()}.WriteWalletFlags(0));
+        const auto reloaded{reload(wallet)};
+        BOOST_CHECK(reloaded->IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+        BOOST_CHECK(reload(*reloaded)->IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
+    }
+
+    // A held copy without witnesses is completed by the transaction in the mempool, which another copy does not replace
+    {
+        CWallet wallet(m_node.chain.get(), "", CreateMockableWalletDatabase());
+        add(wallet, stripped);
+        wallet.transactionAddedToMempool(complete, /*nAcceptTime=*/0);
+        wallet.transactionAddedToMempool(other, /*nAcceptTime=*/0);
+        LOCK(wallet.cs_wallet);
+        const CWalletTx& wtx{wallet.mapWallet.at(complete->GetHash())};
+        BOOST_CHECK(wtx.tx->GetWitnessHash() == complete->GetWitnessHash());
+        BOOST_CHECK(wallet.IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS));
     }
 }
 

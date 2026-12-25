@@ -23,6 +23,7 @@ enum class TxoutType {
     SCRIPTHASH,
     MULTISIG,
     NULL_DATA, //!< unspendable OP_RETURN script that carries data
+    MERKLE_ROOT, //!< OP_2 <32 bytes>: a post-quantum output, spent through a tree of leaf scripts
 };
 
 /** Get the name of a TxoutType as a string */
