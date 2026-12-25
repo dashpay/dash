@@ -233,7 +233,8 @@ public:
     CMNListBuilder(const CSpecialTxProcessor& processor, gsl::not_null<const CBlockIndex*> pindexPrev,
                    bool is_v24_active, const CCoinsViewCache& view, bool debugLogs) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
-    //! Same result, and same exceptions, as RebuildListFromBlock() processing this transaction next.
+    //! Same result, and same exceptions, as RebuildListFromBlock() processing this transaction next,
+    //! except that a registration RegistersCollateralAlias() finds is refused.
     [[nodiscard]] bool ApplyTx(const CTransaction& tx, BlockValidationState& state);
     //! Collateral spends and payee bookkeeping for the whole block. Does not modify the builder.
     [[nodiscard]] bool Finish(const CBlock& block, BlockValidationState& state, CDeterministicMNList& mnListRet) const;
@@ -248,6 +249,13 @@ private:
     CDeterministicMNCPtr m_payee;
     CDeterministicMNList m_list;
 };
+
+/** Whether the transaction registers a collateral outpoint that is only a netInfo entry of a masternode
+ *  in the list (see CDeterministicMNList::IsCollateralAlias()). Consensus removes that masternode, and
+ *  for a shared one that freezes the collateral: only a ProDisTx of a listed masternode can spend it.
+ *  The mempool refuses such a registration and block assembly leaves it out, but a block containing one
+ *  is valid. */
+bool RegistersCollateralAlias(const CTransaction& tx, const CDeterministicMNList& mn_list);
 
 /**
  * This helper does some trivial validations that doesn't depends on collateral and
