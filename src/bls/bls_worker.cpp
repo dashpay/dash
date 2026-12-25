@@ -117,7 +117,12 @@ bool CBLSWorker::GenerateContributions(int quorumThreshold, Span<CBLSId> ids, BL
         };
         futures.emplace_back(workerPool.push(f));
     }
-    return std::ranges::all_of(futures, [](auto& f) { return f.get(); });
+    // Every task reads svec and writes the outputs, so all of them have to finish before this returns
+    bool ok{true};
+    for (auto& f : futures) {
+        ok &= f.get();
+    }
+    return ok;
 }
 #endif
 

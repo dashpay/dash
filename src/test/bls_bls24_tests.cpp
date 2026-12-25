@@ -600,6 +600,19 @@ BOOST_AUTO_TEST_CASE(worker_builds_contributions_of_the_curve)
     BOOST_CHECK(!CBLSWorker::VerifyVerificationVector(mixed));
     std::vector<BLSVerificationVectorPtr> one_mixed{std::make_shared<std::vector<CBLSPublicKey>>(mixed)};
     BOOST_CHECK(worker.BuildQuorumVerificationVector(one_mixed) == nullptr);
+
+    // The id zero has no share on this curve. With it in the first of several batches of shares the contributions
+    // fail, and only once the other batches have written their shares.
+    {
+        std::vector<CBLSId> with_zero{CBLSId{uint256::ZERO}};
+        for (uint32_t i = 1; i < 16384; ++i) {
+            with_zero.push_back(Id(i));
+        }
+        BLSVerificationVectorPtr vvec;
+        std::vector<CBLSSecretKey> shares;
+        BOOST_CHECK(!worker.GenerateContributions(THRESHOLD, with_zero, vvec, shares, BLSCurve::Bls24_509));
+        BOOST_CHECK(std::all_of(shares.begin() + 8, shares.end(), [](const CBLSSecretKey& sk) { return sk.IsValid(); }));
+    }
     worker.Stop();
 }
 
