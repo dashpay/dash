@@ -1,6 +1,6 @@
 # NetBSD Build Guide
 
-**Updated for NetBSD [10.0](https://netbsd.org/releases/formal-10/NetBSD-10.0.html)**
+**Updated for NetBSD [10.1](https://netbsd.org/releases/formal-10/NetBSD-10.1.html)**
 
 This guide describes how to build dashd, command-line utilities, and GUI on NetBSD.
 
@@ -79,17 +79,24 @@ The GUI can encode addresses in a QR Code. Install `qrencode`, or pass
 pkgin install qrencode
 ```
 
+#### Notifications
+###### ZeroMQ
+
+Dash Core can provide notifications via ZeroMQ. Pass `-DWITH_ZMQ=ON` to CMake to enable support.
+```bash
+pkgin zeromq
+```
+
 #### Test Suite Dependencies
 
 There is an included test suite that is useful for testing code changes when developing.
 To run the test suite (recommended), you will need to have Python 3.10+ installed:
 
 ```bash
-pkgin install python312
+pkgin install python312 py312-zmq
 ```
 
-### Building Dash Core
-
+## Building Dash Core
 
 ### 1. Configuration
 
