@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <arith_uint256.h>
+#include <core_memusage.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/sign.h>
@@ -11,6 +12,7 @@
 #include <test/util/setup_common.h>
 #include <txorphanage.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -30,8 +32,8 @@ public:
     CTransactionRef RandomOrphan() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
     {
         LOCK(m_mutex);
-        std::map<Txid, OrphanTx>::iterator it;
-        it = m_orphans.lower_bound(Txid::FromUint256(InsecureRand256()));
+        std::map<Wtxid, OrphanTx>::iterator it;
+        it = m_orphans.lower_bound(Wtxid::FromUint256(InsecureRand256()));
         if (it == m_orphans.end())
             it = m_orphans.begin();
         return it->second.tx;
@@ -183,6 +185,51 @@ BOOST_AUTO_TEST_CASE(SetCandidatesByBlock)
     CTransactionRef ref = orphanage.GetTxToReconsider(/*peer=*/-1);
     BOOST_CHECK(orphanage.HaveTx(Assert(ref)->GetHash()));
     BOOST_CHECK_EQUAL(ref->GetHash(), orphan.GetHash());
+}
+
+BOOST_AUTO_TEST_CASE(copies_with_other_witnesses)
+{
+    // Copies of a txid with other witnesses are held apart, by wtxid
+    TxOrphanageTest orphanage;
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{Txid::FromUint256(InsecureRand256()), 0});
+    tx.vout.emplace_back(1 * CENT, CScript() << OP_TRUE);
+    CMutableTransaction copy{tx};
+    tx.vin[0].scriptWitness.stack = {{0x01}};
+    copy.vin[0].scriptWitness.stack = {{0x02}};
+    const CTransactionRef first{MakeTransactionRef(tx)};
+    const CTransactionRef second{MakeTransactionRef(copy)};
+    BOOST_REQUIRE(first->GetHash() == second->GetHash());
+    BOOST_CHECK(orphanage.AddTx(first, /*peer=*/0));
+    BOOST_CHECK(orphanage.AddTx(second, /*peer=*/1));
+    BOOST_CHECK(!orphanage.AddTx(second, /*peer=*/1));
+    BOOST_CHECK(orphanage.HaveTx(first->GetWitnessHash()) && orphanage.HaveTx(second->GetWitnessHash()));
+    BOOST_CHECK(!orphanage.HaveTx(first->GetHash()));
+    BOOST_CHECK_EQUAL(orphanage.EraseTx(first->GetWitnessHash()), 1);
+    BOOST_CHECK(!orphanage.HaveTx(first->GetWitnessHash()) && orphanage.HaveTx(second->GetWitnessHash()));
+
+    // Sizes count the witnesses: a transaction of more than MAX_STANDARD_TX_SIZE bytes with them is not held, and
+    // the bound evicts by its bytes with witnesses, or by its memory where that is larger
+    CMutableTransaction large{tx};
+    large.vin[0].scriptWitness.stack.assign(7, std::vector<unsigned char>(15'000));
+    BOOST_CHECK(!orphanage.AddTx(MakeTransactionRef(large), /*peer=*/2));
+    CMutableTransaction heavy_mtx{tx};
+    heavy_mtx.vin[0].scriptWitness.stack.assign(1, std::vector<unsigned char>(60'000));
+    const CTransactionRef heavy{MakeTransactionRef(heavy_mtx)};
+    BOOST_CHECK(orphanage.AddTx(heavy, /*peer=*/2));
+    FastRandomContext rng{/*fDeterministic=*/true};
+    orphanage.LimitOrphans(std::max(::GetSerializeSize(TX_WITH_WITNESS(*heavy)), RecursiveDynamicUsage(*heavy)), rng);
+    BOOST_CHECK_EQUAL(orphanage.CountOrphans(), 1U);
+
+    // A witness of many small items counts the memory it takes, which is far more than its bytes
+    CMutableTransaction many{tx};
+    many.vin[0].scriptWitness.stack.assign(100, std::vector<unsigned char>{0x01});
+    const CTransactionRef many_ref{MakeTransactionRef(many)};
+    BOOST_REQUIRE_GT(RecursiveDynamicUsage(*many_ref), 10 * ::GetSerializeSize(TX_WITH_WITNESS(*many_ref)));
+    orphanage.LimitOrphans(0, rng);
+    BOOST_CHECK(orphanage.AddTx(many_ref, /*peer=*/3));
+    orphanage.LimitOrphans(2 * ::GetSerializeSize(TX_WITH_WITNESS(*many_ref)), rng);
+    BOOST_CHECK_EQUAL(orphanage.CountOrphans(), 0U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

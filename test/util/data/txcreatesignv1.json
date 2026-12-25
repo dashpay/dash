@@ -1,8 +1,11 @@
 {
     "txid": "ffc7e509ec3fd60a182eb712621d41a47dc7d4ff310a70826c2fb0e9afb3fa02",
+    "hash": "ffc7e509ec3fd60a182eb712621d41a47dc7d4ff310a70826c2fb0e9afb3fa02",
     "version": 1,
     "type": 0,
     "size": 223,
+    "vsize": 223,
+    "weight": 3568,
     "locktime": 0,
     "vin": [
         {

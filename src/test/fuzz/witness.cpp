@@ -138,3 +138,40 @@ FUZZ_TARGET(witness_transaction)
         }
     }
 }
+
+FUZZ_TARGET(witness_entry)
+{
+    // An entry of a block's witnesses is written as it was read, is never a count of empty witnesses,
+    // and a reader that bounds witness bytes is charged exactly what the entry serializes to
+    DataStream stream{buffer};
+    TxWitnessEntry entry;
+    try {
+        stream >> entry;
+    } catch (const std::ios_base::failure&) {
+        return;
+    }
+    const Span<const uint8_t> read{Span{buffer}.first(buffer.size() - stream.size())};
+    assert(Equal(Bytes(entry), read));
+    assert(entry.witnesses.empty() ||
+           std::any_of(entry.witnesses.begin(), entry.witnesses.end(), [](const CScriptWitness& w) { return !w.IsNull(); }));
+    assert(std::all_of(entry.witnesses.begin(), entry.witnesses.end(),
+                       [](const CScriptWitness& w) { return w.stack.size() <= MAX_WITNESS_ITEMS; }));
+
+    const uint64_t entry_size{::GetSerializeSize(entry)};
+    const auto read_bounded{[&read](uint64_t& budget) {
+        DataStream again{read};
+        const TransactionSerParams params{.allow_witness = true, .witness_budget = &budget};
+        ParamsStream bounded{again, params};
+        try {
+            TxWitnessEntry out;
+            bounded >> out;
+        } catch (const std::ios_base::failure&) {
+            return false;
+        }
+        return true;
+    }};
+    uint64_t budget{entry_size};
+    assert(read_bounded(budget) && budget == 0);
+    budget = entry_size - 1;
+    assert(!read_bounded(budget));
+}

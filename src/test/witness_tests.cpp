@@ -9,17 +9,24 @@
 #include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
+#include <core_io.h>
 #include <crypto/sha256.h>
+#include <evo/cbtx.h>
+#include <evo/specialtx.h>
 #include <hash.h>
+#include <policy/policy.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <script/interpreter.h>
 #include <script/script.h>
 #include <serialize.h>
 #include <span.h>
 #include <streams.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
+#include <univalue.h>
 #include <util/strencodings.h>
+#include <validation.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -754,6 +761,320 @@ BOOST_AUTO_TEST_CASE(witness_merkle_root_matches_the_dip_vectors)
 
     // A block without transactions has a null root, as BlockMerkleRoot gives it
     BOOST_CHECK(BlockWitnessMerkleRoot(CBlock{}).IsNull());
+}
+
+//! DIP vector 7: the witnesses of a block of a coinbase and vectors 1 to 3 as entries apart from the
+//! block, the answer that carries them, and the check of the set
+BOOST_AUTO_TEST_CASE(witness_set_matches_the_dip_vectors)
+{
+    CMutableTransaction coinbase;
+    coinbase.nVersion = 3;
+    coinbase.nType = TRANSACTION_COINBASE;
+    coinbase.vin.emplace_back(COutPoint{}, CScript{} << 1 << OP_0);
+    coinbase.vout.emplace_back(COIN, P2PKH);
+    CBlock with_witnesses;
+    with_witnesses.vtx.push_back(MakeTransactionRef(coinbase));
+    for (const CMutableTransaction& tx : {LegacyAndWitnessInput(), OneWitnessInput(), NoWitness()}) {
+        with_witnesses.vtx.push_back(MakeTransactionRef(tx));
+    }
+    CCbTx cbtx;
+    cbtx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+    cbtx.merkleRootWitnesses = BlockWitnessMerkleRoot(with_witnesses);
+    BOOST_CHECK_EQUAL(cbtx.merkleRootWitnesses.ToString(), "edded3c80db19305bc3d8f67fb565b904d9a88b337ab12a212f7859da1fdf232");
+    SetTxPayload(coinbase, cbtx);
+    with_witnesses.vtx[0] = MakeTransactionRef(coinbase);
+    with_witnesses.hashMerkleRoot = BlockMerkleRoot(with_witnesses);
+
+    // The block as it is sent and stored, and the entries of its witnesses
+    CBlock block{with_witnesses};
+    std::vector<TxWitnessEntry> entries;
+    for (CTransactionRef& tx : block.vtx) {
+        TxWitnessEntry& entry{entries.emplace_back()};
+        CMutableTransaction stripped{*tx};
+        if (tx->HasWitness()) {
+            for (CTxIn& in : stripped.vin) {
+                entry.witnesses.push_back(in.scriptWitness);
+                in.scriptWitness.SetNull();
+            }
+        }
+        tx = MakeTransactionRef(stripped);
+    }
+    BOOST_CHECK(block.GetHash() == with_witnesses.GetHash());
+    const std::vector<size_t> sizes{1, 641, 5837, 1};
+    for (size_t i{0}; i < entries.size(); ++i) {
+        BOOST_CHECK_EQUAL(::GetSerializeSize(entries[i]), sizes[i]);
+    }
+    BOOST_CHECK_EQUAL(HexStr(Ser(entries[1])).substr(0, 4), "0200");
+
+    const auto answer{[&](const std::vector<TxWitnessEntry>& answer_entries, uint32_t first = 0) {
+        DataStream ss;
+        ss << Sha("block") << first << answer_entries;
+        return Bytes(ss);
+    }};
+    const auto sha256{[](const valtype& bytes) {
+        uint256 out;
+        CSHA256().Write(bytes.data(), bytes.size()).Finalize(out.begin());
+        return HexStr(out);
+    }};
+    // The set read from an answer, attached to the block, and checked
+    const auto check{[&](const valtype& bytes) {
+        DataStream ss{bytes};
+        uint256 hash;
+        uint32_t first;
+        std::vector<TxWitnessEntry> read;
+        ss >> hash >> first >> read;
+        BOOST_REQUIRE(ss.empty());
+        CBlock attached{block};
+        BOOST_REQUIRE(AttachWitnesses(attached, read));
+        BlockValidationState state;
+        const bool valid{CheckBlockWitnesses(attached, state)};
+        BOOST_CHECK_EQUAL(valid, state.IsValid());
+        return std::make_pair(attached, state);
+    }};
+
+    const valtype whole{answer(entries)};
+    BOOST_CHECK_EQUAL(whole.size(), 6517U);
+    BOOST_CHECK_EQUAL(sha256(whole), "8f9505827d9cd004632a685f84ba15663b53f3f334a9d3f04dec5e13a993edb4");
+    // the answer for transaction 2 alone, and that of a peer that does not have the witnesses
+    BOOST_CHECK_EQUAL(answer({entries[2]}, 2).size(), 5874U);
+    BOOST_CHECK_EQUAL(sha256(answer({entries[2]}, 2)), "f58b40aeb1766600a246ae6bce5c6a2c042907de2930ec79a70b7ce3917622f3");
+    BOOST_CHECK_EQUAL(answer({}).size(), 37U);
+    BOOST_CHECK_EQUAL(sha256(answer({})), "59dec5a04102e5a5d1423a0f20cd419208d4a09857cec37146dc7dde9efb61ad");
+    const auto [attached, state]{check(whole)};
+    BOOST_CHECK(state.IsValid());
+    for (size_t i{1}; i < attached.vtx.size(); ++i) {
+        BOOST_CHECK(attached.vtx[i]->GetWitnessHash() == with_witnesses.vtx[i]->GetWitnessHash());
+    }
+
+    // Another witness: it decodes, and the set is not the block's
+    std::vector<TxWitnessEntry> other{entries};
+    other[2].witnesses[0].stack[0].back() = 0x12;
+    const valtype other_answer{answer(other)};
+    BOOST_CHECK_EQUAL(sha256(other_answer), "ada3cacae3dd93d725eb7940b62283c3830f7a8d39068e296029b9adcd98f4e4");
+    const auto [other_attached, other_state]{check(other_answer)};
+    BOOST_CHECK_EQUAL(other_attached.vtx[2]->GetWitnessHash().ToString(), "f7309574c14bfaf35ecc5db3d448efac6dceafc3b46791a2235fde2fabe3736f");
+    BOOST_CHECK_EQUAL(BlockWitnessMerkleRoot(other_attached).ToString(), "cd1c06fa40ce93a372ffdd7a4684d407f0e0a9e6d7ffd327ad8e95da093b880e");
+    BOOST_CHECK(other_state.GetResult() == BlockValidationResult::BLOCK_MUTATED);
+    BOOST_CHECK_EQUAL(other_state.GetRejectReason(), "bad-witness-merkle-match");
+
+    // An entry of one empty witness does not decode
+    std::vector<TxWitnessEntry> empty_witness{entries};
+    empty_witness[3].witnesses.resize(1);
+    const valtype empty_answer{answer(empty_witness)};
+    BOOST_CHECK_EQUAL(sha256(empty_answer), "3a65c7f4fe311e4582c0b29b894c69898c6839e6fa7de9eaafba57c7228bc172");
+    {
+        DataStream ss{empty_answer};
+        uint256 hash;
+        uint32_t first;
+        std::vector<TxWitnessEntry> read;
+        BOOST_CHECK_EXCEPTION(ss >> hash >> first >> read, std::ios_base::failure, HasReason("Superfluous witness record"));
+    }
+
+    // A reader under a bound on witness bytes is charged the serialized size of the entries it takes,
+    // an entry 0x00 its byte, and a count that the bound cannot hold is refused before it reads on
+    const auto read_under{[](const valtype& bytes, uint64_t& budget) {
+        DataStream ss{bytes};
+        const TransactionSerParams bounded{.allow_witness = true, .witness_budget = &budget};
+        std::vector<TxWitnessEntry> read;
+        ss >> bounded(read);
+        return read.size();
+    }};
+    uint64_t entries_size{0};
+    for (const TxWitnessEntry& entry : entries) entries_size += ::GetSerializeSize(entry);
+    BOOST_CHECK_EQUAL(entries_size, 1U + 641 + 5837 + 1);
+    uint64_t budget{entries_size};
+    BOOST_CHECK_EQUAL(read_under(Ser(entries), budget), entries.size());
+    BOOST_CHECK_EQUAL(budget, 0U);
+    budget = entries_size - 1;
+    BOOST_CHECK_EXCEPTION(read_under(Ser(entries), budget), std::ios_base::failure, HasReason("Witness size limit exceeded"));
+    const std::vector<TxWitnessEntry> empty_entries(10);
+    budget = 10;
+    BOOST_CHECK_EQUAL(read_under(Ser(empty_entries), budget), 10U);
+    budget = 9;
+    BOOST_CHECK_EXCEPTION(read_under(Ser(empty_entries), budget), std::ios_base::failure, HasReason("Witness size limit exceeded"));
+    // one entry that counts 253 witnesses and has none: refused at its count, not at the end of the data
+    budget = 255;
+    BOOST_CHECK_EXCEPTION(read_under(ParseHex("01fdfd00"), budget), std::ios_base::failure, HasReason("Witness size limit exceeded"));
+    BOOST_CHECK_EQUAL(budget, 255U);
+
+    // Entries that do not fit the block's transactions, which leave it as it is
+    const auto fits{[&](std::vector<TxWitnessEntry> changed) {
+        CBlock copy{block};
+        const bool fit{AttachWitnesses(copy, changed)};
+        BOOST_CHECK(fit || copy.vtx == block.vtx);
+        return fit;
+    }};
+    BOOST_CHECK(fits(entries));
+    BOOST_CHECK(!fits({entries.begin(), entries.end() - 1}));
+    std::vector<TxWitnessEntry> more{entries};
+    more.emplace_back();
+    BOOST_CHECK(!fits(more));
+    std::vector<TxWitnessEntry> one_short{entries};
+    one_short[1].witnesses.erase(one_short[1].witnesses.begin());
+    BOOST_CHECK(!fits(one_short));
+    std::vector<TxWitnessEntry> one_more{entries};
+    one_more[2].witnesses.emplace_back();
+    BOOST_CHECK(!fits(one_more));
+    std::vector<TxWitnessEntry> on_coinbase{entries};
+    on_coinbase[0] = entries[2];
+    BOOST_CHECK(!fits(on_coinbase));
+    std::vector<TxWitnessEntry> all_empty{entries};
+    for (CScriptWitness& witness : all_empty[1].witnesses) witness.SetNull();
+    BOOST_CHECK(!fits(all_empty));
+    // nor for a quorum commitment, an EHF signal or an asset unlock, as for the coinbase
+    for (const uint16_t type : {TRANSACTION_QUORUM_COMMITMENT, TRANSACTION_MNHF_SIGNAL, TRANSACTION_ASSET_UNLOCK}) {
+        CBlock special{block};
+        CMutableTransaction tx{*special.vtx[3]};
+        tx.nType = type;
+        special.vtx[3] = MakeTransactionRef(tx);
+        std::vector<TxWitnessEntry> on_special{entries};
+        on_special[3] = entries[2];
+        BOOST_CHECK(!AttachWitnesses(special, on_special));
+        tx.nType = TRANSACTION_NORMAL;
+        special.vtx[3] = MakeTransactionRef(tx);
+        BOOST_CHECK(AttachWitnesses(special, on_special));
+    }
+
+    // A set of entries 0x00 is the set of a block without witnesses: here it gives the transactions
+    // the txids as wtxids, which is not this block's root
+    const std::vector<TxWitnessEntry> none(entries.size());
+    const auto [none_attached, none_state]{check(answer(none))};
+    BOOST_CHECK_EQUAL(none_state.GetRejectReason(), "bad-witness-merkle-match");
+    // nor is a block whose payload has no root a set at all, even one whose root is zero
+    CMutableTransaction old_coinbase{*with_witnesses.vtx[0]};
+    cbtx.nVersion = CCbTx::Version::MERKLE_ROOT_ASSETUNLOCKS;
+    SetTxPayload(old_coinbase, cbtx);
+    CBlock without_root;
+    without_root.vtx.push_back(MakeTransactionRef(old_coinbase));
+    BOOST_CHECK(BlockWitnessMerkleRoot(without_root).IsNull());
+    BlockValidationState no_root;
+    BOOST_CHECK(!CheckBlockWitnesses(without_root, no_root));
+    BOOST_CHECK_EQUAL(no_root.GetRejectReason(), "bad-witness-merkle-match");
+
+    // Once the root passes, the limits of a transaction and its witnesses are rules of the block
+    CBlock heavy{with_witnesses};
+    CMutableTransaction over{*heavy.vtx[2]};
+    over.vin[0].scriptWitness.stack[0].assign(MAX_WITNESS_ITEM_SIZE + 1, 0x11);
+    heavy.vtx[2] = MakeTransactionRef(over);
+    // Not before: a set that is not the block's says nothing about the block, whatever is in it
+    BlockValidationState uncommitted;
+    BOOST_CHECK(!CheckBlockWitnesses(heavy, uncommitted));
+    BOOST_CHECK(uncommitted.GetResult() == BlockValidationResult::BLOCK_MUTATED);
+    BOOST_CHECK_EQUAL(uncommitted.GetRejectReason(), "bad-witness-merkle-match");
+    CMutableTransaction heavy_coinbase{*heavy.vtx[0]};
+    cbtx.nVersion = CCbTx::Version::BLOCK_SIZE_STATE;
+    cbtx.merkleRootWitnesses = BlockWitnessMerkleRoot(heavy);
+    SetTxPayload(heavy_coinbase, cbtx);
+    heavy.vtx[0] = MakeTransactionRef(heavy_coinbase);
+    BlockValidationState limit;
+    BOOST_CHECK(!CheckBlockWitnesses(heavy, limit));
+    BOOST_CHECK(limit.GetResult() == BlockValidationResult::BLOCK_CONSENSUS);
+    BOOST_CHECK_EQUAL(limit.GetRejectReason(), "bad-witness-size");
+}
+
+//! With SCRIPT_VERIFY_WITNESS a witness fails the script of its input once the script has passed, and is
+//! ignored without the flag; only an output OP_2 <32 bytes> under SCRIPT_VERIFY_PQ_OUTPUTS is spent through one
+BOOST_AUTO_TEST_CASE(witness_on_an_input_whose_output_takes_none)
+{
+    CScriptWitness witness;
+    witness.stack = {valtype{0x01}};
+    const CScriptWitness empty;
+    const auto verify{[](const CScript& script_pubkey, const CScriptWitness* w, unsigned int flags) {
+        ScriptError error;
+        VerifyScript(CScript{}, script_pubkey, w, flags, BaseSignatureChecker{}, &error);
+        return error;
+    }};
+    const CScript passes{CScript{} << OP_TRUE};
+    const CScript fails{CScript{} << OP_FALSE};
+    constexpr unsigned int WITNESS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS};
+    BOOST_CHECK_EQUAL(verify(passes, &witness, WITNESS), SCRIPT_ERR_WITNESS_UNEXPECTED);
+    BOOST_CHECK_EQUAL(verify(passes, &witness, SCRIPT_VERIFY_P2SH), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(verify(passes, &empty, WITNESS), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(verify(passes, nullptr, WITNESS), SCRIPT_ERR_OK);
+    // The script's own failure is the one reported
+    BOOST_CHECK_EQUAL(verify(fails, &witness, WITNESS), SCRIPT_ERR_EVAL_FALSE);
+    BOOST_CHECK_EQUAL(ScriptErrorString(SCRIPT_ERR_WITNESS_UNEXPECTED), "Witness provided for non-witness script");
+    // A failure of the flag is a consensus failure, not one of policy alone
+    BOOST_CHECK(MANDATORY_SCRIPT_VERIFY_FLAGS & SCRIPT_VERIFY_WITNESS);
+
+    // A post-quantum output is spent through its witness under SCRIPT_VERIFY_PQ_OUTPUTS, which the flag
+    // leaves alone, valid or not; without it the output is a legacy script, and the witness fails
+    const valtype leaf{OP_TRUE};
+    const CScript pq_output{CScript{} << OP_2 << ToByteVector(ComputeTapleafHash(PQ_LEAF_VERSION, leaf))};
+    CScriptWitness spend;
+    spend.stack = {leaf, valtype{PQ_LEAF_VERSION | 1}};
+    CScriptWitness wrong_root{spend};
+    wrong_root.stack[0] = {OP_2};
+    constexpr unsigned int PQ_OUTPUTS{WITNESS | SCRIPT_VERIFY_PQ_OUTPUTS};
+    BOOST_CHECK_EQUAL(verify(pq_output, &spend, PQ_OUTPUTS), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(verify(pq_output, &wrong_root, PQ_OUTPUTS), SCRIPT_ERR_PQ_WRONG_ROOT);
+    BOOST_CHECK_EQUAL(verify(pq_output, nullptr, PQ_OUTPUTS), SCRIPT_ERR_PQ_WITNESS_REQUIRED);
+    BOOST_CHECK_EQUAL(verify(pq_output, &spend, WITNESS), SCRIPT_ERR_WITNESS_UNEXPECTED);
+    BOOST_CHECK_EQUAL(verify(passes, &spend, PQ_OUTPUTS), SCRIPT_ERR_WITNESS_UNEXPECTED);
+    BOOST_CHECK_EQUAL(verify(CScript{} << OP_2 << valtype(31, 7), &spend, PQ_OUTPUTS), SCRIPT_ERR_WITNESS_UNEXPECTED);
+}
+
+//! A caller's hex is read in both forms, the one whose scripts are scripts where both read, and the extended one where
+//! both or neither are; a transaction is written with its witnesses and decoded with its wtxid, sizes and witnesses
+BOOST_AUTO_TEST_CASE(a_transaction_in_hex)
+{
+    const CMutableTransaction with_witness{OneWitnessInput()};
+    CMutableTransaction stripped{with_witness};
+    stripped.vin[0].scriptWitness.SetNull();
+    const std::string whole_hex{HexStr(Ser(TX_WITH_WITNESS(with_witness)))};
+    const std::string stripped_hex{HexStr(Ser(TX_NO_WITNESS(with_witness)))};
+    BOOST_REQUIRE(whole_hex != stripped_hex);
+    BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{with_witness}), whole_hex);
+    BOOST_CHECK_EQUAL(EncodeHexTx(CTransaction{stripped}), stripped_hex);
+
+    CMutableTransaction read;
+    BOOST_REQUIRE(DecodeHexTx(read, whole_hex));
+    BOOST_CHECK(read.vin[0].scriptWitness.stack == with_witness.vin[0].scriptWitness.stack);
+    BOOST_REQUIRE(DecodeHexTx(read, stripped_hex));
+    BOOST_CHECK(read.vin[0].scriptWitness.IsNull());
+    BOOST_CHECK(!DecodeHexTx(read, whole_hex + "00"));
+
+    // no more witness bytes than a transaction may have
+    for (const auto& [items, reads] : {std::pair{98, true}, std::pair{99, false}}) {
+        CMutableTransaction large{with_witness};
+        large.vin[0].scriptWitness.stack.assign(items, valtype(MAX_WITNESS_ITEM_SIZE, 0x11));
+        BOOST_CHECK_EQUAL(DecodeHexTx(read, HexStr(Ser(TX_WITH_WITNESS(large)))), reads);
+    }
+
+    // Bytes that are both the extended form of a transaction with one input and the base form of one without inputs,
+    // whose one output has what follows as its script
+    const auto both_forms{[](const CScript& script_pub_key, uint32_t sequence) {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(COutPoint{Txid{}, 0}, CScript{}, sequence);
+        tx.vin[0].scriptWitness.stack = {valtype{}};
+        tx.vout.emplace_back(1, script_pub_key);
+        valtype bytes{Ser(TX_WITH_WITNESS(tx))};
+        // the eighth byte of the outpoint's hash, after version and type, the two counts and the amount, is the
+        // length of that script, which ends before the lock time
+        constexpr size_t LENGTH_POS{4 + 2 + 8};
+        bytes[LENGTH_POS] = static_cast<unsigned char>(bytes.size() - LENGTH_POS - 1 - sizeof(tx.nLockTime));
+        return HexStr(bytes);
+    }};
+    const CScript no_script{CScript{} << OP_INVALIDOPCODE};
+    for (const auto& [hex, inputs] : {std::pair{both_forms(P2PKH, 0), 1U}, std::pair{both_forms(no_script, 0), 0U},
+                                      std::pair{both_forms(no_script, CTxIn::SEQUENCE_FINAL), 1U}}) {
+        BOOST_REQUIRE(DecodeHexTx(read, hex));
+        BOOST_CHECK_EQUAL(read.vin.size(), inputs);
+    }
+
+    for (const auto& tx : {with_witness, stripped}) {
+        UniValue shown{UniValue::VOBJ};
+        TxToUniv(CTransaction{tx}, /*block_hash=*/uint256{}, shown);
+        BOOST_CHECK_EQUAL(shown["hash"].get_str(), CTransaction{tx}.GetWitnessHash().GetHex());
+        BOOST_CHECK_EQUAL(shown["size"].getInt<int64_t>(), static_cast<int64_t>(::GetSerializeSize(TX_WITH_WITNESS(tx))));
+        BOOST_CHECK_EQUAL(shown["weight"].getInt<int64_t>(), GetTransactionWeight(CTransaction{tx}));
+        BOOST_CHECK_EQUAL(shown["vsize"].getInt<int64_t>(), VirtualSize(CTransaction{tx}));
+        BOOST_CHECK_EQUAL(shown["vin"][0].exists("txinwitness"), !tx.vin[0].scriptWitness.IsNull());
+        BOOST_CHECK_EQUAL(shown["hex"].get_str(), EncodeHexTx(CTransaction{tx}));
+    }
+    UniValue shown{UniValue::VOBJ};
+    TxToUniv(CTransaction{with_witness}, /*block_hash=*/uint256{}, shown);
+    BOOST_CHECK_EQUAL(shown["vin"][0]["txinwitness"][0].get_str(), HexStr(with_witness.vin[0].scriptWitness.stack[0]));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
