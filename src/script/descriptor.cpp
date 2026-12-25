@@ -1444,7 +1444,7 @@ bool CheckP2SHMiniscript(const miniscript::Node<uint32_t>& node, size_t n_keys, 
 std::unique_ptr<DescriptorImpl> ParseScript(uint32_t& key_exp_index, Span<const char>& sp, ParseScriptContext ctx, FlatSigningProvider& out, std::string& error)
 {
     using namespace spanparsing;
-
+    Assume(ctx == ParseScriptContext::TOP || ctx == ParseScriptContext::P2SH);
     auto expr = Expr(sp);
     bool sorted_multi = false;
     if (Func("pk", expr)) {
