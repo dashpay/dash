@@ -66,6 +66,21 @@ typedef enum ScriptError_t
     /* softfork safeness */
     SCRIPT_ERR_DISCOURAGE_UPGRADABLE_NOPS,
 
+    /* Spends through a witness */
+    SCRIPT_ERR_WITNESS_MALLEATED,
+
+    /* Leaf scripts of post-quantum outputs */
+    SCRIPT_ERR_PQ_WITNESS_REQUIRED,
+    SCRIPT_ERR_PQ_WITNESS_STACK,
+    SCRIPT_ERR_PQ_CONTROL_SIZE,
+    SCRIPT_ERR_PQ_WRONG_ROOT,
+    SCRIPT_ERR_PQ_VALIDATION_BUDGET,
+    SCRIPT_ERR_PQ_OPCODE,
+    SCRIPT_ERR_MINIMALIF,
+    SCRIPT_ERR_PQ_PUBKEY_SIZE,
+    SCRIPT_ERR_PQ_SIG_SIZE,
+    SCRIPT_ERR_PQ_SIG,
+
     /* Constant scriptCode */
     SCRIPT_ERR_OP_CODESEPARATOR,
     SCRIPT_ERR_SIG_FINDANDDELETE,

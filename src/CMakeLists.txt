@@ -84,6 +84,7 @@ set(consensus_sources
   consensus/merkle.cpp
   consensus/tx_check.cpp
   hash.cpp
+  mldsa/mldsa65.cpp
   primitives/block.cpp
   primitives/transaction.cpp
   pubkey.cpp
@@ -91,6 +92,7 @@ set(consensus_sources
   script/interpreter.cpp
   script/script.cpp
   script/script_error.cpp
+  slhdsa/slhdsa128s.cpp
   uint256.cpp
   util/strencodings.cpp
   util/string.cpp
@@ -102,7 +104,9 @@ target_link_libraries(bitcoin_consensus
     core_interface
     bitcoin_crypto
     blst
+    mldsa65
     secp256k1
+    slhdsa
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
 )
 
@@ -129,7 +133,9 @@ if(BUILD_CONSENSUS_LIB)
     PRIVATE
       core_interface
       blst
+      mldsa65
       secp256k1
+      slhdsa
   )
   # Releases built with Autotools installed libdashconsensus.so.0.0.0 with an
   # .so.0 soname (libtool's 0:0:0). Keep that, otherwise consumers linked
@@ -221,7 +227,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   key_io.cpp
   llmq/core_write.cpp
   merkleblock.cpp
-  mldsa/mldsa65.cpp
+  mldsa/mldsa65_secretkey.cpp
   net_permissions.cpp
   net_types.cpp
   netaddress.cpp
@@ -242,7 +248,6 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   script/sign.cpp
   script/signingprovider.cpp
   script/solver.cpp
-  slhdsa/slhdsa128s.cpp
   warnings.cpp
 )
 target_link_libraries(bitcoin_common
@@ -252,9 +257,7 @@ target_link_libraries(bitcoin_common
     bitcoin_util
     univalue
     blst
-    mldsa65
     secp256k1
-    slhdsa
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
     $<TARGET_NAME_IF_EXISTS:USDT::headers>
     $<$<PLATFORM_ID:Windows>:ws2_32>

@@ -118,6 +118,7 @@ add_executable(test_bitcoin
   peerman_tests.cpp
   pmt_tests.cpp
   policyestimator_tests.cpp
+  pq_script_tests.cpp
   pool_tests.cpp
   pow_tests.cpp
   prevector_tests.cpp
@@ -194,6 +195,7 @@ target_json_data_sources(test_bitcoin
   data/bip39_vectors.json
   data/blocksize_vectors.json
   data/mldsa65_acvp.json
+  data/mldsa65_strict.json
   data/proposals_invalid.json
   data/proposals_valid.json
   data/slhdsa128s_acvp.json
