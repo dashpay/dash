@@ -1,8 +1,8 @@
 Release Process
 ====================
 
-* [ ] Update manpages (after rebuilding the binaries), see [gen-manpages.py](https://github.com/dashpay/dash/blob/develop/contrib/devtools/README.md#gen-manpagespy).
-* [ ] Update dash.conf and commit changes if they exist, see [gen-dash-conf.sh](https://github.com/dashpay/dash/blob/develop/contrib/devtools/README.md#gen-dash-confsh).
+* [ ] Update manpages (after rebuilding the binaries), see [gen-manpages.py](/contrib/devtools/README.md#gen-manpagespy).
+* [ ] Update dash.conf and commit changes if they exist, see [gen-dash-conf.sh](/contrib/devtools/README.md#gen-dash-confsh).
 
 Before every minor and major release:
 
@@ -29,7 +29,7 @@ Before every minor and major release:
 
 Before every major release:
 
-* [ ] Update translations, see [translation_process.md](https://github.com/dashpay/dash/blob/develop/doc/translation_process.md#synchronising-translations).
+* [ ] Update translations, see [translation_process.md](/doc/translation_process.md#synchronising-translations).
 * [ ] Update hardcoded [seeds](/contrib/seeds/README.md), see [this pull request](https://github.com/dashpay/dash/pull/5914) for an example.
 * [ ] Update the following variables in [`src/kernel/chainparams.cpp`](/src/kernel/chainparams.cpp) for mainnet and testnet:
   - `m_assumed_blockchain_size` and `m_assumed_chain_state_size` with the current size plus some overhead (see
