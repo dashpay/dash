@@ -74,6 +74,7 @@ add_executable(fuzz
   load_external_block_file.cpp
   locale.cpp
   merkleblock.cpp
+  mini_miner.cpp
   message.cpp
   miniscript.cpp
   minisketch.cpp
