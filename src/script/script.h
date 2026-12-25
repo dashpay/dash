@@ -48,6 +48,20 @@ static const unsigned int LOCKTIME_THRESHOLD = 500000000; // Tue Nov  5 00:53:20
 // SEQUENCE_FINAL).
 static const uint32_t LOCKTIME_MAX = 0xFFFFFFFFU;
 
+// A leaf script of a post-quantum output, and each element of its initial stack, has at most this
+// many bytes (dashpay/dips#202)
+static const unsigned int MAX_LEAF_SCRIPT_SIZE = 8000;
+static const unsigned int MAX_LEAF_STACK_ELEMENT_SIZE = 8000;
+
+// The validation weight of a check with a non-empty signature in a leaf script of a post-quantum
+// output (dashpay/dips#202), by its scheme: ECDSA, ML-DSA-65 and SLH-DSA-SHA2-128s
+static constexpr int64_t LEAF_VALIDATION_COST_ECDSA{50};
+static constexpr int64_t LEAF_VALIDATION_COST_MLDSA65{400};
+static constexpr int64_t LEAF_VALIDATION_COST_SLHDSA128S{1000};
+
+// How much weight budget is added to the witness size of a spend through a leaf script
+static constexpr int64_t LEAF_VALIDATION_BUDGET_BASE{50};
+
 template <typename T>
 std::vector<unsigned char> ToByteVector(const T& in)
 {
@@ -618,5 +632,8 @@ CScript BuildScript(Ts&&... inputs)
 
     return ret;
 }
+
+/** Test for OP_SUCCESSx opcodes of leaf scripts of post-quantum outputs (dashpay/dips#202): 0xc0 to 0xfe */
+bool IsLeafOpSuccess(const opcodetype& opcode);
 
 #endif // BITCOIN_SCRIPT_SCRIPT_H

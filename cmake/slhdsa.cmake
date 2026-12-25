@@ -31,5 +31,6 @@ endif()
 target_link_libraries(slhdsa PRIVATE core_interface)
 set_target_properties(slhdsa PROPERTIES
   C_STANDARD 99
+  C_VISIBILITY_PRESET hidden
   EXPORT_COMPILE_COMMANDS OFF
 )

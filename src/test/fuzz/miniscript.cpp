@@ -222,7 +222,7 @@ struct CheckerContext: BaseSignatureChecker {
     TestData *test_data;
 
     // Signature checker methods. Checks the right dummy signature is used.
-    bool CheckSig(const std::vector<unsigned char>& sig, const std::vector<unsigned char>& vchPubKey,
+    bool CheckECDSASignature(const std::vector<unsigned char>& sig, const std::vector<unsigned char>& vchPubKey,
                   const CScript& scriptCode, SigVersion sigversion) const override
     {
         const CPubKey key{vchPubKey};

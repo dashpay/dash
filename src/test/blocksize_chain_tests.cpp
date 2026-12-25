@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <addresstype.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/amount.h>
@@ -9,6 +10,7 @@
 #include <consensus/consensus.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
+#include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <deploymentstatus.h>
 #include <evo/cbtx.h>
@@ -33,16 +35,22 @@
 #include <span.h>
 #include <streams.h>
 #include <sync.h>
+#include <tinyformat.h>
 #include <test/util/setup_common.h>
 #include <test/util/txmempool.h>
 #include <txmempool.h>
 #include <uint256.h>
+#include <util/check.h>
+#include <util/fs.h>
+#include <util/fs_helpers.h>
 #include <validation.h>
 #include <validationinterface.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <fcntl.h>
 #include <functional>
 #include <initializer_list>
 #include <map>
@@ -69,12 +77,12 @@ constexpr int ACTIVATION_HEIGHT{150};
 //! Miners signal pqai only after the 124 blocks whose hashes are checkpointed: its start time is the median
 //! time past of block 124 (mock time + 118), one second after that of block 123.
 struct AdaptiveBlockSizeSetup : public TestChainSetup {
-    explicit AdaptiveBlockSizeSetup(const char* pqai = "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0") :
+    explicit AdaptiveBlockSizeSetup(const char* pqai = "-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0",
+                                    const char* blocksize = "-adaptiveblocksizeparams=8000000:20:20") :
         TestChainSetup{124,
                        ChainType::REGTEST,
                        {"-dip3params=109:120", "-testactivationheight=v19@130", "-testactivationheight=v20@130",
-                        "-testactivationheight=mn_rr@141", "-testactivationheight=v24@140", pqai,
-                        "-adaptiveblocksizeparams=8000000:20:20"}},
+                        "-testactivationheight=mn_rr@141", "-testactivationheight=v24@140", pqai, blocksize}},
         m_script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())},
         m_params{m_node.chainman->GetConsensus().adaptive_blocksize}
     {
@@ -720,24 +728,30 @@ BOOST_AUTO_TEST_CASE(corrupt_commitment)
         uint64_t buffer;
         uint32_t counted;
     };
+    const auto write{[&](const Record& record) {
+        LOCK(::cs_main);
+        CEvoDB& evodb{*Chainman().ActiveEvo().evodb};
+        auto tx{evodb.BeginTransaction()};
+        evodb.Write(std::make_pair(std::string{"bsz_c"}, tip->GetBlockHash()),
+                    std::make_pair(record.control, std::make_pair(record.buffer, record.counted)));
+        tx->Commit();
+        // Read back from disk, where a record has no type
+        BOOST_REQUIRE(evodb.CommitRootTransaction());
+    }};
+    // A size counted above the limit is a state: virtual sizes rounded up one by one can add up to
+    // more than the limit, and such a block counts as a full one
+    for (const uint32_t counted : {2'000'001U, 8'000'000U}) {
+        write({m_params.control_floor, m_params.buffer_floor, counted});
+        BOOST_CHECK(StateAfter(tip) == NextBlockSizeState(m_params, InitialBlockSizeState(m_params), 2'000'000));
+    }
     for (const Record& record : {
-             // A value below its floor, a size counted that is above the limit, a sum above the ceiling
+             // A value below its floor, a sum above the ceiling
              Record{m_params.control_floor - 1, m_params.buffer_floor, 0},
              Record{m_params.control_floor, m_params.buffer_floor - 1, 0},
-             Record{m_params.control_floor, m_params.buffer_floor, 2'000'001},
              Record{m_params.ceiling, m_params.buffer_floor, 0},
              Record{0, uint64_t{1} << 58, 1},
          }) {
-        {
-            LOCK(::cs_main);
-            CEvoDB& evodb{*Chainman().ActiveEvo().evodb};
-            auto tx{evodb.BeginTransaction()};
-            evodb.Write(std::make_pair(std::string{"bsz_c"}, tip->GetBlockHash()),
-                        std::make_pair(record.control, std::make_pair(record.buffer, record.counted)));
-            tx->Commit();
-            // Read back from disk, where a record has no type
-            BOOST_REQUIRE(evodb.CommitRootTransaction());
-        }
+        write(record);
         BOOST_CHECK_THROW(StateAfter(tip), EvoDbInconsistencyError);
     }
 
@@ -777,6 +791,9 @@ BOOST_AUTO_TEST_CASE(payload_version_at_each_activation)
                                 "version " << static_cast<int>(other) << " at height " << height);
         }
         BOOST_REQUIRE(Process(block));
+        // A witness on an input whose output takes none fails its script from the same height
+        BOOST_CHECK_MESSAGE(((GetBlockScriptFlags(Tip(), Chainman()) & SCRIPT_VERIFY_WITNESS) != 0) == (height >= ACTIVATION_HEIGHT),
+                            "script flags at height " << height);
     }
 }
 
@@ -905,6 +922,377 @@ BOOST_FIXTURE_TEST_CASE(a_block_is_assembled_around_its_coinbase, AdaptiveBlockS
     asked = 0;
     BOOST_CHECK(assemble(m_script)->voutSuperblockPayments.empty());
     m_superblock_status = nullptr;
+}
+
+//! Counts the blocks that the active chain gives up
+struct Disconnects : public CValidationInterface {
+    explicit Disconnects(ValidationSignals& signals) :
+        m_signals{signals}
+    {
+        // only blocks given up from now on
+        m_signals.SyncWithValidationInterfaceQueue();
+        m_signals.RegisterValidationInterface(this);
+    }
+    ~Disconnects() { m_signals.UnregisterValidationInterface(this); }
+    void BlockDisconnected(const std::shared_ptr<const CBlock>&, const CBlockIndex*) override { ++m_count; }
+    int Count()
+    {
+        m_signals.SyncWithValidationInterfaceQueue();
+        return m_count;
+    }
+    ValidationSignals& m_signals;
+    std::atomic<int> m_count{0};
+};
+
+//! The chain with a ceiling of 2.5 MB. The scripts of a block are not checked with
+//! SCRIPT_VERIFY_PQ_OUTPUTS yet, so every witness fails the script of its input, and a block that has
+//! one is invalid, unless it breaks a limit first.
+struct WitnessBlocksSetup : public AdaptiveBlockSizeSetup {
+    WitnessBlocksSetup() :
+        AdaptiveBlockSizeSetup{"-vbparams=pqai:1598888070:9999999999:150:1:1:1:5:0",
+                               "-adaptiveblocksizeparams=2500000:20:20"}
+    {
+    }
+
+    //! A witness of `items` items of MAX_WITNESS_ITEM_SIZE bytes
+    static std::vector<std::vector<unsigned char>> Items(size_t items)
+    {
+        return std::vector<std::vector<unsigned char>>(items, std::vector<unsigned char>(MAX_WITNESS_ITEM_SIZE, 0x11));
+    }
+
+    //! A standard transaction that spends `coin`, an output of m_script, and pays a fee
+    CMutableTransaction Spend(std::pair<COutPoint, CAmount>& coin)
+    {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(coin.first);
+        tx.vout.emplace_back(coin.second - 1000, GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())));
+        SignatureData sig_data;
+        BOOST_REQUIRE(SignSignature(m_keystore, m_script, tx, 0, coin.second, SIGHASH_ALL, sig_data));
+        coin = {COutPoint{tx.GetHash(), 0}, tx.vout[0].nValue};
+        return tx;
+    }
+
+    static CMutableTransaction WithWitness(CMutableTransaction tx, std::vector<std::vector<unsigned char>> stack)
+    {
+        tx.vin[0].scriptWitness.stack = std::move(stack);
+        return tx;
+    }
+
+    //! The block as it arrives, without the witnesses of its transactions
+    static CBlock Arriving(const CBlock& block)
+    {
+        CBlock arriving{block};
+        BOOST_REQUIRE(AttachWitnesses(arriving, std::vector<TxWitnessEntry>(block.vtx.size())));
+        return arriving;
+    }
+
+    //! The set of the block's witnesses
+    static std::vector<TxWitnessEntry> SetOf(const CBlock& block)
+    {
+        std::vector<TxWitnessEntry> entries(block.vtx.size());
+        for (size_t i{0}; i < block.vtx.size(); ++i) {
+            if (!block.vtx[i]->HasWitness()) continue;
+            for (const CTxIn& in : block.vtx[i]->vin)
+                entries[i].witnesses.push_back(in.scriptWitness);
+        }
+        return entries;
+    }
+
+    //! What validation makes of a set for the block: "" where it is taken
+    std::string Hand(const CBlock& block, const std::vector<TxWitnessEntry>& entries)
+    {
+        BlockValidationState state;
+        if (Chainman().ProcessBlockWitnesses(block.GetHash(), entries, state)) return "";
+        return state.GetRejectReason();
+    }
+
+    //! `block`, built on the tip, as a child of `parent` at the same height
+    static CBlock WithParent(CBlock block, const CBlock& parent)
+    {
+        block.hashPrevBlock = parent.GetHash();
+        Finalize(block);
+        return block;
+    }
+
+    uint32_t Status(const CBlock& block)
+    {
+        LOCK(::cs_main);
+        return Chainman().m_blockman.LookupBlockIndex(block.GetHash())->nStatus;
+    }
+};
+
+//! A block connected with its witnesses is held to its limits by virtual size, and witnesses count
+//! signature operations; the block is judged as the miner has it, with its witnesses
+BOOST_FIXTURE_TEST_CASE(blocks_with_witnesses, WitnessBlocksSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    std::vector<std::pair<COutPoint, CAmount>> coins{m_coins};
+
+    {
+        // The limit bounds the virtual size: a block of the largest virtual size is judged by its
+        // scripts although it serializes to more than the limit, and one a byte larger is too large
+        const uint64_t limit{LimitAfter(Tip())};
+        std::pair<COutPoint, CAmount> coin{coins[1]};
+        std::vector<CMutableTransaction> witnessed;
+        for (int i{0}; i < 30; ++i) {
+            witnessed.push_back(WithWitness(Filler(coin, 300), Items(6)));
+        }
+        const uint64_t witnessed_size{GetBlockVirtualSize(CreateBlock(witnessed, m_script, Chainman().ActiveChainstate()))};
+        const auto block_of{[&](uint64_t virtual_size) {
+            std::vector<std::pair<COutPoint, CAmount>> filler_coins{coins[2]};
+            std::vector<CMutableTransaction> txs{witnessed};
+            for (const CMutableTransaction& filler : Fillers(filler_coins, virtual_size - witnessed_size))
+                txs.push_back(filler);
+            const CBlock block{CreateBlock(txs, m_script, Chainman().ActiveChainstate())};
+            BOOST_REQUIRE_EQUAL(GetBlockVirtualSize(block), virtual_size);
+            return block;
+        }};
+        const CBlock at_limit{block_of(limit)};
+        BOOST_CHECK_GT(::GetSerializeSize(TX_WITH_WITNESS(at_limit)), Chainman().GetConsensus().MaxBlockSizeCeiling());
+        // The coinbase counts the virtual sizes of the other transactions, each rounded up
+        uint64_t counted{0};
+        for (size_t i{1}; i < at_limit.vtx.size(); ++i)
+            counted += (GetTransactionWeight(*at_limit.vtx[i]) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+        BOOST_CHECK_EQUAL(GetTxPayload<CCbTx>(*at_limit.vtx[0])->blockSizeCounted, counted);
+        BOOST_CHECK_EQUAL(Validity(at_limit), "block-validation-failed");
+        BOOST_CHECK_EQUAL(Validity(block_of(limit + 1)), "bad-blk-length");
+    }
+
+    // Witnesses on inputs that spend OP_2 <32 bytes> count signature operations
+    std::pair<COutPoint, CAmount> coin{coins[3]};
+    CMutableTransaction outputs{Spend(coin)};
+    const CScript merkle_root_output{CScript{} << OP_2 << std::vector<unsigned char>(32, 7)};
+    outputs.vout.assign(3, CTxOut{COIN, merkle_root_output});
+    SignatureData sig_data;
+    BOOST_REQUIRE(SignSignature(m_keystore, m_script, outputs, 0, coin.second, SIGHASH_ALL, sig_data));
+    BOOST_REQUIRE(Process(CreateBlock({outputs}, m_script, Chainman().ActiveChainstate())));
+
+    const uint64_t sigops_limit{Consensus::BlockSigOpsLimit(LimitAfter(Tip()))};
+    const auto leaf{[](size_t checks) {
+        return std::vector<std::vector<unsigned char>>{std::vector<unsigned char>(checks, OP_CHECKSIG), {0xd1}};
+    }};
+    const auto spend_with{[&](size_t last_checks) {
+        CMutableTransaction spend;
+        for (uint32_t i{0}; i < 3; ++i) {
+            spend.vin.emplace_back(COutPoint{outputs.GetHash(), i});
+            spend.vin.back().scriptWitness.stack = leaf(i < 2 ? 16'000 : last_checks);
+        }
+        spend.vout.emplace_back(2 * COIN, m_script);
+        return spend;
+    }};
+    const auto sigops{[](const CBlock& block) {
+        uint64_t count{0};
+        for (const auto& tx : block.vtx) {
+            count += GetLegacySigOpCount(*tx);
+            for (const CTxIn& in : tx->vin)
+                count += GetWitnessSigOpCount(in.scriptWitness);
+        }
+        return count;
+    }};
+    // The leaf of the last input brings the block to the limit, and one more
+    const CBlock probe{CreateBlock({spend_with(0)}, m_script, Chainman().ActiveChainstate())};
+    BOOST_REQUIRE_LT(sigops(probe), sigops_limit);
+    size_t last_checks{0};
+    while (sigops(probe) - GetWitnessSigOpCount(probe.vtx.back()->vin[2].scriptWitness) +
+               GetWitnessSigOpCount(spend_with(last_checks).vin[2].scriptWitness) <
+           sigops_limit)
+        ++last_checks;
+    const CBlock at_limit{CreateBlock({spend_with(last_checks)}, m_script, Chainman().ActiveChainstate())};
+    BOOST_REQUIRE_EQUAL(sigops(at_limit), sigops_limit);
+    BOOST_CHECK_EQUAL(Validity(at_limit), "block-validation-failed");
+    const CBlock over{CreateBlock({spend_with(last_checks + 1)}, m_script, Chainman().ActiveChainstate())};
+    BOOST_REQUIRE_GT(sigops(over), sigops_limit);
+    BOOST_CHECK_EQUAL(Validity(over), "bad-blk-sigops");
+}
+
+//! A block that commits to a witness arrives without it and is not connected until its set comes:
+//! a block of the same height is connected meanwhile. Only a set that passes the root check and then
+//! breaks a rule makes the block invalid, and among blocks of equal work the one whose set passed first
+//! counts as received first.
+BOOST_FIXTURE_TEST_CASE(a_block_waits_for_its_witnesses, WitnessBlocksSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    const CBlockIndex* const parent{Tip()};
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CBlock withheld{CreateBlock({WithWitness(Spend(coin), {{0x01}})}, m_script, Chainman().ActiveChainstate())};
+    const std::vector<TxWitnessEntry> set{SetOf(withheld)};
+    const CBlock arriving{Arriving(withheld)};
+    BOOST_REQUIRE(arriving.GetHash() == withheld.GetHash());
+    std::pair<COutPoint, CAmount> second_coin{m_coins[2]};
+    const CBlock second{Arriving(CreateBlock({WithWitness(Spend(second_coin), {{0x01}})}, m_script, Chainman().ActiveChainstate()))};
+    const CBlock competing{CreateBlock({}, m_script, Chainman().ActiveChainstate())};
+
+    // It is stored, and is neither connected nor marked invalid; the competing block is connected
+    BOOST_CHECK(!Process(arriving));
+    BOOST_CHECK(Tip() == parent);
+    BOOST_CHECK(Status(arriving) & BLOCK_HAVE_DATA);
+    BOOST_REQUIRE(Process(competing));
+
+    // A set that is not the block's, entries that do not fit it: the block still waits
+    std::vector<TxWitnessEntry> other{set};
+    other.back().witnesses[0].stack[0][0] = 0x02;
+    BOOST_CHECK_EQUAL(Hand(arriving, other), "bad-witness-merkle-match");
+    std::vector<TxWitnessEntry> misfit{set};
+    misfit.back().witnesses.push_back(misfit.back().witnesses[0]);
+    BOOST_CHECK_EQUAL(Hand(arriving, misfit), "bad-witness-entries");
+    BOOST_CHECK(!(Status(arriving) & (BLOCK_FAILED_MASK | BLOCK_HAVE_WITNESSES)));
+
+    // nor is a set for a block that is connected taken
+    BOOST_CHECK_EQUAL(Hand(competing, SetOf(competing)), "");
+    BOOST_CHECK(!(Status(competing) & BLOCK_HAVE_WITNESSES));
+
+    // Its set: taken and stored, and the block does not displace the block that was connected first
+    BOOST_CHECK_EQUAL(Hand(arriving, set), "");
+    BOOST_CHECK(Status(arriving) & BLOCK_HAVE_WITNESSES);
+    BOOST_CHECK(Tip()->GetBlockHash() == competing.GetHash());
+    BOOST_CHECK(!(Status(arriving) & BLOCK_FAILED_MASK));
+
+    // A child gives its branch more work. Where the stored set turns out damaged it is dropped, and the
+    // block waits again
+    const CBlock child{WithParent(CreateBlock({}, m_script, Chainman().ActiveChainstate()), arriving)};
+    {
+        LOCK(::cs_main);
+        const CBlockIndex& index{*Assert(Chainman().m_blockman.LookupBlockIndex(arriving.GetHash()))};
+        AutoFile file{fsbridge::fopen(m_args.GetBlocksDirPath() / fs::PathFromString(strprintf("wit%05u.dat", index.nFile)), "rb+")};
+        BOOST_REQUIRE_EQUAL(FileSeek64(file.Get(), index.nWitnessPos + 40, SEEK_SET), 0);
+        uint8_t byte;
+        file >> byte;
+        BOOST_REQUIRE_EQUAL(FileSeek64(file.Get(), index.nWitnessPos + 40, SEEK_SET), 0);
+        file << static_cast<uint8_t>(byte ^ 0xff);
+    }
+    BOOST_CHECK(!Process(child));
+    BOOST_CHECK(Tip()->GetBlockHash() == competing.GetHash());
+    BOOST_CHECK(!(Status(arriving) & (BLOCK_FAILED_MASK | BLOCK_HAVE_WITNESSES)));
+    // with the set again, the block is connected with its witnesses, which fail their script: it is invalid
+    BOOST_CHECK_EQUAL(Hand(arriving, set), "");
+    BOOST_CHECK(Tip()->GetBlockHash() == competing.GetHash());
+    BOOST_CHECK(Status(arriving) & BLOCK_FAILED_VALID);
+
+    // A block of equal work that waits for its witnesses, arrived after the tip: a child of it does not
+    // have the tip disconnected for it
+    Disconnects disconnects{*m_node.validation_signals};
+    BOOST_CHECK(!Process(second));
+    BOOST_CHECK(!Process(WithParent(CreateBlock({}, m_script, Chainman().ActiveChainstate()), second)));
+    BOOST_CHECK(Tip()->GetBlockHash() == competing.GetHash());
+    BOOST_CHECK_EQUAL(disconnects.Count(), 0);
+
+    // A set that never comes: the block, which has more work than the tip, waits
+    std::pair<COutPoint, CAmount> next_coin{m_coins[1]};
+    const CBlock never{Arriving(CreateBlock({WithWitness(Spend(next_coin), {{0x01}})}, m_script, Chainman().ActiveChainstate()))};
+    BOOST_CHECK(!Process(never));
+    BOOST_CHECK(Tip()->GetBlockHash() == competing.GetHash());
+    BOOST_CHECK(!(Status(never) & BLOCK_FAILED_MASK));
+
+    // A block and a child of it arrive before a competing block and its child are connected: once the set
+    // passes, the child counts as received after the competing child, which keeps its place
+    std::pair<COutPoint, CAmount> deep_coin{m_coins[3]};
+    const CBlock deep{CreateBlock({WithWitness(Spend(deep_coin), {{0x01}})}, m_script, Chainman().ActiveChainstate())};
+    BOOST_CHECK(!Process(Arriving(deep)));
+    const CBlock rival{CreateAndProcessBlock({}, m_script)};
+    BOOST_CHECK(!Process(WithParent(CreateBlock({}, m_script, Chainman().ActiveChainstate()), deep)));
+    const CBlock rival_child{CreateAndProcessBlock({}, m_script)};
+    BOOST_REQUIRE(Tip()->GetBlockHash() == rival_child.GetHash());
+    const int disconnected{disconnects.Count()};
+    BOOST_CHECK_EQUAL(Hand(deep, SetOf(deep)), "");
+    BOOST_CHECK(Tip()->GetBlockHash() == rival_child.GetHash());
+    BOOST_CHECK_EQUAL(disconnects.Count(), disconnected);
+}
+
+//! Once a set passes the root check, the limits of a transaction and its witnesses are rules of the
+//! block, checked when the set is handed over, as is the script of a transaction whose copy without
+//! witnesses passed in the mempool
+BOOST_FIXTURE_TEST_CASE(witness_limits_on_a_set, WitnessBlocksSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 1);
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CMutableTransaction tx{Spend(coin)};
+    std::vector<std::vector<unsigned char>> long_item{Items(1)};
+    long_item[0].push_back(0x11);
+    CMutableTransaction heavy{tx};
+    while (heavy.vin.size() < 17)
+        heavy.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), static_cast<uint32_t>(heavy.vin.size())});
+    for (CTxIn& in : heavy.vin)
+        in.scriptWitness.stack = Items(6);
+    BOOST_REQUIRE_GT(GetTransactionWeight(CTransaction{heavy}), MAX_TX_WEIGHT);
+    for (const auto& [reason, witnessed] : std::vector<std::pair<std::string, CMutableTransaction>>{
+             {"bad-witness-size", WithWitness(tx, long_item)},
+             {"bad-txns-overweight", heavy},
+         }) {
+        const CBlock block{CreateBlock({witnessed}, m_script, Chainman().ActiveChainstate())};
+        BOOST_CHECK(!Process(Arriving(block)));
+        BOOST_CHECK(!(Status(block) & BLOCK_FAILED_MASK));
+        BOOST_CHECK_EQUAL(Hand(block, SetOf(block)), reason);
+        BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
+        BOOST_CHECK(!(Status(block) & BLOCK_HAVE_WITNESSES));
+    }
+
+    // The script check of a transaction in the mempool is cached by its wtxid: a block that has the same
+    // transaction with a witness has it checked again, and the witness fails its script
+    std::pair<COutPoint, CAmount> cached_coin{m_coins[1]};
+    const CMutableTransaction cached{Spend(cached_coin)};
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return Chainman().ProcessTransaction(MakeTransactionRef(cached))).m_result_type ==
+                  MempoolAcceptResult::ResultType::VALID);
+    const CBlock block{CreateBlock({WithWitness(cached, {{0x01}})}, m_script, Chainman().ActiveChainstate())};
+    BOOST_CHECK(!Process(Arriving(block)));
+    BOOST_CHECK_EQUAL(Hand(block, SetOf(block)), "");
+    BOOST_CHECK(Status(block) & BLOCK_FAILED_VALID);
+}
+
+//! A branch that leaves the chain below the activation of pqai counts as arrived up to its first block
+//! for which pqai is active: a reorganisation that reaches that block without its witnesses goes back
+//! to the chain of most work among the blocks that have arrived, and nothing is marked invalid
+BOOST_FIXTURE_TEST_CASE(a_branch_across_the_activation, WitnessBlocksSetup)
+{
+    MineTo(ACTIVATION_HEIGHT - 3);
+    const CBlockIndex* const fork_point{Tip()};
+    MineTo(ACTIVATION_HEIGHT + 2);
+    const CBlockIndex* const old_tip{Tip()};
+    const CBlockIndex* const old_first{old_tip->GetAncestor(fork_point->nHeight + 1)};
+
+    // The branch: two blocks before the activation, then one with a witness and three after it. Each
+    // block after it is made at its height on a stand-in for it and then put on the branch.
+    // its coinbases pay elsewhere, so that its blocks are not those of the chain
+    const CScript branch_script{CScript{} << OP_TRUE};
+    Invalidate(old_first);
+    std::vector<CBlock> branch;
+    branch.push_back(CreateAndProcessBlock({}, branch_script));
+    branch.push_back(CreateAndProcessBlock({}, branch_script));
+    std::pair<COutPoint, CAmount> coin{m_coins[0]};
+    const CBlock first_in_force{CreateBlock({WithWitness(Spend(coin), {{0x01}})}, branch_script, Chainman().ActiveChainstate())};
+    branch.push_back(Arriving(first_in_force));
+    const CBlock stand_in{CreateAndProcessBlock({}, branch_script)};
+    for (int i{0}; i < 3; ++i) {
+        const CBlock made{CreateBlock({}, branch_script, Chainman().ActiveChainstate())};
+        branch.push_back(WithParent(made, branch.back()));
+        BOOST_REQUIRE(Process(made));
+    }
+    Invalidate(WITH_LOCK(::cs_main, return Chainman().m_blockman.LookupBlockIndex(stand_in.GetHash())));
+    Reconsider(old_first);
+    BOOST_REQUIRE(Tip() == old_tip);
+    BOOST_REQUIRE_GT(ACTIVATION_HEIGHT + 3, old_tip->nHeight);
+
+    for (const CBlock& block : branch) Process(block);
+    BOOST_CHECK(Tip() == old_tip);
+    BOOST_CHECK(DeploymentActiveAfter(Tip()->pprev, Chainman(), Consensus::DEPLOYMENT_PQAI));
+    for (const CBlock& block : branch) BOOST_CHECK(!(Status(block) & BLOCK_FAILED_MASK));
+    // a set for a block for which pqai is not active is not taken
+    BOOST_CHECK_EQUAL(Hand(branch[1], SetOf(branch[1])), "");
+    BOOST_CHECK(!(Status(branch[1]) & BLOCK_HAVE_WITNESSES));
+    // the blocks before the activation were connected again on the way, the first one after it never
+    BOOST_CHECK((Status(branch[1]) & BLOCK_VALID_MASK) == BLOCK_VALID_SCRIPTS);
+    BOOST_CHECK((Status(branch[2]) & BLOCK_VALID_MASK) < BLOCK_VALID_SCRIPTS);
+    // Its set, which comes after the chain went back below the activation, is taken: the branch of more
+    // work is tried again with it, and its witness fails its script
+    BOOST_CHECK_EQUAL(Hand(branch[2], SetOf(first_in_force)), "");
+    BOOST_CHECK(Tip() == old_tip);
+    BOOST_CHECK(Status(branch[2]) & BLOCK_FAILED_VALID);
+
+    // The chain reconnects across the activation, each block with the set it was connected with
+    LOCK(::cs_main);
+    Chainstate& chainstate{Chainman().ActiveChainstate()};
+    BOOST_CHECK(CVerifyDB{Chainman().GetNotifications()}.VerifyDB(chainstate, Chainman().GetConsensus(), chainstate.CoinsTip(),
+                                                                  *chainstate.Evo().evodb, /*nCheckLevel=*/4, /*nCheckDepth=*/6) ==
+                VerifyDBResult::SUCCESS);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
