@@ -189,6 +189,10 @@ struct CompressibleBlockHeader : CBlockHeader {
     void Uncompress(const std::vector<CBlockHeader>& previous_blocks, const std::vector<uint256>& previous_hashes, std::list<int32_t>& last_unique_versions);
 };
 
+//! The form of a block that an interface gives or takes (RPC, REST, ZMQ, block templates, submitted blocks): the base
+//! form, as dashpay/dips#203 is drafted. The node holds the witnesses; transactions are otherwise given with them.
+static constexpr TransactionSerParams BLOCK_INTERFACE_FORM{TX_NO_WITNESS};
+
 class CBlock : public CBlockHeader
 {
 public:

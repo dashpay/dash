@@ -43,13 +43,16 @@ class TestP2PConn(P2PInterface):
 # Constants from net_processing
 GETDATA_TX_INTERVAL = 60  # seconds
 NONPREF_PEER_TX_DELAY = 2  # seconds
+TXID_RELAY_DELAY = 2  # seconds, while the node has a peer that relays by wtxid (node 1)
 OVERLOADED_PEER_OBJECT_DELAY = 2  # seconds
 MAX_PEER_OBJECT_REQUEST_IN_FLIGHT = 100
 MAX_PEER_LLMQ_REQUEST_IN_FLIGHT = 2 * MAX_PEER_OBJECT_REQUEST_IN_FLIGHT
 
 # Python test constants
 NUM_INBOUND = 10
-MAX_GETDATA_INBOUND_WAIT = GETDATA_TX_INTERVAL + NONPREF_PEER_TX_DELAY
+# a MSG_TX announcement from an inbound peer, while the other node relays by wtxid to this one
+INBOUND_TX_DELAY = NONPREF_PEER_TX_DELAY + TXID_RELAY_DELAY
+MAX_GETDATA_INBOUND_WAIT = GETDATA_TX_INTERVAL + INBOUND_TX_DELAY
 
 
 class TxDownloadTest(BitcoinTestFramework):
@@ -105,7 +108,7 @@ class TxDownloadTest(BitcoinTestFramework):
         # * the first time it is re-requested from the outbound peer, plus
         # * 2 seconds to avoid races
         assert self.nodes[1].getpeerinfo()[0]['inbound'] == False
-        timeout = 2 + NONPREF_PEER_TX_DELAY + GETDATA_TX_INTERVAL
+        timeout = 2 + INBOUND_TX_DELAY + GETDATA_TX_INTERVAL
         self.log.info("Tx should be received at node 1 after {} seconds of node time".format(timeout))
         # The relay needs several SendMessages cycles, so advance node time in 1 s steps rather than
         # one jump -- but no further than the expected worst case. Once mocktime reaches the deadline
@@ -131,7 +134,7 @@ class TxDownloadTest(BitcoinTestFramework):
         for i in range(MAX_PEER_OBJECT_REQUEST_IN_FLIGHT):
             p.send_message(msg_inv([CInv(t=MSG_TX, h=txids[i])]))
         p.sync_with_ping()
-        self.bump_mocktime(NONPREF_PEER_TX_DELAY)
+        self.bump_mocktime(INBOUND_TX_DELAY)
         p.wait_until(lambda: p.tx_getdata_count >= MAX_PEER_OBJECT_REQUEST_IN_FLIGHT)
         for i in range(MAX_PEER_OBJECT_REQUEST_IN_FLIGHT, len(txids)):
             p.send_message(msg_inv([CInv(t=MSG_TX, h=txids[i])]))
@@ -143,12 +146,12 @@ class TxDownloadTest(BitcoinTestFramework):
         p.sync_with_ping()
         # LLMQ lock/recsig invs still have headroom between MAX_PEER_OBJECT_REQUEST_IN_FLIGHT and MAX_PEER_LLMQ_REQUEST_IN_FLIGHT
         p.wait_until(lambda: all(item in p.requested_invs for item in llmq_invs), timeout=5)
-        self.log.info("No more than {} requests should be seen within {} seconds after announcement".format(MAX_PEER_OBJECT_REQUEST_IN_FLIGHT, NONPREF_PEER_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY - 1))
-        self.bump_mocktime(NONPREF_PEER_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY - 1)
+        self.log.info("No more than {} requests should be seen within {} seconds after announcement".format(MAX_PEER_OBJECT_REQUEST_IN_FLIGHT, INBOUND_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY - 1))
+        self.bump_mocktime(INBOUND_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY - 1)
         p.sync_with_ping()
         with p2p_lock:
             assert_equal(p.tx_getdata_count, MAX_PEER_OBJECT_REQUEST_IN_FLIGHT)
-        self.log.info("If we wait {} seconds after announcement, we should eventually get more requests".format(NONPREF_PEER_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY))
+        self.log.info("If we wait {} seconds after announcement, we should eventually get more requests".format(INBOUND_TX_DELAY + OVERLOADED_PEER_OBJECT_DELAY))
         self.bump_mocktime(1)
         p.wait_until(lambda: p.tx_getdata_count == len(txids))
 
@@ -180,7 +183,7 @@ class TxDownloadTest(BitcoinTestFramework):
         peer2 = self.nodes[0].add_p2p_connection(TestP2PConn())
         for p in [peer1, peer2]:
             p.send_and_ping(msg_inv([CInv(t=MSG_TX, h=TXID)]))
-        self.bump_mocktime(NONPREF_PEER_TX_DELAY)
+        self.bump_mocktime(INBOUND_TX_DELAY)
         # One of the peers is asked for the tx
         peer2.wait_until(lambda: sum(p.tx_getdata_count for p in [peer1, peer2]) == 1)
         with p2p_lock:
@@ -196,7 +199,7 @@ class TxDownloadTest(BitcoinTestFramework):
         peer2 = self.nodes[0].add_p2p_connection(TestP2PConn())
         for p in [peer1, peer2]:
             p.send_and_ping(msg_inv([CInv(t=MSG_TX, h=TXID)]))
-        self.bump_mocktime(NONPREF_PEER_TX_DELAY)
+        self.bump_mocktime(INBOUND_TX_DELAY)
         # One of the peers is asked for the tx
         peer2.wait_until(lambda: sum(p.tx_getdata_count for p in [peer1, peer2]) == 1)
         with p2p_lock:
@@ -213,7 +216,7 @@ class TxDownloadTest(BitcoinTestFramework):
         peer2 = self.nodes[0].add_p2p_connection(TestP2PConn())
         for p in [peer1, peer2]:
             p.send_and_ping(msg_inv([CInv(t=MSG_TX, h=TXID)]))
-        self.bump_mocktime(NONPREF_PEER_TX_DELAY)
+        self.bump_mocktime(INBOUND_TX_DELAY)
         # One of the peers is asked for the tx
         peer2.wait_until(lambda: sum(p.tx_getdata_count for p in [peer1, peer2]) == 1)
         with p2p_lock:

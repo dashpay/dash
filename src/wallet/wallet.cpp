@@ -1155,6 +1155,11 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
         MarkDestinationsDirty(tx_destinations);
     }
 
+    // A copy without witnesses, as earlier versions stored it, is completed by the same transaction with them
+    const auto stored{mapWallet.find(hash)};
+    const bool completes{stored != mapWallet.end() && !stored->second.tx->HasWitness() && tx->HasWitness()};
+    if ((stored == mapWallet.end() || completes) && !WriteWitnessTxsFlagFor(batch, *tx)) return nullptr;
+
     // Inserts only if not already there, returns tx inserted or tx found
     auto ret = mapWallet.emplace(std::piecewise_construct, std::forward_as_tuple(hash), std::forward_as_tuple(tx, state));
     CWalletTx& wtx = (*ret.first).second;
@@ -1175,6 +1180,10 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
 
     if (!fInsertedNew)
     {
+        if (completes) {
+            wtx.SetTx(tx);
+            fUpdated = true;
+        }
         if (state.index() != wtx.m_state.index()) {
             wtx.m_state = state;
             fUpdated = true;
@@ -1376,8 +1385,16 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxS
         // is normally not "ours" by IsMine, so the counter is checked first.
         AdvanceOperatorKeyCounter(tx);
 
-        bool fExisted = mapWallet.count(tx.GetHash()) != 0;
-        if (fExisted && !fUpdate) return false;
+        const auto stored{mapWallet.find(tx.GetHash())};
+        bool fExisted = stored != mapWallet.end();
+        if (fExisted && !fUpdate) {
+            if (stored->second.tx->HasWitness() || !tx.HasWitness()) return false;
+            // Only the transaction is completed; the state of the copy is kept
+            if (!AddToWallet(ptx, TxState{stored->second.m_state}, /*update_wtx=*/nullptr, /*fFlushOnClose=*/false, rescanning_old_block)) {
+                throw std::runtime_error("DB error adding transaction to wallet, write failed");
+            }
+            return true;
+        }
         if (fExisted || IsMine(tx) || IsFromMe(tx))
         {
             /* Check if any keys in the wallet keypool that were supposed to be unused
@@ -1925,6 +1942,15 @@ void CWallet::SetWalletFlag(uint64_t flags)
 {
     WalletBatch batch(GetDatabase());
     return SetWalletFlagWithDB(batch, flags);
+}
+
+bool CWallet::WriteWitnessTxsFlagFor(WalletBatch& batch, const CTransaction& tx)
+{
+    AssertLockHeld(cs_wallet);
+    if (!tx.HasWitness() || IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS)) return true;
+    if (!batch.WriteWalletFlags(m_wallet_flags | WALLET_FLAG_WITNESS_TXS)) return false;
+    m_wallet_flags |= WALLET_FLAG_WITNESS_TXS;
+    return true;
 }
 
 void CWallet::SetWalletFlagWithDB(WalletBatch& batch, uint64_t flags)
@@ -2708,6 +2734,15 @@ DBErrors CWallet::LoadWallet()
                     }
                 }
             }
+        }
+    }
+
+    // A wallet that holds a transaction with witnesses gets the flag, so that no version which misreads the record
+    // loads it again
+    if (nLoadWalletRet == DBErrors::LOAD_OK && !IsWalletFlagSet(WALLET_FLAG_WITNESS_TXS)) {
+        WalletBatch batch{GetDatabase()};
+        for (const auto& [_, wtx] : mapWallet) {
+            if (wtx.tx && !WriteWitnessTxsFlagFor(batch, *wtx.tx)) return DBErrors::LOAD_FAIL;
         }
     }
 
@@ -5409,7 +5444,10 @@ util::Result<void> CWallet::ApplyMigrationData(WalletBatch& local_wallet_batch, 
                 })) {
                     return util::Error{strprintf(_("Error: Could not add watchonly tx %s to watchonly wallet"), wtx->GetHash().GetHex())};
                 }
-                watchonly_batch->WriteTx(data.watchonly_wallet->mapWallet.at(hash));
+                if (!data.watchonly_wallet->WriteWitnessTxsFlagFor(*watchonly_batch, *wtx->tx) ||
+                    !watchonly_batch->WriteTx(data.watchonly_wallet->mapWallet.at(hash))) {
+                    return util::Error{strprintf(_("Error: Could not add watchonly tx %s to watchonly wallet"), wtx->GetHash().GetHex())};
+                }
                 // Mark as to remove from the migrated wallet only if it does not also belong to it
                 if (!is_mine) {
                     txids_to_delete.push_back(hash);

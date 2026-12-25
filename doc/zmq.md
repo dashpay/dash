@@ -150,6 +150,15 @@ Where the 8-byte uints correspond to the mempool sequence number.
 
     | hashblock | <32-byte block hash in Little Endian> | <uint32 sequence number in Little Endian>
 
+**_NOTE:_** A transaction may have witnesses (dashpay/dips#203). The topics that publish a serialized transaction
+(`rawtx`, `rawtxlock`, `rawtxlocksig` and `rawinstantsenddoublespend`) give it with its witnesses, in the extended
+serialization of BIP 144: a marker byte `0x00` and a flag byte `0x01` after the version, and the witness of each
+input after the outputs. A transaction without a witness is serialized as before. A subscriber has to parse the
+extended form: a parser that does not know it misreads a transaction with a witness. A transaction of a block whose
+witnesses the node does not have is published without them. The topics that publish a
+serialized block (`rawblock`, `rawchainlock` and `rawchainlocksig`) give it in the base form, without the witnesses
+of its transactions; the hash of a transaction (`hashtx`, `hashtxlock`) is its txid.
+
 **_NOTE:_**  Note that the 32-byte hashes are in Little Endian and not in the Big Endian format that the RPC interface and block explorers use to display transaction and block hashes.
 
 ZeroMQ endpoint specifiers for TCP (and others) are documented in the
