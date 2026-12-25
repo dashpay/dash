@@ -68,6 +68,7 @@ typedef enum ScriptError_t
 
     /* Spends through a witness */
     SCRIPT_ERR_WITNESS_MALLEATED,
+    SCRIPT_ERR_WITNESS_UNEXPECTED,
 
     /* Leaf scripts of post-quantum outputs */
     SCRIPT_ERR_PQ_WITNESS_REQUIRED,

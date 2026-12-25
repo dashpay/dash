@@ -160,6 +160,10 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
             reason = "scriptsig-not-pushonly";
             return false;
         }
+        if (::GetSerializeSize(txin.scriptWitness.stack) > MAX_STANDARD_WITNESS_SIZE) {
+            reason = "bad-witness-nonstandard";
+            return false;
+        }
     }
 
     unsigned int nDataOut = 0;
@@ -273,5 +277,5 @@ int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigOp, unsigned int by
 
 int64_t GetVirtualTransactionSize(const CTransaction& tx, int64_t nSigOp, unsigned int bytes_per_sigop)
 {
-    return GetVirtualTransactionSize(tx.GetTotalSize(), nSigOp, bytes_per_sigop);
+    return GetVirtualTransactionSize(WeightToVirtualSize(GetTransactionWeight(tx)), nSigOp, bytes_per_sigop);
 }

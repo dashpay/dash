@@ -99,6 +99,11 @@ enum : uint32_t {
     // See BIP112 for details
     SCRIPT_VERIFY_CHECKSEQUENCEVERIFY = (1U << 10),
 
+    // Refuse a witness on an input whose spent output is not spent through one (BIP 141). Only an
+    // output OP_2 <32 bytes> under SCRIPT_VERIFY_PQ_OUTPUTS is.
+    //
+    SCRIPT_VERIFY_WITNESS = (1U << 11),
+
     // Signature(s) must be empty vector if a CHECK(MULTI)SIG operation failed
     //
     SCRIPT_VERIFY_NULLFAIL = (1U << 14),
