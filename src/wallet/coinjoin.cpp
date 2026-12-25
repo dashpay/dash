@@ -19,7 +19,6 @@
 #include <crypto/common.h>
 #include <crypto/sha256.h>
 #include <logging.h>
-#include <policy/feerate.h>
 #include <primitives/transaction.h>
 #include <random.h>
 #include <script/script.h>
@@ -129,8 +128,8 @@ bool CWallet::SelectTxDSInsByDenomination(int nDenom, CAmount nValueMax, std::ve
 struct CompareByPriority {
     bool operator()(const COutput& t1, const COutput& t2) const
     {
-        return CoinJoin::CalculateAmountPriority(t1.GetEffectiveValue()) >
-               CoinJoin::CalculateAmountPriority(t2.GetEffectiveValue());
+        return CoinJoin::CalculateAmountPriority(t1.txout.nValue) >
+               CoinJoin::CalculateAmountPriority(t2.txout.nValue);
     }
 };
 
@@ -142,8 +141,7 @@ bool CWallet::SelectDenominatedAmounts(CAmount nValueMax, std::set<CAmount>& set
 
     CAmount nValueTotal{0};
     CCoinControl coin_control(CoinType::ONLY_READY_TO_MIX);
-    // CompareByPriority() cares about effective value, which is only calculable when supplied a feerate
-    std::vector<COutput> vCoins{AvailableCoins(*this, &coin_control, /*feerate=*/CFeeRate(0)).All()};
+    std::vector<COutput> vCoins{AvailableCoins(*this, &coin_control).All()};
 
     // larger denoms first
     std::sort(vCoins.rbegin(), vCoins.rend(), CompareByPriority());
