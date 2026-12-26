@@ -103,7 +103,7 @@ std::string_view LIMIT_TO_MESSAGE_TYPE{};
 // Dash P2P message types dispatched by PeerManagerImpl and the registered extra handlers below.
 // CoinJoin session/queue messages and active-masternode signing-share messages are fuzzed by their
 // dedicated subsystem targets (coinjoin.cpp, llmq_signing_db.cpp, deserialize_dash.cpp).
-constexpr std::array<const char*, 29> DASH_MESSAGE_TYPES{
+constexpr std::array<const char*, 30> DASH_MESSAGE_TYPES{
     NetMsgType::SPORK,
     NetMsgType::GETSPORKS,
     NetMsgType::DSTX,
@@ -130,6 +130,7 @@ constexpr std::array<const char*, 29> DASH_MESSAGE_TYPES{
     NetMsgType::GETHEADERS2,
     NetMsgType::SENDHEADERS2,
     NetMsgType::HEADERS2,
+    NetMsgType::SENDHDRS32K,
     NetMsgType::GETQUORUMROTATIONINFO,
     NetMsgType::QUORUMROTATIONINFO,
     NetMsgType::PLATFORMBAN,

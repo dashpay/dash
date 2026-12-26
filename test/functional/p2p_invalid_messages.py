@@ -7,12 +7,16 @@
 import random
 import time
 
+from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import (
     CBlockHeader,
     CInv,
+    CompressibleBlockHeader,
     msg_ping,
+    ser_compact_size,
     ser_string,
     MAX_HEADERS_COMPRESSED_RESULT,
+    MAX_HEADERS_COMPRESSED_RESULT_LARGE,
     MAX_HEADERS_UNCOMPRESSED_RESULT,
     MAX_INV_SIZE,
     MAX_PROTOCOL_MESSAGE_LENGTH,
@@ -31,6 +35,7 @@ from test_framework.p2p import (
     P2P_VERSION,
     P2PDataStore,
     P2PInterface,
+    p2p_lock,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
@@ -79,8 +84,11 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_oversized_inv_msg()
         self.test_oversized_getdata_msg()
         self.test_oversized_headers_msg()
+        self.test_oversized_headers2_msg()
         self.test_noncontinuous_headers_msg()
         self.test_resource_exhaustion()
+        # Last: it leaves the node with 8000 headers whose blocks it does not have
+        self.test_headers2_batch_from_peer_ignoring_sendhdrs32k()
 
     def test_buffer(self):
         self.log.info("Test message with header split across two buffers is received")
@@ -310,8 +318,52 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_oversized_msg(msg_headers([CBlockHeader()] * size), size)
 
     def test_oversized_headers2_msg(self):
-        size = MAX_HEADERS_COMPRESSED_RESULT + 1
-        self.test_oversized_msg(msg_headers2([CBlockHeader()] * size), size)
+        # Serializing msg_headers2 is quadratic in the header count, so build the payloads from a short message:
+        # after the first header, every further null header compresses to the same bytes
+        first = msg_headers2([CompressibleBlockHeader(CBlockHeader())]).serialize()[1:]
+        further = msg_headers2([CompressibleBlockHeader(CBlockHeader()) for _ in range(2)]).serialize()[1 + len(first):]
+        assert_equal(msg_headers2([CompressibleBlockHeader(CBlockHeader()) for _ in range(3)]).serialize(), ser_compact_size(3) + first + further * 2)
+
+        class msg_headers2_raw:
+            msgtype = b"headers2"
+
+            def __init__(self, count):
+                self.payload = ser_compact_size(count) + first + further * (count - 1)
+
+            def serialize(self):
+                return self.payload
+
+        # Peers older than protocol version 70235 send at most 2000 headers per headers2 message
+        for version, limit in ((P2P_VERSION, MAX_HEADERS_COMPRESSED_RESULT_LARGE), (70234, MAX_HEADERS_UNCOMPRESSED_RESULT)):
+            self.log.info(f"Test the headers2 limit of {limit} headers for a peer with protocol version {version}")
+            peer = self.connect_with_version(version)
+            # The node sends sendhdrs32k only to peers whose limit is 8000 otherwise
+            assert_equal('sendhdrs32k' in peer.last_message, limit == MAX_HEADERS_COMPRESSED_RESULT_LARGE)
+            # The headers connect to nothing, which is what the node reports once the count is accepted
+            with self.nodes[0].assert_debug_log(['Misbehaving', 'invalid header received'], unexpected_msgs=['headers message size']):
+                peer.send_and_ping(msg_headers2_raw(limit))
+            with self.nodes[0].assert_debug_log(['Misbehaving', f'headers message size = {limit + 1}']):
+                peer.send_and_ping(msg_headers2_raw(limit + 1))
+            self.nodes[0].disconnect_p2ps()
+
+    def test_headers2_batch_from_peer_ignoring_sendhdrs32k(self):
+        self.log.info("Test the node asks for more headers after a full batch of 8000 from a peer that ignored sendhdrs32k")
+        peer = self.nodes[0].add_p2p_connection(P2PInterface())
+        peer.wait_until(lambda: 'sendhdrs32k' in peer.last_message)
+        tip = self.nodes[0].getblock(self.nodes[0].getbestblockhash())
+        prev_hash, height = int(tip['hash'], 16), tip['height']
+        headers = []
+        for i in range(MAX_HEADERS_COMPRESSED_RESULT):
+            # Half a second per block keeps the time above the median of the last 11 blocks
+            block = create_block(prev_hash, create_coinbase(height + 1 + i), tip['time'] + 1 + (i + 1) // 2)
+            block.solve()
+            headers.append(CompressibleBlockHeader(block))
+            prev_hash = block.sha256
+        with p2p_lock:
+            peer.last_message.pop('getheaders2', None)
+        peer.send_message(msg_headers2(headers))
+        peer.wait_until(lambda: 'getheaders2' in peer.last_message and peer.last_message['getheaders2'].locator.vHave[0] == prev_hash)
+        self.nodes[0].disconnect_p2ps()
 
     def test_noncontinuous_headers_msg(self):
         self.log.info("Test headers message with non-continuous headers sequence is logged as misbehaving")
