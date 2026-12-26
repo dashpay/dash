@@ -31,7 +31,7 @@ passed the base block (`getblockchaininfo` reports `headers` at or above the bas
 height). You can then use the RPC command `loadtxoutset` to load it.
 
 ```
-$ dash-cli loadtxoutset /path/to/input
+$ dash-cli -rpcclienttimeout=0 loadtxoutset /path/to/input
 ```
 
 After the snapshot has loaded, the syncing process of both the snapshot chain
