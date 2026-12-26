@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <thread>
 #include <vector>
 
 class AddressIndex;
@@ -143,6 +144,7 @@ struct NodeContext {
     std::unique_ptr<GovCollateralIndex> gov_collateral_index;
     std::unique_ptr<SpentIndex> spent_index;
     std::unique_ptr<TimestampIndex> timestamp_index;
+    std::thread background_init_thread;
 
     //! Declare default constructor and destructor that are not inline, so code
     //! instantiating the NodeContext struct doesn't need to #include class

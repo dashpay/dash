@@ -139,10 +139,12 @@ std::string strSubVersion;
 
 size_t CSerializedNetMsg::GetMemoryUsage() const noexcept
 {
-    // Don't count the dynamic memory used for the m_type string, by assuming it fits in the
-    // "small string" optimization area (which stores data inside the object itself, up to some
-    // size; 15 bytes in modern libstdc++).
-    return sizeof(*this) + memusage::DynamicUsage(data);
+    return sizeof(*this) + memusage::DynamicUsage(m_type) + memusage::DynamicUsage(data);
+}
+
+size_t CNetMessage::GetMemoryUsage() const noexcept
+{
+    return sizeof(*this) + memusage::DynamicUsage(m_type) + m_recv.GetMemoryUsage();
 }
 
 void CConnman::AddAddrFetch(const std::string& strDest)
@@ -3249,6 +3251,8 @@ void CConnman::ThreadOpenConnections(const std::vector<std::string> connect, con
 
         const auto current_time{NodeClock::now()};
         int nTries = 0;
+        const auto reachable_nets{g_reachable_nets.All()};
+
         while (!interruptNet)
         {
             if (anchor && !m_anchors.empty()) {
@@ -3280,7 +3284,7 @@ void CConnman::ThreadOpenConnections(const std::vector<std::string> connect, con
                 if (!addr.IsValid()) {
                     // No tried table collisions. Select a new table address
                     // for our feeler.
-                    std::tie(addr, addr_last_try) = addrman.Select(true);
+                    std::tie(addr, addr_last_try) = addrman.Select(true, reachable_nets);
                 } else if (AlreadyConnectedToAddress(addr)) {
                     // If test-before-evict logic would have us connect to a
                     // peer that we're already connected to, just mark that
@@ -3289,14 +3293,16 @@ void CConnman::ThreadOpenConnections(const std::vector<std::string> connect, con
                     // a currently-connected peer.
                     addrman.Good(addr);
                     // Select a new table address for our feeler instead.
-                    std::tie(addr, addr_last_try) = addrman.Select(true);
+                    std::tie(addr, addr_last_try) = addrman.Select(true, reachable_nets);
                 }
             } else {
                 // Not a feeler
                 // If preferred_net has a value set, pick an extra outbound
                 // peer from that network. The eviction logic in net_processing
                 // ensures that a peer from another network will be evicted.
-                std::tie(addr, addr_last_try) = addrman.Select(false, preferred_net);
+                std::tie(addr, addr_last_try) = preferred_net.has_value()
+                    ? addrman.Select(false, {*preferred_net})
+                    : addrman.Select(false, reachable_nets);
             }
 
             // Require outbound IPv4/IPv6 connections, other than feelers, to be to distinct network groups
@@ -4853,10 +4859,10 @@ void CNode::MarkReceivedMsgsForProcessing()
         // the single possible partially deserialized message are held by TransportDeserializer
         if (IsQuorumPriorityMessage(msg.m_type)) {
             quorumMsgs.splice(quorumMsgs.end(), vRecvMsg, it++);
-            nQuorumSizeAdded += msg.m_raw_message_size;
+            nQuorumSizeAdded += msg.GetMemoryUsage();
         } else {
             normalMsgs.splice(normalMsgs.end(), vRecvMsg, it++);
-            nNormalSizeAdded += msg.m_raw_message_size;
+            nNormalSizeAdded += msg.GetMemoryUsage();
         }
     }
 
@@ -4890,7 +4896,7 @@ std::optional<std::pair<CNetMessage, bool>> CNode::PollMessage()
         std::list<CNetMessage> msgs;
         // Just take one message from quorum queue
         msgs.splice(msgs.begin(), m_msg_quorum_queue, m_msg_quorum_queue.begin());
-        m_msg_quorum_queue_size -= msgs.front().m_raw_message_size;
+        m_msg_quorum_queue_size -= msgs.front().GetMemoryUsage();
         // Only increment counter if normal queue has messages (to track ratio)
         // If normal queue is empty, don't increment so we can process bursts quickly
         if (!m_msg_process_queue.empty()) {
@@ -4908,7 +4914,7 @@ std::optional<std::pair<CNetMessage, bool>> CNode::PollMessage()
     std::list<CNetMessage> msgs;
     // Just take one message
     msgs.splice(msgs.begin(), m_msg_process_queue, m_msg_process_queue.begin());
-    m_msg_process_queue_size -= msgs.front().m_raw_message_size;
+    m_msg_process_queue_size -= msgs.front().GetMemoryUsage();
     m_quorum_msg_count_since_normal = 0; // Reset counter after processing normal message
     // Compute backpressure over combined size of both queues
     fPauseRecv = (m_msg_quorum_queue_size + m_msg_process_queue_size) > m_recv_flood_size;
