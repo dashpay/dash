@@ -18,6 +18,7 @@ Developer Notes
         - [DEBUG_LOCKCONTENTION](#debug_lockcontention)
         - [Assertions and Checks](#assertions-and-checks)
         - [BLS schemes](#bls-schemes)
+        - [BLS curves](#bls-curves)
         - [Valgrind suppressions file](#valgrind-suppressions-file)
         - [Compiling for test coverage](#compiling-for-test-coverage)
         - [Performance profiling with perf](#performance-profiling-with-perf)
@@ -510,6 +511,20 @@ the benchmarks that names `BLSScheme::Legacy`, unless the line carries
 names it is rejected as well. The marked lines are version and block selection,
 those uniqueness probes, legacy-diff migration, and the RPC or log code that
 prints or parses either encoding.
+
+### BLS curves
+
+The two schemes above belong to BLS12-381, the curve of `CBLSSecretKey`,
+`CBLSPublicKey` and `CBLSSignature` (`bls/bls.h`). Keys and signatures on
+BLS24-509 have types of their own, `CBLS24SecretKey`, `CBLS24PublicKey` and
+`CBLS24Signature` (`bls/bls24.h`), so that using one curve's object with the
+other's does not compile. An object never tells its curve at run time.
+
+Code that is the same for every curve takes the curve as a template parameter,
+`BLS12_381` or `BLS24_509`, which names the types: `BLSCurveWorker`,
+`BLSIESEncryptedBlob`, `CBLSBatchVerifier`. Where the curve follows from data,
+such as the type of a quorum, choose the instantiation once, where that data is
+read, instead of testing the curve in each function.
 
 ### Valgrind suppressions file
 

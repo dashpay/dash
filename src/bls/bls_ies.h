@@ -6,6 +6,7 @@
 #define DASH_CRYPTO_BLS_IES_H
 
 #include <bls/bls.h>
+#include <crypto/aes.h>
 #include <serialize.h>
 #include <span.h>
 #include <streams.h>
@@ -13,9 +14,26 @@
 #include <uint256.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <exception>
-#include <stddef.h>
+#include <ios>
 #include <vector>
+
+//! The cipher works on whole blocks and pads nothing itself: the zero bytes that complete the last block of an object
+template <typename Object>
+constexpr size_t BLSIESPadding{(AES_BLOCKSIZE - Object::SerSize % AES_BLOCKSIZE) % AES_BLOCKSIZE};
+
+//! Whatever follows an object of whole blocks is left alone. The padding of any other object is all that may follow it.
+template <typename Object>
+void BLSIESReadObject(DataStream& ds, Object& obj)
+{
+    ds >> obj;
+    if constexpr (BLSIESPadding<Object> != 0) {
+        if (ds.size() != BLSIESPadding<Object> || std::any_of(ds.begin(), ds.end(), [](std::byte b) { return b != std::byte{0}; })) {
+            throw std::ios_base::failure("malformed padding of an encrypted object");
+        }
+    }
+}
 
 /**
  * All objects in this module working from assumption that basic scheme is
@@ -65,7 +83,7 @@ public:
             return false;
         }
         try {
-            ds >> objRet;
+            BLSIESReadObject(ds, objRet);
         } catch (const std::exception&) {
             return false;
         }
@@ -113,7 +131,7 @@ public:
     {
         DataStream ds{};
         ds << obj;
-        Blob blob(ds.size());
+        Blob blob(ds.size() + BLSIESPadding<Object>);
         std::copy_n(UCharCast(ds.data()), ds.size(), blob.begin());
         const bool encrypted{Base::Encrypt(idx, recipient, blob)};
         memory_cleanse(blob.data(), blob.size());
@@ -130,7 +148,7 @@ public:
         DataStream ds{blob};
         if (!blob.empty()) memory_cleanse(blob.data(), blob.size());
         try {
-            ds >> objectRet;
+            BLSIESReadObject(ds, objectRet);
             return true;
         } catch (const std::exception&) {
             return false;

@@ -11,6 +11,7 @@
 #include <serialize.h>
 #include <span.h>
 #include <support/allocators/secure.h>
+#include <support/cleanse.h>
 #include <uint256.h>
 #include <util/strencodings.h>
 
@@ -49,6 +50,10 @@ struct BLSHasScheme<uint256> : std::false_type {};
 struct BLSNoScheme {
     bool operator==(const BLSNoScheme&) const = default;
 };
+
+//! Whether the bytes a key is encoded as are wiped from the stack after they were written, read or compared
+template <typename Impl>
+inline constexpr bool BLS_WIPES_BYTES{false};
 
 //! What the CBLS* objects hold, from and to bytes of the size of the object. Decoding returns false
 //! if the bytes are no encoding. Of a point, the basic encoding is only that of a point of the
@@ -198,8 +203,9 @@ public:
     template <typename Stream>
     inline void Serialize(Stream& s, SchemeArg scheme = DEFAULT_SCHEME) const
     {
-        const auto bytes{ToBytes(scheme)};
+        auto bytes{ToBytes(scheme)};
         s.write(AsBytes(Span{bytes.data(), SerSize}));
+        WipeBytes(bytes);
     }
 
     template <typename Stream>
@@ -208,7 +214,9 @@ public:
         std::array<uint8_t, SerSize> vecBytes{};
         s.read(AsWritableBytes(Span{vecBytes.data(), SerSize}));
         SetBytes(vecBytes, scheme);
-        if (CheckMalleable(vecBytes, scheme)) return;
+        const bool canonical{CheckMalleable(vecBytes, scheme)};
+        WipeBytes(vecBytes);
+        if (canonical) return;
         if constexpr (BLSHasScheme<ImplType>::value) {
             // The bytes may be a valid encoding under the other scheme. Such an object is not kept:
             // it reads as invalid instead of failing the whole deserialization.
@@ -224,15 +232,20 @@ public:
 
     inline bool CheckMalleable(Span<uint8_t> vecBytes, const SchemeArg scheme) const
     {
-        const auto bytes{ToBytes(scheme)};
-        if (memcmp(vecBytes.data(), bytes.data(), SerSize)) {
-            // The BLS library might mask bits while parsing, so that two binary representations give the same object
-            return false;
-        }
-        return true;
+        // The BLS library might mask bits while parsing, so that two binary representations give the same object
+        auto bytes{ToBytes(scheme)};
+        const bool same{memcmp(vecBytes.data(), bytes.data(), SerSize) == 0};
+        WipeBytes(bytes);
+        return same;
     }
 
     inline std::string ToString(SchemeArg scheme = DEFAULT_SCHEME) const { return HexStr(ToBytes(scheme)); }
+
+private:
+    static void WipeBytes(std::array<uint8_t, SerSize>& bytes)
+    {
+        if constexpr (BLS_WIPES_BYTES<ImplType>) memory_cleanse(bytes.data(), bytes.size());
+    }
 };
 
 class CBLSId : public CBLSWrapper<uint256, BLS_CURVE_ID_SIZE, CBLSId>
@@ -416,7 +429,7 @@ public:
 /**
  * The types of one curve, as the parameter of the code that is the same for every curve (bls_worker.h,
  * bls_ies.h, bls_batchverifier.h). Objects of different curves have different types, so that mixing them
- * does not compile. CBLSId belongs to no curve.
+ * does not compile. CBLSId belongs to no curve. The other curve is BLS24_509 (bls/bls24.h).
  */
 struct BLS12_381 {
     using SecretKey = CBLSSecretKey;
