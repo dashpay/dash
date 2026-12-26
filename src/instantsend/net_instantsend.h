@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 class CBlockIndex;
@@ -89,6 +90,14 @@ protected:
 
 private:
     struct BatchVerificationData;
+    //! The blocks of the active chain that set a withdrawal address for a collateral that a lock's
+    //! transaction spends, and for one that an unmined transaction it spends from spends
+    struct WithdrawalAddressBlocksOfLock {
+        std::vector<const CBlockIndex*> spent;
+        std::vector<const CBlockIndex*> inherited;
+        //! The tip they were read at
+        const CBlockIndex* tip{nullptr};
+    };
     struct DeferredConflictCheck {
         const CBlockIndex* tip{nullptr};
         uint256 islock_hash;
@@ -122,7 +131,30 @@ private:
     //! Returns false if the caller must not go on with the lock: it was
     //! discarded, or the node is shutting down.
     [[nodiscard]] bool ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock);
+    [[nodiscard]] bool ResolveConflictingBlocks(
+        const uint256& islockHash, const instantsend::InstantSendLock& islock,
+        const std::unordered_map<const CBlockIndex*, Uint256HashMap<CTransactionRef>>& conflicts);
     void ResolveDeferredBlockConflicts();
+    //! instantsend::WithdrawalAddressBlocks() for the lock's inputs and for those of the unmined transactions its
+    //! transaction spends from. No value if a masternode list cannot be read.
+    [[nodiscard]] std::optional<WithdrawalAddressBlocksOfLock> ReadWithdrawalAddressBlocks(
+        const instantsend::InstantSendLock& islock, const uint256& mined_in);
+    //! The blocks that conflict with the lock because they set a withdrawal address for a collateral that its
+    //! transaction, or an unmined transaction that it spends from, spends (instantsend::WithdrawalAddressBlocks();
+    //! mined_in: the block that mined the transaction, if any). Read before the lock is stored, while the
+    //! transaction is still tracked as not locked. No value if the lock is not taken now: one of those blocks is
+    //! ChainLocked or nInstantSendKeepLock blocks deep, which removes the lock and those built on it (a held lock
+    //! of the same transaction included) if its transaction spends the collateral, and defers the lock to the
+    //! next block if only an unmined transaction that it spends from does; or the blocks cannot be told now.
+    [[nodiscard]] std::optional<WithdrawalAddressBlocksOfLock> WithdrawalAddressConflicts(
+        NodeId from, const uint256& islockHash, const instantsend::InstantSendLockPtr& islock, const uint256& mined_in);
+    //! Adds to conflicts those of address_blocks that are still in the active chain and not final for InstantSend.
+    //! Returns false, having removed the lock and those built on it, if one that its transaction spends has
+    //! become final since they were read.
+    [[nodiscard]] bool AddWithdrawalAddressConflicts(
+        const uint256& islockHash, const instantsend::InstantSendLock& islock,
+        const WithdrawalAddressBlocksOfLock& address_blocks,
+        std::unordered_map<const CBlockIndex*, Uint256HashMap<CTransactionRef>>& conflicts);
 
     void TruncateRecoveredSigsForInputs(const instantsend::InstantSendLock& islock);
 

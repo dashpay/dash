@@ -156,6 +156,7 @@ public:
     const LockPoints& GetLockPoints() const { return lockPoints; }
     bool IsInstantSendPinned() const { return m_instantsend_pinned; }
     void PinForInstantSend() { m_instantsend_pinned = true; }
+    void UnpinForInstantSend() { m_instantsend_pinned = false; }
 
     // Adjusts the descendant state.
     void UpdateDescendantState(int32_t modifySize, CAmount modifyFee, int64_t modifyCount);

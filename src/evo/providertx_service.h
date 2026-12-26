@@ -5,6 +5,7 @@
 #ifndef BITCOIN_EVO_PROVIDERTX_SERVICE_H
 #define BITCOIN_EVO_PROVIDERTX_SERVICE_H
 
+#include <addresstype.h>
 #include <interfaces/providertx.h>
 #include <primitives/transaction.h>
 
@@ -13,7 +14,11 @@
 #include <string>
 #include <vector>
 
+class uint256;
 enum class MnType : uint16_t;
+namespace pqmn {
+class CSecretKey;
+} // namespace pqmn
 
 namespace Consensus {
 struct Params;
@@ -57,6 +62,16 @@ interfaces::ProviderTxResult<interfaces::ProviderTxSubmission> UpdateRegistrar(
 
 interfaces::ProviderTxResult<interfaces::ProviderTxSubmission> Revoke(node::NodeContext& node, interfaces::Wallet& wallet,
                                                                       const interfaces::ProviderRevokeRequest& request);
+
+//! The message the key of a masternode's collateral signs to consent to a withdrawal address, and
+//! the address of that key. Refused for a masternode with a lattice owner key other than
+//! `owner_key`: that key is the one that will be able to use the consent.
+interfaces::ProviderTxResult<interfaces::WithdrawalConsent> GetWithdrawalConsent(
+    node::NodeContext& node, const uint256& pro_tx_hash, const CTxDestination& withdrawal_destination,
+    const std::optional<pqmn::CSecretKey>& owner_key);
+//! Lattice keys and the withdrawal address of a masternode (ProUpPqTx)
+interfaces::ProviderTxResult<interfaces::ProviderTxSubmission> UpdatePq(node::NodeContext& node, interfaces::Wallet& wallet,
+                                                                        const interfaces::ProviderPqUpdateRequest& request);
 
 interfaces::ProviderTxResult<interfaces::PreparedSharedRegistration> PrepareSharedRegistration(
     node::NodeContext& node, const interfaces::SharedRegistrationRequest& request);

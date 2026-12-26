@@ -37,6 +37,7 @@
 #include <net_types.h>
 #include <node/blockstorage.h>
 #include <node/interface_ui.h>
+#include <pqmn/deployment.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <protocol.h>
@@ -537,18 +538,21 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
     }
     // we ignore failure here as we must be able to propagate the lock even if we don't have the TX locally
     const auto minedHeight = GetBlockHeight(m_is_manager, m_chainman.ActiveChainstate(), hashBlock);
+    // Let's see if the TX that was locked by this islock is already mined in a ChainLocked block. If yes,
+    // we can simply ignore the islock, as the ChainLock implies locking of all TXs in that chain
+    if (found_transaction && minedHeight.has_value() && m_chainlocks.HasChainLock(*minedHeight, hashBlock)) {
+        LogPrint(BCLog::INSTANTSEND,
+                 "NetInstantSend::%s -- txlock=%s, islock=%s: dropping islock as it already got a "
+                 "ChainLock in block %s, peer=%d\n",
+                 __func__, islock->txid.ToString(), hash.ToString(), hashBlock.ToString(), from);
+        return;
+    }
+    // Decided before the lock is stored and its transaction pinned
+    const auto address_blocks{WithdrawalAddressConflicts(from, hash, islock, hashBlock)};
+    if (!address_blocks) return;
     bool left_mempool{false};
     bool stored{true};
     if (found_transaction) {
-        // Let's see if the TX that was locked by this islock is already mined in a ChainLocked block. If yes,
-        // we can simply ignore the islock, as the ChainLock implies locking of all TXs in that chain
-        if (minedHeight.has_value() && m_chainlocks.HasChainLock(*minedHeight, hashBlock)) {
-            LogPrint(BCLog::INSTANTSEND,
-                     "NetInstantSend::%s -- txlock=%s, islock=%s: dropping islock as it already got a "
-                     "ChainLock in block %s, peer=%d\n",
-                     __func__, islock->txid.ToString(), hash.ToString(), hashBlock.ToString(), from);
-            return;
-        }
         LOCK(m_mempool.cs);
         // A block mining the transaction leaves the mempool before the held lock is recorded as mined
         if (upgrades_held && !m_mempool.exists(islock->txid)) return;
@@ -567,15 +571,28 @@ void NetInstantSend::ProcessInstantSendLock(NodeId from, const uint256& hash, co
     // We don't need the recovered sigs for the inputs anymore. This prevents unnecessary propagation of these sigs.
     // We only need the ISLOCK from now on to detect conflicts
     TruncateRecoveredSigsForInputs(*islock);
+    // The blocks that set a withdrawal address come from the masternode lists, which no block notification has
+    // to catch up with. A block connected before the lock was stored was checked against no lock: read again.
+    std::unordered_map<const CBlockIndex*, Uint256HashMap<CTransactionRef>> address_conflicts;
+    if (stored) {
+        auto address_blocks_now{*address_blocks};
+        if (WITH_LOCK(::cs_main, return m_chainman.ActiveTip()) != address_blocks->tip) {
+            if (auto again{ReadWithdrawalAddressBlocks(*islock, hashBlock)}) address_blocks_now = std::move(*again);
+        }
+        if (!AddWithdrawalAddressConflicts(hash, *islock, address_blocks_now, address_conflicts)) return;
+    }
     // A check deferred when this lock was processed before (without its transaction) is superseded by this one
     std::erase_if(m_deferred_conflict_checks,
                   [&](const DeferredConflictCheck& check) { return check.islock_hash == hash; });
     // Read the tip only now that the lock is stored: ConnectBlock rejects later conflicting blocks. A dropped
     // lock is not deferred, so its resubmissions can't grow the deferred checks past the pending queue's bound.
     if (const auto* tip = WITH_LOCK(::cs_main, return m_chainman.ActiveTip()); stored && tip != m_notified_tip) {
+        if (!ResolveConflictingBlocks(hash, *islock, address_conflicts)) return;
         m_deferred_conflict_checks.push_back({tip, hash});
-    } else if (!ResolveBlockConflicts(hash, *islock)) {
-        return;
+    } else {
+        auto conflicts{m_is_manager.RetrieveISConflicts(hash, *islock)};
+        conflicts.merge(address_conflicts);
+        if (!ResolveConflictingBlocks(hash, *islock, conflicts)) return;
     }
 
     if (found_transaction && !upgrades_held) {
@@ -681,6 +698,7 @@ void NetInstantSend::RemoveMempoolConflictsForLock(const uint256& hash, const in
         if (const auto locked_tx = m_mempool.get(islock.txid)) {
             m_mempool.removeAssetUnlockConflicts(*locked_tx);
         }
+        m_mempool.removeWithdrawalAddressClaims(islock.inputs, islock.txid);
     }
     ClearConflicting(toDelete);
 }
@@ -735,6 +753,7 @@ void NetInstantSend::BlockConnected(ChainstateRole role, const std::shared_ptr<c
     }
 
     m_is_manager.CacheTipHeight(pindex);
+    m_is_manager.RetryDeferredISLocks();
 
     if (m_mn_sync.IsBlockchainSynced()) {
         const bool has_chainlock = m_chainlocks.HasChainLock(pindex->nHeight, pindex->GetBlockHash());
@@ -748,7 +767,7 @@ void NetInstantSend::BlockConnected(ChainstateRole role, const std::shared_ptr<c
                 // pending withdrawals spendable, and ChainLocks do not wait for it. It is still
                 // tracked so a lock binding its withdrawal index to another txid is detected.
                 if (m_signer && !tx->vin.empty()) {
-                    m_signer->ProcessTx(*tx, true, Params().GetConsensus());
+                    m_signer->ProcessTx(*tx, true, Params().GetConsensus(), pindex->GetBlockHash());
                 }
                 // TX is not locked, so make sure it is tracked
                 m_is_manager.AddNonLockedTx(tx, pindex);
@@ -782,9 +801,120 @@ void NetInstantSend::NotifyChainLock(const CBlockIndex* pindex, const std::share
     HandleFullyConfirmedBlock(pindex);
 }
 
+std::optional<NetInstantSend::WithdrawalAddressBlocksOfLock> NetInstantSend::ReadWithdrawalAddressBlocks(
+    const instantsend::InstantSendLock& islock, const uint256& mined_in)
+{
+    WithdrawalAddressBlocksOfLock blocks;
+    blocks.tip = WITH_LOCK(::cs_main, return m_chainman.ActiveChain().Tip());
+    if (!WITH_LOCK(::cs_main, return IsPqmnActiveAfter(blocks.tip, m_chainman))) return blocks;
+    // The transaction stops being valid with every unmined transaction that it spends from
+    std::vector<COutPoint> inherited;
+    {
+        LOCK(m_mempool.cs);
+        if (const auto it{m_mempool.GetIter(islock.txid)}) {
+            for (const auto& ancestor :
+                 m_mempool.AssumeCalculateMemPoolAncestors(__func__, **it, CTxMemPool::Limits::NoLimits(),
+                                                           /*fSearchForParents=*/false)) {
+                for (const auto& in : ancestor->GetTx().vin) {
+                    inherited.push_back(in.prevout);
+                }
+            }
+        }
+    }
+    auto spent{instantsend::WithdrawalAddressBlocks(m_chainman, m_is_manager, islock.txid, islock.inputs, mined_in)};
+    auto inherited_blocks{
+        inherited.empty() ? std::make_optional<std::vector<const CBlockIndex*>>()
+                          : instantsend::WithdrawalAddressBlocks(m_chainman, m_is_manager, islock.txid, inherited, mined_in)};
+    if (!spent || !inherited_blocks) return std::nullopt;
+    blocks.spent = std::move(*spent);
+    blocks.inherited = std::move(*inherited_blocks);
+    return blocks;
+}
+
+std::optional<NetInstantSend::WithdrawalAddressBlocksOfLock> NetInstantSend::WithdrawalAddressConflicts(
+    NodeId from, const uint256& islockHash, const instantsend::InstantSendLockPtr& islock, const uint256& mined_in)
+{
+    auto blocks{ReadWithdrawalAddressBlocks(*islock, mined_in)};
+    if (!blocks) {
+        LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: masternode list not available, not taking the lock\n",
+                  __func__, islock->txid.ToString(), islockHash.ToString());
+        return std::nullopt;
+    }
+    if (blocks->spent.empty() && blocks->inherited.empty()) return blocks;
+
+    auto& chainstate{m_chainman.ActiveChainstate()};
+    LOCK(::cs_main);
+    const gsl::not_null<const CBlockIndex*> tip{m_chainman.ActiveChain().Tip()};
+    const bool unvalidated_snapshot{m_chainman.IsSnapshotActiveAndUnvalidated()};
+    const auto binds_no_lock{[&](const CBlockIndex* pindex) {
+        return unvalidated_snapshot || chainstate.m_special_tx.IsFinalForInstantSend(gsl::not_null{pindex}, tip);
+    }};
+    if (const auto it{std::ranges::find_if(blocks->spent, binds_no_lock)}; it != blocks->spent.end()) {
+        LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: block %s, which gave a withdrawal address to a collateral "
+                  "that the transaction spends, %s: dropping the lock\n",
+                  __func__, islock->txid.ToString(), islockHash.ToString(), (*it)->GetBlockHash().ToString(),
+                  unvalidated_snapshot ? "is kept before snapshot validation completes" : "is final for InstantSend");
+        // A held lock of the same transaction, which a lock signed again by a newer quorum would replace
+        if (const auto held{m_is_manager.GetInstantSendLockByTxid(islock->txid)}) {
+            chainstate.DropInstantSendLock(::SerializeHash(*held), *held);
+        }
+        chainstate.DropInstantSendLock(islockHash, *islock);
+        return std::nullopt;
+    }
+    // The transaction it spends from may still be mined, which makes the lock bind
+    if (const auto it{std::ranges::find_if(blocks->inherited, binds_no_lock)}; it != blocks->inherited.end()) {
+        LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: block %s gave a withdrawal address to a collateral that "
+                  "an unmined transaction it spends from spends: judging the lock again after the next block\n",
+                  __func__, islock->txid.ToString(), islockHash.ToString(), (*it)->GetBlockHash().ToString());
+        m_is_manager.DeferISLock(islockHash, islock, from);
+        // A block connected since the mempool was read may have mined that transaction, and its retry has passed
+        if (tip.get() != blocks->tip) m_is_manager.RetryDeferredISLocks();
+        return std::nullopt;
+    }
+    return blocks;
+}
+
+bool NetInstantSend::AddWithdrawalAddressConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock,
+                                                   const WithdrawalAddressBlocksOfLock& address_blocks,
+                                                   std::unordered_map<const CBlockIndex*, Uint256HashMap<CTransactionRef>>& conflicts)
+{
+    if (address_blocks.spent.empty() && address_blocks.inherited.empty()) return true;
+    auto& chainstate{m_chainman.ActiveChainstate()};
+    LOCK(::cs_main);
+    const CChain& chain{m_chainman.ActiveChain()};
+    const gsl::not_null<const CBlockIndex*> tip{chain.Tip()};
+    // For a check that waited for the block notifications to reach the tip, a block may have become final or left
+    // the active chain since the blocks were read
+    for (const CBlockIndex* pindex : address_blocks.spent) {
+        if (!chain.Contains(pindex)) continue;
+        if (!chainstate.m_special_tx.IsFinalForInstantSend(gsl::not_null{pindex}, tip)) {
+            conflicts.try_emplace(pindex);
+            continue;
+        }
+        LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: block %s, which gave a withdrawal address to a collateral "
+                  "that the transaction spends, is final for InstantSend: dropping the lock\n",
+                  __func__, islock.txid.ToString(), islockHash.ToString(), pindex->GetBlockHash().ToString());
+        chainstate.DropInstantSendLock(islockHash, islock);
+        return false;
+    }
+    // A final block is kept: the lock binds only if the transaction it spends from is mined before the address binds
+    for (const CBlockIndex* pindex : address_blocks.inherited) {
+        if (chain.Contains(pindex) && !chainstate.m_special_tx.IsFinalForInstantSend(gsl::not_null{pindex}, tip)) {
+            conflicts.try_emplace(pindex);
+        }
+    }
+    return true;
+}
+
 bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const instantsend::InstantSendLock& islock)
 {
-    auto conflicts = m_is_manager.RetrieveISConflicts(islockHash, islock);
+    return ResolveConflictingBlocks(islockHash, islock, m_is_manager.RetrieveISConflicts(islockHash, islock));
+}
+
+bool NetInstantSend::ResolveConflictingBlocks(
+    const uint256& islockHash, const instantsend::InstantSendLock& islock,
+    const std::unordered_map<const CBlockIndex*, Uint256HashMap<CTransactionRef>>& conflicts)
+{
     if (conflicts.empty()) return true;
 
     // Until a snapshot chainstate is validated in the background, it does not
@@ -797,8 +927,7 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
         LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: conflicting blocks are kept before snapshot "
                   "validation completes, discarding the lock\n",
                   __func__, islock.txid.ToString(), islockHash.ToString());
-        m_is_manager.RemoveConflictingLock(islockHash, islock);
-        m_is_manager.RemovePendingNoTxLock(islockHash);
+        m_chainman.ActiveChainstate().DropInstantSendLock(islockHash, islock);
         return false;
     }
 
@@ -819,8 +948,7 @@ bool NetInstantSend::ResolveBlockConflicts(const uint256& islockHash, const inst
     if (hasChainLockedConflict) {
         LogPrintf("NetInstantSend::%s -- txid=%s, islock=%s: at least one conflicted TX already got a ChainLock\n",
                   __func__, islock.txid.ToString(), islockHash.ToString());
-        m_is_manager.RemoveConflictingLock(islockHash, islock);
-        m_is_manager.RemovePendingNoTxLock(islockHash);
+        m_chainman.ActiveChainstate().DropInstantSendLock(islockHash, islock);
         return false;
     }
 

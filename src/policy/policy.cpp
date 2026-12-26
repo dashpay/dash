@@ -125,7 +125,7 @@ bool IsStandard(const CScript& scriptPubKey, const std::optional<unsigned>& max_
     return true;
 }
 
-bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason)
+bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_datacarrier_bytes, bool permit_bare_multisig, const CFeeRate& dust_relay_fee, std::string& reason, bool pq_sections)
 {
     if (tx.nVersion > TX_MAX_STANDARD_VERSION || tx.nVersion < 1) {
         reason = "version";
@@ -174,8 +174,8 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
             if (tx.IsSpecialTxVersion() && tx.nType == TRANSACTION_PROVIDER_REGISTER &&
                 IsSharedCollateralScript(txout.scriptPubKey)) {
                 if (const auto opt_ptx = GetTxPayload<CProRegTx>(tx);
-                    opt_ptx && opt_ptx->IsShared() && opt_ptx->collateralOutpoint.hash.IsNull() &&
-                    opt_ptx->collateralOutpoint.n == i) {
+                    opt_ptx && (pq_sections || !opt_ptx->HasPqSection()) && opt_ptx->IsShared() &&
+                    opt_ptx->collateralOutpoint.hash.IsNull() && opt_ptx->collateralOutpoint.n == i) {
                     continue;
                 }
             }

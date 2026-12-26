@@ -76,6 +76,7 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../masternode/payments.cpp
   ../merkleblock.cpp
   ../messagesigner_verify.cpp
+  ../mldsa/mldsa65_secretkey.cpp
   ../netaddress.cpp
   ../node/blockstorage.cpp
   ../node/chainstate.cpp
@@ -84,6 +85,8 @@ add_library(bitcoinkernel STATIC EXCLUDE_FROM_ALL
   ../policy/packages.cpp
   ../policy/policy.cpp
   ../policy/settings.cpp
+  ../pqmn/keys.cpp
+  ../pqmn/signing.cpp
   ../pow.cpp
   ../primitives/block.cpp
   ../primitives/transaction.cpp
