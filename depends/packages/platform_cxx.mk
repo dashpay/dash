@@ -46,29 +46,34 @@ endif
 # crypt32.dll) are never reported by rustc. Guix refuses PLATFORM_GUI, so
 # symbol-check.py does not see these builds.
 $(package)_native_libs_linux=-lpthread -ldl -lm
+$(package)_native_libs_freebsd=-lpthread -lm
 $(package)_native_libs_darwin=-framework Security -framework CoreFoundation
 $(package)_native_libs_mingw32=-lbcrypt -ladvapi32 -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
 
 # Libraries rustc reports that are deliberately not passed on:
 # - the C++ runtime the cxx bridge needs, which the C++ link of dash-qt
-#   already has: -lstdc++, and -lc++ on macOS;
+#   already has: -lstdc++, and -lc++ on macOS and FreeBSD;
 # - the toolchain's own C runtime, which every link already has: -lc,
 #   -lgcc_s, -lgcc_eh and -lgcc, and on mingw-w64 -lmsvcrt, -lmingwex,
 #   -lmingw32 and -l:libpthread.a;
 # - glibc's -lutil and -lrt: symbol-check.py does not allow them, and the
 #   glibc standard library imports nothing from them (every symbol it uses
 #   from glibc 2.31 is in libc, libpthread, libdl or libm);
+# - FreeBSD's -lexecinfo, -lrt, -lutil, -lkvm, -lmemstat, -lprocstat and
+#   -ldevstat: the Rust standard library always lists them, but the archive
+#   uses no symbol of theirs;
 # - macOS's -liconv, -lSystem, -lc and -lm, which the macOS linker adds anyway;
 # - on mingw-w64, -lwindows.0.52.0, the import library windows-targets 0.52
 #   bundles (socket2 0.5, through hyper-util): every function it names is in
 #   the mingw-w64 import libraries vetted above, and dash-qt links without it.
 $(package)_native_libs_ignored_linux=-lstdc++ -lc -lgcc_s -lgcc_eh -lgcc -lutil -lrt
+$(package)_native_libs_ignored_freebsd=-lc++ -lc -lgcc_s -lexecinfo -lrt -lutil -lkvm -lmemstat -lprocstat -ldevstat
 $(package)_native_libs_ignored_darwin=-lc++ -liconv -lSystem -lc -lm
 $(package)_native_libs_ignored_mingw32=-lstdc++ -lmsvcrt -lmingwex -lmingw32 -lgcc_eh -lgcc -l:libpthread.a -lwindows.0.52.0
 
 define $(package)_fetch_cmds
 $(call fetch_file,$(package),$($(package)_download_path),$($(package)_download_file),$($(package)_file_name),$($(package)_sha256_hash)) && \
-( echo "$($(package)_crates_sha256_hash)  $($(package)_source_dir)/$($(package)_crates_file_name)" | $(build_SHA256SUM) -c >/dev/null 2>&1 || \
+( echo "$($(package)_crates_sha256_hash)  $($(package)_source_dir)/$($(package)_crates_file_name)" | $(build_SHA256SUM) -c /dev/stdin >/dev/null 2>&1 || \
   ( rm -f $($(package)_source_dir)/$($(package)_crates_file_name) && \
     $(call fetch_file_inner,$(package),$(FALLBACK_DOWNLOAD_PATH),$($(package)_crates_file_name),$($(package)_crates_file_name),$($(package)_crates_sha256_hash)) ) )
 endef
