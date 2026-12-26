@@ -146,14 +146,18 @@ static RPCHelpMan quorum_list()
     for (const auto& type : llmq::GetEnabledQuorumTypes(chainman, pindexTip)) {
         const auto llmq_params_opt = Params().GetLLMQ(type);
         CHECK_NONFATAL(llmq_params_opt.has_value());
-        if (count > llmq_params_opt->signingActiveQuorumCount) {
-            EnsureEvoHistoryAvailable(chainman, "Listing more than the active quorums");
-        }
         UniValue v(UniValue::VARR);
 
-        auto quorums = EnsureActiveEvo(node).qman->ScanQuorums(type, pindexTip, count > -1 ? count : llmq_params_opt->signingActiveQuorumCount);
-        for (const auto& q : quorums) {
-            v.push_back(q->qc->quorumHash.ToString());
+        if (count > llmq_params_opt->signingActiveQuorumCount) {
+            EnsureEvoHistoryAvailable(chainman, "Listing more than the active quorums");
+            for (const auto& qc : EnsureActiveEvo(node).qman->ScanCommitments(type, pindexTip, count)) {
+                v.push_back(qc.quorumHash.ToString());
+            }
+        } else {
+            const int requested = count > -1 ? count : llmq_params_opt->signingActiveQuorumCount;
+            for (const auto& q : EnsureActiveEvo(node).qman->ScanQuorums(type, pindexTip, requested)) {
+                v.push_back(q->qc->quorumHash.ToString());
+            }
         }
 
         ret.pushKV(std::string(llmq_params_opt->name), v);
