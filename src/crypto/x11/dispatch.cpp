@@ -23,7 +23,6 @@
 #endif // __linux__
 
 #if defined(__FreeBSD__)
-#include <machine/elf.h>
 #include <sys/auxv.h>
 #endif // __FreeBSD__
 
