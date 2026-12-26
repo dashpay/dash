@@ -31,7 +31,8 @@ EvoChainState::EvoChainState(const util::DbWrapperParams& db_params, CMasternode
                                                 db_params)},
     special_tx{std::make_unique<CSpecialTxProcessor>(*evodb, *dmnman, *quorum_block_processor, *qsnapman, chainman,
                                                      chainman.m_blockman, chainman.GetConsensus(),
-                                                     chainman.GetNotifications(), chainlocks, *qman, origin)}
+                                                     chainman.GetParams().GetChainType(), chainman.GetNotifications(),
+                                                     chainlocks, *qman, origin)}
 {
     AssertLockHeld(::cs_main);
 }
