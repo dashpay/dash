@@ -15,5 +15,5 @@ define $(package)_build_cmds
 endef
 
 define $(package)_stage_cmds
-  $(MAKE) -C lib install-static install-includes install-pc PREFIX=$(host_prefix) DESTDIR=$($(package)_staging_dir) $($(package)_build_opts)
+  $(MAKE) -C lib install-static install-includes install-pc PREFIX=$(host_prefix) PKGCONFIGDIR=$(host_prefix)/lib/pkgconfig DESTDIR=$($(package)_staging_dir) $($(package)_build_opts)
 endef
