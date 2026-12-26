@@ -172,6 +172,10 @@ BOOST_AUTO_TEST_CASE(walletdb_dash_record_load_policy)
         CWallet wallet(m_node.chain.get(), "", CreateMockableWalletDatabase());
         BOOST_REQUIRE(rows[i].first(*wallet.GetDatabase().MakeBatch()));
         BOOST_CHECK_MESSAGE(WalletBatch(wallet.GetDatabase()).LoadWallet(&wallet) == rows[i].second, "row " << i);
+        if (rows[i].second == DBErrors::LOAD_OK) {
+            // An encrypted HD chain counts as encrypted key material even without any ckey records.
+            BOOST_CHECK_MESSAGE(wallet.HaveCryptedKeys() == wallet.HasEncryptionKeys(), "row " << i);
+        }
     }
 }
 
