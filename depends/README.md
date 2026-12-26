@@ -27,11 +27,11 @@ To build dependencies for the current arch+OS:
 
 ### FreeBSD
 
-    pkg install bash
+    pkg install bash cmake curl gmake pkgconf
 
 Skip the following packages if you don't intend to use the GUI and will build with [`NO_QT=1`](#dependency-options):
 
-    pkg install bison ninja pkgconf python3
+    pkg install bison ninja python3
 
 To build dependencies for the current arch+OS:
 
@@ -90,8 +90,9 @@ The following can be set when running make: `make FOO=bar`
 - `PLATFORM_GUI`: build the Rust toolchain and `dash-sdk-cxx` (the Dash Platform SDK's C++ binding) needed for
   `-DENABLE_PLATFORM_GUI=ON` (which the toolchain file then sets unless the GUI or wallet is off); cannot be combined with `NO_QT`
   or `NO_WALLET`. Not supported in Guix or release builds (the build refuses `GUIX_ENVIRONMENT`); CI builds and
-  tests it on x86_64 Linux only. Uses a pinned prebuilt Rust toolchain and protoc. Not available for
-  `powerpc64-linux-gnu`, or for hosts `packages/rust_stdlib.mk` has no entry for, such as `powerpc64le-linux-gnu`.
+  tests it on x86_64 Linux only. Uses a pinned prebuilt Rust toolchain and protoc, except on FreeBSD,
+  which builds protoc from source. Not available for `powerpc64-linux-gnu`, NetBSD, OpenBSD, or for hosts
+  `packages/rust_stdlib.mk` has no entry for, such as `powerpc64le-linux-gnu`.
 - `DEBUG`: Disable some optimizations and enable more runtime checking
 - `HOST_ID_SALT`: Optional salt to use when generating host package ids
 - `BUILD_ID_SALT`: Optional salt to use when generating build package ids
