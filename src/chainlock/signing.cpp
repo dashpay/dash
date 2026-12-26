@@ -30,6 +30,7 @@
 #include <util/time.h>
 #include <validation.h>
 
+#include <chrono>
 #include <string>
 #include <thread>
 #include <unordered_set>
@@ -42,6 +43,9 @@ class CQuorumManager;
 } // namespace llmq
 
 namespace chainlock {
+//! Time between a failed signing attempt and its retry, so that many InstantSend locks do not cause many attempts
+static constexpr auto SIGN_RETRY_INTERVAL{100ms};
+
 ChainLockSigner::ChainLockSigner(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks,
                                  ChainlockHandler& clhandler, const llmq::CInstantSendManager& isman,
                                  const llmq::CQuorumManager& qman, llmq::CSigningManager& sigman,
@@ -95,10 +99,25 @@ void ChainLockSigner::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlock
     TrySignChainTip();
 }
 
+void ChainLockSigner::NotifyTransactionLock(const CTransactionRef& tx,
+                                            const std::shared_ptr<const instantsend::InstantSendLock>& islock)
+{
+    std::chrono::steady_clock::time_point retry_time;
+    {
+        LOCK(cs_signer);
+        if (m_blocking_txid != tx->GetHash()) return;
+        m_blocking_txid.SetNull();
+        retry_time = m_blocked_time + SIGN_RETRY_INTERVAL;
+    }
+    m_scheduler->schedule([this] { TrySignChainTip(); }, retry_time);
+}
+
 void ChainLockSigner::TrySignChainTip()
 {
     TRY_LOCK(cs_try_sign, locked);
     if (!locked) {
+        // The running attempt may have read an older tip
+        m_scheduler->scheduleFromNow([this] { TrySignChainTip(); }, SIGN_RETRY_INTERVAL);
         return;
     }
 
@@ -171,6 +190,13 @@ void ChainLockSigner::TrySignChainTip()
 
             for (const auto& txid : *txids) {
                 if (!m_clhandler.IsTxSafeForMining(txid) && !m_isman.IsLocked(txid)) {
+                    {
+                        LOCK(cs_signer);
+                        m_blocking_txid = txid;
+                        m_blocked_time = std::chrono::steady_clock::now();
+                    }
+                    // The lock may have arrived before NotifyTransactionLock could match the txid
+                    if (m_isman.IsLocked(txid)) continue;
                     LogPrint(BCLog::CHAINLOCKS,
                              "%s -- not signing block %s due to TX %s not being islocked and not old enough.\n",
                              __func__, pindexWalk->GetBlockHash().ToString(), txid.ToString());

@@ -13,6 +13,7 @@
 #include <util/time.h>
 #include <validationinterface.h>
 
+#include <chrono>
 #include <memory>
 #include <stddef.h>
 #include <stdint.h>
@@ -68,6 +69,9 @@ private:
     int32_t lastSignedHeight GUARDED_BY(cs_signer){-1};
     uint256 lastSignedRequestId GUARDED_BY(cs_signer);
     uint256 lastSignedMsgHash GUARDED_BY(cs_signer);
+    //! Transaction that stopped the last signing attempt because it was not locked yet
+    uint256 m_blocking_txid GUARDED_BY(cs_signer);
+    std::chrono::steady_clock::time_point m_blocked_time GUARDED_BY(cs_signer);
 
 public:
     ChainLockSigner() = delete;
@@ -92,6 +96,9 @@ public:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_signer);
     void UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex* pindexFork, bool fInitialDownload) override
         EXCLUSIVE_LOCKS_REQUIRED(!cs_try_sign, !cs_signer);
+    void NotifyTransactionLock(const CTransactionRef& tx,
+                               const std::shared_ptr<const instantsend::InstantSendLock>& islock) override
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_signer);
 
     [[nodiscard]] llmq::RecoveredSigResult HandleNewRecoveredSig(const llmq::CRecoveredSig& recoveredSig) override
         EXCLUSIVE_LOCKS_REQUIRED(!cs_signer);
