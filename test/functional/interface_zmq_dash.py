@@ -32,6 +32,7 @@ from test_framework.messages import (
     msg_clsig,
     msg_inv,
     msg_isdlock,
+    msg_notfound,
     msg_tx,
     MSG_TX,
     MSG_TYPE_MASK,
@@ -99,6 +100,11 @@ class TestP2PConn(P2PInterface):
                 self.send_message(self.islocks[inv.hash])
             if (inv.type & MSG_TYPE_MASK) == MSG_TX and inv.hash in self.txes:
                 self.send_message(self.txes[inv.hash])
+        # as a node does, a transaction that it does not have is answered notfound: the node asks the sender of a lock
+        # for its transaction
+        missing = [inv for inv in message.inv if (inv.type & MSG_TYPE_MASK) == MSG_TX and inv.hash not in self.txes]
+        if missing:
+            self.send_message(msg_notfound(vec=missing))
 
 
 class DashZMQTest (DashTestFramework):
@@ -331,6 +337,8 @@ class DashZMQTest (DashTestFramework):
             pass
         # Now send the tx itself
         self.test_node.send_tx(from_hex(msg_tx(),rpc_raw_tx_3['hex']))
+        # announced by txid while the other nodes relay by wtxid, it is asked for 2 seconds later
+        self.bump_mocktime(2)
         self.wait_for_instantlock(rpc_raw_tx_3['txid'])
         # Validate hashtxlock
         zmq_tx_lock_hash = self.subscribers[ZMQPublisher.hash_tx_lock].receive().read(32).hex()

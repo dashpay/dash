@@ -51,6 +51,7 @@ static std::map<std::string, unsigned int> mapFlagNames = {
     {std::string("NULLFAIL"), (unsigned int) SCRIPT_VERIFY_NULLFAIL},
     {std::string("CHECKLOCKTIMEVERIFY"), (unsigned int) SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY},
     {std::string("CHECKSEQUENCEVERIFY"), (unsigned int) SCRIPT_VERIFY_CHECKSEQUENCEVERIFY},
+    {std::string("WITNESS"), (unsigned int) SCRIPT_VERIFY_WITNESS},
     {std::string("CONST_SCRIPTCODE"), (unsigned int)SCRIPT_VERIFY_CONST_SCRIPTCODE},
 };
 
@@ -488,6 +489,27 @@ BOOST_AUTO_TEST_CASE(test_IsStandard)
 
     t.vout[0].scriptPubKey = CScript() << OP_1;
     CheckIsNotStandard(t, "scriptpubkey");
+
+    // A post-quantum output is standard once pqai is active for the next block, and dust below the
+    // fee of the output and a 371-byte spend: 1242 duffs at the default rate
+    const auto is_standard_pq{[](const CMutableTransaction& tx, std::string& reason) {
+        reason.clear();
+        return IsStandardTx(CTransaction{tx}, MAX_OP_RETURN_RELAY, g_bare_multi, g_dust, reason, /*pq_outputs_active=*/true);
+    }};
+    std::string pq_reason;
+    t.vout[0].scriptPubKey = CScript() << OP_2 << std::vector<unsigned char>(32, 7);
+    t.vout[0].nValue = 1242;
+    BOOST_CHECK_EQUAL(GetDustThreshold(t.vout[0], g_dust), 1242);
+    CheckIsNotStandard(t, "scriptpubkey");
+    BOOST_CHECK(is_standard_pq(t, pq_reason));
+    t.vout[0].nValue = 1241;
+    BOOST_CHECK(!is_standard_pq(t, pq_reason));
+    BOOST_CHECK_EQUAL(pq_reason, "dust");
+    // OP_2 and a push of another size is no such output
+    t.vout[0].nValue = 90 * CENT;
+    t.vout[0].scriptPubKey = CScript() << OP_2 << std::vector<unsigned char>(31, 7);
+    BOOST_CHECK(!is_standard_pq(t, pq_reason));
+    BOOST_CHECK_EQUAL(pq_reason, "scriptpubkey");
 
     // MAX_OP_RETURN_RELAY-byte TxoutType::NULL_DATA (standard)
     t.vout[0].scriptPubKey = CScript() << OP_RETURN << ParseHex("04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef3804678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38");

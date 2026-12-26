@@ -322,6 +322,9 @@ public:
     //! Always false when non-standard transactions are accepted.
     virtual bool isNonStandardSpecialTx(const CTransactionRef& tx, std::string& reason) = 0;
 
+    //! Whether post-quantum outputs are active for the next block.
+    virtual bool arePQOutputsActive() = 0;
+
     //! Check if any block has been pruned.
     virtual bool havePruned() = 0;
 

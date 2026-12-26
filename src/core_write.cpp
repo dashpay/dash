@@ -152,7 +152,7 @@ std::string ScriptToAsmStr(const CScript& script, const bool fAttemptSighashDeco
 std::string EncodeHexTx(const CTransaction& tx)
 {
     DataStream ssTx;
-    ssTx << TX_NO_WITNESS(tx);
+    ssTx << TX_WITH_WITNESS(tx);
     return HexStr(ssTx);
 }
 
@@ -183,11 +183,15 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
 
     uint256 txid = tx.GetHash();
     entry.pushKV("txid", txid.GetHex());
+    entry.pushKV("hash", tx.GetWitnessHash().GetHex());
     // Transaction version is actually unsigned in consensus checks, just signed in memory,
     // so cast to unsigned before giving it to the user.
     entry.pushKV("version", static_cast<int64_t>(static_cast<uint16_t>(tx.nVersion)));
     entry.pushKV("type", tx.nType);
     entry.pushKV("size", tx.GetTotalSize());
+    const int64_t weight{GetTransactionWeight(tx)};
+    entry.pushKV("vsize", WeightToVirtualSize(weight));
+    entry.pushKV("weight", weight);
     entry.pushKV("locktime", (int64_t)tx.nLockTime);
 
     UniValue vin(UniValue::VARR);
@@ -210,6 +214,13 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
             o.pushKV("asm", ScriptToAsmStr(txin.scriptSig, true));
             o.pushKV("hex", HexStr(txin.scriptSig));
             in.pushKV("scriptSig", std::move(o));
+            if (!txin.scriptWitness.IsNull()) {
+                UniValue txinwitness(UniValue::VARR);
+                for (const auto& item : txin.scriptWitness.stack) {
+                    txinwitness.push_back(HexStr(item));
+                }
+                in.pushKV("txinwitness", std::move(txinwitness));
+            }
 
             // Add address and value info if spentindex enabled
             if (ptxSpentInfo != nullptr) {
@@ -220,9 +231,11 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
                     in.pushKV("value", ValueFromAmount(spentInfo.m_amount));
                     in.pushKV("valueSat", spentInfo.m_amount);
                     if (spentInfo.m_address_type == AddressType::P2PK_OR_P2PKH) {
-                        in.pushKV("address", EncodeDestination(PKHash(spentInfo.m_address_bytes)));
+                        in.pushKV("address", EncodeDestination(PKHash(AddressHash160(spentInfo.m_address_bytes))));
                     } else if (spentInfo.m_address_type == AddressType::P2SH) {
-                        in.pushKV("address", EncodeDestination(ScriptHash(spentInfo.m_address_bytes)));
+                        in.pushKV("address", EncodeDestination(ScriptHash(AddressHash160(spentInfo.m_address_bytes))));
+                    } else if (spentInfo.m_address_type == AddressType::PQ_MERKLE_ROOT) {
+                        in.pushKV("address", EncodeDestination(PQMerkleRoot{spentInfo.m_address_bytes}));
                     }
                 }
             }

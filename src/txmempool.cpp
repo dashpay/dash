@@ -491,6 +491,7 @@ void CTxMemPool::addUnchecked(const CTxMemPoolEntry &entry, setEntries &setAnces
     m_total_fee += entry.GetFee();
 
     txns_randomized.emplace_back(entry.GetTx().GetWitnessHash(), newit);
+    if (entry.GetTx().HasWitness()) m_witness_txids.emplace(entry.GetTx().GetWitnessHash(), entry.GetTx().GetHash());
     newit->idx_randomized = txns_randomized.size() - 1;
 
     // Invalid ProTxes should never get this far because transactions should be
@@ -505,7 +506,7 @@ void CTxMemPool::addUnchecked(const CTxMemPoolEntry &entry, setEntries &setAnces
     );
 }
 
-void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view)
+void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height)
 {
     if (!m_address_index_enabled) return;
 
@@ -520,9 +521,18 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewC
         const CTxOut &prevout = coin.out;
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
-        if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes)) {
+        // A coin of the mempool is a post-quantum address's where its output was filed as one: whether it was
+        // depends on the tip at the time its transaction entered
+        const bool from_mempool{coin.nHeight == MEMPOOL_HEIGHT};
+        if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes,
+                                    from_mempool || IsPQIndexed(pq_height, coin.nHeight))) {
+            continue;
+        }
+        if (from_mempool && address_type == AddressType::PQ_MERKLE_ROOT &&
+            !mapAddress.count(CMempoolAddressDeltaKey(address_type, address_bytes, input.prevout.hash, input.prevout.n,
+                                                      /*tx_spent=*/false))) {
             continue;
         }
 
@@ -536,9 +546,9 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewC
         const CTxOut &out = tx.vout[k];
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
-        if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes)) {
+        if (!AddressBytesFromScript(out.scriptPubKey, address_type, address_bytes, pq_height.has_value())) {
             continue;
         }
 
@@ -575,7 +585,7 @@ void CTxMemPool::removeAddressIndex(const uint256 txhash)
     }
 }
 
-void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view)
+void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height)
 {
     if (!m_spent_index_enabled) return;
 
@@ -591,9 +601,14 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCac
         const CTxOut &prevout = coin.out;
 
         AddressType address_type{AddressType::UNKNOWN};
-        uint160 address_bytes;
+        uint256 address_bytes;
 
-        if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes)) {
+        bool pq_output = IsPQIndexed(pq_height, coin.nHeight);
+        if (coin.nHeight == MEMPOOL_HEIGHT && prevout.scriptPubKey.IsPayToMerkleRoot()) {
+            const auto parent = mapSpentInserted.find(input.prevout.hash);
+            pq_output = parent != mapSpentInserted.end() && parent->second.pq_active;
+        }
+        if (!AddressBytesFromScript(prevout.scriptPubKey, address_type, address_bytes, pq_output)) {
             continue;
         }
 
@@ -604,7 +619,7 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCac
         inserted.push_back(key);
     }
 
-    mapSpentInserted.insert(make_pair(txhash, inserted));
+    mapSpentInserted.emplace(txhash, SpentEntries{std::move(inserted), pq_height.has_value()});
 }
 
 bool CTxMemPool::getSpentIndex(const CSpentIndexKey& key, CSpentIndexValue& value) const
@@ -621,7 +636,7 @@ void CTxMemPool::removeSpentIndex(const uint256 txhash)
 {
     LOCK(cs);
     if (auto it = mapSpentInserted.find(txhash); it != mapSpentInserted.end()) {
-        for (const auto& key : (*it).second) {
+        for (const auto& key : it->second.keys) {
             mapSpent.erase(key);
         }
         mapSpentInserted.erase(it);
@@ -753,6 +768,7 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
         mapNextTx.erase(txin.prevout);
 
     RemoveUnbroadcastTx(it->GetTx().GetHash(), true /* add logging because unchecked */);
+    m_witness_txids.erase(it->GetTx().GetWitnessHash());
 
     if (txns_randomized.size() > 1) {
         // Remove entry from txns_randomized by replacing it with the back and deleting the back.
@@ -881,6 +897,14 @@ void CTxMemPool::removeAssetUnlockConflicts(const CTransaction& tx)
             removeRecursive(it->GetTx(), MemPoolRemovalReason::CONFLICT);
         }
     }
+}
+
+CTransactionRef CTxMemPool::GetByWtxid(const uint256& wtxid) const
+{
+    LOCK(cs);
+    const auto witness_it{m_witness_txids.find(wtxid)};
+    const CTransactionRef tx{get(witness_it != m_witness_txids.end() ? witness_it->second : wtxid)};
+    return tx && tx->GetWitnessHash() == wtxid ? tx : nullptr;
 }
 
 CTransactionRef CTxMemPool::GetAssetUnlockByInstanceHash(const uint256& instance_hash) const
@@ -2104,7 +2128,7 @@ void CCoinsViewMemPool::Reset()
 size_t CTxMemPool::DynamicMemoryUsage() const {
     LOCK(cs);
     // Estimate the overhead of mapTx to be 12 pointers + an allocation, as no exact formula for boost::multi_index_contained is implemented.
-    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(txns_randomized) + cachedInnerUsage;
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(txns_randomized) + memusage::DynamicUsage(m_witness_txids) + cachedInnerUsage;
 }
 
 void CTxMemPool::RemoveUnbroadcastTx(const uint256& txid, const bool unchecked) {

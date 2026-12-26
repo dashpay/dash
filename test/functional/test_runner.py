@@ -102,6 +102,11 @@ BASE_SCRIPTS = [
     'feature_block.py', # NOTE: needs dash_hash to pass
     'feature_adaptive_blocksize.py',
     'feature_adaptive_blocksize_txcount.py',
+    'feature_witness_blocks.py',
+    'p2p_witness_blocks.py',
+    'feature_pq_outputs.py',
+    'p2p_witness_tx.py',
+    'p2p_wtxid_relay.py',
     # vv Tests less than 2m vv
     'feature_maxuploadtarget.py',
     'feature_config_args.py',
@@ -195,6 +200,7 @@ BASE_SCRIPTS = [
     'wallet_groups.py --descriptors',
     'p2p_blockfilters.py',
     'feature_assumevalid.py',
+    'feature_pq_addressindex.py',
     'feature_bip68_sequence.py',
     'rpc_packages.py',
     'rpc_bind.py --ipv4',
@@ -393,6 +399,8 @@ BASE_SCRIPTS = [
     'rpc_mnauth.py',
     'rpc_verifychainlock.py',
     'wallet_create_tx.py --legacy-wallet',
+    'wallet_pq_addresses.py --legacy-wallet',
+    'wallet_pq_addresses.py --descriptors',
     'wallet_send.py --legacy-wallet',
     'wallet_send.py --descriptors',
     'wallet_sendall.py --legacy-wallet',

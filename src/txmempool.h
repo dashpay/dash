@@ -400,7 +400,11 @@ private:
     std::map<CMempoolAddressDeltaKey, CMempoolAddressDelta, CMempoolAddressDeltaKeyCompare> mapAddress;
     std::map<uint256, std::vector<CMempoolAddressDeltaKey>> mapAddressInserted;
     std::map<CSpentIndexKey, CSpentIndexValue, CSpentIndexKeyCompare> mapSpent;
-    std::map<uint256, std::vector<CSpentIndexKey>> mapSpentInserted;
+    struct SpentEntries {
+        std::vector<CSpentIndexKey> keys;
+        bool pq_active;
+    };
+    std::map<uint256, SpentEntries> mapSpentInserted;
 
     std::multimap<uint256, uint256> mapProTxRefs; // proTxHash -> transaction (all TXs that refer to an existing proTx)
     std::map<NetInfoEntry, uint256> mapProTxAddresses;
@@ -412,6 +416,9 @@ private:
     /** Instance hash (see CTransaction::GetWitnessHash) -> txid of version 2+ asset unlocks.
      *  Relay identifies the re-signed instances of one withdrawal by instance hash. */
     std::map<uint256, uint256> m_asset_unlock_instances GUARDED_BY(cs);
+    /** Wtxid -> txid of the transactions with witnesses; the wtxid of any other is its txid, or for a version 2+ asset
+     *  unlock its instance hash, which m_asset_unlock_instances indexes */
+    std::map<uint256, uint256> m_witness_txids GUARDED_BY(cs);
     /** Withdrawal index -> txid of every asset unlock in the pool (any version). Instances of one
      *  withdrawal signed under different versions have different txids, so this is a multimap. */
     std::multimap<uint64_t, uint256> m_asset_unlock_indexes GUARDED_BY(cs);
@@ -508,12 +515,12 @@ public:
     void addUnchecked(const CTxMemPoolEntry& entry) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
     void addUnchecked(const CTxMemPoolEntry& entry, setEntries& setAncestors) EXCLUSIVE_LOCKS_REQUIRED(cs, cs_main);
 
-    void addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view);
+    void addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height);
     void getAddressIndex(const std::vector<CMempoolAddressDeltaKey>& addresses,
                          std::vector<CMempoolAddressDeltaEntry>& results) const;
     void removeAddressIndex(const uint256 txhash);
 
-    void addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view);
+    void addSpentIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view, const PQIndexHeight& pq_height);
     bool getSpentIndex(const CSpentIndexKey& key, CSpentIndexValue& value) const;
     void removeSpentIndex(const uint256 txhash);
 
@@ -780,6 +787,8 @@ public:
     const CTxMemPoolEntry* GetEntry(const uint256& txid) const LIFETIMEBOUND EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     CTransactionRef get(const uint256& hash) const;
+    /** The transaction of this wtxid, with these witnesses, if the mempool holds it */
+    CTransactionRef GetByWtxid(const uint256& wtxid) const;
     TxMempoolInfo info(const uint256& hash) const;
 
     /** Returns info for a transaction if its entry_sequence < last_sequence */

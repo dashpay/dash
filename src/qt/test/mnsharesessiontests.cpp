@@ -143,6 +143,21 @@ void MnShareSessionTests::validateSharesMirror()
     too_small.shares()[2].amount = 25 * COIN;
     QVERIFY(!too_small.validateShares().isEmpty());
 
+    // Refund and change addresses are P2PKH or P2SH
+    const QString pq_address{"tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl"};
+    MnShareSession pq_refund{ValidSession(keys)};
+    pq_refund.shares()[1].refundAddress = pq_address;
+    QVERIFY(!pq_refund.validateShares().isEmpty());
+    MnShareSession pq_change{ValidSession(keys)};
+    QString error;
+    MnShareSession::Contribution alice{pq_change.contributions().front()};
+    QVERIFY(pq_change.removeContribution(alice.label, error));
+    alice.changeAddress = pq_address;
+    QVERIFY(!pq_change.addContribution(alice, error));
+    QVERIFY(error.contains("invalid change address"));
+    alice.changeAddress = FreshP2PKHAddress(nullptr);
+    QVERIFY2(pq_change.addContribution(alice, error), qPrintable(error));
+
     // Duplicate owner keys
     MnShareSession dup_owner{ValidSession(keys)};
     dup_owner.shares()[1].ownerAddress = dup_owner.shares()[0].ownerAddress;
@@ -674,6 +689,18 @@ void MnShareSessionTests::frozenEnvelopeMatchesFunding()
     terms.pushKV("coreP2PAddrs", "10.9.9.9:19999");
     wrong_service.pushKV("terms", terms);
     QVERIFY(!rejected.fromJson(wrong_service, error));
+
+    // A refund or reward script that consensus refuses in a share is never
+    // approved, even where the file and the transaction agree on it
+    for (const bool reward : {false, true}) {
+        MnShareSession pq_session{session};
+        QString& address{reward ? pq_session.shares()[0].rewardAddress : pq_session.shares()[0].refundAddress};
+        address = QStringLiteral("tdash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7w4yukl");
+        const PreparedRegistration pq_prepared{PrepareRegistration(pq_session, operator_secret)};
+        MnShareSession pq_frozen{pq_session};
+        QVERIFY(!pq_frozen.freeze(pq_prepared.txHex, pq_prepared.consentHashHex, pq_prepared.collateralIndex, error));
+        QVERIFY2(error.contains("does not match"), qPrintable(error));
+    }
 
     // None of the tampered envelopes can be parsed, so adoptLockedTerms never
     // sees them; the honest one is adopted as before

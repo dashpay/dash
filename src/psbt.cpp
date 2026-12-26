@@ -58,6 +58,7 @@ bool PartiallySignedTransaction::AddInput(const CTxIn& txin, PSBTInput& psbtin)
     tx->vin.push_back(txin);
     psbtin.partial_sigs.clear();
     psbtin.final_script_sig.clear();
+    psbtin.final_script_witness.SetNull();
     inputs.push_back(psbtin);
     return true;
 }
@@ -81,6 +82,8 @@ bool PartiallySignedTransaction::GetInputUTXO(CTxOut& utxo, int input_index) con
             return false;
         }
         utxo = input.non_witness_utxo->vout[prevout_index];
+    } else if (input.witness_utxo.scriptPubKey.IsPayToMerkleRoot()) {
+        utxo = input.witness_utxo;
     } else {
         return false;
     }
@@ -89,7 +92,7 @@ bool PartiallySignedTransaction::GetInputUTXO(CTxOut& utxo, int input_index) con
 
 bool PSBTInput::IsNull() const
 {
-    return !non_witness_utxo && partial_sigs.empty() && unknown.empty() && hd_keypaths.empty() && redeem_script.empty();
+    return !non_witness_utxo && witness_utxo.IsNull() && partial_sigs.empty() && unknown.empty() && hd_keypaths.empty() && redeem_script.empty();
 }
 
 void PSBTInput::FillSignatureData(SignatureData& sigdata) const
@@ -148,6 +151,8 @@ void PSBTInput::FromSignatureData(const SignatureData& sigdata)
 void PSBTInput::Merge(const PSBTInput& input)
 {
     if (!non_witness_utxo && input.non_witness_utxo) non_witness_utxo = input.non_witness_utxo;
+    if (witness_utxo.IsNull() && !input.witness_utxo.IsNull()) witness_utxo = input.witness_utxo;
+    if (final_script_witness.IsNull() && final_script_sig.empty()) final_script_witness = input.final_script_witness;
 
     partial_sigs.insert(input.partial_sigs.begin(), input.partial_sigs.end());
     ripemd160_preimages.insert(input.ripemd160_preimages.begin(), input.ripemd160_preimages.end());
@@ -200,24 +205,12 @@ bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned
     assert(input_index < psbt.inputs.size());
     const PSBTInput& input = psbt.inputs[input_index];
 
-    if (input.non_witness_utxo) {
-        // If we're taking our information from a non-witness UTXO, verify that it matches the prevout.
-        COutPoint prevout = psbt.tx->vin[input_index].prevout;
-        if (prevout.n >= input.non_witness_utxo->vout.size()) {
-            return false;
-        }
-        if (input.non_witness_utxo->GetHash() != prevout.hash) {
-            return false;
-        }
-        utxo = input.non_witness_utxo->vout[prevout.n];
-    } else {
-        return false;
-    }
+    if (!psbt.GetInputUTXO(utxo, input_index)) return false;
 
     if (txdata) {
-        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, *txdata, MissingDataBehavior::FAIL});
+        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, PQAI_STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, *txdata, MissingDataBehavior::FAIL});
     } else {
-        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, MissingDataBehavior::FAIL});
+        return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, PQAI_STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker{&(*psbt.tx), input_index, utxo.nValue, MissingDataBehavior::FAIL});
     }
 }
 
@@ -254,7 +247,7 @@ void UpdatePSBTOutput(const SigningProvider& provider, PartiallySignedTransactio
 
 bool PSBTInputSigned(const PSBTInput& input)
 {
-    return !input.final_script_sig.empty();
+    return !input.final_script_sig.empty() || !input.final_script_witness.IsNull();
 }
 
 PrecomputedTransactionData PrecomputePSBTData(const PartiallySignedTransaction& psbt)
@@ -282,6 +275,8 @@ bool SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& 
     if (PSBTInputSignedAndVerified(psbt, index, txdata)) {
         return true;
     }
+    // A final witness is the input's whole unlocking, which a signer does not change
+    if (!input.final_script_witness.IsNull()) return false;
 
     // Fill SignatureData with input info
     SignatureData sigdata;
@@ -289,20 +284,7 @@ bool SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& 
 
     // Get UTXO
     CTxOut utxo;
-
-    if (input.non_witness_utxo) {
-        // If we're taking our information from a non-witness UTXO, verify that it matches the prevout.
-        COutPoint prevout = tx.vin[index].prevout;
-        if (prevout.n >= input.non_witness_utxo->vout.size()) {
-            return false;
-        }
-        if (input.non_witness_utxo->GetHash() != prevout.hash) {
-            return false;
-        }
-        utxo = input.non_witness_utxo->vout[prevout.n];
-    } else {
-        return false;
-    }
+    if (!psbt.GetInputUTXO(utxo, index)) return false;
 
     bool sig_complete;
     if (txdata == nullptr) {
@@ -329,9 +311,8 @@ bool SignPSBTInput(const SigningProvider& provider, PartiallySignedTransaction& 
 
 void RemoveUnnecessaryTransactions(PartiallySignedTransaction& /* psbtx */, const int& /* sighash_type */)
 {
-    // Dash does not support segwit, so there are no witness_utxos to consider.
     // In Bitcoin, this function drops non_witness_utxos when all inputs are
-    // segwit v1+, which cannot occur in Dash.
+    // segwit v1+. A witness utxo is kept here alongside the spent transaction.
 }
 
 bool FinalizePSBT(PartiallySignedTransaction& psbtx)
@@ -360,6 +341,7 @@ bool FinalizeAndExtractPSBT(PartiallySignedTransaction& psbtx, CMutableTransacti
     result = *psbtx.tx;
     for (unsigned int i = 0; i < result.vin.size(); ++i) {
         result.vin[i].scriptSig = psbtx.inputs[i].final_script_sig;
+        result.vin[i].scriptWitness = psbtx.inputs[i].final_script_witness;
     }
     return true;
 }
@@ -374,6 +356,19 @@ TransactionError CombinePSBTs(PartiallySignedTransaction& out, const std::vector
             return TransactionError::PSBT_MISMATCH;
         }
     }
+    // Two PSBTs with different final witnesses for an input do not combine, nor one with a final scriptSig and one
+    // with a final witness, nor those whose final witnesses together take more bytes than a transaction may have
+    // (dashpay/dips#203)
+    uint64_t final_witness_bytes{0};
+    for (size_t i{0}; i < out.inputs.size(); ++i) {
+        for (const PartiallySignedTransaction& psbtx : psbtxs) {
+            const CScriptWitness& witness{psbtx.inputs[i].final_script_witness};
+            if (!witness.IsNull() && witness.stack != out.inputs[i].final_script_witness.stack) return TransactionError::INVALID_PSBT;
+        }
+        if (!out.inputs[i].final_script_sig.empty() && !out.inputs[i].final_script_witness.IsNull()) return TransactionError::INVALID_PSBT;
+        final_witness_bytes += ::GetSerializeSize(out.inputs[i].final_script_witness.stack);
+    }
+    if (final_witness_bytes > MAX_TX_WITNESS_BYTES) return TransactionError::INVALID_PSBT;
     return TransactionError::OK;
 }
 

@@ -77,6 +77,8 @@ protected:
     };
 
 private:
+    [[nodiscard]] bool CheckPQOutputs(const CBlockIndex* resume) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+
     /// Whether the index has been initialized or not.
     std::atomic<bool> m_init{false};
     /// Whether the index is in sync with the main chain. The flag is flipped
@@ -161,6 +163,13 @@ protected:
     /// interrupted between blocks then never leaves the committed locator above erased entries.
     [[nodiscard]] bool RewindBlockByBlock(const CBlockIndex* current_tip, const CBlockIndex* new_tip,
                                           const std::function<bool(const CBlockIndex* pindex, CDBBatch& batch)>& rewind_block);
+
+    /// Whether the index files outputs and spends under post-quantum addresses.
+    virtual bool IndexesPQOutputs() const { return false; }
+
+    /// The height from which post-quantum outputs are active on the chain of block, if they are for it. False where
+    /// this node lacks what decides it.
+    [[nodiscard]] bool PQActiveSinceFor(const CBlockIndex* block, std::optional<int>& active_since) const;
 
     virtual DB& GetDB() const = 0;
 
