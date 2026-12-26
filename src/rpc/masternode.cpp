@@ -715,7 +715,11 @@ static RPCHelpMan masternodelist_helper(bool is_composite)
 
     const bool showRecentMnsOnly = strMode == "recent";
     const bool showEvoOnly = strMode == "evo";
-    const int tipHeight = WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()->nHeight);
+    const bool showJson = strMode == "json" || showRecentMnsOnly || showEvoOnly;
+    const bool needPayee = showJson || strMode == "full" || strMode == "info" || strMode == "payee";
+    const bool needAddress = (showJson && !strFilter.empty()) || strMode == "full" || strMode == "info" ||
+                             strMode == "addr";
+    const int tipHeight = showRecentMnsOnly ? WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()->nHeight) : 0;
     mnList.ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) {
         if (showRecentMnsOnly && dmn.pdmnState->IsBanned()) {
             if (tipHeight - dmn.pdmnState->GetBannedHeight() > Params().GetConsensus().nSuperblockCycle) {
@@ -726,22 +730,12 @@ static RPCHelpMan masternodelist_helper(bool is_composite)
             return;
         }
 
+        // AddMN() rejects duplicate collaterals, so no key repeats and pushKVEnd() is safe.
         std::string strOutpoint = dmn.collateralOutpoint.ToStringShort();
-        Coin coin;
-        std::string collateralAddressStr = "UNKNOWN";
-        if (GetUTXOCoin(chainman.ActiveChainstate(), dmn.collateralOutpoint, coin)) {
-            CTxDestination collateralDest;
-            if (ExtractLegacyDestination(coin.out.scriptPubKey, collateralDest)) {
-                collateralAddressStr = EncodeDestination(collateralDest);
-            }
-        }
-
-        const std::string payeeStr = GetOwnerPayoutsString(*dmn.pdmnState);
-        const std::string ownerStr = GetOwnerAddressesString(*dmn.pdmnState);
+        const std::string payeeStr = needPayee ? GetOwnerPayoutsString(*dmn.pdmnState) : "";
 
         std::string strAddress{};
-        if (strMode == "addr" || strMode == "full" || strMode == "info" || strMode == "json" || strMode == "recent" ||
-            strMode == "evo") {
+        if (needAddress) {
             for (const auto& entry : dmn.pdmnState->netInfo->GetEntries()) {
                 strAddress += entry.ToStringAddrPort() + " ";
             }
@@ -752,7 +746,7 @@ static RPCHelpMan masternodelist_helper(bool is_composite)
             if (!strFilter.empty() && strAddress.find(strFilter) == std::string::npos &&
                 strOutpoint.find(strFilter) == std::string::npos)
                 return;
-            obj.pushKV(strOutpoint, strAddress);
+            obj.pushKVEnd(strOutpoint, strAddress);
         } else if (strMode == "full") {
             std::string strFull = strprintf("%s %d %s %s %s %s",
                                     PadString(dmnToStatus(dmn), 18),
@@ -764,7 +758,7 @@ static RPCHelpMan masternodelist_helper(bool is_composite)
             if (!strFilter.empty() && strFull.find(strFilter) == std::string::npos &&
                 strOutpoint.find(strFilter) == std::string::npos)
                 return;
-            obj.pushKV(strOutpoint, strFull);
+            obj.pushKVEnd(strOutpoint, strFull);
         } else if (strMode == "info") {
             std::string strInfo = strprintf("%s %d %s %s",
                                     PadString(dmnToStatus(dmn), 18),
@@ -774,16 +768,25 @@ static RPCHelpMan masternodelist_helper(bool is_composite)
             if (!strFilter.empty() && strInfo.find(strFilter) == std::string::npos &&
                 strOutpoint.find(strFilter) == std::string::npos)
                 return;
-            obj.pushKV(strOutpoint, strInfo);
-        } else if (strMode == "json" || strMode == "recent" || strMode == "evo") {
-            std::string strInfo = strprintf("%s %s %s %s %d %d %d %s %s %s %s", dmn.proTxHash.ToString(), strAddress,
-                                            payeeStr, dmnToStatus(dmn), dmn.pdmnState->nPoSePenalty,
-                                            dmnToLastPaidTime(dmn), dmn.pdmnState->nLastPaidHeight, ownerStr,
-                                            EncodeDestination(PKHash(dmn.pdmnState->keyIDVoting)), collateralAddressStr,
-                                            dmn.pdmnState->OperatorKey().ToString());
-            if (!strFilter.empty() && strInfo.find(strFilter) == std::string::npos &&
-                strOutpoint.find(strFilter) == std::string::npos)
-                return;
+            obj.pushKVEnd(strOutpoint, strInfo);
+        } else if (showJson) {
+            Coin coin;
+            std::string collateralAddressStr = "UNKNOWN";
+            if (GetUTXOCoin(chainman.ActiveChainstate(), dmn.collateralOutpoint, coin)) {
+                CTxDestination collateralDest;
+                if (ExtractLegacyDestination(coin.out.scriptPubKey, collateralDest)) {
+                    collateralAddressStr = EncodeDestination(collateralDest);
+                }
+            }
+            const std::string ownerStr = GetOwnerAddressesString(*dmn.pdmnState);
+            if (!strFilter.empty() && strOutpoint.find(strFilter) == std::string::npos) {
+                const std::string strInfo = strprintf("%s %s %s %s %d %d %d %s %s %s %s", dmn.proTxHash.ToString(),
+                                                      strAddress, payeeStr, dmnToStatus(dmn), dmn.pdmnState->nPoSePenalty,
+                                                      dmnToLastPaidTime(dmn), dmn.pdmnState->nLastPaidHeight, ownerStr,
+                                                      EncodeDestination(PKHash(dmn.pdmnState->keyIDVoting)),
+                                                      collateralAddressStr, dmn.pdmnState->OperatorKey().ToString());
+                if (strInfo.find(strFilter) == std::string::npos) return;
+            }
             UniValue objMN(UniValue::VOBJ);
             objMN.pushKV("proTxHash", dmn.proTxHash.ToString());
             if (IsDeprecatedRPCEnabled("service")) {
@@ -808,33 +811,33 @@ static RPCHelpMan masternodelist_helper(bool is_composite)
             objMN.pushKV("votingaddress", EncodeDestination(PKHash(dmn.pdmnState->keyIDVoting)));
             objMN.pushKV("collateraladdress", collateralAddressStr);
             objMN.pushKV("pubkeyoperator", dmn.pdmnState->OperatorKey().ToString());
-            obj.pushKV(strOutpoint, objMN);
+            obj.pushKVEnd(strOutpoint, std::move(objMN));
         } else if (strMode == "lastpaidblock") {
             if (!strFilter.empty() && strOutpoint.find(strFilter) == std::string::npos) return;
-            obj.pushKV(strOutpoint, dmn.pdmnState->nLastPaidHeight);
+            obj.pushKVEnd(strOutpoint, dmn.pdmnState->nLastPaidHeight);
         } else if (strMode == "lastpaidtime") {
             if (!strFilter.empty() && strOutpoint.find(strFilter) == std::string::npos) return;
-            obj.pushKV(strOutpoint, dmnToLastPaidTime(dmn));
+            obj.pushKVEnd(strOutpoint, dmnToLastPaidTime(dmn));
         } else if (strMode == "payee") {
             if (!strFilter.empty() && payeeStr.find(strFilter) == std::string::npos &&
                 strOutpoint.find(strFilter) == std::string::npos)
                 return;
-            obj.pushKV(strOutpoint, payeeStr);
+            obj.pushKVEnd(strOutpoint, payeeStr);
         } else if (strMode == "owneraddress") {
             if (!strFilter.empty() && strOutpoint.find(strFilter) == std::string::npos) return;
-            obj.pushKV(strOutpoint, ownerStr);
+            obj.pushKVEnd(strOutpoint, GetOwnerAddressesString(*dmn.pdmnState));
         } else if (strMode == "pubkeyoperator") {
             if (!strFilter.empty() && strOutpoint.find(strFilter) == std::string::npos) return;
-            obj.pushKV(strOutpoint, dmn.pdmnState->OperatorKey().ToString());
+            obj.pushKVEnd(strOutpoint, dmn.pdmnState->OperatorKey().ToString());
         } else if (strMode == "status") {
             std::string strStatus = dmnToStatus(dmn);
             if (!strFilter.empty() && strStatus.find(strFilter) == std::string::npos &&
                 strOutpoint.find(strFilter) == std::string::npos)
                 return;
-            obj.pushKV(strOutpoint, strStatus);
+            obj.pushKVEnd(strOutpoint, strStatus);
         } else if (strMode == "votingaddress") {
             if (!strFilter.empty() && strOutpoint.find(strFilter) == std::string::npos) return;
-            obj.pushKV(strOutpoint, EncodeDestination(PKHash(dmn.pdmnState->keyIDVoting)));
+            obj.pushKVEnd(strOutpoint, EncodeDestination(PKHash(dmn.pdmnState->keyIDVoting)));
         }
     });
 

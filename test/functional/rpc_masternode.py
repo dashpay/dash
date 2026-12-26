@@ -105,6 +105,26 @@ class RPCMasternodeTest(DashTestFramework):
                 checked_non_0_operator_reward = True
             self.generate(self.nodes[0], 1, sync_fun=self.no_op)
 
+        self.log.info("test that all `masternodelist` modes and their filters agree with the json entries")
+        node = self.nodes[0]
+        mn_list = node.masternodelist()
+        assert_equal(len(mn_list), self.mn_count)
+        for mode in ("payee", "status", "lastpaidtime", "lastpaidblock", "owneraddress", "votingaddress", "pubKeyOperator"):
+            assert_equal(node.masternodelist(mode), {k: mn[mode.lower()] for k, mn in mn_list.items()})
+        for outpoint, mn in mn_list.items():
+            address = mn["addresses"]["core_p2p"][0]
+            fields = {
+                "addr": [address],
+                "info": [mn["status"], str(mn["pospenaltyscore"]), mn["payee"], address],
+                "full": [mn["status"], str(mn["pospenaltyscore"]), mn["payee"], str(mn["lastpaidtime"]), str(mn["lastpaidblock"]), address],
+            }
+            for mode, expected in fields.items():
+                assert_equal(node.masternodelist(mode, outpoint)[outpoint].split(), expected)
+                assert outpoint in node.masternodelist(mode, address)
+            for key in ("proTxHash", "payee", "status", "lastpaidtime", "owneraddress", "votingaddress", "collateraladdress", "pubkeyoperator"):
+                assert_equal(node.masternodelist("json", str(mn[key]))[outpoint], mn)
+            assert_equal(node.masternodelist("json", outpoint), {outpoint: mn})
+
         self.log.info("test that `masternode outputs` show correct list")
         addr1 = self.nodes[0].getnewaddress()
         addr2 = self.nodes[0].getnewaddress()
