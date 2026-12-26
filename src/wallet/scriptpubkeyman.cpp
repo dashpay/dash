@@ -314,7 +314,9 @@ util::Result<CTxDestination> LegacyScriptPubKeyMan::GetReservedDestination(bool 
     return GetDestinationForKey(keypool.vchPubKey, OutputType::LEGACY);
 }
 
-std::vector<WalletDestination> LegacyScriptPubKeyMan::MarkUnusedAddresses(WalletBatch &batch, const CScript& script, const std::optional<int64_t>& block_time)
+std::vector<WalletDestination> LegacyScriptPubKeyMan::MarkUnusedAddresses(WalletBatch& batch, const CScript& script,
+                                                                          const std::optional<int64_t>& block_time,
+                                                                          UnwrittenDescriptors* write_later)
 {
     LOCK(cs_KeyStore);
     std::vector<WalletDestination> result;
@@ -2389,7 +2391,7 @@ bool DescriptorScriptPubKeyMan::TopUp(unsigned int size)
     return res;
 }
 
-bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int size)
+bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int size, DescriptorCache* write_later)
 {
     LOCK(cs_desc_man);
     std::set<CScript> new_spks;
@@ -2438,13 +2440,15 @@ bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int siz
         }
         // Merge and write the cache
         DescriptorCache new_items = m_wallet_descriptor.cache.MergeAndDiff(temp_cache);
-        if (!batch.WriteDescriptorCacheItems(id, new_items)) {
+        if (write_later) {
+            write_later->MergeAndDiff(new_items);
+        } else if (!batch.WriteDescriptorCacheItems(id, new_items)) {
             throw std::runtime_error(std::string(__func__) + ": writing cache items failed");
         }
         m_max_cached_index++;
     }
     m_wallet_descriptor.range_end = new_range_end;
-    batch.WriteDescriptor(GetID(), m_wallet_descriptor);
+    if (!write_later) batch.WriteDescriptor(GetID(), m_wallet_descriptor);
 
     // By this point, the cache size should be the size of the entire range
     assert(m_wallet_descriptor.range_end - 1 == m_max_cached_index);
@@ -2468,13 +2472,16 @@ bool DescriptorScriptPubKeyMan::AdvanceNextIndexTo(WalletBatch& batch, int32_t t
     return true;
 }
 
-std::vector<WalletDestination> DescriptorScriptPubKeyMan::MarkUnusedAddresses(WalletBatch &batch, const CScript& script, const std::optional<int64_t>& block_time)
+std::vector<WalletDestination> DescriptorScriptPubKeyMan::MarkUnusedAddresses(WalletBatch& batch, const CScript& script,
+                                                                              const std::optional<int64_t>& block_time,
+                                                                              UnwrittenDescriptors* write_later)
 {
     LOCK(cs_desc_man);
     std::vector<WalletDestination> result;
     if (IsMine(script)) {
         int32_t index = m_map_script_pub_keys[script];
-        if (index >= m_wallet_descriptor.next_index) {
+        const bool advance{index >= m_wallet_descriptor.next_index};
+        if (advance) {
             WalletLogPrintf("%s: Detected a used keypool item at index %d, mark all keypool items up to this item as used\n", __func__, index);
             auto out_keys = std::make_unique<FlatSigningProvider>();
             std::vector<CScript> scripts_temp;
@@ -2488,10 +2495,13 @@ std::vector<WalletDestination> DescriptorScriptPubKeyMan::MarkUnusedAddresses(Wa
                 m_wallet_descriptor.next_index++;
             }
             // Store the advanced index, the top-up below runs only when the keypool is short
-            batch.WriteDescriptor(GetID(), m_wallet_descriptor);
+            if (!write_later) batch.WriteDescriptor(GetID(), m_wallet_descriptor);
         }
         // A new address taken from the keypool also leaves it short
-        if (m_wallet_descriptor.descriptor->IsRange() && m_wallet_descriptor.range_end - m_wallet_descriptor.next_index < m_keypool_size && !TopUp()) {
+        const bool top_up{m_wallet_descriptor.descriptor->IsRange() &&
+                          m_wallet_descriptor.range_end - m_wallet_descriptor.next_index < m_keypool_size};
+        DescriptorCache* unwritten{write_later && (advance || top_up) ? &(*write_later)[GetID()] : nullptr};
+        if (top_up && !(unwritten ? TopUpWithDB(batch, /*size=*/0, unwritten) : TopUp())) {
             WalletLogPrintf("%s: Topping up keypool failed (locked wallet)\n", __func__);
         }
     }
@@ -3035,6 +3045,13 @@ void DescriptorScriptPubKeyMan::WriteDescriptor()
 WalletDescriptor DescriptorScriptPubKeyMan::GetWalletDescriptor() const
 {
     return m_wallet_descriptor;
+}
+
+WalletDescriptor DescriptorScriptPubKeyMan::GetDescriptorRecord() const
+{
+    LOCK(cs_desc_man);
+    return {m_wallet_descriptor.descriptor, m_wallet_descriptor.creation_time, m_wallet_descriptor.range_start,
+            m_wallet_descriptor.range_end, m_wallet_descriptor.next_index};
 }
 
 std::unordered_set<CScript, SaltedSipHasher> DescriptorScriptPubKeyMan::GetScriptPubKeys() const

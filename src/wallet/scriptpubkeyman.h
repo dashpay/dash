@@ -26,6 +26,7 @@
 #include <boost/signals2/signal.hpp>
 
 #include <functional>
+#include <map>
 #include <optional>
 
 namespace wallet {
@@ -158,6 +159,9 @@ struct WalletDestination
     std::optional<bool> internal;
 };
 
+//! Ids of changed descriptors, with the cache items that are not in the db yet
+using UnwrittenDescriptors = std::map<uint256, DescriptorCache>;
+
 enum class PathDerivationType
 {
     BIP44_External,
@@ -203,10 +207,16 @@ public:
      * Affects all keys up to and including the one determined by provided script.
      *
      * @param script determines the last key to mark as used
+     * @param[out] write_later  When set, a changed descriptor is added to it instead of being written to the db
      *
      * @return All of the addresses affected
      */
-    virtual std::vector<WalletDestination> MarkUnusedAddresses(WalletBatch &batch, const CScript& script, const std::optional<int64_t>& block_time) { return {}; }
+    virtual std::vector<WalletDestination> MarkUnusedAddresses(WalletBatch& batch, const CScript& script,
+                                                               const std::optional<int64_t>& block_time,
+                                                               UnwrittenDescriptors* write_later = nullptr)
+    {
+        return {};
+    }
 
     /* Returns true if HD is enabled */
     virtual bool IsHDEnabled() const { return false; }
@@ -383,7 +393,9 @@ public:
 
     bool TopUp(unsigned int size = 0) override;
 
-    std::vector<WalletDestination> MarkUnusedAddresses(WalletBatch &batch, const CScript& script, const std::optional<int64_t>& block_time) override;
+    std::vector<WalletDestination> MarkUnusedAddresses(WalletBatch& batch, const CScript& script,
+                                                       const std::optional<int64_t>& block_time,
+                                                       UnwrittenDescriptors* write_later = nullptr) override;
 
     //! Upgrade stored CKeyMetadata objects to store key origin info as KeyOriginInfo
     void UpgradeKeyMetadata();
@@ -627,7 +639,8 @@ protected:
     WalletDescriptor m_wallet_descriptor GUARDED_BY(cs_desc_man);
 
     //! Same as 'TopUp' but designed for use within a batch transaction context
-    bool TopUpWithDB(WalletBatch& batch, unsigned int size = 0);
+    //! If write_later is set, the new cache items are added to it and nothing is written
+    bool TopUpWithDB(WalletBatch& batch, unsigned int size = 0, DescriptorCache* write_later = nullptr);
 
 public:
     DescriptorScriptPubKeyMan(WalletStorage& storage, WalletDescriptor& descriptor, int64_t keypool_size)
@@ -665,7 +678,9 @@ public:
     //! already given out. No-op if next_index is already at or beyond target.
     [[nodiscard]] bool AdvanceNextIndexTo(WalletBatch& batch, int32_t target);
 
-    std::vector<WalletDestination> MarkUnusedAddresses(WalletBatch &batch, const CScript& script, const std::optional<int64_t>& block_time) override;
+    std::vector<WalletDestination> MarkUnusedAddresses(WalletBatch& batch, const CScript& script,
+                                                       const std::optional<int64_t>& block_time,
+                                                       UnwrittenDescriptors* write_later = nullptr) override;
 
     bool IsHDEnabled() const override;
 
@@ -710,6 +725,8 @@ public:
     void WriteDescriptor();
 
     WalletDescriptor GetWalletDescriptor() const EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
+    //! The descriptor as it is stored in its db record, which does not have the cache
+    WalletDescriptor GetDescriptorRecord() const;
     std::unordered_set<CScript, SaltedSipHasher> GetScriptPubKeys() const override;
     std::unordered_set<CScript, SaltedSipHasher> GetScriptPubKeys(int32_t minimum_index) const;
     int32_t GetEndRange() const;
