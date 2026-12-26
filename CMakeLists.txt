@@ -497,6 +497,22 @@ if(ENABLE_PLATFORM_GUI)
   endif()
 endif()
 
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(dashpkc REQUIRED IMPORTED_TARGET dash-pkc++)
+include(CheckSourceCompilesWithFlags)
+check_cxx_source_compiles_with_flags("
+  #include <dashpay/pkc/bls24.hpp>
+  int main()
+  {
+    return dashpay::pkc::Bls24SecretKey::generate().has_value() ? 0 : 1;
+  }
+  " HAVE_WORKING_DASHPKC
+  LINK_LIBRARIES PkgConfig::dashpkc
+)
+if(NOT HAVE_WORKING_DASHPKC)
+  message(FATAL_ERROR "A program using dash-pkc does not link. See CMakeFiles/CMakeConfigureLog.yaml.")
+endif()
+
 include(cmake/introspection.cmake)
 
 include(cmake/ccache.cmake)

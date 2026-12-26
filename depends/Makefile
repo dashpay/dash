@@ -173,7 +173,9 @@ platform_packages_$(PLATFORM_GUI) = $(platform_packages)
 usdt_packages_$(NO_USDT) = $(usdt_$(host_os)_packages)
 
 packages += $($(host_arch)_$(host_os)_packages) $($(host_os)_packages) $(boost_packages_) $(libevent_packages_) $(qt_packages_) $(wallet_packages_) $(usdt_packages_) $(zstd_packages_)
+packages += $(rust_packages) $(dashpkc_packages)
 native_packages += $($(host_arch)_$(host_os)_native_packages) $($(host_os)_native_packages)
+native_packages += $(rust_native_packages) $(dashpkc_native_packages)
 
 ifneq ($(zmq_packages_),)
 packages += $(zmq_packages)
@@ -194,7 +196,7 @@ endif
 
 all_packages = $(packages) $(native_packages)
 
-meta_depends = Makefile config.guess config.sub funcs.mk builders/default.mk hosts/default.mk hosts/$(host_os).mk builders/$(build_os).mk
+meta_depends = Makefile config.guess config.sub funcs.mk set_rpath.py builders/default.mk hosts/default.mk hosts/$(host_os).mk builders/$(build_os).mk
 
 include funcs.mk
 
@@ -292,14 +294,23 @@ download-one: check-sources $(all_sources)
 
 download-osx:
 	@$(MAKE) -s HOST=x86_64-apple-darwin download-one
+	@$(MAKE) -s HOST=arm64-apple-darwin download-rust-std
+
 download-linux:
 	@$(MAKE) -s HOST=x86_64-unknown-linux-gnu download-one
+	@$(foreach host,$(rust_std_linux_hosts),$(MAKE) -s HOST=$(host) download-rust-std &&) true
+
 download-win:
 	@$(MAKE) -s HOST=x86_64-w64-mingw32 download-one
+
 download: download-osx download-linux download-win
+
+# Every other source is the same for each host except for the Rust standard library.
+rust_std_linux_hosts := aarch64-linux-gnu arm-linux-gnueabihf powerpc64-linux-gnu riscv64-linux-gnu
+download-rust-std: $(if $(filter rust_stdlib,$(all_packages)),$(rust_stdlib_fetched))
 
 $(foreach package,$(all_packages),$(eval $(call ext_add_stages,$(package))))
 
-.PHONY: install cached clean clean-all download-one download-osx download-linux download-win download check-packages check-sources
+.PHONY: install cached clean clean-all download-one download-rust-std download-osx download-linux download-win download check-packages check-sources
 .PHONY: FORCE
 $(V).SILENT:
