@@ -12,7 +12,7 @@ export PACKAGES="python3-zmq"
 # CI builds linux64 against the linux64_platform_gui depends: set its depends
 # options in 00_setup_env_native_platform_gui.sh, not here.
 export DEP_OPTS=""
-export TEST_RUNNER_EXTRA="--previous-releases --coverage --extended --exclude feature_pruning,feature_dbcrash"  # Run extended tests so that coverage does not fail, but exclude the very slow dbcrash
+export TEST_RUNNER_EXTRA="--previous-releases --coverage --extended --exclude feature_pruning.py,feature_dbcrash.py"  # Run extended tests so that coverage does not fail, but exclude the very slow dbcrash
 export TEST_RUNNER_JOBS=12
 export RUN_UNIT_TESTS_SEQUENTIAL="true"
 export RUN_UNIT_TESTS="false"

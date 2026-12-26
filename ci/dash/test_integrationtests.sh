@@ -51,9 +51,11 @@ fi
 echo "Using socketevents mode: $SOCKETEVENTS"
 EXTRA_ARGS="--dashd-arg=-socketevents=$SOCKETEVENTS"
 
+# parses TEST_RUNNER_EXTRA as an array which allows for multiple arguments such as TEST_RUNNER_EXTRA='--exclude "rpc_bind.py --ipv6"'
+eval "TEST_RUNNER_EXTRA=($TEST_RUNNER_EXTRA)"
 set +e
 # shellcheck disable=SC2086
-./test/functional/test_runner.py --ci --attempts=3 --ansi --combinedlogslen=4000 --timeout-factor="${TEST_RUNNER_TIMEOUT_FACTOR}" --jobs="${FUNCTIONAL_TEST_JOBS:-${TEST_RUNNER_JOBS:-4}}" ${TEST_RUNNER_EXTRA} --failfast --tmpdir="$(pwd)/testdatadirs" $PASS_ARGS $EXTRA_ARGS
+./test/functional/test_runner.py --ci --attempts=3 --ansi --combinedlogslen=4000 --timeout-factor="${TEST_RUNNER_TIMEOUT_FACTOR}" --jobs="${FUNCTIONAL_TEST_JOBS:-${TEST_RUNNER_JOBS:-4}}" "${TEST_RUNNER_EXTRA[@]}" --failfast --tmpdir="$(pwd)/testdatadirs" $PASS_ARGS $EXTRA_ARGS
 RESULT=$?
 set -e
 
