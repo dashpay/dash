@@ -219,7 +219,7 @@ BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions, TestChain100Setup)
     {
         LOCK(::cs_main);
         file_number = oldTip->GetBlockPos().nFile;
-        Assert(m_node.chainman)->m_blockman.PruneOneBlockFile(file_number);
+        Assert(m_node.chainman)->m_blockman.PruneBlockFiles({file_number});
     }
     m_node.chainman->m_blockman.UnlinkPrunedFiles({file_number});
     BOOST_CHECK(rescan_pruned_from() == std::optional<int>{0});
@@ -264,7 +264,7 @@ BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions, TestChain100Setup)
     {
         LOCK(::cs_main);
         file_number = newTip->GetBlockPos().nFile;
-        Assert(m_node.chainman)->m_blockman.PruneOneBlockFile(file_number);
+        Assert(m_node.chainman)->m_blockman.PruneBlockFiles({file_number});
     }
     m_node.chainman->m_blockman.UnlinkPrunedFiles({file_number});
 
@@ -479,7 +479,7 @@ BOOST_FIXTURE_TEST_CASE(importmulti_rescan, TestChain100Setup)
     {
         LOCK(::cs_main);
         file_number = oldTip->GetBlockPos().nFile;
-        Assert(m_node.chainman)->m_blockman.PruneOneBlockFile(file_number);
+        Assert(m_node.chainman)->m_blockman.PruneBlockFiles({file_number});
     }
     m_node.chainman->m_blockman.UnlinkPrunedFiles({file_number});
 
