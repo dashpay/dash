@@ -13,6 +13,8 @@
 
 #include <optional>
 
+class TransactionTableModel;
+
 /** Helper function to convert transaction type enum to bit field */
 constexpr quint32 TransactionTypeToBit(int type) { return 1u << type; }
 
@@ -62,10 +64,14 @@ public:
     /** Set whether to show conflicted transactions. */
     void setShowInactive(bool showInactive);
 
+    void setSourceModel(QAbstractItemModel* sourceModel) override;
+
 protected:
     bool filterAcceptsRow(int source_row, const QModelIndex & source_parent) const override;
+    bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
 
 private:
+    const TransactionTableModel* m_transaction_model{nullptr};
     std::optional<QDateTime> dateFrom;
     std::optional<QDateTime> dateTo;
     QString m_search_string;

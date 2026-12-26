@@ -88,6 +88,10 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
     QModelIndex index(int row, int column, const QModelIndex & parent = QModelIndex()) const override;
+    const TransactionRecord* record(const QModelIndex& index) const
+    {
+        return static_cast<const TransactionRecord*>(index.internalPointer());
+    }
     bool processingQueuedTransactions() const { return fProcessingQueuedTransactions; }
     void updateChainLockHeight(int chainLockHeight);
     int getChainLockHeight() const;
@@ -122,7 +126,7 @@ private:
 
 public Q_SLOTS:
     /* Refresh the whole wallet, helpful for huge notification queues */
-    void refreshWallet(bool foce = false);
+    void refreshWallet(bool force = false);
     /* New transaction, or transaction changed status */
     void updateTransaction(const QString &hash, int status, bool showTransaction);
     void updateAddressBook(const QString &address, const QString &label,
