@@ -2350,6 +2350,53 @@ util::Result<CTxDestination> DescriptorScriptPubKeyMan::GetReservedDestination(b
     return op_dest;
 }
 
+util::Result<std::vector<CTxDestination>> DescriptorScriptPubKeyMan::GetReservedDestinations(size_t count,
+                                                                                             int64_t& first_index)
+{
+    LOCK(cs_desc_man);
+    if (!CanGetAddresses()) {
+        return util::Error{_("No addresses available")};
+    }
+
+    const int32_t first{m_wallet_descriptor.next_index};
+    const int32_t end{first + static_cast<int32_t>(count)};
+    // Leaves the same look-ahead as reserving the addresses one by one
+    const WalletDescriptor saved_descriptor{m_wallet_descriptor};
+    const int32_t saved_max_cached_index{m_max_cached_index};
+    const auto restore = [&]() EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man) {
+        m_wallet_descriptor = saved_descriptor;
+        m_max_cached_index = saved_max_cached_index;
+    };
+    try {
+        if (!TopUp(m_keypool_size + count - 1)) restore();
+    } catch (...) {
+        // The new cache items were not saved, so no other thread may save a range that includes them
+        restore();
+        throw;
+    }
+    if (m_wallet_descriptor.range_end < end) {
+        return util::Error{_("Error: Keypool ran out, please call keypoolrefill first")};
+    }
+
+    std::vector<CTxDestination> dests(count);
+    for (size_t i = 0; i < count; ++i) {
+        FlatSigningProvider out_keys;
+        std::vector<CScript> scripts;
+        if (!m_wallet_descriptor.descriptor->ExpandFromCache(first + i, m_wallet_descriptor.cache, scripts, out_keys) ||
+            !ExtractDestination(scripts[0], dests[i])) {
+            return util::Error{_("Error: Keypool ran out, please call keypoolrefill first")};
+        }
+    }
+
+    m_wallet_descriptor.next_index = end;
+    if (!WalletBatch(m_storage.GetDatabase()).WriteDescriptor(GetID(), m_wallet_descriptor)) {
+        m_wallet_descriptor.next_index = first;
+        return util::Error{_("Error: Failed to write the wallet descriptor")};
+    }
+    first_index = first;
+    return dests;
+}
+
 void DescriptorScriptPubKeyMan::ReturnDestination(int64_t index, bool internal, const CTxDestination& addr)
 {
     LOCK(cs_desc_man);

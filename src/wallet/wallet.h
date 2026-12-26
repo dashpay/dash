@@ -270,6 +270,10 @@ public:
 
     //! Reserve an address
     util::Result<CTxDestination> GetReservedDestination(bool internal);
+    //! Reserve an external address, in order, for each of the given objects of one wallet that has none yet
+    static util::Result<void> ReserveAll(std::vector<ReserveDestination*> dests);
+    //! The reserved address, or CNoDestination
+    const CTxDestination& GetAddress() const { return address; }
     //! Return reserved address
     void ReturnDestination();
     //! Keep the address. Do not return its key to the keypool when this object goes out of scope

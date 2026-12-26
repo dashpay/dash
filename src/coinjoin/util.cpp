@@ -39,6 +39,7 @@ using wallet::CWallet;
 using wallet::FEATURE_COMPRPUBKEY;
 using wallet::GetDiscardRate;
 using wallet::RANDOM_CHANGE_POSITION;
+using wallet::ReserveDestination;
 using wallet::WalletBatch;
 
 inline unsigned int GetSizeOfCompactSizeDiff(uint64_t nSizePrev, uint64_t nSizeNew)
@@ -122,10 +123,6 @@ CTransactionBuilderOutput::CTransactionBuilderOutput(CTransactionBuilder* pTxBui
     nAmount(nAmountIn)
 {
     assert(pTxBuilder);
-    LOCK(wallet.cs_wallet);
-    auto dest_opt = dest.GetReservedDestination(false);
-    assert(dest_opt);
-    script = ::GetScriptForDestination(*dest_opt);
 }
 
 bool CTransactionBuilderOutput::UpdateAmount(const CAmount nNewAmount)
@@ -298,7 +295,16 @@ bool CTransactionBuilder::Commit(bilingual_str& strResult)
     // Transform the outputs to the format CWallet::CreateTransaction requires
     std::vector<CRecipient> vecSend;
     {
-        LOCK(cs_outputs);
+        LOCK2(m_wallet.cs_wallet, cs_outputs);
+        std::vector<ReserveDestination*> dests;
+        dests.reserve(vecOutputs.size());
+        for (const auto& out : vecOutputs) {
+            dests.push_back(&out->dest);
+        }
+        if (auto res{ReserveDestination::ReserveAll(std::move(dests))}; !res) {
+            strResult = util::ErrorString(res);
+            return false;
+        }
         vecSend.reserve(vecOutputs.size());
         for (const auto& out : vecOutputs) {
             vecSend.push_back((CRecipient){CNoDestination{out->GetScript()}, out->GetAmount(), false});

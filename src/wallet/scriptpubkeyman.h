@@ -650,6 +650,8 @@ public:
     bool Encrypt(const CKeyingMaterial& master_key, WalletBatch* batch) override;
 
     util::Result<CTxDestination> GetReservedDestination(bool internal, int64_t& index, CKeyPool& keypool) override;
+    //! Reserve `count` consecutive addresses with two database commits in total. Reserves either all of them or none.
+    util::Result<std::vector<CTxDestination>> GetReservedDestinations(size_t count, int64_t& first_index);
     void ReturnDestination(int64_t index, bool internal, const CTxDestination& addr) override;
 
     // Tops up the descriptor cache and m_map_script_pub_keys. The cache is stored in the wallet file

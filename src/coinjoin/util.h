@@ -60,15 +60,15 @@ class CTransactionBuilderOutput
     wallet::ReserveDestination dest;
     /// Amount this output will receive
     CAmount nAmount{0};
-    /// ScriptPubKey of this output
-    CScript script;
+    /// Needed by CTransactionBuilder::Commit to reserve the destinations of all outputs at once
+    friend class CTransactionBuilder;
 
 public:
     CTransactionBuilderOutput(CTransactionBuilder* pTxBuilderIn, wallet::CWallet& wallet, CAmount nAmountIn);
     CTransactionBuilderOutput(CTransactionBuilderOutput&&) = delete;
     CTransactionBuilderOutput& operator=(CTransactionBuilderOutput&&) = delete;
-    /// Get the scriptPubKey of this output
-    [[nodiscard]] const CScript& GetScript() const { return script; }
+    /// Get the scriptPubKey of this output, which is empty until CTransactionBuilder::Commit reserves an address for it
+    [[nodiscard]] CScript GetScript() const { return ::GetScriptForDestination(dest.GetAddress()); }
     /// Get the amount of this output
     [[nodiscard]] CAmount GetAmount() const { return nAmount; }
     /// Try update the amount of this output. Returns true if it was successful and false if not (e.g. insufficient amount left).
