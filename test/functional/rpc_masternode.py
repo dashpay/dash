@@ -132,11 +132,19 @@ class RPCMasternodeTest(DashTestFramework):
         assert len(special_txs) > 1
         assert_equal(self.nodes[0].getspecialtxes(spend_blockhash, -1, 2147483647, 1), special_txs[1:])
 
-        self.log.info("test payments without historical transaction data")
+        self.log.info("test payments without txindex and with missing undo data")
+        expected_payments = self.nodes[0].masternode("payments", spend_blockhash)
         self.restart_node(0, extra_args=self.nodes[0].extra_args + ["-txindex=0"])
-        assert_raises_rpc_error(-1, "previous transaction not found",
-                                self.nodes[0].masternode, "payments", spend_blockhash)
-        self.nodes[0].getblockcount()
+        assert_equal(self.nodes[0].masternode("payments", spend_blockhash), expected_payments)
+        rev_path = self.nodes[0].blocks_path / "rev00000.dat"
+        rev_bak = self.nodes[0].blocks_path / "rev00000.dat.bak"
+        rev_path.rename(rev_bak)
+        try:
+            assert_raises_rpc_error(-1, "Can't read undo data from disk",
+                                    self.nodes[0].masternode, "payments", spend_blockhash)
+        finally:
+            rev_bak.rename(rev_path)
+        assert_equal(self.nodes[0].masternode("payments", spend_blockhash), expected_payments)
 
         self.log.info("test that `masternode connect` opens a masternode connection rather than a probe")
         mn_a, mn_b = self.mninfo[0], self.mninfo[1]
