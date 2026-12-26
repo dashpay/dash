@@ -27,7 +27,6 @@
 #include <evo/providertx.h>
 #include <evo/specialtx.h>
 #include <evo/types.h>
-#include <index/txindex.h>
 #include <key_io.h>
 #include <logging.h>
 #include <net.h>
@@ -35,7 +34,6 @@
 #include <netbase.h>
 #include <node/blockstorage.h>
 #include <node/context.h>
-#include <node/transaction.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <protocol.h>
@@ -49,6 +47,7 @@
 #include <sync.h>
 #include <tinyformat.h>
 #include <uint256.h>
+#include <undo.h>
 #include <util/check.h>
 #include <util/strencodings.h>
 #include <util/string.h>
@@ -73,9 +72,6 @@
 #include <stdint.h>
 #include <vector>
 
-class CTxMemPool;
-
-using node::GetTransaction;
 using node::NodeContext;
 #ifdef ENABLE_WALLET
 using wallet::CCoinControl;
@@ -431,10 +427,6 @@ static RPCHelpMan masternode_payments()
 
     const CBlockIndex* pindex{nullptr};
 
-    if (g_txindex) {
-        g_txindex->BlockUntilSyncedToCurrentChain();
-    }
-
     if (request.params[0].isNull()) {
         LOCK(::cs_main);
         pindex = chainman.ActiveChain().Tip();
@@ -468,8 +460,9 @@ static RPCHelpMan masternode_payments()
         // Note: we have to actually calculate block reward from scratch instead of simply querying coinbase vout
         // because miners might collect less coins than they potentially could and this would break our calculations.
         CAmount nBlockFees{0};
-        const CTxMemPool& mempool = EnsureAnyMemPool(request.context);
-        for (const auto& tx : block.vtx) {
+        std::optional<CBlockUndo> block_undo;
+        for (size_t i = 0; i < block.vtx.size(); ++i) {
+            const auto& tx = block.vtx[i];
             if (tx->IsCoinBase()) {
                 continue;
             }
@@ -479,19 +472,28 @@ static RPCHelpMan masternode_payments()
                 nBlockFees += payload->getFee();
                 continue;
             }
+            if (tx->vin.empty()) {
+                nBlockFees -= tx->GetValueOut();
+                continue;
+            }
+            if (!block_undo) {
+                block_undo.emplace();
+                if (!chainman.m_blockman.UndoReadFromDisk(*block_undo, *pindex)) {
+                    throw JSONRPCError(RPC_MISC_ERROR, "Can't read undo data from disk");
+                }
+                if (block_undo->vtxundo.size() + 1 != block.vtx.size()) {
+                    throw JSONRPCError(RPC_INTERNAL_ERROR, "Block and undo data inconsistent");
+                }
+            }
+            CHECK_NONFATAL(i > 0);
+            const CTxUndo& txundo = block_undo->vtxundo[i - 1];
+            if (txundo.vprevout.size() != tx->vin.size()) {
+                throw JSONRPCError(RPC_INTERNAL_ERROR, "Block and undo data inconsistent");
+            }
 
             CAmount nValueIn{0};
-            for (const auto& txin : tx->vin) {
-                uint256 blockHashTmp;
-                CTransactionRef txPrev = GetTransaction(/* block_index */ nullptr, &mempool, txin.prevout.hash, blockHashTmp, chainman.m_blockman);
-                if (!txPrev) {
-                    throw JSONRPCError(RPC_MISC_ERROR, "Unable to calculate block fees: previous transaction not "
-                                                       "found. Use -txindex to enable historical transaction queries");
-                }
-                if (txin.prevout.n >= txPrev->vout.size()) {
-                    throw JSONRPCError(RPC_INTERNAL_ERROR, "Unable to calculate block fees: previous output not found");
-                }
-                nValueIn += txPrev->vout[txin.prevout.n].nValue;
+            for (const Coin& coin : txundo.vprevout) {
+                nValueIn += coin.out.nValue;
             }
             nBlockFees += nValueIn - tx->GetValueOut();
         }
