@@ -528,7 +528,7 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
         if (special_tx_rules.v24) {
             TxValidationState tx_state;
             if (!CheckSharedCollateralSpends(it->GetTx(), m_chainstate.CoinsTip(), tx_state) ||
-                !CheckSharedCollateralTemplateOutputs(it->GetTx(), tx_state)) {
+                !CheckSharedCollateralTemplateOutputs(it->GetTx(), tx_state, special_tx_rules.pqmn)) {
                 return false;
             }
         }
