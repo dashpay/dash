@@ -235,6 +235,8 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   outputtype.cpp
   policy/feerate.cpp
   policy/policy.cpp
+  pqmn/keys.cpp
+  pqmn/signing.cpp
   protocol.cpp
   psbt.cpp
   rpc/external_signer.cpp
