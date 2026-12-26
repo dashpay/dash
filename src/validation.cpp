@@ -4683,12 +4683,11 @@ void Chainstate::EnforceBlock(BlockValidationState& state, const CBlockIndex *pi
 
     while (pindex_walk && !m_chain.Contains(pindex_walk)) {
         // Mark all blocks that have the same prevBlockHash but are not equal to blockHash as conflicting
-        auto itp = m_blockman.m_prev_block_index.equal_range(pindex_walk->pprev->GetBlockHash());
-        for (auto jt = itp.first; jt != itp.second; ++jt) {
-            if (jt->second == pindex_walk) {
+        for (CBlockIndex* child{pindex_walk->pprev->m_first_child}; child != nullptr; child = child->m_next_sibling) {
+            if (child == pindex_walk) {
                 continue;
             }
-            if (!MarkConflictingBlock(state, jt->second)) {
+            if (!MarkConflictingBlock(state, child)) {
                 LogPrintf("Chainstate::%s -- MarkConflictingBlock failed: %s\n", __func__, state.ToString());
                 // A stall leaves the chainstate where it is; the next ChainLock
                 // enforcement tries again. A node that could not read a block
@@ -4698,7 +4697,7 @@ void Chainstate::EnforceBlock(BlockValidationState& state, const CBlockIndex *pi
                 assert(false);
             }
             LogPrintf("Chainstate::%s -- marked block %s as conflicting\n",
-                      __func__, jt->second->GetBlockHash().ToString());
+                      __func__, child->GetBlockHash().ToString());
         }
         pindex_walk = pindex_walk->pprev;
     }
@@ -4878,13 +4877,12 @@ void Chainstate::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainlo
             }
             m_chainman.m_failed_blocks.erase(pindex);
             // Mark all nearest BLOCK_FAILED_CHILD descendants (if any) as BLOCK_FAILED_VALID
-            auto itp = m_blockman.m_prev_block_index.equal_range(pindex->GetBlockHash());
-            for (auto jt = itp.first; jt != itp.second; ++jt) {
-                if (jt->second->nStatus & BLOCK_FAILED_CHILD) {
-                    jt->second->nStatus |= BLOCK_FAILED_VALID;
-                    m_chainman.m_failed_blocks.insert(jt->second);
-                    m_blockman.m_dirty_blockindex.insert(jt->second);
-                    setBlockIndexCandidates.erase(jt->second);
+            for (CBlockIndex* child{pindex->m_first_child}; child != nullptr; child = child->m_next_sibling) {
+                if (child->nStatus & BLOCK_FAILED_CHILD) {
+                    child->nStatus |= BLOCK_FAILED_VALID;
+                    m_chainman.m_failed_blocks.insert(child);
+                    m_blockman.m_dirty_blockindex.insert(child);
+                    setBlockIndexCandidates.erase(child);
                 }
             }
         }
@@ -6461,7 +6459,12 @@ void ChainstateManager::CheckBlockIndex()
     best_hdr_chain.SetTip(*m_best_header);
 
     std::multimap<CBlockIndex*,CBlockIndex*> forward;
+    size_t linked_children{0};
     for (auto& [_, block_index] : m_blockman.m_block_index) {
+        for (const CBlockIndex* child{block_index.m_first_child}; child != nullptr; child = child->m_next_sibling) {
+            assert(child->pprev == &block_index);
+            ++linked_children;
+        }
         // Only save indexes in forward that are not part of the best header chain.
         if (!best_hdr_chain.Contains(&block_index)) {
             // Only genesis, which must be part of the best header chain, can have a nullptr parent.
@@ -6470,6 +6473,7 @@ void ChainstateManager::CheckBlockIndex()
         }
     }
     assert(forward.size() + best_hdr_chain.Height() + 1 == m_blockman.m_block_index.size());
+    assert(linked_children + 1 == m_blockman.m_block_index.size());
 
     CBlockIndex* pindex = best_hdr_chain[0];
     assert(pindex);

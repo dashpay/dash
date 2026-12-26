@@ -41,6 +41,7 @@
 #include <ranges>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 
 namespace kernel {
 static constexpr uint8_t DB_BLOCK_FILES{'f'};
@@ -548,6 +549,7 @@ CBlockIndex* BlockManager::AddToBlockIndex(const CBlockHeader& block, const uint
     BlockMap::iterator miPrev = m_block_index.find(block.hashPrevBlock);
     if (miPrev != m_block_index.end()) {
         pindexNew->pprev = &(*miPrev).second;
+        pindexNew->m_next_sibling = std::exchange(pindexNew->pprev->m_first_child, pindexNew);
         pindexNew->nHeight = pindexNew->pprev->nHeight + 1;
         pindexNew->BuildSkip();
     }
@@ -564,11 +566,6 @@ CBlockIndex* BlockManager::AddToBlockIndex(const CBlockHeader& block, const uint
     }
 
     m_dirty_blockindex.insert(pindexNew);
-
-    // track prevBlockHash -> pindex (multimap)
-    if (pindexNew->pprev) {
-        m_prev_block_index.emplace(pindexNew->pprev->GetBlockHash(), pindexNew);
-    }
 
     return pindexNew;
 }
@@ -736,22 +733,14 @@ CBlockIndex* BlockManager::InsertBlockIndex(const uint256& hash)
 bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockhash)
 {
     // Snapshot promotion reloads the block index a second time in the same
-    // process (see node::LoadChainstate), and both containers below are rebuilt
-    // from m_block_index by this function. They are multimaps, so without
-    // clearing them the second load would duplicate every parent/child edge and
-    // every unlinked entry for the lifetime of the process.
-    m_prev_block_index.clear();
+    // process (see node::LoadChainstate), and m_blocks_unlinked is rebuilt from
+    // m_block_index by this function. It is a multimap, so without clearing it
+    // the second load would duplicate every unlinked entry for the lifetime of
+    // the process.
     m_blocks_unlinked.clear();
 
     if (!m_block_tree_db->LoadBlockIndexGuts(GetConsensus(), [this](const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main) { return this->InsertBlockIndex(hash); }, m_interrupt)) {
         return false;
-    }
-
-    for (auto& [_, block_index] : m_block_index) {
-        // build m_blockman.m_prev_block_index
-        if (block_index.pprev) {
-            m_prev_block_index.emplace(block_index.pprev->GetBlockHash(), &block_index);
-        }
     }
 
     if (snapshot_blockhash) {
@@ -795,6 +784,11 @@ bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockha
             return false;
         }
         previous_index = pindex;
+        // Parents come first, so a repeated load drops the old child list before relinking it.
+        pindex->m_first_child = nullptr;
+        if (pindex->pprev) {
+            pindex->m_next_sibling = std::exchange(pindex->pprev->m_first_child, pindex);
+        }
         pindex->nChainWork = (pindex->pprev ? pindex->pprev->nChainWork : 0) + GetBlockProof(*pindex);
         pindex->nTimeMax = (pindex->pprev ? std::max(pindex->pprev->nTimeMax, pindex->nTime) : pindex->nTime);
 

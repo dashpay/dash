@@ -167,6 +167,9 @@ public:
     //! Note: in a potential headers-first mode, this number cannot be relied upon
     unsigned int nTx{0};
 
+    //! (memory only) Maximum nTime in the chain up to and including this block.
+    unsigned int nTimeMax{0};
+
     //! (memory only) Number of transactions in the chain up to and including this block.
     //! This value will be non-zero if this block and all previous blocks back
     //! to the genesis block or an assumeutxo snapshot block have reached the
@@ -191,8 +194,9 @@ public:
     //! (memory only) Sequential id assigned to distinguish order in which blocks are received.
     int32_t nSequenceId{0};
 
-    //! (memory only) Maximum nTime in the chain up to and including this block.
-    unsigned int nTimeMax{0};
+    //! (memory only) Head of the list of all blocks whose pprev is this block, linked through m_next_sibling
+    CBlockIndex* m_first_child GUARDED_BY(::cs_main){nullptr};
+    CBlockIndex* m_next_sibling GUARDED_BY(::cs_main){nullptr};
 
     explicit CBlockIndex(const CBlockHeader& block)
         : nVersion{block.nVersion},

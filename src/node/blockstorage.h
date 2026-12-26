@@ -93,7 +93,6 @@ extern std::atomic_bool fReindex;
 // container that has stable addressing (true of all std associative
 // containers), or make the key a `std::unique_ptr<CBlockIndex>`
 using BlockMap = std::unordered_map<uint256, CBlockIndex, BlockHasher>;
-using PrevBlockMap = std::unordered_multimap<uint256, CBlockIndex*, BlockHasher>;
 
 struct CBlockIndexWorkComparator {
     bool operator()(const CBlockIndex* pa, const CBlockIndex* pb) const;
@@ -287,7 +286,6 @@ public:
     std::atomic<bool> m_importing{false};
 
     BlockMap m_block_index GUARDED_BY(cs_main);
-    PrevBlockMap m_prev_block_index GUARDED_BY(cs_main);
 
     /**
      * The height of the base block of an assumeutxo snapshot, if one is in use.
