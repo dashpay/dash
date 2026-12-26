@@ -65,7 +65,7 @@ sh/bash: export BDB_PREFIX=[path displayed above]
 
 Dash Core includes a GUI built with the cross-platform Qt Framework. To compile the GUI, install the necessary parts of Qt and pass `-DBUILD_GUI=ON` to CMake. Skip if you don't intend to use the GUI.
 ```bash
-pkg install qt5-buildtools qt5-core qt5-gui qt5-linguisttools qt5-testlib qt5-widgets
+pkg install qt5-buildtools qt5-core qt5-gui qt5-linguisttools qt5-qmake qt5-testlib qt5-widgets
 ```
 
 ###### libqrencode
