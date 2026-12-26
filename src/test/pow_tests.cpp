@@ -159,6 +159,37 @@ BOOST_AUTO_TEST_CASE(CheckProofOfWork_test_zero_target)
     BOOST_CHECK(!CheckProofOfWork(hash, nBits, consensus));
 }
 
+BOOST_AUTO_TEST_CASE(GetBlockProof_test)
+{
+    const auto proof = [](uint32_t nBits) {
+        CBlockIndex block;
+        block.nBits = nBits;
+        return GetBlockProof(block);
+    };
+
+    BOOST_CHECK_EQUAL(proof(0x207fffff).GetLow64(), 2U);
+    BOOST_CHECK_EQUAL(proof(0x1e0ffff0).GetLow64(), 0x100010U);
+    BOOST_CHECK_EQUAL(proof(0x1d00ffff).GetLow64(), 0x100010001U);
+
+    for (const uint32_t invalid : {0x00000000U, 0x1d000000U, 0x1d80ffffU, 0x217fffffU, 0xff7fffffU}) {
+        BOOST_CHECK(proof(invalid) == 0);
+    }
+
+    for (uint32_t size{1}; size <= 0x22; ++size) {
+        std::vector<uint32_t> mantissas{1, 0xff, 0x100, 0xffff, 0x10000, 0x3fffff, 0x400000, 0x400001, 0x7fffff};
+        for (int i{0}; i < 1000; ++i) {
+            mantissas.push_back(InsecureRandBits(23));
+        }
+        for (const uint32_t mantissa : mantissas) {
+            const uint32_t nBits{size << 24 | mantissa};
+            bool overflow;
+            const arith_uint256 target{arith_uint256{}.SetCompact(nBits, nullptr, &overflow)};
+            if (overflow || target == 0) continue;
+            BOOST_CHECK_MESSAGE(proof(nBits) == ~target / (target + 1) + 1, strprintf("nBits %08x", nBits));
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(GetBlockProofEquivalentTime_test)
 {
     const auto chainParams = CreateChainParams(*m_node.args, ChainType::MAIN);
