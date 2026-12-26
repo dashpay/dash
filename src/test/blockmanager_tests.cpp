@@ -30,6 +30,11 @@
 #include <test/util/logging.h>
 #include <test/util/setup_common.h>
 
+#include <algorithm>
+#include <cstddef>
+#include <optional>
+#include <vector>
+
 using node::BLOCK_RECORD_COMPRESSED;
 using node::BLOCK_RECORD_SIZE_MASK;
 using node::BLOCK_SERIALIZATION_HEADER_SIZE;
@@ -117,6 +122,11 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     block.hashMerkleRoot = BlockMerkleRoot(block);
     while (!CheckProofOfWork(block.GetHash(), block.nBits, params->GetConsensus())) ++block.nNonce;
     const auto serialized_size{static_cast<unsigned int>(::GetSerializeSize(block))};
+    DataStream serialized;
+    serialized << block;
+    const auto is_raw_block = [&](const std::optional<std::vector<std::byte>>& data) {
+        return data && std::ranges::equal(*data, serialized);
+    };
 
     const FlatFilePos pos{blockman.SaveBlockToDisk(block, 1)};
     BOOST_REQUIRE(!pos.IsNull());
@@ -129,6 +139,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     BOOST_CHECK(blockman.ReadBlockFromDisk(read_block, pos) == block.GetHash());
     BOOST_CHECK_EQUAL(read_block.vtx.size(), 1U);
     BOOST_CHECK(*read_block.vtx[0] == *block.vtx[0]);
+    BOOST_CHECK(is_raw_block(blockman.ReadRawBlockFromDisk(pos)));
 
     // reindex accounts for the stored record, not the serialized block
     const uint64_t size_after_write{blockman.GetBlockFileInfo(0)->nSize};
@@ -148,6 +159,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     const FlatFilePos oversized_pos{blockman.SaveBlockToDisk(oversized, 2)};
     BOOST_REQUIRE(ReadSizeField(blockman, oversized_pos) & BLOCK_RECORD_COMPRESSED);
     BOOST_CHECK(!blockman.ReadBlockFromDisk(read_block, oversized_pos));
+    BOOST_CHECK(!blockman.ReadRawBlockFromDisk(oversized_pos));
 
     // compression disabled: the record holds the serialized block (written from the start of the block file again)
     const BlockManager::Options plain_opts{
@@ -160,6 +172,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_compressed_record)
     const FlatFilePos plain_pos{plain_blockman.SaveBlockToDisk(block, 2)};
     BOOST_CHECK_EQUAL(ReadSizeField(plain_blockman, plain_pos), serialized_size);
     BOOST_CHECK(plain_blockman.ReadBlockFromDisk(read_block, plain_pos) == block.GetHash());
+    BOOST_CHECK(is_raw_block(plain_blockman.ReadRawBlockFromDisk(plain_pos)));
 
     // a record written by software without compression support is still readable
     FlatFilePos legacy_pos{0, plain_blockman.GetBlockFileInfo(0)->nSize};

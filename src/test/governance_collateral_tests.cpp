@@ -19,10 +19,13 @@
 
 #include <chain.h>
 #include <consensus/amount.h>
+#include <flatfile.h>
 #include <index/base.h>
+#include <node/blockstorage.h>
 #include <primitives/block.h>
 #include <script/script.h>
 #include <span.h>
+#include <streams.h>
 #include <sync.h>
 #include <test/util/index.h>
 #include <test/util/masternode.h>
@@ -192,6 +195,19 @@ BOOST_FIXTURE_TEST_CASE(index_records_transactions_burning_the_proposal_fee, Col
     BOOST_REQUIRE(index->BlockUntilSyncedToCurrentChain());
     BOOST_CHECK(!index->FindCollateral(later_burn.GetHash()));
     BOOST_CHECK(index->FindCollateral(fee_burn.GetHash()));
+
+    // A stored block that isn't the expected one stops the sync, even though it has no collateral
+    index->Stop();
+    {
+        const FlatFilePos pos{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[1]->GetBlockPos())};
+        AutoFile file{m_node.chainman->m_blockman.OpenBlockFile(pos)};
+        file << uint32_t{0};
+    }
+    CreateIndex();
+    BOOST_REQUIRE(index->Init());
+    BOOST_REQUIRE(index->StartBackgroundSync());
+    index->Stop();
+    BOOST_CHECK(!index->GetSummary().synced);
 }
 
 BOOST_FIXTURE_TEST_CASE(proposal_collateral_is_checked_against_the_index, CollateralSetup)
