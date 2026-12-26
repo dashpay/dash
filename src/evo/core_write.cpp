@@ -14,6 +14,7 @@
 #include <evo/smldiff.h>
 #include <llmq/commitment.h>
 #include <masternode/meta.h>
+#include <pqmn/keys.h>
 #include <util/std23.h>
 
 #include <addresstype.h>
@@ -310,6 +311,29 @@ std::string CDeterministicMNState::ToString() const
                      operatorPayoutAddress);
 }
 
+UniValue pqmn::CMnState::ToJson() const
+{
+    UniValue obj(UniValue::VOBJ);
+    if (!ownerKeyId.IsNull()) obj.pushKV("ownerKeyId", ownerKeyId.ToString());
+    if (!votingKeyId.IsNull()) obj.pushKV("votingKeyId", votingKeyId.ToString());
+    if (!operatorKeyId.IsNull()) {
+        obj.pushKV("operatorKeyId", operatorKeyId.ToString());
+        obj.pushKV("operatorKeyHeight", operatorKeyHeight);
+    }
+    if (!bls24OperatorKey.empty()) obj.pushKV("pubKeyOperatorBls24", HexStr(bls24OperatorKey));
+    obj.pushKV("classicalAuthHeight", classicalAuthHeight);
+    if (quorumExcluded) obj.pushKV("quorumExcluded", true);
+    obj.pushKV("withdrawalAddressSet", !withdrawalScript.empty());
+    if (!withdrawalScript.empty()) {
+        obj.pushKV("withdrawalScript", HexStr(withdrawalScript));
+        if (CTxDestination dest; ExtractDestination(withdrawalScript, dest)) {
+            obj.pushKV("withdrawalAddress", EncodeDestination(dest));
+        }
+        obj.pushKV("withdrawalAddressSetHeight", lockSetHeight);
+    }
+    return obj;
+}
+
 UniValue CDeterministicMNState::ToJson(MnType nType) const
 {
     UniValue obj(UniValue::VOBJ);
@@ -350,6 +374,9 @@ UniValue CDeterministicMNState::ToJson(MnType nType) const
     obj.pushKV("pubKeyOperator", OperatorKey().ToString());
     if (ExtractDestination(scriptOperatorPayout, dest)) {
         obj.pushKV("operatorPayoutAddress", EncodeDestination(dest));
+    }
+    if (!pq.IsNull()) {
+        obj.pushKV("pq", pq.ToJson());
     }
     return obj;
 }
@@ -472,6 +499,9 @@ UniValue CDeterministicMNStateDiff::ToJson(MnType nType) const
         if (!netInfoObj.empty()) {
             obj.pushKV("addresses", netInfoObj);
         }
+    }
+    if (fields & Field_pq) {
+        obj.pushKV("pq", state.pq.ToJson());
     }
     return obj;
 }

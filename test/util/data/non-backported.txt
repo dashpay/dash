@@ -44,6 +44,8 @@ src/messagesigner_verify.cpp
 src/mldsa/*.cpp
 src/mldsa/*.h
 src/netfulfilledman.*
+src/pqmn/*.cpp
+src/pqmn/*.h
 src/protocol_ser_params.h
 src/qt/clientfeeds.*
 src/qt/descriptiondialog.*
@@ -139,6 +141,7 @@ src/test/script_tree_tests.cpp
 src/test/slhdsa_tests.cpp
 src/test/masternode_params_tests.cpp
 src/test/masternode_payments_tests.cpp
+src/test/pqmn_keys_tests.cpp
 src/test/spork_tests.cpp
 src/test/unordered_lru_cache_tests.cpp
 src/test/util/evo_snapshot.h
