@@ -39,7 +39,6 @@ class PeerManager;
 class SpentIndex;
 class TimestampIndex;
 struct ActiveContext;
-struct LLMQContext;
 
 namespace chainlock {
 class Chainlocks;
@@ -69,6 +68,7 @@ class SignalInterrupt;
 
 namespace llmq {
 class CInstantSendManager;
+class CSigningManager;
 struct ObserverContext;
 } // namespace llmq
 
@@ -136,7 +136,7 @@ struct NodeContext {
     //! Dash contexts
     std::unique_ptr<CDSNotificationInterface> ds_notification_interface;
     std::unique_ptr<ActiveContext> active_ctx;
-    std::unique_ptr<LLMQContext> llmq_ctx;
+    std::unique_ptr<llmq::CSigningManager> sigman;
     std::unique_ptr<llmq::ObserverContext> observer_ctx;
     //! Dash indexes
     std::unique_ptr<AddressIndex> address_index;

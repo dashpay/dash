@@ -25,7 +25,6 @@
 #include <governance/governance.h>
 #include <instantsend/instantsend.h>
 #include <llmq/blockprocessor.h>
-#include <llmq/context.h>
 
 #include <test/util/setup_common.h>
 

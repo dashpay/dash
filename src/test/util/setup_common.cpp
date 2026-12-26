@@ -89,7 +89,6 @@
 #include <governance/superblock.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/signing.h>
-#include <llmq/context.h>
 #include <llmq/options_args.h>
 #include <llmq/signing.h>
 #include <masternode/meta.h>
@@ -149,7 +148,7 @@ std::unique_ptr<PeerManager> MakePeerManager(CConnman& connman,
 {
     return PeerManager::make(connman, *node.addrman, banman, *node.dstxman, *node.chainman, *node.mempool, *node.mn_metaman,
                              *node.mn_sync, *node.sporkman, *node.chainlocks, *node.clhandler, /*nodeman=*/nullptr, node.cj_walletman.get(),
-                             *node.isman, *node.llmq_ctx, opts);
+                             *node.isman, *node.sigman, opts);
 }
 
 struct NetworkSetup
@@ -351,8 +350,8 @@ ChainTestingSetup::ChainTestingSetup(const ChainType chainType, const std::vecto
         },
         .mn_sync = m_node.mn_sync.get(),
         .instantsend_evidence = [this, &consensus = chainparams.GetConsensus()](const CTransaction& tx) {
-            return m_node.isman && m_node.llmq_ctx &&
-                   instantsend::HasInstantSendEvidence(*m_node.isman, *m_node.llmq_ctx->sigman, consensus, tx);
+            return m_node.isman && m_node.sigman &&
+                   instantsend::HasInstantSendEvidence(*m_node.isman, *m_node.sigman, consensus, tx);
         },
         .notifications = *m_node.notifications,
         .signals = m_node.validation_signals.get(),
@@ -380,8 +379,7 @@ ChainTestingSetup::~ChainTestingSetup()
     m_node.mempool.reset();
     m_node.fee_estimator.reset();
     m_node.chainman.reset();
-    // The chainstates' Evo state uses the BLS worker.
-    m_node.llmq_ctx.reset();
+    m_node.sigman.reset();
     m_node.validation_signals.reset();
     m_node.scheduler.reset();
 }
@@ -415,17 +413,15 @@ void ChainTestingSetup::MakeDashChainContexts(const bool llmq_dbs_wipe)
     auto& chainman{*Assert(m_node.chainman)};
 
     LOCK(::cs_main);
-    m_node.llmq_ctx.reset();
-    m_node.llmq_ctx = std::make_unique<LLMQContext>(chainman,
-                                                    util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = llmq_dbs_wipe},
-                                                    llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT,
-                                                    llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
+    m_node.sigman.reset();
+    m_node.sigman = std::make_unique<llmq::CSigningManager>(chainman,
+                                                            util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = llmq_dbs_wipe},
+                                                            llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
     chainman.m_make_evo_chainstate = [this, &chainman](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         // A fixture's first chainstate starts from empty Dash databases.
         wipe = !std::exchange(m_dash_dbs_opened, true) || wipe;
         return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = m_dash_dbs_in_memory, .wipe = wipe},
-                                               *m_node.mn_metaman, chainman, *m_node.llmq_ctx->bls_worker,
-                                               *m_node.llmq_ctx->bls_check_queue, *Assert(m_node.chainlocks), snapshot_base);
+                                               *m_node.mn_metaman, chainman, *Assert(m_node.chainlocks), snapshot_base);
     };
 }
 
@@ -433,7 +429,7 @@ void ChainTestingSetup::LoadVerifyActivateChainstate()
 {
     auto& chainman{*Assert(m_node.chainman)};
 
-    // peerman and cj_walletman reference llmq_ctx, the mempool and the Dash
+    // peerman and cj_walletman reference sigman, the mempool and the Dash
     // managers recreated by the reload below. No test uses them across a
     // reload: destroy them (clearing connman's raw m_msgproc pointer first)
     // so future use after a reload fails on a null pointer instead of
@@ -457,7 +453,7 @@ void ChainTestingSetup::LoadVerifyActivateChainstate()
         // here, including the chainlock handler that references the mempool.
         m_node.clhandler.reset();
         m_node.mempool.reset();
-        m_node.llmq_ctx.reset();
+        m_node.sigman.reset();
         m_node.isman.reset();
         m_node.isman = std::make_unique<llmq::CInstantSendManager>(*m_node.sporkman, util::DbWrapperParams{.path = m_node.args->GetDataDirNet(), .memory = m_dash_dbs_in_memory, .wipe = true});
         m_node.mempool = std::make_unique<CTxMemPool>(MemPoolOptionsForTest(m_node));

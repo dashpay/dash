@@ -33,7 +33,6 @@ class not_null;
 
 class CActiveMasternodeManager;
 class CBlockIndex;
-class CBLSWorker;
 class CConnman;
 class CMasternodeSync;
 class CSporkManager;
@@ -59,7 +58,7 @@ namespace llmq {
 class NetQuorum final : public NetHandler, public CValidationInterface
 {
 public:
-    NetQuorum(PeerManagerInternal* peer_manager, CBLSWorker& bls_worker,
+    NetQuorum(PeerManagerInternal* peer_manager,
               CConnman& connman, const ChainstateManager& chainman,
               const CMasternodeSync& mn_sync, const CSporkManager& sporkman,
               QuorumRole* quorum_role, CActiveMasternodeManager* nodeman,
@@ -108,7 +107,6 @@ private:
                              CQuorum& quorum, const CQuorumDataRequest& request);
 
 private:
-    CBLSWorker& m_bls_worker;
     CConnman& m_connman;
     const ChainstateManager& m_chainman;
     const CMasternodeSync& m_mn_sync;

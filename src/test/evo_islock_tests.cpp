@@ -17,7 +17,6 @@
 #include <instantsend/net_instantsend.h>
 #include <interfaces/handler.h>
 #include <key.h>
-#include <llmq/context.h>
 #include <llmq/params.h>
 #include <llmq/signhash.h>
 #include <policy/feerate.h>
@@ -490,7 +489,7 @@ BOOST_FIXTURE_TEST_CASE(nonlocked_asset_unlock_dropped_when_removed_from_mempool
 BOOST_FIXTURE_TEST_CASE(nonlocked_ordinary_tx_released_on_mempool_removal, TestChain100Setup)
 {
     auto& isman = *m_node.isman;
-    auto net = std::make_shared<NetInstantSend>(m_node.peerman.get(), isman, nullptr, *m_node.llmq_ctx->sigman,
+    auto net = std::make_shared<NetInstantSend>(m_node.peerman.get(), isman, nullptr, *m_node.sigman,
                                                 *m_node.chainlocks, *m_node.chainman, *m_node.mempool, *m_node.mn_sync);
     m_node.validation_signals->RegisterSharedValidationInterface(net);
     const auto unregister = interfaces::MakeCleanupHandler([&] { m_node.validation_signals->UnregisterSharedValidationInterface(net); });

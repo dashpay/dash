@@ -20,13 +20,10 @@
 
 #include <assert.h>
 #include <atomic>
-#include <condition_variable>
-#include <deque>
 #include <memory>
 #include <optional>
 #include <stddef.h>
 #include <stdint.h>
-#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -44,7 +41,6 @@ template <typename Object>
 class CBLSIESEncryptedObject;
 
 class CBLSSignature;
-class CBLSWorker;
 class CBlockIndex;
 class CChain;
 class CDeterministicMNManager;
@@ -81,7 +77,6 @@ enum class DataRequestRegistration : uint8_t {
 class CQuorumManager final
 {
 private:
-    CBLSWorker& blsWorker;
     CDeterministicMNManager& m_dmnman;
     CQuorumBlockProcessor& quorumBlockProcessor;
     CQuorumSnapshotManager& m_qsnapman;
@@ -113,29 +108,26 @@ private:
     mutable Uint256LruHashMap<const CBlockIndex*, /*max_size=*/128> quorumBaseBlockIndexCache
         GUARDED_BY(cs_quorumBaseBlockIndexCache);
 
-    mutable Mutex m_cache_cs;
-    mutable std::condition_variable m_cache_cv;
-    mutable std::deque<CQuorumCPtr> m_cache_queue GUARDED_BY(m_cache_cs);
-    mutable std::atomic<bool> m_cache_stop{false};
-    mutable std::thread m_cache_thread;
-
 public:
     CQuorumManager() = delete;
     CQuorumManager(const CQuorumManager&) = delete;
     CQuorumManager& operator=(const CQuorumManager&) = delete;
-    explicit CQuorumManager(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman,
-                            CQuorumBlockProcessor& _quorumBlockProcessor, CQuorumSnapshotManager& qsnapman,
+    explicit CQuorumManager(CDeterministicMNManager& dmnman, CQuorumBlockProcessor& _quorumBlockProcessor, CQuorumSnapshotManager& qsnapman,
                             const ChainstateManager& chainman, const util::DbWrapperParams& db_params)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     ~CQuorumManager();
 
     void ConnectManagers(gsl::not_null<llmq::QuorumRole*> handler, gsl::not_null<llmq::CDKGSessionManager*> qdkgsman)
+        EXCLUSIVE_LOCKS_REQUIRED(!m_cs_maps)
     {
         // Prohibit double initialization
         assert(m_handler == nullptr);
         m_handler = handler;
         assert(m_qdkgsman == nullptr);
         m_qdkgsman = qdkgsman;
+        // Quorums loaded before the role was connected were built without it: no verification vector from the DKG
+        // contributions and no cache warming. Drop them, so the next lookup builds them again with the role.
+        WITH_LOCK(m_cs_maps, mapQuorumsCache.clear(); scanQuorumsCache.clear());
     }
     void DisconnectManagers()
     {
@@ -156,20 +148,20 @@ public:
 
     // all these methods will lock cs_main for a short period of time
     CQuorumCPtr GetQuorum(Consensus::LLMQType llmqType, const uint256& quorumHash) const
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps, !m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps);
     CQuorumCPtr GetQuorum(Consensus::LLMQType llmqType, const uint256& quorumHash, const CChain& chain) const
-        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db, !m_cs_maps, !m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db, !m_cs_maps);
     std::vector<CQuorumCPtr> ScanQuorums(Consensus::LLMQType llmqType, size_t nCountRequested) const
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps, !m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps);
 
     // this one needs no cs_main held; it locks cs_main briefly unless the full result is cached
     std::vector<CQuorumCPtr> ScanQuorums(Consensus::LLMQType llmqType, gsl::not_null<const CBlockIndex*> pindexStart,
                                          size_t nCountRequested) const
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps, !m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps);
     std::vector<CQuorumCPtr> ScanQuorums(Consensus::LLMQType llmqType,
                                          gsl::not_null<const CBlockIndex*> pindexStart,
                                          size_t nCountRequested, const CChain& chain) const
-        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db, !m_cs_maps, !m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db, !m_cs_maps);
 
     std::vector<CFinalCommitment> ScanCommitments(Consensus::LLMQType llmqType, size_t nCountRequested) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps);
@@ -212,13 +204,13 @@ public:
     CQuorumPtr GetCachedMutableQuorum(Consensus::LLMQType llmqType, const uint256& quorumHash) const
         EXCLUSIVE_LOCKS_REQUIRED(!m_cs_maps);
     void WriteContributions(const CQuorumPtr& quorum) const EXCLUSIVE_LOCKS_REQUIRED(!cs_db);
-    void QueueQuorumForWarming(CQuorumCPtr pQuorum) const EXCLUSIVE_LOCKS_REQUIRED(!m_cache_cs);
+    void QueueQuorumForWarming(CQuorumCPtr pQuorum) const;
 
 private:
     std::vector<CQuorumCPtr> ScanQuorums(Consensus::LLMQType llmqType,
                                          gsl::not_null<const CBlockIndex*> pindexStart,
                                          size_t nCountRequested, const CChain* chain) const
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps, !m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps);
     //! Walks the mined commitments back from the DKG mining phase closest to pindexStart and builds an
     //! element for each. resume_block maps the last cached element to the block to continue below.
     //! Unless the full result is cached it locks cs_main, so that only results computed against the
@@ -236,16 +228,14 @@ private:
     CQuorumPtr BuildQuorumFromCommitment(Consensus::LLMQType llmqType,
                                          gsl::not_null<const CBlockIndex*> pQuorumBaseBlockIndex,
                                          bool populate_cache) const
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps, !m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps);
 
     CQuorumCPtr GetQuorum(Consensus::LLMQType llmqType, gsl::not_null<const CBlockIndex*> pindex,
                           bool populate_cache = true) const
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps, !m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_db, !m_cs_maps);
     CQuorumCPtr GetQuorum(Consensus::LLMQType llmqType, gsl::not_null<const CBlockIndex*> pindex,
                           const CChain& chain, bool populate_cache = true) const
-        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db, !m_cs_maps, !m_cache_cs);
-
-    void CacheWarmingThreadMain() const EXCLUSIVE_LOCKS_REQUIRED(!m_cache_cs);
+        EXCLUSIVE_LOCKS_REQUIRED(::cs_main, !cs_db, !m_cs_maps);
 };
 
 /** The block a scan from `start` reads up to: inside a DKG mining window the
@@ -305,6 +295,9 @@ public:
     virtual bool IsWatching() const = 0;
     virtual uint256 GetProTxHash() const { return {}; }
     virtual bool SetQuorumSecretKeyShare(CQuorum& quorum, Span<CBLSSecretKey> skContributions) const = 0;
+    virtual BLSVerificationVectorPtr BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> vvecs) const = 0;
+    //! Computes the public key shares of a new quorum ahead of their first use, if this role verifies signature shares
+    virtual void QueueQuorumForWarming(CQuorumCPtr quorum) const {}
 };
 
 } // namespace llmq

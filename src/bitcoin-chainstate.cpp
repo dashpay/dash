@@ -24,8 +24,6 @@
 #include <dbwrapper.h>
 #include <evo/evochainstate.h>
 #include <init/common.h>
-#include <llmq/context.h>
-#include <llmq/options_args.h>
 #include <masternode/meta.h>
 #include <node/blockstorage.h>
 #include <node/caches.h>
@@ -132,13 +130,9 @@ int main(int argc, char* argv[])
     const DefaultSporks sporks{chainparams->IsTestChain()};
     chainlock::Chainlocks chainlocks(sporks);
 
-    const util::DbWrapperParams dash_db_params{.path = abs_datadir, .memory = false, .wipe = false};
-    auto llmq_ctx = std::make_unique<LLMQContext>(chainman, dash_db_params, llmq::DEFAULT_BLSCHECK_THREADS, llmq::DEFAULT_WORKER_COUNT,
-                                                  llmq::DEFAULT_MAX_RECOVERED_SIGS_AGE);
     chainman.m_make_evo_chainstate = [&](const fs::path& path, std::optional<uint256> snapshot_base, bool wipe) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
         return std::make_unique<EvoChainState>(util::DbWrapperParams{.path = path, .memory = false, .wipe = wipe}, metaman,
-                                               chainman, *llmq_ctx->bls_worker, *llmq_ctx->bls_check_queue, chainlocks,
-                                               snapshot_base);
+                                               chainman, chainlocks, snapshot_base);
     };
 
     node::CacheSizes cache_sizes;
@@ -307,9 +301,6 @@ epilogue:
                 chainstate->ResetCoinsViews();
             }
         }
-        // The chainstates' Evo state uses the BLS worker.
         chainman.ResetChainstates();
     }
-    // Tear down Dash kernel objects before kernel::~Context().
-    llmq_ctx.reset();
 }

@@ -6,6 +6,7 @@
 #define BITCOIN_LLMQ_UTILS_H
 
 #include <bls/bls.h>
+#include <llmq/blscheck.h>
 #include <evo/snapshot_types.h>
 #include <evo/types.h>
 #include <llmq/params.h>
@@ -131,23 +132,6 @@ std::vector<std::array<QuorumMembers, 4>> ComputeRotationQuarters(const Consensu
                                                                   bool predicting);
 //! Whether the cycle starting at cycle_base was built with the legacy walk, before the step walk replaced it
 bool IsLegacyRotationCycle(const Consensus::Params& params, const CBlockIndex& cycle_base);
-
-struct BlsCheck {
-    CBLSSignature m_sig;
-    std::vector<CBLSPublicKey> m_pubkeys;
-    uint256 m_msg_hash;
-    std::string m_id_string;
-    BLSScheme m_scheme{BLSScheme::Basic};
-
-public:
-    BlsCheck();
-    BlsCheck(CBLSSignature sig, std::vector<CBLSPublicKey> pubkeys, uint256 msg_hash, std::string id_string,
-             BLSScheme scheme);
-    ~BlsCheck();
-
-    bool operator()();
-    void swap(BlsCheck& obj) noexcept;
-};
 
 uint256 DeterministicOutboundConnection(const uint256& proTxHash1, const uint256& proTxHash2);
 

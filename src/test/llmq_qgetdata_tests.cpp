@@ -4,7 +4,6 @@
 
 #include <arith_uint256.h>
 #include <evo/evochainstate.h>
-#include <llmq/context.h>
 #include <llmq/net_quorum.h>
 #include <llmq/options_args.h>
 #include <llmq/quorums.h>
@@ -51,6 +50,10 @@ struct MockMasternodeRole final : public QuorumRole {
     {
         return false;
     }
+    BLSVerificationVectorPtr BuildQuorumVerificationVector(Span<BLSVerificationVectorPtr> /*vvecs*/) const override
+    {
+        return nullptr;
+    }
 };
 
 struct QGetDataSetup : public TestingSetup {
@@ -64,7 +67,7 @@ struct QGetDataSetup : public TestingSetup {
         BOOST_REQUIRE(m_node.connman);
         BOOST_REQUIRE(m_node.peerman);
         BOOST_REQUIRE(m_node.chainman->ActiveEvo().dmnman);
-        BOOST_REQUIRE(m_node.llmq_ctx);
+        BOOST_REQUIRE(m_node.sigman);
         BOOST_REQUIRE(m_node.mn_sync);
         BOOST_REQUIRE(m_node.sporkman);
         BOOST_REQUIRE(m_node.chainman);
@@ -72,7 +75,7 @@ struct QGetDataSetup : public TestingSetup {
         // Mirror init.cpp: TestingSetup does not register NetQuorum, so install
         // one with a masternode role so the QGETDATA gate opens for qwatch peers.
         m_net_quorum = std::make_unique<NetQuorum>(
-            m_node.peerman.get(), *m_node.llmq_ctx->bls_worker, *m_node.connman, *m_node.chainman, *m_node.mn_sync,
+            m_node.peerman.get(), *m_node.connman, *m_node.chainman, *m_node.mn_sync,
             *m_node.sporkman, &m_role, /*nodeman=*/nullptr, DEFAULT_WORKER_COUNT, QvvecSyncModeMap{},
             /*quorums_recovery=*/false);
     }

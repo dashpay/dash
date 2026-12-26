@@ -76,6 +76,7 @@
 #include <evo/specialtxman.h>
 #include <instantsend/instantsend.h>
 #include <instantsend/lock.h>
+#include <llmq/blscheck.h>
 #include <masternode/payments.h>
 #include <masternode/sync.h>
 #include <stats/client.h>
@@ -8020,6 +8021,7 @@ static ChainstateManager::Options&& Flatten(ChainstateManager::Options&& opts)
 
 ChainstateManager::ChainstateManager(const util::SignalInterrupt& interrupt, Options options, node::BlockManager::Options blockman_options)
     : m_script_check_queue{/*batch_size=*/128, options.worker_threads_num},
+      m_bls_check_queue{std::make_unique<CCheckQueue<llmq::utils::BlsCheck>>(/*batch_size=*/4, options.bls_check_threads_num)},
       m_interrupt{interrupt},
       m_options{Flatten(std::move(options))},
       m_blockman{interrupt, std::move(blockman_options)}

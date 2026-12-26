@@ -109,7 +109,7 @@ struct ChainTestingSetup : public BasicTestingSetup {
     // exposed for tests that drive LoadChainstate() to an expected failure.
     node::ChainstateLoadOptions ChainstateLoadOptionsForTest();
 
-    // (Re)creates m_node.llmq_ctx and the chainstate manager's Evo state
+    // (Re)creates m_node.sigman and the chainstate manager's Evo state
     // factory, which must exist before Chainstate objects can be created;
     // exposed for tests that call InitializeChainstate() or LoadChainstate()
     // themselves.

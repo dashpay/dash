@@ -9,7 +9,6 @@
 #include <util/helpers.h>
 
 #include <bls/bls.h>
-#include <bls/bls_worker.h>
 #include <dbwrapper.h>
 #include <evo/types.h>
 #include <hash.h>
@@ -26,6 +25,7 @@
 #include <algorithm>
 #include <assert.h>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <ranges>
 #include <tuple>
@@ -118,15 +118,14 @@ std::string CQuorumDataRequest::GetErrorString() const
     return "UNDEFINED";
 }
 
-CQuorum::CQuorum(const Consensus::LLMQParams& _params, CBLSWorker& _blsWorker,
+CQuorum::CQuorum(const Consensus::LLMQParams& _params,
                  CFinalCommitmentPtr _qc, const CBlockIndex* _pQuorumBaseBlockIndex,
                  const uint256& _minedBlockHash, Span<CDeterministicMNCPtr> _members) :
     params{_params},
     qc{std::move(_qc)},
     m_quorum_base_block_index{_pQuorumBaseBlockIndex},
     minedBlockHash{_minedBlockHash},
-    members{_members.begin(), _members.end()},
-    blsCache{_blsWorker}
+    members{_members.begin(), _members.end()}
 {
     assert(qc != nullptr);
     assert(m_quorum_base_block_index != nullptr);
@@ -179,7 +178,11 @@ CBLSPublicKey CQuorum::GetPubKeyShare(size_t memberIdx) const
         return CBLSPublicKey();
     }
     const auto& m = members[memberIdx];
-    return blsCache.BuildPubKeyShare(m->proTxHash, quorumVvec, CBLSId(m->proTxHash));
+    auto [it, inserted] = m_pubkey_shares.try_emplace(m->proTxHash);
+    if (inserted) {
+        it->second.PublicKeyShare(*quorumVvec, CBLSId(m->proTxHash));
+    }
+    return it->second;
 }
 
 bool CQuorum::HasVerificationVector() const {
