@@ -22,6 +22,13 @@ shut down (which might take a few minutes in some cases), then run the
 installer (on Windows) or just copy over `/Applications/Dash-Qt` (on macOS) or
 `dashd`/`dash-qt` (on Linux).
 
+Running Dash Core binaries on macOS requires self signing.
+```
+cd /path/to/dash-core/bin
+xattr -d com.apple.quarantine dash-cli dash-qt dash-tx dash-util dash-wallet dashd test_dash
+codesign -s - dash-cli dash-qt dash-tx dash-util dash-wallet dashd test_dash
+```
+
 ## Downgrade warning
 
 ### Downgrade to a version < *version*
