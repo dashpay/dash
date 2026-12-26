@@ -316,6 +316,17 @@ BOOST_AUTO_TEST_CASE(txn_close_failure_dangling_txn)
     BOOST_CHECK(batch2->Write(key2, value));
     // The first key must not exist
     BOOST_CHECK(!batch2->Exists(key));
+
+    // SQLite rolls a txn back by itself when e.g. the disk is full. Such a txn can't be committed, but its batch can
+    // be closed and then lets other batches write.
+    batch = std::make_unique<SQLiteBatch>(*database);
+    BOOST_CHECK(batch->TxnBegin());
+    BOOST_CHECK(batch->Write(key, value));
+    BOOST_CHECK_EQUAL(SQliteExecHandler().Exec(*database, "ROLLBACK TRANSACTION"), 0);
+    BOOST_CHECK(!batch->TxnCommit());
+    batch.reset();
+    BOOST_CHECK(batch2->Write(key2, value));
+    BOOST_CHECK(!batch2->Exists(key));
 }
 
 BOOST_AUTO_TEST_CASE(concurrent_txn_dont_interfere)

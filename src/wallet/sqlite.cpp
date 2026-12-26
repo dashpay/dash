@@ -668,8 +668,8 @@ bool SQLiteBatch::TxnBegin()
 bool SQLiteBatch::TxnCommit()
 {
     if (!m_database.m_db || !m_txn) return false;
-    Assert(m_database.HasActiveTxn());
-    int res = Assert(m_exec_handler)->Exec(m_database, "COMMIT TRANSACTION");
+    // SQLite rolls back by itself when a write or a commit fails with e.g. a full disk or an I/O error
+    int res = m_database.HasActiveTxn() ? Assert(m_exec_handler)->Exec(m_database, "COMMIT TRANSACTION") : SQLITE_ABORT;
     if (res != SQLITE_OK) {
         LogPrintf("SQLiteBatch: Failed to commit the transaction\n");
     } else {
@@ -682,8 +682,7 @@ bool SQLiteBatch::TxnCommit()
 bool SQLiteBatch::TxnAbort()
 {
     if (!m_database.m_db || !m_txn) return false;
-    Assert(m_database.HasActiveTxn());
-    int res = Assert(m_exec_handler)->Exec(m_database, "ROLLBACK TRANSACTION");
+    int res = m_database.HasActiveTxn() ? Assert(m_exec_handler)->Exec(m_database, "ROLLBACK TRANSACTION") : SQLITE_OK;
     if (res != SQLITE_OK) {
         LogPrintf("SQLiteBatch: Failed to abort the transaction\n");
     } else {
