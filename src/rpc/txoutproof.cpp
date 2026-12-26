@@ -68,15 +68,29 @@ static RPCHelpMan gettxoutproof()
                     throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Block not found");
                 }
             } else {
-                LOCK(cs_main);
-                Chainstate& active_chainstate = chainman.ActiveChainstate();
+                if (g_txindex) {
+                    uint256 indexed_block;
+                    if (GetTransaction(/*block_index=*/nullptr, /*mempool=*/nullptr, *setTxids.begin(), indexed_block,
+                                       chainman.m_blockman) &&
+                        !indexed_block.IsNull()) {
+                        LOCK(cs_main);
+                        const CBlockIndex* pindex = chainman.m_blockman.LookupBlockIndex(indexed_block);
+                        if (pindex && chainman.ActiveChain().Contains(pindex)) {
+                            pblockindex = pindex;
+                        }
+                    }
+                }
+                if (!pblockindex) {
+                    LOCK(cs_main);
+                    Chainstate& active_chainstate = chainman.ActiveChainstate();
 
-                // Loop through txids and try to find which block they're in. Exit loop once a block is found.
-                for (const auto& tx : setTxids) {
-                    const Coin& coin{AccessByTxid(active_chainstate.CoinsTip(), tx)};
-                    if (!coin.IsSpent()) {
-                        pblockindex = active_chainstate.m_chain[coin.nHeight];
-                        break;
+                    // Loop through txids and try to find which block they're in. Exit loop once a block is found.
+                    for (const auto& tx : setTxids) {
+                        const Coin& coin{AccessByTxid(active_chainstate.CoinsTip(), tx)};
+                        if (!coin.IsSpent()) {
+                            pblockindex = active_chainstate.m_chain[coin.nHeight];
+                            break;
+                        }
                     }
                 }
             }
