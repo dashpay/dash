@@ -141,6 +141,14 @@ arith_uint256 GetBlockProof(const CBlockIndex& block)
     // as it's too large for an arith_uint256. However, as 2**256 is at least as large
     // as bnTarget+1, it is equal to ((2**256 - bnTarget - 1) / (bnTarget+1)) + 1,
     // or ~bnTarget / (bnTarget+1) + 1.
+    //
+    // nBits holds at most 23 significant bits, so a longer target is m * 2**(bits - 32) for a 32-bit m. From 145 bits
+    // on, the quotient is at most 2**(bits - 32), which makes it equal to (2**256 - 1) / bnTarget. The power of two
+    // cancels out of that, leaving a division by m.
+    const unsigned int bits{bnTarget.bits()};
+    if (bits > 144) {
+        return ((arith_uint256{1} << (288 - bits)) - 1) / (bnTarget >> (bits - 32)).GetLow64();
+    }
     return (~bnTarget / (bnTarget + 1)) + 1;
 }
 
