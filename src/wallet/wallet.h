@@ -376,6 +376,15 @@ struct CoinJoinDenomCounts {
     std::array<bool, 5> unobserved_spend{};
 };
 
+//! Records changed in memory while a block is scanned, which CWallet::WriteRecords() writes in one db transaction
+struct UnwrittenRecords {
+    std::set<uint256> txs;
+    std::set<CTxDestination> address_book;
+    UnwrittenDescriptors descriptors;
+
+    bool empty() const { return txs.empty() && address_book.empty() && descriptors.empty(); }
+};
+
 /**
  * A CWallet maintains a set of transactions and balances, and provides the ability to create new transactions.
  */
@@ -466,7 +475,9 @@ private:
      *
      * See AddToWallet() for write_later.
      */
-    bool AddToWalletIfInvolvingMe(const CTransactionRef& tx, const SyncTxState& state, WalletBatch& batch, bool fUpdate, bool rescanning_old_block, std::set<uint256>* write_later) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    bool AddToWalletIfInvolvingMe(const CTransactionRef& tx, const SyncTxState& state, WalletBatch& batch, bool fUpdate,
+                                  bool rescanning_old_block, UnwrittenRecords* write_later)
+        EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     /** Mark a transaction (and its in-wallet descendants) as conflicting with a particular block. */
     void MarkConflicted(const uint256& hashBlock, int conflicting_height, const uint256& hashTx);
@@ -482,14 +493,22 @@ private:
     /** Mark a transaction's inputs dirty, thus forcing the outputs to be recomputed */
     void MarkInputsDirty(const CTransactionRef& tx) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
+    //! Kept when writing them fails, so that the next WriteRecords() makes up for it
+    UnwrittenRecords m_unwritten_records GUARDED_BY(cs_wallet);
+    /** Write m_unwritten_records in one db transaction, together with best_block unless it is null. Throws if this fails. */
+    void WriteRecords(WalletBatch& batch, const CBlockLocator& best_block) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+
     void SyncMetaData(std::pair<TxSpends::iterator, TxSpends::iterator>) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
-    bool SyncTransaction(const CTransactionRef& tx, const SyncTxState& state, WalletBatch& batch, bool update_tx = true, bool rescanning_old_block = false, std::set<uint256>* write_later = nullptr) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    bool SyncTransaction(const CTransactionRef& tx, const SyncTxState& state, WalletBatch& batch, bool update_tx = true,
+                         bool rescanning_old_block = false, UnwrittenRecords* write_later = nullptr)
+        EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     /** WalletFlags set on this wallet. */
     std::atomic<uint64_t> m_wallet_flags{0};
 
-    bool SetAddressBookWithDB(WalletBatch& batch, const CTxDestination& address, const std::string& strName, const std::optional<AddressPurpose>& strPurpose);
+    bool SetAddressBookWithDB(WalletBatch* batch, const CTxDestination& address, const std::string& strName,
+                              const std::optional<AddressPurpose>& strPurpose);
 
     //! Unsets a wallet flag and saves it to disk
     void UnsetWalletFlagWithDB(WalletBatch& batch, uint64_t flag);
@@ -854,11 +873,12 @@ public:
     /**
      * Add the transaction to the wallet, wrapping it up inside a CWalletTx
      * @param[out] write_later  When set, a new or changed transaction is added to it instead of being written to
-     *                          the db. The caller then writes these transactions and nOrderPosNext, which lets it
-     *                          write several of them in one db transaction.
+     *                          the db. The caller then writes it with WriteRecords().
      * @return the recently added wtx pointer or nullptr if there was a db write error.
      */
-    CWalletTx* AddToWallet(CTransactionRef tx, const TxState& state, const UpdateWalletTxFn& update_wtx=nullptr, bool fFlushOnClose=true, bool rescanning_old_block = false, std::set<uint256>* write_later = nullptr);
+    CWalletTx* AddToWallet(CTransactionRef tx, const TxState& state, const UpdateWalletTxFn& update_wtx = nullptr,
+                           bool fFlushOnClose = true, bool rescanning_old_block = false,
+                           UnwrittenRecords* write_later = nullptr);
     bool LoadToWallet(const uint256& hash, const UpdateWalletTxFn& fill_wtx) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     void transactionAddedToMempool(const CTransactionRef& tx, int64_t nAcceptTime) override;
     void blockConnected(ChainstateRole role, const interfaces::BlockInfo& block) override;

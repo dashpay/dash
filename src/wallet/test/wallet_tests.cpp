@@ -5,6 +5,7 @@
 #include <wallet/wallet.h>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <future>
 #include <iostream>
@@ -2217,6 +2218,25 @@ BOOST_FIXTURE_TEST_CASE(wallet_sync_tx_invalid_state_test, TestChain100Setup)
         wallet.SetupDescriptorScriptPubKeyMans("", "");
     }
 
+    // With hardened derivation the db has a cache item for every address, and can't be loaded if one is missing
+    CTxDestination hardened_dest;
+    {
+        FlatSigningProvider keys, out_keys;
+        std::string error;
+        CExtKey ext_key;
+        ext_key.SetSeed(std::array<std::byte, 32>{});
+        std::shared_ptr<Descriptor> desc{Parse("pkh(" + EncodeExtKey(ext_key) + "/*h)", keys, error)};
+        BOOST_REQUIRE(desc);
+        std::vector<CScript> scripts;
+        BOOST_REQUIRE(desc->Expand(/*pos=*/0, keys, scripts, out_keys));
+        BOOST_REQUIRE(ExtractDestination(scripts.at(0), hardened_dest));
+        LOCK(wallet.cs_wallet);
+        WalletDescriptor w_desc{desc, /*creation_time=*/0, /*range_start=*/0, /*range_end=*/1, /*next_index=*/0};
+        BOOST_REQUIRE(wallet.AddWalletDescriptor(w_desc, keys, /*label=*/"", /*internal=*/false));
+    }
+
+    const auto backup{DuplicateMockDatabase(wallet.GetDatabase())};
+
     // Add tx to wallet
     const auto op_dest{*Assert(wallet.GetNewDestination(""))};
 
@@ -2254,20 +2274,61 @@ BOOST_FIXTURE_TEST_CASE(wallet_sync_tx_invalid_state_test, TestChain100Setup)
 
     // A block's transactions are written once it is scanned. A copy of the db, loaded the way a restart would, has
     // the transaction and the order position that follows it.
-    const auto connect_payment{[&](const CTransactionRef& coinbase) {
-        const CBlock block{CreateAndProcessBlock({TestSimpleSpend(*coinbase, 0, coinbaseKey, GetScriptForDestination(op_dest))},
-                                                 GetScriptForRawPubKey(coinbaseKey.GetPubKey()))};
-        const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip())};
-        wallet.blockConnected(ChainstateRole::NORMAL, kernel::MakeBlockInfo(tip, &block));
-        return block.vtx.back()->GetHash();
+    const auto pay{[&](size_t coinbase, const CTxDestination& dest) {
+        return TestSimpleSpend(*m_coinbase_txns[coinbase], 0, coinbaseKey, GetScriptForDestination(dest));
     }};
-    const uint256 block_tx_id{connect_payment(m_coinbase_txns[0])};
-    {
-        CWallet reloaded(m_node.chain.get(), "", DuplicateMockDatabase(wallet.GetDatabase()));
+    const auto connect_block{[&](CWallet& to, const std::vector<CMutableTransaction>& txs) {
+        const CBlock block{CreateAndProcessBlock(txs, GetScriptForRawPubKey(coinbaseKey.GetPubKey()))};
+        const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip())};
+        to.blockConnected(ChainstateRole::NORMAL, kernel::MakeBlockInfo(tip, &block));
+        return block.GetHash();
+    }};
+    connect_block(wallet, {});
+    const auto payment{pay(0, op_dest)};
+    const auto hardened_payment{pay(1, hardened_dest)};
+    const uint256 payment_block{connect_block(wallet, {payment, hardened_payment})};
+    const auto check_reloaded{[&](CWallet& original) {
+        CWallet reloaded(m_node.chain.get(), "", DuplicateMockDatabase(original.GetDatabase()));
         BOOST_REQUIRE_EQUAL(reloaded.LoadWallet(), DBErrors::LOAD_OK);
-        BOOST_CHECK(WITH_LOCK(reloaded.cs_wallet, return reloaded.GetWalletTx(block_tx_id)));
-        BOOST_CHECK_EQUAL(WITH_LOCK(reloaded.cs_wallet, return reloaded.nOrderPosNext),
-                          WITH_LOCK(wallet.cs_wallet, return wallet.nOrderPosNext));
+        LOCK(reloaded.cs_wallet);
+        BOOST_CHECK(reloaded.GetWalletTx(payment.GetHash()));
+        BOOST_CHECK(reloaded.GetWalletTx(hardened_payment.GetHash()));
+        BOOST_CHECK_EQUAL(reloaded.nOrderPosNext, WITH_LOCK(original.cs_wallet, return original.nOrderPosNext));
+        BOOST_CHECK(reloaded.FindAddressBookEntry(op_dest));
+        for (auto* spk_man : reloaded.GetScriptPubKeyMans(GetScriptForDestination(hardened_dest))) {
+            BOOST_CHECK_EQUAL(Assert(dynamic_cast<DescriptorScriptPubKeyMan*>(spk_man))->GetDescriptorRecord().next_index,
+                              1);
+        }
+        return *Assert(reloaded.GetNewDestination(""));
+    }};
+    BOOST_CHECK(check_reloaded(wallet) != op_dest);
+
+    // So are those a rescan finds, along with the addresses a restored backup has not handed out yet. If that fails,
+    // the next rescan or connected block makes up for it although it finds nothing.
+    for (const bool retry_with_rescan : {true, false}) {
+        CWallet restored(m_node.chain.get(), "", DuplicateMockDatabase(*backup));
+        BOOST_REQUIRE_EQUAL(restored.LoadWallet(), DBErrors::LOAD_OK);
+        const auto rescan{[&](const uint256& start_block) {
+            const CBlockIndex* tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip())};
+            WITH_LOCK(restored.cs_wallet, restored.SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
+            WalletRescanReserver reserver(restored);
+            BOOST_REQUIRE(reserver.reserve());
+            restored.ScanForWalletTransactions(start_block, tip->nHeight, /*max_height=*/{}, reserver, /*fUpdate=*/true,
+                                               /*save_progress=*/false);
+        }};
+        GetMockableDatabase(restored).m_pass_commit = false;
+        BOOST_CHECK_EXCEPTION(rescan(payment_block), std::runtime_error,
+                              HasReason("DB error adding transaction to wallet, write failed"));
+        BOOST_CHECK_NO_THROW(connect_block(restored, {}));
+        GetMockableDatabase(restored).m_pass_commit = true;
+        const auto new_dest{*Assert(restored.GetNewDestination(""))};
+        BOOST_CHECK(new_dest != op_dest);
+        if (retry_with_rescan) {
+            rescan(/*start_block=*/{});
+        } else {
+            connect_block(restored, {});
+        }
+        BOOST_CHECK(check_reloaded(restored) != new_dest);
     }
 
     // Now the bad case:
@@ -2282,8 +2343,7 @@ BOOST_FIXTURE_TEST_CASE(wallet_sync_tx_invalid_state_test, TestChain100Setup)
                           HasReason("DB error adding transaction to wallet, write failed"));
 
     // The transactions of a block are written together once the block is scanned, which must not hide the failure
-    BOOST_CHECK_EXCEPTION(connect_payment(m_coinbase_txns[1]),
-                          std::runtime_error,
+    BOOST_CHECK_EXCEPTION(connect_block(wallet, {pay(2, op_dest)}), std::runtime_error,
                           HasReason("DB error adding transaction to wallet, write failed"));
 }
 

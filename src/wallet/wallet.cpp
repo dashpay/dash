@@ -1135,7 +1135,8 @@ bool CWallet::IsSpentKey(const CScript& scriptPubKey) const
     return false;
 }
 
-CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const UpdateWalletTxFn& update_wtx, bool fFlushOnClose, bool rescanning_old_block, std::set<uint256>* write_later)
+CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const UpdateWalletTxFn& update_wtx,
+                                bool fFlushOnClose, bool rescanning_old_block, UnwrittenRecords* write_later)
 {
     LOCK(cs_wallet);
 
@@ -1231,7 +1232,7 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
     // Write to disk
     if (fInsertedNew || fUpdated) {
         if (write_later) {
-            write_later->insert(hash);
+            write_later->txs.insert(hash);
         } else if (!batch.WriteTx(wtx)) {
             return nullptr;
         }
@@ -1353,7 +1354,8 @@ void CWallet::ReconcileWalletUTXOs(const CTransactionRef& tx, WalletBatch* batch
     }
 }
 
-bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxState& state, WalletBatch& batch, bool fUpdate, bool rescanning_old_block, std::set<uint256>* write_later)
+bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxState& state, WalletBatch& batch,
+                                       bool fUpdate, bool rescanning_old_block, UnwrittenRecords* write_later)
 {
     const CTransaction& tx = *ptx;
     {
@@ -1396,7 +1398,8 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxS
             // loop though all outputs
             for (const CTxOut& txout: tx.vout) {
                 for (const auto& spk_man : GetScriptPubKeyMans(txout.scriptPubKey)) {
-                    for (auto &dest : spk_man->MarkUnusedAddresses(batch, txout.scriptPubKey, block_time)) {
+                    for (auto& dest : spk_man->MarkUnusedAddresses(batch, txout.scriptPubKey, block_time,
+                                                                   write_later ? &write_later->descriptors : nullptr)) {
                         // If internal flag is not defined try to infer it from the ScriptPubKeyMan
                         if (!dest.internal.has_value()) {
                             dest.internal = IsInternalScriptPubKeyMan(spk_man);
@@ -1409,7 +1412,12 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxS
                         // (e.g. it wasn't generated on this node or we're restoring from backup)
                         // add it to the address book for proper transaction accounting
                         if (!*dest.internal && !FindAddressBookEntry(dest.dest, /* allow_change= */ false)) {
-                            SetAddressBook(dest.dest, "", AddressPurpose::RECEIVE);
+                            // A later rescan only adds the entry if the address is still unused in the db, so the
+                            // entry must not be written after the keypool change that marks it as used
+                            const bool with_descriptor{write_later && write_later->descriptors.contains(spk_man->GetID())};
+                            SetAddressBookWithDB(with_descriptor ? nullptr : &batch, dest.dest, "",
+                                                 AddressPurpose::RECEIVE);
+                            if (with_descriptor) write_later->address_book.insert(dest.dest);
                         }
                     }
                 }
@@ -1583,7 +1591,8 @@ void CWallet::RecursiveUpdateTxState(WalletBatch* batch, const uint256& tx_hash,
     fAnonymizableTallyCachedNonDenom = false;
 }
 
-bool CWallet::SyncTransaction(const CTransactionRef& ptx, const SyncTxState& state, WalletBatch& batch, bool update_tx, bool rescanning_old_block, std::set<uint256>* write_later)
+bool CWallet::SyncTransaction(const CTransactionRef& ptx, const SyncTxState& state, WalletBatch& batch, bool update_tx,
+                              bool rescanning_old_block, UnwrittenRecords* write_later)
 {
     if (!AddToWalletIfInvolvingMe(ptx, state, batch, update_tx, rescanning_old_block, write_later))
         return false; // Not one of ours
@@ -1596,6 +1605,44 @@ bool CWallet::SyncTransaction(const CTransactionRef& ptx, const SyncTxState& sta
     fAnonymizableTallyCached = false;
     fAnonymizableTallyCachedNonDenom = false;
     return true;
+}
+
+void CWallet::WriteRecords(WalletBatch& batch, const CBlockLocator& best_block)
+{
+    AssertLockHeld(cs_wallet);
+
+    // An address may have been handed out since a failed write, so the descriptors are read only now
+    std::vector<WalletDescriptor> descriptors;
+    for (const auto& [id, _] : m_unwritten_records.descriptors) {
+        descriptors.push_back(
+            Assert(dynamic_cast<DescriptorScriptPubKeyMan*>(GetScriptPubKeyMan(id)))->GetDescriptorRecord());
+    }
+
+    // Every db write is a transaction of its own, which SQLite syncs to disk, so the records are written in one db
+    // transaction. No lock may be taken while it is open: that could deadlock with a thread that holds the lock while
+    // it waits to write to the db.
+    const bool txn{batch.TxnBegin()};
+    bool written{batch.WriteOrderPosNext(nOrderPosNext)};
+    for (const CTxDestination& dest : m_unwritten_records.address_book) {
+        const CAddressBookData& entry{m_address_book.at(dest)};
+        const std::string address{EncodeDestination(dest)};
+        written = written && batch.WritePurpose(address, PurposeToString(*Assert(entry.purpose))) &&
+                  batch.WriteName(address, entry.GetLabel());
+    }
+    for (const WalletDescriptor& descriptor : descriptors) {
+        written = written &&
+                  batch.WriteDescriptorCacheItems(descriptor.id, m_unwritten_records.descriptors.at(descriptor.id)) &&
+                  batch.WriteDescriptor(descriptor.id, descriptor);
+    }
+    for (const uint256& hash : m_unwritten_records.txs) {
+        const auto it{mapWallet.find(hash)};
+        if (it != mapWallet.end()) written = written && batch.WriteTx(it->second);
+    }
+    if (!best_block.IsNull()) written = written && batch.WriteBestBlock(best_block);
+    if (!written || (txn && !batch.TxnCommit())) {
+        throw std::runtime_error("DB error adding transaction to wallet, write failed");
+    }
+    m_unwritten_records = {};
 }
 
 void CWallet::transactionAddedToMempool(const CTransactionRef& tx, int64_t nAcceptTime) {
@@ -1709,30 +1756,24 @@ void CWallet::blockConnected(ChainstateRole role, const interfaces::BlockInfo& b
 
     // Scan block
     WalletBatch batch(GetDatabase());
-    // Every db write is a transaction of its own, which SQLite syncs to disk, so the records of the block's
-    // transactions are collected and written with its best block in one db transaction. It is opened only once the
-    // block is scanned: a lock taken while it is open could deadlock with a thread that holds that lock while it
-    // waits to write to the db.
-    std::set<uint256> block_txs;
     bool wallet_updated = false;
     for (size_t index = 0; index < block.data->vtx.size(); index++) {
-        wallet_updated |= SyncTransaction(block.data->vtx[index], TxStateConfirmed{block.hash, block.height, static_cast<int>(index)}, batch, /*update_tx=*/true, /*rescanning_old_block=*/false, &block_txs);
+        wallet_updated |= SyncTransaction(block.data->vtx[index],
+                                          TxStateConfirmed{block.hash, block.height, static_cast<int>(index)}, batch,
+                                          /*update_tx=*/true, /*rescanning_old_block=*/false, &m_unwritten_records);
         transactionRemovedFromMempool(block.data->vtx[index], MemPoolRemovalReason::BLOCK);
     }
 
     // Update on disk if this block resulted in us updating a tx, or periodically every 144 blocks (~1 day)
-    if (!block_txs.empty()) {
+    if (!m_unwritten_records.empty()) {
         CBlockLocator loc;
         chain().findBlock(block.hash, FoundBlock().locator(loc));
-        const bool txn{batch.TxnBegin()};
-        batch.WriteOrderPosNext(nOrderPosNext);
-        bool written{true};
-        for (const uint256& hash : block_txs) {
-            written = written && batch.WriteTx(mapWallet.at(hash));
-        }
-        if (written && !loc.IsNull()) batch.WriteBestBlock(loc);
-        if (!written || (txn && !batch.TxnCommit())) {
-            throw std::runtime_error("DB error adding transaction to wallet, write failed");
+        try {
+            WriteRecords(batch, loc);
+        } catch (const std::runtime_error& e) {
+            // Records kept from a failed rescan must not make a block that has nothing to do with them fatal
+            if (wallet_updated) throw;
+            WalletLogPrintf("%s: %s\n", __func__, e.what());
         }
     } else if (wallet_updated || block.height % 144 == 0) {
         WriteBestBlock();
@@ -2056,7 +2097,7 @@ bool CWallet::ImportScriptPubKeys(const std::string& label, const std::set<CScri
             CTxDestination dest;
             ExtractDestination(script, dest);
             if (IsValidDestination(dest)) {
-                SetAddressBookWithDB(batch, dest, label, AddressPurpose::RECEIVE);
+                SetAddressBookWithDB(&batch, dest, label, AddressPurpose::RECEIVE);
             }
         }
     }
@@ -2156,6 +2197,8 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
     double progress_current = progress_begin;
     int block_height = start_height;
     WalletBatch batch(GetDatabase());
+    // Not left to the scan, which skips blocks that block filters rule out
+    WITH_LOCK(cs_wallet, if (!m_unwritten_records.empty()) WriteRecords(batch, /*best_block=*/{}));
     while (!fAbortRescan && !chain().shutdownRequested()) {
         if (progress_end - progress_begin > 0.0) {
             m_scanning_progress = (progress_current - progress_begin) / (progress_end - progress_begin);
@@ -2211,8 +2254,11 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
                     break;
                 }
                 for (size_t posInBlock = 0; posInBlock < block.vtx.size(); ++posInBlock) {
-                    SyncTransaction(block.vtx[posInBlock], TxStateConfirmed{block_hash, block_height, static_cast<int>(posInBlock)}, batch, fUpdate, /*rescanning_old_block=*/true);
+                    SyncTransaction(block.vtx[posInBlock],
+                                    TxStateConfirmed{block_hash, block_height, static_cast<int>(posInBlock)}, batch,
+                                    fUpdate, /*rescanning_old_block=*/true, &m_unwritten_records);
                 }
+                if (!m_unwritten_records.empty()) WriteRecords(batch, /*best_block=*/{});
                 // scan succeeded, record block as most recent successfully scanned
                 result.last_scanned_block = block_hash;
                 result.last_scanned_height = block_height;
@@ -2790,7 +2836,8 @@ util::Result<void> CWallet::RemoveTxs(WalletBatch& batch, std::vector<uint256>& 
     return {};
 }
 
-bool CWallet::SetAddressBookWithDB(WalletBatch& batch, const CTxDestination& address, const std::string& strName, const std::optional<AddressPurpose>& new_purpose)
+bool CWallet::SetAddressBookWithDB(WalletBatch* batch, const CTxDestination& address, const std::string& strName,
+                                   const std::optional<AddressPurpose>& new_purpose)
 {
     bool fUpdated = false;
     bool is_mine;
@@ -2810,11 +2857,11 @@ bool CWallet::SetAddressBookWithDB(WalletBatch& batch, const CTxDestination& add
     }
 
     const std::string& encoded_dest = EncodeDestination(address);
-    if (new_purpose && !batch.WritePurpose(encoded_dest, PurposeToString(*new_purpose))) {
+    if (batch && new_purpose && !batch->WritePurpose(encoded_dest, PurposeToString(*new_purpose))) {
         WalletLogPrintf("Error: fail to write address book 'purpose' entry\n");
         return false;
     }
-    if (!batch.WriteName(encoded_dest, strName)) {
+    if (batch && !batch->WriteName(encoded_dest, strName)) {
         WalletLogPrintf("Error: fail to write address book 'name' entry\n");
         return false;
     }
@@ -2829,7 +2876,7 @@ bool CWallet::SetAddressBookWithDB(WalletBatch& batch, const CTxDestination& add
 bool CWallet::SetAddressBook(const CTxDestination& address, const std::string& strName, const std::optional<AddressPurpose>& purpose)
 {
     WalletBatch batch(GetDatabase());
-    return SetAddressBookWithDB(batch, address, strName, purpose);
+    return SetAddressBookWithDB(&batch, address, strName, purpose);
 }
 
 bool CWallet::DelAddressBook(const CTxDestination& address)

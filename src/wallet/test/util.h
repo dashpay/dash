@@ -73,6 +73,8 @@ class MockableBatch : public DatabaseBatch
 private:
     MockableData& m_records;
     bool m_pass;
+    bool m_pass_commit;
+    MockableData m_before_txn;
 
     bool ReadKey(DataStream&& key, DataStream& value) override;
     bool WriteKey(DataStream&& key, DataStream&& value, bool overwrite=true) override;
@@ -81,7 +83,12 @@ private:
     bool ErasePrefix(Span<const std::byte> prefix) override;
 
 public:
-    explicit MockableBatch(MockableData& records, bool pass) : m_records(records), m_pass(pass) {}
+    explicit MockableBatch(MockableData& records, bool pass, bool pass_commit = true) :
+        m_records(records),
+        m_pass(pass),
+        m_pass_commit(pass_commit)
+    {
+    }
     ~MockableBatch() {}
 
     void Flush() override {}
@@ -94,8 +101,16 @@ public:
     std::unique_ptr<DatabaseCursor> GetNewPrefixCursor(Span<const std::byte> prefix) override {
         return std::make_unique<MockableCursor>(m_records, m_pass, prefix);
     }
-    bool TxnBegin() override { return m_pass; }
-    bool TxnCommit() override { return m_pass; }
+    bool TxnBegin() override
+    {
+        if (!m_pass_commit) m_before_txn = m_records;
+        return m_pass;
+    }
+    bool TxnCommit() override
+    {
+        if (!m_pass_commit) m_records = m_before_txn;
+        return m_pass && m_pass_commit;
+    }
     bool TxnAbort() override { return m_pass; }
     bool HasActiveTxn() override { return false; }
 };
@@ -107,6 +122,8 @@ class MockableDatabase : public WalletDatabase
 public:
     MockableData m_records;
     bool m_pass{true};
+    //! Unset to let writes pass but have the commit of a transaction fail and roll them back
+    bool m_pass_commit{true};
 
     MockableDatabase(MockableData records = {}) : WalletDatabase(), m_records(records) {}
     ~MockableDatabase() {};
@@ -126,7 +143,10 @@ public:
     std::string Filename() override { return "mockable"; }
     std::vector<fs::path> Files() override { return {}; }
     std::string Format() override { return "mock"; }
-    std::unique_ptr<DatabaseBatch> MakeBatch(bool flush_on_close = true) override { return std::make_unique<MockableBatch>(m_records, m_pass); }
+    std::unique_ptr<DatabaseBatch> MakeBatch(bool flush_on_close = true) override
+    {
+        return std::make_unique<MockableBatch>(m_records, m_pass, m_pass_commit);
+    }
 };
 
 std::unique_ptr<WalletDatabase> CreateMockableWalletDatabase(MockableData records = {});
