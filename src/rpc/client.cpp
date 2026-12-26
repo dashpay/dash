@@ -216,6 +216,8 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "gettxoutproof", 0, "txids" },
     { "gettxoutsetinfo", 1, "hash_or_height" },
     { "gettxoutsetinfo", 2, "use_index"},
+    { "dumptxoutset", 2, "options" },
+    { "dumptxoutset", 2, "rollback" },
     { "lockunspent", 0, "unlock" },
     { "lockunspent", 1, "transactions" },
     { "lockunspent", 2, "persistent" },
@@ -502,7 +504,7 @@ public:
     UniValue ArgToUniValue(std::string_view arg_value, const std::string& method, int param_idx)
     {
         if (const auto it = members.find({method, param_idx}); it != members.end() && (!it->second || (it->second && LikelyJSONType(arg_value)))) {
-            return Parse(MaybeUnquoteString(arg_value));
+            return Parse(it->second ? MaybeUnquoteString(arg_value) : arg_value);
         }
         return arg_value;
     }
@@ -511,7 +513,7 @@ public:
     UniValue ArgToUniValue(std::string_view arg_value, const std::string& method, const std::string& param_name)
     {
         if (const auto it = membersByName.find({method, param_name}); it != membersByName.end() && (!it->second || (it->second && LikelyJSONType(arg_value)))) {
-            return Parse(MaybeUnquoteString(arg_value));
+            return Parse(it->second ? MaybeUnquoteString(arg_value) : arg_value);
         }
         return arg_value;
     }

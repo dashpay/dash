@@ -777,6 +777,13 @@ BOOST_AUTO_TEST_CASE(rpc_convert_composite_commands)
     BOOST_CHECK_EQUAL(result[1].size(), 2);
     BOOST_CHECK_EQUAL(result[1][0].get_str(), "minfeerate");
     BOOST_CHECK_EQUAL(result[1][1].get_str(), "avgfeerate");
+
+    // A JSON-quoted block hash stays a string, a height is still a number
+    const std::string block_hash{"000000000000000000000000000000000000000000000000000000000000abcd"};
+    BOOST_CHECK_NO_THROW(result = RPCConvertNamedValues("dumptxoutset", {"utxo.dat", "rollback=\"" + block_hash + "\""}));
+    BOOST_CHECK_EQUAL(result["rollback"].get_str(), block_hash);
+    BOOST_CHECK_NO_THROW(result = RPCConvertNamedValues("dumptxoutset", {"utxo.dat", "rollback=1000"}));
+    BOOST_CHECK_EQUAL(result["rollback"].getInt<int>(), 1000);
 }
 
 static void CheckRpc(const std::vector<RPCArg>& params, const UniValue& args, RPCHelpMan::RPCMethodImpl test_impl)

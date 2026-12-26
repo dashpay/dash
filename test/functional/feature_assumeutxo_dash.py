@@ -309,7 +309,7 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
 
     def dump(self, filename):
         node = self.nodes[0]
-        result = node.dumptxoutset(filename)
+        result = node.dumptxoutset(filename, "latest")
         evo = result["evo"]
         assert_equal(result["base_height"], node.getblockcount())
         assert_equal(evo["version"], 4)
@@ -329,7 +329,7 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         # Another node at the same tip, which derived its state itself, dumps
         # the same section.
         self.sync_blocks()
-        assert_equal(self.nodes[1].dumptxoutset(filename)["evo"]["hash"], evo["hash"])
+        assert_equal(self.nodes[1].dumptxoutset(filename, "latest")["evo"]["hash"], evo["hash"])
         return result
 
     def pin(self, dump, evo_hash=None, txoutset_hash=None):
@@ -533,7 +533,7 @@ class AssumeutxoDashTest(AssetLocksMixin, DashTestFramework):
         unavailable(importer.protx, "diff", base - 1, tip)
         unavailable(importer.protx, "listdiff", base - 1, tip)
         refused(importer.getchainlockbyheight, base)
-        refused(importer.dumptxoutset, "refused.dat")
+        refused(importer.dumptxoutset, "refused.dat", "latest")
         assert not (importer.chain_path / "refused.dat.incomplete").exists()
 
         refused(importer.protx, "list", "registered", False, base)
