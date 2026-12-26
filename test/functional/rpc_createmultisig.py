@@ -47,7 +47,7 @@ class RpcCreateMultiSigTest(BitcoinTestFramework):
             self.final = getnewdestination()[2]
 
     def run_test(self):
-        node0, node1, node2 = self.nodes
+        node0, _node1, _node2 = self.nodes
         self.wallet = MiniWallet(test_node=node0)
 
         if self.is_bdb_compiled():

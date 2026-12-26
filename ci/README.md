@@ -27,7 +27,7 @@ with fallback values.
 | Tier | Trigger | Targets |
 | --- | --- | --- |
 | PR (`run-pr`) | Pull requests and pushes | `lint`, `cppcheck`, `linux64` (build + `--extended` functional tests), `linux64_asan` (build + base functional tests), `linux64_multiprocess` (Debug build + `clang-tidy`), `linux64_nowallet` (build + base functional tests) |
-| Push (`run-push`) | Pushes and PRs labeled `full-ci` | All PR targets plus `mac`, `aarch64-linux`, and `linux64_fuzz` builds, and `win64` and `linux64_tsan` builds/unit tests |
+| Push (`run-push`) | Pushes and PRs labeled `full-ci` | All PR targets plus `mac`, `aarch64-linux`, `linux64_fuzz`, and `win64` builds, and `linux64_tsan` build/unit tests |
 | Nightly (`run-nightly`) | Daily `05:15 UTC` schedule on `dashpay/dash`, PRs labeled `full-ci`, and manual `workflow_dispatch` | `linux64_tsan` and `linux64_multiprocess` `--extended` functional tests, `linux64_asan` `--extended` functional tests, and `linux64_fuzz` corpus replay (plus scheduled/dispatched corpus expansion and `dashpay/qa-assets` PR submission on `dashpay/dash`) |
 
 To run all three tiers on a pull request before merge, add the `full-ci` label
