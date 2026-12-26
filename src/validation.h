@@ -1312,11 +1312,6 @@ public:
         return m_blockman.m_block_index;
     }
 
-    node::PrevBlockMap& PrevBlockIndex() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
-    {
-        return m_blockman.m_prev_block_index;
-    }
-
     /**
      * Track versionbit status
      */
