@@ -6,11 +6,12 @@
 
 import base64
 from copy import deepcopy
+import hashlib
 import struct
 from decimal import Decimal
 
 from test_framework.descriptors import descsum_create
-from test_framework.address import key_to_p2pkh
+from test_framework.address import ADDRESS_BCRT1_P2SH_OP_TRUE, key_to_p2pkh
 from test_framework.crypto import secp256k1
 from test_framework.key import ORDER, rfc6979_nonce
 from test_framework.messages import (
@@ -22,10 +23,11 @@ from test_framework.messages import (
     CTxOut,
     from_hex,
     hash256,
+    SEQUENCE_FINAL,
     ser_string,
     tx_from_hex,
 )
-from test_framework.script import CScript
+from test_framework.script import CScript, OP_TRUE
 from test_framework.test_framework import DashTestFramework, p2p_port
 from test_framework.util import (
     assert_equal,
@@ -110,8 +112,8 @@ class MasternodeSharesTest(DashTestFramework):
         return tx.serialize().hex()
 
     def register_shared(self, node, shares, port_offset, early_period_blocks=EARLY_PERIOD_BLOCKS,
-                        early_penalty=EARLY_PENALTY):
-        operator_key = node.bls("generate")["public"]
+                        early_penalty=EARLY_PENALTY, operator_key=None):
+        operator_key = operator_key or node.bls("generate")["public"]
         voting_address = node.getnewaddress()
         funding_hex = self.build_funding_tx(node)
         prepared = node.protx(
@@ -451,6 +453,81 @@ class MasternodeSharesTest(DashTestFramework):
         state = node.protx("info", protx_hash)["state"]
         assert_equal(state["pubKeyOperator"], new_key["public"])
         assert_greater_than(state["PoSeBanHeight"], 0)
+
+    def create_collateral_alias(self, node):
+        """Returns the txid of an ordinary collateral coin (output 0) whose outpoint reads as an I2P
+        address, and that address"""
+        fee = COIN // 1000
+        funding_txid = node.sendtoaddress(ADDRESS_BCRT1_P2SH_OP_TRUE, Decimal(COLLATERAL + fee) / COIN)
+        funding_vout, = [out["n"] for out in node.getrawtransaction(funding_txid, 1)["vout"]
+                         if out["scriptPubKey"].get("address") == ADDRESS_BCRT1_P2SH_OP_TRUE]
+        collateral_script = bytes.fromhex(node.getaddressinfo(node.getnewaddress())["scriptPubKey"])
+        tx = CTransaction()
+        tx.vin = [CTxIn(COutPoint(int(funding_txid, 16), funding_vout), CScript([CScript([OP_TRUE])]), SEQUENCE_FINAL)]
+        tx.vout = [CTxOut(COLLATERAL, collateral_script)]
+        # An addrv2 I2P address is network ID 5, length 32, the address and port 0; an outpoint is the
+        # txid and a 4-byte index. Only the first two bytes of the txid have to be ground.
+        prefix = hashlib.sha256(tx.serialize()[:-4])
+        while True:
+            inner = prefix.copy()
+            inner.update(struct.pack("<I", tx.nLockTime))
+            txid = hashlib.sha256(inner.digest()).digest()
+            if txid[:2] == bytes([5, 32]):
+                break
+            tx.nLockTime += 1
+        assert_equal(node.sendrawtransaction(tx.serialize().hex()), txid[::-1].hex())
+        address = base64.b32encode(txid[2:] + bytes(2)).decode().rstrip("=").lower()
+        return txid[::-1].hex(), f"{address}.b32.i2p:0"
+
+    def test_collateral_alias(self, node):
+        self.log.info("A registration whose collateral reads as a masternode's I2P address cannot remove it")
+
+        def mine():
+            self.bump_mocktime(10 * 60 + 1)
+            return node.getblock(self.generate(node, 1, sync_fun=self.no_op)[0])["tx"]
+
+        def register():
+            return node.protx("register", collateral_txid, 0, f"127.0.0.1:{p2p_port(10)}", node.getnewaddress(),
+                              node.bls("generate")["public"], node.getnewaddress(), 0, node.getnewaddress(),
+                              fees.pop(), False)
+
+        operator = node.bls("generate")
+        shares = [{"amount": 500 * COIN, "refundAddress": node.getnewaddress(), "ownerAddress": node.getnewaddress()}
+                  for _ in range(2)]
+        protx_hash, _ = self.register_shared(node, shares, port_offset=8, operator_key=operator["public"])
+        collateral_txid, i2p_address = self.create_collateral_alias(node)
+        node.lockunspent(False, [{"txid": collateral_txid, "vout": 0}])
+        fees = [node.getnewaddress() for _ in range(3)]
+        node.sendmany("", {address: 1 for address in fees})
+        mine()
+        registration, late_registration = register(), register()
+
+        # The registration is valid until the operator sets the address, so both can be pending
+        registration_txid = node.sendrawtransaction(registration)
+        service_txid = node.protx("update_service", protx_hash, [f"127.0.0.1:{p2p_port(8)}", i2p_address],
+                                  operator["secret"], "", fees.pop())
+        node.prioritisetransaction(service_txid, COIN)
+        block_txs = mine()
+        assert service_txid in block_txs
+        assert registration_txid not in block_txs
+        assert registration_txid not in mine()
+        assert i2p_address in node.protx("info", protx_hash)["state"]["addresses"]["core_p2p"]
+        assert_equal(node.testmempoolaccept([late_registration])[0]["reject-reason"], "protx-collateral-alias")
+
+        # The shares can still be dissolved; the address goes with the masternode, so the registration
+        # becomes an ordinary one
+        dissolve_txid = node.protx("shared_dissolve", protx_hash, 0, DISSOLVE_FEE)
+        block_txs = mine()
+        assert dissolve_txid in block_txs
+        assert registration_txid not in block_txs
+        assert registration_txid in mine()
+        assert_equal(list(node.masternodelist()), [f"{collateral_txid}-0"])
+
+        # Leave the empty masternode list the other checks expect
+        spend = node.createrawtransaction([{"txid": collateral_txid, "vout": 0}], {node.getnewaddress(): 999.999})
+        node.sendrawtransaction(node.signrawtransactionwithwallet(spend)["hex"])
+        mine()
+        assert_equal(node.masternodelist(), {})
 
     def test_separate_participant_wallets(self):
         self.log.info("Eight separate wallets fund and authorize a shared masternode")
@@ -1347,6 +1424,7 @@ class MasternodeSharesTest(DashTestFramework):
         for addr in (refund1, refund2, refund3, refund4, refund5, refund6, refund7, refund8):
             assert_greater_than(node.getreceivedbyaddress(addr, 1), Decimal(0))
 
+        self.test_collateral_alias(node)
         self.test_separate_participant_wallets()
         self.test_evonode_shared_registration()
 

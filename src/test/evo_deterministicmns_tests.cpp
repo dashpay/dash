@@ -4928,16 +4928,50 @@ BOOST_AUTO_TEST_CASE(proregtx_rejects_invalid_deserialized_extnetinfo)
 
 BOOST_AUTO_TEST_CASE(proregtx_reusing_aliased_collateral_replaces_slot_holder)
 {
-    // An I2P entry serializes to the same 36 bytes as an outpoint. A ProRegTx naming that outpoint
-    // as its external collateral has always replaced the entry's masternode; consensus must keep
-    // doing so, or upgraded nodes would reject the block when AddMN() finds the slot taken.
+    // An I2P entry serializes to the same 36 bytes as an outpoint. A ProRegTx with that outpoint as
+    // its collateral has always replaced the entry's masternode; consensus must keep doing so, or
+    // upgraded nodes would reject the block when AddMN() finds the slot taken. Block assembly leaves
+    // such a transaction out.
     TestChainDIP3Setup setup;
     const CBlockIndex* tip{WITH_LOCK(::cs_main, return setup.m_node.chainman->ActiveChain().Tip())};
+
+    const auto make_registration = [](const COutPoint& collateral) {
+        CProRegTx payload;
+        payload.nVersion = ProTxVersion::BasicBLS;
+        payload.netInfo = NetInfoInterface::MakeNetInfo(payload.nVersion);
+        payload.collateralOutpoint = collateral;
+        payload.keyIDOwner = GenerateRandomKey().GetPubKey().GetID();
+        payload.keyIDVoting = payload.keyIDOwner;
+        CBLSSecretKey operator_key;
+        operator_key.MakeNewKey();
+        payload.pubKeyOperator.Set(operator_key.GetPublicKey());
+        payload.scriptPayout = GetScriptForDestination(PKHash(GenerateRandomKey().GetPubKey()));
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = TRANSACTION_PROVIDER_REGISTER;
+        SetTxPayload(tx, payload);
+        return tx;
+    };
+
+    // Grind a registration whose own first output, its internal collateral, reads as an I2P address:
+    // network ID 5, address length 32 (0x20), then the address and port 0
+    CMutableTransaction internal_tx{make_registration(COutPoint{{}, 0})};
+    while (!internal_tx.GetHash().ToString().ends_with("2005")) {
+        ++internal_tx.nLockTime;
+    }
+    const COutPoint alias{internal_tx.GetHash(), 0};
+    CService alias_service;
+    {
+        DataStream ss{};
+        ss << alias;
+        ss >> CNetAddr::V2(alias_service);
+    }
+    BOOST_REQUIRE(alias_service.IsI2P());
 
     auto holder_state = std::make_shared<CDeterministicMNState>();
     holder_state->nVersion = ProTxVersion::ExtAddr;
     holder_state->netInfo = NetInfoInterface::MakeNetInfo(holder_state->nVersion);
-    for (const auto& entry : {"1.1.1.1:9999", "udhdrtrcetjm5sxzskjyr5ztpeszydbh4dpl3pl4utgqqw2v4jna.b32.i2p:0"}) {
+    for (const auto& entry : {std::string{"1.1.1.1:9999"}, alias_service.ToStringAddrPort()}) {
         BOOST_REQUIRE_EQUAL(holder_state->netInfo->AddEntry(NetInfoPurpose::CORE_P2P, entry), NetInfoStatus::Success);
     }
     holder_state->keyIDOwner = GenerateRandomKey().GetPubKey().GetID();
@@ -4952,50 +4986,37 @@ BOOST_AUTO_TEST_CASE(proregtx_reusing_aliased_collateral_replaces_slot_holder)
     CDeterministicMNList prev_list{tip->GetBlockHash(), tip->nHeight, /*_totalRegisteredCount=*/1};
     prev_list.AddMN(holder);
 
-    COutPoint alias;
-    for (const auto& entry : holder_state->netInfo->GetEntries()) {
-        if (const auto service{entry.GetAddrPort()}; service && service->IsI2P()) {
-            DataStream ss{};
-            ss << CNetAddr::V2(*service);
-            ss >> alias;
-        }
-    }
     BOOST_REQUIRE(prev_list.GetMNReplacedByCollateral(alias) == holder);
     BOOST_REQUIRE(prev_list.GetMNByCollateral(alias) == nullptr);
-
-    CProRegTx payload;
-    payload.nVersion = ProTxVersion::BasicBLS;
-    payload.netInfo = NetInfoInterface::MakeNetInfo(payload.nVersion);
-    payload.collateralOutpoint = alias;
-    payload.keyIDOwner = GenerateRandomKey().GetPubKey().GetID();
-    payload.keyIDVoting = payload.keyIDOwner;
-    CBLSSecretKey operator_key;
-    operator_key.MakeNewKey();
-    payload.pubKeyOperator.Set(operator_key.GetPublicKey());
-    payload.scriptPayout = GetScriptForDestination(PKHash(GenerateRandomKey().GetPubKey()));
-    CMutableTransaction tx;
-    tx.nVersion = 3;
-    tx.nType = TRANSACTION_PROVIDER_REGISTER;
-    SetTxPayload(tx, payload);
-
-    CBlock block;
-    block.vtx.push_back(MakeTransactionRef(CMutableTransaction{}));
-    block.vtx.push_back(MakeTransactionRef(tx));
 
     // A null best block skips the tip-only collateral coin check, so the made-up outpoint is accepted.
     CCoinsView empty_view;
     CCoinsViewCache view{&empty_view};
-    BlockValidationState state;
-    CDeterministicMNList new_list;
     LOCK(::cs_main);
-    BOOST_REQUIRE(Assert(setup.m_node.chainman->ActiveEvo().special_tx.get())->RebuildListFromBlock(block, tip, /*is_v24_active=*/false,
-                                                                              prev_list, view, /*debugLogs=*/false,
-                                                                              state, new_list));
-    BOOST_CHECK(new_list.GetMN(holder->proTxHash) == nullptr);
-    const auto registered{new_list.GetMN(tx.GetHash())};
-    BOOST_REQUIRE(registered);
-    BOOST_CHECK(registered->collateralOutpoint == alias);
-    BOOST_CHECK(new_list.GetMNByCollateral(alias) == registered);
+    auto& special_tx{*Assert(setup.m_node.chainman->ActiveEvo().special_tx.get())};
+    for (const CMutableTransaction& tx : {make_registration(alias), internal_tx}) {
+        CBlock block;
+        block.vtx.push_back(MakeTransactionRef(CMutableTransaction{}));
+        block.vtx.push_back(MakeTransactionRef(tx));
+
+        BlockValidationState state;
+        CDeterministicMNList new_list;
+        BOOST_REQUIRE(special_tx.RebuildListFromBlock(block, tip, /*is_v24_active=*/false, prev_list, view,
+                                                      /*debugLogs=*/false, state, new_list));
+        BOOST_CHECK(new_list.GetMN(holder->proTxHash) == nullptr);
+        const auto registered{new_list.GetMN(tx.GetHash())};
+        BOOST_REQUIRE(registered);
+        BOOST_CHECK(registered->collateralOutpoint == alias);
+        BOOST_CHECK(new_list.GetMNByCollateral(alias) == registered);
+
+        CMNListBuilder builder{special_tx, prev_list, tip, /*is_v24_active=*/false, view, /*debugLogs=*/false};
+        BOOST_CHECK(!builder.ApplyTx(CTransaction{tx}, state));
+        BOOST_CHECK_EQUAL(state.GetRejectReason(), "protx-collateral-alias");
+    }
+
+    CMNListBuilder builder{special_tx, prev_list, tip, /*is_v24_active=*/false, view, /*debugLogs=*/false};
+    BlockValidationState state;
+    BOOST_CHECK(builder.ApplyTx(CTransaction{make_registration(COutPoint{alias.hash, 1})}, state));
 }
 
 BOOST_AUTO_TEST_CASE(mn_payment_multiplicity_v24_boundary)

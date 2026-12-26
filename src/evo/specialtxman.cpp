@@ -1040,8 +1040,20 @@ CMNListBuilder::CMNListBuilder(const CSpecialTxProcessor& processor, gsl::not_nu
     AssertLockHeld(::cs_main);
 }
 
+bool RegistersCollateralAlias(const CTransaction& tx, const CDeterministicMNList& mn_list)
+{
+    if (!tx.IsSpecialTxVersion() || tx.nType != TRANSACTION_PROVIDER_REGISTER) return false;
+    const auto opt_proTx = GetTxPayload<CProRegTx>(tx);
+    if (!opt_proTx) return false;
+    const COutPoint& collateral{opt_proTx->collateralOutpoint};
+    return mn_list.IsCollateralAlias(collateral.hash.IsNull() ? COutPoint{tx.GetHash(), collateral.n} : collateral);
+}
+
 bool CMNListBuilder::ApplyTx(const CTransaction& tx, BlockValidationState& state)
 {
+    if (RegistersCollateralAlias(tx, m_list)) {
+        return state.Invalid(BlockValidationResult::BLOCK_RESULT_UNSET, "protx-collateral-alias");
+    }
     return m_processor->ApplyTxToList(tx, m_pindex_prev, m_is_v24_active, *m_view, m_debug_logs, m_list, state);
 }
 
