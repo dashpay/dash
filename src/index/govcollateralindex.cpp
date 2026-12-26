@@ -13,12 +13,17 @@
 #include <node/blockstorage.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <serialize.h>
+#include <span.h>
+#include <streams.h>
 #include <sync.h>
 #include <uint256.h>
 #include <util/fs.h>
 #include <validation.h>
 
+#include <algorithm>
 #include <cassert>
+#include <exception>
 #include <optional>
 #include <stdint.h>
 #include <string>
@@ -28,6 +33,11 @@
 constexpr uint8_t DB_GOVCOLLATERAL{'g'};
 
 namespace {
+bool CanPayForProposal(const CTxOut& output)
+{
+    return output.nValue >= GOVERNANCE_PROPOSAL_FEE_TX && governance::IsBurn(output);
+}
+
 //! The transactions of a block that can pay for a proposal, with their collateral summaries
 std::vector<std::pair<uint256, governance::CollateralInfo>> GetCollaterals(const CBlock& block, const uint256& block_hash)
 {
@@ -117,6 +127,28 @@ bool GovCollateralIndex::CustomAppend(const interfaces::BlockInfo& block)
     m_db->WriteCollaterals(batch, collaterals);
     if (write_tip) m_db->WriteUncommittedTip(batch, block.hash);
     return m_db->WriteBatch(batch);
+}
+
+bool GovCollateralIndex::CanSkipBlock(const CBlockIndex& block) const
+{
+    // Blocks with a collateral are rare, and hashing all transactions of every other block would take minutes. A block
+    // that can't be read or isn't the expected one is not skipped, so that the caller reports it.
+    const auto data{m_chainstate->m_blockman.ReadRawBlockFromDisk(WITH_LOCK(::cs_main, return block.GetBlockPos()))};
+    if (!data) return false;
+    DataStream header;
+    header << block.GetBlockHeader();
+    if (data->size() < header.size() || !std::equal(header.begin(), header.end(), data->begin())) return false;
+    try {
+        SpanReader reader{UCharSpanCast(Span{*data}.subspan(header.size()))};
+        for (auto tx_count{ReadCompactSize(reader)}; tx_count > 0; --tx_count) {
+            CMutableTransaction tx;
+            reader >> TX_NO_WITNESS(tx);
+            if (std::ranges::any_of(tx.vout, CanPayForProposal)) return false;
+        }
+    } catch (const std::exception&) {
+        return false;
+    }
+    return true;
 }
 
 bool GovCollateralIndex::CustomRewind(const interfaces::BlockKey& current_tip, const interfaces::BlockKey& new_tip)

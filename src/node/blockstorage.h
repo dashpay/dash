@@ -434,6 +434,8 @@ public:
     /** Functions for disk access for blocks */
     std::optional<uint256> ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const;
     bool ReadBlockFromDisk(CBlock& block, const CBlockIndex& index) const;
+    /** Read a block's serialized bytes, decompressed but otherwise unchecked */
+    std::optional<std::vector<std::byte>> ReadRawBlockFromDisk(const FlatFilePos& pos) const;
 
     bool UndoReadFromDisk(CBlockUndo& blockundo, const CBlockIndex& index) const;
 
