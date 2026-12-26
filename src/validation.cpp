@@ -7202,11 +7202,10 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
     // tip MN list never find an empty one.
     const CBlockIndex* snapshot_tip{Assert(m_snapshot_chainstate->m_chain.Tip())};
     m_snapshot_chainstate->m_special_tx.UpdatedMNListTip(snapshot_tip);
+    m_snapshot_chainstate->UpdateBlockSizeLimit();
     if (m_snapshot_chainstate->m_isman) m_snapshot_chainstate->m_isman->CacheTipHeight(snapshot_tip);
     SetActiveChainstate(m_snapshot_chainstate.get());
     m_blockman.m_snapshot_height = this->GetSnapshotBaseHeight();
-    // Not before the switch, which makes the EHF signals of the snapshot readable
-    m_snapshot_chainstate->UpdateBlockSizeLimit();
     {
         // No UpdatedBlockTip: the base may lack block data, which ZMQ and
         // block relay would try to read. Skipped once a later block moved
