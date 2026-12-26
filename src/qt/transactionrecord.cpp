@@ -42,6 +42,7 @@ static std::optional<TransactionRecord::Type> SpecialTransactionRecordType(const
     case TRANSACTION_PROVIDER_UPDATE_REVOKE:
     case TRANSACTION_PROVIDER_UPDATE_SHARE:
     case TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR:
+    case TRANSACTION_PROVIDER_UPDATE_PQ:
         return TransactionRecord::MasternodeUpdate;
     case TRANSACTION_ASSET_LOCK:
         return TransactionRecord::AssetLock;
