@@ -5,6 +5,7 @@
 #include <bls/bls.h>
 
 #include <bls/legacy.h>
+#include <bls24/bls24.h>
 #include <crypto/common.h>
 #include <crypto/sha256.h>
 #include <random.h>
@@ -13,12 +14,15 @@
 #include <bls/scheme.h>
 #include <support/cleanse.h>
 #include <uint256.h>
+#include <util/check.h>
 
 #include <algorithm>
 #include <array>
-#include <assert.h>
 #include <cstring>
+#include <initializer_list>
 #include <numeric>
+#include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -260,7 +264,74 @@ void Multiply(blst_p1& out, const blst_p1& point, const blst_scalar& scalar)
 {
     blst_p1_mult(&out, &point, scalar.b, 256);
 }
+
+static_assert(BLS24_SECKEY_SIZE == bls24::SCALAR_SIZE);
+static_assert(BLS24_PUBKEY_SIZE == bls24::G2_SIZE);
+static_assert(BLS24_SIG_SIZE == bls24::G1_SIZE);
+
+//! Whether every object is on BLS24-509. An operation on objects of both curves has no result:
+//! the caller sees it fail as it does for an object that is not set.
+template <typename T>
+std::optional<bool> CommonCurve(Span<T> objects)
+{
+    if (objects.empty()) return false;
+    const bool is_bls24{objects[0].IsBls24()};
+    for (const T& object : objects) {
+        if (object.IsBls24() != is_bls24) return std::nullopt;
+    }
+    return is_bls24;
+}
+
+std::vector<uint256> IdsOf(Span<CBLSId> ids)
+{
+    std::vector<uint256> hashes;
+    hashes.reserve(ids.size());
+    for (const CBLSId& id : ids) {
+        hashes.emplace_back(id.ToBytes());
+    }
+    return hashes;
+}
 } // namespace
+
+bool BLS24Decode(std::shared_ptr<const bls24::G2>& out, Span<const uint8_t> bytes)
+{
+    out.reset();
+    auto point{std::make_shared<bls24::G2>()};
+    if (!point->Decode(bytes) || point->IsInfinity()) return false;
+    out = std::move(point);
+    return true;
+}
+
+bool BLS24Decode(std::shared_ptr<const bls24::G1>& out, Span<const uint8_t> bytes)
+{
+    out.reset();
+    auto point{std::make_shared<bls24::G1>()};
+    if (!point->Decode(bytes) || point->IsInfinity()) return false;
+    out = std::move(point);
+    return true;
+}
+
+bool BLS24Decode(CBLS24SecretScalar& out, Span<const uint8_t> bytes)
+{
+    out.clear();
+    if (bytes.size() != bls24::SCALAR_SIZE || !bls24::IsSecretScalar(bytes.data())) return false;
+    out.assign(bytes.begin(), bytes.end());
+    return true;
+}
+
+void BLS24Encode(uint8_t* out, const std::shared_ptr<const bls24::G2>& in) { in->Encode(out); }
+void BLS24Encode(uint8_t* out, const std::shared_ptr<const bls24::G1>& in) { in->Encode(out); }
+void BLS24Encode(uint8_t* out, const CBLS24SecretScalar& in) { std::copy(in.begin(), in.end(), out); }
+
+bool BLS24Equal(const std::shared_ptr<const bls24::G2>& a, const std::shared_ptr<const bls24::G2>& b)
+{
+    return (!a && !b) || (a && b && *a == *b);
+}
+
+bool BLS24Equal(const std::shared_ptr<const bls24::G1>& a, const std::shared_ptr<const bls24::G1>& b)
+{
+    return (!a && !b) || (a && b && *a == *b);
+}
 
 bool BLSDecode(blst_p1& out, Span<const uint8_t> bytes, const BLSScheme scheme)
 {
@@ -330,6 +401,15 @@ CBLSId::CBLSId(const uint256& nHash) : CBLSWrapper<uint256, BLS_CURVE_ID_SIZE, C
 void CBLSSecretKey::AggregateInsecure(const CBLSSecretKey& o)
 {
     assert(IsValid() && o.IsValid());
+    if (IsBls24() != o.IsBls24()) {
+        Reset();
+        return;
+    }
+    cachedHash.SetNull();
+    if (IsBls24()) {
+        bls24::ScalarAdd(bls24.data(), bls24.data(), o.bls24.data());
+        return;
+    }
     // A sum starts from zero, which is what reduces a key that is the group order itself.
     static const blst_scalar zero{};
     blst_scalar& scalar{Scalar(impl)};
@@ -344,7 +424,18 @@ CBLSSecretKey CBLSSecretKey::AggregateInsecure(Span<CBLSSecretKey> sks)
         return {};
     }
 
+    const auto is_bls24{CommonCurve(sks)};
+    if (!is_bls24) return {};
+
     CBLSSecretKey ret;
+    if (*is_bls24) {
+        ret.bls24.assign(bls24::SCALAR_SIZE, 0);
+        for (const auto& sk : sks) {
+            bls24::ScalarAdd(ret.bls24.data(), ret.bls24.data(), sk.bls24.data());
+        }
+        ret.fValid = true;
+        return ret;
+    }
     blst_scalar& sum{Scalar(ret.impl)};
     for (const auto& sk : sks) {
         blst_sk_add_n_check(&sum, &sum, &Scalar(sk.impl));
@@ -354,12 +445,19 @@ CBLSSecretKey CBLSSecretKey::AggregateInsecure(Span<CBLSSecretKey> sks)
 }
 
 #ifndef BUILD_BITCOIN_INTERNAL
-void CBLSSecretKey::MakeNewKey()
+void CBLSSecretKey::MakeNewKey(const BLSCurve curve)
 {
-    unsigned char buf[SerSize];
+    unsigned char buf[std::max(SerSize, Bls24SerSize)];
+    const Span<unsigned char> bytes{buf, SizeFor(curve)};
     do {
-        GetStrongRandBytes({buf, sizeof(buf)});
-        SetBytes(buf);
+        // The generator gives at most 32 bytes at a time
+        for (size_t done{0}; done < bytes.size(); done += 32) {
+            GetStrongRandBytes(bytes.subspan(done, std::min<size_t>(32, bytes.size() - done)));
+        }
+        // The group order of BLS24-509 has 409 bits, so that a number of as many is below it
+        // about every other time.
+        if (curve == BLSCurve::Bls24_509) bytes[0] &= 0x01;
+        SetBytes(bytes, curve);
     } while (!IsValid());
     memory_cleanse(buf, sizeof(buf));
 }
@@ -368,6 +466,7 @@ void CBLSSecretKey::MakeNewKey()
 bool CBLSSecretKey::SecretKeyShare(Span<CBLSSecretKey> msk, const CBLSId& _id)
 {
     fValid = false;
+    bls24 = {};
     cachedHash.SetNull();
 
     if (!_id.IsValid() || msk.size() < 2) {
@@ -378,6 +477,24 @@ bool CBLSSecretKey::SecretKeyShare(Span<CBLSSecretKey> msk, const CBLSId& _id)
             return false;
         }
     }
+    const auto is_bls24{CommonCurve(msk)};
+    if (!is_bls24) return false;
+    if (*is_bls24) {
+        std::vector<const uint8_t*> coefficients;
+        coefficients.reserve(msk.size());
+        for (const CBLSSecretKey& sk : msk) {
+            coefficients.push_back(sk.bls24.data());
+        }
+        impl.clear();
+        bls24.assign(bls24::SCALAR_SIZE, 0);
+        if (!bls24::SecretKeyShare(bls24.data(), coefficients, _id.impl)) {
+            bls24.clear();
+            return false;
+        }
+        fValid = true;
+        return true;
+    }
+    bls24.clear();
 
     // Horner's method: the polynomial with these coefficients, evaluated at the id
     const blst_scalar x{ScalarFromId(_id.impl)};
@@ -399,7 +516,11 @@ CBLSPublicKey CBLSSecretKey::GetPublicKey() const
     }
 
     CBLSPublicKey pubKey;
-    blst_sk_to_pk_in_g1(&pubKey.impl, &Scalar(impl));
+    if (IsBls24()) {
+        pubKey.bls24 = std::make_shared<const bls24::G2>(bls24::PublicKeyOf(bls24.data()));
+    } else {
+        blst_sk_to_pk_in_g1(&pubKey.impl, &Scalar(impl));
+    }
     pubKey.fValid = true;
     return pubKey;
 }
@@ -411,8 +532,12 @@ CBLSSignature CBLSSecretKey::Sign(const uint256& hash) const
     }
 
     CBLSSignature sigRet;
-    const blst_p2 point{HashToG2(hash, BLSScheme::Basic)};
-    blst_sign_pk_in_g1(&sigRet.impl, &point, &Scalar(impl));
+    if (IsBls24()) {
+        sigRet.bls24 = std::make_shared<const bls24::G1>(bls24::Sign(bls24.data(), hash));
+    } else {
+        const blst_p2 point{HashToG2(hash, BLSScheme::Basic)};
+        blst_sign_pk_in_g1(&sigRet.impl, &point, &Scalar(impl));
+    }
     sigRet.fValid = true;
     return sigRet;
 }
@@ -420,8 +545,18 @@ CBLSSignature CBLSSecretKey::Sign(const uint256& hash) const
 void CBLSPublicKey::AggregateInsecure(const CBLSPublicKey& o)
 {
     assert(IsValid() && o.IsValid());
-    blst_p1_add_or_double(&impl, &impl, &o.impl);
+    if (IsBls24() != o.IsBls24()) {
+        Reset();
+        return;
+    }
     cachedHash.SetNull();
+    if (IsBls24()) {
+        auto sum{std::make_shared<bls24::G2>(*bls24)};
+        sum->Add(*o.bls24);
+        bls24 = std::move(sum);
+        return;
+    }
+    blst_p1_add_or_double(&impl, &impl, &o.impl);
 }
 
 CBLSPublicKey CBLSPublicKey::AggregateInsecure(Span<CBLSPublicKey> pks)
@@ -430,7 +565,19 @@ CBLSPublicKey CBLSPublicKey::AggregateInsecure(Span<CBLSPublicKey> pks)
         return {};
     }
 
+    const auto is_bls24{CommonCurve(pks)};
+    if (!is_bls24) return {};
+
     CBLSPublicKey ret;
+    if (*is_bls24) {
+        auto sum{std::make_shared<bls24::G2>()};
+        for (const auto& pk : pks) {
+            sum->Add(*pk.bls24);
+        }
+        ret.bls24 = std::move(sum);
+        ret.fValid = true;
+        return ret;
+    }
     for (const auto& pk : pks) {
         blst_p1_add_or_double(&ret.impl, &ret.impl, &pk.impl);
     }
@@ -441,6 +588,7 @@ CBLSPublicKey CBLSPublicKey::AggregateInsecure(Span<CBLSPublicKey> pks)
 bool CBLSPublicKey::PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& _id)
 {
     fValid = false;
+    bls24 = {};
     cachedHash.SetNull();
 
     if (!_id.IsValid() || mpk.size() < 2) {
@@ -451,6 +599,22 @@ bool CBLSPublicKey::PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& _id)
             return false;
         }
     }
+    const auto is_bls24{CommonCurve(mpk)};
+    if (!is_bls24) return false;
+    if (*is_bls24) {
+        std::vector<const bls24::G2*> coefficients;
+        coefficients.reserve(mpk.size());
+        for (const CBLSPublicKey& pk : mpk) {
+            coefficients.push_back(pk.bls24.get());
+        }
+        auto share{std::make_shared<bls24::G2>()};
+        if (!bls24::PublicKeyShare(*share, coefficients, _id.impl)) return false;
+        impl = blst_p1{};
+        bls24 = std::move(share);
+        fValid = true;
+        return true;
+    }
+    bls24.reset();
 
     // The polynomial with these coefficients, evaluated at the id: every coefficient times a power of it
     impl = WeightedSum(PointsOf(mpk, &CBLSPublicKey::impl), PowersOf(ScalarFromId(_id.impl), mpk.size()));
@@ -460,6 +624,63 @@ bool CBLSPublicKey::PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& _id)
 }
 
 #ifndef BUILD_BITCOIN_INTERNAL
+//! A factor as a number of BLS24-509. A factor on BLS12-381 is below both group orders, so that it
+//! is the same number on either curve: the weights of batch verification are such factors.
+static bls24::Scalar Bls24Factor(const CBLSSecretKey& factor)
+{
+    bls24::Scalar scalar{};
+    const auto bytes{factor.ToByteVector()};
+    std::copy(bytes.begin(), bytes.end(), scalar.end() - bytes.size());
+    return scalar;
+}
+
+// The library of BLS24-509 multiplies points by numbers but not numbers by each other, so the weights go on the public
+// keys of the shares and on the vectors: sum_i w_i * (s_i * G) == the polynomial with coefficients sum_i w_i * V_i[j].
+bool CBLSPublicKey::VerifyKeySharesBls24(Span<const BLSVerificationVectorPtr> vvecs, Span<const CBLSSecretKey> skShares,
+                                         const CBLSId& id, size_t threshold)
+{
+    FastRandomContext rng;
+    std::vector<bls24::Scalar> weights;
+    std::vector<CBLSPublicKey> share_keys;
+    std::vector<const bls24::G2*> share_points;
+    weights.reserve(vvecs.size());
+    share_keys.reserve(vvecs.size());
+    share_points.reserve(vvecs.size());
+    for (size_t i = 0; i < vvecs.size(); i++) {
+        const auto& vvec{vvecs[i]};
+        if (vvec == nullptr || vvec->size() != threshold || !skShares[i].IsValid() || !skShares[i].IsBls24()) {
+            return false;
+        }
+        for (const CBLSPublicKey& coefficient : *vvec) {
+            if (!coefficient.IsValid() || !coefficient.IsBls24()) {
+                return false;
+            }
+        }
+        weights.push_back(Bls24Factor(MakeBatchVerificationWeight(rng)));
+        share_points.push_back(share_keys.emplace_back(skShares[i].GetPublicKey()).bls24.get());
+    }
+
+    std::vector<bls24::G2> weighted_vvec;
+    std::vector<const bls24::G2*> coefficients(vvecs.size());
+    weighted_vvec.reserve(threshold);
+    for (size_t j = 0; j < threshold; j++) {
+        for (size_t i = 0; i < vvecs.size(); i++) {
+            coefficients[i] = (*vvecs[i])[j].bls24.get();
+        }
+        weighted_vvec.push_back(bls24::WeightedSum(coefficients, weights));
+    }
+    std::vector<const bls24::G2*> weighted_coefficients;
+    weighted_coefficients.reserve(threshold);
+    for (const bls24::G2& coefficient : weighted_vvec) {
+        weighted_coefficients.push_back(&coefficient);
+    }
+    bls24::G2 actual;
+    if (!bls24::PublicKeyShare(actual, weighted_coefficients, id.impl)) {
+        return false;
+    }
+    return bls24::WeightedSum(share_points, weights) == actual;
+}
+
 bool CBLSPublicKey::VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs, Span<const CBLSSecretKey> skShares,
                                     const CBLSId& id)
 {
@@ -468,6 +689,9 @@ bool CBLSPublicKey::VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs, 
         return false;
     }
     const size_t threshold{vvecs[0]->size()};
+    if (skShares[0].IsBls24()) {
+        return VerifyKeySharesBls24(vvecs, skShares, id, threshold);
+    }
     const std::vector<blst_scalar> powers{PowersOf(ScalarFromId(id.impl), threshold)};
 
     // With w_i the weight of share s_i and vector V_i: sum_i w_i * s_i * G == sum_i sum_j (w_i * x^j) * V_i[j].
@@ -482,7 +706,7 @@ bool CBLSPublicKey::VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs, 
     factors.reserve(vvecs.size() * threshold);
     for (size_t i = 0; i < vvecs.size(); i++) {
         const auto& vvec{vvecs[i]};
-        if (vvec == nullptr || vvec->size() != threshold || !skShares[i].IsValid()) {
+        if (vvec == nullptr || vvec->size() != threshold || !skShares[i].IsValid() || skShares[i].IsBls24()) {
             return false;
         }
         const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
@@ -490,7 +714,7 @@ bool CBLSPublicKey::VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs, 
         blst_sk_mul_n_check(&Scalar(weighted_share.impl), &w, &Scalar(skShares[i].impl));
         blst_sk_add_n_check(&sum, &sum, &Scalar(std::as_const(weighted_share.impl)));
         for (size_t j = 0; j < threshold; j++) {
-            if (!(*vvec)[j].IsValid()) {
+            if (!(*vvec)[j].IsValid() || (*vvec)[j].IsBls24()) {
                 return false;
             }
             points.push_back(&(*vvec)[j].impl);
@@ -508,11 +732,21 @@ bool CBLSPublicKey::VerifyKeyShares(Span<const BLSVerificationVectorPtr> vvecs, 
 bool CBLSPublicKey::DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk)
 {
     fValid = false;
+    bls24 = {};
     cachedHash.SetNull();
 
-    if (!sk.IsValid() || !pk.IsValid()) {
+    if (!sk.IsValid() || !pk.IsValid() || sk.IsBls24() != pk.IsBls24()) {
         return false;
     }
+    if (pk.IsBls24()) {
+        auto shared{std::make_shared<bls24::G2>(*pk.bls24)};
+        shared->MulSecret(sk.bls24.data());
+        impl = blst_p1{};
+        bls24 = std::move(shared);
+        fValid = true;
+        return true;
+    }
+    bls24.reset();
     Multiply(impl, pk.impl, Scalar(sk.impl));
     fValid = true;
     return true;
@@ -521,8 +755,18 @@ bool CBLSPublicKey::DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& 
 void CBLSSignature::AggregateInsecure(const CBLSSignature& o)
 {
     assert(IsValid() && o.IsValid());
-    blst_p2_add_or_double(&impl, &impl, &o.impl);
+    if (IsBls24() != o.IsBls24()) {
+        Reset();
+        return;
+    }
     cachedHash.SetNull();
+    if (IsBls24()) {
+        auto sum{std::make_shared<bls24::G1>(*bls24)};
+        sum->Add(*o.bls24);
+        bls24 = std::move(sum);
+        return;
+    }
+    blst_p2_add_or_double(&impl, &impl, &o.impl);
 }
 
 CBLSSignature CBLSSignature::AggregateInsecure(Span<CBLSSignature> sigs)
@@ -531,7 +775,19 @@ CBLSSignature CBLSSignature::AggregateInsecure(Span<CBLSSignature> sigs)
         return {};
     }
 
+    const auto is_bls24{CommonCurve(sigs)};
+    if (!is_bls24) return {};
+
     CBLSSignature ret;
+    if (*is_bls24) {
+        auto sum{std::make_shared<bls24::G1>()};
+        for (const auto& sig : sigs) {
+            sum->Add(*sig.bls24);
+        }
+        ret.bls24 = std::move(sum);
+        ret.fValid = true;
+        return ret;
+    }
     for (const auto& sig : sigs) {
         blst_p2_add_or_double(&ret.impl, &ret.impl, &sig.impl);
     }
@@ -546,6 +802,8 @@ CBLSSignature CBLSSignature::AggregateSecure(Span<CBLSSignature> sigs,
     if (sigs.size() != pks.size() || sigs.empty()) {
         return {};
     }
+    const auto sigs_bls24{CommonCurve(sigs)}, pks_bls24{CommonCurve(pks)};
+    if (!sigs_bls24 || !pks_bls24 || *sigs_bls24 || *pks_bls24) return {};
 
     std::vector<PublicKeyBytes> pk_bytes;
     pk_bytes.reserve(pks.size());
@@ -563,16 +821,35 @@ CBLSSignature CBLSSignature::AggregateSecure(Span<CBLSSignature> sigs,
 void CBLSSignature::SubInsecure(const CBLSSignature& o)
 {
     assert(IsValid() && o.IsValid());
+    if (IsBls24() != o.IsBls24()) {
+        Reset();
+        return;
+    }
+    if (IsBls24()) {
+        auto difference{std::make_shared<bls24::G1>(*bls24)};
+        difference->Sub(*o.bls24);
+        bls24 = std::move(difference);
+        cachedHash.SetNull();
+        return;
+    }
     blst_p2 negated{o.impl};
     blst_p2_cneg(&negated, true);
     blst_p2_add_or_double(&impl, &impl, &negated);
     cachedHash.SetNull();
 }
 
+bool CBLSSignature::VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash) const
+{
+    return VerifyInsecure(pubKey, hash, NativeScheme());
+}
+
 bool CBLSSignature::VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash, const BLSScheme scheme) const
 {
-    if (!IsValid() || !pubKey.IsValid()) {
+    if (!IsValid() || !pubKey.IsValid() || IsBls24() != pubKey.IsBls24() || IsBls24() != BLSIsBls24(scheme)) {
         return false;
+    }
+    if (IsBls24()) {
+        return bls24::Verify(*pubKey.bls24, hash, *bls24);
     }
     if (!IsKeyOrSignature(impl) || !IsKeyOrSignature(pubKey.impl)) {
         return false;
@@ -596,13 +873,22 @@ bool CBLSSignature::VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<u
     if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) {
         return false;
     }
+    if (IsBls24()) {
+        std::vector<const bls24::G2*> keys;
+        keys.reserve(pubKeys.size());
+        for (const CBLSPublicKey& pk : pubKeys) {
+            if (!pk.IsValid() || !pk.IsBls24()) return false;
+            keys.push_back(pk.bls24.get());
+        }
+        return bls24::VerifyAggregated(keys, hashes, *bls24);
+    }
     if (!IsKeyOrSignature(impl)) {
         return false;
     }
 
     SignatureCheck check{impl};
     for (size_t i = 0; i < pubKeys.size(); i++) {
-        if (!pubKeys[i].IsValid() || !IsKeyOrSignature(pubKeys[i].impl)) {
+        if (!pubKeys[i].IsValid() || pubKeys[i].IsBls24() || !IsKeyOrSignature(pubKeys[i].impl)) {
             return false;
         }
         check.Add(pubKeys[i].impl, hashes[i], BLSScheme::Basic);
@@ -624,6 +910,12 @@ bool CBLSSignature::VerifyInsecureBatch(Span<const CBLSSignature* const> sigs,
     if (n == 1) {
         return sigs[0]->VerifyInsecure(*pubKeys[0], *hashes[0]);
     }
+    if (std::any_of(sigs.begin(), sigs.end(), [](const CBLSSignature* sig) { return sig->IsBls24(); })) {
+        for (size_t i = 0; i < n; ++i) {
+            if (!sigs[i]->VerifyInsecure(*pubKeys[i], *hashes[i])) return false;
+        }
+        return true;
+    }
 
     static constexpr size_t WEIGHT_BITS{BLS_BATCH_WEIGHT_BYTES * 8};
 
@@ -632,7 +924,7 @@ bool CBLSSignature::VerifyInsecureBatch(Span<const CBLSSignature* const> sigs,
     sig_pts.reserve(n);
     factors.reserve(n);
     for (size_t i = 0; i < n; ++i) {
-        if (!sigs[i]->IsValid() || !IsKeyOrSignature(sigs[i]->impl) || !pubKeys[i]->IsValid()) {
+        if (!sigs[i]->IsValid() || !IsKeyOrSignature(sigs[i]->impl) || !pubKeys[i]->IsValid() || pubKeys[i]->IsBls24()) {
             return false;
         }
         sig_pts.push_back(&sigs[i]->impl);
@@ -725,9 +1017,23 @@ bool CBLSSignature::VerifyInsecureBatch(Span<const CBLSSignature* const> sigs,
 }
 #endif
 
+bool CBLSSignature::VerifyAggregatedOfPossessedKeys(Span<CBLSPublicKey> pks, const uint256& hash) const
+{
+    if (pks.empty() || !IsValid() || !IsBls24()) {
+        return false;
+    }
+    bls24::G2 sum;
+    for (const CBLSPublicKey& pk : pks) {
+        if (!pk.IsValid() || !pk.IsBls24()) return false;
+        sum.Add(*pk.bls24);
+    }
+    // False for a sum at infinity
+    return bls24::Verify(sum, hash, *bls24);
+}
+
 bool CBLSSignature::VerifySecureAggregated(Span<CBLSPublicKey> pks, const uint256& hash, const BLSScheme scheme) const
 {
-    if (pks.empty()) {
+    if (pks.empty() || IsBls24() || BLSIsBls24(scheme)) {
         return false;
     }
     if (!IsKeyOrSignature(impl)) {
@@ -737,7 +1043,7 @@ bool CBLSSignature::VerifySecureAggregated(Span<CBLSPublicKey> pks, const uint25
     std::vector<PublicKeyBytes> pk_bytes;
     pk_bytes.reserve(pks.size());
     for (const auto& pk : pks) {
-        if (!IsKeyOrSignature(pk.impl)) {
+        if (pk.IsBls24() || !IsKeyOrSignature(pk.impl)) {
             return false;
         }
         BLSEncode(pk_bytes.emplace_back().data(), pk.impl, scheme);
@@ -757,6 +1063,7 @@ bool CBLSSignature::VerifySecureAggregated(Span<CBLSPublicKey> pks, const uint25
 bool CBLSSignature::Recover(Span<CBLSSignature> sigs, Span<CBLSId> ids)
 {
     fValid = false;
+    bls24 = {};
     cachedHash.SetNull();
 
     if (sigs.size() < 2 || sigs.size() != ids.size()) {
@@ -771,6 +1078,22 @@ bool CBLSSignature::Recover(Span<CBLSSignature> sigs, Span<CBLSId> ids)
         }
         xs.push_back(ScalarFromId(ids[i].impl));
     }
+    const auto is_bls24{CommonCurve(sigs)};
+    if (!is_bls24) return false;
+    if (*is_bls24) {
+        std::vector<const bls24::G1*> shares;
+        shares.reserve(sigs.size());
+        for (const CBLSSignature& sig : sigs) {
+            shares.push_back(sig.bls24.get());
+        }
+        auto recovered{std::make_shared<bls24::G1>()};
+        if (!bls24::Recover(*recovered, shares, IdsOf(ids))) return false;
+        impl = blst_p2{};
+        bls24 = std::move(recovered);
+        fValid = true;
+        return true;
+    }
+    bls24.reset();
 
     // Lagrange interpolation at zero. The share of x_i is weighted by
     //   prod_{j != i} x_j / (x_j - x_i) = (prod_j x_j) / (x_i * prod_{j != i} (x_j - x_i))

@@ -165,4 +165,5 @@ src/wallet/test/backup_tests.cpp
 src/wallet/test/platformkeys_tests.cpp
 src/hash_x11.h
 src/test/bls24_tests.cpp
+src/test/bls_bls24_tests.cpp
 src/test/fuzz/bls24.cpp
