@@ -233,7 +233,7 @@ FUZZ_TARGET_DASH_ROUNDTRIP(dash_clsig_roundtrip, { DashRoundtripFromFuzzingInput
 
 FUZZ_TARGET_DASH_ROUNDTRIP(dash_governance_object_roundtrip, {
     CGovernanceObject obj;
-    DashRoundtripWithParams(buffer, obj, GOVERNANCE_NETWORK);
+    DashRoundtripWithParams(buffer, obj, GOVERNANCE_NETWORK_LATTICE);
 })
 
 // --- bls/ types ---

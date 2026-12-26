@@ -240,7 +240,7 @@ bool CQuorum::ReadContributions(const CDBWrapper& db)
     CBLSPublicKey pubkey;
     std::vector<CBLSPublicKey> qv;
     for ([[maybe_unused]] size_t _ : util::irange(vvec_size)) {
-        s >> pubkey;
+        pubkey.Unserialize(s, Consensus::LLMQScheme(params.type));
         qv.emplace_back(pubkey);
     }
 
@@ -248,7 +248,8 @@ bool CQuorum::ReadContributions(const CDBWrapper& db)
     quorumVvec = std::make_shared<std::vector<CBLSPublicKey>>(std::move(qv));
     // We ignore the return value here as it is ok if this fails. If it fails, it usually means that we are not a
     // member of the quorum but observed the whole DKG process to have the quorum verification vector.
-    db.Read(std::make_pair(DB_QUORUM_SK_SHARE, dbKey), skShare);
+    BLSKeyOnCurve share{skShare, Consensus::LLMQCurve(params.type)};
+    db.Read(std::make_pair(DB_QUORUM_SK_SHARE, dbKey), share);
 
     return true;
 }

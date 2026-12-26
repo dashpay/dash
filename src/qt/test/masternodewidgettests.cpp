@@ -4,6 +4,7 @@
 
 #include <qt/test/masternodewidgettests.h>
 
+#include <pqmn/keys.h>
 #include <qt/test/masternodetestutil.h>
 
 #include <addresstype.h>

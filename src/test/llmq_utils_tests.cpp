@@ -22,6 +22,8 @@
 #include <dbwrapper.h>
 #include <evo/cbtx.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmn_types.h>
+#include <evo/dmnstate.h>
 #include <evo/evochainstate.h>
 #include <evo/evodb.h>
 #include <evo/netinfo.h>
@@ -42,12 +44,16 @@
 #include <llmq/snapshot.h>
 #include <llmq/types.h>
 #include <llmq/utils.h>
+#include <messagesigner.h>
 #include <net_types.h>
 #include <node/blockstorage.h>
 #include <node/miner.h>
 #include <pow.h>
+#include <pqmn/keys.h>
+#include <pqmn/signing.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <pubkey.h>
 #include <random.h>
 #include <script/script.h>
 #include <script/solver.h>
@@ -1041,12 +1047,13 @@ namespace {
 struct RotationChainSetup : public TestChainSetup {
     explicit RotationChainSetup(const std::vector<const char*>& activation = {"-testactivationheight=v19@109",
                                                                               "-testactivationheight=v20@109",
-                                                                              "-testactivationheight=mn_rr@109"}) :
+                                                                              "-testactivationheight=mn_rr@109"},
+                                Consensus::LLMQType type = Consensus::LLMQType::LLMQ_TEST_DIP0024) :
         TestChainSetup(103, ChainType::REGTEST, Cat(std::vector<const char*>{"-dip3params=100:500"}, activation)),
         chainman(*Assert(m_node.chainman)),
         dmnman(*Assert(m_node.chainman)->ActiveEvo().dmnman),
         qsnapman(*Assert(m_node.chainman)->ActiveEvo().qsnapman),
-        llmq_params(*Assert(Params().GetLLMQ(Consensus::LLMQType::LLMQ_TEST_DIP0024))),
+        llmq_params(*Assert(Params().GetLLMQ(type))),
         utxos(BuildSimpleUtxoMap(m_coinbase_txns)),
         coinbase_pk(GetScriptForRawPubKey(coinbaseKey.GetPubKey()))
     {
@@ -1070,6 +1077,11 @@ struct RotationChainSetup : public TestChainSetup {
     CMutableTransaction RegisterTx(int port, CBLSSecretKey& operator_key)
     {
         CKey owner_key;
+        return RegisterTx(port, operator_key, owner_key);
+    }
+
+    CMutableTransaction RegisterTx(int port, CBLSSecretKey& operator_key, CKey& owner_key)
+    {
         return CreateProRegTx(chainman, utxos, port, GenerateRandomAddress(), coinbaseKey, owner_key, operator_key);
     }
 
@@ -1457,6 +1469,359 @@ BOOST_FIXTURE_TEST_CASE(rotation_zero_candidates_store_snapshot, RotationChainSe
     }
 }
 
+BOOST_FIXTURE_TEST_CASE(rotation_bls24_cycle_below_four_fifths_stores_an_empty_quarter, RotationChainSetup)
+{
+    CBLSSecretKey op1, op2;
+    Mine({RegisterTx(1, op1), RegisterTx(2, op2)});
+    const int cycle{120};
+    MineTo(cycle);
+
+    const Consensus::LLMQParams bls24_params{*Assert(Params().GetLLMQ(Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24))};
+    const CBlockIndex* base = Tip()->GetAncestor(cycle);
+    const CBlockIndex* work = base->GetAncestor(cycle - llmq::WORK_DIFF_DEPTH);
+    const auto work_list = dmnman.GetListForBlock(work);
+    BOOST_REQUIRE_EQUAL(work_list.GetCounts().enabled(), 2U);
+    BOOST_REQUIRE(!utils::HasBls24KeyShare(work_list, /*evo_only=*/false));
+
+    const uint256 modifier = ::SerializeHash(std::make_pair(bls24_params.type, work->GetBlockHash()));
+    const auto predicted{llmq::utils::ComputeRotationQuarters(bls24_params, {dmnman, qsnapman, chainman, base}, work,
+                                                              cycle, modifier, /*predicting=*/true)};
+    BOOST_CHECK_EQUAL(predicted.size(), static_cast<size_t>(bls24_params.signingActiveQuorumCount));
+    for (const auto& q : predicted) {
+        for (const auto& quarter : q) {
+            BOOST_CHECK(quarter.empty());
+        }
+    }
+    BOOST_CHECK(!qsnapman.GetSnapshotForBlock(bls24_params.type, base).has_value());
+
+    const auto quarters = llmq::utils::ComputeRotationQuarters(bls24_params, {dmnman, qsnapman, chainman, base}, work,
+                                                               cycle, modifier, /*predicting=*/false);
+    BOOST_REQUIRE_EQUAL(quarters.size(), static_cast<size_t>(bls24_params.signingActiveQuorumCount));
+    for (const auto& q : quarters) {
+        for (const auto& quarter : q) {
+            BOOST_CHECK(quarter.empty());
+        }
+    }
+    const auto snapshot{qsnapman.GetSnapshotForBlock(bls24_params.type, base)};
+    BOOST_REQUIRE(snapshot.has_value());
+    BOOST_CHECK(snapshot->mnSkipListMode == SnapshotSkipMode::MODE_ALL_SKIPPED);
+    BOOST_CHECK_EQUAL(snapshot->activeQuorumMembers.size(), work_list.GetCounts().total());
+}
+
+namespace {
+//! A rotating type on BLS24-509 on a chain where pqai is active from height 130, by miners' version bits, so that
+//! masternodes register operator keys on that curve
+struct Bls24RotationChainSetup : public RotationChainSetup {
+    struct Masternode {
+        uint256 pro_tx_hash;
+        CBLSSecretKey operator_key;
+        CKey owner_key;
+    };
+    std::vector<Masternode> mns;
+
+    explicit Bls24RotationChainSetup(const std::vector<const char*>& extra = {}) :
+        RotationChainSetup(Cat(std::vector<const char*>{"-testactivationheight=v19@109", "-testactivationheight=v20@109",
+                                                        "-testactivationheight=mn_rr@109",
+                                                        "-testactivationheight=v24@109",
+                                                        // signalled from the first window after the pinned chain of
+                                                        // 103 blocks (their mock times)
+                                                        "-vbparams=pqai:1598888052:999999999999:130:10:8:6:5:0"},
+                               extra),
+                           Consensus::LLMQType::LLMQ_TEST_DIP0024_BLS24)
+    {
+        MineTo(130);
+        BOOST_REQUIRE(DeploymentActiveAfter(Tip(), chainman, Consensus::DEPLOYMENT_PQAI));
+    }
+
+    CMutableTransaction PqTx(CProUpPqTx pro_tx, const std::function<void(CProUpPqTx&)>& sign)
+    {
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = TRANSACTION_PROVIDER_UPDATE_PQ;
+        const auto spent = FundTransaction(chainman, tx, utxos, coinbase_pk, 1 * COIN);
+        pro_tx.inputsHash = CalcTxInputsHash(CTransaction(tx));
+        sign(pro_tx);
+        SetTxPayload(tx, pro_tx);
+        SignTransaction(tx, spent, coinbaseKey);
+        return tx;
+    }
+
+    //! The operator names its key on BLS24-509 with its BLS12-381 key, while it has no other
+    CMutableTransaction Bls24KeyTx(const Masternode& mn)
+    {
+        CProUpPqTx pro_tx;
+        pro_tx.proTxHash = mn.pro_tx_hash;
+        pro_tx.nAuth = CProUpPqTx::AUTH_OPERATOR;
+        const auto key{pqmn::CSecretKey::Generate(pqmn::Role::BLS24_OPERATOR)};
+        pro_tx.keys.push_back(
+            *Assert(key.MakeEntry(pqmn::ChainId(chainman.GetConsensus()), pqmn::Anchor::PROTX, mn.pro_tx_hash)));
+        return PqTx(pro_tx, [&](CProUpPqTx& p) { p.vchSig = mn.operator_key.Sign(::SerializeSigHash(p)).ToByteVector(); });
+    }
+
+    //! The owner gives the masternode its first lattice owner key with its ECDSA key and names no operator key:
+    //! the masternode keeps its BLS12-381 operator key and loses the one on BLS24-509, and stays selectable
+    CMutableTransaction OwnerBootstrapTx(const Masternode& mn)
+    {
+        CProUpPqTx pro_tx;
+        pro_tx.proTxHash = mn.pro_tx_hash;
+        pro_tx.nAuth = CProUpPqTx::AUTH_ECDSA_OWNER;
+        const auto key{pqmn::CSecretKey::Generate(pqmn::Role::OWNER)};
+        pro_tx.keys.push_back(
+            *Assert(key.MakeEntry(pqmn::ChainId(chainman.GetConsensus()), pqmn::Anchor::PROTX, mn.pro_tx_hash)));
+        return PqTx(pro_tx, [&](CProUpPqTx& p) {
+            BOOST_REQUIRE(CHashSigner::SignHash(::SerializeSigHash(p), mn.owner_key, p.vchSig));
+        });
+    }
+
+    //! The owner appoints another operator, which bans the masternode and clears the operator's keys; the new
+    //! operator's service update revives it, without a key on BLS24-509
+    std::vector<CMutableTransaction> NewOperatorTxs(Masternode& mn, int port)
+    {
+        CBLSSecretKey new_operator;
+        new_operator.MakeNewKey();
+        const auto state{dmnman.GetListAtChainTip().GetMN(mn.pro_tx_hash)->pdmnState};
+        CProUpRegTx pro_tx;
+        pro_tx.nVersion = ProTxVersionForNextBlock(chainman);
+        pro_tx.proTxHash = mn.pro_tx_hash;
+        pro_tx.pubKeyOperator.Set(new_operator.GetPublicKey());
+        pro_tx.keyIDVoting = state->keyIDVoting;
+        pro_tx.scriptPayout = state->scriptPayout;
+        CMutableTransaction tx;
+        tx.nVersion = 3;
+        tx.nType = TRANSACTION_PROVIDER_UPDATE_REGISTRAR;
+        const auto spent = FundTransaction(chainman, tx, utxos, coinbase_pk, 1 * COIN);
+        pro_tx.inputsHash = CalcTxInputsHash(CTransaction(tx));
+        BOOST_REQUIRE(CHashSigner::SignHash(::SerializeSigHash(pro_tx), mn.owner_key, pro_tx.vchSig));
+        SetTxPayload(tx, pro_tx);
+        SignTransaction(tx, spent, coinbaseKey);
+        mn.operator_key = new_operator;
+        return {tx, UpServTx(mn.pro_tx_hash, new_operator, port)};
+    }
+
+    //! Masternodes of each type, with a key on BLS24-509 or without, in that order
+    void RegisterMasternodes(const std::vector<std::pair<MnType, bool>>& kinds)
+    {
+        std::vector<CMutableTransaction> regs;
+        for (const auto& [type, _] : kinds) {
+            Masternode& mn{mns.emplace_back()};
+            mn.owner_key.MakeNewKey(true);
+            mn.operator_key.MakeNewKey();
+            regs.push_back(CreateProRegTx(chainman, utxos, static_cast<int>(mns.size()), GenerateRandomAddress(),
+                                          coinbaseKey, mn.owner_key, mn.operator_key, type));
+            mn.pro_tx_hash = regs.back().GetHash();
+        }
+        Mine(regs);
+        std::vector<CMutableTransaction> keys;
+        for (size_t i = 0; i < kinds.size(); ++i) {
+            if (kinds[i].second) keys.push_back(Bls24KeyTx(mns[i]));
+        }
+        Mine(keys);
+    }
+
+    void RegisterKeyedMasternodes(int count)
+    {
+        RegisterMasternodes(std::vector<std::pair<MnType, bool>>(count, {MnType::Regular, true}));
+        dmnman.GetListAtChainTip().ForEachMN(/*onlyValid=*/false, [](const auto& dmn) {
+            BOOST_REQUIRE(dmn.pdmnState->pq.HasBls24OperatorKey());
+        });
+    }
+
+    Masternode& ByHash(const uint256& pro_tx_hash)
+    {
+        return *std::ranges::find_if(mns, [&](const Masternode& mn) { return mn.pro_tx_hash == pro_tx_hash; });
+    }
+
+    bool HasBls24Key(const uint256& pro_tx_hash)
+    {
+        return dmnman.GetListAtChainTip().GetMN(pro_tx_hash)->pdmnState->pq.HasBls24OperatorKey();
+    }
+};
+
+//! Every member of the new quarters a cycle built has a key on BLS24-509 in the cycle's work block
+void CheckNewMembersAreKeyed(Bls24RotationChainSetup& setup, const CycleQuarters& quarters, int cycle)
+{
+    const auto work_list{setup.dmnman.GetListForBlock(setup.Tip()->GetAncestor(cycle - llmq::WORK_DIFF_DEPTH))};
+    for (const auto& q : quarters) {
+        for (const auto& dmn : q[3]) {
+            BOOST_CHECK_MESSAGE(work_list.GetMN(dmn->proTxHash)->pdmnState->pq.HasBls24OperatorKey(),
+                                "cycle " << cycle << " drew " << dmn->proTxHash.ToString() << " without a key");
+        }
+    }
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(rotation_bls24_previous_member_without_key_is_dropped_on_both_sides, Bls24RotationChainSetup)
+{
+    // Five keyed masternodes for quarters of one member each: by the third cycle every one of them has been used.
+    // A previous member that loses its key stays selectable; the build of the next cycle and the replay of it from the
+    // stored snapshot must draw from the same list, without it.
+    RegisterKeyedMasternodes(5);
+    std::map<int, CycleQuarters> built;
+    for (const int cycle : {144, 168}) {
+        BuildAndCheckCycle(*this, built, cycle);
+        CheckNewMembersAreKeyed(*this, built[cycle], cycle);
+    }
+
+    // The owner's first lattice key, naming no operator key, clears the key of a member of the last cycle
+    Masternode& bootstrapped{ByHash(built[168][0][3].at(0)->proTxHash)};
+    Mine({OwnerBootstrapTx(bootstrapped)});
+    BOOST_REQUIRE(!HasBls24Key(bootstrapped.pro_tx_hash));
+    BOOST_REQUIRE(dmnman.GetListAtChainTip().GetMN(bootstrapped.pro_tx_hash)->pdmnState->IsQuorumSelectable());
+    BOOST_REQUIRE(utils::HasBls24KeyShare(dmnman.GetListAtChainTip(), /*evo_only=*/false));
+    for (const int cycle : {192, 216, 240}) {
+        BuildAndCheckCycle(*this, built, cycle);
+        CheckNewMembersAreKeyed(*this, built[cycle], cycle);
+    }
+
+    // The same where a new operator was appointed: banned and revived, the masternode is selectable and keyless
+    Mine({Bls24KeyTx(bootstrapped)});
+    BOOST_REQUIRE(HasBls24Key(bootstrapped.pro_tx_hash));
+    BuildAndCheckCycle(*this, built, 264);
+    // A member of the last cycle whose owner still signs with its ECDSA key
+    const auto previous_member{[&] {
+        for (const auto& q : built[264]) {
+            for (const auto& dmn : q[3]) {
+                if (dmn->proTxHash != bootstrapped.pro_tx_hash) return dmn->proTxHash;
+            }
+        }
+        return uint256{};
+    }()};
+    BOOST_REQUIRE(!previous_member.IsNull());
+    Masternode& reappointed{ByHash(previous_member)};
+    for (const auto& tx : NewOperatorTxs(reappointed, 20)) {
+        Mine({tx});
+    }
+    BOOST_REQUIRE(!HasBls24Key(reappointed.pro_tx_hash));
+    BOOST_REQUIRE(dmnman.GetListAtChainTip().GetMN(reappointed.pro_tx_hash)->pdmnState->IsQuorumSelectable());
+    for (const int cycle : {288, 312}) {
+        BuildAndCheckCycle(*this, built, cycle);
+        CheckNewMembersAreKeyed(*this, built[cycle], cycle);
+    }
+
+    // Across the share: with three keys of five the cycle draws no member at all and stores an empty quarter, which the
+    // next cycle, above the share again, replays
+    const auto keyed_other{
+        std::ranges::find_if(mns, [&](const Masternode& mn) { return &mn != &bootstrapped && &mn != &reappointed; })};
+    Mine({OwnerBootstrapTx(*keyed_other)});
+    BOOST_REQUIRE(!utils::HasBls24KeyShare(dmnman.GetListAtChainTip(), /*evo_only=*/false));
+    MineTo(336);
+    built[336] = Quarters(336);
+    for (const auto& q : built[336]) {
+        BOOST_CHECK(std::ranges::all_of(q, [](const auto& quarter) { return quarter.empty(); }));
+    }
+    BOOST_CHECK(qsnapman.GetSnapshotForBlock(llmq_params.type, Tip()->GetAncestor(336))->mnSkipListMode ==
+                SnapshotSkipMode::MODE_ALL_SKIPPED);
+    Mine({Bls24KeyTx(reappointed)});
+    BOOST_REQUIRE(utils::HasBls24KeyShare(dmnman.GetListAtChainTip(), /*evo_only=*/false));
+    for (const int cycle : {360, 384}) {
+        BuildAndCheckCycle(*this, built, cycle);
+        CheckNewMembersAreKeyed(*this, built[cycle], cycle);
+    }
+}
+
+namespace {
+//! And pqai2 from height 240
+struct Bls24TypesChainSetup : public Bls24RotationChainSetup {
+    Bls24TypesChainSetup() :
+        Bls24RotationChainSetup({"-vbparams=pqai2:1598888052:999999999999:240:10:8:6:5:0"})
+    {
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(bls24_types_draw_keyed_masternodes_of_their_class, Bls24TypesChainSetup)
+{
+    using Consensus::LLMQType;
+    const std::array bls24_types{LLMQType::LLMQ_TEST_BLS24, LLMQType::LLMQ_TEST_DIP0024_BLS24,
+                                 LLMQType::LLMQ_TEST_PLATFORM_BLS24};
+
+    // Before pqai2 the types of the curve are in the chain's table but neither enabled nor known: a block or a message
+    // that names one is judged as by a node that has no such type. Types of BLS12-381 are known as before, enabled
+    // or not.
+    const CBlockIndex* const before{Tip()};
+    BOOST_REQUIRE(!DeploymentActiveAfter(before, chainman, Consensus::DEPLOYMENT_PQAI2));
+    for (const auto type : bls24_types) {
+        BOOST_TEST_CONTEXT("type " << static_cast<int>(type))
+        {
+            BOOST_CHECK(chainman.GetParams().GetLLMQ(type).has_value());
+            BOOST_CHECK(!chainman.IsQuorumTypeEnabled(type, before));
+            BOOST_CHECK(!chainman.GetKnownLLMQ(type, before).has_value());
+        }
+    }
+    BOOST_CHECK(!chainman.IsQuorumTypeEnabled(LLMQType::LLMQ_TEST_V17, before));
+    BOOST_CHECK(chainman.GetKnownLLMQ(LLMQType::LLMQ_TEST_V17, before).has_value());
+    BOOST_CHECK(chainman.GetKnownLLMQ(LLMQType::LLMQ_TEST, before).has_value());
+    BOOST_CHECK(!chainman.GetKnownLLMQ(static_cast<LLMQType>(111), before).has_value());
+    BOOST_CHECK(!chainman.GetKnownLLMQ(LLMQType::LLMQ_50_60_BLS24, before).has_value());
+
+    // Four keyed Evo masternodes and one without a key; five keyed regular ones. Collaterals from mature coinbases.
+    MineTo(205);
+    RegisterMasternodes({{MnType::Evo, true},
+                         {MnType::Evo, true},
+                         {MnType::Evo, true},
+                         {MnType::Evo, true},
+                         {MnType::Evo, false},
+                         {MnType::Regular, true},
+                         {MnType::Regular, true},
+                         {MnType::Regular, true},
+                         {MnType::Regular, true},
+                         {MnType::Regular, true}});
+    std::set<uint256> keyed, keyed_evo;
+    dmnman.GetListAtChainTip().ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) {
+        if (!dmn.pdmnState->pq.HasBls24OperatorKey()) return;
+        keyed.insert(dmn.proTxHash);
+        if (dmn.nType == MnType::Evo) keyed_evo.insert(dmn.proTxHash);
+    });
+    BOOST_REQUIRE_EQUAL(keyed.size(), 9U);
+    BOOST_REQUIRE_EQUAL(keyed_evo.size(), 4U);
+
+    while (!DeploymentActiveAfter(Tip(), chainman, Consensus::DEPLOYMENT_PQAI2)) {
+        Mine();
+    }
+    const CBlockIndex* const after{Tip()};
+    for (const auto type : bls24_types) {
+        BOOST_TEST_CONTEXT("type " << static_cast<int>(type))
+        {
+            BOOST_CHECK(chainman.IsQuorumTypeEnabled(type, after));
+            BOOST_CHECK(chainman.GetKnownLLMQ(type, after).has_value());
+        }
+    }
+    // A rotating type of the curve also needs DIP0024
+    BOOST_CHECK(!chainman.IsQuorumTypeEnabled(LLMQType::LLMQ_TEST_DIP0024_BLS24, after, /*optDIP0024IsActive=*/false));
+
+    // Members are keyed, and those of Platform's type keyed Evo masternodes, in every cycle
+    const auto members_at{[&](LLMQType type, int height) {
+        std::set<uint256> members;
+        for (const auto& dmn : utils::GetAllQuorumMembers(type, {dmnman, qsnapman, chainman, Tip()->GetAncestor(height)})) {
+            members.insert(dmn->proTxHash);
+        }
+        return members;
+    }};
+    const int interval{Params().GetLLMQ(LLMQType::LLMQ_TEST_BLS24)->dkgInterval};
+    int cycle{(Tip()->nHeight / interval + 1) * interval};
+    for (int i = 0; i < 8; ++i, cycle += interval) {
+        BOOST_TEST_CONTEXT("cycle " << cycle)
+        {
+            MineTo(cycle);
+            const auto all{members_at(LLMQType::LLMQ_TEST_BLS24, cycle)};
+            BOOST_CHECK_EQUAL(all.size(), 3U);
+            BOOST_CHECK(std::includes(keyed.begin(), keyed.end(), all.begin(), all.end()));
+            const auto platform{members_at(LLMQType::LLMQ_TEST_PLATFORM_BLS24, cycle)};
+            BOOST_CHECK_EQUAL(platform.size(), 3U);
+            BOOST_CHECK(std::includes(keyed_evo.begin(), keyed_evo.end(), platform.begin(), platform.end()));
+        }
+    }
+
+    // Without one more Evo key the Evo masternodes fall below four fifths (three of five), while all masternodes
+    // stay at it (eight of ten): Platform's type draws nobody, the other type its members
+    const auto evo_mn{std::ranges::find_if(mns, [&](const Masternode& mn) { return keyed_evo.contains(mn.pro_tx_hash); })};
+    Mine({OwnerBootstrapTx(*evo_mn)});
+    cycle += interval;
+    MineTo(cycle);
+    BOOST_CHECK(members_at(LLMQType::LLMQ_TEST_PLATFORM_BLS24, cycle).empty());
+    BOOST_CHECK_EQUAL(members_at(LLMQType::LLMQ_TEST_BLS24, cycle).size(), 3U);
+}
+
 BOOST_FIXTURE_TEST_CASE(rotation_prediction_writes_no_snapshot, RotationChainSetup)
 {
     CBLSSecretKey op1, op2;
@@ -1537,6 +1902,90 @@ BOOST_AUTO_TEST_CASE(rotation_legacy_cycles)
     BOOST_CHECK(mainnet->GetConsensus().llmqLegacyRotationCycles.empty());
     index.phashBlock = &legacy.front();
     BOOST_CHECK(!llmq::utils::IsLegacyRotationCycle(mainnet->GetConsensus(), index));
+}
+
+BOOST_AUTO_TEST_CASE(bls24_types_draw_members_while_four_fifths_have_a_key)
+{
+    // The share is counted over the masternodes a type draws from: all selectable ones, or the selectable Evo
+    // masternodes for a type that draws only those. Banned and excluded ones count on neither side.
+    struct Group {
+        int count;
+        MnType type{MnType::Regular};
+        bool key{false};
+        bool banned{false};
+        bool excluded{false};
+    };
+    const auto list_with{[](const std::vector<Group>& groups) {
+        CDeterministicMNList list{uint256::ONE, /*_height=*/1, /*_totalRegisteredCount=*/0};
+        uint64_t n{0};
+        for (const auto& group : groups) {
+            for (int i = 0; i < group.count; ++i) {
+                ++n;
+                auto state{std::make_shared<CDeterministicMNState>()};
+                state->nVersion = ProTxVersion::BasicBLS;
+                state->netInfo = NetInfoInterface::MakeNetInfo(state->nVersion);
+                uint160 owner;
+                std::copy_n(ArithToUint256(arith_uint256{n}).begin(), owner.size(), owner.begin());
+                state->keyIDOwner = CKeyID{owner};
+                if (group.type == MnType::Evo) {
+                    std::copy_n(ArithToUint256(arith_uint256{n}).begin(), state->platformNodeID.size(),
+                                state->platformNodeID.begin());
+                }
+                if (group.key) state->pq.bls24OperatorKey.assign(BLS24_PUBKEY_SIZE, static_cast<uint8_t>(n));
+                if (group.banned) state->BanIfNotBanned(1);
+                state->pq.quorumExcluded = group.excluded;
+                auto dmn{std::make_shared<CDeterministicMN>(n, group.type)};
+                dmn->proTxHash = ArithToUint256(arith_uint256{n});
+                dmn->collateralOutpoint = COutPoint{Txid::FromUint256(dmn->proTxHash), 0};
+                dmn->pdmnState = state;
+                list.AddMN(dmn);
+            }
+        }
+        return list;
+    }};
+    const auto key_share{[&](const std::vector<Group>& groups, bool evo_only) {
+        return utils::HasBls24KeyShare(list_with(groups), evo_only);
+    }};
+    BOOST_CHECK(key_share({{8, MnType::Regular, true}, {2}}, false));
+    BOOST_CHECK(!key_share({{7, MnType::Regular, true}, {3}}, false));
+    BOOST_CHECK(key_share(
+        {{8, MnType::Regular, true}, {2}, {5, MnType::Regular, false, true}, {5, MnType::Regular, false, false, true}},
+        false));
+    BOOST_CHECK(key_share({{4, MnType::Regular, true}, {1}}, false));
+    BOOST_CHECK(!key_share({{3, MnType::Regular, true}, {1}}, false));
+
+    // Evo masternodes: four of five keyed is the share for a type that draws only those, whatever the others have
+    const std::vector<Group> evo_at_share{{4, MnType::Evo, true}, {1, MnType::Evo}, {10}};
+    BOOST_CHECK(key_share(evo_at_share, true));
+    BOOST_CHECK(!key_share(evo_at_share, false));
+    const std::vector<Group> evo_below_share{{3, MnType::Evo, true}, {1, MnType::Evo}, {12, MnType::Regular, true}};
+    BOOST_CHECK(!key_share(evo_below_share, true));
+    BOOST_CHECK(key_share(evo_below_share, false));
+    BOOST_CHECK(key_share({{4, MnType::Evo, true}, {1, MnType::Evo}, {3, MnType::Evo, false, true}}, true));
+}
+
+BOOST_AUTO_TEST_CASE(operator_key_on_curve_is_the_key_the_state_names)
+{
+    CDeterministicMNState state;
+    CBLSSecretKey sk12;
+    sk12.MakeNewKey();
+    state.pubKeyOperator.Set(sk12.GetPublicKey());
+    BOOST_CHECK(utils::OperatorKeyOnCurve(state, BLSCurve::Bls12_381) == sk12.GetPublicKey());
+    BOOST_CHECK(!utils::OperatorKeyOnCurve(state, BLSCurve::Bls24_509).IsValid());
+
+    // A key on BLS24-509 is read again as often as it is asked for, and a changed one is read as the new key
+    for (int key = 0; key < 2; ++key) {
+        CBLSSecretKey sk24;
+        sk24.MakeNewKey(BLSCurve::Bls24_509);
+        state.pq.bls24OperatorKey = sk24.GetPublicKey().ToByteVector(BLSScheme::Bls24);
+        for (int read = 0; read < 2; ++read) {
+            BOOST_CHECK(utils::OperatorKeyOnCurve(state, BLSCurve::Bls24_509) == sk24.GetPublicKey());
+        }
+    }
+    state.pq.bls24OperatorKey.assign(BLS24_PUBKEY_SIZE, 0x01);
+    for (int read = 0; read < 2; ++read) {
+        BOOST_CHECK(!utils::OperatorKeyOnCurve(state, BLSCurve::Bls24_509).IsValid());
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

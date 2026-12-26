@@ -205,6 +205,9 @@ protected:
     //   value - expiration time for deleted objects
     std::map<uint256, int64_t> mapErasedGovernanceObjects GUARDED_BY(cs_store);
     vote_cmm_t cmmapOrphanVotes GUARDED_BY(cs_store);
+    //! Orphan votes with lattice signatures, which are many times larger: bounded apart from
+    //! the others, and not written to disk
+    vote_cmm_t cmmapOrphanVotesLattice GUARDED_BY(cs_store);
     txout_m_t mapLastMasternodeObject GUARDED_BY(cs_store);
     // used to check for changed voting keys
     std::shared_ptr<CDeterministicMNList> lastMNListForVotingKeys GUARDED_BY(cs_store);
@@ -278,6 +281,8 @@ private:
     int64_t nTimeLastDiff{0};
     // keep track of current block height
     std::atomic<int> nCachedBlockHeight{0};
+    //! Whether masternodes can have lattice keys in the block after the tip
+    std::atomic<bool> m_lattice_signatures{false};
     object_ref_cm_t cmapVoteToObject;
     std::map<uint256, std::shared_ptr<CGovernanceObject>> mapPostponedObjects;
     std::set<uint256> setAdditionalRelayObjects;
@@ -315,6 +320,9 @@ public:
 
     // Getters/Setters
     int GetCachedBlockHeight() const { return nCachedBlockHeight; }
+    /** Whether votes and objects with the signatures of lattice keys are taken from the network:
+     *  once pqai is active. Before that they are dropped without a score. */
+    bool AcceptsLatticeSignatures() const { return m_lattice_signatures; }
     int64_t GetLastDiffTime() const { return nTimeLastDiff; }
     std::vector<CGovernanceVote> GetCurrentVotes(const uint256& nParentHash, const COutPoint& mnCollateralOutpointFilter) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs_store);
@@ -341,6 +349,9 @@ public:
     // Notification interface trigger
     void UpdatedBlockTip(const CBlockIndex* pindex)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_store, !cs_relay);
+    //! Whether lattice signatures are accepted follows every change of the tip, also one that only
+    //! disconnects blocks and one during the initial download
+    void UpdateLatticeSignatures(const CBlockIndex* pindex);
 
     // Signer interface
     bool MasternodeRateCheck(const CGovernanceObject& govobj, bool fUpdateFailStatus = false)

@@ -8,6 +8,7 @@
 #include <llmq/params.h>
 #include <protocol.h>
 #include <streams.h>
+#include <util/std23.h>
 
 #include <bls/bls_ies.h>
 #include <span.h>
@@ -88,8 +89,10 @@ void CheckWellFormedMessageIsAccepted(std::string_view msg_type, const Consensus
 
     if (msg_type == NetMsgType::QCONTRIB) {
         llmq::CDKGContribution qc;
+        qc.llmqType = params.type;
         qc.vvec = std::make_shared<std::vector<CBLSPublicKey>>(threshold);
         qc.contributions = std::make_shared<CBLSIESMultiRecipientObjects<CBLSSecretKey>>();
+        qc.contributions->curve = Consensus::LLMQCurve(params.type);
         const size_t blobs = provider.ConsumeIntegralInRange<size_t>(min_size, size);
         qc.contributions->blobs.resize(blobs);
         for (auto& blob : qc.contributions->blobs) {
@@ -98,6 +101,7 @@ void CheckWellFormedMessageIsAccepted(std::string_view msg_type, const Consensus
         CheckSerializedMessageIsAccepted(msg_type, qc, params);
     } else if (msg_type == NetMsgType::QCOMPLAINT) {
         llmq::CDKGComplaint qc;
+        qc.llmqType = params.type;
         const size_t members = provider.ConsumeIntegralInRange<size_t>(0, size);
         qc.badMembers.assign(members, false);
         qc.complainForMembers.assign(members, false);
@@ -108,10 +112,12 @@ void CheckWellFormedMessageIsAccepted(std::string_view msg_type, const Consensus
         CheckSerializedMessageIsAccepted(msg_type, qc, params);
     } else if (msg_type == NetMsgType::QJUSTIFICATION) {
         llmq::CDKGJustification qj;
+        qj.llmqType = params.type;
         qj.contributions.resize(provider.ConsumeIntegralInRange<size_t>(0, size));
         CheckSerializedMessageIsAccepted(msg_type, qj, params);
     } else if (msg_type == NetMsgType::QPCOMMITMENT) {
         llmq::CDKGPrematureCommitment qc;
+        qc.llmqType = params.type;
         const size_t members = provider.ConsumeIntegralInRange<size_t>(0, size);
         qc.validMembers.assign(members, false);
         for (size_t i = 0; i < members; ++i) {
@@ -141,10 +147,12 @@ FUZZ_TARGET(dkg_message_framing)
         fuzzed_data_provider.ConsumeIntegralInRange<size_t>(0, DKG_MSG_TYPES.size() - 1));
     const Consensus::LLMQParams& params = Consensus::available_llmqs.at(
         fuzzed_data_provider.ConsumeIntegralInRange<size_t>(0, Consensus::available_llmqs.size() - 1));
-    // DKG messages deserialize as basic. Framing accepts a payload the worker would accept.
+    // A DKG message is on the curve of the type it names. Framing accepts a payload the worker would accept.
     CheckWellFormedMessageIsAccepted(msg_type, params, fuzzed_data_provider);
 
-    const std::vector<uint8_t> payload = fuzzed_data_provider.ConsumeRemainingBytes<uint8_t>();
+    std::vector<uint8_t> payload = fuzzed_data_provider.ConsumeRemainingBytes<uint8_t>();
+    // Intake looks the parameters up by the type the payload names
+    if (!payload.empty()) payload.front() = std23::to_underlying(params.type);
 
     const DataStream payload_stream{payload};
     const bool framing_ok = llmq::CheckDKGMessageWireStructure(msg_type, payload_stream, params);

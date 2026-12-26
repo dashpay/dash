@@ -6,6 +6,7 @@
 
 #include <active/dkgsession.h>
 #include <active/masternode.h>
+#include <bls/scheme.h>
 #include <llmq/debug.h>
 #include <llmq/dkgsession.h>
 #include <llmq/utils.h>
@@ -93,6 +94,11 @@ bool ActiveDKGSessionHandler::InitNewQuorum(gsl::not_null<const CBlockIndex*> pQ
         return false;
     }
     if (!DeploymentActiveAfter(pQuorumBaseBlockIndex, Params().GetConsensus(), Consensus::DEPLOYMENT_V19)) {
+        return false;
+    }
+    // A type on BLS24-509 runs no session, not even an empty one, before it is enabled
+    if (Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509 &&
+        !m_chainman.IsQuorumTypeEnabled(params.type, pQuorumBaseBlockIndex->pprev)) {
         return false;
     }
 
