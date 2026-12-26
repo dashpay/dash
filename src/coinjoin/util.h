@@ -100,6 +100,8 @@ class CTransactionBuilder
     int nBytesBase{0};
     /// Contains the number of bytes required to add one output
     int nBytesOutput{0};
+    /// Fees required to bump unconfirmed ancestors of the tallyItem's outpoints to the feerate of this transaction
+    CAmount nBumpFees{0};
     /// Call KeepKey for all keys in destructor if fKeepKeys is true, call ReturnKey for all key if its false.
     bool fKeepKeys{false};
     /// Protect vecOutputs
@@ -145,7 +147,7 @@ private:
     static CAmount GetAmountLeft(CAmount nAmountInitial, CAmount nAmountUsed, CAmount nFee);
     /// Get the amount currently used by added outputs. Does not include fees.
     CAmount GetAmountUsed() const EXCLUSIVE_LOCKS_REQUIRED(!cs_outputs);
-    /// Get fees based on the number of bytes and the feerate set in CoinControl.
+    /// Get fees based on the number of bytes and the feerate set in CoinControl, including nBumpFees.
     /// NOTE: To get the total transaction fee this should only be called once with the total number of bytes for the transaction to avoid
     /// calling CFeeRate::GetFee multiple times with subtotals as this may add rounding errors with each further call.
     CAmount GetFee(unsigned int nBytes) const;

@@ -6,6 +6,7 @@
 
 #include <addresstype.h>
 #include <consensus/amount.h>
+#include <interfaces/chain.h>
 #include <key.h>
 #include <logging.h>
 #include <policy/feerate.h>
@@ -162,6 +163,10 @@ CTransactionBuilder::CTransactionBuilder(CWallet& wallet, const CompactTallyItem
         coinControl.Select(outpoint);
         dummyTx.vin.emplace_back(outpoint, CScript());
     }
+    for (const auto& [_, bump_fee] :
+         m_wallet.chain().calculateIndividualBumpFees(tallyItem.outpoints, *coinControl.m_feerate)) {
+        nBumpFees += bump_fee;
+    }
     // Get a comparable dummy scriptPubKey, avoid writing/flushing to the actual wallet db
     CScript dummyScript;
     {
@@ -274,7 +279,7 @@ CAmount CTransactionBuilder::GetFee(unsigned int nBytes) const
     if (nFeeCalc > m_wallet.m_default_max_tx_fee) {
         nFeeCalc = m_wallet.m_default_max_tx_fee;
     }
-    return nFeeCalc;
+    return nFeeCalc + nBumpFees;
 }
 
 int CTransactionBuilder::GetSizeOfCompactSizeDiff(size_t nAdd) const

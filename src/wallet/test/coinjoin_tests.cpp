@@ -823,6 +823,35 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_rounds_cache_unknown_tx_tests, CTransactionBuil
     BOOST_CHECK_EQUAL(wallet->GetRealOutpointCoinJoinRounds(outpointMixed), 1);
 }
 
+BOOST_FIXTURE_TEST_CASE(select_denominated_amounts_many_unconfirmed, CTransactionBuilderTestSetup)
+{
+    // Bump fees can only be calculated for up to 500 related mempool transactions
+    constexpr size_t TX_COUNT{501};
+    const CAmount denom{CoinJoin::GetSmallestDenomination()};
+    const CScript script{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
+
+    LOCK2(wallet->cs_wallet, ::cs_main);
+    const CBlockIndex* tip{m_node.chainman->ActiveChain().Tip()};
+    CMutableTransaction parent;
+    parent.vin.emplace_back(m_coinbase_txns[0]->GetHash(), 0);
+    parent.vout.assign(TX_COUNT, CTxOut{denom, script});
+    BOOST_REQUIRE(wallet->AddToWallet(MakeTransactionRef(parent), TxStateConfirmed{tip->GetBlockHash(), tip->nHeight, /*index=*/1}));
+
+    CTxMemPool& pool{*Assert(m_node.mempool)};
+    LOCK(pool.cs);
+    for (uint32_t i{0}; i < TX_COUNT; ++i) {
+        CMutableTransaction child;
+        child.vin.emplace_back(COutPoint{parent.GetHash(), i});
+        child.vout.emplace_back(denom, script);
+        pool.addUnchecked(TestMemPoolEntryHelper{}.FromTx(child));
+        BOOST_REQUIRE(wallet->AddToWallet(MakeTransactionRef(child), TxStateInMempool{}));
+    }
+
+    std::set<CAmount> amounts;
+    BOOST_CHECK(wallet->SelectDenominatedAmounts(TX_COUNT * denom, amounts));
+    BOOST_CHECK(amounts == std::set<CAmount>{denom});
+}
+
 BOOST_FIXTURE_TEST_CASE(CTransactionBuilderTest, CTransactionBuilderTestSetup)
 {
     // NOTE: Mock wallet version is FEATURE_BASE which means that it uses uncompressed pubkeys
@@ -907,6 +936,35 @@ BOOST_FIXTURE_TEST_CASE(CTransactionBuilderTest, CTransactionBuilderTestSetup)
             }
         }
         BOOST_CHECK(vecOutputs.size() == 0);
+    }
+    // Tests with an unconfirmed outpoint whose parent pays less than the builder's feerate
+    for (const bool with_change : {false, true}) {
+        wallet->m_pay_tx_fee = CFeeRate{10000};
+        CompactTallyItem tallyItem = GetTallyItem({100000});
+        CMutableTransaction parent;
+        parent.vin.emplace_back(tallyItem.outpoints[0]);
+        parent.vout.emplace_back(99800, GetScriptForDestination(tallyItem.txdest));
+        {
+            LOCK2(wallet->cs_wallet, ::cs_main);
+            BOOST_REQUIRE(wallet->SignTransaction(parent));
+            LOCK(m_node.mempool->cs);
+            m_node.mempool->addUnchecked(TestMemPoolEntryHelper{}.Fee(200).FromTx(parent));
+            BOOST_REQUIRE(wallet->AddToWallet(MakeTransactionRef(parent), TxStateInMempool{}));
+        }
+        tallyItem.outpoints = {COutPoint{parent.GetHash(), 0}};
+        tallyItem.nAmount = 99800;
+
+        CTransactionBuilder txBuilder(*wallet, tallyItem);
+        const CAmount bump_fee{wallet->m_pay_tx_fee.GetFee(GetVirtualTransactionSize(CTransaction{parent})) - 200};
+        BOOST_CHECK_EQUAL(txBuilder.GetAmountLeft(), 99800 - 1890 - bump_fee);
+
+        BOOST_REQUIRE(txBuilder.AddOutput(with_change ? 50000 : txBuilder.GetAmountLeft() - 340));
+        bilingual_str strResult;
+        BOOST_CHECK_MESSAGE(txBuilder.Commit(strResult), strResult.original);
+        LOCK(wallet->cs_wallet);
+        const CWalletTx* wtx{wallet->GetWalletTx(uint256S(strResult.original))};
+        BOOST_REQUIRE(wtx);
+        BOOST_CHECK_EQUAL(wtx->tx->vout.size(), with_change ? 2 : 1);
     }
 }
 

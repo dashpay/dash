@@ -9,6 +9,7 @@ from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_greater_than_or_equal,
     assert_equal,
+    assert_raises_rpc_error,
     find_vout_for_address,
 )
 
@@ -433,6 +434,46 @@ class UnconfirmedInputTest(BitcoinTestFramework):
 
         wallet.unloadwallet()
 
+    def test_bump_fees_unavailable(self):
+        self.log.info("Check that confirmed coins stay spendable when bump fees of unconfirmed coins can't be calculated")
+        self.generate(self.nodes[0], 1) # confirm leftovers, so that only the transactions below are in the mempool
+        self.nodes[0].createwallet("bump_fees_unavailable_wallet")
+        wallet = self.nodes[0].get_wallet_rpc("bump_fees_unavailable_wallet")
+
+        # Bump fees can only be calculated for up to 500 related mempool transactions
+        self.def_wallet.sendmany(amounts={wallet.getnewaddress(): 0.01 for _ in range(501)})
+        self.generate(self.nodes[0], 1)
+
+        address = wallet.getnewaddress()
+        unconfirmed_inputs = []
+        for utxo in wallet.listunspent():
+            raw_tx = wallet.createrawtransaction([{"txid": utxo["txid"], "vout": utxo["vout"]}], [{address: 0.0099}])
+            txid = wallet.sendrawtransaction(wallet.signrawtransactionwithwallet(raw_tx)["hex"])
+            unconfirmed_inputs.append({"txid": txid, "vout": 0})
+        assert_equal(len(unconfirmed_inputs), 501)
+
+        error_msg = "Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions."
+        recipient = {self.def_wallet.getnewaddress(): 0.5}
+        assert_raises_rpc_error(-4, error_msg, wallet.send, outputs=[recipient])
+        assert_raises_rpc_error(-4, error_msg, wallet.send, outputs=[recipient], options={"inputs": unconfirmed_inputs})
+        assert_raises_rpc_error(-4, error_msg, wallet.sendall, recipients=[address])
+
+        self.log.info("Fund the wallet with a confirmed coin while the bump fees are still unavailable")
+        funding_tx = self.def_wallet.send(outputs=[{address: 1}], options={"add_to_wallet": False})
+        self.generateblock(self.nodes[0], output=self.def_wallet.getnewaddress(), transactions=[funding_tx["hex"]])
+        assert_equal(self.nodes[0].getmempoolinfo()["size"], 501)
+
+        assert_raises_rpc_error(-4, error_msg, wallet.sendall, recipients=[address])
+        sendall_tx = wallet.sendall(recipients=[address], options={"minconf": 1, "add_to_wallet": False})
+        self.assert_spends_only_parents({"decoded": wallet.decoderawtransaction(sendall_tx["hex"])}, [funding_tx["txid"]])
+
+        spend_tx = wallet.gettransaction(txid=wallet.send(outputs=[recipient])["txid"], verbose=True)
+        self.assert_spends_only_parents(spend_tx, [funding_tx["txid"]])
+
+        self.generate(self.nodes[0], 1)
+        assert wallet.sendall(recipients=[address])["complete"]
+
+        wallet.unloadwallet()
 
     def run_test(self):
         self.log.info("Starting UnconfirmedInputTest!")
@@ -469,6 +510,8 @@ class UnconfirmedInputTest(BitcoinTestFramework):
         self.test_confirmed_and_unconfirmed_parent()
 
         self.test_external_input_unconfirmed_low()
+
+        self.test_bump_fees_unavailable()
 
 if __name__ == '__main__':
     UnconfirmedInputTest().main()

@@ -1242,7 +1242,11 @@ RPCHelpMan sendall()
             } else {
                 CoinFilterParams coins_params;
                 coins_params.min_amount = 0;
-                for (const COutput& output : AvailableCoins(*pwallet, &coin_control, fee_rate, coins_params).All()) {
+                const CoinsResult available_coins{AvailableCoins(*pwallet, &coin_control, fee_rate, coins_params)};
+                if (available_coins.bump_fees_unavailable) {
+                    throw JSONRPCError(RPC_WALLET_ERROR, "Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.");
+                }
+                for (const COutput& output : available_coins.All()) {
                     CHECK_NONFATAL(output.input_bytes > 0);
                     if (send_max && fee_rate.GetFee(output.input_bytes) > output.txout.nValue) {
                         continue;
