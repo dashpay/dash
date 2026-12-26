@@ -196,7 +196,7 @@ RPCHelpMan listaddressbalances()
     std::map<CTxDestination, CAmount> balances = GetAddressBalances(*pwallet);
     for (auto& balance : balances)
         if (balance.second >= nMinAmount)
-            jsonBalances.pushKV(EncodeDestination(balance.first), ValueFromAmount(balance.second));
+            jsonBalances.pushKVEnd(EncodeDestination(balance.first), ValueFromAmount(balance.second));
 
     return jsonBalances;
 },
