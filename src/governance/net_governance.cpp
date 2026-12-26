@@ -165,7 +165,12 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
     else if (msg_type == NetMsgType::MNGOVERNANCEOBJECT) {
         // MAKE SURE WE HAVE A VALID REFERENCE TO THE TIP BEFORE CONTINUING
         CGovernanceObject govobj;
-        vRecv >> GOVERNANCE_NETWORK(govobj);
+        vRecv >> GOVERNANCE_NETWORK_LATTICE(govobj);
+        if (govobj.GetSignatureSize() > Governance::Object::MAX_SIGNATURE_SIZE && !m_gov_manager.AcceptsLatticeSignatures()) {
+            // A signature of both operator keys before pqai is active: nodes do not agree to the
+            // block about when the deployment is active, and the peer may be one block further
+            return;
+        }
 
         uint256 nHash = govobj.GetHash();
 
@@ -203,9 +208,14 @@ void NetGovernance::ProcessMessage(CNode& peer, const std::string& msg_type, Dat
         // in CGovernanceVote scores the peer instead of falling through to
         // the outer log-only handler.
         try {
-            vRecv >> GOVERNANCE_NETWORK(vote);
+            vRecv >> GOVERNANCE_NETWORK_LATTICE(vote);
         } catch (const std::ios_base::failure&) {
             m_peer_manager->PeerMisbehaving(peer.GetId(), 100, "malformed governance vote");
+            return;
+        }
+        if (vote.GetSignatureSize() > CGovernanceVote::BLS_SIG_SIZE && !m_gov_manager.AcceptsLatticeSignatures()) {
+            // A lattice signature before pqai is active: nodes do not agree to the block about
+            // when the deployment is active, and the peer may be one block further
             return;
         }
 

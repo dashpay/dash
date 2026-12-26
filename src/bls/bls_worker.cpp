@@ -19,13 +19,13 @@
 #include <string>
 #include <utility>
 
+enum class BLSCurve : uint8_t;
 template <typename T>
 bool VerifyVectorHelper(Span<T> vec)
 {
     std::set<uint256> set;
     for (const auto& item : vec) {
-        if (!item.IsValid())
-            return false;
+        if (!item.IsValid() || item.IsBls24() != vec[0].IsBls24()) return false;
         // check duplicates
         if (!set.emplace(item.GetHash()).second) {
             return false;
@@ -78,14 +78,15 @@ void CBLSWorker::Stop()
 }
 
 #ifndef BUILD_BITCOIN_INTERNAL
-bool CBLSWorker::GenerateContributions(int quorumThreshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet, std::vector<CBLSSecretKey>& skSharesRet)
+bool CBLSWorker::GenerateContributions(int quorumThreshold, Span<CBLSId> ids, BLSVerificationVectorPtr& vvecRet,
+                                       std::vector<CBLSSecretKey>& skSharesRet, const BLSCurve curve)
 {
     auto svec = std::vector<CBLSSecretKey>(static_cast<size_t>(quorumThreshold));
     vvecRet = std::make_shared<std::vector<CBLSPublicKey>>(static_cast<size_t>(quorumThreshold));
     skSharesRet.resize(ids.size());
 
     for (int i = 0; i < quorumThreshold; i++) {
-        svec[i].MakeNewKey();
+        svec[i].MakeNewKey(curve);
     }
     size_t batchSize = 8;
     std::vector<std::future<bool>> futures;
@@ -314,7 +315,7 @@ struct Aggregator : public std::enable_shared_from_this<Aggregator<T>> {
         T result = *vec[start];
         if (!result.IsValid()) return {};
         for (size_t j = 1; j < count; j++) {
-            if (!vec[start + j]->IsValid()) return {};
+            if (!vec[start + j]->IsValid() || vec[start + j]->IsBls24() != result.IsBls24()) return {};
             result.AggregateInsecure(*vec[start + j]);
         }
         return result;
@@ -759,7 +760,7 @@ bool CBLSWorker::VerifyVerificationVectors(Span<BLSVerificationVectorPtr> vvecs)
             return false;
         }
         for (size_t j = 0; j < vvec->size(); j++) {
-            if (!(*vvec)[j].IsValid()) {
+            if (!(*vvec)[j].IsValid() || (*vvec)[j].IsBls24() != (*vvecs[0])[0].IsBls24()) {
                 return false;
             }
             // check duplicates
@@ -854,6 +855,8 @@ void CBLSWorker::PushSigVerifyBatch()
         }
 
         CBLSSignature aggSig;
+        // Signatures of two curves have no sum: such a batch is verified one by one
+        bool aggregated{true};
         std::vector<size_t> indexes;
         std::vector<CBLSPublicKey> pubKeys;
         std::vector<uint256> msgHashes;
@@ -867,8 +870,10 @@ void CBLSWorker::PushSigVerifyBatch()
             }
             if (pubKeys.empty()) {
                 aggSig = job.sig;
-            } else {
+            } else if (aggSig.IsBls24() == job.sig.IsBls24()) {
                 aggSig.AggregateInsecure(job.sig);
+            } else {
+                aggregated = false;
             }
             indexes.emplace_back(i);
             pubKeys.emplace_back(job.pubKey);
@@ -876,7 +881,7 @@ void CBLSWorker::PushSigVerifyBatch()
         }
 
         if (!pubKeys.empty()) {
-            bool allValid = aggSig.VerifyInsecureAggregated(pubKeys, msgHashes);
+            bool allValid = aggregated && aggSig.VerifyInsecureAggregated(pubKeys, msgHashes);
             if (allValid) {
                 for (size_t i = 0; i < pubKeys.size(); i++) {
                     jobs[indexes[i]].doneCallback(true);
