@@ -273,6 +273,8 @@ public:
     // Network the peer connected through
     Network m_network;
     uint32_t m_mapped_as;
+    // Authenticated as a masternode with its operator's lattice key as well
+    bool m_mnauth_pq_verified{false};
     // In case this is a verified MN, this value is the proTx of the MN
     uint256 verifiedProRegTxHash;
     // In case this is a verified MN, this value is the hashed operator pubkey of the MN
@@ -822,6 +824,23 @@ public:
     // Inbound only: CMNAuth kept another verified connection to the same masternode instead of this one,
     // so CMasternodeUtils::DoMaintenance may drop it
     std::atomic<bool> m_masternode_duplicate_inbound{false};
+    // A MNAUTH of this peer was read that left it unauthenticated and unscored (its lattice signature was missing):
+    // a further one is read only behind a lattice signature that verifies
+    std::atomic<bool> m_mnauth_unscored{false};
+    // MNAUTH messages of this peer that repeated the lattice signature it authenticated with
+    std::atomic<int> m_mnauth_repeats{0};
+    // This node sent the peer a MNAUTH, and the first one it sent had the signature of its operator's lattice key
+    std::atomic<bool> m_mnauth_sent{false};
+    std::atomic<bool> m_mnauth_sent_pq{false};
+    // The MNAUTH messages with the lattice signature that this node sent the peer after a first one without
+    // (CMNAuth::Reauthenticate)
+    struct MnAuthReauth {
+        int first_height{-1}; //!< reauth_heights[0] of the key they are for
+        int sends{0};
+        int tip_height{-1}; //!< of this node when it sent the last
+    };
+    Mutex m_mnauth_reauth_mutex;
+    MnAuthReauth m_mnauth_reauth GUARDED_BY(m_mnauth_reauth_mutex);
     // If 'true', we identified it as an intra-quorum relay connection
     std::atomic<bool> m_masternode_iqr_connection{false};
     // Whether the peer asked for transaction relay in its VERSION message (fRelay)
@@ -1139,6 +1158,16 @@ public:
         verifiedPubKeyHash = newVerifiedPubKeyHash;
     }
 
+    uint256 GetVerifiedPqKeyId() const EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
+        LOCK(cs_mnauth);
+        return verifiedPqKeyId;
+    }
+
+    void SetVerifiedPqKeyId(const uint256& key_id) EXCLUSIVE_LOCKS_REQUIRED(!cs_mnauth) {
+        LOCK(cs_mnauth);
+        verifiedPqKeyId = key_id;
+    }
+
 private:
     const NodeId id;
     const uint64_t nLocalHostNonce;
@@ -1164,6 +1193,8 @@ private:
     uint256 receivedMNAuthChallenge GUARDED_BY(cs_mnauth);
     uint256 verifiedProRegTxHash GUARDED_BY(cs_mnauth);
     uint256 verifiedPubKeyHash GUARDED_BY(cs_mnauth);
+    //! The operator lattice key the peer authenticated with as a masternode, or null
+    uint256 verifiedPqKeyId GUARDED_BY(cs_mnauth);
 
     mapMsgTypeSize mapSendBytesPerMsgType GUARDED_BY(cs_vSend);
     mapMsgTypeSize mapRecvBytesPerMsgType GUARDED_BY(cs_vRecv);

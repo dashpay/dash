@@ -80,8 +80,10 @@ namespace {
 
 // don't add private key handling cmd's to the history
 const QStringList historyFilter = QStringList()
+    << "gobject" // vote-many and vote-alias take the seed of a lattice voting key
     << "importprivkey"
     << "importmulti"
+    << "protx" // the pq_* commands, the registrations and the updates take seeds of lattice keys
     << "sethdseed"
     << "signmessagewithprivkey"
     << "signrawtransactionwithkey"
@@ -203,7 +205,8 @@ bool RPCConsole::RPCParseCommandLine(interfaces::Node* node, std::string &strRes
     std::vector<std::pair<size_t, size_t>> filter_ranges;
 
     auto add_to_current_stack = [&](const std::string& strArg) {
-        if (stack.back().empty() && (!nDepthInsideSensitive) && historyFilter.contains(QString::fromStdString(strArg), Qt::CaseInsensitive)) {
+        // (a compound command may be given as one quoted argument: its first word names the command)
+        if (stack.back().empty() && (!nDepthInsideSensitive) && historyFilter.contains(QString::fromStdString(strArg).section(' ', 0, 0), Qt::CaseInsensitive)) {
             nDepthInsideSensitive = 1;
             filter_begin_pos = chpos;
         }
