@@ -104,6 +104,7 @@ target_link_libraries(bitcoin_consensus
     core_interface
     bitcoin_crypto
     blst
+    bls24
     mldsa65
     secp256k1
     slhdsa
@@ -133,6 +134,7 @@ if(BUILD_CONSENSUS_LIB)
     PRIVATE
       core_interface
       blst
+      bls24
       mldsa65
       secp256k1
       slhdsa
@@ -235,6 +237,9 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   outputtype.cpp
   policy/feerate.cpp
   policy/policy.cpp
+  pqmn/bls24key.cpp
+  pqmn/keys.cpp
+  pqmn/signing.cpp
   protocol.cpp
   psbt.cpp
   rpc/external_signer.cpp
@@ -257,6 +262,7 @@ target_link_libraries(bitcoin_common
     bitcoin_util
     univalue
     blst
+    bls24
     secp256k1
     $<TARGET_NAME_IF_EXISTS:Boost::headers>
     $<TARGET_NAME_IF_EXISTS:USDT::headers>
@@ -630,20 +636,18 @@ if(BUILD_FUZZ_BINARY)
   add_subdirectory(test/fuzz)
 endif()
 
-if(BUILD_BENCH OR BUILD_TESTS)
-  # An installed binary that contains the BLS24-509 library contains RELIC and
-  # the RFC 4634 SHA-2 code, whose notices have to come with it.
-  install(FILES
-      bls24/COPYING
-      bls24/LICENSES.md
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24
-  )
-  install(FILES
-      bls24/relic/COPYRIGHT
-      bls24/relic/LICENSE.Apache-2.0
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24/relic
-  )
-endif()
+# Programs that contain the consensus code contain the BLS24-509 library, and
+# with it RELIC and the RFC 4634 SHA-2 code, whose notices have to come with it.
+install(FILES
+    bls24/COPYING
+    bls24/LICENSES.md
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24
+)
+install(FILES
+    bls24/relic/COPYRIGHT
+    bls24/relic/LICENSE.Apache-2.0
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/bls24/relic
+)
 
 
 install(TARGETS ${installable_targets}

@@ -21,6 +21,7 @@
 #include <validation.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <cxxtimer.hpp>
 #include <evo/types.h>
 #include <hash.h>
@@ -40,6 +41,7 @@
 #include <algorithm>
 #include <cmath>
 #include <compare>
+#include <initializer_list>
 #include <map>
 #include <ranges>
 #include <tuple>
@@ -302,7 +304,12 @@ void CSigSharesManager::UnregisterRecoveryInterface()
 bool CSigSharesManager::ProcessMessageSigSesAnn(const CNode& pfrom, const CSigSesAnn& ann)
 {
     auto llmqType = ann.getLlmqType();
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto [llmq_params_opt, inactive] = m_chainman.GetLLMQAtTip(llmqType);
+    if (inactive) {
+        LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- llmqType[%d] not enabled at the tip, node=%d\n", __func__,
+                 std23::to_underlying(llmqType), pfrom.GetId());
+        return true;
+    }
     if (!llmq_params_opt.has_value()) {
         return false;
     }
@@ -438,6 +445,12 @@ bool CSigSharesManager::ProcessMessageBatchedSigShares(const CNode& pfrom, const
     CSigSharesNodeState::SessionInfo sessionInfo;
     if (!GetSessionInfoByRecvId(pfrom.GetId(), batchedSigShares.sessionId, sessionInfo)) {
         return true;
+    }
+
+    if (batchedSigShares.curve != Consensus::LLMQCurve(sessionInfo.llmqType)) {
+        LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- batch in the message of the other curve, node=%d\n",
+                 __func__, pfrom.GetId());
+        return false; // ban node
     }
 
     if (!PreVerifySigShareQuorum(m_mn_activeman, qman, sessionInfo.quorum, sessionInfo.llmqType)) {
@@ -922,6 +935,8 @@ bool CSigSharesManager::AsyncSignIfMember(Consensus::LLMQType llmqType, const ui
     AssertLockNotHeld(cs_pendingSigns);
 
     if (m_mn_activeman.GetProTxHash().IsNull()) return false;
+    const auto llmq_params_opt{m_chainman.GetLLMQAtTip(llmqType).params};
+    if (!llmq_params_opt.has_value()) return false;
 
     auto quorum = [&]() {
         if (quorumHash.IsNull()) {
@@ -931,10 +946,8 @@ bool CSigSharesManager::AsyncSignIfMember(Consensus::LLMQType llmqType, const ui
             // But at least it shouldn't be possible to get conflicting recovered signatures
             // TODO fix this by re-signing when the next block arrives, but only when that block results in a change of
             // the quorum list and no recovered signature has been created in the mean time
-            const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
-            assert(llmq_params_opt.has_value());
             CChain& active_chain = *WITH_LOCK(::cs_main, return &m_chainman.ActiveChain());
-            return SelectQuorumForSigning(llmq_params_opt.value(), active_chain, qman, id);
+            return SelectQuorumForSigning(*llmq_params_opt, active_chain, qman, id);
         } else {
             return qman.GetQuorum(llmqType, quorumHash);
         }
@@ -1118,6 +1131,7 @@ void CSigSharesManager::CollectSigSharesToSend(std::unordered_map<NodeId, Uint25
             }
 
             CBatchedSigShares batchedSigShares;
+            batchedSigShares.curve = Consensus::LLMQCurve(session.llmqType);
 
             for (const auto i : util::irange(session.requested.inv.size())) {
                 if (!session.requested.inv[i]) {
@@ -1362,24 +1376,29 @@ bool CSigSharesManager::SendMessages(bool own_shares_only)
         }
 
         if (const auto jt = sigShareBatchesToSend.find(pnode->GetId()); jt != sigShareBatchesToSend.end()) {
-            size_t totalSigsCount = 0;
-            std::vector<CBatchedSigShares> msgs;
-            for (const auto& [signHash, inv] : jt->second) {
-                assert(!inv.sigShares.empty());
-                LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::SendMessages -- QBSIGSHARES signHash=%s, inv={%s}, node=%d\n",
-                         signHash.ToString(), inv.ToInvString(), pnode->GetId());
-                if (totalSigsCount + inv.sigShares.size() > MAX_MSGS_TOTAL_BATCHED_SIGS) {
-                    m_connman.PushMessage(pnode, NetMsg::Make(NetMsgType::QBSIGSHARES, msgs));
-                    msgs.clear();
-                    totalSigsCount = 0;
+            for (const BLSCurve curve : {BLSCurve::Bls12_381, BLSCurve::Bls24_509}) {
+                const char* const msg_type{curve == BLSCurve::Bls24_509 ? NetMsgType::QBSIGSHARES24
+                                                                        : NetMsgType::QBSIGSHARES};
+                size_t totalSigsCount = 0;
+                std::vector<CBatchedSigShares> msgs;
+                for (const auto& [signHash, inv] : jt->second) {
+                    if (inv.curve != curve) continue;
+                    assert(!inv.sigShares.empty());
+                    LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::SendMessages -- %s signHash=%s, inv={%s}, node=%d\n",
+                             msg_type, signHash.ToString(), inv.ToInvString(), pnode->GetId());
+                    if (totalSigsCount + inv.sigShares.size() > MAX_MSGS_TOTAL_BATCHED_SIGS) {
+                        m_connman.PushMessage(pnode, NetMsg::Make(msg_type, msgs));
+                        msgs.clear();
+                        totalSigsCount = 0;
+                        didSend = true;
+                    }
+                    totalSigsCount += inv.sigShares.size();
+                    msgs.emplace_back(inv);
+                }
+                if (!msgs.empty()) {
+                    m_connman.PushMessage(pnode, NetMsg::Make(msg_type, std::move(msgs)));
                     didSend = true;
                 }
-                totalSigsCount += inv.sigShares.size();
-                msgs.emplace_back(inv);
-            }
-            if (!msgs.empty()) {
-                m_connman.PushMessage(pnode, NetMsg::Make(NetMsgType::QBSIGSHARES, std::move(msgs)));
-                didSend = true;
             }
         }
 

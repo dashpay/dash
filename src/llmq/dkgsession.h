@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include <vector>
 
+enum class BLSCurve : uint8_t;
 template <typename Object>
 class CBLSIESMultiRecipientObjects;
 
@@ -46,11 +47,14 @@ namespace llmq {
 class CDKGMember
 {
 public:
-    CDKGMember(const CDeterministicMNCPtr& _dmn, size_t _idx);
+    CDKGMember(const CDeterministicMNCPtr& _dmn, size_t _idx, BLSCurve curve);
 
     CDeterministicMNCPtr dmn;
     size_t idx;
     CBLSId id;
+    //! The key the member signs its messages with and receives its shares under: its operator key on the curve of
+    //! the quorum's type
+    CBLSPublicKey operatorKey;
 
     Uint256HashSet contributions;
     Uint256HashSet complaints;
@@ -181,10 +185,12 @@ protected:
     Uint256HashSet validCommitments GUARDED_BY(invCs);
 
 public:
+    //! my_operator_key: the node's operator key on the curve of the quorum's type. A node that does not hold the key
+    //! its member registered on BLS24-509 takes no part in the session, as if it were no member.
     CDKGSession(CBLSWorker& _blsWorker, CDeterministicMNManager& dmnman, CDKGDebugManager& _dkgDebugManager,
                 CDKGSessionManager& _dkgManager, CQuorumSnapshotManager& qsnapman, const ChainstateManager& chainman,
                 const CBlockIndex* pQuorumBaseBlockIndex, const Consensus::LLMQParams& _params,
-                const uint256& _myProTxHash, int _quorumIndex);
+                const uint256& _myProTxHash, const CBLSPublicKey& my_operator_key, int _quorumIndex);
     virtual ~CDKGSession();
 
     //! A session without enough members must not be used

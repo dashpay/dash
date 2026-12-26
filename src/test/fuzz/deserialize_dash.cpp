@@ -319,11 +319,11 @@ FUZZ_TARGET_DASH_DESERIALIZE(dash_governance_object_common_deserialize, {
 })
 FUZZ_TARGET_DASH_DESERIALIZE(dash_governance_object_deserialize, {
     CGovernanceObject obj;
-    DashDeserializeFromFuzzingInput(buffer, obj, GOVERNANCE_NETWORK);
+    DashDeserializeFromFuzzingInput(buffer, obj, GOVERNANCE_NETWORK_LATTICE);
 })
 FUZZ_TARGET_DASH_DESERIALIZE(dash_governance_vote_deserialize, {
     CGovernanceVote obj;
-    DashDeserializeFromFuzzingInput(buffer, obj, GOVERNANCE_NETWORK);
+    DashDeserializeFromFuzzingInput(buffer, obj, GOVERNANCE_NETWORK_LATTICE);
 })
 FUZZ_TARGET_DASH_DESERIALIZE(dash_vote_instance_deserialize, {
     vote_instance_t obj;

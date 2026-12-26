@@ -14,6 +14,7 @@
 #include <set>
 #include <vector>
 
+class CDeterministicMNManager;
 class COutPoint;
 
 class DataStream;
@@ -59,6 +60,11 @@ public:
     bool HasVote(const uint256& nHash) const;
 
     /**
+     * The vote with this hash if it is cached in memory, with its signature
+     */
+    const CGovernanceVote* FindVote(const uint256& nHash) const;
+
+    /**
      * Retrieve a vote cached in memory
      */
     bool SerializeVoteToStream(const uint256& nHash, DataStream& ss) const;
@@ -80,7 +86,8 @@ public:
         for (const auto& vote : listVotes) fn(vote);
     }
 
-    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& outpointMasternode, bool fProposal);
+    std::set<uint256> RemoveInvalidVotes(const CDeterministicMNList& tip_mn_list, const COutPoint& outpointMasternode, bool fProposal,
+                                         CDeterministicMNManager* pq_keys = nullptr);
 
     SERIALIZE_METHODS(CGovernanceObjectVoteFile, obj)
     {

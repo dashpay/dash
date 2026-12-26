@@ -575,7 +575,7 @@ static UniValue quorum_sign_helper(const JSONRPCRequest& request, Consensus::LLM
 
     const ChainstateManager& chainman = EnsureChainman(node);
 
-    const auto llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto llmq_params_opt{chainman.GetLLMQAtTip(llmqType).params};
     if (!llmq_params_opt.has_value()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid LLMQ type");
     }
@@ -745,7 +745,7 @@ static RPCHelpMan quorum_verify()
     const uint256 msgHash(ParseHashV(request.params[2], "msgHash"));
 
     CBLSSignature sig;
-    if (!sig.SetHexStr(request.params[3].get_str())) {
+    if (!sig.SetHexStr(request.params[3].get_str(), Consensus::LLMQScheme(llmqType))) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid signature format");
     }
 

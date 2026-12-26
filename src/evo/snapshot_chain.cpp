@@ -64,6 +64,10 @@
 #include <variant>
 #include <vector>
 
+namespace pqmn {
+enum class Role : uint8_t;
+} // namespace pqmn
+
 namespace evo {
 namespace {
 
@@ -96,8 +100,9 @@ bool ValidateCommitmentAgainstChain(const MinedQuorumCommitment& entry, const Ch
     if (mined_cycle != cycle_height || mined_index->nHeight % params.dkgInterval < params.dkgMiningWindowStart ||
         mined_index->nHeight % params.dkgInterval > params.dkgMiningWindowEnd)
         return false;
-    const uint16_t expected_version{
-        llmq::CFinalCommitment::GetVersion(rotation_enabled, BLSSchemeAfter(quorum_index, chainman.GetConsensus()))};
+    const uint16_t expected_version{llmq::CFinalCommitment::GetVersion(
+        rotation_enabled,
+        llmq::CFinalCommitment::SchemeOfType(params.type, BLSSchemeAfter(quorum_index, chainman.GetConsensus())))};
     return entry.commitment.nVersion == expected_version && entry.commitment.VerifySizes(params);
 }
 
@@ -713,6 +718,15 @@ bool BuildEvoSnapshot(const CChainParams& chainparams, const ChainstateManager& 
     result.quorums = CanonicallySortedCopy(std::move(result.quorums));
     result.historical_mn_list_diffs = CanonicallySortedCopy(std::move(result.historical_mn_list_diffs));
     result.quorum_modifiers = CanonicallySortedCopy(std::move(result.quorum_modifiers));
+    for (const auto& [key_id, role] : LatticeKeyIdsOf(result.mn_list)) {
+        const auto pubkey{dmnman.GetPqKey(key_id)};
+        if (pubkey == nullptr) {
+            error = strprintf("no lattice key %s for the base masternode list", key_id.ToString());
+            return fail(EvoSectionFailure::MISSING_INPUT);
+        }
+        result.lattice_keys.push_back({static_cast<uint8_t>(role), *pubkey});
+    }
+    result.version = result.WireVersion();
     try {
         result.Validate();
     } catch (const std::exception& e) {
@@ -969,6 +983,10 @@ bool SeedEvoSnapshotState(const EvoSnapshot& snapshot, CSpecialTxProcessor& spec
     if (!dmnman.SeedListForBlock(snapshot.mn_list)) return fail("failed to seed the base MN list");
     for (const auto& [_, list] : historical_lists) {
         if (!dmnman.SeedListForBlock(list)) return fail("failed to seed a historical MN list");
+    }
+    for (const auto& key : snapshot.lattice_keys) {
+        if (!dmnman.SeedPqKey(static_cast<pqmn::Role>(key.role), key.pubkey))
+            return fail("failed to seed a lattice key");
     }
     for (const auto& modifier : snapshot.quorum_modifiers) {
         if (!qsnapman.SeedQuorumModifier(modifier.llmq_type, modifier.work_block_hash, modifier.modifier)) {

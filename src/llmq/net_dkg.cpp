@@ -8,8 +8,8 @@
 #include <bls/bls.h>
 #include <bls/bls_batchverifier.h>
 #include <bls/bls_ies.h>
+#include <bls/scheme.h>
 #include <chain.h>
-#include <chainparams.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmnstate.h>
 #include <evo/netinfo.h>
@@ -69,6 +69,20 @@
 namespace llmq {
 
 namespace {
+//! The sizes of the keys and signatures of a quorum type's DKG messages, which are those of its curve
+struct WireSizes {
+    size_t pubkey;
+    size_t sig;
+    size_t seckey;
+};
+
+constexpr WireSizes WireSizesOf(const Consensus::LLMQParams& params)
+{
+    return Consensus::LLMQCurve(params.type) == BLSCurve::Bls24_509
+               ? WireSizes{BLS24_PUBKEY_SIZE, BLS24_SIG_SIZE, BLS24_SECKEY_SIZE}
+               : WireSizes{BLS_CURVE_PUBKEY_SIZE, BLS_CURVE_SIG_SIZE, BLS_CURVE_SECKEY_SIZE};
+}
+
 // Upper bound on the serialized size of a well-formed DKG message of the given
 // type for the given quorum params. Used to reject oversized payloads at intake
 // before any deserialization or retention, which closes the low-cost memory
@@ -80,9 +94,9 @@ size_t MaxDKGMessageSize(std::string_view msg_type, const Consensus::LLMQParams&
 {
     constexpr size_t COMPACT = 5;          // max CompactSize for any realistic count
     constexpr size_t PREFIX = 1 + 32 + 32; // llmqType + quorumHash + proTxHash
-    constexpr size_t PUBKEY = BLS_CURVE_PUBKEY_SIZE; // 48
-    constexpr size_t SIG = BLS_CURVE_SIG_SIZE;       // 96
-    constexpr size_t SECKEY = BLS_CURVE_SECKEY_SIZE; // 32
+    const size_t PUBKEY{WireSizesOf(params).pubkey};
+    const size_t SIG{WireSizesOf(params).sig};
+    const size_t SECKEY{WireSizesOf(params).seckey};
     constexpr size_t BLOB = COMPACT + 128; // encrypted seckey blob, generous
     constexpr size_t SLACK = 1024;
     constexpr size_t HARD_CEILING = size_t{1} << 20; // 1 MiB
@@ -142,8 +156,8 @@ bool CheckContributionWireStructure(DataStream& ds, const Consensus::LLMQParams&
     if (ReadCompactSize(ds) != threshold) { // vvec
         return false;
     }
-    ds.ignore(threshold * CBLSPublicKey::SerSize);
-    ds.ignore(CBLSPublicKey::SerSize + 32); // IES ephemeralPubKey + ivSeed
+    ds.ignore(threshold * WireSizesOf(params).pubkey);
+    ds.ignore(WireSizesOf(params).pubkey + 32); // IES ephemeralPubKey + ivSeed
     const uint64_t blob_count = ReadCompactSize(ds);
     if (blob_count < min_size || blob_count > size) {
         return false;
@@ -151,7 +165,7 @@ bool CheckContributionWireStructure(DataStream& ds, const Consensus::LLMQParams&
     for (uint64_t i = 0; i < blob_count; ++i) {
         ds.ignore(ReadCompactSize(ds)); // encrypted contribution blob
     }
-    ds.ignore(CBLSSignature::SerSize);
+    ds.ignore(WireSizesOf(params).sig);
     return ds.empty();
 }
 
@@ -165,7 +179,7 @@ bool CheckComplaintWireStructure(DataStream& ds, const Consensus::LLMQParams& pa
     if (bad_members != complain_for_members) {
         return false;
     }
-    ds.ignore(CBLSSignature::SerSize);
+    ds.ignore(WireSizesOf(params).sig);
     return ds.empty();
 }
 
@@ -178,8 +192,8 @@ bool CheckJustificationWireStructure(DataStream& ds, const Consensus::LLMQParams
     if (contribution_count > size) {
         return false;
     }
-    ds.ignore(contribution_count * (4 + CBLSSecretKey::SerSize)); // {u32 index, encrypted key share}
-    ds.ignore(CBLSSignature::SerSize);
+    ds.ignore(contribution_count * (4 + WireSizesOf(params).seckey)); // {u32 index, key share}
+    ds.ignore(WireSizesOf(params).sig);
     return ds.empty();
 }
 
@@ -190,7 +204,7 @@ bool CheckPrematureCommitmentWireStructure(DataStream& ds, const Consensus::LLMQ
     ds.ignore(DKG_MSG_PREFIX_SIZE);
     ReadBoundedDynBitset(ds, size); // validMembers
     // quorumPublicKey + quorumVvecHash + quorumSig + sig
-    ds.ignore(CBLSPublicKey::SerSize + 32 + 2 * CBLSSignature::SerSize);
+    ds.ignore(WireSizesOf(params).pubkey + 32 + 2 * WireSizesOf(params).sig);
     return ds.empty();
 }
 
@@ -285,7 +299,7 @@ std::unordered_set<NodeId> BatchVerifyMessageSigs(CDKGSession& session,
             ret.emplace(nodeId);
             continue;
         }
-        CBLSPublicKey pubKey{member->dmn->pdmnState->pubKeyOperator.Get()};
+        const CBLSPublicKey& pubKey{member->operatorKey};
         if (!pubKey.IsValid()) {
             // should not happen as operator keys are validated on registration
             ret.emplace(nodeId);
@@ -347,7 +361,7 @@ std::unordered_set<NodeId> BatchVerifyMessageSigs(CDKGSession& session,
             ret.emplace(nodeId);
             continue;
         }
-        bool valid = msg->sig.VerifyInsecure(member->dmn->pdmnState->pubKeyOperator.Get(), msg->GetSignHash());
+        bool valid = msg->sig.VerifyInsecure(member->operatorKey, msg->GetSignHash());
         if (!valid) {
             ret.emplace(nodeId);
         }
@@ -574,7 +588,11 @@ void NetDKG::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataStrea
     uint256 quorumHash;
     SpanReader{MakeUCharSpan(vRecv)} >> llmqType >> quorumHash;
 
-    const auto& llmq_params_opt = Params().GetLLMQ(llmqType);
+    const auto [llmq_params_opt, inactive] = m_chainman.GetLLMQAtTip(llmqType);
+    if (inactive) {
+        LogPrint(BCLog::LLMQ_DKG, "NetDKG -- llmqType [%d] not enabled at the tip\n", std23::to_underlying(llmqType));
+        return;
+    }
     if (!llmq_params_opt.has_value()) {
         LogPrintf("NetDKG -- invalid llmqType [%d]\n", std23::to_underlying(llmqType));
         m_peer_manager->PeerMisbehaving(pfrom.GetId(), 100);
@@ -879,7 +897,7 @@ void NetDKG::HandleDKGRound(ActiveDKGSessionHandler& handler)
                                                          return m_chainman.m_blockman.LookupBlockIndex(curQuorumHash));
 
     if (!pQuorumBaseBlockIndex || !handler.InitNewQuorum(pQuorumBaseBlockIndex)) {
-        // should actually never happen
+        // A type on BLS24-509 that runs no DKG; for any other type this should never happen
         handler.WaitForNewQuorum(curQuorumHash);
         throw AbortPhaseException();
     }

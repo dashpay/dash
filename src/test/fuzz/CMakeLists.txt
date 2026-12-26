@@ -70,6 +70,7 @@ add_executable(fuzz
   kitchen_sink.cpp
   llmq_messages.cpp
   llmq_rotation_quarters.cpp
+  llmq_sig_shares.cpp
   llmq_signing_db.cpp
   load_external_block_file.cpp
   locale.cpp
@@ -98,6 +99,7 @@ add_executable(fuzz
   policy_estimator_io.cpp
   poolresource.cpp
   pow.cpp
+  pqmn.cpp
   prevector.cpp
   primitives_transaction.cpp
   process_message.cpp

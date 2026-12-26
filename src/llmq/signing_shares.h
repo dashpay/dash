@@ -7,6 +7,7 @@
 
 #include <bls/bls.h>
 #include <bls/bls_batchverifier.h>
+#include <bls/scheme.h>
 #include <evo/types.h>
 #include <llmq/params.h>
 #include <llmq/signhash.h>
@@ -98,7 +99,9 @@ public:
 
     SERIALIZE_METHODS(CSigShare, obj)
     {
-        READWRITE(obj.llmqType, obj.quorumHash, obj.quorumMember, obj.id, obj.msgHash, obj.sigShare);
+        READWRITE(obj.llmqType, obj.quorumHash, obj.quorumMember, obj.id, obj.msgHash);
+        // In a statement of its own: the scheme is that of the type read above
+        READWRITE(BLSEncoded(const_cast<CBLSLazySignature&>(obj.sigShare), Consensus::LLMQScheme(obj.llmqType)));
         SER_READ(obj, obj.UpdateKey());
     }
 };
@@ -167,17 +170,45 @@ public:
     [[nodiscard]] std::string ToString() const;
 };
 
-// sent through the message QBSIGSHARES as a vector of multiple batches
+//! A member's share in a batch, its signature under the scheme of the batch's curve
+template <BLSScheme scheme>
+struct BatchedSigShareFormatter {
+    template <typename Stream>
+    static void Ser(Stream& s, const std::pair<uint16_t, CBLSLazySignature>& share)
+    {
+        s << share.first;
+        share.second.Serialize(s, scheme);
+    }
+
+    template <typename Stream>
+    static void Unser(Stream& s, std::pair<uint16_t, CBLSLazySignature>& share)
+    {
+        s >> share.first;
+        share.second.Unserialize(s, scheme);
+    }
+};
+
+// sent as a vector of multiple batches through the message of its curve: QBSIGSHARES for BLS12-381, QBSIGSHARES24 for
+// BLS24-509. A batch names its session, not the quorum type, so the message says the size of the shares.
 class CBatchedSigShares
 {
 public:
     uint32_t sessionId{UNINITIALIZED_SESSION_ID};
     std::vector<std::pair<uint16_t, CBLSLazySignature>> sigShares;
+    //! The curve of the session's quorum type, set by the reader before it reads
+    BLSCurve curve{BLSCurve::Bls12_381};
 
 public:
     SERIALIZE_METHODS(CBatchedSigShares, obj)
     {
-        READWRITE(VARINT(obj.sessionId), LIMITED_VECTOR(obj.sigShares, MAX_MSGS_TOTAL_BATCHED_SIGS));
+        READWRITE(VARINT(obj.sessionId));
+        if (obj.curve == BLSCurve::Bls24_509) {
+            READWRITE(Using<LimitedVectorFormatter<MAX_MSGS_TOTAL_BATCHED_SIGS, BatchedSigShareFormatter<BLSScheme::Bls24>>>(
+                obj.sigShares));
+        } else {
+            READWRITE(Using<LimitedVectorFormatter<MAX_MSGS_TOTAL_BATCHED_SIGS, BatchedSigShareFormatter<BLSScheme::Basic>>>(
+                obj.sigShares));
+        }
     }
 
     [[nodiscard]] std::string ToInvString() const;

@@ -5,6 +5,7 @@
 #include <chainlock/signing.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <chain.h>
 #include <chainlock/chainlock.h>
 #include <chainlock/clsig.h>
@@ -14,6 +15,7 @@
 #include <hash.h>
 #include <instantsend/instantsend.h>
 #include <kernel/chain.h>
+#include <llmq/params.h>
 #include <llmq/signing.h>
 #include <llmq/signing_shares.h>
 #include <logging.h>
@@ -288,6 +290,10 @@ ChainLockSigner::BlockTxs::mapped_type ChainLockSigner::GetBlockTxs(const uint25
 
 llmq::RecoveredSigResult ChainLockSigner::HandleNewRecoveredSig(const llmq::CRecoveredSig& recoveredSig)
 {
+    // A quorum on BLS24-509 signs for no role yet
+    if (Consensus::LLMQCurve(recoveredSig.getLlmqType()) == BLSCurve::Bls24_509) {
+        return std::monostate{};
+    }
     if (!m_chainlocks.IsEnabled()) {
         return std::monostate{};
     }

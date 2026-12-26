@@ -103,8 +103,10 @@ private:
 public:
     SERIALIZE_METHODS(CRecoveredSig, obj)
     {
-        READWRITE(const_cast<Consensus::LLMQType&>(obj.llmqType), const_cast<uint256&>(obj.quorumHash), const_cast<uint256&>(obj.id),
-                  const_cast<uint256&>(obj.msgHash), const_cast<CBLSLazySignature&>(obj.sig));
+        READWRITE(const_cast<Consensus::LLMQType&>(obj.llmqType), const_cast<uint256&>(obj.quorumHash),
+                  const_cast<uint256&>(obj.id), const_cast<uint256&>(obj.msgHash));
+        // In a statement of its own: the scheme is that of the type read above
+        READWRITE(BLSEncoded(const_cast<CBLSLazySignature&>(obj.sig), Consensus::LLMQScheme(obj.llmqType)));
         SER_READ(obj, obj.UpdateHash());
     }
 

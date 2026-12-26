@@ -5,6 +5,7 @@
 #include <instantsend/signing.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <chain.h>
 #include <chainlock/chainlock.h>
 #include <chainparams.h>
@@ -33,6 +34,7 @@
 #include <masternode/sync.h>
 #include <node/blockstorage.h>
 #include <policy/feerate.h>
+#include <pqmn/deployment.h>
 #include <primitives/transaction.h>
 #include <saltedhasher.h>
 #include <spork.h>
@@ -80,6 +82,50 @@ bool HasInstantSendEvidence(const llmq::CInstantSendManager& isman, const llmq::
     });
 }
 
+std::optional<std::vector<const CBlockIndex*>> WithdrawalAddressBlocks(const ChainstateManager& chainman,
+                                                                       const llmq::CInstantSendManager& isman,
+                                                                       const uint256& txid,
+                                                                       const std::vector<COutPoint>& inputs,
+                                                                       const uint256& mined_in)
+{
+    std::vector<const CBlockIndex*> blocks;
+    const auto active_at{[&](const CBlockIndex* pindex) {
+        return pindex != nullptr && IsPqmnActiveAfter(pindex->pprev, chainman);
+    }};
+    if (!WITH_LOCK(::cs_main, return active_at(chainman.ActiveChain().Tip()))) {
+        return blocks;
+    }
+    auto spent_in{isman.GetMinedSpendBlocks(txid, inputs)};
+    LOCK(::cs_main);
+    const CChain& chain{chainman.ActiveChain()};
+    const CBlockIndex* tip{chain.Tip()};
+    if (!active_at(tip)) return blocks;
+    if (!mined_in.IsNull()) spent_in.push_back(chainman.m_blockman.LookupBlockIndex(mined_in));
+    // A spend takes the collateral out of the lists after its block
+    std::vector<const CBlockIndex*> views{tip};
+    for (const CBlockIndex* pindex : spent_in) {
+        if (pindex != nullptr && chain.Contains(pindex) && active_at(pindex->pprev)) views.push_back(pindex->pprev);
+    }
+    std::ranges::sort(views);
+    views.erase(std::unique(views.begin(), views.end()), views.end());
+    try {
+        auto& dmnman{chainman.ActiveChainstate().m_special_tx.DeterministicMNManager()};
+        for (const CBlockIndex* view : views) {
+            const auto mn_list{dmnman.GetListForBlock(gsl::not_null{view})};
+            for (const auto& in : inputs) {
+                const auto dmn{mn_list.GetMNByCollateral(in)};
+                if (dmn != nullptr && dmn->pdmnState->pq.IsLocked()) {
+                    blocks.push_back(chain[dmn->pdmnState->pq.lockSetHeight]);
+                }
+            }
+        }
+    } catch (const evo::LocalStateError& e) {
+        LogPrintf("%s -- txid=%s: %s\n", __func__, txid.ToString(), e.what());
+        return std::nullopt;
+    }
+    return blocks;
+}
+
 InstantSendSigner::InstantSendSigner(const ChainstateManager& chainman, const chainlock::Chainlocks& chainlocks,
                                      llmq::CInstantSendManager& isman, llmq::CSigningManager& sigman,
                                      llmq::CSigSharesManager& shareman, llmq::CQuorumManager& qman,
@@ -125,6 +171,10 @@ void InstantSendSigner::ClearLockFromQueue(const InstantSendLockPtr& islock)
 
 llmq::RecoveredSigResult InstantSendSigner::HandleNewRecoveredSig(const llmq::CRecoveredSig& recoveredSig)
 {
+    // A quorum on BLS24-509 signs for no role yet
+    if (Consensus::LLMQCurve(recoveredSig.getLlmqType()) == BLSCurve::Bls24_509) {
+        return std::monostate{};
+    }
     if (!m_isman.IsInstantSendEnabled()) {
         return std::monostate{};
     }
@@ -156,8 +206,8 @@ void InstantSendSigner::HandleNewInputLockRecoveredSig(const llmq::CRecoveredSig
         g_txindex->BlockUntilSyncedToCurrentChain();
     }
 
-    uint256 _hashBlock{};
-    const auto tx = GetTransaction(nullptr, &m_mempool, txid, _hashBlock, m_chainman.m_blockman);
+    uint256 hashBlock{};
+    const auto tx = GetTransaction(nullptr, &m_mempool, txid, hashBlock, m_chainman.m_blockman);
     if (!tx) {
         return;
     }
@@ -172,7 +222,7 @@ void InstantSendSigner::HandleNewInputLockRecoveredSig(const llmq::CRecoveredSig
         }
     }
 
-    TrySignInstantSendLock(*tx);
+    TrySignInstantSendLock(*tx, hashBlock);
 }
 
 void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactionRef>& retryTxs)
@@ -215,7 +265,8 @@ void InstantSendSigner::ProcessPendingRetryLockTxs(const std::vector<CTransactio
     }
 }
 
-bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const
+bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params,
+                                     const uint256& mined_in) const
 {
     if (tx.IsPlatformTransfer()) {
         return CheckCanLockAssetUnlock(tx, printDebug);
@@ -231,10 +282,23 @@ bool InstantSendSigner::CheckCanLock(const CTransaction& tx, bool printDebug, co
         // can't lock TXs without inputs (e.g. quorum commitments)
         return false;
     }
+    if (SpendsCollateralWithAddress(tx, mined_in)) {
+        if (printDebug) {
+            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends a collateral that has a withdrawal address\n", __func__,
+                     tx.GetHash().ToString());
+        }
+        return false;
+    }
 
     return std::ranges::all_of(tx.vin, [&](const auto& in) {
         return CheckCanLock(in.prevout, printDebug, tx.GetHash(), params);
     });
+}
+
+bool InstantSendSigner::SpendsCollateralWithAddress(const CTransaction& tx, const uint256& mined_in) const
+{
+    const auto blocks{WithdrawalAddressBlocks(m_chainman, m_isman, tx.GetHash(), GetLockInputs(tx), mined_in)};
+    return !blocks || !blocks->empty();
 }
 
 bool InstantSendSigner::CheckCanLockAssetUnlock(const CTransaction& tx, bool printDebug) const
@@ -470,7 +534,8 @@ void InstantSendSigner::RetryTxsPayingLockFee(const std::vector<CTransactionRef>
     }
 }
 
-void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params)
+void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params,
+                                  const uint256& mined_in)
 {
     if (!m_isman.IsInstantSendEnabled() || !m_mn_sync.IsBlockchainSynced()) {
         return;
@@ -480,7 +545,7 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
         return;
     }
 
-    if (!CheckCanLock(tx, true, params)) {
+    if (!CheckCanLock(tx, true, params, mined_in)) {
         LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: CheckCanLock returned false\n", __func__, tx.GetHash().ToString());
         return;
     }
@@ -528,7 +593,7 @@ void InstantSendSigner::ProcessTx(const CTransaction& tx, bool fRetroactive, con
 
     // We might have received all input locks before we got the corresponding TX. In this case, we have to sign the
     // islock now instead of waiting for the input locks.
-    TrySignInstantSendLock(tx);
+    TrySignInstantSendLock(tx, mined_in);
 }
 
 bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroactive, Consensus::LLMQType llmqType,
@@ -584,9 +649,14 @@ bool InstantSendSigner::TrySignInputLocks(const CTransaction& tx, bool fRetroact
     return true;
 }
 
-void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx)
+void InstantSendSigner::TrySignInstantSendLock(const CTransaction& tx, const uint256& mined_in)
 {
     if (IsProviderTx(tx)) return;
+    if (SpendsCollateralWithAddress(tx, mined_in)) {
+        LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends a collateral that has a withdrawal address\n", __func__,
+                 tx.GetHash().ToString());
+        return;
+    }
 
     const auto llmqType = Params().GetConsensus().llmqTypeDIP0024InstantSend;
 
@@ -696,6 +766,12 @@ void InstantSendSigner::ResignLocks(gsl::not_null<const CBlockIndex*> tip)
     }
     std::ranges::sort(resigns, {}, order);
     for (const auto& [cycle_height, id, islock, quorum] : resigns) {
+        if (const auto blocks{WithdrawalAddressBlocks(m_chainman, m_isman, islock.txid, islock.inputs, /*mined_in=*/{})};
+            !blocks || !blocks->empty()) {
+            LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: spends a collateral that has a withdrawal address\n", __func__,
+                     islock.txid.ToString());
+            continue;
+        }
         LogPrint(BCLog::INSTANTSEND, "%s -- txid=%s: re-signing the lock of cycle height %d with quorum %s\n", __func__,
                  islock.txid.ToString(), cycle_height, quorum->qc->quorumHash.ToString());
         {

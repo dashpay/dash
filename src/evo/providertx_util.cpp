@@ -12,6 +12,9 @@
 #include <script/script.h>
 #include <span.h>
 #include <tinyformat.h>
+#include <uint256.h>
+#include <util/chaintype.h>
+#include <util/check.h>
 #include <util/strencodings.h>
 
 #include <stddef.h>
@@ -53,6 +56,17 @@ std::string EncodeBase58Address(const CTxDestination& dest, bool is_test_chain)
         return {};
     }
     return EncodeBase58Check(data);
+}
+
+std::string WithdrawalConsentMessage(ChainType chain, const uint256& pro_tx_hash, const COutPoint& collateral,
+                                     const CScript& withdrawal_script)
+{
+    CTxDestination dest;
+    const bool has_address{ExtractDestination(withdrawal_script, dest)};
+    Assume(has_address);
+    return strprintf("%s is the withdrawal address of Dash masternode %s (collateral %s:%u, chain %s)",
+                     EncodeBase58Address(dest, chain != ChainType::MAIN), pro_tx_hash.ToString(),
+                     collateral.hash.ToString(), collateral.n, ChainTypeToString(chain));
 }
 
 std::string PayoutListToString(const MasternodePayoutShares& payouts, bool is_test_chain)
