@@ -517,4 +517,6 @@ void PushWarnings(const std::vector<bilingual_str>& warnings, UniValue& obj);
 
 UniValue GetNodeWarnings(bool use_deprecated);
 
+std::vector<RPCResult> ScriptPubKeyDoc();
+
 #endif // BITCOIN_RPC_UTIL_H

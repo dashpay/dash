@@ -429,6 +429,7 @@ BASE_SCRIPTS = [
     'rpc_deriveaddresses.py --usecli',
     'p2p_ping.py',
     'p2p_tx_privacy.py',
+    'rpc_getdescriptoractivity.py',
     'p2p_sendtxrcncl.py',
     'rpc_scanblocks.py',
     'rpc_scantxoutset.py',
