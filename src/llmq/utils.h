@@ -32,7 +32,9 @@ class Span;
 
 class CBlock;
 class CBlockIndex;
+class CDeterministicMNList;
 class CDeterministicMNManager;
+class CDeterministicMNState;
 class ChainstateManager;
 class SporkReader;
 namespace llmq {
@@ -169,6 +171,15 @@ public:
 private:
     const bool m_prev;
 };
+
+//! The operator key a masternode has on a curve: its BLS12-381 key, or on BLS24-509 its key of role 4. Not valid
+//! for a masternode without one.
+CBLSPublicKey OperatorKeyOnCurve(const CDeterministicMNState& state, BLSCurve curve);
+
+//! Whether at least four fifths of the selectable masternodes of the list that a quorum type draws from (its Evo
+//! masternodes for a type that draws only those) have an operator key on BLS24-509. Below that share a quorum type on
+//! that curve takes no members (dips#201, "Members").
+bool HasBls24KeyShare(const CDeterministicMNList& mn_list, bool evo_only);
 
 // includes members which failed DKG
 std::vector<CDeterministicMNCPtr> GetAllQuorumMembers(Consensus::LLMQType llmqType, const UtilParameters& util_params,

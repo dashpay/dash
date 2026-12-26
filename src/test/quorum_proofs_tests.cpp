@@ -644,6 +644,12 @@ BOOST_AUTO_TEST_CASE(warm_proof_cache_preserves_context_checks)
     changed = proof;
     changed.seed.push_back(0);
     BOOST_CHECK_THROW(changed.Verify(proof.anchor), std::exception);
+    // A seed of a version proofs do not carry, the versions of BLS24-509 included, is no signer
+    for (const uint16_t version : {uint16_t{5}, uint16_t{6}}) {
+        changed = proof;
+        changed.seed[0] = static_cast<unsigned char>(version);
+        BOOST_CHECK_EXCEPTION(changed.Verify(proof.anchor), std::runtime_error, HasReason{"invalid Basic BLS commitment"});
+    }
     changed = proof;
     changed.anchor.height = proof.links.front().certificate.height;
     BOOST_CHECK_THROW(changed.Verify(changed.anchor), std::exception);

@@ -153,7 +153,13 @@ void NetQuorum::ProcessMessage(CNode& pfrom, const std::string& msg_type, DataSt
         // Cheap pre-checks before tracking: invalid type / unknown block must not grow
         // mapQuorumDataRequests — their keyspace is attacker-controlled and unbounded, but
         // rejecting them costs no storage lookup. Replies are ~request-sized (no amplification).
-        if (!Params().GetLLMQ(request.GetLLMQType()).has_value()) {
+        const auto llmq{m_chainman.GetLLMQAtTip(request.GetLLMQType())};
+        if (llmq.inactive) {
+            // A type the network has but this node has not enabled yet: no such quorum here, and no score
+            sendQDATA(CQuorumDataRequest::Errors::QUORUM_NOT_FOUND, /*request_limit_exceeded=*/false);
+            return;
+        }
+        if (!llmq.params.has_value()) {
             // Unregistered type cannot exist on this chain — answer, then score in full.
             sendQDATA(CQuorumDataRequest::Errors::QUORUM_TYPE_INVALID, /*request_limit_exceeded=*/false);
             m_peer_manager->PeerMisbehaving(pfrom.GetId(), 100, "invalid llmqType in QGETDATA");

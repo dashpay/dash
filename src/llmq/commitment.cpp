@@ -10,6 +10,7 @@
 #include <util/std23.h>
 
 #include <bls/bls.h>
+#include <bls/scheme.h>
 #include <chain.h>
 #include <checkqueue.h>
 #include <consensus/params.h>
@@ -36,8 +37,6 @@
 #include <string>
 #include <utility>
 
-enum class BLSScheme : uint8_t;
-
 namespace llmq
 {
 
@@ -51,8 +50,9 @@ CFinalCommitment::CFinalCommitment(const Consensus::LLMQParams& params, const ui
 
 bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_params,
                                             CCheckQueueControl<utils::BlsCheck>* queue_control,
-                                            const BLSScheme scheme) const
+                                            const BLSScheme bls12_scheme) const
 {
+    const BLSScheme scheme{SchemeOfType(llmqType, bls12_scheme)};
     const auto& llmq_params_opt = util_params.m_chainman.GetConsensus().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] invalid llmqType=%d\n", quorumHash.ToString(),
@@ -96,7 +96,10 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
             if (!signers[i]) {
                 continue;
             }
-            memberPubKeys.emplace_back(members[i]->pdmnState->pubKeyOperator.Get());
+            // Every key of BLS24-509 in the list entered with a verified proof of possession, which makes the
+            // plain sum of the signers' signatures sound. A signer without one leaves an invalid key, which fails
+            // the check.
+            memberPubKeys.emplace_back(utils::OperatorKeyOnCurve(*members[i]->pdmnState, BLSCurveOf(scheme)));
         }
         std::string members_id_string{
             strprintf("CFinalCommitment -- q[%s] invalid aggregated members signature", quorumHash.ToString())};
@@ -105,7 +108,10 @@ bool CFinalCommitment::VerifySignatureAsync(const llmq::UtilParameters& util_par
             vChecks.emplace_back(membersSig, memberPubKeys, commitmentHash, members_id_string, scheme);
             queue_control->Add(std::move(vChecks));
         } else {
-            if (!membersSig.VerifySecureAggregated(memberPubKeys, commitmentHash, scheme)) {
+            const bool valid{scheme == BLSScheme::Bls24
+                                 ? membersSig.VerifyAggregatedOfPossessedKeys(memberPubKeys, commitmentHash)
+                                 : membersSig.VerifySecureAggregated(memberPubKeys, commitmentHash, scheme)};
+            if (!valid) {
                 LogPrint(BCLog::LLMQ, "%s\n", members_id_string);
                 return false;
             }
@@ -145,10 +151,9 @@ bool CFinalCommitment::Verify(const llmq::UtilParameters& util_params, const std
         return false;
     }
 
-    const uint16_t expected_nversion{
-        CFinalCommitment::GetVersion(IsQuorumRotationEnabled(util_params.m_chainman.GetConsensus(), llmq_params,
-                                                             util_params.m_base_index),
-                                     BLSSchemeAfter(util_params.m_base_index, util_params.m_chainman.GetConsensus()))};
+    const uint16_t expected_nversion{CFinalCommitment::GetVersion(
+        IsQuorumRotationEnabled(util_params.m_chainman.GetConsensus(), llmq_params, util_params.m_base_index),
+        SchemeOfType(llmqType, BLSSchemeAfter(util_params.m_base_index, util_params.m_chainman.GetConsensus())))};
     if (nVersion == 0 || nVersion != expected_nversion) {
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] invalid nVersion=%d expected=%d\n", quorumHash.ToString(), nVersion, expected_nversion);
         return false;
@@ -228,6 +233,13 @@ bool CFinalCommitment::VerifyNull(const Consensus::LLMQParams& llmq_params) cons
     if (!IsNull() || !VerifySizes(llmq_params)) {
         return false;
     }
+    // A type on BLS24-509 has its own versions, for null commitments too
+    if (Consensus::LLMQCurve(llmqType) == BLSCurve::Bls24_509 &&
+        (!HasBls24Version() || IsIndexed() != llmq_params.useRotation)) {
+        LogPrint(BCLog::LLMQ, "CFinalCommitment -- q[%s] invalid nVersion=%d of a null commitment\n",
+                 quorumHash.ToString(), nVersion);
+        return false;
+    }
 
     return true;
 }
@@ -248,7 +260,7 @@ bool CFinalCommitment::VerifySizes(const Consensus::LLMQParams& params) const
 
 bool CheckLLMQCommitment(const llmq::UtilParameters& util_params, const CFinalCommitmentTxPayload& qcTx, TxValidationState& state)
 {
-    const auto& llmq_params_opt = util_params.m_chainman.GetConsensus().GetLLMQ(qcTx.commitment.llmqType);
+    const auto llmq_params_opt{util_params.m_chainman.GetKnownLLMQ(qcTx.commitment.llmqType, util_params.m_base_index)};
     if (!llmq_params_opt.has_value()) {
         LogPrint(BCLog::LLMQ, "CFinalCommitment -- h[%d] GetLLMQ failed for llmqType[%d]\n",
                  util_params.m_base_index->nHeight, std23::to_underlying(qcTx.commitment.llmqType));
