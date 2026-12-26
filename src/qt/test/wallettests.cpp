@@ -17,6 +17,7 @@
 #include <qt/qvalidatedlineedit.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/sendcoinsentry.h>
+#include <qt/transactionfilterproxy.h>
 #include <qt/transactiontablemodel.h>
 #include <qt/transactionview.h>
 #include <qt/walletmodel.h>
@@ -54,6 +55,7 @@
 #include <QObject>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QSortFilterProxyModel>
 #include <QTableView>
 #include <QTextEdit>
 #include <QTimer>
@@ -565,6 +567,55 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet, Tes
     QPushButton* removeRequestButton = receiveCoinsDialog.findChild<QPushButton*>("removeRequestButton");
     removeRequestButton->click();
     QCOMPARE(requestTableModel->rowCount({}), currentRowCount-1);
+
+    // Verify Date sort order across confirmed, conflicted, and pending rows sharing a timestamp in both directions.
+    {
+        const uint256 block10{WITH_LOCK(cs_main, return test.m_node.chainman->ActiveChain()[10]->GetBlockHash())};
+        const CTxDestination dest{PKHash(test.coinbaseKey.GetPubKey())};
+        auto add_same_time = [&](uint8_t tag, const wallet::TxState& state) {
+            CMutableTransaction tx;
+            tx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256{tag}), 0});
+            tx.vout.emplace_back(COIN, GetScriptForDestination(dest));
+            LOCK(wallet->cs_wallet);
+            wallet::CWalletTx* wtx{wallet->AddToWallet(MakeTransactionRef(std::move(tx)), state, nullptr, false)};
+            assert(wtx != nullptr);
+            wtx->nTimeSmart = wtx->nTimeReceived = 1700000100;
+            return wtx->GetHash();
+        };
+        const Txid conf_id{add_same_time(1, wallet::TxStateConfirmed{block10, 10, 1})};
+        const Txid conflict_id{add_same_time(2, wallet::TxStateBlockConflicted{block10, 10})};
+        const Txid pending_id{add_same_time(3, wallet::TxStateInMempool{})};
+        transactionTableModel->refreshWallet(/*force=*/true);
+
+        for (const Qt::SortOrder order : {Qt::DescendingOrder, Qt::AscendingOrder}) {
+            QSortFilterProxyModel ref;
+            ref.setSortRole(Qt::EditRole);
+            ref.setSourceModel(transactionTableModel);
+            ref.sort(TransactionTableModel::Date, order);
+
+            TransactionFilterProxy proxy;
+            proxy.setTypeFilter(TransactionFilterProxy::ALL_TYPES);
+            proxy.setShowInactive(true);
+            proxy.setSortRole(Qt::EditRole);
+            proxy.setSourceModel(transactionTableModel);
+            proxy.sort(TransactionTableModel::Date, order);
+
+            QCOMPARE(proxy.rowCount(), ref.rowCount());
+            for (int r = 0; r < ref.rowCount(); ++r) {
+                QCOMPARE(proxy.mapToSource(proxy.index(r, 0)).row(), ref.mapToSource(ref.index(r, 0)).row());
+            }
+            const int conf_row{FindTx(proxy, conf_id).row()};
+            const int conflict_row{FindTx(proxy, conflict_id).row()};
+            const int pending_row{FindTx(proxy, pending_id).row()};
+            QVERIFY(conf_row >= 0 && conflict_row >= 0 && pending_row >= 0);
+            if (order == Qt::DescendingOrder) {
+                QVERIFY(pending_row < conf_row && pending_row < conflict_row);
+            } else {
+                QVERIFY(conf_row < pending_row && conflict_row < pending_row);
+            }
+        }
+    }
+
     RemoveWallet(context, wallet, /*load_on_start=*/std::nullopt);
 
     // Check removal from wallet

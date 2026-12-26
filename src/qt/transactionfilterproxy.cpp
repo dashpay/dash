@@ -18,6 +18,12 @@ TransactionFilterProxy::TransactionFilterProxy(QObject* parent)
 {
 }
 
+void TransactionFilterProxy::setSourceModel(QAbstractItemModel* source_model)
+{
+    m_transaction_model = qobject_cast<TransactionTableModel*>(source_model);
+    QSortFilterProxyModel::setSourceModel(source_model);
+}
+
 bool TransactionFilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
 {
     QModelIndex index = sourceModel()->index(sourceRow, 0, sourceParent);
@@ -54,6 +60,18 @@ bool TransactionFilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &
         return false;
 
     return true;
+}
+
+bool TransactionFilterProxy::lessThan(const QModelIndex& left, const QModelIndex& right) const
+{
+    if (m_transaction_model && left.column() == TransactionTableModel::Date && sortRole() == Qt::EditRole) {
+        // Read only cached status (never updateStatus) so sort keys stay stable during std::stable_sort.
+        const TransactionRecord& lhs{*m_transaction_model->record(left)};
+        const TransactionRecord& rhs{*m_transaction_model->record(right)};
+        if (lhs.time != rhs.time) return lhs.time < rhs.time;
+        return lhs.status.sortKey < rhs.status.sortKey;
+    }
+    return QSortFilterProxyModel::lessThan(left, right);
 }
 
 void TransactionFilterProxy::setDateRange(const std::optional<QDateTime>& from, const std::optional<QDateTime>& to)
