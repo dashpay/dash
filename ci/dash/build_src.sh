@@ -32,7 +32,7 @@ fi
 rm -rf build-ci
 mkdir -p "${BUILD_DIR}"
 
-bash -c "cmake -S . -B ${BUILD_DIR} $BITCOIN_CONFIG_ALL $BITCOIN_CONFIG" || ( cat "${BUILD_DIR}/CMakeFiles/CMakeConfigureLog.yaml" && false )
+bash -c "cmake -S . -B ${BUILD_DIR} $BITCOIN_CONFIG_ALL $BITCOIN_CONFIG" || ( cd "${BUILD_DIR}" && bash -c "cat $(cmake -P "${BASE_ROOT_DIR}/ci/test/GetCMakeLogFiles.cmake")" && false )
 
 bash -c "cmake --build ${BUILD_DIR} ${MAKEJOBS} --target all ${GOAL}" || ( echo "Build failure. Verbose build follows." && cmake --build "${BUILD_DIR}" --target all ${GOAL} --verbose ; false )
 

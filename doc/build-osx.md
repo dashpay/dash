@@ -47,7 +47,7 @@ To install, run the following from your terminal:
 See [dependencies.md](dependencies.md) for a complete overview.
 
 ``` bash
-brew install cmake boost pkg-config libevent zstd
+brew install cmake boost pkgconf libevent zstd
 ```
 
 ### 4. Clone Dash repository
