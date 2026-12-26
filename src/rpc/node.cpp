@@ -345,7 +345,7 @@ static bool getAddressFromIndex(const AddressType& type, const uint160 &hash, st
 static bool getIndexKey(const std::string& str, uint160& hashBytes, AddressType& type)
 {
     CTxDestination dest = DecodeDestination(str);
-    if (!IsValidDestination(dest)) {
+    if (!IsLegacyAddressDestination(dest)) {
         type = AddressType::UNKNOWN;
         return false;
     }

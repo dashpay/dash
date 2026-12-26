@@ -201,6 +201,12 @@ void CSuperblock::ParsePaymentSchedule(const std::string& strPaymentAddresses, c
             LogPrintf("%s\n", msg);
             throw std::runtime_error(msg);
         }
+        if (!IsLegacyAddressDestination(dest)) {
+            std::string msg{strprintf("CSuperblock::%s -- Not a P2PKH or P2SH address: %s", __func__,
+                                      vecPaymentAddresses[i])};
+            LogPrintf("%s\n", msg);
+            throw std::runtime_error(msg);
+        }
 
         CAmount nAmount = ParsePaymentAmount(vecPaymentAmounts[i]);
 

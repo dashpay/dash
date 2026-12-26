@@ -398,7 +398,7 @@ QString UpdateShareDialog::RewardAddressProblem(const QString& address, const QS
         // share that should pay to its refund address again has to name it
         return QCoreApplication::translate("UpdateShareDialog", "Enter the address that should receive the rewards.");
     }
-    if (!IsValidDestination(DecodeDestination(trimmed.toStdString()))) {
+    if (!IsLegacyAddressDestination(DecodeDestination(trimmed.toStdString()))) {
         return QCoreApplication::translate("UpdateShareDialog", "Enter a valid Dash address.");
     }
     if (trimmed == voting_address) {

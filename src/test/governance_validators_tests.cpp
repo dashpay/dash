@@ -2,7 +2,9 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
 #include <governance/object.h>
+#include <governance/superblock.h>
 #include <util/strencodings.h>
 
 #include <test/data/proposals_invalid.json.h>
@@ -109,6 +111,41 @@ BOOST_AUTO_TEST_CASE(extreme_end_epoch_is_not_expired)
     BOOST_CHECK_MESSAGE(governance::ValidateProposal(HexStr(proposal.write()), error,
                                                      /*fCheckExpiration=*/true, /*fAllowScript=*/false),
                         error);
+}
+
+BOOST_AUTO_TEST_CASE(post_quantum_payment_address_is_refused)
+{
+    const std::string pq_address{"dash1xqqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p735sl35"};
+    const std::string legacy_address{"XpG61qAVhdyN7AqVZQsHfJL7AEk4dPVinc"};
+
+    UniValue proposal{UniValue::VOBJ};
+    proposal.pushKV("end_epoch", 1491368400);
+    proposal.pushKV("name", "post-quantum");
+    proposal.pushKV("payment_address", pq_address);
+    proposal.pushKV("payment_amount", 1.0);
+    proposal.pushKV("start_epoch", 1474261086);
+    proposal.pushKV("type", 1);
+    proposal.pushKV("url", "https://example.com");
+    std::string error;
+    BOOST_CHECK(!governance::ValidateProposal(HexStr(proposal.write()), error, /*fCheckExpiration=*/false,
+                                              /*fAllowScript=*/true));
+    BOOST_CHECK_EQUAL(error, "payment_address must be a P2PKH or P2SH address;Invalid payment address;");
+
+    int last_superblock, height;
+    CSuperblock::GetNearestSuperblocksHeights(Params().GetConsensus().nSuperblockStartBlock, last_superblock, height);
+    const auto trigger{[&](const std::string& address) {
+        UniValue data{UniValue::VOBJ};
+        data.pushKV("event_block_height", height);
+        data.pushKV("payment_addresses", address);
+        data.pushKV("payment_amounts", "1");
+        data.pushKV("proposal_hashes", uint256::ONE.GetHex());
+        data.pushKV("type", 2);
+        return CGovernanceObject{uint256{}, 1, int64_t{0}, uint256{}, HexStr(data.write())};
+    }};
+    uint256 hash;
+    BOOST_CHECK_NO_THROW(CSuperblock(trigger(legacy_address), hash));
+    BOOST_CHECK_EXCEPTION(CSuperblock(trigger(pq_address), hash), std::runtime_error,
+                          HasReason("Not a P2PKH or P2SH address"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

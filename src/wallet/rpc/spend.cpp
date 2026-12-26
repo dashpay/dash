@@ -21,6 +21,7 @@
 
 #include <univalue.h>
 
+#include <algorithm>
 #include <map>
 
 namespace wallet {
@@ -1217,6 +1218,10 @@ RPCHelpMan sendall()
             }
 
             CMutableTransaction rawTx{ConstructTransaction(options["inputs"], recipient_key_value_pairs, options["locktime"])};
+            if (std::any_of(rawTx.vout.cbegin(), rawTx.vout.cend(),
+                            [](const CTxOut& out) { return out.scriptPubKey.IsPayToMerkleRoot(); })) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Post-quantum outputs are not active on this chain");
+            }
             LOCK(pwallet->cs_wallet);
 
             CAmount total_input_value(0);
