@@ -56,6 +56,16 @@ enum DeploymentPos : uint16_t {
 };
 constexpr bool ValidDeployment(DeploymentPos dep) { return dep < MAX_VERSION_BITS_DEPLOYMENTS; }
 
+/** The post-quantum masternode rules, which DEPLOYMENT_PQAI activates. Chain parameters, not options. */
+struct PQMNParams {
+    //! Blocks after an operator lattice key is mined for which a masternode still authenticates
+    //! to its peers with its BLS key alone. Not a consensus rule.
+    int mnauthGraceBlocks{576};
+    //! Blocks after the block that first gave a collateral its withdrawal address from which
+    //! every spend of the collateral must pay it
+    int lockDelayBlocks{576};
+};
+
 /**
  * Struct for each individual consensus rule change using BIP9.
  */
@@ -245,6 +255,8 @@ struct Params {
     //! Largest serialized block that any rule of this chain can accept: what bounds a block, a
     //! message or a stored record before the block's own limit is known
     [[nodiscard]] uint64_t MaxBlockSizeCeiling() const { return adaptive_blocksize.CeilingBytes(); }
+
+    PQMNParams pqmn;
 
     int DeploymentHeight(BuriedDeployment dep) const
     {
