@@ -51,6 +51,14 @@ $(package)_sha256_hash_x86_64_darwin:=48b9835058a8baa4ff5e4387f3772c572a017a2b13
 $(package)_target_aarch64_darwin:=aarch64-apple-darwin
 $(package)_sha256_hash_aarch64_darwin:=2de831ef563ce772519a4d18ba2659f0f7428d497ef66dad24b5a35e8f8cd177
 
+# FreeBSD (x86_64)
+$(package)_target_x86_64_freebsd:=x86_64-unknown-freebsd
+$(package)_sha256_hash_x86_64_freebsd:=f34f94245be77ce446c20644cb516178159bb516971c4bf8bbd94fa3626541cd
+
+# FreeBSD (ARMv8)
+$(package)_target_aarch64_freebsd:=aarch64-unknown-freebsd
+$(package)_sha256_hash_aarch64_freebsd:=afa02a33510a2f5c00e5ac7bbd50cd80c3ca2989f521378d2a1be6c83d7a710d
+
 $(package)_target:=$($(package)_target_$(host_arch)_$(host_os))
 $(package)_sha256_hash:=$($(package)_sha256_hash_$(host_arch)_$(host_os))
 

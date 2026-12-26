@@ -32,6 +32,16 @@ $(package)_build_target_x86_64_darwin:=x86_64-apple-darwin
 $(package)_rustc_sha256_hash_x86_64_darwin:=641c301bd19c3cead114cbb61919c5ed2475ce53e2d011fe0c990e16c5a1b04b
 $(package)_cargo_sha256_hash_x86_64_darwin:=74b1282253c31fb89926d51d57e47a06c6cd26c93657de72edf622a4ab66396f
 
+# FreeBSD (x86_64)
+$(package)_build_target_x86_64_freebsd:=x86_64-unknown-freebsd
+$(package)_rustc_sha256_hash_x86_64_freebsd:=1a47ac36f080c1632cc7bd93b6444776feaeeeb4de36f0a75e7c46777212b314
+$(package)_cargo_sha256_hash_x86_64_freebsd:=0cd0e5d99d154c1f068513df9f91746269267b888501ea8e74e681b4b424f5e7
+
+# FreeBSD (ARMv8)
+$(package)_build_target_aarch64_freebsd:=aarch64-unknown-freebsd
+$(package)_rustc_sha256_hash_aarch64_freebsd:=8bb345f4596d4c5eb4cbdbed45a284f151304891917e50800427eaaa376c4463
+$(package)_cargo_sha256_hash_aarch64_freebsd:=0c088cdcfe56ab95dadc54861686fcfdd08d6b1200cd1050ebb14179a6d9dd79
+
 # The Rust target triple of the build machine.
 $(package)_build_target:=$($(package)_build_target_$(build_arch)_$(build_os))
 
