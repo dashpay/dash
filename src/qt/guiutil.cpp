@@ -55,6 +55,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPixmapCache>
 #include <QPluginLoader>
 #include <QProgressDialog>
 #include <QRegularExpression>
@@ -194,9 +195,17 @@ QIcon getIcon(const QString& strIcon, const ThemedColor color, const ThemedColor
 {
     QColor qcolor = getThemedQColor(color);
     QColor qcolorAlternative = getThemedQColor(colorAlternative);
-    QIcon icon(strIconPath + strIcon);
+    const QString icon_path = strIconPath + strIcon;
+    const QString key =
+        QStringLiteral("dash-icon:%1:%2:%3").arg(icon_path).arg(qcolor.rgb(), 0, 16).arg(qcolorAlternative.rgb(), 0, 16);
+    QPixmap pixmap;
+    if (QPixmapCache::find(key, &pixmap)) {
+        return QIcon(pixmap);
+    }
+    QIcon icon(icon_path);
+    const QList<QSize> sizes = icon.availableSizes();
     QIcon themedIcon;
-    for (const QSize& size : icon.availableSizes()) {
+    for (const QSize& size : sizes) {
         QImage image(icon.pixmap(size).toImage());
         image = image.convertToFormat(QImage::Format_ARGB32);
         for (int x = 0; x < image.width(); ++x) {
@@ -211,7 +220,12 @@ QIcon getIcon(const QString& strIcon, const ThemedColor color, const ThemedColor
                 image.setPixel(x, y, qRgba(pColor->red(), pColor->green(), pColor->blue(), qAlpha(rgb)));
             }
         }
-        themedIcon.addPixmap(QPixmap::fromImage(image));
+        pixmap = QPixmap::fromImage(image);
+        themedIcon.addPixmap(pixmap);
+    }
+    // Themed icons are PNGs, which have one size. An icon with several could not be returned as one pixmap.
+    if (sizes.size() == 1) {
+        QPixmapCache::insert(key, pixmap);
     }
     return themedIcon;
 }
