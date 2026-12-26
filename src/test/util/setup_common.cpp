@@ -345,7 +345,10 @@ ChainTestingSetup::ChainTestingSetup(const ChainType chainType, const std::vecto
     const ChainstateManager::Options chainman_opts{
         .chainparams = chainparams,
         .datadir = m_args.GetDataDirNet(),
-        .check_block_index = 1,
+        // A bare -checkblockindex parses as an empty string and means 1, not 0.
+        .check_block_index = m_node.args->GetArg("-checkblockindex").value_or("1").empty()
+                                 ? 1
+                                 : m_node.args->GetIntArg("-checkblockindex", 1),
         .superblock_status = [this](const CDeterministicMNList& mn_list, int height) {
             return m_superblock_status ? m_superblock_status() : m_node.sbman->GetStatus(mn_list, height);
         },
