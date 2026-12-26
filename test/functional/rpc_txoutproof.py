@@ -19,9 +19,8 @@ from test_framework.util import (
 class MerkleBlockTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 2
-        # Nodes 0/1 are "wallet" nodes, Nodes 2/3 are used for testing
         self.extra_args = [
-            [],
+            ["-txindex=0"],
             ["-txindex"],
         ]
 
@@ -34,8 +33,10 @@ class MerkleBlockTest(BitcoinTestFramework):
 
         txid1 = miniwallet.send_self_transfer(from_node=self.nodes[0])['txid']
         txid2 = miniwallet.send_self_transfer(from_node=self.nodes[0])['txid']
+        self.sync_mempools()
         # This will raise an exception because the transaction is not yet in a block
-        assert_raises_rpc_error(-5, "Transaction not yet in block", self.nodes[0].gettxoutproof, [txid1])
+        for n in self.nodes:
+            assert_raises_rpc_error(-5, "Transaction not yet in block", n.gettxoutproof, [txid1])
 
         self.generate(self.nodes[0], 1)
         blockhash = self.nodes[0].getblockhash(chain_height + 1)
@@ -63,9 +64,8 @@ class MerkleBlockTest(BitcoinTestFramework):
         # Invalid blockhashes
         assert_raises_rpc_error(-8, "blockhash must be of length 64 (not 32, for '00000000000000000000000000000000')", self.nodes[0].gettxoutproof, [txid_spent], "00000000000000000000000000000000")
         assert_raises_rpc_error(-8, "blockhash must be hexadecimal string (not 'ZZZ0000000000000000000000000000000000000000000000000000000000000')", self.nodes[0].gettxoutproof, [txid_spent], "ZZZ0000000000000000000000000000000000000000000000000000000000000")
-        # We can't find the block from a fully-spent tx
-        # Doesn't apply to Dash Core - we have txindex always on
-        # assert_raises_rpc_error(-5, "Transaction not yet in block", self.nodes[2].gettxoutproof, [txid_spent])
+        # We can't find the block from a fully-spent tx without -txindex
+        assert_raises_rpc_error(-5, "Transaction not yet in block", self.nodes[0].gettxoutproof, [txid_spent])
         # We can get the proof if we specify the block
         assert_equal(self.nodes[0].verifytxoutproof(self.nodes[0].gettxoutproof([txid_spent], blockhash)), [txid_spent])
         # We can't get the proof if we specify a non-existent block
@@ -78,7 +78,13 @@ class MerkleBlockTest(BitcoinTestFramework):
         # We can always get a proof if we have a -txindex
         assert_equal(self.nodes[0].verifytxoutproof(self.nodes[1].gettxoutproof([txid_spent])), [txid_spent])
         # We can't get a proof if we specify transactions from different blocks
-        assert_raises_rpc_error(-5, "Not all transactions found in specified or retrieved block", self.nodes[0].gettxoutproof, [txid1, txid3])
+        for n in self.nodes:
+            assert_raises_rpc_error(-5, "Not all transactions found in specified or retrieved block", n.gettxoutproof, [txid1, txid3])
+        # Unknown txid (and unknown sorting before an unspent txid)
+        unknown_txid = "00" * 32
+        for n in self.nodes:
+            assert_raises_rpc_error(-5, "Transaction not yet in block", n.gettxoutproof, [unknown_txid])
+            assert_raises_rpc_error(-5, "Not all transactions found in specified or retrieved block", n.gettxoutproof, [unknown_txid, txid_unspent])
         # Test empty list
         assert_raises_rpc_error(-8, "Parameter 'txids' cannot be empty", self.nodes[0].gettxoutproof, [])
         # Test duplicate txid
@@ -102,6 +108,30 @@ class MerkleBlockTest(BitcoinTestFramework):
 
         for n in self.nodes:
             assert not n.verifytxoutproof(tweaked_proof.serialize().hex())
+
+        # Reorg: tx_stale remains only in a stale block while tx_remined is re-mined on the active chain.
+        tx_a = miniwallet.create_self_transfer()
+        tx_b = miniwallet.create_self_transfer()
+        stale_blockhash = self.generateblock(self.nodes[0], miniwallet.get_address(), [tx_a['hex'], tx_b['hex']])['hash']
+        self.sync_blocks()
+        self.nodes[1].syncwithvalidationinterfacequeue()
+        tx_stale, tx_remined = sorted([tx_a, tx_b], key=lambda t: bytes.fromhex(t['txid'])[::-1])
+
+        self.disconnect_nodes(0, 1)
+        self.nodes[0].invalidateblock(stale_blockhash)
+        self.generateblock(self.nodes[0], miniwallet.get_address(), [tx_remined['hex']], sync_fun=self.no_op)
+        self.generateblock(self.nodes[0], miniwallet.get_address(), [], sync_fun=self.no_op)
+        self.connect_nodes(0, 1)
+        self.sync_blocks()
+        self.nodes[0].reconsiderblock(stale_blockhash)
+
+        assert_raises_rpc_error(-5, "Transaction not yet in block", self.nodes[0].gettxoutproof, [tx_stale['txid']])
+        stale_proof = self.nodes[1].gettxoutproof([tx_stale['txid']])
+        assert_equal(stale_proof, self.nodes[1].gettxoutproof([tx_stale['txid']], stale_blockhash))
+        assert_raises_rpc_error(-5, "Block not found in chain", self.nodes[1].verifytxoutproof, stale_proof)
+        for n in self.nodes:
+            assert_equal(n.verifytxoutproof(n.gettxoutproof([tx_remined['txid']])), [tx_remined['txid']])
+            assert_raises_rpc_error(-5, "Not all transactions found in specified or retrieved block", n.gettxoutproof, [tx_stale['txid'], tx_remined['txid']])
 
         # TODO: try more variants, eg transactions at different depths, and
         # verify that the proofs are invalid
