@@ -308,6 +308,44 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_undo_without_assumed_cursor, TestChain100Se
     blockman.m_snapshot_height.reset();
 }
 
+BOOST_FIXTURE_TEST_CASE(blockmanager_read_by_index_checks_header, TestChain100Setup)
+{
+    const auto& blockman{m_node.chainman->m_blockman};
+    CBlockIndex* const tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip())};
+    const FlatFilePos pos{WITH_LOCK(::cs_main, return tip->GetBlockPos())};
+    CBlock block;
+    BOOST_CHECK(blockman.ReadBlockFromDiskTrustingIndex(block, *tip));
+    BOOST_CHECK(block.GetHash() == tip->GetBlockHash());
+    BOOST_CHECK(blockman.ReadBlockFromDiskTrustingIndex(block, *tip->GetAncestor(0)));
+
+    // a changed byte anywhere in the stored header
+    DataStream header{};
+    header << tip->GetBlockHeader();
+    const auto write_byte{[&](unsigned int offset, std::byte value) {
+        AutoFile file{blockman.OpenBlockFile({pos.nFile, pos.nPos + offset}, /*fReadOnly=*/false)};
+        file << value;
+    }};
+    for (unsigned int i{0}; i < header.size(); ++i) {
+        write_byte(i, header[i] ^ std::byte{0x01});
+        BOOST_CHECK(!blockman.ReadBlockFromDiskTrustingIndex(block, *tip));
+        write_byte(i, header[i]);
+    }
+    BOOST_CHECK(blockman.ReadBlockFromDiskTrustingIndex(block, *tip));
+
+    // an index entry with the hash of another block: only the read that does not trust the entry finds it
+    const uint256* const hash{tip->phashBlock};
+    tip->phashBlock = tip->pprev->phashBlock;
+    BOOST_CHECK(!blockman.ReadBlockFromDisk(block, *tip));
+    BOOST_CHECK(blockman.ReadBlockFromDiskTrustingIndex(block, *tip));
+    tip->phashBlock = hash;
+    BOOST_CHECK(blockman.ReadBlockFromDisk(block, *tip));
+
+    // another valid block in its place
+    WITH_LOCK(::cs_main, tip->nDataPos = tip->pprev->nDataPos);
+    BOOST_CHECK(!blockman.ReadBlockFromDiskTrustingIndex(block, *tip));
+    BOOST_CHECK(!blockman.ReadBlockFromDisk(block, *tip));
+}
+
 BOOST_FIXTURE_TEST_CASE(blockmanager_scan_unlink_already_pruned_files, TestChain100Setup)
 {
     // Cap last block file size, and mine new block in a new block file.

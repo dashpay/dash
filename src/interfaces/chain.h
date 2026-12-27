@@ -79,7 +79,9 @@ public:
     FoundBlock& nextBlock(const FoundBlock& next_block) { m_next_block = &next_block; return *this; }
     //! Read block data from disk. If the block exists but doesn't have data
     //! (for example due to pruning), the CBlock variable will be set to null.
-    FoundBlock& data(CBlock& data) { m_data = &data; return *this; }
+    FoundBlock& data(CBlock& data) { m_data = &data; m_trust_index = false; return *this; }
+    //! Like data(), but trust the hash stored in the block index instead of hashing the block that was read.
+    FoundBlock& dataTrustingIndex(CBlock& data) { m_data = &data; m_trust_index = true; return *this; }
 
     uint256* m_hash = nullptr;
     int* m_height = nullptr;
@@ -90,6 +92,7 @@ public:
     CBlockLocator* m_locator = nullptr;
     const FoundBlock* m_next_block = nullptr;
     CBlock* m_data = nullptr;
+    bool m_trust_index = false;
     mutable bool found = false;
 };
 

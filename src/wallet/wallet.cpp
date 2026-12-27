@@ -2199,7 +2199,7 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
         if (fetch_block) {
             // Read block data
             CBlock block;
-            chain().findBlock(block_hash, FoundBlock().data(block));
+            chain().findBlock(block_hash, FoundBlock().dataTrustingIndex(block));
 
             if (!block.IsNull()) {
                 LOCK(cs_wallet);

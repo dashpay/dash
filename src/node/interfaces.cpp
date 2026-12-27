@@ -1357,7 +1357,8 @@ bool FillBlock(const CBlockIndex* index, const FoundBlock& block, UniqueLock<Rec
     if (block.m_next_block) FillBlock(active[index->nHeight] == index ? active[index->nHeight + 1] : nullptr, *block.m_next_block, lock, active, blockman);
     if (block.m_data) {
         REVERSE_LOCK(lock);
-        if (!blockman.ReadBlockFromDisk(*block.m_data, *index)) block.m_data->SetNull();
+        const bool read{block.m_trust_index ? blockman.ReadBlockFromDiskTrustingIndex(*block.m_data, *index) : blockman.ReadBlockFromDisk(*block.m_data, *index)};
+        if (!read) block.m_data->SetNull();
     }
     block.found = true;
     return true;

@@ -192,6 +192,8 @@ private:
      * (STORAGE_HEADER_BYTES)
      */
     bool WriteBlockToDisk(Span<std::byte> payload, uint32_t size_field, FlatFilePos& pos) const;
+    /** Read the block stored at pos without checking its header */
+    bool ReadBlockRecord(CBlock& block, const FlatFilePos& pos) const;
     /** Size field of the record already stored at pos */
     std::optional<uint32_t> StoredBlockSizeField(const FlatFilePos& pos) const;
     bool UndoWriteToDisk(const CBlockUndo& blockundo, const std::optional<std::vector<std::byte>>& compressed, uint32_t size_field, FlatFilePos& pos, const uint256& hashBlock) const;
@@ -464,6 +466,12 @@ public:
     /** Functions for disk access for blocks */
     std::optional<uint256> ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const;
     bool ReadBlockFromDisk(CBlock& block, const CBlockIndex& index) const;
+    /**
+     * Like ReadBlockFromDisk(), but compare the header with the fields of the index entry instead of hashing it.
+     * This trusts the hash stored in the entry, which is not recomputed when the index is loaded. Only for scans
+     * over many blocks that do not change the chain state.
+     */
+    bool ReadBlockFromDiskTrustingIndex(CBlock& block, const CBlockIndex& index) const;
     /** Read a block's serialized bytes, decompressed but otherwise unchecked */
     std::optional<std::vector<std::byte>> ReadRawBlockFromDisk(const FlatFilePos& pos) const;
 

@@ -1737,7 +1737,7 @@ util::ZstdFileReader OpenRecordPayload(AutoFile& filein)
             Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES};
 }
 
-std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const
+bool BlockManager::ReadBlockRecord(CBlock& block, const FlatFilePos& pos) const
 {
     block.SetNull();
 
@@ -1745,7 +1745,7 @@ std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const Flat
     AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), /*fReadOnly=*/true)};
     if (filein.IsNull()) {
         LogError("OpenBlockFile failed for %s while reading block\n", pos.ToString());
-        return std::nullopt;
+        return false;
     }
 
     try {
@@ -1754,6 +1754,15 @@ std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const Flat
         block_in >> TX_NO_WITNESS(block);
     } catch (const std::exception& e) {
         LogError("Deserialize or I/O error - %s at %s while reading block\n", e.what(), pos.ToString());
+        return false;
+    }
+
+    return true;
+}
+
+std::optional<uint256> BlockManager::ReadBlockFromDisk(CBlock& block, const FlatFilePos& pos) const
+{
+    if (!ReadBlockRecord(block, pos)) {
         return std::nullopt;
     }
 
@@ -1777,6 +1786,26 @@ bool BlockManager::ReadBlockFromDisk(CBlock& block, const CBlockIndex& index) co
     }
     if (*hash != index.GetBlockHash()) {
         LogError("GetHash() doesn't match index for %s at %s while reading block\n", index.ToString(), block_pos.ToString());
+        return false;
+    }
+    return true;
+}
+
+static bool SameHeader(const CBlockHeader& a, const CBlockHeader& b)
+{
+    const auto fields{[](const CBlockHeader& h) { return std::tie(h.nVersion, h.hashPrevBlock, h.hashMerkleRoot, h.nTime, h.nBits, h.nNonce); }};
+    return fields(a) == fields(b);
+}
+
+bool BlockManager::ReadBlockFromDiskTrustingIndex(CBlock& block, const CBlockIndex& index) const
+{
+    const FlatFilePos block_pos{WITH_LOCK(cs_main, return index.GetBlockPos())};
+
+    if (!ReadBlockRecord(block, block_pos)) {
+        return false;
+    }
+    if (!SameHeader(block, index.GetBlockHeader())) {
+        LogError("%s: Block header doesn't match index for %s at %s\n", __func__, index.ToString(), block_pos.ToString());
         return false;
     }
     return true;
