@@ -101,10 +101,11 @@ bool ActiveDKGSessionHandler::InitNewQuorum(gsl::not_null<const CBlockIndex*> pQ
         WITH_LOCK(cs_session, previous_session.swap(curSession));
     }
 
-    auto next_session = std::make_shared<ActiveDKGSession>(m_bls_worker, m_dmnman, m_dkgdbgman, m_qdkgsman,
-                                                           m_mn_metaman, m_qblockman, m_qsnapman, m_mn_activeman, m_chainman,
-                                                           m_sporkman, pQuorumBaseBlockIndex, params,
-                                                           m_mn_activeman.GetProTxHash(), quorumIndex);
+    auto next_session = std::make_shared<ActiveDKGSession<BLS12_381>>(m_bls_worker, m_dmnman, m_dkgdbgman, m_qdkgsman,
+                                                                      m_mn_metaman, m_qblockman, m_qsnapman,
+                                                                      m_mn_activeman, m_chainman, m_sporkman,
+                                                                      pQuorumBaseBlockIndex, params,
+                                                                      m_mn_activeman.GetProTxHash(), quorumIndex);
 
     if (!next_session->HasEnoughMembers()) {
         LogPrintf("ActiveDKGSessionHandler::%s -- height[%d] quorum initialization failed for %s qi[%d]\n", __func__,

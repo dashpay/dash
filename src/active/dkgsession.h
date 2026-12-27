@@ -76,8 +76,55 @@ bool IsSigningHistoryAtRisk(const SigningHistorySummary& summary);
 //! The expiring height to summarize records gathered at gathering_height with
 int SigningHistoryExpiringUntil(int gathering_height);
 
-class ActiveDKGSession final : public llmq::CDKGSession
+template <typename Curve>
+class ActiveDKGSession final : public llmq::DKGSession<Curve>
 {
+    using Base = llmq::DKGSession<Curve>;
+    using Base::blsWorker;
+    using Base::cache;
+    using Base::complaints;
+    using Base::contributions;
+    using Base::cs_pending;
+    using Base::dkgDebugManager;
+    using Base::dkgManager;
+    using Base::invCs;
+    using Base::justifications;
+    using Base::m_chainman;
+    using Base::m_dmnman;
+    using Base::m_qsnapman;
+    using Base::m_quorum_base_block_index;
+    using Base::m_sk_contributions;
+    using Base::MarkBadMember;
+    using Base::memberIds;
+    using Base::members;
+    using Base::membersMap;
+    using Base::myId;
+    using Base::myIdx;
+    using Base::myProTxHash;
+    using Base::params;
+    using Base::pendingContributionVerifications;
+    using Base::prematureCommitments;
+    using Base::quorumIndex;
+    using Base::receivedSkContributions;
+    using Base::receivedVvecs;
+    using Base::ShouldSimulateError;
+    using Base::validCommitments;
+    using Base::vecEncryptedContributions;
+    using Base::vvecContribution;
+    using typename Base::Complaint;
+    using typename Base::Contribution;
+    using typename Base::Justification;
+    using typename Base::PrematureCommitment;
+    using typename Base::PublicKey;
+    using typename Base::SecretKey;
+    using typename Base::Signature;
+    using typename Base::VerificationVectorPtr;
+
+public:
+    using Base::AreWeMember;
+    using Base::GetMember;
+    using Base::GetMyMemberIndex;
+
 private:
     CMasternodeMetaMan& m_mn_metaman;
     const CQuorumBlockProcessor& m_qblockman;
@@ -93,27 +140,27 @@ public:
                      const CQuorumBlockProcessor& qblockman, CQuorumSnapshotManager& qsnapman,
                      const CActiveMasternodeManager& mn_activeman, const ChainstateManager& chainman,
                      const CSporkManager& sporkman, const CBlockIndex* base_block_index,
-                     const Consensus::LLMQParams& params, const uint256& pro_tx_hash, int quorum_index);
+                     const Consensus::LLMQParams& llmq_params, const uint256& pro_tx_hash, int quorum_index);
     ~ActiveDKGSession() override;
 
 public:
     // Phase 1: contribution
-    std::optional<CDKGContribution> Contribute() override;
-    std::optional<CDKGContribution> SendContributions() override;
+    std::optional<Contribution> Contribute() override;
+    std::optional<Contribution> SendContributions() override;
     void VerifyPendingContributions() override EXCLUSIVE_LOCKS_REQUIRED(cs_pending);
 
     // Phase 2: complaint
-    std::optional<CDKGComplaint> VerifyAndComplain(CConnman& connman) override EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
+    std::optional<Complaint> VerifyAndComplain(CConnman& connman) override EXCLUSIVE_LOCKS_REQUIRED(!cs_pending);
     void VerifyConnectionAndMinProtoVersions(CConnman& connman) const override;
-    std::optional<CDKGComplaint> SendComplaint() override;
+    std::optional<Complaint> SendComplaint() override;
 
     // Phase 3: justification
-    std::optional<CDKGJustification> VerifyAndJustify() override EXCLUSIVE_LOCKS_REQUIRED(!invCs);
-    std::optional<CDKGJustification> SendJustification(const Uint256HashSet& forMembers) override;
+    std::optional<Justification> VerifyAndJustify() override EXCLUSIVE_LOCKS_REQUIRED(!invCs);
+    std::optional<Justification> SendJustification(const Uint256HashSet& forMembers) override;
 
     // Phase 4: commit
-    std::optional<CDKGPrematureCommitment> VerifyAndCommit() override;
-    std::optional<CDKGPrematureCommitment> SendCommitment() override;
+    std::optional<PrematureCommitment> VerifyAndCommit() override;
+    std::optional<PrematureCommitment> SendCommitment() override;
 
     // Phase 5: aggregate/finalize
     std::vector<CFinalCommitment> FinalizeCommitments() EXCLUSIVE_LOCKS_REQUIRED(!invCs) override;
@@ -123,7 +170,7 @@ public:
 
 private:
     //! CDKGSession
-    bool MaybeDecrypt(const CBLSIESMultiRecipientObjects<CBLSSecretKey>& obj, size_t idx, CBLSSecretKey& ret_obj) override;
+    bool MaybeDecrypt(const CBLSIESMultiRecipientObjects<SecretKey>& obj, size_t idx, SecretKey& ret_obj) override;
 };
 } // namespace llmq
 
