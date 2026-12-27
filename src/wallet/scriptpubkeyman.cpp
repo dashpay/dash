@@ -2465,6 +2465,9 @@ bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int siz
         m_wallet_descriptor.range_start = 0;
     }
 
+    // A wallet that is loaded is usually topped up already
+    const bool range_grows{m_max_cached_index + 1 < new_range_end || m_wallet_descriptor.range_end != new_range_end};
+
     FlatSigningProvider provider;
     provider.keys = GetKeys();
 
@@ -2499,7 +2502,7 @@ bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int siz
         m_max_cached_index++;
     }
     m_wallet_descriptor.range_end = new_range_end;
-    batch.WriteDescriptor(GetID(), m_wallet_descriptor);
+    if (range_grows) batch.WriteDescriptor(GetID(), m_wallet_descriptor);
 
     // By this point, the cache size should be the size of the entire range
     assert(m_wallet_descriptor.range_end - 1 == m_max_cached_index);
