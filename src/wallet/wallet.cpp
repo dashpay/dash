@@ -3035,6 +3035,33 @@ util::Result<CTxDestination> ReserveDestination::GetReservedDestination(bool fIn
     return address;
 }
 
+util::Result<void> ReserveDestination::ReserveAll(std::vector<ReserveDestination*> dests)
+{
+    std::erase_if(dests, [](const ReserveDestination* dest) { return dest->nIndex != -1; });
+    if (dests.empty()) return {};
+    if (!Assume(std::ranges::all_of(dests, [&](const auto* dest) { return dest->pwallet == dests.front()->pwallet; }))) {
+        return util::Error{Untranslated("Destinations of different wallets")};
+    }
+
+    auto* desc_man = dynamic_cast<DescriptorScriptPubKeyMan*>(dests.front()->pwallet->GetScriptPubKeyMan(/*internal=*/false));
+    if (!desc_man) {
+        for (ReserveDestination* dest : dests) {
+            if (auto res{dest->GetReservedDestination(/*internal=*/false)}; !res) return util::Error{util::ErrorString(res)};
+        }
+        return {};
+    }
+
+    int64_t index;
+    auto addresses{desc_man->GetReservedDestinations(dests.size(), index)};
+    if (!addresses) return util::Error{util::ErrorString(addresses)};
+    for (size_t i = 0; i < dests.size(); ++i) {
+        dests[i]->m_spk_man = desc_man;
+        dests[i]->nIndex = index + i;
+        dests[i]->address = addresses->at(i);
+    }
+    return {};
+}
+
 void ReserveDestination::KeepDestination()
 {
     if (nIndex != -1) {
