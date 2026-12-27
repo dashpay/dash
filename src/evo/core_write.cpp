@@ -749,7 +749,10 @@ UniValue CSimplifiedMNListEntry::ToJson(bool extended) const
         obj.pushKV("service", GetDeprecatedServiceField(*this));
     }
     obj.pushKV("addresses", GetNetInfoWithLegacyFields(*this, nType));
-    obj.pushKV("pubKeyOperator", OperatorKey().ToString());
+    // Consensus checked the key of a listed masternode, so print its bytes without decoding them again
+    DataStream ssPubKeyOperator{};
+    ssPubKeyOperator << OperatorKey();
+    obj.pushKV("pubKeyOperator", HexStr(ssPubKeyOperator));
     obj.pushKV("votingAddress", EncodeDestination(PKHash(keyIDVoting)));
     obj.pushKV("isValid", isValid);
     if (nType == MnType::Evo) {

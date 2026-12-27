@@ -19,8 +19,10 @@
 #include <pubkey.h>
 #include <script/script.h>
 #include <span.h>
+#include <streams.h>
 #include <tinyformat.h>
 #include <uint256.h>
+#include <univalue.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -138,5 +140,32 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_extended_diff_share_reward)
     BOOST_REQUIRE_EQUAL(extDiff.mnList.size(), 1U);
     BOOST_CHECK(extDiff.mnList[0].proRegTxHash == dmn->proTxHash);
     BOOST_CHECK(extDiff.mnList[0].shares == newState->shares);
+}
+
+BOOST_AUTO_TEST_CASE(simplifiedmns_json_operator_key)
+{
+    std::vector<unsigned char> secret(CBLSSecretKey::SerSize);
+    secret.front() = 1;
+    const CBLSPublicKey key{CBLSSecretKey(secret).GetPublicKey()};
+
+    CSimplifiedMNListEntry entry;
+    for (const auto version : {ProTxVersion::LegacyBLS, ProTxVersion::BasicBLS}) {
+        entry.nVersion = version;
+        entry.netInfo = NetInfoInterface::MakeNetInfo(version);
+        const auto printed_key = [&] { return entry.ToJson()["pubKeyOperator"].get_str(); };
+
+        entry.pubKeyOperator = CBLSLazyPublicKey();
+        BOOST_CHECK_EQUAL(printed_key(), CBLSPublicKey().ToString(entry.OperatorKeyScheme()));
+
+        entry.pubKeyOperator.Set(key);
+        BOOST_CHECK_EQUAL(printed_key(), key.ToString(entry.OperatorKeyScheme()));
+
+        for (const auto stored_scheme : {BLSScheme::Legacy, BLSScheme::Basic}) {
+            DataStream stored{};
+            entry.pubKeyOperator.Serialize(stored, stored_scheme);
+            entry.pubKeyOperator.Unserialize(stored, stored_scheme);
+            BOOST_CHECK_EQUAL(printed_key(), key.ToString(entry.OperatorKeyScheme()));
+        }
+    }
 }
 BOOST_AUTO_TEST_SUITE_END()
