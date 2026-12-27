@@ -351,9 +351,9 @@ $ gdb ./build/src/dashd
 …
 (gdb) info probes
 Type Provider   Name             Where              Semaphore Object
-stap net        inbound_message  0x000000000014419e /src/dashd
-stap net        outbound_message 0x0000000000107c05 /src/dashd
-stap validation block_connected  0x00000000002fb10c /src/dashd
+stap net        inbound_message  0x000000000014419e /build/src/dashd
+stap net        outbound_message 0x0000000000107c05 /build/src/dashd
+stap validation block_connected  0x00000000002fb10c /build/src/dashd
 …
 ```
 
