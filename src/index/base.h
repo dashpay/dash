@@ -138,6 +138,9 @@ protected:
     /// Write update index entries for a newly connected block.
     [[nodiscard]] virtual bool CustomAppend(const interfaces::BlockInfo& block) { return true; }
 
+    /// Whether Sync() can go past this block without calling CustomAppend(), because it would write nothing for it.
+    virtual bool CanSkipBlock(const CBlockIndex& block) const { return false; }
+
     /// Virtual method called internally by Commit that can be overridden to atomically
     /// commit more index state.
     virtual bool CustomCommit(CDBBatch& batch) { return true; }

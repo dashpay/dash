@@ -19,6 +19,12 @@ bool CollateralInfo::BurnsAtLeast(const uint256& hash, CAmount amount) const
                        [&](const auto& burn) { return burn.first == hash && burn.second >= amount; });
 }
 
+bool IsBurn(const CTxOut& output)
+{
+    const CScript& script{output.scriptPubKey};
+    return script.size() == 2 + uint256::size() && script[0] == OP_RETURN && script[1] == uint256::size();
+}
+
 CollateralInfo GetCollateralInfo(const CTransaction& tx, const uint256& block_hash)
 {
     CollateralInfo info{block_hash, /*outputs_standard=*/true, /*burns=*/{}};
@@ -27,8 +33,7 @@ CollateralInfo GetCollateralInfo(const CTransaction& tx, const uint256& block_ha
         if (!script.IsPayToPublicKeyHash() && !script.IsUnspendable()) {
             info.outputs_standard = false;
         }
-        // Exactly the script `CScript() << OP_RETURN << ToByteVector(hash)` produces
-        if (script.size() == 2 + uint256::size() && script[0] == OP_RETURN && script[1] == uint256::size()) {
+        if (IsBurn(output)) {
             info.burns.emplace_back(uint256{Span{script}.subspan(2)}, output.nValue);
         }
     }

@@ -1524,6 +1524,24 @@ bool BlockManager::ReadBlockFromDisk(CBlock& block, const CBlockIndex& index) co
     return true;
 }
 
+std::optional<std::vector<std::byte>> BlockManager::ReadRawBlockFromDisk(const FlatFilePos& pos) const
+{
+    constexpr size_t max_size{Consensus::AdaptiveBlockSizeParams::MAX_CEILING_BYTES};
+    AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), true)};
+    if (filein.IsNull()) return std::nullopt;
+    try {
+        const uint32_t size_field{ReadRecordSizeField(filein)};
+        const size_t size{size_field & BLOCK_RECORD_SIZE_MASK};
+        if (size > max_size) return std::nullopt;
+        std::vector<std::byte> data(size);
+        filein.read(data);
+        if (size_field & BLOCK_RECORD_COMPRESSED) return util::ZstdDecompress(data, max_size);
+        return data;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
 std::optional<uint32_t> BlockManager::StoredBlockSizeField(const FlatFilePos& pos) const
 {
     AutoFile filein{OpenBlockFile(RecordHeaderPos(pos), true)};

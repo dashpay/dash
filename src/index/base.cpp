@@ -249,19 +249,21 @@ void BaseIndex::Sync()
             pindex = pindex_next;
 
 
-            CBlock block;
-            interfaces::BlockInfo block_info = kernel::MakeBlockInfo(pindex);
-            if (!m_chainstate->m_blockman.ReadBlockFromDisk(block, *pindex)) {
-                FatalErrorf("%s: Failed to read block %s from disk",
-                           __func__, pindex->GetBlockHash().ToString());
-                return;
-            } else {
-                block_info.data = &block;
-            }
-            if (!CustomAppend(block_info)) {
-                FatalErrorf("%s: Failed to write block %s to index database",
-                           __func__, pindex->GetBlockHash().ToString());
-                return;
+            if (!CanSkipBlock(*pindex)) {
+                CBlock block;
+                interfaces::BlockInfo block_info = kernel::MakeBlockInfo(pindex);
+                if (!m_chainstate->m_blockman.ReadBlockFromDisk(block, *pindex)) {
+                    FatalErrorf("%s: Failed to read block %s from disk",
+                               __func__, pindex->GetBlockHash().ToString());
+                    return;
+                } else {
+                    block_info.data = &block;
+                }
+                if (!CustomAppend(block_info)) {
+                    FatalErrorf("%s: Failed to write block %s to index database",
+                               __func__, pindex->GetBlockHash().ToString());
+                    return;
+                }
             }
 
             auto current_time{NodeClock::now()};
