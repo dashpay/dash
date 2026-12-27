@@ -59,6 +59,7 @@ struct Params;
 class CBlock;
 class CBlockIndex;
 class CCoinsViewCache;
+class Coin;
 namespace node {
 class BlockManager;
 } // namespace node
@@ -124,7 +125,8 @@ public:
     [[nodiscard]] std::string ToString() const;
 
     [[nodiscard]] static RPCResult GetJsonHelp(const std::string& key, bool optional);
-    [[nodiscard]] UniValue ToJson() const;
+    //! collateral is the coin at collateralOutpoint. If it is spent, its address is looked up in the transaction index
+    [[nodiscard]] UniValue ToJson(const Coin& collateral) const;
 };
 
 class CDeterministicMNListDiff;
