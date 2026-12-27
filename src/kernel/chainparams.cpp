@@ -250,8 +250,8 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
 
-        consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000c3f0567ec31177a47675"); // 2589000
-        consensus.defaultAssumeValid = uint256S("0x000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7"); // 2589000
+        consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000c481ca1274b7ca240d85"); // 2595000
+        consensus.defaultAssumeValid = uint256S("0x000000000000001f49e7bbf506755286108b9cb0e4166cf4b6991216a9f1410b"); // 2595000
 
         /**
          * The message start string is designed to be unlikely to occur in normal data.
@@ -370,7 +370,7 @@ public:
                 {2471728, uint256S("0x000000000000001a19ad7270422a00f86123ea94e0b295a3a796d6861bd7b032")},
                 {2487500, uint256S("0x00000000000000119fe42827219e0686d3f7b494ae65f823194c740c5dbab492")},
                 {2563000, uint256S("0x000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f")},
-                {2589000, uint256S("0x000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7")},
+                {2595000, uint256S("0x000000000000001f49e7bbf506755286108b9cb0e4166cf4b6991216a9f1410b")},
             }
         };
 
@@ -384,12 +384,12 @@ public:
             },
         };
 
-        // getchaintxstats 17280 000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7
+        // getchaintxstats 17280 000000000000001f49e7bbf506755286108b9cb0e4166cf4b6991216a9f1410b
         chainTxData = ChainTxData{
-                1797317208, // * UNIX timestamp of last known number of transactions (Block 2589000)
-                71922415,   // * total number of transactions between genesis and that timestamp
+                1798261926, // * UNIX timestamp of last known number of transactions (Block 2595000)
+                72038142,   // * total number of transactions between genesis and that timestamp
                             //   (the tx=... number in the ChainStateFlushed debug.log lines)
-                0.1239516113334869,      // * estimated number of transactions per second after that timestamp
+                0.1233931670019056,      // * estimated number of transactions per second after that timestamp
         };
     }
 };
@@ -480,8 +480,8 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].nFalloffCoeff = 5;          // this corresponds to 10 periods
         consensus.vDeployments[Consensus::DEPLOYMENT_PQAI].useEHF = true;
 
-        consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000000003ed5862a742cb37"); // 1580000
-        consensus.defaultAssumeValid = uint256S("0x0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324"); // 1580000
+        consensus.nMinimumChainWork = uint256S("0x00000000000000000000000000000000000000000000000003ed5896577638dd"); // 1587000
+        consensus.defaultAssumeValid = uint256S("0x000000d64ce7f6a8ecc292f59afcbdcffe906b202fcd632ff49ce42363a43cdf"); // 1587000
 
         pchMessageStart[0] = 0xce;
         pchMessageStart[1] = 0xe2;
@@ -586,7 +586,7 @@ public:
                 {1295700, uint256S("0x00000107d42829a38e31c1a38c660d621e1ca376a880df1520e85e38af175d3a")},
                 {1380000, uint256S("0x000000a98084beaf77ed26a905a7d59979009e23367a55b5d634962d7d65a1f9")},
                 {1550000, uint256S("0x000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c")},
-                {1580000, uint256S("0x0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324")},
+                {1587000, uint256S("0x000000d64ce7f6a8ecc292f59afcbdcffe906b202fcd632ff49ce42363a43cdf")},
             }
         };
 
@@ -600,12 +600,12 @@ public:
             },
         };
 
-        // getchaintxstats 17280 0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324
+        // getchaintxstats 17280 000000d64ce7f6a8ecc292f59afcbdcffe906b202fcd632ff49ce42363a43cdf
         chainTxData = ChainTxData{
-                1793052057, // * UNIX timestamp of last known number of transactions (Block 1580000)
-                8638465,    // * total number of transactions between genesis and that timestamp
+                1794027958, // * UNIX timestamp of last known number of transactions (Block 1587000)
+                8751569,    // * total number of transactions between genesis and that timestamp
                             //   (the tx=... number in the ChainStateFlushed debug.log lines)
-                0.04840200544095728,      // * estimated number of transactions per second after that timestamp
+                0.06781534579538939,      // * estimated number of transactions per second after that timestamp
         };
     }
 };
