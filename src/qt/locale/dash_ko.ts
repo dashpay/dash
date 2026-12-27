@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>확대(&amp;I)</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>글꼴 크기 확대</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>축소(&amp;O)</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>글꼴 크기 축소</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>확대/축소 초기화(&amp;Z)</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>글꼴 크기를 기본값으로 재설정</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>먼저 요청을 준비하거나 붙여넣으세요.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>이 해체는 승인할 수 없습니다.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>먼저 모든 지분이 승인해야 합니다 (현재 %2개 중 %1개).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>%1 복사</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>모든 세부 정보 복사</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>노드가 준비될 때까지 공유 마스터노드 관리를 사용할 수 없습니다.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>공유 마스터노드에는 v24 하드 포크가 필요하지만 이 네트워크에서는 아직 활성화되지 않았습니다.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>여러 참여자가 함께하는 공유 마스터노드 등록 세션을 생성하거나 이어서 진행합니다</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>예비 해체 전송됨</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>이 승인에는 대상 거래가 포함되어 있지 않습니다. 해당 거래의 승인을 수집하고 있는 창에 붙여넣으세요.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>네트워크가 아직 이 거래 버전을 허용하지 않습니다. 이를 도입하는 네트워크 업그레이드가 활성화될 때까지 기다리세요.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>이 기능은 아직 네트워크에서 활성화되지 않았습니다. 이를 도입하는 네트워크 업그레이드가 활성화될 때까지 기다리세요.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>이 마스터노드에 대한 해체가 이미 대기 중입니다.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>이 거래에는 잠금 시간 또는 상대 잠금이 있어 확인될 수 있는 시점이 늦어지므로 이 지갑은 승인하지 않습니다. 거래를 준비한 사람에게 잠금이 없는 거래를 요청하세요.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>이 해체는 한 지분에 네트워크가 요구하는 금액(전체 원금과, 조기 종료 위약금이 있는 경우 그 분배 몫)보다 적게 지급합니다. 위약금을 지불하지 않는 해체는 조기 기간이 끝난 후에만 수락됩니다. 조기 기간이 이미 끝났다면 새 해체를 준비하세요.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Network rejection: %1</source>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>지갑을 마이그레이션하면 이 지갑이 하나 이상의 설명자 지갑으로 변환됩니다. 새 지갑 백업을 만들어야 합니다.
 이 지갑에 조회 전용(watchonly) 스크립트가 있으면 해당 스크립트를 포함하는 새 지갑이 생성됩니다.
 이 지갑에 해결 가능하지만 조회 대상이 아닌 스크립트가 있으면, 해당 스크립트를 포함하는 별도의 새 지갑이 생성됩니다.
 
-마이그레이션 과정에서는 마이그레이션 전에 지갑 백업이 만들어집니다. 이 백업 파일의 이름은 &lt;지갑 이름&gt;-&lt;타임스탬프&gt;.legacy.bak이며 이 지갑의 디렉토리에서 찾을 수 있습니다. 마이그레이션이 잘못된 경우 "지갑 복원" 기능으로 백업을 복원할 수 있습니다.</translation>
+마이그레이션 과정에서는 마이그레이션 전에 지갑 백업이 만들어집니다. 이 백업 파일의 이름은 &lt;지갑 이름&gt;_&lt;타임스탬프&gt;.legacy.bak이며 이 지갑의 디렉토리에서 찾을 수 있습니다. 마이그레이션이 잘못된 경우 "지갑 복원" 기능으로 백업을 복원할 수 있습니다.</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>세션 파일을 분석할 수 없습니다: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>공유 마스터노드에는 지분이 %1개에서 %2개 사이여야 합니다 (현재 %3개).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>투표 주소는 유효한 P2PKH 주소여야 합니다.</translation>
     </message>
@@ -2491,14 +2542,6 @@ The migration process will create a backup of the wallet before migrating. This 
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>소유자 주소는 유효한 P2PKH 주소여야 합니다.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>소유자 주소가 지분 %1에서 이미 사용 중입니다. 모든 소유자 키는 고유해야 합니다.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>금액은 %1에서 %2 사이여야 합니다.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>%1 주소는 유효한 P2PKH 또는 P2SH 주소여야 합니다.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>환불 주소가 지분 %1에서 이미 사용 중입니다. 모든 환불 주소는 고유해야 합니다.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>%1 주소는 투표 주소와 같으면 안 됩니다.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>%1 주소는 지분 %2의 소유자 주소와 같으면 안 됩니다.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>지분 금액의 합계는 정확히 %1이어야 합니다 (현재 %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>조기 기간은 최대 %1 블록(약 2년)이어야 합니다.</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>조기 위약금은 음수일 수 없습니다.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>공유 마스터노드에는 %1개 이상 %2개 이하의 지분이 필요합니다.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>모든 지분 금액은 %1 이상 %2 이하여야 합니다.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>지분 금액의 합계는 정확히 %1이어야 합니다.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>모든 지분에는 비어 있지 않은 고유한 소유자 주소가 필요합니다.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>모든 환불 주소는 고유해야 합니다.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>모든 환불 주소와 보상 주소는 유효한 P2PKH 또는 P2SH 주소여야 합니다.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>환불 주소나 보상 주소는 투표 주소 또는 어떤 지분의 소유자 주소와도 같을 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>조기 기간이 없는 경우 조기 위약금을 0으로 설정하세요.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>조기 위약금은 가장 작은 지분 금액(%1)보다 작아야 합니다.</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>지분 표가 유효하지 않습니다 (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>사용자 변경 주소 유지(&amp;a)</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>추가적인 탭 목록을 보여줍니다. 당신의 모든 마스터노드는 첫 번째 서브 탭에 표시되고,&lt;br/&gt; 네트워크상의 전체 마스터노드는 두 번째 서브 탭에 표시됩니다.</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>마스터노드 탭을 보여줍니다.</translation>
     </message>
@@ -3408,14 +3463,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>최대</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>라우터에서 대시 코어 클라이언트를 자동으로 엽니다. 이 기능은 당신의 라우터가 UPnP를 지원하고 해당 기능이 작동하는 경우에만 가능합니다.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>NAT-PMP를 사용하는 맵 포트(&amp;T)</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>외부로부터의 연결을 허용합니다.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>정리를 활성화하면 거래를 저장하는 데 필요한 디스크 공간이 크게 줄어듭니다. 모든 블록은 계속해서 완전히 검증됩니다. 이 설정을 되돌리기 위해서는 전체 블록체인을 다시 다운로드 해야 합니다.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>UPnP를 사용하는 맵 포트(&amp;U)</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>라우터에서 대시 코어 클라이언트 포트를 자동으로 엽니다. 이 기능은 당신의 라우터가 NAT-PMP를 지원하고 활성화되어 있는 경우에만 작동합니다. 이 외부 포트는 무작위일 수 있습니다.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>프록시 IP:(&amp;i)</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>디스플레이(&amp;D)</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>라우터에서 대시 코어 클라이언트 포트를 자동으로 엽니다. 이 기능은 라우터가 PCP 또는 NAT-PMP를 지원하고 활성화되어 있는 경우에만 작동합니다. 외부 포트는 무작위일 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>PCP 또는 NAT-PMP를 사용하여 포트 매핑(&amp;T)</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Tor 어니언 서비스를 위한 별도의 SOCKS5 프록시를 통해 대시 네트워크에 연결합니다</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>이곳에서 사용자 인터페이스 언어를 설정 할 수 있습니다. 이 설정은 %1을/를 다시 시작할 때 적용됩니다.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>네트워크의 모든 마스터노드를 나열하는 추가 탭을 표시합니다. 이 지갑에 키가 있는 마스터노드만 표시하려면 "소유" 확인란을 사용하세요.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>일부 서명된 거래 (2진수)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>PSBT를 디스크에 저장하지 못했습니다.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT가 디스크에 저장되었습니다.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Due to discontinued support, you should request the merchant to provide you with
     <message>
         <source>Create Proposal</source>
         <translation>제안 생성</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>이 날짜의 투표 마감이 지났습니다</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Do you wish to continue?</source>
         <translation>브로드캐스트 준비 완료, "제안서 재개" 대화 상자를 확인하세요</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>제안의 지급 기간에 남아 있는 예상 슈퍼블록 수</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 찬성, %2 반대, %3 기권, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Do you wish to continue?</source>
     <message>
         <source>End</source>
         <translation>끝</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>남은 지급 횟수</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Do you wish to continue?</source>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Do you wish to continue?</source>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>주소 불러오기</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>비공개 브로드캐스트</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Do you wish to continue?</source>
         <translation>없음</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>마스터노드</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>ProTx 해시</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>키 및 주소</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Do you wish to continue?</source>
     <message>
         <source>Voting Address</source>
         <translation>투표 주소</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>담보</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Do you wish to continue?</source>
         <translation>운영자 보상</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>지분</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>참가자</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>주소</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>지분 %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>나</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>환불 주소와 동일</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>소유자</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>보상</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>환불</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Do you wish to continue?</source>
     <message>
         <source>none</source>
         <translation>없음</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>블록 %1에서 종료</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>블록 %1에서 종료 (지금부터 약 %2)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>종료됨 (블록 %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Do you wish to continue?</source>
         <translation>예비 해체</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>지분 %1 (나)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>보상 주소</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>환불 주소</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>공유 마스터노드 조건</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>종료됨</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>지금부터 약 %1 후</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>조기 기간 종료</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>네트워크</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>네트워크 주소</translation>
     </message>
@@ -5174,6 +5255,10 @@ Do you wish to continue?</source>
     <message>
         <source>Platform Node ID</source>
         <translation>플랫폼 노드 ID</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>서비스 증명</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Do you wish to continue?</source>
         <translation>"%1" 지갑을 이용하여 명령 수행하기</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>비공개 브로드캐스트: 개인정보에 민감한 거래를 브로드캐스트하기 위한 단기용</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>삭제중: 피어는 v1 혹은 v2일 수 있습니다</translation>
@@ -5820,6 +5910,10 @@ For more information on using this console, type %6.
     <message>
         <source>Verified Masternode</source>
         <translation>인증된 마스터노드</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>노드 창 - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ For more information on using this console, type %6.
         <translation>운영자 키:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>수수료는 내 지갑의 이 주소에서 지불됩니다.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>자동은 현재 운영자 지급 주소를 먼저 사용하고, 그다음 마스터노드 지급 주소를 사용합니다. 이 선택을 덮어쓰려는 경우에만 주소를 선택하세요.</translation>
     </message>
@@ -6798,6 +6896,10 @@ For more information on using this console, type %6.
     <message>
         <source>Revoke</source>
         <translation>폐기</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>거래 수수료를 지불할 자금이 있는 지갑 주소를 선택하세요.</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ For more information on using this console, type %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>서명되지 않은 거래</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT가 클립보드에 복사되었습니다. 저장할 수도 있습니다.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>PSBT 저장 실패</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>PSBT를 디스크에 저장하지 못했습니다</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ For more information on using this console, type %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>거래 생성에 실패하였습니다!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>거래가 전송되지 않았습니다: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ For more information on using this console, type %6.
     <message>
         <source>Remove</source>
         <translation>제거</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>이 행을 위해 내 코인이 예약되어 있습니다. 행을 제거하기 전에 출자 페이지에서 코인을 해제하세요.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ For more information on using this console, type %6.
         <translation>내 코인 해제</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1은(는) 이미 등록된 마스터노드의 서비스 주소입니다. 모든 서비스 주소는 네트워크에서 고유해야 합니다.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>내 답신 복사</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>공유 마스터노드 등록됨</translation>
     </message>
@@ -7890,24 +8017,12 @@ For more information on using this console, type %6.
         <translation>이 지갑은 서명할 수 없습니다. 열람은 가능하지만 참여할 수는 없습니다.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>공유 마스터노드에는 참가자가 %1명에서 %2명 사이여야 합니다.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>참가자 %1의 이름을 입력하세요.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>이름 "%1"이(가) 중복되었습니다.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>각 지분은 최소 %1 이상이어야 합니다.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>금액의 합계가 %1입니다. 정확히 %2이어야 합니다.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ For more information on using this console, type %6.
         <translation>유효한 투표 주소(P2PKH)를 입력하세요.</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>조기 기간이 없으면 조기 종료 위약금을 0으로 설정하세요.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>조기 종료 위약금은 가장 작은 지분(%1)보다 작아야 합니다.</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>유효한 소유자 주소(P2PKH)를 입력하세요.</translation>
     </message>
@@ -7940,6 +8047,18 @@ For more information on using this console, type %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>유효한 보상 주소(P2PKH 또는 P2SH)를 입력하거나 비워 두세요.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1의 환불 또는 보상이 이미 이 소유자 주소로 지급됩니다. 소유자 주소는 모든 환불 주소 및 보상 주소와 달라야 합니다.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>환불 주소는 투표 주소 및 모든 소유자 주소와 달라야 합니다.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1이(가) 이미 이 환불 주소를 사용합니다. 모든 환불 주소는 고유해야 합니다.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ For more information on using this console, type %6.
     <message>
         <source>Retry</source>
         <translation>다시 시도</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>예약하고 서명</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ For more information on using this console, type %6.
         <translation>위약금이 0이면 조기 기간은 효력이 없습니다. 누구나 언제든 혼자서 마스터노드를 해체할 수 있으며 비용이 들지 않습니다.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>내 지분 선택…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>지분 %1/%2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (이미 선택됨)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ For more information on using this console, type %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>%1 (%2) 사용, 남는 잔돈 없음.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>이 코인은 내 지분보다 %1을(를) 더 지불하며, 이는 아래에 표시된 네트워크 수수료 %2와(과) 다릅니다.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>주소 또는 네트워크 수수료를 변경하려면 먼저 코인을 해제하세요.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>주소를 변경하려면 먼저 코인을 해제하세요.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>이전에 예약한 대로 %1 (%2) 사용, 잔돈 %3은(는) 이전과 같은 내 주소로 반환됩니다.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>이전에 예약한 대로 %1 (%2) 사용, 남는 잔돈 없음.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ For more information on using this console, type %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>내 지분 %1에 서명합니다. 직접 브로드캐스트하지는 않습니다.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ 내 승인은 아래의 모든 금액, 주소, 키 및 탈퇴 조건에 적용되며, 승인 이후 변경된 항목은 없습니다. 참가자 이름, "노드 운영자" 및 "식별 정보" 섹션은 승인이 적용되지 않는 메모입니다.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ For more information on using this console, type %6.
         <translation>서명된 출자</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>모든 참가자가 승인했습니다. 내 코인이 해제된 상태여서 아무것도 서명되지 않았습니다. "예약하고 서명"을 눌러 코인을 다시 예약하고 계속하세요.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>조건 잠금을 해제하시겠습니까?</translation>
     </message>
@@ -8266,16 +8425,16 @@ For more information on using this console, type %6.
         <translation>참가자: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>거래 ID: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>공유 마스터노드 등록 확인</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>이 공유 마스터노드 등록을 브로드캐스트하시겠습니까?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>세션 %1 · 코드 %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ For more information on using this console, type %6.
         <translation>읽기 위해 %1을(를) 열 수 없습니다.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>이 승인에는 대상 거래가 포함되어 있지 않습니다. 해당 거래의 승인을 수집하고 있는 창에 붙여넣으세요.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>이 메시지는 기존 마스터노드에 관한 것입니다. 마스터노드 목록에서 여세요.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>이 승인은 조건이 잠긴 등록에 대한 것입니다. 먼저 해당 승인을 수집하는 세션을 여세요.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>이 등록에는 이미 모든 승인이 있습니다.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>승인에 지분 번호 또는 서명이 없습니다.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>승인의 지분 번호를 읽을 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>콘솔에서 %1 수신</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ For more information on using this console, type %6.
         <translation>%1 수신 · 코드 %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>이 새로운 초대는 내 지분(%1)을 변경하므로 불러오지 않았습니다. 그 변경에 동의했다면 이 창을 닫고 새 초대를 열어 검토하세요. 그렇지 않다면 %2에게 내 지분이 변경되지 않은 초대를 보내 달라고 요청하세요.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>이 새로운 초대는 %1의 지분에 이 지갑의 소유자 주소를 지정하므로 불러오지 않았습니다. %2에게 내 지분만 이 지갑의 주소를 사용하는 초대를 보내 달라고 요청하세요.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>새로운 초대를 불러왔습니다. 내 지분은 변경되지 않았습니다. 초대를 검토한 후 세부 정보를 다시 보내세요.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>이 초대는 이미 가지고 있는 초대보다 오래되어 불러오지 않았습니다. %1에게 최신 초대를 요청하세요.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>이 답신은 현재 조건보다 오래된 것입니다 (코드 %1, 현재 코드 %2). 발신자에게 최신 메시지를 붙여넣고 다시 답신해 달라고 요청하세요.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>이 새로운 사본은 내 지분(%1)을 변경하므로 불러오지 않았습니다. 그 변경에 동의했다면 이 창을 닫고 사본을 다시 열어 검토하세요. 그렇지 않다면 %2에게 내 지분이 변경되지 않은 사본을 보내 달라고 요청하세요.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>보낸 사람</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ For more information on using this console, type %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>내 %2 지분에 자금을 대려면 이 지갑에 사용 가능한 금액이 최소 %1 필요합니다.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1은(는) 이미 다른 참가자가 선택했습니다.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>소유자 주소는 이 지갑에 속해야 합니다.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ For more information on using this console, type %6.
         <source>Approved %1 with this wallet.</source>
         <translation>이 지갑으로 %1을(를) 승인했습니다.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>공유 마스터노드에는 v24 업그레이드가 필요하지만 이 네트워크에서는 아직 활성화되지 않았습니다.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>공유 마스터노드 등록</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>공유 마스터노드 등록</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>"protx shared_register_prepare"로 준비된 등록입니다. 승인하기 전에 아래의 모든 조건을 확인하세요. 내 승인과 자금은 정확히 이 거래에 묶입니다.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>승인</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>붙여넣기</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>"protx shared_sign"의 승인 또는 이 등록의 더 진행된 사본을 붙여넣습니다</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>승인 복사</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>이 지갑의 승인을 "protx shared_sign"이 반환하는 형식으로 복사합니다. 해당 서명은 "protx shared_combine"에 입력합니다</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>거래 복사</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>등록을 현재 상태 그대로 복사하여 다른 사람에게 전달합니다</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>닫기</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>공유 마스터노드 메시지로 보기에는 메시지가 너무 큽니다.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>이 승인은 등록된 마스터노드의 변경에 대한 것입니다. 마스터노드 목록에서 여세요.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>이 메시지는 이 등록에 관한 것이 아닙니다.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>유효한 거래가 아닙니다.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>이 거래는 공유 마스터노드 등록이 아닙니다.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>네트워크가 이 등록을 거부할 것입니다 (%1). 등록을 준비한 사람에게 새 등록을 요청하세요.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>이 등록은 조건에 지정된 바로 그 출력에 공유 담보를 지급하지 않습니다. 등록을 준비한 사람에게 새 등록을 요청하세요.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>이것은 다른 등록이거나 조건 또는 자금이 변경된 등록입니다. 한 등록에 대한 승인은 다른 등록에 절대 적용되지 않습니다. 별도의 창에서 여세요.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>이 사본은 승인이 적용되지 않는 세부 정보에서 여기에 있는 등록과 다릅니다. 여기에 있는 등록을 유지하고 사본을 보낸 사람에게 새 사본을 요청하세요.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>등록 수신 · %2명 중 %1명 승인</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>승인을 붙여넣기 전에 먼저 등록 자체를 붙여넣으세요.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>승인에 지분 번호 또는 서명이 없습니다.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>승인의 지분 번호를 읽을 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>승인이 이 등록에 없는 지분 인덱스 %1을(를) 지정하고 있습니다.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>지분 %1의 승인이 이 등록과 일치하지 않습니다. 다른 조건에 대한 승인입니다. 지분 소유자에게 이 등록을 승인해 달라고 요청하세요.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>지분 %1에는 이미 다른 승인이 있습니다.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>%1 수신 · %3명 중 %2명 승인</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>이미 수신함 · %2명 중 %1명 승인</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>지분 %1에는 내 소유자 키가 있지만 환불은 이 지갑에 없는 %2(으)로 지급됩니다.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>지분 %1에는 내 소유자 키가 있지만 보상은 이 지갑에 없는 %2(으)로 지급됩니다.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>이 등록의 지분 중 소유자 키가 이 지갑에 있는 지분이 없으므로, 이 지갑의 코인이 무엇에 대해 지불되는지 알 수 있는 내용이 없습니다. 자금을 대지 말고, 등록을 준비한 사람에게 내 지분을 표에 넣어 달라고 요청하세요.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>이 지갑의 계산에 따르면 존재할 수 있는 것보다 많은 코인이 이 거래에 들어갑니다. 따라서 이 코인에 대한 지갑의 기록이 서로 충돌하며, 거래가 무엇을 사용하는지 확인할 수 없습니다. 서명하지 마세요.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>이 거래는 %2의 지분을 위해 이 지갑의 코인 %1을(를) 사용하지만 잔돈은 %3만 이 지갑으로 반환합니다. 서명하지 말고, 거래를 준비한 사람에게 새 거래를 요청하세요.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>이 지갑은 조회 전용이므로 서명할 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+예를 들어 하드웨어 지갑의 주소처럼 해당 주소가 내 주소인 경우에만 승인하세요. 그래도 승인하시겠습니까?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>승인</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>승인 실패: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>지갑이 잠긴 상태로 유지되었습니다.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>승인되었습니다. "승인 복사"를 눌러 승인을 수집하는 사람에게 보내세요.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>다른 작업이 아직 실행 중입니다.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>이 지갑의 코인(%1)에 서명하여 이 등록에 사용하시겠습니까? %2이(가) 들어가고 %3이(가) 잔돈으로 돌아옵니다.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>자금 서명</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>서명 실패: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>서명된 거래가 검토한 거래와 다릅니다. 사용하지 마세요.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>지갑이 이번 검토에 포함되지 않은 입력에 서명했습니다. 이 창을 닫고 등록을 다시 검토하세요.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>지갑이 자신의 입력 중 어느 것에도 서명할 수 없었습니다. 이미 사용되었을 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>모든 자금 입력이 서명되었습니다. "브로드캐스트"를 눌러 등록을 전송하세요.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>서명되었습니다. "거래 복사"를 눌러 다음 입력에 서명할 사람에게 전달하세요.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>브로드캐스트 실패: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>등록을 전송했습니다. 거래: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>이 지갑의 승인을 복사했습니다.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>등록 거래를 복사했습니다.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ 이 지갑에 있음</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>지분 %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(나)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>소유자:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>환불:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>보상:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>환불 주소와 동일</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>참가자</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>설정되지 않음 — 나중에 서비스 업데이트로 설정</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>유형:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>에보 마스터노드</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>일반</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>플랫폼 P2P:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>플랫폼 HTTPS:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>플랫폼 노드 ID:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>서비스:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>운영자 키:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>투표 주소:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>운영자 보상:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>마스터노드</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>조기 기간:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 블록 (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>조기 종료 위약금:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ 조기 종료 위약금이 없습니다. 어느 참가자든 거래 수수료 외에 아무 비용 없이 조기 종료를 강제할 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>탈퇴 조건</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>이 지갑의 지불:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>없음</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (투입 %2, 잔돈 %3)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>입력:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, %2개 서명됨</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>공유 담보</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>출력:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ 이 거래에는 잠금 시간(%1)이 있습니다. 해당 블록 높이 또는 시간 이전에는 확인될 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ 상대 잠금이 있는 입력이 있습니다. 해당 입력의 코인이 충분히 오래될 때까지 거래가 확인될 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>자금</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>지분 %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>승인됨</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%2명 중 %1명 승인</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>승인 대기 중</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>다른 참가자의 승인을 붙여넣거나, 내 승인을 수집하는 사람에게 보내세요.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>자금 서명</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>자금 대기 중</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>입력이 아직 서명되지 않은 참가자에게 거래를 전달하세요.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>브로드캐스트</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>전송됨</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ For more information on using this console, type %6.
         <translation>이 메시지는 공유 마스터노드 메시지가 아닙니다.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>이 거래는 공유 마스터노드 해체 거래가 아닙니다.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>이 거래는 공유 마스터노드 등록 또는 해체가 아닙니다.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ 이 지갑에 있음</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ For more information on using this console, type %6.
     <message>
         <source>Exit terms</source>
         <translation>탈퇴 조건</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>이 노드에서 아직 금액을 확인할 수 없음</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>아직 예약된 코인 없음</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (투입 %2, 잔돈 %3)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ 이는 내 지분 %2보다 최소 %1 더 많은 금액입니다. 그만큼 지불하려던 것이 아니라면 승인하지 마세요.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>내 출자:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9284,10 +9922,6 @@ For more information on using this console, type %6.
         <translation>보낸 주소</translation>
     </message>
     <message>
-        <source>Payment to yourself</source>
-        <translation>자신에게 지불</translation>
-    </message>
-    <message>
         <source>Mined</source>
         <translation>채굴</translation>
     </message>
@@ -9445,10 +10079,6 @@ For more information on using this console, type %6.
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 콜래트럴 지불</translation>
-    </message>
-    <message>
-        <source>To yourself</source>
-        <translation>나에게</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -9726,6 +10356,10 @@ For more information on using this console, type %6.
         <translation>운영자 지급 주소:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>수수료는 내 지갑의 이 주소에서 지불됩니다.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>자동은 현재 운영자 지급 주소를 먼저 사용하고, 그다음 마스터노드 지급 주소를 사용합니다. 이 선택을 덮어쓰려는 경우에만 주소를 선택하세요.</translation>
     </message>
@@ -9744,6 +10378,10 @@ For more information on using this console, type %6.
     <message>
         <source>Send Update</source>
         <translation>업데이트 전송</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>거래 수수료를 지불할 자금이 있는 지갑 주소를 선택하세요.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10297,14 +10935,6 @@ Unable to restore backup of wallet.</source>
         <translation>오류: 생성된 scriptpubkey에서 목적지를 추출할 수 없습니다</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>오류: 조회 전용 거래를 조회 전용 지갑에 추가할 수 없습니다</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>오류: 조회 전용 거래를 삭제할 수 없습니다</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>오류: 데이터베이스에 커서를 생성할 수 없음</translation>
     </message>
@@ -10335,10 +10965,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Error: No addresses available.</source>
         <translation>오류: 이용할 수 있는 주소가 없습니다.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>오류: 일부 조회 전용 거래를 삭제할 수 없었습니다</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11003,6 @@ Unable to restore backup of wallet.</source>
         <translation>백업 삭제에 실패하였습니다. 에러: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>중단된 유효하지 않은 스냅샷 정리를 완료하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>중단된 스냅샷 마커 승격을 완료하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>중단된 스냅샷 정리를 점검하지 못했습니다: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>중단된 스냅샷 정리를 복구하지 못했습니다: %s</translation>
     </message>
@@ -10419,14 +11033,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>블록 검증에 필요한 dbcache가 부족합니다</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>중단된 스냅샷 정리에서 코인과 EvoDB의 팁이 일치하지 않습니다.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>중단된 스냅샷 정리에 스냅샷 EvoDB 마커가 없습니다.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10485,10 +11091,6 @@ Unable to restore backup of wallet.</source>
         <translation>기존의 거래와 호환 할 수 없습니다.</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available.</source>
-        <translation>사용 가능한 파일 설명자가 부족합니다.</translation>
-    </message>
-    <message>
         <source>Not found pre-selected input %s</source>
         <translation>사전 선택 입력을 찾을 수 없음 %s</translation>
     </message>
@@ -10511,10 +11113,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Prune mode is incompatible with -addressindex.</source>
         <translation>축소 모드는 -addressindex와 호환되지 않습니다.</translation>
-    </message>
-    <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>블록 축소 모드는 -disablegovernance=false와 호환되지 않습니다.</translation>
     </message>
     <message>
         <source>Prune mode is incompatible with -spentindex.</source>
@@ -10561,10 +11159,6 @@ Unable to restore backup of wallet.</source>
         <translation>서명자가 오류를 반환했습니다: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>스냅샷 체인스테이트의 EvoDB 마커가 없습니다. 재색인이 필요합니다.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>지정된 -walletdir "%s" 은/는 존재하지 않습니다</translation>
     </message>
@@ -10587,10 +11181,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>이 주소에 대한 ScriptPubKeyManager가 없습니다</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>이는 현재의 블록 축소 모드로 인한 것입니다.</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11291,6 @@ Unable to restore backup of wallet.</source>
         <translation>지갑 로딩 오류. 지갑을 이용하려면 블록을 다운로드해야 하며, 현재 소프트웨어는 블록이 assumeutxo 스냅샷을 사용할 때 순서대로 다운로드 되는 동안 지갑 로딩을 지원하지 않습니다. 지갑은 노드 동기화가 높이 %s에 다다랐을 때 성공적으로 로딩할 수 있습니다.</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>%s 불러오기 오류 입니다.  주소 키는 모두 정확하게 읽혔으나 거래 데이터 혹은 주소록에서 누락이나 오류가 존재할 수 있습니다.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>%s을(를) 읽는 중 오류 발생! 거래 데이터가 누락되었거나 올바르지 않을 수 있습니다. 지갑을 다시 스캔합니다.</translation>
     </message>
@@ -10801,10 +11387,6 @@ Unable to restore backup of wallet.</source>
         <translation>플랫폼 수신자는 다른 특수 거래 페이로드와 함께 사용할 수 없습니다</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>컴퓨터의 날짜와 시간이 올바른지 확인하십시오! 시간이 잘못되면 %s은 제대로 동작하지 않습니다.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>%s이/가 유용하다고 생각한다면 프로젝트에 공헌해주세요. 이 소프트웨어에 대한 보다 자세한 정보는 %s를 방문해주십시오.</translation>
     </message>
@@ -10819,10 +11401,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>자동 Tor 어니언 서비스는 와일드카드 어니언 바인드를 사용할 수 없습니다. Tor 데몬이 들어오는 연결을 우리에게 전달할 수 없기 때문입니다. -bind=127.0.0.1:&lt;port&gt;=onion과 같은 특정 주소를 사용하거나 -listenonion=0으로 서비스를 비활성화하세요.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>자동 Tor 어니언 서비스에는 전용 어니언 바인드가 필요합니다. -bind=127.0.0.1:&lt;port&gt;=onion과 같은 특정 주소를 사용하거나 -listenonion=0으로 서비스를 비활성화하세요.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11421,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>이것은 수수료 견적을 이용할 수 없는 경우 당신이 지불 하게 될 것으로 예상되는 거래 수수료입니다.</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>거버넌스 검증이 활성화된 상태에서는 거래 인덱스를 비활성화할 수 없습니다. -disablegovernance 명령줄 옵션으로 시작하거나 거래 인덱스를 활성화하세요.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11515,6 @@ Please try running the latest software version.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration은 음수 값으로 구성할 수 없습니다.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>치명적인 내부 오류가 발생했습니다. 자세한 내용은 debug.log 에서 확인하십시오.</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11693,218 @@ Please try running the latest software version.
         <translation>%s가 매우 높게 설정되었습니다! 이렇게 큰 수수료는 단일 거래에서 지불될 수 있습니다.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: %d보다 높은 레벨은 측정 가능한 이득 없이 블록당 CPU를 훨씬 더 많이 사용합니다.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>assumeutxo 스냅샷 체인스테이트를 사용 중이며, 마스터노드는 이 상태에서 실행될 수 없습니다. 스냅샷이 검증되고 재시작을 통해 승격될 때까지 -masternodeblsprivkey 없이 다시 시작하세요.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>assumeutxo 스냅샷 체인스테이트를 사용 중이며, 쿼럼을 감시하는 노드는 이 상태에서 실행될 수 없습니다. 스냅샷이 검증되고 재시작을 통해 승격될 때까지 -watchquorums 없이 다시 시작하세요.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>assumeutxo 스냅샷 체인스테이트를 사용 중이며, 블록 축소는 이를 손상시킵니다. 스냅샷이 검증되고 재시작을 통해 승격될 때까지 -prune 없이 다시 시작하세요.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>특정 연결을 제공하면서 addrman이 외부로 향하는 연결을 찾도록 동시에 설정할 수 없습니다.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>%s을(를) 읽는 중 오류 발생! 모든 키는 올바르게 읽었지만 거래 데이터 또는 주소 메타데이터가 누락되었거나 올바르지 않을 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>지갑 거래 제거 과정을 위한 데이터베이스 트랜잭션을 시작/커밋하는 중 오류 발생</translation>
+    </message>
+    <message>
+        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
+        <translation>확인되지 않은 UTXO가 확인되지 않은 거래의 거대한 묶음에 의존하고 있어 수수료 인상액을 계산하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
+</source>
+        <translation>스냅샷 체인스테이트 디렉토리(%s)를 제거하지 못했습니다. 다시 시작하기 전에 직접 제거하세요.
+</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>스냅샷 Evo 상태 디렉토리를 제거하지 못했습니다. 다시 시작하기 전에 직접 제거하세요.</translation>
+    </message>
+    <message>
+        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>블록 파일을 디스크에 기록하지 못했습니다. I/O 오류 때문일 가능성이 높습니다.</translation>
+    </message>
+    <message>
+        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>실행 취소 파일을 디스크에 기록하지 못했습니다. I/O 오류 때문일 가능성이 높습니다.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>이 노드가 거버넌스 담보 인덱스를 구축하는 데 필요한 이전 블록을 이미 축소했기 때문에 거버넌스가 비활성화되었습니다. 거버넌스를 활성화하려면 -reindex로 한 번 다시 시작하세요. 블록체인을 다시 다운로드하지만 노드는 축소된 상태로 유지됩니다.</translation>
+    </message>
+    <message>
+        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
+        <translation>'%s' -&gt; '%s' 이름 변경에 실패했습니다. 백그라운드 체인스테이트의 leveldb 디렉토리를 정리할 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>스냅샷 체인스테이트의 Evo 상태가 해당 코인과 일치하지 않습니다. 인덱스 재구축이 필요합니다.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>스냅샷 체인스테이트의 Evo 상태는 병합되었지만 해당 코인은 승격되지 않았습니다. -reindex-chainstate로 다시 시작하세요.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>블록 파일에 zstd로 압축된 레코드가 있지만 이 빌드는 zstd를 지원하지 않습니다. zstd를 지원하는 빌드를 사용하거나, -reindex로 다시 시작하여 블록을 다시 다운로드하세요.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>사전 선택한 입력과 지갑이 자동으로 선택한 입력을 합치면 거래의 최대 가중치를 초과합니다. 더 적은 금액을 보내거나 지갑의 UTXO를 직접 통합해 보세요</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>확인되지 않은 UTXO를 사용할 수 있지만, 이를 사용하면 멤풀에서 거부될 거래 체인이 만들어집니다</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>이 노드 자체의 데이터를 읽을 수 없거나 데이터가 일치하지 않아(%s) -assumeutxo 스냅샷의 검증에 실패했습니다. 스냅샷이 거부된 것은 아닙니다. -reindex-chainstate로 다시 시작하면 스냅샷이 폐기되고 블록으로부터 체인스테이트가 재구축됩니다. 블록 데이터가 손상된 경우에는 대신 -reindex로 다시 시작하세요.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>내부 오류(%s)로 인해 -assumeutxo 스냅샷의 검증에 실패했습니다. 스냅샷이 거부된 것은 아닙니다. 이 문제를 %s에 보고해 주세요. 스냅샷 사용을 중단하려면 -reindex-chainstate로 다시 시작하세요.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>컴퓨터의 날짜와 시간이 네트워크와 %d분 넘게 차이 나는 것으로 보이며, 이는 합의 실패로 이어질 수 있습니다. 컴퓨터의 시계를 확인한 후 노드를 다시 시작하면 이 메시지가 더 이상 표시되지 않아야 합니다. 다시 시작하지 않더라도 충분한 수의 새 아웃바운드 피어에 연결되면 자동으로 표시되지 않아야 하지만, 시간이 다소 걸릴 수 있습니다. 자세한 내용은 `getpeerinfo` 및 `getnetworkinfo` RPC 메서드의 `timeoffset` 필드에서 확인할 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind는 들어오는 연결에만 사용할 수 있습니다 ("out"이 전달됨)</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata는 regtest에서만 사용할 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression은 0에서 %d 사이여야 합니다.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression을 사용하려면 zstd를 지원하는 빌드가 필요합니다.</translation>
+    </message>
+    <message>
+        <source>A fatal internal error occurred, see debug.log for details: </source>
+        <translation>치명적인 내부 오류가 발생했습니다. 자세한 내용은 debug.log 에서 확인하십시오: </translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>플랫폼 주소로 보내는 금액은 최소 %s여야 합니다</translation>
+    </message>
+    <message>
+        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
+        <translation>주어진 블록 해시 '%s'에 대한 assumeutxo 데이터를 찾을 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>Corrupt block found indicating potential hardware failure.</source>
+        <translation>손상된 블록이 발견되었습니다. 하드웨어 고장일 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>에셋 락 자금 키를 파생할 수 없습니다</translation>
+    </message>
+    <message>
+        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
+        <translation>타원 곡선 암호 정상 여부 검사에 실패하였습니다. %s가 종료됩니다.</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>오류: 조회 전용 거래 %s을(를) 조회 전용 지갑에 추가할 수 없습니다</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>오류: 조회 전용 거래를 삭제할 수 없습니다. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>오류: 지갑의 최적 블록 로케이터 레코드를 읽을 수 없습니다</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>오류: 지갑 %s의 데이터를 디스크에 쓸 수 없습니다</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>오류: 해결 가능 지갑의 최적 블록 로케이터 레코드를 쓸 수 없습니다</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>오류: 조회 전용 지갑의 최적 블록 로케이터 레코드를 쓸 수 없습니다</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>오류: 레거시 지갑 레코드를 제거할 수 없습니다</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>오류: 지갑 %s의 데이터베이스 트랜잭션을 실행할 수 없습니다</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>지갑 초기화 중 재스캔 예약을 확보하지 못했습니다</translation>
+    </message>
+    <message>
+        <source>Failed to connect best block (%s).</source>
+        <translation>최적 블록을 연결하지 못했습니다(%s).</translation>
+    </message>
+    <message>
+        <source>Failed to disconnect block.</source>
+        <translation>블록 연결을 해제하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>스냅샷 Evo 상태의 승격을 완료하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failed to read block.</source>
+        <translation>블록을 읽지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>인덱스를 시작하지 못했습니다. 종료하는 중..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Evo 데이터베이스 업그레이드 실패</translation>
+    </message>
+    <message>
+        <source>Failed to write block.</source>
+        <translation>블록을 기록하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failed to write to block index database.</source>
+        <translation>블록 인덱스 데이터베이스에 기록하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failed to write to coin database.</source>
+        <translation>코인 데이터베이스에 기록하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failed to write undo data.</source>
+        <translation>실행 취소 데이터를 기록하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failed to write witness data.</source>
+        <translation>증인 데이터를 기록하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>거래 제거 실패: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11917,10 @@ Please try running the latest software version.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>%s=&lt;amount&gt;에 대한 금액이 유효하지 않음: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>유효하지 않은 금액</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,12 +11943,40 @@ Please try running the latest software version.
         <translation>스킴 구분 기호 앞에 텍스트 없음, 잘못된 형식의 URL</translation>
     </message>
     <message>
+        <source>Not enough file descriptors available. %d available, %d required.</source>
+        <translation>사용 가능한 파일 설명자가 부족합니다. 사용 가능 %d개, 필요 %d개.</translation>
+    </message>
+    <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>방향만 설정되고 허용이 설정되지 않음: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>포트는 %d와 %d 사이여야 하며, %d가 제공됨</translation>
     </message>
     <message>
+        <source>Post-quantum outputs are not active on this chain</source>
+        <translation>이 체인에서는 양자 내성 출력이 활성화되어 있지 않습니다</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>스냅샷 체인스테이트의 Evo 상태가 없습니다. 인덱스 재구축이 필요합니다.</translation>
+    </message>
+    <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>소켓이 초기화되지 않음, 메시지를 보낼 수 없습니다</translation>
+    </message>
+    <message>
+        <source>System error while flushing: %s</source>
+        <translation>디스크에 기록하는 중 시스템 오류 발생: %s</translation>
+    </message>
+    <message>
+        <source>System error while loading external block file: %s</source>
+        <translation>외부 블록 파일을 불러오는 중 시스템 오류 발생: %s</translation>
+    </message>
+    <message>
+        <source>System error while saving block to disk: %s</source>
+        <translation>블록을 디스크에 저장하는 중 시스템 오류 발생: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>
@@ -11183,12 +11991,24 @@ Please try running the latest software version.
         <translation>수수료를 지불하기에 거래 금액이 너무 작습니다.</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>거래 제거 과정은 데이터베이스 트랜잭션 내에서만 실행할 수 있습니다</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>이 소프트웨어는 실험적으로 운영되고 있습니다.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>거래 %s은(는) 이 지갑에 속하지 않습니다</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>거래 금액이 너무 적습니다</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>거래를 브로드캐스트할 수 없습니다</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +12017,10 @@ Please try running the latest software version.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>거래 수수료가 너무 높습니다.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>거래가 비표준(%s)이라 릴레이되지 않습니다</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +12067,10 @@ Please try running the latest software version.
         <translation>스포크 메시지에 사인할 수 없습니다. 키가 잘못된 것일 수 있습니다.</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>운영자 공개 키를 저장할 수 없습니다</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>마이그레이션 전에 지갑을 언로드할 수 없습니다</translation>
     </message>
@@ -11265,6 +12093,10 @@ Please try running the latest software version.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>지원되지 않는 로깅 카테고리 %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>지갑 파일 생성 실패: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>
