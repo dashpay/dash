@@ -409,6 +409,7 @@ static RPCHelpMan masternode_winners()
     CDeterministicMNManager& dmnman{*EnsureActiveEvo(node).dmnman};
     const auto tip_mn_list = dmnman.GetListAtChainTip();
     for (int h = nStartHeight; h <= nChainTipHeight; h++) {
+        node.rpc_interruption_point();
         const CBlockIndex* pIndex = pindexTip->GetAncestor(h - 1);
         auto payee = dmnman.GetListForBlock(pIndex).GetMNPayee(pIndex, chainman.GetConsensus());
         if (payee) {
@@ -502,6 +503,7 @@ static RPCHelpMan masternode_payments()
     CDeterministicMNManager& dmnman{*EnsureActiveEvo(node).dmnman};
     // Payees are selected from the previous block's list, so the genesis block has none
     while (vecPayments.size() < nAbsCount && pindex != nullptr && pindex->pprev != nullptr) {
+        node.rpc_interruption_point();
         CBlock block;
         if (!chainman.m_blockman.ReadBlockFromDisk(block, *pindex)) {
             throw JSONRPCError(RPC_INTERNAL_ERROR, "Can't read block from disk");
