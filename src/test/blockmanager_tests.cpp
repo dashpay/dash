@@ -461,14 +461,17 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     // -reindex finds the records from the start of the file up to the one cut short, and only them: not the
     // record for the parent in the witness of the tip, nor the parent's own after the record cut short
     const uint64_t parent_pos{parent.nWitnessPos};
-    const auto forget{[&]() EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
-        for (CBlockIndex* block : {&tip, &parent}) {
-            block->nStatus &= ~BLOCK_HAVE_WITNESSES;
-            block->nWitnessPos = 0;
-        }
+    // The file is cut off after the last record found; it is put back here for what follows
+    const auto cut_at{[&]() EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        const fs::path copy{m_args.GetBlocksDirPath() / "copy.dat"};
+        fs::copy_file(file, copy, fs::copy_options::overwrite_existing);
+        blockman.FindWitnessRecords();
+        const uint64_t size{fs::file_size(file)};
+        fs::copy_file(copy, file, fs::copy_options::overwrite_existing);
+        return size;
     }};
-    forget();
-    blockman.FindWitnessRecords();
+    const uint64_t tip_record_size{SerializeWitnessRecord(chainman.GetParams().MessageStart(), tip.GetBlockHash(), tip_entries).size()};
+    BOOST_CHECK_EQUAL(cut_at(), tip_pos - BLOCK_SERIALIZATION_HEADER_SIZE + tip_record_size);
     BOOST_CHECK((tip.nStatus & BLOCK_HAVE_WITNESSES) && tip.nWitnessPos == tip_pos);
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
     // A size field that takes the end of the tip's record to the record in its witness: neither is taken
@@ -488,13 +491,11 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
         BOOST_REQUIRE(std::ranges::any_of(xor_key, [](std::byte b) { return b != std::byte{0}; }));
         BOOST_CHECK(on_disk.find(forged_record) == std::string::npos);
     }
-    forget();
     set_size(forged_pos - tip_pos);
-    blockman.FindWitnessRecords();
+    BOOST_CHECK_EQUAL(cut_at(), tip_pos - BLOCK_SERIALIZATION_HEADER_SIZE);
     BOOST_CHECK(!(tip.nStatus & BLOCK_HAVE_WITNESSES));
     BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
-    set_size(SerializeWitnessRecord(chainman.GetParams().MessageStart(), tip.GetBlockHash(), tip_entries).size() -
-             BLOCK_SERIALIZATION_HEADER_SIZE);
+    set_size(tip_record_size - BLOCK_SERIALIZATION_HEADER_SIZE);
     tip.nStatus |= BLOCK_HAVE_WITNESSES;
     tip.nWitnessPos = tip_pos;
     parent.nStatus |= BLOCK_HAVE_WITNESSES;
@@ -559,18 +560,20 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_witness_records, TestChain100Setup)
     BOOST_CHECK(!read(grandparent, 1, 2));
     flip(grandparent_end - 10);
     flip(grandparent_pos + 1000);
-    // -reindex takes a record only where every part of it is whole: the search ends at the damaged one
-    forget();
-    grandparent.nStatus &= ~BLOCK_HAVE_WITNESSES;
-    grandparent.nWitnessPos = 0;
-    blockman.FindWitnessRecords();
+    // -reindex takes a record only where every part of it is whole: the search ends at the damaged one, and
+    // the block index names none behind it, as it did here before
+    BOOST_REQUIRE((parent.nStatus & BLOCK_HAVE_WITNESSES) && (grandparent.nStatus & BLOCK_HAVE_WITNESSES));
+    BOOST_CHECK_EQUAL(cut_at(), 0U);
     BOOST_CHECK(!(grandparent.nStatus & BLOCK_HAVE_WITNESSES));
+    BOOST_CHECK(!(parent.nStatus & BLOCK_HAVE_WITNESSES));
     flip(grandparent_pos + 1000);
     blockman.FindWitnessRecords();
     BOOST_CHECK((grandparent.nStatus & BLOCK_HAVE_WITNESSES) && grandparent.nWitnessPos == grandparent_pos);
     BOOST_CHECK(!(tip.nStatus & BLOCK_HAVE_WITNESSES));
-    parent.nStatus |= BLOCK_HAVE_WITNESSES;
-    parent.nWitnessPos = parent_pos;
+    // so that a record written after it is found by the next one
+    BOOST_REQUIRE(blockman.WriteWitnesses(parent, parent_entries, state));
+    blockman.FindWitnessRecords();
+    BOOST_CHECK_EQUAL(bytes(*Assert(read(parent))), bytes(parent_entries));
 
     // Bytes that the block manager did not write are counted once the sizes are read from the files, as on startup
     {

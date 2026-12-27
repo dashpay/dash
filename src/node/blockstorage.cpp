@@ -36,6 +36,7 @@
 #include <validation.h>
 #include <walletinitinterface.h>
 
+#include <cstdio>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -1668,6 +1669,13 @@ void BlockManager::DropWitnesses(CBlockIndex& block)
 
 void BlockManager::FindWitnessRecords()
 {
+    {
+        // A -reindex that was interrupted and goes on has the positions it found before
+        LOCK(::cs_main);
+        for (auto& [_, index] : m_block_index) {
+            if (index.nStatus & BLOCK_HAVE_WITNESSES) DropWitnesses(index);
+        }
+    }
     const int files{WITH_LOCK(cs_LastBlockFile, return static_cast<int>(m_blockfile_info.size()))};
     for (int file_num{0}; file_num < files; ++file_num) {
         const fs::path path{m_witness_file_seq.FileName(FlatFilePos{file_num, 0})};
@@ -1677,8 +1685,9 @@ void BlockManager::FindWitnessRecords()
         // Records are taken one after another from the start, each whole and with its checksums, so that
         // no position read is inside the bytes of a record. The first position that holds none, such as a
         // record that a crash cut short, ends the search of the file: the witnesses after it are fetched again.
+        uint64_t pos{0};
         try {
-            for (uint64_t pos{0}; !file.IsNull() && !m_interrupt;) {
+            while (!file.IsNull() && !m_interrupt) {
                 const WitnessRecordHeader header{ReadWitnessRecordHeader(file, GetParams().MessageStart())};
                 const uint64_t end{pos + BLOCK_SERIALIZATION_HEADER_SIZE + header.size};
                 if (end > file_size) break;
@@ -1698,6 +1707,14 @@ void BlockManager::FindWitnessRecords()
                 pos = end;
             }
         } catch (const std::ios_base::failure&) {
+        }
+        // The next records are found again only if they follow the last one found. A read that failed, though,
+        // says nothing about the records after it.
+        if (file.IsNull() || m_interrupt || pos >= file_size || std::ferror(file.Get())) continue;
+        LogPrintf("Cutting witness file wit%05i.dat from %u to %u bytes, the end of its last whole record\n", file_num, file_size, pos);
+        AutoFile cut{fsbridge::fopen(path, "rb+")};
+        if (cut.IsNull() || !TruncateFile(cut.Get(), pos) || !FileCommit(cut.Get())) {
+            LogError("%s: cannot truncate the witness file of block file %05i\n", __func__, file_num);
         }
     }
 }
