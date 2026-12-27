@@ -128,8 +128,8 @@ public:
     BlockFilter(BlockFilterType filter_type, const uint256& block_hash,
                 std::vector<unsigned char> filter, bool skip_decode_check);
 
-    //! Construct a new BlockFilter of the specified type from a block.
-    BlockFilter(BlockFilterType filter_type, const CBlock& block, const CBlockUndo& block_undo);
+    //! Construct a new BlockFilter of the specified type from a block. known_hash is either nullptr or the hash of block.
+    BlockFilter(BlockFilterType filter_type, const CBlock& block, const CBlockUndo& block_undo, const uint256* known_hash = nullptr);
 
     BlockFilterType GetFilterType() const { return m_filter_type; }
     const uint256& GetBlockHash() const LIFETIMEBOUND { return m_block_hash; }

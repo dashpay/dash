@@ -221,9 +221,10 @@ BlockFilter::BlockFilter(BlockFilterType filter_type, const uint256& block_hash,
     m_filter = GCSFilter(params, std::move(filter), skip_decode_check);
 }
 
-BlockFilter::BlockFilter(BlockFilterType filter_type, const CBlock& block, const CBlockUndo& block_undo)
-    : m_filter_type(filter_type), m_block_hash(block.GetHash())
+BlockFilter::BlockFilter(BlockFilterType filter_type, const CBlock& block, const CBlockUndo& block_undo, const uint256* known_hash)
+    : m_filter_type(filter_type), m_block_hash(known_hash ? *known_hash : block.GetHash())
 {
+    ASSERT_IF_DEBUG(!known_hash || *known_hash == block.GetHash());
     GCSFilter::Params params;
     if (!BuildParams(params)) {
         throw std::invalid_argument("unknown filter_type");
