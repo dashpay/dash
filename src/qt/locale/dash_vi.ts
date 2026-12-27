@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>&amp;Phóng to</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>Tăng cỡ chữ</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>Thu &amp;nhỏ</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>Giảm cỡ chữ</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>Đặt &amp;lại thu phóng</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>Đặt lại cỡ chữ về mặc định</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>Hãy chuẩn bị hoặc dán một yêu cầu trước.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>Không thể phê duyệt giao dịch giải thể này.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>Mọi phần đều phải phê duyệt trước (hiện có %1 trên %2).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>Sao chép %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>Sao chép tất cả chi tiết</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>Chưa thể quản lý masternode chung cho đến khi nút sẵn sàng.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>Masternode chung cần hard fork v24, hiện chưa được kích hoạt trên mạng này.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>Tạo hoặc tiếp tục một phiên đăng ký masternode chung nhiều bên</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>Đã gửi giao dịch giải thể dự phòng</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Các phê duyệt này không kèm theo giao dịch nào. Hãy dán chúng vào cửa sổ đang thu thập phê duyệt cho giao dịch đó.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>Mạng chưa chấp nhận phiên bản giao dịch này. Hãy chờ bản nâng cấp mạng đưa nó vào được kích hoạt.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>Tính năng này chưa được kích hoạt trên mạng. Hãy chờ bản nâng cấp mạng đưa nó vào được kích hoạt.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>Một giao dịch giải thể cho masternode này đang chờ xử lý.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>Giao dịch này có thời gian khóa hoặc khóa tương đối, có thể làm chậm thời điểm được xác nhận, nên ví này không phê duyệt nó. Hãy yêu cầu người chuẩn bị nó tạo một giao dịch không có các khóa đó.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>Giao dịch giải thể này trả cho một phần ít hơn mức mạng yêu cầu: toàn bộ tiền gốc của phần đó cộng với khoản được chia từ khoản phạt rút sớm (nếu có). Giao dịch giải thể không trả khoản phạt chỉ được chấp nhận sau khi giai đoạn đầu kết thúc; nếu giai đoạn đó đã kết thúc, hãy chuẩn bị một giao dịch giải thể mới.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Mạng từ chối: %1</translation>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>Di chuyển ví sẽ chuyển đổi ví này thành một hoặc nhiều ví descriptor. Cần tạo một bản sao lưu ví mới.
 Nếu ví này chứa các script chỉ theo dõi (watchonly), một ví mới chứa các script đó sẽ được tạo.
 Nếu ví này chứa các script có thể giải được (solvable) nhưng không được theo dõi, một ví mới khác sẽ được tạo để chứa các script đó.
 
-Quá trình di chuyển sẽ tạo một bản sao lưu của ví trước khi di chuyển. Tệp sao lưu này sẽ có tên &lt;tên ví&gt;-&lt;dấu thời gian&gt;.legacy.bak và nằm trong thư mục của ví này. Trong trường hợp di chuyển sai, bạn có thể khôi phục bản sao lưu bằng chức năng "Khôi phục Ví".</translation>
+Quá trình di chuyển sẽ tạo một bản sao lưu của ví trước khi di chuyển. Tệp sao lưu này sẽ có tên &lt;tên ví&gt;_&lt;dấu thời gian&gt;.legacy.bak và nằm trong thư mục của ví này. Trong trường hợp di chuyển sai, bạn có thể khôi phục bản sao lưu bằng chức năng "Khôi phục Ví".</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ Quá trình di chuyển sẽ tạo một bản sao lưu của ví trước khi d
         <translation>Không thể phân tích tệp phiên: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>Một masternode chung cần từ %1 đến %2 phần (hiện có %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>Địa chỉ bỏ phiếu phải là địa chỉ P2PKH hợp lệ.</translation>
     </message>
@@ -2491,14 +2542,6 @@ Quá trình di chuyển sẽ tạo một bản sao lưu của ví trước khi d
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>địa chỉ chủ sở hữu phải là địa chỉ P2PKH hợp lệ.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>địa chỉ chủ sở hữu đã được phần %1 sử dụng. Mỗi khóa chủ sở hữu phải là duy nhất.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>số tiền phải nằm trong khoảng từ %1 đến %2.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ Quá trình di chuyển sẽ tạo một bản sao lưu của ví trước khi d
         <translation>địa chỉ %1 phải là địa chỉ P2PKH hoặc P2SH hợp lệ.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>địa chỉ hoàn tiền đã được phần %1 sử dụng. Mỗi địa chỉ hoàn tiền phải là duy nhất.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>địa chỉ %1 không được trùng với địa chỉ bỏ phiếu.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>địa chỉ %1 không được trùng với địa chỉ chủ sở hữu của phần %2.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>Tổng số tiền của các phần phải đúng bằng %1 (hiện là %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>Giai đoạn đầu tối đa là %1 khối (khoảng hai năm).</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>Khoản phạt giai đoạn đầu không thể là số âm.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>Một masternode chung cần từ %1 đến %2 phần.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>Số tiền của mỗi phần phải nằm trong khoảng từ %1 đến %2.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>Tổng số tiền của các phần phải đúng bằng %1.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>Mỗi phần cần có địa chỉ chủ sở hữu riêng, không được để trống.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>Mỗi địa chỉ hoàn tiền phải là duy nhất.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>Mọi địa chỉ hoàn tiền và địa chỉ nhận thưởng phải là địa chỉ P2PKH hoặc P2SH hợp lệ.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>Địa chỉ hoàn tiền hoặc nhận thưởng không được là địa chỉ bỏ phiếu hay địa chỉ chủ sở hữu của bất kỳ phần nào.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>Hãy đặt khoản phạt giai đoạn đầu bằng 0 khi không có giai đoạn đầu.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>Khoản phạt giai đoạn đầu phải nhỏ hơn số tiền của phần nhỏ nhất (%1).</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>Bảng các phần không hợp lệ (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ Quá trình di chuyển sẽ tạo một bản sao lưu của ví trước khi d
         <translation>Giữ &amp;địa chỉ tiền lẻ tùy chỉnh</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>Hiện thêm trang có danh sách tất cả các masternodes của bạn trong trang con thứ nhất &lt;br/&gt; và tất cả các masternode trên mạng trong trang con thứ hai.</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>Hiển thị trang Masternodes</translation>
     </message>
@@ -3408,14 +3463,6 @@ Quá trình di chuyển sẽ tạo một bản sao lưu của ví trước khi d
         <translation>Tối đa</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>Tự động mở cổng cho phần mềm Dash Core trên rounter. Điều này chỉ hoạt động được khi rounter của bạn hỗ trợ UpnP và tính năng đó được bật lên.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>Ánh xạ cổng bằng NA&amp;T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>Chấp nhận các kết nối từ bên ngoài.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Bật cắt tỉa giảm đáng kể dung lượng đĩa cần thiết để lưu trữ giao dịch. Tất cả các block vẫn được xác thực đầy đủ. Hoàn nguyên cài đặt này yêu cầu tải lại toàn bộ blockchain.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>Ánh xạ cổng sử dụng &amp;UPnP</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>Tự động mở cổng ứng dụng Dash Core trên router. Điều này chỉ hoạt động khi router của bạn hỗ trợ NAT-PMP và được bật. Cổng ngoài có thể là ngẫu nhiên.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>Proxy &amp;IP:</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;Hiển thị</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>Tự động mở cổng ứng dụng Dash Core trên router. Điều này chỉ hoạt động khi router của bạn hỗ trợ PCP hoặc NAT-PMP và tính năng đó được bật. Cổng ngoài có thể là ngẫu nhiên.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>Ánh xạ cổng bằng PCP hoặc NA&amp;T-PMP</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Kết nối với mạng Dash thông qua proxy SOCKS5 riêng cho dịch vụ Tor onion.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>Giao diện ngôn ngữ người dùng có thể được thiết lập tại đây. Tùy chọn này sẽ có hiệu lực sau khi khởi động lại %1.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>Hiển thị thêm một tab liệt kê mọi masternode trên mạng. Dùng hộp kiểm "Sở hữu" để chỉ hiển thị các masternode mà ví này có khóa.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>Giao dịch Đã Ký Một Phần (Nhị phân)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>Không thể lưu PSBT vào đĩa.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT đã lưu vào đĩa.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Do ngừng hỗ trợ, bạn nên yêu cầu người bán cung cấp cho bạn 
     <message>
         <source>Create Proposal</source>
         <translation>Tạo đề xuất</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>Đã qua hạn chót bỏ phiếu cho ngày này</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Bạn có muốn tiếp tục không?</translation>
         <translation>Sẵn sàng phát sóng, kiểm tra hộp thoại "Tiếp tục đề xuất"</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>Số superblock ước tính còn lại trong thời hạn thanh toán của đề xuất</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 Đồng ý, %2 Không, %3 Trắng, %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Bạn có muốn tiếp tục không?</translation>
     <message>
         <source>End</source>
         <translation>Kết thúc</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>Số lần thanh toán còn lại</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Bạn có muốn tiếp tục không?</translation>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Bạn có muốn tiếp tục không?</translation>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>Lấy địa chỉ</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>Phát sóng riêng tư</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Bạn có muốn tiếp tục không?</translation>
         <translation>KHÔNG CÓ</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>Mã băm ProTx</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>Khóa và địa chỉ</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Bạn có muốn tiếp tục không?</translation>
     <message>
         <source>Voting Address</source>
         <translation>Địa chỉ bỏ phiếu</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>Tài sản thế chấp</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Bạn có muốn tiếp tục không?</translation>
         <translation>Phần thưởng vận hành</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>Các phần</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>Người tham gia</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>Địa chỉ</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>Phần %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>bạn</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>giống địa chỉ hoàn tiền</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Chủ sở hữu</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>Thưởng</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>Hoàn tiền</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Bạn có muốn tiếp tục không?</translation>
     <message>
         <source>none</source>
         <translation>không có</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>kết thúc ở khối %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>kết thúc ở khối %1 (khoảng %2 nữa)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>đã kết thúc (khối %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Bạn có muốn tiếp tục không?</translation>
         <translation>Giải thể dự phòng</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>Phần %1 (bạn)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>Địa chỉ nhận thưởng</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>Địa chỉ hoàn tiền</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>Điều khoản Masternode chung</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>đã kết thúc</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>khoảng %1 nữa</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>Giai đoạn đầu kết thúc</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Mạng</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>Địa chỉ mạng</translation>
     </message>
@@ -5174,6 +5255,10 @@ Bạn có muốn tiếp tục không?</translation>
     <message>
         <source>Platform Node ID</source>
         <translation>ID nút nền tảng</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>Bằng chứng dịch vụ</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Bạn có muốn tiếp tục không?</translation>
         <translation>Thực thi lệnh bằng ví "%1"</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>Phát sóng riêng tư: tồn tại ngắn, để phát sóng các giao dịch nhạy cảm về quyền riêng tư</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>đang phát hiện: peer có thể là v1 hoặc v2</translation>
@@ -5820,6 +5910,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Verified Masternode</source>
         <translation>Masternode đã xác minh</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>Cửa sổ nút - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Khóa vận hành:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Phí được trả từ địa chỉ này trong ví của bạn.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Chế độ tự động dùng địa chỉ chi trả của nhà vận hành hiện tại, sau đó đến địa chỉ thanh toán của masternode. Chỉ chọn một địa chỉ khi muốn thay thế lựa chọn đó.</translation>
     </message>
@@ -6798,6 +6896,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Revoke</source>
         <translation>Thu hồi</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Chọn một địa chỉ ví có tiền để trả phí giao dịch.</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>Giao dịch chưa ký</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT đã được sao chép vào clipboard. Bạn cũng có thể lưu nó.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>Lưu PSBT thất bại</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>Không thể lưu PSBT vào đĩa</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Transaction creation failed!</source>
         <translation>Tạo giao dịch không thành công!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>Giao dịch chưa được gửi: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Remove</source>
         <translation>Xóa</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>Coin của bạn đang được dành riêng cho hàng này. Hãy bỏ dành riêng chúng ở trang đóng góp trước khi xóa hàng.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Bỏ dành riêng coin của tôi</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 đã là địa chỉ dịch vụ của một masternode đã đăng ký. Mỗi địa chỉ dịch vụ phải là duy nhất trên mạng.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>Sao chép phản hồi của tôi</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>Masternode chung đã được đăng ký</translation>
     </message>
@@ -7890,24 +8017,12 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Ví này không thể ký. Bạn có thể xem nhưng không thể tham gia.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>Một masternode chung cần từ %1 đến %2 người tham gia.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>Hãy nhập tên cho người tham gia %1.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>Tên "%1" bị dùng hai lần.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>Mỗi phần ít nhất là %1.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>Tổng các số tiền là %1; phải đúng bằng %2.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Hãy nhập địa chỉ bỏ phiếu hợp lệ (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>Hãy đặt khoản phạt rút sớm bằng 0 khi không có giai đoạn đầu.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>Khoản phạt rút sớm phải nhỏ hơn phần nhỏ nhất (%1).</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>Hãy nhập địa chỉ chủ sở hữu hợp lệ (P2PKH).</translation>
     </message>
@@ -7940,6 +8047,18 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>Hãy nhập địa chỉ nhận thưởng hợp lệ (P2PKH hoặc P2SH), hoặc để trống.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 đã trả tiền hoàn hoặc tiền thưởng về địa chỉ chủ sở hữu này. Địa chỉ chủ sở hữu phải khác mọi địa chỉ hoàn tiền và địa chỉ nhận thưởng.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>Địa chỉ hoàn tiền phải khác địa chỉ bỏ phiếu và mọi địa chỉ chủ sở hữu.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 đã dùng địa chỉ hoàn tiền này. Mỗi địa chỉ hoàn tiền phải là duy nhất.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Retry</source>
         <translation>Thử lại</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>Dành riêng và ký</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Với khoản phạt bằng 0, giai đoạn đầu không có tác dụng: bất kỳ ai cũng có thể tự giải thể masternode bất cứ lúc nào mà không mất gì.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>Chọn phần của bạn…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>Phần %1 trên %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (đã có người nhận)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>Dùng %1 (%2), không còn tiền thừa.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>Các coin này trả %1 ngoài phần của bạn, chứ không phải Phí mạng %2 hiển thị bên dưới.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>Để thay đổi địa chỉ của bạn hoặc phí mạng, trước tiên hãy bỏ dành riêng coin.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>Để thay đổi địa chỉ của bạn, trước tiên hãy bỏ dành riêng coin.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>Dùng %1 (%2) như đã dành riêng trước đó; tiền thừa %3 được trả về cùng địa chỉ cũ của bạn.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>Dùng %1 (%2) như đã dành riêng trước đó, không còn tiền thừa.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>Ký phần %1 của bạn. Bạn không phát sóng gì cả.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ Phê duyệt của bạn bao gồm mọi số tiền, địa chỉ, khóa và điều khoản rút lui bên dưới, và không mục nào thay đổi kể từ đó. Tên người tham gia, "Nút do ai vận hành" và mục Định danh là các ghi chú không thuộc phạm vi phê duyệt.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Đóng góp đã ký</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>Tất cả người tham gia đã phê duyệt. Coin của bạn đã được bỏ dành riêng nên chưa có gì được ký. Nhấn "Dành riêng và ký" để dành riêng lại chúng và tiếp tục.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>Mở khóa các điều khoản?</translation>
     </message>
@@ -8266,16 +8425,16 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Người tham gia: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>Mã giao dịch: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>Xác nhận đăng ký masternode chung</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>Phát sóng đăng ký masternode chung này?</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>Phiên %1 · Mã %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Không thể mở %1 để đọc.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>Các phê duyệt này không kèm theo giao dịch nào. Hãy dán chúng vào cửa sổ đang thu thập phê duyệt cho giao dịch đó.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>Thông điệp này nói về một masternode đã có. Hãy mở nó từ danh sách Masternodes.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>Các phê duyệt này dành cho một đăng ký đã khóa điều khoản. Trước tiên hãy mở phiên đang thu thập phê duyệt của đăng ký đó.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>Đăng ký này đã có đủ mọi phê duyệt.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Một phê duyệt thiếu số phần hoặc chữ ký.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Một phê duyệt có số phần không đọc được.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>Đã nhận %1 từ bảng điều khiển</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Đã nhận %1 · Mã %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>Lời mời mới hơn này thay đổi phần của bạn (%1) nên không được nạp. Nếu bạn đã đồng ý với thay đổi đó, hãy đóng cửa sổ này và mở lời mời mới để xem xét. Nếu không, hãy yêu cầu %2 gửi một lời mời giữ nguyên phần của bạn.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>Lời mời mới hơn này gán cho phần của %1 một địa chỉ chủ sở hữu thuộc ví này nên không được nạp. Hãy yêu cầu %2 gửi một lời mời mà trong đó chỉ phần của bạn dùng địa chỉ của ví này.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>Đã nạp lời mời mới hơn; phần của bạn không thay đổi. Hãy xem xét lời mời, sau đó gửi lại thông tin của bạn.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>Lời mời này cũ hơn lời mời bạn đã có nên không được nạp. Hãy yêu cầu %1 gửi lời mời mới nhất.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>Phản hồi này cũ hơn các điều khoản hiện tại của bạn (Mã %1; của bạn là %2). Hãy yêu cầu người gửi dán thông điệp mới nhất của bạn và phản hồi lại.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>Bản sao mới hơn này thay đổi phần của bạn (%1) nên không được nạp. Nếu bạn đã đồng ý với thay đổi đó, hãy đóng cửa sổ này và mở lại bản sao để xem xét. Nếu không, hãy yêu cầu %2 gửi một bản sao giữ nguyên phần của bạn.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>người đã gửi nó</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>Ví này cần có ít nhất %1 có thể chi tiêu để cấp vốn cho phần %2 của bạn.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1 đã được một người tham gia khác nhận.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>Địa chỉ chủ sở hữu phải thuộc về ví này.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <source>Approved %1 with this wallet.</source>
         <translation>Đã phê duyệt %1 bằng ví này.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>Masternode chung cần bản nâng cấp v24, hiện chưa được kích hoạt trên mạng này.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>Đăng ký Masternode chung</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>Đăng ký masternode chung</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>Một đăng ký được chuẩn bị bằng "protx shared_register_prepare". Hãy kiểm tra mọi điều khoản bên dưới trước khi phê duyệt: phê duyệt và phần cấp vốn của bạn ràng buộc với chính xác giao dịch này.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>Phê duyệt</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Dán</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>Dán các phê duyệt từ "protx shared_sign", hoặc một bản sao của đăng ký này đã tiến xa hơn</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>Sao chép phê duyệt</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>Sao chép phê duyệt của ví này theo dạng mà "protx shared_sign" trả về; các chữ ký trong đó được đưa vào "protx shared_combine"</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>Sao chép giao dịch</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>Sao chép đăng ký ở trạng thái hiện tại để chuyển tiếp</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Đóng</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>Thông điệp đó quá lớn để là một thông điệp masternode chung.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>Các phê duyệt này dành cho một thay đổi đối với masternode đã đăng ký. Hãy mở chúng từ danh sách Masternodes.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>Thông điệp này không nói về đăng ký này.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>Đây không phải là giao dịch hợp lệ.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>Giao dịch này không phải là giao dịch đăng ký masternode chung.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>Mạng sẽ từ chối đăng ký này (%1). Hãy yêu cầu người chuẩn bị nó tạo một đăng ký mới.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>Đăng ký này không trả tài sản thế chấp chung vào đúng đầu ra mà các điều khoản của nó nêu. Hãy yêu cầu người chuẩn bị nó tạo một đăng ký mới.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>Đây là một đăng ký khác, hoặc là đăng ký đã thay đổi điều khoản hay phần cấp vốn. Phê duyệt dành cho đăng ký này không bao giờ áp dụng cho đăng ký kia; hãy mở nó trong một cửa sổ riêng.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>Bản sao này khác với đăng ký ở đây ở những chi tiết mà các phê duyệt không bao gồm. Hãy giữ bản ở đây và yêu cầu người đã gửi nó cung cấp một bản sao mới.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>Đã nhận đăng ký · %1 trên %2 đã phê duyệt</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>Hãy dán chính đăng ký trước khi dán các phê duyệt.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>Một phê duyệt thiếu số phần hoặc chữ ký.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>Một phê duyệt có số phần không đọc được.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>Một phê duyệt nêu chỉ số phần %1 mà đăng ký này không có.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>Phê duyệt cho phần %1 không khớp với đăng ký này. Nó được tạo cho các điều khoản khác; hãy yêu cầu chủ sở hữu của phần đó phê duyệt đăng ký này.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>Phần %1 đã có một phê duyệt khác.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>Đã nhận %1 · %2 trên %3 đã phê duyệt</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>Đã nhận từ trước · %1 trên %2 đã phê duyệt</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>Phần %1 có khóa chủ sở hữu của bạn, nhưng tiền hoàn của nó được chuyển đến %2, địa chỉ không có trong ví này.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>Phần %1 có khóa chủ sở hữu của bạn, nhưng tiền thưởng của nó được chuyển đến %2, địa chỉ không có trong ví này.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>Không phần nào trong đăng ký này có khóa chủ sở hữu nằm trong ví này, nên ở đây không có gì cho biết coin của ví này trả cho cái gì. Đừng cấp vốn cho nó: hãy yêu cầu người chuẩn bị nó đưa phần của bạn vào bảng.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>Ví này tính ra lượng coin đi vào giao dịch này nhiều hơn mức có thể tồn tại, nên các bản ghi của ví về những coin này mâu thuẫn và không thể kiểm tra ví chi tiêu những gì. Đừng ký.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>Giao dịch này chi tiêu %1 coin của ví này cho các phần trị giá %2 nhưng chỉ trả về ví này %3 tiền thừa. Đừng ký; hãy yêu cầu người chuẩn bị nó tạo một giao dịch mới.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>Ví này chỉ để theo dõi và không thể ký.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+Chỉ phê duyệt nếu địa chỉ đó là của bạn, ví dụ trên một ví phần cứng. Vẫn phê duyệt?</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Phê duyệt</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>Phê duyệt thất bại: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>ví vẫn đang bị khóa.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>Đã phê duyệt. Nhấn "Sao chép phê duyệt" và gửi nó cho người thu thập các phê duyệt.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>một thao tác khác vẫn đang chạy.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>Ký %1 từ coin của ví này vào đăng ký này? %2 đi vào và %3 quay về dưới dạng tiền thừa.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>Ký cấp vốn</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>Ký thất bại: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>Giao dịch đã ký không phải là giao dịch bạn đã xem xét. Đừng dùng nó.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>Ví đã ký một đầu vào mà lần xem xét này không tính đến. Hãy đóng cửa sổ này và xem xét lại đăng ký.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>ví không thể ký bất kỳ đầu vào nào của nó; có thể chúng đã bị chi tiêu.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>Mọi đầu vào cấp vốn đã được ký. Nhấn "Phát sóng" để gửi đăng ký.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>Đã ký. Nhấn "Sao chép giao dịch" và chuyển nó cho người ký các đầu vào tiếp theo.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>Phát sóng thất bại: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>Đăng ký đã được gửi đi. Giao dịch: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>Đã sao chép phê duyệt của ví này.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>Đã sao chép giao dịch đăng ký.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ trong ví này</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>Phần %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(bạn)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>Chủ sở hữu:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>Hoàn tiền:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>Thưởng:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>giống địa chỉ hoàn tiền</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>Người tham gia</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>Chưa đặt — đặt sau bằng bản cập nhật dịch vụ</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Loại:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Masternode Evolution</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>Thường</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>Platform P2P:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>Platform HTTPS:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>ID nút Platform:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>Dịch vụ:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>Khóa vận hành:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>Địa chỉ bỏ phiếu:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>Thưởng cho nhà vận hành:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>Masternode</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>Giai đoạn đầu:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 khối (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>Khoản phạt rút sớm:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ Không có khoản phạt rút sớm: bất kỳ người tham gia nào cũng có thể buộc rút sớm mà không mất chi phí nào ngoài phí giao dịch.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>Điều khoản rút lui</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>Ví này trả:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>không có gì</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 đi vào, %3 tiền thừa trả về)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>Đầu vào:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1, %2 đã ký</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>tài sản thế chấp chung</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>Đầu ra:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ Giao dịch này có thời gian khóa (%1); nó không thể được xác nhận trước chiều cao khối hoặc thời điểm đó.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ Một đầu vào có khóa tương đối; giao dịch không thể được xác nhận cho đến khi coin của đầu vào đó đủ tuổi.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>Cấp vốn</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>Phần %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>Đã phê duyệt</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%1 trên %2 đã phê duyệt</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>Đang chờ phê duyệt</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>Hãy dán phê duyệt của những người tham gia khác, hoặc gửi phê duyệt của bạn cho người thu thập chúng.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>Ký cấp vốn</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>Đang chờ cấp vốn</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>Hãy chuyển giao dịch cho những người tham gia có đầu vào chưa được ký.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>Phát sóng</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>Đã gửi</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Thông điệp này không phải là thông điệp masternode chung.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>Giao dịch này không phải là giao dịch giải thể masternode chung.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>Giao dịch này không phải là giao dịch đăng ký hoặc giải thể masternode chung.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ trong ví này</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Exit terms</source>
         <translation>Điều khoản rút lui</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>chưa thể xác định giá trị trên nút này</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>chưa dành riêng coin nào</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 đi vào, %3 tiền thừa trả về)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ Số tiền đó nhiều hơn phần %2 của bạn ít nhất %1. Đừng phê duyệt trừ khi bạn thực sự muốn trả khoản đó.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>Đóng góp của bạn:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9284,10 +9922,6 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Gửi đến</translation>
     </message>
     <message>
-        <source>Payment to yourself</source>
-        <translation>Trả cho bản thân bạn</translation>
-    </message>
-    <message>
         <source>Mined</source>
         <translation>Được đào</translation>
     </message>
@@ -9445,10 +10079,6 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 Thanh toán ký quỹ</translation>
-    </message>
-    <message>
-        <source>To yourself</source>
-        <translation>Đến bản thân bạn</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -9726,6 +10356,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
         <translation>Địa chỉ chi trả của nhà vận hành:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>Phí được trả từ địa chỉ này trong ví của bạn.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>Chế độ tự động dùng địa chỉ chi trả của nhà vận hành hiện tại, sau đó đến địa chỉ thanh toán của masternode. Chỉ chọn một địa chỉ khi muốn thay thế lựa chọn đó.</translation>
     </message>
@@ -9744,6 +10378,10 @@ Nhập %5 để xem tổng quan về các lệnh có sẵn.
     <message>
         <source>Send Update</source>
         <translation>Gửi bản cập nhật</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>Chọn một địa chỉ ví có tiền để trả phí giao dịch.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10297,14 +10935,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
         <translation>Lỗi: Không thể trích xuất đích từ scriptpubkey đã tạo</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>Lỗi: Không thể thêm giao dịch chỉ theo dõi (watchonly) vào ví watchonly</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>Lỗi: Không thể xóa các giao dịch chỉ theo dõi (watchonly)</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>Lỗi: Không thể tạo con trỏ vào cơ sở dữ liệu</translation>
     </message>
@@ -10335,10 +10965,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
     <message>
         <source>Error: No addresses available.</source>
         <translation>Lỗi: Không có địa chỉ khả dụng.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>Lỗi: Không phải mọi giao dịch watchonly đều xóa được</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11003,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
         <translation>Không xoá được backup, lỗi: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>Không thể hoàn tất việc dọn dẹp snapshot không hợp lệ bị gián đoạn.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>Không thể hoàn tất việc thăng cấp dấu snapshot bị gián đoạn.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>Không thể kiểm tra việc dọn dẹp snapshot bị gián đoạn: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>Không thể phục hồi việc dọn dẹp snapshot bị gián đoạn: %s</translation>
     </message>
@@ -10419,14 +11033,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>Dbcache không đủ để xác minh khối</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>Việc dọn dẹp snapshot bị gián đoạn có đỉnh coins và EvoDB không nhất quán.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>Việc dọn dẹp snapshot bị gián đoạn thiếu dấu EvoDB của snapshot.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10485,10 +11091,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
         <translation>Không tương thích với các giao dịch hiện tại.</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available.</source>
-        <translation>Chưa có đủ thông tin mô tả tệp.</translation>
-    </message>
-    <message>
         <source>Not found pre-selected input %s</source>
         <translation>Không tìm thấy đầu vào chọn trước %s</translation>
     </message>
@@ -10511,10 +11113,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
     <message>
         <source>Prune mode is incompatible with -addressindex.</source>
         <translation>Chế độ cắt tỉa (prune) không tương thích với -addressindex.</translation>
-    </message>
-    <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>Chế độ xén bỏ không tương thích với -disablegovernance=false.</translation>
     </message>
     <message>
         <source>Prune mode is incompatible with -spentindex.</source>
@@ -10561,10 +11159,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
         <translation>Thiết bị ký trả về lỗi: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>Thiếu dấu EvoDB của chainstate snapshot. Cần lập chỉ mục lại (reindex).</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>Thư mục được chỉ ra -walletdir "%s" không tồn tại</translation>
     </message>
@@ -10587,10 +11181,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>Không có ScriptPubKeyManager cho địa chỉ này</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>Điều này đã được mong đợi bởi vì bạn đang chạy ở chế độ xén bỏ.</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11291,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
         <translation>Lỗi khi tải ví. Ví yêu cầu các khối được tải xuống, và phần mềm hiện tại không hỗ trợ tải ví trong khi các khối đang được tải xuống không theo thứ tự khi sử dụng assumeutxo snapshots. Ví sẽ có thể tải thành công sau khi node đồng bộ đạt chiều cao %s</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>Lỗi khi đọc %s! Dữ liệu giao dịch có thể bị thiếu hoặc không chính xác. Đang quét lại ví.</translation>
     </message>
@@ -10801,10 +11387,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
         <translation>Người nhận Platform không thể kết hợp với một dữ liệu đính kèm giao dịch đặc biệt khác</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>Please contribute if you find %s useful. Visit %s for further information about the software.</translation>
     </message>
@@ -10819,10 +11401,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>Dịch vụ onion Tor tự động không thể dùng bind onion dạng ký tự đại diện vì trình nền Tor sẽ không thể chuyển tiếp các kết nối đến cho chúng tôi. Hãy dùng một địa chỉ cụ thể như -bind=127.0.0.1:&lt;port&gt;=onion, hoặc tắt dịch vụ bằng -listenonion=0.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>Dịch vụ onion Tor tự động cần một bind onion riêng. Hãy dùng một địa chỉ cụ thể như -bind=127.0.0.1:&lt;port&gt;=onion, hoặc tắt dịch vụ bằng -listenonion=0.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11421,6 @@ Không thể khôi phục bản sao lưu của ví.</translation>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>This is the transaction fee you may pay when fee estimates are not available.</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>Không thể tắt chỉ mục giao dịch khi bật xác thực quản trị. Hãy khởi động với tùy chọn dòng lệnh -disablegovernance hoặc bật chỉ mục giao dịch.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11515,6 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration không thể được cấu hình với giá trị âm.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>Đã xảy ra lỗi nội bộ nghiêm trọng, xem debug.log để biết chi tiết</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11693,218 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>%s được đặt rất cao! Phí lớn như vậy có thể được trả cho một giao dịch duy nhất.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: các mức trên %d tốn nhiều CPU hơn hẳn cho mỗi khối mà không mang lại lợi ích đáng kể nào.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Đang dùng một chainstate từ snapshot assumeutxo, masternode không thể chạy trên đó. Hãy khởi động lại không có -masternodeblsprivkey cho đến khi snapshot được xác thực và một lần khởi động lại đã thăng cấp nó.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Đang dùng một chainstate từ snapshot assumeutxo, nút theo dõi các quorum không thể chạy trên đó. Hãy khởi động lại không có -watchquorums cho đến khi snapshot được xác thực và một lần khởi động lại đã thăng cấp nó.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>Đang dùng một chainstate từ snapshot assumeutxo, việc cắt tỉa sẽ làm hỏng nó. Hãy khởi động lại không có -prune cho đến khi snapshot được xác thực và một lần khởi động lại đã thăng cấp nó.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>Không thể cung cấp các kết nối cụ thể và để addrman tìm các kết nối ra ngoài cùng một lúc.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>Lỗi khi đọc %s! Mọi khóa đều đọc đúng, nhưng dữ liệu giao dịch hoặc siêu dữ liệu địa chỉ có thể bị thiếu hoặc không chính xác.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>Lỗi khi bắt đầu/commit giao dịch cơ sở dữ liệu cho quá trình xóa giao dịch của ví</translation>
+    </message>
+    <message>
+        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
+        <translation>Không thể tính phí tăng tốc vì các UTXO chưa xác nhận phụ thuộc vào một cụm rất lớn các giao dịch chưa xác nhận.</translation>
+    </message>
+    <message>
+        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
+</source>
+        <translation>Không thể xóa thư mục chainstate của snapshot (%s). Hãy xóa thủ công trước khi khởi động lại.
+</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>Không thể xóa thư mục trạng thái Evo của snapshot. Hãy xóa thủ công trước khi khởi động lại.</translation>
+    </message>
+    <message>
+        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>Không thể ghi tệp khối xuống đĩa. Nguyên nhân có thể là lỗi I/O.</translation>
+    </message>
+    <message>
+        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>Không thể ghi tệp hoàn tác xuống đĩa. Nguyên nhân có thể là lỗi I/O.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>Quản trị bị tắt vì nút này đã cắt tỉa các khối cũ cần để xây dựng chỉ mục tài sản thế chấp quản trị. Hãy khởi động lại một lần với -reindex để bật quản trị; blockchain sẽ được tải xuống lại nhưng nút vẫn ở chế độ cắt tỉa.</translation>
+    </message>
+    <message>
+        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
+        <translation>Không thể đổi tên '%s' -&gt; '%s'. Không thể dọn dẹp thư mục leveldb của chainstate chạy nền.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>Trạng thái Evo của chainstate snapshot không khớp với các coin của nó. Cần lập chỉ mục lại (reindex).</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>Trạng thái Evo của một chainstate snapshot đã được gộp, nhưng các coin của nó chưa được thăng cấp. Hãy khởi động lại với -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>Các tệp khối chứa bản ghi nén bằng zstd, nhưng bản dựng này không hỗ trợ zstd. Hãy dùng bản dựng có hỗ trợ zstd, hoặc khởi động lại với -reindex để tải lại các khối.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>Tổng các đầu vào chọn trước và các đầu vào do ví tự động chọn vượt quá trọng lượng tối đa của giao dịch. Vui lòng thử gửi số tiền nhỏ hơn hoặc tự gộp các UTXO của ví</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>Có các UTXO chưa xác nhận, nhưng chi tiêu chúng sẽ tạo ra một chuỗi giao dịch bị mempool từ chối</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>Việc xác thực snapshot -assumeutxo thất bại do dữ liệu của chính nút này không đọc được hoặc không nhất quán (%s). Snapshot không bị từ chối. Khởi động lại với -reindex-chainstate sẽ loại bỏ snapshot và xây dựng lại chainstate từ các khối; nếu dữ liệu khối bị hỏng, hãy khởi động lại với -reindex.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>Việc xác thực snapshot -assumeutxo thất bại do lỗi nội bộ (%s). Snapshot không bị từ chối. Vui lòng báo cáo lỗi này tới %s. Hãy khởi động lại với -reindex-chainstate để ngừng dùng snapshot.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>Ngày và giờ trên máy tính của bạn có vẻ lệch hơn %d phút so với mạng, điều này có thể dẫn đến lỗi đồng thuận. Sau khi bạn đã kiểm tra đồng hồ máy tính, thông báo này sẽ không còn xuất hiện khi bạn khởi động lại nút. Nếu không khởi động lại, thông báo sẽ tự động ngừng hiển thị sau khi bạn đã kết nối với đủ số lượng nút ngang hàng chiều ra mới, việc này có thể mất một thời gian. Bạn có thể xem trường `timeoffset` của các phương thức RPC `getpeerinfo` và `getnetworkinfo` để biết thêm thông tin.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind chỉ có thể dùng cho các kết nối đến (đã truyền "out")</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata chỉ dùng được trên regtest.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression phải nằm trong khoảng từ 0 đến %d.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression cần một bản dựng có hỗ trợ zstd.</translation>
+    </message>
+    <message>
+        <source>A fatal internal error occurred, see debug.log for details: </source>
+        <translation>Đã xảy ra lỗi nội bộ nghiêm trọng, xem debug.log để biết chi tiết: </translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>Số tiền gửi đến địa chỉ Platform phải ít nhất %s</translation>
+    </message>
+    <message>
+        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
+        <translation>Không tìm thấy dữ liệu assumeutxo cho mã băm khối '%s'.</translation>
+    </message>
+    <message>
+        <source>Corrupt block found indicating potential hardware failure.</source>
+        <translation>Phát hiện khối bị hỏng, cho thấy phần cứng có thể gặp sự cố.</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>Không thể dẫn xuất khóa cấp vốn cho khóa tài sản (asset lock)</translation>
+    </message>
+    <message>
+        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
+        <translation>Kiểm tra mật mã đường cong elliptic thất bại. %s đang tắt.</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>Lỗi: Không thể thêm giao dịch chỉ theo dõi (watchonly) %s vào ví watchonly</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>Lỗi: Không thể xóa các giao dịch chỉ theo dõi (watchonly). </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>Lỗi: Không thể đọc bản ghi định vị khối tốt nhất của ví</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>Lỗi: Không thể ghi dữ liệu vào đĩa cho ví %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>Lỗi: Không thể ghi bản ghi định vị khối tốt nhất của ví có thể giải được (solvable)</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>Lỗi: Không thể ghi bản ghi định vị khối tốt nhất của ví chỉ theo dõi (watchonly)</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>Lỗi: không thể xóa các bản ghi ví cũ (legacy)</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>Lỗi: không thể thực thi giao dịch cơ sở dữ liệu cho ví %s</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>Không thể giành quyền quét lại trong quá trình khởi tạo ví</translation>
+    </message>
+    <message>
+        <source>Failed to connect best block (%s).</source>
+        <translation>Không thể kết nối khối tốt nhất (%s).</translation>
+    </message>
+    <message>
+        <source>Failed to disconnect block.</source>
+        <translation>Không thể ngắt kết nối khối.</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>Không thể hoàn tất việc thăng cấp trạng thái Evo của snapshot.</translation>
+    </message>
+    <message>
+        <source>Failed to read block.</source>
+        <translation>Không thể đọc khối.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>Không thể khởi động các chỉ mục, đang tắt..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Không thể nâng cấp cơ sở dữ liệu Evo</translation>
+    </message>
+    <message>
+        <source>Failed to write block.</source>
+        <translation>Không thể ghi khối.</translation>
+    </message>
+    <message>
+        <source>Failed to write to block index database.</source>
+        <translation>Không thể ghi vào cơ sở dữ liệu chỉ mục khối.</translation>
+    </message>
+    <message>
+        <source>Failed to write to coin database.</source>
+        <translation>Không thể ghi vào cơ sở dữ liệu coin.</translation>
+    </message>
+    <message>
+        <source>Failed to write undo data.</source>
+        <translation>Không thể ghi dữ liệu hoàn tác.</translation>
+    </message>
+    <message>
+        <source>Failed to write witness data.</source>
+        <translation>Không thể ghi dữ liệu witness.</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>Xóa giao dịch thất bại: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11917,10 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>Số tiền không hợp lệ cho %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Số tiền không hợp lệ</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,12 +11943,40 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>Không có văn bản trước dấu phân cách scheme, URL không đúng định dạng</translation>
     </message>
     <message>
+        <source>Not enough file descriptors available. %d available, %d required.</source>
+        <translation>Không đủ bộ mô tả tệp. Hiện có %d, cần %d.</translation>
+    </message>
+    <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>Chỉ đặt hướng, không có quyền nào: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>Cổng phải nằm giữa %d và %d, đã cung cấp %d</translation>
     </message>
     <message>
+        <source>Post-quantum outputs are not active on this chain</source>
+        <translation>Các đầu ra hậu lượng tử chưa được kích hoạt trên chuỗi này</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>Thiếu trạng thái Evo của chainstate snapshot. Cần lập chỉ mục lại (reindex).</translation>
+    </message>
+    <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Socket chưa được khởi tạo, không thể gửi tin nhắn</translation>
+    </message>
+    <message>
+        <source>System error while flushing: %s</source>
+        <translation>Lỗi hệ thống khi ghi xuống đĩa: %s</translation>
+    </message>
+    <message>
+        <source>System error while loading external block file: %s</source>
+        <translation>Lỗi hệ thống khi nạp tệp khối bên ngoài: %s</translation>
+    </message>
+    <message>
+        <source>System error while saving block to disk: %s</source>
+        <translation>Lỗi hệ thống khi lưu khối vào đĩa: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>
@@ -11183,12 +11991,24 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>Giá trị giao dịch quá nhỏ để trả phí</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>Quá trình xóa giao dịch chỉ có thể được thực thi trong một giao dịch cơ sở dữ liệu</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>Đây là phần mềm thử nghiệm.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>Giao dịch %s không thuộc về ví này</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>Số tiền của giao dịch quá nhỏ</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>Không thể phát sóng giao dịch</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +12017,10 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>Phí giao dịch quá cao.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>Giao dịch không chuẩn (%s) và sẽ không được chuyển tiếp</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +12067,10 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
         <translation>Không thể ký vào thông điệp phân nhánh, sai khoá?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>Không thể lưu các khóa công khai của nhà vận hành</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>Không thể gỡ nạp ví trước khi di chuyển</translation>
     </message>
@@ -11265,6 +12093,10 @@ Vui lòng thử chạy phiên bản phần mềm mới nhất.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>Danh mục ghi nhật ký không được hỗ trợ %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>Tạo tệp ví thất bại: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>

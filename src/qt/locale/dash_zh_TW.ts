@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>放大(&amp;I)</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>增加字體大小</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>縮小(&amp;O)</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>減小字體大小</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>重設縮放(&amp;Z)</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>將字體大小重設為預設值</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>請先準備或貼上請求。</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>無法批准此解散交易。</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>必須先取得每份份額的批准（目前 %1 / %2）。</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>複製 %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>複製所有詳細資料</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>在節點就緒之前，無法管理共享主節點。</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>共享主節點需要 v24 硬分叉，但該硬分叉在此網路上尚未啟用。</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>建立或繼續多方共享主節點的註冊會話</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>備用解散交易已發送</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>這些批准未附帶其對應的交易。請將它們貼到正在為該交易收集批准的視窗中。</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>網路尚未接受此交易版本。請等待引入它的網路升級啟用。</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>此功能在網路上尚未啟用。請等待引入它的網路升級啟用。</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>此主節點的解散交易已在等待處理。</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>此交易帶有鎖定時間或相對鎖定，會延後其可獲得確認的時間，因此此錢包不會批准它。請向準備者索取不帶鎖定的交易。</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>此解散交易支付給某份份額的金額低於網路要求：其全額本金，加上其應分得的提前退出罰金（如有）。不支付罰金的解散交易只有在提前期結束後才會被接受；若提前期已結束，請準備新的解散交易。</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Network rejection: %1</source>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>遷移錢包會將此錢包轉換為一個或多個描述符錢包，並且需要建立新的錢包備份。
 如果此錢包包含任何僅限查看（watchonly）的腳本，將會建立一個包含這些腳本的新錢包。
 如果此錢包包含任何可解但未被查看的腳本，將會建立另一個包含這些腳本的新錢包。
 
-遷移過程會在遷移前建立錢包備份。此備份檔將命名為 &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak，位於此錢包的目錄中。若遷移結果不正確，可使用「還原錢包」功能還原備份。</translation>
+遷移過程會在遷移前建立錢包備份。此備份檔將命名為 &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak，位於此錢包的目錄中。若遷移結果不正確，可使用「還原錢包」功能還原備份。</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>無法解析會話檔：%1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>共享主節點需要 %1 至 %2 份份額（目前為 %3 份）。</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>投票位址必須是有效的 P2PKH 位址。</translation>
     </message>
@@ -2491,14 +2542,6 @@ The migration process will create a backup of the wallet before migrating. This 
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>所有者位址必須是有效的 P2PKH 位址。</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>所有者位址已被第 %1 份使用。每個所有者金鑰都必須是唯一的。</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>金額必須介於 %1 和 %2 之間。</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>%1位址必須是有效的 P2PKH 或 P2SH 位址。</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>退款位址已被第 %1 份使用。每個退款位址都必須是唯一的。</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>%1位址不得與投票位址相同。</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>%1位址不得是第 %2 份的所有者位址。</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>各份額的金額總和必須剛好為 %1（目前為 %2）。</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>提前期最多為 %1 個區塊（約兩年）。</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>提前罰金不可為負數。</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>共享主節點需要 %1 到 %2 份份額。</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>每份份額的金額必須介於 %1 和 %2 之間。</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>各份額金額的總和必須剛好為 %1。</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>每份份額都需要各自的所有者位址，且不可為空。</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>每個退款位址都必須是唯一的。</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>每個退款位址和獎勵位址都必須是有效的 P2PKH 或 P2SH 位址。</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>退款位址或獎勵位址不可為投票位址，也不可為任何份額的所有者位址。</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>沒有提前期時，請將提前罰金設為 0。</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>提前罰金必須小於最小的份額金額（%1）。</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>份額表無效（%1）。</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>保留自訂變更和位址(&amp;A)</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>顯示其他標籤，在第一個子標籤列出所有您的主節點&lt;br/&gt;在第二個子標籤列出所有網絡上的主節點。</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>顯示主節點標籤頁</translation>
     </message>
@@ -3408,14 +3463,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>最大</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>自動在路由器上開放達世幣核心客戶端的通訊埠。只有在你的路由器支援且開啓「通用即插即用」協定(UPnP)時才有作用。</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>使用 NA&amp;T-PMP 映射端口</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>接受來自外部的連接。</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>啟用修剪會顯著減少存儲事務所需的磁盤空間。 所有區塊仍然經過充分驗證。 恢復此設置需要重新下載整個區塊鏈。</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>用 &amp;UPnP 設定通訊埠對應</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>自動開啟路由器上的達世幣核心用戶端連接埠。只有當您的路由器支援 NAT-PMP 並且已啟用時，此功能才有效。外部連接埠可以是隨機的。</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>代理位址:</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>顯示(&amp;D)</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>自動開啟路由器上的達世幣核心用戶端連接埠。只有當您的路由器支援 PCP 或 NAT-PMP 並且已啟用時，此功能才有效。外部連接埠可以是隨機的。</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>使用 PCP 或 NA&amp;T-PMP 對應連接埠</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>透過 Tor 洋蔥服務的單獨 SOCKS5 代理連接到達世幣網路。</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>可以在這裡設定使用者介面的語言。這個設定在重啓 %1 後才會生效。</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>顯示額外的標籤頁，列出網路上的所有主節點。使用「擁有的」核取方塊可僅顯示此錢包持有金鑰的主節點。</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>部分簽署的交易 (二進位)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>無法將 PSBT 儲存到磁碟。</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBT 儲存到磁碟。</translation>
     </message>
@@ -4146,6 +4201,10 @@ Due to discontinued support, you should request the merchant to provide you with
     <message>
         <source>Create Proposal</source>
         <translation>建立提案</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>此日期的投票截止時間已過</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Do you wish to continue?</source>
         <translation>準備廣播，請查看"恢復提案"對話框</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>提案付款期內預估剩餘的超級區塊數量</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 贊成，%2 反對，%3 棄權，%4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Do you wish to continue?</source>
     <message>
         <source>End</source>
         <translation>結束</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>剩餘付款次數</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Do you wish to continue?</source>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Do you wish to continue?</source>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>地址獲取</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>私密廣播</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Do you wish to continue?</source>
         <translation>無</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>主節點</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>ProTx 雜湊值</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>金鑰和位址</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Do you wish to continue?</source>
     <message>
         <source>Voting Address</source>
         <translation>投票地址</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>抵押品</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Do you wish to continue?</source>
         <translation>運營者獎勵</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>份額</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>參與者</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>位址</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>第 %1 份</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>您</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>與退款位址相同</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>所有者</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>獎勵</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>退款</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Do you wish to continue?</source>
     <message>
         <source>none</source>
         <translation>無</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>於區塊 %1 結束</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>於區塊 %1 結束（約 %2 後）</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>已結束（區塊 %1）</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Do you wish to continue?</source>
         <translation>備用解散交易</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>第 %1 份（您）</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>獎勵位址</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>退款位址</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>共享主節點條款</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>已結束</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>距現在約 %1</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>提前期結束</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>網路</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>網路地址</translation>
     </message>
@@ -5174,6 +5255,10 @@ Do you wish to continue?</source>
     <message>
         <source>Platform Node ID</source>
         <translation>平台節點 ID</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>服務證明</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Do you wish to continue?</source>
         <translation>使用 "%1" 錢包執行命令</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>私密廣播：短暫的，用於廣播隱私敏感的交易</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>偵測：對等用戶可能是 v1 或 v2</translation>
@@ -5820,6 +5910,10 @@ For more information on using this console, type %6.
     <message>
         <source>Verified Masternode</source>
         <translation>已驗證的主節點</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>節點視窗 - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ For more information on using this console, type %6.
         <translation>運營者金鑰：</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>手續費將從您錢包的此位址支付。</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>「自動」會先使用目前的運營者支付位址，其次使用主節點支付位址。只有想覆蓋此選擇時才需要選擇位址。</translation>
     </message>
@@ -6798,6 +6896,10 @@ For more information on using this console, type %6.
     <message>
         <source>Revoke</source>
         <translation>撤銷</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>請選擇一個有資金的錢包位址來支付交易手續費。</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ For more information on using this console, type %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>未簽署交易</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBT 已複製到剪貼簿。您也可以將它儲存起來。</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>PSBT 儲存失敗</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>無法將 PSBT 儲存到磁碟</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ For more information on using this console, type %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>製造交易失敗了！</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>交易未發送：%1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ For more information on using this console, type %6.
     <message>
         <source>Remove</source>
         <translation>移除</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>您的幣已為此列保留。請先在出資頁面釋放這些幣，再移除此列。</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ For more information on using this console, type %6.
         <translation>釋放我的幣</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 已是某個已註冊主節點的服務位址。每個服務位址在網路上都必須是唯一的。</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>複製我的回覆</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>共享主節點已註冊</translation>
     </message>
@@ -7890,24 +8017,12 @@ For more information on using this console, type %6.
         <translation>此錢包無法簽署。您可以檢視，但無法參與。</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>共享主節點需要 %1 至 %2 位參與者。</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>請輸入第 %1 位參與者的名稱。</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>名稱「%1」重複使用了。</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>每份份額至少為 %1。</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>金額總和為 %1；必須剛好為 %2。</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ For more information on using this console, type %6.
         <translation>請輸入有效的投票位址（P2PKH）。</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>沒有提前期時，請將提前退出罰金設為 0。</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>提前退出罰金必須小於最小的份額（%1）。</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>請輸入有效的所有者位址（P2PKH）。</translation>
     </message>
@@ -7940,6 +8047,18 @@ For more information on using this console, type %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>請輸入有效的獎勵位址（P2PKH 或 P2SH），或留空。</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 的退款或獎勵已支付到此所有者位址。所有者位址必須與每個退款位址及獎勵位址不同。</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>退款位址必須與投票位址及每個所有者位址不同。</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 已使用此退款位址。每個退款位址都必須是唯一的。</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ For more information on using this console, type %6.
     <message>
         <source>Retry</source>
         <translation>重試</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>保留並簽署</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ For more information on using this console, type %6.
         <translation>罰金為零時，提前期不起作用：任何人都可以隨時單獨解散主節點，無需支付任何費用。</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>選擇您的份額…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>第 %1 份，共 %2 份 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1（已被選用）</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ For more information on using this console, type %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>使用 %1（%2），沒有剩餘找零。</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>這些幣支付的金額比您的份額多出 %1，而不是下方顯示的網路手續費 %2。</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>若要變更您的位址或網路手續費，請先釋放幣。</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>若要變更您的位址，請先釋放幣。</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>依先前的保留使用 %1（%2）；找零 %3 會退回您的同一個位址。</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>依先前的保留使用 %1（%2），沒有剩餘找零。</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ For more information on using this console, type %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>簽署您的 %1 份額。您不會廣播任何內容。</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ 您的批准涵蓋下方的每項金額、位址、金鑰和退出條款，且批准之後均未變更。參與者名稱、「節點運行者」和「身分」部分只是備註，不在批准範圍內。</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ For more information on using this console, type %6.
         <translation>已簽署的出資</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>所有參與者均已批准。您的幣先前已被釋放，因此沒有簽署任何內容。請按「保留並簽署」重新保留這些幣並繼續。</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>要解鎖條款嗎？</translation>
     </message>
@@ -8266,16 +8425,16 @@ For more information on using this console, type %6.
         <translation>參與者：%1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>交易 ID：%1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>確認共享主節點註冊</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>要廣播此共享主節點註冊嗎？</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>會話 %1 · 代碼 %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ For more information on using this console, type %6.
         <translation>無法開啟 %1 進行讀取。</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>這些批准未附帶其對應的交易。請將它們貼到正在為該交易收集批准的視窗中。</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>此訊息與現有的主節點有關。請從「主節點」列表開啟。</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>這些批准所針對的註冊，其條款已鎖定。請先開啟正在為其收集批准的會話。</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>此註冊已取得所有批准。</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>有一項批准缺少份額編號或簽章。</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>有一項批准的份額編號無法讀取。</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>已從主控台收到 %1</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ For more information on using this console, type %6.
         <translation>已收到 %1 · 代碼 %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>這份較新的邀請變更了您的份額（%1），因此未載入。如果您已同意該變更，請關閉此視窗並開啟新邀請進行檢視。否則，請要求 %2 發送一份未變更您份額的邀請。</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>這份較新的邀請為 %1 的份額指定了此錢包中的所有者位址，因此未載入。請要求 %2 發送一份只有您自己的份額使用此錢包位址的邀請。</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>已載入較新的邀請；您的份額未變更。請檢視該邀請，然後重新發送您的詳細資料。</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>此邀請比您已有的邀請更舊，因此未載入。請向 %1 索取最新的邀請。</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>此回覆比您目前的條款更舊（代碼 %1；您的是 %2）。請要求發送者貼上您最新的訊息後再回覆。</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>這份較新的副本變更了您的份額（%1），因此未載入。如果您已同意該變更，請關閉此視窗並重新開啟該副本進行檢視。否則，請要求 %2 發送一份未變更您份額的副本。</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>發送者</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ For more information on using this console, type %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>此錢包至少需要 %1 的可花費餘額，才能為您的 %2 份額出資。</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1 已被另一位參與者選用。</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>所有者位址必須屬於此錢包。</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ For more information on using this console, type %6.
         <source>Approved %1 with this wallet.</source>
         <translation>已使用此錢包批准 %1。</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>共享主節點需要 v24 升級，但該升級在此網路上尚未啟用。</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>共享主節點註冊</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>共享主節點註冊</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>使用「protx shared_register_prepare」準備的註冊。批准前請檢查下方的每項條款：您的批准和出資僅承諾用於這一筆交易。</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>批准</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>貼上</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>貼上來自「protx shared_sign」的批准，或此註冊進度較新的副本</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>複製批准</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>以「protx shared_sign」傳回的格式複製此錢包的批准；其簽章用於「protx shared_combine」</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>複製交易</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>依目前狀態複製此註冊，以便轉交給他人</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>關閉</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>該訊息太大，不可能是共享主節點訊息。</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>這些批准針對的是已註冊主節點的變更。請從「主節點」列表開啟。</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>此訊息與此註冊無關。</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>這不是有效的交易。</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>此交易不是共享主節點註冊交易。</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>網路會拒絕此註冊（%1）。請向準備者索取新的註冊。</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>此註冊並未將共享抵押品準確支付到其條款指定的輸出。請向準備者索取新的註冊。</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>這是另一個註冊，或是條款或出資已變更的註冊。對其中一個的批准絕不適用於另一個；請在獨立的視窗中開啟。</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>此副本與此處的註冊在批准未涵蓋的細節上有所不同。請保留此處的註冊，並向發送者索取新的副本。</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>已收到註冊 · %1 / %2 已批准</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>請先貼上註冊本身，再貼上批准。</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>有一項批准缺少份額編號或簽章。</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>有一項批准的份額編號無法讀取。</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>有一項批准指定了份額索引 %1，但此註冊中不存在該份額。</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>第 %1 份的批准與此註冊不符。該批准針對的是不同的條款；請要求該份額的所有者批准此註冊。</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>第 %1 份已有另一項不同的批准。</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>已收到 %1 · %2 / %3 已批准</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>先前已收到 · %1 / %2 已批准</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>第 %1 份使用您的所有者金鑰，但其退款將支付到 %2，該位址不在此錢包中。</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>第 %1 份使用您的所有者金鑰，但其獎勵將支付到 %2，該位址不在此錢包中。</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>此註冊中沒有任何份額的所有者金鑰在此錢包中，因此這裡沒有任何內容說明此錢包的幣是為了什麼而支付。請勿為其出資；請要求準備者將您的份額加入表中。</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>此錢包統計到投入此交易的幣多於可能存在的總量，表示其關於這些幣的記錄互相衝突，無法查核此交易花費了什麼。請勿簽署。</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>此交易為 %2 的份額花費了此錢包的 %1 幣，但只將 %3 的找零退回此錢包。請勿簽署；請向準備者索取新的交易。</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>此錢包為僅限查看，無法簽署。</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+只有當該位址屬於您時才批准，例如硬體錢包上的位址。仍要批准嗎？</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>批准</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>批准失敗：%1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>錢包仍處於鎖定狀態。</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>已批准。請按「複製批准」，並將其發送給收集批准的人。</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>另一項操作仍在執行。</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>要簽署此錢包的幣（%1）並用於此註冊嗎？將投入 %2，並退回 %3 作為找零。</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>簽署出資</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>簽署失敗：%1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>已簽署的交易不是您檢視過的那一筆。請勿使用。</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>錢包簽署了本次檢視未計入的輸入。請關閉此視窗並重新檢視該註冊。</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>錢包無法簽署其任何輸入；這些輸入可能已被花費。</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>所有出資輸入均已簽署。請按「廣播」發送此註冊。</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>已簽署。請按「複製交易」，並將其轉交給簽署後續輸入的人。</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>廣播失敗：%1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>註冊已發送。交易：%1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>已複製此錢包的批准。</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>已複製註冊交易。</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ 在此錢包中</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>第 %1 份 — %2（%3%）</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>（您）</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>所有者：</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>退款：</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>獎勵：</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>與退款位址相同</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>參與者</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>未設定：稍後透過服務更新設定</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>類型：</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Evo 主節點</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>一般</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P：</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>平台 P2P：</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>平台 HTTPS：</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>平台節點 ID：</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>服務：</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>運營者金鑰：</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>投票位址：</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>運營者獎勵：</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>主節點</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>提前期：</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 個區塊（%2）</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>提前退出罰金：</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ 沒有提前退出罰金：任何參與者都可以強制提前退出，除交易手續費外無需付出任何代價。</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>退出條款</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>此錢包支付：</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>無</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1（投入 %2，找零 %3）</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>輸入：</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1，%2 個已簽署</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>共享抵押品</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>輸出：</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ 此交易帶有鎖定時間（%1）；在該區塊高度或時間之前無法獲得確認。</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ 有一個輸入帶有相對鎖定；在該輸入的幣達到足夠的確認時長之前，此交易無法獲得確認。</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>出資</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>第 %1 份</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>已批准</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%1 / %2 已批准</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>正在等待批准</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>貼上其他參與者的批准，或將您的批准發送給收集批准的人。</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>簽署出資</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>正在等待出資</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>將交易轉交給輸入尚未簽署的參與者。</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>廣播</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>已發送</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ For more information on using this console, type %6.
         <translation>此訊息不是共享主節點訊息。</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>此交易不是共享主節點解散交易。</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>此交易不是共享主節點註冊交易或解散交易。</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ 在此錢包中</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ For more information on using this console, type %6.
     <message>
         <source>Exit terms</source>
         <translation>退出條款</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>尚無法在此節點上估算金額</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>尚未保留幣</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1（投入 %2，找零 %3）</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ 這至少比您的 %2 份額多出 %1。除非您確實打算支付這筆金額，否則請勿批准。</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>您的出資：</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9284,10 +9922,6 @@ For more information on using this console, type %6.
         <translation>付款給</translation>
     </message>
     <message>
-        <source>Payment to yourself</source>
-        <translation>付給自己</translation>
-    </message>
-    <message>
         <source>Mined</source>
         <translation>開採所得</translation>
     </message>
@@ -9445,10 +10079,6 @@ For more information on using this console, type %6.
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 抵押品付款</translation>
-    </message>
-    <message>
-        <source>To yourself</source>
-        <translation>給自己</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -9726,6 +10356,10 @@ For more information on using this console, type %6.
         <translation>運營者支付位址：</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>手續費將從您錢包的此位址支付。</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>「自動」會先使用目前的運營者支付位址，其次使用主節點支付位址。只有想覆蓋此選擇時才需要選擇位址。</translation>
     </message>
@@ -9744,6 +10378,10 @@ For more information on using this console, type %6.
     <message>
         <source>Send Update</source>
         <translation>發送更新</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>請選擇一個有資金的錢包位址來支付交易手續費。</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10297,14 +10935,6 @@ Unable to restore backup of wallet.</source>
         <translation>錯誤：無法從產生的 scriptpubkey 中提取目標地址</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>錯誤：無法將僅限查看的交易加入僅限查看的錢包</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>錯誤：無法刪除僅限查看的交易</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>錯誤：無法在資料庫中建立遊標</translation>
     </message>
@@ -10335,10 +10965,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Error: No addresses available.</source>
         <translation>錯誤：沒有可用的位址。</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>錯誤：並非所有僅限查看的交易都能被刪除</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11003,6 @@ Unable to restore backup of wallet.</source>
         <translation>無法刪除備份，錯誤: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>無法完成被中斷的無效快照清理。</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>無法完成被中斷的快照標記升級。</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>檢查被中斷的快照清理失敗：%s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>復原被中斷的快照清理失敗：%s</translation>
     </message>
@@ -10419,14 +11033,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>dbcache 不足，無法進行區塊驗證</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>被中斷的快照清理中，coins 與 EvoDB 的最新狀態不一致。</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>被中斷的快照清理缺少其快照 EvoDB 標記。</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10485,10 +11091,6 @@ Unable to restore backup of wallet.</source>
         <translation>與現有的交易不兼容。</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available.</source>
-        <translation>檔案描述元不足。</translation>
-    </message>
-    <message>
         <source>Not found pre-selected input %s</source>
         <translation>找不到預先選擇的輸入 %s</translation>
     </message>
@@ -10511,10 +11113,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Prune mode is incompatible with -addressindex.</source>
         <translation>修剪模式與 -addressindex 不相容。</translation>
-    </message>
-    <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>修剪模式與-disablegovernance = false 並不兼容。</translation>
     </message>
     <message>
         <source>Prune mode is incompatible with -spentindex.</source>
@@ -10561,10 +11159,6 @@ Unable to restore backup of wallet.</source>
         <translation>簽署者回傳錯誤：%s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>缺少快照鏈狀態的 EvoDB 標記。需要重新索引。</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>指定的 -walletdir "%s" 不存在</translation>
     </message>
@@ -10587,10 +11181,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>此位址沒有對應的 ScriptPubKeyManager</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>這是在預期中的，因為您正在運行修剪了的節點。</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11291,6 @@ Unable to restore backup of wallet.</source>
         <translation>加載錢包時發生錯誤。錢包需要下載區塊，而軟體目前不支援載入錢包，而在使用 Shouldutxo 快照時，區塊下載時會亂序。節點同步達到高度 %s 後錢包應該能夠成功加載</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>讀取錢包檔 %s 時發生錯誤！所有的密鑰都正確讀取了，但是交易資料或位址簿資料可能會缺少或不正確。</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>讀取 %s 時發生錯誤！交易資料可能遺失或不正確。正在重新掃描錢包。</translation>
     </message>
@@ -10801,10 +11387,6 @@ Unable to restore backup of wallet.</source>
         <translation>平台收款人不能與另一種特殊交易載荷合併使用</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>請檢查電腦日期和時間是否正確！%s 沒辦法在時鐘不準的情況下正常運作。</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>如果你覺得 %s 有用，可以幫助我們。關於這個軟體的更多資訊請見 %s。</translation>
     </message>
@@ -10819,10 +11401,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>自動 Tor 洋蔥服務無法使用萬用字元的洋蔥綁定，因為 Tor 守護程式無法將傳入連線轉發給我們。請使用特定位址，例如 -bind=127.0.0.1:&lt;port&gt;=onion，或使用 -listenonion=0 停用此服務。</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>自動 Tor 洋蔥服務需要專用的洋蔥綁定。請使用特定位址，例如 -bind=127.0.0.1:&lt;port&gt;=onion，或使用 -listenonion=0 停用此服務。</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11421,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>這是當預估手續費還沒計算出來時，付款交易預設會付的手續費。</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>啟用治理驗證時，無法停用交易索引。請使用 -disablegovernance 命令列選項啟動，或啟用交易索引。</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11515,6 @@ Please try running the latest software version.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsduration 不能配置為負值。</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>發生致命的內部錯誤，請參閱 debug.log 了解詳細信息</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11693,218 @@ Please try running the latest software version.
         <translation>%s 設定得非常高！如此高額的手續費可能在單筆交易中支付。</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d：高於 %d 的等級會使每個區塊耗用更多 CPU，卻沒有可測量的效益。</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>正在使用 assumeutxo 快照鏈狀態，主節點無法在此狀態下執行。在快照完成驗證並透過一次重新啟動完成升級之前，請在不使用 -masternodeblsprivkey 的情況下重新啟動。</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>正在使用 assumeutxo 快照鏈狀態，監視法定人數的節點無法在此狀態下執行。在快照完成驗證並透過一次重新啟動完成升級之前，請在不使用 -watchquorums 的情況下重新啟動。</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>正在使用 assumeutxo 快照鏈狀態，修剪會破壞它。在快照完成驗證並透過一次重新啟動完成升級之前，請在不使用 -prune 的情況下重新啟動。</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>無法提供特定的連接，並讓Addrman同時查找傳出連接。</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>讀取 %s 時發生錯誤！所有金鑰均已正確讀取，但交易資料或位址中繼資料可能遺失或不正確。</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>為錢包交易移除程序開始/提交資料庫交易時發生錯誤</translation>
+    </message>
+    <message>
+        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
+        <translation>無法計算加速手續費，因為未確認的 UTXO 依賴於一個龐大的未確認交易叢集。</translation>
+    </message>
+    <message>
+        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
+</source>
+        <translation>無法移除快照鏈狀態目錄 (%s)。請在重新啟動前手動移除。
+</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>無法移除快照 Evo 狀態目錄。請在重新啟動前手動移除。</translation>
+    </message>
+    <message>
+        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>將區塊檔案寫入磁碟失敗。這很可能是 I/O 錯誤造成的。</translation>
+    </message>
+    <message>
+        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>將復原檔案寫入磁碟失敗。這很可能是 I/O 錯誤造成的。</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>治理已停用，因為此節點已修剪建立治理抵押品索引所需的舊區塊。請使用 -reindex 重新啟動一次以啟用治理；區塊鏈將重新下載，但節點仍保持修剪狀態。</translation>
+    </message>
+    <message>
+        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
+        <translation>重新命名 '%s' -&gt; '%s' 失敗。無法清理背景鏈狀態的 leveldb 目錄。</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>快照鏈狀態的 Evo 狀態與其幣不符。需要重建索引。</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>快照鏈狀態的 Evo 狀態已合併，但其幣未升級。請使用 -reindex-chainstate 重新啟動。</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>區塊檔案包含以 zstd 壓縮的記錄，但此組建版本不支援 zstd。請使用支援 zstd 的組建版本，或使用 -reindex 重新啟動以重新下載區塊。</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>預先選擇的輸入與錢包自動選擇的輸入合計超過交易的最大權重。請嘗試發送較小的金額，或手動整合錢包中的 UTXO</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>有未確認的 UTXO 可用，但花費它們會產生一條將被記憶體池拒絕的交易鏈</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>由於此節點自身的資料無法讀取或不一致（%s），驗證 -assumeutxo 快照失敗。該快照並未被拒絕。使用 -reindex-chainstate 重新啟動會捨棄該快照，並從區塊重建鏈狀態；如果區塊資料已損壞，請改用 -reindex 重新啟動。</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>由於內部錯誤（%s），驗證 -assumeutxo 快照失敗。該快照並未被拒絕。請向 %s 回報此問題。使用 -reindex-chainstate 重新啟動可停止使用該快照。</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>您電腦的日期和時間似乎與網路相差超過 %d 分鐘，這可能會導致共識失敗。在您確認電腦的時鐘後，重新啟動節點時此訊息應不再出現。如果不重新啟動，在連接到足夠數量的新出站對等用戶後，此訊息也應自動停止顯示，但這可能需要一些時間。您可以查看 `getpeerinfo` 和 `getnetworkinfo` RPC 方法的 `timeoffset` 欄位以取得更多資訊。</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind 只能用於傳入連線（指定了 "out"）</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata 僅在 regtest 上可用。</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression 必須介於 0 和 %d 之間。</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression 需要支援 zstd 的組建版本。</translation>
+    </message>
+    <message>
+        <source>A fatal internal error occurred, see debug.log for details: </source>
+        <translation>發生致命的內部錯誤，請參閱 debug.log 了解詳細資訊: </translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>發送到平台位址的金額必須至少為 %s</translation>
+    </message>
+    <message>
+        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
+        <translation>找不到指定區塊雜湊 '%s' 的 assumeutxo 資料。</translation>
+    </message>
+    <message>
+        <source>Corrupt block found indicating potential hardware failure.</source>
+        <translation>發現損毀的區塊，可能有硬體故障。</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>無法衍生資產鎖定的出資金鑰</translation>
+    </message>
+    <message>
+        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
+        <translation>橢圓曲線密碼學的基本檢查失敗了。%s 就要關閉了。</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>錯誤：無法將僅限查看的交易 %s 加入僅限查看的錢包</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>錯誤：無法刪除僅限查看的交易。 </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>錯誤：無法讀取錢包的最佳區塊定位器記錄</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>錯誤：無法將錢包 %s 的資料寫入磁碟</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>錯誤：無法寫入可解錢包的最佳區塊定位器記錄</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>錯誤：無法寫入僅限查看錢包的最佳區塊定位器記錄</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>錯誤：無法移除舊版錢包記錄</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>錯誤：無法為錢包 %s 執行資料庫交易</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>錢包初始化期間無法取得重新掃描的保留</translation>
+    </message>
+    <message>
+        <source>Failed to connect best block (%s).</source>
+        <translation>連接最佳區塊失敗 (%s)。</translation>
+    </message>
+    <message>
+        <source>Failed to disconnect block.</source>
+        <translation>中斷區塊連接失敗。</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>無法完成快照 Evo 狀態的升級。</translation>
+    </message>
+    <message>
+        <source>Failed to read block.</source>
+        <translation>讀取區塊失敗。</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>無法啟動索引，正在關閉..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>升級 Evo 資料庫失敗</translation>
+    </message>
+    <message>
+        <source>Failed to write block.</source>
+        <translation>寫入區塊失敗。</translation>
+    </message>
+    <message>
+        <source>Failed to write to block index database.</source>
+        <translation>寫入區塊索引資料庫失敗。</translation>
+    </message>
+    <message>
+        <source>Failed to write to coin database.</source>
+        <translation>寫入幣資料庫失敗。</translation>
+    </message>
+    <message>
+        <source>Failed to write undo data.</source>
+        <translation>寫入復原資料失敗。</translation>
+    </message>
+    <message>
+        <source>Failed to write witness data.</source>
+        <translation>寫入見證資料失敗。</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>移除交易失敗：%s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11917,10 @@ Please try running the latest software version.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>%s=&lt;amount&gt; 的金額無效：「%s」</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>金額無效</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,12 +11943,40 @@ Please try running the latest software version.
         <translation>協定分隔符號前無文字，URL 格式錯誤</translation>
     </message>
     <message>
+        <source>Not enough file descriptors available. %d available, %d required.</source>
+        <translation>可用的檔案描述元不足。可用 %d 個，需要 %d 個。</translation>
+    </message>
+    <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>僅設定了方向，未設定權限：'%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>連接埠必須介於 %d 和 %d 之間，提供的是 %d</translation>
     </message>
     <message>
+        <source>Post-quantum outputs are not active on this chain</source>
+        <translation>抗量子輸出在此鏈上尚未啟用</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>缺少快照鏈狀態的 Evo 狀態。需要重建索引。</translation>
+    </message>
+    <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>Socket 未初始化，無法發送訊息</translation>
+    </message>
+    <message>
+        <source>System error while flushing: %s</source>
+        <translation>寫入磁碟時發生系統錯誤: %s</translation>
+    </message>
+    <message>
+        <source>System error while loading external block file: %s</source>
+        <translation>載入外部區塊檔案時發生系統錯誤: %s</translation>
+    </message>
+    <message>
+        <source>System error while saving block to disk: %s</source>
+        <translation>將區塊儲存到磁碟時發生系統錯誤: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>
@@ -11183,12 +11991,24 @@ Please try running the latest software version.
         <translation>交易金額太小，不足以支付手續費</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>交易移除程序只能在資料庫交易中執行</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>這套軟體屬於實驗性質。</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>交易 %s 不屬於此錢包</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>交易金額太小</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>無法廣播交易</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +12017,10 @@ Please try running the latest software version.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>交易手續費過高。</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>交易不符合標準 (%s)，不會被轉發</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +12067,10 @@ Please try running the latest software version.
         <translation>無法簽署叉勺訊息訊息，錯誤的密鑰？</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>無法儲存運營者公鑰</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>遷移前無法卸載錢包</translation>
     </message>
@@ -11265,6 +12093,10 @@ Please try running the latest software version.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>不支持的日誌記錄類別 %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>錢包檔案建立失敗：%s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>

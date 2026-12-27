@@ -789,6 +789,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>ズームイン (&amp;I)</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>文字サイズを拡大</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>ズームアウト (&amp;O)</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>文字サイズを縮小</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>ズームをリセット (&amp;Z)</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>文字サイズをデフォルトに戻す</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1425,6 +1461,10 @@
         <translation>先にリクエストを作成するか貼り付けてください。</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>この解消は承認できません。</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>先にすべての持分が承認する必要があります (現在 %2 件中 %1 件)。</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>%1 をコピー</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>すべての詳細をコピー</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>ノードの準備が整うまで、共有マスターノードの管理は利用できません。</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>共有マスターノードにはv24ハードフォークが必要ですが、このネットワークではまだ有効化されていません。</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>複数の参加者による共有マスターノード登録セッションを作成または再開します</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>待機用解消を送信しました</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>これらの承認には、対象のトランザクションが含まれていません。その承認を収集しているウィンドウに貼り付けてください。</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>ネットワークはこのトランザクションバージョンにまだ対応していません。対応するネットワークアップグレードが有効化されるまでお待ちください。</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>この機能はネットワークでまだ有効になっていません。導入するネットワークアップグレードが有効化されるまでお待ちください。</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>このマスターノードの解消はすでに保留中です。</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>このトランザクションにはロックタイムまたは相対ロックが設定されており、ブロックに取り込まれる時期が遅れるため、このウォレットでは承認しません。これらが設定されていないトランザクションを作成者に依頼してください。</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>この解消では、ある持分への支払いが、ネットワークの要求する額 (元本全額と、早期退出ペナルティがある場合はその分配分) を下回っています。ペナルティを支払わない解消は、早期期間の終了後にのみ受け入れられます。すでに終了している場合は、新しい解消を作成してください。</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Network rejection: %1</source>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>ウォレットを移行すると、このウォレットが 1 つ以上のディスクリプタウォレットに変換されます。新しいウォレットバックアップを作成する必要があります。
 このウォレットにウォッチオンリースクリプトが含まれている場合、それらのウォッチオンリースクリプトを含む新しいウォレットが作成されます。
 このウォレットに、解決可能だが監視されていないスクリプトが含まれている場合、それらのスクリプトを含む別の新しいウォレットが作成されます。
 
-移行処理では、移行前にウォレットのバックアップが作成されます。このバックアップファイルの名前は &lt;ウォレット名&gt;-&lt;タイムスタンプ&gt;.legacy.bak で、このウォレットのディレクトリにあります。移行が正しく行われなかった場合は、「ウォレットを復元」機能でバックアップを復元できます。</translation>
+移行処理では、移行前にウォレットのバックアップが作成されます。このバックアップファイルの名前は &lt;ウォレット名&gt;_&lt;タイムスタンプ&gt;.legacy.bak で、このウォレットのディレクトリにあります。移行が正しく行われなかった場合は、「ウォレットを復元」機能でバックアップを復元できます。</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>セッションファイルを解析できませんでした：%1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>共有マスターノードには %1 〜 %2 口の持分が必要です (現在 %3 口)。</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>投票アドレスは有効な P2PKH アドレスである必要があります。</translation>
     </message>
@@ -2491,14 +2542,6 @@ The migration process will create a backup of the wallet before migrating. This 
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>オーナーアドレスは有効な P2PKH アドレスである必要があります。</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>オーナーアドレスはすでに持分 %1 で使用されています。オーナーキーはすべて一意である必要があります。</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>金額は %1 から %2 の間である必要があります。</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>%1アドレスは有効な P2PKH または P2SH アドレスである必要があります。</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>返金アドレスはすでに持分 %1 で使用されています。返金アドレスはすべて一意である必要があります。</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>%1アドレスを投票アドレスと同じにすることはできません。</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>%1アドレスを持分 %2 のオーナーアドレスと同じにすることはできません。</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>持分の金額の合計は、ちょうど %1 である必要があります (現在 %2)。</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>早期期間は最大 %1 ブロック (約 2 年) までです。</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>早期ペナルティを負の値にすることはできません。</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>共有マスターノードには %1 口以上 %2 口以下の持分が必要です。</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>各持分の金額は %1 以上 %2 以下である必要があります。</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>持分の金額の合計は、ちょうど %1 である必要があります。</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>各持分には、空欄でない固有のオーナーアドレスが必要です。</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>返金アドレスは、それぞれ異なる必要があります。</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>返金アドレスと報酬アドレスは、すべて有効な P2PKH または P2SH アドレスである必要があります。</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>返金アドレスと報酬アドレスには、投票アドレスや、いずれかの持分のオーナーアドレスを使用できません。</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>早期期間がない場合は、早期ペナルティを 0 に設定してください。</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>早期ペナルティは、最小の持分の金額 (%1) 未満である必要があります。</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>持分の表が有効ではありません (%1)。</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>カスタム変更のアドレスを保存する (&amp;K)</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>あなたのすべてのマスターノードをリストしている追加のタブを最初のサブタブに表示し&lt;br/&gt;すべてのマスターノードを次のサブタブに表示</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>マスターノードタブを表示する</translation>
     </message>
@@ -3408,14 +3463,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>最大</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>自動的にルーターのDash Core クライアントポートを開放します。これはルーターがUPnP機能をサポートしておりUPnP機能が有効な場合にのみ機能します。</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>NAT-PMPを使用したマップポート (&amp;M)</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>外部からの接続を許可する。</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>プルーニングを有効にすると、取引を保存するのに必要なディスク容量が大幅に削減されます。すべてのブロックは完全に検証されたままです。この設定を元に戻すには、ブロックチェーン全体を再ダウンロードする必要があります。</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>UPnPを使ってポートを割り当てる (&amp;U)</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>ルーター上でDashコアのクライアントポートを自動的に開きます。これは、ルーターがNAT-PMPをサポートしており、有効になっている場合にのみ機能します。外部ポートはランダムになる可能性があります。</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>プロキシのIP: (&amp;I)</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>表示 (&amp;D)</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>ルーター上でDash Coreのクライアントポートを自動的に開きます。これは、ルーターがPCPまたはNAT-PMPをサポートしており、有効になっている場合にのみ機能します。外部ポートはランダムになる可能性があります。</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>PCPまたはNAT-PMPを使用してポートを割り当てる (&amp;T)</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>Torオニオンサービス用の個別のSOCKS5プロキシを経由して、Dashネットワークに接続します。</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>ここでユーザーインターフェースの言語を設定できます。設定を反映するには %1 を再起動します。</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>ネットワーク上のすべてのマスターノードを一覧表示するタブを追加で表示します。このウォレットがキーを保有するマスターノードだけを表示するには、「所有」チェックボックスを使用してください。</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>一部署名された取引 (バイナリー)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>PSBTをディスクに保存できませんでした。</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>PSBTをディスクに保存しました。</translation>
     </message>
@@ -4146,6 +4201,10 @@ Due to discontinued support, you should request the merchant to provide you with
     <message>
         <source>Create Proposal</source>
         <translation>提案を作成</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>この日付の投票期限は過ぎています</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Do you wish to continue?</source>
         <translation>ブロードキャスト準備完了、"提案を再開"ダイアログを確認してください</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>提案の支払い期間内に残っているスーパーブロックの推定数</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 賛成、%2 反対、%3 棄権、%4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Do you wish to continue?</source>
     <message>
         <source>End</source>
         <translation>終了</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>残りの支払い回数</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Do you wish to continue?</source>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Do you wish to continue?</source>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>アドレスフェッチ</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>プライベートブロードキャスト</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Do you wish to continue?</source>
         <translation>なし</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>マスターノード</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>ProTxハッシュ</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>キーとアドレス</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Do you wish to continue?</source>
     <message>
         <source>Voting Address</source>
         <translation>投票アドレス</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>担保</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Do you wish to continue?</source>
         <translation>オペレーター報酬</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>持分</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>参加者</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>アドレス</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>持分 %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>あなた</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>返金アドレスと同じ</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>オーナー</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>報酬</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>返金</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Do you wish to continue?</source>
     <message>
         <source>none</source>
         <translation>なし</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>ブロック %1 で終了</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>ブロック %1 で終了 (約 %2 後)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>終了済み (ブロック %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Do you wish to continue?</source>
         <translation>待機用解消</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>持分 %1 (あなた)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>報酬アドレス</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>返金アドレス</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>共有マスターノードの条件</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>終了済み</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>今から約 %1 後</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>早期期間の終了</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>ネットワーク</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>ネットワークアドレス</translation>
     </message>
@@ -5174,6 +5255,10 @@ Do you wish to continue?</source>
     <message>
         <source>Platform Node ID</source>
         <translation>プラットフォームノードID</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>プルーフ・オブ・サービス</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Do you wish to continue?</source>
         <translation>「%1」のウォレットを使用してコマンドを実行する</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>プライベートブロードキャスト: 一過性のもの、プライバシーに配慮が必要なトランザクションのブロードキャスト用</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>検出: ピアはバージョン1またはバージョン2の可能性があります</translation>
@@ -5820,6 +5910,10 @@ For more information on using this console, type %6.
     <message>
         <source>Verified Masternode</source>
         <translation>認証済のマスターノード</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>ノードウィンドウ - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ For more information on using this console, type %6.
         <translation>オペレーターキー：</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>手数料は、ウォレット内のこのアドレスから支払われます。</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>自動の場合は、現在のオペレーターの支払い先、次にマスターノードの支払い先を使用します。この選択を上書きする場合にのみ、アドレスを選択してください。</translation>
     </message>
@@ -6798,6 +6896,10 @@ For more information on using this console, type %6.
     <message>
         <source>Revoke</source>
         <translation>取り消し</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>トランザクション手数料を支払うため、残高のあるウォレットアドレスを選択してください。</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ For more information on using this console, type %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>未署名のトランザクション</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>PSBTをクリップボードにコピーしました。保存することもできます。</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>PSBTの保存に失敗しました</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>PSBTをディスクに保存できませんでした</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ For more information on using this console, type %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>トラザクションの作成に失敗しました!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>トランザクションは送信されませんでした：%1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ For more information on using this console, type %6.
     <message>
         <source>Remove</source>
         <translation>削除</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>この行のためにあなたのコインが確保されています。行を削除する前に、拠出ページでコインを解放してください。</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ For more information on using this console, type %6.
         <translation>自分のコインを解放</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 は、すでに登録済みのマスターノードのサービスアドレスです。サービスアドレスは、ネットワーク上でそれぞれ一意である必要があります。</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>自分の返信をコピー</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>共有マスターノードを登録しました</translation>
     </message>
@@ -7890,24 +8017,12 @@ For more information on using this console, type %6.
         <translation>このウォレットでは署名できません。閲覧はできますが、参加はできません。</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>共有マスターノードには %1 〜 %2 人の参加者が必要です。</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>参加者 %1 の名前を入力してください。</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>名前 "%1" が重複しています。</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>各持分は少なくとも %1 必要です。</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>金額の合計は %1 ですが、ちょうど %2 である必要があります。</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ For more information on using this console, type %6.
         <translation>有効な投票アドレス (P2PKH) を入力してください。</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>早期期間がない場合は、早期退出ペナルティを 0 に設定してください。</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>早期退出ペナルティは、最小の持分 (%1) 未満である必要があります。</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>有効なオーナーアドレス (P2PKH) を入力してください。</translation>
     </message>
@@ -7940,6 +8047,18 @@ For more information on using this console, type %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>有効な報酬アドレス (P2PKH または P2SH) を入力するか、空欄にしてください。</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 の返金または報酬の支払先が、すでにこのオーナーアドレスになっています。オーナーアドレスは、すべての返金アドレスおよび報酬アドレスと異なる必要があります。</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>返金アドレスは、投票アドレスおよびすべてのオーナーアドレスと異なる必要があります。</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 がすでにこの返金アドレスを使用しています。返金アドレスは、それぞれ異なる必要があります。</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ For more information on using this console, type %6.
     <message>
         <source>Retry</source>
         <translation>再試行</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>確保して署名</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ For more information on using this console, type %6.
         <translation>ペナルティが 0 の場合、早期期間は無効です。誰でもいつでも単独でマスターノードを解消でき、何も支払う必要はありません。</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>あなたの持分を選択…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>持分 %1 / %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (他の参加者が選択済み)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ For more information on using this console, type %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>%1 (%2) を使用します。おつりは残りません。</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>これらのコインから支払われる額は、あなたの持分を %1 上回っており、下に表示されているネットワーク手数料 %2 とは異なります。</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>アドレスまたはネットワーク手数料を変更するには、先にコインを解放してください。</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>アドレスを変更するには、先にコインを解放してください。</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>以前確保したものと同じ %1 (%2) を使用します。おつり %3 は、以前と同じあなたのアドレスに戻ります。</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>以前確保したものと同じ %1 (%2) を使用します。おつりは残りません。</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ For more information on using this console, type %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>あなたの %1 の持分に署名します。あなたがブロードキャストすることはありません。</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ あなたの承認は、以下のすべての金額、アドレス、キー、退出条件を対象としており、承認後に変更されたものはありません。参加者の名前、「ノードの運用者」、「識別情報」の欄はメモであり、承認の対象外です。</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ For more information on using this console, type %6.
         <translation>署名済みの拠出</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>すべての参加者が承認しました。あなたのコインは解放されていたため、何も署名されていません。「確保して署名」を押してコインを再び確保し、続行してください。</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>条件のロックを解除しますか？</translation>
     </message>
@@ -8266,16 +8425,16 @@ For more information on using this console, type %6.
         <translation>参加者：%1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>トランザクションID：%1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>共有マスターノードの登録の確認</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>この共有マスターノードの登録をブロードキャストしますか？</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>セッション %1 · コード %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ For more information on using this console, type %6.
         <translation>読み込み用に %1 を開けませんでした。</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>これらの承認には、対象のトランザクションが含まれていません。その承認を収集しているウィンドウに貼り付けてください。</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>このメッセージは既存のマスターノードに関するものです。マスターノードの一覧から開いてください。</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>これらの承認は、条件がロック済みの登録に対するものです。先に、その承認を収集しているセッションを開いてください。</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>この登録には、すでにすべての承認がそろっています。</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>承認に、持分番号または署名がありません。</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>承認の持分番号を読み取れません。</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>コンソールから %1 を受信しました</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ For more information on using this console, type %6.
         <translation>%1 を受信しました · コード %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>この新しい招待ではあなたの持分 (%1) が変更されているため、読み込みませんでした。その変更に同意済みの場合は、このウィンドウを閉じ、新しい招待を開いて確認してください。そうでない場合は、あなたの持分を変更していない招待を送るよう %2 に依頼してください。</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>この新しい招待では、%1 の持分のオーナーアドレスにこのウォレットのアドレスが指定されているため、読み込みませんでした。あなた自身の持分だけがこのウォレットのアドレスを使用する招待を送るよう %2 に依頼してください。</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>新しい招待を読み込みました。あなたの持分に変更はありません。内容を確認してから、もう一度詳細を送信してください。</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>この招待は、すでにお持ちのものより古いため、読み込みませんでした。%1 に最新の招待を依頼してください。</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>この返信は現在の条件より古いものです (コード %1、あなたのコードは %2)。送信者に最新のメッセージを貼り付けてもらい、もう一度返信してもらってください。</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>この新しいコピーではあなたの持分 (%1) が変更されているため、読み込みませんでした。その変更に同意済みの場合は、このウィンドウを閉じ、コピーを開き直して確認してください。そうでない場合は、あなたの持分を変更していないコピーを送るよう %2 に依頼してください。</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>送信者</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ For more information on using this console, type %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>このウォレットには、あなたの %2 の持分に資金を出すために、使用可能な残高が少なくとも %1 必要です。</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>%1 は、すでに別の参加者が選択しています。</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>オーナーアドレスは、このウォレットのものである必要があります。</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ For more information on using this console, type %6.
         <source>Approved %1 with this wallet.</source>
         <translation>このウォレットで %1 を承認しました。</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>共有マスターノードには v24 アップグレードが必要ですが、このネットワークではまだ有効化されていません。</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>共有マスターノードの登録</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>共有マスターノードの登録</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>"protx shared_register_prepare" で作成された登録です。承認する前に、以下のすべての条件を確認してください。あなたの承認と資金は、まさにこのトランザクションに対して確約されます。</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>承認</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>貼り付け</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>"protx shared_sign" で得た承認、またはこの登録の手続きがさらに進んだコピーを貼り付けます</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>承認をコピー</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>このウォレットの承認を "protx shared_sign" が返す形式でコピーします。その署名は "protx shared_combine" に入力します</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>トランザクションをコピー</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>登録を現在の状態のままコピーして、次の人に渡します</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>閉じる</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>このメッセージは、共有マスターノードのメッセージとしては大きすぎます。</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>これらの承認は、登録済みのマスターノードの変更に対するものです。マスターノードの一覧から開いてください。</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>このメッセージは、この登録に関するものではありません。</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>これは有効なトランザクションではありません。</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>このトランザクションは、共有マスターノードの登録ではありません。</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>この登録はネットワークに拒否されます (%1)。作成者に新しい登録を依頼してください。</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>この登録では、条件で指定されたアウトプットに共有担保が正確に支払われません。作成者に新しい登録を依頼してください。</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>これは別の登録か、条件または資金が変更された登録です。一方に対する承認がもう一方に適用されることはありません。別のウィンドウで開いてください。</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>このコピーは、承認の対象外の詳細がここにある登録と異なります。ここにあるものを維持し、送信者に新しいコピーを依頼してください。</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>登録を受信しました · %2 人中 %1 人が承認済み</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>承認を貼り付ける前に、登録自体を貼り付けてください。</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>承認に、持分番号または署名がありません。</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>承認の持分番号を読み取れません。</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>承認に持分インデックス %1 が指定されていますが、この登録には存在しません。</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>持分 %1 の承認がこの登録と一致しません。異なる条件に対して行われた承認です。持分のオーナーに、この登録を承認するよう依頼してください。</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>持分 %1 には、すでに別の承認があります。</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>%1 を受信しました · %3 人中 %2 人が承認済み</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>すでに受信済み · %2 人中 %1 人が承認済み</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>持分 %1 にはあなたのオーナーキーが設定されていますが、返金先の %2 はこのウォレットのアドレスではありません。</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>持分 %1 にはあなたのオーナーキーが設定されていますが、報酬の支払先の %2 はこのウォレットのアドレスではありません。</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>この登録には、オーナーキーがこのウォレットにある持分が 1 つもないため、このウォレットのコインが何に対して支払われるのかを示すものがありません。資金を出さず、あなたの持分を表に入れるよう作成者に依頼してください。</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>このウォレットの計算では、存在し得る量を超えるコインがこのトランザクションに投入されています。つまり、これらのコインの記録に矛盾があり、トランザクションが何を使用するのかを確認できません。署名しないでください。</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>このトランザクションは、%2 の持分のためにこのウォレットのコインを %1 使用しますが、このウォレットに戻るおつりは %3 のみです。署名せず、作成者に新しいトランザクションを依頼してください。</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>このウォレットはウォッチオンリーのため、署名できません。</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+そのアドレスが、ハードウェアウォレットのものなど、あなた自身のものである場合にのみ承認してください。それでも承認しますか？</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>承認</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>承認に失敗しました：%1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>ウォレットがロックされたままでした。</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>承認しました。「承認をコピー」を押して、承認を収集している人に送信してください。</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>別の操作がまだ実行中です。</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>このウォレットのコイン (%1) に署名して、この登録に使用しますか？ %2 が投入され、%3 がおつりとして戻ります。</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>資金に署名</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>署名に失敗しました：%1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>署名済みのトランザクションが、確認したものと異なります。使用しないでください。</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>今回の確認で数えられていないインプットにウォレットが署名しました。このウィンドウを閉じて、登録をもう一度確認してください。</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>ウォレットは自身のインプットのいずれにも署名できませんでした。すでに使用済みの可能性があります。</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>資金のインプットはすべて署名済みです。「ブロードキャスト」を押して登録を送信してください。</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>署名しました。「トランザクションをコピー」を押して、次のインプットに署名する人に渡してください。</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>ブロードキャストに失敗しました：%1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>登録を送信しました。トランザクション：%1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>このウォレットの承認をコピーしました。</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>登録トランザクションをコピーしました。</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ このウォレット内</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>持分 %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(あなた)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>オーナー：</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>返金：</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>報酬：</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>返金アドレスと同じ</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>参加者</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>未設定 — 後からサービス更新で設定します</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>タイプ：</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>Evoマスターノード</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>レギュラー</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P：</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>プラットフォームP2P：</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>プラットフォームHTTPS：</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>プラットフォームノードID：</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>サービス：</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>オペレーターキー：</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>投票アドレス：</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>オペレーター報酬：</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>マスターノード</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>早期期間：</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 ブロック (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>早期退出ペナルティ：</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ 早期退出ペナルティがありません。どの参加者も、トランザクション手数料以外の費用なしで早期退出を強制できます。</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>退出条件</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>このウォレットの支払い：</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>なし</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (投入 %2、おつり %3)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>インプット：</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1、%2 個署名済み</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>共有担保</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>アウトプット：</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ このトランザクションにはロックタイム (%1) が設定されています。そのブロック高または時刻になるまで、ブロックに取り込まれません。</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ 相対ロックが設定されたインプットがあります。そのインプットのコインが十分に古くなるまで、トランザクションはブロックに取り込まれません。</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>資金</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>持分 %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>承認済み</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>%2 人中 %1 人が承認済み</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>承認を待っています</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>他の参加者の承認を貼り付けるか、あなたの承認を収集している人に送ってください。</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>資金に署名</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>資金を待っています</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>インプットが未署名の参加者にトランザクションを渡してください。</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>ブロードキャスト</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>送信済み</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ For more information on using this console, type %6.
         <translation>このメッセージは、共有マスターノードのメッセージではありません。</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>このトランザクションは、共有マスターノードの解消ではありません。</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>このトランザクションは、共有マスターノードの登録でも解消でもありません。</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ このウォレット内</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ For more information on using this console, type %6.
     <message>
         <source>Exit terms</source>
         <translation>退出条件</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>このノードではまだ金額を確認できません</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>まだコインが確保されていません</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (投入 %2、おつり %3)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ これはあなたの持分 %2 を少なくとも %1 上回っています。その額を支払うつもりだった場合を除き、承認しないでください。</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>あなたの拠出：</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9284,10 +9922,6 @@ For more information on using this console, type %6.
         <translation>送金先</translation>
     </message>
     <message>
-        <source>Payment to yourself</source>
-        <translation>自分自身への支払い</translation>
-    </message>
-    <message>
         <source>Mined</source>
         <translation>マイニング済</translation>
     </message>
@@ -9445,10 +10079,6 @@ For more information on using this console, type %6.
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 担保の支払い</translation>
-    </message>
-    <message>
-        <source>To yourself</source>
-        <translation>自分自身へ</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -9726,6 +10356,10 @@ For more information on using this console, type %6.
         <translation>オペレーターの支払いアドレス：</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>手数料は、ウォレット内のこのアドレスから支払われます。</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>自動の場合は、現在のオペレーターの支払い先、次にマスターノードの支払い先を使用します。この選択を上書きする場合にのみ、アドレスを選択してください。</translation>
     </message>
@@ -9744,6 +10378,10 @@ For more information on using this console, type %6.
     <message>
         <source>Send Update</source>
         <translation>更新を送信</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>トランザクション手数料を支払うため、残高のあるウォレットアドレスを選択してください。</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10297,14 +10935,6 @@ Unable to restore backup of wallet.</source>
         <translation>エラー: 生成されたscriptpubkeyから送信先を抽出できません</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>エラー: ウォッチオンリーのトランザクションをウォッチオンリーのウォレットに追加できませんでした</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>エラー: ウォッチオンリーのトランザクションを削除できませんでした</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>エラー: データベースにカーソルを作成できませんでした</translation>
     </message>
@@ -10335,10 +10965,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Error: No addresses available.</source>
         <translation>エラー: 利用可能なアドレスがありません。</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>エラー: すべてのウォッチオンリーのトランザクションを削除することはできませんでした</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11003,6 @@ Unable to restore backup of wallet.</source>
         <translation>バックアップ削除失敗、エラー: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>中断された無効なスナップショットのクリーンアップを完了できませんでした。</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>中断されたスナップショットマーカーの昇格を完了できませんでした。</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>中断されたスナップショットのクリーンアップを検査できませんでした: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>中断されたスナップショットのクリーンアップを復旧できませんでした: %s</translation>
     </message>
@@ -10419,14 +11033,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>ブロック検証に必要なdbcacheが不足しています</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>中断されたスナップショットのクリーンアップで、コインとEvoDBの先頭が一致していません。</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>中断されたスナップショットのクリーンアップに、スナップショットのEvoDBマーカーがありません。</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10485,10 +11091,6 @@ Unable to restore backup of wallet.</source>
         <translation>既存のトランザクションと互換性がありません。</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available.</source>
-        <translation>使用可能なファイルディスクリプタが不足しています。</translation>
-    </message>
-    <message>
         <source>Not found pre-selected input %s</source>
         <translation>事前選択されたインプット %s が見つかりません</translation>
     </message>
@@ -10511,10 +11113,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Prune mode is incompatible with -addressindex.</source>
         <translation>プルーニングモードは -addressindex と互換性がありません。</translation>
-    </message>
-    <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>プルーンモードは、-disablegovernance=falseと互換性がありません。</translation>
     </message>
     <message>
         <source>Prune mode is incompatible with -spentindex.</source>
@@ -10561,10 +11159,6 @@ Unable to restore backup of wallet.</source>
         <translation>署名者がエラーを返しました: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>スナップショットのチェーンステートのEvoDBマーカーがありません。再インデックスが必要です。</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>指定された-walletdirの「%s」は存在しません</translation>
     </message>
@@ -10587,10 +11181,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>このアドレスに対応するScriptPubKeyManagerがありません</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>これは、プルーニングされたノードを実行しているため、予想されます。</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11291,6 @@ Unable to restore backup of wallet.</source>
         <translation>ウォレットのロード中にエラーが発生しました。ウォレットはブロックをダウンロードする必要があり、assumeutxoのスナップショットを使用している場合、ブロックが順番通りにダウンロードされていない状態でのウォレットのロードはソフトウェアで現在サポートされていません。ノードの同期が%sの高さに達すると、ウォレットは正常にロードできるようになります。</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>%s の読み込みエラー! すべてのキーは正しく読み取れますが、トランザクションデータやアドレス帳のエントリが失われたか、正しくない可能性があります。</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>%s の読み込みエラー! トランザクションデータが欠落しているか、正しくない可能性があります。ウォレットを再スキャンします。</translation>
     </message>
@@ -10801,10 +11387,6 @@ Unable to restore backup of wallet.</source>
         <translation>プラットフォームの受取人は、別の特殊トランザクションのペイロードと併用できません</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>あなたのPCの日付と時刻が正しいことを確認して下さい！ もしあなたの時計が正しくなければ %s が正確に動作しません。</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>%s が有用だと感じられた方はぜひプロジェクトへの貢献をお願いします。ソフトウェアのより詳細な情報については %s をご覧ください。</translation>
     </message>
@@ -10819,10 +11401,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>自動Torオニオンサービスでは、ワイルドカードのオニオンバインドを使用できません。Torデーモンが受信接続を転送できないためです。-bind=127.0.0.1:&lt;port&gt;=onion のように特定のアドレスを使用するか、-listenonion=0 でこのサービスを無効にしてください。</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>自動Torオニオンサービスには、専用のオニオンバインドが必要です。-bind=127.0.0.1:&lt;port&gt;=onion のように特定のアドレスを使用するか、-listenonion=0 でこのサービスを無効にしてください。</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11421,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>これは手数料の推定機能が利用できない場合に支払うトランザクション手数料です。</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>ガバナンスの検証が有効な場合、トランザクションインデックスを無効にすることはできません。-disablegovernance コマンドラインスイッチを付けて起動するか、トランザクションインデックスを有効にしてください。</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11515,6 @@ Please try running the latest software version.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>-statsdurationは負の値で設定できません。</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>致命的な内部エラーが発生しました。詳細は、debug.logを参照してください。</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11693,218 @@ Please try running the latest software version.
         <translation>%s が非常に高く設定されています！このような高額な手数料は、単一のトランザクションで支払われる可能性があります。</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: %d を超えるレベルでは、ブロックあたりのCPU使用量が大幅に増える一方で、測定できるほどの効果はありません。</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>assumeutxo スナップショットのチェーンステートを使用中ですが、マスターノードはこの状態では動作できません。スナップショットが検証され、再起動によって昇格されるまでは、-masternodeblsprivkey を付けずに再起動してください。</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>assumeutxo スナップショットのチェーンステートを使用中ですが、クォーラムを監視するノードはこの状態では動作できません。スナップショットが検証され、再起動によって昇格されるまでは、-watchquorums を付けずに再起動してください。</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>assumeutxo スナップショットのチェーンステートを使用中ですが、剪定を行うとこれが壊れます。スナップショットが検証され、再起動によって昇格されるまでは、-prune を付けずに再起動してください。</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>指定した接続を提供できない上、addrmanで送信接続を検出することもできません。</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>%s の読み込みエラー! すべてのキーは正しく読み込まれましたが、トランザクションデータまたはアドレスのメタデータが欠落しているか、正しくない可能性があります。</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>ウォレットのトランザクション削除処理のためのデータベーストランザクションの開始またはコミット中にエラーが発生しました</translation>
+    </message>
+    <message>
+        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
+        <translation>未確認のUTXOが未確認トランザクションの巨大なクラスターに依存しているため、処理を早めるための追加手数料を計算できませんでした。</translation>
+    </message>
+    <message>
+        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
+</source>
+        <translation>スナップショットのチェーンステートのディレクトリ (%s) を削除できませんでした。再起動する前に手動で削除してください。
+</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>スナップショットのEvoステートのディレクトリを削除できませんでした。再起動する前に手動で削除してください。</translation>
+    </message>
+    <message>
+        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>ブロックファイルのディスクへの書き込みに失敗しました。I/Oエラーが原因と考えられます。</translation>
+    </message>
+    <message>
+        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>undoファイルのディスクへの書き込みに失敗しました。I/Oエラーが原因と考えられます。</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>このノードは、ガバナンス担保インデックスの構築に必要な古いブロックをすでに剪定しているため、ガバナンスが無効になっています。ガバナンスを有効にするには、-reindex を付けて一度再起動してください。ブロックチェーンは再度ダウンロードされますが、ノードは剪定されたままです。</translation>
+    </message>
+    <message>
+        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
+        <translation>'%s' -&gt; '%s' の名前変更に失敗しました。バックグラウンドのチェーンステートの leveldb ディレクトリをクリーンアップできません。</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>スナップショットのチェーンステートのEvoステートが、そのコインと一致しません。インデックスの再構築が必要です。</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>スナップショットのチェーンステートのEvoステートは統合されましたが、そのコインは昇格されませんでした。-reindex-chainstate を付けて再起動してください。</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>ブロックファイルに zstd で圧縮されたレコードが含まれていますが、このビルドは zstd をサポートしていません。zstd をサポートするビルドを使用するか、-reindex を付けて再起動し、ブロックを再ダウンロードしてください。</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>事前選択されたインプットと、ウォレットが自動選択したインプットの合計が、トランザクションの最大ウェイトを超えています。送金額を減らすか、ウォレットのUTXOを手動で統合してみてください</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>未確認のUTXOを利用できますが、それらを使用すると、メンプールに拒否されるトランザクションの連鎖が作成されます</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>このノード自身のデータが読み取れないか矛盾しているため (%s)、-assumeutxo スナップショットの検証に失敗しました。スナップショットは拒否されていません。-reindex-chainstate を付けて再起動すると、スナップショットが破棄され、ブロックからチェーンステートが再構築されます。ブロックデータが破損している場合は、代わりに -reindex を付けて再起動してください。</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>内部エラー (%s) により、-assumeutxo スナップショットの検証に失敗しました。スナップショットは拒否されていません。この問題を %s に報告してください。スナップショットの使用を停止するには、-reindex-chainstate を付けて再起動してください。</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>お使いのコンピュータの日時が、ネットワークから %d 分を超えてずれているようです。これはコンセンサスの失敗につながる可能性があります。コンピュータの時計を確認した後は、ノードを再起動すればこのメッセージは表示されなくなるはずです。再起動しない場合も、十分な数の新しいアウトバウンドピアに接続した後に自動的に表示されなくなるはずですが、しばらく時間がかかることがあります。詳細については、RPCメソッド `getpeerinfo` と `getnetworkinfo` の `timeoffset` フィールドを確認してください。</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>whitebind は着信接続にのみ使用できます ("out" が指定されました)</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata は regtest でのみ使用できます。</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>-blockcompression は 0 から %d の間である必要があります。</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>-blockcompression を使用するには、zstd をサポートするビルドが必要です。</translation>
+    </message>
+    <message>
+        <source>A fatal internal error occurred, see debug.log for details: </source>
+        <translation>致命的な内部エラーが発生しました。詳細は、debug.logを参照してください: </translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>プラットフォームアドレスへの金額は、少なくとも %s である必要があります</translation>
+    </message>
+    <message>
+        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
+        <translation>指定されたブロックハッシュ '%s' の assumeutxo データが見つかりません。</translation>
+    </message>
+    <message>
+        <source>Corrupt block found indicating potential hardware failure.</source>
+        <translation>破損したブロックが見つかりました。ハードウェア障害の可能性があります。</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>アセットロックの資金用キーを導出できませんでした</translation>
+    </message>
+    <message>
+        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
+        <translation>楕円曲線暗号の健全性チェックに失敗しました。%s を終了します。</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>エラー: ウォッチオンリーのトランザクション %s をウォッチオンリーのウォレットに追加できませんでした</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>エラー: ウォッチオンリーのトランザクションを削除できませんでした。 </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>エラー: ウォレットの最良ブロックロケーターのレコードを読み込めません</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>エラー: ウォレット %s のデータをディスクに書き込めません</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>エラー: 解決可能なウォレットの最良ブロックロケーターのレコードを書き込めません</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>エラー: ウォッチオンリーのウォレットの最良ブロックロケーターのレコードを書き込めません</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>エラー: レガシーウォレットのレコードを削除できません</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>エラー: ウォレット %s のデータベーストランザクションを実行できません</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>ウォレットの初期化中に再スキャンの予約を取得できませんでした</translation>
+    </message>
+    <message>
+        <source>Failed to connect best block (%s).</source>
+        <translation>最良ブロックの接続に失敗しました (%s)。</translation>
+    </message>
+    <message>
+        <source>Failed to disconnect block.</source>
+        <translation>ブロックの切断に失敗しました。</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>スナップショットのEvoステートの昇格を完了できませんでした。</translation>
+    </message>
+    <message>
+        <source>Failed to read block.</source>
+        <translation>ブロックの読み込みに失敗しました。</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>インデックスを開始できませんでした。シャットダウンしています..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>Evo データベースのアップグレードに失敗しました</translation>
+    </message>
+    <message>
+        <source>Failed to write block.</source>
+        <translation>ブロックの書き込みに失敗しました。</translation>
+    </message>
+    <message>
+        <source>Failed to write to block index database.</source>
+        <translation>ブロックインデックスデータベースへの書き込みに失敗しました。</translation>
+    </message>
+    <message>
+        <source>Failed to write to coin database.</source>
+        <translation>コインデータベースへの書き込みに失敗しました。</translation>
+    </message>
+    <message>
+        <source>Failed to write undo data.</source>
+        <translation>undoデータの書き込みに失敗しました。</translation>
+    </message>
+    <message>
+        <source>Failed to write witness data.</source>
+        <translation>witnessデータの書き込みに失敗しました。</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>トランザクションの削除に失敗しました: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11917,10 @@ Please try running the latest software version.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>%s=&lt;amount&gt; の金額が無効です：「%s」</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>無効な金額</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,12 +11943,40 @@ Please try running the latest software version.
         <translation>スキーム区切り文字の前にテキストがありません、不正な形式のURL</translation>
     </message>
     <message>
+        <source>Not enough file descriptors available. %d available, %d required.</source>
+        <translation>使用可能なファイルディスクリプタが不足しています。使用可能: %d、必要: %d。</translation>
+    </message>
+    <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>方向のみが設定され、許可が設定されていません：「%s」</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>ポートは %d から %d の間でなければなりません、指定されたのは %d です</translation>
     </message>
     <message>
+        <source>Post-quantum outputs are not active on this chain</source>
+        <translation>このチェーンでは耐量子アウトプットは有効になっていません</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>スナップショットのチェーンステートのEvoステートがありません。インデックスの再構築が必要です。</translation>
+    </message>
+    <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>ソケットが初期化されていません、メッセージを送信できません</translation>
+    </message>
+    <message>
+        <source>System error while flushing: %s</source>
+        <translation>ディスクへの書き込み中にシステムエラーが発生しました: %s</translation>
+    </message>
+    <message>
+        <source>System error while loading external block file: %s</source>
+        <translation>外部ブロックファイルの読み込み中にシステムエラーが発生しました: %s</translation>
+    </message>
+    <message>
+        <source>System error while saving block to disk: %s</source>
+        <translation>ブロックをディスクに保存中にシステムエラーが発生しました: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>
@@ -11183,12 +11991,24 @@ Please try running the latest software version.
         <translation>トランザクションの金額が小さすぎて手数料を支払えません</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>トランザクションの削除処理は、データベーストランザクション内でのみ実行できます</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>これは実験的なソフトウェアです。</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>トランザクション %s はこのウォレットのものではありません</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>トランザクションの額が少な過ぎます</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>トランザクションをブロードキャストできませんでした</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +12017,10 @@ Please try running the latest software version.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>トランザクション手数料が高すぎます</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>トランザクションは非標準 (%s) であり、リレーされません</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +12067,10 @@ Please try running the latest software version.
         <translation>スポークメッセージに署名できません、キーが間違ってませんか?</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>オペレーター公開鍵を保存できません</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>移行前にウォレットをアンロードできません</translation>
     </message>
@@ -11265,6 +12093,10 @@ Please try running the latest software version.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>サポートされていないロギングカテゴリ %s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>ウォレットファイルの作成に失敗しました: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>

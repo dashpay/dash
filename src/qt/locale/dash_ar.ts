@@ -790,6 +790,42 @@
         <translation>Ctrl+Shift+D</translation>
     </message>
     <message>
+        <source>Zoom &amp;In</source>
+        <translation>&amp;تكبير</translation>
+    </message>
+    <message>
+        <source>Increase the font size</source>
+        <translation>زيادة حجم الخط</translation>
+    </message>
+    <message>
+        <source>Zoom &amp;Out</source>
+        <translation>ت&amp;صغير</translation>
+    </message>
+    <message>
+        <source>Decrease the font size</source>
+        <translation>تقليل حجم الخط</translation>
+    </message>
+    <message>
+        <source>Ctrl+=</source>
+        <translation>Ctrl+=</translation>
+    </message>
+    <message>
+        <source>Ctrl+_</source>
+        <translation>Ctrl+_</translation>
+    </message>
+    <message>
+        <source>Reset &amp;Zoom</source>
+        <translation>إ&amp;عادة تعيين التكبير</translation>
+    </message>
+    <message>
+        <source>Ctrl+0</source>
+        <translation>Ctrl+0</translation>
+    </message>
+    <message>
+        <source>Reset the font size to default</source>
+        <translation>إعادة تعيين حجم الخط إلى الافتراضي</translation>
+    </message>
+    <message>
         <source>Ctrl+M</source>
         <translation>Ctrl+M</translation>
     </message>
@@ -1426,6 +1462,10 @@
         <translation>أعدّ طلباً أو الصقه أولاً.</translation>
     </message>
     <message>
+        <source>This dissolution cannot be approved.</source>
+        <translation>لا يمكن الموافقة على هذا الحل.</translation>
+    </message>
+    <message>
         <source>Every share must approve first (%1 of %2 so far).</source>
         <translation>يجب أن توافق كل حصة أولاً (%1 من %2 حتى الآن).</translation>
     </message>
@@ -1879,6 +1919,17 @@
     </message>
 </context>
 <context>
+    <name>MasternodeDetailsDialog</name>
+    <message>
+        <source>Copy %1</source>
+        <translation>نسخ %1</translation>
+    </message>
+    <message>
+        <source>Copy all details</source>
+        <translation>نسخ كل التفاصيل</translation>
+    </message>
+</context>
+<context>
     <name>MasternodeList</name>
     <message>
         <source>Form</source>
@@ -2025,10 +2076,6 @@
         <translation>إدارة الماسترنودات المشتركة غير متاحة حتى تصبح العقدة جاهزة.</translation>
     </message>
     <message>
-        <source>Shared masternodes require the v24 hard fork, which is not active on this network yet.</source>
-        <translation>الماسترنودات المشتركة تتطلب التفرع الصلب v24، وهو غير مفعّل على هذه الشبكة بعد.</translation>
-    </message>
-    <message>
         <source>Create or continue a multi-party shared masternode registration session</source>
         <translation>إنشاء جلسة تسجيل ماسترنود مشترك متعددة الأطراف أو متابعتها</translation>
     </message>
@@ -2107,6 +2154,10 @@
     <message>
         <source>Standby dissolution sent</source>
         <translation>تم إرسال الحل الاحتياطي</translation>
+    </message>
+    <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>هذه الموافقات لا تحمل معاملة خاصة بها. الصقها في النافذة التي تجمع الموافقات الخاصة بمعاملتها.</translation>
     </message>
     <message>
         <source>Masternode not found</source>
@@ -2247,12 +2298,16 @@
         <translation>الشبكة لا تقبل إصدار هذه المعاملة بعد. انتظر تفعيل ترقية الشبكة التي تقدمه.</translation>
     </message>
     <message>
-        <source>This feature is not active on the network yet. Wait for the network upgrade that introduces it to activate.</source>
-        <translation>هذه الميزة غير مفعّلة على الشبكة بعد. انتظر تفعيل ترقية الشبكة التي تقدمها.</translation>
-    </message>
-    <message>
         <source>A dissolution for this masternode is already pending.</source>
         <translation>يوجد حل قيد الانتظار لهذا الماسترنود بالفعل.</translation>
+    </message>
+    <message>
+        <source>This transaction carries a lock time or a relative lock, which would delay when it can confirm, so this wallet does not approve it. Ask whoever prepared it for a transaction without one.</source>
+        <translation>تحمل هذه المعاملة وقت قفل أو قفلاً نسبياً، مما قد يؤخر إمكانية تأكيدها، لذلك لا توافق عليها هذه المحفظة. اطلب ممن أعدّها معاملة بدون ذلك.</translation>
+    </message>
+    <message>
+        <source>This dissolution pays a share less than the network requires: its full principal plus its part of any early-exit penalty. A dissolution that pays no penalty is accepted only once the early period has ended; if it has already ended, prepare a new dissolution.</source>
+        <translation>يدفع هذا الحل لإحدى الحصص أقل مما تتطلبه الشبكة: كامل مبلغها الأصلي بالإضافة إلى نصيبها من أي غرامة خروج مبكر. لا يُقبل الحل الذي لا يدفع غرامة إلا بعد انتهاء الفترة المبكرة؛ وإذا كانت قد انتهت بالفعل، فأعدّ حلاً جديداً.</translation>
     </message>
     <message>
         <source>The transaction could not be funded.</source>
@@ -2290,12 +2345,12 @@ Network rejection: %1</source>
 If this wallet contains any watchonly scripts, a new wallet will be created which contains those watchonly scripts.
 If this wallet contains any solvable but not watched scripts, a different and new wallet will be created which contains those scripts.
 
-The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;-&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
+The migration process will create a backup of the wallet before migrating. This backup file will be named &lt;wallet name&gt;_&lt;timestamp&gt;.legacy.bak and can be found in the directory for this wallet. In the event of an incorrect migration, the backup can be restored with the "Restore Wallet" functionality.</source>
         <translation>سيؤدي ترحيل المحفظة إلى تحويلها إلى محفظة واصفات واحدة أو أكثر. سيلزم عمل نسخة احتياطية جديدة للمحفظة.
 إذا كانت هذه المحفظة تحتوي على أي نصوص مشاهدة فقط، فسيتم إنشاء محفظة جديدة تحتوي عليها.
 وإذا كانت تحتوي على أي نصوص قابلة للحل ولكن غير مراقبة، فسيتم إنشاء محفظة جديدة مختلفة تحتوي عليها.
 
-ستنشئ عملية الترحيل نسخة احتياطية من المحفظة قبل الترحيل. سيُسمّى ملف النسخة الاحتياطية &lt;اسم المحفظة&gt;-&lt;الطابع الزمني&gt;.legacy.bak ويمكن العثور عليه في دليل هذه المحفظة. في حال حدوث ترحيل غير صحيح، يمكن استعادة النسخة الاحتياطية باستخدام وظيفة "استعادة المحفظة".</translation>
+ستنشئ عملية الترحيل نسخة احتياطية من المحفظة قبل الترحيل. سيُسمّى ملف النسخة الاحتياطية &lt;اسم المحفظة&gt;_&lt;الطابع الزمني&gt;.legacy.bak ويمكن العثور عليه في دليل هذه المحفظة. في حال حدوث ترحيل غير صحيح، يمكن استعادة النسخة الاحتياطية باستخدام وظيفة "استعادة المحفظة".</translation>
     </message>
     <message>
         <source>Migrate Wallet</source>
@@ -2477,10 +2532,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>تعذر تحليل ملف الجلسة: %1</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 shares (currently %3).</source>
-        <translation>يحتاج الماسترنود المشترك إلى ما بين %1 و%2 حصة (الحالي %3).</translation>
-    </message>
-    <message>
         <source>The voting address must be a valid P2PKH address.</source>
         <translation>يجب أن يكون عنوان التصويت عنوان P2PKH صالحاً.</translation>
     </message>
@@ -2491,14 +2542,6 @@ The migration process will create a backup of the wallet before migrating. This 
     <message>
         <source>the owner address must be a valid P2PKH address.</source>
         <translation>يجب أن يكون عنوان المالك عنوان P2PKH صالحاً.</translation>
-    </message>
-    <message>
-        <source>the owner address is already used by share %1. Every owner key must be unique.</source>
-        <translation>عنوان المالك مستخدم بالفعل في الحصة %1. يجب أن يكون كل مفتاح مالك فريداً.</translation>
-    </message>
-    <message>
-        <source>the amount must be between %1 and %2.</source>
-        <translation>يجب أن يكون المبلغ بين %1 و%2.</translation>
     </message>
     <message>
         <source>refund</source>
@@ -2513,32 +2556,48 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>يجب أن يكون عنوان %1 عنوان P2PKH أو P2SH صالحاً.</translation>
     </message>
     <message>
-        <source>the refund address is already used by share %1. Every refund address must be unique.</source>
-        <translation>عنوان الاسترداد مستخدم بالفعل في الحصة %1. يجب أن يكون كل عنوان استرداد فريداً.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be the voting address.</source>
-        <translation>يجب ألا يكون عنوان %1 هو عنوان التصويت.</translation>
-    </message>
-    <message>
-        <source>the %1 address must not be share %2's owner address.</source>
-        <translation>يجب ألا يكون عنوان %1 هو عنوان مالك الحصة %2.</translation>
-    </message>
-    <message>
-        <source>The share amounts must sum to exactly %1 (currently %2).</source>
-        <translation>يجب أن يكون مجموع مبالغ الحصص %1 بالضبط (الحالي %2).</translation>
-    </message>
-    <message>
         <source>The early period must be at most %1 blocks (about two years).</source>
         <translation>يجب ألا تزيد الفترة المبكرة على %1 كتلة (حوالي عامين).</translation>
     </message>
     <message>
-        <source>The early penalty cannot be negative.</source>
-        <translation>لا يمكن أن تكون الغرامة المبكرة سالبة.</translation>
+        <source>A shared masternode needs between %1 and %2 shares.</source>
+        <translation>يحتاج الماسترنود المشترك إلى ما بين %1 و%2 حصة.</translation>
+    </message>
+    <message>
+        <source>Every share amount must be between %1 and %2.</source>
+        <translation>يجب أن يكون مبلغ كل حصة بين %1 و%2.</translation>
+    </message>
+    <message>
+        <source>The share amounts must sum to exactly %1.</source>
+        <translation>يجب أن يكون مجموع مبالغ الحصص %1 بالضبط.</translation>
+    </message>
+    <message>
+        <source>Every share needs its own, non-empty owner address.</source>
+        <translation>تحتاج كل حصة إلى عنوان مالك خاص بها وغير فارغ.</translation>
+    </message>
+    <message>
+        <source>Every refund address must be unique.</source>
+        <translation>يجب أن يكون كل عنوان استرداد فريداً.</translation>
+    </message>
+    <message>
+        <source>Every refund and reward address must be a valid P2PKH or P2SH address.</source>
+        <translation>يجب أن يكون كل عنوان استرداد ومكافأة عنوان P2PKH أو P2SH صالحاً.</translation>
+    </message>
+    <message>
+        <source>A refund or reward address must not be the voting address or any share's owner address.</source>
+        <translation>يجب ألا يكون عنوان الاسترداد أو المكافأة هو عنوان التصويت أو عنوان مالك أي حصة.</translation>
+    </message>
+    <message>
+        <source>Set the early penalty to 0 when there is no early period.</source>
+        <translation>اضبط الغرامة المبكرة على 0 عند عدم وجود فترة مبكرة.</translation>
     </message>
     <message>
         <source>The early penalty must be below the smallest share amount (%1).</source>
         <translation>يجب أن تكون الغرامة المبكرة أقل من أصغر مبلغ حصة (%1).</translation>
+    </message>
+    <message>
+        <source>The share table is not valid (%1).</source>
+        <translation>جدول الحصص غير صالح (%1).</translation>
     </message>
     <message>
         <source>Funding can only be changed while the session is editable. Unlock the terms first (this discards all collected approvals).</source>
@@ -3268,10 +3327,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>الاحتفاظ بعنوان &amp;الفكة المخصص</translation>
     </message>
     <message>
-        <source>Show additional tab listing all your masternodes in first sub-tab&lt;br/&gt;and all masternodes on the network in second sub-tab.</source>
-        <translation>عرض علامة تبويب إضافية تسرد جميع رموزك في أول علامة تبويب فرعية &lt;br/&gt;وجميع ماسترنود على الشبكة في علامة التبويب الفرعية الثانية.</translation>
-    </message>
-    <message>
         <source>Show Masternodes Tab</source>
         <translation>إضهار شريط ماسترنود</translation>
     </message>
@@ -3408,14 +3463,6 @@ The migration process will create a backup of the wallet before migrating. This 
         <translation>الحد الأقصى</translation>
     </message>
     <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports UPnP and it is enabled.</source>
-        <translation>فتح منفذ عميل داش كور تلقائيًا على جهاز التوجيه. هذا يعمل فقط عندما يدعم جهاز التوجيه الخاص بك UPnP وتمكينه.</translation>
-    </message>
-    <message>
-        <source>Map port using NA&amp;T-PMP</source>
-        <translation>ميناء الخريطة باستخدام NA &amp; T-PMP</translation>
-    </message>
-    <message>
         <source>Accept connections from outside.</source>
         <translation>اقبل الاتصالات من الخارج.</translation>
     </message>
@@ -3486,14 +3533,6 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>يؤدي تمكين التقليم إلى تقليل مساحة القرص المطلوبة بشكل كبير لتخزين المعاملات. لا تزال جميع الكتل مصدق عليها بشكل كامل. تتطلب العودة إلى هذا الإعداد إعادة تنزيل بلوكشين بالكامل.</translation>
     </message>
     <message>
-        <source>Map port using &amp;UPnP</source>
-        <translation>ميناء الخريطة باستخدام UPnP</translation>
-    </message>
-    <message>
-        <source>Automatically open the Dash Core client port on the router. This only works when your router supports NAT-PMP and it is enabled. The external port could be random.</source>
-        <translation>فتح منفذ عميل Dash Core تلقائيًا على جهاز التوجيه. هذا يعمل فقط عندما يدعم جهاز التوجيه الخاص بك NAT-PMP وتمكينه. قد يكون المنفذ الخارجي عشوائيًا.</translation>
-    </message>
-    <message>
         <source>Proxy &amp;IP:</source>
         <translation>بروكسي &amp;اي بي:</translation>
     </message>
@@ -3542,6 +3581,14 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>&amp;عرض</translation>
     </message>
     <message>
+        <source>Automatically open the Dash Core client port on the router. This only works when your router supports PCP or NAT-PMP and it is enabled. The external port could be random.</source>
+        <translation>فتح منفذ عميل Dash Core تلقائيًا على جهاز التوجيه. لا يعمل هذا إلا إذا كان جهاز التوجيه يدعم PCP أو NAT-PMP وكانت الميزة مفعّلة. قد يكون المنفذ الخارجي عشوائيًا.</translation>
+    </message>
+    <message>
+        <source>Map port using PCP or NA&amp;T-PMP</source>
+        <translation>تعيين المنفذ باستخدام PCP أو NA&amp;T-PMP</translation>
+    </message>
+    <message>
         <source>Connect to the Dash network through a separate SOCKS5 proxy for Tor onion services.</source>
         <translation>الاتصال بشبكة Dash من خلال وكيل SOCKS5 منفصل لخدمات Tor onion.</translation>
     </message>
@@ -3556,6 +3603,10 @@ https://explore.transifex.com/dash/dash/</translation>
     <message>
         <source>The user interface language can be set here. This setting will take effect after restarting %1.</source>
         <translation>يمكن تعيين لغة واجهة للمستخدم هنا. سيتم تفعيل هذا الإعداد بعد إعادة تشغيل %1.</translation>
+    </message>
+    <message>
+        <source>Show an additional tab listing all masternodes on the network. Use the Owned checkbox to show only masternodes this wallet has keys for.</source>
+        <translation>عرض علامة تبويب إضافية تسرد كل الماسترنودات على الشبكة. استخدم مربع الاختيار "مملوكة" لعرض الماسترنودات التي تملك هذه المحفظة مفاتيحها فقط.</translation>
     </message>
     <message>
         <source>&amp;Unit to show amounts in:</source>
@@ -3941,6 +3992,10 @@ https://explore.transifex.com/dash/dash/</translation>
         <translation>معاملة موقعة جزئياً (ثنائية)</translation>
     </message>
     <message>
+        <source>Failed to save PSBT to disk.</source>
+        <translation>فشل حفظ PSBT على القرص.</translation>
+    </message>
+    <message>
         <source>PSBT saved to disk.</source>
         <translation>تم حفظ PSBT على القرص.</translation>
     </message>
@@ -4146,6 +4201,10 @@ Due to discontinued support, you should request the merchant to provide you with
     <message>
         <source>Create Proposal</source>
         <translation>إنشاء مقترح</translation>
+    </message>
+    <message>
+        <source>Voting deadline has passed for this date</source>
+        <translation>انقضى الموعد النهائي للتصويت لهذا التاريخ</translation>
     </message>
     <message>
         <source>All fields are mandatory</source>
@@ -4585,6 +4644,10 @@ Do you wish to continue?</source>
         <translation>جاهز للبث، تحقق من مربع حوار "استئناف المقترح"</translation>
     </message>
     <message>
+        <source>Estimated superblocks left in the proposal's payment window</source>
+        <translation>العدد التقديري للكتل الفائقة المتبقية في فترة الدفع الخاصة بالمقترح</translation>
+    </message>
+    <message>
         <source>%1 Yes, %2 No, %3 Abstain, %4</source>
         <translation>%1 نعم، %2 لا، %3 امتناع، %4</translation>
     </message>
@@ -4615,6 +4678,10 @@ Do you wish to continue?</source>
     <message>
         <source>End</source>
         <translation>نهاية</translation>
+    </message>
+    <message>
+        <source>Payments Left</source>
+        <translation>المدفوعات المتبقية</translation>
     </message>
     <message>
         <source>Amount</source>
@@ -4845,26 +4912,31 @@ Do you wish to continue?</source>
     </message>
     <message>
         <source>IPv4</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv4 network in peer info</extracomment>
         <translation>IPv4</translation>
     </message>
     <message>
         <source>IPv6</source>
+        <comment>network name</comment>
         <extracomment>Name of IPv6 network in peer info</extracomment>
         <translation>IPv6</translation>
     </message>
     <message>
         <source>Onion</source>
+        <comment>network name</comment>
         <extracomment>Name of Tor network in peer info</extracomment>
         <translation>Onion</translation>
     </message>
     <message>
         <source>I2P</source>
+        <comment>network name</comment>
         <extracomment>Name of I2P network in peer info</extracomment>
         <translation>I2P</translation>
     </message>
     <message>
         <source>CJDNS</source>
+        <comment>network name</comment>
         <extracomment>Name of CJDNS network in peer info</extracomment>
         <translation>CJDNS</translation>
     </message>
@@ -4902,6 +4974,11 @@ Do you wish to continue?</source>
         <source>Address Fetch</source>
         <extracomment>Short-lived peer connection type that solicits known addresses from a peer.</extracomment>
         <translation>جلب العناوين</translation>
+    </message>
+    <message>
+        <source>Private Broadcast</source>
+        <extracomment>Short-lived peer connection type that is used for broadcasting privacy-sensitive data.</extracomment>
+        <translation>بث خاص</translation>
     </message>
     <message>
         <source>%1 d</source>
@@ -5036,8 +5113,16 @@ Do you wish to continue?</source>
         <translation>لا شيء</translation>
     </message>
     <message>
+        <source>Masternode</source>
+        <translation>الماسترنود</translation>
+    </message>
+    <message>
         <source>ProTx Hash</source>
         <translation>تجزئة ProTx</translation>
+    </message>
+    <message>
+        <source>Keys and Addresses</source>
+        <translation>المفاتيح والعناوين</translation>
     </message>
     <message>
         <source>Public Key Operator</source>
@@ -5054,6 +5139,10 @@ Do you wish to continue?</source>
     <message>
         <source>Voting Address</source>
         <translation>عنوان التصويت</translation>
+    </message>
+    <message>
+        <source>Collateral</source>
+        <translation>الضمان</translation>
     </message>
     <message>
         <source>Collateral Address</source>
@@ -5088,40 +5177,12 @@ Do you wish to continue?</source>
         <translation>مكافأة المشغل</translation>
     </message>
     <message>
-        <source>Shares</source>
-        <translation>الحصص</translation>
-    </message>
-    <message>
-        <source>Participant</source>
-        <translation>المشارك</translation>
-    </message>
-    <message>
-        <source>Addresses</source>
-        <translation>العناوين</translation>
-    </message>
-    <message>
         <source>Share %1</source>
         <translation>الحصة %1</translation>
     </message>
     <message>
-        <source>you</source>
-        <translation>أنت</translation>
-    </message>
-    <message>
         <source>same as refund</source>
         <translation>نفس عنوان الاسترداد</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>المالك</translation>
-    </message>
-    <message>
-        <source>Reward</source>
-        <translation>المكافأة</translation>
-    </message>
-    <message>
-        <source>Refund</source>
-        <translation>الاسترداد</translation>
     </message>
     <message>
         <source>Early period</source>
@@ -5130,18 +5191,6 @@ Do you wish to continue?</source>
     <message>
         <source>none</source>
         <translation>لا شيء</translation>
-    </message>
-    <message>
-        <source>ends block %1</source>
-        <translation>تنتهي عند الكتلة %1</translation>
-    </message>
-    <message>
-        <source>ends block %1 (about %2 from now)</source>
-        <translation>تنتهي عند الكتلة %1 (بعد حوالي %2 من الآن)</translation>
-    </message>
-    <message>
-        <source>ended (block %1)</source>
-        <translation>انتهت (الكتلة %1)</translation>
     </message>
     <message>
         <source>Early-exit penalty</source>
@@ -5160,6 +5209,38 @@ Do you wish to continue?</source>
         <translation>الحل الاحتياطي</translation>
     </message>
     <message>
+        <source>Share %1 (you)</source>
+        <translation>الحصة %1 (أنت)</translation>
+    </message>
+    <message>
+        <source>Reward Address</source>
+        <translation>عنوان المكافأة</translation>
+    </message>
+    <message>
+        <source>Refund Address</source>
+        <translation>عنوان الاسترداد</translation>
+    </message>
+    <message>
+        <source>Shared Masternode Terms</source>
+        <translation>شروط الماسترنود المشترك</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>انتهت</translation>
+    </message>
+    <message>
+        <source>about %1 from now</source>
+        <translation>بعد حوالي %1 من الآن</translation>
+    </message>
+    <message>
+        <source>Early Period Ends</source>
+        <translation>انتهاء الفترة المبكرة</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>الشبكة</translation>
+    </message>
+    <message>
         <source>Network Addresses</source>
         <translation>عناوين الشبكة</translation>
     </message>
@@ -5174,6 +5255,10 @@ Do you wish to continue?</source>
     <message>
         <source>Platform Node ID</source>
         <translation>معرف عقدة المنصة</translation>
+    </message>
+    <message>
+        <source>Proof of Service</source>
+        <translation>إثبات الخدمة</translation>
     </message>
     <message>
         <source>PoSe Penalty</source>
@@ -5747,6 +5832,11 @@ Do you wish to continue?</source>
         <translation>تنفيذ الأمر باستخدام المحفظة "%1"</translation>
     </message>
     <message>
+        <source>Private broadcast: short-lived, for broadcasting privacy-sensitive transactions</source>
+        <extracomment>Explanatory text for a short-lived outbound peer connection that is used to broadcast privacy-sensitive data (like our transactions).</extracomment>
+        <translation>بث خاص: قصير المدة، لبث المعاملات الحساسة من ناحية الخصوصية</translation>
+    </message>
+    <message>
         <source>detecting: peer could be v1 or v2</source>
         <extracomment>Explanatory text for "detecting" transport type.</extracomment>
         <translation>الكشف: النظير يمكن أن يكون v1 أو v2</translation>
@@ -5820,6 +5910,10 @@ For more information on using this console, type %6.
     <message>
         <source>Verified Masternode</source>
         <translation>التحقق من Masternode</translation>
+    </message>
+    <message>
+        <source>Node window - [%1]</source>
+        <translation>نافذة العقدة - [%1]</translation>
     </message>
     <message>
         <source>Yes</source>
@@ -6784,6 +6878,10 @@ For more information on using this console, type %6.
         <translation>مفتاح المشغل:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>تُدفع الرسوم من هذا العنوان في محفظتك.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>الخيار التلقائي يستخدم دفع المشغل الحالي، ثم دفع الماسترنود. حدد عنواناً فقط لتجاوز هذا الاختيار.</translation>
     </message>
@@ -6798,6 +6896,10 @@ For more information on using this console, type %6.
     <message>
         <source>Revoke</source>
         <translation>إبطال</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>اختر عنواناً من المحفظة يحتوي على رصيد لدفع رسوم المعاملة.</translation>
     </message>
 </context>
 <context>
@@ -7159,12 +7261,21 @@ For more information on using this console, type %6.
     </message>
     <message>
         <source>Unsigned Transaction</source>
+        <comment>PSBT copied</comment>
         <extracomment>Caption of "PSBT has been copied" messagebox</extracomment>
         <translation>معاملة غير موقّعة</translation>
     </message>
     <message>
         <source>The PSBT has been copied to the clipboard. You can also save it.</source>
         <translation>تم نسخ PSBT إلى الحافظة. يمكنك أيضاً حفظه.</translation>
+    </message>
+    <message>
+        <source>PSBT save failed</source>
+        <translation>فشل حفظ PSBT</translation>
+    </message>
+    <message>
+        <source>Failed to save PSBT to disk</source>
+        <translation>فشل حفظ PSBT على القرص</translation>
     </message>
     <message>
         <source>PSBT saved to disk</source>
@@ -7287,6 +7398,10 @@ For more information on using this console, type %6.
     <message>
         <source>Transaction creation failed!</source>
         <translation>فشل في إنشاء المعاملة!</translation>
+    </message>
+    <message>
+        <source>The transaction was not sent: %1</source>
+        <translation>لم تُرسل المعاملة: %1</translation>
     </message>
     <message>
         <source>A fee higher than %1 is considered an absurdly high fee.</source>
@@ -7532,6 +7647,10 @@ For more information on using this console, type %6.
     <message>
         <source>Remove</source>
         <translation>إزالة</translation>
+    </message>
+    <message>
+        <source>Your coins are reserved for this row. Release them on the contribution page before removing it.</source>
+        <translation>عملاتك محجوزة لهذا الصف. حررها في صفحة المساهمة قبل إزالته.</translation>
     </message>
     <message>
         <source>Masternode settings</source>
@@ -7806,6 +7925,14 @@ For more information on using this console, type %6.
         <translation>تحرير عملاتي</translation>
     </message>
     <message>
+        <source>%1 is already the service address of a registered masternode. Every service address must be unique on the network.</source>
+        <translation>%1 هو بالفعل عنوان الخدمة لماسترنود مسجّل. يجب أن يكون كل عنوان خدمة فريداً على الشبكة.</translation>
+    </message>
+    <message>
+        <source>Copy My Reply</source>
+        <translation>نسخ ردي</translation>
+    </message>
+    <message>
         <source>Shared masternode registered</source>
         <translation>تم تسجيل الماسترنود المشترك</translation>
     </message>
@@ -7890,24 +8017,12 @@ For more information on using this console, type %6.
         <translation>هذه المحفظة لا تستطيع التوقيع. يمكنك العرض لكن لا يمكنك المشاركة.</translation>
     </message>
     <message>
-        <source>A shared masternode needs between %1 and %2 participants.</source>
-        <translation>يحتاج الماسترنود المشترك إلى ما بين %1 و%2 مشاركين.</translation>
-    </message>
-    <message>
         <source>Enter a name for participant %1.</source>
         <translation>أدخل اسماً للمشارك %1.</translation>
     </message>
     <message>
         <source>The name "%1" is used twice.</source>
         <translation>الاسم "%1" مستخدم مرتين.</translation>
-    </message>
-    <message>
-        <source>Each share is at least %1.</source>
-        <translation>كل حصة %1 على الأقل.</translation>
-    </message>
-    <message>
-        <source>The amounts add up to %1; they must be exactly %2.</source>
-        <translation>مجموع المبالغ %1؛ ويجب أن يكون %2 بالضبط.</translation>
     </message>
     <message>
         <source>Select the participant that is you.</source>
@@ -7922,14 +8037,6 @@ For more information on using this console, type %6.
         <translation>أدخل عنوان تصويت صالحاً (P2PKH).</translation>
     </message>
     <message>
-        <source>Set the early-exit penalty to 0 when there is no early period.</source>
-        <translation>اضبط غرامة الخروج المبكر على 0 عند عدم وجود فترة مبكرة.</translation>
-    </message>
-    <message>
-        <source>The early-exit penalty must be less than the smallest share (%1).</source>
-        <translation>يجب أن تكون غرامة الخروج المبكر أقل من أصغر حصة (%1).</translation>
-    </message>
-    <message>
         <source>Enter a valid owner address (P2PKH).</source>
         <translation>أدخل عنوان مالك صالحاً (P2PKH).</translation>
     </message>
@@ -7940,6 +8047,18 @@ For more information on using this console, type %6.
     <message>
         <source>Enter a valid reward address (P2PKH or P2SH), or leave it empty.</source>
         <translation>أدخل عنوان مكافأة صالحاً (P2PKH أو P2SH)، أو اتركه فارغاً.</translation>
+    </message>
+    <message>
+        <source>%1 already pays a refund or reward to this owner address. The owner address must differ from every refund and reward address.</source>
+        <translation>%1 يدفع بالفعل استرداداً أو مكافأة إلى عنوان المالك هذا. يجب أن يختلف عنوان المالك عن كل عناوين الاسترداد والمكافأة.</translation>
+    </message>
+    <message>
+        <source>The refund address must differ from the voting address and every owner address.</source>
+        <translation>يجب أن يختلف عنوان الاسترداد عن عنوان التصويت وعن كل عناوين المالكين.</translation>
+    </message>
+    <message>
+        <source>%1 already uses this refund address. Every refund address must be unique.</source>
+        <translation>%1 يستخدم عنوان الاسترداد هذا بالفعل. يجب أن يكون كل عنوان استرداد فريداً.</translation>
     </message>
     <message>
         <source>The reward address must differ from the voting address and every owner address.</source>
@@ -7980,6 +8099,10 @@ For more information on using this console, type %6.
     <message>
         <source>Retry</source>
         <translation>إعادة المحاولة</translation>
+    </message>
+    <message>
+        <source>Reserve and Sign</source>
+        <translation>الحجز والتوقيع</translation>
     </message>
     <message>
         <source>Sign and Copy Reply</source>
@@ -8050,8 +8173,16 @@ For more information on using this console, type %6.
         <translation>مع غرامة صفرية لا يكون للفترة المبكرة أي أثر: يمكن لأي شخص حل الماسترنود بمفرده في أي وقت دون دفع شيء.</translation>
     </message>
     <message>
+        <source>Choose your share…</source>
+        <translation>اختر حصتك…</translation>
+    </message>
+    <message>
         <source>Share %1 of %2 — %3 — %4</source>
         <translation>الحصة %1 من %2 — %3 — %4</translation>
+    </message>
+    <message>
+        <source>%1 (taken)</source>
+        <translation>%1 (مأخوذة)</translation>
     </message>
     <message>
         <source>Share %1 of %2 — %3 (you)</source>
@@ -8072,6 +8203,26 @@ For more information on using this console, type %6.
     <message>
         <source>Uses %1 (%2), with no change left over.</source>
         <translation>يستخدم %1 (%2)، دون فكة متبقية.</translation>
+    </message>
+    <message>
+        <source>These coins pay %1 beyond your share, not the %2 Network fee shown below.</source>
+        <translation>تدفع هذه العملات %1 زيادة على حصتك، وليس مبلغ %2 المبيّن أدناه في رسوم الشبكة.</translation>
+    </message>
+    <message>
+        <source>To change your addresses or the network fee, release the coins first.</source>
+        <translation>لتغيير عناوينك أو رسوم الشبكة، حرر العملات أولاً.</translation>
+    </message>
+    <message>
+        <source>To change your addresses, release the coins first.</source>
+        <translation>لتغيير عناوينك، حرر العملات أولاً.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before; change %3 returns to the same address of yours.</source>
+        <translation>يستخدم %1 (%2) كما حُجزت سابقاً؛ وتعود الفكة %3 إلى العنوان نفسه الخاص بك.</translation>
+    </message>
+    <message>
+        <source>Uses %1 (%2) as reserved before, with no change left over.</source>
+        <translation>يستخدم %1 (%2) كما حُجزت سابقاً، دون فكة متبقية.</translation>
     </message>
     <message>
         <source>Everyone reviews these exact terms and approves once. Send the same message to all.</source>
@@ -8096,6 +8247,10 @@ For more information on using this console, type %6.
     <message>
         <source>Signs your %1 share. Nothing is broadcast by you.</source>
         <translation>يوقّع حصتك %1. لا تبث أنت شيئاً.</translation>
+    </message>
+    <message>
+        <source>✓ Your approval covers every amount, address, key and exit term below, and none of them has changed since. Participant names, "Node run by" and the Identity section are notes it does not cover.</source>
+        <translation>✓ تغطي موافقتك كل المبالغ والعناوين والمفاتيح وشروط الخروج أدناه، ولم يتغير أي منها منذ ذلك الحين. أما أسماء المشاركين و"يشغّل العقدة" وقسم الهوية فهي ملاحظات لا تغطيها الموافقة.</translation>
     </message>
     <message>
         <source>You sent: %1 · Code %2 · %3</source>
@@ -8250,6 +8405,10 @@ For more information on using this console, type %6.
         <translation>المساهمة الموقّعة</translation>
     </message>
     <message>
+        <source>All participants approved. Your coins were released, so nothing was signed. Press "Reserve and Sign" to reserve them again and continue.</source>
+        <translation>وافق كل المشاركين. تم تحرير عملاتك، لذلك لم يُوقَّع شيء. اضغط على "الحجز والتوقيع" لحجزها مرة أخرى والمتابعة.</translation>
+    </message>
+    <message>
         <source>Unlock the terms?</source>
         <translation>فتح قفل الشروط؟</translation>
     </message>
@@ -8266,16 +8425,16 @@ For more information on using this console, type %6.
         <translation>المشاركون: %1</translation>
     </message>
     <message>
+        <source>Transaction ID: %1</source>
+        <translation>معرّف المعاملة: %1</translation>
+    </message>
+    <message>
         <source>Confirm shared masternode registration</source>
         <translation>تأكيد تسجيل الماسترنود المشترك</translation>
     </message>
     <message>
         <source>Broadcast this shared masternode registration?</source>
         <translation>هل تريد بث تسجيل هذا الماسترنود المشترك؟</translation>
-    </message>
-    <message>
-        <source>Session %1 · Code %2</source>
-        <translation>الجلسة %1 · الرمز %2</translation>
     </message>
     <message>
         <source>Broadcast failed: %1</source>
@@ -8322,8 +8481,32 @@ For more information on using this console, type %6.
         <translation>تعذر فتح %1 للقراءة.</translation>
     </message>
     <message>
+        <source>These approvals carry no transaction of their own. Paste them into the window that is collecting approvals for it.</source>
+        <translation>هذه الموافقات لا تحمل معاملة خاصة بها. الصقها في النافذة التي تجمع الموافقات الخاصة بمعاملتها.</translation>
+    </message>
+    <message>
         <source>This message is about an existing masternode. Open it from the Masternodes list.</source>
         <translation>هذه الرسالة تخص ماسترنوداً موجوداً. افتحها من قائمة الماسترنودات.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a registration whose terms are locked. Open the session that collects its approvals first.</source>
+        <translation>هذه الموافقات تخص تسجيلاً شروطه مقفلة. افتح أولاً الجلسة التي تجمع موافقاته.</translation>
+    </message>
+    <message>
+        <source>This registration already has every approval.</source>
+        <translation>يملك هذا التسجيل كل الموافقات بالفعل.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>إحدى الموافقات تفتقد رقم الحصة أو التوقيع.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>إحدى الموافقات تحتوي على رقم حصة غير مقروء.</translation>
+    </message>
+    <message>
+        <source>Received %1 from the console</source>
+        <translation>تم استلام %1 من وحدة التحكم</translation>
     </message>
     <message>
         <source>Signatures not counted</source>
@@ -8334,8 +8517,32 @@ For more information on using this console, type %6.
         <translation>تم الاستلام %1 · الرمز %2</translation>
     </message>
     <message>
+        <source>This newer invitation changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the new invitation to review it. Otherwise ask %2 to send an invitation with your share unchanged.</source>
+        <translation>تغيّر هذه الدعوة الأحدث حصتك (%1)، لذلك لم يتم تحميلها. إذا كنت قد وافقت على هذا التغيير، فأغلق هذه النافذة وافتح الدعوة الجديدة لمراجعتها. وإلا فاطلب من %2 إرسال دعوة تبقى فيها حصتك دون تغيير.</translation>
+    </message>
+    <message>
+        <source>This newer invitation gives %1's share an owner address from this wallet, so it was not loaded. Ask %2 to send an invitation in which only your own share uses this wallet's addresses.</source>
+        <translation>تعطي هذه الدعوة الأحدث حصة %1 عنوان مالك من هذه المحفظة، لذلك لم يتم تحميلها. اطلب من %2 إرسال دعوة تستخدم فيها حصتك وحدها عناوين هذه المحفظة.</translation>
+    </message>
+    <message>
+        <source>Loaded the newer invitation; your share is unchanged. Review it, then send your details again.</source>
+        <translation>تم تحميل الدعوة الأحدث؛ حصتك لم تتغير. راجعها، ثم أرسل تفاصيلك مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>This invitation is older than the one you already have, so it was not loaded. Ask %1 for the latest invitation.</source>
+        <translation>هذه الدعوة أقدم من الدعوة الموجودة لديك بالفعل، لذلك لم يتم تحميلها. اطلب أحدث دعوة من %1.</translation>
+    </message>
+    <message>
         <source>This reply is older than your current terms (Code %1; yours is %2). Ask the sender to paste your latest message and reply again.</source>
         <translation>هذا الرد أقدم من شروطك الحالية (الرمز %1؛ ورمزك %2). اطلب من المرسل لصق أحدث رسالة لديك والرد مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>This newer copy changes your share (%1), so it was not loaded. If you agreed to that change, close this window and open the copy again to review it. Otherwise ask %2 to send a copy with your share unchanged.</source>
+        <translation>تغيّر هذه النسخة الأحدث حصتك (%1)، لذلك لم يتم تحميلها. إذا كنت قد وافقت على هذا التغيير، فأغلق هذه النافذة وافتح النسخة مرة أخرى لمراجعتها. وإلا فاطلب من %2 إرسال نسخة تبقى فيها حصتك دون تغيير.</translation>
+    </message>
+    <message>
+        <source>whoever sent it</source>
+        <translation>الشخص الذي أرسلها</translation>
     </message>
     <message>
         <source>Received %1's %2 · Code %3</source>
@@ -8344,6 +8551,14 @@ For more information on using this console, type %6.
     <message>
         <source>This wallet needs at least %1 spendable to fund your %2 share.</source>
         <translation>تحتاج هذه المحفظة إلى %1 على الأقل قابلة للإنفاق لتمويل حصتك %2.</translation>
+    </message>
+    <message>
+        <source>%1 has already been taken by another participant.</source>
+        <translation>سبق أن اختار مشارك آخر %1 لنفسه.</translation>
+    </message>
+    <message>
+        <source>The owner address must belong to this wallet.</source>
+        <translation>يجب أن يكون عنوان المالك تابعاً لهذه المحفظة.</translation>
     </message>
     <message>
         <source>Release your coins?</source>
@@ -8476,9 +8691,408 @@ For more information on using this console, type %6.
         <source>Approved %1 with this wallet.</source>
         <translation>تمت الموافقة على %1 بهذه المحفظة.</translation>
     </message>
+</context>
+<context>
+    <name>SharedMnRegistrationTxDialog</name>
     <message>
-        <source>Shared masternodes need the v24 upgrade, which is not active on this network yet.</source>
-        <translation>الماسترنودات المشتركة تحتاج إلى ترقية v24، وهي غير مفعّلة على هذه الشبكة بعد.</translation>
+        <source>Shared Masternode Registration</source>
+        <translation>تسجيل ماسترنود مشترك</translation>
+    </message>
+    <message>
+        <source>Shared masternode registration</source>
+        <translation>تسجيل ماسترنود مشترك</translation>
+    </message>
+    <message>
+        <source>A registration prepared with "protx shared_register_prepare". Check every term below before you approve it: your approval and your funding commit to exactly this transaction.</source>
+        <translation>تسجيل أُعدّ باستخدام "protx shared_register_prepare". تحقق من كل شرط أدناه قبل الموافقة عليه: فموافقتك وتمويلك يلزمانك بهذه المعاملة تحديداً.</translation>
+    </message>
+    <message>
+        <source>Approvals</source>
+        <translation>الموافقات</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>لصق</translation>
+    </message>
+    <message>
+        <source>Paste approvals from "protx shared_sign", or a copy of this registration that has come further</source>
+        <translation>الصق الموافقات الناتجة عن "protx shared_sign"، أو نسخة من هذا التسجيل وصلت إلى مرحلة أبعد</translation>
+    </message>
+    <message>
+        <source>Copy Approval</source>
+        <translation>نسخ الموافقة</translation>
+    </message>
+    <message>
+        <source>Copy this wallet's approval in the form "protx shared_sign" returns; its signatures go into "protx shared_combine"</source>
+        <translation>نسخ موافقة هذه المحفظة بالصيغة التي يعيدها "protx shared_sign"؛ وتُستخدم توقيعاتها في "protx shared_combine"</translation>
+    </message>
+    <message>
+        <source>Copy Transaction</source>
+        <translation>نسخ المعاملة</translation>
+    </message>
+    <message>
+        <source>Copy the registration as it stands, to pass it on</source>
+        <translation>نسخ التسجيل بحالته الحالية لتمريره إلى الآخرين</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>إغلاق</translation>
+    </message>
+    <message>
+        <source>That message is too large to be a shared masternode message.</source>
+        <translation>هذه الرسالة أكبر من أن تكون رسالة ماسترنود مشترك.</translation>
+    </message>
+    <message>
+        <source>These approvals are for a change to a registered masternode. Open them from the Masternodes list.</source>
+        <translation>هذه الموافقات تخص تغييراً في ماسترنود مسجّل. افتحها من قائمة الماسترنودات.</translation>
+    </message>
+    <message>
+        <source>This message is not about this registration.</source>
+        <translation>هذه الرسالة لا تخص هذا التسجيل.</translation>
+    </message>
+    <message>
+        <source>This is not a valid transaction.</source>
+        <translation>هذه ليست معاملة صالحة.</translation>
+    </message>
+    <message>
+        <source>This transaction is not a shared masternode registration.</source>
+        <translation>هذه المعاملة ليست تسجيل ماسترنود مشترك.</translation>
+    </message>
+    <message>
+        <source>The network would reject this registration (%1). Ask whoever prepared it for a new one.</source>
+        <translation>سترفض الشبكة هذا التسجيل (%1). اطلب تسجيلاً جديداً ممن أعدّه.</translation>
+    </message>
+    <message>
+        <source>This registration does not pay the shared collateral to exactly the output its terms name. Ask whoever prepared it for a new one.</source>
+        <translation>لا يدفع هذا التسجيل الضمان المشترك إلى المخرج الذي تحدده شروطه بالضبط. اطلب تسجيلاً جديداً ممن أعدّه.</translation>
+    </message>
+    <message>
+        <source>This is a different registration, or one whose terms or funding changed. Approvals given for one never apply to the other; open it in a window of its own.</source>
+        <translation>هذا تسجيل مختلف، أو تسجيل تغيّرت شروطه أو تمويله. الموافقات الممنوحة لأحدهما لا تنطبق أبداً على الآخر؛ افتحه في نافذة خاصة به.</translation>
+    </message>
+    <message>
+        <source>This copy differs from the registration here in details its approvals do not cover. Keep the one here and ask whoever sent it for a fresh copy.</source>
+        <translation>تختلف هذه النسخة عن التسجيل الموجود هنا في تفاصيل لا تغطيها موافقاته. احتفظ بالتسجيل الموجود هنا واطلب نسخة جديدة ممن أرسلها.</translation>
+    </message>
+    <message>
+        <source>Received the registration · %1 of %2 approved</source>
+        <translation>تم استلام التسجيل · وافق %1 من %2</translation>
+    </message>
+    <message>
+        <source>Paste the registration itself before pasting approvals.</source>
+        <translation>الصق التسجيل نفسه قبل لصق الموافقات.</translation>
+    </message>
+    <message>
+        <source>An approval is missing its share number or its signature.</source>
+        <translation>إحدى الموافقات تفتقد رقم الحصة أو التوقيع.</translation>
+    </message>
+    <message>
+        <source>An approval has an unreadable share number.</source>
+        <translation>إحدى الموافقات تحتوي على رقم حصة غير مقروء.</translation>
+    </message>
+    <message>
+        <source>An approval names share index %1, which this registration does not have.</source>
+        <translation>تذكر إحدى الموافقات فهرس الحصة %1، وهو غير موجود في هذا التسجيل.</translation>
+    </message>
+    <message>
+        <source>The approval for share %1 does not match this registration. It was made for different terms; ask its owner to approve this one.</source>
+        <translation>الموافقة الخاصة بالحصة %1 لا تطابق هذا التسجيل. لقد أُنشئت لشروط مختلفة؛ اطلب من مالكها الموافقة على هذا التسجيل.</translation>
+    </message>
+    <message>
+        <source>Share %1 already has a different approval.</source>
+        <translation>الحصة %1 لديها بالفعل موافقة مختلفة.</translation>
+    </message>
+    <message>
+        <source>Received %1 · %2 of %3 approved</source>
+        <translation>تم استلام %1 · وافق %2 من %3</translation>
+    </message>
+    <message>
+        <source>Already received · %1 of %2 approved</source>
+        <translation>تم الاستلام من قبل · وافق %1 من %2</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its refund goes to %2, which is not in this wallet.</source>
+        <translation>تحمل الحصة %1 مفتاح المالك الخاص بك، لكن مبلغ استردادها يذهب إلى %2، وهو غير موجود في هذه المحفظة.</translation>
+    </message>
+    <message>
+        <source>Share %1 carries your owner key, but its rewards go to %2, which is not in this wallet.</source>
+        <translation>تحمل الحصة %1 مفتاح المالك الخاص بك، لكن مكافآتها تذهب إلى %2، وهو غير موجود في هذه المحفظة.</translation>
+    </message>
+    <message>
+        <source>None of the shares in this registration has its owner key in this wallet, so nothing here says what this wallet's coins pay for. Do not fund it: ask whoever prepared it to put your share in the table.</source>
+        <translation>لا يوجد في هذه المحفظة مفتاح المالك لأي من حصص هذا التسجيل، لذلك لا شيء هنا يوضح ما الذي تدفع عملات هذه المحفظة مقابله. لا تموّله؛ اطلب ممن أعدّه إدراج حصتك في الجدول.</translation>
+    </message>
+    <message>
+        <source>This wallet counts more coins going into this transaction than can exist, so its records of these coins conflict and what it spends cannot be checked. Do not sign it.</source>
+        <translation>تحسب هذه المحفظة عملات داخلة في هذه المعاملة أكثر مما يمكن أن يوجد، أي أن سجلاتها لهذه العملات متضاربة ولا يمكن التحقق مما تنفقه. لا توقّعها.</translation>
+    </message>
+    <message>
+        <source>This transaction spends %1 of this wallet's coins for %2 of shares, but returns only %3 of change to this wallet. Do not sign it; ask whoever prepared it for a new transaction.</source>
+        <translation>تنفق هذه المعاملة %1 من عملات هذه المحفظة لحصص بقيمة %2، لكنها تعيد %3 فقط كفكة إلى هذه المحفظة. لا توقّعها؛ اطلب معاملة جديدة ممن أعدّها.</translation>
+    </message>
+    <message>
+        <source>This wallet is watch-only and cannot sign.</source>
+        <translation>هذه المحفظة للمشاهدة فقط ولا يمكنها التوقيع.</translation>
+    </message>
+    <message>
+        <source>%1
+
+Approve only if that address is yours, for example on a hardware wallet. Approve anyway?</source>
+        <translation>%1
+
+لا توافق إلا إذا كان هذا العنوان ملكك، على محفظة أجهزة مثلاً. هل تريد الموافقة على أي حال؟</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>موافقة</translation>
+    </message>
+    <message>
+        <source>Approving failed: %1</source>
+        <translation>فشلت الموافقة: %1</translation>
+    </message>
+    <message>
+        <source>the wallet stayed locked.</source>
+        <translation>بقيت المحفظة مقفلة.</translation>
+    </message>
+    <message>
+        <source>Approved. Press "Copy Approval" and send it to whoever collects the approvals.</source>
+        <translation>تمت الموافقة. اضغط على "نسخ الموافقة" وأرسلها إلى من يجمع الموافقات.</translation>
+    </message>
+    <message>
+        <source>another operation is still running.</source>
+        <translation>عملية أخرى لا تزال قيد التشغيل.</translation>
+    </message>
+    <message>
+        <source>Sign %1 of this wallet's coins into this registration? %2 goes in and %3 comes back as change.</source>
+        <translation>هل تريد توقيع %1 من عملات هذه المحفظة في هذا التسجيل؟ يدخل %2 ويعود %3 كفكة.</translation>
+    </message>
+    <message>
+        <source>Sign funding</source>
+        <translation>توقيع التمويل</translation>
+    </message>
+    <message>
+        <source>Signing failed: %1</source>
+        <translation>فشل التوقيع: %1</translation>
+    </message>
+    <message>
+        <source>The signed transaction is not the one you reviewed. Do not use it.</source>
+        <translation>المعاملة الموقّعة ليست التي راجعتها. لا تستخدمها.</translation>
+    </message>
+    <message>
+        <source>The wallet signed an input this review did not count. Close this window and review the registration again.</source>
+        <translation>وقّعت المحفظة مدخلاً لم تحتسبه هذه المراجعة. أغلق هذه النافذة وراجع التسجيل مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>the wallet could not sign any of its inputs; they may already be spent.</source>
+        <translation>لم تتمكن المحفظة من توقيع أي من مدخلاتها؛ ربما تم إنفاقها بالفعل.</translation>
+    </message>
+    <message>
+        <source>Every funding input is signed. Press "Broadcast" to send the registration.</source>
+        <translation>كل مدخلات التمويل موقّعة. اضغط على "بث" لإرسال التسجيل.</translation>
+    </message>
+    <message>
+        <source>Signed. Press "Copy Transaction" and pass it on to whoever signs the next inputs.</source>
+        <translation>تم التوقيع. اضغط على "نسخ المعاملة" ومررها إلى من يوقّع المدخلات التالية.</translation>
+    </message>
+    <message>
+        <source>Broadcast failed: %1</source>
+        <translation>فشل البث: %1</translation>
+    </message>
+    <message>
+        <source>The registration was sent. Transaction: %1</source>
+        <translation>تم إرسال التسجيل. المعاملة: %1</translation>
+    </message>
+    <message>
+        <source>Copied this wallet's approval.</source>
+        <translation>تم نسخ موافقة هذه المحفظة.</translation>
+    </message>
+    <message>
+        <source>Copied the registration transaction.</source>
+        <translation>تم نسخ معاملة التسجيل.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ في هذه المحفظة</translation>
+    </message>
+    <message>
+        <source>Share %1 — %2 (%3%)</source>
+        <translation>الحصة %1 — %2 (%3%)</translation>
+    </message>
+    <message>
+        <source>(you)</source>
+        <translation>(أنت)</translation>
+    </message>
+    <message>
+        <source>Owner:</source>
+        <translation>المالك:</translation>
+    </message>
+    <message>
+        <source>Refund:</source>
+        <translation>الاسترداد:</translation>
+    </message>
+    <message>
+        <source>Reward:</source>
+        <translation>المكافأة:</translation>
+    </message>
+    <message>
+        <source>same as refund</source>
+        <translation>نفس عنوان الاسترداد</translation>
+    </message>
+    <message>
+        <source>Participants</source>
+        <translation>المشاركون</translation>
+    </message>
+    <message>
+        <source>Not set — set later with a service update</source>
+        <translation>غير محدد، يُضبط لاحقاً بتحديث للخدمة</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>النوع:</translation>
+    </message>
+    <message>
+        <source>Evolution masternode</source>
+        <translation>ماسترنود Evolution</translation>
+    </message>
+    <message>
+        <source>Regular</source>
+        <translation>عادي</translation>
+    </message>
+    <message>
+        <source>Core P2P:</source>
+        <translation>Core P2P:</translation>
+    </message>
+    <message>
+        <source>Platform P2P:</source>
+        <translation>P2P للمنصة:</translation>
+    </message>
+    <message>
+        <source>Platform HTTPS:</source>
+        <translation>HTTPS للمنصة:</translation>
+    </message>
+    <message>
+        <source>Platform node ID:</source>
+        <translation>معرّف عقدة المنصة:</translation>
+    </message>
+    <message>
+        <source>Service:</source>
+        <translation>الخدمة:</translation>
+    </message>
+    <message>
+        <source>Operator key:</source>
+        <translation>مفتاح المشغل:</translation>
+    </message>
+    <message>
+        <source>Voting address:</source>
+        <translation>عنوان التصويت:</translation>
+    </message>
+    <message>
+        <source>Operator reward:</source>
+        <translation>مكافأة المشغل:</translation>
+    </message>
+    <message>
+        <source>Masternode</source>
+        <translation>الماسترنود</translation>
+    </message>
+    <message>
+        <source>Early period:</source>
+        <translation>الفترة المبكرة:</translation>
+    </message>
+    <message>
+        <source>%1 blocks (%2)</source>
+        <translation>%1 كتلة (%2)</translation>
+    </message>
+    <message>
+        <source>Early-exit penalty:</source>
+        <translation>غرامة الخروج المبكر:</translation>
+    </message>
+    <message>
+        <source>⚠ There is no early-exit penalty: any participant can force an early exit at no cost beyond the transaction fee.</source>
+        <translation>⚠ لا توجد غرامة خروج مبكر: يمكن لأي مشارك فرض خروج مبكر دون أي تكلفة سوى رسوم المعاملة.</translation>
+    </message>
+    <message>
+        <source>Exit terms</source>
+        <translation>شروط الخروج</translation>
+    </message>
+    <message>
+        <source>This wallet pays:</source>
+        <translation>تدفع هذه المحفظة:</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>لا شيء</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 داخلة، %3 فكة عائدة)</translation>
+    </message>
+    <message>
+        <source>Inputs:</source>
+        <translation>المدخلات:</translation>
+    </message>
+    <message>
+        <source>%1, %2 signed</source>
+        <translation>%1، %2 موقّعة</translation>
+    </message>
+    <message>
+        <source>shared collateral</source>
+        <translation>الضمان المشترك</translation>
+    </message>
+    <message>
+        <source>Outputs:</source>
+        <translation>المخرجات:</translation>
+    </message>
+    <message>
+        <source>⚠ This transaction carries a lock time (%1); it cannot confirm before that block height or time.</source>
+        <translation>⚠ تحمل هذه المعاملة وقت قفل (%1)؛ ولا يمكن تأكيدها قبل ارتفاع الكتلة هذا أو قبل هذا الوقت.</translation>
+    </message>
+    <message>
+        <source>⚠ An input carries a relative lock; the transaction cannot confirm until that input's coin is old enough.</source>
+        <translation>⚠ يحمل أحد المدخلات قفلاً نسبياً؛ ولا يمكن تأكيد المعاملة حتى يمضي على عملة ذلك المدخل وقت كافٍ.</translation>
+    </message>
+    <message>
+        <source>Funding</source>
+        <translation>التمويل</translation>
+    </message>
+    <message>
+        <source>Share %1</source>
+        <translation>الحصة %1</translation>
+    </message>
+    <message>
+        <source>Approved</source>
+        <translation>تمت الموافقة</translation>
+    </message>
+    <message>
+        <source>%1 of %2 approved</source>
+        <translation>وافق %1 من %2</translation>
+    </message>
+    <message>
+        <source>Waiting for Approvals</source>
+        <translation>بانتظار الموافقات</translation>
+    </message>
+    <message>
+        <source>Paste the other participants' approvals, or send yours to whoever collects them.</source>
+        <translation>الصق موافقات المشاركين الآخرين، أو أرسل موافقتك إلى من يجمعها.</translation>
+    </message>
+    <message>
+        <source>Sign Funding</source>
+        <translation>توقيع التمويل</translation>
+    </message>
+    <message>
+        <source>Waiting for Funding</source>
+        <translation>بانتظار التمويل</translation>
+    </message>
+    <message>
+        <source>Pass the transaction on to the participants whose inputs are still unsigned.</source>
+        <translation>مرر المعاملة إلى المشاركين الذين ما زالت مدخلاتهم غير موقّعة.</translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation>بث</translation>
+    </message>
+    <message>
+        <source>Sent</source>
+        <translation>تم الإرسال</translation>
     </message>
 </context>
 <context>
@@ -8527,8 +9141,12 @@ For more information on using this console, type %6.
         <translation>هذه الرسالة ليست رسالة ماسترنود مشترك.</translation>
     </message>
     <message>
-        <source>This transaction is not a shared masternode dissolution.</source>
-        <translation>هذه المعاملة ليست حلاً لماسترنود مشترك.</translation>
+        <source>This transaction is not a shared masternode registration or dissolution.</source>
+        <translation>هذه المعاملة ليست تسجيل ماسترنود مشترك ولا حل ماسترنود مشترك.</translation>
+    </message>
+    <message>
+        <source>✓ in this wallet</source>
+        <translation>✓ في هذه المحفظة</translation>
     </message>
     <message>
         <source>unnamed</source>
@@ -8625,6 +9243,26 @@ For more information on using this console, type %6.
     <message>
         <source>Exit terms</source>
         <translation>شروط الخروج</translation>
+    </message>
+    <message>
+        <source>cannot be valued on this node yet</source>
+        <translation>لا يمكن تحديد قيمتها على هذه العقدة بعد</translation>
+    </message>
+    <message>
+        <source>no coins reserved yet</source>
+        <translation>لم تُحجز أي عملات بعد</translation>
+    </message>
+    <message>
+        <source>%1 (%2 in, %3 change back)</source>
+        <translation>%1 (%2 داخلة، %3 فكة عائدة)</translation>
+    </message>
+    <message>
+        <source>⚠ That is at least %1 more than your %2 share. Do not approve unless you meant to pay it.</source>
+        <translation>⚠ هذا يزيد بمقدار %1 على الأقل عن حصتك البالغة %2. لا توافق إلا إذا كنت تقصد دفع ذلك.</translation>
+    </message>
+    <message>
+        <source>Your contribution:</source>
+        <translation>مساهمتك:</translation>
     </message>
     <message>
         <source>Contributions:</source>
@@ -9284,10 +9922,6 @@ For more information on using this console, type %6.
         <translation>أرسل إلى</translation>
     </message>
     <message>
-        <source>Payment to yourself</source>
-        <translation>دفع لنفسك</translation>
-    </message>
-    <message>
         <source>Mined</source>
         <translation>Mined</translation>
     </message>
@@ -9445,10 +10079,6 @@ For more information on using this console, type %6.
     <message>
         <source>%1 Collateral Payment</source>
         <translation>%1 دفعة الضمان</translation>
-    </message>
-    <message>
-        <source>To yourself</source>
-        <translation>إليك</translation>
     </message>
     <message>
         <source>Mined</source>
@@ -9726,6 +10356,10 @@ For more information on using this console, type %6.
         <translation>عنوان دفع المشغل:</translation>
     </message>
     <message>
+        <source>The fee is paid from this address of your wallet.</source>
+        <translation>تُدفع الرسوم من هذا العنوان في محفظتك.</translation>
+    </message>
+    <message>
         <source>Automatic uses the current operator payout, then the masternode payout. Select an address only to override that choice.</source>
         <translation>الخيار التلقائي يستخدم دفع المشغل الحالي، ثم دفع الماسترنود. حدد عنواناً فقط لتجاوز هذا الاختيار.</translation>
     </message>
@@ -9744,6 +10378,10 @@ For more information on using this console, type %6.
     <message>
         <source>Send Update</source>
         <translation>إرسال التحديث</translation>
+    </message>
+    <message>
+        <source>Select a wallet address with funds to pay the transaction fee.</source>
+        <translation>اختر عنواناً من المحفظة يحتوي على رصيد لدفع رسوم المعاملة.</translation>
     </message>
     <message>
         <source>Enter a valid Platform node ID (40 hexadecimal characters).</source>
@@ -10297,14 +10935,6 @@ Unable to restore backup of wallet.</source>
         <translation>خطأ: لا يمكن استخراج الوجهة من scriptpubkey المولد</translation>
     </message>
     <message>
-        <source>Error: Could not add watchonly tx to watchonly wallet</source>
-        <translation>خطأ: تعذرت إضافة معاملة المشاهدة فقط إلى محفظة المشاهدة فقط</translation>
-    </message>
-    <message>
-        <source>Error: Could not delete watchonly transactions</source>
-        <translation>خطأ: تعذر حذف معاملات المشاهدة فقط</translation>
-    </message>
-    <message>
         <source>Error: Couldn't create cursor into database</source>
         <translation>خطأ: تعذر إنشاء مؤشر في قاعدة البيانات</translation>
     </message>
@@ -10335,10 +10965,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Error: No addresses available.</source>
         <translation>خطأ: لا توجد عناوين متاحة.</translation>
-    </message>
-    <message>
-        <source>Error: Not all watchonly txs could be deleted</source>
-        <translation>خطأ: لم يمكن حذف كل معاملات المشاهدة فقط</translation>
     </message>
     <message>
         <source>Error: This wallet already uses SQLite</source>
@@ -10377,18 +11003,6 @@ Unable to restore backup of wallet.</source>
         <translation>أخفق حذف النسخة الاحتياطية ، الخطأ: %s</translation>
     </message>
     <message>
-        <source>Failed to finish interrupted invalid snapshot cleanup.</source>
-        <translation>فشل إكمال تنظيف اللقطة غير الصالحة المتقطع.</translation>
-    </message>
-    <message>
-        <source>Failed to finish interrupted snapshot marker promotion.</source>
-        <translation>فشل إكمال ترقية علامة اللقطة المتقطعة.</translation>
-    </message>
-    <message>
-        <source>Failed to inspect interrupted snapshot cleanup: %s</source>
-        <translation>فشل فحص تنظيف اللقطة المتقطع: %s</translation>
-    </message>
-    <message>
         <source>Failed to recover interrupted snapshot cleanup: %s</source>
         <translation>فشل استرداد تنظيف اللقطة المتقطع: %s</translation>
     </message>
@@ -10419,14 +11033,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Insufficient dbcache for block verification</source>
         <translation>ذاكرة dbcache غير كافية للتحقق من الكتل</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup has inconsistent coins and EvoDB tips.</source>
-        <translation>تنظيف اللقطة المتقطع يحتوي على أطراف غير متسقة للعملات وEvoDB.</translation>
-    </message>
-    <message>
-        <source>Interrupted snapshot cleanup is missing its snapshot EvoDB marker.</source>
-        <translation>تنظيف اللقطة المتقطع يفتقد علامة EvoDB الخاصة باللقطة.</translation>
     </message>
     <message>
         <source>Invalid P2P permission: '%s'</source>
@@ -10485,10 +11091,6 @@ Unable to restore backup of wallet.</source>
         <translation>غير متوافق مع المعاملات الحالية.</translation>
     </message>
     <message>
-        <source>Not enough file descriptors available.</source>
-        <translation>لا تتوفر واصفات ملف متاح.</translation>
-    </message>
-    <message>
         <source>Not found pre-selected input %s</source>
         <translation>المدخل المحدد مسبقاً غير موجود %s</translation>
     </message>
@@ -10511,10 +11113,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>Prune mode is incompatible with -addressindex.</source>
         <translation>وضع التقليم غير متوافق مع -addressindex.</translation>
-    </message>
-    <message>
-        <source>Prune mode is incompatible with -disablegovernance=false.</source>
-        <translation>وضع التقليم غير متوافق مع -disablegovernance = false.</translation>
     </message>
     <message>
         <source>Prune mode is incompatible with -spentindex.</source>
@@ -10561,10 +11159,6 @@ Unable to restore backup of wallet.</source>
         <translation>أعاد جهاز التوقيع خطأ: %s</translation>
     </message>
     <message>
-        <source>Snapshot chainstate EvoDB marker is missing. Reindex is required.</source>
-        <translation>علامة EvoDB لحالة سلسلة اللقطة مفقودة. إعادة الفهرسة مطلوبة.</translation>
-    </message>
-    <message>
         <source>Specified -walletdir "%s" does not exist</source>
         <translation>- المحفظة المحددة "%s" غير موجودة</translation>
     </message>
@@ -10587,10 +11181,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>There is no ScriptPubKeyManager for this address</source>
         <translation>لا يوجد ScriptPubKeyManager لهذا العنوان</translation>
-    </message>
-    <message>
-        <source>This is expected because you are running a pruned node.</source>
-        <translation>هذا متوقع لأنك تقوم بتشغيل عقدة مشذبة.</translation>
     </message>
     <message>
         <source>This is the minimum transaction fee you pay on every transaction.</source>
@@ -10701,10 +11291,6 @@ Unable to restore backup of wallet.</source>
         <translation>خطأ في تحميل المحفظة. تتطلب المحفظة تنزيل الكتل، ولا يدعم البرنامج حالياً تحميل المحافظ أثناء تنزيل الكتل خارج الترتيب عند استخدام لقطات assumeutxo. يجب أن تكون المحفظة قادرة على التحميل بنجاح بعد وصول مزامنة العقدة إلى الارتفاع %s</translation>
     </message>
     <message>
-        <source>Error reading %s! All keys read correctly, but transaction data or address book entries might be missing or incorrect.</source>
-        <translation>خطأ في قراءة %s! قراءة كافة المفاتيح بشكل صحيح ، ولكن قد تكون بيانات المعاملة أو إدخالات دفتر العناوين مفقودة أو غير صحيحة.</translation>
-    </message>
-    <message>
         <source>Error reading %s! Transaction data may be missing or incorrect. Rescanning wallet.</source>
         <translation>خطأ في قراءة %s! قد تكون بيانات المعاملات مفقودة أو غير صحيحة. جارٍ إعادة فحص المحفظة.</translation>
     </message>
@@ -10801,10 +11387,6 @@ Unable to restore backup of wallet.</source>
         <translation>لا يمكن الجمع بين مستلمي المنصة وحمولة معاملة خاصة أخرى</translation>
     </message>
     <message>
-        <source>Please check that your computer's date and time are correct! If your clock is wrong, %s will not work properly.</source>
-        <translation>يرجى التحقق من صحة تاريخ ووقت جهازك! إذا كانت ساعتك خاطئة ، فلن يعمل %s بشكل صحيح.</translation>
-    </message>
-    <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>يرجى المساهمة إذا وجدت %s مفيداً. تفضل بزيارة %s لمزيد من المعلومات حول البرنامج.</translation>
     </message>
@@ -10819,10 +11401,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>The automatic Tor onion service cannot use a wildcard onion bind because the Tor daemon wouldn't be able to forward incoming connections to us. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
         <translation>لا يمكن لخدمة Tor onion التلقائية استخدام ربط onion بحرف بدل لأن Tor daemon لن يتمكن من إعادة توجيه الاتصالات الواردة إلينا. استخدم عنواناً محدداً مثل -bind=127.0.0.1:&lt;port&gt;=onion، أو عطّل الخدمة بـ -listenonion=0.</translation>
-    </message>
-    <message>
-        <source>The automatic Tor onion service requires a dedicated onion bind. Use a specific address such as -bind=127.0.0.1:&lt;port&gt;=onion, or disable the service with -listenonion=0.</source>
-        <translation>خدمة Tor onion التلقائية تتطلب ربط onion مخصصاً. استخدم عنواناً محدداً مثل -bind=127.0.0.1:&lt;port&gt;=onion، أو عطّل الخدمة بـ -listenonion=0.</translation>
     </message>
     <message>
         <source>The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
@@ -10843,10 +11421,6 @@ Unable to restore backup of wallet.</source>
     <message>
         <source>This is the transaction fee you may pay when fee estimates are not available.</source>
         <translation>هذه هي رسوم المعاملة التي قد تدفعها عندما لا تكون تقديرات الرسوم متاح.</translation>
-    </message>
-    <message>
-        <source>Transaction index can't be disabled with governance validation enabled. Either start with -disablegovernance command line switch or enable transaction index.</source>
-        <translation>لا يمكن تعطيل فهرس المعاملات مع تفعيل التحقق من الحوكمة. إما ابدأ بالخيار -disablegovernance في سطر الأوامر أو فعّل فهرس المعاملات.</translation>
     </message>
     <message>
         <source>Transaction is non-standard (%s) and would not relay; sending to Platform addresses currently requires a node started with -acceptnonstdtxn=1</source>
@@ -10941,10 +11515,6 @@ Please try running the latest software version.
     <message>
         <source>-statsduration cannot be configured with a negative value.</source>
         <translation>لا يمكن تكوين -statsduration بقيمة سالبة.</translation>
-    </message>
-    <message>
-        <source>A fatal internal error occurred, see debug.log for details</source>
-        <translation>حدث خطأ داخلي فادح ، راجع debug.log للحصول على التفاصيل</translation>
     </message>
     <message>
         <source>Block verification was interrupted</source>
@@ -11123,12 +11693,218 @@ Please try running the latest software version.
         <translation>تم تعيين %s مرتفعاً جداً! يمكن دفع رسوم بهذا الحجم على معاملة واحدة.</translation>
     </message>
     <message>
+        <source>-blockcompression=%d: levels above %d cost much more CPU per block for no measurable gain.</source>
+        <translation>-blockcompression=%d: المستويات الأعلى من %d تستهلك قدراً أكبر بكثير من وقت المعالج لكل كتلة دون فائدة ملموسة.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a masternode cannot run on. Restart without -masternodeblsprivkey until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>حالة سلسلة من لقطة assumeutxo قيد الاستخدام، ولا يمكن تشغيل ماسترنود عليها. أعد التشغيل بدون -masternodeblsprivkey إلى أن يتم التحقق من اللقطة وترقيتها بإعادة تشغيل.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which a node watching quorums cannot run on. Restart without -watchquorums until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>حالة سلسلة من لقطة assumeutxo قيد الاستخدام، ولا يمكن لعقدة تراقب مجموعات النصاب أن تعمل عليها. أعد التشغيل بدون -watchquorums إلى أن يتم التحقق من اللقطة وترقيتها بإعادة تشغيل.</translation>
+    </message>
+    <message>
+        <source>An assumeutxo snapshot chainstate is in use, which pruning would break. Restart without -prune until the snapshot has been validated and a restart has promoted it.</source>
+        <translation>حالة سلسلة من لقطة assumeutxo قيد الاستخدام، والتقليم سيعطّلها. أعد التشغيل بدون -prune إلى أن يتم التحقق من اللقطة وترقيتها بإعادة تشغيل.</translation>
+    </message>
+    <message>
         <source>Cannot provide specific connections and have addrman find outgoing connections at the same time.</source>
         <translation>لا يمكن توفير اتصالات محددة وجعل addrman يجد اتصالات صادرة في نفس الوقت.</translation>
     </message>
     <message>
+        <source>Error reading %s! All keys read correctly, but transaction data or address metadata may be missing or incorrect.</source>
+        <translation>خطأ في قراءة %s! تمت قراءة كل المفاتيح بشكل صحيح، لكن قد تكون بيانات المعاملات أو البيانات الوصفية للعناوين مفقودة أو غير صحيحة.</translation>
+    </message>
+    <message>
+        <source>Error starting/committing db txn for wallet transactions removal process</source>
+        <translation>خطأ في بدء/تنفيذ معاملة قاعدة البيانات لعملية إزالة معاملات المحفظة</translation>
+    </message>
+    <message>
+        <source>Failed to calculate bump fees, because unconfirmed UTXOs depend on enormous cluster of unconfirmed transactions.</source>
+        <translation>فشل حساب رسوم التسريع لأن UTXOs غير المؤكدة تعتمد على مجموعة ضخمة من المعاملات غير المؤكدة.</translation>
+    </message>
+    <message>
+        <source>Failed to remove snapshot chainstate dir (%s). Manually remove it before restarting.
+</source>
+        <translation>فشلت إزالة دليل حالة سلسلة اللقطة (%s). أزله يدوياً قبل إعادة التشغيل.
+</translation>
+    </message>
+    <message>
+        <source>Failed to remove the snapshot Evo state directory. Remove it manually before restarting.</source>
+        <translation>فشلت إزالة دليل حالة Evo الخاصة باللقطة. أزله يدوياً قبل إعادة التشغيل.</translation>
+    </message>
+    <message>
+        <source>Flushing block file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>فشلت كتابة ملف الكتل إلى القرص. يُرجح أن يكون السبب خطأ في الإدخال/الإخراج.</translation>
+    </message>
+    <message>
+        <source>Flushing undo file to disk failed. This is likely the result of an I/O error.</source>
+        <translation>فشلت كتابة ملف التراجع إلى القرص. يُرجح أن يكون السبب خطأ في الإدخال/الإخراج.</translation>
+    </message>
+    <message>
+        <source>Governance is disabled because this node has already pruned the old blocks it needs to build the governance collateral index. Restart once with -reindex to enable governance; the blockchain will be downloaded again but the node stays pruned.</source>
+        <translation>تم تعطيل الحوكمة لأن هذه العقدة قلّمت بالفعل الكتل القديمة التي تحتاجها لبناء فهرس ضمانات الحوكمة. أعد التشغيل مرة واحدة مع -reindex لتفعيل الحوكمة؛ سيُعاد تنزيل سلسلة الكتل لكن العقدة ستبقى مقلّمة.</translation>
+    </message>
+    <message>
+        <source>Rename of '%s' -&gt; '%s' failed. Cannot clean up the background chainstate leveldb directory.</source>
+        <translation>فشلت إعادة التسمية من '%s' إلى '%s'. لا يمكن تنظيف دليل leveldb الخاص بحالة السلسلة التي تعمل في الخلفية.</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state does not match its coins. Reindex is required.</source>
+        <translation>حالة Evo لحالة سلسلة اللقطة لا تطابق عملاتها. إعادة الفهرسة مطلوبة.</translation>
+    </message>
+    <message>
+        <source>The Evo state of a snapshot chainstate was merged, but its coins were not promoted. Restart with -reindex-chainstate.</source>
+        <translation>تم دمج حالة Evo لحالة سلسلة من لقطة، لكن لم تتم ترقية عملاتها. أعد التشغيل مع -reindex-chainstate.</translation>
+    </message>
+    <message>
+        <source>The block files contain zstd-compressed records, but this build has no zstd support. Use a build with zstd support, or restart with -reindex to re-download the blocks.</source>
+        <translation>تحتوي ملفات الكتل على سجلات مضغوطة بـ zstd، لكن هذا الإصدار المبني لا يدعم zstd. استخدم إصداراً مبنياً بدعم zstd، أو أعد التشغيل مع -reindex لإعادة تنزيل الكتل.</translation>
+    </message>
+    <message>
+        <source>The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs</source>
+        <translation>مجموع المدخلات المحددة مسبقاً والمدخلات التي اختارتها المحفظة تلقائياً يتجاوز الوزن الأقصى للمعاملة. يرجى محاولة إرسال مبلغ أصغر أو دمج UTXOs المحفظة يدوياً</translation>
+    </message>
+    <message>
+        <source>Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool</source>
+        <translation>تتوفر UTXOs غير مؤكدة، لكن إنفاقها ينشئ سلسلة معاملات سيرفضها مجمع الذاكرة</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed on this node's own data, which is unreadable or inconsistent (%s). The snapshot was not rejected. Restarting with -reindex-chainstate discards it and rebuilds the chainstate from blocks; restart with -reindex instead if block data is damaged.</source>
+        <translation>فشل التحقق من لقطة -assumeutxo بسبب بيانات هذه العقدة نفسها، وهي غير قابلة للقراءة أو غير متسقة (%s). لم تُرفض اللقطة. إعادة التشغيل مع -reindex-chainstate تتجاهل اللقطة وتعيد بناء حالة السلسلة من الكتل؛ وإذا كانت بيانات الكتل تالفة، فأعد التشغيل مع -reindex بدلاً من ذلك.</translation>
+    </message>
+    <message>
+        <source>Validating the -assumeutxo snapshot failed with an internal error (%s). The snapshot was not rejected. Please report this to %s. Restart with -reindex-chainstate to stop using the snapshot.</source>
+        <translation>فشل التحقق من لقطة -assumeutxo بسبب خطأ داخلي (%s). لم تُرفض اللقطة. يرجى الإبلاغ عن ذلك إلى %s. أعد التشغيل مع -reindex-chainstate للتوقف عن استخدام اللقطة.</translation>
+    </message>
+    <message>
+        <source>Your computer's date and time appear to be more than %d minutes out of sync with the network, this may lead to consensus failure. After you've confirmed your computer's clock, this message should no longer appear when you restart your node. Without a restart, it should stop showing automatically after you've connected to a sufficient number of new outbound peers, which may take some time. You can inspect the `timeoffset` field of the `getpeerinfo` and `getnetworkinfo` RPC methods to get more info.</source>
+        <translation>يبدو أن تاريخ ووقت جهازك يختلفان عن الشبكة بأكثر من %d دقيقة، وقد يؤدي ذلك إلى فشل الإجماع. بعد التأكد من ساعة جهازك، من المفترض ألا تظهر هذه الرسالة عند إعادة تشغيل العقدة. ودون إعادة التشغيل، من المفترض أن تتوقف عن الظهور تلقائياً بعد الاتصال بعدد كافٍ من النظراء الصادرين الجدد، وقد يستغرق ذلك بعض الوقت. يمكنك فحص الحقل `timeoffset` في طريقتي RPC `getpeerinfo` و`getnetworkinfo` للحصول على مزيد من المعلومات.</translation>
+    </message>
+    <message>
+        <source>whitebind may only be used for incoming connections ("out" was passed)</source>
+        <translation>لا يمكن استخدام whitebind إلا للاتصالات الواردة (تم تمرير "out")</translation>
+    </message>
+    <message>
+        <source>-assumeutxodata is only available on regtest.</source>
+        <translation>-assumeutxodata متاح فقط على regtest.</translation>
+    </message>
+    <message>
+        <source>-blockcompression must be between 0 and %d.</source>
+        <translation>يجب أن تكون قيمة -blockcompression بين 0 و%d.</translation>
+    </message>
+    <message>
+        <source>-blockcompression requires a build with zstd support.</source>
+        <translation>يتطلب -blockcompression إصداراً مبنياً بدعم zstd.</translation>
+    </message>
+    <message>
+        <source>A fatal internal error occurred, see debug.log for details: </source>
+        <translation>حدث خطأ داخلي فادح، راجع debug.log للحصول على التفاصيل: </translation>
+    </message>
+    <message>
+        <source>Amount for a Platform address must be at least %s</source>
+        <translation>يجب ألا يقل المبلغ المرسل إلى عنوان المنصة عن %s</translation>
+    </message>
+    <message>
+        <source>Assumeutxo data not found for the given blockhash '%s'.</source>
+        <translation>لم يتم العثور على بيانات assumeutxo لتجزئة الكتلة '%s'.</translation>
+    </message>
+    <message>
+        <source>Corrupt block found indicating potential hardware failure.</source>
+        <translation>تم العثور على كتلة تالفة، ما يشير إلى عطل محتمل في العتاد.</translation>
+    </message>
+    <message>
+        <source>Could not derive the asset lock funding key</source>
+        <translation>تعذر اشتقاق مفتاح تمويل قفل الأصول</translation>
+    </message>
+    <message>
+        <source>Elliptic curve cryptography sanity check failure. %s is shutting down.</source>
+        <translation>فشل التحقق من سلامة تشفير المنحنى الإهليلجي. يتم الآن إيقاف %s.</translation>
+    </message>
+    <message>
+        <source>Error: Could not add watchonly tx %s to watchonly wallet</source>
+        <translation>خطأ: تعذرت إضافة معاملة المشاهدة فقط %s إلى محفظة المشاهدة فقط</translation>
+    </message>
+    <message>
+        <source>Error: Could not delete watchonly transactions. </source>
+        <translation>خطأ: تعذر حذف معاملات المشاهدة فقط. </translation>
+    </message>
+    <message>
+        <source>Error: Unable to read wallet's best block locator record</source>
+        <translation>خطأ: تعذرت قراءة سجل محدد موقع أفضل كتلة في المحفظة</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write data to disk for wallet %s</source>
+        <translation>خطأ: تعذرت كتابة البيانات على القرص للمحفظة %s</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write solvable wallet best block locator record</source>
+        <translation>خطأ: تعذرت كتابة سجل محدد موقع أفضل كتلة في المحفظة القابلة للحل</translation>
+    </message>
+    <message>
+        <source>Error: Unable to write watchonly wallet best block locator record</source>
+        <translation>خطأ: تعذرت كتابة سجل محدد موقع أفضل كتلة في محفظة المشاهدة فقط</translation>
+    </message>
+    <message>
+        <source>Error: cannot remove legacy wallet records</source>
+        <translation>خطأ: لا يمكن إزالة سجلات المحفظة القديمة</translation>
+    </message>
+    <message>
+        <source>Error: database transaction cannot be executed for wallet %s</source>
+        <translation>خطأ: لا يمكن تنفيذ معاملة قاعدة البيانات للمحفظة %s</translation>
+    </message>
+    <message>
+        <source>Failed to acquire rescan reserver during wallet initialization</source>
+        <translation>فشل الحصول على حجز إعادة الفحص أثناء تهيئة المحفظة</translation>
+    </message>
+    <message>
+        <source>Failed to connect best block (%s).</source>
+        <translation>فشل ربط أفضل كتلة (%s).</translation>
+    </message>
+    <message>
+        <source>Failed to disconnect block.</source>
+        <translation>فشل فصل الكتلة.</translation>
+    </message>
+    <message>
+        <source>Failed to finish the promotion of the snapshot Evo state.</source>
+        <translation>فشل إكمال ترقية حالة Evo الخاصة باللقطة.</translation>
+    </message>
+    <message>
+        <source>Failed to read block.</source>
+        <translation>فشلت قراءة الكتلة.</translation>
+    </message>
+    <message>
+        <source>Failed to start indexes, shutting down..</source>
+        <translation>فشل بدء الفهارس، جارٍ إيقاف التشغيل..</translation>
+    </message>
+    <message>
         <source>Failed to upgrade Evo database</source>
         <translation>فشل في ترقية قاعدة بيانات Evo</translation>
+    </message>
+    <message>
+        <source>Failed to write block.</source>
+        <translation>فشلت كتابة الكتلة.</translation>
+    </message>
+    <message>
+        <source>Failed to write to block index database.</source>
+        <translation>فشلت الكتابة إلى قاعدة بيانات فهرس الكتل.</translation>
+    </message>
+    <message>
+        <source>Failed to write to coin database.</source>
+        <translation>فشلت الكتابة إلى قاعدة بيانات العملات.</translation>
+    </message>
+    <message>
+        <source>Failed to write undo data.</source>
+        <translation>فشلت كتابة بيانات التراجع.</translation>
+    </message>
+    <message>
+        <source>Failed to write witness data.</source>
+        <translation>فشلت كتابة بيانات الشاهد.</translation>
+    </message>
+    <message>
+        <source>Failure removing transaction: %s</source>
+        <translation>فشلت إزالة المعاملة: %s</translation>
     </message>
     <message>
         <source>Host %s on unsupported network</source>
@@ -11141,6 +11917,10 @@ Please try running the latest software version.
     <message>
         <source>Invalid amount for %s=&lt;amount&gt;: '%s'</source>
         <translation>مبلغ غير صالح لـ %s=&lt;amount&gt;: '%s'</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>مبلغ غير صالح</translation>
     </message>
     <message>
         <source>Invalid port specified in %s: '%s'</source>
@@ -11163,12 +11943,40 @@ Please try running the latest software version.
         <translation>لا يوجد نص قبل محدد المخطط، عنوان URL مشوه</translation>
     </message>
     <message>
+        <source>Not enough file descriptors available. %d available, %d required.</source>
+        <translation>لا تتوفر واصفات ملفات كافية. المتاح %d، والمطلوب %d.</translation>
+    </message>
+    <message>
+        <source>Only direction was set, no permissions: '%s'</source>
+        <translation>تم تحديد الاتجاه فقط دون أذونات: '%s'</translation>
+    </message>
+    <message>
         <source>Port must be between %d and %d, supplied %d</source>
         <translation>يجب أن يكون المنفذ بين %d و %d، تم توفير %d</translation>
     </message>
     <message>
+        <source>Post-quantum outputs are not active on this chain</source>
+        <translation>المخرجات المقاومة للحوسبة الكمومية غير مفعّلة على هذه السلسلة</translation>
+    </message>
+    <message>
+        <source>Snapshot chainstate Evo state is missing. Reindex is required.</source>
+        <translation>حالة Evo لحالة سلسلة اللقطة مفقودة. إعادة الفهرسة مطلوبة.</translation>
+    </message>
+    <message>
         <source>Socket not initialized, cannot send message</source>
         <translation>المقبس غير مهيأ، لا يمكن إرسال الرسالة</translation>
+    </message>
+    <message>
+        <source>System error while flushing: %s</source>
+        <translation>خطأ في النظام أثناء الكتابة إلى القرص: %s</translation>
+    </message>
+    <message>
+        <source>System error while loading external block file: %s</source>
+        <translation>خطأ في النظام أثناء تحميل ملف كتل خارجي: %s</translation>
+    </message>
+    <message>
+        <source>System error while saving block to disk: %s</source>
+        <translation>خطأ في النظام أثناء حفظ الكتلة على القرص: %s</translation>
     </message>
     <message>
         <source>The source code is available from %s.</source>
@@ -11183,12 +11991,24 @@ Please try running the latest software version.
         <translation>قيمة المعاملة صغيرة جدا لدفع الأجر</translation>
     </message>
     <message>
+        <source>The transactions removal process can only be executed within a db txn</source>
+        <translation>لا يمكن تنفيذ عملية إزالة المعاملات إلا ضمن معاملة قاعدة بيانات</translation>
+    </message>
+    <message>
         <source>This is experimental software.</source>
         <translation>هذا برنامج تجريبي.</translation>
     </message>
     <message>
+        <source>Transaction %s does not belong to this wallet</source>
+        <translation>المعاملة %s لا تنتمي إلى هذه المحفظة</translation>
+    </message>
+    <message>
         <source>Transaction amount too small</source>
         <translation>قيمة العملية صغيره جدا</translation>
+    </message>
+    <message>
+        <source>Transaction could not be broadcast</source>
+        <translation>تعذر بث المعاملة</translation>
     </message>
     <message>
         <source>Transaction created successfully.</source>
@@ -11197,6 +12017,10 @@ Please try running the latest software version.
     <message>
         <source>Transaction fees are too high.</source>
         <translation>رسوم المعاملات مرتفعة للغاية.</translation>
+    </message>
+    <message>
+        <source>Transaction is non-standard (%s) and would not relay</source>
+        <translation>المعاملة غير قياسية (%s) ولن يتم ترحيلها</translation>
     </message>
     <message>
         <source>Transaction needs a change address, but we can't generate it.</source>
@@ -11243,6 +12067,10 @@ Please try running the latest software version.
         <translation>غير قادر على التوقيع على رسالة ورش ، مفتاح خاطئ؟</translation>
     </message>
     <message>
+        <source>Unable to store the operator public keys</source>
+        <translation>تعذر تخزين المفاتيح العامة للمشغل</translation>
+    </message>
+    <message>
         <source>Unable to unload the wallet before migrating</source>
         <translation>تعذر إلغاء تحميل المحفظة قبل الترحيل</translation>
     </message>
@@ -11265,6 +12093,10 @@ Please try running the latest software version.
     <message>
         <source>Unsupported logging category %s=%s.</source>
         <translation>فئة التسجيل غير المعتمدة%s=%s.</translation>
+    </message>
+    <message>
+        <source>Wallet file creation failed: %s</source>
+        <translation>فشل إنشاء ملف المحفظة: %s</translation>
     </message>
     <message>
         <source>Wallet is locked.</source>
