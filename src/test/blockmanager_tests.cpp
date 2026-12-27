@@ -26,7 +26,6 @@
 #include <util/zstd.h>
 #include <validation.h>
 
-#include <algorithm>
 #include <array>
 #include <fstream>
 #include <iterator>
